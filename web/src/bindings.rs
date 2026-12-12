@@ -977,7 +977,9 @@ pub(crate) fn rollback(source: &str, cold: bool) -> Result<String, String> {
 pub(crate) fn cache_turn(plan: &Plan, source: &str, instances: bool) -> Result<String, String> {
     let journal = plan.facts.covered_regions.get();
     // A staged dialog takes reentry before the cache or scope can change.
-    let scope = instances && (journal || plan.facts.binding_graph.get());
+    let scope = instances
+        && plan.facts.cold_region.is_none()
+        && (journal || plan.facts.binding_graph.get());
     hooks(
         source,
         &[
