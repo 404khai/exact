@@ -324,6 +324,38 @@ impl OffsetBases {
     }
 }
 
+/// A closed pair of lengths can still depend on a guard in an instance frame.
+pub(super) fn root_inputs(p: &Plan, mut expr: exact_plan::Code) -> bool {
+    use exact_plan::Opcode;
+    let mut pending = Vec::new();
+    let mut seen = alloc::collections::BTreeSet::new();
+    loop {
+        let mut readable = true;
+        crate::code::Scan::default().walk(p.code(expr), |step| match step.op {
+            Opcode::LoadSlot => {
+                let slot = p.slot(exact_plan::SlotsId(step.operand as u32));
+                readable &= slot.owner.is_none() && !slot.late;
+            }
+            Opcode::LoadDerive if seen.insert(step.operand) => {
+                let row = &p.derives[step.operand as usize];
+                readable &= row.owner.is_none();
+                pending.push(row.body);
+            }
+            Opcode::LoadItem | Opcode::LoadIndex | Opcode::LoadBound | Opcode::LoadParam => {
+                readable = false;
+            }
+            _ => {}
+        });
+        if !readable {
+            return false;
+        }
+        let Some(next) = pending.pop() else {
+            return true;
+        };
+        expr = next;
+    }
+}
+
 /// Block flow uses the parent's content height. A flex item can be resized by
 /// its container, and grid placement can give the child a different area.
 fn definite_root_height<const SELECT: u32>(
@@ -355,7 +387,7 @@ fn definite_root_height<const SELECT: u32>(
             _ => {}
         }
     }
-    height.is_some_and(|b| {
+    height.filter(|b| root_inputs(p, b.expr)).is_some_and(|b| {
         crate::code::guarded_values::<SELECT>(p, &b, |v| {
             matches!(
                 (style?.parse)(p, &b, &v),

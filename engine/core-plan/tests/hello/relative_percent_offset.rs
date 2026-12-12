@@ -97,6 +97,45 @@ fn top_layer_children_cannot_use_the_root_height() {
 }
 
 #[test]
+fn the_height_and_inset_must_read_available_state() {
+    for (derive, height) in [
+        ("", "(tall ? 80 : 40)"),
+        ("  derive size = tall ? 80 : 40\n", "size"),
+    ] {
+        let source = format!(
+            r#"component App:
+  state tall = false
+  state far = false
+{derive}  view:
+    view height={height}:
+      view position="relative" top=(far ? "50%" : "25%") height=8
+      if true:
+        view height=1
+"#
+        );
+        let plan = compile(&source);
+        assert!(admit(&plan).unwrap().missing.is_empty());
+        for slot in [0, 1] {
+            let mut owned = plan.clone();
+            owned.slots[slot].owner = Some(plan.regions[0].arms.iter().next().unwrap());
+            let mut late = plan.clone();
+            late.slots[slot].late = true;
+            for mutated in [owned, late] {
+                let wire = Plan::decode(&mutated.encode()).unwrap();
+                let a = admit(&wire).unwrap();
+                assert_eq!(
+                    a.missing.get("layout.positioned-percent-block-offset"),
+                    Some(&1),
+                    "{height}, slot {slot}: {:?}",
+                    a.missing
+                );
+                assert!(!exact_core_plan::needs_offset_bases(&a.used));
+            }
+        }
+    }
+}
+
+#[test]
 fn a_root_height_slot_needs_only_fixed_writes() {
     let source = SOURCE
         .replace(
