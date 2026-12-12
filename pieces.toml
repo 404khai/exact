@@ -453,6 +453,7 @@ grow = [
   [4, "Select native view accessibility by the mounted host type (LLP 1245.000 S3)."],
   [21, "Animate one visible push through UIKit and observe the transition before Back (LLP 1172.007 E7)."],
   [4, "Exclude split collapse and late push completions from navigation changes (LLP 1172.007 E7)."],
+  [430, "LLP 1172.007 E7: animate visible iOS main and modal pops, enable swipe-back with coordinator-fenced interactive reconciliation (including post-lift initiallyInteractive), split column-0 deferral, modal-aware divergence and .from retention, deferred interactive/pending-pop bar visibility, covered-modal guards, and scoped material retention."],
 ]
 
 [[piece]]

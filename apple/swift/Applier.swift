@@ -80,9 +80,13 @@ final class SessionView: UIView {
     var windowHost: AnyObject?
     var splitHost: AnyObject?
     var installing = false
-    #if BACK_GUARDS
-      var departingLayers: Set<CALayer> = [], pendingGuardedPops: [UInt32: UIViewController] = [:]
-    #endif
+    var departingLayers: Set<CALayer> = [], pendingPops: [UInt32: UIViewController] = [:],
+      pendingModalPops: Set<UInt32> = [], pendingBarHidden: [UInt32: Bool] = [:],
+      pendingModalBarHidden: [UInt32: Bool] = [:],
+      interactiveReconcileOutlets: [UInt32: ObjectIdentifier] = [:],
+      interactiveReconcileModals: [UInt32: ObjectIdentifier] = [:],
+      interactiveDivergedNavs: [ObjectIdentifier: ObjectIdentifier] = [:],
+      interactiveChromeCoords: [ObjectIdentifier: ObjectIdentifier] = [:]
     #if ROUTED_PAINT
       var navigationAncestors: [UInt32: Set<UInt32>] = [:]
     #endif
@@ -625,6 +629,15 @@ final class SessionView: UIView {
         $0.removeFromParent()
       }
       (navigation, controllers) = ([:], [:])
+      departingLayers.removeAll()
+      pendingPops.removeAll()
+      pendingModalPops.removeAll()
+      pendingBarHidden.removeAll()
+      pendingModalBarHidden.removeAll()
+      interactiveReconcileOutlets.removeAll()
+      interactiveReconcileModals.removeAll()
+      interactiveDivergedNavs.removeAll()
+      interactiveChromeCoords.removeAll()
     #endif
   }
 }

@@ -261,8 +261,10 @@ extension SessionView {
       let hidden =
         modalGroup.entries.last.flatMap { chrome($0.node) }.map { $0.bar == 2 }
         ?? (modalGroup.entries.count <= 1)
-      nav.setNavigationBarHidden(hidden, animated: false)
-      nav.view.layoutIfNeeded()
+      if !deferPendingModalBarHidden(self, group: modalGroup.group, hidden: hidden) {
+        nav.setNavigationBarHidden(hidden, animated: false)
+        nav.view.layoutIfNeeded()
+      }
     }
     scheduleModalBoundsSyncHook(self)
   }
@@ -300,8 +302,10 @@ extension SessionView {
         }
         let hidden =
           colGroup.last.flatMap { chrome($0.node) }.map { $0.bar == 2 } ?? (colGroup.count <= 1)
-        nav.setNavigationBarHidden(hidden, animated: false)
-        nav.view.layoutIfNeeded()
+        if col != 0 || !deferPendingNavigationBarHidden(self, outlet: outlet, hidden: hidden) {
+          nav.setNavigationBarHidden(hidden, animated: false)
+          nav.view.layoutIfNeeded()
+        }
       }
     }
     if changed {
@@ -338,3 +342,10 @@ extension SessionView {
 private func tabBarContentRectHook<T: UIView>(_: T) -> CGRect? { nil }
 @inline(__always)
 private func scheduleModalBoundsSyncHook<T: UIView>(_: T) {}
+@inline(__always)
+private func deferPendingNavigationBarHidden<T: UIView>(_: T, outlet: UInt32, hidden: Bool) -> Bool
+{ false }
+@inline(__always)
+private func deferPendingModalBarHidden<T: UIView>(_: T, group: UInt32, hidden: Bool) -> Bool {
+  false
+}
