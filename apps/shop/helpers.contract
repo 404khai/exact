@@ -98,8 +98,18 @@ fn homeView(h: HomeData, loaded: bool) -> Home:
     best=cards(h.products.nodes)
   )
 
+fn cardsPerRow() -> number:
+  2
+
+fn collectionRowCount(count: number) -> number:
+  ceil(count / cardsPerRow())
+
 fn rows(cs: Card[]) -> CardRow[]:
-  range(ceil(cs.length / 2)).map(i => CardRow(key=`row-${i}`, kind="cards", cards=cs.slice(i * 2, i * 2 + 2)))
+  range(collectionRowCount(cs.length)).map(i => CardRow(
+    key=`row-${i}`,
+    kind="cards",
+    cards=cs.slice(i * cardsPerRow(), (i + 1) * cardsPerRow())
+  ))
 
 fn collectionView(head: CollectionData?, key: string, hasNext: bool, items: APICard[]) -> CollectionPage:
   match (head ?? CollectionData(collection=none)).collection {

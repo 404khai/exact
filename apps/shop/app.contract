@@ -65,7 +65,7 @@ use {
   card,
   cards,
   homeView,
-  rows,
+  collectionRowCount,
   collectionView,
   collectionCursor,
   collectionHasNext,
@@ -173,7 +173,7 @@ component App:
   derive homeFailed = (homeRaw is Failed) && homeRaw.collections.nodes.length == 0
   derive collBusy = pendingMore(collectionPages)
   derive collSameRowCount = match collectionPages.at(-1) {
-    case some(page) => ceil((collectionItems.length - collectionCards(page).length) / 2) == coll.rows.length,
+    case some(page) => collectionRowCount(collectionItems.length - collectionCards(page).length) == coll.rows.length,
     case none => false,
   }
   derive collTailFailed = failedMore(collectionPages)
