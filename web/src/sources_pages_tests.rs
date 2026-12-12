@@ -63,7 +63,7 @@ fn seeded_page_hooks_need_one_live_transaction_site() {
     for anchor in [
         "if(!f.entries)return;",
         "const row=resources[index],enabled=f.gate(item)",
-        "\n        }\n        order.push(index);",
+        "\n        return index;",
     ] {
         for replacement in [String::new(), anchor.repeat(2)] {
             assert!(

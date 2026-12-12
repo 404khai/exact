@@ -10,7 +10,6 @@ use crate::projection::props::idref::IdText;
 use crate::resource::{guarded, quote, slots, transactional};
 use exact_plan::bytecode::instructions;
 use exact_plan::{Code, Opcode, Stdlib, TypeKind, TypesId, Value};
-use std::collections::BTreeMap;
 
 #[path = "expr_alternatives.rs"]
 mod alternatives;
@@ -182,6 +181,8 @@ pub(crate) struct Scope {
     pub(crate) ordered: bool,
     pub(crate) timer_clock: bool,
     pub(crate) root_background: bool,
+    pub(crate) swatch: bool,
+    pub(crate) numeric_style: Option<exact_kernel_style::StyleId>,
     pub(crate) flat: bool,
     pub(crate) instances: bool,
     pub(crate) qualified_keys: bool,
@@ -365,6 +366,7 @@ impl Scope {
 #[derive(Clone, Default)]
 struct Entry {
     js: String,
+    template: Option<Box<finite_eval::Template>>,
     condition_key: Option<String>,
     condition_taken: Option<bool>,
     scalar: bool,
@@ -460,50 +462,6 @@ impl AsRef<str> for Entry {
     fn as_ref(&self) -> &str {
         &self.js
     }
-}
-
-fn concat_dimension(left: &Entry, right: &Entry) -> Option<Entry> {
-    fn join<'a>(
-        left: &'a Entry,
-        right: &'a Entry,
-        path: &mut BTreeMap<&'a str, bool>,
-    ) -> Option<Entry> {
-        let selected = |mut entry: &'a Entry| {
-            while let Some((condition, yes, no)) = entry.choice.as_deref() {
-                entry = match path.get(condition.key()) {
-                    Some(true) => yes,
-                    Some(false) => no,
-                    None => break,
-                };
-            }
-            entry
-        };
-        let (left, right) = (selected(left), selected(right));
-        let choice = left.choice.as_deref().or(right.choice.as_deref());
-        if let Some((condition, ..)) = choice {
-            let mut branch = |taken| {
-                if condition.taken.is_some_and(|known| known != taken) {
-                    return Some(Entry::default());
-                }
-                path.insert(condition.key(), taken);
-                let joined = join(left, right, path);
-                path.remove(condition.key());
-                joined
-            };
-            let (yes, no) = (branch(true)?, branch(false)?);
-            let mut result = entry(
-                Condition::select(&condition.js, condition.taken, &yes.js, &no.js),
-                true,
-            );
-            result.choice = Some(Box::new((condition.clone(), yes, no)));
-            Some(result)
-        } else {
-            let left = left.value.as_ref()?.as_str()?;
-            let right = right.value.as_ref()?.as_str()?;
-            known(Value::str(&format!("{left}{right}")))
-        }
-    }
-    join(left, right, &mut BTreeMap::new())
 }
 
 type Checked<T> = Result<T, String>;
@@ -1190,7 +1148,7 @@ fn lower_checked(
                         }
                     }
                     let mut value = if dimension {
-                        concat_dimension(&args[0], &args[1])
+                        finite_eval::concat_dimension(&args[0], &args[1])
                             .unwrap_or_else(|| entry(primitive(i.op, &args, true), true))
                     } else if scope.dimension_strings && i.op == Opcode::Not {
                         match &args[0].negates {
@@ -1212,6 +1170,9 @@ fn lower_checked(
                         }
                         value
                     };
+                    if scope.numeric_style.is_some() && i.op == Opcode::Concat {
+                        value.template = finite_eval::Template::join(&args[0], &args[1]);
+                    }
                     if scope.credential_alternatives.is_some() && i.op == Opcode::Concat {
                         value =
                             alternatives::attach(value, alternatives::concat(&args[0], &args[1]));
@@ -1248,6 +1209,21 @@ fn lower_checked(
                     } else {
                         printed
                     })
+                }
+                Opcode::Call if id == Stdlib::Frame as u32 || id == Stdlib::Measure as u32 => {
+                    let target = pop(&mut stack)?;
+                    let measure = id == Stdlib::Measure as u32;
+                    Some(entry(
+                        format!(
+                            "elementGeometry({},typeof k==='undefined'?null:k,{measure})",
+                            target.js
+                        ),
+                        false,
+                    ))
+                }
+                Opcode::Call if scope.numeric_style.is_some() && id == Stdlib::ToString as u32 => {
+                    let arg = pop(&mut stack)?;
+                    Some(finite_eval::Template::slot(arg.js))
                 }
                 Opcode::Call if scope.timer_clock && id == Stdlib::PerformanceNow as u32 => {
                     Some(entry("$clockAt".into(), true))

@@ -4,11 +4,155 @@
 //! emit `dN(...)` calls without recursively unfolding the derive's entire DAG,
 //! while value-position derives unfold on demand to prove finite literal alternatives.
 
-use super::{capture_thunk, lower_checked, Checked, Condition, Entry, Scope};
+use super::{capture_thunk, entry, known, lower_checked, Checked, Condition, Entry, Scope};
 use crate::plan::Plan;
 use exact_plan::bytecode::instructions;
 use exact_plan::{ArmsId, Code, Opcode, TypeKind, Value};
 use std::collections::{BTreeMap, HashMap};
+
+pub(super) fn concat_dimension(left: &Entry, right: &Entry) -> Option<Entry> {
+    fn join<'a>(
+        left: &'a Entry,
+        right: &'a Entry,
+        path: &mut BTreeMap<&'a str, bool>,
+    ) -> Option<Entry> {
+        let selected = |mut entry: &'a Entry| {
+            while let Some((condition, yes, no)) = entry.choice.as_deref() {
+                entry = match path.get(condition.key()) {
+                    Some(true) => yes,
+                    Some(false) => no,
+                    None => break,
+                };
+            }
+            entry
+        };
+        let (left, right) = (selected(left), selected(right));
+        let choice = left.choice.as_deref().or(right.choice.as_deref());
+        if let Some((condition, ..)) = choice {
+            let mut branch = |taken| {
+                if condition.taken.is_some_and(|known| known != taken) {
+                    return Some(Entry::default());
+                }
+                path.insert(condition.key(), taken);
+                let joined = join(left, right, path);
+                path.remove(condition.key());
+                joined
+            };
+            let (yes, no) = (branch(true)?, branch(false)?);
+            let mut result = entry(
+                Condition::select(&condition.js, condition.taken, &yes.js, &no.js),
+                true,
+            );
+            result.choice = Some(Box::new((condition.clone(), yes, no)));
+            Some(result)
+        } else {
+            let left = left.value.as_ref()?.as_str()?;
+            let right = right.value.as_ref()?.as_str()?;
+            known(Value::str(&format!("{left}{right}")))
+        }
+    }
+    join(left, right, &mut BTreeMap::new())
+}
+
+/// Preserve the literal parts of interpolations. Only numeric holes may reach CSS.
+#[derive(Clone)]
+pub(super) struct Template {
+    shape: String,
+    slots: Vec<String>,
+}
+
+impl Template {
+    pub(super) fn slot(js: String) -> Entry {
+        Entry {
+            template: Some(Box::new(Self {
+                shape: "#".into(),
+                slots: vec![js.clone()],
+            })),
+            ..super::entry(format!("String({js})"), true)
+        }
+    }
+
+    pub(super) fn join(left: &Entry, right: &Entry) -> Option<Box<Self>> {
+        let part = |e: &Entry| {
+            if let Some(template) = &e.template {
+                return Some(template.clone());
+            }
+            let text = e.value.as_ref()?.as_str()?;
+            (!text.contains('#')).then(|| {
+                Box::new(Self {
+                    shape: text.into(),
+                    slots: vec![],
+                })
+            })
+        };
+        let mut result = part(left)?;
+        let next = part(right)?;
+        result.shape.push_str(&next.shape);
+        result.slots.extend(next.slots);
+        Some(result)
+    }
+}
+
+fn numeric_css(id: exact_kernel_style::StyleId, value: &Entry) -> Checked<String> {
+    use exact_kernel_style::StyleId::*;
+    let prop = if id == Translate {
+        "translate"
+    } else {
+        crate::projection::styles::css_name(id)
+    };
+    let checked = |js: &str, signed: bool| {
+        let domain = if signed { "" } else { "||v<0" };
+        format!("((v)=>{{if(!Number.isFinite(v){domain})throw Error('Invalid {prop}');return v}})({js})")
+    };
+    let mut css = format!("'{prop}:'");
+    if matches!(id, Translate | GridTemplateColumns | GridTemplateRows) {
+        let error = || format!("{prop} needs numeric slots in a fixed template");
+        let template = value.template.as_ref().ok_or_else(error)?;
+        let signed = id == Translate;
+        let valid = |number: &str| {
+            number == "#"
+                || number
+                    .parse::<f64>()
+                    .is_ok_and(|v| v.is_finite() && (signed || v >= 0.0))
+        };
+        let px = |part: &str| part.strip_suffix("px").is_some_and(valid);
+        let shape = template.shape.as_str();
+        let parts = shape.split_ascii_whitespace().collect::<Vec<_>>();
+        let accepted = match id {
+            Translate => (1..=2).contains(&parts.len()) && parts.iter().all(|s| px(s)),
+            _ => {
+                (1..=16).contains(&parts.len())
+                    && parts
+                        .iter()
+                        .all(|s| px(s) || s.strip_suffix("fr").is_some_and(valid))
+            }
+        };
+        if !accepted {
+            return Err(error());
+        }
+        let mut parts = shape.split('#');
+        css.push_str(&format!(
+            "+{}",
+            crate::resource::quote(parts.next().unwrap())
+        ));
+        for (slot, suffix) in template.slots.iter().zip(parts) {
+            css.push_str(&format!(
+                "+{}+{}",
+                checked(slot, signed),
+                crate::resource::quote(suffix)
+            ));
+        }
+        Ok(format!("({css}+';')"))
+    } else {
+        let signed = matches!(id, Left | Right | Top | Bottom | Scale);
+        let unit = if matches!(id, FlexGrow | FlexShrink | Scale) {
+            ""
+        } else {
+            "px"
+        };
+        Ok(format!("({css}+{}+'{unit};')", checked(&value.js, signed)))
+    }
+}
 
 /// Precomputed per-plan derive facts used by `expr::finite()` lazy unfolding.
 #[derive(Default)]
@@ -194,6 +338,17 @@ pub(super) fn finite_lower(
                 u
             };
             visit(&unfolded, dimension, path, cx, map)
+        } else if let Some(id) = cx.scope.numeric_style {
+            *cx.traps = true;
+            numeric_css(id, value)
+        } else if cx.scope.swatch {
+            *cx.traps = true;
+            let name =
+                crate::projection::styles::css_name(exact_kernel_style::StyleId::BackgroundColor);
+            Ok(format!(
+                "((v)=>{{if(typeof v!=='string'||!/^#[0-9a-fA-F]{{6}}$/.test(v))throw Error('Expected #RRGGBB');return '{name}:'+v+';'}})({})",
+                value.js
+            ))
         } else {
             Err("value needs finite constant alternatives; replace the unbounded result with literal arms".into())
         }
