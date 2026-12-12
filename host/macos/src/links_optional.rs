@@ -629,15 +629,18 @@ fn emit_chrome_material_and_scope_links(selected: &SelectedPlan, swift: &mut Str
     th.primaryScrolls[row.node] = row.scroll != 0 ? row.scroll : nil
   }
   for (route, id) in previous where th.primaryScrolls[route] != id {
-    (host.views[id] as? SceneScrollView)?.setNavigationInsets(primary: false, padding: NSEdgeInsets())
+    (host.views[id] as? SceneScrollView)?.setNavigationInsets(primary: false, creditLimit: NSEdgeInsets())
   }
   for id in th.primaryScrolls.values {
     guard let scroll = host.views[id] as? SceneScrollView else { continue }
-    var credit = ExactSafeAreaInsets()
-    guard exact_session_scroll_padding(session, snapshot.header.revision, id, &credit) else { continue }
-    scroll.setNavigationInsets(primary: true, padding: NSEdgeInsets(
-      top: CGFloat(credit.top), left: CGFloat(credit.left),
-      bottom: CGFloat(credit.bottom), right: CGFloat(credit.right)))
+    var measured = ExactScrollClearance()
+    guard exact_session_scroll_clearance(session, snapshot.header.revision, id, &measured) else { continue }
+    func edges(_ value: ExactSafeAreaInsets) -> NSEdgeInsets {
+      NSEdgeInsets(top: CGFloat(value.top), left: CGFloat(value.left),
+        bottom: CGFloat(value.bottom), right: CGFloat(value.right))
+    }
+    scroll.setNavigationInsets(primary: true, creditLimit: edges(measured.credit),
+      padding: edges(measured.padding))
   }
 }
 "#,
