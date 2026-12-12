@@ -135,7 +135,7 @@ mod domain {
     use crate::vocab::no_std_prelude::*;
     use alloc::collections::BTreeSet;
     use exact_plan::{BindingsRow, Opcode, Plan, SlotsId, Value};
-    fn literal(p: &Plan, op: Opcode, arg: u64) -> Option<Value> {
+    pub(super) fn literal(p: &Plan, op: Opcode, arg: u64) -> Option<Value> {
         match op {
             Opcode::Number => Some(Value::Number(f64::from_bits(arg))),
             Opcode::None => Some(Value::Option(None)),
@@ -500,7 +500,7 @@ mod domain {
 pub use domain::{display_toggles, optional_displays};
 
 /// The offset proof accepts one root slot, either the value itself or the
-/// Boolean guard of two literals. `guarded_values` checks both branch targets.
+/// guard of two literals. `guarded_values` checks the Boolean type and both jumps.
 pub(crate) fn offset_input(p: &exact_plan::Plan, expr: exact_plan::Code) -> bool {
     use exact_plan::{SlotsId, TypeKind};
     use Opcode::{Jump, JumpIfFalse, LoadDerive, LoadSlot, Number, Str};
@@ -510,7 +510,7 @@ pub(crate) fn offset_input(p: &exact_plan::Plan, expr: exact_plan::Code) -> bool
             if row.unsettled || row.owner.is_some() {
                 return false;
             }
-            (row.body, Some(p.type_(row.ty).kind))
+            (row.body, Some(row.ty))
         }
         None => (expr, None),
     };
@@ -532,14 +532,20 @@ pub(crate) fn offset_input(p: &exact_plan::Plan, expr: exact_plan::Code) -> bool
             && p.surface != "terminal"
             && p.locale != Some(id)
             && p.format != Some(id)
+            && p.route_hold_slot() != Some(id)
             && matches!(p.type_(slot.ty).kind, TypeKind::String | TypeKind::Number);
     }
-    let kind = match rest {
-        [(_, JumpIfFalse, _), (_, Number, _), (_, Jump, _), (_, Number, _)] => TypeKind::Number,
-        [(_, JumpIfFalse, _), (_, Str, _), (_, Jump, _), (_, Str, _)] => TypeKind::String,
-        _ => return false,
+    let [(_, JumpIfFalse, _), (_, op @ (Number | Str), left), (_, Jump, _), (_, other, right)] =
+        rest
+    else {
+        return false;
     };
-    ty.is_none_or(|declared| declared == kind)
+    op == other
+        && ty.is_none_or(|ty| {
+            [*left, *right]
+                .into_iter()
+                .all(|arg| domain::literal(p, *op, arg).is_some_and(|value| value.conforms(p, ty)))
+        })
 }
 
 /// Both literal arms of a slot test in the binding or its settled derive,

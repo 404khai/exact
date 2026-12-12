@@ -83,7 +83,11 @@ fn requires_a_definite_immediate_parent_height() {
 
 #[test]
 fn top_layer_children_cannot_use_the_root_height() {
-    for child in [r#"view popover="auto""#, r#"dialog id="confirm""#] {
+    for child in [
+        r#"view popover="auto""#,
+        r#"view popover=(tall ? some("auto") : none)"#,
+        r#"dialog id="confirm""#,
+    ] {
         let source = SOURCE.replace("view position", &format!("{child} position"));
         let a = admit(&compile(&source)).unwrap();
         assert_eq!(
@@ -343,4 +347,81 @@ fn unbound_locals_cannot_guard_the_height_or_inset() {
         ]);
         check_wire_refusal(&plan);
     }
+}
+
+#[test]
+fn both_arms_must_fit_the_derive_type() {
+    use exact_plan::builder::PlanBuilder;
+    for (left, right, original) in [
+        ("80px", "40px", "(tall ? 80 : 40)"),
+        ("50%", "25%", r#"(tall ? "50%" : "25%")"#),
+    ] {
+        let source = SOURCE.replace(original, "size").replace(
+            "  view:",
+            &format!("  derive size = tall ? \"{left}\" : \"{right}\"\n  view:"),
+        );
+        let mut builder = PlanBuilder::from_plan(compile(&source));
+        let both = builder.string_enum(&[left.into(), right.into()]);
+        let only = [
+            builder.string_enum(&[left.into()]),
+            builder.string_enum(&[right.into()]),
+        ];
+        let mut plan = builder.finish().unwrap();
+        plan.derives[0].ty = both;
+        let a = admit(&Plan::decode(&plan.encode()).unwrap()).unwrap();
+        assert!(
+            a.missing.is_empty() && exact_core_plan::needs_offset_bases(&a.used),
+            "{:?}",
+            a.missing
+        );
+        for ty in only {
+            plan.derives[0].ty = ty;
+            check_wire_refusal(&plan);
+        }
+    }
+}
+
+#[test]
+fn a_route_guard_cannot_write_the_height() {
+    use exact_plan::{builder::PlanBuilder, RoutesId, SlotsId};
+    let source = r#"routes nav:
+  tab home "/"
+  tab cart "/cart"
+  notfound
+
+component App:
+  state tall = false
+  state h = 40
+  action grow:
+    h = 80
+  view:
+    view height=h:
+      view position="relative" top=(tall ? "50%" : "25%") height=8
+"#;
+    let plan = compile(source);
+    let height = style(&plan, NodesId(0), StyleId::Height);
+    let h = SlotsId(
+        exact_core_plan::direct(
+            plan.code(plan.binding(height).expr),
+            exact_plan::Opcode::LoadSlot,
+        )
+        .unwrap(),
+    );
+    let predicate = plan
+        .slots
+        .iter()
+        .find(|s| plan.type_(s.ty).kind == exact_plan::TypeKind::Bool)
+        .unwrap()
+        .init;
+    let mut builder = PlanBuilder::from_plan(plan);
+    builder.route_guard(RoutesId(0), predicate, RoutesId(1), "");
+    let mut plan = builder.finish().unwrap();
+    let a = admit(&plan).unwrap();
+    assert!(
+        a.missing.is_empty() && exact_core_plan::needs_offset_bases(&a.used),
+        "{:?}",
+        a.missing
+    );
+    plan.route_guards[0].hold_slot = Some(h);
+    check_wire_refusal(&plan);
 }
