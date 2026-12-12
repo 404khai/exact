@@ -1050,8 +1050,14 @@ fn nested(
 
         let baked_row = crate::markup::row::subject(census, id as u32);
         let reader = baked_row.is_some();
+        let page = lazy_window
+            .filter(|window| !reader && window.item_only_key)
+            .and_then(|_| crate::derive::page_view(plan, region.subject));
         let subject = if let Some(subject) = baked_row {
             subject
+        } else if let Some(ref view) = page {
+            census.list_windows.page_items_indexed = Some(crate::expr::indexed(plan));
+            view.clone()
         } else {
             match plan.baked_arms().get(&exact_plan::RegionsId(id as u32)) {
                 Some(&branch) => {
@@ -1080,7 +1086,7 @@ fn nested(
             }
         };
         let (subject, row) = match &index {
-            Some(x) if region.kind == RegionKind::Each => {
+            Some(x) if region.kind == RegionKind::Each && page.is_none() => {
                 (format!("{subject}.map((v,i)=>[v,i])"), format!("[{v},{x}]"))
             }
             _ => (subject, v.clone()),

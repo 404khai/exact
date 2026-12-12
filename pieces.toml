@@ -147,6 +147,7 @@ grow = [
   [31, "Classify page demand and tail reads and refuse pagination until lowering is linked (LLP 1262)."],
   [2, "Read the tab row at its declared depth when mounting a split route under a conditional in apps/shop (LLP 1262)."],
   [627, "Schedule paginated sources, check reply budgets and isolate resource generations across routes and account changes (LLP 1262)."],
+  [212, "Index only appended items in stateless, keyed Web windows over page chains and flat projections (LLP 1262)."],
 ]
 
 [[piece]]
