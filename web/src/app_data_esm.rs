@@ -759,6 +759,14 @@ pub(crate) fn runtime(plan: &Plan) -> String {
         return String::new();
     }
     let url = quote(&format!("/{}", plan.facts.app_module.asset_path));
+    let (selection, indices) = if plan.resource_pages.is_empty() {
+        ("", "let i=0;i<resources.length;i++")
+    } else {
+        (
+            ",only",
+            "const i of only===undefined?resources.keys():[only]",
+        )
+    };
     let (ready, before_import, before_call) = if plan.resource_pages.is_empty() {
         ("", "", "")
     } else {
@@ -771,10 +779,10 @@ pub(crate) fn runtime(plan: &Plan) -> String {
     format!(
         "let $appMod=null,$appModP=null,$appSeq=0,$appPending=[];\
          function $appLoad(){{return $appMod?Promise.resolve($appMod):($appModP??=import({url}).then(m=>($appMod=m)).catch(e=>{{$appModP=null;throw e;}}));}}\
-         function appEsmSync(clear=true){{\
+         function appEsmSync(clear=true{selection}){{\
            if(clear)$appPending=[];\
            let esmChanged=false;\
-           for(let i=0;i<resources.length;i++){{\
+           for({indices}){{\
              const row=resources[i];\
              if(!row.appEsm)continue;\
              const enabled=row.gate();\
@@ -824,11 +832,22 @@ pub(crate) fn wire(plan: &Plan, mut runtime: String, delivery: bool) -> Result<S
                 "function gates(){",
                 "function gates(){$appPending=[];",
             )?;
-            runtime = runtime.replacen(
-                "forced.clear();",
-                "if(appEsmSync(false))changed=true;forced.clear();",
-                1,
-            );
+            if plan.resource_pages.is_empty() {
+                runtime = runtime.replacen(
+                    "forced.clear();",
+                    "if(appEsmSync(false))changed=true;forced.clear();",
+                    1,
+                );
+            } else {
+                runtime = replace(
+                    &runtime,
+                    "resources.forEach((f,family)=>{",
+                    concat!(
+                        "resources.forEach((f,family)=>{",
+                        "if(f.appEsm){if(appEsmSync(false,family))changed=true;forced.delete(family);return;}"
+                    ),
+                )?;
+            }
             if runtime.contains("r.entries||r.platform") {
                 runtime = replace(
                     &runtime,
@@ -853,15 +872,14 @@ pub(crate) fn wire(plan: &Plan, mut runtime: String, delivery: bool) -> Result<S
                 )?;
             }
             if crate::routes::repeat_page_gates(plan) {
-                // A module can settle synchronously. Feed the result back
-                // into the same sweep, consuming each refresh only once.
+                // Each module settles in dependency order alongside HTTP rows.
                 runtime = replace(
                     &runtime,
                     "do{changed=false;for(const [index,r]of resources.entries()){",
                     concat!(
-                        "do{changed=appEsmSync(passes===0);",
+                        "$appPending=[];do{changed=false;",
                         "for(const [index,r]of resources.entries()){",
-                        "if(r.appEsm){forced.delete(index);continue;}"
+                        "if(r.appEsm){if(appEsmSync(false,index))changed=true;forced.delete(index);continue;}"
                     ),
                 )?;
             } else if runtime.contains("forced.clear();}") {
@@ -883,17 +901,24 @@ pub(crate) fn wire(plan: &Plan, mut runtime: String, delivery: bool) -> Result<S
 /// Wire `appEsmSync()` into routed `routeGates()` in `head` when present.
 pub(crate) fn wire_route_gates(mut head: String, repeat: bool) -> String {
     if head.contains("function routeGates(") {
+        if repeat {
+            return head
+                .replacen("function routeGates(){", "function routeGates(){$appPending=[];", 1)
+                .replacen(
+                    "for(const [index,row]of resources.entries()){",
+                    concat!(
+                        "for(const [index,row]of resources.entries()){",
+                        "if(row.appEsm){if(appEsmSync(false,index))changed=true;forced.delete(index);continue;}"
+                    ),
+                    1,
+                );
+        }
         head = head.replacen(
             "for(const [index,row]of resources.entries()){",
             "for(const [index,row]of resources.entries()){if(row.appEsm)continue;",
             1,
         );
-        let sync = if repeat {
-            "if(appEsmSync(passes===0))changed=true;forced.clear();"
-        } else {
-            "appEsmSync();forced.clear();"
-        };
-        head = head.replacen("forced.clear();", sync, 1);
+        head = head.replacen("forced.clear();", "appEsmSync();forced.clear();", 1);
     }
     head
 }

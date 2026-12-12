@@ -160,6 +160,7 @@ grow = [
   [10, "Reject non-finite request arguments before HTTP formatting or module conversion in page plans (LLP 1262)."],
   [6, "Keep scalar and page requests in declaration order before per-item requests (LLP 1262)."],
   [40, "Evaluate resource gates in dependency order and keep early route requests ahead of page zero in declaration order (LLP 1262)."],
+  [37, "Settle module gates in dependency order with HTTP and page resources before launching work (LLP 1262)."],
 ]
 
 [[piece]]

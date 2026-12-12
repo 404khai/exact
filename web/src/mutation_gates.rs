@@ -238,10 +238,12 @@ if(error!=='resource gate cycle')throw Error('unbounded gates');
         )
         .unwrap();
         let runtime = crate::app_data::esm::wire(&plan, runtime, true).unwrap();
+        let mut routed = crate::app_data::esm::wire_route_gates(dependent.clone(), true);
+        let runtime = crate::resource::sources::order_gates(&plan, &mut routed, runtime).unwrap();
         let begin = runtime.find("function gates(){").unwrap();
         let end = runtime[begin..].find("function commitView(").unwrap();
         let plain_gates = format!("{app}{}", &runtime[begin..begin + end]);
-        let app_gates = app + &crate::app_data::esm::wire_route_gates(dependent.clone(), true);
+        let app_gates = app + &routed;
         let app_check = r#"
 const forced=new Set();
 const moduleRow={appEsm:'read',gate:()=>true,pending:false,args:()=>[],decode:v=>v};
@@ -252,6 +254,15 @@ if(!feed.active||$appPending.length!==1||moduleRow.seq!==1)throw Error('lost mod
 $appMod={read:()=>1};
 forced.add(1);routeGates();
 if(feed.active||$appPending.length||moduleRow.seq!==2)throw Error('module request replayed');
+let pinned=true;
+feed.gate=()=>pinned||moduleRow.pending;
+feed.query=()=>[feed.gate()];
+routeGates();
+const head=feed.active;
+pinned=false;
+$appMod=null;
+forced.add(1);routeGates();
+if(!head||feed.active!==head||!moduleRow.pending)throw Error('transient module gate');
 "#;
         let plain_check = app_check.replace("routeGates()", "gates()");
         let mut script = String::new();
