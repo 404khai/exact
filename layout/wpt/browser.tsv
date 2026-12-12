@@ -102,6 +102,7 @@ css/css-flexbox/align-content-vert-001b.html	pass	72	1
 css/css-flexbox/align-content-wrap-005.html	pass	8	1
 css/css-flexbox/alignment/flex-content-alignment-with-abspos-001.html	pass	1	1
 css/css-flexbox/box-sizing-min-max-sizes-001.html	pass	2	1
+css/css-flexbox/column-flex-child-with-overflow-scroll.html	pass	2	1
 css/css-flexbox/column-reverse-gap.html	pass	1	1
 css/css-flexbox/columns-height-set-via-top-bottom.html	pass	2	1
 css/css-flexbox/flex-aspect-ratio-img-column-011.html	pass	10	1
@@ -361,3 +362,8 @@ css/css-sizing/stretch/indefinite-1.html	pass	2	1
 css/css-sizing/stretch/indefinite-5.html	pass	2	1
 css/css-sizing/stretch/indefinite-6.html	pass	2	1
 css/css-sizing/stretch/replaced-stretch-height-001.html	pass	1	1
+css/css-values/viewport-units-gutter-001.html	pass	1	1
+css/css-values/viewport-units-gutter-002.html	pass	1	1
+css/css-values/viewport-units-gutter-006.html	pass	1	1
+css/css-values/viewport-units-gutter-007.html	pass	1	1
+css/css-values/viewport-units-gutter-008.html	pass	1	1
