@@ -296,7 +296,10 @@ fn eager_height(p: &Plan, id: NodesId, b: &BindingsRow) -> bool {
         || b.id == StyleId::Height as u16
             && p.node(id).node_type == NodeType::View as u8
             && unthemed_values(p, b, |v| {
-                let percent = v.as_str().and_then(|s| s.strip_suffix('%'));
+                let percent = v
+                    .as_str()
+                    .and_then(|s| s.strip_suffix('%'))
+                    .filter(|s| crate::computed::parse_css_number_open(s).is_some());
                 on_grid(v) || matches!(percent.and_then(basis_points), Some(0 | 10_000))
             })
             && flow_block(p, id)

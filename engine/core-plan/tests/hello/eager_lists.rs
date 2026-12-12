@@ -194,12 +194,17 @@ fn eager_percentage_height_needs_a_basis_outside_host_placement() {
 
 #[test]
 fn eager_percentage_height_needs_valid_css_in_every_assignment() {
-    for (initial, parent, child) in [("64px", "basis", r#""0%""#), ("100%", "64", "basis")] {
+    for (initial, parent, child, invalid) in [
+        ("64px", "basis", r#""0%""#, "1.px"),
+        ("100%", "64", "basis", "1.px"),
+        ("100%", "64", "basis", "100.%"),
+        ("100%", "64", "basis", "100.000000000000001%"),
+    ] {
         let source = format!(
             r#"component App:
   state basis = "{initial}"
   action change:
-    basis = "1.px"
+    basis = "{invalid}"
   view:
     view:
       button "Change" press=change
@@ -208,7 +213,7 @@ fn eager_percentage_height_needs_valid_css_in_every_assignment() {
           view height={child}
 "#
         );
-        let control = source.replace("1.px", "1px");
+        let control = source.replace(invalid, "1px");
         let accepted = admit(&compile(&control)).unwrap().missing;
         assert!(accepted.is_empty(), "{control}: {accepted:?}");
         let gaps = admit(&compile(&source)).unwrap().missing;
