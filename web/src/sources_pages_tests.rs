@@ -112,11 +112,12 @@ component App:
     plan.facts.app_module.exports.insert("batch".into());
     let source = row(&plan, &plan.resource_pages[0]).unwrap();
     let script = format!(
-        "{}{}{}{}const resources=[{source}];{check}",
+        "{}{}{}{}{}const resources=[{source}];{check}",
         crate::derive::equality(),
         super::super::helpers(&plan),
         crate::list_maximum::runtime(&plan, false, crate::list_maximum::Carrier::Transaction),
-        page_helpers(true)
+        page_helpers(true),
+        crate::app_data::esm::runtime(&plan)
     );
     let output = std::process::Command::new("bun")
         .args(["-e", &script])
@@ -148,12 +149,61 @@ if(accepted.length)throw Error('accepted sparse '+accepted);
 }
 
 #[test]
+fn app_pages_decode_only_the_checked_indices() {
+    check_app_page(
+        r#"
+const items=['item'],ids=[2,1];
+items[Symbol.iterator]=function*(){yield* ['a','b','c'];};
+ids[Symbol.iterator]=function*(){yield* [3,4,5];};
+const page=resources[0].decode({items,token:{ids}});
+if(!equal(page,[[[2,1]],['item']]))throw Error('decoded module iterator '+JSON.stringify(page));
+const growing=['first'];
+Object.defineProperty(growing,0,{get(){growing.push('second','third');return 'first';}});
+if(!equal(resources[0].decode({items:growing,token:null})[1],['first']))throw Error('length changed');
+"#,
+    );
+}
+
+#[test]
+fn app_pages_retry_after_unprintable_module_failures() {
+    check_app_page(
+        r#"
+const forced=new Set(),hidden=false,r=resources[0];
+const turn=apply=>{apply();return 'Accepted';};
+let batch=()=>({token:{ids:[1]},items:['first']});
+$appLoad=async()=>({batch});
+async function ask(){
+  if(!pageGate(r,0))throw Error('expected request');
+  await releasePageApp(r.active);
+}
+await ask();
+pageDemand(0,'more');
+const bad={get message(){throw Object.create(null);}};
+for(const [code,reply] of [
+  ['error',()=>{throw Object.create(null);}],
+  ['error',()=>Promise.reject(bad)],
+  ['shape',()=>({get items(){throw bad;},token:null})]
+]){
+  batch=reply;
+  await ask();
+  if(r.active||r.pendingMore||!r.failedMore||r.failureMore?.[0]!==code||r.count!==1||!equal(r.cursor,[[1]]))
+    throw Error('unsettled '+code);
+  pageDemand(0,'retry');
+}
+batch=()=>({items:['second'],token:null});
+await ask();
+if(r.count!==2||r.failedMore||r.active||r.pendingMore)throw Error('lost retry');
+"#,
+    );
+}
+
+#[test]
 fn app_pages_dispatch_record_arguments_and_validate_one_reply_at_a_time() {
     check_app_page(
         r#"
 const forced=new Set(),hidden=false,seen=[];
 const turn=apply=>{apply();return 'Accepted';};
-const $appLoad=async()=>({batch:({after})=>{
+$appLoad=async()=>({batch:({after})=>{
   seen.push(after?.ids.slice()??null);
   if(after)after.ids.sort();
   if(seen.length===3)return {token:null,items:['a','b','c']};
@@ -496,11 +546,32 @@ appEsmSync();
 appEsmRelease();
 await Promise.resolve();
 if(calls!==1)throw Error('lost call');
+await new Promise(setImmediate);
+forced.add(1);
+for(const deferred of [true,false]){
+  meta.afterPages=deferred;
+  const bad={get message(){throw Object.create(null);}};
+  mod.read=()=>{throw bad;};
+  appEsmSync();appEsmRelease();
+  await new Promise(setImmediate);
+  if(meta.pending||!meta.failed||meta.failure?.[0]!=='error')throw Error('scalar failure');
+  mod.read=()=>2;
+  const decode=meta.decode;
+  meta.decode=()=>{throw bad;};
+  appEsmSync();appEsmRelease();
+  await new Promise(setImmediate);
+  if(meta.pending||!meta.failed||meta.failure?.[0]!=='shape')throw Error('scalar decode');
+  meta.decode=decode;
+  appEsmSync();appEsmRelease();
+  await new Promise(setImmediate);
+  if(meta.pending||meta.failed||meta.value!==2)throw Error('scalar retry');
+}
 "#;
     let script = format!(
-        "{}{}{}{gates}const meta={row};function turn(){{}}{check}",
+        "{}{}{}{}{gates}const meta={row};function turn(apply){{apply();return 'Accepted';}}{check}",
         crate::derive::equality(),
         page_helpers(false),
+        super::super::helpers(&plan),
         esm::runtime(&plan)
     );
     let output = std::process::Command::new("bun")

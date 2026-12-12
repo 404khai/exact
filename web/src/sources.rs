@@ -127,14 +127,15 @@ fn decode_reply(
                 format!("({value}==null?null:{})", child(elem, value, path)?)
             }
             Form::List => {
-                let array = if strict { "$array" } else { "array" };
-                let list = crate::list_maximum::limit(plan, ty, &format!("{array}({value})"), path);
                 let items = path.map(|path| format!("{path}[]"));
                 let item = child(row.elem.ok_or("list element")?, "v", items.as_deref())?;
                 if app_page {
-                    // An ESM page can return a sparse array. map skips its missing elements.
-                    format!("Array.from({list},v=>{item})")
+                    let checked = crate::list_maximum::limit(plan, ty, "a", path);
+                    format!("pageList($array({value}),a=>{checked},v=>{item})")
                 } else {
+                    let array = if strict { "$array" } else { "array" };
+                    let list =
+                        crate::list_maximum::limit(plan, ty, &format!("{array}({value})"), path);
                     format!("{list}.map(v=>{item})")
                 }
             }

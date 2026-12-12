@@ -789,7 +789,7 @@ pub(crate) fn runtime(plan: &Plan) -> String {
             concat!(
                 "if(verdict==='CommitRefused'&&!hidden&&resources[i]?.seq===seq){",
                 "const row=resources[i];row.pending=false;row.failed=true;",
-                "row.failure=['error',turn.error.message,''];turn(()=>{});}"
+                "row.failure=['error',$appMessage(turn.error),''];turn(()=>{});}"
             ),
         )
     };
@@ -810,8 +810,28 @@ pub(crate) fn runtime(plan: &Plan) -> String {
             "if(hidden||resources[i]?.seq!==seq)return;",
         )
     };
+    let (message, sync_shape, sync_error, async_shape, async_error) = if plan
+        .resource_pages
+        .is_empty()
+    {
+        (
+            "",
+            "de.message",
+            "String(e?.message??e)",
+            "e.message",
+            "String(val?.message??val)",
+        )
+    } else {
+        (
+            "function $appMessage(e){try{return String(e?.message??e)}catch{return 'module failure'}}",
+            "$appMessage(de)",
+            "$appMessage(e)",
+            "$appMessage(e)",
+            "$appMessage(val)",
+        )
+    };
     format!(
-        "let $appMod=null,$appModP=null,$appSeq=0,$appPending=[];\
+        "{message}let $appMod=null,$appModP=null,$appSeq=0,$appPending=[];\
          function $appLoad(){{return $appMod?Promise.resolve($appMod):($appModP??=import({url}).then(m=>($appMod=m)).catch(e=>{{$appModP=null;throw e;}}));}}\
          function appEsmSync(clear=true{selection}){{\
            if(clear)$appPending=[];\
@@ -831,8 +851,8 @@ pub(crate) fn runtime(plan: &Plan) -> String {
                  if(typeof fn!=='function')throw Error('missing export '+fnName);\
                  const out=fn(...args);\
                  if(out&&typeof out.then==='function'){{row.pending=true;row.failed=false;row.failure=null;$appPending.push([i,seq,fnName,null,out]);}}\
-                 else{{try{{row.value=row.decode(out);row.pending=false;row.failed=false;row.failure=null;}}catch(de){{row.pending=false;row.failed=true;row.failure=['shape',fnName+': '+de.message,''];}}}}\
-               }}catch(e){{row.pending=false;row.failed=true;row.failure=['error',fnName+': '+String(e?.message??e),''];}}\
+                 else{{try{{row.value=row.decode(out);row.pending=false;row.failed=false;row.failure=null;}}catch(de){{row.pending=false;row.failed=true;row.failure=['shape',fnName+': '+{sync_shape},''];}}}}\
+               }}catch(e){{row.pending=false;row.failed=true;row.failure=['error',fnName+': '+{sync_error},''];}}\
              }}else{{\
                row.pending=true;row.failed=false;row.failure=null;\
                $appPending.push([i,seq,fnName,args,null]);\
@@ -844,7 +864,7 @@ pub(crate) fn runtime(plan: &Plan) -> String {
            const jobs=$appPending;$appPending=[];\
            {release}\
              {before_import}\
-             const settle=(ok,val)=>{{const cur=resources[i];if(hidden||!cur||cur.seq!==seq)return;{capture}turn(()=>{{const r0=resources[i];if(!r0||r0.seq!==seq)return;r0.pending=false;if(ok){{try{{r0.value=r0.decode(val);r0.failed=false;r0.failure=null;}}catch(e){{r0.failed=true;r0.failure=['shape',fnName+': '+e.message,''];}}}}else{{r0.failed=true;r0.failure=['error',fnName+': '+String(val?.message??val),''];}}}});{recover}}};\
+             const settle=(ok,val)=>{{const cur=resources[i];if(hidden||!cur||cur.seq!==seq)return;{capture}turn(()=>{{const r0=resources[i];if(!r0||r0.seq!==seq)return;r0.pending=false;if(ok){{try{{r0.value=r0.decode(val);r0.failed=false;r0.failure=null;}}catch(e){{r0.failed=true;r0.failure=['shape',fnName+': '+{async_shape},''];}}}}else{{r0.failed=true;r0.failure=['error',fnName+': '+{async_error},''];}}}});{recover}}};\
              (prom||$appLoad().then(m=>{{{before_call}const fn=m[fnName];if(typeof fn!=='function')throw Error('missing export '+fnName);return fn(...args);}})).then(v=>settle(true,v),e=>settle(false,e));\
            }}\
          }}"

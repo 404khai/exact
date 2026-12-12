@@ -153,6 +153,14 @@ function pageAnswer(row,entry,answer){
   }
 }
 /*page-app{*/
+// Module arrays can override iteration or grow as an index is read.
+function pageList(input,check,decode){
+  const items=[];
+  items.length=input.length;
+  check(items);
+  for(let i=0;i<items.length;i++)items[i]=decode(input[i]);
+  return items;
+}
 function releasePageApp(entry){
   entry.started=true;
   const current=()=>!hidden&&resources[entry.resource].active===entry;
@@ -162,7 +170,7 @@ function releasePageApp(entry){
     const apply=()=>pageAnswer(resources[entry.resource],entry,answer);
     if(turn(apply)==='CommitRefused'&&current()){
       // The answer is spent even if the view also refuses the failure.
-      pageAnswer(resources[entry.resource],entry,{failure:['error',turn.error.message,'']});
+      pageAnswer(resources[entry.resource],entry,{failure:['error',$appMessage(turn.error),'']});
       turn(()=>{});
     }
   };
@@ -170,8 +178,8 @@ function releasePageApp(entry){
     if(!current())return;
     let decoded;
     try{decoded=resources[entry.resource].decode(value);}
-    catch(error){return settle({failure:['shape',source+': '+error.message,'']});}
+    catch(error){return settle({failure:['shape',source+': '+$appMessage(error),'']});}
     settle({value:decoded});
-  },error=>settle({failure:['error',source+': '+String(error?.message??error),'']}));
+  },error=>settle({failure:['error',source+': '+$appMessage(error),'']}));
 }
 /*}else{*//*}page-app*/
