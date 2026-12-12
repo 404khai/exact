@@ -182,6 +182,7 @@ pub(crate) struct Scope {
     pub(crate) timer_clock: bool,
     pub(crate) root_background: bool,
     pub(crate) swatch: bool,
+    pub(crate) svg_length: Option<exact_kernel_style::StyleId>,
     pub(crate) numeric_style: Option<exact_kernel_style::StyleId>,
     pub(crate) flat: bool,
     pub(crate) instances: bool,
@@ -1436,6 +1437,9 @@ fn lower_checked(
         } else if matches!(i.op, Opcode::Str | Opcode::Number | Opcode::Bool) {
             return Err(unlowered());
         }
+    }
+    if !choices.is_empty() || !joins.is_empty() {
+        return Err("unclosed resource branch".into());
     }
     match (statements.is_empty(), stack.len()) {
         (true, 0)
