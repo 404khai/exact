@@ -34,13 +34,15 @@ pub(crate) fn emit_optional_host_links(selected: &SelectedPlan, swift: &mut Stri
         );
     }
     emit_host_init_and_window_links(selected, swift);
-    if selected.choice_states {
+    if selected.choice_states || (selected.context_menus && selected.native_hints) {
         swift.push_str(&format!(
             "let macChoiceMask: UInt32 = {}\n",
             exact_scene::state::CHECKED
                 | exact_scene::state::PRESSED
                 | exact_scene::state::SELECTED
         ));
+    }
+    if selected.choice_states {
         swift.push_str(include_str!("../swift/Choices.swift"));
     } else {
         swift.push_str(r#"@inline(__always) func syncMacChoice(_ view: SceneControlView, _ snapshot: Snapshot) {}
@@ -267,7 +269,7 @@ func scriptAppScroll(_ host: SessionView, _ id: UInt32, _ offset: Double) -> Boo
   let axis = scroll.mainAxis()
   let clamped = max(0, min(axis.maximum, offset))
   let pt = axis.across ? NSPoint(x: clamped, y: 0) : NSPoint(x: 0, y: clamped)
-  scroll.contentView.scroll(to: pt)
+  scroll.contentView.scrollToPosition(pt)
   scroll.reflectScrolledClipView(scroll.contentView)
   host.enqueueMacScroll(scroll, allowQuiet: true, interactive: true)
   host.flushMacScrollReports()
@@ -405,14 +407,6 @@ private func decodeLenPrefixed3(_ raw: String) -> (String, String, String) {
   }
   return (nextPart(), nextPart(), nextPart())
 }
-private func macMenuTitleForPlacement(_ raw: String) -> String? {
-  guard let id = raw.split(whereSeparator: \.isWhitespace).first(where: { $0 != "dock" }) else { return nil }
-  switch id {
-  case "none", "status": return nil
-  case "app", "about": return ""
-  default: return id.capitalized
-  }
-}
 @MainActor func syncAppMenuCommands(
   _ host: SessionView, _ snapshot: Snapshot, _ revision: Revision, whole: Bool,
   changed: Set<UInt32>, removed: [UInt32], reordered: Bool
@@ -451,12 +445,12 @@ private func macMenuTitleForPlacement(_ raw: String) -> String? {
     } ?? spec?.1 ?? ""
     let chords = keys.split(whereSeparator: \.isWhitespace).compactMap { MacKeyChord.parse(String($0)) }
     var item: MacProjectedMenuItem?
-    if let menu, let (placement, _, title) = spec, let menuTitle = macMenuTitleForPlacement(placement) {
+    if let menu, let (placement, _, title) = spec, let destination = macMenuPlacement(placement) {
       let label = title.isEmpty ? snapshot.name(id) : title
       item = MacProjectedMenuItem(
-        menuTitle: menuTitle, title: label.isEmpty ? "Command" : label, nodeId: id,
+        menuTitle: destination.title, title: label.isEmpty ? "Command" : label, nodeId: id,
         keyEquivalent: chords.first?.key ?? "", modifiers: chords.first?.modifiers ?? [], enabled: enabled,
-        checked: (menu.flags & 2) != 0, isSeparator: false, toolTip: "")
+        checked: (menu.flags & 2) != 0, startsSection: destination.startsSection, toolTip: "")
     }
     return MacMenuHost.Command(nodeId: id, item: item, chords: enabled ? chords : [])
   }
@@ -590,6 +584,38 @@ func queryAppNativeDecisionAllowed(_ session: UnsafeMutableRawPointer, _ reqId: 
 
 fn emit_chrome_material_and_scope_links(selected: &SelectedPlan, swift: &mut String) {
     if selected.nav_chrome && selected.native_hints {
+        if selected.scroll && selected.viewport && !selected.origin {
+            swift.push_str(
+                r#"private func syncNavigationScroll(_ host: SessionView, _ snapshot: Snapshot, _ revision: Revision, _ th: MacToolbarHost, whole: Bool) {
+  guard let session = host.session else { return }
+  let previous = th.primaryScrolls
+  if whole {
+    th.primaryScrolls.removeAll(keepingCapacity: true)
+  } else {
+    for removal in revision.removals where removal.table == SceneTable.chrome.rawValue {
+      th.primaryScrolls.removeValue(forKey: UInt32(truncatingIfNeeded: removal.key))
+    }
+  }
+  for row in revision.chrome {
+    th.primaryScrolls[row.node] = row.scroll != 0 ? row.scroll : nil
+  }
+  for (route, id) in previous where th.primaryScrolls[route] != id {
+    (host.views[id] as? SceneScrollView)?.setNavigationInsets(primary: false, padding: NSEdgeInsets())
+  }
+  for id in th.primaryScrolls.values {
+    guard let scroll = host.views[id] as? SceneScrollView else { continue }
+    var credit = ExactSafeAreaInsets()
+    guard exact_session_scroll_padding(session, snapshot.header.revision, id, &credit) else { continue }
+    scroll.setNavigationInsets(primary: true, padding: NSEdgeInsets(
+      top: CGFloat(credit.top), left: CGFloat(credit.left),
+      bottom: CGFloat(credit.bottom), right: CGFloat(credit.right)))
+  }
+}
+"#,
+            );
+        } else {
+            swift.push_str("@inline(__always) private func syncNavigationScroll(_ host: SessionView, _ snapshot: Snapshot, _ revision: Revision, _ th: MacToolbarHost, whole: Bool) {}\n");
+        }
         swift.push_str(
             r#"private func decodeMacChromeSpec(_ raw: String) -> (String, String, String) {
   let bytes = Array(raw.utf8)
@@ -622,6 +648,7 @@ func syncAppToolbarChrome(
     th = MacToolbarHost(identifier: "exact.macos.toolbar.\(ObjectIdentifier(host).hashValue)", host: host)
     host.toolbarHostStorage = th
   }
+  syncNavigationScroll(host, snapshot, revision, th, whole: whole)
   var candidates = Set(revision.chrome_items.map(\.node))
   var routesChanged = !revision.entries.isEmpty
   var modalChanged = !revision.dialogs.isEmpty
