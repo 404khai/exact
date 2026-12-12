@@ -36,9 +36,15 @@ fn eager_percentage_height_needs_an_exact_block_basis() {
         ("height=64", r#"height=(full ? "100%" : "16.01px")"#),
         ("height=64 max-height=32", fill),
         (r#"height=64 box-sizing="border-box" padding-top=1"#, fill),
+        (
+            r#"height=64 box-sizing="border-box" border-top-style="solid""#,
+            fill,
+        ),
+        (r#"height=64 border-bottom-style="solid""#, fill),
         ("height=64", r#"min-height="100%""#),
         ("height=64", r#"max-height="100%""#),
         ("height=64", r#"position="absolute" height="100%""#),
+        ("height=64", r#"popover="auto" height="100%""#),
         ("height=64", r#"height="calc(100% - 1px)""#),
         (
             r#"height="40.015625px""#,
@@ -52,6 +58,35 @@ fn eager_percentage_height_needs_an_exact_block_basis() {
             "{parent} {child}: {gaps:?}"
         );
     }
+}
+
+#[test]
+fn eager_percentage_height_requires_block_flow_around_the_parent() {
+    let source = r#"component App:
+  view:
+    list listStyle="none" height=48 width=120:
+      view height="100%"
+"#;
+    assert!(admit(&compile(source)).unwrap().missing.is_empty());
+    for parent in ["column height=32", "section"] {
+        let wrapped = format!(
+            r#"component App:
+  view:
+    {parent}:
+      list listStyle="none" height=48 width=120:
+        view height="100%"
+"#
+        );
+        let gaps = admit(&compile(&wrapped)).unwrap().missing;
+        assert_eq!(
+            gaps.get("list.row-percentage-height"),
+            Some(&1),
+            "{parent}: {gaps:?}"
+        );
+    }
+    let nested = source.replace("view height", r#"list listStyle="none" height"#);
+    let gaps = admit(&compile(&nested)).unwrap().missing;
+    assert_eq!(gaps.get("list.row-percentage-height"), Some(&1), "{gaps:?}");
 }
 
 #[test]
@@ -83,4 +118,33 @@ fn eager_percentage_height_requires_unthemed_values() {
             "{name}: {gaps:?}"
         );
     }
+}
+
+#[test]
+fn eager_percentage_height_needs_a_known_layout_parent_in_a_slot() {
+    let plan = contract::compile_at_tier(
+        r#"component App:
+  view:
+    view:
+      Wrapper():
+        list listStyle="none" height=64 width=120:
+          view height="100%"
+      Wrapper():
+        view height=16
+component Wrapper:
+  slot
+  view:
+    column height=32:
+      children
+"#,
+        contract::ComponentTier::Frames,
+    )
+    .unwrap();
+    let wire = exact_plan::Plan::decode(&plan.encode()).unwrap();
+    assert!(wire
+        .component_use_frames
+        .iter()
+        .any(|f| f.slot_arm.is_some()));
+    let gaps = admit(&wire).unwrap().missing;
+    assert_eq!(gaps.get("list.row-percentage-height"), Some(&1), "{gaps:?}");
 }

@@ -256,9 +256,12 @@ fn on_grid(v: &Value) -> bool {
 // A flex allocation, a clamp or a border-box inset can change the declared basis.
 fn exact_block_height(p: &Plan, id: NodesId) -> bool {
     use StyleId::*;
-    if !flow_block(p, id)
-        || crate::sites::enclosing(p, id).is_some_and(|outer| !flow_block(p, outer))
-    {
+    let in_flow = match crate::sites::enclosing(p, id) {
+        Some(outer) => flow_block(p, outer),
+        // A slot fill can have no declared parent and still mount in a flex container.
+        None => p.node(id).arm.is_none(),
+    };
+    if !in_flow || !flow_block(p, id) {
         return false;
     }
     let mut definite = false;
@@ -267,7 +270,7 @@ fn exact_block_height(p: &Plan, id: NodesId) -> bool {
             Some(Height) if unthemed_values(p, &b, on_grid) => definite = true,
             Some(
                 Height | MinHeight | MaxHeight | PaddingTop | PaddingBottom | BorderWidthTop
-                | BorderWidthBottom,
+                | BorderWidthBottom | BorderStyleTop | BorderStyleBottom,
             ) => return false,
             _ => {}
         }

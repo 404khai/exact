@@ -733,7 +733,7 @@ grow = [
   [1, "Carry spellcheck=false independently in the native field hints (LLP 1253.000)."],
   [4, "Encode independent writing substitutions on native field rows (LLP 1253.000 D3)."],
   [89, "Resolve independent route exemptions with controller-local lengths and scroll terms (LLP 1263.001 D2)."],
-  [61, "Check zero and full percentage heights against an exact block height in eager lists (LLP 1190)."],
+  [63, "Check zero and full percentage heights against an exact block height in eager lists (LLP 1190)."],
 ]
 
 [[piece]]
