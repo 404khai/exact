@@ -700,3 +700,57 @@ component App:
         "pressing projected Restore ChromeItem must run its action"
     );
 }
+
+#[cfg(exact_native)]
+#[test]
+fn chrome_back_binds_authored_navigation_back_control() {
+    let source = r#"routes nav:
+  home "/"
+  detail "/detail"
+
+component App:
+  action show:
+    nav = push(nav, path("detail"))
+  action goBack:
+    nav = back(nav)
+  view:
+    main navigationBack="back" width="100%" height="100%":
+      for e in stack(nav) key=e.id:
+        if e.name == "home":
+          column navigationKey=`${e.id}` navigationBar="none":
+            button press=show testId="open":
+              text "Open"
+        if e.name == "detail":
+          column navigationKey=`${e.id}` navigationBar="auto":
+            button id="back" press=goBack testId="authored-back":
+              text "Previous"
+"#;
+    let plan = contract::compile(source).unwrap();
+    let (mut h, _) = host(&plan);
+    let home_chrome: Vec<_> = h
+        .scene
+        .all_reading_order()
+        .into_iter()
+        .filter_map(|id| h.scene.row::<exact_scene::Chrome>(id).map(|(c, _)| *c))
+        .collect();
+    assert_eq!(home_chrome.len(), 1);
+    assert_eq!(home_chrome[0].back, 0, "home has no id=\"back\" control");
+
+    h.apply(&Op::Press("open"));
+    assert!(h.apply(&Op::Take).starts_with("taken"));
+    assert!(h.apply(&Op::Present).contains("Accepted"));
+
+    let Ok(Answered::Node(Some(back_node))) = h.engine.sync(Question::Find {
+        test_id: "authored-back".into(),
+    }) else {
+        panic!("expected authored-back node");
+    };
+    let detail_chrome = h
+        .scene
+        .all_reading_order()
+        .into_iter()
+        .filter_map(|id| h.scene.row::<exact_scene::Chrome>(id).map(|(c, _)| *c))
+        .find(|c| c.back != 0)
+        .expect("detail route Chrome row must bind navigationBack control");
+    assert_eq!(detail_chrome.back, back_node);
+}
