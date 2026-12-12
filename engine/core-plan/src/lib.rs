@@ -16,8 +16,9 @@ pub use catalog::CATALOGUE;
 /// Whether the selected scene catalogue publishes image nodes.
 pub use catalog::IMAGE_NODES;
 pub mod baked;
+pub use code::resource_evaluation_order;
 mod code;
-pub use code::{closed_words, resource_evaluation_order};
+pub use code::closed_words;
 mod computed;
 pub mod paint;
 mod paint_field;
