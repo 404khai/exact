@@ -13,6 +13,9 @@
 //!    the presenting controller is mid-transition.
 //! 4. `Applier.swift` `SessionView.dispose()` clears held delegates/caches/collections cleanly.
 
+#[path = "navigation/applier_helpers.rs"]
+mod applier_helpers;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -678,6 +681,7 @@ final class SessionView: UIView {
   var session: UnsafeMutableRawPointer? = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1)
   var snapshot: Snapshot? = Snapshot()
   var views: [UInt32: UIView] = [:]
+  var departingLayers = Set<CALayer>()
   var refusals: [String] = []
   var events: [(UInt32, SceneNativeEvent)] = []
   lazy var dialogues = DialogHost(self)
@@ -787,12 +791,16 @@ struct DialogsMain {
 fn dialogs_update_disabled_in_place_and_retry_show_mid_transition() {
     let sdk = sim_sdk();
     let triple = sim_target();
+    let applier_src = fs::read_to_string(repo_root().join("apple/swift/Applier.swift")).unwrap();
+    let anim_helpers = applier_helpers::extract_applier_animation_helpers(&applier_src);
     let dialogs_src = fs::read_to_string(repo_root().join("apple/swift/Dialogs.swift")).unwrap();
 
     let compile = |dir: &Path, src: &str, name: &str| -> PathBuf {
+        let anim_path = dir.join("AnimHelpers.swift");
         let dialogs_path = dir.join("Dialogs.swift");
         let harness_path = dir.join("Harness.swift");
         let bin_path = dir.join(name);
+        fs::write(&anim_path, &anim_helpers).unwrap();
         fs::write(&dialogs_path, src).unwrap();
         fs::write(&harness_path, DIALOGS_HARNESS_SWIFT).unwrap();
         let out = Command::new("xcrun")
@@ -807,6 +815,7 @@ fn dialogs_update_disabled_in_place_and_retry_show_mid_transition() {
                 "5",
                 "-D",
                 "ALERTS",
+                anim_path.to_str().unwrap(),
                 dialogs_path.to_str().unwrap(),
                 harness_path.to_str().unwrap(),
                 "-o",

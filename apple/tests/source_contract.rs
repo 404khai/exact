@@ -463,9 +463,9 @@ fn origin_startup_has_the_next_swift_ceiling_without_applier_credit() {
     let table = include_str!("../ratchets.toml");
     let limits: toml::Value = toml::from_str(table).unwrap();
     assert!(limits["swift_lines"].as_integer().unwrap() >= 9500);
-    // LLP 1172.007 E6/E7: animated navigation pops and interactive swipe-back reconciliation
-    // take applier_lines past 9,500, taking the planned +500 step 9,500 -> 10,000.
-    assert_eq!(limits["applier_lines"].as_integer(), Some(10000));
+    // LLP 1172.007 E6/E7: animated navigation pops, modal sheet transitions, and DialogHost
+    // transitions take applier_lines past 10,000, taking the planned +500 steps 10,000 -> 11,000.
+    assert_eq!(limits["applier_lines"].as_integer(), Some(11000));
     assert!(NON_APPLIER.contains(&"OriginStartup.swift"));
     assert!(!NON_APPLIER.contains(&"TextArea.swift"));
 }
@@ -536,8 +536,13 @@ fn apple_multi_window_and_split_host_w1_invariants_hold_1212_003() {
 
     // 3. Retired ModalOnCompact groups are dismissed & cleared before column sync.
     let dismiss_pos = nav
-        .find("modals.retire(keeping:")
-        .expect("modals.retire call in presentEntries");
+        .find("modals.retire(")
+        .filter(|&pos| {
+            nav[pos + "modals.retire(".len()..]
+                .trim_start()
+                .starts_with("keeping:")
+        })
+        .expect("modals.retire(keeping: ...) call in presentEntries");
     let sync_pos = nav
         .find("syncSplitColumns(")
         .expect("syncSplitColumns call in presentEntries");
@@ -1114,5 +1119,7 @@ fn apple_ios_host_lifecycle_safety_and_parity_contracts_hold() {
     assert!(!carrier.contains("exact_carrier_response(UInt16(response.statusCode))"));
     assert!(!dialogs.contains("UIAlertAction.Style(rawValue: Int(part.style))!"));
     assert!(dialogs.contains("UIAlertAction.Style(rawValue: Int(part.style)) ?? .default"));
-    assert!(dialogs.contains("coordinator.animate(alongsideTransition: nil) { _ in completed?() }"));
+    assert!(dialogs.contains(
+        "alongsideTransition: nil, completion: { _ in DispatchQueue.main.async { finishOnce() } }"
+    ));
 }
