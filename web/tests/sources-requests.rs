@@ -469,6 +469,40 @@ component App:
 }
 
 #[test]
+fn paginated_requests_measure_the_page_list_returned_by_a_map_callback() {
+    let source = r#"
+type Page = { n: number, label: string, token: number? }
+source catalog(n: number) -> Page:
+  url "https://requests.example/catalog/{n}"
+component App:
+  resource prior = catalog(cursor ?? 0)
+    pages cursor: number
+    next page => page.token
+    limit 3
+  resource feed = catalog(cursor ?? 1)
+    pages cursor: number
+    next page => some(range(page.n).map(i => prior).length)
+    limit 3
+    when current(prior)
+  action again:
+    retry feed
+  view:
+    column:
+      text `${feed.length} ${failed(feed)}` testId="state"
+      button "Retry" press=again testId="retry"
+"#;
+    let steps = json!([
+        {"deliver":0,"body":{"n":0,"label":"a".repeat(4096),"token":null}},
+        {"deliver":1,"body":{"n":16385,"label":"","token":null},"refused":true},
+        {"press":"retry"},
+        {"deliver":2,"body":{"n":16384,"label":"","token":null}}
+    ]);
+    let frames = compare_page_dependencies(source, steps, &[], &[0, 1, 3]);
+    assert_eq!(frames[2]["state"], "0 true");
+    assert_eq!(frames[4]["state"], "1 false");
+}
+
+#[test]
 fn paginated_requests_refuse_nonfinite_arguments_before_dispatch() {
     let source = r#"
 type Page = { token: number? }

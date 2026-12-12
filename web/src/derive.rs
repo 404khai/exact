@@ -83,12 +83,19 @@ fn typed_view(plan: &Plan, code: Code) -> Option<(String, exact_plan::TypesId)> 
     loaded_view(plan, first.op, first.args[0] as u32)
 }
 
-pub(crate) fn length_input(plan: &Plan, ops: &[Instruction]) -> Option<String> {
+pub(crate) fn length_input(
+    plan: &Plan,
+    ops: &[Instruction],
+    callback_end: Option<usize>,
+) -> Option<String> {
     if plan.resource_pages.is_empty() {
         return None;
     }
     let length = ops.get(1)?;
-    if length.op != Opcode::Call || length.args[0] != exact_plan::Stdlib::Length as u64 {
+    if callback_end == Some(length.pc)
+        || length.op != Opcode::Call
+        || length.args[0] != exact_plan::Stdlib::Length as u64
+    {
         return None;
     }
     Some(loaded_view(plan, ops[0].op, ops[0].args[0] as u32)?.0)

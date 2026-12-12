@@ -719,7 +719,8 @@ fn lower_checked(
         let typed =
             |ty: Option<TypesId>| ty.is_some_and(|t| plan.type_(t).kind == TypeKind::Option);
         let next = (|| -> Checked<Option<Entry>> {
-            let length = crate::derive::length_input(plan, &ops[at..]);
+            let length =
+                crate::derive::length_input(plan, &ops[at..], callbacks.last().map(|c| c.0));
             Ok(match i.op {
                 Opcode::Str => scope
                     .authored_data
