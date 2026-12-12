@@ -667,7 +667,10 @@ fn encode_arg(plan: &Plan, ty: TypesId, value: &str, depth: usize) -> Result<Str
         TypeKind::List => {
             let elem = row.elem.ok_or("list element")?;
             let inner = encode_arg(plan, elem, "v", depth + 1)?;
-            if inner == "v" {
+            if inner == "v" && !plan.resource_pages.is_empty() {
+                // An export can sort its input. The committed page and retry cursor share it.
+                format!("({value}).slice()")
+            } else if inner == "v" {
                 value.into()
             } else {
                 format!("({value}).map(v=>{inner})")

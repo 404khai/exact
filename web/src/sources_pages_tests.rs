@@ -78,11 +78,12 @@ fn seeded_page_hooks_need_one_live_transaction_site() {
 fn app_pages_dispatch_record_arguments_and_validate_one_reply_at_a_time() {
     let compiled = contract::compile(
         r#"
-type Filter = { after: string? }
-type Page = { token: string?, items: string[2] }
+type Cursor = { ids: number[2] }
+type Filter = { after: Cursor? }
+type Page = { token: Cursor?, items: string[2] }
 component App:
   resource feed = batch(Filter(after=cursor))
-    pages cursor: string
+    pages cursor: Cursor
     next page => page.token
     limit 3
     as shape Page
@@ -100,9 +101,10 @@ component App:
 const forced=new Set(),hidden=false,seen=[];
 const turn=apply=>{apply();return 'Accepted';};
 const $appLoad=async()=>({batch:({after})=>{
-  seen.push(after);
+  seen.push(after?.ids.slice()??null);
+  if(after)after.ids.sort();
   if(seen.length===3)return {token:null,items:['a','b','c']};
-  return {token:after===null?'':1,items:['item']};
+  return {token:after===null?{ids:[2,1]}:1,items:['item']};
 }});
 const r=resources[0];
 async function ask(){
@@ -113,10 +115,11 @@ await ask();
 if(!r.hasMore||r.count!==1||r.views.size!==1)throw Error(r.failure?.[1]??'page type');
 pageDemand(0,'more');
 await ask();
-if(!equal(seen,[null,''])||r.failureMore?.[0]!=='shape'||r.count!==1)throw Error('cursor or shape');
+if(!equal(seen,[null,[2,1]])||r.failureMore?.[0]!=='shape'||r.count!==1)throw Error('cursor or shape');
+if(!equal(r.cursor,[[2,1]])||!equal(r.value[0][0],r.cursor))throw Error('mutated cursor');
 pageDemand(0,'retry');
 await ask();
-if(seen[2]!==''||r.failureMore?.[0]!=='shape'||r.count!==1)throw Error('page item bound');
+if(!equal(seen[2],[2,1])||r.failureMore?.[0]!=='shape'||r.count!==1)throw Error('page item bound');
 "#;
     let script = format!(
         "{}{}{}{}const resources=[{source}];{check}",
