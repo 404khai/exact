@@ -634,14 +634,17 @@ turn(()=>{});
 if(log.join()!=='scope,failure,refresh,commit,scope,failure,missed,commit')throw Error('owed refresh: '+log.join());
 const next={mutation:0,number:3,source:0,args:[]};
 Object.assign(mutations[0],{mode:'queue',next:Infinity,due:Infinity,stalled:null,waiting:[next]});
+refuseAgain=rejectRecovery;
+log.length=0;
 settle();
-if(!wakeQueue||!Number.isFinite(mutations[0].next))throw Error('stranded write');
+if(log.includes('commit')===rejectRecovery)throw Error('recovery commit');
+if(!wakeQueue||!Number.isFinite(mutations[0].next))throw Error('stranded write, refused='+rejectRecovery);
 "#;
+        let cases = format!(
+            "for(const rejectRecovery of [false,true]){{{journal}{transaction}{failed}{test}}}"
+        );
         let output = std::process::Command::new("bun")
-            .args([
-                "-e",
-                &format!("{clock}{journal}{transaction}{failed}{test}"),
-            ])
+            .args(["-e", &format!("{clock}{cases}")])
             .output()
             .unwrap();
         assert!(

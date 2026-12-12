@@ -274,11 +274,9 @@ fn spent(
     } else {
         "forced.clear();"
     };
-    let reschedule = if plan
-        .mutations
-        .iter()
-        .any(|m| m.mode == exact_plan::MutationMode::Queue && m.then.is_some())
-    {
+    let reschedule = if plan.mutations.iter().any(|m| {
+        m.mode == exact_plan::MutationMode::Queue && (m.then.is_some() || recovery && reuse)
+    }) {
         "scan(false);schedule();"
     } else {
         ""

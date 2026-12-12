@@ -143,7 +143,7 @@ For a feed named `feed` and a settled projection named `rows`, the core reads `f
 
 Each gate, request argument, continuation and settled root derive has its own evaluation budget. List calls and nested callbacks within one expression share 65,536 steps. HTTP and module decoders reserve space for each list item and record field against the retained pages before expanding the reply. Both hosts check the aggregate size before running the continuation.
 
-If a Web turn refuses an HTTP reply, the request has already spent its capability. The runtime records the failure before taking the recovery snapshot, so a second refusal cannot restore a pending request. Recovery runs route guards and resource gates. A failed mutation's refreshes remain due until a turn commits. A successful recovery schedules the next queued write.
+If a Web turn refuses an HTTP reply, the request has already spent its capability. The runtime records the failure before taking the recovery snapshot, so a second refusal cannot restore a pending request. Recovery runs route guards and resource gates. A failed mutation's refreshes remain due until a turn commits. The next queued write gets a turn even if the recovery view refuses the failure.
 
 The same rule applies to a module promise that has settled. After rollback, the Web runtime checks that the restored row still owns that request before recording a failure. A late reply for a retired key cannot fail a replacement request.
 
