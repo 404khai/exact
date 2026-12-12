@@ -45,7 +45,8 @@ object AndroidHybridRegressionTest {
         testFontStackGenericBeforeBundledDoesNotInvert()
         testImageFlightCancelBeforeHandleInstallAndLateDemandHandshake()
         testWorldHostDistinguishesUnattachedFromClosed()
-        println("AndroidHybridRegressionTest: all 6 suites passed")
+        testKeptStoreCrashCutAndFlushDurability()
+        println("AndroidHybridRegressionTest: all 8 suites passed")
     }
 
     private fun emptyScene(): ByteBuffer {
@@ -289,5 +290,67 @@ object AndroidHybridRegressionTest {
             host.postMessage("world", "late-ping"),
             "destroyed ExactWorldHost returns POST_CLOSED",
         )
+    }
+
+    private fun testKeptStoreCrashCutAndFlushDurability() {
+        val dir = java.nio.file.Files.createTempDirectory("exact-kept-durability").toFile()
+        try {
+            val v1 = "EXKP-durable-v1".toByteArray(Charsets.UTF_8)
+            val v2 = "EXKP-durable-v2".toByteArray(Charsets.UTF_8)
+            var syncCount = 0
+            requireEquals(
+                true,
+                ExactKeptStore.writeAtomically(dir, v1, "exact-kept.1.1.1.tmp", syncFile = {
+                    syncCount++
+                    it.fd.sync()
+                }),
+                "first durable write succeeds",
+            )
+            requireEquals(1, syncCount, "first write invokes fd.sync before rename")
+
+            val store = ExactKeptStore(dir)
+            requireEquals(String(v1, Charsets.UTF_8), String(store.read()!!, Charsets.UTF_8), "reads v1")
+
+            // Simulated crash cut during fsync on v2 must clean up temp file and preserve v1 intact.
+            requireEquals(
+                false,
+                ExactKeptStore.writeAtomically(dir, v2, "exact-kept.1.1.2.tmp", syncFile = {
+                    throw java.io.IOException("simulated power cut")
+                }),
+                "interrupted sync returns false",
+            )
+            requireEquals(false, java.io.File(dir, "exact-kept.1.1.2.tmp").exists(), "failed tmp cleaned up")
+            requireEquals(String(v1, Charsets.UTF_8), String(store.read()!!, Charsets.UTF_8), "v1 survives sync crash cut")
+
+            // Simulated failed rename must NEVER delete the previous durable snapshot.
+            requireEquals(
+                false,
+                ExactKeptStore.writeAtomically(
+                    dir,
+                    v2,
+                    "exact-kept.1.1.3.tmp",
+                    renameFile = { _, _ -> false },
+                ),
+                "failed rename returns false",
+            )
+            requireEquals(String(v1, Charsets.UTF_8), String(store.read()!!, Charsets.UTF_8), "v1 survives failed rename")
+
+            // Leftover torn .tmp file from hard process kill does not affect read().
+            java.io.File(dir, "exact-kept.99.0.9.tmp").writeText("torn-partial")
+            requireEquals(String(v1, Charsets.UTF_8), String(store.read()!!, Charsets.UTF_8), "read ignores torn tmp")
+
+            // flush() drains queued async tasks before returning.
+            val flushed = AtomicInteger(0)
+            requireEquals(true, store.execute {
+                ExactKeptStore.writeAtomically(dir, v2, "exact-kept.1.1.4.tmp")
+                flushed.incrementAndGet()
+            }, "queued write accepted")
+            requireEquals(true, store.flush(2000L), "flush completes queued write")
+            requireEquals(1, flushed.get(), "queued write ran before flush returned")
+            requireEquals(String(v2, Charsets.UTF_8), String(store.read()!!, Charsets.UTF_8), "reads flushed v2")
+            store.shutdown()
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

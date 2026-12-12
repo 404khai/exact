@@ -594,6 +594,7 @@ class ExactActivity : Activity() {
 
     override fun onStop() {
         worldHost.onStop()
+        if (::keptStore.isInitialized) keptStore.flush()
         super.onStop()
     }
 
@@ -1101,7 +1102,10 @@ class ExactActivity : Activity() {
             (application as? ExactAppHost)?.unregisterActivity(windowSessionId)
         }
         activityDestroyed = true
-        if (::keptStore.isInitialized) keptStore.markDestroyed()
+        if (::keptStore.isInitialized) {
+            keptStore.markDestroyed()
+            keptStore.flush()
+        }
         canvasView.destroyGestures()
         owner.close {
             if (::httpCoordinator.isInitialized) httpCoordinator.tracker.clear()

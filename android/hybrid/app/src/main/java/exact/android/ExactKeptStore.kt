@@ -2,8 +2,10 @@ package exact.android
 
 import android.os.Process
 import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -43,17 +45,27 @@ internal class ExactKeptStore(private val cacheDir: File) {
     fun writeAsync(windowSessionId: Long, bytes: ByteArray) {
         val seq = writeSeq.incrementAndGet()
         val pid = Process.myPid()
-        val target = File(cacheDir, KEPT_FILE_NAME)
+        val tmpName = "exact-kept.$pid.$windowSessionId.$seq.tmp"
         execute {
-            val tmp = File(cacheDir, "exact-kept.$pid.$windowSessionId.$seq.tmp")
+            writeAtomically(cacheDir, bytes, tmpName)
+        }
+    }
+
+    /** Wait for all previously queued kept-answers writes to flush and sync to storage. */
+    fun flush(timeoutMs: Long = FLUSH_TIMEOUT_MS): Boolean {
+        val barrier = synchronized(lock) {
+            if (executor.isShutdown) return false
             try {
-                tmp.writeBytes(bytes)
-                if (!tmp.renameTo(target) && (!target.delete() || !tmp.renameTo(target))) {
-                    tmp.delete()
-                }
-            } catch (_: Throwable) {
-                tmp.delete()
+                executor.submit {}
+            } catch (_: RejectedExecutionException) {
+                return false
             }
+        }
+        return try {
+            barrier.get(timeoutMs, TimeUnit.MILLISECONDS)
+            true
+        } catch (_: Throwable) {
+            false
         }
     }
 
@@ -70,8 +82,42 @@ internal class ExactKeptStore(private val cacheDir: File) {
         }
     }
 
-    private companion object {
+    internal companion object {
         const val KEPT_FILE_NAME = "exact-kept.bin"
         const val MAX_KEPT_BYTES = 512L * 1024L
+        const val FLUSH_TIMEOUT_MS = 1000L
+
+        /**
+         * Persist [bytes] to a unique sibling temp file, flush and `fsync` its descriptor, and
+         * atomically replace `exact-kept.bin` without ever deleting the prior durable snapshot
+         * on failure or crash cut.
+         */
+        fun writeAtomically(
+            dir: File,
+            bytes: ByteArray,
+            tmpName: String,
+            syncFile: (FileOutputStream) -> Unit = { it.fd.sync() },
+            renameFile: (File, File) -> Boolean = { src, dst -> src.renameTo(dst) },
+        ): Boolean {
+            if (bytes.isEmpty() || bytes.size.toLong() > MAX_KEPT_BYTES) return false
+            val target = File(dir, KEPT_FILE_NAME)
+            val tmp = File(dir, tmpName)
+            return try {
+                FileOutputStream(tmp).use { fos ->
+                    fos.write(bytes)
+                    fos.flush()
+                    syncFile(fos)
+                }
+                if (renameFile(tmp, target)) {
+                    true
+                } else {
+                    tmp.delete()
+                    false
+                }
+            } catch (_: Throwable) {
+                tmp.delete()
+                false
+            }
+        }
     }
 }
