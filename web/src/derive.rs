@@ -36,25 +36,44 @@ fn field_view(flat: PageProjection) -> String {
     format!("pageView(resources[{}],{})", flat.resource, flat.field)
 }
 
-fn loaded_view(plan: &Plan, op: Opcode, id: u32) -> Option<String> {
+fn loaded_view(plan: &Plan, op: Opcode, id: u32) -> Option<(String, exact_plan::TypesId)> {
     match op {
         Opcode::LoadResource => {
-            plan.pagination(exact_plan::ResourcesId(id))?;
-            Some(format!("pageView(resources[{id}],-1)"))
+            let resource = exact_plan::ResourcesId(id);
+            plan.pagination(resource)?;
+            let item = plan.type_(plan.resource(resource).ty).elem?;
+            Some((format!("pageView(resources[{id}],-1)"), item))
         }
-        Opcode::LoadDerive => page_derive(plan, id as usize).map(field_view),
+        Opcode::LoadDerive => {
+            page_derive(plan, id as usize).map(|flat| (field_view(flat), flat.item))
+        }
         _ => None,
     }
 }
 
 /// A virtualized subject can visit the staged suffix without requesting the aggregate.
 pub(crate) fn page_view(plan: &Plan, code: Code) -> Option<String> {
+    Some(typed_view(plan, code)?.0)
+}
+
+pub(crate) fn scalar_page_item(plan: &Plan, scope: &Scope, depth: u64) -> bool {
+    use exact_plan::TypeKind::{Bool, Number, String};
+    if plan.resource_pages.is_empty() {
+        return false;
+    }
+    scope
+        .frame_region(depth)
+        .and_then(|id| typed_view(plan, plan.region(id).subject))
+        .is_some_and(|(_, item)| matches!(plan.type_(item).kind, Bool | Number | String))
+}
+
+fn typed_view(plan: &Plan, code: Code) -> Option<(String, exact_plan::TypesId)> {
     if plan.resource_pages.is_empty() {
         return None;
     }
     let body = plan.code(code);
     if let Some(flat) = page_projection(plan, body) {
-        return Some(field_view(flat));
+        return Some((field_view(flat), flat.item));
     }
     let mut ops = instructions(body);
     let first = ops.next()?.ok()?;
@@ -72,7 +91,7 @@ pub(crate) fn length_input(plan: &Plan, ops: &[Instruction]) -> Option<String> {
     if length.op != Opcode::Call || length.args[0] != exact_plan::Stdlib::Length as u64 {
         return None;
     }
-    loaded_view(plan, ops[0].op, ops[0].args[0] as u32)
+    Some(loaded_view(plan, ops[0].op, ops[0].args[0] as u32)?.0)
 }
 
 pub(crate) fn resource_input(plan: &Plan, id: u32) -> String {

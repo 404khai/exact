@@ -45,15 +45,7 @@ pub(super) fn classify(
     let pages = crate::derive::page_view(plan, region.subject).is_some();
     let item_only_key = if pages {
         // A key that captures a parent or reactive value can change in the retained prefix.
-        exact_plan::bytecode::instructions(plan.code(region.key)).all(|op| {
-            op.is_ok_and(|i| match i.op {
-                Opcode::LoadItem | Opcode::LoadIndex => i.args[0] == 0,
-                Opcode::Field | Opcode::Return | Opcode::Str | Opcode::Number | Opcode::Concat => {
-                    true
-                }
-                _ => false,
-            })
-        })
+        exact_core_regions::template::delivered::own(plan.code(region.key))
     } else {
         [
             Opcode::LoadSlot,
@@ -275,6 +267,7 @@ pub(super) fn parts(
             runtime.push_str(&crate::control_emission::parts(
                 include_str!("list-window-pages.js"),
                 &[
+                    ("key-budget", &exact_plan::strings::MAX_STRING.to_string()),
                     ("lazy-prefix", prefix),
                     ("lazy-key", key),
                     (
@@ -350,6 +343,8 @@ component App:
 "#;
         for (subject, key, field) in [
             ("rows", "item", Some(0)),
+            ("rows", "(i + 1)", Some(0)),
+            ("rows", "item.toString()", Some(0)),
             ("feed.map(page => page.items).flat()", "item", Some(0)),
             ("feed", "i", Some(-1)),
             ("rows.slice(0, rows.length)", "item", None),
@@ -374,6 +369,22 @@ component App:
                     "{rows}"
                 );
             }
+        }
+        let (declarations, _) = source.split_once("  view:").unwrap();
+        for key in ["(item + outer)", "outerIndex"] {
+            let nested = format!(
+                r#"{declarations}  view:
+    column:
+      for outer, outerIndex in [1, 2] key=outer:
+        list listStyle="none" virtualized=true height=96 width=120:
+          for item in rows key={key}:
+            view height=24
+"#
+            );
+            let compiled = contract::compile(&nested).unwrap();
+            let plan = Plan::new(&compiled);
+            let window = crate::list_window::windows(&plan).values().next().unwrap();
+            assert!(!window.item_only_key, "{nested}");
         }
     }
 
@@ -433,6 +444,21 @@ for(let i=2;i<10;i++)commit(draft([i+2,i+3]),2);
 chain={};values=[];version=null;
 const fresh=commit(draft([1]),1);
 if(fresh[0].key!=='n1r2:1:0'||state.keys.size!==1)throw Error('refresh retained the old keys');
+const table=fresh._page;
+if(table.bytes!==24)throw Error('numeric key charge');
+commit(draft(['é🛒']),1);
+if(table.bytes!==54)throw Error('UTF-8 key charge');
+draft(['discard']);
+reads=keys=0;
+if(table.bytes!==54)throw Error('discarded draft charged');
+table.bytes=limit-23;
+let trap;
+try{draft([2]);}catch(error){trap=error.message;}
+if(trap!=='ValueTooLarge'||table.bytes!==limit-23||table.entries.length!==2)throw Error('prefix budget');
+reads=keys=0;
+table.bytes=limit-24;
+commit(draft([2]),1);
+if(table.bytes!==limit)throw Error('exact key budget');
 "#;
         for (seed, code) in [
             ("", runtime.clone()),
@@ -442,11 +468,19 @@ if(fresh[0].key!=='n1r2:1:0'||state.keys.size!==1)throw Error('refresh retained 
             ),
             ("ordinals", runtime.replace("counts.get(id)??0", "0")),
             ("length", runtime.replace("i<0||i>=length", "i<0")),
+            (
+                "budget",
+                runtime.replace("let bytes=table.bytes", "let bytes=0"),
+            ),
         ] {
             let output = std::process::Command::new("bun")
                 .args([
                     "-e",
-                    &format!("const r={{addEventListener(){{}}}};{code}{check}"),
+                    &format!(
+                        "const r={{addEventListener(){{}}}},limit={};{}{code}{check}",
+                        exact_plan::strings::MAX_STRING,
+                        crate::resource::sources::page_helpers(false)
+                    ),
                 ])
                 .output()
                 .unwrap();

@@ -1102,7 +1102,8 @@ fn lower_checked(
                 Opcode::LoadItem => {
                     scope.record_outer_item_read(plan, i.args[0]);
                     let js = scope.item(u64::from(id), joined).ok_or_else(unlowered)?;
-                    let item = entry(js, false);
+                    let scalar = crate::derive::scalar_page_item(plan, scope, i.args[0]);
+                    let item = entry(js, scalar);
                     Some(if scope.finite_items {
                         alternatives::item_alternatives(plan, scope, i.args[0], &item)
                             .unwrap_or(item)

@@ -311,7 +311,9 @@ pub(super) fn call(
         Stdlib::SortBy,
     ];
     let mut value = match function(f) {
-        Disposition::Lowered(_) if f == Stdlib::ToString && (args[0].js == "v" || scalarless) => {
+        Disposition::Lowered(_)
+            if f == Stdlib::ToString && (args[0].js == "v" && !args[0].scalar || scalarless) =>
+        {
             Err("resource text needs a scalar projection".into())
         }
         Disposition::Lowered(form) => {

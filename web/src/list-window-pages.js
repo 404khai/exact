@@ -5,18 +5,22 @@ function windowPageRows(view,keyFn,emit,site,nodeKey,regionId){
   if(!regions)windowPageKeys.set(chain,regions=new Map());
   let table=regions.get(regionId);
   if(!table||table.keyFn!==keyFn||table.version!==version&&table.version!==previous){
-    table={keyFn,entries:[],counts:new Map()};
+    table={keyFn,entries:[],counts:new Map(),bytes:0};
   }
   const {entries,counts}=table,start=entries.length;
+  let bytes=table.bytes;
   const src=[],raw=[],delta=new Map(),chunk={start,src,raw};
   for(let i=start;i<length;i++){
-    const item=/*control.page-item*/,id=JSON.stringify(keyFn(item,site));
+    const item=/*control.page-item*/,key=keyFn(item,site);
+    bytes+=24+(typeof key==='string'?pageSize(key,null).bytes:0);
+    if(bytes>/*control.key-budget*/)throw Error('ValueTooLarge');
+    const id=JSON.stringify(key);
     const ordinal=delta.get(id)??counts.get(id)??0;
     delta.set(id,ordinal+1);
     raw.push(id+':'+ordinal);
     src.push(item);
   }
-  // Preparation can still fail. Only the DOM patcher publishes the new key ordinals.
+  // A refused draft leaves both the key ordinals and their byte count unchanged.
   const rows=Object.create(Array.prototype);
   rows.length=length;
   rows._page=table;
@@ -25,6 +29,7 @@ function windowPageRows(view,keyFn,emit,site,nodeKey,regionId){
     if(table.version!==version&&entries.length===start){
       for(const [id,count]of delta)counts.set(id,count);
       for(let i=start;i<length;i++)entries.push(chunk);
+      table.bytes=bytes;
       table.version=version;
       regions.set(regionId,table);
     }
