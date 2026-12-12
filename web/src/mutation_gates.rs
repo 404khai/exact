@@ -97,7 +97,7 @@ pub(crate) fn guard_gates(plan: &Plan, runtime: String, keyed: bool) -> Checked<
         runtime = crate::active::events::replace_once(
             &runtime,
             "r.entries||r.platform",
-            "r.entries||r.platform||r.pageLimit",
+            "r.entries||r.platform||r.pageLimit||r.inputs",
         )?;
     }
     crate::active::events::replace_once(

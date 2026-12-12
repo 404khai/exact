@@ -158,6 +158,7 @@ grow = [
   [41, "Settle dependent HTTP failures locally and reuse an unchanged request across page updates (LLP 1262)."],
   [12, "Specialize keyed requests only in plans with pages and verify both insertion points (LLP 1262)."],
   [10, "Reject non-finite request arguments before HTTP formatting or module conversion in page plans (LLP 1262)."],
+  [6, "Keep scalar and page requests in declaration order before per-item requests (LLP 1262)."],
 ]
 
 [[piece]]

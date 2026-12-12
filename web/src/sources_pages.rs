@@ -109,7 +109,11 @@ pub(super) fn wire(mut runtime: String, keyed: bool, app: bool) -> Checked<Strin
         runtime = replace_once(
             &runtime,
             "if(!f.entries)return;",
-            "if(f.pageLimit){if(pageGate(f,family))changed=true;return;}if(!f.entries)return;",
+            concat!(
+                "if(f.pageLimit){if(pageGate(f,family))changed=true;return;}",
+                "if(f.inputs){if(pageScalarGate(f,family,forced.delete(family)))changed=true;return;}",
+                "if(!f.entries)return;"
+            ),
         )?;
     } else {
         runtime = replace_once(

@@ -299,6 +299,45 @@ component App:
 }
 
 #[test]
+fn paginated_requests_release_scalars_and_pages_before_members() {
+    let source = r#"
+type Page = { label: string, token: string? }
+source lookup() -> number:
+  url "https://requests.example/meta"
+source catalog(after: string) -> Page:
+  url "https://requests.example/catalog/{after}"
+source detail(label: string) -> number:
+  url "https://requests.example/detail/{label}"
+component App:
+  resource meta = lookup()
+  resource feed = catalog(cursor ?? "first")
+    pages cursor: string
+    next page => page.token
+    limit 3
+  resource labels = detail(label) for label in feed.map(p => p.label) as shape number
+  action advance:
+    refresh meta
+    more feed
+  view:
+    column:
+      text `${pending(meta)} ${feed.length} ${labels.length} ${pending(labels)}` testId="state"
+      button "More" press=advance testId="more"
+"#;
+    let steps = json!([
+        {"deliver":0,"body":1},
+        {"deliver":1,"body":{"label":"a","token":"next"}},
+        {"deliver":2,"body":10},
+        {"press":"more"},
+        {"deliver":4,"body":{"label":"b","token":null}},
+        {"deliver":3,"body":2},
+        {"deliver":5,"body":20}
+    ]);
+    let frames = compare_page_dependencies(source, steps, &[], &[0, 0, 2, 4, 4, 5]);
+    assert_eq!(frames[4]["state"], "true 1 1 false");
+    assert_eq!(frames[7]["state"], "false 2 2 false");
+}
+
+#[test]
 fn paginated_requests_refuse_nonfinite_arguments_before_dispatch() {
     let source = r#"
 type Page = { token: number? }

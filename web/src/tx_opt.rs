@@ -1318,7 +1318,10 @@ pub(crate) fn emit_source_tables(
             continue;
         }
         reply_source = true;
-        if crate::resource::sources::keyed(plan) {
+        // Issue scalar and page requests in declaration order before item members.
+        if crate::resource::sources::keyed(plan)
+            && (plan.resource_pages.is_empty() || !row.each.is_empty())
+        {
             js.push_str(&crate::resource::sources::keyed_row(plan, row)?);
             js.push(',');
             census.record(format!("resource {i}"), "script");
@@ -1331,7 +1334,7 @@ pub(crate) fn emit_source_tables(
             .position(|f| plan.str(plan.sources[f.source.0 as usize].name) == plan.str(row.source))
             .ok_or("mutation refresh needs a declared source")?;
         let args = crate::resource::sources::arguments(plan, row)?;
-        let request = if !plan.resource_pages.is_empty() && !args.is_empty() {
+        let request = if !plan.resource_pages.is_empty() {
             format!("inputs:()=>[{args}],request:args=>pageRequest({source},args)")
         } else {
             format!("request:()=>requestFor({source},[{args}])")
