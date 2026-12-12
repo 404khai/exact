@@ -178,6 +178,24 @@ if(!refusal?.includes('ValueTooLarge'))throw Error(refusal??'accepted oversized 
 }
 
 #[test]
+fn module_pages_check_declared_bounds_before_allocating_the_copy() {
+    check_app_page(
+        r#"
+const wide=new globalThis.Array(128);
+let allocations=0;
+const Array=new Proxy(globalThis.Array,{construct(target,args){
+  if(args[0]===wide.length)allocations++;
+  return Reflect.construct(target,args);
+}});
+let limit;
+try{resources[0].decode({items:wide,token:null});}catch(error){limit=error.message;}
+if(allocations||!limit?.includes('exceeds the declared maximum 2'))
+  throw Error('allocated before checking the declared bound: '+allocations+' '+limit);
+"#,
+    );
+}
+
+#[test]
 fn module_pages_charge_nested_lists_before_reading_their_items() {
     // The first page and enclosing list cost six nodes. A second page
     // with two inner lists costs seven more before counting their items.

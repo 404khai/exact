@@ -130,8 +130,11 @@ fn decode_reply(
                 let items = path.map(|path| format!("{path}[]"));
                 let item = child(row.elem.ok_or("list element")?, "v", items.as_deref())?;
                 if app_page {
-                    let checked = crate::list_maximum::limit(plan, ty, "a", path);
-                    format!("pageList($array({value}),a=>{checked},v=>{item},charge)")
+                    let bound = plan
+                        .list_maximum(ty)
+                        .map(|max| format!(",{max},{}", quote(path.unwrap_or("reply"))))
+                        .unwrap_or_default();
+                    format!("pageList($array({value}),v=>{item},charge{bound})")
                 } else {
                     let array = if strict { "$array" } else { "array" };
                     let list =

@@ -164,12 +164,12 @@ function pageDecoder(decode){
   };
 }
 // Module arrays can override iteration or grow as an index is read.
-function pageList(input,check,decode,charge){
+function pageList(input,decode,charge,maximum=Infinity,path){
   const length=input.length;
   if(!Number.isSafeInteger(length)||length<0)throw Error('ValueTooLarge');
   charge(length);
+  if(length>maximum)throw Error(path+': list length '+length+' exceeds the declared maximum '+maximum);
   const items=new Array(length);
-  check(items);
   for(let i=0;i<items.length;i++)items[i]=decode(input[i]);
   return items;
 }
