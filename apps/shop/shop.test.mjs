@@ -291,6 +291,27 @@ describe('shop publication', () => {
       test(`${mode}: Load more advances empty ${list.file} pages before and after cards`, () => emptyPages(mode, list), 20_000);
     }
 
+    test(`${mode}: a page completing the last card row can still advance`, async () => {
+      const {path, operation} = lists[0];
+      const cards = read('collection-1').collection.products.nodes;
+      await visit(mode, path, (name, {after}) => {
+        if (name === 'Home') return {json: {data: read('home')}};
+        const data = read('collection-1');
+        const index = Number(after);
+        data.collection.products.nodes = [cards[index]];
+        data.collection.products.pageInfo = {hasNextPage: index < 2, endCursor: String(index + 1)};
+        return {json: {data}};
+      }, async (page, requests) => {
+        await shown(page, 'product-card-1', cards[1].title);
+        const more = page.getByRole('button', {name: 'Load more'});
+        await more.click();
+        await shown(page, 'product-card-2', cards[2].title);
+        expect(await more.count()).toBe(0);
+        expect(requests.filter(row => row.operationName === operation).map(row => row.variables.after))
+          .toEqual([null, '1', '2']);
+      });
+    }, 20_000);
+
     test(`${mode}: Start shopping resets Home tab to root from a deep collection stack`, async () => {
       await visit(mode, '/', (name, variables) => {
         if (name === 'Home') return {json: {data: read('home')}};

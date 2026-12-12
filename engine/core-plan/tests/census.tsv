@@ -196,10 +196,10 @@ used	nodes.surface	10
 used	opcode.Add	131
 used	opcode.BindLocal	807
 used	opcode.Bool	406
-used	opcode.Call	1609
+used	opcode.Call	1612
 used	opcode.Command	40
 used	opcode.Concat	1399
-used	opcode.Div	122
+used	opcode.Div	123
 used	opcode.DropLocal	1121
 used	opcode.Eq	848
 used	opcode.FailedMoreResource	2
@@ -207,7 +207,7 @@ used	opcode.FailedMutation	8
 used	opcode.FailedResource	19
 used	opcode.FailureMutation	7
 used	opcode.FailureResource	6
-used	opcode.Field	2453
+used	opcode.Field	2454
 used	opcode.Filter	64
 used	opcode.Ge	11
 used	opcode.Gt	43
@@ -218,7 +218,7 @@ used	opcode.JumpIfNone	174
 used	opcode.Le	2
 used	opcode.List	104
 used	opcode.LoadBound	52
-used	opcode.LoadDerive	1240
+used	opcode.LoadDerive	1242
 used	opcode.LoadIndex	40
 used	opcode.LoadItem	1496
 used	opcode.LoadLocal	1706
@@ -248,10 +248,10 @@ used	opcode.Send	33
 used	opcode.Some	36
 used	opcode.StoreSlot	491
 used	opcode.Str	15946
-used	opcode.Sub	56
+used	opcode.Sub	57
 used	opcode.Unit	535
 used	opcode.Unwrap	174
-used	pool.code	106252
+used	pool.code	106273
 used	pool.data	495
 used	pool.strings	8528
 used	prop.accessibilityBusy	3
@@ -369,7 +369,7 @@ used	slots.late	1
 used	slots.owner	20
 used	stdlib.at	9
 used	stdlib.back	9
-used	stdlib.ceil	3
+used	stdlib.ceil	4
 used	stdlib.concat	21
 used	stdlib.encodeRouteSegment	23
 used	stdlib.encodeURIComponent	1
@@ -383,7 +383,7 @@ used	stdlib.includes	36
 used	stdlib.indexOf	7
 used	stdlib.isEmpty	12
 used	stdlib.join	29
-used	stdlib.length	60
+used	stdlib.length	62
 used	stdlib.max	24
 used	stdlib.min	3
 used	stdlib.open	6
