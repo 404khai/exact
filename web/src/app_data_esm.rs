@@ -836,10 +836,11 @@ pub(crate) fn arguments(plan: &Plan, row: &ResourcesRow) -> Result<String, Strin
         .iter()
         .enumerate()
         .map(|(i, arg_id)| {
-            let raw = crate::expr::expr(plan, plan.arg(arg_id).expr)?;
+            let code = plan.arg(arg_id).expr;
             let raw = if plan.resource_pages.is_empty() {
-                raw
+                crate::expr::expr(plan, code)?
             } else {
+                let raw = crate::expr::page_expr(plan, code)?;
                 format!("pageArgument({raw})")
             };
             if let Some(pid) = source_row.params.iter().nth(i) {

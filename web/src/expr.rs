@@ -472,6 +472,16 @@ pub(crate) fn expr(plan: &Plan, code: Code) -> Checked<String> {
     lower(plan, code, &Scope::default())
 }
 
+/// Page inputs and continuations can refuse the turn before a request or page commits.
+pub(crate) fn page_expr(plan: &Plan, code: Code) -> Checked<String> {
+    let scope = Scope {
+        turns: true,
+        ordered: true,
+        ..Scope::default()
+    };
+    lower(plan, code, &scope)
+}
+
 /// Code `code` as script inside `scope`.
 pub(crate) fn lower(plan: &Plan, code: Code, scope: &Scope) -> Checked<String> {
     lower_checked(plan, code, scope, None, &mut false, None).map(|v| v.js)

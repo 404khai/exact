@@ -415,6 +415,40 @@ component App:
 }
 
 #[test]
+fn paginated_requests_bound_continuation_work_before_committing_the_page() {
+    let source = r#"
+type Page = { n: number }
+source catalog(n: number) -> Page:
+  url "https://requests.example/catalog/{n}"
+component App:
+  resource feed = catalog(cursor ?? 0)
+    pages cursor: number
+    next page => some(range(page.n).length)
+    limit 3
+  action advance:
+    more feed
+  action again:
+    retry feed
+  view:
+    column:
+      text `${feed.length} ${pendingMore(feed)} ${failedMore(feed)}` testId="state"
+      button "More" press=advance testId="more"
+      button "Retry" press=again testId="retry"
+"#;
+    let steps = json!([
+        {"deliver":0,"body":{"n":65536}},
+        {"press":"more"},
+        {"deliver":1,"body":{"n":65537},"refused":true},
+        {"press":"retry"},
+        {"deliver":2,"body":{"n":1}}
+    ]);
+    let frames = compare_page_dependencies(source, steps, &[], &[0, 2, 4]);
+    assert_eq!(frames[1]["state"], "1 false false");
+    assert_eq!(frames[3]["state"], "1 false true");
+    assert_eq!(frames[5]["state"], "2 false false");
+}
+
+#[test]
 fn paginated_requests_refuse_nonfinite_arguments_before_dispatch() {
     let source = r#"
 type Page = { token: number? }
@@ -533,6 +567,8 @@ fn compare_page_dependencies(
             };
             let expected = if aborts.iter().any(|&[_, i]| i == id as usize) {
                 Verdict::Cancelled
+            } else if step["refused"] == true {
+                Verdict::CommitRefused
             } else {
                 Verdict::Accepted
             };
