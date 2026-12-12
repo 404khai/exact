@@ -161,7 +161,9 @@ function releasePageApp(entry){
     if(!current())return;
     const apply=()=>pageAnswer(resources[entry.resource],entry,answer);
     if(turn(apply)==='CommitRefused'&&current()){
-      turn(()=>pageAnswer(resources[entry.resource],entry,{failure:['error',turn.error.message,'']}));
+      // The answer is spent even if the view also refuses the failure.
+      pageAnswer(resources[entry.resource],entry,{failure:['error',turn.error.message,'']});
+      turn(()=>{});
     }
   };
   return $appLoad().then(mod=>current()?mod[source](...entry.request.pageArgs):null).then(value=>{

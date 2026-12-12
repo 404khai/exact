@@ -359,12 +359,20 @@ const forced=new Set(),hidden=false,mutations=[],book=new Map(),calls=[];
 const mod={batch(){calls.push('batch');return {token:null}},read(){calls.push('read');return 1}};
 $appLoad=async()=>mod;
 function turn(apply){
-  const meta=resources[1],saved={...meta};
+  const [feed,meta]=resources,saved=[pageResource({...feed}),{...meta}];
   apply();
-  try{pageArgument([1/(1-meta.value)]);}
-  catch(error){turn.error=error;resources[1]=saved;return 'CommitRefused';}
+  try{
+    if(meta.failed||feed.failedMore||feed.count>1&&block)throw Error('refused view');
+    pageArgument([1/(1-meta.value)]);
+  }catch(error){
+    turn.error=error;
+    resources.splice(0,2,...saved);
+    pageRestore(resources[0]);
+    return 'CommitRefused';
+  }
   gates();release();return 'Accepted';
 }
+let block=true;
 for(const loaded of [null,mod]){
   $appMod=loaded;
   calls.length=0;
@@ -384,6 +392,21 @@ forced.add(1);
 gates();release();
 await new Promise(setImmediate);
 if(resources[1].pending||resources[1].failed||resources[1].value!==2)throw Error('module retry');
+mod.batch=cursor=>({token:cursor===null?'next':null});
+forced.add(0);
+gates();release();
+await new Promise(setImmediate);
+pageDemand(0,'more');
+gates();release();
+await new Promise(setImmediate);
+const spent=resources[0];
+if(spent.active||spent.pendingMore||!spent.failedMore||spent.count!==1||spent.cursor!=='next')
+  throw Error('spent page answer');
+block=false;
+pageDemand(0,'retry');
+gates();release();
+await new Promise(setImmediate);
+if(resources[0].count!==2||resources[0].failedMore||resources[0].pendingMore)throw Error('page retry');
 "#;
     let script = format!(
         "{}{}{}{}{dispatch}const resources=[{},{}];{check}",

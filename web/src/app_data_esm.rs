@@ -788,9 +788,8 @@ pub(crate) fn runtime(plan: &Plan) -> String {
             "const verdict=",
             concat!(
                 "if(verdict==='CommitRefused'&&!hidden&&resources[i]?.seq===seq){",
-                "const message=turn.error.message;",
-                "turn(()=>{const row=resources[i];row.pending=false;row.failed=true;",
-                "row.failure=['error',message,''];});}"
+                "const row=resources[i];row.pending=false;row.failed=true;",
+                "row.failure=['error',turn.error.message,''];turn(()=>{});}"
             ),
         )
     };
