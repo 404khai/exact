@@ -235,18 +235,15 @@ fn theme_entries_cannot_supply_the_layout_keywords() {
 }
 
 #[test]
-fn uses_the_last_position() {
+fn duplicate_positions_cannot_supply_the_basis() {
     let mut plan = compile(&format!("{SOURCE}      view position=\"static\"\n"));
     let position = style(&plan, NodesId(2), StyleId::PositionType);
     let start = append(&mut plan, NodesId(1), position);
-    let selected = |p: &Plan| {
-        let a = admit(&Plan::decode(&p.encode()).unwrap()).unwrap();
-        assert!(a.missing.is_empty(), "{:?}", a.missing);
-        exact_core_plan::needs_offset_bases(&a.used)
-    };
-    assert!(!selected(&plan));
+    let a = admit(&Plan::decode(&plan.encode()).unwrap()).unwrap();
+    assert!(a.missing.is_empty());
+    assert!(!exact_core_plan::needs_offset_bases(&a.used));
     plan.bindings.to_mut()[start..].rotate_right(1);
-    assert!(selected(&plan));
+    check_wire_refusal(&plan);
 }
 
 #[test]
@@ -271,5 +268,51 @@ fn a_theme_slice_cannot_change_the_height_basis() {
             a.missing.get("layout.positioned-percent-block-offset"),
             (name == "80px").then_some(&1)
         );
+    }
+}
+
+fn check_wire_refusal(plan: &Plan) {
+    let plan = Plan::decode(&plan.encode()).unwrap();
+    let mut links = exact_core_link::dynamic(exact_core_plan::StyleColumn::Web);
+    links.property_mask |= exact_core_plan::CONTROLS;
+    let a = links.admit(&plan).unwrap();
+    assert_eq!(
+        a.missing.get("layout.positioned-percent-block-offset"),
+        Some(&1)
+    );
+    assert!(!exact_core_plan::needs_offset_bases(&a.used));
+}
+
+#[test]
+fn a_child_cannot_switch_to_a_dialog() {
+    let source = format!("{SOURCE}      view top=(tall ? \"20%\" : \"10%\")\n");
+    let mut plan = compile(&source);
+    for (from, to) in [("20%", "dialog"), ("10%", "section")] {
+        let offset = plan.strings.iter().position(|s| s == from).unwrap();
+        plan.strings.set(offset, to);
+    }
+    let tag = style(&plan, NodesId(2), StyleId::Top);
+    let row = &mut plan.bindings.to_mut()[tag.0 as usize];
+    row.kind = BindingKind::Prop;
+    row.id = exact_schema::PropId::SemanticTag as u16;
+    append(&mut plan, NodesId(1), tag);
+    check_wire_refusal(&plan);
+}
+
+#[test]
+fn a_computed_inset_needs_a_single_writer() {
+    for (edge, key) in [("top", StyleId::Top), ("bottom", StyleId::Bottom)] {
+        let source = format!(
+            "{}      view {edge}=(other ? \"20%\" : \"10%\")\n",
+            SOURCE
+                .replace("  view:", "  state other = false\n  view:")
+                .replace("top=", &format!("{edge}="))
+        );
+        let mut plan = compile(&source);
+        let second = style(&plan, NodesId(2), key);
+        let start = append(&mut plan, NodesId(1), second);
+        check_wire_refusal(&plan);
+        plan.bindings.to_mut()[start..].rotate_right(1);
+        check_wire_refusal(&plan);
     }
 }

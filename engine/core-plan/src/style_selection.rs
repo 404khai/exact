@@ -296,17 +296,27 @@ impl OffsetBases {
         let Some(parent) = node.parent else {
             return false;
         };
-        if crate::sites::dialog_block(p, node) || crate::sites::popover_block(p, node) {
-            return false;
+        use crate::vocab::StyleId;
+        let mut position = None;
+        let (mut top, mut bottom) = (false, false);
+        for b in node.bindings.iter().map(|id| p.binding(id)) {
+            if changes_layout_kind(&b) {
+                return false;
+            }
+            if b.kind != BindingKind::Style {
+                continue;
+            }
+            // Two subscriptions can publish in a different order after a state change.
+            match StyleId::from_bit(b.id.into()) {
+                Some(StyleId::Top) if !top => top = true,
+                Some(StyleId::Bottom) if !bottom => bottom = true,
+                Some(StyleId::PositionType) if position.is_none() && b.written => {
+                    position = Some(b)
+                }
+                Some(StyleId::Top | StyleId::Bottom | StyleId::PositionType) => return false,
+                _ => {}
+            }
         }
-        let position = node
-            .bindings
-            .iter()
-            .map(|id| p.binding(id))
-            .filter(|b| {
-                b.kind == BindingKind::Style && b.id == crate::vocab::StyleId::PositionType as u16
-            })
-            .last();
         position
             .and_then(|b| unthemed_literal(p, &b))
             .is_some_and(|v| v.as_str() == Some("relative"))
@@ -356,6 +366,15 @@ pub(super) fn root_inputs(p: &Plan, mut expr: exact_plan::Code) -> bool {
     }
 }
 
+fn changes_layout_kind(b: &BindingsRow) -> bool {
+    use crate::vocab::PropId;
+    b.kind == BindingKind::Prop
+        && matches!(
+            PropId::from_wire(b.id),
+            Some(PropId::SemanticTag | PropId::Popover)
+        )
+}
+
 /// Block flow uses the parent's content height. A flex item can be resized by
 /// its container, and grid placement can give the child a different area.
 fn definite_root_height<const SELECT: u32>(
@@ -363,20 +382,17 @@ fn definite_root_height<const SELECT: u32>(
     parent: exact_plan::NodesId,
     style: Option<&crate::StyleUnit>,
 ) -> bool {
-    use crate::vocab::{NodeType, PropId, StyleId};
+    use crate::vocab::{NodeType, StyleId};
     let root = p.node(parent);
     if root.parent.is_some() || root.arm.is_some() || root.node_type != NodeType::View as u8 {
         return false;
     }
     let mut height = None;
     for b in root.bindings.iter().map(|id| p.binding(id)) {
-        if b.kind == BindingKind::Prop {
-            if matches!(
-                PropId::from_wire(b.id),
-                Some(PropId::SemanticTag | PropId::Popover)
-            ) {
-                return false;
-            }
+        if changes_layout_kind(&b) {
+            return false;
+        }
+        if b.kind != BindingKind::Style {
             continue;
         }
         match StyleId::from_bit(b.id.into()) {
