@@ -677,12 +677,14 @@ pub(crate) fn script(
                 .collect::<String>()
         )
     };
-    if plan.facts.binding_graph.get() {
+    if plan.facts.binding_graph.get() && (!delivery || plan.resource_pages.is_empty()) {
         if flat {
             js.push_str("const cacheEqual=(a,b)=>Object.is(a,b)||(Array.isArray(a)&&Array.isArray(b)&&shapeSameInputs(a,b));");
         } else {
             js.push_str(crate::bindings::EQUALITY);
         }
+    }
+    if plan.facts.binding_graph.get() {
         let scoped = crate::bindings::scoped(plan);
         let bindings = crate::shapes::kept(plan, crate::bindings::runtime(scoped)?, scoped)?;
         let bindings = crate::bindings::cache_runtime(plan, bindings)?;

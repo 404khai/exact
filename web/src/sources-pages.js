@@ -87,7 +87,7 @@ function pageGate(row,index,enabled=row.gate()){
   if(typeof enabled!=='boolean')throw Error('invalid pagination gate');
   const key=enabled?row.query():null;
   if(enabled&&!Array.isArray(key))throw Error('invalid pagination query key');
-  const reopen=row.enabled===false,reset=row.generation===0||!equal(key,row.identity);
+  const reopen=row.enabled===false,reset=row.generation===0||!cacheEqual(key,row.identity);
   const refresh=forced.delete(index),more=row.demandMore;
   const retry=row.demandRetry&&!reset&&(row.failed||row.failedMore);
   row.demandMore=row.demandRetry=false;

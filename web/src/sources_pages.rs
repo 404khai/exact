@@ -36,8 +36,9 @@ pub(crate) fn page_helpers(app: bool) -> String {
     use exact_plan::bytecode::{MAX_LIST_STEPS, MAX_VALUE_BYTES, MAX_VALUE_DEPTH, MAX_VALUE_NODES};
     let runtime = crate::routes::select_template(RUNTIME, "page-app", app);
     let measure = crate::expr::Helper::measure_value();
+    let equality = crate::bindings::EQUALITY;
     format!(
-        "const pageSteps={MAX_LIST_STEPS};\
+        "{equality}const pageSteps={MAX_LIST_STEPS};\
          function pageSize(value,prefix){{\
          const maxBytes={MAX_VALUE_BYTES},maxNodes={MAX_VALUE_NODES},maxDepth={MAX_VALUE_DEPTH};\
          let bytes=prefix?.bytes??0,nodes=prefix?.nodes??1;\
