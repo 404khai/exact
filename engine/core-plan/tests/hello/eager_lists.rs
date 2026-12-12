@@ -191,3 +191,31 @@ fn eager_percentage_height_needs_a_basis_outside_host_placement() {
         );
     }
 }
+
+#[test]
+fn eager_percentage_height_needs_valid_css_in_every_assignment() {
+    for (initial, parent, child) in [("64px", "basis", r#""0%""#), ("100%", "64", "basis")] {
+        let source = format!(
+            r#"component App:
+  state basis = "{initial}"
+  action change:
+    basis = "1.px"
+  view:
+    view:
+      button "Change" press=change
+      list listStyle="none" height=48 width=120:
+        view height={parent}:
+          view height={child}
+"#
+        );
+        let control = source.replace("1.px", "1px");
+        let accepted = admit(&compile(&control)).unwrap().missing;
+        assert!(accepted.is_empty(), "{control}: {accepted:?}");
+        let gaps = admit(&compile(&source)).unwrap().missing;
+        assert_eq!(
+            gaps.get("list.row-percentage-height"),
+            Some(&1),
+            "{source}: {gaps:?}"
+        );
+    }
+}

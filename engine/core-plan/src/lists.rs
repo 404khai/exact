@@ -252,10 +252,12 @@ fn flow_block(p: &Plan, id: NodesId) -> bool {
 }
 
 fn on_grid(v: &Value) -> bool {
-    fixed(v).is_some_and(|n| {
-        let units = n * 64.;
-        units >= 0. && units == f64::from(units as i32) && n == f64::from(n as f32)
-    })
+    v.as_number()
+        .or_else(|| crate::computed::parse_css_number_open(v.as_str()?.strip_suffix("px")?))
+        .is_some_and(|n| {
+            let units = n * 64.;
+            units >= 0. && units == f64::from(units as i32) && n == f64::from(n as f32)
+        })
 }
 
 // A border style alone can consume the default width inside the declared height.
@@ -604,7 +606,7 @@ pub(super) fn repair(missing: &crate::Counts, reason: &mut String) {
         ),
         (
             "list.row-percentage-height",
-            "Use fixed height bounds or give a block view 0% or 100% height inside an exact fixed block",
+            "Use fixed height bounds, or give a block view 0% or 100% height inside a block with a fixed height on the layout grid and no vertical padding, borders or height limits",
         ),
         (
             "list.row-percentage-inset",
