@@ -71,6 +71,7 @@ pub fn evaluate_scripted(
 
     let resolve_target = |t: &ElementRef| -> Result<usize, String> {
         match t {
+            ElementRef::Index(i) => Ok(*i),
             ElementRef::Body => doc
                 .elements
                 .iter()

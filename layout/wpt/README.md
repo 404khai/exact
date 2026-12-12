@@ -123,9 +123,18 @@ refuse lost matches by name, and the ordinary replay names new matches.
   function or arrow block containing the same checks. The optional
   `setup({explicit_done:true})` must be inline after `testharness.js` and before checks.
   No line terminator may stand between an arrow function's parameters and its
-  arrow. Exactly the last call completes the harness. Linked scripts, imports and handlers
-  discovered outside these forms can enter the census and receive a refusal.
+  arrow. Exactly the last call in a static sequence completes the harness.
+  Linked scripts, imports and handlers discovered outside these forms can
+  enter the census and receive a refusal.
   [HTML §13.2.7](https://html.spec.whatwg.org/multipage/parsing.html#the-end)
+
+  A synchronous named body load handler can check one class, set
+  `style.boxSizing` to a literal `border-box` or `content-box` on every member
+  with `for…of`, then check that class again. The pinned harness registers
+  both checks before its deferred load completion. The two checks and all
+  writes together must fit in 256 actions. The query must match at least
+  one element. Selectors that read `style` and important declarations on the
+  target property exclude this replay.
 - **Fonts.** Only the pinned regular Ahem face supplies glyphs or line metrics.
   Text and line-box struts require the Ahem sheet and a checker called after
   `document.fonts.ready`. Once ready, `ch` uses the pinned face’s zero advance

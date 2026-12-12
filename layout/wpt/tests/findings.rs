@@ -65,6 +65,64 @@ fn atomic_group_spaces_require_local_sizes() {
 }
 
 #[test]
+fn aligned_inline_containers_recheck_every_box_sizing_write() {
+    let script = r#"<script>function measure() {
+        checkLayout('.box');
+        // The stretched border box should keep its size.
+        for (let item of document.querySelectorAll(".box")) {
+            item.style.boxSizing = "border-box";
+        }
+        checkLayout('.box');
+    }</script><body onload="measure()">"#;
+    let group = r#"<div style="display:inline-block;vertical-align:top;position:relative;width:50px;height:40px">
+        <div class="box" style="position:absolute;inset:0;width:stretch;height:20px;border:2px solid"
+            data-expected-width="50"></div></div>"#;
+    let page = format!("{script}{group}{group}");
+    let run = fixture(&page, "", crate::seeds::HARNESS);
+    assert!(matches!(run.outcome, Outcome::Matched), "{:?}", run.outcome);
+    assert_eq!(
+        (
+            run.reading.calls,
+            run.reading.harness_tests,
+            run.reading.expectations
+        ),
+        (2, 4, 4)
+    );
+    let changed = group.replace(
+        r#"data-expected-width="50""#,
+        r#"data-expected-height="24""#,
+    );
+    for source in [
+        format!("{script}{changed}{group}"),
+        format!("{script}{group}{changed}"),
+    ] {
+        let stale = fixture(&source, "", crate::seeds::HARNESS);
+        assert!(
+            matches!(&stale.outcome, Outcome::Differs(d)
+            if d.attribute == "data-expected-height" && d.got == "20"),
+            "{:?}",
+            stale.outcome
+        );
+    }
+    for bad in [
+        page.replace("item.style", "other.style"),
+        page.replace("item", "document"),
+        page.replace(".box\"", ".other\""),
+        page.replace("border-box", "inherit"),
+        page.replace("item.style", "extra(); item.style"),
+        page.replace("class=\"box\"", "class=\"other\""),
+        page.replace(
+            "width:stretch",
+            "box-sizing:content-box!important;width:stretch",
+        ),
+        format!("<style>[style] {{width:20px}}</style>{page}"),
+        format!("{script}{}", group.repeat(255)),
+    ] {
+        refuse(&bad, "", "script");
+    }
+}
+
+#[test]
 fn grid_auto_margins_follow_direct_and_inherited_font_size() {
     let page = format!(
         r#"{AHEM}<div id="grid" style="display:grid;position:relative;width:120px;height:80px;font:10px/1 Ahem">

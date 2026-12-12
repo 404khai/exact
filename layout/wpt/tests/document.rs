@@ -642,7 +642,16 @@ impl<'a> Document<'a> {
             let (when, parsed) = if let Some((ref fn_name, waits_fonts)) = onload_fn {
                 let body_str = mutations::extract_named_function(&source, fn_name)?
                     .ok_or_else(|| "script".to_owned())?;
-                let parsed = mutations::parse_mutation_body(body_str, style_change_loaded)?;
+                let parsed = mutations::parse_mutation_body(body_str, style_change_loaded)
+                    .or_else(|error| {
+                        if waits_fonts
+                            || style_change_loaded
+                            || !source.trim_start().starts_with("function")
+                        {
+                            return Err(error);
+                        }
+                        mutations::box_sizing_recheck(body_str, fn_name, &result).ok_or(error)
+                    })?;
                 let when = if waits_fonts {
                     When::LoadAndFonts
                 } else {
