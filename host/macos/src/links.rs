@@ -957,13 +957,13 @@ func configureMacFieldView(
       field.applyPlaceholder(hints.placeholder, colour: phColor)
       field.correctionOff = hints.correctionOff != 0
       field.spellingOff = hints.spellingOff != 0
-      if let editor = field.activeEditor {
-        field.applyEditorSubstitutionHints(to: editor)
-      }
     } else {
       field.applyPlaceholder("", colour: nil)
       field.correctionOff = false
       field.spellingOff = false
+    }
+    if let editor = field.activeEditor {
+      field.applyEditorSubstitutionHints(to: editor)
     }
     let name = snapshot.name(id)
     field.setAccessibilityLabel(name.isEmpty ? nil : name)

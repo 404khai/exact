@@ -728,6 +728,7 @@ grow = [
   [8, "Publish advisory text only on nodes with nonempty titles (LLP 1253.001)."],
   [122, "LLP 1245.000 S3. Track which insets a scroll port reads and bound the credit by the used padding."],
   [35, "Resolve logical image edges once for both scene publication paths (LLP 1263.001 D2)."],
+  [1, "Carry spellcheck=false independently in the native field hints (LLP 1253.000)."],
 ]
 
 [[piece]]
@@ -1863,6 +1864,7 @@ grow = [
   [21, "Select the shared Mac window registry for internal links that can open a window (LLP 1258.001)."],
   [57, "Match AppKit shifted characters and give editing shortcuts to the focused text view (LLP 1253.001)."],
   [39, "Reuse one image layer through native safe-area extension and recycling (LLP 1263.001 D2)."],
+  [2, "Set typing hints before the first keystroke in a shared Mac field editor (LLP 1253.000)."],
 ]
 
 [[piece]]
