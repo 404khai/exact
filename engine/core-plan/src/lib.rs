@@ -1115,7 +1115,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 computed_block_offset: *computed
                     && style_selection::percent_block_offset::<SELECT>(p, &binding, styles)
                     && !(SELECT & links.property_mask & OFFSET_BASES != 0
-                        && code::offset_input(p, binding.expr)
+                        && code::offset_input(p, &binding)
                         && *offset_basis
                             .get_or_insert_with(|| offset_bases.covers::<SELECT>(p, &n, styles))),
                 style: rule.and_then(|r| r.style()).map(|p| (p, value)),

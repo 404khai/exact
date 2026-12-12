@@ -434,3 +434,33 @@ component App:
     plan.route_guards[0].hold_slot = Some(h);
     check_wire_refusal(&plan);
 }
+
+#[test]
+fn a_direct_height_must_fit_its_declared_type() {
+    use exact_plan::builder::PlanBuilder;
+    let source = SOURCE
+        .replace(
+            "  view:",
+            "  state h = \"40px\"\n  action grow:\n    h = \"80px\"\n  view:",
+        )
+        .replace("height=(tall ? 80 : 40)", "height=h");
+    let mut builder = PlanBuilder::from_plan(compile(&source));
+    let both = builder.string_enum(&["40px".into(), "80px".into()]);
+    let incompatible = [
+        builder.primitive(exact_plan::TypeKind::Number),
+        builder.string_enum(&["80px".into()]),
+        builder.string_enum(&["40px".into()]),
+    ];
+    let mut plan = builder.finish().unwrap();
+    plan.slots[1].ty = both;
+    let a = admit(&Plan::decode(&plan.encode()).unwrap()).unwrap();
+    assert!(
+        a.missing.is_empty() && exact_core_plan::needs_offset_bases(&a.used),
+        "{:?}",
+        a.missing
+    );
+    for ty in incompatible {
+        plan.slots[1].ty = ty;
+        check_wire_refusal(&plan);
+    }
+}

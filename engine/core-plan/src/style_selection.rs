@@ -371,7 +371,7 @@ fn definite_root_height<const SELECT: u32>(
         }
     }
     height
-        .filter(|b| crate::code::offset_input(p, b.expr))
+        .filter(|b| crate::code::offset_input(p, b))
         .is_some_and(|b| {
             crate::code::guarded_values::<SELECT>(p, &b, |v| {
                 // The style parser can fold a token inside a function using just the first slice.

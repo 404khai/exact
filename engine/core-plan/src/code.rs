@@ -501,10 +501,10 @@ pub use domain::{display_toggles, optional_displays};
 
 /// The offset proof accepts one root slot, either the value itself or the
 /// guard of two literals. `guarded_values` checks the Boolean type and both jumps.
-pub(crate) fn offset_input(p: &exact_plan::Plan, expr: exact_plan::Code) -> bool {
+pub(crate) fn offset_input(p: &exact_plan::Plan, b: &exact_plan::BindingsRow) -> bool {
     use exact_plan::{SlotsId, TypeKind};
     use Opcode::{Jump, JumpIfFalse, LoadDerive, LoadSlot, Number, Str};
-    let (expr, ty) = match crate::direct(p.code(expr), LoadDerive) {
+    let (expr, ty) = match crate::direct(p.code(b.expr), LoadDerive) {
         Some(id) => {
             let row = &p.derives[id as usize];
             if row.unsettled || row.owner.is_some() {
@@ -512,7 +512,7 @@ pub(crate) fn offset_input(p: &exact_plan::Plan, expr: exact_plan::Code) -> bool
             }
             (row.body, Some(row.ty))
         }
-        None => (expr, None),
+        None => (b.expr, None),
     };
     let Some((steps, _)) = domain::decode(p.code(expr)) else {
         return false;
@@ -533,7 +533,8 @@ pub(crate) fn offset_input(p: &exact_plan::Plan, expr: exact_plan::Code) -> bool
             && p.locale != Some(id)
             && p.format != Some(id)
             && p.route_hold_slot() != Some(id)
-            && matches!(p.type_(slot.ty).kind, TypeKind::String | TypeKind::Number);
+            && matches!(p.type_(slot.ty).kind, TypeKind::String | TypeKind::Number)
+            && closed_values(p, b, |value| value.conforms(p, slot.ty).then_some(())).is_some();
     }
     let [(_, JumpIfFalse, _), (_, op @ (Number | Str), left), (_, Jump, _), (_, other, right)] =
         rest
