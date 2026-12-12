@@ -181,9 +181,7 @@ Object.defineProperty(growing,0,{get(){growing.push('second','third');return 'fi
 if(!equal(resources[0].decode({items:growing,token:null})[1],['first']))throw Error('length changed');
 const oversized=new Array(0xffffffff);
 Object.defineProperty(oversized,0,{get(){throw Error('read before size check');}});
-let refusal;
-try{resources[0].decode({items:oversized,token:null});}catch(error){refusal=error.message;}
-if(!refusal?.includes('ValueTooLarge'))throw Error(refusal??'accepted oversized list');
+if(resources[0].decode({items:oversized,token:null})!==pageOverflow)throw Error('accepted oversized list');
 "#,
     );
 }
@@ -284,7 +282,10 @@ fn module_pages_charge_nested_lists_before_reading_their_items() {
         18,
         r#"
 const forced=new Set(),hidden=false,row=resources[0];
-const turn=apply=>{apply();return 'Accepted';};
+function turn(apply){
+  try{apply();return 'Accepted';}
+  catch(error){turn.error=error;return 'CommitRefused';}
+}
 let reply={token:{ids:[1]},items:[]},reads=0;
 $appLoad=async()=>({batch:()=>reply});
 async function ask(){
@@ -297,8 +298,8 @@ Object.defineProperty(shared,0,{get(){reads++;return 'a';}});
 reply={token:{ids:[2]},items:[shared,shared]};
 pageDemand(0,'more');
 await ask();
-if(reads!==1||row.count!==1||!row.failureMore?.[1].includes('ValueTooLarge'))
-  throw Error('over-budget page read '+reads+' nested lists');
+if(reads!==1||row.count!==1||row.failureMore?.[0]!=='error'||!row.failureMore[1].includes('ValueTooLarge'))
+  throw Error('over-budget page read '+reads+' nested lists: '+row.failureMore);
 reply.items=[shared,['a','b']];
 pageDemand(0,'retry');
 await ask();

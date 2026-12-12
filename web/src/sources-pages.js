@@ -156,15 +156,15 @@ function pageAnswer(row,entry,answer){
 // Reserve children before expansion. An omitted optional field still
 // occupies one position, as does each occurrence of a shared module value.
 const pageOverflow=Symbol();
-function pageDecoder(decode,app){
+function pageDecoder(decode){
   return function(value){
     let nodes=this?.active?.page?this.size.nodes:1;
     const charge=n=>{if((nodes+=n)>maxNodes)throw Error('ValueTooLarge');};
     try{charge(1);return decode(value,charge);}
     catch(error){
-      // HTTP decoding precedes the turn. Refuse an oversized aggregate
+      // Decoding precedes the turn. Refuse an oversized aggregate
       // inside the turn, after the capability and cursor checks.
-      if(!app&&nodes>maxNodes)return pageOverflow;
+      if(nodes>maxNodes)return pageOverflow;
       throw error;
     }
   };
