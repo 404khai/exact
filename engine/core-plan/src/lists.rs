@@ -232,18 +232,23 @@ fn flow_block(p: &Plan, id: NodesId) -> bool {
     matches!(
         NodeType::from_wire(p.node(id).node_type),
         Some(NodeType::View | NodeType::List)
-    ) && bindings(p, id).all(|b| {
-        if b.kind != BindingKind::Style {
-            return !option(&b, PropId::SemanticTag) && !option(&b, PropId::Popover);
-        }
-        match StyleId::from_bit(b.id.into()) {
-            Some(StyleId::Display) => unthemed_values(p, &b, |v| v.as_str() == Some("block")),
-            Some(StyleId::PositionType) => {
-                unthemed_values(p, &b, |v| matches!(v.as_str(), Some("static" | "relative")))
+    ) && !enabled(p, id)
+        && bindings(p, id).all(|b| {
+            if b.kind != BindingKind::Style {
+                return !option(&b, PropId::SemanticTag)
+                    && !option(&b, PropId::Popover)
+                    && !option(&b, PropId::NavigationKey)
+                    && !option(&b, PropId::NavigationSplit);
             }
-            _ => true,
-        }
-    })
+            match StyleId::from_bit(b.id.into()) {
+                Some(StyleId::SafeArea) => false,
+                Some(StyleId::Display) => unthemed_values(p, &b, |v| v.as_str() == Some("block")),
+                Some(StyleId::PositionType) => {
+                    unthemed_values(p, &b, |v| matches!(v.as_str(), Some("static" | "relative")))
+                }
+                _ => true,
+            }
+        })
 }
 
 fn on_grid(v: &Value) -> bool {
@@ -253,7 +258,7 @@ fn on_grid(v: &Value) -> bool {
     })
 }
 
-// A flex allocation, a clamp or a border-box inset can change the declared basis.
+// A border style alone can consume the default width inside the declared height.
 fn exact_block_height(p: &Plan, id: NodesId) -> bool {
     use StyleId::*;
     let in_flow = match crate::sites::enclosing(p, id) {
@@ -599,7 +604,7 @@ pub(super) fn repair(missing: &crate::Counts, reason: &mut String) {
         ),
         (
             "list.row-percentage-height",
-            "Give eager row content fixed height bounds so the row extents add exactly",
+            "Use fixed height bounds or give a block view 0% or 100% height inside an exact fixed block",
         ),
         (
             "list.row-percentage-inset",

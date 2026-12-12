@@ -148,3 +148,46 @@ component Wrapper:
     let gaps = admit(&wire).unwrap().missing;
     assert_eq!(gaps.get("list.row-percentage-height"), Some(&1), "{gaps:?}");
 }
+
+#[test]
+fn eager_percentage_height_cannot_use_a_virtual_window_as_its_basis() {
+    let source = r#"component App:
+  view:
+    list listStyle="none" width=120 height=80:
+      list listStyle="none" width=120 height=48 virtualized=true estimated-item-height=24:
+        for i in range(4) key=i:
+          view height="100%"
+"#;
+    let fixed = source.replace(r#""100%""#, "24");
+    let control = admit(&compile(&fixed)).unwrap().missing;
+    assert!(control.is_empty(), "{control:?}");
+    let standalone = source.replace(r#"list listStyle="none" width=120 height=80"#, "view");
+    let gaps = admit(&compile(&standalone)).unwrap().missing;
+    assert!(gaps.is_empty(), "{gaps:?}");
+    let gaps = admit(&compile(source)).unwrap().missing;
+    assert_eq!(gaps.get("list.row-percentage-height"), Some(&1), "{gaps:?}");
+}
+
+#[test]
+fn eager_percentage_height_needs_a_basis_outside_host_placement() {
+    for property in [
+        r#"-exact-safe-area-ignore="container top""#,
+        r#"navigationKey="1""#,
+        r#"navigationSplit="placeholder""#,
+    ] {
+        let source = format!(
+            r#"component App:
+  view:
+    view:
+      list listStyle="none" {property} width=120 height=48:
+        view height="100%"
+"#
+        );
+        let gaps = admit(&compile(&source)).unwrap().missing;
+        assert_eq!(
+            gaps.get("list.row-percentage-height"),
+            Some(&1),
+            "{property}: {gaps:?}"
+        );
+    }
+}
