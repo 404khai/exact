@@ -106,13 +106,9 @@ pub(crate) fn row(plan: &Plan, page: &exact_plan::ResourcePagesRow) -> Checked<S
             super::selected(plan, fetch.pointer, "v"),
         )
     };
-    let decode = decode_reply(plan, elem, &selected, Some(plan.str(row.name)), app)?;
+    let decode = decode_reply(plan, elem, &selected, Some(plan.str(row.name)), true)?;
     let decode = crate::admission::auth::seen(plan, row, decode);
-    let decode = if app {
-        format!("pageDecoder((v,charge)=>{decode})")
-    } else {
-        format!("v=>{decode}")
-    };
+    let decode = format!("pageDecoder((v,charge)=>{decode},{app})");
     Ok(format!(
         "pages({{{checks}pageLimit:{},source:{},origin:{},gate:()=>{gate},query:()=>{query},request:p0=>{request},next:(p0,p1)=>{next},decode:{decode}}})",
         page.max_pages, quote(name), quote(origin)

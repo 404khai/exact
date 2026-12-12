@@ -127,8 +127,12 @@ component App:
         ),
         crate::app_data::esm::runtime(&plan)
     );
+    check_page_script(&script);
+}
+
+fn check_page_script(script: &str) {
     let output = std::process::Command::new("bun")
-        .args(["-e", &script])
+        .args(["-e", script])
         .output()
         .unwrap();
     assert!(
@@ -193,6 +197,64 @@ if(allocations||!limit?.includes('exceeds the declared maximum 2'))
   throw Error('allocated before checking the declared bound: '+allocations+' '+limit);
 "#,
     );
+}
+
+#[test]
+fn http_pages_charge_missing_optional_fields_before_expanding_records() {
+    let compiled = contract::compile(
+        r#"type Item = { id: string? }
+type Page = { token: string?, items: Item[] }
+source catalog(after: string) -> Page:
+  url "https://requests.example/{after}"
+component App:
+  resource feed = catalog(cursor ?? "")
+    pages cursor: string
+    next page => page.token
+    limit 3
+  view:
+    text feed.length.toString()
+"#,
+    )
+    .unwrap();
+    let plan = Plan::new(&compiled);
+    let source = row(&plan, &plan.resource_pages[0]).unwrap();
+    let runtime = page_helpers(false).replace(
+        &format!("maxNodes={}", exact_plan::bytecode::MAX_VALUE_NODES),
+        "maxNodes=10",
+    );
+    // The prefix costs four nodes. A tail with two one-field records
+    // costs seven, even when the optional fields are absent.
+    let check = r#"
+const forced=new Set(),requestFor=()=>({});
+pageGate(row,0);
+pageAnswer(row,row.active,{value:row.decode({token:'a',items:[]})});
+if(row.size.nodes!==4)throw Error('prefix');
+row.demandMore=true;
+pageGate(row,0);
+let reads=0;
+const item=new Proxy({},{getOwnPropertyDescriptor(){reads++;return undefined;}});
+const tail=row.active;
+const value=row.decode({token:'b',items:[item,item]});
+let trap;
+try{pageAnswer(row,tail,{value});}catch(error){trap=error.message;}
+if(reads!==1||trap!=='ValueTooLarge'||!row.pendingMore||row.count!==1)
+  throw Error('read '+reads+' records before '+trap);
+pageAnswer(row,tail,{failure:['error',trap,'']});
+row.demandRetry=true;
+pageGate(row,0);
+pageAnswer(row,tail,{value});
+pageAnswer(row,row.active,{value:row.decode({token:'c',items:[{}]})});
+if(row.count!==2||row.size.nodes!==9)throw Error('retry');
+forced.add(0);
+pageGate(row,0);
+pageAnswer(row,row.active,{value:row.decode({token:null,items:[{},{},{}]})});
+if(row.count!==1||row.size.nodes!==10)throw Error('refresh at exact limit');
+"#;
+    check_page_script(&format!(
+        "{}{}{runtime}const row={source};{check}",
+        crate::derive::equality(),
+        super::super::helpers(&plan),
+    ));
 }
 
 #[test]

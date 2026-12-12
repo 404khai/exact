@@ -87,7 +87,7 @@ fn decode_reply(
     ty: TypesId,
     value: &str,
     path: Option<&str>,
-    app_page: bool,
+    page: bool,
 ) -> Checked<String> {
     fn at(
         plan: &Plan,
@@ -96,14 +96,14 @@ fn decode_reply(
         path: Option<&str>,
         depth: usize,
         strict: bool,
-        app_page: bool,
+        page: bool,
     ) -> Checked<String> {
         if depth > 64 {
             return Err("a shape nests deeper than 64".into());
         }
         let row = plan.type_(ty);
         let child =
-            |ty, v: &str, path: Option<&str>| at(plan, ty, v, path, depth + 1, strict, app_page);
+            |ty, v: &str, path: Option<&str>| at(plan, ty, v, path, depth + 1, strict, page);
         Ok(match form(row.kind) {
             Form::Scalar("string") if !row.fields.is_empty() => {
                 let words = row
@@ -129,7 +129,7 @@ fn decode_reply(
             Form::List => {
                 let items = path.map(|path| format!("{path}[]"));
                 let item = child(row.elem.ok_or("list element")?, "v", items.as_deref())?;
-                if app_page {
+                if page {
                     let bound = plan
                         .list_maximum(ty)
                         .map(|max| format!(",{max},{}", quote(path.unwrap_or("reply"))))
@@ -180,7 +180,7 @@ fn decode_reply(
                     })
                     .collect::<Checked<Vec<_>>>()?
                     .join(",");
-                if app_page {
+                if page {
                     format!("(charge({}),$record({value},[{fields}]))", row.fields.len)
                 } else if strict {
                     format!("$record({value},[{fields}])")
@@ -200,7 +200,7 @@ fn decode_reply(
         (!plan.list_maxima.is_empty()).then_some(path).flatten(),
         0,
         extended(plan),
-        app_page,
+        page,
     )
 }
 pub(crate) fn selected(plan: &Plan, pointer: exact_plan::StrId, value: &str) -> String {

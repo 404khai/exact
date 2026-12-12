@@ -119,6 +119,7 @@ function pageAnswer(row,entry,answer){
   const tail=entry.page!==0;
   if(row.active!==entry||entry.generation!==(tail?row.committed:row.generation))return;
   if(tail&&(entry.page!==row.count||!equal(entry.cursor,row.cursor)))return;
+  if(answer.value===pageOverflow)throw Error('ValueTooLarge');
   let failure=answer.failure;
   const next=failure?null:row.next(answer.value,entry.cursor);
   if(!pageFinite(next))throw Error('non-finite pagination cursor');
@@ -152,15 +153,20 @@ function pageAnswer(row,entry,answer){
     row.failure=failure;
   }
 }
-/*page-app{*/
-// A module may reuse one object many times. Reserve each occurrence's
-// children before expanding it into the page's positional value.
-function pageDecoder(decode){
-  return (value,prefix)=>{
-    let nodes=prefix?.nodes??1;
+// Reserve children before expansion. An omitted optional field still
+// occupies one position, as does each occurrence of a shared module value.
+const pageOverflow=Symbol();
+function pageDecoder(decode,app){
+  return function(value){
+    let nodes=this?.active?.page?this.size.nodes:1;
     const charge=n=>{if((nodes+=n)>maxNodes)throw Error('ValueTooLarge');};
-    charge(1);
-    return decode(value,charge);
+    try{charge(1);return decode(value,charge);}
+    catch(error){
+      // HTTP decoding precedes the turn. Refuse an oversized aggregate
+      // inside the turn, after the capability and cursor checks.
+      if(!app&&nodes>maxNodes)return pageOverflow;
+      throw error;
+    }
   };
 }
 // Module arrays can override iteration or grow as an index is read.
@@ -173,6 +179,7 @@ function pageList(input,decode,charge,maximum=Infinity,path){
   for(let i=0;i<items.length;i++)items[i]=decode(input[i]);
   return items;
 }
+/*page-app{*/
 function releasePageApp(entry){
   entry.started=true;
   const current=()=>!hidden&&resources[entry.resource].active===entry;
@@ -190,7 +197,7 @@ function releasePageApp(entry){
     if(!current())return;
     const row=resources[entry.resource];
     let decoded;
-    try{decoded=row.decode(value,entry.page?row.size:null);}
+    try{decoded=row.decode(value);}
     catch(error){return settle({failure:['shape',source+': '+$appMessage(error),'']});}
     settle({value:decoded});
   },error=>settle({failure:['error',source+': '+$appMessage(error),'']}));
