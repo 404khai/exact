@@ -224,3 +224,74 @@ fn eager_percentage_height_needs_valid_css_in_every_assignment() {
         );
     }
 }
+
+#[test]
+fn eager_percentage_height_cannot_trust_a_component_prop_body() {
+    use exact_kernel_style::{NodeType, StyleId};
+    use exact_plan::{BindingKind, Plan};
+    let mut plan = compile(
+        r#"component App:
+  view:
+    view:
+      Panel(size="50%", custom=true, wide=false)
+      Panel(size="0%", custom=false, wide=true)
+component Panel(size: string, custom: bool, wide: bool):
+  view:
+    view height=48 width=120:
+      view height="40.015625px":
+        view height="100%"
+      text (custom ? size : (wide ? "100%" : "0%"))
+"#,
+    );
+    // Decoded component bodies can contain a list even when the compiler inlines it.
+    let port = plan
+        .nodes
+        .iter()
+        .position(|node| node.arm.is_some() && node.parent.is_none())
+        .unwrap();
+    plan.nodes.to_mut()[port].node_type = NodeType::List as u8;
+    let size = plan
+        .derives
+        .iter()
+        .position(|row| plan.str(row.name).ends_with("::size"))
+        .unwrap();
+    assert!(plan.derives[size].unsettled);
+    let height = plan
+        .bindings
+        .iter()
+        .rposition(|b| b.kind == BindingKind::Style && b.id == StyleId::Height as u16)
+        .unwrap();
+    let control = Plan::decode(&plan.encode()).unwrap();
+    assert!(admit(&control).unwrap().missing.is_empty());
+    // The caller supplies 50% where the stored prop body promises 100%.
+    plan.derives[size].body = plan.bindings.get(height).unwrap().expr;
+    plan.bindings.to_mut()[height].expr = plan
+        .bindings
+        .iter()
+        .find(|b| b.kind == BindingKind::Prop)
+        .unwrap()
+        .expr;
+    let wire = Plan::decode(&plan.encode()).unwrap();
+    let gaps = admit(&wire).unwrap().missing;
+    assert_eq!(gaps.get("list.row-percentage-height"), Some(&1), "{gaps:?}");
+}
+
+#[test]
+fn eager_percentage_height_cannot_trust_restored_state() {
+    for (parent, child, initial) in [("basis", r#""100%""#, "64px"), ("64", "basis", "100%")] {
+        let mut plan = compile(&format!(
+            r#"component App:
+  state basis = "{initial}"
+  view:
+    list listStyle="none" height=48 width=120:
+      view height={parent}:
+        view height={child}
+"#
+        ));
+        assert!(admit(&plan).unwrap().missing.is_empty());
+        plan.slots[0].persist = true;
+        let wire = exact_plan::Plan::decode(&plan.encode()).unwrap();
+        let gaps = admit(&wire).unwrap().missing;
+        assert_eq!(gaps.get("list.row-percentage-height"), Some(&1), "{gaps:?}");
+    }
+}

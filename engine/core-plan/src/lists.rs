@@ -220,12 +220,23 @@ fn fixed_height(p: &Plan, id: NodesId) -> bool {
     style(p, id, StyleId::Height).is_some_and(|b| every_value(p, &b, |v| fixed(v).is_some()))
 }
 
-fn unthemed_values(p: &Plan, b: &BindingsRow, allows: impl Fn(&Value) -> bool) -> bool {
-    every_value(p, b, |v| {
-        v.as_str()
-            .is_none_or(|s| crate::theme::any_token(p, s).is_none())
-            && allows(v)
-    })
+fn local_values(p: &Plan, b: &BindingsRow, allows: impl Fn(&Value) -> bool) -> bool {
+    use exact_plan::{Opcode, SlotsId};
+    let code = p.code(b.expr);
+    if crate::direct(code, Opcode::LoadSlot)
+        .is_some_and(|slot| crate::code::external_slot(p, SlotsId(slot)))
+    {
+        return false;
+    }
+    // A derive anywhere in a choice can read a caller's argument in place of its body.
+    let mut derived = false;
+    Scan::default().walk(code, |i| derived |= i.op == Opcode::LoadDerive);
+    !derived
+        && every_value(p, b, |v| {
+            v.as_str()
+                .is_none_or(|s| crate::theme::any_token(p, s).is_none())
+                && allows(v)
+        })
 }
 
 fn flow_block(p: &Plan, id: NodesId) -> bool {
@@ -242,9 +253,9 @@ fn flow_block(p: &Plan, id: NodesId) -> bool {
             }
             match StyleId::from_bit(b.id.into()) {
                 Some(StyleId::SafeArea) => false,
-                Some(StyleId::Display) => unthemed_values(p, &b, |v| v.as_str() == Some("block")),
+                Some(StyleId::Display) => local_values(p, &b, |v| v.as_str() == Some("block")),
                 Some(StyleId::PositionType) => {
-                    unthemed_values(p, &b, |v| matches!(v.as_str(), Some("static" | "relative")))
+                    local_values(p, &b, |v| matches!(v.as_str(), Some("static" | "relative")))
                 }
                 _ => true,
             }
@@ -274,7 +285,7 @@ fn exact_block_height(p: &Plan, id: NodesId) -> bool {
     let mut definite = false;
     for b in bindings(p, id).filter(|b| b.kind == BindingKind::Style) {
         match StyleId::from_bit(b.id.into()) {
-            Some(Height) if unthemed_values(p, &b, on_grid) => definite = true,
+            Some(Height) if local_values(p, &b, on_grid) => definite = true,
             Some(
                 Height | MinHeight | MaxHeight | PaddingTop | PaddingBottom | BorderWidthTop
                 | BorderWidthBottom | BorderStyleTop | BorderStyleBottom,
@@ -295,7 +306,7 @@ fn eager_height(p: &Plan, id: NodesId, b: &BindingsRow) -> bool {
     every_value(p, b, absolute)
         || b.id == StyleId::Height as u16
             && p.node(id).node_type == NodeType::View as u8
-            && unthemed_values(p, b, |v| {
+            && local_values(p, b, |v| {
                 let percent = v
                     .as_str()
                     .and_then(|s| s.strip_suffix('%'))
