@@ -125,7 +125,7 @@ include!("build/archive_recipes.rs");
 pub mod account_origin;
 mod auth;
 mod canvas;
-mod delivery;
+pub mod delivery;
 pub mod native_views;
 mod sdui;
 mod world;
@@ -145,6 +145,7 @@ pub mod dev_host;
 pub(crate) mod images;
 pub use images::plan_uses_image_load;
 mod origin;
+pub use origin::admit_ios_collection;
 mod origin_product;
 pub use origin_product::{
     build as build_origin_product, build_probe as build_origin_probe, build_target_origin_archive,
@@ -172,6 +173,7 @@ use publication::{plist, plist_for_world};
 pub use scene_headers::scene_headers;
 pub use swift_hooks::{
     emit_image_loader_hooks, emit_row_raster_list_links, scene_catalogue, TIER2_TEXT_C_HEADER,
+    WORKER_ENGINE_C_HEADER,
 };
 pub mod resident;
 pub mod seed_patches;
@@ -667,6 +669,8 @@ fn build_at(
         }
         image_control_hit =
             images && (resident.is_some() || crate::selection::image_control_hit(&plan));
+        let image_edges =
+            images && (resident.is_some() || dynamic_core || images::uses_edges(&plan));
         image_load =
             images && ((resident.is_some() && !canvas) || images::plan_uses_image_load(&plan));
         accessibility =
@@ -729,11 +733,11 @@ fn build_at(
         accessibility |= alerts;
         field = resident.is_some() || dynamic_core || crate::selection::native(&plan, "Field");
         keyboard_host = field || fold_env || native_views;
-        if keyboard_host {
-            sources.push(root().join("apple/swift/KeyboardHost.swift"));
-        }
+        let padded_fields =
+            field && (resident.is_some() || dynamic_core || crate::selection::field_insets(&plan));
         let textarea =
             field && (resident.is_some() || dynamic_core || crate::selection::textarea(&plan));
+        captured_inputs::add_editor_sources(&mut sources, keyboard_host, padded_fields, textarea);
         field_policy = resident.is_some() || crate::selection::field_policy(&plan);
         let resident_submit = resident.is_some() && !canvas;
         let field_submit = resident_submit
@@ -783,6 +787,7 @@ fn build_at(
             sources.push(root().join("apple/swift/NativeInput.swift"));
         }
         native_hints |= crate::selection::native_hints(&plan)
+            || padded_fields
             || scene_admission
             || alerts
             || visual_effects
@@ -1088,9 +1093,6 @@ fn build_at(
                         || canvas_field_events,
                 },
             );
-            if textarea {
-                sources.push(root().join("apple/swift/TextArea.swift"));
-            }
         }
         if field_keys {
             sources.push(root().join("apple/swift/FieldKeys.swift"));
@@ -1170,6 +1172,7 @@ fn build_at(
             typography,
             button,
             field,
+            padded_fields,
             field_input: field_input || resident.is_some_and(|(_, _, kind)| kind.draws()),
             field_keys,
             textarea,
@@ -1177,6 +1180,7 @@ fn build_at(
             vectors,
             hrefs,
             images,
+            image_edges,
             image_load,
             video,
             native_views,

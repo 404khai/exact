@@ -118,12 +118,31 @@ where
 {
     /// Supply a mounted route's allocation, or withdraw it to resume projected sizing.
     pub fn update_owner(&mut self, owner: ContentOwnerId, report: Option<OwnerSample>) -> Verdict {
+        self.report_owner(owner, report, None)
+    }
+
+    /// Report physical occupancy in the mounted controller's own coordinates.
+    pub fn update_owner_with_keyboard(
+        &mut self,
+        owner: ContentOwnerId,
+        report: Option<OwnerSample>,
+        keyboard: f32,
+    ) -> Verdict {
+        self.report_owner(owner, report, Some(keyboard))
+    }
+
+    fn report_owner(
+        &mut self,
+        owner: ContentOwnerId,
+        report: Option<OwnerSample>,
+        keyboard: Option<f32>,
+    ) -> Verdict {
         let next = if let Some(sample) = report {
             if sample.cover > 1 {
                 return Verdict::AppRefused;
             }
             let a = sample.safe_area;
-            let Some(block) = exact_core_plan::OwnerBlock::from_points(
+            let Some(mut block) = exact_core_plan::OwnerBlock::from_points(
                 sample.width,
                 sample.height,
                 [a.top, a.right, a.bottom, a.left],
@@ -131,10 +150,21 @@ where
             ) else {
                 return Verdict::AppRefused;
             };
+            if let Some(height) = keyboard {
+                if !height.is_finite() || height < 0. || height > sample.height {
+                    return Verdict::AppRefused;
+                }
+                block.keyboard = Some((f64::from(height) * 64. + 0.5) as i32);
+            }
             Some(block)
         } else {
             None
         };
+        let resize_content = keyboard.is_some()
+            && matches!(
+                self.keyboard_policy(),
+                None | Some(KeyboardPolicy::ResizeContent)
+            );
         self.drain();
         let Some(session) = &mut self.session else {
             return Verdict::Idle;
@@ -165,7 +195,7 @@ where
             .values()
             .find(|(entry, _)| entry.node == owner.node && entry.modal_group != 0)
             .map(|(entry, _)| entry.route);
-        match session.update_owner(slot, next, modal_route) {
+        match session.update_owner(slot, next, modal_route, resize_content) {
             Ok(true) if session.reader().epoch() != epoch => {
                 self.view.status.changed(false);
                 Verdict::Accepted
@@ -188,8 +218,7 @@ where
         }
     }
 
-    /// Query only a scroll port in the published scene, including a revision being applied.
-    pub fn scroll_terms(&self, revision: u64, node: u32) -> Option<exact_engine_api::ScrollTerms> {
+    fn published_scroll(&self, revision: u64, node: u32) -> Option<exact_core::SlotId> {
         if self.view.status.dirty() || self.view.status.recovering() || revision == 0 {
             return None;
         }
@@ -200,7 +229,56 @@ where
             return None;
         }
         let session = self.session.as_ref()?;
-        let slot = session.shown_target(&self.view.numbers, node, item.node.generation)?;
+        session.shown_target(&self.view.numbers, node, item.node.generation)
+    }
+
+    /// A padding length can pay only for the edge it reads.
+    pub fn scroll_padding(&self, revision: u64, node: u32) -> Option<SafeAreaInsets> {
+        self.scroll_clearance(revision, node)
+            .map(|value| value.credit)
+    }
+
+    /// Read both quantities from the same publication. Equal lengths can
+    /// have different sources without moving a single row.
+    pub fn scroll_clearance(
+        &self,
+        revision: u64,
+        node: u32,
+    ) -> Option<exact_engine_api::ScrollClearance> {
+        let slot = self.published_scroll(revision, node)?;
+        let core = self.session.as_ref()?.core();
+        let style = core.computed_style(slot)?;
+        let (used, limits) = core.layout_driver()?.scroll_padding(slot);
+        let direct = style.window_inset_padding();
+        let safe = self.window.layout_env().safe_area;
+        let credit = |i: usize| {
+            if matches!(style.padding[i], exact_core::style_ir::StyleValue::Math(_)) {
+                used[i].min(limits[i]) as f32 / 64.
+            } else {
+                (direct[i] as f32 / 64.).min(safe[i])
+            }
+        };
+        let [top, right, bottom, left] = used.map(|v| v as f32 / 64.);
+        Some(exact_engine_api::ScrollClearance {
+            padding: SafeAreaInsets {
+                top,
+                right,
+                bottom,
+                left,
+            },
+            credit: SafeAreaInsets {
+                top: credit(0),
+                right: credit(1),
+                bottom: credit(2),
+                left: credit(3),
+            },
+        })
+    }
+
+    /// Query only a scroll port in the published scene, including a revision being applied.
+    pub fn scroll_terms(&self, revision: u64, node: u32) -> Option<exact_engine_api::ScrollTerms> {
+        let slot = self.published_scroll(revision, node)?;
+        let session = self.session.as_ref()?;
         let env = self.window.layout_env();
         let document = exact_core_plan::OwnerBlock::from_points(
             env.viewport[0],
@@ -208,11 +286,22 @@ where
             env.safe_area,
             true,
         )?;
-        let (overlap, reach, gap) = session.port_observation(slot, Some(document))?;
+        let (overlap, reach, gap, local) = session.port_observation(slot, Some(document))?;
         let mut keyboard = SafeAreaInsets::default();
-        if env.keyboard_height > 0. && self.keyboard_policy() == Some(KeyboardPolicy::ResizeVisual)
-        {
-            keyboard.bottom = (env.keyboard_height - gap as f32 / 64.).max(0.);
+        let height = local.map_or(env.keyboard_height - env.keyboard_gap, |depth| {
+            depth as f32 / 64.
+        });
+        if height > 0. {
+            // A route may retain its frame behind the keyboard. Only the
+            // overlap still reaching the port needs a scrolling allowance.
+            let adjust = match self.keyboard_policy() {
+                Some(KeyboardPolicy::Overlay) => false,
+                Some(KeyboardPolicy::ResizeVisual) => true,
+                _ => local.is_some(),
+            };
+            if adjust {
+                keyboard.bottom = (height - gap as f32 / 64.).max(0.);
+            }
         }
         let points = |edges: [i32; 4]| {
             let [top, right, bottom, left] = edges.map(|v| v as f32 / 64.);

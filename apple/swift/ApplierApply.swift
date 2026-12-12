@@ -2,6 +2,10 @@ import UIKit
 
 extension SessionView {
   func apply(_ revision: Revision) throws {
+    #if FIELD
+      applyingFieldRevision = true
+      defer { applyingFieldRevision = false }
+    #endif
     #if NAVIGATION && BACK_GUARDS
       defer { finishGuardedPops() }
     #endif
@@ -459,9 +463,18 @@ extension SessionView {
     orderIndex = nil
     orderKeeps.removeAll(keepingCapacity: true)
     #if SCROLL || NOTES
+      #if VIEWPORT && SCROLL
+        var positions: [UInt32: ViewportScrollInsets.Position] = [:]
+      #endif
       for id in scrolls {
         if let scroll = views[id] as? UIScrollView, !(scroll is UITextView) {
-          refresh(scroll)
+          let size = snapshot.scrollExtent(id)
+          if scroll.contentSize != size {
+            #if VIEWPORT && SCROLL
+              if usesScrollPadding(self) { positions[id] = .init(scroll) }
+            #endif
+            scroll.contentSize = size
+          }
           #if APPEARANCE
             if let sceneScroll = scroll as? SceneScroll {
               sceneScroll.hasFocusableChildren = scrollContainsFocusable(id, snapshot)
@@ -563,9 +576,9 @@ extension SessionView {
     #if VIEWPORT
       let cover = viewportCover
       #if SCROLL && NAV_CHROME
-        applyScrollInsets(cover: cover, barChanges: insetBarChanges)
+        applyScrollInsets(cover: cover, barChanges: insetBarChanges, positions: positions)
       #elseif SCROLL
-        applyScrollInsets(cover: cover, barChanges: [])
+        applyScrollInsets(cover: cover, barChanges: [], positions: positions)
       #endif
     #endif
     #if NAV_CHROME
@@ -618,11 +631,6 @@ extension SessionView {
     #else
       return baseAccessibility(root, forAutomation: forAutomation)
     #endif
-  }
-  func refresh(_ scroll: UIScrollView) {
-    guard let snapshot = snapshot else { return }
-    let size = snapshot.scrollExtent(UInt32(scroll.tag))
-    if scroll.contentSize != size { scroll.contentSize = size }
   }
   #if APPEARANCE
     private func scrollContainsFocusable(_ scrollId: UInt32, _ snapshot: Snapshot) -> Bool {
@@ -797,7 +805,7 @@ extension SessionView {
           if n.flags & SceneFlag.fieldMultiline != 0, let areaType = textAreaViewType(self) {
             type = areaType
           } else {
-            type = (views[id] as? UITextField).map { Swift.type(of: $0) } ?? UITextField.self
+            type = (views[id] as? UITextField).map { Swift.type(of: $0) } ?? PlatformTextField.self
           }
         }
       #endif
