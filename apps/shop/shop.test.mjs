@@ -90,7 +90,9 @@ describe('shop publication', () => {
         hostname: '127.0.0.1',
         port: 0,
         fetch(request) {
-          const row = documentFor(routes, new URL(request.url).pathname);
+          const path = new URL(request.url).pathname;
+          if (/^\/regions\/[\w-]+\.js$/.test(path)) return new Response(Bun.file(join(site, path)));
+          const row = documentFor(routes, path);
           return new Response(Bun.file(join(site, row.document)), {status: row.status ?? 200});
         },
       }));
