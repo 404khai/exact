@@ -199,6 +199,18 @@ fn document_cost(result: &exact_op::Envelope, name: &str) {
 mod pages;
 
 #[test]
+fn paginated_requests_distinguish_signed_zero_in_the_query_key() {
+    let steps = json!([
+        {"press":"flip"},
+        {"deliver":0,"body":"stale"},
+        {"deliver":1,"body":"current"}
+    ]);
+    let frames = compare_page_dependencies(pages::SIGNED_ZERO, steps, &[[1, 0]], &[0, 1]);
+    assert_eq!(frames[2]["state"], "0");
+    assert_eq!(frames[3]["state"], "1");
+}
+
+#[test]
 fn paginated_requests_close_with_their_dependency_and_report_invalid_headers() {
     let source = r#"
 type Page = { token: string? }
