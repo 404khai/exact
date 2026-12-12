@@ -334,38 +334,6 @@ impl OffsetBases {
     }
 }
 
-/// A closed pair of lengths can still depend on a guard in an instance frame.
-pub(super) fn root_inputs(p: &Plan, mut expr: exact_plan::Code) -> bool {
-    use exact_plan::Opcode;
-    let mut pending = Vec::new();
-    let mut seen = alloc::collections::BTreeSet::new();
-    loop {
-        let mut readable = true;
-        crate::code::Scan::default().walk(p.code(expr), |step| match step.op {
-            Opcode::LoadSlot => {
-                let slot = p.slot(exact_plan::SlotsId(step.operand as u32));
-                readable &= slot.owner.is_none() && !slot.late;
-            }
-            Opcode::LoadDerive if seen.insert(step.operand) => {
-                let row = &p.derives[step.operand as usize];
-                readable &= row.owner.is_none();
-                pending.push(row.body);
-            }
-            Opcode::LoadItem | Opcode::LoadIndex | Opcode::LoadBound | Opcode::LoadParam => {
-                readable = false;
-            }
-            _ => {}
-        });
-        if !readable {
-            return false;
-        }
-        let Some(next) = pending.pop() else {
-            return true;
-        };
-        expr = next;
-    }
-}
-
 fn changes_layout_kind(b: &BindingsRow) -> bool {
     use crate::vocab::PropId;
     b.kind == BindingKind::Prop
@@ -403,21 +371,23 @@ fn definite_root_height<const SELECT: u32>(
             _ => {}
         }
     }
-    height.filter(|b| root_inputs(p, b.expr)).is_some_and(|b| {
-        crate::code::guarded_values::<SELECT>(p, &b, |v| {
-            if v.as_str()
-                .is_some_and(|s| crate::theme::any_token(p, s.trim()).is_some())
-            {
-                return None;
-            }
-            matches!(
-                (style?.parse)(p, &b, &v),
-                Some(crate::Declaration::Set(crate::StyleValue::Length(n))) if n >= 0
-            )
-            .then_some(())
+    height
+        .filter(|b| crate::code::offset_input(p, b.expr))
+        .is_some_and(|b| {
+            crate::code::guarded_values::<SELECT>(p, &b, |v| {
+                if v.as_str()
+                    .is_some_and(|s| crate::theme::any_token(p, s.trim()).is_some())
+                {
+                    return None;
+                }
+                matches!(
+                    (style?.parse)(p, &b, &v),
+                    Some(crate::Declaration::Set(crate::StyleValue::Length(n))) if n >= 0
+                )
+                .then_some(())
+            })
+            .is_some()
         })
-        .is_some()
-    })
 }
 
 pub(super) fn paint_order_key<const SELECT: u32>(links: crate::Links) -> &'static str {

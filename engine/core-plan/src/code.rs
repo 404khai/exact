@@ -499,6 +499,49 @@ mod domain {
 
 pub use domain::{display_toggles, optional_displays};
 
+/// The offset proof accepts one root slot, either the value itself or the
+/// Boolean guard of two literals. `guarded_values` checks both branch targets.
+pub(crate) fn offset_input(p: &exact_plan::Plan, expr: exact_plan::Code) -> bool {
+    use exact_plan::{SlotsId, TypeKind};
+    use Opcode::{Jump, JumpIfFalse, LoadDerive, LoadSlot, Number, Str};
+    let (expr, ty) = match crate::direct(p.code(expr), LoadDerive) {
+        Some(id) => {
+            let row = &p.derives[id as usize];
+            if row.unsettled || row.owner.is_some() {
+                return false;
+            }
+            (row.body, Some(p.type_(row.ty).kind))
+        }
+        None => (expr, None),
+    };
+    let Some((steps, _)) = domain::decode(p.code(expr)) else {
+        return false;
+    };
+    let [(_, LoadSlot, id), rest @ ..] = steps.as_slice() else {
+        return false;
+    };
+    let id = SlotsId(*id as u32);
+    let slot = p.slot(id);
+    if slot.owner.is_some() || slot.late {
+        return false;
+    }
+    if rest.is_empty() {
+        // Host inputs and restored state can differ from every authored write.
+        return ty.is_none()
+            && !slot.persist
+            && p.surface != "terminal"
+            && p.locale != Some(id)
+            && p.format != Some(id)
+            && matches!(p.type_(slot.ty).kind, TypeKind::String | TypeKind::Number);
+    }
+    let kind = match rest {
+        [(_, JumpIfFalse, _), (_, Number, _), (_, Jump, _), (_, Number, _)] => TypeKind::Number,
+        [(_, JumpIfFalse, _), (_, Str, _), (_, Jump, _), (_, Str, _)] => TypeKind::String,
+        _ => return false,
+    };
+    ty.is_none_or(|declared| declared == kind)
+}
+
 /// Both literal arms of a slot test in the binding or its settled derive,
 /// with their string offsets. Admission prepares the arms with `guarded_values`.
 pub(crate) fn string_choice<'a>(

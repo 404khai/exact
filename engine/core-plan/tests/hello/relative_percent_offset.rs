@@ -115,6 +115,12 @@ fn the_height_and_inset_must_read_available_state() {
         );
         let plan = compile(&source);
         assert!(admit(&plan).unwrap().missing.is_empty());
+        if !derive.is_empty() {
+            let mut owned = plan.clone();
+            owned.derives[0].unsettled = true;
+            owned.derives[0].owner = Some(plan.regions[0].arms.iter().next().unwrap());
+            check_wire_refusal(&owned);
+        }
         for slot in [0, 1] {
             let mut owned = plan.clone();
             owned.slots[slot].owner = Some(plan.regions[0].arms.iter().next().unwrap());
@@ -145,6 +151,9 @@ fn a_root_height_slot_needs_only_fixed_writes() {
         .replace("height=(tall ? 80 : 40)", "height=h");
     let a = admit(&compile(&source)).unwrap();
     assert!(a.missing.is_empty() && exact_core_plan::needs_offset_bases(&a.used));
+    let mut persisted = compile(&source);
+    persisted.slots[1].persist = true;
+    check_wire_refusal(&persisted);
     let open = source.replace("h = 80", "h = h + 1");
     let a = admit(&compile(&open)).unwrap();
     assert_eq!(
@@ -313,6 +322,25 @@ fn a_computed_inset_needs_a_single_writer() {
         let start = append(&mut plan, NodesId(1), second);
         check_wire_refusal(&plan);
         plan.bindings.to_mut()[start..].rotate_right(1);
+        check_wire_refusal(&plan);
+    }
+}
+
+#[test]
+fn unbound_locals_cannot_guard_the_height_or_inset() {
+    use exact_plan::Opcode;
+    for (node, property) in [(NodesId(0), StyleId::Height), (NodesId(1), StyleId::Top)] {
+        let mut plan = compile(SOURCE);
+        let b = style(&plan, node, property);
+        let at = plan.binding(b).expr.offset as usize;
+        assert_eq!(plan.code[at], Opcode::LoadSlot as u8);
+        plan.code.to_mut()[at..at + 5].copy_from_slice(&[
+            Opcode::LoadLocal as u8,
+            0,
+            0,
+            Opcode::Not as u8,
+            Opcode::Not as u8,
+        ]);
         check_wire_refusal(&plan);
     }
 }
