@@ -17,7 +17,7 @@ pub use catalog::CATALOGUE;
 pub use catalog::IMAGE_NODES;
 pub mod baked;
 mod code;
-pub use code::closed_words;
+pub use code::{closed_words, resource_evaluation_order};
 mod computed;
 pub mod paint;
 mod paint_field;

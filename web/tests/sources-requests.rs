@@ -299,6 +299,62 @@ component App:
 }
 
 #[test]
+fn paginated_requests_keep_the_tail_when_a_later_dependency_preserves_the_gate() {
+    let source = r#"
+type Page = { token: string? }
+source catalog(after: string) -> Page:
+  url "https://requests.example/catalog/{after}"
+source lookup() -> number:
+  url "https://requests.example/meta"
+component App:
+  state pinned = true
+  resource feed = catalog(cursor ?? "first")
+    pages cursor: string
+    next page => page.token
+    limit 3
+    when visible
+  resource meta = lookup()
+  derive visible = pinned || pending(meta)
+  action advance:
+    more feed
+  action update:
+    pinned = false
+    refresh meta
+  view:
+    column:
+      text `${feed.length} ${pendingMore(feed)} ${pending(meta)}` testId="state"
+      button "More" press=advance testId="more"
+      button "Update" press=update testId="update"
+"#;
+    let steps = json!([
+        {"deliver":0,"body":{"token":"next"}},
+        {"deliver":1,"body":1},
+        {"press":"more"},
+        {"press":"update"},
+        {"deliver":2,"body":{"token":null}},
+        {"deliver":3,"body":2}
+    ]);
+    let frames = compare_page_dependencies(source, steps.clone(), &[], &[0, 0, 3, 4]);
+    assert_eq!(frames[4]["state"], "1 true true");
+    assert_eq!(frames[5]["state"], "2 false true");
+    assert_eq!(frames[6]["state"], "0 false false");
+    let routed = format!(
+        "routes nav:\n  home \"/\"\n{}",
+        source.replace("    column:", "    column:\n      text top(nav).url")
+    );
+    let keyed = source.replace(
+        "  derive visible",
+        "  resource spare = lookup() for id in feed.map(p => p.token ?? \"end\").filter(id => false) as shape number\n  derive visible",
+    );
+    for variant in [routed, keyed] {
+        assert_eq!(
+            compare_page_dependencies(&variant, steps.clone(), &[], &[0, 0, 3, 4]),
+            frames
+        );
+    }
+}
+
+#[test]
 fn paginated_requests_release_scalars_and_pages_before_members() {
     let source = r#"
 type Page = { label: string, token: string? }
@@ -332,9 +388,18 @@ component App:
         {"deliver":3,"body":2},
         {"deliver":5,"body":20}
     ]);
-    let frames = compare_page_dependencies(source, steps, &[], &[0, 0, 2, 4, 4, 5]);
+    let releases = &[0, 0, 2, 4, 4, 5];
+    let frames = compare_page_dependencies(source, steps.clone(), &[], releases);
     assert_eq!(frames[4]["state"], "true 1 1 false");
     assert_eq!(frames[7]["state"], "false 2 2 false");
+    let routed = format!(
+        "routes nav:\n  home \"/\"\n{}",
+        source.replace("    column:", "    column:\n      text top(nav).url")
+    );
+    assert_eq!(
+        compare_page_dependencies(&routed, steps, &[], releases),
+        frames
+    );
 }
 
 #[test]

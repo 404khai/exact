@@ -159,6 +159,7 @@ grow = [
   [12, "Specialize keyed requests only in plans with pages and verify both insertion points (LLP 1262)."],
   [10, "Reject non-finite request arguments before HTTP formatting or module conversion in page plans (LLP 1262)."],
   [6, "Keep scalar and page requests in declaration order before per-item requests (LLP 1262)."],
+  [40, "Evaluate resource gates in dependency order and keep early route requests ahead of page zero in declaration order (LLP 1262)."],
 ]
 
 [[piece]]
@@ -641,6 +642,7 @@ grow = [
   [8, "Populate dirty readers on subject_changed turns in core-plan/src/state/rows.rs and forward drained HOST_COMMANDS through CoreEngine::drain_terminal_commands."],
   [109, "Add LayoutKind::NativeView, node.NativeView admission, plan_uses_native_views, Table::NativeViewData projection, and NativeEvent::{Load,Message,Submit} dispatch across engine/core-{layout,plan,link,engine} (LLP 1024)."],
   [1376, "Link paginated demand, cancellation, failure state and append-only keyed updates (LLP 1262)."],
+  [7, "Expose the existing resource evaluation order for static Web publication (LLP 1262)."],
 ]
 
 [[piece]]

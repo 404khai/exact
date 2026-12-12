@@ -10,7 +10,7 @@ mod pages;
 mod topology;
 #[cfg(test)]
 pub(crate) use pages::page_helpers;
-pub(crate) use pages::row as paginated_row;
+pub(crate) use pages::{order_gates, row as paginated_row};
 pub(crate) use topology::paint_guard;
 #[path = "viewport_rows.rs"]
 mod viewport_rows;

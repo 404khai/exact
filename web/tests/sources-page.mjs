@@ -26,10 +26,10 @@ const root=new Node('body'), requests=[], pending=new Map(), releases=[], aborts
 const indexed=steps.some(step=>step.deliver!==undefined);
 let turn=0;
 root.isConnected=true;
-const document={currentScript:null,createElement:tag=>new Node(tag),head:{insertAdjacentHTML(){}},addEventListener(){}};
+const document={body:root,currentScript:null,createElement:tag=>new Node(tag),head:{insertAdjacentHTML(){}},addEventListener(){}};
 const navigation={currentEntry:{key:'0',index:0,getState(){return this.state}},entries(){return[this.currentEntry]},updateCurrentEntry({state}){this.currentEntry.state=state},addEventListener(){}};
 const context=vm.createContext({structuredClone,navigation,URL,URLSearchParams,document,console,crypto,AbortController,Promise,queueMicrotask,setTimeout,clearTimeout,
-  location:{pathname:'/',search:'',hash:'',origin:'https://requests.example'},history:{state:null,replaceState(){},pushState(){}},addEventListener(){},performance,
+  location:{pathname:'/',search:'',hash:'',origin:'https://requests.example'},history:{state:null,replaceState(){},pushState(){}},addEventListener(){},removeEventListener(){},performance,
   fetch:(url,options)=>{
     const id=requests.length;
     requests.push({method:options.method,url,path:new URL(url).pathname,
@@ -46,7 +46,7 @@ const settle=async()=>{
   if(indexed)return new Promise(setImmediate);
   for(let i=0;i<4;i++)await new Promise(r=>setTimeout(r,0));
 };
-for(const [,script]of html.matchAll(/<script>([\s\S]*?)<\/script>/g)){
+for(const [,script]of html.matchAll(/<script(?: data-exact-route-requests)?>([\s\S]*?)<\/script>/g)){
   document.currentScript={parentNode:root,parentElement:root,replaceWith(){this.parentElement=null;},remove(){this.parentElement=null;}};
   vm.runInContext(script,context);
 }

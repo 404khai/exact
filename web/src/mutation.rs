@@ -692,6 +692,11 @@ pub(crate) fn script(
     if plan.facts.app_module.enabled() {
         head = crate::app_data::esm::wire_route_gates(head, crate::routes::repeat_page_gates(plan));
     }
+    let runtime = if delivery && !plan.resource_pages.is_empty() {
+        crate::resource::sources::order_gates(plan, &mut head, runtime)?
+    } else {
+        runtime
+    };
     js.push_str(&crate::app_data::esm::runtime(plan));
     js.push_str(&crate::world::runtime(plan));
     js.push_str(&crate::modules::runtime(plan));

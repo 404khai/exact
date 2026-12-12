@@ -138,6 +138,16 @@ pub(super) fn derive_order<const DATA: bool, const SELECT: u32>(
     Ok((order.finish().ok_or("derives.cycle")?, dependent_joins))
 }
 
+/// Resource indices in the order used to settle a validated plan. Hosts can
+/// evaluate gates in this order while releasing work in declaration order.
+pub fn resource_evaluation_order(plan: &exact_plan::Plan) -> Result<Vec<usize>, &'static str> {
+    let (order, _) = derive_order::<true, { crate::PAGINATED }>(plan, false)?;
+    Ok(order
+        .into_iter()
+        .filter_map(|index| index.checked_sub(plan.derives.len()))
+        .collect())
+}
+
 mod domain {
     use super::Scan;
     use crate::direct;

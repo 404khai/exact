@@ -730,7 +730,8 @@ pub(crate) fn stateful(plan: &Plan) -> bool {
             }))
 }
 pub(crate) fn admit(plan: &Plan) -> Result<(), Box<exact_diag::Diagnostic>> {
-    if scalar_session(plan)
+    if plan.resource_pages.is_empty()
+        && scalar_session(plan)
         && plan.handlers.iter().any(|h| {
             exact_plan::bytecode::instructions(plan.code(plan.action(h.action).body))
                 .any(|i| i.is_ok_and(|i| i.op == exact_plan::Opcode::Refresh))
