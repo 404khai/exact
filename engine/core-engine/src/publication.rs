@@ -43,6 +43,8 @@ pub(super) struct Sites<const SELECT: u32> {
     pub snap: bool,
     #[cfg(exact_native)]
     pub reorder: bool,
+    #[cfg(exact_native)]
+    pub scroll_edge: bool,
     /// Seed: an update in place fails after its first rebuilt row.
     #[cfg(test)]
     pub refuse_after_row: bool,
@@ -161,6 +163,9 @@ impl<const SELECT: u32> Sites<SELECT> {
             reorder: _uses.contains_key("handlers.event.reorderdrop")
                 || _uses.contains_key("prop.reorderFor")
                 || _uses.contains_key("prop.reorderGroup"),
+            #[cfg(exact_native)]
+            scroll_edge: SELECT & exact_core_plan::STYLED != 0
+                && _uses.contains_key("style.scroll_edge_effect"),
             #[cfg(test)]
             refuse_after_row: false,
             #[cfg(test)]
@@ -879,6 +884,12 @@ impl<const SELECT: u32> Sites<SELECT> {
         if !sides.gestures.contains_key(&u64::from(node)) {
             if let Some(tr) = crate::carried::transform_row(node, paint.as_ref()) {
                 side(sides, tr);
+            }
+        }
+        #[cfg(exact_native)]
+        if self.scroll_edge && kind.flags() & exact_scene::flag::SCROLLS != 0 {
+            if let Some(edge) = crate::carried::scroll_edge_row(node, paint.as_ref()) {
+                side(sides, edge);
             }
         }
         #[cfg(exact_native)]

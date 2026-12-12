@@ -3169,6 +3169,32 @@
       ]
     },
     {
+      "name": "ScrollEdge",
+      "rows": "scroll_edges",
+      "feature": "native",
+      "presented": true,
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "effect",
+          "u32",
+          [
+            0,
+            3
+          ]
+        ]
+      ],
+      "rules": {
+        "effect": "0=automatic, 1=soft, 2=hard, 3=none (ScrollEdgeEffect ordinal, LLP 1077 D16)"
+      }
+    },
+    {
       "name": "ColourRoles",
       "rows": "colour_roles",
       "sparse_extension": true,
@@ -3790,8 +3816,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 37,
-  "admission_version": 38,
+  "native_version": 38,
+  "admission_version": 39,
   "field_traits": {
     "content": [
       [
@@ -4213,7 +4239,8 @@
     "box_shadow": "shadows",
     "translate": "transforms",
     "translate_percent": "transforms",
-    "translate_z": "transforms"
+    "translate_z": "transforms",
+    "scroll_edge_effect": "scroll_edge"
   },
   "appearance_sources": {
     "hit-testing": "https://developer.apple.com/documentation/uikit/uiview/hittest(_:with:)",
@@ -4333,8 +4360,8 @@
   },
   "vector_version": 107,
   "typography_vector_version": 109,
-  "native_vector_version": 123,
-  "admission_vector_version": 124,
+  "native_vector_version": 124,
+  "admission_vector_version": 125,
   "vector_kinds": [
     {
       "name": "Svg",

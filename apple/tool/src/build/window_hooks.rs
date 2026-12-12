@@ -369,3 +369,113 @@ pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
         out.push_str("@MainActor func acceptsOwner(_ view: SessionView, _ route: UInt32) -> Bool { route != 0 }\n");
     }
 }
+
+pub const SCROLL_EDGE_HOOKS: &str = "\
+@MainActor @inline(__always) func scrollEdgeFaceHook(_ view: SessionView, _ id: UInt32) { view.syncScrollEdgeFace(id) }\n\
+@MainActor @inline(__always) func retireScrollEdgeHook(_ view: SessionView, _ id: UInt32, _ child: UIView?, _ departing: Bool) { view.retireScrollEdge(id, child, keepingDisplay: departing) }\n\
+@MainActor @inline(__always) func resetRecycledScrollEdge(_ view: SessionView, _ id: UInt32, _ child: UIView) { view.resetRecycledScrollEdgeView(id, child) }\n\
+@MainActor @inline(__always) func closeScrollEdgeHost(_ view: SessionView) { view.detachScrollEdgeHost() }\n";
+
+/// Opt-in Apple UIKit/media host units selected per plan (`P9`).
+#[derive(Default)]
+pub(crate) struct OptionalHosts {
+    pub video: bool,
+    pub native_views: bool,
+    pub select_control: bool,
+    pub material: bool,
+    pub box_shadow: bool,
+    pub transform: bool,
+    pub uses_transform: bool,
+    pub scroll_edge: bool,
+    pub native_tab_bar: bool,
+    pub custom_fonts: bool,
+    pub app_fonts: Vec<String>,
+}
+
+pub(crate) fn select_optional_hosts(
+    plan: &exact_plan::Plan,
+    app_dir: &Path,
+    canvas: bool,
+    resident: bool,
+    dynamic_core: bool,
+    sources: &mut Vec<PathBuf>,
+) -> crate::Result<OptionalHosts> {
+    let root = crate::root();
+    let uses_video = exact_core_link::plan_uses_video(plan);
+    if canvas && uses_video {
+        return Err("plans combining Canvas and <video> are not yet supported on Apple".into());
+    }
+    let video = !canvas && (resident || uses_video);
+    if video {
+        sources.push(root.join("apple/video/VideoView.swift"));
+    }
+    let (native_views, app_native_sources) =
+        super::super::native_views::select(plan, app_dir, canvas, resident)?;
+    if native_views {
+        sources.push(root.join("apple/native-views/NativeViewHost.swift"));
+        sources.extend(app_native_sources);
+    }
+    let uses_select = exact_core_link::plan_uses_select(plan);
+    let select_control = !canvas && (resident || dynamic_core || uses_select);
+    if select_control {
+        sources.push(root.join("apple/swift/Select.swift"));
+    }
+    let uses_material = exact_core_link::plan_uses_material(plan);
+    if canvas && uses_material {
+        return Err(
+            "plans combining Canvas and native glass/materials are not yet supported on Apple"
+                .into(),
+        );
+    }
+    let material = !canvas && (resident || uses_material);
+    if material {
+        sources.push(root.join("apple/glass/GlassHost.swift"));
+    }
+    let uses_box_shadow = exact_core_link::plan_uses_box_shadow(plan);
+    let box_shadow = !canvas && (resident || uses_box_shadow);
+    if box_shadow {
+        sources.push(root.join("apple/shadow/BoxShadowHost.swift"));
+    }
+    let uses_transform = exact_core_link::plan_uses_translate(plan);
+    let transform = !canvas && (resident || uses_transform);
+    if transform {
+        sources.push(root.join("apple/transform/TransformHost.swift"));
+    }
+    let scroll_edge =
+        !canvas && (resident || dynamic_core || exact_core_link::plan_uses_scroll_edge(plan));
+    if scroll_edge {
+        sources.push(root.join("apple/scroll-edge/ScrollEdgeHost.swift"));
+    }
+    let uses_native_tab_bar = exact_core_link::plan_uses_native_tab_bar(plan);
+    if canvas && uses_native_tab_bar {
+        return Err(
+            "plans combining Canvas and native UITabBarController are not yet supported on Apple"
+                .into(),
+        );
+    }
+    let native_tab_bar = !canvas && (resident || uses_native_tab_bar);
+    if native_tab_bar {
+        sources.push(root.join("apple/tabs/TabBarHost.swift"));
+    }
+    let app_fonts = exact_apple_stamp::plist::collect_bundled_fonts(app_dir, plan);
+    let uses_custom_fonts = !app_fonts.is_empty()
+        || exact_core_link::plan_uses_custom_fonts(plan)
+        || exact_core_link::plan_uses_font_typography(plan);
+    let custom_fonts = resident || dynamic_core || uses_custom_fonts;
+    if custom_fonts {
+        sources.push(root.join("apple/fonts/FontsHost.swift"));
+    }
+    Ok(OptionalHosts {
+        video,
+        native_views,
+        select_control,
+        material,
+        box_shadow,
+        transform,
+        uses_transform,
+        scroll_edge,
+        native_tab_bar,
+        custom_fonts,
+        app_fonts,
+    })
+}

@@ -6,7 +6,7 @@ pub(super) use row_raster::{
     attach_optional_bridges, worker_engine_enabled, WORKER_ENGINE_C_HEADER,
 };
 #[path = "window_hooks.rs"]
-mod window_hooks;
+pub(super) mod window_hooks;
 pub(super) use window_hooks::{attach_development_sources, attach_navigation_hosts, owner_policy};
 
 /// C header declarations for the opt-in `ibex3` app carrier (`exact-apple-session --features ibex-carrier`).
@@ -286,6 +286,7 @@ pub(super) struct SwiftHooks {
     pub material: bool,
     pub box_shadow: bool,
     pub transform: bool,
+    pub scroll_edge: bool,
     pub native_tab_bar: bool,
     pub custom_fonts: bool,
     pub hover: bool,
@@ -1082,6 +1083,9 @@ impl SwiftHooks {
                  @MainActor @inline(__always) func resetRecycledTransform(_ view: SessionView, _ id: UInt32, _ child: UIView) { view.resetRecycledTransformView(id, child) }\n\
                  @MainActor @inline(__always) func closeTransformHost(_ view: SessionView) { view.detachTransformHost() }\n",
             );
+        }
+        if self.scroll_edge {
+            out.push_str(window_hooks::SCROLL_EDGE_HOOKS);
         }
         if self.native_tab_bar {
             out.push_str(

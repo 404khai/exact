@@ -18,6 +18,7 @@ pub enum PaintField {
     ColorScheme,
     AccentColor,
     GlassTint,
+    ScrollEdgeEffect,
     Border(usize),
     Corner(usize),
 }
@@ -35,6 +36,7 @@ impl PaintField {
                 | Self::TranslateZ
                 | Self::Background
                 | Self::Border(_)
+                | Self::ScrollEdgeEffect
         )
     }
 }
@@ -73,6 +75,8 @@ pub fn field(name: &str) -> Option<PaintField> {
         Some(PaintField::AccentColor)
     } else if name == "glass_tint" {
         Some(PaintField::GlassTint)
+    } else if name == "scroll_edge_effect" {
+        Some(PaintField::ScrollEdgeEffect)
     } else if let Some(side) = name.strip_prefix("border_color_") {
         SIDES
             .iter()

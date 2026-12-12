@@ -735,3 +735,26 @@ fn box_shadow_transform_hook_is_emitted_only_when_selected() {
         "@MainActor @inline(__always) func syncBoxShadowTransformHook(_ view: SessionView, _ id: UInt32, _ transform: CATransform3D) { view.syncBoxShadowTransform(id, transform) }"
     ));
 }
+
+#[test]
+fn scroll_edge_hooks_are_emitted_only_when_selected() {
+    let mut plain = String::new();
+    SwiftHooks::default().emit(&mut plain);
+    assert!(!plain.contains("scrollEdgeFaceHook"));
+    assert!(!plain.contains("retireScrollEdgeHook"));
+    assert!(!plain.contains("resetRecycledScrollEdge"));
+    assert!(!plain.contains("closeScrollEdgeHost"));
+    assert!(!plain.contains("ScrollEdge"));
+
+    let mut wired = String::new();
+    SwiftHooks {
+        scroll_edge: true,
+        ..SwiftHooks::default()
+    }
+    .emit(&mut wired);
+    assert!(wired.contains("func scrollEdgeFaceHook(_ view: SessionView, _ id: UInt32) { view.syncScrollEdgeFace(id) }"));
+    assert!(wired.contains("func retireScrollEdgeHook(_ view: SessionView, _ id: UInt32, _ child: UIView?, _ departing: Bool) { view.retireScrollEdge(id, child, keepingDisplay: departing) }"));
+    assert!(wired.contains("func resetRecycledScrollEdge(_ view: SessionView, _ id: UInt32, _ child: UIView) { view.resetRecycledScrollEdgeView(id, child) }"));
+    assert!(wired
+        .contains("func closeScrollEdgeHost(_ view: SessionView) { view.detachScrollEdgeHost() }"));
+}

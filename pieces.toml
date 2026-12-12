@@ -453,6 +453,7 @@ grow = [
   [4, "Select native view accessibility by the mounted host type (LLP 1245.000 S3)."],
   [21, "Animate one visible push through UIKit and observe the transition before Back (LLP 1172.007 E7)."],
   [4, "Exclude split collapse and late push completions from navigation changes (LLP 1172.007 E7)."],
+  [211, "Add opt-in UIKit iOS 26+ ScrollEdgeHost (Table::ScrollEdge), Links.swift hooks, OptionalHosts extraction, and iOS admission/symbol gating (LLP 1077 D16, P9)."],
 ]
 
 [[piece]]
@@ -692,6 +693,7 @@ grow = [
   [58, "Select the inherited direction check for a native button with one explicitly centred caption (LLP 1190)."],
   [35, "Select literal user-select and outline-style suppression only on plain text and keep both rows out of unused products."],
   [2, "Admit zero-percent vertical padding and margins in eager list rows (LLP 1190)."],
+  [77, "Project StyleId::ScrollEdgeEffect onto Table::ScrollEdge in core-plan, core-link, and core-engine with P9 gating (LLP 1077 D16)."],
 ]
 
 [[piece]]
