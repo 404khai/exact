@@ -57,20 +57,27 @@ pageAnswer(r,r.active,{failure:['offline','tail','']});
 #[test]
 fn seeded_page_hooks_need_one_live_transaction_site() {
     let template = crate::mutation::full_transaction();
-    let keyed = format!("{template}{}", include_str!("sources-keyed.js"));
-    let wired = wire(keyed.clone(), true, false).unwrap();
-    assert!(wired.contains("if(pageScalarGate(row,index,forced.has(family)"));
+    let mut keyed = format!("{template}{}", include_str!("sources-keyed.js"));
     for anchor in [
-        "if(!f.entries)return;",
         "const row=resources[index],enabled=f.gate(item)",
         "\n        return index;",
     ] {
         for replacement in [String::new(), anchor.repeat(2)] {
             assert!(
-                wire(keyed.replace(anchor, &replacement), true, false).is_err(),
+                members(&mut keyed.replace(anchor, &replacement), false).is_err(),
                 "{anchor}"
             );
         }
+    }
+    members(&mut keyed, false).unwrap();
+    let wired = wire(keyed.clone(), true, false).unwrap();
+    assert!(wired.contains("if(pageScalarGate(row,index,forced.has(family)"));
+    let anchor = "if(!f.entries)return;";
+    for replacement in [String::new(), anchor.repeat(2)] {
+        assert!(
+            wire(keyed.replace(anchor, &replacement), true, false).is_err(),
+            "{anchor}"
+        );
     }
     let wired = wire(template.clone(), false, true).unwrap();
     assert!(wired.contains("function releasePageApp("));
@@ -620,6 +627,65 @@ if(!wakeQueue||!Number.isFinite(mutations[0].next))throw Error('stranded write')
             String::from_utf8_lossy(&output.stderr)
         );
     }
+}
+
+#[test]
+fn module_family_loads_only_new_keys_after_a_page_lands() {
+    use crate::app_data::esm;
+    let compiled = contract::compile(
+        r#"type Page = { label: string, token: string? }
+component App:
+  resource feed = batch(cursor)
+    pages cursor: string
+    next page => page.token
+    limit 3
+    as shape Page
+  resource labels = detail(label) for label in feed.map(p => p.label) as shape string
+  view:
+    text labels.join(",")
+"#,
+    )
+    .unwrap();
+    let mut plan = Plan::new(&compiled);
+    plan.facts.app_module.asset_path = "app.mjs".into();
+    plan.facts
+        .app_module
+        .exports
+        .extend(["batch".into(), "detail".into()]);
+    let runtime = super::super::wire(
+        &plan,
+        crate::mutation::full_transaction(),
+        &Default::default(),
+        false,
+        false,
+    )
+    .unwrap();
+    let runtime = esm::wire(&plan, runtime, true).unwrap();
+    let dispatch = &runtime[runtime.find("function resourceKey(").unwrap()
+        ..runtime.find("function schedule(").unwrap()];
+    let check = r#"
+const forced=new Set(),hidden=false,mutations=[],book=new Map(),calls=[];
+$appLoad=async()=>({
+  batch(cursor){calls.push('batch');return cursor?{label:'b',token:null}:{label:'a',token:'next'};},
+  detail(label){calls.push(label);return label+'!';}
+});
+function turn(apply){apply();gates();release();return 'Accepted';}
+turn(()=>{});
+await new Promise(setImmediate);
+turn(()=>pageDemand(0,'more'));
+await new Promise(setImmediate);
+if(calls.join()!=='batch,a,batch,b'||resources[1].value.join()!=='a!,b!')
+  throw Error('module family '+calls.join()+' value '+resources[1].value);
+"#;
+    check_page_script(&format!(
+        "{}{}{}{}{dispatch}const resources=[{},{}];{check}",
+        crate::derive::equality(),
+        page_helpers(true),
+        super::super::helpers(&plan),
+        esm::runtime(&plan),
+        row(&plan, &plan.resource_pages[0]).unwrap(),
+        esm::resource_row(&plan, &plan.resources[1]).unwrap(),
+    ));
 }
 
 #[test]

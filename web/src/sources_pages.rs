@@ -116,19 +116,26 @@ pub(crate) fn row(plan: &Plan, page: &exact_plan::ResourcePagesRow) -> Checked<S
     ))
 }
 
-pub(super) fn wire(mut runtime: String, keyed: bool, app: bool) -> Checked<String> {
-    use crate::active::events::replace_once;
-    if keyed {
-        // Only mixed plans need to settle member requests against a changing page chain.
-        super::replace_section(
-            &mut runtime,
-            "const row=resources[index],enabled=f.gate(item)",
-            "\n        return index;",
-            concat!(
-                "const row=resources[index],enabled=f.gate(item);",
-                "if(pageScalarGate(row,index,forced.has(family),enabled,enabled?f.args(item):null))changed=true;"
-            ),
+pub(super) fn members(gates: &mut String, app_families: bool) -> Checked<()> {
+    let start = "const row=resources[index],enabled=f.gate(item)";
+    let http = format!(
+        "{start};if(pageScalarGate(row,index,forced.has(family),enabled,enabled?f.args(item):null))changed=true;"
+    );
+    if app_families {
+        // Module arguments may be records. Keep the family's encoded signature and dispatch.
+        *gates = replace_once(
+            gates,
+            start,
+            &format!("if(!f.appMember){{{http}return index;}}{start}"),
         )?;
+        Ok(())
+    } else {
+        super::replace_section(gates, start, "\n        return index;", &http)
+    }
+}
+
+pub(super) fn wire(mut runtime: String, keyed: bool, app: bool) -> Checked<String> {
+    if keyed {
         runtime = replace_once(
             &runtime,
             "if(!f.entries)return;",

@@ -831,7 +831,7 @@ pub(crate) fn arguments(plan: &Plan, row: &ResourcesRow) -> Result<String, Strin
         .iter()
         .find(|s| plan.str(s.name) == source_name)
         .ok_or("app.ts resource source declaration")?;
-    let encoded_args = row
+    Ok(row
         .args
         .iter()
         .enumerate()
@@ -851,8 +851,7 @@ pub(crate) fn arguments(plan: &Plan, row: &ResourcesRow) -> Result<String, Strin
             }
         })
         .collect::<Result<Vec<_>, String>>()?
-        .join(",");
-    Ok(encoded_args)
+        .join(","))
 }
 
 pub(crate) fn page_calls(plan: &Plan) -> bool {
@@ -863,6 +862,9 @@ pub(crate) fn page_calls(plan: &Plan) -> bool {
 
 /// Emit the `resources[i]` table entry for a resource backed by `app.ts` ESM.
 pub(crate) fn resource_row(plan: &Plan, row: &ResourcesRow) -> Result<String, String> {
+    if !row.each.is_empty() {
+        return crate::resource::sources::keyed_row(plan, row);
+    }
     let initial = crate::resource::sources::resource(plan, row)?;
     let source_name = plan.str(row.source);
     let encoded_args = arguments(plan, row)?;
@@ -1097,10 +1099,8 @@ pub(crate) fn admit_resources(plan: &exact_plan::Plan, names: &[String]) -> Resu
         if !names.iter().any(|n| n == src) {
             continue;
         }
-        if !row.each.is_empty() {
-            return Err("per-item `each` app.ts resources are not supported on static web".into());
-        }
-        crate::resource::sources::resource(&wrapped, row)?;
+        let member = crate::resource::sources::family_member(&wrapped, row)?;
+        crate::resource::sources::resource(&wrapped, &member)?;
     }
     Ok(())
 }
