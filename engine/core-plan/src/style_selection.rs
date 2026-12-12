@@ -343,8 +343,7 @@ fn changes_layout_kind(b: &BindingsRow) -> bool {
         )
 }
 
-/// Block flow uses the parent's content height. A flex item can be resized by
-/// its container, and grid placement can give the child a different area.
+/// Only block flow is proven here. A grid item resolves against its grid area.
 fn definite_root_height<const SELECT: u32>(
     p: &Plan,
     parent: exact_plan::NodesId,
@@ -375,8 +374,11 @@ fn definite_root_height<const SELECT: u32>(
         .filter(|b| crate::code::offset_input(p, b.expr))
         .is_some_and(|b| {
             crate::code::guarded_values::<SELECT>(p, &b, |v| {
-                if v.as_str()
-                    .is_some_and(|s| crate::theme::any_token(p, s.trim()).is_some())
+                // The style parser can fold a token inside a function using just the first slice.
+                if !p.theme.is_empty()
+                    && v.as_str().is_some_and(|s| {
+                        s.contains('(') || crate::theme::any_token(p, s.trim()).is_some()
+                    })
                 {
                     return None;
                 }

@@ -267,19 +267,28 @@ fn a_theme_slice_cannot_change_the_height_basis() {
         ..exact_core_link::dynamic(exact_core_plan::StyleColumn::Web)
     };
     let source = SOURCE.replace("80 : 40", r#""80px" : "40px""#);
-    for name in ["other", "80px"] {
-        let mut builder = PlanBuilder::from_plan(compile(&source));
+    for (name, alternative, accepted) in [
+        ("other", "80px", true),
+        ("80px", "80px", false),
+        ("box.h", "calc(box.h)", false),
+        ("box.h", "min(box.h, 80px)", false),
+    ] {
+        let mut plan = compile(&source);
+        let at = plan.strings.iter().position(|s| s == "80px").unwrap();
+        plan.strings.set(at, alternative);
+        let mut builder = PlanBuilder::from_plan(plan);
         builder.axis("mode", &["a", "b"]);
         builder.theme_token(name, "", "80px", 1, &["80px", "50%"]);
         let plan = Plan::decode(&builder.finish().unwrap().encode()).unwrap();
         let a = links.admit(&plan).unwrap();
         assert_eq!(
             exact_core_plan::needs_offset_bases(&a.used),
-            name == "other"
+            accepted,
+            "{alternative}"
         );
         assert_eq!(
             a.missing.get("layout.positioned-percent-block-offset"),
-            (name == "80px").then_some(&1)
+            (!accepted).then_some(&1)
         );
     }
 }
