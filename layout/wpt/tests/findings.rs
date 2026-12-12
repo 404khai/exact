@@ -12,6 +12,23 @@ const AHEM: &str = r#"<link rel="stylesheet" href="/fonts/ahem.css">"#;
 const READY: &str = "<script>document.fonts.ready.then(()=>checkLayout('#t'))</script>";
 
 #[test]
+fn single_axis_scrolling_keeps_the_clipped_axis_ratio_minimum() {
+    for (overflow, width, height) in [("clip hidden", 80, 40), ("hidden clip", 40, 80)] {
+        let page = format!(
+            r#"<style>.box {{ aspect-ratio:1; overflow:{overflow} }}
+            .content {{ width:80px; height:80px }}</style>
+            <div id="t">
+              <div class="box" style="display:inline-block;height:40px" data-expected-width="{width}">
+                <div class="content"></div></div>
+              <div class="box" style="width:40px" data-expected-height="{height}">
+                <div class="content"></div></div>
+            </div>"#
+        );
+        admit(&page, CHECK);
+    }
+}
+
+#[test]
 fn grid_auto_margins_follow_direct_and_inherited_font_size() {
     let page = format!(
         r#"{AHEM}<div id="grid" style="display:grid;position:relative;width:120px;height:80px;font:10px/1 Ahem">
