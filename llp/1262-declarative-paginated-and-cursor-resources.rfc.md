@@ -145,6 +145,8 @@ Each gate, request argument and continuation has its own evaluation budget. List
 
 If a Web turn refuses an HTTP reply, the request has already spent its capability. The runtime records the failure before taking the recovery snapshot, so a second refusal cannot restore a pending request. Recovery runs route guards and resource gates. A failed mutation's refreshes remain due until a turn commits. A successful recovery schedules the next queued write.
 
+The same rule applies to a module promise that has settled. After rollback, the Web runtime checks that the restored row still owns that request before recording a failure. A late reply for a retired key cannot fail a replacement request.
+
 For `apps/hello`, `cargo test -p contract --test pages plain_plans_keep_their_wire_image` checks the 257-byte plan and its digest. The static Web build matches both base documents byte for byte. The Apple device core executable measures 1,550,432 bytes on both revisions. The size change on each host is 0 B.
 
 In `apps/shop`, two 16-page resources replace eight slots, two pagination mutations and eight action bodies. Four event handlers issue `more` or `retry`. Shop uses ordinary derives to read first-page metadata and transform the full card list. Its loading indicator sits outside the keyed rows so an append retains the previous last key. An empty page or a card that fills the previous row adds no key to trigger the next reach. If the page carries a continuation, a Load more button lets the reader advance. A collection with no products shows an empty state when the server runs out of pages. Both feeds also show an empty state after 16 empty pages. The Shop tests check these cases and traverse four catalogue pages per feed, including recovery from a failed tail.
