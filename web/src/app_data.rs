@@ -230,6 +230,13 @@ fn fixed_lifetime(row: &exact_plan::ResourcesRow) -> bool {
         && row.gate.is_empty()
 }
 
+fn reads_page(plan: &Plan, step: &exact_plan::bytecode::Instruction) -> bool {
+    step.op.operands() == [Operand::Idx("resources")]
+        && plan
+            .pagination(exact_plan::ResourcesId(step.args[0] as u32))
+            .is_some()
+}
+
 fn resource_steps(
     plan: &exact_plan::Plan,
 ) -> Result<Vec<exact_plan::bytecode::Instruction>, String> {
@@ -328,6 +335,9 @@ fn fold(
     }
     for row in &mut folded.mutation_refreshes {
         row.resource = position(row.resource)?;
+    }
+    for page in &mut folded.resource_pages {
+        page.resource = position(page.resource)?;
     }
     folded.validate().map_err(|error| error.to_string())?;
     Ok(folded)

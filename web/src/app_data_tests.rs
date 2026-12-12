@@ -263,6 +263,45 @@ fn seeded_app_data_utf16_visits_and_argument_refusal() {
 mod publication;
 
 #[test]
+fn rust_bake_retains_the_runtime_page_chain_after_a_fixed_answer() {
+    let source = r#"type Page = { token: string? }
+source catalog(after: string?) -> Page:
+  url "https://requests.example/catalog"
+  method "POST"
+  body json
+component App:
+  resource title = localTitle() as shape string
+  resource feed = catalog(cursor)
+    pages cursor: string
+    next page => page.token
+    limit 3
+  action advance:
+    more feed
+  view:
+    column:
+      text title
+      text feed.length.toString()
+      button "More" press=advance
+"#;
+    let compiled = contract::compile(source).unwrap();
+    let entry = rust_plan::Entry::new(&compiled).unwrap();
+    let baked = entry.evaluate(|_| Ok(Value::str("Catalog"))).unwrap();
+    let folded = entry.fold(baked).unwrap();
+    assert_eq!(folded.resources.len(), 1);
+    assert_eq!(folded.str(folded.resources[0].name), "feed");
+    let page = folded.pagination(exact_plan::ResourcesId(0)).unwrap();
+    assert_eq!(page.max_pages, 3);
+
+    let varying = source
+        .replace("localTitle()", "localTitle(hasMore(feed))")
+        .replace("catalog(cursor)", "catalog(some(\"fixed\"))")
+        .replace("page => page.token", "page => some(\"next\")");
+    let compiled = contract::compile(&varying).unwrap();
+    let refusal = rust_plan::Entry::new(&compiled).err().unwrap();
+    assert_eq!(refusal.id, "web.rust-bake-carrier");
+}
+
+#[test]
 fn rust_bake_preserves_nested_record_answers_when_folding_resources() {
     let source = r#"type Departure = { at: number, train: string }
 type Station = { north: Departure[], south: Departure[], platform: number? }
