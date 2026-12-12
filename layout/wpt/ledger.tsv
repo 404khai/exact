@@ -3,7 +3,7 @@ css/CSS2	18	4	0	14	0	0	3ce5b03b6433665e08578d0caedff66153c11948b6b8e0736279bf3a5
 css/css-align	107	58	0	49	0	0	06e1d4a65ff1f0b23950636221054b041cfffda2f2d070ab9f3685d95e5bb21d
 css/css-box	8	0	0	8	0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 css/css-display	0	0	0	0	0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
-css/css-flexbox	235	85	0	150	0	0	5c611d92a6748cfa7b714a88d4d881b35271b2413b00cd85e08361f1e92f9515
+css/css-flexbox	235	89	0	146	0	0	c4d04d40f4b6e495a1bff7ff5888a82bfb9839c74897ef787f53e764c1df4a00
 css/css-grid	574	196	0	378	0	0	dd1b9636ce2de49c0c53e1087a5ee2cc9407cfd87ca4455b82bae1312c7cf0b5
 css/css-position	4	0	0	4	0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 css/css-sizing	100	16	0	84	0	0	63a5cbc7e99e01e125d9fdaeda639d3f42f008e1465b297b08ea4f0be80f5a3e
@@ -120,7 +120,10 @@ css/css-flexbox/flex-basis-min-content-dynamic-001.html
 css/css-flexbox/flex-item-percentage-height-img-001.html
 css/css-flexbox/flex-minimum-height-flex-items-012.html
 css/css-flexbox/flex-minimum-size-001.html
+css/css-flexbox/flexbox-justify-content-wmvert-002.html
+css/css-flexbox/flexbox-justify-content-wmvert-003.html
 css/css-flexbox/flexbox-lines-must-be-stretched-by-default.html
+css/css-flexbox/flexbox_justifycontent-center-overflow.html
 css/css-flexbox/flexbox_justifycontent-rtl-001.html
 css/css-flexbox/flexbox_justifycontent-rtl-002.html
 css/css-flexbox/flexitem-no-margin-collapsing.html
@@ -145,6 +148,7 @@ css/css-flexbox/intrinsic-size/col-wrap-005.html
 css/css-flexbox/intrinsic-size/col-wrap-010.html
 css/css-flexbox/intrinsic-size/col-wrap-baseline-001.html
 css/css-flexbox/intrinsic-size/col-wrap-grid-item-001.html
+css/css-flexbox/justify-content-006.html
 css/css-flexbox/multiline-min-max.html
 css/css-flexbox/multiline-min-preferred-width.html
 css/css-flexbox/orthogonal-writing-modes-and-intrinsic-sizing.html
