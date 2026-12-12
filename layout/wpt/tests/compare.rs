@@ -60,22 +60,20 @@ pub struct Checks {
     by_element: Vec<(usize, Vec<Assertion>)>,
 }
 
-/// Offsets cancel the line's translation only with a local offset parent.
+/// Offsets cancel a translation only with a local offset parent.
 /// Client sizes can depend on the pixel-snapped origin.
-pub fn only_atomic_geometry(
+pub fn only_local_geometry(
     doc: &Document<'_>,
-    body: usize,
-    relative: impl Fn(usize) -> bool,
+    local_size: impl Fn(usize) -> bool,
+    local_parent: impl Fn(usize) -> bool,
 ) -> bool {
     doc.checked.iter().flatten().all(|&i| {
         let node = &doc.elements[i];
         ATTRIBUTES.iter().all(|&(name, metric)| {
             !node.attrs.contains_key(name)
                 || match metric {
-                    Metric::OffsetSize(_) | Metric::Bounds(_) => i > body,
-                    Metric::Offset(_) => node
-                        .parent
-                        .is_some_and(|p| doc.elements[p].parent == Some(body) && relative(p)),
+                    Metric::OffsetSize(_) | Metric::Bounds(_) => local_size(i),
+                    Metric::Offset(_) => node.parent.is_some_and(&local_parent),
                     _ => false,
                 }
         })

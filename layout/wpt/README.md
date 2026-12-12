@@ -155,6 +155,16 @@ refuse lost matches by name, and the ordinary replay names new matches.
   Both browser documents retain the spaces and must fit the viewport.
   [CSS 2 §9.4.2](https://www.w3.org/TR/CSS22/visuren.html#inline-formatting) ·
   [CSS 2 §10.3.9–10](https://www.w3.org/TR/CSS22/visudet.html#inlineblock-width)
+- **Local scroll geometry.** Text in an unstyled sibling block can move a
+  scroll container without changing its size. With an unstyled root and body,
+  the solver may leave that text unmeasured when every check observes a
+  border-box size of a body-level scroll container, its direct child or a
+  scrolling item of a body-level flex or grid container. Offsets are allowed
+  only for direct children of relatively positioned body-level scroll
+  containers. Floats, out-of-flow boxes, generated boxes and scripted
+  mutations exclude this case. Both browser documents keep the text and
+  whitespace and must fit the viewport.
+  [CSS Overflow 3 §3.1](https://drafts.csswg.org/css-overflow-3/#overflow-properties)
 - **Forced breaks.** Unstyled `br` between nonempty Ahem text runs emits the
   text engine's forced-break item. The parent is a left-to-right block or
   inline-block with normal white space and only alternating text and breaks

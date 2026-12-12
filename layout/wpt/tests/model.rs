@@ -980,7 +980,7 @@ pub fn convert_with_overrides(
         tree: &mut tree,
         nodes: &mut nodes,
     };
-    add.node(0, None)?;
+    add.node(0, None, false)?;
     let before_reading = before_boxes
         .into_iter()
         .map(|b| b.map(|(_, css)| css))
@@ -1203,7 +1203,12 @@ impl Build<'_, '_, '_> {
         Ok(Some(text))
     }
 
-    fn node(&mut self, index: usize, parent: Option<NodeKey>) -> Result<(), String> {
+    fn node(
+        &mut self,
+        index: usize,
+        parent: Option<NodeKey>,
+        unmeasured_text: bool,
+    ) -> Result<(), String> {
         let node = &self.doc.elements[index];
         let style = &self.styles[index];
         let computed = &self.computed[index];
@@ -1233,6 +1238,8 @@ impl Build<'_, '_, '_> {
             WhiteSpace::Pre | WhiteSpace::PreWrap | WhiteSpace::PreLine | WhiteSpace::BreakSpaces
         );
         let verified_font = style.font.ready(self.doc);
+        let local_scroll =
+            node.name == "body" && !maintained_space && self.local_scroll_checks(index);
         // An in-flow inline box takes part in its line with its own font's
         // metrics, even when it is empty. Replaced inline elements are atomic inlines.
         if !style.hidden
@@ -1275,7 +1282,7 @@ impl Build<'_, '_, '_> {
             if has_inline_box {
                 return Err("font".into());
             }
-            if has_inline_atom && !line_height_zero {
+            if has_inline_atom && !line_height_zero && !local_scroll {
                 let has_visible_text = node.children.iter().any(|child| {
                     matches!(child, Child::Text(t) if !css_whitespace(t) || maintained_space)
                 });
@@ -1306,7 +1313,9 @@ impl Build<'_, '_, '_> {
         let mut children = Vec::new();
         for child in &node.children {
             match child {
-                Child::Element(id) if self.styles[*id].hidden => self.node(*id, Some(key))?,
+                Child::Element(id) if self.styles[*id].hidden => {
+                    self.node(*id, Some(key), false)?
+                }
                 Child::Element(id) => children.push(Child::Element(*id)),
                 Child::Text(text) if !style.hidden => match children.last_mut() {
                     Some(Child::Text(run)) => run.push_str(text),
@@ -1323,8 +1332,10 @@ impl Build<'_, '_, '_> {
         let rendered_children = children
             .iter()
             .any(|child| matches!(child, Child::Element(_)));
-        let body_atomic_gaps =
-            node.name == "body" && !maintained_space && self.body_atomic_gaps(index, &children);
+        let body_atomic_gaps = local_scroll
+            || (node.name == "body"
+                && !maintained_space
+                && self.body_atomic_gaps(index, &children));
         for (child_index, child) in children.iter().enumerate() {
             match child {
                 Child::Element(id)
@@ -1341,7 +1352,9 @@ impl Build<'_, '_, '_> {
                     );
                     self.nodes[*id] = bkey;
                 }
-                Child::Element(id) => self.node(*id, Some(key))?,
+                Child::Element(id) => {
+                    self.node(*id, Some(key), local_scroll && self.plain_text_block(*id))?
+                }
                 Child::Text(text) => {
                     let collapsible = css_whitespace(text) && !maintained_space;
                     if (collapsible && body_atomic_gaps)
@@ -1354,6 +1367,9 @@ impl Build<'_, '_, '_> {
                         continue;
                     }
                     if !verified_font {
+                        if unmeasured_text {
+                            continue;
+                        }
                         return Err("font".into());
                     }
                     let synthetic_hyphen = text.contains('\u{ad}').then_some('\u{2010}');
