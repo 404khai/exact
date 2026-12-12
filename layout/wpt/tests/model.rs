@@ -1323,8 +1323,10 @@ impl Build<'_, '_, '_> {
         let rendered_children = children
             .iter()
             .any(|child| matches!(child, Child::Element(_)));
-        let body_atomic_gaps =
-            node.name == "body" && !maintained_space && self.body_atomic_gaps(index, &children);
+        let independent_text = node.name == "body"
+            && rendered_children
+            && !maintained_space
+            && self.independent_body_text(index, &children);
         for (child_index, child) in children.iter().enumerate() {
             match child {
                 Child::Element(id)
@@ -1344,7 +1346,7 @@ impl Build<'_, '_, '_> {
                 Child::Element(id) => self.node(*id, Some(key))?,
                 Child::Text(text) => {
                     let collapsible = css_whitespace(text) && !maintained_space;
-                    if (collapsible && body_atomic_gaps)
+                    if independent_text
                         || (atomic(style.display) && css_whitespace(text))
                         || (collapsible
                             && style.display != Display::Inline

@@ -62,10 +62,10 @@ pub struct Checks {
 
 /// Offsets cancel the line's translation only with a local offset parent.
 /// Client sizes can depend on the pixel-snapped origin.
-pub fn only_atomic_geometry(
+pub fn only_local_geometry(
     doc: &Document<'_>,
     body: usize,
-    relative: impl Fn(usize) -> bool,
+    local_parent: impl Fn(usize) -> bool,
 ) -> bool {
     doc.checked.iter().flatten().all(|&i| {
         let node = &doc.elements[i];
@@ -73,9 +73,7 @@ pub fn only_atomic_geometry(
             !node.attrs.contains_key(name)
                 || match metric {
                     Metric::OffsetSize(_) | Metric::Bounds(_) => i > body,
-                    Metric::Offset(_) => node
-                        .parent
-                        .is_some_and(|p| doc.elements[p].parent == Some(body) && relative(p)),
+                    Metric::Offset(_) => node.parent.is_some_and(&local_parent),
                     _ => false,
                 }
         })
