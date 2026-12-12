@@ -29,25 +29,13 @@ pub(crate) use analysis::{indexed, navigation_hints};
 pub(crate) use calls::{can_refuse as call_can_refuse, check as call_check, CallCheck};
 use printer::{call, literal, merge_entries, optional_result};
 pub(crate) use printer::{
-    conditional, event_arguments, fold_function, primitive, primitive_arity, print,
+    conditional, event_arguments, fold_function, page_expr, page_read, primitive, primitive_arity,
+    print,
 };
 pub(crate) use scripts::{finite_helper, script, SCRIPT_START};
 
 #[path = "dataset.rs"]
 pub(crate) mod dataset;
-
-pub(crate) fn page_read(op: Opcode, id: u32) -> Option<String> {
-    let field = match op {
-        Opcode::CurrentResource => "current",
-        Opcode::HasMoreResource => "hasMore",
-        Opcode::CappedResource => "capped",
-        Opcode::PendingMoreResource => "pendingMore",
-        Opcode::FailedMoreResource => "failedMore",
-        Opcode::FailureMoreResource => "failureMore",
-        _ => return None,
-    };
-    Some(format!("resources[{id}].{field}"))
-}
 
 /// What the web does with one operation or function.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,6 +167,7 @@ pub(crate) struct Scope {
     pub turns: bool,
     pub(crate) gesture: bool,
     pub(crate) ordered: bool,
+    page: bool,
     pub(crate) timer_clock: bool,
     pub(crate) root_background: bool,
     pub(crate) swatch: bool,
@@ -472,16 +461,6 @@ pub(crate) fn expr(plan: &Plan, code: Code) -> Checked<String> {
     lower(plan, code, &Scope::default())
 }
 
-/// Page inputs and continuations can refuse the turn before a request or page commits.
-pub(crate) fn page_expr(plan: &Plan, code: Code) -> Checked<String> {
-    let scope = Scope {
-        turns: true,
-        ordered: true,
-        ..Scope::default()
-    };
-    lower(plan, code, &scope)
-}
-
 /// Code `code` as script inside `scope`.
 pub(crate) fn lower(plan: &Plan, code: Code, scope: &Scope) -> Checked<String> {
     lower_checked(plan, code, scope, None, &mut false, None).map(|v| v.js)
@@ -590,11 +569,15 @@ fn lower_checked(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("{e:?}"))?;
     let action = plan.actions.iter().any(|a| a.body == code);
-    let ordered = transactional
-        && !scope.alternatives
-        && (scope.ordered || action)
-        && ops.iter().any(|i| printer::ordered_instruction(plan, i));
+    let ordered = scope.page
+        || transactional
+            && !scope.alternatives
+            && (scope.ordered || action)
+            && ops.iter().any(|i| printer::ordered_instruction(plan, i));
     let join_lists = ordered && ops.iter().any(printer::joins_strings);
+    if scope.page {
+        printer::page_budget(&ops, &mut statements);
+    }
     let defer_writes = ordered
         && action
         && guarded(plan, None)
@@ -702,7 +685,16 @@ fn lower_checked(
                 locals.truncate(at);
                 stack = caller;
                 let method = if filter { "filter" } else { "map" };
-                let result = if statements.len() == start {
+                let result = if scope.page {
+                    let effects = statements.split_off(start);
+                    let result = format!("callback{}", i.pc);
+                    statements.push_str(&format!(
+                        "var {result}=$each({list},{filter},(a{at},a{})=>{{{effects}return {};}});",
+                        at + 1,
+                        body.js
+                    ));
+                    result
+                } else if statements.len() == start {
                     format!("{list}.{method}((a{at},a{})=>{})", at + 1, body.js)
                 } else {
                     let effects = statements.split_off(start);
@@ -977,9 +969,13 @@ fn lower_checked(
                     ..entry("null".into(), false)
                 }),
                 Opcode::Some => {
-                    let value = pop(&mut stack)?;
+                    let mut value = pop(&mut stack)?;
                     if value.option {
                         return Err("nested option needs a record around its inner option".into());
+                    }
+                    if scope.page && !value.scalar {
+                        value.js = format!("pageValue({},1)", value.js);
+                        materialize(format!("$v{}", i.pc), &mut value, &mut statements);
                     }
                     Some(Entry {
                         option: true,
@@ -1005,7 +1001,10 @@ fn lower_checked(
                     }
                     let items: Vec<_> = values.iter().map(|v| v.js.as_str()).collect();
                     let mut list = entry(format!("[{}]", items.join(",")), false);
-                    if ordered
+                    if scope.page && n > 0 {
+                        list.js = format!("pageValue({})", list.js);
+                        materialize(format!("$v{}", i.pc), &mut list, &mut statements);
+                    } else if ordered
                         && i.op == Opcode::List
                         && values.len() > 1
                         && (join_lists || values.iter().any(|item| item.value.is_none()))
@@ -1264,7 +1263,15 @@ fn lower_checked(
                         .flatten();
                     let mut printed = Entry {
                         forwards,
-                        ..call(plan, &mut stack, id, traps, ordered, known.as_ref())?
+                        ..call(
+                            plan,
+                            &mut stack,
+                            id,
+                            traps,
+                            ordered,
+                            scope.page,
+                            known.as_ref(),
+                        )?
                     };
                     if ordered && printer::can_refuse(plan, i) && printed.value.is_none() {
                         materialize(format!("$v{}", i.pc), &mut printed, &mut statements);

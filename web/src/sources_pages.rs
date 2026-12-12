@@ -39,10 +39,11 @@ pub(crate) fn page_helpers(app: bool) -> String {
     let equality = crate::bindings::EQUALITY;
     format!(
         "{equality}const pageSteps={MAX_LIST_STEPS},maxNodes={MAX_VALUE_NODES};\
-         function pageSize(value,prefix){{\
+         function pageSize(value,prefix,depth=1){{\
          const maxBytes={MAX_VALUE_BYTES},maxDepth={MAX_VALUE_DEPTH};\
          let bytes=prefix?.bytes??0,nodes=prefix?.nodes??1;\
-         {measure}measure(value,1);return {{bytes,nodes}}}}{runtime}"
+         {measure}measure(value,depth);return {{bytes,nodes}}}}\
+         function pageValue(v,depth=0){{pageSize(v,{{bytes:0,nodes:0}},depth);return v}}{runtime}"
     )
 }
 

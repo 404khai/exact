@@ -435,17 +435,34 @@ component App:
       button "More" press=advance testId="more"
       button "Retry" press=again testId="retry"
 "#;
-    let steps = json!([
-        {"deliver":0,"body":{"n":65536}},
-        {"press":"more"},
-        {"deliver":1,"body":{"n":65537},"refused":true},
-        {"press":"retry"},
-        {"deliver":2,"body":{"n":1}}
-    ]);
-    let frames = compare_page_dependencies(source, steps, &[], &[0, 2, 4]);
-    assert_eq!(frames[1]["state"], "1 false false");
-    assert_eq!(frames[3]["state"], "1 false true");
-    assert_eq!(frames[5]["state"], "2 false false");
+    for (expr, limit) in [
+        ("range(page.n).length", 65536),
+        ("range(page.n).length + range(page.n).length", 32768),
+        ("range(page.n).map(i => i).length", 32768),
+        ("range(page.n).filter(i => i >= 0).length", 32768),
+        ("range(page.n).map(i => range(2).length).length", 16384),
+        ("range(page.n).slice(0, page.n).length", 32768),
+        ("range(page.n).concat(range(page.n)).length", 16384),
+        ("[range(page.n)].flat().length", 32767),
+        ("sum(range(page.n))", 32768),
+        ("range(page.n).includes(-1) ? 0 : page.n", 32768),
+        ("range(page.n).indexOf(page.n - 1)", 32768),
+        (r#"range(page.n).join(",").length"#, 32768),
+        (r#"range(page.n).length + "a,b".split(",").length"#, 65534),
+    ] {
+        let source = source.replace("range(page.n).length", expr);
+        let steps = json!([
+            {"deliver":0,"body":{"n":limit}},
+            {"press":"more"},
+            {"deliver":1,"body":{"n":limit+1},"refused":true},
+            {"press":"retry"},
+            {"deliver":2,"body":{"n":1}}
+        ]);
+        let frames = compare_page_dependencies(&source, steps, &[], &[0, 2, 4]);
+        assert_eq!(frames[1]["state"], "1 false false", "{expr}");
+        assert_eq!(frames[3]["state"], "1 false true", "{expr}");
+        assert_eq!(frames[5]["state"], "2 false false", "{expr}");
+    }
 }
 
 #[test]

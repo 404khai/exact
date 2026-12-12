@@ -436,9 +436,12 @@ if(row.count!==1||row.hasMore)throw Error('new head budget');
         ("", "", ""),
         ("prefix?.bytes??0", "0", "page budget"),
         ("prefix?.nodes??1", "1", "page budget"),
-        ("measure(value,1)", "measure(value,0)", "page budget"),
+        ("measure(value,depth)", "measure(value,0)", "page budget"),
     ] {
         let body = runtime.replacen(seed, replacement, 1);
+        if !seed.is_empty() {
+            assert_ne!(body, runtime, "missing budget check {seed}");
+        }
         let expected = quote(outcome);
         script.push_str(&format!(
                 "{{let cause='';try{{(()=>{{{body}{check}}})();}}catch(e){{cause=e.message;}}if(cause!=={expected})throw Error('expected '+{expected}+', got '+cause);}}"
