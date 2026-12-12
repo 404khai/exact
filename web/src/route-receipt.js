@@ -11,12 +11,13 @@ published=nav;}finally{publishing--;}
       /*gate-sweep{*/if(before!==row.enabled||forced.has(index))changed=true;/*}else{*//*}gate-sweep*/
       continue;
     }/*}else{*//*}platform-gates*/
-    /*page-gates{*/if(row.pageLimit){
-      /*gate-sweep{*/if(pageGate(row,index))changed=true;/*}else{*/pageGate(row,index);/*}gate-sweep*/
+    /*page-gates{*/if(row.pageLimit||row.inputs){
+      const moved=row.pageLimit?pageGate(row,index):pageScalarGate(row,index,forced.delete(index));
+      /*gate-sweep{*/if(moved)changed=true;/*}else{*//*}gate-sweep*/
       continue;
     }/*}else{*//*}page-gates*/
     if(forced.has(index))row.force=true;
-    const enabled=row.gate(),identity=enabled?JSON.stringify(/*page-gates{*/row.inputs?row.inputs():/*}else{*//*}page-gates*/row.request()):null;
+    const enabled=row.gate(),identity=enabled?JSON.stringify(row.request()):null;
     /*gate-sweep{*/if(enabled!==row.enabled||enabled&&(identity!==row.identity||row.force))changed=true;/*}else{*//*}gate-sweep*/
     if(!enabled){row.pending=false;row.failed=false;row.failure=null;row.active=null;}
     else if(identity!==row.identity||row.force){

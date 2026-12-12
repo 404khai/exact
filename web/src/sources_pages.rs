@@ -98,16 +98,15 @@ pub(super) fn wire(mut runtime: String, keyed: bool, app: bool) -> Checked<Strin
             concat!(
                 "for(const [index,r]of resources.entries()){",
                 "if(r.pageLimit){if(pageGate(r,index))changed=true;continue;}",
-                "const enabled=r.gate(),inputs=enabled&&r.inputs?r.inputs():null;",
-                "const moved=r.inputs&&!equal(inputs,r.identity);",
-                "if(moved){r.identity=inputs;r.active=null;}",
-                "if(moved||enabled!==r.enabled||enabled&&!r.platform&&!r.pending&&forced.has(index)){"
+                "if(r.inputs){if(pageScalarGate(r,index,forced.delete(index)))changed=true;continue;}",
+                "const enabled=r.gate();",
+                "if(enabled!==r.enabled||enabled&&!r.platform&&!r.pending&&forced.has(index)){"
             ),
         )?;
         runtime = replace_once(
             &runtime,
             "else if(r.enabled!==before[index]||forced.has(index))",
-            "else if(!r.pageLimit&&(r.pending&&!r.active||r.enabled!==before[index]||forced.has(index)))",
+            "else if(!r.pageLimit&&!r.inputs&&(r.enabled!==before[index]||forced.has(index)))",
         )?;
     }
     // Keep the prior page vector and its committed length. The getter is

@@ -155,6 +155,7 @@ grow = [
   [17, "Keep page chains live through publication and remap their resources after folding fixed calls (LLP 1262)."],
   [19, "Defer module calls that read a page until its gates settle and discard stale jobs around import (LLP 1262)."],
   [3, "Copy list arguments at the module boundary to protect page data and retry cursors (LLP 1262)."],
+  [41, "Settle dependent HTTP failures locally and reuse an unchanged request across page updates (LLP 1262)."],
 ]
 
 [[piece]]

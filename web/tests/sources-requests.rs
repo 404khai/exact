@@ -285,6 +285,67 @@ component App:
     let frames = compare_page_dependencies(source, steps, &[[3, 1], [9, 5]], &[0, 1, 2, 3, 7, 8]);
     assert_eq!(frames[4]["state"], "2 true 0");
     assert_eq!(frames[5]["state"], "2 false 2");
+
+    // A changed argument need not change the in-flight HTTP request.
+    let shared = source.replace("/count/{n}", "/count");
+    let steps = json!([
+        {"deliver":0,"body":{"token":"a"}},
+        {"press":"more"},
+        {"deliver":2,"body":{"token":null}},
+        {"deliver":1,"body":{"value":2}}
+    ]);
+    let frames = compare_page_dependencies(&shared, steps, &[], &[0, 1, 2]);
+    assert_eq!(frames[4]["state"], "2 false 2");
+}
+
+#[test]
+fn paginated_requests_keep_the_page_when_a_dependent_header_is_invalid() {
+    let source = r#"
+type Page = { label: string, token: string? }
+source lookup(label: string) -> number:
+  url "https://requests.example/meta"
+  header "X-Label" "{label}"
+source catalog(after: string?) -> Page:
+  url "https://requests.example/catalog"
+  method "POST"
+  body json
+component App:
+  resource feed = catalog(cursor)
+    pages cursor: string
+    next page => page.token
+    limit 3
+  resource meta = lookup(first(feed)?.label ?? "") when current(feed) else empty()
+  action update:
+    refresh feed
+  view:
+    column:
+      text `${feed.length} ${failed(feed)} ${pending(meta)} ${failed(meta)}` testId="state"
+      button "Update" press=update testId="update"
+"#;
+    let steps = json!([
+        {"deliver":0,"body":{"label":"two\nlines","token":null}},
+        {"press":"update"},
+        {"deliver":1,"body":{"label":"valid","token":null}},
+        {"deliver":2,"body":1}
+    ]);
+    let frames = compare_page_dependencies(source, steps.clone(), &[], &[0, 2, 3]);
+    assert_eq!(frames[1]["state"], "1 false false true");
+    assert_eq!(frames[4]["state"], "1 false false false");
+    let keyed = source.replace(
+        "lookup(first(feed)?.label ?? \"\") when current(feed) else empty()",
+        "lookup(label) for label in feed.map(p => p.label) as shape number",
+    );
+    let routed = format!(
+        "routes nav:\n  home \"/\"\n{}",
+        source.replace("    column:", "    column:\n      text top(nav).url")
+    );
+    for variant in [keyed, routed] {
+        assert_ne!(variant, source);
+        assert_eq!(
+            compare_page_dependencies(&variant, steps.clone(), &[], &[0, 2, 3]),
+            frames
+        );
+    }
 }
 
 fn compare_page_dependencies(

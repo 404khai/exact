@@ -1332,7 +1332,7 @@ pub(crate) fn emit_source_tables(
             .ok_or("mutation refresh needs a declared source")?;
         let args = crate::resource::sources::arguments(plan, row)?;
         let request = if !plan.resource_pages.is_empty() && !args.is_empty() {
-            format!("inputs:()=>[{args}],request(){{return requestFor({source},this.inputs())}}")
+            format!("inputs:()=>[{args}],request:args=>pageRequest({source},args)")
         } else {
             format!("request:()=>requestFor({source},[{args}])")
         };

@@ -12,12 +12,14 @@ function gates(){
           index=old.find(i=>!resources[i].gone&&resources[i].key===key);
           if(index===undefined){index=resources.findIndex(r=>r.family===family&&r.gone);if(index<0)index=resources.length;resources[index]={...f,entries:null,family,key,value:f.initial(),pending:false,failed:false,failure:null,active:null};changed=true;}
           seen.set(key,index);
-          const row=resources[index],enabled=f.gate(item),args=f.args(item),signature=JSON.stringify(args);
+          /*page-gates{*/const row=resources[index],enabled=f.gate(item);
+          if(pageScalarGate(row,index,forced.has(family),enabled,enabled?f.args(item):null))changed=true;
+          /*}else{*/const row=resources[index],enabled=f.gate(item),args=f.args(item),signature=JSON.stringify(args);
           if(row.enabled!==enabled||enabled&&(row.signature!==signature||forced.has(family))){
             const force=forced.has(family)||row.enabled===false;
             row.enabled=enabled;row.signature=signature;row.failed=false;row.failure=null;row.pending=enabled;
             row.active=enabled?{resource:index,request:f.request(args),forced:force}:null;changed=true;
-          }
+          }/*}page-gates*/
         }
         order.push(index);
       }

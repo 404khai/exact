@@ -359,7 +359,12 @@ pub(crate) fn wire(
         if start >= end {
             return Err("Keep the end of the resource gates after their declaration".into());
         }
-        runtime.replace_range(start..end, include_str!("sources-keyed.js"));
+        let gates = crate::routes::select_template(
+            include_str!("sources-keyed.js"),
+            "page-gates",
+            !plan.resource_pages.is_empty(),
+        );
+        runtime.replace_range(start..end, &gates);
     }
     runtime = crate::active::events::replace_once(&runtime, GATES_END, "")?;
     runtime = platform_wire(plan, runtime)?;
@@ -1032,8 +1037,13 @@ pub(crate) fn keyed_row(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<
         .map(|a| crate::expr::expr(plan, plan.arg(a).expr))
         .collect::<Checked<Vec<_>>>()?;
     let gate = crate::mutation::keyed_gate(&gates);
+    let request = if plan.resource_pages.is_empty() {
+        "requestFor"
+    } else {
+        "pageRequest"
+    };
     Ok(format!(
-        "{{each:{},entries:()=>{entries},members:[],initial:()=>{initial},value:{},pending:false,failed:false,failure:null,gate:{gate},args:p0=>[{args}],request:args=>requestFor({source},args),decode:v=>{},source:{},origin:{}}}",
+        "{{each:{},entries:()=>{entries},members:[],initial:()=>{initial},value:{},pending:false,failed:false,failure:null,gate:{gate},args:p0=>[{args}],request:args=>{request}({source},args),decode:v=>{},source:{},origin:{}}}",
         !row.each.is_empty(),
         if row.each.is_empty() {
             initial.as_str()
