@@ -1331,13 +1331,18 @@ pub(crate) fn emit_source_tables(
             .position(|f| plan.str(plan.sources[f.source.0 as usize].name) == plan.str(row.source))
             .ok_or("mutation refresh needs a declared source")?;
         let args = crate::resource::sources::arguments(plan, row)?;
+        let request = if !plan.resource_pages.is_empty() && !args.is_empty() {
+            format!("inputs:()=>[{args}],request(){{return requestFor({source},this.inputs())}}")
+        } else {
+            format!("request:()=>requestFor({source},[{args}])")
+        };
         let gates = row
             .gate
             .iter()
             .map(|a| crate::resource::expr(plan, plan.arg(a).expr))
             .collect::<Result<Vec<_>, _>>()?;
         js.push_str(&format!(
-            "{{value:{},pending:false,failed:false,failure:null,active:null,gate:{},request:()=>requestFor({source},[{args}]),decode:v=>{},source:{},origin:{}}},",
+            "{{value:{},pending:false,failed:false,failure:null,active:null,gate:{},{request},decode:v=>{},source:{},origin:{}}},",
             initial,
             crate::mutation::resource_gate(&gates, &initial),
             crate::admission::auth::seen(

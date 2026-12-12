@@ -236,11 +236,58 @@ component App:
         {"deliver":4,"body":{"token":"two\nlines"}},
         {"press":"more"}
     ]);
+    let frames = compare_page_dependencies(source, steps, &[[4, 2]], &[0, 1, 3, 4, 5]);
+    assert_eq!(frames[4]["state"], "true 0 false false");
+    assert_eq!(frames.last().unwrap()["state"], "false 1 false true");
+}
+
+#[test]
+fn paginated_requests_invalidate_a_scalar_reading_the_page_count() {
+    let source = r#"
+type Page = { token: string? }
+type Count = { value: number }
+source lookup(n: number) -> Count:
+  url "https://requests.example/count/{n}"
+source catalog(after: string?) -> Page:
+  url "https://requests.example/catalog"
+  method "POST"
+  body json
+component App:
+  resource feed = catalog(cursor)
+    pages cursor: string
+    next page => page.token
+    limit 3
+  resource count = lookup(feed.length) when current(feed) else empty()
+  action advance:
+    more feed
+  view:
+    column:
+      text `${feed.length} ${pending(count)} ${count.value}` testId="state"
+      button "More" press=advance testId="more"
+"#;
+    let steps = json!([
+        {"deliver":0,"body":{"token":"a"}},
+        {"press":"more"},
+        {"deliver":2,"body":{"token":null}},
+        {"deliver":1,"body":{"value":1}},
+        {"deliver":3,"body":{"value":2}}
+    ]);
+    let frames = compare_page_dependencies(source, steps, &[[3, 1]], &[0, 1, 2, 3]);
+    assert_eq!(frames[4]["state"], "2 true 0");
+    assert_eq!(frames[5]["state"], "2 false 2");
+}
+
+fn compare_page_dependencies(
+    source: &str,
+    steps: Value,
+    cancelled: &[[usize; 2]],
+    released: &[usize],
+) -> Vec<Value> {
     let mut core = pages::boot(source);
     let mut work = Vec::<Work<_>>::new();
     let mut frames = Vec::new();
     let mut releases = Vec::new();
-    let mut aborts = Vec::new();
+    let mut aborts = Vec::<[usize; 2]>::new();
     for (turn, step) in std::iter::once(&Value::Null)
         .chain(steps.as_array().unwrap())
         .enumerate()
@@ -253,7 +300,7 @@ component App:
                 headers: vec![],
                 body: serde_json::to_vec(&step["body"]).unwrap(),
             };
-            let expected = if id == 2 {
+            let expected = if aborts.iter().any(|&[_, i]| i == id as usize) {
                 Verdict::Cancelled
             } else {
                 Verdict::Accepted
@@ -285,10 +332,8 @@ component App:
         };
         frames.push(json!({"state":text.join("")}));
     }
-    assert_eq!(aborts, [[4, 2]]);
-    assert_eq!(releases, [0, 1, 3, 4, 5]);
-    assert_eq!(frames[4]["state"], "true 0 false false");
-    assert_eq!(frames.last().unwrap()["state"], "false 1 false true");
+    assert_eq!(aborts, cancelled);
+    assert_eq!(releases, released);
     let (result, out, _dir) = publication(source);
     assert_eq!(result.exit_code, 0, "{:?}", result.findings);
     let html = std::fs::read_to_string(out.join("index.html")).unwrap();
@@ -296,6 +341,10 @@ component App:
     assert_eq!(observed["aborts"], json!(aborts));
     assert_eq!(observed["releases"], json!(releases));
     assert_eq!(observed["frames"], json!(frames));
+    for (index, request) in work.iter().enumerate() {
+        assert_eq!(observed["requests"][index]["url"], request.url);
+    }
+    frames
 }
 
 #[test]
