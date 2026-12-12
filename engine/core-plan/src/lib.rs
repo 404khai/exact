@@ -1095,6 +1095,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         if kind.button_box && links.product.is_some_and(|g| !g.buttons) {
             mapped("layout.button-frame-unlinked".into(), 1);
         }
+        let mut offset_basis = None;
         let declarations = n.bindings.iter().map(|id| {
             let (key, rule, literal, computed) = &bindings[id.0 as usize];
             let binding = p.binding(id);
@@ -1114,7 +1115,8 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 computed_block_offset: *computed
                     && style_selection::percent_block_offset::<SELECT>(p, &binding, styles)
                     && !(SELECT & links.property_mask & OFFSET_BASES != 0
-                        && offset_bases.covers::<SELECT>(p, &n, styles)),
+                        && *offset_basis
+                            .get_or_insert_with(|| offset_bases.covers::<SELECT>(p, &n, styles))),
                 style: rule.and_then(|r| r.style()).map(|p| (p, value)),
                 text: matches!(rule, Some(Lower::Property(support::Field::Text))),
                 written: binding.written,

@@ -21,6 +21,12 @@ fn requires_a_definite_immediate_parent_height() {
         SOURCE.replace("view height=", "view popover=\"auto\" height="),
         SOURCE.replace("view height=", "dl height="),
         SOURCE.replace("view position", "view:\n        view position"),
+        SOURCE
+            .replace(
+                "view height=",
+                "column:\n      if tall:\n        view height=",
+            )
+            .replace("      view position", "          view position"),
         SOURCE.replace("view height=", "view display=\"grid\" height="),
         SOURCE.replace(
             "view height=",
@@ -71,6 +77,39 @@ fn requires_a_definite_immediate_parent_height() {
             .unwrap()
             .missing
             .get("layout.positioned-percent-block-offset"),
+        Some(&1)
+    );
+}
+
+#[test]
+fn top_layer_children_cannot_use_the_root_height() {
+    for child in [r#"view popover="auto""#, r#"dialog id="confirm""#] {
+        let source = SOURCE.replace("view position", &format!("{child} position"));
+        let a = admit(&compile(&source)).unwrap();
+        assert_eq!(
+            a.missing.get("layout.positioned-percent-block-offset"),
+            Some(&1),
+            "{child}: {:?}",
+            a.missing
+        );
+        assert!(!exact_core_plan::needs_offset_bases(&a.used));
+    }
+}
+
+#[test]
+fn a_root_height_slot_needs_only_fixed_writes() {
+    let source = SOURCE
+        .replace(
+            "  view:",
+            "  state h = 40\n  action grow:\n    h = 80\n  view:",
+        )
+        .replace("height=(tall ? 80 : 40)", "height=h");
+    let a = admit(&compile(&source)).unwrap();
+    assert!(a.missing.is_empty() && exact_core_plan::needs_offset_bases(&a.used));
+    let open = source.replace("h = 80", "h = h + 1");
+    let a = admit(&compile(&open)).unwrap();
+    assert_eq!(
+        a.missing.get("layout.positioned-percent-block-offset"),
         Some(&1)
     );
 }

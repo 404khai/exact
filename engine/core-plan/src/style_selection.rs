@@ -296,6 +296,9 @@ impl OffsetBases {
         let Some(parent) = node.parent else {
             return false;
         };
+        if crate::sites::dialog_block(p, node) || crate::sites::popover_block(p, node) {
+            return false;
+        }
         let position = node
             .bindings
             .iter()
@@ -321,8 +324,8 @@ impl OffsetBases {
     }
 }
 
-/// A flex item can receive an indefinite size even with a declared height.
-/// A block root has no enclosing solver to override its height.
+/// Block flow uses the parent's content height. A flex item can be resized by
+/// its container, and grid placement can give the child a different area.
 fn definite_root_height<const SELECT: u32>(
     p: &Plan,
     parent: exact_plan::NodesId,
