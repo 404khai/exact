@@ -156,6 +156,10 @@ refuse lost matches by name, and the ordinary replay names new matches.
   body and child offsets relative to a positioned atom. The root, body and
   empty blocks must be unstyled and use the default writing mode. Floats,
   out-of-flow boxes, generated boxes and scripted mutations exclude this case.
+  A normal block directly inside the body can also group text-free inline
+  containers with fixed widths and heights. In that case every check must
+  measure the border-box size of a container or its direct child. This
+  excludes the block's own height, which depends on wrapping.
   Both browser documents retain the spaces and must fit the viewport.
   [CSS 2 §9.4.2](https://www.w3.org/TR/CSS22/visuren.html#inline-formatting) ·
   [CSS 2 §10.3.9–10](https://www.w3.org/TR/CSS22/visudet.html#inlineblock-width)

@@ -1,7 +1,74 @@
-use super::{atomic, css_whitespace, inline, Build, Child, Display, FloatSide, Position, Writing};
+use super::{
+    atomic, css_whitespace, inline, parity, BoxStyle, Build, Child, Display, Document, FloatSide,
+    LengthValue, Position, Resolved, WhiteSpace, Writing,
+};
+
+fn plain_block(s: &Resolved) -> bool {
+    s.unstyled && s.display == Display::Block && s.writing == Writing::default()
+}
+
+fn independent_flow(doc: &Document<'_>, styles: &[Resolved], body: usize) -> bool {
+    plain_block(&styles[0])
+        && plain_block(&styles[body])
+        && doc.actions.is_empty()
+        && styles
+            .iter()
+            .all(|s| !s.positioned && s.float == FloatSide::None)
+}
+
+fn group(doc: &Document<'_>, styles: &[Resolved], i: usize) -> bool {
+    styles[i].display == Display::Block
+        && styles[i].writing == Writing::default()
+        && doc.elements[i]
+            .parent
+            .is_some_and(|p| doc.elements[p].name == "body")
+}
+
+fn fixed_inline(style: &BoxStyle) -> bool {
+    matches!(
+        style.display,
+        Display::InlineGrid | Display::InlineFlex | Display::InlineBlock
+    ) && matches!(style.size, [LengthValue::Px(_), LengthValue::Px(_)])
+}
+
+// Wrapping can change a block's height and move every later group. Only
+// sizes inside independently sized atoms survive both changes.
+pub(super) fn group_sizes_only(
+    doc: &Document<'_>,
+    styles: &[Resolved],
+    computed: &[parity::Computed],
+) -> bool {
+    let Some(body) = doc.elements.iter().position(|el| el.name == "body") else {
+        return false;
+    };
+    let in_group = |i: usize| {
+        fixed_inline(&computed[i].style)
+            && doc.elements[i]
+                .parent
+                .is_some_and(|p| group(doc, styles, p))
+    };
+    independent_flow(doc, styles, body)
+        && crate::compare::only_atomic_geometry(
+            doc,
+            |i| in_group(i) || doc.elements[i].parent.is_some_and(in_group),
+            |_| false,
+        )
+}
 
 impl Build<'_, '_, '_> {
-    pub(super) fn body_atomic_gaps(&self, body: usize, children: &[Child]) -> bool {
+    pub(super) fn atomic_gaps(&self, index: usize, children: &[Child]) -> bool {
+        if self.doc.elements[index].name != "body" {
+            return self.group_sizes_only
+                && group(self.doc, self.styles, index)
+                && self.computed[index].text.white_space == WhiteSpace::Normal
+                && !self.styles[index].font.ready(self.doc)
+                && children.iter().all(|child| match child {
+                    Child::Text(t) => css_whitespace(t),
+                    Child::Element(id) => {
+                        fixed_inline(&self.computed[*id].style) && !self.subtree_has_text(*id)
+                    }
+                });
+        }
         let only_inline_containers = children.iter().all(|child| match child {
             Child::Text(t) => css_whitespace(t),
             Child::Element(id) => {
@@ -16,38 +83,33 @@ impl Build<'_, '_, '_> {
                             || (s.font.ready(self.doc) && atomic(s.display))))
             }
         });
-        only_inline_containers || self.independent_inline_spacing(body, children)
+        only_inline_containers || self.independent_inline_spacing(index, children)
     }
 
     // Replaced inlines and inline containers take their available width from
     // the containing block. A space may move them to another line, so the
     // checker must observe only geometry local to each box.
     fn independent_inline_spacing(&self, body: usize, children: &[Child]) -> bool {
-        let plain_block = |id: usize| {
-            let s = &self.styles[id];
-            s.unstyled && s.display == Display::Block && s.writing == Writing::default()
-        };
-        plain_block(0)
-            && plain_block(body)
-            && self.doc.actions.is_empty()
+        independent_flow(self.doc, self.styles, body)
             && self.before_boxes.iter().all(Option::is_none)
-            && self
-                .styles
-                .iter()
-                .all(|s| !s.positioned && s.float == FloatSide::None)
             && children.iter().all(|child| match child {
                 Child::Text(t) => css_whitespace(t),
                 Child::Element(id) => match self.styles[*id].display {
                     Display::InlineGrid | Display::InlineFlex | Display::InlineBlock => true,
                     Display::Inline => self.leaves[*id].is_some(),
                     Display::Block => {
-                        plain_block(*id) && self.doc.elements[*id].children.is_empty()
+                        plain_block(&self.styles[*id]) && self.doc.elements[*id].children.is_empty()
                     }
                     _ => false,
                 },
             })
-            && crate::compare::only_atomic_geometry(self.doc, body, |id| {
-                self.computed[id].style.position == Position::Relative
-            })
+            && crate::compare::only_atomic_geometry(
+                self.doc,
+                |id| id > body,
+                |id| {
+                    self.doc.elements[id].parent == Some(body)
+                        && self.computed[id].style.position == Position::Relative
+                },
+            )
     }
 }

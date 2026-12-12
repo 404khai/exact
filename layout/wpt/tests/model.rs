@@ -992,6 +992,8 @@ pub fn convert_with_overrides(
         styles: &styles,
         computed: &computed,
         before_boxes: &before_boxes,
+        group_sizes_only: before_boxes.iter().all(Option::is_none)
+            && inline_spacing::group_sizes_only(doc, &styles, &computed),
         leaves: &leaves,
         font,
         glyphs: &mut glyphs,
@@ -1051,6 +1053,7 @@ struct Build<'a, 'doc, 'font> {
     styles: &'a [Resolved],
     computed: &'a [parity::Computed],
     before_boxes: &'a [Option<(parity::Computed, String)>],
+    group_sizes_only: bool,
     leaves: &'a [Option<LeafMetrics>],
     font: &'a Font<'font>,
     glyphs: &'a mut BTreeMap<char, GlyphMetric>,
@@ -1341,8 +1344,7 @@ impl Build<'_, '_, '_> {
         let rendered_children = children
             .iter()
             .any(|child| matches!(child, Child::Element(_)));
-        let body_atomic_gaps =
-            node.name == "body" && !maintained_space && self.body_atomic_gaps(index, &children);
+        let atomic_gaps = !maintained_space && self.atomic_gaps(index, &children);
         for (child_index, child) in children.iter().enumerate() {
             match child {
                 Child::Element(id)
@@ -1362,7 +1364,7 @@ impl Build<'_, '_, '_> {
                 Child::Element(id) => self.node(*id, Some(key))?,
                 Child::Text(text) => {
                     let collapsible = css_whitespace(text) && !maintained_space;
-                    if (collapsible && body_atomic_gaps)
+                    if (collapsible && atomic_gaps)
                         || (atomic(style.display) && css_whitespace(text))
                         || (collapsible
                             && style.display != Display::Inline

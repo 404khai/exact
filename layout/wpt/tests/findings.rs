@@ -44,6 +44,27 @@ fn atomic_vertical_align_uses_the_line_edges() {
 }
 
 #[test]
+fn atomic_group_spaces_require_local_sizes() {
+    let page = r#"<div id="t" style="width:40px;margin-bottom:10px">
+        <div style="display:inline-grid;vertical-align:top;width:20px;height:10px">
+            <div style="height:100%" data-expected-height="10"></div>
+        </div> <div style="display:inline-grid;vertical-align:bottom;width:20px;height:10px"
+            data-expected-width="20"></div></div>"#;
+    admit(page, CHECK);
+    for unsafe_page in [
+        page.replace("id=", r#"data-expected-height="20" id="#),
+        page.replace("data-expected-width", "data-expected-client-width"),
+        page.replace("data-expected-width", "data-offset-x"),
+        page.replace("width:20px", "width:auto"),
+        page.replace("</div> <div", "</div>X<div"),
+        page.replace("width:40px", "width:40px;white-space:pre"),
+        format!(r#"<div style="float:left"></div>{page}"#),
+    ] {
+        refuse(&unsafe_page, CHECK, "font");
+    }
+}
+
+#[test]
 fn grid_auto_margins_follow_direct_and_inherited_font_size() {
     let page = format!(
         r#"{AHEM}<div id="grid" style="display:grid;position:relative;width:120px;height:80px;font:10px/1 Ahem">
