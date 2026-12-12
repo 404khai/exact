@@ -1854,6 +1854,7 @@ grow = [
   [11, "Present named menus and section breaks while keeping text input in the editor (LLP 1253.001)."],
   [41, "Apply AppKit help to views, segments, toolbars and menus (LLP 1253.001)."],
   [20, "LLP 1252 D3. Preserve the reader when the credited edge changes at equal padding."],
+  [12, "Tighten overflowing labels with AppKit at the computed text baseline (LLP 1252)."],
 ]
 
 [[piece]]
