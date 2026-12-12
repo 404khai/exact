@@ -610,6 +610,8 @@ extension SessionView {
     syncReorderScene()
     syncTabBarHostHook(self)
     applyTransformDeltaHook(self, revision)
+    syncMotionApplyHook(self, touched.union(gates))
+    reapplyMotionTransformsHook(self, revision)
     finishRowRasterApply(self, snapshot)
   }
   func accessibleContent(_ root: UInt32?, forAutomation: Bool = false) -> [Any] {
@@ -655,6 +657,7 @@ extension SessionView {
     return out
   }
   func remove(_ id: UInt32) {
+    prepareExitMotionHook(self, id)
     #if IMAGES
       #if !(NAVIGATION && BACK_GUARDS)
         (views[id] as? SceneImageView)?.cancelImage()
@@ -687,12 +690,13 @@ extension SessionView {
       retireTabBarAccessoryHook(self, id)
       worked("removed", id)
     }
-    let view = views.removeValue(forKey: id)
     #if NAVIGATION && BACK_GUARDS
-      let departing = view.map { retireNavigationView($0) } ?? false
+      let departing = views[id].map { retireNavigationView($0) } ?? false
     #else
       let departing = false
     #endif
+    retireMotionHook(self, id)
+    let view = views.removeValue(forKey: id)
     #if SCROLL && VIEWPORT
       retireScrollInset(id, view, keepingDisplay: departing)
     #endif
@@ -1168,6 +1172,10 @@ private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView) {}
 @inline(__always) private func applyTransformDeltaHook<T: UIView>(_: T, _: SceneRevision) {}
 @inline(__always) private func syncTransformHook<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func retireTransformHook<T: UIView>(_: T, _: UInt32) {}
+@inline(__always) private func syncMotionApplyHook<T: UIView>(_: T, _: Set<UInt32>) {}
+@inline(__always) func reapplyMotionTransformsHook<T: UIView>(_: T, _: SceneRevision) {}
+@inline(__always) private func prepareExitMotionHook<T: UIView>(_: T, _: UInt32) {}
+@inline(__always) private func retireMotionHook<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func acceptsOwner<T: UIView>(_: T, _: UInt32) -> Bool { false }
 @inline(__always) private func refreshFitDetents<T: UIView>(_: T, _: [UInt32]) {}
 

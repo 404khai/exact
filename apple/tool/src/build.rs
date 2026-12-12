@@ -126,6 +126,7 @@ pub mod account_origin;
 mod auth;
 mod canvas;
 mod delivery;
+mod motion;
 pub mod native_views;
 mod sdui;
 mod world;
@@ -514,6 +515,7 @@ fn build_at(
     let mut material = false;
     let mut box_shadow = false;
     let mut transform = false;
+    let mut motion = false;
     let mut native_tab_bar = false;
     let mut custom_fonts = false;
     let mut app_fonts: Vec<String> = Vec::new();
@@ -636,16 +638,14 @@ fn build_at(
         if material {
             sources.push(root().join("apple/glass/GlassHost.swift"));
         }
-        let uses_box_shadow = exact_core_link::plan_uses_box_shadow(&plan);
-        box_shadow = !canvas && (resident.is_some() || uses_box_shadow);
-        if box_shadow {
-            sources.push(root().join("apple/shadow/BoxShadowHost.swift"));
-        }
-        let uses_transform = exact_core_link::plan_uses_translate(&plan);
-        transform = !canvas && (resident.is_some() || uses_transform);
-        if transform {
-            sources.push(root().join("apple/transform/TransformHost.swift"));
-        }
+        let uses_transform;
+        (box_shadow, transform, uses_transform, motion) = motion::select_visual_hosts(
+            &plan,
+            canvas,
+            resident.is_some(),
+            dynamic_core,
+            &mut sources,
+        );
         let uses_native_tab_bar = exact_core_link::plan_uses_native_tab_bar(&plan);
         if canvas && uses_native_tab_bar {
             return Err(
@@ -799,6 +799,7 @@ fn build_at(
             || material
             || box_shadow
             || transform
+            || motion
             || native_tab_bar
             || image_load;
         if alerts {
@@ -837,6 +838,7 @@ fn build_at(
             || material
             || box_shadow
             || transform
+            || motion
             || native_tab_bar
             || crate::selection::appearance(&plan);
         let plan_paints = crate::selection::emits_paint(&plan);
@@ -922,6 +924,7 @@ fn build_at(
             && !select_control
             && !material
             && !box_shadow
+            && !motion
             && !native_tab_bar
             && !hover
             && !visual_effects
@@ -1184,6 +1187,7 @@ fn build_at(
             material,
             box_shadow,
             transform,
+            motion,
             native_tab_bar,
             custom_fonts,
             hover,
@@ -1324,16 +1328,7 @@ fn build_at(
         );
         fs::write(out.join("Scene.h"), scene_h).map_err(|e| e.to_string())?;
         fs::write(out.join("Scene.swift"), scene_swift).map_err(|e| e.to_string())?;
-        if own.is_tier2() {
-            fs::write(out.join("ExglWire.swift"), exact_scene::EXGL_SWIFT)
-                .map_err(|e| e.to_string())?;
-            sources.push(out.join("ExglWire.swift"));
-        }
-        if box_shadow {
-            fs::write(out.join("ShadowWire.swift"), exact_scene::SHADOW_SWIFT)
-                .map_err(|e| e.to_string())?;
-            sources.push(out.join("ShadowWire.swift"));
-        }
+        motion::emit_wire_sources(&out, own.is_tier2(), box_shadow, motion, &mut sources)?;
         sources.extend([
             out.join("Scene.swift"),
             root().join("apple/swift/Applier.swift"),
@@ -1418,6 +1413,7 @@ fn build_at(
             material,
             box_shadow,
             transform,
+            motion,
             native_tab_bar,
             custom_fonts,
             app_fonts: &app_fonts,

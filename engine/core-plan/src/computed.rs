@@ -17,6 +17,8 @@ pub enum Declaration {
     Clear,
     EmptyShadow,
     Shadows(crate::paint::ShadowList),
+    EmptyAnim(bool),
+    KeyframeAnims(crate::paint::AnimList),
     Paint(crate::paint::PaintOp),
     PlaceholderColour([u32; 2]),
     Invalid(String),
@@ -320,23 +322,33 @@ pub fn parse_scalar_open(_p: &Plan, b: &BindingsRow, value: &Value) -> Option<De
                     return (n.is_finite() && n >= 0.)
                         .then(|| Declaration::Paint(PaintOp::points(i, n.to_bits())));
                 }
-                PaintField::Opacity => {
+                PaintField::Opacity | PaintField::PressOpacity | PaintField::PressOpacityTo => {
                     let n = match value {
                         Value::Number(n) => *n as f32,
                         v => v.as_str()?.trim().parse::<f32>().ok()?,
                     };
-                    return n
-                        .is_finite()
-                        .then(|| Declaration::Paint(PaintOp::opacity(n.clamp(0., 1.).to_bits())));
+                    let bits = n.clamp(0., 1.).to_bits();
+                    return n.is_finite().then(|| {
+                        Declaration::Paint(match field {
+                            PaintField::Opacity => PaintOp::opacity(bits),
+                            PaintField::PressOpacity => PaintOp::press_opacity(bits),
+                            PaintField::PressOpacityTo => PaintOp::press_opacity_to(bits),
+                            _ => unreachable!(),
+                        })
+                    });
                 }
-                PaintField::Scale => {
+                PaintField::Scale | PaintField::PressScale => {
                     let n = match value {
                         Value::Number(n) => *n as f32,
                         v => v.as_str()?.trim().parse::<f32>().ok()?,
                     };
-                    return n
-                        .is_finite()
-                        .then(|| Declaration::Paint(PaintOp::scale(n.to_bits())));
+                    return n.is_finite().then(|| {
+                        Declaration::Paint(match field {
+                            PaintField::Scale => PaintOp::scale(n.to_bits()),
+                            PaintField::PressScale => PaintOp::press_scale(n.to_bits()),
+                            _ => unreachable!(),
+                        })
+                    });
                 }
                 PaintField::Translate | PaintField::TranslatePercent | PaintField::TranslateZ => {
                     let text = value.as_str()?;
@@ -356,7 +368,9 @@ pub fn parse_scalar_open(_p: &Plan, b: &BindingsRow, value: &Value) -> Option<De
                         _ => unreachable!(),
                     }));
                 }
-                PaintField::Background | PaintField::Border(_) => {
+                PaintField::Background
+                | PaintField::PressBackgroundColor
+                | PaintField::Border(_) => {
                     let raw = value.as_str()?.trim();
                     let resolved = crate::theme::colour(_p, raw).unwrap_or(raw);
                     let lit = exact_core::style_ir::literal::Literal::Str(resolved);
@@ -371,6 +385,7 @@ pub fn parse_scalar_open(_p: &Plan, b: &BindingsRow, value: &Value) -> Option<De
                     };
                     return Some(Declaration::Paint(match field {
                         PaintField::Background => PaintOp::background(pair),
+                        PaintField::PressBackgroundColor => PaintOp::press_background_color(pair),
                         PaintField::Border(i) => PaintOp::border(i, pair),
                         _ => unreachable!(),
                     }));
@@ -588,7 +603,9 @@ impl Declaration {
             Declaration::Paint(_)
             | Declaration::PlaceholderColour(_)
             | Declaration::Shadows(_)
-            | Declaration::EmptyShadow => return Err(CoreFault::InvalidPlan),
+            | Declaration::EmptyShadow
+            | Declaration::KeyframeAnims(_)
+            | Declaration::EmptyAnim(_) => return Err(CoreFault::InvalidPlan),
             Declaration::Invalid(detail) => {
                 journal.push(format!("view {view}: {detail}"));
                 None

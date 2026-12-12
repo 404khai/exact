@@ -501,6 +501,11 @@ pub unsafe extern "C" fn exact_snapshot_side_text(
             .row::<exact_scene::BoxShadow>(node as u32)
             .map(|(_, s)| s.as_str()),
         #[cfg(exact_native)]
+        Some(exact_scene::Table::KeyframeAnim) => (*raw.cast::<Held>())
+            .scene
+            .row::<exact_scene::KeyframeAnim>(node as u32)
+            .map(|(_, s)| s.as_str()),
+        #[cfg(exact_native)]
         Some(exact_scene::Table::Shortcut) => (*raw.cast::<Held>())
             .scene
             .row::<exact_scene::Shortcut>(node as u32)

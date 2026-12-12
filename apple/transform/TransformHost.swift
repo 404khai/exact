@@ -209,6 +209,7 @@ extension SessionView {
       if let n = snapshot?.node(id), snapshot?.tier(n) != .view { return false }
     }
     TransformHost.ensure(on: self).applyDelta(revision, on: self)
+    reapplyMotionTransformsHook(self, revision)
     return true
   }
 

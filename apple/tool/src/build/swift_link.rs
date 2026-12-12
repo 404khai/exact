@@ -41,6 +41,7 @@ pub(super) struct SwiftLinkInputs<'a> {
     pub material: bool,
     pub box_shadow: bool,
     pub transform: bool,
+    pub motion: bool,
     pub native_tab_bar: bool,
     pub custom_fonts: bool,
     pub app_fonts: &'a [String],
@@ -609,6 +610,13 @@ fn link_and_finalize(
         .collect();
     if !ctx.transform && !transform_roots.is_empty() {
         return Err(format!("an app without translate reaches {transform_roots:?}; select TransformHost.swift only by use").into());
+    }
+    let motion_roots: Vec<&str> = ["MotionHost", "MotionPose", "MotionWire"]
+        .into_iter()
+        .filter(|name| symbols.contains(name))
+        .collect();
+    if !ctx.motion && !motion_roots.is_empty() {
+        return Err(format!("an app without press feedback or keyframe animations reaches {motion_roots:?}; select MotionHost.swift, MotionKeyframes.swift, and MotionWire.swift only by use").into());
     }
     let tab_bar_roots: Vec<&str> = ["TabBarHost", "UITabAccessory"]
         .into_iter()

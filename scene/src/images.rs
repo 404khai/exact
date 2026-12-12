@@ -64,6 +64,10 @@ pub const TIER2_VECTORS_HEADERS: [(&str, &str); 4] = [
 mod presented_stack;
 #[cfg(exact_native)]
 pub use presented_stack::PresentedStack;
+#[cfg(exact_native)]
+pub mod motion {
+    include!(concat!(env!("OUT_DIR"), "/motion.rs"));
+}
 
 #[cfg(test)]
 pub(crate) fn populate_images(sides: &mut Sides, node: u32) {

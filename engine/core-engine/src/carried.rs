@@ -545,6 +545,133 @@ pub(super) fn transform_row(
     ))
 }
 
+/// Tactile press feedback (`press_opacity`, `press_opacity_to`, `press_scale`,
+/// `press_background_color`) projected onto `Table::PressFeedback`. Returns `None` when
+/// every press property is absent or at its resting default.
+#[cfg(exact_native)]
+pub(super) fn press_feedback_row(
+    node: u32,
+    paint: Option<&exact_core_plan::paint::PaintInputs<'_>>,
+) -> Option<exact_scene::PressFeedback> {
+    use exact_scene::motion::press_flag;
+    let paint = paint?;
+    let mut flags = 0u32;
+    let opacity = if let Some(abs) = paint.press_opacity_to.filter(|v| v.is_finite()) {
+        flags |= press_flag::HAS_OPACITY | press_flag::OPACITY_ABSOLUTE;
+        abs.clamp(0.0, 1.0)
+    } else if let Some(mul) = paint
+        .press_opacity
+        .filter(|v| exact_core_plan::paint::press_opacity_active(*v))
+    {
+        flags |= press_flag::HAS_OPACITY;
+        mul.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    let scale = if let Some(s) = paint
+        .press_scale
+        .filter(|v| exact_core_plan::paint::press_scale_active(*v))
+    {
+        flags |= press_flag::HAS_SCALE;
+        s
+    } else {
+        1.0
+    };
+    let (bg_light, bg_dark) = if let Some([l, d]) = paint.press_background_color {
+        flags |= press_flag::HAS_BG;
+        (l, d)
+    } else {
+        (0, 0)
+    };
+    if flags == 0 {
+        return None;
+    }
+    Some(exact_scene::PressFeedback::new(
+        node, opacity, scale, bg_light, bg_dark, flags,
+    ))
+}
+
+/// Resolved CSS keyframe animations (`animation` and `-exact-exit-animation`) projected onto
+/// `Table::KeyframeAnim` via compact `EXKA` v1 base64 wire.
+#[cfg(exact_native)]
+pub(super) fn keyframe_anim_row(
+    node: u32,
+    paint: Option<&exact_core_plan::paint::PaintInputs<'_>>,
+) -> Result<Option<(exact_scene::KeyframeAnim, String)>, String> {
+    use exact_core_plan::paint::{AnimEasing, AnimEntry};
+    use exact_scene::motion::{anim_flag, encode_base64_wire, WireAnim, WireEasing, WireStop};
+    let Some(paint) = paint else {
+        return Ok(None);
+    };
+    let enter = paint
+        .owned_enter_anims
+        .as_ref()
+        .map_or(paint.enter_anims, |l| l.entries());
+    let exit = paint
+        .owned_exit_anims
+        .as_ref()
+        .map_or(paint.exit_anims, |l| l.entries());
+    if enter.is_empty() && exit.is_empty() {
+        return Ok(None);
+    }
+    let map_easing = |e: AnimEasing| match e {
+        AnimEasing::Linear => WireEasing::Linear,
+        AnimEasing::Ease => WireEasing::Ease,
+        AnimEasing::EaseIn => WireEasing::EaseIn,
+        AnimEasing::EaseOut => WireEasing::EaseOut,
+        AnimEasing::EaseInOut => WireEasing::EaseInOut,
+        AnimEasing::CubicBezier(pts) => WireEasing::CubicBezier {
+            x1: f32::from_bits(pts[0]),
+            y1: f32::from_bits(pts[1]),
+            x2: f32::from_bits(pts[2]),
+            y2: f32::from_bits(pts[3]),
+        },
+    };
+    let map_entries = |slice: &[AnimEntry]| -> Vec<WireAnim> {
+        slice
+            .iter()
+            .map(|e| WireAnim {
+                name: e.name.as_ref().into(),
+                duration_ms: f32::from_bits(e.duration_ms),
+                delay_ms: f32::from_bits(e.delay_ms),
+                iterations: f32::from_bits(e.iterations),
+                infinite: e.infinite,
+                paused: e.paused,
+                direction: e.direction,
+                fill_mode: e.fill_mode,
+                easing: map_easing(e.easing),
+                stops: e
+                    .stops
+                    .iter()
+                    .map(|s| WireStop {
+                        offset: f32::from_bits(s.offset),
+                        easing: s.easing.map(map_easing),
+                        opacity: s.opacity.map(f32::from_bits),
+                        translate: s.translate.map(|t| t.map(f32::from_bits)),
+                        scale: s.scale.map(f32::from_bits),
+                        rotate: s.rotate.map(f32::from_bits),
+                        background: s.background,
+                    })
+                    .collect(),
+            })
+            .collect()
+    };
+    let enter_wire = map_entries(enter);
+    let exit_wire = map_entries(exit);
+    let flags = (if !enter_wire.is_empty() {
+        anim_flag::HAS_ENTER
+    } else {
+        0
+    }) | (if !exit_wire.is_empty() {
+        anim_flag::HAS_EXIT
+    } else {
+        0
+    });
+    let wire = encode_base64_wire(&enter_wire, &exit_wire)
+        .map_err(|e| format!("node {node} keyframe animation wire encoding failed: {e}"))?;
+    Ok(Some((exact_scene::KeyframeAnim::new(node, flags), wire)))
+}
+
 /// Remove a single `(table, key)` entry from a `Sides` container.
 pub(super) fn remove_table_key(sides: &mut exact_scene::Sides, table: u32, key: u64) {
     struct RemoveKey<'a>(&'a mut exact_scene::Sides, u32, u64);

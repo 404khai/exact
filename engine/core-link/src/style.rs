@@ -236,6 +236,9 @@ fn set(
             .collect::<Option<Box<[_]>>>()?;
         return Some(Declaration::Shadows(ShadowList::new(layers)));
     }
+    if matches!(id, K::Animation | K::ExitAnimation) {
+        return paint_values::parse_keyframe_anim(plan, id, value);
+    }
     if let Some(field) = super::paint::field(id.name()) {
         if matches!(value, Value::Option(None)) || unsets(binding.id, value) {
             return Some(Declaration::Clear);

@@ -286,6 +286,7 @@ pub(super) struct SwiftHooks {
     pub material: bool,
     pub box_shadow: bool,
     pub transform: bool,
+    pub motion: bool,
     pub native_tab_bar: bool,
     pub custom_fonts: bool,
     pub hover: bool,
@@ -635,7 +636,7 @@ impl SwiftHooks {
             out.push_str("  @inline(__always) func detachGestureBridge(_ id: UInt32) {}\n");
             out.push_str("  @inline(__always) func detachAllGestureBridges() {}\n");
         }
-        if self.gestures || self.transform {
+        if self.gestures || self.transform || self.motion {
             out.push_str("  @inline(__always) func frameView(_ v: UIView, _ f: CGRect) { if CATransform3DIsIdentity(v.layer.transform) { if v.frame != f { v.frame = f } } else { (v.bounds.size, v.center) = (f.size, CGPoint(x: f.midX, y: f.midY)) } }\n");
             out.push_str("  @inline(__always) func frameLayer(_ l: CALayer, _ f: CGRect) { if CATransform3DIsIdentity(l.transform) { if l.frame != f { l.frame = f } } else { (l.bounds.size, l.position) = (f.size, CGPoint(x: f.midX, y: f.midY)) } }\n");
         } else {
@@ -1082,6 +1083,9 @@ impl SwiftHooks {
                  @MainActor @inline(__always) func resetRecycledTransform(_ view: SessionView, _ id: UInt32, _ child: UIView) { view.resetRecycledTransformView(id, child) }\n\
                  @MainActor @inline(__always) func closeTransformHost(_ view: SessionView) { view.detachTransformHost() }\n",
             );
+        }
+        if self.motion {
+            out.push_str(super::motion::MOTION_HOOKS);
         }
         if self.native_tab_bar {
             out.push_str(

@@ -59,6 +59,8 @@ pub fn admit_ios_plan(
         || crate::selection::hrefs(plan)
         || exact_core_link::plan_uses_material(plan)
         || exact_core_link::plan_uses_box_shadow(plan)
+        || exact_core_link::plan_uses_press_feedback(plan)
+        || exact_core_link::plan_uses_animations(plan)
         || exact_core_link::plan_uses_video(plan)
         || exact_core_link::plan_uses_native_views(plan)
         || crate::selection::viewport(plan);

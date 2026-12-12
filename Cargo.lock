@@ -1593,8 +1593,10 @@ dependencies = [
  "exact-core-plan",
  "exact-kernel-style",
  "exact-layout",
+ "exact-motion",
  "exact-num",
  "exact-plan",
+ "exact-scene",
  "serde_json",
 ]
 
@@ -1611,6 +1613,7 @@ dependencies = [
  "exact-core-link",
  "exact-core-regions",
  "exact-kernel-style",
+ "exact-motion",
  "exact-num",
  "exact-plan",
  "exact-scene",

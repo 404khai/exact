@@ -236,6 +236,7 @@ fn build_compiled(
                 .into(),
         );
     }
+    crate::admit::refuse_unsupported_motion(&plan)?;
     // Only the bundle is disposable. Keep Cargo and Swift caches across reloads.
     let work_dir = out_dir.join("work");
     if let Some(id) = generation {
@@ -885,6 +886,7 @@ pub fn build_or_stamp_dev_host_generation(
     }
     let config = MacosAppConfig::load(&app_dir)?;
     let compiled = compile_app_or_origin(&app_dir)?;
+    crate::admit::refuse_unsupported_motion(&compiled.0)?;
     // Tier-2 text, Origin and Metal worlds require a per-app host (LLP 1258.002 D2).
     let (plan, _, origin_envelope) = &compiled;
     let needs_tier2 = selection::needs_tier2_text(plan);

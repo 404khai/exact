@@ -882,6 +882,14 @@ impl<const SELECT: u32> Sites<SELECT> {
             }
         }
         #[cfg(exact_native)]
+        if let Some(pf) = crate::carried::press_feedback_row(node, paint.as_ref()) {
+            side(sides, pf);
+        }
+        #[cfg(exact_native)]
+        if let Some((ka, wire)) = crate::carried::keyframe_anim_row(node, paint.as_ref())? {
+            insert(sides, ka, wire);
+        }
+        #[cfg(exact_native)]
         let has_material = SELECT & exact_core_plan::CARRIED != 0
             && if let Some(mat) = crate::carried::material_row(
                 node,

@@ -244,6 +244,7 @@ grow = [
   [4, "Raise isolating or non-level-0 PaintOrder nodes (rank != 1 || isolated != 0) to UIKit View tier in scene/build.rs."],
   [8, "Compute overflow clipping directly from exact-kernel StyleProps in scene/src/walk.rs after retiring StyleTaffy."],
   [3, "Emit SceneFlag::FieldMultiline for Kind::Field textarea nodes in scene/src/walk.rs (LLP 1245.000 S2)."],
+  [854, "Generate no_std Rust and Swift EXKA v1 keyframe wire codecs from scene/tables/motion.json via scene/codegen_motion.rs with strict fail-closed validation and Table::PressFeedback/Table::KeyframeAnim side-table checks (LLP 1055 D5, LLP 1063)."],
 ]
 
 [[piece]]
@@ -453,6 +454,7 @@ grow = [
   [4, "Select native view accessibility by the mounted host type (LLP 1245.000 S3)."],
   [21, "Animate one visible push through UIKit and observe the transition before Back (LLP 1172.007 E7)."],
   [4, "Exclude split collapse and late push completions from navigation changes (LLP 1172.007 E7)."],
+  [2644, "Add opt-in UIKit MotionHost (apple/motion/MotionHost.swift, apple/motion/MotionKeyframes.swift, generated MotionWire.swift) presenting Table::PressFeedback tactile press opacity/scale/background and Table::KeyframeAnim Core Animation keyframes + ghost exit animations via Links.swift hooks with P9 zero-symbol isolation and simulator runtime tests (LLP 1061 D1/D7, LLP 1055 D5, LLP 1063)."],
 ]
 
 [[piece]]
@@ -692,6 +694,7 @@ grow = [
   [58, "Select the inherited direction check for a native button with one explicitly centred caption (LLP 1190)."],
   [35, "Select literal user-select and outline-style suppression only on plain text and keep both rows out of unused products."],
   [2, "Admit zero-percent vertical padding and margins in eager list rows (LLP 1190)."],
+  [738, "Admit press_opacity/press_opacity_to/press_scale/press_background_color, table.keyframes, animation, and exit_animation in core-plan/core-link with fail-closed validation, refuse non-native links fail-closed, add plan_uses_press_feedback and plan_uses_animations P9 predicates, and project Table::PressFeedback and EXKA Table::KeyframeAnim in core-engine (LLP 1061 D1/D7, LLP 1055 D5, LLP 1063)."],
 ]
 
 [[piece]]
@@ -1792,6 +1795,7 @@ grow = [
   [9, "Include enclosing scroll containers in incremental placementSet in Applier.swift so dynamic child growth updates SceneScrollView document extent (LLP 1253.000)."],
   [2310, "Implement LLP 1258.000-1258.003 in host/macos: MacWorldView occlusion/focus-loss lifecycle and dev snapshot still layer, opt-in FormControls.swift (Select/Checkbox/Switch/Range), BoxShadow.swift multi-layer outer + inset presenter, Dialogs/Menus/Chrome/App/SessionView/Input/ControlServer popover/contextmenu/shortcut/ExactApp multi-window/host-command wiring, APFS CoW gen reload + pre-strip Swift+Rust dSYM + DMG packaging, pure admit_plan, and select.rs/links_desktop.rs splits."],
   [120, "Add opt-in NSView.displayLink(target:selector:) frame pacing with occlusion observation and background DispatchSourceTimer fallback in host/macos/swift/Wake.swift, SelectedPlan.frame_timers in select.rs/links.rs, and hostless P9 contract checks (LLP 1258.003 D3)."],
+  [46, "Refuse unsupported tactile press feedback (Table::PressFeedback) and CSS keyframe animations (Table::KeyframeAnim) fail-closed in host/macos/src/admit.rs and host/macos/src/build.rs with actionable guidance."],
 ]
 
 [[piece]]

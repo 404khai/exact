@@ -16,6 +16,50 @@ pub struct MacosAdmissionRefusal {
     pub guidance: Option<String>,
 }
 
+/// Returns structured refusals for motion features not yet presented by the macOS AppKit host.
+pub(crate) fn motion_refusals(plan: &Plan) -> Vec<MacosAdmissionRefusal> {
+    let mut out = Vec::new();
+    if exact_core_link::plan_uses_press_feedback(plan) {
+        out.push(MacosAdmissionRefusal {
+            key: Some("host.macos.press-feedback".into()),
+            message:
+                "macOS native host does not yet present tactile press feedback (`Table::PressFeedback`)"
+                    .into(),
+            guidance: Some(
+                "remove press-feedback styles (`-exact-press-opacity` / `:active` scale/opacity/background) or target iOS"
+                    .into(),
+            ),
+        });
+    }
+    if exact_core_link::plan_uses_animations(plan) {
+        out.push(MacosAdmissionRefusal {
+            key: Some("host.macos.keyframe-animations".into()),
+            message:
+                "macOS native host does not yet present CSS keyframe animations (`Table::KeyframeAnim`)"
+                    .into(),
+            guidance: Some(
+                "remove `animation` / `-exact-exit-animation` declarations or target iOS".into(),
+            ),
+        });
+    }
+    out
+}
+
+pub(crate) fn refuse_unsupported_motion(plan: &Plan) -> Result<(), String> {
+    let refusals = motion_refusals(plan);
+    if refusals.is_empty() {
+        return Ok(());
+    }
+    Err(refusals
+        .into_iter()
+        .map(|r| match r.guidance {
+            Some(hint) => format!("{}; fix: {hint}", r.message),
+            None => r.message,
+        })
+        .collect::<Vec<_>>()
+        .join("; "))
+}
+
 /// Checks whether `plan` at `app_dir` is admitted for native macOS without invoking Cargo or Swift.
 pub fn admit_plan(
     plan: &Plan,
@@ -30,6 +74,9 @@ pub fn admit_plan(
             guidance: Some("remove app.ts or target web/iOS".into()),
         });
     }
+    let motion = motion_refusals(plan);
+    let has_motion_refusal = !motion.is_empty();
+    refusals.extend(motion);
     if !is_origin {
         let config = MacosAppConfig::load(app_dir).unwrap_or_else(|_| {
             MacosAppConfig::defaults_for(
@@ -44,7 +91,7 @@ pub fn admit_plan(
             plan,
             selected.archive_plan.images,
             selected.archive_plan.tier2,
-            selected.native_hints,
+            selected.native_hints || has_motion_refusal,
             selected.scene_admission,
             true,
         ) {

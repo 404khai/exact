@@ -28,6 +28,12 @@ pub enum PaintValue {
 mod shadows;
 pub use shadows::{ShadowColour, ShadowLayer, ShadowList};
 
+#[path = "motion.rs"]
+mod motion;
+pub use motion::{
+    press_opacity_active, press_scale_active, AnimEasing, AnimEntry, AnimList, AnimStop,
+};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tint {
     Current,
@@ -74,6 +80,14 @@ pub struct PaintInputs<'a> {
     pub color_scheme: Option<u8>,
     pub accent_color: Option<AccentColor>,
     pub glass_tint: Option<[u32; 2]>,
+    pub press_opacity: Option<f32>,
+    pub press_opacity_to: Option<f32>,
+    pub press_scale: Option<f32>,
+    pub press_background_color: Option<[u32; 2]>,
+    pub enter_anims: &'a [AnimEntry],
+    pub owned_enter_anims: Option<AnimList>,
+    pub exit_anims: &'a [AnimEntry],
+    pub owned_exit_anims: Option<AnimList>,
 }
 
 #[derive(Clone, Copy)]
@@ -324,11 +338,41 @@ impl PaintOp {
             apply: |out, pair, _, _| out.glass_tint = Some(pair),
         }
     }
+    pub fn press_opacity(bits: u32) -> Self {
+        Self {
+            field: PaintField::PressOpacity,
+            value: PaintValue::Opacity(bits),
+            apply: |out, [bits, _], _, _| out.press_opacity = Some(f32::from_bits(bits)),
+        }
+    }
+    pub fn press_opacity_to(bits: u32) -> Self {
+        Self {
+            field: PaintField::PressOpacityTo,
+            value: PaintValue::Opacity(bits),
+            apply: |out, [bits, _], _, _| out.press_opacity_to = Some(f32::from_bits(bits)),
+        }
+    }
+    pub fn press_scale(bits: u32) -> Self {
+        Self {
+            field: PaintField::PressScale,
+            value: PaintValue::Points(bits),
+            apply: |out, [bits, _], _, _| out.press_scale = Some(f32::from_bits(bits)),
+        }
+    }
+    pub fn press_background_color(pair: [u32; 2]) -> Self {
+        Self {
+            field: PaintField::PressBackgroundColor,
+            value: PaintValue::Pair(pair),
+            apply: |out, pair, _, _| out.press_background_color = Some(pair),
+        }
+    }
 }
 
 enum Op {
     Scalar(Scalar),
     Shadows(ShadowList),
+    Anims(AnimList),
+    ClearAnims(bool),
     Empty,
 }
 #[derive(Clone, Copy)]
@@ -389,7 +433,11 @@ impl Op {
                     | PaintField::Scale
                     | PaintField::ColorScheme
                     | PaintField::AccentColor
-                    | PaintField::GlassTint => 0,
+                    | PaintField::GlassTint
+                    | PaintField::PressOpacity
+                    | PaintField::PressOpacityTo
+                    | PaintField::PressScale
+                    | PaintField::PressBackgroundColor => 0,
                     PaintField::Border(i) | PaintField::Corner(i) if i < 4 => i,
                     _ => return None,
                 };
@@ -414,6 +462,8 @@ impl Op {
                 }))
             }
             Declaration::Shadows(s) => Some(Self::Shadows(s)),
+            Declaration::KeyframeAnims(a) => Some(Self::Anims(a)),
+            Declaration::EmptyAnim(is_exit) => Some(Self::ClearAnims(is_exit)),
             Declaration::EmptyShadow | Declaration::Clear => Some(Self::Empty),
             Declaration::PlaceholderColour(pair) => Some(Self::Scalar(Scalar {
                 apply: |out, pair, _, _| out.placeholder = Some(pair),
@@ -459,7 +509,13 @@ impl DynamicPaint {
             return Some(idx);
         }
         let decl = if matches!(value, exact_plan::Value::Option(None)) {
-            Declaration::Clear
+            if binding.id == crate::vocab::StyleId::Animation as u16 {
+                Declaration::EmptyAnim(false)
+            } else if binding.id == crate::vocab::StyleId::ExitAnimation as u16 {
+                Declaration::EmptyAnim(true)
+            } else {
+                Declaration::Clear
+            }
         } else {
             (self.parse)(plan, binding, value)?
         };
@@ -745,6 +801,28 @@ fn read<'a, const BOUND: bool>(
                         drop(ops);
                         out.owned_shadows = Some(s);
                     }
+                    Some(Op::Anims(a)) => {
+                        let a = a.clone();
+                        drop(ops);
+                        if a.is_exit() {
+                            out.exit_anims = &[];
+                            out.owned_exit_anims = Some(a);
+                        } else {
+                            out.enter_anims = &[];
+                            out.owned_enter_anims = Some(a);
+                        }
+                    }
+                    Some(Op::ClearAnims(exit)) => {
+                        let exit = *exit;
+                        drop(ops);
+                        if exit {
+                            out.exit_anims = &[];
+                            out.owned_exit_anims = None;
+                        } else {
+                            out.enter_anims = &[];
+                            out.owned_enter_anims = None;
+                        }
+                    }
                     _ => {}
                 }
                 continue;
@@ -781,6 +859,16 @@ fn read<'a, const BOUND: bool>(
         match op {
             Op::Scalar(op) => (op.apply)(&mut out, op.value, op.index, Basis { size, row }),
             Op::Shadows(s) => (s.read)(s, &mut out),
+            Op::Anims(a) => (a.read)(a, &mut out),
+            Op::ClearAnims(exit) => {
+                if *exit {
+                    out.exit_anims = &[];
+                    out.owned_exit_anims = None;
+                } else {
+                    out.enter_anims = &[];
+                    out.owned_enter_anims = None;
+                }
+            }
             Op::Empty => {}
         }
     }
@@ -911,6 +999,8 @@ fn choices<const ROWS: u32>(
             Declaration::Paint(_)
                 | Declaration::Shadows(_)
                 | Declaration::EmptyShadow
+                | Declaration::KeyframeAnims(_)
+                | Declaration::EmptyAnim(_)
                 | Declaration::PlaceholderColour(_)
                 | Declaration::Clear
         ) {
@@ -1062,7 +1152,7 @@ fn prepare<const BOUND: bool, const DYNAMIC: bool, const ROWS: u32>(
                 winners.insert(b.id, source);
             }
         }
-        winners.retain(|_, s| !matches!(s, Source::Fixed(Op::Empty)));
+        winners.retain(|_, s| !matches!(s, Source::Fixed(Op::Empty | Op::ClearAnims(_))));
         if !winners.is_empty() {
             rows.insert(i as u32, winners.into_values().collect());
         }
