@@ -477,34 +477,35 @@ if(cause!=={expected})throw Error('expected '+{expected}+', got '+cause);
 
 #[test]
 fn page_failure_recovery_enforces_guards_and_keeps_mutation_refreshes() {
-    let compiled = contract::compile(
-        r#"routes nav:
-  home "/" render=build
-source catalog(after: string) -> string:
-  url "https://requests.example/{after}"
-source write() -> string:
-  url "https://requests.example/save"
-  method "POST"
-component App:
-  resource feed = catalog(cursor ?? "")
+    let paged = r#"catalog(cursor ?? "")
     pages cursor: string
     next page => some(page)
-    limit 3
-  mutation saved as shape string refreshes feed
-  action save:
-    send saved = write()
-  view:
-    button "Save" press=save testId="save"
-"#,
-    )
-    .unwrap();
-    let plan = Plan::new(&compiled);
-    plan.facts.binding_graph.set(true);
+    limit 3"#;
     let template = crate::mutation::full_transaction()
         .replace("/*mode.body*/", "body();")
         .replace("/*guard.enforce*/", "routeGuardEnforce();")
         .replace("sync();gates();", "sync();routeGates();");
-    for covered in [true, false] {
+    for (feed, covered) in [(paged, true), (paged, false), (r#"catalog("")"#, true)] {
+        let source = format!(
+            r#"routes nav:
+  home "/" render=build
+source catalog(after: string) -> string:
+  url "https://requests.example/{{after}}"
+source write() -> string:
+  url "https://requests.example/save"
+  method "POST"
+component App:
+  resource feed = {feed}
+  mutation saved as shape string queue refreshes feed
+  action save:
+    send saved = write()
+  view:
+    button "Save" press=save testId="save"
+"#
+        );
+        let compiled = contract::compile(&source).unwrap();
+        let plan = Plan::new(&compiled);
+        plan.facts.binding_graph.set(true);
         plan.facts.covered_regions.set(covered);
         let template = crate::bindings::cache_turn(&plan, &template, true).unwrap();
         let runtime =
@@ -523,10 +524,29 @@ const resources=[],mutations=[{active:[entry],waiting:[],refresh:[0],decode:x=>x
 book.set(capability,entry);
 function routeGuardEnforce(){log.push(mutations[0].failure?'failure':'success');}
 function routeGates(){log.push(forced.has(0)?'refresh':'missed');forced.clear();}
-function view(){if(!mutations[0].failure)throw Error('refused reply');}
+let refuseAgain=false,wakeQueue;
+function setTimeout(callback){wakeQueue=callback;return 1;}
+function view(){if(!mutations[0].failure||refuseAgain)throw Error('refused reply');}
+function settle(){
+  const cap={session},write={mutation:0,number:2,source:0,status:'Pending',capability:cap};
+  book.set(cap,write);
+  mutations[0].active.push(write);
+  return deliver(cap,{status:200,body:'"ok"'});
+}
 deliver(capability,{status:200,body:'"ok"'});
 if(log.join()!=='scope,success,refresh,scope,failure,refresh,commit')throw Error(log.join());
 if(mutations[0].pending||mutations[0].failure[1]!=='refused reply')throw Error('spent');
+refuseAgain=true;
+settle();
+refuseAgain=false;
+log.length=0;
+turn(()=>{});
+turn(()=>{});
+if(log.join()!=='scope,failure,refresh,commit,scope,failure,missed,commit')throw Error('owed refresh: '+log.join());
+const next={mutation:0,number:3,source:0,args:[]};
+Object.assign(mutations[0],{mode:'queue',next:Infinity,due:Infinity,stalled:null,waiting:[next]});
+settle();
+if(!wakeQueue||!Number.isFinite(mutations[0].next))throw Error('stranded write');
 "#;
         let output = std::process::Command::new("bun")
             .args(["-e", &format!("{journal}{transaction}{failed}{test}")])
@@ -534,7 +554,7 @@ if(mutations[0].pending||mutations[0].failure[1]!=='refused reply')throw Error('
             .unwrap();
         assert!(
             output.status.success(),
-            "covered {covered}: {}",
+            "{feed}, covered {covered}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
     }

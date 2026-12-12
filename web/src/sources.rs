@@ -251,36 +251,53 @@ fn spent(
     let release = if !recovery {
         format!("scan(true);schedule();{clock}release();verdict='Accepted';")
     } else if reuse {
-        format!("if(!retry){{scan(true);schedule();{clock}}}release();verdict='Accepted';")
+        let resume = if plan
+            .mutations
+            .iter()
+            .any(|m| m.mode == exact_plan::MutationMode::Queue)
+        {
+            "else{scan(false);schedule();}"
+        } else {
+            ""
+        };
+        format!("if(!retry){{scan(true);schedule();{clock}}}{resume}release();verdict='Accepted';")
     } else {
         format!("if(!retry){{scan(true);schedule();{clock}release();}}verdict='Accepted';")
     };
+    let preserve_refresh =
+        recovery && reuse && plan.mutations.iter().any(|m| !m.refreshes.is_empty());
     if recovery {
         runtime = replace_once(
             &runtime,
             "function turn(body){",
             "function turn(body,retry){",
         )?;
-        if pages && plan.mutations.iter().any(|m| !m.refreshes.is_empty()) {
-            // Applying the spent failure already reconciled the mutation.
-            runtime = replace_once(&runtime, "forced=new Set();", "if(!retry)forced=new Set();")?;
-        }
     }
+    // A spent mutation can owe a refresh across several refused views.
+    let restore = if preserve_refresh {
+        runtime = replace_once(
+            &runtime,
+            "forced=new Set();",
+            "const owed=forced;forced=new Set(owed);",
+        )?;
+        "forced=owed;"
+    } else {
+        "forced.clear();"
+    };
+    let reschedule = if plan
+        .mutations
+        .iter()
+        .any(|m| m.mode == exact_plan::MutationMode::Queue && m.then.is_some())
+    {
+        "scan(false);schedule();"
+    } else {
+        ""
+    };
+    let on_refusal = format!("{restore}{reschedule}verdict=");
     let normal_release = format!("{clock}release();scan(true);verdict='Accepted';");
     for (from, to) in [
         (normal_release.as_str(), release.as_str()),
-        (
-            "forced.clear();scan(false);verdict=",
-            if plan
-                .mutations
-                .iter()
-                .any(|m| m.mode == exact_plan::MutationMode::Queue && m.then.is_some())
-            {
-                "forced.clear();scan(false);schedule();verdict="
-            } else {
-                "forced.clear();verdict="
-            },
-        ),
+        ("forced.clear();scan(false);verdict=", on_refusal.as_str()),
         ("}schedule();return verdict;", "}return verdict;"),
         (
             "turn(apply({failure:['error',turn.error.message,'']}))",

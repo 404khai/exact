@@ -141,7 +141,7 @@ For a feed named `feed` and a settled projection named `rows`, the core reads `f
 
 `cargo test -p exact-static-web --lib page_windows` checks Web window selection, key calls, row visits and rollback. The Web emitter selects the page helper only for plans with the extension. It records a new version on each successful landing or reset. Cache inputs observe the version without materializing the pages. A virtualized window with local keys and stateless rows publishes its new key ordinals only after the turn succeeds. Owned rows, captured keys and fragment navigation use ordinary reconciliation.
 
-If a Web turn refuses an HTTP reply, the request has already spent its capability. The runtime records the failure before taking the recovery snapshot, so a second refusal cannot restore a pending request. Recovery runs route guards and resource gates with the refreshes owed by the failed mutation.
+If a Web turn refuses an HTTP reply, the request has already spent its capability. The runtime records the failure before taking the recovery snapshot, so a second refusal cannot restore a pending request. Recovery runs route guards and resource gates. A failed mutation's refreshes remain due until a turn commits. A successful recovery schedules the next queued write.
 
 For `apps/hello`, `cargo test -p contract --test pages plain_plans_keep_their_wire_image` checks the 257-byte plan and its digest. The static Web build matches both base documents byte for byte. The Apple device core executable measures 1,550,432 bytes on both revisions. The size change on each host is 0 B.
 
