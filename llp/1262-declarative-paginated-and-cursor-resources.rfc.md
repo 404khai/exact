@@ -135,6 +135,8 @@ Transitions:
 
 The core keeps one chunk per committed page. A direct keyed list over pages or the complete `map(p => p.items).flat()` expression consumes just the appended chunk. The fast path accepts unique, straight-line keys that read only their own item and position. Duplicate keys take the ordinary numbering path. A reader asking for the entire list materializes it lazily, once for the draft. A refused turn discards its draft.
 
+For a settled projection named `rows`, the core reads `rows.length` directly from the staged field counts in root bindings and derives. A count beside a virtualized list therefore leaves the prefix untouched. Nested region bodies and forward references that must wait for a derive use ordinary evaluation.
+
 `engine/core-plan/src/state/list/work_tests/page_tests.rs` compares a ten-page feed with a forced full-list slice. It checks visits, key comparisons, mounted row identity and the window position, including an empty page and a refresh.
 
 `cargo test -p exact-static-web --lib page_windows` checks Web window selection, key calls, row visits and rollback. The Web emitter selects the page helper only for plans with the extension. It records a new version on each successful landing or reset. Cache inputs observe the version without materializing the pages. A virtualized window with local keys and stateless rows publishes its new key ordinals only after the turn succeeds. Owned rows, captured keys and fragment navigation use ordinary reconciliation.
