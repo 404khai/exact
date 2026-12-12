@@ -193,6 +193,7 @@ component App:
     openCollection = openCollection
     coll = coll
     collReady = collReady
+    collEmptyAtLimit = capped(collectionPages) && collectionItems.length == 0
     collBusy = collBusy
     collSameRowCount = collSameRowCount
     collTailFailed = collTailFailed
@@ -205,6 +206,7 @@ component App:
     typed = typed
     found = found
     searchReady = searchReady
+    searchEmptyAtLimit = capped(searchPages) && searchItems.length == 0
     searchBusy = searchBusy
     searchEmptyPage = searchEmptyPage
     searchTailFailed = searchTailFailed
@@ -466,6 +468,13 @@ component HomeRoute(visitId: string):
             Skeleton(width=140, height=175, radius=8)
             Skeleton(width=140, height=175, radius=8)
 
+component EmptyProducts:
+  view:
+    text(
+      "No products to show.", testId="products-empty", padding-top=48, text-align="center",
+      font-size=15, line-height="22px", color="#6E6A63"
+    )
+
 component LoadMore(load: action()):
   view:
     row(justify-content="center", padding=16):
@@ -482,6 +491,7 @@ component CollectionRoute(handle: string, visitId: string):
     cart: Cart
     coll: CollectionPage
     collReady: bool
+    collEmptyAtLimit: bool
     collBusy: bool
     collSameRowCount: bool
     collTailFailed: bool
@@ -544,7 +554,9 @@ component CollectionRoute(handle: string, visitId: string):
                   s.label, font-size=13, font-weight=(selected ? 600 : 500), white-space="nowrap",
                   color=(selected ? "#FFFFFF" : "#1C1B19")
                 )
-        if collReady:
+        if collEmptyAtLimit:
+          EmptyProducts()
+        elif collReady:
           list(
             virtualized=true, listStyle="none", testId="product-grid", flex=1, min-height=0,
             reachend=moreCollection, reach-margin="100%", estimated-item-height=330
@@ -663,6 +675,7 @@ component SearchRoute(visitId: string):
     typed: action(string)
     found: SearchPage
     searchReady: bool
+    searchEmptyAtLimit: bool
     searchBusy: bool
     searchEmptyPage: bool
     searchTailFailed: bool
@@ -700,6 +713,8 @@ component SearchRoute(visitId: string):
             "Search products by name.", padding-top=48, padding-bottom=48, padding-left=32,
             padding-right=32, text-align="center", font-size=15, line-height="22px", color="#6E6A63"
           )
+        elif searchEmptyAtLimit:
+          EmptyProducts()
         elif searchReady:
           text(
             `${found.total} ${found.total == 1 ? "result" : "results"}`, padding-top=4,

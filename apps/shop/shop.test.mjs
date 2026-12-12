@@ -289,6 +289,25 @@ describe('shop publication', () => {
     for (const list of lists) {
       test(`${mode}: Retry repeats the failed ${list.file} page and appends its cards`, () => paging(mode, list), 20_000);
       test(`${mode}: Load more advances empty ${list.file} pages before and after cards`, () => emptyPages(mode, list), 20_000);
+      test(`${mode}: empty ${list.file} pages stop at the limit and show a message`, async () => {
+        await visit(mode, list.path, (name, {after}) => {
+          if (name === 'Home') return {json: {data: read('home')}};
+          const data = read(`${list.file}-1`);
+          const products = data.search ?? data.collection.products;
+          products.nodes = [];
+          products.pageInfo = {hasNextPage: true, endCursor: String(Number(after) + 1)};
+          return {json: {data}};
+        }, async (page, requests) => {
+          if (list.file === 'search') await page.getByTestId('search-input').fill('jacket');
+          const more = page.getByRole('button', {name: 'Load more'});
+          for (let i = 1; i < 16; i++) await more.click();
+          await shown(page, 'products-empty', 'No products to show.');
+          expect(await more.count()).toBe(0);
+          expect(await page.getByTestId('search-count').filter({visible: true}).count()).toBe(0);
+          expect(requests.filter(row => row.operationName === list.operation).map(row => row.variables.after))
+            .toEqual([null, ...Array.from({length: 15}, (_, i) => String(i + 1))]);
+        });
+      }, 20_000);
     }
 
     test(`${mode}: a page completing the last card row can still advance`, async () => {
