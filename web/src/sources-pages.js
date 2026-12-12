@@ -46,9 +46,18 @@ function pageDemand(index,demand){
   if(demand==='more')row.demandMore=true;
   else row.demandRetry=true;
 }
+function pageFinite(value){
+  if(Array.isArray(value))return value.every(pageFinite);
+  return typeof value!=='number'||Number.isFinite(value);
+}
+function pageArgument(value){
+  if(!pageFinite(value))throw Error('source argument is not finite');
+  return value;
+}
 // Argument evaluation belongs to the turn. A refused transport request
 // has no capability to settle later, so record its failure here.
 function pageRequest(source,args){
+  pageArgument(args);
   try{return requestFor(source,args);}
   catch(error){return {refusal:error.message};}
 }
@@ -106,17 +115,13 @@ function pageGate(row,index,enabled=row.gate()){
   if(request?.refusal)pageAnswer(row,row.active,{failure:['error',row.source+': '+request.refusal,'']});
   return true;
 }
-function pageCursor(value){
-  if(Array.isArray(value))return value.every(pageCursor);
-  return typeof value!=='number'||Number.isFinite(value);
-}
 function pageAnswer(row,entry,answer){
   const tail=entry.page!==0;
   if(row.active!==entry||entry.generation!==(tail?row.committed:row.generation))return;
   if(tail&&(entry.page!==row.count||!equal(entry.cursor,row.cursor)))return;
   let failure=answer.failure;
   const next=failure?null:row.next(answer.value,entry.cursor);
-  if(!pageCursor(next))throw Error('non-finite pagination cursor');
+  if(!pageFinite(next))throw Error('non-finite pagination cursor');
   if(tail&&!failure&&equal(next,entry.cursor))failure=['pagination','non-advancing pagination cursor',''];
   const size=failure?null:pageSize(answer.value,tail?row.size:null);
   row.active=null;

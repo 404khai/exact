@@ -299,6 +299,40 @@ component App:
 }
 
 #[test]
+fn paginated_requests_refuse_nonfinite_arguments_before_dispatch() {
+    let source = r#"
+type Page = { token: number? }
+source catalog(n: number) -> Page:
+  url "https://requests.example/catalog/{n}"
+component App:
+  resource feed = catalog(1 / (cursor ?? 1))
+    pages cursor: number
+    next page => page.token
+    limit 3
+  action advance:
+    more feed
+  action update:
+    refresh feed
+  view:
+    column:
+      text `${feed.length} ${pendingMore(feed)} ${failedMore(feed)}` testId="state"
+      button "More" press=advance testId="more"
+      button "Update" press=update testId="update"
+"#;
+    let steps = json!([
+        {"deliver":0,"body":{"token":0}},
+        {"press":"more","refused":true},
+        {"press":"update"},
+        {"deliver":1,"body":{"token":2}},
+        {"press":"more"},
+        {"deliver":2,"body":{"token":null}}
+    ]);
+    let frames = compare_page_dependencies(source, steps, &[], &[0, 3, 5]);
+    assert_eq!(frames[2]["state"], "1 false false");
+    assert_eq!(frames[6]["state"], "2 false false");
+}
+
+#[test]
 fn paginated_requests_keep_the_page_when_a_dependent_header_is_invalid() {
     let source = r#"
 type Page = { label: string, token: string? }
@@ -364,7 +398,17 @@ fn compare_page_dependencies(
         .enumerate()
     {
         if let Some(id) = step["press"].as_str() {
-            pages::press(&mut core, id);
+            if step["refused"] == true {
+                let Answered::Node(Some(node)) =
+                    core.sync(Question::Find { test_id: id.into() }).unwrap()
+                else {
+                    panic!("missing {id}")
+                };
+                assert_eq!(core.post(Event::Press { node }), Verdict::Queued);
+                assert_eq!(core.run(), Verdict::CommitRefused);
+            } else {
+                pages::press(&mut core, id);
+            }
         } else if let Some(id) = step["deliver"].as_u64() {
             let reply = Reply::Response {
                 status: 200,

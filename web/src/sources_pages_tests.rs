@@ -122,6 +122,9 @@ const $appLoad=async()=>({batch:({after})=>{
   return {token:after===null?{ids:[2,1]}:1,items:['item']};
 }});
 const r=resources[0];
+let refusal;
+try{r.request([[1,Infinity]]);}catch(error){refusal=error.message;}
+if(refusal!=='source argument is not finite'||seen.length)throw Error('nested module argument');
 async function ask(){
   if(!pageGate(r,0))throw Error('expected a request');
   await releasePageApp(r.active);
@@ -271,8 +274,8 @@ for(const cursor of [1e200*1e200,[true,[NaN]]]){
         ("view.items.length=view.length", "", "projection rollback"),
         ("old?.count", "0", "prefix reread"),
         ("2*count", "0", "flat steps"),
-        ("if(!pageCursor(next))", "if(false)", "numeric cursor"),
-        ("value.every(pageCursor)", "true", "numeric cursor"),
+        ("if(!pageFinite(next))", "if(false)", "numeric cursor"),
+        ("value.every(pageFinite)", "true", "numeric cursor"),
     ] {
         let runtime = helpers.replacen(seed, replacement, 1);
         let expected = quote(expected);

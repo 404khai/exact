@@ -707,6 +707,11 @@ pub(crate) fn arguments(plan: &Plan, row: &ResourcesRow) -> Result<String, Strin
         .enumerate()
         .map(|(i, arg_id)| {
             let raw = crate::expr::expr(plan, plan.arg(arg_id).expr)?;
+            let raw = if plan.resource_pages.is_empty() {
+                raw
+            } else {
+                format!("pageArgument({raw})")
+            };
             if let Some(pid) = source_row.params.iter().nth(i) {
                 let pty = plan.source_params[pid.0 as usize].ty;
                 encode_arg(plan, pty, &raw, 0)
