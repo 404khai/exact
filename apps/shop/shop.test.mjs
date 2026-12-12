@@ -3,7 +3,7 @@ import {cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} fr
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {suiteBrowser} from '../../tools/browser/launch.mjs';
-import {webPublisher} from '../../web/tests/support/browser.mjs';
+import {stableScroll, webPublisher} from '../../web/tests/support/browser.mjs';
 import {documentFor} from '../../web/tests/routes-publication.mjs';
 
 const app = import.meta.dir;
@@ -63,19 +63,16 @@ test('the reply check reports missing, edited and unexpected files in one run', 
 describe('shop publication', () => {
   let browser, out;
   const publications = new Map();
-  // The seed pages on every reach of the list's end, as if the last page had not failed.
-  const unguarded = [
-    ['    if !failed(nextCollection) {\n      pageCollection()\n    }\n', '    pageCollection()\n'],
-    ['    if !failed(nextSearch) {\n      pageSearch()\n    }\n', '    pageSearch()\n'],
-  ];
   beforeAll(async () => {
     out = mkdtempSync(join(tmpdir(), 'shop-publications-'));
     const seeded = join(out, 'seeded-app');
     cpSync(app, seeded, {recursive: true});
     let contract = readFileSync(join(seeded, 'app.contract'), 'utf8');
-    for (const [from, to] of unguarded) {
-      if (contract.split(from).length !== 2) throw Error(`the seed's text must occur once in app.contract: ${from}`);
-      contract = contract.replace(from, to);
+    // The seed lets another reach of the end retry a failed page.
+    for (const resource of ['collectionPages', 'searchPages']) {
+      const more = `    more ${resource}\n`;
+      if (contract.split(more).length !== 2) throw Error(`expected one more ${resource} in app.contract`);
+      contract = contract.replace(more, `${more}    retry ${resource}\n`);
     }
     writeFileSync(join(seeded, 'app.contract'), contract);
     const exact = webPublisher();
@@ -160,11 +157,36 @@ describe('shop publication', () => {
       await (await shown(page, 'error-retry', 'Retry')).click();
       await shown(page, `${card}-0`, 'Hearthline Jacket');
       const grid = page.getByTestId(list);
-      const end = () => grid.evaluate(node => { node.scrollTop = node.scrollHeight; });
-      const reply = read(`${file}-3`);
-      const firstOfThird = (file === 'search' ? reply.search : reply.collection.products).nodes[0];
+      const end = async () => {
+        await grid.evaluate(stableScroll);
+        await grid.evaluate(node => { node.scrollTop = node.scrollHeight; });
+      };
+      // Follow the mounted band as measured heights replace estimates.
+      const seek = async (index, count, title) => {
+        const columns = file === 'collection' ? 2 : 1;
+        const text = await page.waitForFunction(({list, id, rows, position}) => {
+          const node = document.querySelector(`[data-testid="${list}"]`);
+          const first = node?.querySelector('[aria-posinset]');
+          if (!first || Number(first.getAttribute('aria-setsize')) < rows) return false;
+          const target = node.querySelector(`[data-testid="${id}"]`);
+          if (target) {
+            const box = target.getBoundingClientRect(), port = node.getBoundingClientRect();
+            if (box.height && box.bottom > port.top && box.top < port.bottom) return target.textContent;
+            target.scrollIntoView({block: 'center'});
+            return false;
+          }
+          const before = position < Number(first.getAttribute('aria-posinset'));
+          node.scrollTop += node.clientHeight * (before ? -0.75 : 0.75);
+          return false;
+        }, {list, id: `${card}-${index}`, rows: Math.ceil(count / columns), position: 1 + index / columns});
+        expect(await text.jsonValue()).toContain(title);
+      };
+      const cards = number => {
+        const reply = read(`${file}-${number}`);
+        return (file === 'search' ? reply.search : reply.collection.products).nodes;
+      };
       await end();
-      await page.getByTestId(`${card}-24`).waitFor();
+      await seek(24, 48, cards(2)[0].title);
       await end();
       await shown(page, 'error-retry', 'Retry');
       // The error row leaving the window re-arms the list's edge, so the end is reached
@@ -179,12 +201,17 @@ describe('shop publication', () => {
       });
       await retry.click();
       await response;
-      const cursors = requests.filter(row => row.operationName === operation)
-        .map(row => row.variables.after);
-      expect(cursors).toEqual([null, null, `${key}-24`, after, after]);
-      await shown(page, `${card}-48`, firstOfThird.title);
+      await seek(48, 72, cards(3)[0].title);
+      await end();
+      const nodes = cards(4);
+      await seek(72, 72 + nodes.length, nodes[0].title);
+      await end();
+      await shown(page, `${card}-${71 + nodes.length}`, nodes.at(-1).title);
       await grid.evaluate(node => { node.scrollTop = 0; });
       await shown(page, `${card}-0`, '$123.58');
+      const cursors = requests.filter(row => row.operationName === operation)
+        .map(row => row.variables.after);
+      expect(cursors).toEqual([null, null, `${key}-24`, after, after, `${key}-72`]);
     }, requests);
   }
 

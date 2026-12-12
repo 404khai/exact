@@ -132,44 +132,51 @@ component App:
   state sort = "featured"
   state query = ""
   state submitted = ""
-  state extraCollection = []
-  state extraSearch = []
-  state collectionAfter = none
-  state searchAfter = none
-  state collectionMore = false
-  state searchMore = false
-  state nextCollectionKey = ""
-  state nextSearchKey = ""
   state cart = emptyCart()
   state alertText = ""
 
   derive collectionHandle = nav.tabs.filter(t => t.name == "home").map(t => t.stack).flat().find(e => e.name == "collection")?.params?.handle ?? ""
   derive sortKey = sort == "best-selling" ? "BEST_SELLING" : sort == "featured" ? "COLLECTION_DEFAULT" : "PRICE"
-  derive collKey = `${collectionHandle}|${sort}`
 
   resource homeRaw = shopApi.home("Home", homeDocument(), NoVariables()) else empty() keep
-  resource collRaw = shopApi.collection("CollectionProducts", collectionProductsDocument(), CollectionVariables(handle=collectionHandle, first=24, after=none, sortKey=sortKey, reverse=sort == "price-desc")) when collectionHandle != "" else empty()
-  resource foundRaw = shopApi.search("Search", searchDocument(), SearchVariables(query=submitted, first=24, after=none)) when submitted.trim() != "" else empty()
+  resource collectionPages = shopApi.collection(
+      "CollectionProducts",
+      collectionProductsDocument(),
+      CollectionVariables(handle=collectionHandle, first=24, after=cursor, sortKey=sortKey, reverse=sort == "price-desc")
+    )
+    pages cursor: string
+    next page => collectionHasNext(page) ? collectionCursor(page) : none
+    limit 16
+    when collectionHandle != ""
+  resource searchPages = shopApi.search(
+      "Search",
+      searchDocument(),
+      SearchVariables(query=submitted, first=24, after=cursor)
+    )
+    pages cursor: string
+    next page => page.search.pageInfo.hasNextPage ? page.search.pageInfo.endCursor : none
+    limit 16
+    when submitted != ""
 
-  mutation nextCollection as shape CollectionData then appendCollection
-  mutation nextSearch as shape SearchData then appendSearch
   mutation created as shape CartData queue then afterCreate
   mutation added as shape CartData queue then afterAdd
   mutation updated as shape CartData queue then afterUpdate
 
   derive home = homeView(homeRaw, homeRaw.collections.nodes.length > 0)
-  derive coll = collectionView(collRaw, collKey, extraCollection)
-  derive found = searchView(foundRaw, submitted, foundRaw is Ok, extraSearch)
+  derive collectionItems = collectionPages.map(page => collectionCards(page)).flat()
+  derive searchItems = searchPages.map(page => page.search.nodes).flat()
+  derive coll = collectionView(first(collectionPages), collectionHandle, hasMore(collectionPages), collectionItems)
+  derive found = searchView(first(searchPages), submitted, hasMore(searchPages), searchItems)
   derive collReady = coll.loaded
-  derive searchReady = submitted.trim() != "" && found.loaded
+  derive searchReady = found.loaded
   derive cartBusy = pending(created) || pending(added) || pending(updated)
   derive homeFailed = (homeRaw is Failed) && homeRaw.collections.nodes.length == 0
-  derive collBusy = pending(collRaw) || pending(nextCollection)
-  derive collAnyFailed = failed(collRaw) || failed(nextCollection)
-  derive collFailed = collRaw is Failed
-  derive searchBusy = pending(foundRaw) || pending(nextSearch)
-  derive searchAnyFailed = failed(foundRaw) || failed(nextSearch)
-  derive searchFailed = foundRaw is Failed
+  derive collBusy = pendingMore(collectionPages)
+  derive collTailFailed = failedMore(collectionPages)
+  derive collFailed = failed(collectionPages)
+  derive searchBusy = pendingMore(searchPages)
+  derive searchTailFailed = failedMore(searchPages)
+  derive searchFailed = failed(searchPages)
 
   provide:
     home = home
@@ -179,7 +186,7 @@ component App:
     coll = coll
     collReady = collReady
     collBusy = collBusy
-    collAnyFailed = collAnyFailed
+    collTailFailed = collTailFailed
     collFailed = collFailed
     sort = sort
     pickSort = pickSort
@@ -190,7 +197,7 @@ component App:
     found = found
     searchReady = searchReady
     searchBusy = searchBusy
-    searchAnyFailed = searchAnyFailed
+    searchTailFailed = searchTailFailed
     searchFailed = searchFailed
     moreSearch = moreSearch
     retrySearch = retrySearch
@@ -211,10 +218,6 @@ component App:
 
   action openCollection(handle: string):
     sort = "featured"
-    extraCollection = []
-    collectionAfter = none
-    collectionMore = false
-    nextCollectionKey = ""
     nav = push(nav, path("collection", handle))
 
   action retryHome:
@@ -222,70 +225,24 @@ component App:
 
   action pickSort(id: string):
     sort = id
-    extraCollection = []
-    collectionAfter = none
-    collectionMore = false
-    nextCollectionKey = ""
 
   action moreCollection:
-    if !failed(nextCollection):
-      pageCollection()
-
-  action pageCollection:
-    if collReady && (collectionAfter == none ? collectionHasNext(collRaw) : collectionMore) && !pending(collRaw) && !pending(nextCollection):
-      nextCollectionKey = collKey
-      send nextCollection = shopApi.collection("CollectionProducts", collectionProductsDocument(), CollectionVariables(handle=collectionHandle, first=24, after=collectionAfter == none ? collectionCursor(collRaw) : collectionAfter, sortKey=sortKey, reverse=sort == "price-desc"))
-
-  action appendCollection:
-    match nextCollection:
-      some(d):
-        if nextCollectionKey == collKey:
-          extraCollection = extraCollection.concat(collectionCards(d))
-          collectionAfter = collectionCursor(d)
-          collectionMore = collectionHasNext(d)
-      none:
-        nextCollectionKey = ""
+    more collectionPages
 
   action retryCollection:
-    if failed(collRaw):
-      refresh collRaw
-    else:
-      pageCollection()
+    retry collectionPages
 
   action typed(v: string):
     query = v
 
   action commitQuery:
     submitted = query.trim()
-    extraSearch = []
-    searchAfter = none
-    searchMore = false
-    nextSearchKey = ""
 
   action moreSearch:
-    if !failed(nextSearch):
-      pageSearch()
-
-  action pageSearch:
-    if searchReady && (searchAfter == none ? foundRaw.search.pageInfo.hasNextPage : searchMore) && !pending(foundRaw) && !pending(nextSearch):
-      nextSearchKey = submitted
-      send nextSearch = shopApi.search("Search", searchDocument(), SearchVariables(query=submitted, first=24, after=searchAfter == none ? foundRaw.search.pageInfo.endCursor : searchAfter))
-
-  action appendSearch:
-    match nextSearch:
-      some(d):
-        if nextSearchKey == submitted:
-          extraSearch = extraSearch.concat(d.search.nodes)
-          searchAfter = d.search.pageInfo.endCursor
-          searchMore = d.search.pageInfo.hasNextPage
-      none:
-        nextSearchKey = ""
+    more searchPages
 
   action retrySearch:
-    if failed(foundRaw):
-      refresh foundRaw
-    else:
-      pageSearch()
+    retry searchPages
 
   action add(variantId: string):
     if !cartBusy:
@@ -506,7 +463,7 @@ component CollectionRoute(handle: string, visitId: string):
     coll: CollectionPage
     collReady: bool
     collBusy: bool
-    collAnyFailed: bool
+    collTailFailed: bool
     collFailed: bool
     sort: string
     pickSort: action(string)
@@ -571,7 +528,7 @@ component CollectionRoute(handle: string, visitId: string):
             virtualized=true, listStyle="none", testId="product-grid", flex=1, min-height=0,
             reachend=moreCollection, reach-margin="100%", estimated-item-height=330
           ):
-            for r in coll.rows.concat(collBusy ? [CardRow(key="loading", kind="loading", cards=[])] : collAnyFailed ? [CardRow(key="error", kind="error", cards=[])] : []) key=r.key:
+            for r in coll.rows.concat(collTailFailed ? [CardRow(key="error", kind="error", cards=[])] : []) key=r.key:
               column:
                 if r.kind == "cards":
                   row(
@@ -583,9 +540,6 @@ component CollectionRoute(handle: string, visitId: string):
                         ProductCard(card=p, testId=`product-card-${p.index}`, open=openProduct)
                     if r.cards.length == 1:
                       view(flex=1, min-width=0)
-                elif r.kind == "loading":
-                  row(justify-content="center", padding=16):
-                    Spinner()
                 else:
                   column(align-items="center", gap=8, padding=16):
                     text(
@@ -597,6 +551,9 @@ component CollectionRoute(handle: string, visitId: string):
                       border-style="solid", border-color="#1C1B19", background-color="#FFFFFF"
                     ):
                       text("Retry", font-size=15, font-weight=600, color="#1C1B19")
+          if collBusy:
+            row(justify-content="center", padding=16):
+              Spinner()
         elif collFailed:
           ErrorState(retry=retryCollection)
         else:
@@ -684,7 +641,7 @@ component SearchRoute(visitId: string):
     found: SearchPage
     searchReady: bool
     searchBusy: bool
-    searchAnyFailed: bool
+    searchTailFailed: bool
     searchFailed: bool
     moreSearch: action()
     retrySearch: action()
@@ -729,7 +686,7 @@ component SearchRoute(visitId: string):
             virtualized=true, listStyle="none", testId="search-results", flex=1, min-height=0,
             reachend=moreSearch, reach-margin="100%", estimated-item-height=101
           ):
-            for r in found.results.concat(searchBusy ? [ResultRow(key="loading", kind="loading", card=Card(id="", handle="", title="", image="", price="", compare="", index=0))] : searchAnyFailed ? [ResultRow(key="error", kind="error", card=Card(id="", handle="", title="", image="", price="", compare="", index=0))] : []) key=r.key:
+            for r in found.results.concat(searchTailFailed ? [ResultRow(key="error", kind="error", card=Card(id="", handle="", title="", image="", price="", compare="", index=0))] : []) key=r.key:
               column:
                 if r.kind == "card":
                   button(
@@ -754,9 +711,6 @@ component SearchRoute(visitId: string):
                             r.card.compare, font-size=13, color="#6E6A63",
                             text-decoration-line="line-through"
                           )
-                elif r.kind == "loading":
-                  row(justify-content="center", padding=16):
-                    Spinner()
                 else:
                   column(align-items="center", gap=8, padding=16):
                     text(
@@ -768,6 +722,9 @@ component SearchRoute(visitId: string):
                       border-style="solid", border-color="#1C1B19", background-color="#FFFFFF"
                     ):
                       text("Retry", font-size=15, font-weight=600, color="#1C1B19")
+          if searchBusy:
+            row(justify-content="center", padding=16):
+              Spinner()
         elif searchFailed:
           ErrorState(retry=retrySearch)
         else:
