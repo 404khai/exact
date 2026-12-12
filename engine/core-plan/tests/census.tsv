@@ -194,13 +194,13 @@ used	node.WebView	2
 used	nodes.arm	2935
 used	nodes.surface	10
 used	opcode.Add	131
-used	opcode.BindLocal	807
+used	opcode.BindLocal	810
 used	opcode.Bool	406
 used	opcode.Call	1612
 used	opcode.Command	40
 used	opcode.Concat	1399
 used	opcode.Div	123
-used	opcode.DropLocal	1121
+used	opcode.DropLocal	1124
 used	opcode.Eq	848
 used	opcode.FailedMoreResource	2
 used	opcode.FailedMutation	8
@@ -221,7 +221,7 @@ used	opcode.LoadBound	52
 used	opcode.LoadDerive	1242
 used	opcode.LoadIndex	40
 used	opcode.LoadItem	1496
-used	opcode.LoadLocal	1706
+used	opcode.LoadLocal	1710
 used	opcode.LoadParam	249
 used	opcode.LoadResource	317
 used	opcode.LoadSlot	1516
@@ -234,7 +234,7 @@ used	opcode.Ne	217
 used	opcode.Neg	63
 used	opcode.None	65
 used	opcode.Not	162
-used	opcode.Number	6289
+used	opcode.Number	6288
 used	opcode.PendingMoreResource	2
 used	opcode.PendingMutation	13
 used	opcode.PendingResource	29
@@ -251,7 +251,7 @@ used	opcode.Str	15946
 used	opcode.Sub	57
 used	opcode.Unit	535
 used	opcode.Unwrap	174
-used	pool.code	106273
+used	pool.code	106282
 used	pool.data	495
 used	pool.strings	8528
 used	prop.accessibilityBusy	3
