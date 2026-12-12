@@ -1245,11 +1245,17 @@ pub fn viewport(plan: &exact_plan::Plan) -> bool {
     native_property(plan, &[PropId::ViewportFit])
 }
 
+pub fn keyboard_geometry(plan: &exact_plan::Plan) -> bool {
+    plan.handlers
+        .iter()
+        .any(|h| h.event == exact_plan::EventKind::Keyboardgeometrychange)
+}
+
 /// Opt-in foldable posture & layout-region sampling selection (`LLP 1245.000` S1, `P9`).
 ///
 /// Select sampling for split routes, viewport fields and styles that read fold geometry.
 pub fn fold_env(plan: &exact_plan::Plan) -> bool {
-    if !plan.route_splits.is_empty() {
+    if !plan.route_splits.is_empty() || keyboard_geometry(plan) {
         return true;
     }
     let reads_viewport_fold = plan.resources.iter().any(|res| {
