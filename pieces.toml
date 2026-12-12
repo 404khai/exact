@@ -187,6 +187,7 @@ grow = [
   [-11, "Use the ordinary timer and queue scheduler when a spent HTTP failure commits (LLP 1262)."],
   [8, "Keep the page length shortcut inside its callback so mapped items count toward the result limit (LLP 1262)."],
   [1, "Share recovery for refused module replies across page and keyed requests (LLP 1262)."],
+  [-16, "Use one checked emitter for page and dependent request expressions (LLP 1262)."],
   [21, "Share focus target resolution and committed command ordering with selectText."],
   [-9, "Use the shared CSS writer for ordered outer and inset box shadows."],
   [10, "Validate live RGB backgrounds before emitting a declaration (LLP 1172.011)."],

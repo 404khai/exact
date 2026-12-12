@@ -121,10 +121,10 @@ function pageAnswer(row,entry,answer){
   if(tail&&(entry.page!==row.count||!equal(entry.cursor,row.cursor)))return;
   if(answer.value===pageOverflow)throw Error('ValueTooLarge');
   let failure=answer.failure;
+  const size=failure?null:pageSize(answer.value,tail?row.size:null);
   const next=failure?null:row.next(answer.value,entry.cursor);
   if(!pageFinite(next))throw Error('non-finite pagination cursor');
   if(tail&&!failure&&equal(next,entry.cursor))failure=['pagination','non-advancing pagination cursor',''];
-  const size=failure?null:pageSize(answer.value,tail?row.size:null);
   row.active=null;
   row.pending=row.pendingMore=false;
   if(!failure){

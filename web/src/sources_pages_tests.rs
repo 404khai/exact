@@ -225,10 +225,15 @@ component App:
     .unwrap();
     let plan = Plan::new(&compiled);
     let source = row(&plan, &plan.resource_pages[0]).unwrap();
-    let runtime = page_helpers(false).replace(
-        &format!("maxNodes={}", exact_plan::bytecode::MAX_VALUE_NODES),
-        "maxNodes=10",
-    );
+    let runtime = page_helpers(false)
+        .replace(
+            &format!("maxNodes={}", exact_plan::bytecode::MAX_VALUE_NODES),
+            "maxNodes=10",
+        )
+        .replace(
+            &format!("maxBytes={}", exact_plan::bytecode::MAX_VALUE_BYTES),
+            "maxBytes=2",
+        );
     // The prefix costs four nodes. A tail with two one-field records
     // costs seven, even when the optional fields are absent.
     let check = r#"
@@ -241,6 +246,12 @@ pageGate(row,0);
 let reads=0;
 const item=new Proxy({},{getOwnPropertyDescriptor(){reads++;return undefined;}});
 const tail=row.active;
+const next=row.next;
+row.next=()=>{throw Error('continuation ran before aggregate check');};
+let bytes;
+try{pageAnswer(row,tail,{value:row.decode({token:'π',items:[]})});}catch(error){bytes=error.message;}
+if(bytes!=='ValueTooLarge')throw Error(bytes??'oversized cursor');
+row.next=next;
 const value=row.decode({token:'b',items:[item,item]});
 let trap;
 try{pageAnswer(row,tail,{value});}catch(error){trap=error.message;}

@@ -141,7 +141,7 @@ For a feed named `feed` and a settled projection named `rows`, the core reads `f
 
 `cargo test -p exact-static-web --lib page_windows` checks Web window selection, key calls, row visits and rollback. The Web emitter selects the page helper only for plans with the extension. It records a new version on each successful landing or reset. Cache inputs observe the version without materializing the pages. A virtualized window with local keys and stateless rows publishes its new key ordinals only after the turn succeeds. Owned rows, captured keys and fragment navigation use ordinary reconciliation.
 
-Each gate, request argument and continuation has its own evaluation budget. List calls and nested callbacks within one expression share 65,536 steps. HTTP and module decoders reserve space for each list item and record field against the retained pages before expanding the reply.
+Each gate, request argument, continuation and settled root derive has its own evaluation budget. List calls and nested callbacks within one expression share 65,536 steps. HTTP and module decoders reserve space for each list item and record field against the retained pages before expanding the reply. Both hosts check the aggregate size before running the continuation.
 
 If a Web turn refuses an HTTP reply, the request has already spent its capability. The runtime records the failure before taking the recovery snapshot, so a second refusal cannot restore a pending request. Recovery runs route guards and resource gates. A failed mutation's refreshes remain due until a turn commits. A successful recovery schedules the next queued write.
 
