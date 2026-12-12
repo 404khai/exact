@@ -1124,11 +1124,6 @@ pub(crate) fn omit_unread_viewport(plan: &mut exact_plan::Plan) {
             .filter_map(|r| r.placeholder.map(|id| id.0 as usize)),
     );
     read.extend(
-        plan.resource_pages
-            .iter()
-            .map(|row| row.resource.0 as usize),
-    );
-    read.extend(
         plan.mutation_refreshes
             .iter()
             .map(|r| r.resource.0 as usize),
@@ -1227,8 +1222,22 @@ mod viewport_tests {
     use super::*;
     #[test]
     fn seeded_unread_filter_and_resource_remapping_are_required() {
-        let source = "type Window = {\n  width: number,\n}\nsource load() -> string:\n  url \"https://viewport.example/value\"\ncomponent App:\n  resource viewport = exactViewport() as shape Window\n  resource answer = load() as shape string\n  mutation save as shape string refreshes answer\n  view:\n    text answer\n";
-        for seed in ["", "keep", "index"] {
+        let source = r#"type Window = { width: number }
+source load() -> string:
+  url "https://viewport.example/value"
+component App:
+  resource viewport = exactViewport() as shape Window
+  resource answer = load() as shape string
+  resource feed = read(cursor)
+    pages cursor: string
+    next page => some(page)
+    limit 3
+    as shape string
+  mutation save as shape string refreshes answer
+  view:
+    text answer
+"#;
+        for seed in ["", "keep", "index", "page"] {
             let mut plan = contract::compile(source).unwrap();
             if seed != "keep" {
                 omit_unread_viewport(&mut plan);
@@ -1236,7 +1245,11 @@ mod viewport_tests {
             if seed == "index" {
                 plan.mutation_refreshes[0].resource.0 += 1;
             }
-            let accepted = plan.resources.len() == 1
+            if seed == "page" {
+                plan.resource_pages[0].resource.0 += 1;
+            }
+            let accepted = plan.resources.len() == 2
+                && plan.resource_pages[0].resource.0 == 1
                 && plan.mutation_refreshes[0].resource.0 == 0
                 && plan.redecode().is_ok();
             assert_eq!(
