@@ -682,8 +682,11 @@ fn validate(name: &str, value: &str) -> Result<(), String> {
         ),
         "grid-auto-rows" | "grid-auto-columns" => words.iter().all(|track| single_track(track)),
         "row-gap" | "column-gap" => value == "normal" || length(value, false, false),
-        "overflow-x" | "overflow-y" => one_of(value, "visible hidden clip auto"),
-        "scrollbar-gutter" => one_of(value, "auto stable"),
+        "overflow-x" | "overflow-y" => one_of(value, "visible hidden clip auto scroll"),
+        "scrollbar-gutter" => matches!(
+            words.as_slice(),
+            ["auto" | "stable"] | ["stable", "both-edges"] | ["both-edges", "stable"]
+        ),
         "scrollbar-width" => one_of(value, "auto thin none"),
         "z-index" => value == "auto" || value.parse::<i32>().is_ok(),
         "font-family" => font_family(value),

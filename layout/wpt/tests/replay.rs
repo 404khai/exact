@@ -151,6 +151,17 @@ mod seeds {
         let pair = r#"<div class="t" style="height:10px" data-expected-height="10"></div><div class="t" id="u" data-expected-height="0"></div>"#;
         vec![
             same("control", control.clone(), "pass"),
+            same(
+                "overlay-scrollbars",
+                page(
+                    r#" style="overflow:auto;scrollbar-gutter:stable both-edges""#,
+                    "<style>body{margin:0}</style>",
+                    r#"<div id="t" style="overflow:scroll;width:100vw;height:50px"
+                       data-expected-client-width="800" data-expected-client-height="50"></div>"#,
+                    "checkLayout('#t')",
+                ),
+                "pass",
+            ),
             Seed {
                 name: "viewport-expectation",
                 original: page(

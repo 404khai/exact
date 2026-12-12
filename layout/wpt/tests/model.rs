@@ -398,8 +398,8 @@ fn compute(
         if display == Display::FlowRoot {
             reading_extras.push_str("display:flow-root;");
         }
-        let mut scrollbar_gutter_stable = false;
-        let mut scrollbar_width_none = false;
+        let viewport =
+            name == "html" || (name == "body" && root_overflow == [Overflow::Visible; 2]);
         let flex_parent = formatting_parent.is_some_and(|id| flex(styles[id].display));
         let grid_parent = formatting_parent.is_some_and(|id| grid(styles[id].display));
         let block_parent = formatting_parent.is_some_and(|id| {
@@ -420,15 +420,16 @@ fn compute(
                 | "font-weight" | "line-height" | "float" | "clear" | "text-align"
                 | "background" | "background-color" | "color" | "outline" | "outline-offset"
                 | "unicode-bidi" | "z-index" => continue,
-                "scrollbar-gutter" => {
-                    scrollbar_gutter_stable = value == "stable";
-                    continue;
-                }
-                "scrollbar-width" => {
-                    scrollbar_width_none = value == "none";
-                    if value == "thin" {
+                "scrollbar-gutter" | "scrollbar-width" => {
+                    if value == "thin"
+                        || (name == "scrollbar-gutter"
+                            && value != "auto"
+                            && index != 0
+                            && get("scrollbar-width") != Some("none"))
+                    {
                         return Err("scrollbar geometry".into());
                     }
+                    reading_extras.push_str(&format!("{name}:{value};"));
                     continue;
                 }
                 "grid-template-areas" => {
@@ -444,6 +445,8 @@ fn compute(
                         "hidden" => Overflow::Hidden,
                         "clip" => Overflow::Clip,
                         "auto" => Overflow::Auto,
+                        "scroll" if viewport => return Err(format!("value {name}")),
+                        "scroll" => Overflow::Scroll,
                         _ => Overflow::Visible,
                     };
                     continue;
@@ -643,24 +646,18 @@ fn compute(
             };
             emit(&canonical_name, &canonical);
         }
-        if scrollbar_gutter_stable && !scrollbar_width_none {
-            return Err("scrollbar geometry".into());
-        }
         let mut inner_auto_overflow = [false; 2];
         if name == "html" {
             root_overflow = overflow;
-        } else if name != "body" || root_overflow != [Overflow::Visible; 2] {
+        } else if !viewport {
             let computed = Overflow::computed_pair(overflow);
             if computed[0] == Overflow::Auto || computed[1] == Overflow::Auto {
                 inner_auto_overflow =
                     [computed[0] == Overflow::Auto, computed[1] == Overflow::Auto];
             }
             if computed[0] == computed[1] {
-                match computed[0] {
-                    Overflow::Hidden => emit("overflow", "hidden"),
-                    Overflow::Clip => emit("overflow", "clip"),
-                    Overflow::Auto => emit("overflow", "auto"),
-                    _ => (),
+                if computed[0] != Overflow::Visible {
+                    emit("overflow", overflow_name(computed[0]));
                 }
             } else {
                 emit("overflow-x", overflow_name(computed[0]));
@@ -675,7 +672,7 @@ fn compute(
             && parent.is_some()
             && monospace == inherited.monospace;
         let mut reading = browser_css(&css, inherits_size);
-        if name == "html" || (name == "body" && root_overflow == [Overflow::Visible; 2]) {
+        if viewport {
             // The viewport takes this overflow; the browser propagates it the same way.
             for (axis, value) in ["overflow-x", "overflow-y"].into_iter().zip(overflow) {
                 reading.push_str(&format!("{axis}:{};", overflow_name(value)));
@@ -692,12 +689,6 @@ fn compute(
                 reading.push('"');
             }
             reading.push(';');
-        }
-        if scrollbar_gutter_stable {
-            reading.push_str("scrollbar-gutter:stable;");
-        }
-        if scrollbar_width_none {
-            reading.push_str("scrollbar-width:none;");
         }
         reading.push_str(&reading_extras);
         let has_writing_mode = rules.contains_key("writing-mode");

@@ -12,6 +12,32 @@ const AHEM: &str = r#"<link rel="stylesheet" href="/fonts/ahem.css">"#;
 const READY: &str = "<script>document.fonts.ready.then(()=>checkLayout('#t'))</script>";
 
 #[test]
+fn overlay_scrollbars_leave_the_padding_box_available() {
+    let page = r#"<div id="t" style="overflow:scroll;width:200px;height:50px;border:3px solid"
+        data-expected-width="206" data-expected-client-width="200"
+        data-expected-height="56" data-expected-client-height="50"></div>"#;
+    admit(page, CHECK);
+    refuse(
+        &page.replace("overflow:scroll", "overflow:scroll;scrollbar-width:thin"),
+        CHECK,
+        "scrollbar geometry",
+    );
+    refuse(
+        &page.replace(
+            "overflow:scroll",
+            "overflow:scroll;scrollbar-gutter:both-edges",
+        ),
+        CHECK,
+        "value scrollbar-gutter",
+    );
+    refuse(
+        &page.replace("overflow:scroll", "overflow:scroll;scrollbar-gutter:stable"),
+        CHECK,
+        "scrollbar geometry",
+    );
+}
+
+#[test]
 fn grid_auto_margins_follow_direct_and_inherited_font_size() {
     let page = format!(
         r#"{AHEM}<div id="grid" style="display:grid;position:relative;width:120px;height:80px;font:10px/1 Ahem">

@@ -218,8 +218,14 @@ when the root is visible on both axes, propagates to the viewport. The
 source box then has used overflow visible. The published bounds, with each
 box's end margin, must fit the viewport on both axes; a percentage or `calc()`
 margin is bounded by the widest box or the viewport. When the root or the body
-is right-to-left, no box may reach left of the viewport either. Forced scrollbar values and inner scroll boxes
-with undetermined scrollbar space are refused.
+is right-to-left, no box may reach left of the viewport either.
+
+The pinned browser uses overlay scrollbars. A live replay fixture checks both
+client dimensions of an inner `overflow: scroll` box under a root with
+`scrollbar-gutter: stable both-edges`. Neither reserves space in this profile.
+The engine receives the computed overflow pair and zero gutter insets. The
+reading retains the root gutter policy. Forced viewport scrollbars, thin
+scrollbars and stable inner gutters with visible scrollbars remain unsupported.
 [CSS Overflow 3 §3.3](https://www.w3.org/TR/css-overflow-3/#overflow-propagation) Visible inline geometry requiring fragment unions and other
 unavailable CSSOM values are refused. The ledger preserves the first difference
 in checker order and counts expectation occurrences, including repeated visits.
