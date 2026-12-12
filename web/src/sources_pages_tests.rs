@@ -754,13 +754,18 @@ const members=resources[2].members.map(i=>resources[i].active?.request.args[0]);
 if(requests.join()!=='a,b'||members.join()!=='a,b')throw Error('HTTP family '+requests+' '+members);
 const session=1,prices=resources[2];
 function decodeReply(){return {value:'ok'};}
+turn(()=>forced.add(1));
 refuse=true;
+await new Promise(setImmediate);
+const labels=resources[1];
+if(labels.pending||!labels.failed||labels.failure?.[1]!=='refused view')
+  throw Error('missing module family failure');
 for(const i of prices.members){
   const cap={session},entry=resources[i].active;
   entry.status='Pending';
   book.set(cap,entry);
   if(deliver(cap,{})!=='CommitRefused')throw Error('expected refused HTTP reply');
-  if(!prices.failed||prices.failure?.[1]!=='refused view')throw Error('missing family failure');
+  if(!prices.failed||prices.failure?.[1]!=='refused view')throw Error('missing HTTP family failure');
 }
 if(prices.pending)throw Error('spent family still pending');
 "#;
