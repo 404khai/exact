@@ -167,6 +167,7 @@ grow = [
   [15, "Dispatch module calls and pages together in resource order before settling their answers (LLP 1262)."],
   [13, "Settle a refused module answer as a retryable failure when its request is still current (LLP 1262)."],
   [-10, "Share the keyed source hook checks when wiring page gates (LLP 1262)."],
+  [15, "Validate every array position in module page replies, including cursor fields (LLP 1262)."],
   [21, "Share focus target resolution and committed command ordering with selectText."],
   [-9, "Use the shared CSS writer for ordered outer and inset box shadows."],
   [10, "Validate live RGB backgrounds before emitting a declaration (LLP 1172.011)."],

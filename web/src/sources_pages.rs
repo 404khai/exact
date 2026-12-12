@@ -82,7 +82,8 @@ pub(crate) fn row(plan: &Plan, page: &exact_plan::ResourcePagesRow) -> Checked<S
     let checks = projection_checks(plan, page.resource);
     let query = crate::expr::expr(plan, page.query_key_expr)?;
     let next = crate::expr::expr(plan, page.next_expr)?;
-    let (request, origin, selected) = if crate::app_data::esm::resource(plan, row) {
+    let app = crate::app_data::esm::resource(plan, row);
+    let (request, origin, selected) = if app {
         let args = crate::app_data::esm::arguments(plan, row)?;
         (format!("({{pageArgs:[{args}]}})"), "", "v".into())
     } else {
@@ -104,7 +105,7 @@ pub(crate) fn row(plan: &Plan, page: &exact_plan::ResourcePagesRow) -> Checked<S
             super::selected(plan, fetch.pointer, "v"),
         )
     };
-    let decode = decode(plan, elem, &selected, Some(plan.str(row.name)))?;
+    let decode = decode_reply(plan, elem, &selected, Some(plan.str(row.name)), app)?;
     let decode = crate::admission::auth::seen(plan, row, decode);
     Ok(format!(
         "pages({{{checks}pageLimit:{},source:{},origin:{},gate:()=>{gate},query:()=>{query},request:p0=>{request},next:(p0,p1)=>{next},decode:v=>{decode}}})",

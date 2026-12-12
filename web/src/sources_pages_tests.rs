@@ -89,8 +89,7 @@ fn seeded_page_hooks_need_one_live_transaction_site() {
     }
 }
 
-#[test]
-fn app_pages_dispatch_record_arguments_and_validate_one_reply_at_a_time() {
+fn check_app_page(check: &str) {
     let compiled = contract::compile(
         r#"
 type Cursor = { ids: number[2] }
@@ -112,7 +111,46 @@ component App:
     plan.facts.app_module.asset_path = "app.mjs".into();
     plan.facts.app_module.exports.insert("batch".into());
     let source = row(&plan, &plan.resource_pages[0]).unwrap();
-    let check = r#"
+    let script = format!(
+        "{}{}{}{}const resources=[{source}];{check}",
+        crate::derive::equality(),
+        super::super::helpers(&plan),
+        crate::list_maximum::runtime(&plan, false, crate::list_maximum::Carrier::Transaction),
+        page_helpers(true)
+    );
+    let output = std::process::Command::new("bun")
+        .args(["-e", &script])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn app_pages_reject_sparse_items_and_cursor_fields() {
+    check_app_page(
+        r#"
+const {decode}=resources[0];
+const accepted=[];
+for(const [field,reply] of [
+  ['items',{items:[,'item'],token:null}],
+  ['ids',{items:['item'],token:{ids:[1,,]}}]
+]){
+  try{decode(reply);accepted.push(field);}
+  catch(error){if(!error.message.includes(field))throw error;}
+}
+if(accepted.length)throw Error('accepted sparse '+accepted);
+"#,
+    );
+}
+
+#[test]
+fn app_pages_dispatch_record_arguments_and_validate_one_reply_at_a_time() {
+    check_app_page(
+        r#"
 const forced=new Set(),hidden=false,seen=[];
 const turn=apply=>{apply();return 'Accepted';};
 const $appLoad=async()=>({batch:({after})=>{
@@ -138,22 +176,7 @@ if(!equal(r.cursor,[[2,1]])||!equal(r.value[0][0],r.cursor))throw Error('mutated
 pageDemand(0,'retry');
 await ask();
 if(!equal(seen[2],[2,1])||r.failureMore?.[0]!=='shape'||r.count!==1)throw Error('page item bound');
-"#;
-    let script = format!(
-        "{}{}{}{}const resources=[{source}];{check}",
-        crate::derive::equality(),
-        super::super::helpers(&plan),
-        crate::list_maximum::runtime(&plan, false, crate::list_maximum::Carrier::Transaction),
-        page_helpers(true)
-    );
-    let output = std::process::Command::new("bun")
-        .args(["-e", &script])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
+"#,
     );
 }
 

@@ -80,6 +80,15 @@ pub(crate) fn has_record(plan: &Plan) -> bool {
     plan.resources.iter().any(|r| contains(plan, r.ty, 0))
 }
 pub(crate) fn decode(plan: &Plan, ty: TypesId, value: &str, path: Option<&str>) -> Checked<String> {
+    decode_reply(plan, ty, value, path, false)
+}
+fn decode_reply(
+    plan: &Plan,
+    ty: TypesId,
+    value: &str,
+    path: Option<&str>,
+    app_page: bool,
+) -> Checked<String> {
     fn at(
         plan: &Plan,
         ty: TypesId,
@@ -87,12 +96,14 @@ pub(crate) fn decode(plan: &Plan, ty: TypesId, value: &str, path: Option<&str>) 
         path: Option<&str>,
         depth: usize,
         strict: bool,
+        app_page: bool,
     ) -> Checked<String> {
         if depth > 64 {
             return Err("a shape nests deeper than 64".into());
         }
         let row = plan.type_(ty);
-        let child = |ty, v: &str, path: Option<&str>| at(plan, ty, v, path, depth + 1, strict);
+        let child =
+            |ty, v: &str, path: Option<&str>| at(plan, ty, v, path, depth + 1, strict, app_page);
         Ok(match form(row.kind) {
             Form::Scalar("string") if !row.fields.is_empty() => {
                 let words = row
@@ -119,10 +130,13 @@ pub(crate) fn decode(plan: &Plan, ty: TypesId, value: &str, path: Option<&str>) 
                 let array = if strict { "$array" } else { "array" };
                 let list = crate::list_maximum::limit(plan, ty, &format!("{array}({value})"), path);
                 let items = path.map(|path| format!("{path}[]"));
-                format!(
-                    "{list}.map(v=>{})",
-                    child(row.elem.ok_or("list element")?, "v", items.as_deref())?
-                )
+                let item = child(row.elem.ok_or("list element")?, "v", items.as_deref())?;
+                if app_page {
+                    // An ESM page can return a sparse array. map skips its missing elements.
+                    format!("Array.from({list},v=>{item})")
+                } else {
+                    format!("{list}.map(v=>{item})")
+                }
             }
             Form::Record => {
                 let structured =
@@ -180,6 +194,7 @@ pub(crate) fn decode(plan: &Plan, ty: TypesId, value: &str, path: Option<&str>) 
         (!plan.list_maxima.is_empty()).then_some(path).flatten(),
         0,
         extended(plan),
+        app_page,
     )
 }
 pub(crate) fn selected(plan: &Plan, pointer: exact_plan::StrId, value: &str) -> String {
