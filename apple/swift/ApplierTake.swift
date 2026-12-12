@@ -243,7 +243,10 @@ extension SessionView {
           if accepted { self?.flushCanvasImageSizes() }
         #endif
         self?.take()
-        if let self { resumeImageLoadHost(self) }
+        if let self {
+          resumeImageLoadHost(self)
+          reconcileRefreshHost(self, 0)
+        }
         #if DEVELOPMENT
           if self?.presentationIsSettled == true { self?.afterPresentation?() }
         #endif
@@ -354,6 +357,7 @@ extension SessionView {
     #if CAPTURED_SHOWN || CANVAS_FIELD_EVENTS
       let observeClose = listPostsClose()
     #endif
+    let refreshTurn = beginRefreshPostedTurnHook(self)
     DispatchQueue.main.async { [weak self] in
       guard let self = self, let session = self.session else { return }
       var publish = true
@@ -380,6 +384,7 @@ extension SessionView {
       #endif
       self.drainWindowIntents()
       self.drainWorldCommands()
+      reconcileRefreshHost(self, refreshTurn)
       #if FIELD
         self.postedRuns -= 1
         #if CAPTURED_SHOWN || CANVAS_FIELD_EVENTS
@@ -401,3 +406,7 @@ private func markDeliveryFirstPixel<T: UIView>(_: T) {}
 private func pumpIbexCarrier<T: UIView>(_: T) -> Bool { false }
 @MainActor @inline(__always)
 private func resumeImageLoadHost<T: UIView>(_: T) {}
+@MainActor @inline(__always)
+private func beginRefreshPostedTurnHook<T: UIView>(_: T) -> UInt64 { 0 }
+@MainActor @inline(__always)
+private func reconcileRefreshHost<T: UIView>(_: T, _: UInt64) {}

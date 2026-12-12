@@ -166,3 +166,16 @@ pub fn plan_uses_native_views(p: &Plan) -> bool {
     let native_view = exact_kernel_style::generated::NodeType::NativeView as u8;
     p.nodes.iter().any(|n| n.node_type == native_view)
 }
+
+/// Whether `p` declares pull-to-refresh (`refresh=` handler or `refreshing=` prop)
+/// on any `<scroll>` (`ScrollView`) or `<list>` (`List`) node (`P9`).
+pub fn plan_uses_refresh(p: &Plan) -> bool {
+    p.nodes.iter().any(|n| {
+        exact_core_plan::is_refresh_owner(n.node_type)
+            && (n
+                .handlers
+                .iter()
+                .any(|id| p.handler(id).event == exact_plan::EventKind::Refresh)
+                || exact_core_plan::node_binds_refreshing(p, &n))
+    })
+}

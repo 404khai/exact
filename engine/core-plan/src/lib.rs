@@ -329,6 +329,22 @@ fn inspect(
     inspect_selected::<true, { u32::MAX }>(p, lookup, scan, links)
 }
 
+/// Whether `node_type` is a `<scroll>` or `<list>` node eligible for pull-to-refresh.
+pub fn is_refresh_owner(node_type: u8) -> bool {
+    node_type == crate::vocab::NodeType::ScrollView as u8
+        || node_type == crate::vocab::NodeType::List as u8
+}
+
+/// Whether `node` binds a non-`None` `refreshing=` prop.
+pub fn node_binds_refreshing(p: &Plan, node: &exact_plan::NodesRow) -> bool {
+    node.bindings.iter().any(|id| {
+        let b = p.binding(id);
+        b.kind == BindingKind::Prop
+            && b.id == crate::vocab::PropId::Refreshing as u16
+            && p.code(b.expr) != [Opcode::None as u8, Opcode::Return as u8]
+    })
+}
+
 fn inspect_selected<const DATA: bool, const SELECT: u32>(
     p: &Plan,
     lookup: impl Fn(&str) -> Option<Lower>,
@@ -1041,6 +1057,15 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             {
                 mapped("handlers.submit-target".into(), 1);
             }
+            if h.event == exact_plan::EventKind::Refresh
+                && lookup("handlers.event.refresh").is_some()
+                && !is_refresh_owner(n.node_type)
+            {
+                mapped("handlers.refresh-target".into(), 1);
+            }
+        }
+        if !is_refresh_owner(n.node_type) && node_binds_refreshing(p, &n) {
+            mapped("prop.refreshing-target".into(), 1);
         }
         let kind = BoxKind {
             plain_text: name == Some("Text")

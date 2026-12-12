@@ -518,6 +518,35 @@ pub(super) fn shortcut_prop(properties: &exact_core::scene_delta::Properties) ->
     }
 }
 
+/// Native pull-to-refresh state (`Table::Refresh`) for `<scroll>` / `<list>` nodes.
+///
+/// Projected only on scroll/list nodes (`Kind::Scroll`) binding `refresh=` or `refreshing=`.
+/// `flags`: bit 0 = `refreshing`, bit 1 = `has_handler`.
+#[cfg(exact_native)]
+pub(super) fn refresh_row(
+    node: u32,
+    kind: exact_scene::Kind,
+    properties: &exact_core::scene_delta::Properties,
+    has_handler: bool,
+) -> Option<exact_scene::Refresh> {
+    if kind != exact_scene::Kind::Scroll {
+        return None;
+    }
+    let carried = properties.carried();
+    let refreshing_prop = carried
+        .as_ref()
+        .and_then(|set| set.get(exact_core_plan::vocab::PropId::Refreshing as u16));
+    if !has_handler && refreshing_prop.is_none() {
+        return None;
+    }
+    let refreshing = matches!(
+        refreshing_prop,
+        Some(exact_core::scene_delta::columns::Value::Bool(true))
+    );
+    let flags = u32::from(refreshing) | (u32::from(has_handler) << 1);
+    Some(exact_scene::Refresh::new(node, flags))
+}
+
 /// Compositor `translate` (`tx`, `ty`, `tx_pct`, `ty_pct`, `tz`) projected onto `Table::Transform`.
 /// Returns `None` when all components are zero or absent.
 #[cfg(exact_native)]

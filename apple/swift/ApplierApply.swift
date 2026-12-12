@@ -609,6 +609,7 @@ extension SessionView {
     #endif
     syncReorderScene()
     syncTabBarHostHook(self)
+    flushPendingBeginRefreshingHook(self)
     applyTransformDeltaHook(self, revision)
     finishRowRasterApply(self, snapshot)
   }
@@ -693,6 +694,7 @@ extension SessionView {
     #else
       let departing = false
     #endif
+    if let view { retireRefreshHook(self, id, view, departing) }
     #if SCROLL && VIEWPORT
       retireScrollInset(id, view, keepingDisplay: departing)
     #endif
@@ -887,6 +889,7 @@ extension SessionView {
     videoFace(self, id)
     nativeViewFace(self, id)
     materialFace(self, id)
+    refreshFaceHook(self, id)
     #if APPEARANCE
       if let layer = layers[id], views[id] == nil && layer.superlayer == nil { mount(id) }
     #endif
@@ -1168,6 +1171,11 @@ private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView) {}
 @inline(__always) private func applyTransformDeltaHook<T: UIView>(_: T, _: SceneRevision) {}
 @inline(__always) private func syncTransformHook<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func retireTransformHook<T: UIView>(_: T, _: UInt32) {}
+@MainActor @inline(__always) private func flushPendingBeginRefreshingHook<T: UIView>(_: T) {}
+@inline(__always) private func refreshFaceHook<T: UIView>(_: T, _: UInt32) {}
+@inline(__always) private func retireRefreshHook<T: UIView>(
+  _: T, _: UInt32, _: UIView, _: Bool
+) {}
 @inline(__always) private func acceptsOwner<T: UIView>(_: T, _: UInt32) -> Bool { false }
 @inline(__always) private func refreshFitDetents<T: UIView>(_: T, _: [UInt32]) {}
 

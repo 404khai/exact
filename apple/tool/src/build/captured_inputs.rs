@@ -33,6 +33,7 @@ impl CapturedInputs {
             || crate::selection::hrefs(plan)
             || crate::selection::native(plan, "Field")
             || exact_core_link::plan_uses_native_views(plan)
+            || exact_core_link::plan_uses_refresh(plan)
             || plan.handlers.iter().any(|h| {
                 matches!(
                     h.event,
@@ -44,6 +45,7 @@ impl CapturedInputs {
                         | EventKind::Load
                         | EventKind::Message
                         | EventKind::Submit
+                        | EventKind::Refresh
                         | EventKind::Swiperight
                         | EventKind::Swipeleft
                         | EventKind::Detentrelease

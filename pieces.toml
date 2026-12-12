@@ -453,6 +453,7 @@ grow = [
   [4, "Select native view accessibility by the mounted host type (LLP 1245.000 S3)."],
   [21, "Animate one visible push through UIKit and observe the transition before Back (LLP 1172.007 E7)."],
   [4, "Exclude split collapse and late push completions from navigation changes (LLP 1172.007 E7)."],
+  [470, "Add opt-in Apple UIRefreshControl pull-to-refresh presenter (apple/refresh/RefreshHost.swift with ExactRefreshControl window-attach flush), zero-#if Links.swift hooks, turn-correlated reconciliation, departing pop handling, iOS plan admission/selection, and P9 zero-symbol isolation."],
 ]
 
 [[piece]]
@@ -692,6 +693,7 @@ grow = [
   [58, "Select the inherited direction check for a native button with one explicitly centred caption (LLP 1190)."],
   [35, "Select literal user-select and outline-style suppression only on plain text and keep both rows out of unused products."],
   [2, "Admit zero-percent vertical padding and margins in eager list rows (LLP 1190)."],
+  [182, "Admit scroll/list handlers.event.refresh in core-plan (sharing scroll/list owner and refreshing helpers with core-link), add plan_uses_refresh P9 predicate and native-presenter gate in core-link, and project Table::Refresh and dispatch NativeEvent::Refresh fail-closed with shared validation and wrapped-event rejection in core-engine."],
 ]
 
 [[piece]]
@@ -1792,6 +1794,7 @@ grow = [
   [9, "Include enclosing scroll containers in incremental placementSet in Applier.swift so dynamic child growth updates SceneScrollView document extent (LLP 1253.000)."],
   [2310, "Implement LLP 1258.000-1258.003 in host/macos: MacWorldView occlusion/focus-loss lifecycle and dev snapshot still layer, opt-in FormControls.swift (Select/Checkbox/Switch/Range), BoxShadow.swift multi-layer outer + inset presenter, Dialogs/Menus/Chrome/App/SessionView/Input/ControlServer popover/contextmenu/shortcut/ExactApp multi-window/host-command wiring, APFS CoW gen reload + pre-strip Swift+Rust dSYM + DMG packaging, pure admit_plan, and select.rs/links_desktop.rs splits."],
   [120, "Add opt-in NSView.displayLink(target:selector:) frame pacing with occlusion observation and background DispatchSourceTimer fallback in host/macos/swift/Wake.swift, SelectedPlan.frame_timers in select.rs/links.rs, and hostless P9 contract checks (LLP 1258.003 D3)."],
+  [26, "Refuse pull-to-refresh plans explicitly in macOS admission and build entry points because macOS has no UIRefreshControl presenter."],
 ]
 
 [[piece]]

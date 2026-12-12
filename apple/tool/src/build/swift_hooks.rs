@@ -286,6 +286,7 @@ pub(super) struct SwiftHooks {
     pub material: bool,
     pub box_shadow: bool,
     pub transform: bool,
+    pub refresh: bool,
     pub native_tab_bar: bool,
     pub custom_fonts: bool,
     pub hover: bool,
@@ -1082,6 +1083,9 @@ impl SwiftHooks {
                  @MainActor @inline(__always) func resetRecycledTransform(_ view: SessionView, _ id: UInt32, _ child: UIView) { view.resetRecycledTransformView(id, child) }\n\
                  @MainActor @inline(__always) func closeTransformHost(_ view: SessionView) { view.detachTransformHost() }\n",
             );
+        }
+        if self.refresh {
+            out.push_str(super::swift_link::REFRESH_HOOKS);
         }
         if self.native_tab_bar {
             out.push_str(
