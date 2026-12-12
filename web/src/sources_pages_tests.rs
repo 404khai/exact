@@ -160,6 +160,11 @@ if(!equal(page,[[[2,1]],['item']]))throw Error('decoded module iterator '+JSON.s
 const growing=['first'];
 Object.defineProperty(growing,0,{get(){growing.push('second','third');return 'first';}});
 if(!equal(resources[0].decode({items:growing,token:null})[1],['first']))throw Error('length changed');
+const oversized=new Array(0xffffffff);
+Object.defineProperty(oversized,0,{get(){throw Error('read before size check');}});
+let refusal;
+try{pageList(oversized,a=>a,v=>v??null);}catch(error){refusal=error.message;}
+if(refusal!=='ValueTooLarge')throw Error(refusal??'accepted oversized list');
 "#,
     );
 }

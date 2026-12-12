@@ -155,8 +155,9 @@ function pageAnswer(row,entry,answer){
 /*page-app{*/
 // Module arrays can override iteration or grow as an index is read.
 function pageList(input,check,decode){
-  const items=[];
-  items.length=input.length;
+  const length=input.length;
+  if(!Number.isSafeInteger(length)||length<0||length>=maxNodes)throw Error('ValueTooLarge');
+  const items=new Array(length);
   check(items);
   for(let i=0;i<items.length;i++)items[i]=decode(input[i]);
   return items;
