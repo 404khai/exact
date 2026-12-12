@@ -1,6 +1,60 @@
 use super::*;
 
 #[test]
+fn development_reports_unobserved_page_failures_independently() {
+    let mut script = String::new();
+    for (read, expected) in [
+        ("feed.length.toString()", "head,tail"),
+        ("failed(feed) ? \"failed\" : \"\"", "tail"),
+        ("failedMore(feed) ? \"failed\" : \"\"", "head"),
+        ("failed(feed) || failedMore(feed) ? \"failed\" : \"\"", ""),
+    ] {
+        let source = format!(
+            r#"type Page = {{ token: string? }}
+component App:
+  resource feed = read(cursor)
+    pages cursor: string
+    next p => p.token
+    limit 2
+    as shape Page
+  view:
+    text {read}
+"#
+        );
+        let compiled = contract::compile(&source).unwrap();
+        let plan = Plan::new(&compiled);
+        let release = page_helpers(false);
+        let runtime = super::super::wire_unhandled_failure_log(&plan, release.clone()).unwrap();
+        assert_eq!(runtime == release, expected.is_empty());
+        let check = r#"
+const messages=[],console={error:text=>messages.push(text.split(' ').at(-1))};
+const forced=new Set(),r=pages({pageLimit:2,gate:()=>true,query:()=>[],request:c=>c,next:v=>v[0]});
+pageGate(r,0);
+pageAnswer(r,r.active,{failure:['shape','head','']});
+r.demandRetry=true;
+pageGate(r,0);
+pageAnswer(r,r.active,{value:['after']});
+r.demandMore=true;
+pageGate(r,0);
+pageAnswer(r,r.active,{failure:['offline','tail','']});
+"#;
+        script.push_str(&format!(
+            "(()=>{{{}{runtime}{check}if(messages.join()!=={expected:?})throw Error(messages.join());}})();",
+            crate::derive::equality()
+        ));
+    }
+    let output = std::process::Command::new("bun")
+        .args(["-e", &script])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
 fn seeded_page_hooks_need_one_live_transaction_site() {
     let template = crate::mutation::full_transaction();
     let wired = wire(template.clone(), false, true).unwrap();

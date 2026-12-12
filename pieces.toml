@@ -150,6 +150,7 @@ grow = [
   [212, "Index only appended items in stateless, keyed Web windows over page chains and flat projections (LLP 1262)."],
   [38, "Settle forced and module-backed dependencies before page dispatch and surface transport construction failures (LLP 1262)."],
   [59, "Share the native row-key classifier with Web and charge each appended key against the retained UTF-8 budget (LLP 1262)."],
+  [20, "Log unobserved page failures independently for the head and tail in development builds (LLP 1262)."],
 ]
 
 [[piece]]

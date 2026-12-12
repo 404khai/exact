@@ -430,14 +430,19 @@ pub(crate) fn wire(
     Ok(runtime)
 }
 
-/// Resource indices whose `failed(res)` or `failure(res)` is never read by any bytecode body in `plan`.
-fn unobserved_failure_resources(plan: &Plan) -> Vec<usize> {
+/// Head and tail failures have independent observers.
+fn unobserved_failure_resources(plan: &Plan, tail: bool) -> Vec<usize> {
     use exact_plan::{Opcode, Operand};
+    let reads = if tail {
+        [Opcode::FailedMoreResource, Opcode::FailureMoreResource]
+    } else {
+        [Opcode::FailedResource, Opcode::FailureResource]
+    };
     let mut observed = std::collections::BTreeSet::new();
     plan.each_code(&mut |body| {
         let slice = &plan.code[body.offset as usize..(body.offset + body.len) as usize];
         for ins in exact_plan::bytecode::instructions(slice).flatten() {
-            if matches!(ins.op, Opcode::FailedResource | Opcode::FailureResource) {
+            if reads.contains(&ins.op) {
                 for (operand, arg) in ins.op.operands().iter().zip(ins.args) {
                     if *operand == Operand::Idx("resources") {
                         observed.insert(arg as usize);
@@ -451,15 +456,30 @@ fn unobserved_failure_resources(plan: &Plan) -> Vec<usize> {
             !observed.contains(&i)
                 && !platform(plan, &plan.resources[i])
                 && !crate::world::resource(plan, &plan.resources[i])
-                && !crate::app_data::esm::resource(plan, &plan.resources[i])
+                && (plan.pagination(exact_plan::ResourcesId(i as u32)).is_some()
+                    || !tail && !crate::app_data::esm::resource(plan, &plan.resources[i]))
         })
         .collect()
 }
 
 /// In development builds, log unhandled resource failures (decode/shape/HTTP/network) to
 /// `console.error` so `else empty()` never hides schema mismatches silently (`P9`: 0 B in release).
-fn wire_unhandled_failure_log(plan: &Plan, runtime: String) -> Checked<String> {
-    let silent = unobserved_failure_resources(plan);
+fn wire_unhandled_failure_log(plan: &Plan, mut runtime: String) -> Checked<String> {
+    let mut silent = unobserved_failure_resources(plan, false);
+    if !plan.resource_pages.is_empty() {
+        let (heads, ordinary): (Vec<_>, _) = silent
+            .into_iter()
+            .partition(|&i| plan.pagination(exact_plan::ResourcesId(i as u32)).is_some());
+        silent = ordinary;
+        let tails = unobserved_failure_resources(plan, true);
+        if !heads.is_empty() || !tails.is_empty() {
+            let anchor = "if(tail){\n    row.failedMore=true;";
+            let logging = format!(
+                "if((tail?{tails:?}:{heads:?}).includes(entry.resource))console.error('exact: unhandled resource failure ['+failure[0]+'] '+failure[1]);{anchor}"
+            );
+            runtime = crate::active::events::replace_once(&runtime, anchor, &logging)?;
+        }
+    }
     if silent.is_empty() {
         return Ok(runtime);
     }
