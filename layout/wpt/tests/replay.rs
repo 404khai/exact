@@ -151,6 +151,21 @@ mod seeds {
         let pair = r#"<div class="t" style="height:10px" data-expected-height="10"></div><div class="t" id="u" data-expected-height="0"></div>"#;
         vec![
             same("control", control.clone(), "pass"),
+            Seed {
+                name: "viewport-expectation",
+                original: page(
+                    "",
+                    "<style>body{margin:0}</style>",
+                    r#"<div id="t" style="width:100vw"></div>"#,
+                    "t.setAttribute('data-expected-width', window.innerWidth); checkLayout('#t')",
+                ),
+                believed: simple(
+                    "<style>body{margin:0}</style>",
+                    r#"<div id="t" style="width:100vw" data-expected-width="799"></div>"#,
+                ),
+                edit: None,
+                status: "reading-differs",
+            },
             same("one-call", page("", "", pair, "checkLayout('.t')"), "pass"),
             same(
                 "two-calls",

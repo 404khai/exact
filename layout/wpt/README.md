@@ -35,13 +35,16 @@ Set `EXACT_WPT_BROWSER` to the headless browser executable (a relative path is
 read from the workspace root) and have Bun on `PATH` to replay the harness. The
 replay serves the browser only the verified bytes, on loopback, and answers 404
 for any other path. It loads each admitted document at 800 by 600 CSS px and
-checks both viewport axes at every checker call. It then loads the converter's
+checks the window, root client and scroll dimensions at every checker call.
+It then loads the converter's
 reading of the same document: the same elements, attributes, text and scripts,
 with each element's computed style as the converter handed it to the engine in
 its `style` attribute and no author sheet. For every node each checker call
 visits, the browser must compute the same boxes, client and scroll sizes,
 display, padding and margins in both documents, and must use every declaration
-of the reading. A file that differs is refused as `browser reading differs`.
+of the reading. The width and height expectations must also agree, since a
+script can derive them from boxes outside the checker's visits. A file that
+differs is refused as `browser reading differs`.
 The browser runs sandboxed unless `CHROME_NO_SANDBOX=1` says the host cannot
 start one. [`browser.tsv`](browser.tsv) records, for each file the converter
 classifies, `pass` or `reading-differs`, the harness subtest count and the
