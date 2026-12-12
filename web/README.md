@@ -45,7 +45,10 @@ border-box `height` bound to numeric state and, for animated settling, a quoted
 `transition` on properties the web publisher supports. Omit it to settle immediately.
 Place the handle inside the target, with `heightDragFor` set to the same quoted
 id and `heightrelease` set to an action of `(height: number, velocity: number)`.
-In tab or stack loops, bind the pane's `navigationKey` to the visit ID. By default
+For a sheet shared by iOS and web, use the same source with immediate settling.
+In a tab’s stack, bind the pane’s `navigationKey` to the visit ID. The route root
+binds its own `navigationKey` to the active visit, and its `navigationBack`
+names the Back control’s ID. By default
 the handle reserves vertical motion and allows horizontal pan and pinch zoom.
 
 A primary pointer with the main button takes over after more than four CSS
@@ -396,6 +399,12 @@ when the target is missing, outside the mount, ambiguous, inert or inside
 an `aria-hidden` subtree. Disabled and unrendered controls follow the
 browser's native focus rules. The browser also controls scrolling and the
 focus ring.
+
+`selectText(id)` uses the same mount and keyed row lookup as `focus(id)`.
+Call it from a focus action to select the current contents of an input or
+textarea once. A later click can position the caret. For decimal editing
+in browsers that limit selection on number inputs, use `type="text"` with
+`inputmode="decimal"` and parse the entered text in the app.
 
 `blur()` releases the current focus inside the mount, and `blur(id)`
 releases it if the active element has that id. Focus, blur and dialog
@@ -905,6 +914,11 @@ A standalone document can read `width`, `height`, `pointer`, `devicePosture`,
 `horizontalViewportSegments` and `verticalViewportSegments` from `exactViewport()`.
 `accessibilityTextSize: bool` is always false. Browsers have no native text size categories.
 The baked size is 390 × 844 CSS pixels, from the runner's default viewport.
+A read of `prefersReducedMotion: bool` follows the browser’s
+`(prefers-reduced-motion: reduce)` media query. Contract’s
+`when env.reducedMotion` reads the same preference. Changing it updates
+mounted consumers. A page with no read installs no preference listener.
+
 The baked posture and segment counts are `continuous`, 1 and 1. Browsers
 without posture or segment primitives report those same undivided viewport facts.
 Posture follows the Device Posture API or the `device-posture` media feature.
@@ -1028,7 +1042,14 @@ A bound length can choose between finite string alternatives and interpolate
 them into a calculation. Shared Boolean tests keep the same value throughout
 the interpolation. With K distinct tests, at most 2^K alternatives reach the
 length grammar, and each distinct reachable string is checked once.
-A bound length admits at most 16 distinct numeric stops, including its initial value.
+The publisher keeps up to 16 distinct numeric stops for a bound length.
+Offsets, box dimensions, flex basis, flex factors and scale can also read
+continuous numbers. Offsets and scale allow negative values. Sizes and flex
+factors must be nonnegative. Each number must be finite.
+
+Use `translate` with one or two pixel lengths and `scale` with a number. Grid rows
+and columns accept up to 16 tracks in `px` or `fr`. Write the units in the
+template and interpolate only the numbers.
 
 The page publishes its initial lengths in markup. In an accepted turn the
 shared style writer assigns the `style` attribute once per node with at least
@@ -1038,15 +1059,28 @@ write zero. A frame, scroll, resize or browser inset change evaluates zero
 bound lengths and makes zero style assignments. On a turn that changes a
 binding input the retained evaluator can visit each length that reads it.
 
-## One outer box shadow
+## Repeating tiles
 
-`apps/web-fixture/shadow` publishes one non-inset shadow. The style table routes
-both the snapshot and live binding through the same typed printer and the
-kernel's canonical CSS writer. The old `BoxShadow` not-yet disposition is
-removed. Numeric pixel offsets, nonnegative blur, signed spread, and fixed or
-`light-dark` colours are accepted; inset and multiple shadows are refused by
-name. Invalid lengths keep the runner's grammar refusal. Filter, backdrop and
-clip rows keep their named publication refusals.
+An SVG `pattern` repeats a single drawing. Bind `x` and `y` to the pan offset
+and bind `width` and `height` to the tile spacing. With
+`patternUnits="userSpaceOnUse"`, these lengths use the SVG’s coordinate system.
+A ruler and its rows can share the same pattern by using the same `fill` URL.
+
+```text
+svg width="100%" height=48:
+  defs:
+    pattern id="ticks" x=origin width=spacing height=8 patternUnits="userSpaceOnUse":
+      rect width=1 height=8 fill="#ffffff"
+  rect width="100%" height=8 fill="url(#ticks)"
+  rect y=16 width="100%" height=8 fill="url(#ticks)"
+```
+
+## Box shadows
+
+The snapshot and live binding use the kernel's CSS writer for up to eight
+shadows, including inset shadows. The first shadow paints on top. Each layer
+accepts pixel offsets, nonnegative blur, signed spread and a fixed or
+`light-dark` colour. Invalid lengths keep the runner's grammar refusal.
 
 A constant shadow ships CSS and no script in release. A state-bound shadow
 selects a transaction when its site is in the document's settled tree. A local

@@ -26,6 +26,11 @@ extension SessionView {
   #endif
 
   func take() {
+    #if FIELD
+      // A trait change can synchronously resize the keyboard during apply.
+      // The acknowledgement will take that resize after the field value is current.
+      guard !applyingFieldRevision else { return }
+    #endif
     #if VIEWPORT && DEVELOPMENT
       operationWork["viewport-takes", default: 0] += 1
     #endif
@@ -243,6 +248,7 @@ extension SessionView {
           if accepted { self?.flushCanvasImageSizes() }
         #endif
         self?.take()
+        if let self { resumeImageLoadHost(self) }
         #if DEVELOPMENT
           if self?.presentationIsSettled == true { self?.afterPresentation?() }
         #endif
@@ -398,3 +404,5 @@ extension SessionView {
 private func markDeliveryFirstPixel<T: UIView>(_: T) {}
 @inline(__always)
 private func pumpIbexCarrier<T: UIView>(_: T) -> Bool { false }
+@MainActor @inline(__always)
+private func resumeImageLoadHost<T: UIView>(_: T) {}

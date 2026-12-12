@@ -27,7 +27,7 @@ pub fn needs_conditional_descriptions(p: &Plan) -> bool {
                 .iter()
                 .map(|id| p.binding(id))
                 .any(|b| tag(&b) && matches!(literal(p, &b), Some("dl" | "dd")))
-            && crate::sites::in_region(p, n, span)
+            && crate::regions::in_forest(p, span, n)
     })
 }
 

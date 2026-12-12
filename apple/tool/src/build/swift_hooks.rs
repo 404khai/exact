@@ -1,13 +1,11 @@
 use std::fmt::Write;
 #[path = "row_raster.rs"]
 mod row_raster;
-pub use row_raster::emit_row_raster_list_links;
-pub(super) use row_raster::{
-    attach_optional_bridges, worker_engine_enabled, WORKER_ENGINE_C_HEADER,
-};
+pub(super) use row_raster::{attach_optional_bridges, worker_engine_enabled};
+pub use row_raster::{emit_row_raster_list_links, WORKER_ENGINE_C_HEADER};
 #[path = "window_hooks.rs"]
 mod window_hooks;
-pub(super) use window_hooks::{attach_development_sources, attach_navigation_hosts};
+pub(super) use window_hooks::{attach_development_sources, attach_navigation_hosts, owner_policy};
 
 /// C header declarations for the opt-in `ibex3` app carrier (`exact-apple-session --features ibex-carrier`).
 pub const IBEX_CARRIER_C_HEADER: &str = "\
@@ -272,6 +270,7 @@ pub(super) struct SwiftHooks {
     pub typography: bool,
     pub button: bool,
     pub field: bool,
+    pub padded_fields: bool,
     pub field_input: bool,
     pub field_keys: bool,
     pub textarea: bool,
@@ -279,6 +278,8 @@ pub(super) struct SwiftHooks {
     pub vectors: bool,
     pub hrefs: bool,
     pub images: bool,
+    pub image_load: bool,
+    pub image_edges: bool,
     pub video: bool,
     pub native_views: bool,
     pub select_control: bool,
@@ -302,6 +303,7 @@ pub(super) struct SwiftHooks {
     pub scroll_touch: bool,
     pub viewport: bool,
     pub fold_env: bool,
+    pub owner: window_hooks::OwnerPolicy,
     pub clock: bool,
     pub alerts: bool,
     pub captured_shown: bool,
@@ -711,6 +713,9 @@ impl SwiftHooks {
             out.push_str("  @inline(__always) func captureViewportFrame(_ revision: UInt64) {}\n");
         }
         if self.field {
+            if !self.padded_fields {
+                out.push_str("  typealias PlatformTextField = UITextField\n  @inline(__always) func applyFieldInsets(_ field: UITextField, _ id: UInt32) {}\n");
+            }
             let listens = self.field_input
                 || self.development
                 || self.navigation_acceptance
@@ -1046,15 +1051,7 @@ impl SwiftHooks {
             );
         }
         if self.native_views {
-            out.push_str(
-                "@MainActor @inline(__always) func nativeViewType(_ view: SessionView) -> UIView.Type? { SceneNativeViewContainer.self }\n\
-                 @MainActor @inline(__always) func nativeViewFace(_ view: SessionView, _ id: UInt32) { view.syncNativeViewFace(id, moduleType: exactModule) }\n\
-                 @MainActor @inline(__always) func clipNativeViewCornersHook(_ view: SessionView, _ id: UInt32, _ layer: CALayer?) { view.clipNativeViewCorners(id, layer) }\n\
-                 @MainActor @inline(__always) func isNativeViewHook(_ view: SessionView, _ child: UIView) -> Bool { child is SceneNativeViewContainer }\n\
-                 @MainActor @inline(__always) func retireNativeView(_ view: SessionView, _ child: UIView) { view.retireNativeView(child) }\n\
-                 @MainActor @inline(__always) func disposeNativeViews(_ view: SessionView) { view.disposeAllNativeViews() }\n\
-                 @MainActor @inline(__always) func resetRecycledNativeView(_ view: SessionView, _ child: UIView) { view.resetRecycledNativeView(child) }\n",
-            );
+            out.push_str(super::native_views::NATIVE_VIEW_HOOKS);
         }
         if self.material {
             out.push_str(
@@ -1074,7 +1071,7 @@ impl SwiftHooks {
                  @MainActor @inline(__always) func mountBoxShadowHook(_ view: SessionView, _ id: UInt32) { view.syncBoxShadow(id) }\n\
                  @MainActor @inline(__always) func retireBoxShadowHook(_ view: SessionView, _ id: UInt32) { view.retireBoxShadow(id) }\n\
                  @MainActor @inline(__always) func resetRecycledBoxShadow(_ view: SessionView, _ id: UInt32) { view.retireBoxShadow(id) }\n\
-                 @MainActor @inline(__always) func boxShadowLayerHook(_ view: SessionView, _ id: UInt32) -> CALayer? { view.boxShadowLayer(id) }\n\
+                 @MainActor @inline(__always) func syncBoxShadowTransformHook(_ view: SessionView, _ id: UInt32, _ transform: CATransform3D) { view.syncBoxShadowTransform(id, transform) }\n\
                  @MainActor @inline(__always) func refreshBoxShadowAppearanceHook(_ view: SessionView) { view.refreshBoxShadowAppearance() }\n\
                  @MainActor @inline(__always) func closeBoxShadowHost(_ view: SessionView) { view.detachBoxShadowHost() }\n",
             );
@@ -1129,6 +1126,13 @@ impl SwiftHooks {
                  @MainActor func closeFoldHost(_ view: SessionView) { FoldHost.detach(from: view) }\n",
             );
         }
+        if self.field || self.fold_env || self.native_views {
+            out.push_str(
+                "@MainActor @inline(__always) func prepareKeyboardHost(_ screen: ScreenController) { KeyboardHost.ensure(on: screen) }\n\
+                 @MainActor @inline(__always) func recordKeyboardLayout(_ screen: ScreenController, _ base: CGRect, _ minY: CGFloat?) { KeyboardHost.recordLayout(on: screen, base: base, minY: minY) }\n\
+                 @MainActor @inline(__always) func observedKeyboardOverlap(_ host: UIView) -> CGRect? { KeyboardHost.overlapRect(in: host) }\n",
+            );
+        }
         if self.images && self.row_recycle {
             out.push_str(
                 "func rebalanceImagePriorities(_ view: SessionView) { view.scheduleImagePriorityRebalance() }\n",
@@ -1138,6 +1142,12 @@ impl SwiftHooks {
             out.push_str(
                 "@MainActor @inline(__always) func notifyScrollRebalanceImages(_ view: SessionView) { view.scheduleImagePriorityRebalance() }\n",
             );
+        }
+        if self.image_edges {
+            out.push_str(super::images::IMAGE_EDGES);
+        }
+        if self.image_load {
+            out.push_str(super::images::IMAGE_LOAD_HOOKS);
         }
         if self.worker_engine {
             out.push_str(row_raster::WORKER_ENGINE_HOOKS);
@@ -1163,12 +1173,7 @@ impl SwiftHooks {
         if let Some(hooks) = &self.auth {
             out.push_str(hooks);
         }
-        if self.window_host && self.modal_sheets {
-            out.push_str(
-                "@MainActor @inline(__always) func sceneContentDidLayoutHook(_ view: SessionView, _ content: UIView) { if let c = content as? SceneContent { view.sceneContentDidLayout(c) } }\n\
-                 @MainActor @inline(__always) func scheduleModalBoundsSyncHook(_ view: SessionView) { view.scheduleModalBoundsSync() }\n",
-            );
-        }
+        window_hooks::emit_owner_hooks(out, self);
         if self.ibex_carrier {
             out.push_str(
                 "func installIbexCarrier(_ screen: ScreenController, _ view: SessionView) { IbexCarrierHost.attach(screen.prepareIbexCarrier() as? IbexCarrierHost, to: view) }\n\

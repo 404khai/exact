@@ -5,6 +5,52 @@ use super::{Constraints, LayoutKind, OwnedTextRun, Rect, TextSource};
 use crate::{style_ir::ComputedStyle, CoreFault, SlotId};
 use alloc::boxed::Box;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct OwnerBlock {
+    pub size: Constraints,
+    pub band: [i32; 4],
+    pub cover: bool,
+    /// Owner-local docked overlap, or None to inherit the document measurement.
+    pub keyboard: Option<i32>,
+}
+
+impl OwnerBlock {
+    /// A box reaching beyond the allocation observes at most the full band.
+    pub fn overlap(self, x: i64, y: i64, width: i64, height: i64) -> [i32; 4] {
+        let gaps = [
+            y,
+            i64::from(self.size.width) - x - width,
+            i64::from(self.size.height) - y - height,
+            x,
+        ];
+        let mut result = self.band;
+        for (depth, gap) in result.iter_mut().zip(gaps) {
+            *depth = (i64::from(*depth) - gap.max(0)).max(0) as i32;
+        }
+        result
+    }
+
+    /// Require a positive content rectangle after rounding each edge to layout units.
+    pub fn from_points(width: f32, height: f32, edges: [f32; 4], cover: bool) -> Option<Self> {
+        use super::LayoutEnv;
+        let size = Constraints::from_points(width, height)?;
+        let band = LayoutEnv {
+            safe_area: edges,
+            ..Default::default()
+        }
+        .safe_area_units()?;
+        if band[0] >= size.height - band[2] || band[3] >= size.width - band[1] {
+            return None;
+        }
+        Some(Self {
+            size,
+            band,
+            cover,
+            keyboard: None,
+        })
+    }
+}
+
 /// Why a solver refused a layout the driver handed it. A refusal keeps its name
 /// across the seam; admission refuses by the same key where the plan states it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +131,15 @@ pub struct ScrollBounds {
     pub overflow_bottom: i32,
 }
 
+/// Additional geometry for a scroll container or a measured single-line editor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayoutInterior {
+    Scroll(ScrollBounds),
+    /// Top, right, bottom and left distances from the border box to the content, in 1/64 px.
+    #[cfg(exact_native)]
+    FieldInsets([i32; 4]),
+}
+
 /// One node's settled geometry emitted by `LayoutDriver::flush` when it changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LayoutDelta {
@@ -95,7 +150,7 @@ pub struct LayoutDelta {
     /// it; zero for any other box. The box's `baseline` is held inside its height.
     pub first_line: i32,
     pub participates: bool,
-    pub scroll: Option<ScrollBounds>,
+    pub interior: Option<LayoutInterior>,
 }
 
 /// Counted solver work from one `LayoutDriver::flush` call.
@@ -193,6 +248,10 @@ pub trait LayoutDriver: core::any::Any {
     ) -> Result<(), CoreFault> {
         Ok(())
     }
+    /// Settled padding and the matching math inset limits, in 1/64 px.
+    fn scroll_padding(&self, _id: SlotId) -> ([i32; 4], [i32; 4]) {
+        ([0; 4], [0; 4])
+    }
     /// Update the viewport safe-area insets in 1/64 px (`[top, right, bottom, left]`).
     fn set_insets(&mut self, _values: [i32; 4]) -> Result<(), CoreFault> {
         Ok(())
@@ -206,6 +265,8 @@ pub trait LayoutDriver: core::any::Any {
             Ok(())
         }
     }
+    /// Associate local inset readers with the closest reported allocation.
+    fn set_owner(&mut self, _id: SlotId, _owner: Option<OwnerBlock>) {}
     /// Cover (`covered == true`, solver `display: none`) or uncover a box in layout without
     /// changing its authored `ComputedStyle`.
     fn set_covered(&mut self, _id: SlotId, _covered: bool) -> Result<(), CoreFault> {

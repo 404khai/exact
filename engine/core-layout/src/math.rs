@@ -18,7 +18,68 @@ pub use exact_layout::{
 /// Returning `None` means the expression is undefined at computed-value time (e.g.
 /// an undefined `viewport-segment-*`), so the property takes its initial value.
 pub type MathResolver =
-    fn(u32, &LayoutEnv, bool, &mut dyn FnMut(CalcValue) -> CalcId) -> Option<LengthValue>;
+    fn(u32, MathEnv<'_>, bool, &mut dyn FnMut(CalcValue) -> CalcId) -> Option<LengthValue>;
+
+/// A box observes the overlap at its own position. The document remains
+/// immutable even when one expression combines both kinds of inset.
+pub struct MathEnv<'a> {
+    document: &'a LayoutEnv,
+    local: [i32; 5],
+    read: Option<&'a Cell<InsetReads>>,
+}
+
+impl<'a> From<&'a LayoutEnv> for MathEnv<'a> {
+    fn from(document: &'a LayoutEnv) -> Self {
+        Self {
+            document,
+            local: [0; 5],
+            read: None,
+        }
+    }
+}
+
+impl core::ops::Deref for MathEnv<'_> {
+    type Target = LayoutEnv;
+    fn deref(&self) -> &LayoutEnv {
+        self.document
+    }
+}
+
+// Track sources while evaluating the existing expression, including both
+// arms of comparisons. The used length comes from the accepted fragment.
+#[derive(Clone, Copy, Default)]
+struct InsetReads {
+    window: u8,
+    local_edges: u8,
+}
+
+impl MathEnv<'_> {
+    fn window_edge(&self, edge: u8) -> Option<f64> {
+        let value = *self.safe_area.get(usize::from(edge))?;
+        if let Some(read) = self.read {
+            let mut sources = read.get();
+            sources.window |= 1 << edge;
+            read.set(sources);
+        }
+        Some(f64::from(value))
+    }
+
+    fn edge_depth(&self, edge: u8) -> Option<f64> {
+        if edge >= 4 {
+            return None;
+        }
+        self.depth(edge)
+    }
+
+    fn depth(&self, edge: u8) -> Option<f64> {
+        if let Some(read) = self.read {
+            let mut sources = read.get();
+            sources.local_edges |= 1 << edge;
+            read.set(sources);
+        }
+        Some(f64::from(*self.local.get(usize::from(edge))?) / 64.)
+    }
+}
 
 /// Viewport axis for `#![no_std]` static CSS math tables (`O5`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +110,8 @@ pub enum MathOp {
     PercentF64(f64),
     ViewportF64(ViewportAxis, f64),
     EnvInset(u8),
+    LocalInset(u8),
+    KeyboardBottom,
     /// `env(-exact-<region>-inset-<edge>)`: `(region 0..5, edge 0..4)`.
     Region(u8, u8),
     /// `env(-exact-<region>-inset-<edge>) + plus`: compact form `(region, edge, plus)`.
@@ -136,7 +199,7 @@ fn pick_f64(a: f64, b: f64, max: bool) -> f64 {
     }
 }
 
-fn eval_scalar(ops: &[MathOp], idx: u16, env: &LayoutEnv) -> Option<f64> {
+fn eval_scalar(ops: &[MathOp], idx: u16, env: &MathEnv<'_>) -> Option<f64> {
     let op = *ops.get(usize::from(idx))?;
     match op {
         MathOp::Px(v) | MathOp::Number(v) => Some(v),
@@ -146,10 +209,10 @@ fn eval_scalar(ops: &[MathOp], idx: u16, env: &LayoutEnv) -> Option<f64> {
             Some(f64::from(vp_basis(axis, env.viewport)) * f64::from(n) / 100.0)
         }
         MathOp::ViewportF64(axis, n) => Some(f64::from(vp_basis(axis, env.viewport)) * n / 100.0),
-        MathOp::Env(edge, plus) => {
-            Some(f64::from(*env.safe_area.get(usize::from(edge))?) + f64::from(plus))
-        }
-        MathOp::EnvInset(edge) => Some(f64::from(*env.safe_area.get(usize::from(edge))?)),
+        MathOp::Env(edge, plus) => Some(env.window_edge(edge)? + f64::from(plus)),
+        MathOp::LocalInset(edge) => env.edge_depth(edge),
+        MathOp::KeyboardBottom => env.depth(4),
+        MathOp::EnvInset(edge) => Some(env.window_edge(edge)?),
         MathOp::Region(region, edge) => Some(f64::from(env.regions.inset_or(
             region,
             edge,
@@ -210,7 +273,7 @@ fn linear_px(px: f64) -> CalcValue {
     })
 }
 
-fn eval_calc(ops: &[MathOp], idx: u16, env: &LayoutEnv) -> Option<CalcValue> {
+fn eval_calc(ops: &[MathOp], idx: u16, env: &MathEnv<'_>) -> Option<CalcValue> {
     let op = *ops.get(usize::from(idx))?;
     match op {
         MathOp::Px(v) => Some(linear_px(v)),
@@ -233,12 +296,10 @@ fn eval_calc(ops: &[MathOp], idx: u16, env: &LayoutEnv) -> Option<CalcValue> {
         MathOp::ViewportF64(axis, n) => Some(linear_px(
             f64::from(vp_basis(axis, env.viewport)) * n / 100.0,
         )),
-        MathOp::Env(edge, plus) => Some(linear_px(
-            f64::from(*env.safe_area.get(usize::from(edge))?) + f64::from(plus),
-        )),
-        MathOp::EnvInset(edge) => {
-            Some(linear_px(f64::from(*env.safe_area.get(usize::from(edge))?)))
-        }
+        MathOp::Env(edge, plus) => Some(linear_px(env.window_edge(edge)? + f64::from(plus))),
+        MathOp::LocalInset(edge) => Some(linear_px(env.edge_depth(edge)?)),
+        MathOp::KeyboardBottom => Some(linear_px(env.depth(4)?)),
+        MathOp::EnvInset(edge) => Some(linear_px(env.window_edge(edge)?)),
         MathOp::Region(region, edge) => Some(linear_px(f64::from(env.regions.inset_or(
             region,
             edge,
@@ -324,13 +385,14 @@ fn eval_calc(ops: &[MathOp], idx: u16, env: &LayoutEnv) -> Option<CalcValue> {
 
 /// Evaluate a slice of `MathOp`s rooted at `root` under `env` (`#![no_std]`, single
 /// evaluator shared by dynamic `exact-core-link` and static `MathTable`, `P11`).
-pub fn eval_ops(
+pub fn eval_ops<'a>(
     ops: &[MathOp],
     root: u16,
-    env: &LayoutEnv,
+    env: impl Into<MathEnv<'a>>,
     signed: bool,
     intern_calc: &mut dyn FnMut(CalcValue) -> CalcId,
 ) -> Option<LengthValue> {
+    let env = &env.into();
     let op = *ops.get(usize::from(root))?;
     match op {
         MathOp::Auto => Some(LengthValue::Auto),
@@ -370,10 +432,9 @@ pub fn eval_ops(
             };
             Some(LengthValue::Calc(intern_calc(val)))
         }
-        MathOp::Env(edge, plus) => clamp_px(
-            narrow_px(f64::from(*env.safe_area.get(usize::from(edge))?) + f64::from(plus)),
-            signed,
-        ),
+        MathOp::Env(edge, plus) => {
+            clamp_px(narrow_px(env.window_edge(edge)? + f64::from(plus)), signed)
+        }
         MathOp::Region(region, edge) => clamp_px(
             narrow_px(f64::from(env.regions.inset_or(
                 region,
@@ -417,10 +478,10 @@ pub fn eval_ops(
 /// Evaluate an entry `id` (`1..=table.roots.len()`) from an immutable static
 /// [`MathTable`] with exact parity to dynamic `exact-core-link::math::resolve`
 /// (`#![no_std]`, zero `exact-kernel` dependency).
-pub fn eval_table(
+pub fn eval_table<'a>(
     table: &MathTable,
     id: u32,
-    env: &LayoutEnv,
+    env: impl Into<MathEnv<'a>>,
     signed: bool,
     intern_calc: &mut dyn FnMut(CalcValue) -> CalcId,
 ) -> Option<LengthValue> {
@@ -464,7 +525,8 @@ impl CoreLayoutDriver {
         id: u32,
         signed: bool,
         initial: LengthValue,
-    ) -> Result<LengthValue, CoreFault> {
+        padding: Option<usize>,
+    ) -> Result<(LengthValue, i32), CoreFault> {
         let resolver = self.math.ok_or(CoreFault::MalformedStyle)?;
         let vp = [
             self.viewport_space.width as f32 / 64.,
@@ -490,8 +552,37 @@ impl CoreLayoutDriver {
                 ..LayoutEnv::default()
             },
         };
-        let resolved = resolver(id, &env, signed, &mut |val| self.job.intern_calc_value(val));
-        Ok(resolved.unwrap_or(initial))
+        let read = Cell::new(InsetReads::default());
+        let slot = self.math_slot;
+        let local = slot
+            .and_then(|s| self.observations.as_ref()?.readers.get(&s).copied())
+            .unwrap_or_default();
+        let input = MathEnv {
+            document: &env,
+            local,
+            read: Some(&read),
+        };
+        let resolved = resolver(id, input, signed, &mut |val| {
+            self.job.intern_calc_value(val)
+        });
+        let sources = read.get();
+        if sources.local_edges != 0 {
+            let slot = slot.ok_or(CoreFault::InvalidPlan)?;
+            self.observe_reader(slot);
+        }
+        let mut limit = 0;
+        if let Some(edge) = padding {
+            if sources.window & (1 << edge) != 0 {
+                limit = self.safe_area[edge];
+            }
+            if sources.local_edges & (1 << edge) != 0 {
+                limit = limit.max(local[edge]);
+            }
+            if edge == 2 && sources.local_edges & (1 << 4) != 0 {
+                limit = limit.max(local[4]);
+            }
+        }
+        Ok((resolved.unwrap_or(initial), limit))
     }
 
     pub(crate) fn update_safe_area(&mut self, values: [i32; 4]) -> Result<(), CoreFault> {
