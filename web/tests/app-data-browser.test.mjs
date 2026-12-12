@@ -162,8 +162,20 @@ test('app source families settle in key order and discard retired answers', asyn
     copyFileSync('apps/hello/app.json', join(app, 'app.json'));
     const fixture = readFileSync('apps/web-fixture/src3-items/app.contract', 'utf8');
     const source = fixture.slice(fixture.indexOf('component App:'));
-    writeFileSync(join(app, 'app.contract'), source.replace('text answer testId=',
-      'text answer width=(100 / (answer == "refuse" ? 0 : 1)) testId='));
+    writeFileSync(join(app, 'app.contract'), source
+      .replace('  view:', `  state block = false
+  action blockResult:
+    block = true
+    refresh answers
+  action recover:
+    block = false
+    retry answers
+  view:`)
+      .replace('text answer testId=',
+        'text answer width=(100 / (answer == "refuse" || (block && !pending(answers)) ? 0 : 1)) testId=')
+      .replace('    column:', `    column:
+      button "Block" press=blockResult testId="block"
+      button "Retry" press=recover testId="retry"`));
     writeFileSync(join(app, 'app.ts'), 'export async function read(id: string) { return id + "!" }');
     const build = Bun.spawnSync([webPublisher(process.env.EXACT_BIN), '--static-web', 'build', app, '--out', site]);
     expect(build.exitCode, build.stderr.toString() + build.stdout.toString()).toBe(0);
@@ -212,6 +224,18 @@ test('app source families settle in key order and discard retired answers', asyn
     await page.evaluate(() => { window.calls[7].resolve('retried'); window.calls[8].resolve('done'); });
     await answers('retried,done');
     expect(await page.getByTestId('failed').textContent()).toBe('false');
+
+    await page.getByTestId('block').click();
+    await page.waitForFunction(() => window.calls.length === 11);
+    await page.evaluate(async () => {
+      window.calls[9].resolve('kept');
+      window.calls[10].resolve('blocked');
+      await new Promise(requestAnimationFrame);
+    });
+    await answers('kept,done');
+    await page.getByTestId('retry').click();
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    expect(await page.evaluate(() => window.calls.slice(11).map(call => call.id))).toEqual(['a', 'b']);
   } finally {
     await page?.close();
     await browser?.close();

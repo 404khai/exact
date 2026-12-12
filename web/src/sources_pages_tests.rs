@@ -728,6 +728,9 @@ component App:
     let runtime = esm::wire(&plan, runtime, true).unwrap();
     let dispatch = &runtime[runtime.find("function resourceKey(").unwrap()
         ..runtime.find("function schedule(").unwrap()];
+    let deliver = &runtime
+        [runtime.find("function deliver(").unwrap()..runtime.find("function complete(").unwrap()];
+    let failed = &runtime[runtime.find("function failedTurn(").unwrap()..];
     let check = r#"
 const forced=new Set(),hidden=false,mutations=[],book=new Map(),calls=[];
 const requests=[];
@@ -736,7 +739,11 @@ $appLoad=async()=>({
   batch(cursor){calls.push('batch');return cursor?{label:'b',token:null}:{label:'a',token:'next'};},
   detail(label){calls.push(label);return label+'!';}
 });
-function turn(apply){apply();gates();appEsmRelease();return 'Accepted';}
+let refuse=false,verdict;
+function turn(apply){
+  if(refuse){turn.error=Error('refused view');return 'CommitRefused';}
+  apply();gates();appEsmRelease();return 'Accepted';
+}
 turn(()=>{});
 await new Promise(setImmediate);
 turn(()=>pageDemand(0,'more'));
@@ -745,9 +752,20 @@ if(calls.join()!=='batch,a,batch,b'||resources[1].value.join()!=='a!,b!')
   throw Error('module family '+calls.join()+' value '+resources[1].value);
 const members=resources[2].members.map(i=>resources[i].active?.request.args[0]);
 if(requests.join()!=='a,b'||members.join()!=='a,b')throw Error('HTTP family '+requests+' '+members);
+const session=1,prices=resources[2];
+function decodeReply(){return {value:'ok'};}
+refuse=true;
+for(const i of prices.members){
+  const cap={session},entry=resources[i].active;
+  entry.status='Pending';
+  book.set(cap,entry);
+  if(deliver(cap,{})!=='CommitRefused')throw Error('expected refused HTTP reply');
+  if(!prices.failed||prices.failure?.[1]!=='refused view')throw Error('missing family failure');
+}
+if(prices.pending)throw Error('spent family still pending');
 "#;
     check_page_script(&format!(
-        "{}{}{}{}{dispatch}const resources=[{},{},{}];{check}",
+        "{}{}{}{}{dispatch}{deliver}{failed}const resources=[{},{},{}];{check}",
         crate::derive::equality(),
         page_helpers(true),
         super::super::helpers(&plan),

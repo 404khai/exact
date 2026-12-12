@@ -233,8 +233,7 @@ pub(crate) fn helpers(plan: &Plan) -> String {
     format!("{decode}{requests}")
 }
 
-const APPLY_FAILURE: &str =
-    "function failedTurn(apply){apply({failure:['error',turn.error.message,'']})();";
+const APPLY_FAILURE: &str = "apply({failure:['error',turn.error.message,'']})();";
 const MARK_FAILURE: &str = "function failedTurn(entry,error){const row=entry.mutation===undefined?resources[entry.resource]:mutations[entry.mutation];if(entry.mutation===undefined){row.active=null;row.failed=true}else row.active=row.active.filter(e=>e!==entry);row.pending=!!row.active?.length;row.failure=['error',error.message,''];";
 
 /// Hooks must still name the runtime they extend; a missing hook refuses the build.
@@ -294,7 +293,9 @@ fn spent(
         ("}schedule();return verdict;", "}return verdict;"),
         (
             "turn(apply({failure:['error',turn.error.message,'']}))",
-            if reuse {
+            if keyed(plan) {
+                "failedTurn(apply,entry)"
+            } else if reuse {
                 "failedTurn(apply)"
             } else {
                 "failedTurn(entry,turn.error)"
@@ -304,7 +305,16 @@ fn spent(
         runtime = replace_once(&runtime, from, to)?;
     }
     // The failed mark is the starting state for the recovery turn.
-    runtime.push_str(if reuse { APPLY_FAILURE } else { MARK_FAILURE });
+    if keyed(plan) {
+        runtime.push_str("function failedTurn(apply,entry){");
+        runtime.push_str(APPLY_FAILURE);
+        runtime.push_str("spentMember(resources[entry.resource]);");
+    } else if reuse {
+        runtime.push_str("function failedTurn(apply){");
+        runtime.push_str(APPLY_FAILURE);
+    } else {
+        runtime.push_str(MARK_FAILURE);
+    }
     let viewport = !recovery && !plan.fetches.is_empty() && crate::viewport_list::enabled(plan);
     if viewport {
         runtime.push_str("viewportBegin();try{");

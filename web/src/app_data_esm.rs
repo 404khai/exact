@@ -925,6 +925,11 @@ pub(crate) fn runtime(plan: &Plan) -> String {
             "if(hidden||resources[i]?.seq!==seq)return;",
         )
     };
+    let member = if crate::resource::sources::keyed(plan) {
+        "spentMember(row);"
+    } else {
+        ""
+    };
     // Rollback replaces the pending row. Mark its spent answer before the recovery snapshot.
     format!(
         "function $appMessage(e){{try{{return String(e?.message??e)}}catch{{return 'module failure'}}}}\
@@ -973,7 +978,7 @@ pub(crate) fn runtime(plan: &Plan) -> String {
                const row=resources[i];\
                if(verdict==='CommitRefused'&&!hidden&&row?.seq===seq){{\
                  row.pending=false;row.failed=true;row.failure=['error',$appMessage(turn.error),''];\
-                 turn(()=>{{}});\
+                 {member}turn(()=>{{}});\
                }}\
              }};\
              (prom||$appLoad().then(m=>{{{before_call}const fn=m[fnName];if(typeof fn!=='function')throw Error('missing export '+fnName);return fn(...args);}})).then(v=>settle(true,v),e=>settle(false,e));\

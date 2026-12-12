@@ -216,6 +216,7 @@ grow = [
   [54, "Drive mounted web frame tasks from a shared display callback and cancel retired registrations."],
   [10, "Charge each decoded page string against the retained UTF-8 byte limit before reading the next field (LLP 1262)."],
   [328, "Publish app-local game bundles with their relative imports and bind each canvas to its game mount."],
+  [22, "Record the failed member in its family before a refused HTTP or module reply is retried (LLP 1190 C6, LLP 1262)."],
 ]
 
 [[piece]]

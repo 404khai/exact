@@ -147,7 +147,7 @@ Each gate, request argument, continuation and settled root derive has its own ev
 
 If a Web turn refuses an HTTP reply, the request has already spent its capability (LLP 1190 C6). Page chains and covered regions share this recovery path because either can hold a view until a reply settles. The runtime records the failure before taking the recovery snapshot, so a second refusal cannot restore a pending request. Recovery runs route guards and resource gates. A failed mutation's refreshes remain due until a turn commits. The next queued write gets a turn even if the recovery view refuses the failure.
 
-The same rule applies to a module promise that has settled. After rollback, the Web runtime checks that the restored row still owns that request before recording a failure. A late reply for a retired key cannot fail a replacement request.
+The same rule applies to a module promise that has settled. After rollback, the Web runtime checks that the restored row still owns that request before recording a failure. A late reply for a retired key cannot fail a replacement request. For a keyed request, the family reflects the member's failure before the recovery snapshot. If the view refuses again, an immediate retry can still observe the failure.
 
 For `apps/hello`, `cargo test -p contract --test pages plain_plans_keep_their_wire_image` checks the 257-byte plan. It verifies the kernel schema field against the active kernel and pins the digest of the remaining bytes, including the Format-7 schema. The static Web build matches both base documents byte for byte. The Apple device core executable measures 1,550,432 bytes on both revisions. The size change on each host is 0 B.
 
