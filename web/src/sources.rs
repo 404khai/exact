@@ -913,7 +913,7 @@ mod request_tests {
 /// Outside a route's existing input mechanism, changing request arguments
 /// still needs an input identity; immutable state is a constant argument here.
 pub(crate) fn arguments(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<String> {
-    if !crate::routes::enabled(plan) && !keyed(plan) {
+    if plan.resource_pages.is_empty() && !crate::routes::enabled(plan) && !keyed(plan) {
         let written = crate::active::writable(plan);
         for arg in row.args.iter() {
             if crate::active::access(plan, plan.arg(arg).expr, exact_plan::Opcode::LoadSlot)

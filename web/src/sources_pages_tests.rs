@@ -281,6 +281,7 @@ fn page_dependencies_drop_module_calls_before_release_and_after_import() {
     use crate::app_data::esm;
     let compiled = contract::compile(
         r#"type Page = { token: string? }
+type Window = { width: number }
 component App:
   resource feed = load(cursor)
     pages cursor: string
@@ -288,8 +289,9 @@ component App:
     limit 3
     as shape Page
   resource meta = read() when !pending(feed) as shape number else empty()
+  resource viewport = exactViewport() as shape Window
   view:
-    text pending(meta).toString()
+    text `${pending(meta)} ${viewport.width}`
 "#,
     )
     .unwrap();
@@ -297,8 +299,24 @@ component App:
     plan.facts.app_module.asset_path = "app.mjs".into();
     plan.facts.app_module.exports.insert("read".into());
     let row = esm::resource_row(&plan, &plan.resources[1]).unwrap();
+    let runtime = super::super::wire(
+        &plan,
+        crate::mutation::full_transaction(),
+        &Default::default(),
+        false,
+        false,
+    )
+    .unwrap();
+    let runtime = esm::wire(&plan, runtime, true).unwrap();
+    let gates = &runtime
+        [runtime.find("function gates(){").unwrap()..runtime.find("function commitView(").unwrap()];
     let check = r#"
-const forced=new Set(),hidden=false,feed={pending:false},resources=[feed,meta];
+const forced=new Set(),hidden=false;
+const feed=pages({pageLimit:3,gate:()=>true,query:()=>[],request:()=>[],next:v=>v[0]});
+const screen={platform:{},gate:()=>true};
+function platformReplay(){}
+function platformGate(row){row.enabled=true;}
+const resources=[feed,meta,screen];
 let imports=0,calls=0;
 const mod={read:()=>++calls};
 $appLoad=async()=>{imports++;return mod};
@@ -306,12 +324,11 @@ function close(){
   feed.pending=true;
   appEsmSync(false);
 }
-appEsmSync();
-close();
+gates();
 appEsmRelease();
-if(imports)throw Error('import after gate closed');
-feed.pending=false;
-appEsmSync();
+if(imports||!feed.pending||!screen.enabled)throw Error('import after gate closed');
+pageAnswer(feed,feed.active,{value:[null]});
+gates();
 appEsmRelease();
 close();
 await Promise.resolve();
@@ -329,7 +346,9 @@ await Promise.resolve();
 if(calls!==1)throw Error('lost call');
 "#;
     let script = format!(
-        "{}const meta={row};function turn(){{}}{check}",
+        "{}{}{}{gates}const meta={row};function turn(){{}}{check}",
+        crate::derive::equality(),
+        page_helpers(false),
         esm::runtime(&plan)
     );
     let output = std::process::Command::new("bun")

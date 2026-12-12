@@ -836,11 +836,12 @@ pub(crate) fn wire(plan: &Plan, mut runtime: String, delivery: bool) -> Result<S
                     "if(r.appEsm)continue;r.enabled=enabled;r.pending=enabled;",
                 )?;
             }
-            if runtime.contains("resources.forEach((r,index)=>{if(!r.enabled)") {
+            // Viewport and world rows may already guard the dispatch loop.
+            if runtime.contains("resources.forEach((r,index)=>{") {
                 runtime = replace(
                     &runtime,
-                    "resources.forEach((r,index)=>{if(!r.enabled)",
-                    "resources.forEach((r,index)=>{if(r.appEsm)return;if(!r.enabled)",
+                    "resources.forEach((r,index)=>{",
+                    "resources.forEach((r,index)=>{if(r.appEsm)return;",
                 )?;
             }
             if crate::routes::repeat_page_gates(plan) {

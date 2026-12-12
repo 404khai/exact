@@ -253,26 +253,36 @@ source catalog(after: string?) -> Page:
   method "POST"
   body json
 component App:
+  state shown = true
   resource feed = catalog(cursor)
     pages cursor: string
     next page => page.token
     limit 3
+    when shown
   resource count = lookup(feed.length) when current(feed) else empty()
+  action toggle:
+    shown = !shown
   action advance:
     more feed
   view:
     column:
       text `${feed.length} ${pending(count)} ${count.value}` testId="state"
       button "More" press=advance testId="more"
+      button "Toggle" press=toggle testId="toggle"
 "#;
     let steps = json!([
         {"deliver":0,"body":{"token":"a"}},
         {"press":"more"},
         {"deliver":2,"body":{"token":null}},
         {"deliver":1,"body":{"value":1}},
-        {"deliver":3,"body":{"value":2}}
+        {"deliver":3,"body":{"value":2}},
+        {"press":"toggle"},
+        {"press":"toggle"},
+        {"deliver":4,"body":{"token":null}},
+        {"press":"toggle"},
+        {"deliver":5,"body":{"value":1}}
     ]);
-    let frames = compare_page_dependencies(source, steps, &[[3, 1]], &[0, 1, 2, 3]);
+    let frames = compare_page_dependencies(source, steps, &[[3, 1], [9, 5]], &[0, 1, 2, 3, 7, 8]);
     assert_eq!(frames[4]["state"], "2 true 0");
     assert_eq!(frames[5]["state"], "2 false 2");
 }
