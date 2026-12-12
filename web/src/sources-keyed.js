@@ -1,13 +1,14 @@
-function resourceKey(v){if(!['string','number','boolean'].includes(typeof v)||typeof v==='number'&&!Number.isFinite(v))throw Error('resource each key needs a string, finite number or bool');return JSON.stringify(v);}
+function resourceKey(v){
+  if(typeof v==='string'||typeof v==='boolean'||Number.isFinite(v))return JSON.stringify(v);
+  throw Error('expected a string, finite number or boolean key');
+}
 function familyRows(f){
+  if(!f)return;
   const rows=f.members.map(i=>resources[i]);
   f.pending=rows.some(r=>r.pending);
   f.failed=rows.some(r=>r.failed);
   f.failure=rows.find(r=>r.failed)?.failure||null;
   return rows;
-}
-function spentMember(row){
-  if(row?.family!==undefined)familyRows(resources[row.family]);
 }
 function gates(){
   let changed;

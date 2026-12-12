@@ -926,7 +926,7 @@ pub(crate) fn runtime(plan: &Plan) -> String {
         )
     };
     let member = if crate::resource::sources::keyed(plan) {
-        "spentMember(row);"
+        "familyRows(resources[row.family]);"
     } else {
         ""
     };

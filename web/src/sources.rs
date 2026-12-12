@@ -294,7 +294,7 @@ fn spent(
         (
             "turn(apply({failure:['error',turn.error.message,'']}))",
             if keyed(plan) {
-                "failedTurn(apply,entry)"
+                "failedTurn(apply,resources[entry.resource])"
             } else if reuse {
                 "failedTurn(apply)"
             } else {
@@ -306,9 +306,9 @@ fn spent(
     }
     // The failed mark is the starting state for the recovery turn.
     if keyed(plan) {
-        runtime.push_str("function failedTurn(apply,entry){");
+        runtime.push_str("function failedTurn(apply,row){");
         runtime.push_str(APPLY_FAILURE);
-        runtime.push_str("spentMember(resources[entry.resource]);");
+        runtime.push_str("familyRows(resources[row?.family]);");
     } else if reuse {
         runtime.push_str("function failedTurn(apply){");
         runtime.push_str(APPLY_FAILURE);
@@ -425,6 +425,12 @@ pub(crate) fn wire(
         if plan.mutations.is_empty() {
             // A resource owns at most one pending request. Check its slot directly.
             replace_section(&mut runtime, "function send(", head, "")?;
+            replace_section(
+                &mut runtime,
+                "else{const mutation=mutations[entry.mutation];",
+                "};const result=turn(apply(",
+                "",
+            )?;
             runtime = replace_once(
                 &runtime,
                 "const wanted=[...resources.map(r=>r.active).filter(Boolean),...mutations.flatMap(m=>m.active).sort((a,b)=>a.number-b.number)];",
@@ -583,8 +589,15 @@ mod tests {
         let plan = crate::plan::Plan::new(&plan);
         let runtime = crate::mutation::full_transaction();
         let wire = |runtime| super::wire(&plan, runtime, &Default::default(), false, false);
-        assert!(wire(runtime.clone()).is_ok());
-        for anchor in ["function gates(){", super::GATES_END] {
+        assert!(!wire(runtime.clone())
+            .unwrap()
+            .contains("mutation.due=sample()"));
+        for anchor in [
+            "function gates(){",
+            super::GATES_END,
+            "else{const mutation=mutations[entry.mutation];",
+            "};const result=turn(apply(",
+        ] {
             for replacement in [String::new(), anchor.repeat(2)] {
                 assert!(wire(runtime.replace(anchor, &replacement)).is_err());
             }
