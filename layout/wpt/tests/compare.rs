@@ -469,6 +469,36 @@ fn viewport_has_overflow(
     })
 }
 
+pub fn width_difference(
+    doc: &Document<'_>,
+    nodes: &[NodeKey],
+    hidden: &[bool],
+    laid: &LaidOut,
+    id: &str,
+) -> Result<f64, String> {
+    let mut matches = doc
+        .elements
+        .iter()
+        .enumerate()
+        .filter(|(_, element)| element.attrs.get("id").is_some_and(|value| value == id));
+    let (index, element) = matches.next().ok_or("script")?;
+    let style = laid.job.tree().style(nodes[index]);
+    if matches.next().is_some()
+        || matches!(element.name.as_str(), "html" | "body")
+        || hidden[index]
+        || style.display != Display::Block
+        || style.overflow != [Overflow::Scroll; 2]
+    {
+        return Err("script".into());
+    }
+    let frames = frames(laid);
+    let read = |metric| observe(doc, nodes, hidden, laid, &frames, index, metric);
+    match (read(Metric::OffsetSize(0)), read(Metric::Client(0))) {
+        (Actual::Number(offset), Actual::Number(client)) => Ok(offset - client),
+        _ => Err("script".into()),
+    }
+}
+
 fn observe(
     doc: &Document<'_>,
     nodes: &[NodeKey],

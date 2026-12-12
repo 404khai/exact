@@ -36,10 +36,10 @@ read from the workspace root) and have Bun on `PATH` to replay the harness. The
 replay serves the browser only the verified bytes, on loopback, and answers 404
 for any other path. It loads each admitted document at 800 by 600 CSS px and
 checks the window, root client and scroll dimensions at every checker call.
-It then loads the converter's
-reading of the same document: the same elements, attributes, text and scripts,
-with each element's computed style as the converter handed it to the engine in
-its `style` attribute and no author sheet. For every node each checker call
+It then loads the converter's reading of the document. This keeps the same
+elements, attributes, text and scripts. Each `style` attribute holds the
+computed style the converter handed to the engine, with no author sheet
+remaining. For every node each checker call
 visits, the browser must compute the same boxes, client and scroll sizes,
 display, padding and margins in both documents, and must use every declaration
 of the reading. The width and height expectations must also agree, since a
@@ -129,6 +129,13 @@ refuse lost matches by name, and the ordinary replay names new matches.
   arrow. Exactly the last call completes the harness. Linked scripts, imports and handlers
   discovered outside these forms can enter the census and receive a refusal.
   [HTML §13.2.7](https://html.spec.whatwg.org/multipage/parsing.html#the-end)
+
+  A viewport check may assign the selected element's expected width or
+  height from `window.innerWidth` or `window.innerHeight` immediately before
+  one final checker call. It may subtract one or two copies of a single
+  `offsetWidth - clientWidth` measurement on a visible scrolling block.
+  Both reads use the engine's physical width even in vertical writing modes.
+  The original script runs in both browser documents.
 - **Fonts.** Only the pinned regular Ahem face supplies glyphs or line metrics.
   Text and line-box struts require the Ahem sheet and a checker called after
   `document.fonts.ready`. Once ready, `ch` uses the pinned face’s zero advance

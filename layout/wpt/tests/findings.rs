@@ -38,6 +38,77 @@ fn overlay_scrollbars_leave_the_padding_box_available() {
 }
 
 #[test]
+fn viewport_expectations_use_the_measured_client_box() {
+    let page = r#"<style>html{overflow:auto;scrollbar-gutter:stable both-edges}body{margin:0}</style>
+        <div id="t" style="width:calc(100vw - 6px);height:10px"></div>
+        <div id="probe" style="overflow:scroll;width:200px;border-left:3px solid"></div>"#;
+    let script = r#"<script>
+        const gap = probe.offsetWidth - probe.clientWidth;
+        let box = document.getElementById('t');
+        box.setAttribute("data-expected-width", window.innerWidth - 2*gap);
+        checkLayout('#t');
+    </script>"#;
+    let run = fixture(page, script, crate::seeds::HARNESS);
+    assert!(matches!(run.outcome, Outcome::Matched), "{:?}", run.outcome);
+    assert_eq!((run.reading.calls, run.reading.expectations), (1, 1));
+    let html = run.html.unwrap();
+    assert!(html.contains("scrollbar-gutter:stable both-edges;"));
+    assert!(html.contains("overflow:scroll;"));
+    assert!(html.contains("window.innerWidth - 2*gap"));
+    admit(
+        r#"<style>html{scrollbar-gutter:stable;scrollbar-width:none}body{margin:0}</style>
+            <div id="t" style="width:100vw"></div>"#,
+        r#"<script>let box = document.getElementById("t");
+            box.setAttribute('data-expected-width', window.innerWidth); checkLayout('#t');</script>"#,
+    );
+    let single = fixture(page, &script.replace("2*gap", "gap"), crate::seeds::HARNESS);
+    assert!(matches!(single.outcome, Outcome::Differs(d)
+        if d.expected == "797" && d.got == "794"));
+    let vertical = page
+        .replace("overflow:auto", "writing-mode:vertical-rl;overflow:auto")
+        .replace(
+            "width:calc(100vw - 6px);height:10px",
+            "height:594px;width:10px",
+        );
+    admit(
+        &vertical,
+        &script
+            .replace("innerWidth", "innerHeight")
+            .replace("expected-width", "expected-height"),
+    );
+    for invalid in [
+        script.replace("probe.clientWidth", "t.clientWidth"),
+        script.replace("probe.clientWidth", "probe.clientHeight"),
+        script.replace("2*gap", "unknown"),
+        script.replace("2*gap", "2 * gap + 1"),
+        script.replace("let box", "probe.style.width = '10px'; let box"),
+        script.replace("let box", "let gap"),
+        script.replace("checkLayout", "box.style.width = '10px'; checkLayout"),
+        script.replace("checkLayout", "gap = 0; checkLayout"),
+        script.replace("2*gap", "2*gap;"),
+    ] {
+        refuse(page, &invalid, "script");
+    }
+    refuse(page, &script.replace("#t", "#probe"), "unchecked target");
+    refuse(
+        &page.replace("overflow:scroll", "overflow:hidden"),
+        script,
+        "script",
+    );
+    refuse(&format!("{page}<div id='probe'></div>"), script, "script");
+    refuse(
+        &page.replace("height:10px", "height:601px"),
+        script,
+        "scrollbar geometry",
+    );
+    refuse(
+        &page.replace("solid\"></div>", "solid\">text</div>"),
+        script,
+        "font",
+    );
+}
+
+#[test]
 fn grid_auto_margins_follow_direct_and_inherited_font_size() {
     let page = format!(
         r#"{AHEM}<div id="grid" style="display:grid;position:relative;width:120px;height:80px;font:10px/1 Ahem">

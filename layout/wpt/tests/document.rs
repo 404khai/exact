@@ -272,6 +272,19 @@ fn parse_script(source: &str) -> Result<(When, Vec<Call>, bool), String> {
     Ok((when, calls, false))
 }
 
+pub fn final_check(source: &str) -> Result<Selectors, String> {
+    let (When::Here, mut calls, false) = parse_script(source)? else {
+        return Err("script".into());
+    };
+    match calls.pop() {
+        Some(Call {
+            selectors,
+            done: true,
+        }) if calls.is_empty() => Ok(selectors),
+        _ => Err("script".into()),
+    }
+}
+
 /// The checker's visits are bounded before they are stored: a selector that
 /// matches many elements, called many times, multiplies into the visit list.
 pub const MAX_VISITS: usize = 1 << 16;
