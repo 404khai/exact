@@ -70,7 +70,7 @@ pub(crate) fn row(plan: &Plan, page: &exact_plan::ResourcePagesRow) -> Checked<S
             .collect::<Checked<Vec<_>>>()?
             .join(",");
         (
-            format!("requestFor({source},[{args}])"),
+            format!("pageRequest({source},[{args}])"),
             plan.str(fetch.origin),
             super::selected(plan, fetch.pointer, "v"),
         )
@@ -94,11 +94,12 @@ pub(super) fn wire(mut runtime: String, keyed: bool, app: bool) -> Checked<Strin
     } else {
         runtime = replace_once(
             &runtime,
-            "for(const r of resources){const enabled=r.gate();",
+            "for(const r of resources){const enabled=r.gate();if(enabled!==r.enabled){",
             concat!(
                 "for(const [index,r]of resources.entries()){",
                 "if(r.pageLimit){if(pageGate(r,index))changed=true;continue;}",
-                "const enabled=r.gate();"
+                "const enabled=r.gate();",
+                "if(enabled!==r.enabled||enabled&&!r.platform&&!r.pending&&forced.has(index)){"
             ),
         )?;
         runtime = replace_once(

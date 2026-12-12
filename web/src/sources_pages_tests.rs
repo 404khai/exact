@@ -6,7 +6,7 @@ fn seeded_page_hooks_need_one_live_transaction_site() {
     let wired = wire(template.clone(), false, true).unwrap();
     assert!(wired.contains("function releasePageApp("));
     for anchor in [
-        "for(const r of resources){const enabled=r.gate();",
+        "for(const r of resources){const enabled=r.gate();if(enabled!==r.enabled){",
         "else if(r.enabled!==before[index]||forced.has(index))",
         "resources:resources.map(r=>(",
         "...saved.resources);",

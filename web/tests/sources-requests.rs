@@ -199,6 +199,106 @@ fn document_cost(result: &exact_op::Envelope, name: &str) {
 mod pages;
 
 #[test]
+fn paginated_requests_close_with_their_dependency_and_report_invalid_headers() {
+    let source = r#"
+type Page = { token: string? }
+source lookup() -> number:
+  url "https://requests.example/meta"
+source catalog(after: string) -> Page:
+  url "https://requests.example/catalog"
+  header "X-After" "{after}"
+  method "POST"
+  body json
+component App:
+  resource meta = lookup()
+  resource feed = catalog(cursor ?? "")
+    pages cursor: string
+    next page => page.token
+    limit 3
+    when !pending(meta)
+  action update:
+    refresh meta
+  action advance:
+    more feed
+  view:
+    column:
+      text `${pending(meta)} ${feed.length} ${pendingMore(feed)} ${failedMore(feed)}` testId="state"
+      button "Update" press=update testId="update"
+      button "More" press=advance testId="more"
+"#;
+    let steps = json!([
+        {"deliver":0,"body":1},
+        {"deliver":1,"body":{"token":"a"}},
+        {"press":"more"},
+        {"press":"update"},
+        {"deliver":3,"body":2},
+        {"deliver":2,"body":{"token":null}},
+        {"deliver":4,"body":{"token":"two\nlines"}},
+        {"press":"more"}
+    ]);
+    let mut core = pages::boot(source);
+    let mut work = Vec::<Work<_>>::new();
+    let mut frames = Vec::new();
+    let mut releases = Vec::new();
+    let mut aborts = Vec::new();
+    for (turn, step) in std::iter::once(&Value::Null)
+        .chain(steps.as_array().unwrap())
+        .enumerate()
+    {
+        if let Some(id) = step["press"].as_str() {
+            pages::press(&mut core, id);
+        } else if let Some(id) = step["deliver"].as_u64() {
+            let reply = Reply::Response {
+                status: 200,
+                headers: vec![],
+                body: serde_json::to_vec(&step["body"]).unwrap(),
+            };
+            let expected = if id == 2 {
+                Verdict::Cancelled
+            } else {
+                Verdict::Accepted
+            };
+            assert_eq!(core.deliver(&work[id as usize].capability, reply), expected);
+        }
+        for request in core.take_work() {
+            releases.push(turn);
+            work.push(request);
+        }
+        for ticket in core.take_cancelled() {
+            let index = work
+                .iter()
+                .position(|w| w.capability.ticket() == ticket)
+                .unwrap();
+            aborts.push([turn, index]);
+        }
+        pages::present(&mut core);
+        let Answered::Node(Some(node)) = core
+            .sync(Question::Find {
+                test_id: "state".into(),
+            })
+            .unwrap()
+        else {
+            panic!("missing state")
+        };
+        let Answered::Texts(text) = core.sync(Question::Text { node }).unwrap() else {
+            panic!("missing text")
+        };
+        frames.push(json!({"state":text.join("")}));
+    }
+    assert_eq!(aborts, [[4, 2]]);
+    assert_eq!(releases, [0, 1, 3, 4, 5]);
+    assert_eq!(frames[4]["state"], "true 0 false false");
+    assert_eq!(frames.last().unwrap()["state"], "false 1 false true");
+    let (result, out, _dir) = publication(source);
+    assert_eq!(result.exit_code, 0, "{:?}", result.findings);
+    let html = std::fs::read_to_string(out.join("index.html")).unwrap();
+    let observed = page_input(&json!({"html":html,"steps":steps,"ids":["state"]}));
+    assert_eq!(observed["aborts"], json!(aborts));
+    assert_eq!(observed["releases"], json!(releases));
+    assert_eq!(observed["frames"], json!(frames));
+}
+
+#[test]
 fn paginated_requests_match_core_engine() {
     let expected = pages::journey();
     let (result, out, _dir) = publication(pages::APP);

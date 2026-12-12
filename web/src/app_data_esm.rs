@@ -823,7 +823,19 @@ pub(crate) fn wire(plan: &Plan, mut runtime: String, delivery: bool) -> Result<S
                     "resources.forEach((r,index)=>{if(r.appEsm)return;if(!r.enabled)",
                 )?;
             }
-            if runtime.contains("forced.clear();}") {
+            if crate::routes::repeat_page_gates(plan) {
+                // A module can settle synchronously. Feed the result back
+                // into the same sweep, consuming each refresh only once.
+                runtime = replace(
+                    &runtime,
+                    "do{changed=false;for(const [index,r]of resources.entries()){",
+                    concat!(
+                        "do{changed=appEsmSync(passes===0);",
+                        "for(const [index,r]of resources.entries()){",
+                        "if(r.appEsm){forced.delete(index);continue;}"
+                    ),
+                )?;
+            } else if runtime.contains("forced.clear();}") {
                 runtime = runtime.replacen("forced.clear();}", "appEsmSync();forced.clear();}", 1);
             }
         }

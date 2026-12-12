@@ -224,6 +224,23 @@ first.gate=()=>{if(++cycles>10)throw Error('unbounded gates');return !first.pend
 try{routeGates();}catch(e){error=e.message;}
 if(error!=='resource gate cycle')throw Error('unbounded gates');
 "#;
+        let plain = source[source.find("type Page").unwrap()..]
+            .replace("top(nav).url", "feed.length.toString()");
+        let compiled = contract::compile(&plain).unwrap();
+        let mut plan = crate::plan::Plan::new(&compiled);
+        plan.facts.app_module.asset_path = "app.mjs".into();
+        let runtime = crate::resource::sources::wire(
+            &plan,
+            crate::mutation::full_transaction(),
+            &Default::default(),
+            false,
+            false,
+        )
+        .unwrap();
+        let runtime = crate::app_data::esm::wire(&plan, runtime, true).unwrap();
+        let begin = runtime.find("function gates(){").unwrap();
+        let end = runtime[begin..].find("function commitView(").unwrap();
+        let plain_gates = format!("{app}{}", &runtime[begin..begin + end]);
         let app_gates = app + &crate::app_data::esm::wire_route_gates(dependent.clone(), true);
         let app_check = r#"
 const forced=new Set();
@@ -236,11 +253,13 @@ $appMod={read:()=>1};
 forced.add(1);routeGates();
 if(feed.active||$appPending.length||moduleRow.seq!==2)throw Error('module request replayed');
 "#;
+        let plain_check = app_check.replace("routeGates()", "gates()");
         let mut script = String::new();
         for (code, body, expected) in [
             (&dependent, check, ""),
             (&independent, check, "stale dependent"),
             (&app_gates, app_check, ""),
+            (&plain_gates, &plain_check, ""),
         ] {
             script.push_str(&format!(
                 "{{let cause='';try{{(()=>{{{}{helpers}{code}{body}}})();}}catch(e){{cause=e.message;}}if(cause!=={expected:?})throw Error(cause);}}",

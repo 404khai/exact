@@ -46,6 +46,12 @@ function pageDemand(index,demand){
   if(demand==='more')row.demandMore=true;
   else row.demandRetry=true;
 }
+// Argument evaluation belongs to the turn. A refused transport request
+// has no capability to settle later, so record its failure here.
+function pageRequest(source,args){
+  try{return requestFor(source,args);}
+  catch(error){return {refusal:error.message};}
+}
 function pageGate(row,index,enabled=row.gate()){
   if(typeof enabled!=='boolean')throw Error('invalid pagination gate');
   const key=enabled?row.query():null;
@@ -72,8 +78,10 @@ function pageGate(row,index,enabled=row.gate()){
   row.failure=row.failureMore=null;
   row.pending=head;
   row.pendingMore=!head;
-  row.active={resource:index,request:row.request(cursor),forced:retry||refresh||reopen,
+  const request=row.request(cursor);
+  row.active={resource:index,request,forced:retry||refresh||reopen,
     generation:head?row.generation:row.committed,page:head?0:row.count,cursor};
+  if(request?.refusal)pageAnswer(row,row.active,{failure:['error',row.source+': '+request.refusal,'']});
   return true;
 }
 function pageCursor(value){
