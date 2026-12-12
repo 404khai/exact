@@ -682,6 +682,17 @@ comparing pixels. All 4,758 label samples per machine matched across
 light and dark appearances. The combined pixel area fell by about 58%
 on each machine. This counts repeated uses of the same image.
 
+When the final visible line overflows and the author requests an ellipsis,
+AppKit draws the remaining text with tail truncation. Let AppKit tighten
+spacing unless the author supplies nonzero letter spacing. Preserve the
+computed baseline, the full accessibility label and the cached image.
+Fieldbook requests ellipses for note titles, previews and tags.
+
+The Ibex3 mail fixture compares six cached bitmaps with native string
+drawing, including a fitting word, an overflowing subject, fractional
+width, centered text, emoji and a two-line clamp. All six matched byte
+for byte offscreen on the M5 Ultra and M5 MacBook Air on 2026-12-12.
+
 ### Offscreen CPU comparison on the M5 MacBook Air, 2026-12-12
 
 Eight paired runs alternated build order. The display link drove each
