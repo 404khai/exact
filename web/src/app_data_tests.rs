@@ -275,6 +275,7 @@ component App:
     pages cursor: string
     next page => page.token
     limit 3
+    when !pending(title) && !failed(title)
   action advance:
     more feed
   view:
@@ -291,8 +292,13 @@ component App:
     assert_eq!(folded.str(folded.resources[0].name), "feed");
     let page = folded.pagination(exact_plan::ResourcesId(0)).unwrap();
     assert_eq!(page.max_pages, 3);
+    // Both title status reads fold to the same constant.
+    let mut key = instructions(folded.code(page.query_key_expr));
+    assert_eq!(key.next().unwrap().unwrap().op, Opcode::LoadDerive);
+    assert_eq!(key.next().unwrap().unwrap().op, Opcode::List);
 
     let varying = source
+        .replace("    when !pending(title) && !failed(title)\n", "")
         .replace("localTitle()", "localTitle(hasMore(feed))")
         .replace("catalog(cursor)", "catalog(some(\"fixed\"))")
         .replace("page => page.token", "page => some(\"next\")");

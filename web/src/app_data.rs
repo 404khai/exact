@@ -336,8 +336,19 @@ fn fold(
     for row in &mut folded.mutation_refreshes {
         row.resource = position(row.resource)?;
     }
-    for page in &mut folded.resource_pages {
-        page.resource = position(page.resource)?;
+    for i in 0..folded.resource_pages.len() {
+        let page = &folded.resource_pages[i];
+        let resource = position(page.resource)?;
+        // Distinct status reads can become one derive when their answers are fixed.
+        let key = exact_plan::bytecode::page_query_key(&folded, resource, page.next_expr)?.finish();
+        if folded.code(page.query_key_expr) != key {
+            folded.resource_pages[i].query_key_expr = exact_plan::Code {
+                offset: folded.code.len() as u32,
+                len: key.len() as u32,
+            };
+            folded.code.to_mut().extend(key);
+        }
+        folded.resource_pages[i].resource = resource;
     }
     folded.validate().map_err(|error| error.to_string())?;
     Ok(folded)
