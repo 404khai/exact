@@ -193,7 +193,6 @@ component App:
     openCollection = openCollection
     coll = coll
     collReady = collReady
-    collEmptyAtLimit = capped(collectionPages) && collectionItems.length == 0
     collBusy = collBusy
     collSameRowCount = collSameRowCount
     collTailFailed = collTailFailed
@@ -491,7 +490,6 @@ component CollectionRoute(handle: string, visitId: string):
     cart: Cart
     coll: CollectionPage
     collReady: bool
-    collEmptyAtLimit: bool
     collBusy: bool
     collSameRowCount: bool
     collTailFailed: bool
@@ -554,7 +552,7 @@ component CollectionRoute(handle: string, visitId: string):
                   s.label, font-size=13, font-weight=(selected ? 600 : 500), white-space="nowrap",
                   color=(selected ? "#FFFFFF" : "#1C1B19")
                 )
-        if collEmptyAtLimit:
+        if collReady && !coll.hasNext && coll.rows.length == 0:
           EmptyProducts()
         elif collReady:
           list(

@@ -310,6 +310,21 @@ describe('shop publication', () => {
       }, 20_000);
     }
 
+    test(`${mode}: an empty collection with no continuation shows a message`, async () => {
+      const {path, operation} = lists[0];
+      await visit(mode, path, name => {
+        if (name === 'Home') return {json: {data: read('home')}};
+        const data = read('collection-1');
+        data.collection.products.nodes = [];
+        data.collection.products.pageInfo = {hasNextPage: false, endCursor: null};
+        return {json: {data}};
+      }, async (page, requests) => {
+        await shown(page, 'products-empty', 'No products to show.');
+        expect(await page.getByRole('button', {name: 'Load more'}).count()).toBe(0);
+        expect(requests.filter(row => row.operationName === operation)).toHaveLength(1);
+      });
+    }, 20_000);
+
     test(`${mode}: a page completing the last card row can still advance`, async () => {
       const {path, operation} = lists[0];
       const cards = read('collection-1').collection.products.nodes;
