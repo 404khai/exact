@@ -153,6 +153,7 @@ grow = [
   [20, "Log unobserved page failures independently for the head and tail in development builds (LLP 1262)."],
   [7, "Refresh ordinary source inputs after a page changes while its gate stays open (LLP 1262)."],
   [17, "Keep page chains live through publication and remap their resources after folding fixed calls (LLP 1262)."],
+  [19, "Defer module calls that read a page until its gates settle and discard stale jobs around import (LLP 1262)."],
 ]
 
 [[piece]]

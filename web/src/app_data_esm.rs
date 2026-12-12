@@ -727,8 +727,18 @@ pub(crate) fn resource_row(plan: &Plan, row: &ResourcesRow) -> Result<String, St
         .map(|a| crate::resource::expr(plan, plan.arg(a).expr))
         .collect::<Result<Vec<_>, _>>()?;
     let decode = crate::resource::decode(plan, row.ty, "v", Some(plan.str(row.name)))?;
+    // A page can close this gate in a later pass of the same turn.
+    let deferred = if !plan.resource_pages.is_empty()
+        && crate::active::walk(plan, crate::active::resource_inputs(plan, row).collect())
+            .iter()
+            .any(|step| super::reads_page(plan, step))
+    {
+        "afterPages:true,"
+    } else {
+        ""
+    };
     Ok(format!(
-        "{{appEsm:{},value:{initial},pending:false,failed:false,failure:null,active:null,args:()=>[{encoded_args}],lastKey:null,seq:0,gate:{},decode:v=>{decode},source:{}}}",
+        "{{appEsm:{},{deferred}value:{initial},pending:false,failed:false,failure:null,active:null,args:()=>[{encoded_args}],lastKey:null,seq:0,gate:{},decode:v=>{decode},source:{}}}",
         quote(source_name),
         crate::mutation::resource_gate(&gates, &initial),
         quote(source_name),
@@ -741,6 +751,15 @@ pub(crate) fn runtime(plan: &Plan) -> String {
         return String::new();
     }
     let url = quote(&format!("/{}", plan.facts.app_module.asset_path));
+    let (ready, before_import, before_call) = if plan.resource_pages.is_empty() {
+        ("", "", "")
+    } else {
+        (
+            "&&!row.afterPages",
+            "if(!prom&&(hidden||resources[i]?.seq!==seq))continue;",
+            "if(hidden||resources[i]?.seq!==seq)return;",
+        )
+    };
     format!(
         "let $appMod=null,$appModP=null,$appSeq=0,$appPending=[];\
          function $appLoad(){{return $appMod?Promise.resolve($appMod):($appModP??=import({url}).then(m=>($appMod=m)).catch(e=>{{$appModP=null;throw e;}}));}}\
@@ -756,7 +775,7 @@ pub(crate) fn runtime(plan: &Plan) -> String {
              if(row.enabled&&!forced.has(i)&&row.lastKey===key)continue;\
              esmChanged=true;row.enabled=true;row.lastKey=key;\
              const seq=row.seq=++$appSeq,fnName=row.appEsm;\
-             if($appMod){{\
+             if($appMod{ready}){{\
                try{{\
                  const fn=$appMod[fnName];\
                  if(typeof fn!=='function')throw Error('missing export '+fnName);\
@@ -774,8 +793,9 @@ pub(crate) fn runtime(plan: &Plan) -> String {
          function appEsmRelease(){{\
            const jobs=$appPending;$appPending=[];\
            for(const [i,seq,fnName,args,prom]of jobs){{\
+             {before_import}\
              const settle=(ok,val)=>{{const cur=resources[i];if(hidden||!cur||cur.seq!==seq)return;turn(()=>{{const r0=resources[i];if(!r0||r0.seq!==seq)return;r0.pending=false;if(ok){{try{{r0.value=r0.decode(val);r0.failed=false;r0.failure=null;}}catch(e){{r0.failed=true;r0.failure=['shape',fnName+': '+e.message,''];}}}}else{{r0.failed=true;r0.failure=['error',fnName+': '+String(val?.message??val),''];}}}});}};\
-             (prom||$appLoad().then(m=>{{const fn=m[fnName];if(typeof fn!=='function')throw Error('missing export '+fnName);return fn(...args);}})).then(v=>settle(true,v),e=>settle(false,e));\
+             (prom||$appLoad().then(m=>{{{before_call}const fn=m[fnName];if(typeof fn!=='function')throw Error('missing export '+fnName);return fn(...args);}})).then(v=>settle(true,v),e=>settle(false,e));\
            }}\
          }}"
     )

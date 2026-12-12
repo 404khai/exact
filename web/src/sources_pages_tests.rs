@@ -275,3 +275,70 @@ if(cause!=={expected})throw Error('expected '+{expected}+', got '+cause);
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn page_dependencies_drop_module_calls_before_release_and_after_import() {
+    use crate::app_data::esm;
+    let compiled = contract::compile(
+        r#"type Page = { token: string? }
+component App:
+  resource feed = load(cursor)
+    pages cursor: string
+    next page => page.token
+    limit 3
+    as shape Page
+  resource meta = read() when !pending(feed) as shape number else empty()
+  view:
+    text pending(meta).toString()
+"#,
+    )
+    .unwrap();
+    let mut plan = crate::plan::Plan::new(&compiled);
+    plan.facts.app_module.asset_path = "app.mjs".into();
+    plan.facts.app_module.exports.insert("read".into());
+    let row = esm::resource_row(&plan, &plan.resources[1]).unwrap();
+    let check = r#"
+const forced=new Set(),hidden=false,feed={pending:false},resources=[feed,meta];
+let imports=0,calls=0;
+const mod={read:()=>++calls};
+$appLoad=async()=>{imports++;return mod};
+function close(){
+  feed.pending=true;
+  appEsmSync(false);
+}
+appEsmSync();
+close();
+appEsmRelease();
+if(imports)throw Error('import after gate closed');
+feed.pending=false;
+appEsmSync();
+appEsmRelease();
+close();
+await Promise.resolve();
+if(imports!==1||calls)throw Error('call after gate closed');
+$appMod=mod;
+feed.pending=false;
+appEsmSync();
+close();
+appEsmRelease();
+if(calls)throw Error('call before gate settled');
+feed.pending=false;
+appEsmSync();
+appEsmRelease();
+await Promise.resolve();
+if(calls!==1)throw Error('lost call');
+"#;
+    let script = format!(
+        "{}const meta={row};function turn(){{}}{check}",
+        esm::runtime(&plan)
+    );
+    let output = std::process::Command::new("bun")
+        .args(["-e", &script])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
