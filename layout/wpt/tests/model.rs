@@ -1399,7 +1399,9 @@ impl Build<'_, '_, '_> {
                                 ..Default::default()
                             },
                         );
-                        self.tree.set_text_style(anon, computed.text.clone());
+                        let mut text = computed.text.clone();
+                        text.vertical_align = VerticalAlign::Baseline;
+                        self.tree.set_text_style(anon, text);
                         anon
                     } else {
                         key

@@ -67,7 +67,7 @@ pub fn only_atomic_geometry(
     local_size: impl Fn(usize) -> bool,
     local_parent: impl Fn(usize) -> bool,
 ) -> bool {
-    doc.checked.iter().flatten().all(|&i| {
+    let local = |i: usize| {
         let node = &doc.elements[i];
         ATTRIBUTES.iter().all(|&(name, metric)| {
             !node.attrs.contains_key(name)
@@ -77,7 +77,17 @@ pub fn only_atomic_geometry(
                     _ => false,
                 }
         })
-    })
+    };
+    if doc.actions.is_empty() {
+        doc.checked.iter().flatten().copied().all(local)
+    } else {
+        // Scripted visits are collected during replay. Check every possible
+        // target up front and require the expectations to stay unchanged.
+        !doc.actions
+            .iter()
+            .any(|action| matches!(action, crate::mutations::ScriptAction::SetDataAttr { .. }))
+            && (0..doc.elements.len()).all(local)
+    }
 }
 
 #[derive(Clone, Debug)]

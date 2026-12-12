@@ -44,6 +44,46 @@ fn atomic_vertical_align_uses_the_line_edges() {
 }
 
 #[test]
+fn atomic_vertical_align_does_not_shift_anonymous_text() {
+    use exact_layout::{LayoutTree, VerticalAlign};
+    let html = crate::Html::parse_document(&format!(
+        r#"<!doctype html>{}{AHEM}<body style="font:10px/1 Ahem"><div id="t" style="display:inline-block;vertical-align:bottom"
+        data-expected-width="20">X<span>Y</span></div>{READY}"#,
+        crate::seeds::HARNESS
+    ));
+    let files = crate::seeds::fixture_files();
+    let doc = crate::Document::parse(&html, "seed.html", &files).unwrap();
+    let case = crate::model::convert(&doc, "seed.html", &files, &crate::Font::read(None).unwrap())
+        .unwrap();
+    let index = doc.elements.iter().position(|e| e.name == "div").unwrap();
+    let container = case.nodes[index];
+    let tree = case.tree();
+    assert_eq!(
+        tree.text_style(container).vertical_align,
+        VerticalAlign::Bottom
+    );
+    assert_eq!(tree.children(container).len(), 2);
+    for &child in tree.children(container) {
+        assert_eq!(
+            tree.text_style(child).vertical_align,
+            VerticalAlign::Baseline
+        );
+    }
+}
+
+#[test]
+fn aligned_body_offsets_require_measured_spaces() {
+    let page = format!(
+        r#"{AHEM}<body style="margin:0;font:10px/1 Ahem;position:relative"><div
+        style="display:inline-block;vertical-align:top;width:20px;height:10px"></div> <div
+        id="t" style="display:inline-block;vertical-align:top;width:20px;height:10px"
+        data-offset-x="30"></div>"#
+    );
+    admit(&page, READY);
+    refuse(&page, CHECK, "font");
+}
+
+#[test]
 fn atomic_group_spaces_require_local_sizes() {
     let page = r#"<div id="t" style="width:40px;margin-bottom:10px">
         <div style="display:inline-grid;vertical-align:top;width:20px;height:10px">
@@ -120,6 +160,8 @@ fn aligned_inline_containers_recheck_every_box_sizing_write() {
     ] {
         refuse(&bad, "", "script");
     }
+    let atom = r#"<div class="box" style="display:inline-block;vertical-align:top" data-offset-x="0"></div>"#;
+    refuse(&format!("{script}{atom} {atom}"), "", "font");
 }
 
 #[test]

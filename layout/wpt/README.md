@@ -158,13 +158,17 @@ refuse lost matches by name, and the ordinary replay names new matches.
   accept `vertical-align: baseline`, `top` and `bottom`. The line solver aligns
   each box independently. Children start at the initial baseline alignment.
   [CSS 2 §10.8.1](https://www.w3.org/TR/CSS22/visudet.html#propdef-vertical-align)
-- **Spacing between atomic inlines.** A space can wrap an atomic inline onto a
+- **Spacing between atomic inlines.** Measure spaces with the verified font
+  whenever it is available. A space can wrap an atomic inline onto a
   new line without changing its available width. When the body mixes inline
   containers, replaced inlines or empty blocks, the solver can leave such
   spaces unmeasured if the checker observes only border-box sizes below the
   body and child offsets relative to a positioned atom. The root, body and
   empty blocks must be unstyled and use the default writing mode. Floats,
   out-of-flow boxes, generated boxes and scripted mutations exclude this case.
+  For body rows of inline containers alone, a script must leave expectation
+  attributes unchanged and all possible check targets must satisfy the
+  same geometry limits.
   A normal block directly inside the body can also group text-free inline
   containers with fixed widths and heights. In that case every check must
   measure the border-box size of a container or its direct child. This

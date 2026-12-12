@@ -57,11 +57,13 @@ pub(super) fn group_sizes_only(
 
 impl Build<'_, '_, '_> {
     pub(super) fn atomic_gaps(&self, index: usize, children: &[Child]) -> bool {
+        if self.styles[index].font.ready(self.doc) {
+            return false;
+        }
         if self.doc.elements[index].name != "body" {
             return self.group_sizes_only
                 && group(self.doc, self.styles, index)
                 && self.computed[index].text.white_space == WhiteSpace::Normal
-                && !self.styles[index].font.ready(self.doc)
                 && children.iter().all(|child| match child {
                     Child::Text(t) => css_whitespace(t),
                     Child::Element(id) => {
@@ -83,7 +85,15 @@ impl Build<'_, '_, '_> {
                             || (s.font.ready(self.doc) && atomic(s.display))))
             }
         });
-        only_inline_containers || self.independent_inline_spacing(index, children)
+        (only_inline_containers || self.independent_inline_spacing(index, children))
+            && crate::compare::only_atomic_geometry(
+                self.doc,
+                |id| id > index,
+                |id| {
+                    self.doc.elements[id].parent == Some(index)
+                        && self.computed[id].style.position == Position::Relative
+                },
+            )
     }
 
     // Replaced inlines and inline containers take their available width from
@@ -103,13 +113,5 @@ impl Build<'_, '_, '_> {
                     _ => false,
                 },
             })
-            && crate::compare::only_atomic_geometry(
-                self.doc,
-                |id| id > body,
-                |id| {
-                    self.doc.elements[id].parent == Some(body)
-                        && self.computed[id].style.position == Position::Relative
-                },
-            )
     }
 }
