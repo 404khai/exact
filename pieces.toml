@@ -172,6 +172,7 @@ grow = [
   [13, "Check page indices after removing an unread viewport in the publication fixture (LLP 1262)."],
   [30, "Decode only bounded module list indices and keep module failures retryable when error conversion throws (LLP 1262)."],
   [10, "Rebuild the page identity when publication folds several status reads into one constant (LLP 1262)."],
+  [-19, "Share the module error formatter across ordinary requests and page chains (LLP 1262)."],
   [3, "Share signed-zero-aware input comparison between page queries and bindings (LLP 1262)."],
   [21, "Share focus target resolution and committed command ordering with selectText."],
   [-9, "Use the shared CSS writer for ordered outer and inset box shadows."],

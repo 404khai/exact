@@ -165,6 +165,45 @@ if(!equal(resources[0].decode({items:growing,token:null})[1],['first']))throw Er
 }
 
 #[test]
+fn scalar_module_errors_remain_retryable_without_pages() {
+    use crate::app_data::esm;
+    let compiled = contract::compile(
+        "component App:\n  resource meta = read() as shape number\n  view:\n    text meta.toString()\n",
+    )
+    .unwrap();
+    let mut plan = crate::plan::Plan::new(&compiled);
+    plan.facts.app_module.asset_path = "app.mjs".into();
+    plan.facts.app_module.exports.insert("read".into());
+    let check = r#"
+const forced=new Set([0]),hidden=false;
+const meta={appEsm:"read",args:()=>[],gate:()=>true,decode:v=>v};
+const resources=[meta],turn=apply=>apply();
+const bad={get message(){throw Object.create(null);}};
+const mod={read:()=>{throw bad;}};
+$appLoad=async()=>mod;
+for(const loaded of [null,mod]){
+  $appMod=loaded;
+  appEsmSync();appEsmRelease();
+  await new Promise(setImmediate);
+  if(meta.pending||!meta.failed||meta.failure?.[0]!=='error')throw Error('unsettled');
+}
+mod.read=()=>2;
+appEsmSync();appEsmRelease();
+if(meta.pending||meta.failed||meta.value!==2)throw Error('retry '+JSON.stringify(meta));
+"#;
+    let script = format!("{}{check}", esm::runtime(&plan));
+    let output = std::process::Command::new("bun")
+        .args(["-e", &script])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
 fn app_pages_retry_after_unprintable_module_failures() {
     check_app_page(
         r#"
