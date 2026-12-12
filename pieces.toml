@@ -475,6 +475,7 @@ grow = [
   [5, "Read advisory titles from the displayed Apple snapshot (LLP 1253.001)."],
   [32, "LLP 1245.000 S3. Publish settled scroll padding and inset credit together on Apple hosts."],
   [141, "Link native image extensions when requested and keep one sharp bitmap through remounts (LLP 1263.001 D2)."],
+  [108, "Measure docked occupancy on the mounted controller and keep the document stable (LLP 1263.001 D2)."],
 ]
 
 [[piece]]
@@ -731,6 +732,7 @@ grow = [
   [35, "Resolve logical image edges once for both scene publication paths (LLP 1263.001 D2)."],
   [1, "Carry spellcheck=false independently in the native field hints (LLP 1253.000)."],
   [4, "Encode independent writing substitutions on native field rows (LLP 1253.000 D3)."],
+  [89, "Resolve independent route exemptions with controller-local lengths and scroll terms (LLP 1263.001 D2)."],
 ]
 
 [[piece]]
@@ -1541,6 +1543,7 @@ grow = [
   [21, "Keep changed field content geometry alongside the existing scroll geometry."],
   [16, "LLP 1245.000 S3. Retain matching padding sources in the existing inset reader mask."],
   [4, "LLP 1245.000 S3. Read resolved math padding from the active layout driver."],
+  [6, "Keep the measured keyboard depth with the controller allocation (LLP 1263.001 D2)."],
 ]
 
 [[piece]]

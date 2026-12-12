@@ -340,7 +340,21 @@ impl Lowerer<'_> {
                     _ => None,
                 };
                 let a = written.as_ref().map_or(a, |m| &m[0]);
-                let code = if syntax == StyleSyntax::IntrinsicHeight {
+                let code = if a.name == "-exact-safe-area-ignore" {
+                    self.check_style(a, rows, &Ty::String, font, scope)?;
+                    let Expr::Str(words, span) = &a.value else {
+                        unreachable!()
+                    };
+                    let value = if words
+                        .split_ascii_whitespace()
+                        .any(|s| matches!(s, "container" | "keyboard"))
+                    {
+                        words.clone()
+                    } else {
+                        format!("container keyboard {words}")
+                    };
+                    self.typed_code(&Expr::Str(value, *span), scope, locals)?.0
+                } else if syntax == StyleSyntax::IntrinsicHeight {
                     let ty = contract_types::infer(&a.value, scope, &self.types.shapes)
                         .unwrap_or(Ty::Unknown);
                     self.check_style(a, rows, &ty, font, scope)?;
@@ -442,4 +456,37 @@ impl Lowerer<'_> {
         }
         Ok(())
     }
+}
+
+pub(super) fn check_owner_clearance(expanded: &[Attr]) -> Result<(), LowerError> {
+    if let Some(a) = expanded
+        .iter()
+        .find(|a| a.name == "-exact-safe-area-ignore")
+    {
+        if !expanded.iter().any(|b| b.name == "navigationKey")
+            || expanded
+                .iter()
+                .any(|b| matches!(b.name.as_str(), "navigationBack" | "-exact-safe-area"))
+        {
+            return err("lower-attr-value", "Set `-exact-safe-area-ignore` on a route with `navigationKey`, without `-exact-safe-area`", a.span);
+        }
+    }
+    // @ref LLP 1123 D4 — the opt-out is a content owner's: a route or a
+    // tab panel, whose host clears its chrome. On any other box it would
+    // turn nothing off.
+    if let Some(a) = expanded.iter().find(|a| a.name == "-exact-safe-area") {
+        let owner = expanded.iter().any(|b| {
+            b.name == "navigationKey"
+                || (b.name == "role"
+                    && matches!(&b.value, contract_syntax::Expr::Str(r, _) if r == "tabpanel"))
+        });
+        if !owner {
+            return err(
+                    "lower-attr-value",
+                    format!("`{}` turns off a content owner's clearance of its chrome, so it goes on a route (a box with `navigationKey`) or a `tabpanel`; elsewhere pad with `var(--exact-safe-area-inset-*)`", a.name),
+                    a.span,
+                );
+        }
+    }
+    Ok(())
 }
