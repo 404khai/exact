@@ -837,10 +837,10 @@ pub(crate) fn arguments(plan: &Plan, row: &ResourcesRow) -> Result<String, Strin
         .enumerate()
         .map(|(i, arg_id)| {
             let code = plan.arg(arg_id).expr;
+            let raw = crate::expr::request_expr(plan, code)?;
             let raw = if plan.resource_pages.is_empty() {
-                crate::expr::expr(plan, code)?
+                raw
             } else {
-                let raw = crate::expr::page_expr(plan, code)?;
                 format!("pageArgument({raw})")
             };
             if let Some(pid) = source_row.params.iter().nth(i) {
@@ -868,11 +868,7 @@ pub(crate) fn resource_row(plan: &Plan, row: &ResourcesRow) -> Result<String, St
     let initial = crate::resource::sources::resource(plan, row)?;
     let source_name = plan.str(row.source);
     let encoded_args = arguments(plan, row)?;
-    let gates = row
-        .gate
-        .iter()
-        .map(|a| crate::resource::expr(plan, plan.arg(a).expr))
-        .collect::<Result<Vec<_>, _>>()?;
+    let gates = crate::resource::sources::gates(plan, row)?;
     let decode = crate::resource::decode(plan, row.ty, "v", Some(plan.str(row.name)))?;
     // A page can close this gate. Calls sharing its module also need to
     // wait for release so a loaded export cannot jump ahead of page zero.

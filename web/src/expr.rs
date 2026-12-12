@@ -29,8 +29,8 @@ pub(crate) use analysis::{indexed, navigation_hints};
 pub(crate) use calls::{can_refuse as call_can_refuse, check as call_check, CallCheck};
 use printer::{call, literal, merge_entries, optional_result};
 pub(crate) use printer::{
-    conditional, event_arguments, fold_function, page_expr, page_read, primitive, primitive_arity,
-    print,
+    conditional, event_arguments, fold_function, page_read, primitive, primitive_arity, print,
+    request_expr,
 };
 pub(crate) use scripts::{finite_helper, script, SCRIPT_START};
 
@@ -167,7 +167,7 @@ pub(crate) struct Scope {
     pub turns: bool,
     pub(crate) gesture: bool,
     pub(crate) ordered: bool,
-    page: bool,
+    pub(crate) page: bool,
     pub(crate) timer_clock: bool,
     pub(crate) root_background: bool,
     pub(crate) swatch: bool,

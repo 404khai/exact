@@ -286,6 +286,8 @@ pub(crate) fn call(plan: &Plan, id: u32, scope: &Scope) -> Result<String, String
         }
         let mut declared = d.owner.map(|a| Scope::at_arm(plan, a)).unwrap_or_default();
         declared.turns = true;
+        // A cached root can be reached first by either a view or a request.
+        declared.page = d.owner.is_none() && !plan.resource_pages.is_empty();
         declared.ordered = string_checks(plan, d.body)
             || instructions(plan.code(d.body)).any(|i| {
                 i.is_ok_and(|i| i.op == Opcode::LoadDerive && lazy_input(plan, i.args[0] as u32))

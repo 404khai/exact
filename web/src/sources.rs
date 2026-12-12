@@ -2,6 +2,7 @@
 //! records; decoding adds JSON shape validation and declared-field projection.
 use super::{quote, transactional, Checked};
 use crate::active::events::replace_once;
+use crate::expr::request_expr;
 use crate::plan::Plan;
 use exact_plan::{TypeKind, TypesId};
 
@@ -965,6 +966,13 @@ mod request_tests {
     include!("../tests/sources-carriers/mod.rs");
 }
 
+pub(crate) fn gates(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<Vec<String>> {
+    row.gate
+        .iter()
+        .map(|a| request_expr(plan, plan.arg(a).expr))
+        .collect()
+}
+
 /// Outside a route's existing input mechanism, changing request arguments
 /// still needs an input identity; immutable state is a constant argument here.
 pub(crate) fn arguments(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<String> {
@@ -981,7 +989,7 @@ pub(crate) fn arguments(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<
     }
     row.args
         .iter()
-        .map(|a| crate::expr::expr(plan, plan.arg(a).expr))
+        .map(|a| request_expr(plan, plan.arg(a).expr))
         .collect::<Checked<Vec<_>>>()
         .map(|v| v.join(","))
 }
@@ -1070,8 +1078,8 @@ pub(crate) fn keyed_row(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<
     let entries = if let Some((list, key)) = plan.resource_each(row) {
         format!(
             "{}.map(p0=>[{},p0])",
-            crate::expr::expr(plan, list)?,
-            crate::expr::expr(plan, key)?
+            request_expr(plan, list)?,
+            request_expr(plan, key)?
         )
     } else {
         "[[\"\",undefined]]".into()
@@ -1093,12 +1101,7 @@ pub(crate) fn keyed_row(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<
         if plan.fetches[source].params.len != row.args.len {
             return Err("resource source argument count".into());
         }
-        let args = row
-            .args
-            .iter()
-            .map(|a| crate::expr::expr(plan, plan.arg(a).expr))
-            .collect::<Checked<Vec<_>>>()?
-            .join(",");
+        let args = arguments(plan, row)?;
         let request = if plan.resource_pages.is_empty() {
             "requestFor"
         } else {
@@ -1111,12 +1114,7 @@ pub(crate) fn keyed_row(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<
             format!(",origin:{}", quote(plan.str(plan.fetches[source].origin))),
         )
     };
-    let gates = row
-        .gate
-        .iter()
-        .map(|a| crate::expr::expr(plan, plan.arg(a).expr))
-        .collect::<Checked<Vec<_>>>()?;
-    let gate = crate::mutation::keyed_gate(&gates);
+    let gate = crate::mutation::keyed_gate(&gates(plan, row)?);
     Ok(format!(
         "{{each:{},entries:()=>{entries},members:[],initial:()=>{initial},value:{},pending:false,failed:false,failure:null,gate:{gate},args:p0=>[{args}],{carrier},decode:v=>{},source:{}{origin}}}",
         !row.each.is_empty(),

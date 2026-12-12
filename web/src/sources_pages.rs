@@ -71,20 +71,16 @@ fn projection_checks(plan: &Plan, resource: exact_plan::ResourcesId) -> String {
 }
 
 pub(crate) fn row(plan: &Plan, page: &exact_plan::ResourcePagesRow) -> Checked<String> {
-    use crate::expr::page_expr;
     let row = plan.resource(page.resource);
     let elem = plan.type_(row.ty).elem.ok_or("page element type")?;
     let name = plan.str(row.source);
-    let gate = row
-        .gate
-        .iter()
+    let gate = gates(plan, row)?
+        .into_iter()
         .next()
-        .map(|id| page_expr(plan, plan.arg(id).expr))
-        .transpose()?
         .unwrap_or_else(|| "true".into());
     let checks = projection_checks(plan, page.resource);
-    let query = page_expr(plan, page.query_key_expr)?;
-    let next = page_expr(plan, page.next_expr)?;
+    let query = request_expr(plan, page.query_key_expr)?;
+    let next = request_expr(plan, page.next_expr)?;
     let app = crate::app_data::esm::resource(plan, row);
     let (request, origin, selected) = if app {
         let args = crate::app_data::esm::arguments(plan, row)?;
@@ -96,12 +92,7 @@ pub(crate) fn row(plan: &Plan, page: &exact_plan::ResourcePagesRow) -> Checked<S
             .enumerate()
             .find(|(_, f)| plan.str(plan.sources[f.source.0 as usize].name) == name)
             .ok_or("paginated resource needs a declared source")?;
-        let args = row
-            .args
-            .iter()
-            .map(|id| page_expr(plan, plan.arg(id).expr))
-            .collect::<Checked<Vec<_>>>()?
-            .join(",");
+        let args = arguments(plan, row)?;
         (
             format!("pageRequest({source},[{args}])"),
             plan.str(fetch.origin),

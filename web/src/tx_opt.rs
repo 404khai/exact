@@ -1339,11 +1339,7 @@ pub(crate) fn emit_source_tables(
         } else {
             format!("request:()=>requestFor({source},[{args}])")
         };
-        let gates = row
-            .gate
-            .iter()
-            .map(|a| crate::resource::expr(plan, plan.arg(a).expr))
-            .collect::<Result<Vec<_>, _>>()?;
+        let gates = crate::resource::sources::gates(plan, row)?;
         js.push_str(&format!(
             "{{value:{},pending:false,failed:false,failure:null,active:null,gate:{},{request},decode:v=>{},source:{},origin:{}}},",
             initial,

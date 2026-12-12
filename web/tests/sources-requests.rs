@@ -469,6 +469,48 @@ component App:
 }
 
 #[test]
+fn paginated_requests_bound_dependent_inputs() {
+    let source = r#"
+type Page = { n: number, token: number? }
+source catalog(n: number) -> Page:
+  url "https://requests.example/catalog/{n}"
+component App:
+  resource feed = catalog(cursor ?? 0)
+    pages cursor: number
+    next page => page.token
+    limit 3
+  resource detail = catalog(total) when current(feed) else empty()
+  action again:
+    retry feed
+  view:
+    column:
+      text `${feed.length} ${failed(feed)} ${pending(detail)}` testId="state"
+      button "Retry" press=again testId="retry"
+"#;
+    let count = "range(first(feed)?.n ?? 0).map(i => i).length";
+    let steps = json!([
+        {"deliver":0,"body":{"n":32769,"token":null},"refused":true},
+        {"press":"retry"},
+        {"deliver":1,"body":{"n":32768,"token":null}}
+    ]);
+    let cached = source
+        .replace("  resource detail", &format!("  derive total = {count}\n  resource detail"))
+        .replace("      button", "      text total.toString()\n      button")
+        .replace("catalog(total) when current(feed) else empty()", "catalog(cursor ?? total) pages cursor: number next page => page.token limit 3 when current(feed)");
+    for source in [
+        cached,
+        source.replace("total", count),
+        source
+            .replace("total", "1")
+            .replace("current(feed)", &format!("current(feed) && {count} > 0")),
+    ] {
+        let frames = compare_page_dependencies(&source, steps.clone(), &[], &[0, 2, 3]);
+        assert_eq!(frames[1]["state"], "0 true false");
+        assert_eq!(frames[3]["state"], "1 false true");
+    }
+}
+
+#[test]
 fn paginated_requests_measure_the_page_list_returned_by_a_map_callback() {
     let source = r#"
 type Page = { n: number, label: string, token: number? }

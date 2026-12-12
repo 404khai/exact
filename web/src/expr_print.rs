@@ -261,10 +261,11 @@ pub(crate) fn page_read(op: Opcode, id: u32) -> Option<String> {
     Some(format!("resources[{id}].{field}"))
 }
 
-pub(crate) fn page_expr(plan: &Plan, code: exact_plan::Code) -> Checked<String> {
+pub(crate) fn request_expr(plan: &Plan, code: exact_plan::Code) -> Checked<String> {
+    let page = !plan.resource_pages.is_empty();
     let scope = super::Scope {
-        page: true,
-        turns: true,
+        page,
+        turns: page,
         ..Default::default()
     };
     super::lower(plan, code, &scope)
