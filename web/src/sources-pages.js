@@ -158,13 +158,18 @@ function pageAnswer(row,entry,answer){
 const pageOverflow=Symbol();
 function pageDecoder(decode){
   return function(value){
-    let nodes=this?.active?.page?this.size.nodes:1;
+    const prefix=this?.active?.page?this.size:null;
+    let nodes=prefix?.nodes??1,bytes=prefix?.bytes??0,overBytes=false;
     const charge=n=>{if((nodes+=n)>maxNodes)throw Error('ValueTooLarge');};
-    try{charge(1);return decode(value,charge);}
+    const text=v=>{
+      try{bytes=pageSize(v,{bytes,nodes:0}).bytes;return v;}
+      catch(error){overBytes=true;throw error;}
+    };
+    try{charge(1);return decode(value,charge,text);}
     catch(error){
       // Decoding precedes the turn. Refuse an oversized aggregate
       // inside the turn, after the capability and cursor checks.
-      if(nodes>maxNodes)return pageOverflow;
+      if(overBytes||nodes>maxNodes)return pageOverflow;
       throw error;
     }
   };

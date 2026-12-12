@@ -105,7 +105,7 @@ fn decode_reply(
         let row = plan.type_(ty);
         let child =
             |ty, v: &str, path: Option<&str>| at(plan, ty, v, path, depth + 1, strict, page);
-        Ok(match form(row.kind) {
+        let decoded = match form(row.kind) {
             Form::Scalar("string") if !row.fields.is_empty() => {
                 let words = row
                     .fields
@@ -192,6 +192,11 @@ fn decode_reply(
                 }
             }
             Form::Refused(why) => return Err(why.into()),
+        };
+        Ok(if page && row.kind == TypeKind::String {
+            format!("text({decoded})")
+        } else {
+            decoded
         })
     }
     at(

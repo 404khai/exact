@@ -97,10 +97,15 @@ fn seeded_page_hooks_need_one_live_transaction_site() {
 }
 
 fn check_app_page(check: &str) {
-    check_page_items("string[2]", exact_plan::bytecode::MAX_VALUE_NODES, check);
+    check_page_items(
+        "string[2]",
+        exact_plan::bytecode::MAX_VALUE_NODES,
+        exact_plan::bytecode::MAX_VALUE_BYTES,
+        check,
+    );
 }
 
-fn check_page_items(items: &str, max_nodes: u64, check: &str) {
+fn check_page_items(items: &str, max_nodes: u64, max_bytes: u64, check: &str) {
     let compiled = contract::compile(
         &r#"
 type Cursor = { ids: number[2] }
@@ -128,10 +133,15 @@ component App:
         crate::derive::equality(),
         super::super::helpers(&plan),
         crate::list_maximum::runtime(&plan, false, crate::list_maximum::Carrier::Transaction),
-        page_helpers(true).replace(
-            &format!("maxNodes={}", exact_plan::bytecode::MAX_VALUE_NODES),
-            &format!("maxNodes={max_nodes}"),
-        ),
+        page_helpers(true)
+            .replace(
+                &format!("maxNodes={}", exact_plan::bytecode::MAX_VALUE_NODES),
+                &format!("maxNodes={max_nodes}"),
+            )
+            .replace(
+                &format!("maxBytes={}", exact_plan::bytecode::MAX_VALUE_BYTES),
+                &format!("maxBytes={max_bytes}"),
+            ),
         crate::app_data::esm::runtime(&plan)
     );
     check_page_script(&script);
@@ -247,7 +257,7 @@ const tail=row.active;
 const next=row.next;
 row.next=()=>{throw Error('continuation ran before aggregate check');};
 let bytes;
-try{pageAnswer(row,tail,{value:row.decode({token:'π',items:[]})});}catch(error){bytes=error.message;}
+try{pageAnswer(row,tail,{value:row.decode({token:'π',get items(){throw Error('read items');}})});}catch(error){bytes=error.message;}
 if(bytes!=='ValueTooLarge')throw Error(bytes??'oversized cursor');
 row.next=next;
 const value=row.decode({token:'b',items:[item,item]});
@@ -274,12 +284,38 @@ if(row.count!==1||row.size.nodes!==10)throw Error('refresh at exact limit');
 }
 
 #[test]
+fn module_pages_stop_at_the_first_string_over_the_retained_byte_limit() {
+    check_page_items(
+        "string[]",
+        64,
+        5,
+        r#"
+const forced=new Set(),row=resources[0];
+pageGate(row,0);
+pageAnswer(row,row.active,{value:row.decode({token:{ids:[1]},items:['a']})});
+pageDemand(0,'more');
+pageGate(row,0);
+const items=['π','π','x'];
+Object.defineProperty(items,3,{get(){throw Error('read beyond byte limit');}});
+if(row.decode({token:null,items})!==pageOverflow)throw Error('expected overflow');
+pageAnswer(row,row.active,{value:row.decode({token:null,items:['π','π']})});
+if(row.size.bytes!==5||row.count!==2)throw Error('exact byte limit refused');
+forced.add(0);
+pageGate(row,0);
+pageAnswer(row,row.active,{value:row.decode({token:null,items:['🛒','x']})});
+if(row.size.bytes!==5||row.count!==1)throw Error('charged the old prefix on refresh');
+"#,
+    );
+}
+
+#[test]
 fn module_pages_charge_nested_lists_before_reading_their_items() {
     // The first page and enclosing list cost six nodes. A second page
     // with two inner lists costs seven more before counting their items.
     check_page_items(
         "string[][2]",
         18,
+        exact_plan::bytecode::MAX_VALUE_BYTES,
         r#"
 const forced=new Set(),hidden=false,row=resources[0];
 function turn(apply){
