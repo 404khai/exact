@@ -335,7 +335,13 @@ component App:
 const forced=new Set(),hidden=false,mutations=[],book=new Map(),calls=[];
 const mod={batch(){calls.push('batch');return {token:null}},read(){calls.push('read');return 1}};
 $appLoad=async()=>mod;
-function turn(apply){apply();gates();release();return 'Accepted';}
+function turn(apply){
+  const meta=resources[1],saved={...meta};
+  apply();
+  try{pageArgument([1/(1-meta.value)]);}
+  catch(error){turn.error=error;resources[1]=saved;return 'CommitRefused';}
+  gates();release();return 'Accepted';
+}
 for(const loaded of [null,mod]){
   $appMod=loaded;
   calls.length=0;
@@ -346,6 +352,15 @@ for(const loaded of [null,mod]){
   if(calls.join()!=='batch,read'||resources[0].count!==1||resources[1].value!==0||resources[1].pending)
     throw Error('module order '+calls.join()+' value '+resources[1].value);
 }
+resources[1].gate=()=>resources[0].current;
+gates();release();
+await new Promise(setImmediate);
+if(resources[1].pending||!resources[1].failed||resources[1].value!==0)throw Error('spent module answer');
+mod.read=()=>2;
+forced.add(1);
+gates();release();
+await new Promise(setImmediate);
+if(resources[1].pending||resources[1].failed||resources[1].value!==2)throw Error('module retry');
 "#;
     let script = format!(
         "{}{}{}{}{dispatch}const resources=[{},{}];{check}",
