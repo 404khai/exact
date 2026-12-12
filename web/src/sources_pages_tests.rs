@@ -571,6 +571,8 @@ component App:
   mutation saved as shape string queue refreshes feed
   action save:
     send saved = write()
+  task reminder when failed(saved):
+    after(300, save)
   view:
     button "Save" press=save testId="save"
 "#
@@ -583,6 +585,8 @@ component App:
         let runtime =
             super::super::spent(&plan, template, true, &Default::default(), false).unwrap();
         let runtime = crate::bindings::rollback(&runtime, false).unwrap();
+        let runtime = crate::admission::clock::wire(&plan, runtime, true, false).unwrap();
+        let clock = "globalThis.exactClock={now:()=>0,set(){},clear(){}};";
         let journal = include_str!("binding-journal.js");
         let transaction = &runtime[..runtime.find("addEventListener('pagehide'").unwrap()];
         let failed = &runtime[runtime.find("function failedTurn(").unwrap()..];
@@ -608,6 +612,7 @@ function settle(){
 deliver(capability,{status:200,body:'"ok"'});
 if(log.join()!=='scope,success,refresh,scope,failure,refresh,commit')throw Error(log.join());
 if(mutations[0].pending||mutations[0].failure[1]!=='refused reply')throw Error('spent');
+if(T[0].at!==300)throw Error('missed failure timer');
 refuseAgain=true;
 settle();
 refuseAgain=false;
@@ -621,7 +626,10 @@ settle();
 if(!wakeQueue||!Number.isFinite(mutations[0].next))throw Error('stranded write');
 "#;
         let output = std::process::Command::new("bun")
-            .args(["-e", &format!("{journal}{transaction}{failed}{test}")])
+            .args([
+                "-e",
+                &format!("{clock}{journal}{transaction}{failed}{test}"),
+            ])
             .output()
             .unwrap();
         assert!(

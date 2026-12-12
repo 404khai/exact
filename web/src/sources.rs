@@ -248,25 +248,14 @@ fn spent(
     } else {
         ""
     };
-    let release = if !recovery {
+    let release = if !recovery || reuse {
         format!("scan(true);schedule();{clock}release();verdict='Accepted';")
-    } else if reuse {
-        let resume = if plan
-            .mutations
-            .iter()
-            .any(|m| m.mode == exact_plan::MutationMode::Queue)
-        {
-            "else{scan(false);schedule();}"
-        } else {
-            ""
-        };
-        format!("if(!retry){{scan(true);schedule();{clock}}}{resume}release();verdict='Accepted';")
     } else {
         format!("if(!retry){{scan(true);schedule();{clock}release();}}verdict='Accepted';")
     };
     let preserve_refresh =
         recovery && reuse && plan.mutations.iter().any(|m| !m.refreshes.is_empty());
-    if recovery {
+    if recovery && !reuse {
         runtime = replace_once(
             &runtime,
             "function turn(body){",
@@ -318,7 +307,7 @@ fn spent(
     }
     if recovery {
         runtime.push_str(if reuse {
-            "return turn(()=>{},true)"
+            "return turn(()=>{})"
         } else {
             "turn(()=>{},true);return verdict='CommitRefused'"
         });
