@@ -3,10 +3,10 @@
 # Updated for 64 MiB streaming response body ceiling (LLP 1241 / I027), auth.js pagehide teardown (LLP 1245 Wave 2),
 # static-web release CSS/single-session specialization, release request retirement out of `book` (LLP 1247.002),
 # Format-7 development site metadata (LLP 1248), development console.error logging for unobserved resource failures,
-# and bounded auth.js peer-leave TTL + CommitRefused backoff (LLP 1184).
-db309dfafbd9dd60aa2c6efc282dc49be24e7e5c01035e8d38eb64264004d4b0  root-false
-0ce41b26080debc300d31c3d4e820555d12082cca991d2d351a0f15cefe58dad  root-true
-55c8157a0790a6371a4b961c46411a379dd70652748b660f702ee5c11af394d3  keyed-false
-e27655f4f88a4572ffa3efc4e57b930399b035d0af0b61a30b0d2e15cc237055  keyed-true
+# bounded release resource.js history, and auth.js peer-leave TTL + CommitRefused backoff (LLP 1184).
+0588e5de086d0e2cf3939c88549b4fe7cceed45a29c9654e6cd08cdd56f7e3cf  root-false
+7487f9e03503697e6c4bb90f342acbfb750b4f3bc42d4a9a7441509c60a9f92b  root-true
+2468ca56145454a20fdc1701ed63b0e808e9292e3a5542427f3c7e3ecdf31d6e  keyed-false
+2fedd9156c38bcb9a600f7bda7df0867f14733f3a3407a8362be3b21afc50f5a  keyed-true
 3ab340cbe7e4440f469500c43262032e131900acbab4f83e6bb6088321cb13f3  auth-false
-0963e482551185a9b8b902baf13a87e116298a55669947fd7e5e171498dfdd85  auth-true
+8333b08452fe8af097672d7d25fb73b976f991f1b8e16337683d64afea35b78f  auth-true

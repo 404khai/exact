@@ -104,8 +104,34 @@ ExactIdentifierCursor *exact_session_identifiers(void *, ExactIdentifierCursor *
 void exact_identifier_cursor_free(ExactIdentifierCursor *);
 const uint8_t *exact_snapshot_side_text(const void *, uint32_t, uint64_t, size_t *);
 
-#ifdef NATIVE_HINTS
 typedef struct { float top, right, bottom, left; } ExactSafeAreaInsets;
+typedef struct { uint32_t node, generation; } ExactContentOwnerId;
+typedef struct {
+    float width, height;
+    ExactSafeAreaInsets safe_area;
+    uint32_t cover;
+} ExactOwnerSample;
+// Use the route's mounted generation and net controller bounds. Set cover to 1
+// to observe the band without clearing it, 0 to clear once. NULL withdraws.
+// Returns 1 for a new layout, 0 when idle and -1 on refusal.
+int32_t exact_session_update_owner(void *, ExactContentOwnerId, const ExactOwnerSample *);
+// Docked overlap in controller points, including the bottom band. Zero means hidden.
+int32_t exact_session_update_owner_with_keyboard(void *, ExactContentOwnerId, const ExactOwnerSample *, float);
+
+typedef struct {
+    ExactSafeAreaInsets reach, overlap, keyboard;
+} ExactScrollTerms;
+// Returns false without writing for an obsolete revision or a non-scroll node.
+bool exact_session_scroll_terms(void *, uint64_t, uint32_t, ExactScrollTerms *);
+// Scroll padding supplied by a matching window, owner or keyboard inset.
+// Same publication and output validity rules as exact_session_scroll_terms.
+bool exact_session_scroll_padding(void *, uint64_t, uint32_t, ExactSafeAreaInsets *);
+typedef struct {
+  ExactSafeAreaInsets padding, credit;
+} ExactScrollClearance;
+bool exact_session_scroll_clearance(void *, uint64_t, uint32_t, ExactScrollClearance *);
+
+#ifdef NATIVE_HINTS
 typedef struct { float x, y, width, height; } ExactSegmentRect;
 typedef struct {
     uint8_t posture;
@@ -140,6 +166,7 @@ typedef struct {
 } ExactColumnRect;
 int32_t exact_session_resize_with_insets(void *, float, float, float, ExactSafeAreaInsets);
 int32_t exact_session_resize_with_sample(void *, const ExactViewportSample *);
+int32_t exact_session_resize_placed(void *, const ExactViewportSample *, float);
 size_t exact_session_column_rects(void *, ExactColumnRect *, size_t);
 bool exact_session_viewport_cover(void *);
 uint64_t exact_session_viewport_layout_pass(void *);

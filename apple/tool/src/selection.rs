@@ -474,7 +474,7 @@ fn check_canvas_colour(
     Ok(())
 }
 
-fn literal_string(plan: &exact_plan::Plan, expr: exact_plan::Code) -> Option<&str> {
+pub fn literal_string(plan: &exact_plan::Plan, expr: exact_plan::Code) -> Option<&str> {
     use exact_plan::{Opcode, StrId};
     let [op, index @ .., ret] = plan.read_code(plan.code(expr)).0 else {
         return None;
@@ -723,6 +723,7 @@ pub fn native_hints(plan: &exact_plan::Plan) -> bool {
         .filter(|route| route.tab)
         .nth(1)
         .is_some()
+        || field_insets(plan)
         || authored_native_hints(plan)
 }
 
@@ -863,102 +864,11 @@ pub fn native(plan: &exact_plan::Plan, kind: &str) -> bool {
         })
 }
 
-/// Whether the plan contains any multiline `textarea` (`NodeType::TextInput` with
-/// `PropId::SemanticTag == "textarea"`, or dynamic `SemanticTag` on a `TextInput`).
-/// Selects `apple/swift/TextArea.swift` via `Links.swift` (`LLP 1245.000` S2, `P9`: 0 B in
-/// `apps/hello`, `apps/shop`, `apps/caltrain`, and single-line-only apps).
-pub fn textarea(plan: &exact_plan::Plan) -> bool {
-    use exact_plan::BindingKind;
-    use exact_schema::{NodeType, PropId};
-    plan.nodes
-        .iter()
-        .filter(|node| node.node_type == NodeType::TextInput as u8)
-        .any(|node| {
-            node.bindings.iter().any(|id| {
-                let binding = plan.binding(id);
-                binding.kind == BindingKind::Prop
-                    && PropId::from_wire(binding.id) == Some(PropId::SemanticTag)
-                    && literal_string(plan, binding.expr)
-                        .is_none_or(|value| value.eq_ignore_ascii_case("textarea"))
-            })
-        })
-}
-
-/// A field with a value and only an input handler already uses the ordinary editor.
-pub(crate) fn field_policy(plan: &exact_plan::Plan) -> bool {
-    use exact_plan::{BindingKind, EventKind};
-    use exact_schema::{NodeType, PropId};
-    plan.nodes
-        .iter()
-        .filter(|node| node.node_type == NodeType::TextInput as u8)
-        .any(|node| {
-            let mut has_value = false;
-            for id in node.bindings.iter() {
-                let binding = plan.binding(id);
-                if binding.kind == BindingKind::Prop {
-                    match PropId::from_wire(binding.id) {
-                        Some(PropId::Value) => has_value = true,
-                        Some(PropId::Editable) => return true,
-                        Some(PropId::Type) if field_type_may_be_secure(plan, binding.expr) => {
-                            return true;
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            let mut handlers = node.handlers.iter();
-            !has_value
-                || !matches!((handlers.next(), handlers.next()),
-                    (Some(id), None) if plan.handler(id).event == EventKind::Input)
-        })
-}
-
-fn field_type_may_be_secure(plan: &exact_plan::Plan, expr: exact_plan::Code) -> bool {
-    literal_string(plan, expr).is_none_or(|value| value.eq_ignore_ascii_case("password"))
-}
-
-pub(crate) fn secure_field_text(plan: &exact_plan::Plan) -> bool {
-    use exact_plan::BindingKind;
-    use exact_schema::{NodeType, PropId};
-    plan.nodes
-        .iter()
-        .filter(|node| node.node_type == NodeType::TextInput as u8)
-        .any(|node| {
-            node.bindings.iter().any(|id| {
-                let binding = plan.binding(id);
-                binding.kind == BindingKind::Prop
-                    && PropId::from_wire(binding.id) == Some(PropId::Type)
-                    && field_type_may_be_secure(plan, binding.expr)
-            })
-        })
-}
-
-/// Apple installs readers only for the compiled handlers they can receive.
-pub(crate) fn field_handles(plan: &exact_plan::Plan, event: exact_plan::EventKind) -> bool {
-    plan.nodes.iter().any(|node| {
-        node.node_type == exact_schema::NodeType::TextInput as u8
-            && node
-                .handlers
-                .iter()
-                .any(|handler| plan.handler(handler).event == event)
-    })
-}
-
-pub(crate) fn field_submit(plan: &exact_plan::Plan) -> bool {
-    field_handles(plan, exact_plan::EventKind::Submit)
-}
-
-pub(crate) fn field_completion(plan: &exact_plan::Plan) -> bool {
-    use exact_plan::EventKind::{Change, Input};
-    plan.nodes.iter().any(|node| {
-        node.node_type == exact_schema::NodeType::TextInput as u8
-            && [Input, Change].into_iter().all(|event| {
-                node.handlers
-                    .iter()
-                    .any(|handler| plan.handler(handler).event == event)
-            })
-    })
-}
+mod fields;
+pub use fields::textarea;
+pub(crate) use fields::{
+    field_completion, field_handles, field_insets, field_policy, field_submit, secure_field_text,
+};
 
 fn scene_table() -> serde_json::Value {
     serde_json::from_str(include_str!("../../../scene/tables/scene.json")).expect("scene schema")
@@ -1091,6 +1001,7 @@ pub fn style_refusals_for_tier(plan: &exact_plan::Plan, tier2: bool) -> Vec<(u32
                         exact_scene_images::uikit_style(id).expect("a plan style has a kernel row");
                     let carried = carried
                         || exact_scene::uikit_style(id).is_some_and(|r| r.1)
+                        || exact_core_plan::plain_text_style(plan, &n, &b) == Some(true)
                         || (tier2 && tier2_carried_style(id))
                         || (gesture && gesture_carried_style(id))
                         || (reorder_handle && id == StyleId::TouchAction as u32)
@@ -1389,12 +1300,7 @@ pub fn viewport(plan: &exact_plan::Plan) -> bool {
 
 /// Opt-in foldable posture & layout-region sampling selection (`LLP 1245.000` S1, `P9`).
 ///
-/// Selects `FoldHost.swift` and the `exact_session_resize_with_sample` C ABI only when the plan:
-/// 1. declares `route_splits`, OR
-/// 2. reads `exactViewport()` fold/segment/region/safe-area/keyboard fields, OR
-/// 3. binds any style expression containing `env(viewport-segment-*)` or `env(-exact-*)`.
-///
-/// Returns `false` for `apps/hello` and ordinary non-fold apps (`0 B` delta).
+/// Select sampling for split routes, viewport fields and styles that read fold geometry.
 pub fn fold_env(plan: &exact_plan::Plan) -> bool {
     if !plan.route_splits.is_empty() {
         return true;
@@ -1425,46 +1331,51 @@ pub fn fold_env(plan: &exact_plan::Plan) -> bool {
     if reads_viewport_fold {
         return true;
     }
-    plan.bindings.iter().any(|b| {
-        b.kind == exact_plan::BindingKind::Style && code_pushes_env_or_fold_token(plan, b.expr)
+    style_reads(plan, |text| {
+        text.contains("viewport-segment-")
+            || text.contains("env(-exact-")
+            || text.contains("-exact-safe-area-corners-inset-")
+            || text.contains("-exact-layout-margins-inset-")
+            || text.contains("-exact-layout-margins-corners-inset-")
+            || text.contains("-exact-readable-content-inset-")
+            || text.contains("-exact-readable-content-corners-inset-")
     })
 }
 
-fn code_pushes_env_or_fold_token(plan: &exact_plan::Plan, code: exact_plan::Code) -> bool {
-    use exact_plan::{Opcode, Operand};
-    let bytes = &plan.code[code.offset as usize..(code.offset + code.len) as usize];
-    let mut at = 0;
-    while at < bytes.len() {
-        let Some(op) = Opcode::from_wire(bytes[at]) else {
-            return false;
-        };
-        at += 1;
-        for operand in op.operands() {
-            let width = match operand {
-                Operand::U8 | Operand::Enum(_) => 1,
-                Operand::U16 => 2,
-                Operand::U32 | Operand::Str | Operand::Idx(_) => 4,
-                Operand::F64 => 8,
-            };
-            if let (Operand::Str, Some(word)) = (operand, bytes.get(at..at + 4)) {
-                let text = plan.str(exact_plan::StrId(u32::from_le_bytes(
-                    word.try_into().unwrap(),
-                )));
-                if text.contains("viewport-segment-")
-                    || text.contains("env(-exact-")
-                    || text.contains("-exact-safe-area-corners-inset-")
-                    || text.contains("-exact-layout-margins-inset-")
-                    || text.contains("-exact-layout-margins-corners-inset-")
-                    || text.contains("-exact-readable-content-inset-")
-                    || text.contains("-exact-readable-content-corners-inset-")
-                {
-                    return true;
+pub(crate) fn style_reads(plan: &exact_plan::Plan, reads: fn(&str) -> bool) -> bool {
+    plan.bindings
+        .iter()
+        .filter(|b| b.kind == exact_plan::BindingKind::Style)
+        .any(|b| {
+            let code = b.expr;
+            use exact_plan::{Opcode, Operand};
+            let bytes = &plan.code[code.offset as usize..(code.offset + code.len) as usize];
+            let mut at = 0;
+            while at < bytes.len() {
+                let Some(op) = Opcode::from_wire(bytes[at]) else {
+                    return false;
+                };
+                at += 1;
+                for operand in op.operands() {
+                    let width = match operand {
+                        Operand::U8 | Operand::Enum(_) => 1,
+                        Operand::U16 => 2,
+                        Operand::U32 | Operand::Str | Operand::Idx(_) => 4,
+                        Operand::F64 => 8,
+                    };
+                    if let (Operand::Str, Some(word)) = (operand, bytes.get(at..at + 4)) {
+                        let text = plan.str(exact_plan::StrId(u32::from_le_bytes(
+                            word.try_into().unwrap(),
+                        )));
+                        if reads(text) {
+                            return true;
+                        }
+                    }
+                    at = at.saturating_add(width);
                 }
             }
-            at = at.saturating_add(width);
-        }
-    }
-    false
+            false
+        })
 }
 /// SVG admission belongs to the build-time lowering, including every descendant's bindings.
 pub fn vector_sites(plan: &exact_plan::Plan) -> std::collections::BTreeSet<u32> {

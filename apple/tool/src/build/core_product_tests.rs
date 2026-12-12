@@ -43,6 +43,10 @@ fn core_products_admit_session_transport_shown_and_inputs_and_refuse_companions(
         Some("links.rs"),
     );
     assert!(hello.iter().any(|a| a.contains(NO_STD)), "{hello:?}");
+    let own = Selected::of(&BuildAction::LinkOwn(Own::Core));
+    let identified = own.ios_plan(false, ("rust", "aarch64-apple-ios", "session"), true);
+    let args = core_archive_recipe("out", &identified, Some("links.rs")).unwrap();
+    assert!(!args.iter().any(|a| a.contains(NO_STD)), "{args:?}");
     let notes = recipe(
         "out",
         "aarch64-apple-ios",
@@ -464,6 +468,7 @@ fn every_other_product_links_the_catalogue_archive() {
             options,
             Path::new("/catalogue"),
             ("rust-typography", "aarch64-apple-ios", "transport"),
+            false,
         )
         .unwrap();
     assert_eq!(
@@ -746,4 +751,18 @@ fn worlds_with_gestures_preserve_world_cfg_and_canvas_link_guard() {
             .contains("exact_snapshot_admits_canvas"),
         "non-canvas build must not carry exact_snapshot_admits_canvas"
     );
+}
+
+#[test]
+fn unchanged_core_links_keep_cargos_input_timestamp() {
+    let dir = tempfile::tempdir().unwrap();
+    let generate = |source| core_links(dir.path(), source).unwrap();
+    let path = generate("first");
+    let file = fs::File::options().write(true).open(&path).unwrap();
+    let stamp = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    file.set_modified(stamp).unwrap();
+    generate("first");
+    assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), stamp);
+    generate("other");
+    assert_eq!(fs::read_to_string(path).unwrap(), "other");
 }

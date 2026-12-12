@@ -165,6 +165,18 @@ impl CapturedInputs {
         );
         emit(
             navigation,
+            "update_owner",
+            "int32_t",
+            "void *, ExactContentOwnerId, const ExactOwnerSample *",
+        );
+        emit(
+            navigation,
+            "update_owner_with_keyboard",
+            "int32_t",
+            "void *, ExactContentOwnerId, const ExactOwnerSample *, float",
+        );
+        emit(
+            navigation,
             "set_modal_bounds",
             "int32_t",
             "void *, uint32_t, float, float",
@@ -262,6 +274,9 @@ impl CapturedInputs {
             "bool",
             "void *, const ExactSceneTarget *, const ExactShownIdentity *, uint32_t, uint64_t, const uint8_t *, size_t, bool *",
         );
+        // Worker sessions only accept posted input. Direct viewport and
+        // decision queries require a synchronous session.
+        let native = native && !worker;
         emit(
             native,
             "native_decision",
@@ -282,9 +297,33 @@ impl CapturedInputs {
         );
         emit(
             native,
+            "resize_placed",
+            "int32_t",
+            "void *, const ExactViewportSample *, float",
+        );
+        emit(
+            native,
             "column_rects",
             "size_t",
             "void *, ExactColumnRect *, size_t",
+        );
+        emit(
+            native,
+            "scroll_terms",
+            "bool",
+            "void *, uint64_t, uint32_t, ExactScrollTerms *",
+        );
+        emit(
+            native,
+            "scroll_padding",
+            "bool",
+            "void *, uint64_t, uint32_t, ExactSafeAreaInsets *",
+        );
+        emit(
+            native,
+            "scroll_clearance",
+            "bool",
+            "void *, uint64_t, uint32_t, ExactScrollClearance *",
         );
         emit(native, "viewport_cover", "bool", "void *");
         emit(native, "viewport_layout_pass", "uint64_t", "void *");
@@ -587,6 +626,23 @@ pub(super) struct FieldEntries {
     pub image_queue_probe: bool,
     pub secure: bool,
     pub shown: bool,
+}
+
+pub(super) fn add_editor_sources(
+    sources: &mut Vec<PathBuf>,
+    keyboard: bool,
+    insets: bool,
+    textarea: bool,
+) {
+    for (selected, name) in [
+        (keyboard, "KeyboardHost"),
+        (insets, "InsetTextField"),
+        (textarea, "TextArea"),
+    ] {
+        if selected {
+            sources.push(crate::root().join(format!("apple/swift/{name}.swift")));
+        }
+    }
 }
 
 pub(super) fn emit_field_entries(
@@ -1208,6 +1264,7 @@ mod turn_record_selection {
             },
         );
         assert!(!plain_h.contains("take_window_intent"));
+        assert!(!plain_h.contains("update_owner"));
         assert!(!plain_s.contains("exact_session_create_in_app"));
 
         let (mut nav_h, mut nav_s) = (String::new(), String::new());
@@ -1230,6 +1287,11 @@ mod turn_record_selection {
         for sym in [
             "exact_session_target_id",
             "exact_session_set_modal_bounds",
+            "exact_session_update_owner",
+            "exact_session_update_owner_with_keyboard",
+            "exact_session_scroll_terms",
+            "exact_session_scroll_padding",
+            "exact_session_scroll_clearance",
             "exact_session_take_window_intent",
             "exact_session_sync_auth_fence",
             "exact_session_export_nav",

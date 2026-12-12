@@ -268,7 +268,7 @@ impl StylePropId {
                     Length(_) | Percent(_) | Auto | Calc(_) | Math(1..) | Rem(_)
                 )
             }
-            Self::FONT_SIZE if matches!(v, NamedFont(id) if named::valid(id)) => true,
+            Self::FONT_SIZE if v.named_font().is_some() => true,
             Self::GAP
             | Self::ROW_GAP
             | Self::COLUMN_GAP
@@ -373,6 +373,8 @@ pub enum StyleValue {
     Keyword(u16),
     Factor(u32),
     NamedFont(u16),
+    /// A named size capped in points (positive, finite f32 bits).
+    CappedFont(u16, u32),
     HeadingWeight,
     /// A template in the session layout driver’s selected table.
     GridColumns(u32),
@@ -971,8 +973,7 @@ pub struct ComputedStyle {
     pub flex_basis: StyleValue,
     written: u64,
     pub(crate) inherits: u16,
-    /// Whether the size starts from a named style, which is read at the session's body:
-    /// the box depends on the body wherever it is mounted.
+    /// Named styles and root-relative lengths read the body even under a fixed font.
     pub(crate) named: bool,
     inset_hidden: bool,
     tokens: Vec<(u16, Option<StyleValue>)>,
@@ -1031,6 +1032,17 @@ impl ComputedStyle {
             _ => 0,
         }
     }
+    /// Padding that uses its own edge's window inset, in layout units.
+    pub fn window_inset_padding(&self) -> [i32; 4] {
+        let Some(StyleValue::Keyword(mask)) = self.extension(INSETS_READ) else {
+            return [0; 4];
+        };
+        core::array::from_fn(|edge| match self.padding[edge] {
+            StyleValue::Length(units) if mask & (1 << (8 + edge)) != 0 => units,
+            _ => 0,
+        })
+    }
+
     pub fn painted_border(&self) -> [f32; 4] {
         core::array::from_fn(|i| {
             if self.border_style[i] >= 2 {

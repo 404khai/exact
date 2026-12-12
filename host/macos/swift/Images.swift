@@ -587,25 +587,9 @@ final class MacImageLoader {
     }
   }
 
-  private var decodeWaiters = 0
-  private var onDrain: [() -> Void] = []
+  private var assetWaiters: [NSString: [(Result<MacLoadedImage, Error>) -> Void]] = [:]
 
-  var hasPendingLoads: Bool { !flights.isEmpty || decodeWaiters > 0 }
-
-  func whenIdle(_ block: @escaping () -> Void) {
-    if !hasPendingLoads {
-      block()
-    } else {
-      onDrain.append(block)
-    }
-  }
-
-  private func checkDrained() {
-    guard !hasPendingLoads, !onDrain.isEmpty else { return }
-    let callbacks = onDrain
-    onDrain.removeAll()
-    for cb in callbacks { cb() }
-  }
+  var hasPendingLoads: Bool { !flights.isEmpty || !assetWaiters.isEmpty }
 
   func loadBundledAsset(
     _ relPath: String, pixels: CGSize, fit: UInt32 = 0, scale: CGFloat,
@@ -621,7 +605,8 @@ final class MacImageLoader {
       return
     }
     let fileURL = resDir.appendingPathComponent(relPath)
-    decodeWaiters += 1
+    assetWaiters[key, default: []].append(done)
+    guard assetWaiters[key]?.count == 1 else { return }
     decodeQueue.async { [weak self] in
       guard let self else { return }
       let result: Result<MacLoadedImage, Error>
@@ -632,10 +617,9 @@ final class MacImageLoader {
         result = .failure(error)
       }
       DispatchQueue.main.async {
-        self.decodeWaiters = max(0, self.decodeWaiters - 1)
+        let waiters = self.assetWaiters.removeValue(forKey: key) ?? []
         if case .success(let img) = result { self.remember(img, key) }
-        done(result)
-        self.checkDrained()
+        for waiter in waiters { waiter(result) }
       }
     }
   }
@@ -663,6 +647,31 @@ final class SceneImageView: NSView {
   private var axLabel: String = ""
   var axHidden: Bool = false
   private var imageLayer = CALayer()
+  weak var edgeBinding: NSLayoutConstraint?
+  private var backdrop: NSView?
+  var imageEdges: UInt32 = 0 {
+    didSet { if oldValue != imageEdges { remountEdges() } }
+  }
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if imageEdges != 0 && (window == nil || backdrop == nil) { remountEdges() }
+  }
+  override func viewDidMoveToSuperview() {
+    super.viewDidMoveToSuperview()
+    if imageEdges != 0 { remountEdges() }
+  }
+  private func remountEdges() {
+    imageLayer.removeFromSuperlayer()
+    backdrop?.removeFromSuperview()
+    let pair = mountImageEdges(self, imageEdges)
+    backdrop = pair?.0
+    (pair?.1.layer ?? layer)?.addSublayer(imageLayer)
+    updateClip()
+  }
+  private func updateClip() {
+    layer?.masksToBounds = ((fit == 3 || fit == 4) && backdrop == nil) || cornerRadius > 0
+  }
+
   private var onNatural: ((CGSize?) -> Void)?
 
   init(nodeId: UInt32, frame: NSRect = .zero) {
@@ -693,6 +702,7 @@ final class SceneImageView: NSView {
   }
 
   func resetForRecycle(newId: UInt32) {
+    imageEdges = 0
     nodeId = newId
     incarnation &+= 1
     if let (url, ticket) = interest { loader?.cancel(url, ticket) }
@@ -831,6 +841,7 @@ final class SceneImageView: NSView {
   }
 
   override func layout() {
+    if backdrop != nil && edgeBinding?.isActive != true { remountEdges() }
     super.layout()
     if kind == 2 && !source.isEmpty && bounds.width > 1 && bounds.height > 1
       && bounds.size != lastSymbolBounds
@@ -880,7 +891,7 @@ final class SceneImageView: NSView {
     root.cornerCurve = .continuous
     root.borderWidth = borderWidth
     root.borderColor = borderWidth > 0 ? borderColor : nil
-    root.masksToBounds = (fit == 3 || fit == 4 || cornerRadius > 0)
+    updateClip()
     imageLayer.frame = bounds
     let displayCG: CGImage?
     if let cg = currentImage, kind != 2, let tint = tintColor {
@@ -918,3 +929,6 @@ final class SceneImageView: NSView {
   override func accessibilityRole() -> NSAccessibility.Role? { .image }
   override func accessibilityLabel() -> String? { axLabel.isEmpty ? nil : axLabel }
 }
+
+@MainActor @inline(__always)
+func mountImageEdges<T: NSView>(_: T, _: UInt32) -> (NSView, NSView)? { nil }
