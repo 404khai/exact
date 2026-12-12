@@ -57,6 +57,7 @@ struct Resolved {
     float: FloatSide,
     clear: ClearSide,
     text_align: TextAlign,
+    vertical_align: VerticalAlign,
     bidi: UnicodeBidi,
     hidden: bool,
     positioned: bool,
@@ -118,6 +119,7 @@ fn compute(
                 float: FloatSide::None,
                 clear: ClearSide::None,
                 text_align: TextAlign::Start,
+                vertical_align: VerticalAlign::Baseline,
                 bidi: UnicodeBidi::Normal,
                 hidden: true,
                 positioned: false,
@@ -395,6 +397,7 @@ fn compute(
         let mut abspos_align_self: Option<String> = None;
         let mut abspos_justify_self: Option<String> = None;
         let mut reading_extras = String::new();
+        let mut vertical_align = VerticalAlign::Baseline;
         if display == Display::FlowRoot {
             reading_extras.push_str("display:flow-root;");
         }
@@ -420,6 +423,19 @@ fn compute(
                 | "font-weight" | "line-height" | "float" | "clear" | "text-align"
                 | "background" | "background-color" | "color" | "outline" | "outline-offset"
                 | "unicode-bidi" | "z-index" => continue,
+                "vertical-align" => {
+                    if !inline(display) || display == Display::Inline {
+                        return Err("vertical-align context".into());
+                    }
+                    vertical_align = match value.as_str() {
+                        "top" => VerticalAlign::Top,
+                        "bottom" => VerticalAlign::Bottom,
+                        "baseline" => VerticalAlign::Baseline,
+                        _ => return Err("value vertical-align".into()),
+                    };
+                    reading_extras.push_str(&format!("vertical-align:{value};"));
+                    continue;
+                }
                 "scrollbar-gutter" => {
                     scrollbar_gutter_stable = value == "stable";
                     continue;
@@ -730,6 +746,7 @@ fn compute(
             float,
             clear,
             text_align,
+            vertical_align,
             bidi,
             hidden,
             positioned,
@@ -830,6 +847,7 @@ pub fn convert_with_overrides(
         style.text.font.weight = styles[index].font.weight;
         style.text.font.font = FontId(index.try_into().unwrap());
         style.text.text_align = styles[index].text_align;
+        style.text.vertical_align = styles[index].vertical_align;
         style.text.unicode_bidi = styles[index].bidi;
 
         // Named lines from explicit templates + `grid-template-areas`.

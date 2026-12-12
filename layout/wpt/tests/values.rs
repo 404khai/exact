@@ -699,6 +699,7 @@ fn validate(name: &str, value: &str) -> Result<(), String> {
         ),
         "overflow-wrap" => one_of(value, "normal anywhere break-word"),
         "text-align" => one_of(value, "start end left right center justify"),
+        "vertical-align" => one_of(value, "baseline top bottom"),
         "background" | "background-color" | "color" => color(value),
         "content" => matches!(value, "''" | "\"\"" | "none" | "normal"),
         "outline" => border(value).is_some(),

@@ -145,6 +145,10 @@ refuse lost matches by name, and the ordinary replay names new matches.
   Anonymous flex and grid items group contiguous text across comments and elements that generate no box. A box,
   including an out-of-flow box, separates runs. Runs made entirely of document
   whitespace are suppressed.
+- **Vertical alignment.** Inline blocks, inline grids and inline flex containers
+  accept `vertical-align: baseline`, `top` and `bottom`. The line solver aligns
+  each box independently. Children start at the initial baseline alignment.
+  [CSS 2 §10.8.1](https://www.w3.org/TR/CSS22/visudet.html#propdef-vertical-align)
 - **Spacing between atomic inlines.** A space can wrap an atomic inline onto a
   new line without changing its available width. When the body mixes inline
   containers, replaced inlines or empty blocks, the solver can leave such

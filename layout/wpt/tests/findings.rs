@@ -12,6 +12,38 @@ const AHEM: &str = r#"<link rel="stylesheet" href="/fonts/ahem.css">"#;
 const READY: &str = "<script>document.fonts.ready.then(()=>checkLayout('#t'))</script>";
 
 #[test]
+fn atomic_vertical_align_uses_the_line_edges() {
+    let page = format!(
+        r#"{AHEM}<div id="t" style="position:relative;font:10px/1 Ahem" data-expected-height="30"><div
+        style="display:inline-block;width:10px;height:30px;vertical-align:top"></div><div
+        style="display:inline-grid;width:10px;height:10px;vertical-align:bottom" data-offset-y="20"></div></div>"#
+    );
+    admit(&page, READY);
+    let top = page.replace("bottom", "top");
+    let stale = fixture(&top, READY, crate::seeds::HARNESS);
+    assert!(matches!(stale.outcome, Outcome::Differs(d)
+        if d.attribute == "data-offset-y" && d.got == "0"));
+    admit(
+        &top.replace(r#"data-offset-y="20""#, r#"data-offset-y="0""#),
+        READY,
+    );
+    admit(
+        r#"<div id="t" style="display:inline-flex;vertical-align:baseline;width:10px" data-expected-width="10"></div>"#,
+        CHECK,
+    );
+    refuse(
+        &page.replace("bottom", "middle"),
+        READY,
+        "value vertical-align",
+    );
+    refuse(
+        &page.replace("inline-grid", "grid"),
+        READY,
+        "vertical-align context",
+    );
+}
+
+#[test]
 fn grid_auto_margins_follow_direct_and_inherited_font_size() {
     let page = format!(
         r#"{AHEM}<div id="grid" style="display:grid;position:relative;width:120px;height:80px;font:10px/1 Ahem">
