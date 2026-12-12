@@ -39,6 +39,9 @@ pub struct Node {
     pub content_width: f32,
     pub content_height: f32,
     pub background: u32,
+    pub border_colors: [u32; 4],
+    pub text_color: u32,
+    pub has_text_color: bool,
     pub opacity: Option<f32>,
     pub children: Vec<u32>,
     pub text: String,
@@ -63,6 +66,7 @@ pub struct Applied {
     pub whole: bool,
     pub encoded: usize,
     pub removed: usize,
+    pub masks: HashMap<u32, u8>,
 }
 
 /// The node table built from every delta applied in order.
@@ -134,9 +138,11 @@ impl Mirror {
         }
         let _renewed = r.ids();
         let count = r.u32() as usize;
+        let mut masks = HashMap::with_capacity(count);
         for _ in 0..count {
             let id = r.u32();
             let mask = r.u8();
+            masks.insert(id, mask);
             if !self.nodes.contains_key(&id) {
                 assert!(
                     mask & MASK_GEOM != 0,
@@ -155,11 +161,16 @@ impl Mirror {
             }
             if mask & MASK_PAINT != 0 {
                 node.background = r.u32();
-                r.take(48);
+                r.take(16);
+                node.border_colors = [r.u32(), r.u32(), r.u32(), r.u32()];
+                r.take(16);
             }
             if mask & MASK_TEXT_STYLE != 0 {
-                // Colour, size, weight, line height, alignment, flags (numerals|italic), opacity, fit, font_family.
-                r.take(4 + 4 + 2 + 4 + 1 + 1);
+                // Colour, size, weight, line height, alignment, flags (numerals|italic|color_set), opacity, fit, font_family.
+                node.text_color = r.u32();
+                r.take(4 + 2 + 4 + 1);
+                let text_flags = r.u8();
+                node.has_text_color = (text_flags & 4) != 0;
                 node.opacity = Some(r.f32());
                 r.take(1 + 2);
             }
@@ -285,6 +296,7 @@ impl Mirror {
             whole,
             encoded: count,
             removed: removed.len(),
+            masks,
         }
     }
 

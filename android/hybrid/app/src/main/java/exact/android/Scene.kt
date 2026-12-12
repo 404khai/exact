@@ -125,6 +125,7 @@ class SceneNode(var id: Int) {
     var radiusBL: Float = 0f
 
     var textColor: Int = 0
+    var hasTextColor: Boolean = false
     var fontSize: Float = 0f
     var fontWeight: Int = 400
     var fontFamily: Int = 0
@@ -220,7 +221,7 @@ class SceneNode(var id: Int) {
         bgColor = 0; borderTop = 0f; borderRight = 0f; borderBottom = 0f; borderLeft = 0f
         borderColorTop = 0; borderColorRight = 0; borderColorBottom = 0; borderColorLeft = 0
         radiusTL = 0f; radiusTR = 0f; radiusBR = 0f; radiusBL = 0f
-        textColor = 0; fontSize = 0f; fontWeight = 400; fontFamily = 0; italic = false; lineHeight = 0f
+        textColor = 0; hasTextColor = false; fontSize = 0f; fontWeight = 400; fontFamily = 0; italic = false; lineHeight = 0f
         textAlign = 0; tabularNums = false; opacity = 1f; objectFit = FIT_FILL
         clipEnabled = false; clipX = 0f; clipY = 0f; clipW = 0f; clipH = 0f
         contentWidth = 0f; contentHeight = 0f
@@ -261,6 +262,12 @@ class ReorderHandleMeta(
     val rowNode: Int,
     val listNode: Int,
     val disabled: Boolean,
+)
+
+private class SavedScroll(
+    val gen: Int,
+    val x: Float,
+    val y: Float,
 )
 
 class SceneState {
@@ -357,7 +364,19 @@ class SceneState {
         var scrollableTopologyChanged = whole
         var parentsChanged = removedCount != 0
 
+        var savedScrolls: HashMap<Int, SavedScroll>? = null
         if (whole) {
+            if (scrollableIds.isNotEmpty()) {
+                val renewedSet = if (renewedIds.isNotEmpty()) renewedIds.toHashSet() else null
+                for (sid in scrollableIds) {
+                    if (renewedSet != null && renewedSet.contains(sid)) continue
+                    val prev = nodes[sid] ?: continue
+                    if (prev.scrollX != 0f || prev.scrollY != 0f) {
+                        val map = savedScrolls ?: HashMap<Int, SavedScroll>(scrollableIds.size).also { savedScrolls = it }
+                        map[sid] = SavedScroll(prev.generation, prev.scrollX, prev.scrollY)
+                    }
+                }
+            }
             clearNodes(hardReset = false)
         } else {
             for (id in removedIds) {
@@ -426,6 +445,7 @@ class SceneState {
             val oldRBR = node.radiusBR
             val oldRBL = node.radiusBL
             val oldTextColor = node.textColor
+            val oldHasTextColor = node.hasTextColor
             val oldFontSize = node.fontSize
             val oldFontWeight = node.fontWeight
             val oldFontFamily = node.fontFamily
@@ -483,6 +503,7 @@ class SceneState {
                 val textFlags = buf.get().toInt() and 0xFF
                 node.tabularNums = (textFlags and 1) != 0
                 node.italic = (textFlags and 2) != 0
+                node.hasTextColor = (textFlags and 4) != 0
                 node.opacity = buf.float
                 node.objectFit = buf.get().toInt() and 0xFF
                 node.fontFamily = buf.short.toInt() and 0xFFFF
@@ -547,6 +568,12 @@ class SceneState {
             if (oldParent != node.parentId) parentsChanged = true
             if (node.isScrollable) {
                 if (scrollableIds.add(id) || oldParent != node.parentId) scrollableTopologyChanged = true
+                savedScrolls?.get(id)?.let { saved ->
+                    if (saved.gen == node.generation) {
+                        node.scrollX = saved.x
+                        node.scrollY = saved.y
+                    }
+                }
                 node.scrollX = node.scrollX.coerceIn(0f, node.maxScrollX)
                 node.scrollY = node.scrollY.coerceIn(0f, node.maxScrollY)
             } else if (scrollableIds.remove(id)) {
@@ -565,6 +592,7 @@ class SceneState {
                 oldTextAlign != node.textAlign ||
                 oldTabular != node.tabularNums ||
                 oldTextColor != node.textColor ||
+                oldHasTextColor != node.hasTextColor ||
                 oldW != node.width
             ) {
                 node.cachedLayout = null
@@ -608,6 +636,7 @@ class SceneState {
                 oldRBR != node.radiusBR ||
                 oldRBL != node.radiusBL ||
                 oldTextColor != node.textColor ||
+                oldHasTextColor != node.hasTextColor ||
                 oldFontSize != node.fontSize ||
                 oldFontWeight != node.fontWeight ||
                 oldFontFamily != node.fontFamily ||

@@ -45,7 +45,8 @@ object AndroidHybridRegressionTest {
         testFontStackGenericBeforeBundledDoesNotInvert()
         testImageFlightCancelBeforeHandleInstallAndLateDemandHandshake()
         testWorldHostDistinguishesUnattachedFromClosed()
-        println("AndroidHybridRegressionTest: all 6 suites passed")
+        testWholeDeltaPreservesScrollAcrossSameGenAndDropsOnRenewal()
+        println("AndroidHybridRegressionTest: all 8 suites passed")
     }
 
     private fun emptyScene(): ByteBuffer {
@@ -289,5 +290,77 @@ object AndroidHybridRegressionTest {
             host.postMessage("world", "late-ping"),
             "destroyed ExactWorldHost returns POST_CLOSED",
         )
+    }
+
+    private fun testWholeDeltaPreservesScrollAcrossSameGenAndDropsOnRenewal() {
+        fun singleScrollNodeDelta(
+            revision: Long,
+            nodeGen: Int,
+            renewed: Boolean,
+            textColor: Int,
+            hasTextColor: Boolean,
+        ): ByteArray {
+            val buf = ByteBuffer.allocate(512).order(ByteOrder.LITTLE_ENDIAN)
+            buf.putLong(revision)
+            buf.putInt(1) // scene generation
+            buf.put(1.toByte()) // whole = true
+            buf.putInt(1); buf.putInt(7) // roots = [7]
+            buf.putInt(0) // removed
+            if (renewed) { buf.putInt(1); buf.putInt(7) } else { buf.putInt(0) } // renewed
+            buf.putInt(1) // 1 node
+            buf.putInt(7) // id
+            buf.put((MASK_GEOM or MASK_TEXT_STYLE or MASK_SCROLL).toByte())
+            // MASK_GEOM
+            buf.putInt(nodeGen)
+            buf.put(KIND_BOX.toByte())
+            buf.put(0.toByte()) // role
+            buf.putInt(FLAG_SCROLLS)
+            buf.putInt(0) // parent
+            buf.putFloat(0f); buf.putFloat(0f); buf.putFloat(300f); buf.putFloat(600f)
+            buf.put(0.toByte()) // inert
+            // MASK_TEXT_STYLE
+            buf.putInt(textColor)
+            buf.putFloat(16f)
+            buf.putShort(400.toShort())
+            buf.putFloat(0f)
+            buf.put(0.toByte())
+            buf.put((if (hasTextColor) 4 else 0).toByte())
+            buf.putFloat(1f)
+            buf.put(0.toByte())
+            buf.putShort(0.toShort())
+            // MASK_SCROLL
+            buf.putFloat(500f); buf.putFloat(1200f)
+            buf.putFloat(Float.POSITIVE_INFINITY); buf.putFloat(Float.POSITIVE_INFINITY)
+            // gestures, removed gestures, styles, reorders
+            repeat(4) { buf.putInt(0) }
+            return buf.bytes()
+        }
+
+        val scene = SceneState()
+        scene.applyDelta(singleScrollNodeDelta(1L, nodeGen = 3, renewed = false, textColor = 0, hasTextColor = true))
+        val first = scene.nodes[7]!!
+        requireTrue(first.hasTextColor) { "transparent black must preserve hasTextColor=true" }
+        requireEquals(0, first.textColor, "transparent black ARGB")
+        first.scrollX = 12f
+        first.scrollY = 240f
+
+        // Same generation, non-renewed whole refresh (e.g. live theme/palette change) preserves scroll.
+        scene.applyDelta(singleScrollNodeDelta(2L, nodeGen = 3, renewed = false, textColor = 0, hasTextColor = false))
+        val refreshed = scene.nodes[7]!!
+        requireEquals(12f, refreshed.scrollX, "whole theme refresh preserves scrollX")
+        requireEquals(240f, refreshed.scrollY, "whole theme refresh preserves scrollY")
+        requireTrue(!refreshed.hasTextColor) { "omitted colour clears hasTextColor" }
+
+        // Renewed node ID drops saved scroll even when generation matches.
+        scene.applyDelta(singleScrollNodeDelta(3L, nodeGen = 3, renewed = true, textColor = 0, hasTextColor = false))
+        val renewedNode = scene.nodes[7]!!
+        requireEquals(0f, renewedNode.scrollX, "renewed node drops saved scrollX")
+        requireEquals(0f, renewedNode.scrollY, "renewed node drops saved scrollY")
+
+        // New generation also drops saved scroll.
+        renewedNode.scrollY = 180f
+        scene.applyDelta(singleScrollNodeDelta(4L, nodeGen = 4, renewed = false, textColor = 0, hasTextColor = false))
+        val nextGen = scene.nodes[7]!!
+        requireEquals(0f, nextGen.scrollY, "generation bump drops saved scrollY")
     }
 }

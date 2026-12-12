@@ -1,7 +1,7 @@
 //! Hostless integration tests for native `UITabBarController` + `navigationTabAccessory`
 //! projection (`LLP 1059`, `LLP 1212`).
 
-#[cfg(all(exact_native, exact_canvas_images))]
+#[cfg(all(exact_native, exact_canvas_images, exact_dynamic_colours))]
 mod tab_bar_tests {
     use exact_android::{FixedMeasure, Session};
     use exact_engine_api::{SafeAreaInsets, Viewport};

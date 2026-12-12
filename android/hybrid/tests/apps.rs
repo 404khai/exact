@@ -371,7 +371,7 @@ component App
     shows(&p, "count", &["Taps: 1"]).unwrap();
 }
 
-#[cfg(exact_canvas_images)]
+#[cfg(all(exact_canvas_images, exact_dynamic_colours))]
 mod shop {
     use super::*;
     use wire::SCROLLS;

@@ -14,6 +14,7 @@ struct MockTools {
     tree: String,
     android_needed: String,
     surface_needed: String,
+    android_dynamic_symbols: Option<String>,
     android_symbols: String,
     surface_symbols: String,
     inspect_err: Option<String>,
@@ -49,6 +50,7 @@ impl MockTools {
             tree,
             android_needed: " 0x0000000000000001 (NEEDED) Shared library: [libc.so]\n 0x0000000000000001 (NEEDED) Shared library: [libm.so]\n".into(),
             surface_needed: " 0x0000000000000001 (NEEDED) Shared library: [libandroid.so]\n 0x0000000000000001 (NEEDED) Shared library: [libdl.so]\n 0x0000000000000001 (NEEDED) Shared library: [libc.so]\n".into(),
+            android_dynamic_symbols: None,
             android_symbols: "0000000000001000 T Java_exact_android_Native_sessionCreate\n".into(),
             surface_symbols: "0000000000001000 T JNI_OnLoad\n0000000000002000 t exact_game_core::development::delivery\n0000000000002100 t exact_game_core::development::reserved\n".into(),
             inspect_err: None,
@@ -73,6 +75,13 @@ impl HybridTools for MockTools {
         }
     }
 
+    fn dynamic_symbols(&self, _entry_name: &str, _library: &[u8]) -> Result<String> {
+        Ok(self
+            .android_dynamic_symbols
+            .clone()
+            .unwrap_or_else(|| self.android_symbols.clone()))
+    }
+
     fn unstripped_symbols(&self, label: &str, _path: &Path) -> Result<String> {
         if label.contains("surface") {
             Ok(self.surface_symbols.clone())
@@ -92,6 +101,10 @@ impl HybridTools for MockTools {
 fn minimal_dex(class_descriptor: &str) -> Vec<u8> {
     let mut dex = vec![0u8; 256];
     dex[..8].copy_from_slice(b"dex\n039\0");
+    // Declared file_size, header_size (0x70), and little-endian tag.
+    dex[0x20..0x24].copy_from_slice(&256u32.to_le_bytes());
+    dex[0x24..0x28].copy_from_slice(&0x70u32.to_le_bytes());
+    dex[0x28..0x2c].copy_from_slice(&0x1234_5678u32.to_le_bytes());
     // string_ids: 1 entry at 0x70
     dex[0x38..0x3c].copy_from_slice(&1u32.to_le_bytes());
     dex[0x3c..0x40].copy_from_slice(&0x70u32.to_le_bytes());
@@ -1423,3 +1436,6 @@ fn seeded_hybrid_verify_admits_uncompressed_fonts_and_refuses_compressed_or_empt
         "android/hybrid/build.sh must pass `-0 .json` to aapt2 link"
     );
 }
+
+#[path = "hybrid_verify_dynamic_tests.rs"]
+mod dynamic_colour_tests;

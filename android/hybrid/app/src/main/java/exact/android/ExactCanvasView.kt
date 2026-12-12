@@ -28,6 +28,7 @@ class ExactCanvasView(
     private val scene: SceneState,
     private val measurer: TextMeasurer,
     private val images: ImageStore,
+    private val themeState: ExactThemeState,
     private val onPress: (Long, Int, Int) -> Unit,
     private val onScrollReport: (Int, Float) -> Unit,
     private val onGestureCommit: (Long, Int, Int, Int, String) -> Unit,
@@ -334,12 +335,12 @@ class ExactCanvasView(
      */
     private fun contentColour(node: SceneNode, depth: Int = 0): Int {
         if (node.kind == KIND_TEXT && node.text.isNotEmpty() && node.width > 0f && node.height > 0f) {
-            if (node.textColor == 0) return ink()
+            if (!node.hasTextColor) return ink()
             if ((node.textColor ushr 24) != 0) return node.textColor
         }
         if (node.kind == KIND_IMAGE && node.imageUrl.startsWith("exact-vec:") && node.width > 0f && node.height > 0f) {
+            if (!node.hasTextColor) return ink()
             if ((node.textColor ushr 24) != 0) return node.textColor
-            if (node.textColor == 0) return ink()
         }
         if (depth < MAX_SCENE_DEPTH) {
             for (id in node.children) {
@@ -353,7 +354,7 @@ class ExactCanvasView(
     }
 
     /** The scheme's colour for text that names none. */
-    private fun ink(): Int = if (isDarkMode) 0xFFF8FAFC.toInt() else 0xFF0F172A.toInt()
+    private fun ink(): Int = themeState.onSurfaceArgb(isDarkMode)
 
     private fun isInvisibleLeaf(node: SceneNode): Boolean =
         node.kind == KIND_BOX &&
@@ -556,7 +557,15 @@ class ExactCanvasView(
 
         if (node.kind == KIND_IMAGE && node.imageUrl.isNotEmpty() && wPx > 0f && hPx > 0f) {
             if (node.imageUrl.startsWith("exact-vec:")) {
-                symbols.draw(canvas, node.imageUrl, node.textColor, wPx, hPx)
+                if (!node.hasTextColor || (node.textColor ushr 24) != 0) {
+                    symbols.draw(
+                        canvas,
+                        node.imageUrl,
+                        if (node.hasTextColor) node.textColor else ink(),
+                        wPx,
+                        hPx,
+                    )
+                }
             } else {
                 val bmp = images.getOrFetch(node.imageUrl, ceil(wPx).toInt(), ceil(hPx).toInt(), node.objectFit)
                 if (bmp != null) {

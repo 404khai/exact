@@ -81,7 +81,7 @@ class ExactActivity : Activity() {
     )
     private var lastWindow = WindowSample(0f, 0f, 0f, 0f, 0f, 0f, 0f)
     private var darkMode = false
-
+    private val themeState = ExactThemeState()
 
     private val flushImagesRunnable = Runnable {
         readyImageUrls.clear()
@@ -109,6 +109,7 @@ class ExactActivity : Activity() {
         bootStartMs = SystemClock.uptimeMillis()
 
         darkMode = isNightMode(resources.configuration)
+        themeState.initFrom(this)
         scene.tier2.seedConfig(
             resources.configuration.fontScale,
             resources.configuration.locales.toLanguageTags(),
@@ -262,6 +263,7 @@ class ExactActivity : Activity() {
                 if (bootDark) {
                     Native.setDark(h, true)
                 }
+                themeState.applyToSession(h)
                 val initialWorld = worldHost.latestRecord()
                 if (initialWorld != null) {
                     try {
@@ -299,6 +301,7 @@ class ExactActivity : Activity() {
             scene = scene,
             measurer = measurer,
             images = images,
+            themeState = themeState,
             onPress = ::dispatchPressOnOwner,
             onScrollReport = { nodeId, offsetY -> dispatchScrollReportOnOwner(canvasView, nodeId, offsetY) },
             onGestureCommit = { rev, node, gen, wireKind, payload ->
@@ -354,6 +357,7 @@ class ExactActivity : Activity() {
             scene = scene,
             measurer = measurer,
             images = images,
+            themeState = themeState,
             owner = owner,
             handleProvider = { sessionHandle },
             nowMsProvider = ::nowMs,
@@ -609,6 +613,7 @@ class ExactActivity : Activity() {
         if (::videoHost.isInitialized) videoHost.onResume()
         worldHost.onResume()
         deadlineWake.onResume()
+        syncDynamicPalette()
         syncAuthFenceAsync()
     }
 
@@ -723,7 +728,37 @@ class ExactActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 29) {
             window.isNavigationBarContrastEnforced = false
         }
-        window.decorView.setBackgroundColor(if (dark) 0xFF0F172A.toInt() else 0xFFF8FAFC.toInt())
+        window.decorView.setBackgroundColor(themeState.surfaceArgb(dark))
+    }
+
+    private fun syncDynamicPalette() {
+        if (themeState.updateFrom(this)) {
+            applyThemeUpdate(darkMode, paletteChanged = true)
+        }
+    }
+
+    private fun applyThemeUpdate(nextDark: Boolean, paletteChanged: Boolean) {
+        val darkChanged = nextDark != darkMode
+        if (!darkChanged && !paletteChanged) return
+        darkMode = nextDark
+        if (::canvasView.isInitialized) {
+            if (darkChanged) canvasView.isDarkMode = nextDark
+            canvasView.invalidate()
+        }
+        window.decorView.setBackgroundColor(themeState.surfaceArgb(nextDark))
+        if (::dialogHost.isInitialized) {
+            dialogHost.onThemeChanged(nextDark)
+        }
+        if (darkChanged) applySystemBarAppearance(nextDark)
+        paddedWindow?.let(::padSafeArea)
+        owner.execute {
+            val h = sessionHandle
+            if (h == 0L) return@execute
+            var changed = false
+            if (darkChanged && Native.setDark(h, nextDark)) changed = true
+            if (paletteChanged && themeState.applyToSession(h)) changed = true
+            if (changed) drainOwner()
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -741,19 +776,8 @@ class ExactActivity : Activity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         val nextDark = isNightMode(newConfig)
-        if (nextDark != darkMode) {
-            darkMode = nextDark
-            canvasView.isDarkMode = nextDark
-            if (::dialogHost.isInitialized) dialogHost.onDarkModeChanged(nextDark)
-            applySystemBarAppearance(nextDark)
-            paddedWindow?.let(::padSafeArea)
-            owner.execute {
-                val h = sessionHandle
-                if (h != 0L && Native.setDark(h, nextDark)) {
-                    drainOwner()
-                }
-            }
-        }
+        val paletteChanged = themeState.updateFrom(this)
+        applyThemeUpdate(nextDark, paletteChanged)
         scene.tier2.onConfigChanged(
             newConfig.fontScale,
             newConfig.locales.toLanguageTags(),
@@ -813,7 +837,7 @@ class ExactActivity : Activity() {
     private fun padSafeArea(sample: WindowSample) {
         val d = resources.displayMetrics.density
         paddedWindow = sample
-        rootLayout.setBackgroundColor(if (darkMode) Color.BLACK else Color.WHITE)
+        rootLayout.setBackgroundColor(themeState.safeAreaArgb(darkMode))
         rootLayout.setPadding(
             (sample.left * d).roundToInt(),
             (sample.top * d).roundToInt(),
@@ -1030,20 +1054,17 @@ class ExactActivity : Activity() {
         headers: List<Pair<String, String>>,
         body: ByteArray,
     ) {
+        val scheduleOnOwner: (() -> Unit) -> Unit = { task ->
+            owner.execute {
+                if (sessionHandle == 0L) httpCoordinator.tracker.clear() else task()
+            }
+        }
         val preloaded = preloadCache.take(method, url, headers, body)
         if (preloaded != null) {
             httpCoordinator.dispatchPreloaded(
                 id = id,
                 future = preloaded,
-                scheduleOwner = { task ->
-                    owner.execute {
-                        if (sessionHandle == 0L) {
-                            httpCoordinator.tracker.clear()
-                        } else {
-                            task()
-                        }
-                    }
-                },
+                scheduleOwner = scheduleOnOwner,
                 onAfterReply = { drainOwner() },
             )
             return
@@ -1061,15 +1082,7 @@ class ExactActivity : Activity() {
             body = body,
             maxBytes = API_BODY_CEILING_BYTES,
             priority = priority,
-            scheduleOwner = { task ->
-                owner.execute {
-                    if (sessionHandle == 0L) {
-                        httpCoordinator.tracker.clear()
-                    } else {
-                        task()
-                    }
-                }
-            },
+            scheduleOwner = scheduleOnOwner,
             onAfterReply = { drainOwner() },
         )
     }
