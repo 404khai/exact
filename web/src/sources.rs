@@ -365,10 +365,7 @@ pub(crate) fn wire(
     runtime = platform_wire(plan, runtime)?;
     runtime = crate::mutation::guard_gates(plan, runtime, keyed(plan))?;
     if !plan.resource_pages.is_empty() {
-        let app = plan
-            .resource_pages
-            .iter()
-            .any(|page| crate::app_data::esm::resource(plan, plan.resource(page.resource)));
+        let app = crate::app_data::esm::page_calls(plan);
         runtime = pages::wire(runtime, keyed(plan), app)?;
     }
     let operations = graphql(plan).map(quote).collect::<Vec<_>>();

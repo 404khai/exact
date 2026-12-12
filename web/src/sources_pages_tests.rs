@@ -298,6 +298,76 @@ if(cause!=={expected})throw Error('expected '+{expected}+', got '+cause);
 }
 
 #[test]
+fn module_page_and_dependent_calls_settle_in_declaration_order() {
+    use crate::app_data::esm;
+    let compiled = contract::compile(
+        r#"type Page = { token: string? }
+component App:
+  resource feed = batch(cursor)
+    pages cursor: string
+    next page => page.token
+    limit 3
+    as shape Page
+  resource meta = read() when pending(feed) as shape number else empty()
+  view:
+    text meta.toString()
+"#,
+    )
+    .unwrap();
+    let mut plan = Plan::new(&compiled);
+    plan.facts.app_module.asset_path = "app.mjs".into();
+    plan.facts
+        .app_module
+        .exports
+        .extend(["batch".into(), "read".into()]);
+    let runtime = super::super::wire(
+        &plan,
+        crate::mutation::full_transaction(),
+        &Default::default(),
+        false,
+        false,
+    )
+    .unwrap();
+    let runtime = esm::wire(&plan, runtime, true).unwrap();
+    let dispatch = &runtime
+        [runtime.find("function gates(){").unwrap()..runtime.find("function schedule(").unwrap()];
+    let check = r#"
+const forced=new Set(),hidden=false,mutations=[],book=new Map(),calls=[];
+const mod={batch(){calls.push('batch');return {token:null}},read(){calls.push('read');return 1}};
+$appLoad=async()=>mod;
+function turn(apply){apply();gates();release();return 'Accepted';}
+for(const loaded of [null,mod]){
+  $appMod=loaded;
+  calls.length=0;
+  forced.add(0);
+  gates();release();
+  if(!resources[1].pending)throw Error('missing dependent');
+  await new Promise(setImmediate);
+  if(calls.join()!=='batch,read'||resources[0].count!==1||resources[1].value!==0||resources[1].pending)
+    throw Error('module order '+calls.join()+' value '+resources[1].value);
+}
+"#;
+    let script = format!(
+        "{}{}{}{}{dispatch}const resources=[{},{}];{check}",
+        crate::derive::equality(),
+        page_helpers(true),
+        super::super::helpers(&plan),
+        esm::runtime(&plan),
+        row(&plan, &plan.resource_pages[0]).unwrap(),
+        esm::resource_row(&plan, &plan.resources[1]).unwrap(),
+    );
+    let output = std::process::Command::new("bun")
+        .args(["-e", &script])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
 fn page_dependencies_drop_module_calls_before_release_and_after_import() {
     use crate::app_data::esm;
     let compiled = contract::compile(

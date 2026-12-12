@@ -185,7 +185,7 @@ pub(super) fn wire(mut runtime: String, keyed: bool, app: bool) -> Checked<Strin
     )?;
     if app {
         let launch = "for(const entry of wanted)if(!entry.capability){";
-        let send = "if(entry.request.pageArgs){if(!entry.started)releasePageApp(entry);continue;}";
+        let send = "if(entry.request.pageArgs)continue;";
         runtime = replace_once(&runtime, launch, &format!("{launch}{send}"))?;
     }
     runtime.push_str(&page_helpers(app));
