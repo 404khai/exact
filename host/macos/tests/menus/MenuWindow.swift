@@ -33,6 +33,10 @@ extension ExactMacAppDelegate {
         strip.toolTip(forSegment: 1) == (flagged ? nil : "Show flagged messages")
       else { fatalError("the segmented control lost the tab's title") }
     }
+    func settings() -> [NSMenuItem] {
+      app.items.filter { $0.keyEquivalent == "," && $0.keyEquivalentModifierMask == .command }
+    }
+    guard settings().isEmpty else { fatalError("inactive window owns Settings") }
     window.becomeKey()
     checkTitles(false)
     guard contains(app, "Mailboxes"), contains(edit, "Mark read"), contains(windows, "Next message")
@@ -104,7 +108,27 @@ extension ExactMacAppDelegate {
     precondition(host.snapshot!.order.contains { host.snapshot!.text($0) == "Unflagged" })
     precondition(host.performKeyEquivalent(with: letter))
     precondition(host.snapshot!.order.contains { host.snapshot!.text($0) == "Flagged" })
+    precondition(handler.dispatchKeyEquivalent(functionKey))
+    guard settings().count == 1, let configure = settings().first,
+      configure.title == "Settings…", handler.validateMenuItem(configure)
+    else { fatalError("missing the key window's Settings command") }
+    precondition(NSApp.sendAction(configure.action!, to: configure.target, from: configure))
+    app.update()
+    guard settings().count == 1, settings().first?.title == "Preferences…",
+      settings().first?.isEnabled == false, !handler.validateMenuItem(configure),
+      handler.shortcutIndex[MacKeyChord.parse("Meta+,")!] == nil,
+      host.snapshot!.order.contains(where: { host.snapshot!.text($0) == "Flagged" })
+    else { fatalError("disabled authored preferences duplicated or lost") }
+    precondition(NSApp.sendAction(configure.action!, to: configure.target, from: configure))
+    guard host.snapshot!.order.contains(where: { host.snapshot!.text($0) == "Flagged" }) else {
+      fatalError("a detached Settings item still acts")
+    }
+    precondition(handler.dispatchKeyEquivalent(functionKey))
+    guard settings().count == 1, settings().first?.title == "Settings…",
+      settings().first?.isEnabled == true, !handler.validateMenuItem(configure)
+    else { fatalError("Settings failed to remount") }
     window.resignKey()
+    precondition(settings().isEmpty)
     precondition(bar.items.elementsEqual(standard, by: ===))
     for (menu, original) in zip([app, edit, windows], builtIns) {
       precondition(menu.items.elementsEqual(original, by: ===))

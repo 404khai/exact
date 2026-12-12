@@ -69,6 +69,11 @@ extension ExactMacAppDelegate {
     let menuHost = host.menuHostStorage as! MacMenuHost
     precondition(!menuHost.dispatchKeyEquivalent(key("s", 1)))
     window.becomeKey()
+    guard
+      NSApp.mainMenu!.items.first?.submenu?.items.contains(where: {
+        $0.keyEquivalent == "," && $0.keyEquivalentModifierMask == .command
+      }) == false
+    else { fatalError("library without preferences advertises Settings") }
     let names = NSApp.mainMenu!.items.compactMap { $0.submenu?.title }
     precondition(
       names.filter { $0 == "File" }.count == 1 && !names.contains("Document"), "menus \(names)")

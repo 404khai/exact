@@ -480,6 +480,12 @@ private func decodeLenPrefixed3(_ raw: String) -> (String, String, String) {
         keyEquivalent: chords.first?.key ?? "", modifiers: chords.first?.modifiers ?? [], enabled: enabled,
         checked: (menu.flags & 2) != 0, startsSection: destination.startsSection,
         toolTip: macAdvisoryTitle(snapshot, id))
+    } else if (spec?.0 ?? "").isEmpty && chords.contains(.settings) {
+      item = MacProjectedMenuItem(
+        menuTitle: "", title: "Settings…", nodeId: id,
+        keyEquivalent: MacKeyChord.settings.key, modifiers: MacKeyChord.settings.modifiers,
+        enabled: enabled, checked: false, startsSection: true,
+        toolTip: macAdvisoryTitle(snapshot, id), isDefaultSettings: true)
     }
     return MacMenuHost.Command(nodeId: id, item: item, chords: enabled ? chords : [])
   }

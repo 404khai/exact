@@ -3,6 +3,7 @@ import Foundation
 
 /// Menu key equivalents and event dispatch use the same logical key and modifiers (LLP 1253.001).
 struct MacKeyChord: Hashable {
+  static let settings = MacKeyChord(key: ",", modifiers: .command)
   let key: String
   let modifiers: NSEvent.ModifierFlags
 
@@ -106,6 +107,7 @@ struct MacProjectedMenuItem: Equatable {
   let checked: Bool
   let startsSection: Bool
   let toolTip: String?
+  var isDefaultSettings = false
 }
 
 /// Session-owned menu-bar projection that installs onto `NSApp.mainMenu` strictly when its
@@ -300,7 +302,21 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
       }
     }
     if next != shortcutIndex { shortcutIndex = next }
-    setProjectedMenuItems(ordered.compactMap { $0.item })
+    // Keep one standard Settings slot for the first eligible owner of ⌘,.
+    // When all owners are disabled, leave the first one visible but disabled.
+    let activeSettings = next[.settings]?.first
+    var items: [MacProjectedMenuItem] = []
+    var settings: MacProjectedMenuItem?
+    for command in ordered {
+      guard let item = command.item else { continue }
+      if !item.isDefaultSettings {
+        items.append(item)
+      } else if settings == nil && (activeSettings == nil || activeSettings == item.nodeId) {
+        settings = item
+      }
+    }
+    if let settings { items.append(settings) }
+    setProjectedMenuItems(items)
   }
 
   /// O(1) root `performKeyEquivalent` lookup. Returns `false` if no active command owns the chord

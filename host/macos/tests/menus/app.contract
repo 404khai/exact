@@ -32,4 +32,12 @@ component Commands:
           text "All"
         button role="tab" aria-selected=flag title=(flag ? "" : "Show flagged messages") width=120 height=36 press=toggle:
           text "Flagged only"
+      if flag:
+        button -exact-menu="app" aria-label="Preferences…" aria-keyshortcuts="Meta+," disabled=flag press=toggle:
+          text "Preferences"
+      else:
+        button aria-keyshortcuts="Meta+," disabled=true press=toggle:
+          text "Unavailable"
+        button aria-keyshortcuts="F11 Meta+," press=toggle:
+          text "Configure"
       text (flag ? "Flagged" : "Unflagged")
