@@ -690,7 +690,7 @@ pub(crate) fn script(
     let runtime = crate::app_data::esm::wire(plan, runtime, delivery)?;
     let runtime = crate::web_keep::wire_runtime(plan, &kept_indices, routed, runtime, &mut head);
     if plan.facts.app_module.enabled() {
-        head = crate::app_data::esm::wire_route_gates(head);
+        head = crate::app_data::esm::wire_route_gates(head, crate::routes::repeat_page_gates(plan));
     }
     js.push_str(&crate::app_data::esm::runtime(plan));
     js.push_str(&crate::world::runtime(plan));

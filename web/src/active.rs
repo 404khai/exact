@@ -957,11 +957,20 @@ pub(crate) fn resource_inputs<'a>(
     plan: &'a Plan,
     r: &'a exact_plan::ResourcesRow,
 ) -> impl Iterator<Item = exact_plan::Code> + 'a {
+    let pages = plan
+        .resource_pages
+        .iter()
+        .find(|row| plan.resource(row.resource).name == r.name);
     r.args
         .iter()
         .chain(r.gate.iter())
         .chain(r.each.iter())
         .map(|id| plan.arg(id).expr)
+        .chain(
+            pages
+                .into_iter()
+                .flat_map(|row| [row.query_key_expr, row.next_expr]),
+        )
 }
 pub(crate) fn writable<'a>(plan: &'a Plan) -> &'a BTreeSet<u32> {
     plan.facts.writable.get_or_init(|| written(plan))

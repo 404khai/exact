@@ -416,6 +416,11 @@ pub(crate) fn constant_derives(
                     | Opcode::FailedResource
                     | Opcode::FailureResource
                     | Opcode::CurrentResource
+                    | Opcode::HasMoreResource
+                    | Opcode::CappedResource
+                    | Opcode::PendingMoreResource
+                    | Opcode::FailedMoreResource
+                    | Opcode::FailureMoreResource
                     | Opcode::PendingMutation
                     | Opcode::FailedMutation
                     | Opcode::FailureMutation

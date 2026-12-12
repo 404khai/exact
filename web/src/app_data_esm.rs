@@ -691,9 +691,7 @@ fn encode_arg(plan: &Plan, ty: TypesId, value: &str, depth: usize) -> Result<Str
     })
 }
 
-/// Emit the `resources[i]` table entry for a resource backed by `app.ts` ESM.
-pub(crate) fn resource_row(plan: &Plan, row: &ResourcesRow) -> Result<String, String> {
-    let initial = crate::resource::sources::resource(plan, row)?;
+pub(crate) fn arguments(plan: &Plan, row: &ResourcesRow) -> Result<String, String> {
     let source_name = plan.str(row.source);
     let source_row = plan
         .sources
@@ -715,6 +713,14 @@ pub(crate) fn resource_row(plan: &Plan, row: &ResourcesRow) -> Result<String, St
         })
         .collect::<Result<Vec<_>, String>>()?
         .join(",");
+    Ok(encoded_args)
+}
+
+/// Emit the `resources[i]` table entry for a resource backed by `app.ts` ESM.
+pub(crate) fn resource_row(plan: &Plan, row: &ResourcesRow) -> Result<String, String> {
+    let initial = crate::resource::sources::resource(plan, row)?;
+    let source_name = plan.str(row.source);
+    let encoded_args = arguments(plan, row)?;
     let gates = row
         .gate
         .iter()
@@ -834,14 +840,19 @@ pub(crate) fn wire(plan: &Plan, mut runtime: String, delivery: bool) -> Result<S
 }
 
 /// Wire `appEsmSync()` into routed `routeGates()` in `head` when present.
-pub(crate) fn wire_route_gates(mut head: String) -> String {
+pub(crate) fn wire_route_gates(mut head: String, repeat: bool) -> String {
     if head.contains("function routeGates(") {
         head = head.replacen(
             "for(const [index,row]of resources.entries()){",
             "for(const [index,row]of resources.entries()){if(row.appEsm)continue;",
             1,
         );
-        head = head.replacen("forced.clear();", "appEsmSync();forced.clear();", 1);
+        let sync = if repeat {
+            "if(appEsmSync(passes===0))changed=true;forced.clear();"
+        } else {
+            "appEsmSync();forced.clear();"
+        };
+        head = head.replacen("forced.clear();", sync, 1);
     }
     head
 }

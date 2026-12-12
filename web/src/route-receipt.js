@@ -1,7 +1,34 @@
 if(published&&changed&&/*tabs{*//*tab-focus{*/!tabChanged&&traversing!==true&&/*}else{*/traversing!==true&&(tabChanged||/*}tab-focus*//*}else{*/traversing!==true&&/*}tabs*/now.length>=old.length&&(prev[0]!==top[0]||prev[2].split('?')[0]!==url.split('?')[0])/*tabs{*//*tab-focus{*//*}else{*/)/*}tab-focus*//*}else{*//*}tabs*/)routeArrive(top);
 published=nav;}finally{publishing--;}
 }
-/*route-delivery{*//*route-gates{*/function routeGates(){/*platform-gates{*/platformReplay();/*}else{*//*}platform-gates*/for(const [index,row]of resources.entries()){/*platform-gates{*/if(row.platform){platformGate(row,forced.has(index));continue;}/*}else{*//*}platform-gates*/if(forced.has(index))row.force=true;const enabled=row.gate(),identity=enabled?JSON.stringify(row.request()):null;if(!enabled){row.pending=false;row.failed=false;row.failure=null;row.active=null;}else if(identity!==row.identity||row.force){row.pending=true;row.failed=false;row.failure=null;row.active={resource:index,request:row.request(),forced:!!row.force||row.enabled===false};row.force=false;}row.identity=identity;row.enabled=enabled;}forced.clear();}/*}else{*/function routeGates(){forced.clear();}/*}route-gates*//*}else{*//*}route-delivery*/
+/*route-delivery{*//*route-gates{*/function routeGates(){
+  /*platform-gates{*/platformReplay();/*}else{*//*}platform-gates*/
+  /*gate-sweep{*/let passes=0,changed;do{changed=false;/*}else{*//*}gate-sweep*/
+  for(const [index,row]of resources.entries()){
+    /*platform-gates{*/if(row.platform){
+      /*gate-sweep{*/const before=row.enabled;/*}else{*//*}gate-sweep*/
+      platformGate(row,forced.has(index));
+      /*gate-sweep{*/if(before!==row.enabled||forced.has(index))changed=true;/*}else{*//*}gate-sweep*/
+      continue;
+    }/*}else{*//*}platform-gates*/
+    /*page-gates{*/if(row.pageLimit){
+      /*gate-sweep{*/if(pageGate(row,index))changed=true;/*}else{*/pageGate(row,index);/*}gate-sweep*/
+      continue;
+    }/*}else{*//*}page-gates*/
+    if(forced.has(index))row.force=true;
+    const enabled=row.gate(),identity=enabled?JSON.stringify(row.request()):null;
+    /*gate-sweep{*/if(enabled!==row.enabled||enabled&&(identity!==row.identity||row.force))changed=true;/*}else{*//*}gate-sweep*/
+    if(!enabled){row.pending=false;row.failed=false;row.failure=null;row.active=null;}
+    else if(identity!==row.identity||row.force){
+      row.pending=true;row.failed=false;row.failure=null;
+      row.active={resource:index,request:row.request(),forced:!!row.force||row.enabled===false};
+      row.force=false;
+    }
+    row.identity=identity;row.enabled=enabled;
+  }
+  forced.clear();
+  /*gate-sweep{*/if(changed&&++passes>resources.length)throw Error('resource gate cycle');}while(changed);/*}else{*//*}gate-sweep*/
+}/*}else{*/function routeGates(){forced.clear();}/*}route-gates*//*}else{*//*}route-delivery*/
 /*native-pop{*/function routePop({key}){
   const request=pending={key,visit:routeTop()};requests.set(key,request);
   const release=()=>{if(pending===request)pending=null;if(requests.get(key)===request)requests.delete(key);};

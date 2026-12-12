@@ -37,6 +37,19 @@ pub(crate) use scripts::{finite_helper, script, SCRIPT_START};
 #[path = "dataset.rs"]
 pub(crate) mod dataset;
 
+pub(crate) fn page_read(op: Opcode, id: u32) -> Option<String> {
+    let field = match op {
+        Opcode::CurrentResource => "current",
+        Opcode::HasMoreResource => "hasMore",
+        Opcode::CappedResource => "capped",
+        Opcode::PendingMoreResource => "pendingMore",
+        Opcode::FailedMoreResource => "failedMore",
+        Opcode::FailureMoreResource => "failureMore",
+        _ => return None,
+    };
+    Some(format!("resources[{id}].{field}"))
+}
+
 /// What the web does with one operation or function.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Disposition {
@@ -97,8 +110,8 @@ pub(crate) const fn opcode(op: Opcode) -> Disposition {
         O::LoadParam | O::StoreSlot | O::Send | O::Refresh | O::PendingMutation | O::FailedMutation
         | O::FailureMutation => Elsewhere(ACTION),
         O::HasMoreResource | O::CappedResource | O::FailedMoreResource | O::PendingMoreResource
-        | O::FailureMoreResource | O::MoreResource | O::RetryResource => Refused("resource pagination requires a page-aware source"),
-        O::CurrentResource => Refused("the page's resource keeps no record of the call arguments its value answers"),
+        | O::FailureMoreResource | O::MoreResource | O::RetryResource
+        | O::CurrentResource => Elsewhere("the paginated source schedule and its host differential"),
         O::Command => Elsewhere("the declared browser command table, released after commit"),
         O::NativeProps => Refused(NATIVE),
     }
@@ -745,6 +758,7 @@ fn lower_checked(
         let typed =
             |ty: Option<TypesId>| ty.is_some_and(|t| plan.type_(t).kind == TypeKind::Option);
         let next = (|| -> Checked<Option<Entry>> {
+            let length = crate::derive::length_input(plan, &ops[at..]);
             Ok(match i.op {
                 Opcode::Str => scope
                     .authored_data
@@ -936,6 +950,7 @@ fn lower_checked(
                         ..entry(format!("$p[{prop_idx}]"), false)
                     })
                 }
+                _ if length.is_some() => length.map(|js| entry(js, false)),
                 Opcode::LoadDerive
                     if plan.facts.derive_cache.get()
                         && !scope.alternatives
@@ -1213,7 +1228,11 @@ fn lower_checked(
                 Opcode::Field if std::mem::take(&mut projected_record) => None,
                 Opcode::Field => {
                     let record = pop(&mut stack)?;
-                    if record.failure && id != 0 && plan.mutations.is_empty() {
+                    if record.failure
+                        && id != 0
+                        && plan.mutations.is_empty()
+                        && plan.resource_pages.is_empty()
+                    {
                         return Err(
                         "resource failure projection beyond code: its message is the host's text"
                             .into(),
@@ -1267,6 +1286,15 @@ fn lower_checked(
                     } else {
                         printed
                     })
+                }
+                Opcode::MoreResource | Opcode::RetryResource => {
+                    let demand = if i.op == Opcode::MoreResource {
+                        "more"
+                    } else {
+                        "retry"
+                    };
+                    statements.push_str(&format!("pageDemand({id},'{demand}');"));
+                    None
                 }
                 Opcode::Refresh => {
                     let effect = match (
@@ -1377,7 +1405,18 @@ fn lower_checked(
                     });
                     Some(entry("undefined".into(), true))
                 }
-                _ => return Err(unlowered()),
+                op => {
+                    let js = page_read(op, id).ok_or_else(unlowered)?;
+                    if plan.pagination(exact_plan::ResourcesId(id)).is_none() {
+                        return Err("current requires a paginated resource on the web".into());
+                    }
+                    let failure = op == Opcode::FailureMoreResource;
+                    Some(Entry {
+                        failure,
+                        option: failure,
+                        ..entry(js, !failure)
+                    })
+                }
             })
         })();
         let next = match next {
@@ -1393,7 +1432,12 @@ fn lower_checked(
                     });
                     errors.push(CollectedError { message: e, dialog });
                     match i.op {
-                        Opcode::StoreSlot | Opcode::Refresh | Opcode::Send | Opcode::Command => {
+                        Opcode::StoreSlot
+                        | Opcode::Refresh
+                        | Opcode::MoreResource
+                        | Opcode::RetryResource
+                        | Opcode::Send
+                        | Opcode::Command => {
                             statements.push(';');
                             None
                         }

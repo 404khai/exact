@@ -33,7 +33,8 @@ fn extended_events(plan: &Plan) -> bool {
     )
 }
 fn independent_turns(plan: &Plan) -> bool {
-    crate::list_window::enabled(plan)
+    !plan.resource_pages.is_empty()
+        || crate::list_window::enabled(plan)
         || crate::web_persist::has_persisted_slots(plan)
         || crate::app_data::esm::enabled(plan)
         || !plan.component_defs.is_empty()

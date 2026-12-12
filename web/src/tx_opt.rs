@@ -533,19 +533,18 @@ pub(crate) fn expr_pure_static(
         let disallowed_op = matches!(
             ins.op,
             Opcode::LoadSlot
-                | Opcode::LoadResource
-                | Opcode::PendingResource
-                | Opcode::FailedResource
-                | Opcode::FailureResource
-                | Opcode::CurrentResource
                 | Opcode::PendingMutation
                 | Opcode::FailedMutation
                 | Opcode::FailureMutation
-        ) || (!allow_local_item
-            && matches!(
-                ins.op,
-                Opcode::LoadItem | Opcode::LoadIndex | Opcode::LoadBound
-            ));
+        ) || ins
+            .op
+            .operands()
+            .contains(&exact_plan::Operand::Idx("resources"))
+            || (!allow_local_item
+                && matches!(
+                    ins.op,
+                    Opcode::LoadItem | Opcode::LoadIndex | Opcode::LoadBound
+                ));
         let disallowed_call = ins.op == Opcode::Call
             && matches!(
                 Stdlib::from_wire(ins.args[0] as u8),
@@ -1300,20 +1299,20 @@ pub(crate) fn emit_source_tables(
     }
     js.push_str("],resources=[");
     for (i, row) in plan.resources.iter().enumerate() {
-        if crate::resource::sources::platform(plan, row) {
-            js.push_str(&crate::resource::sources::platform_row(plan, row)?);
-            js.push(',');
-            census.record(format!("resource {i}"), "script");
-            continue;
-        }
-        if crate::world::resource(plan, row) {
-            js.push_str(&crate::world::resource_row(plan, row)?);
-            js.push(',');
-            census.record(format!("resource {i}"), "script");
-            continue;
-        }
-        if crate::app_data::esm::resource(plan, row) {
-            js.push_str(&crate::app_data::esm::resource_row(plan, row)?);
+        let special = if let Some(page) = plan.pagination(exact_plan::ResourcesId(i as u32)) {
+            reply_source |= !crate::app_data::esm::resource(plan, row);
+            Some(crate::resource::sources::paginated_row(plan, page)?)
+        } else if crate::resource::sources::platform(plan, row) {
+            Some(crate::resource::sources::platform_row(plan, row)?)
+        } else if crate::world::resource(plan, row) {
+            Some(crate::world::resource_row(plan, row)?)
+        } else if crate::app_data::esm::resource(plan, row) {
+            Some(crate::app_data::esm::resource_row(plan, row)?)
+        } else {
+            None
+        };
+        if let Some(special) = special {
+            js.push_str(&special);
             js.push(',');
             census.record(format!("resource {i}"), "script");
             continue;

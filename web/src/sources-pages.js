@@ -1,0 +1,140 @@
+function pageResource(row){
+  return Object.defineProperty(row,'value',{get(){return pageView(this,-1).value;}});
+}
+function pageReset(row){
+  row.chunks=[];
+  row.count=0;
+  row.size=null;
+  row.views=new Map();
+  row.version={};
+  row.previous=null;
+}
+function pages(options){
+  const row=pageResource({...options,identity:null,demandMore:false,demandRetry:false,generation:0,active:null,
+    pending:false,failed:false,failure:null,committed:0,current:false,cursor:null,hasMore:false,capped:false,
+    pendingMore:false,failedMore:false,failureMore:null});
+  pageReset(row);
+  return row;
+}
+function pageRestore(row){
+  row.chunks.length=row.count;
+  for(const view of row.views.values())if(view.items!==row.chunks)view.items.length=view.length;
+}
+function pageView(row,field){
+  const {chunks:chain,count,version,previous,views}=row;
+  const old=views.get(field);
+  if(old?.version===version)return old;
+  const items=field===-1?chain:old?.items??[];
+  let length=field===-1?count:old?.length??0;
+  if(field!==-1){
+    for(let n=old?.count??0;n<count;n++){
+      const chunk=chain[n][field];
+      if(length+chunk.length+2*count>pageSteps)throw Error('IterationLimit');
+      for(const item of chunk)items[length++]=item;
+    }
+  }
+  const view={chain,count,version,previous,items,length,at(i){
+    if(i<0)i+=length;
+    return i>=0&&i<length?items[i]:undefined;
+  }};
+  Object.defineProperty(view,'value',{get(){return this.aggregate??=items.slice(0,length);}});
+  views.set(field,view);
+  return view;
+}
+function pageDemand(index,demand){
+  const row=resources[index];
+  if(demand==='more')row.demandMore=true;
+  else row.demandRetry=true;
+}
+function pageGate(row,index,enabled=row.gate()){
+  if(typeof enabled!=='boolean')throw Error('invalid pagination gate');
+  const key=enabled?row.query():null;
+  if(enabled&&!Array.isArray(key))throw Error('invalid pagination query key');
+  const reopen=row.enabled===false,reset=row.generation===0||!equal(key,row.identity);
+  const refresh=forced.delete(index),more=row.demandMore;
+  const retry=row.demandRetry&&!reset&&(row.failed||row.failedMore);
+  row.demandMore=row.demandRetry=false;
+  row.enabled=enabled;
+  if(reset){
+    row.identity=key;
+    row.active=null;
+    pageReset(row);
+    row.committed=0;
+    row.cursor=row.failure=row.failureMore=null;
+    row.current=row.pending=row.failed=row.pendingMore=row.failedMore=row.capped=row.hasMore=false;
+  }
+  const head=reset||refresh||retry&&row.failed;
+  if(head)row.generation++;
+  if(!enabled)return reset;
+  if(!head&&(row.active||row.failed||!row.hasMore||!(row.failedMore?retry:more)))return false;
+  const cursor=head?null:row.cursor;
+  row.failed=row.failedMore=false;
+  row.failure=row.failureMore=null;
+  row.pending=head;
+  row.pendingMore=!head;
+  row.active={resource:index,request:row.request(cursor),forced:retry||refresh||reopen,
+    generation:head?row.generation:row.committed,page:head?0:row.count,cursor};
+  return true;
+}
+function pageCursor(value){
+  if(Array.isArray(value))return value.every(pageCursor);
+  return typeof value!=='number'||Number.isFinite(value);
+}
+function pageAnswer(row,entry,answer){
+  const tail=entry.page!==0;
+  if(row.active!==entry||entry.generation!==(tail?row.committed:row.generation))return;
+  if(tail&&(entry.page!==row.count||!equal(entry.cursor,row.cursor)))return;
+  let failure=answer.failure;
+  const next=failure?null:row.next(answer.value,entry.cursor);
+  if(!pageCursor(next))throw Error('non-finite pagination cursor');
+  if(tail&&!failure&&equal(next,entry.cursor))failure=['pagination','non-advancing pagination cursor',''];
+  const size=failure?null:pageSize(answer.value,tail?row.size:null);
+  row.active=null;
+  row.pending=row.pendingMore=false;
+  if(!failure){
+    if(tail){
+      row.previous=row.version;
+      row.version={};
+      row.views=new Map(row.views);
+    }else{
+      pageReset(row);
+      row.current=true;
+      row.committed=entry.generation;
+    }
+    row.size=size;
+    row.chunks[row.count++]=answer.value;
+    row.check?.(row);
+    row.cursor=next;
+    row.capped=next!==null&&row.count===row.pageLimit;
+    row.hasMore=next!==null&&!row.capped;
+    return;
+  }
+  if(tail){
+    row.failedMore=true;
+    row.failureMore=failure;
+  }else{
+    row.failed=true;
+    row.failure=failure;
+  }
+}
+/*page-app{*/
+function releasePageApp(entry){
+  entry.started=true;
+  const current=()=>!hidden&&resources[entry.resource].active===entry;
+  const source=resources[entry.resource].source;
+  const settle=answer=>{
+    if(!current())return;
+    const apply=()=>pageAnswer(resources[entry.resource],entry,answer);
+    if(turn(apply)==='CommitRefused'&&current()){
+      turn(()=>pageAnswer(resources[entry.resource],entry,{failure:['error',turn.error.message,'']}));
+    }
+  };
+  return $appLoad().then(mod=>current()?mod[source](...entry.request.pageArgs):null).then(value=>{
+    if(!current())return;
+    let decoded;
+    try{decoded=resources[entry.resource].decode(value);}
+    catch(error){return settle({failure:['shape',source+': '+error.message,'']});}
+    settle({value:decoded});
+  },error=>settle({failure:['error',source+': '+String(error?.message??error),'']}));
+}
+/*}else{*//*}page-app*/

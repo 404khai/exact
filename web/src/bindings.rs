@@ -319,6 +319,12 @@ fn is_dynamic(plan: &Plan, code: Code) -> bool {
                 | Opcode::PendingResource
                 | Opcode::FailedResource
                 | Opcode::FailureResource
+                | Opcode::CurrentResource
+                | Opcode::HasMoreResource
+                | Opcode::CappedResource
+                | Opcode::PendingMoreResource
+                | Opcode::FailedMoreResource
+                | Opcode::FailureMoreResource
                 | Opcode::PendingMutation
                 | Opcode::FailedMutation
                 | Opcode::FailureMutation
@@ -444,7 +450,13 @@ fn version_inputs(
                     Opcode::LoadResource
                     | Opcode::PendingResource
                     | Opcode::FailedResource
-                    | Opcode::FailureResource => {}
+                    | Opcode::FailureResource
+                    | Opcode::CurrentResource
+                    | Opcode::HasMoreResource
+                    | Opcode::CappedResource
+                    | Opcode::PendingMoreResource
+                    | Opcode::FailedMoreResource
+                    | Opcode::FailureMoreResource => {}
                     Opcode::LoadDerive
                         if crate::derive::validates(plan, id)
                             && crate::active::walk(plan, vec![plan.derives[id as usize].body])
@@ -481,7 +493,7 @@ fn version_inputs(
                         format!("s{index}")
                     }
                 }
-                Opcode::LoadResource => format!("resources[{id}].value"),
+                Opcode::LoadResource => crate::derive::resource_input(plan, id),
                 Opcode::PendingResource => format!("resources[{id}].pending"),
                 Opcode::FailedResource => format!("resources[{id}].failed"),
                 Opcode::FailureResource => format!("resources[{id}].failure"),
@@ -489,7 +501,10 @@ fn version_inputs(
                 Opcode::FailedMutation | Opcode::FailureMutation => {
                     format!("mutations[{id}].failure")
                 }
-                _ => continue,
+                op => match crate::expr::page_read(op, id) {
+                    Some(value) => value,
+                    None => continue,
+                },
             };
             values.insert(value);
         }

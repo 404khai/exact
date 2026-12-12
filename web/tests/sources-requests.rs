@@ -195,6 +195,59 @@ fn document_cost(result: &exact_op::Envelope, name: &str) {
     }
     println!("REQUESTS_BYTES={name}: {document}");
 }
+#[path = "../../engine/core-engine/tests/support/pages.rs"]
+mod pages;
+
+#[test]
+fn paginated_requests_match_core_engine() {
+    let expected = pages::journey();
+    let (result, out, _dir) = publication(pages::APP);
+    assert_eq!(result.exit_code, 0, "{:?}", result.findings);
+    let html = std::fs::read_to_string(out.join("index.html")).unwrap();
+    let steps = expected["steps"].as_array().unwrap();
+    let replay = |html: &str, steps: &[Value]| {
+        page_input(&json!({"html": html, "steps": steps, "ids": ["state"]}))
+    };
+    let observed = replay(&html, steps);
+    let requests: Vec<Value> = observed["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|request| {
+            assert_eq!(request["method"], "POST");
+            assert_eq!(request["url"], "https://requests.example/catalog");
+            serde_json::from_str(request["body"].as_str().unwrap()).unwrap()
+        })
+        .collect();
+    assert_eq!(json!(requests), expected["requests"]);
+    for field in ["releases", "aborts", "frames"] {
+        assert_eq!(observed[field], expected[field], "{field}");
+    }
+
+    // Dropping obsolete replies can preserve every frame even if the
+    // transport never stops. The signal comparison must catch that defect.
+    let no_abort = html.replace(
+        "new AbortController()",
+        "new (class extends AbortController { abort() {} })()",
+    );
+    let seeded = replay(&no_abort, steps);
+    assert_eq!(seeded["frames"], expected["frames"]);
+    assert_ne!(seeded["aborts"], expected["aborts"]);
+
+    // Stop at the first incorrect append before later request indices diverge.
+    let repeated = steps
+        .iter()
+        .position(|s| s["body"]["items"][0] == "bad")
+        .unwrap();
+    let guard = "if(tail&&!failure&&equal(next,entry.cursor))";
+    assert_eq!(html.matches(guard).count(), 1);
+    let stuck = html.replace(guard, "if(false)");
+    let seeded = replay(&stuck, &steps[..=repeated]);
+    let frame = &seeded["frames"][repeated + 1];
+    assert!(frame["state"].as_str().unwrap().contains("[A,bad]"));
+    assert_ne!(frame, &expected["frames"][repeated + 1]);
+}
+
 #[test]
 #[ignore = "hourly: requests match engine"]
 fn requests_match_engine() {

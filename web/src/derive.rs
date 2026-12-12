@@ -1,6 +1,8 @@
 //! The declared dependency graph is emitted data, not discovered by executing a derive.
 use crate::{expr::Scope, plan::Plan, resource::slots};
-use exact_plan::bytecode::instructions;
+use exact_plan::bytecode::{
+    instructions, page_derive, page_projection, Instruction, PageProjection,
+};
 use exact_plan::{Code, Opcode};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -28,6 +30,57 @@ pub(crate) fn runtime(scoped: bool, journal: bool) -> Result<String, String> {
         "const identity=id+'|'+key,old=deriveCache.get(identity);",
         "const identity=id+'|'+key;scopeUse('d',identity);const old=deriveCache.get(identity);",
     )
+}
+
+fn field_view(flat: PageProjection) -> String {
+    format!("pageView(resources[{}],{})", flat.resource, flat.field)
+}
+
+fn loaded_view(plan: &Plan, op: Opcode, id: u32) -> Option<String> {
+    match op {
+        Opcode::LoadResource => {
+            plan.pagination(exact_plan::ResourcesId(id))?;
+            Some(format!("pageView(resources[{id}],-1)"))
+        }
+        Opcode::LoadDerive => page_derive(plan, id as usize).map(field_view),
+        _ => None,
+    }
+}
+
+/// A virtualized subject can visit the staged suffix without requesting the aggregate.
+pub(crate) fn page_view(plan: &Plan, code: Code) -> Option<String> {
+    if plan.resource_pages.is_empty() {
+        return None;
+    }
+    let body = plan.code(code);
+    if let Some(flat) = page_projection(plan, body) {
+        return Some(field_view(flat));
+    }
+    let mut ops = instructions(body);
+    let first = ops.next()?.ok()?;
+    if ops.next()?.ok()?.op != Opcode::Return || ops.next().is_some() {
+        return None;
+    }
+    loaded_view(plan, first.op, first.args[0] as u32)
+}
+
+pub(crate) fn length_input(plan: &Plan, ops: &[Instruction]) -> Option<String> {
+    if plan.resource_pages.is_empty() {
+        return None;
+    }
+    let length = ops.get(1)?;
+    if length.op != Opcode::Call || length.args[0] != exact_plan::Stdlib::Length as u64 {
+        return None;
+    }
+    loaded_view(plan, ops[0].op, ops[0].args[0] as u32)
+}
+
+pub(crate) fn resource_input(plan: &Plan, id: u32) -> String {
+    if plan.pagination(exact_plan::ResourcesId(id)).is_some() {
+        format!("resources[{id}].version")
+    } else {
+        format!("resources[{id}].value")
+    }
 }
 
 pub(crate) fn inputs(plan: &Plan, code: Code, scope: &Scope) -> Result<Vec<String>, String> {
@@ -62,6 +115,10 @@ pub(crate) fn inputs(plan: &Plan, code: Code, scope: &Scope) -> Result<Vec<Strin
                     let (_, start, _, _) = scope.component_def.unwrap();
                     format!("$p[{}]", id - start)
                 }
+                Opcode::LoadDerive if page_derive(plan, id as usize).is_some() => {
+                    pending.push(plan.derives[id as usize].body);
+                    continue;
+                }
                 Opcode::LoadDerive
                     if !conditional && !lazy_input(plan, id) && scope.component_def.is_none() =>
                 {
@@ -71,7 +128,7 @@ pub(crate) fn inputs(plan: &Plan, code: Code, scope: &Scope) -> Result<Vec<Strin
                     pending.push(plan.derives[id as usize].body);
                     continue;
                 }
-                Opcode::LoadResource => format!("resources[{id}].value"),
+                Opcode::LoadResource => resource_input(plan, id),
                 Opcode::PendingResource => format!("resources[{id}].pending"),
                 Opcode::FailedResource => format!("resources[{id}].failed"),
                 Opcode::FailureResource => format!("resources[{id}].failure"),
@@ -79,7 +136,10 @@ pub(crate) fn inputs(plan: &Plan, code: Code, scope: &Scope) -> Result<Vec<Strin
                 Opcode::FailedMutation | Opcode::FailureMutation => {
                     format!("mutations[{id}].failure")
                 }
-                _ => continue,
+                op => match crate::expr::page_read(op, id) {
+                    Some(value) => value,
+                    None => continue,
+                },
             };
             inputs.insert(projected(&ops[at + 1..], value));
         }
@@ -168,6 +228,9 @@ fn projected(ops: &[exact_plan::bytecode::Instruction], mut value: String) -> St
 
 pub(crate) fn call(plan: &Plan, id: u32, scope: &Scope) -> Result<String, String> {
     let d = &plan.derives[id as usize];
+    if let Some(flat) = page_derive(plan, id as usize) {
+        return Ok(format!("{}.value", field_view(flat)));
+    }
     let owner = scope.owner(plan, d.owner)?;
     let args = if d.owner.is_none() {
         String::new()
@@ -433,6 +496,11 @@ pub(crate) fn validator_disjoint_on_route(plan: &Plan, id: u32) -> bool {
                 | Opcode::FailedResource
                 | Opcode::FailureResource
                 | Opcode::CurrentResource
+                | Opcode::HasMoreResource
+                | Opcode::CappedResource
+                | Opcode::PendingMoreResource
+                | Opcode::FailedMoreResource
+                | Opcode::FailureMoreResource
         ) || (i.op == Opcode::Call
             && matches!(
                 exact_plan::Stdlib::from_wire(i.args[0] as u8),
@@ -496,6 +564,7 @@ pub(crate) fn route_validators(plan: &Plan) -> Vec<u32> {
             let d = &plan.derives[id as usize];
             d.owner.is_none()
                 && !d.unsettled
+                && page_derive(plan, id as usize).is_none()
                 && validation_candidate(plan, d.body)
                 && !validator_disjoint_on_route(plan, id)
         })
@@ -506,7 +575,8 @@ pub(crate) fn route_validators(plan: &Plan) -> Vec<u32> {
 // can cut off an enclosing subtree without entering its retained instances.
 pub(crate) fn validates(plan: &Plan, id: u32) -> bool {
     let d = &plan.derives[id as usize];
-    if d.owner.is_some() || d.unsettled {
+    // The page transaction validates the projected list before exposing the new version.
+    if d.owner.is_some() || d.unsettled || page_derive(plan, id as usize).is_some() {
         return false;
     }
     if indexed_range(plan, d) {

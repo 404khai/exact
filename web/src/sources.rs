@@ -4,8 +4,13 @@ use super::{quote, transactional, Checked};
 use crate::plan::Plan;
 use exact_plan::{TypeKind, TypesId};
 
+#[path = "sources_pages.rs"]
+mod pages;
 #[path = "viewport_topology.rs"]
 mod topology;
+#[cfg(test)]
+pub(crate) use pages::page_helpers;
+pub(crate) use pages::row as paginated_row;
 pub(crate) use topology::paint_guard;
 #[path = "viewport_rows.rs"]
 mod viewport_rows;
@@ -48,7 +53,8 @@ pub(crate) fn extended(plan: &Plan) -> bool {
             _ => false,
         }
     }
-    request_helpers(plan)
+    !plan.resource_pages.is_empty()
+        || request_helpers(plan)
         || plan.resources.iter().any(|r| {
             rich(plan, r.ty)
                 || (transactional(plan)
@@ -358,6 +364,13 @@ pub(crate) fn wire(
     runtime = crate::active::events::replace_once(&runtime, GATES_END, "")?;
     runtime = platform_wire(plan, runtime)?;
     runtime = crate::mutation::guard_gates(plan, runtime, keyed(plan))?;
+    if !plan.resource_pages.is_empty() {
+        let app = plan
+            .resource_pages
+            .iter()
+            .any(|page| crate::app_data::esm::resource(plan, plan.resource(page.resource)));
+        runtime = pages::wire(runtime, keyed(plan), app)?;
+    }
     let operations = graphql(plan).map(quote).collect::<Vec<_>>();
     if !operations.is_empty() {
         // A GraphQL service reports a failed operation in the reply's `errors`, often with
@@ -382,7 +395,7 @@ pub(crate) fn wire(
     runtime = spent(
         plan,
         runtime,
-        request_helpers(plan) || keyed(plan),
+        request_helpers(plan) || keyed(plan) || !plan.resource_pages.is_empty(),
         instances,
         late,
     )?;
@@ -1068,6 +1081,11 @@ pub(crate) fn omit_unread_viewport(plan: &mut exact_plan::Plan) {
             .filter_map(|r| r.placeholder.map(|id| id.0 as usize)),
     );
     read.extend(
+        plan.resource_pages
+            .iter()
+            .map(|row| row.resource.0 as usize),
+    );
+    read.extend(
         plan.mutation_refreshes
             .iter()
             .map(|r| r.resource.0 as usize),
@@ -1096,6 +1114,9 @@ pub(crate) fn omit_unread_viewport(plan: &mut exact_plan::Plan) {
         }
     }
     for row in &mut plan.mutation_refreshes {
+        row.resource.0 = map[row.resource.0 as usize].unwrap();
+    }
+    for row in &mut plan.resource_pages {
         row.resource.0 = map[row.resource.0 as usize].unwrap();
     }
     let mut id = 0;

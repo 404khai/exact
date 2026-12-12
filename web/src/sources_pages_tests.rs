@@ -1,0 +1,223 @@
+use super::*;
+
+#[test]
+fn seeded_page_hooks_need_one_live_transaction_site() {
+    let template = crate::mutation::full_transaction();
+    let wired = wire(template.clone(), false, true).unwrap();
+    assert!(wired.contains("function releasePageApp("));
+    for anchor in [
+        "for(const r of resources){const enabled=r.gate();",
+        "else if(r.enabled!==before[index]||forced.has(index))",
+        "resources:resources.map(r=>(",
+        "...saved.resources);",
+        "row.active=null;row.pending=false;row.failed=!success;row.failure=answer.failure||null;if(success)row.value=answer.value;",
+        "for(const entry of wanted)if(!entry.capability){",
+    ] {
+        for replacement in [String::new(), anchor.repeat(2)] {
+            let seeded = template.replace(anchor, &replacement);
+            assert!(wire(seeded, false, true).is_err(), "{anchor}");
+        }
+    }
+}
+
+#[test]
+fn app_pages_dispatch_record_arguments_and_validate_one_reply_at_a_time() {
+    let compiled = contract::compile(
+        r#"
+type Filter = { after: string? }
+type Page = { token: string?, items: string[2] }
+component App:
+  resource feed = batch(Filter(after=cursor))
+    pages cursor: string
+    next page => page.token
+    limit 3
+    as shape Page
+  derive rows = feed.map(p => p.items).flat()
+  view:
+    text rows.length.toString()
+"#,
+    )
+    .unwrap();
+    let mut plan = Plan::new(&compiled);
+    plan.facts.app_module.asset_path = "app.mjs".into();
+    plan.facts.app_module.exports.insert("batch".into());
+    let source = row(&plan, &plan.resource_pages[0]).unwrap();
+    let check = r#"
+const forced=new Set(),hidden=false,seen=[];
+const turn=apply=>{apply();return 'Accepted';};
+const $appLoad=async()=>({batch:({after})=>{
+  seen.push(after);
+  if(seen.length===3)return {token:null,items:['a','b','c']};
+  return {token:after===null?'':1,items:['item']};
+}});
+const r=resources[0];
+async function ask(){
+  if(!pageGate(r,0))throw Error('expected a request');
+  await releasePageApp(r.active);
+}
+await ask();
+if(!r.hasMore||r.count!==1||r.views.size!==1)throw Error(r.failure?.[1]??'page type');
+pageDemand(0,'more');
+await ask();
+if(!equal(seen,[null,''])||r.failureMore?.[0]!=='shape'||r.count!==1)throw Error('cursor or shape');
+pageDemand(0,'retry');
+await ask();
+if(seen[2]!==''||r.failureMore?.[0]!=='shape'||r.count!==1)throw Error('page item bound');
+"#;
+    let script = format!(
+        "{}{}{}{}const resources=[{source}];{check}",
+        crate::derive::equality(),
+        super::super::helpers(&plan),
+        crate::list_maximum::runtime(&plan, false, crate::list_maximum::Carrier::Transaction),
+        page_helpers(true)
+    );
+    let output = std::process::Command::new("bun")
+        .args(["-e", &script])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn page_size_counts_only_the_new_chunk_against_the_remaining_budget() {
+    use exact_plan::bytecode::{MAX_VALUE_BYTES, MAX_VALUE_DEPTH, MAX_VALUE_NODES};
+    let runtime = page_helpers(false)
+        .replace(&format!("maxBytes={MAX_VALUE_BYTES}"), "maxBytes=5")
+        .replace(&format!("maxNodes={MAX_VALUE_NODES}"), "maxNodes=7")
+        .replace(&format!("maxDepth={MAX_VALUE_DEPTH}"), "maxDepth=3");
+    let check = r#"
+const forced=new Set(),row=pages({pageLimit:3,gate:()=>true,query:()=>[],request:c=>c,next:v=>v[1]});
+pageGate(row,0);
+const first=['é',1];
+pageAnswer(row,row.active,{value:first});
+Object.defineProperty(first,0,{get(){throw Error('prefix reread');}});
+row.demandMore=true;
+pageGate(row,0);
+for(const [value,expected]of [[['🛒',2],'ValueTooLarge'],[[[0],2],'ValueTooLarge'],[[[[0]],2],'ValueTooDeep']]){
+  let trap;
+  try{pageAnswer(row,row.active,{value});}catch(e){trap=e.message;}
+  if(trap!==expected||row.count!==1||!row.pendingMore||row.cursor!==1)throw Error('page budget');
+}
+pageAnswer(row,row.active,{value:['abc',2]});
+if(row.count!==2||row.cursor!==2)throw Error('exact bound');
+forced.add(0);
+pageGate(row,0);
+pageAnswer(row,row.active,{value:['12345',null]});
+if(row.count!==1||row.hasMore)throw Error('new head budget');
+"#;
+    let mut script = crate::derive::equality().to_owned();
+    for (seed, replacement, outcome) in [
+        ("", "", ""),
+        ("prefix?.bytes??0", "0", "page budget"),
+        ("prefix?.nodes??1", "1", "page budget"),
+        ("measure(value,1)", "measure(value,0)", "page budget"),
+    ] {
+        let body = runtime.replacen(seed, replacement, 1);
+        let expected = quote(outcome);
+        script.push_str(&format!(
+                "{{let cause='';try{{(()=>{{{body}{check}}})();}}catch(e){{cause=e.message;}}if(cause!=={expected})throw Error('expected '+{expected}+', got '+cause);}}"
+            ));
+    }
+    let output = std::process::Command::new("bun")
+        .args(["-e", &script])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn seeded_page_snapshots_keep_the_committed_prefix_on_rollback() {
+    let template = crate::mutation::full_transaction();
+    let runtime = wire(template, false, false).unwrap();
+    let snapshot = &runtime
+        [runtime.find("function snapshot(").unwrap()..runtime.find("function basis(").unwrap()];
+    let check = r#"
+const read=()=>[],restore=()=>{},mutations=[],forced=new Set();
+let sequence=0;
+const resources=[pages({pageLimit:3,gate:()=>true,query:()=>[],request:c=>c,next:v=>v[1]})];
+const r=resources[0], initial=r.version;
+pageGate(r,0);
+const chunk=[["a"],"one"];
+pageAnswer(r,r.active,{value:chunk});
+const first=r.value,head=pageView(r,0),prefix=head.value;
+if(r.version===initial||head.version!==r.version||head.previous!==null||prefix!==head.value)throw Error('generation');
+if(first!==pageView(r,-1).value||head.chain!==r.chunks||head.length!==1)throw Error('raw pages');
+Object.defineProperty(chunk,0,{get(){throw Error('prefix reread');}});
+pageDemand(0,'more');
+pageGate(r,0);
+const saved=snapshot();
+pageAnswer(r,r.active,{value:[["b","discard"],"two"]});
+const draft=pageView(r,0);
+if(draft.previous!==head.version||draft.version===head.version||draft.chain!==head.chain)throw Error('append');
+if(first.length!==1||prefix.length!==1||pageView(r,-1).aggregate||draft.aggregate)throw Error('eager copy or mutated reader');
+if(draft.length!==3||draft.at(1)!=='b'||head.at(1)!==undefined)throw Error('window');
+putBack(saved);
+const restored=resources[0];
+if(restored.value!==first||restored.chunks.length!==1||!restored.pendingMore)throw Error('rollback');
+if(pageView(restored,0).value!==prefix||head.items.length!==1)throw Error('projection rollback');
+pageAnswer(restored,restored.active,{value:[["c"],"two"]});
+const committed=pageView(restored,0);
+if(!equal(committed.value,['a','c'])||committed.at(2)!==undefined)throw Error('retry');
+forced.add(0);
+pageGate(restored,0);
+pageAnswer(restored,restored.active,{value:[["d"],null]});
+const replaced=pageView(restored,0);
+if(replaced.chain===head.chain||replaced.previous!==null||replaced.version===committed.version)throw Error('head swap');
+if(!equal(replaced.value,['d']))throw Error('replace');
+const bounded=pages({pageLimit:2,gate:()=>true,query:()=>[],request:c=>c,next:v=>v[1],check:r=>pageView(r,0)});
+pageGate(bounded,1);
+pageAnswer(bounded,bounded.active,{value:[new Array(pageSteps-2),'after']});
+bounded.demandMore=true;
+pageGate(bounded,1);
+let trap;
+try{pageAnswer(bounded,bounded.active,{value:[[],null]});}catch(error){trap=error.message;}
+if(trap!=='IterationLimit')throw Error('flat steps');
+for(const cursor of [1e200*1e200,[true,[NaN]]]){
+  const chain=pages({pageLimit:2,gate:()=>true,query:()=>[],request:c=>c,next:v=>v});
+  pageGate(chain,2);
+  pageAnswer(chain,chain.active,{value:0});
+  chain.demandMore=true;
+  pageGate(chain,2);
+  trap=null;
+  try{pageAnswer(chain,chain.active,{value:cursor});}catch(error){trap=error.message;}
+  if(trap!=='non-finite pagination cursor'||chain.count!==1||chain.cursor!==0)throw Error('numeric cursor');
+}
+"#;
+    let helpers = page_helpers(false);
+    let mut script = crate::derive::equality().to_owned();
+    for (seed, replacement, expected) in [
+        ("", "", ""),
+        ("row.chunks.length=row.count", "", "rollback"),
+        ("view.items.length=view.length", "", "projection rollback"),
+        ("old?.count", "0", "prefix reread"),
+        ("2*count", "0", "flat steps"),
+        ("if(!pageCursor(next))", "if(false)", "numeric cursor"),
+        ("value.every(pageCursor)", "true", "numeric cursor"),
+    ] {
+        let runtime = helpers.replacen(seed, replacement, 1);
+        let expected = quote(expected);
+        script.push_str(&format!(
+            r#"{{let cause='';
+try{{(()=>{{{runtime}{snapshot}{check}}})();}}catch(e){{cause=e.message;}}
+if(cause!=={expected})throw Error('expected '+{expected}+', got '+cause);
+}}"#
+        ));
+    }
+    let output = std::process::Command::new("bun")
+        .args(["-e", &script])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
