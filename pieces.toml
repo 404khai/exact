@@ -469,6 +469,7 @@ grow = [
   [254, "Publish AppKit worker frames, ordered input and owned store replies (LLP 1252)."],
   [3, "Pass Ibex and native provider replies to the AppKit engine worker (LLP 1252)."],
   [89, "LLP 1245.000 S3. Share the revision check across scroll queries and account for window padding in the UIKit contribution."],
+  [77, "Bind native iOS Back and TabBar test identifiers with live rename and clear in Chrome.swift, TestIdentifiers.swift, and TabBarHost.swift."],
 ]
 
 [[piece]]

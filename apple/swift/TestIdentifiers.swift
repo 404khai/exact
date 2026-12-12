@@ -18,11 +18,15 @@ extension SessionView {
   func testIdentifier(_ id: UInt32) -> String? { testIdentifiers.names[id]?.value }
 
   func adoptRecycledTestIdentifier(_ id: UInt32, _ view: UIView) {
-    view.accessibilityIdentifier = testIdentifier(id)
+    #if NAV_CHROME
+      view.accessibilityIdentifier = chromeOwnsBackTestIdentifier(id) ? nil : testIdentifier(id)
+    #else
+      view.accessibilityIdentifier = testIdentifier(id)
+    #endif
   }
 
   func updateTestIdentifier(_ id: UInt32) {
-    let identifier = testIdentifier(id)
+    var identifier = testIdentifier(id)
     #if ALERTS
       dialogues.setTestIdentifier(id, identifier)
     #endif
@@ -30,6 +34,9 @@ extension SessionView {
       updateChromeBarItemTestIdentifier(id, identifier)
     #endif
     updateTabBarTestIdentifierHook(self, id, identifier)
+    #if NAV_CHROME
+      if chromeOwnsBackTestIdentifier(id) { identifier = nil }
+    #endif
     guard let view = views[id] else { return }
     guard view.accessibilityIdentifier != identifier else { return }
     view.accessibilityIdentifier = identifier

@@ -1217,6 +1217,7 @@ struct ExactSceneChrome {
   var large: UInt32
   var scroll: UInt32
   var header: UInt32
+  var back: UInt32 = 0
 }
 
 struct ExactSceneChromeItem {
