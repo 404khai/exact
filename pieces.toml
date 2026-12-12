@@ -1856,6 +1856,7 @@ grow = [
   [20, "LLP 1252 D3. Preserve the reader when the credited edge changes at equal padding."],
   [12, "Tighten overflowing labels with AppKit at the computed text baseline (LLP 1252)."],
   [-3, "Project Settings from the key window instead of maintaining a second action (LLP 1253.001)."],
+  [21, "Select the shared Mac window registry for internal links that can open a window (LLP 1258.001)."],
 ]
 
 [[piece]]

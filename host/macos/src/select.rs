@@ -135,6 +135,29 @@ fn plan_uses_tab_strips(plan: &Plan) -> bool {
     has_group
 }
 
+// Only internal links send Navigate to Core. A computed href or target can
+// start opening windows after launch, so only rule out known literals here.
+fn plan_uses_window_links(plan: &Plan) -> bool {
+    plan.nodes.iter().any(|node| {
+        let mut internal = false;
+        let mut opens_window = false;
+        for binding in node.bindings.iter().map(|id| plan.binding(id)) {
+            if binding.kind != exact_plan::BindingKind::Prop {
+                continue;
+            }
+            if binding.id == PropId::Href as u16 {
+                internal = selection::literal_string(plan, binding.expr)
+                    .is_none_or(|url| url.starts_with('/') && !url.starts_with("//"));
+            } else if binding.id == PropId::Target as u16 {
+                opens_window = selection::literal_string(plan, binding.expr).is_none_or(|target| {
+                    target.eq_ignore_ascii_case("_blank") || target.starts_with("_exact_")
+                });
+            }
+        }
+        internal && opens_window
+    })
+}
+
 fn plan_uses_prop(plan: &Plan, prop: PropId) -> bool {
     plan.bindings
         .iter()
@@ -149,8 +172,9 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
     let typography =
         selection::typography(plan) || exact_core_link::plan_uses_font_typography(plan);
     let host_commands = exact_core_link::plan_uses_host_commands(plan);
-    let multi_window =
-        exact_core_link::plan_uses_open_window(plan) || !plan.route_windows.is_empty();
+    let multi_window = exact_core_link::plan_uses_open_window(plan)
+        || !plan.route_windows.is_empty()
+        || plan_uses_window_links(plan);
     let scene_admission = selection::native(plan, "Head")
         || selection::landmarks(plan)
         || selection::colour_scopes(plan)
