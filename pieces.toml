@@ -1857,6 +1857,7 @@ grow = [
   [12, "Tighten overflowing labels with AppKit at the computed text baseline (LLP 1252)."],
   [-3, "Project Settings from the key window instead of maintaining a second action (LLP 1253.001)."],
   [21, "Select the shared Mac window registry for internal links that can open a window (LLP 1258.001)."],
+  [57, "Match AppKit shifted characters and give editing shortcuts to the focused text view (LLP 1253.001)."],
 ]
 
 [[piece]]
