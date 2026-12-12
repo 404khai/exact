@@ -478,7 +478,7 @@ pub(crate) fn script(
                 .map(|runtime| (runtime, crate::viewport_list::enabled(plan))),
         )?
     };
-    let runtime = crate::bindings::cache_turn(plan, &runtime, instances && !cold)?;
+    let runtime = crate::bindings::cache_turn(plan, &runtime, instances)?;
     let focus = crate::commands::selected(plan).focus;
     let shaped = plan
         .view_nodes()

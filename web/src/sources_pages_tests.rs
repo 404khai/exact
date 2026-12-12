@@ -476,6 +476,71 @@ if(cause!=={expected})throw Error('expected '+{expected}+', got '+cause);
 }
 
 #[test]
+fn page_failure_recovery_enforces_guards_and_keeps_mutation_refreshes() {
+    let compiled = contract::compile(
+        r#"routes nav:
+  home "/" render=build
+source catalog(after: string) -> string:
+  url "https://requests.example/{after}"
+source write() -> string:
+  url "https://requests.example/save"
+  method "POST"
+component App:
+  resource feed = catalog(cursor ?? "")
+    pages cursor: string
+    next page => some(page)
+    limit 3
+  mutation saved as shape string refreshes feed
+  action save:
+    send saved = write()
+  view:
+    button "Save" press=save testId="save"
+"#,
+    )
+    .unwrap();
+    let plan = Plan::new(&compiled);
+    plan.facts.binding_graph.set(true);
+    let template = crate::mutation::full_transaction()
+        .replace("/*mode.body*/", "body();")
+        .replace("/*guard.enforce*/", "routeGuardEnforce();")
+        .replace("sync();gates();", "sync();routeGates();");
+    for covered in [true, false] {
+        plan.facts.covered_regions.set(covered);
+        let template = crate::bindings::cache_turn(&plan, &template, true).unwrap();
+        let runtime =
+            super::super::spent(&plan, template, true, &Default::default(), false).unwrap();
+        let runtime = crate::bindings::rollback(&runtime, false).unwrap();
+        let journal = include_str!("binding-journal.js");
+        let transaction = &runtime[..runtime.find("addEventListener('pagehide'").unwrap()];
+        let failed = &runtime[runtime.find("function failedTurn(").unwrap()..];
+        let test = r#"
+let routeSeen;
+const queueMicrotask=()=>{throw Error('unexpected recovery deferral');};
+const log=[],scopeNew=()=>log.push('scope'),read=()=>[],restore=()=>{};
+const r={},patch=()=>log.push('commit'),sourceNames=['write'],origins=['example'];
+const capability={session},entry={mutation:0,number:1,source:0,status:'Pending',capability};
+const resources=[],mutations=[{active:[entry],waiting:[],refresh:[0],decode:x=>x}];
+book.set(capability,entry);
+function routeGuardEnforce(){log.push(mutations[0].failure?'failure':'success');}
+function routeGates(){log.push(forced.has(0)?'refresh':'missed');forced.clear();}
+function view(){if(!mutations[0].failure)throw Error('refused reply');}
+deliver(capability,{status:200,body:'"ok"'});
+if(log.join()!=='scope,success,refresh,scope,failure,refresh,commit')throw Error(log.join());
+if(mutations[0].pending||mutations[0].failure[1]!=='refused reply')throw Error('spent');
+"#;
+        let output = std::process::Command::new("bun")
+            .args(["-e", &format!("{journal}{transaction}{failed}{test}")])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "covered {covered}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
 fn module_page_and_dependent_calls_settle_in_declaration_order() {
     use crate::app_data::esm;
     let compiled = contract::compile(

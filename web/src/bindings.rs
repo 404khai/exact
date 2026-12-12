@@ -977,8 +977,7 @@ pub(crate) fn rollback(source: &str, cold: bool) -> Result<String, String> {
 pub(crate) fn cache_turn(plan: &Plan, source: &str, instances: bool) -> Result<String, String> {
     let journal = plan.facts.covered_regions.get();
     // A staged dialog takes reentry before the cache or scope can change.
-    let scope = instances
-        && (journal || plan.facts.binding_graph.get() && crate::commands::transactional(plan));
+    let scope = instances && (journal || plan.facts.binding_graph.get());
     hooks(
         source,
         &[
@@ -1464,17 +1463,8 @@ pub(crate) fn scope_runtime(
         hooks(runtime, SCOPE_INSTANCE_HOOKS)?
     ))
 }
-pub(crate) fn scope_wire(plan: &Plan, script: &str) -> Result<String, String> {
-    if plan.facts.covered_regions.get() || crate::commands::transactional(plan) {
-        hooks(script, SCOPE_COMMIT_HOOKS)
-    } else {
-        let script = crate::active::events::replace_once(
-            script,
-            "function turn(body){",
-            "function turn(body){routeSeen=scopeNew();",
-        )?;
-        hooks(&script, SCOPE_COMMIT_HOOKS)
-    }
+pub(crate) fn scope_wire(script: &str) -> Result<String, String> {
+    hooks(script, SCOPE_COMMIT_HOOKS)
 }
 
 const PRUNED_CHILD: &str = "if(id.startsWith('n'))next.entries.delete('b|'+id);else{const entry=regionCache.get(id);if(entry)regionCache.set(id,{...entry,scope:kept,invalid:true});}";

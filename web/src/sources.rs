@@ -239,7 +239,10 @@ fn spent(
     instances: &crate::routes::InstanceSlots<'_>,
     late: bool,
 ) -> Checked<String> {
-    let recovery = plan.facts.covered_regions.get() && !plan.fetches.is_empty();
+    // A spent page failure can release a held route or redirect it. Run
+    // the same guards, gates and view commit as an ordinary reply.
+    let pages = !plan.resource_pages.is_empty();
+    let recovery = (plan.facts.covered_regions.get() || pages) && !plan.fetches.is_empty();
     let clock = if crate::admission::clock::enabled(plan) && reuse {
         "/*clock.release*/"
     } else {
@@ -258,6 +261,10 @@ fn spent(
             "function turn(body){",
             "function turn(body,retry){",
         )?;
+        if pages && plan.mutations.iter().any(|m| !m.refreshes.is_empty()) {
+            // Applying the spent failure already reconciled the mutation.
+            runtime = replace_once(&runtime, "forced=new Set();", "if(!retry)forced=new Set();")?;
+        }
     }
     let normal_release = format!("{clock}release();scan(true);verdict='Accepted';");
     for (from, to) in [
