@@ -248,3 +248,28 @@ fn uses_the_last_position() {
     plan.bindings.to_mut()[start..].rotate_right(1);
     assert!(selected(&plan));
 }
+
+#[test]
+fn a_theme_slice_cannot_change_the_height_basis() {
+    use exact_plan::builder::PlanBuilder;
+    let links = exact_core_plan::Links {
+        theme: Some(exact_core_plan::FULL_THEME),
+        ..exact_core_link::dynamic(exact_core_plan::StyleColumn::Web)
+    };
+    let source = SOURCE.replace("80 : 40", r#""80px" : "40px""#);
+    for name in ["other", "80px"] {
+        let mut builder = PlanBuilder::from_plan(compile(&source));
+        builder.axis("mode", &["a", "b"]);
+        builder.theme_token(name, "", "80px", 1, &["80px", "50%"]);
+        let plan = Plan::decode(&builder.finish().unwrap().encode()).unwrap();
+        let a = links.admit(&plan).unwrap();
+        assert_eq!(
+            exact_core_plan::needs_offset_bases(&a.used),
+            name == "other"
+        );
+        assert_eq!(
+            a.missing.get("layout.positioned-percent-block-offset"),
+            (name == "80px").then_some(&1)
+        );
+    }
+}

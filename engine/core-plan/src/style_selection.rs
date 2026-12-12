@@ -389,6 +389,11 @@ fn definite_root_height<const SELECT: u32>(
     }
     height.filter(|b| root_inputs(p, b.expr)).is_some_and(|b| {
         crate::code::guarded_values::<SELECT>(p, &b, |v| {
+            if v.as_str()
+                .is_some_and(|s| crate::theme::any_token(p, s.trim()).is_some())
+            {
+                return None;
+            }
             matches!(
                 (style?.parse)(p, &b, &v),
                 Some(crate::Declaration::Set(crate::StyleValue::Length(n))) if n >= 0
