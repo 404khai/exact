@@ -16,6 +16,7 @@ use crate::{
 use exact_layout::*;
 use std::{collections::BTreeMap, rc::Rc};
 
+mod grid_labels;
 mod inline_spacing;
 
 #[derive(Clone, Copy)]
@@ -979,6 +980,7 @@ pub fn convert_with_overrides(
         glyphs: &mut glyphs,
         tree: &mut tree,
         nodes: &mut nodes,
+        fixed_grids: vec![false; styles.len()],
     };
     add.node(0, None)?;
     let before_reading = before_boxes
@@ -1038,6 +1040,7 @@ struct Build<'a, 'doc, 'font> {
     glyphs: &'a mut BTreeMap<char, GlyphMetric>,
     tree: &'a mut SimpleTree,
     nodes: &'a mut [NodeKey],
+    fixed_grids: Vec<bool>,
 }
 
 fn css_whitespace(text: &str) -> bool {
@@ -1323,8 +1326,9 @@ impl Build<'_, '_, '_> {
         let rendered_children = children
             .iter()
             .any(|child| matches!(child, Child::Element(_)));
-        let body_atomic_gaps =
-            node.name == "body" && !maintained_space && self.body_atomic_gaps(index, &children);
+        let body = node.name == "body" && !maintained_space;
+        let local_geometry = body && self.local_geometry_only(index);
+        let body_atomic_gaps = body && self.body_atomic_gaps(local_geometry, &children);
         for (child_index, child) in children.iter().enumerate() {
             match child {
                 Child::Element(id)
@@ -1341,7 +1345,13 @@ impl Build<'_, '_, '_> {
                     );
                     self.nodes[*id] = bkey;
                 }
-                Child::Element(id) => self.node(*id, Some(key))?,
+                Child::Element(id) => {
+                    if local_geometry {
+                        self.fixed_grids[*id] =
+                            grid_labels::independent(self.doc, self.computed, *id);
+                    }
+                    self.node(*id, Some(key))?;
+                }
                 Child::Text(text) => {
                     let collapsible = css_whitespace(text) && !maintained_space;
                     if (collapsible && body_atomic_gaps)
@@ -1354,6 +1364,9 @@ impl Build<'_, '_, '_> {
                         continue;
                     }
                     if !verified_font {
+                        if node.parent.is_some_and(|p| self.fixed_grids[p]) {
+                            continue;
+                        }
                         return Err("font".into());
                     }
                     let synthetic_hyphen = text.contains('\u{ad}').then_some('\u{2010}');

@@ -127,7 +127,7 @@ refuse lost matches by name, and the ordinary replay names new matches.
   discovered outside these forms can enter the census and receive a refusal.
   [HTML §13.2.7](https://html.spec.whatwg.org/multipage/parsing.html#the-end)
 - **Fonts.** Only the pinned regular Ahem face supplies glyphs or line metrics.
-  Text and line-box struts require the Ahem sheet and a checker called after
+  Measuring text or line-box struts requires the Ahem sheet and a checker called after
   `document.fonts.ready`. Once ready, `ch` uses the pinned face’s zero advance
   (1 em) and `ex` its x-height (0.8 em). A font-size declaration reads its
   parent’s metrics. The other allowed family names may appear where no face
@@ -145,6 +145,20 @@ refuse lost matches by name, and the ordinary replay names new matches.
   Anonymous flex and grid items group contiguous text across comments and elements that generate no box. A box,
   including an out-of-flow box, separates runs. Runs made entirely of document
   whitespace are suppressed.
+- **Grid placement.** A stretched block can contain an unmeasured label when
+  fixed tracks determine its size. The grid must be a relatively positioned
+  child of the body, with fixed explicit tracks and text-only items. If either
+  implicit track list can depend on content, every item must occupy one cell
+  in an explicit row, with automatic column placement in source order. When
+  implicit columns can depend on content, any item that might reach one must
+  have a definite width. The grid solver places and sizes every box.
+
+  Checks may read border-box sizes below the body and offsets relative to a
+  positioned child of the body. Floats, out-of-flow or generated boxes,
+  scripted mutations and baseline alignment exclude this case. Both browser
+  documents retain the labels and must fit the viewport.
+  [CSS Grid 2 §8.5](https://www.w3.org/TR/css-grid-2/#auto-placement-algo) ·
+  [CSS Grid 2 §11](https://www.w3.org/TR/css-grid-2/#alignment)
 - **Spacing between atomic inlines.** A space can wrap an atomic inline onto a
   new line without changing its available width. When the body mixes inline
   containers, replaced inlines or empty blocks, the solver can leave such

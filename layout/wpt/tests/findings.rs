@@ -12,6 +12,79 @@ const AHEM: &str = r#"<link rel="stylesheet" href="/fonts/ahem.css">"#;
 const READY: &str = "<script>document.fonts.ready.then(()=>checkLayout('#t'))</script>";
 
 #[test]
+fn fixed_grid_tracks_place_labels_without_font_metrics() {
+    let page = r#"<div id="t" style="display:grid;position:relative;width:max-content;
+        grid-template:40px / 50px;grid-auto-columns:30px 10px;grid-auto-rows:20px;gap:5px"
+        data-expected-width="150" data-expected-height="65">
+        <div style="grid-column:-4;grid-row:1" data-offset-x="0" data-expected-width="30">First</div>
+        <div style="grid-column:1;grid-row:1" data-offset-x="50" data-expected-width="50">Middle</div>
+        <div style="grid-column:3;grid-row:2" data-offset-x="140" data-expected-width="10"
+            data-offset-y="45" data-expected-height="20">Last</div></div>"#;
+    let run = fixture(page, CHECK, crate::seeds::HARNESS);
+    assert!(matches!(run.outcome, Outcome::Matched), "{:?}", run.outcome);
+    assert_eq!((run.reading.elements, run.reading.expectations), (4, 10));
+    assert!(run.html.unwrap().contains(">Middle</div>"));
+    let moved = page
+        .replace("grid-column:1;", "grid-column:2;")
+        .replace(r#"data-expected-width="50""#, r#"data-expected-width="30""#);
+    assert!(
+        matches!(fixture(&moved, CHECK, crate::seeds::HARNESS).outcome,
+        Outcome::Differs(d) if d.attribute == "data-offset-x" && d.got == "105")
+    );
+    for dependent in [
+        page.replace("40px / 50px", "auto / 50px"),
+        page.replace("40px / 50px", "40px / min-content"),
+        page.replace("30px 10px", "30px auto"),
+        page.replace("grid-auto-rows:20px", "grid-auto-rows:auto"),
+        page.replace("display:grid", "display:grid;white-space:pre"),
+        page.replace("grid-column:1;", "justify-self:start;grid-column:1;"),
+        page.replace("grid-column:1;", "margin:auto;grid-column:1;"),
+        page.replace("grid-column:1;", "min-width:min-content;grid-column:1;"),
+        page.replace("grid-column:1;", "overflow:auto;grid-column:1;"),
+        page.replace("grid-row:1", "align-self:baseline;grid-row:1"),
+        page.replace(
+            "position:relative",
+            "position:relative;align-items:baseline",
+        ),
+        page.replace("data-expected-width", "data-expected-client-width"),
+        page.replace("Middle", "<span>Middle</span>"),
+        format!("<style>#t::before {{ content:''; display:block }}</style>{page}"),
+    ] {
+        refuse(&dependent, CHECK, "font");
+    }
+    refuse(
+        page,
+        r#"<script>document.getElementById('t').style.width = '100px'; checkLayout('#t');</script>"#,
+        "font",
+    );
+    let ahem = page.replace("Middle", "&#x2603;");
+    refuse(
+        &format!("{AHEM}<style>#t {{ font:10px/1 Ahem }}</style>{ahem}"),
+        READY,
+        "font missing glyph",
+    );
+}
+
+#[test]
+fn fixed_grid_rows_protect_only_independent_columns() {
+    let page = r#"<div id="t" style="display:grid;position:relative;width:max-content;
+        grid-template:20px / 40px;grid-auto-columns:auto" data-expected-width="65">
+        <div style="grid-row:1" data-expected-width="40">Single</div>
+        <div style="grid-row:1;width:25px" data-expected-width="25" data-offset-x="40">Overflow</div></div>"#;
+    admit(page, CHECK);
+    for dependent in [
+        page.replace("width:25px", "width:auto"),
+        page.replace("width:25px", "width:25px;order:-1"),
+        page.replace("width:25px", "width:25px;grid-column:1"),
+        page.replace("grid-row:1", "grid-row:2"),
+        page.replace("grid-row:1", "grid-row:auto"),
+        page.replace(">Single", ">Single<span>item</span>"),
+    ] {
+        refuse(&dependent, CHECK, "font");
+    }
+}
+
+#[test]
 fn grid_auto_margins_follow_direct_and_inherited_font_size() {
     let page = format!(
         r#"{AHEM}<div id="grid" style="display:grid;position:relative;width:120px;height:80px;font:10px/1 Ahem">
