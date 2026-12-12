@@ -172,9 +172,17 @@ component App:
   derive cartBusy = pending(created) || pending(added) || pending(updated)
   derive homeFailed = (homeRaw is Failed) && homeRaw.collections.nodes.length == 0
   derive collBusy = pendingMore(collectionPages)
+  derive collEmptyPage = match collectionPages.at(-1) {
+    case some(page) => collectionCards(page).length == 0,
+    case none => false,
+  }
   derive collTailFailed = failedMore(collectionPages)
   derive collFailed = failed(collectionPages)
   derive searchBusy = pendingMore(searchPages)
+  derive searchEmptyPage = match searchPages.at(-1) {
+    case some(page) => page.search.nodes.length == 0,
+    case none => false,
+  }
   derive searchTailFailed = failedMore(searchPages)
   derive searchFailed = failed(searchPages)
 
@@ -186,6 +194,7 @@ component App:
     coll = coll
     collReady = collReady
     collBusy = collBusy
+    collEmptyPage = collEmptyPage
     collTailFailed = collTailFailed
     collFailed = collFailed
     sort = sort
@@ -197,6 +206,7 @@ component App:
     found = found
     searchReady = searchReady
     searchBusy = searchBusy
+    searchEmptyPage = searchEmptyPage
     searchTailFailed = searchTailFailed
     searchFailed = searchFailed
     moreSearch = moreSearch
@@ -456,6 +466,16 @@ component HomeRoute(visitId: string):
             Skeleton(width=140, height=175, radius=8)
             Skeleton(width=140, height=175, radius=8)
 
+component LoadMore(load: action()):
+  view:
+    row(justify-content="center", padding=16):
+      button(
+        press=load, testId="load-more", appearance="none", height=44, padding-left=20,
+        padding-right=20, border-radius=12, border-width=1, border-style="solid",
+        border-color="#1C1B19", background-color="#FFFFFF"
+      ):
+        text("Load more", font-size=15, font-weight=600, color="#1C1B19")
+
 component CollectionRoute(handle: string, visitId: string):
   inject:
     home: Home
@@ -463,6 +483,7 @@ component CollectionRoute(handle: string, visitId: string):
     coll: CollectionPage
     collReady: bool
     collBusy: bool
+    collEmptyPage: bool
     collTailFailed: bool
     collFailed: bool
     sort: string
@@ -554,6 +575,8 @@ component CollectionRoute(handle: string, visitId: string):
           if collBusy:
             row(justify-content="center", padding=16):
               Spinner()
+          elif coll.hasNext && collEmptyPage && !collTailFailed:
+            LoadMore(load=moreCollection)
         elif collFailed:
           ErrorState(retry=retryCollection)
         else:
@@ -641,6 +664,7 @@ component SearchRoute(visitId: string):
     found: SearchPage
     searchReady: bool
     searchBusy: bool
+    searchEmptyPage: bool
     searchTailFailed: bool
     searchFailed: bool
     moreSearch: action()
@@ -725,6 +749,8 @@ component SearchRoute(visitId: string):
           if searchBusy:
             row(justify-content="center", padding=16):
               Spinner()
+          elif found.hasNext && searchEmptyPage && !searchTailFailed:
+            LoadMore(load=moreSearch)
         elif searchFailed:
           ErrorState(retry=retrySearch)
         else:

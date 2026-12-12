@@ -143,6 +143,11 @@ describe('shop publication', () => {
       card: 'search-result', key: 'jacket', file: 'search'},
   ];
 
+  async function reachEnd(grid) {
+    await grid.evaluate(stableScroll);
+    await grid.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  }
+
   // The first page and the page after the second fail once each; Retry repeats each.
   function paging(mode, {operation, path, list, card, key, file}, requests = []) {
     const after = `${key}-48`;
@@ -157,10 +162,6 @@ describe('shop publication', () => {
       await (await shown(page, 'error-retry', 'Retry')).click();
       await shown(page, `${card}-0`, 'Hearthline Jacket');
       const grid = page.getByTestId(list);
-      const end = async () => {
-        await grid.evaluate(stableScroll);
-        await grid.evaluate(node => { node.scrollTop = node.scrollHeight; });
-      };
       // Follow the mounted band as measured heights replace estimates.
       const seek = async (index, count, title) => {
         const columns = file === 'collection' ? 2 : 1;
@@ -185,15 +186,15 @@ describe('shop publication', () => {
         const reply = read(`${file}-${number}`);
         return (file === 'search' ? reply.search : reply.collection.products).nodes;
       };
-      await end();
+      await reachEnd(grid);
       await seek(24, 48, cards(2)[0].title);
-      await end();
+      await reachEnd(grid);
       await shown(page, 'error-retry', 'Retry');
       // The error row leaving the window re-arms the list's edge, so the end is reached
       // again with it last; that reach requests nothing, and only Retry repeats the page.
       await grid.evaluate(node => { node.scrollTop = 0; });
       await page.getByTestId('error-retry').waitFor({state: 'detached'});
-      await end();
+      await reachEnd(grid);
       const retry = await shown(page, 'error-retry', 'Retry');
       const response = page.waitForResponse(seen => {
         const request = seen.request();
@@ -202,10 +203,10 @@ describe('shop publication', () => {
       await retry.click();
       await response;
       await seek(48, 72, cards(3)[0].title);
-      await end();
+      await reachEnd(grid);
       const nodes = cards(4);
       await seek(72, 72 + nodes.length, nodes[0].title);
-      await end();
+      await reachEnd(grid);
       await shown(page, `${card}-${71 + nodes.length}`, nodes.at(-1).title);
       await grid.evaluate(node => { node.scrollTop = 0; });
       await shown(page, `${card}-0`, '$123.58');
@@ -213,6 +214,46 @@ describe('shop publication', () => {
         .map(row => row.variables.after);
       expect(cursors).toEqual([null, null, `${key}-24`, after, after, `${key}-72`]);
     }, requests);
+  }
+
+  function emptyPages(mode, {operation, path, list, card, key, file}) {
+    const finish = Promise.withResolvers();
+    let failOnce = true;
+    return visit(mode, path, async (name, {after}) => {
+      if (name === 'Home') return {json: {data: read('home')}};
+      if (after === `${key}-24` && failOnce) {
+        failOnce = false;
+        return {status: 503, body: 'Page unavailable'};
+      }
+      const number = 1 + Number(after?.split('-').at(-1) ?? 0) / 24;
+      const data = read(`${file}-${number}`);
+      if (number !== 2) (data.search ?? data.collection.products).nodes = [];
+      if (number === 4) await finish.promise;
+      return {json: {data}};
+    }, async (page, requests) => {
+      if (file === 'search') await page.getByTestId('search-input').fill('jacket');
+      const more = page.getByRole('button', {name: 'Load more'});
+      await more.click();
+      const retry = await shown(page, 'error-retry', 'Retry');
+      expect(await more.count()).toBe(0);
+      await retry.click();
+      await shown(page, `${card}-0`, 'Cairn Corduroy Jacket 026');
+      expect(await more.count()).toBe(0);
+      await reachEnd(page.getByTestId(list));
+      await more.click();
+      const spinner = page.getByTestId('loading').filter({visible: true});
+      try {
+        await spinner.waitFor();
+        expect(await more.count()).toBe(0);
+      } finally {
+        finish.resolve();
+      }
+      await spinner.waitFor({state: 'hidden'});
+      await shown(page, `${card}-23`, 'Cairn Corduroy Jacket 049');
+      expect(await more.count()).toBe(0);
+      expect(requests.filter(row => row.operationName === operation).map(row => row.variables.after))
+        .toEqual([null, `${key}-24`, `${key}-24`, `${key}-48`, `${key}-72`]);
+    });
   }
 
   for (const mode of ['release', 'development']) {
@@ -247,6 +288,7 @@ describe('shop publication', () => {
 
     for (const list of lists) {
       test(`${mode}: Retry repeats the failed ${list.file} page and appends its cards`, () => paging(mode, list), 20_000);
+      test(`${mode}: Load more advances empty ${list.file} pages before and after cards`, () => emptyPages(mode, list), 20_000);
     }
 
     test(`${mode}: Start shopping resets Home tab to root from a deep collection stack`, async () => {
