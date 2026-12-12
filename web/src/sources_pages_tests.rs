@@ -641,10 +641,12 @@ if(!wakeQueue||!Number.isFinite(mutations[0].next))throw Error('stranded write')
 }
 
 #[test]
-fn module_family_loads_only_new_keys_after_a_page_lands() {
+fn module_and_http_families_load_only_new_keys_after_a_page_lands() {
     use crate::app_data::esm;
     let compiled = contract::compile(
         r#"type Page = { label: string, token: string? }
+source remote(label: string) -> string:
+  url "https://requests.example/remote/{label}"
 component App:
   resource feed = batch(cursor)
     pages cursor: string
@@ -652,8 +654,9 @@ component App:
     limit 3
     as shape Page
   resource labels = detail(label) for label in feed.map(p => p.label) as shape string
+  resource prices = remote(label) for label in feed.map(p => p.label) as shape string
   view:
-    text labels.join(",")
+    text labels.join(",") + prices.join(",")
 "#,
     )
     .unwrap();
@@ -676,26 +679,31 @@ component App:
         ..runtime.find("function schedule(").unwrap()];
     let check = r#"
 const forced=new Set(),hidden=false,mutations=[],book=new Map(),calls=[];
+const requests=[];
+function requestFor(source,args){requests.push(args[0]);return {args};}
 $appLoad=async()=>({
   batch(cursor){calls.push('batch');return cursor?{label:'b',token:null}:{label:'a',token:'next'};},
   detail(label){calls.push(label);return label+'!';}
 });
-function turn(apply){apply();gates();release();return 'Accepted';}
+function turn(apply){apply();gates();appEsmRelease();return 'Accepted';}
 turn(()=>{});
 await new Promise(setImmediate);
 turn(()=>pageDemand(0,'more'));
 await new Promise(setImmediate);
 if(calls.join()!=='batch,a,batch,b'||resources[1].value.join()!=='a!,b!')
   throw Error('module family '+calls.join()+' value '+resources[1].value);
+const members=resources[2].members.map(i=>resources[i].active?.request.args[0]);
+if(requests.join()!=='a,b'||members.join()!=='a,b')throw Error('HTTP family '+requests+' '+members);
 "#;
     check_page_script(&format!(
-        "{}{}{}{}{dispatch}const resources=[{},{}];{check}",
+        "{}{}{}{}{dispatch}const resources=[{},{},{}];{check}",
         crate::derive::equality(),
         page_helpers(true),
         super::super::helpers(&plan),
         esm::runtime(&plan),
         row(&plan, &plan.resource_pages[0]).unwrap(),
         esm::resource_row(&plan, &plan.resources[1]).unwrap(),
+        super::super::keyed_row(&plan, &plan.resources[2]).unwrap(),
     ));
 }
 

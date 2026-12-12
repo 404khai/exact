@@ -421,6 +421,8 @@ type Page = { n: number }
 source catalog(n: number) -> Page:
   url "https://requests.example/catalog/{n}"
 component App:
+  state width = 2
+  derive offset = range(width).length
   resource feed = catalog(cursor ?? 0)
     pages cursor: number
     next page => some(range(page.n).length)
@@ -437,6 +439,7 @@ component App:
 "#;
     for (expr, limit) in [
         ("range(page.n).length", 65536),
+        ("range(page.n).length + offset", 65536),
         ("range(page.n).length + range(page.n).length", 32768),
         ("range(page.n).map(i => i).length", 32768),
         ("range(page.n).filter(i => i >= 0).length", 32768),
