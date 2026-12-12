@@ -108,8 +108,13 @@ pub(crate) fn row(plan: &Plan, page: &exact_plan::ResourcePagesRow) -> Checked<S
     };
     let decode = decode_reply(plan, elem, &selected, Some(plan.str(row.name)), app)?;
     let decode = crate::admission::auth::seen(plan, row, decode);
+    let decode = if app {
+        format!("pageDecoder((v,charge)=>{decode})")
+    } else {
+        format!("v=>{decode}")
+    };
     Ok(format!(
-        "pages({{{checks}pageLimit:{},source:{},origin:{},gate:()=>{gate},query:()=>{query},request:p0=>{request},next:(p0,p1)=>{next},decode:v=>{decode}}})",
+        "pages({{{checks}pageLimit:{},source:{},origin:{},gate:()=>{gate},query:()=>{query},request:p0=>{request},next:(p0,p1)=>{next},decode:{decode}}})",
         page.max_pages, quote(name), quote(origin)
     ))
 }

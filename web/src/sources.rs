@@ -131,7 +131,7 @@ fn decode_reply(
                 let item = child(row.elem.ok_or("list element")?, "v", items.as_deref())?;
                 if app_page {
                     let checked = crate::list_maximum::limit(plan, ty, "a", path);
-                    format!("pageList($array({value}),a=>{checked},v=>{item})")
+                    format!("pageList($array({value}),a=>{checked},v=>{item},charge)")
                 } else {
                     let array = if strict { "$array" } else { "array" };
                     let list =
@@ -177,7 +177,9 @@ fn decode_reply(
                     })
                     .collect::<Checked<Vec<_>>>()?
                     .join(",");
-                if strict {
+                if app_page {
+                    format!("(charge({}),$record({value},[{fields}]))", row.fields.len)
+                } else if strict {
                     format!("$record({value},[{fields}])")
                 } else if structured {
                     format!("[{fields}]")

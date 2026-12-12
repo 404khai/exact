@@ -90,11 +90,15 @@ fn seeded_page_hooks_need_one_live_transaction_site() {
 }
 
 fn check_app_page(check: &str) {
+    check_page_items("string[2]", exact_plan::bytecode::MAX_VALUE_NODES, check);
+}
+
+fn check_page_items(items: &str, max_nodes: u64, check: &str) {
     let compiled = contract::compile(
-        r#"
+        &r#"
 type Cursor = { ids: number[2] }
 type Filter = { after: Cursor? }
-type Page = { token: Cursor?, items: string[2] }
+type Page = { token: Cursor?, items: ITEMS }
 component App:
   resource feed = batch(Filter(after=cursor))
     pages cursor: Cursor
@@ -104,7 +108,8 @@ component App:
   derive rows = feed.map(p => p.items).flat()
   view:
     text rows.length.toString()
-"#,
+"#
+        .replace("ITEMS", items),
     )
     .unwrap();
     let mut plan = Plan::new(&compiled);
@@ -116,7 +121,10 @@ component App:
         crate::derive::equality(),
         super::super::helpers(&plan),
         crate::list_maximum::runtime(&plan, false, crate::list_maximum::Carrier::Transaction),
-        page_helpers(true),
+        page_helpers(true).replace(
+            &format!("maxNodes={}", exact_plan::bytecode::MAX_VALUE_NODES),
+            &format!("maxNodes={max_nodes}"),
+        ),
         crate::app_data::esm::runtime(&plan)
     );
     let output = std::process::Command::new("bun")
@@ -163,8 +171,43 @@ if(!equal(resources[0].decode({items:growing,token:null})[1],['first']))throw Er
 const oversized=new Array(0xffffffff);
 Object.defineProperty(oversized,0,{get(){throw Error('read before size check');}});
 let refusal;
-try{pageList(oversized,a=>a,v=>v??null);}catch(error){refusal=error.message;}
-if(refusal!=='ValueTooLarge')throw Error(refusal??'accepted oversized list');
+try{resources[0].decode({items:oversized,token:null});}catch(error){refusal=error.message;}
+if(!refusal?.includes('ValueTooLarge'))throw Error(refusal??'accepted oversized list');
+"#,
+    );
+}
+
+#[test]
+fn module_pages_charge_nested_lists_before_reading_their_items() {
+    // The first page and enclosing list cost six nodes. A second page
+    // with two inner lists costs seven more before counting their items.
+    check_page_items(
+        "string[][2]",
+        18,
+        r#"
+const forced=new Set(),hidden=false,row=resources[0];
+const turn=apply=>{apply();return 'Accepted';};
+let reply={token:{ids:[1]},items:[]},reads=0;
+$appLoad=async()=>({batch:()=>reply});
+async function ask(){
+  if(!pageGate(row,0))throw Error('expected request');
+  await releasePageApp(row.active);
+}
+await ask();
+const shared=['a','b','c'];
+Object.defineProperty(shared,0,{get(){reads++;return 'a';}});
+reply={token:{ids:[2]},items:[shared,shared]};
+pageDemand(0,'more');
+await ask();
+if(reads!==1||row.count!==1||!row.failureMore?.[1].includes('ValueTooLarge'))
+  throw Error('over-budget page read '+reads+' nested lists');
+reply.items=[shared,['a','b']];
+pageDemand(0,'retry');
+await ask();
+if(row.count!==2||row.size.nodes!==18)throw Error('exact limit refused');
+forced.add(0);
+await ask();
+if(row.count!==1||row.size.nodes!==13)throw Error('refresh charged an old page');
 "#,
     );
 }

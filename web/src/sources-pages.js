@@ -153,10 +153,21 @@ function pageAnswer(row,entry,answer){
   }
 }
 /*page-app{*/
+// A module may reuse one object many times. Reserve each occurrence's
+// children before expanding it into the page's positional value.
+function pageDecoder(decode){
+  return (value,prefix)=>{
+    let nodes=prefix?.nodes??1;
+    const charge=n=>{if((nodes+=n)>maxNodes)throw Error('ValueTooLarge');};
+    charge(1);
+    return decode(value,charge);
+  };
+}
 // Module arrays can override iteration or grow as an index is read.
-function pageList(input,check,decode){
+function pageList(input,check,decode,charge){
   const length=input.length;
-  if(!Number.isSafeInteger(length)||length<0||length>=maxNodes)throw Error('ValueTooLarge');
+  if(!Number.isSafeInteger(length)||length<0)throw Error('ValueTooLarge');
+  charge(length);
   const items=new Array(length);
   check(items);
   for(let i=0;i<items.length;i++)items[i]=decode(input[i]);
@@ -177,8 +188,9 @@ function releasePageApp(entry){
   };
   return $appLoad().then(mod=>current()?mod[source](...entry.request.pageArgs):null).then(value=>{
     if(!current())return;
+    const row=resources[entry.resource];
     let decoded;
-    try{decoded=resources[entry.resource].decode(value);}
+    try{decoded=row.decode(value,entry.page?row.size:null);}
     catch(error){return settle({failure:['shape',source+': '+$appMessage(error),'']});}
     settle({value:decoded});
   },error=>settle({failure:['error',source+': '+$appMessage(error),'']}));
