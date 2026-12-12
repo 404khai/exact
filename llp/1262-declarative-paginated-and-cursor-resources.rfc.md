@@ -1,10 +1,10 @@
 # LLP 1262: Declarative Paginated & Cursor Resources
 
 **Type:** RFC
-**Status:** Implemented, 2026-12-12
+**Status:** In review
 **Scope:** Demand-driven paginated resources for collection and search in `apps/shop` (`P1`, `P9`, `P11`, `P12`, `P13`, `P14`, `P17`, `P18`).
 **Systems:** `contract/syntax/`, `contract/types/`, `contract/analyze/`, `contract/lower/`, `plan/`, `engine/core-data/`, `engine/core-engine/`, `web/`
-**Related:** LLP 0000, LLP 1016.001, LLP 1017.000, LLP 1054.000.006, LLP 1161.001, LLP 1161.002, LLP 1172 (P1, P9, P11, P12, P13, P14, P17, P18), LLP 1248, LLP 1259.002
+**Related:** LLP 0000, LLP 1016.001, LLP 1017.000, LLP 1054.000.006, LLP 1161.001, LLP 1161.002, LLP 1172 (P1, P9, P11, P12, P13, P14, P17, P18), LLP 1190 C6, LLP 1248, LLP 1259.002
 **Governs:** `contract/syntax/src/ast.rs`, `contract/types/src/pages.rs`, `contract/lower/src/pages.rs`, `plan/tables/format.json`, `engine/core-data/src/pages.rs`, `engine/core-plan/src/state/append.rs`, `web/src/sources.rs`, `web/src/sources-pages.js`, `apps/shop/app.contract`
 
 ## Properties
@@ -26,14 +26,14 @@ A single-answer query provides one snapshot. A resource family can issue indepen
 
 ## 2. Design
 
-### 2.1 Value Shape: `Page[maxPages]` (No Embedded `items` or `key=` Projection)
+### 2.1 A bounded list of replies
 
-A paginated resource owns raw typed server replies and **nothing else** (`P12`, `P17`):
+A paginated resource stores each typed server reply as one page (`P12`, `P17`).
 
 - Its value has static type `Page[maxPages]`, where `Page` is the declared `as shape Page` type (or inferred from `source`) and `maxPages` is a compile-time positive integer literal (`limit <N>`).
 - This matches the exact shape convention of Contract's existing resource forms (`resource -> Page`, `resource ... for -> Page[]`, `resource ... pages -> Page[maxPages]`, `P11`, `P17`).
 - Read metadata such as `totalCount`, `collection.title` or `pageInfo` from the first or most recent page with `first(r)` or `r.at(-1)`.
-- Bounding in **pages** rather than items guarantees exact compile-time capacity (`P18`): `more r` checks `pages.length < maxPages` *before* dispatch (`P13`), so a 40-item page never overflows a 500-item cap or silently truncates, and empty/filtered server pages cannot bypass the bound into an infinite request loop.
+- Before dispatch, `more r` checks `pages.length < maxPages` (`P13`, `P18`). Each reply counts toward the limit, even if it contains no items or the view filters out every item.
 - Flattening, card mapping, and cross-page deduplication remain ordinary `derive` expressions (`r.map(p => p.items).flat()`), keeping first-wins vs. last-wins deduplication as an explicit view policy (`P12`, `P17`).
 - **Incremental `P1` requirement:** Both hosts retain page chunks. A direct virtualized page list or a complete `r.map(p => p.items).flat()` projection with the keys described in §4 processes the appended page in `O(|page_k|)` work plus the mounted window.
 
@@ -70,7 +70,7 @@ resource productPages = fetchProducts(cursor ?? 0, category, query, sort)
 Key rules (`P13`, `P17`, `P18`):
 
 1. **Private cursor scope (`P12`):** `pages <ident>: <C>` binds `<ident>` *only* inside `source(args...)` and optionally as the second parameter of `next (page, prev) => ...`. It is **not** in scope in `when`, other resources, derives, or the view — so advancing a page never perturbs unrelated reactive graphs (`P1`).
-2. **Non-optional token type `C` (`P13`):** The declared cursor type `C` MUST be a non-optional scalar/record type (refusing `pages c: string?` at compile time). Inside `source(args...)` and `next`'s second parameter, `<ident>` has type `option<C>` — `none` on page 0 and `some(token)` on page `k > 0`. `next` MUST return `option<C>`: `none` means the server is exhausted, `some(nextToken)` means another page exists. This eliminates `Option<Option<C>>` ambiguity completely.
+2. **Cursor type (`P13`).** The compiler requires a non-optional scalar or record type `C`. The source argument and the second parameter of `next` receive an `option<C>`, with `none` for page zero and `some(token)` for each subsequent request. The result of `next` is also an `option<C>`. Returning `none` ends the chain.
 3. **Progress guard (`P13`):** On page `k > 0`, if `next` returns `some(t)` where `t == prev` (the cursor just dispatched for page `k`), the runtime refuses to advance and marks the tail failed (`non-advancing pagination cursor`), preventing runaway loops against buggy servers.
 4. **Refused combinations (`P13`):** `pages` cannot be combined with `for x in list` (`syntax-resource-pages-for`), `else` (`syntax-resource-pages-else` — an unloaded paginated resource is `[]`), `with` (`syntax-resource-pages-with` — request context is outside the query identity in LLP 1027.005), or `keep` (`syntax-resource-pages-keep`).
 
@@ -128,9 +128,9 @@ Transitions:
 
 ## 3. Implementation
 
-1. **Slice 1 (Compiler & Format-7):** Syntax (`pages`, `next`, `limit`, `more`, `retry`), type checking (non-optional `C`, `Page[maxPages]` bounded-list inference, `lower-termination-bound` integration), compile-time query-identity extraction, and sparse `resource_pages` table + opcodes (`0 B` on `apps/hello`).
-2. **Slice 2 (`CoreEngine` + Incremental Append + Difftest):** `engine/core-data/src/pages.rs` dual-generation state machine, `Abort`/generation cancellation, `O(|page_k|)` append-aware list delta propagation, and hostless schedule tests (concurrent query change, page-k failure + `retry r`, non-advancing cursor refusal, `refresh r` rollback on failure).
-3. **Slice 3 (Web + `apps/shop` Dogfood):** `web/src/sources-pages.js` emitter, Web vs. `CoreEngine` differential test suite, and dogfood migration of `apps/shop/app.contract` removing its 8 manual pagination state slots, 2 pagination mutations, and 8 actions.
+1. The compiler extracts the query key and gives the termination check the declared page bound. Plan admission checks the key against the request, gate and continuation.
+2. CoreEngine stages the current reply and any change of generation in one turn. A successful append publishes a new chunk. A refused turn leaves the committed chunks intact.
+3. Static Web emits the page runtime only for a plan with page resources. Its differential tests replay the same events and replies through CoreEngine and compare requests, cancellations and rendered states.
 
 ## 4. Measurement
 
@@ -144,10 +144,10 @@ For a feed named `feed` and a settled projection named `rows`, the core reads `f
 
 Each gate, request argument, continuation and settled root derive has its own evaluation budget. List calls and nested callbacks within one expression share 65,536 steps. HTTP and module decoders reserve space for each list item and record field against the retained pages before expanding the reply. Both hosts check the aggregate size before running the continuation.
 
-If a Web turn refuses an HTTP reply, the request has already spent its capability. The runtime records the failure before taking the recovery snapshot, so a second refusal cannot restore a pending request. Recovery runs route guards and resource gates. A failed mutation's refreshes remain due until a turn commits. The next queued write gets a turn even if the recovery view refuses the failure.
+If a Web turn refuses an HTTP reply, the request has already spent its capability (LLP 1190 C6). Page chains and covered regions share this recovery path because either can hold a view until a reply settles. The runtime records the failure before taking the recovery snapshot, so a second refusal cannot restore a pending request. Recovery runs route guards and resource gates. A failed mutation's refreshes remain due until a turn commits. The next queued write gets a turn even if the recovery view refuses the failure.
 
 The same rule applies to a module promise that has settled. After rollback, the Web runtime checks that the restored row still owns that request before recording a failure. A late reply for a retired key cannot fail a replacement request.
 
-For `apps/hello`, `cargo test -p contract --test pages plain_plans_keep_their_wire_image` checks the 257-byte plan and its digest. The static Web build matches both base documents byte for byte. The Apple device core executable measures 1,550,432 bytes on both revisions. The size change on each host is 0 B.
+For `apps/hello`, `cargo test -p contract --test pages plain_plans_keep_their_wire_image` checks the 257-byte plan. It verifies the kernel schema field against the active kernel and pins the digest of the remaining bytes, including the Format-7 schema. The static Web build matches both base documents byte for byte. The Apple device core executable measures 1,550,432 bytes on both revisions. The size change on each host is 0 B.
 
 In `apps/shop`, two 16-page resources replace eight slots, two pagination mutations and eight action bodies. Four event handlers issue `more` or `retry`. Shop uses ordinary derives to read first-page metadata and transform the full card list. Its loading indicator sits outside the keyed rows so an append retains the previous last key. An empty page or a card that fills the previous row adds no key to trigger the next reach. If the page carries a continuation, a Load more button lets the reader advance. A collection with no products shows an empty state when the server runs out of pages. Both feeds also show an empty state after 16 empty pages. The Shop tests check these cases and traverse four catalogue pages per feed, including recovery from a failed tail.
