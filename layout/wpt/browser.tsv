@@ -63,6 +63,7 @@ css/css-align/blocks/justify-self-vrl-ltr-vrl.html	pass	16	1
 css/css-align/blocks/justify-self-vrl-rtl-htb.html	pass	16	1
 css/css-align/blocks/justify-self-vrl-rtl-vlr.html	pass	16	1
 css/css-align/blocks/justify-self-vrl-rtl-vrl.html	pass	16	1
+css/css-align/content-distribution/default-overflow-alignment-single-axis-scroll-container.html	pass	4	1
 css/css-flexbox/abspos/flex-abspos-staticpos-align-content-001.html	pass	24	1
 css/css-flexbox/abspos/flex-abspos-staticpos-align-self-001.html	pass	24	1
 css/css-flexbox/abspos/flex-abspos-staticpos-align-self-002.html	pass	24	1
@@ -112,6 +113,7 @@ css/css-flexbox/flex-basis-min-content-dynamic-001.html	pass	1	1
 css/css-flexbox/flex-item-percentage-height-img-001.html	pass	2	1
 css/css-flexbox/flex-minimum-height-flex-items-012.html	pass	1	1
 css/css-flexbox/flex-minimum-size-001.html	pass	6	1
+css/css-flexbox/flex-minimum-size-single-axis-scroll-container.html	pass	4	1
 css/css-flexbox/flexbox-lines-must-be-stretched-by-default.html	pass	1	1
 css/css-flexbox/flexbox_justifycontent-rtl-001.html	pass	12	1
 css/css-flexbox/flexbox_justifycontent-rtl-002.html	pass	12	1
@@ -331,6 +333,7 @@ css/css-grid/grid-items/grid-item-fixed-max-height-001.html	pass	1	1
 css/css-grid/grid-items/grid-item-fixed-max-width-001.html	pass	1	1
 css/css-grid/grid-items/grid-item-min-contribution-behaves-as-auto-001.html	pass	2	1
 css/css-grid/grid-items/grid-item-min-contribution-fit-content-001.html	fails	1	1
+css/css-grid/grid-items/grid-item-minimum-size-single-axis-scroll-container.html	pass	4	1
 css/css-grid/grid-model/grid-float-002.html	pass	1	1
 css/css-grid/implicit-grids/grid-item-placed-in-trailing-implicit-column-001.html	pass	4	1
 css/css-grid/layout-algorithm/grid-container-percentage-001.html	pass	20	1
@@ -345,6 +348,7 @@ css/css-grid/layout-algorithm/grid-item-margin-auto-columns-rows-vertical-lr-001
 css/css-grid/layout-algorithm/grid-item-margin-auto-columns-rows-vertical-lr-002.html	pass	2	1
 css/css-grid/layout-algorithm/grid-item-margin-auto-columns-rows-vertical-rl-001.html	pass	4	1
 css/css-grid/layout-algorithm/grid-item-margin-auto-columns-rows-vertical-rl-002.html	pass	2	1
+css/css-sizing/aspect-ratio/aspect-ratio-minimum-size-single-axis-scroll-container.html	pass	4	1
 css/css-sizing/aspect-ratio/fractional-aspect-ratio.html	pass	2	1
 css/css-sizing/aspect-ratio/replaced-element-042.html	pass	4	1
 css/css-sizing/aspect-ratio/replaced-element-044.html	pass	4	1

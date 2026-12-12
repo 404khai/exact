@@ -1,12 +1,12 @@
 directory	selected	matched	differs	unsupported	refused	trapped	matched-sha256
 css/CSS2	18	4	0	14	0	0	3ce5b03b6433665e08578d0caedff66153c11948b6b8e0736279bf3a521927f4
-css/css-align	107	58	0	49	0	0	06e1d4a65ff1f0b23950636221054b041cfffda2f2d070ab9f3685d95e5bb21d
+css/css-align	107	59	0	48	0	0	df6d2e39202584c4fa1690abce6da85441ff114952516ccfcbd15d98844eaea2
 css/css-box	8	0	0	8	0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 css/css-display	0	0	0	0	0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
-css/css-flexbox	235	85	0	150	0	0	5c611d92a6748cfa7b714a88d4d881b35271b2413b00cd85e08361f1e92f9515
-css/css-grid	574	196	0	378	0	0	dd1b9636ce2de49c0c53e1087a5ee2cc9407cfd87ca4455b82bae1312c7cf0b5
+css/css-flexbox	235	86	0	149	0	0	ffd2db6e3a93dce54a3c4a4deaf97f7e80e98c3521a31df8fcc1618125d8b4a2
+css/css-grid	574	197	0	377	0	0	7f42ea732f352a5563683e57e640af3f0d95a90d0ca02589130623ad68adc7df
 css/css-position	4	0	0	4	0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
-css/css-sizing	100	16	0	84	0	0	63a5cbc7e99e01e125d9fdaeda639d3f42f008e1465b297b08ea4f0be80f5a3e
+css/css-sizing	100	17	0	83	0	0	34ccf2bcdeaa131a26e6c15b5fff542fa6dd1823cb784c6c59f6eac62ce6aa7f
 css/css-values	10	0	0	10	0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 # matched files
 css/CSS2/floats/zero-space-between-floats-001.html
@@ -71,6 +71,7 @@ css/css-align/blocks/justify-self-vrl-ltr-vrl.html
 css/css-align/blocks/justify-self-vrl-rtl-htb.html
 css/css-align/blocks/justify-self-vrl-rtl-vlr.html
 css/css-align/blocks/justify-self-vrl-rtl-vrl.html
+css/css-align/content-distribution/default-overflow-alignment-single-axis-scroll-container.html
 css/css-flexbox/abspos/flex-abspos-staticpos-align-content-001.html
 css/css-flexbox/abspos/flex-abspos-staticpos-align-self-001.html
 css/css-flexbox/abspos/flex-abspos-staticpos-align-self-002.html
@@ -120,6 +121,7 @@ css/css-flexbox/flex-basis-min-content-dynamic-001.html
 css/css-flexbox/flex-item-percentage-height-img-001.html
 css/css-flexbox/flex-minimum-height-flex-items-012.html
 css/css-flexbox/flex-minimum-size-001.html
+css/css-flexbox/flex-minimum-size-single-axis-scroll-container.html
 css/css-flexbox/flexbox-lines-must-be-stretched-by-default.html
 css/css-flexbox/flexbox_justifycontent-rtl-001.html
 css/css-flexbox/flexbox_justifycontent-rtl-002.html
@@ -338,6 +340,7 @@ css/css-grid/grid-items/grid-item-fixed-margin-001.html
 css/css-grid/grid-items/grid-item-fixed-max-height-001.html
 css/css-grid/grid-items/grid-item-fixed-max-width-001.html
 css/css-grid/grid-items/grid-item-min-contribution-behaves-as-auto-001.html
+css/css-grid/grid-items/grid-item-minimum-size-single-axis-scroll-container.html
 css/css-grid/grid-model/grid-float-002.html
 css/css-grid/implicit-grids/grid-item-placed-in-trailing-implicit-column-001.html
 css/css-grid/layout-algorithm/grid-container-percentage-001.html
@@ -352,6 +355,7 @@ css/css-grid/layout-algorithm/grid-item-margin-auto-columns-rows-vertical-lr-001
 css/css-grid/layout-algorithm/grid-item-margin-auto-columns-rows-vertical-lr-002.html
 css/css-grid/layout-algorithm/grid-item-margin-auto-columns-rows-vertical-rl-001.html
 css/css-grid/layout-algorithm/grid-item-margin-auto-columns-rows-vertical-rl-002.html
+css/css-sizing/aspect-ratio/aspect-ratio-minimum-size-single-axis-scroll-container.html
 css/css-sizing/aspect-ratio/fractional-aspect-ratio.html
 css/css-sizing/aspect-ratio/replaced-element-042.html
 css/css-sizing/aspect-ratio/replaced-element-044.html
