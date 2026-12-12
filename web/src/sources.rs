@@ -359,12 +359,7 @@ pub(crate) fn wire(
         if start >= end {
             return Err("Keep the end of the resource gates after their declaration".into());
         }
-        let gates = crate::routes::select_template(
-            include_str!("sources-keyed.js"),
-            "page-gates",
-            !plan.resource_pages.is_empty(),
-        );
-        runtime.replace_range(start..end, &gates);
+        runtime.replace_range(start..end, include_str!("sources-keyed.js"));
     }
     runtime = crate::active::events::replace_once(&runtime, GATES_END, "")?;
     runtime = platform_wire(plan, runtime)?;

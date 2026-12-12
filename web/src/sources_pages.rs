@@ -86,6 +86,26 @@ pub(crate) fn row(plan: &Plan, page: &exact_plan::ResourcePagesRow) -> Checked<S
 pub(super) fn wire(mut runtime: String, keyed: bool, app: bool) -> Checked<String> {
     use crate::active::events::replace_once;
     if keyed {
+        // Only mixed plans need to settle member requests against a changing page chain.
+        let boundary = |hook: &str| {
+            let mut sites = runtime.match_indices(hook);
+            match (sites.next(), sites.next()) {
+                (Some((at, _)), None) => Ok(at),
+                _ => Err(format!("Expected one keyed request hook {hook:?}")),
+            }
+        };
+        let start = boundary("const row=resources[index],enabled=f.gate(item)")?;
+        let end = boundary("\n        }\n        order.push(index);")?;
+        if start >= end {
+            return Err("Settle the keyed request before recording its order".into());
+        }
+        runtime.replace_range(
+            start..end,
+            concat!(
+                "const row=resources[index],enabled=f.gate(item);",
+                "if(pageScalarGate(row,index,forced.has(family),enabled,enabled?f.args(item):null))changed=true;"
+            ),
+        );
         runtime = replace_once(
             &runtime,
             "if(!f.entries)return;",

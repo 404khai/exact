@@ -57,6 +57,21 @@ pageAnswer(r,r.active,{failure:['offline','tail','']});
 #[test]
 fn seeded_page_hooks_need_one_live_transaction_site() {
     let template = crate::mutation::full_transaction();
+    let keyed = format!("{template}{}", include_str!("sources-keyed.js"));
+    let wired = wire(keyed.clone(), true, false).unwrap();
+    assert!(wired.contains("if(pageScalarGate(row,index,forced.has(family)"));
+    for anchor in [
+        "if(!f.entries)return;",
+        "const row=resources[index],enabled=f.gate(item)",
+        "\n        }\n        order.push(index);",
+    ] {
+        for replacement in [String::new(), anchor.repeat(2)] {
+            assert!(
+                wire(keyed.replace(anchor, &replacement), true, false).is_err(),
+                "{anchor}"
+            );
+        }
+    }
     let wired = wire(template.clone(), false, true).unwrap();
     assert!(wired.contains("function releasePageApp("));
     for anchor in [
