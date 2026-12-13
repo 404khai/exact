@@ -194,7 +194,9 @@ import UIKit
     func applyScrollInsets(
       cover: Bool, barChanges: [UInt32], positions: [UInt32: ViewportScrollInsets.Position] = [:]
     ) {
-      if usesScrollTerms(self) {
+      // A cover viewport owns safe-area placement even on hosts that also
+      // report scroll terms. Avoid applying UIKit's automatic inset twice.
+      if usesScrollTerms(self) && !cover && !scrollInsets.cover {
         applyReportedInsets(positions)
         return
       }
@@ -241,7 +243,7 @@ import UIKit
       }
       scrollInsets.mounted.removeAll(keepingCapacity: true)
       scrollInsets.cover = cover
-      if usesScrollPadding(self) && (cover || !scrollInsets.applied.isEmpty) {
+      if usesScrollTerms(self) || (usesScrollPadding(self) && (cover || !scrollInsets.applied.isEmpty)) {
         applyReportedInsets(positions)
       }
     }
