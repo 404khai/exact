@@ -66,8 +66,14 @@ pub(crate) fn emit_with_updates(
         swift.push_str(include_str!("../swift/MarkdownImages.swift"));
         swift.push_str(include_str!("../swift/MarkdownPaste.swift"));
         swift.push_str("typealias MacAreaView = MacMarkdownArea\n");
-    } else if selected.field {
-        swift.push_str("typealias MacAreaView = SceneTextAreaView\n");
+    } else {
+        if selected.field {
+            swift.push_str("typealias MacAreaView = SceneTextAreaView\n");
+        }
+        swift.push_str(
+            "@inline(__always) func macMarkdownCommand(_ key: String) -> String? { nil }\n\
+             @inline(__always) func macEditsMarkdown(_ editor: NSTextView?) -> Bool { false }\n",
+        );
     }
     if selected.field && selected.worker_engine {
         header.push_str("bool exact_worker_field_settled(void *, uint32_t, uint32_t);\n");

@@ -324,7 +324,7 @@ impl Selected {
         }
         if matches!(self.own, Some(Own::Core | Own::Tier2)) {
             self.images = images;
-            let emitted = exact_core_link::emit_native(
+            let emitted = crate::admit::ios_links(
                 plan,
                 images,
                 self.is_tier2(),

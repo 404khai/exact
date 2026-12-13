@@ -8,6 +8,8 @@ use super::*;
 #[allow(unused_imports)]
 use crate::vocab::no_std_prelude::*;
 
+const APPKIT_OPENING_RESERVE: f64 = 0.125;
+
 pub struct WindowFeedback {
     pub offset: f64,
     pub maximum: f64,
@@ -366,11 +368,19 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         }
         let top_first = index.prefix(first)?;
         let bottom_last = index.prefix(last + 1)?;
-        // Keep ~0.65× viewport of overscan guard on each side so the quiet band
-        // triggers a small (~0.35× viewport) incremental refill well before fast
-        // flings can exhaust the 1× viewport overscan, eliminating bursty 15ms frames
-        // and any high-speed blank edges.
-        let guard = height * 0.65;
+        // Keep the opening reserve available for a large first movement.
+        // Counting it as quiet space delays the refill during acceleration.
+        let mut guard = height * 0.65;
+        if cfg!(exact_host_appkit) {
+            let ahead = if list.offset == 0. {
+                list.lead_mult[1]
+            } else if list.offset + height == index.total_height() {
+                list.lead_mult[0]
+            } else {
+                1.
+            };
+            guard += height * (ahead - 1.).clamp(0., APPKIT_OPENING_RESERVE);
+        }
         if self.handler(id, EventKind::Scroll).is_some() {
             return None;
         }
@@ -529,15 +539,26 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             next.port = Some((height, width, body));
             if cfg!(exact_host_appkit)
                 && height > 0.
-                && old.port == next.port
-                && step.abs() >= 1.
-                && !old.jump_compact
-                && !next.jump_compact
                 && !handles_start
                 && !handles_end
                 && !next.options.follow_end
             {
-                next.keep_return_rows(&index, height);
+                // A first clip movement can exceed a viewport before the worker
+                // replies. Borrow an eighth of the clipped buffer at an opening
+                // edge only when it can hold at least one estimated row.
+                if old.port.is_none() && next.options.estimate <= height * APPKIT_OPENING_RESERVE {
+                    if next.offset == 0. {
+                        next.lead_mult[1] += APPKIT_OPENING_RESERVE;
+                    } else if next.offset + height == index.total_height() {
+                        next.lead_mult[0] += APPKIT_OPENING_RESERVE;
+                    }
+                } else if old.port == next.port
+                    && step.abs() >= 1.
+                    && !old.jump_compact
+                    && !next.jump_compact
+                {
+                    next.appkit_scroll_lead(&index, height, old, step);
+                }
             }
             next.remeasure = false;
             Ok(())
@@ -675,9 +696,7 @@ fn feedback_fault(failure: rows::Failure, diagnostic: &mut Option<Trap>) -> Core
 }
 
 impl List {
-    // At a document edge, use the clipped part of the forward buffer
-    // to keep rows already mounted on the way in. A reversal can reuse them.
-    fn keep_return_rows(&mut self, index: &SizeIndex, height: f64) {
+    fn appkit_scroll_lead(&mut self, index: &SizeIndex, height: f64, old: &List, step: f64) {
         let row = |m: &Mounted| match m.child {
             Child::Row(i) => Some(i),
             Child::Space(..) => None,
@@ -687,9 +706,36 @@ impl List {
         if self.offset < 0. || end > total {
             return;
         }
+        // Grow in stages. A cold window still needs its first ordinary refill.
+        if step.abs() > height && old.lead_mult.iter().any(|&lead| lead >= 1.5) {
+            // Several clip movements can arrive before the next worker reply.
+            // Leave the last viewport to the usual edge refill so reaching the
+            // end of the quiet interval still records the approach.
+            let forward = usize::from(step > 0.);
+            let remaining = if step > 0. { total - end } else { self.offset } / height;
+            let lead = (3. * step.abs() / height).min(3.2);
+            let ahead = self.lead_mult[forward].max(lead.min(remaining - 1.));
+            self.lead_mult[forward] = ahead;
+            let clipped = lead - ahead.min(remaining);
+            if clipped > 0. {
+                let mut rows = self.mounted.iter().filter_map(row);
+                let behind = if step > 0. {
+                    rows.next()
+                        .map(|first| self.offset - index.prefix(first).unwrap())
+                } else {
+                    rows.next_back()
+                        .map(|last| index.prefix(last + 1).unwrap() - end)
+                };
+                if let Some(loaded) = behind {
+                    self.lead_mult[1 - forward] = (loaded / height).clamp(1., 1. + clipped);
+                }
+            }
+            return;
+        }
         let [above, below] = self.lead_mult.map(|lead| lead * height);
         let top = self.offset - above;
         let bottom = end + below;
+        // Keep mounted rows within the clipped part of the forward buffer.
         if top < 0. && bottom < total {
             if let Some(last) = self.mounted.iter().rev().find_map(row) {
                 let keep = (index.prefix(last + 1).unwrap() - bottom).clamp(0., height.min(-top));
@@ -700,6 +746,23 @@ impl List {
                 let keep =
                     (top - index.prefix(first).unwrap()).clamp(0., height.min(bottom - total));
                 self.lead_mult[0] = (above + keep) / height;
+            }
+        } else if top >= 0. && bottom <= total {
+            // AppKit can turn around inside the quiet interval. The first
+            // report back may be close to the last one despite a fast fling.
+            // Transfer the previous lead once, within the measured row span.
+            let forward = usize::from(step > 0.);
+            let lead = old.lead_mult[1 - forward].min(1.5);
+            if lead <= self.lead_mult[forward] {
+                return;
+            }
+            let mut rows = self.mounted.iter().filter_map(row);
+            if let (Some(first), Some(last)) = (rows.next(), rows.next_back()) {
+                if (step > 0. && first == 0) || (step < 0. && last + 1 == index.len()) {
+                    let span = index.prefix(last + 1).unwrap() - index.prefix(first).unwrap();
+                    let spare = span / height - 2.;
+                    self.lead_mult[forward] = self.lead_mult[forward].max(lead.min(spare));
+                }
             }
         }
     }
