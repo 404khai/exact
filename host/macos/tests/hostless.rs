@@ -738,7 +738,7 @@ component Detail:
     );
     assert!(controls.contains("zPosition"));
     assert!(controls.contains("clipMaskLayer"));
-    assert!(controls.contains("if expandedHitBounds.contains(local)"));
+    assert!(controls.contains("expandedHitBounds.contains(convert(point, from: nil))"));
     assert!(applier.contains("SceneLinkTextView(nodeId: id, frame: .zero)"));
     assert!(drag_drop.contains("view.superview.map"));
     assert!(input.contains("!view.isHiddenOrHasHiddenAncestor"));

@@ -1287,22 +1287,29 @@ framing a whole message to draw a short preview.
 
 Creating a framesetter shapes the entire input, even with a short path.
 For a long clamped label, try a prefix before shaping the whole string.
-Budget 64 UTF-16 units per requested line plus two extra lines. Try this
-only for text at least twice that length. Cut before the last space in
-the second half of the budget. Keep the trial frame only if two complete
+Allow two lines beyond the clamp. Try a prefix only when the label
+has at least 128 UTF-16 units per budgeted line. Estimate 2.75 units
+per em of available width from the first font, rounding up to between
+64 and 512 units per line. A fixed allowance can run out of text in a
+wide reading pane. Skip the trial if each unit has at least an em of
+space. Cap the prefix at half the text and cut before the last space
+in the second half of that range. The estimate decides only how much
+text to try. Keep the trial frame only if two complete
 lines beyond the clamp fit before the cut and the framed text contains a
 letter without right-to-left runs, direction controls or paragraph breaks.
 Otherwise use the full string. The mail test checks the shaped range for
 medium and long previews, wide labels, unbroken words, neutral prefixes
 and right-to-left paragraphs.
 
-The one-line fit test in both Mac measurement paths may stop at the
-same word boundary for a single run with zero spacing and a clamp of
-at least two lines. Require a positive finite offer, the same direction
-checks and a prefix advance greater than twice the offer after removing
-trailing whitespace. This leaves room for shaping near the cut. Such a
-line can only reject a fit. Measure the visible lines in the frame as
-usual. For a possible fit or an intrinsic width, measure the whole line.
+For a single run with zero spacing, a finite offer of at least one
+point and a clamp of at least two lines, both Mac measurement paths
+try the frame first. Apply any fixed line height. If the advances in
+the accepted frame exceed twice the offer after subtracting trailing
+whitespace on each line, reuse that frame for the visible metrics.
+This leaves room for shaping near the cut. Otherwise a single line
+through the same word boundary may still reject a fit using the same
+advance and direction checks. For a possible fit or an intrinsic width,
+measure the whole line.
 
 When the last visible line overflows and the author requests an ellipsis,
 let AppKit tighten spacing unless the author sets nonzero letter spacing.
@@ -1426,6 +1433,45 @@ First rows improved in 15 pairs and the median subsequent switch
 in 13. The preview bitmap digest matched across all 64 runs.
 The 480 text measurement cases above matched between builds on
 both Macs. These timings end before display presentation.
+
+### Reusing layout for long Mac previews on the M5 MacBook Air, 2026-12-13
+
+Measure 24 distinct previews at each width per launch with the 13-point
+font, 16-point line height and two-line clamp above. Alternate order
+across eight pairs of signed hidden launches. Each cell gives the median
+of 192 individual measurements in microseconds, including a cache miss
+on the worker. The last width fits the entire message.
+
+| Width (pt) | Worker before / after | Direct before / after |
+| ---: | ---: | ---: |
+| 280 | 220 / 142 | 214 / 113 |
+| 525 | 1,255 / 190 | 1,170 / 161 |
+| 800 | 2,306 / 265 | 2,207 / 236 |
+| 2,100 | 2,338 / 576 | 2,250 / 548 |
+| 60,000 | 1,157 / 1,085 | 1,127 / 1,059 |
+
+Both paths improved in each pair at each width. In a separate comparison
+of 1,792 combinations of text, width, clamp and line height, both paths
+gave the same width, height and baseline bits as before on both the 1×
+and 2× Macs.
+
+In the Ibex3 switch exercise the 280-point preview used 32 pairs and
+the wide preview used 16 pairs. The latter requested 800 points in the
+row and measured 778 points in the window. Both mounted 45 rows. Each
+launch made 32 switches after two selection keys. The times include
+layout and exclude presentation.
+
+| Preview | First switch median before / after (ms) | First return median before / after (ms) | Remaining 30 switches median before / after (ms) |
+| --- | ---: | ---: | ---: |
+| 280 pt | 24.04 / 20.44 | 11.34 / 11.23 | 11.13 / 10.83 |
+| 778 pt | 133.91 / 29.81 | 132.59 / 25.78 | 14.40 / 14.38 |
+
+The first switch improved in 28 of 32 pairs at 280 points and all 16
+pairs in the wide case. Every first switch still exceeded one 60 Hz
+interval. In the wide case all 16 first switches exceeded 100 ms before
+and one after, at 105.97 ms. The first returns over 100 ms fell from
+16 to zero. The preview bitmap digest matched across launches at each
+width. These results show little change for repeated switches.
 
 ### Offscreen CPU comparison on the M5 MacBook Air, 2026-12-12
 

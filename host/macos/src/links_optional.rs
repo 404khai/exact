@@ -507,6 +507,14 @@ extension SessionView {
         );
     }
 
+    if selected.spring_links && selected.hrefs && selected.native_hints {
+        swift.push_str(include_str!("../swift/SpringLinks.swift"));
+    } else {
+        swift.push_str(
+            "typealias AppSceneControl = SceneControlView\n\
+             @inline(__always) func bindSpringLink(_ view: SceneControlView, _ node: ExactSceneNode, _ snapshot: Snapshot) {}\n",
+        );
+    }
     if selected.hrefs && selected.native_hints {
         swift.push_str(
             &r#"struct AppExternalLinks {

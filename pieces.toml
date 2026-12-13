@@ -239,6 +239,7 @@ grow = [
   [120, "Publish measured target and clipping geometry for the active photo handles"],
   [154, "Route pointer samples through the clipped photo and restore its authored pose on cancellation"],
   [-142, "Share mounted gesture ownership and measure each photo and its clip with the browser’s resize observer."],
+  [2, "Preserve native browser link behavior during drags (LLP 1263.003 D2)."],
 ]
 
 [[piece]]
@@ -682,8 +683,10 @@ grow = [
   [84, "Publish retained fonts for shaped text with each Mac worker frame (LLP 1252 section 8)."],
   [32, "Publish logical list counts with AppKit worker frames and direct sessions (LLP 1252 D3)."],
   [4, "Let the Mac worker select a text frame for every retained line break (LLP 1250.001 D1)."],
+  [23, "Reuse the Core Text frame that established Mac label overflow (LLP 1250.001 D1)."],
   [178, "Read the adjusted UIKit list viewport at lift, during movement and on release through one gesture query (LLP 1215.004)."],
   [42, "Decode, tint and cache Forma templates for UIKit images, buttons, bars and tabs (LLP 1177.019)."],
+  [92, "Bind UIKit spring loading to the mounted destination (LLP 1263.003 D2)."],
 ]
 
 [[piece]]
@@ -1031,6 +1034,7 @@ grow = [
   [25, "Carry four independent transition timings and select the first tab only for eligible system Back requests (LLP 1215.003, LLP 1212.003)."],
   [47, "Cover the live AppKit clip while measuring rows and distinguish a settled end jump (LLP 1172.002 E7)."],
   [10, "Project independently measured hidden labels in conditional and keyed regions."],
+  [7, "Publish internal spring navigation with the destination (LLP 1263.003 D2)."],
 ]
 
 [[piece]]
@@ -2391,6 +2395,8 @@ grow = [
   [12, "Select the matching worker or direct font lookup for shaped Mac lists (LLP 1252 section 8)."],
   [60, "Keep a measured list end through AppKit gesture settlement without following appended pages (LLP 1252 D3)."],
   [28, "Scan Mac labels for mandatory breaks in both measurement paths (LLP 1252 section 11)."],
+  [73, "Size the Mac preview by width and reuse its layout for measurement (LLP 1252 section 11)."],
+  [155, "Recheck AppKit spring destinations through control reuse (LLP 1263.003 D2)."],
 ]
 
 [[piece]]
