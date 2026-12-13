@@ -1,7 +1,7 @@
 // Unit, W1 seeded, and end-to-end seam checks for `./game inspect` (`game/dev/inspect.mjs`).
 import { afterAll, test } from 'bun:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { analyzeImage, binaryName, decodePng, formatReport, inspect, parseInspectArgs, verifyLookReport } from '../inspect.mjs';
@@ -326,6 +326,100 @@ function makeHeldJson({
   });
 }
 
+test('grouped inspection takes one ordered pass per input and compares shots in request order', async () => {
+  const dir = join(root.dir, 'groups');
+  mkdirSync(dir);
+  for (const file of ['left', 'right']) writeFileSync(join(dir, file), '0 draw 0.5\n');
+  const game = { dir, name: 'series', own: false };
+  const calls = [];
+  const seams = {
+    print: () => {},
+    buildBin: async () => '/fake/series',
+    runShot: async (_exe, args) => {
+      const value = flag => args.includes(flag) ? args[args.indexOf(flag) + 1] : null;
+      const last = Number(value('--ticks'));
+      const earlier = value('--capture-at')?.split(',').map(Number) ?? [];
+      const input = value('--input');
+      calls.push([input, earlier, last]);
+      assert.equal(value('--size'), '8x6');
+      assert.equal(value('--scale'), '2');
+      const draw = (tick, suffix) => {
+        const shift = tick + (input === join(dir, 'left') ? 32 : input ? 64 : 0);
+        const hash = shift.toString(16).padStart(16, '0');
+        writeFileSync(value('--screenshot') + suffix, encodePng(makeRichRgba(16, 12, shift), 16, 12));
+        if (value('--report')) writeFileSync(value('--report') + suffix, makeHeldJson({
+          tick, hash, render_workload: { ...workload, direct_vertices: shift },
+        }));
+        return hash;
+      };
+      const tags = earlier.map(t => 'capture ' + t + ' ' + draw(t, '.' + t));
+      const hash = draw(last, '');
+      return { hash, stdout: ['game output', ...tags, hash, 'abcdabcdabcdabcd'].join('\n') };
+    },
+  };
+  const flags = ['--bin', 'series', '--size', '8x6', '--scale', '2'];
+  const shots = ['late:21:left', 'other:2:right', 'zero:0', 'early:2:./left', 'copy:2:left',
+    'middle:12:left', 'next:25:right', 'second:6', 'again:21:left'];
+  const args = [...flags, '--report', ...shots.flatMap(s => ['--shot', s])];
+  const fresh = await inspect(game, args, seams);
+  const read = shot => [readFileSync(shot.png), readFileSync(shot.look_report.path)];
+  const files = fresh.shots.map(read);
+  assert.equal(calls.length, shots.length);
+  calls.length = 0;
+  const grouped = await inspect(game, [...args, '--grouped'], seams);
+  assert.deepEqual(calls, [[join(dir, 'left'), [2, 12], 21], [join(dir, 'right'), [2], 25], [null, [0], 6]]);
+  assert.deepEqual(grouped, fresh);
+  assert.deepEqual(grouped.shots.map(read), files);
+  assert.equal(grouped.shots[4].metrics.changed_pixels, 0);
+  assert(grouped.shots[4].metrics.warnings.includes('input_had_no_effect'));
+  assert.deepEqual(JSON.parse(readFileSync(grouped.reportPath, 'utf8')), fresh);
+  for (const count of [2, 16]) {
+    calls.length = 0;
+    const ticks = Array.from({ length: count }, (_, i) => count - i);
+    const run = await inspect(game, [...flags, '--grouped', '--ticks', '0,' + ticks.join(','), '--input', 'left'], seams);
+    assert.deepEqual(calls, [[null, [], 0], [join(dir, 'left'), ticks.slice(1).reverse(), count]]);
+    assert.deepEqual(run.shots.map(s => s.ticks), [0, ...ticks]);
+    assert(run.shots.every(s => s.hash && !s.look_report && existsSync(s.png)));
+  }
+});
+
+test('grouped inspection discards failed captures, stale files and ambiguous hash output', async () => {
+  const dir = join(root.dir, 'bad-group');
+  const out = join(dir, 'out');
+  mkdirSync(out, { recursive: true });
+  const args = ['--grouped', '--bin', 'series', '--shot', 'late:45', '--shot', 'early:1', '--report', '--out', out];
+  const hash = '0123456789abcdef';
+  const tag = 'capture 1 ' + hash;
+  const png = encodePng(makeRichRgba(16, 12), 16, 12);
+  for (const [seed, pattern] of [
+    ['missing', /hash/], ['duplicate', /hash/], ['wrong tick', /hash/], ['malformed', /hash/],
+    ['final', /hash/], ['png', /wrote no PNG/], ['json', /wrote no report/],
+    ['stale', /disagrees/], ['refused', /past the run's end/],
+  ]) {
+    for (const name of ['early.png', 'late.png', 'early.report.json', 'late.report.json', 'report.json']) {
+      writeFileSync(join(out, name), name.endsWith('.png') ? png : makeHeldJson());
+    }
+    await assert.rejects(inspect({ dir, name: 'series', own: false }, args, {
+      print: () => assert.fail('published a failed capture'),
+      buildBin: async () => '/fake/series',
+      runShot: async (_exe, argv) => {
+        assert(!existsSync(join(out, 'early.png')) && !existsSync(join(out, 'late.report.json')));
+        const path = argv[argv.indexOf('--screenshot') + 1];
+        const json = argv[argv.indexOf('--report') + 1];
+        writeFileSync(path, png);
+        writeFileSync(json, makeHeldJson({ tick: 45 }));
+        if (seed !== 'png') writeFileSync(path + '.1', png);
+        if (seed !== 'json') writeFileSync(json + '.1', makeHeldJson({ hash: seed === 'stale' ? 'abcdabcdabcdabcd' : hash }));
+        if (seed === 'refused') throw new Refusal("script tick 2 is past the run's end at 1", 'raise --ticks');
+        const tags = { missing: '', duplicate: tag + '\n' + tag, 'wrong tick': 'capture 2 ' + hash, malformed: 'capture 1 x' };
+        return { hash: seed === 'final' ? null : hash, stdout: tags[seed] ?? tag };
+      },
+    }), err => err instanceof Refusal && pattern.test(err.message), seed);
+    assert.deepEqual(readdirSync(out), [], seed);
+  }
+  assert.throws(() => parseInspectArgs(['--grouped', '--shot', 'huge:9007199254740993'], dir), /integer/);
+});
+
 test('inspect --report fuses real held::json output on the same invocation and removes stale reports', async () => {
   const dir = join(root.dir, 'report-game');
   const outDir = join(dir, 'out');
@@ -590,6 +684,9 @@ test('inspect renders playtest saves without advancing and refuses a different w
     assert(!('save' in shot) && !('expected' in shot));
   }
   assert(!JSON.stringify(result).includes(data.save_b64));
+  args.push('--grouped');
+  assert.deepEqual(await run(), result);
+  assert.equal(paths.length, 4, 'each save needs its own process even at equal ticks');
   rendered = '1111222233334444'; // A self-consistent native report for the wrong world.
   await assert.rejects(run(), err => err instanceof Refusal && /world hash/.test(err.message));
   assert(!existsSync(result.reportPath));
