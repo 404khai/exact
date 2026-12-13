@@ -120,6 +120,7 @@ extension SessionView {
     let ink: CGColor
     let size: CGSize
     let scale: CGFloat
+    let space: CGColorSpace
   }
 
   private struct Slot {
@@ -133,9 +134,10 @@ extension SessionView {
   private var next = 0
 
   func image(
-    _ label: MacLabel, _ ink: CGColor, _ size: CGSize, _ scale: CGFloat, _ draw: () -> CGImage?
+    _ label: MacLabel, _ ink: CGColor, _ size: CGSize, _ scale: CGFloat, _ space: CGColorSpace,
+    _ draw: () -> CGImage?
   ) -> CGImage? {
-    let key = Key(label: label, ink: ink, size: size, scale: scale)
+    let key = Key(label: label, ink: ink, size: size, scale: scale, space: space)
     if let index = indices[key] {
       slots[index].reused = true
       return slots[index].image

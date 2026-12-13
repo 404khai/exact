@@ -2250,6 +2250,7 @@ grow = [
   [33, "Wait for a quiet interval in the key window before preparing its shared Mac editor (LLP 1258.001 D2.1)."],
   [12, "Keep unchanged Mac button captions clean and invalidate symbol changes independently (LLP 1258.003 D1)."],
   [17, "Give recurring Mac list labels a second chance before bitmap eviction within the existing bounds (LLP 1252 section 9)."],
+  [14, "Draw Mac list text in the window profile and match cached images to that profile (LLP 1252 section 9)."],
 ]
 
 [[piece]]
