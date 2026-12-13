@@ -425,8 +425,7 @@ class = "outside-process-assistive-tree"
 platform = "ios-simulator"
 unit = "apple-tool-accessibility-ignored"
 seed = "omits-released-status"
-expect = ""
-awaited = "The declared unit exited 101 (5 passed, 2 failed): Accessibility.swift failed closure type inference in reused_accessibility_and_nested_inline_modals, and status_announcements_follow_accessibility_exposure exceeded the 90s simctl bootstatus deadline."
+expect = "order refused"
 
 [[defect]]
 id = "outside-process-assistive-tree-iphone"
