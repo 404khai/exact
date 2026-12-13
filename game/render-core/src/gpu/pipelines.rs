@@ -91,11 +91,11 @@ impl Gpu {
         if let Some(pixel) = pixel {
             pixel.make_uniform(self, w, i, &mut entries);
         }
-        let mut geometry = Vec::new();
+        let mut geometry = Vec::with_capacity(registered.geometry.len());
         for registered in &mut registered.geometry {
             let mut buffer = |mirror: &mut Mirror, usage, which: usize| {
                 mirror.replay(registered.arrival.as_ref().map(|a| &a[which]));
-                let size = mirror.len() as u64 * mirror.stride() as u64;
+                let size = mirror.byte_len();
                 (self.buffer(w, size, usage), size)
             };
             let vertices = buffer(&mut registered.vertices, BufferUsage::VERTEX, 0);

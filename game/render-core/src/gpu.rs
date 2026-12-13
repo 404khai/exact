@@ -382,31 +382,28 @@ impl Gpu {
             mirror::capacity(entities).max(base.capacity.0),
             mirror::capacity(instances).max(base.capacity.1),
         );
+        let pose_bytes = (want.0 + want.1) as u64 * poses::POSE_BYTES as u64;
         let regrown = old.is_none() || base.capacity != want;
-        if regrown {
+        let pose = if regrown {
             if let Some(old) = old {
                 w.destroy(Kind::Buffer, old[0]);
                 w.destroy(Kind::Buffer, old[1]);
             }
-            let size = (want.0 + want.1) as u64 * poses::POSE_BYTES as u64;
             let pose = [
-                self.buffer(w, size, BufferUsage::STORAGE),
-                self.buffer(w, size, BufferUsage::STORAGE),
+                self.buffer(w, pose_bytes, BufferUsage::STORAGE),
+                self.buffer(w, pose_bytes, BufferUsage::STORAGE),
             ];
             let base = self.base.as_mut().expect("made above");
             (base.pose, base.capacity) = (Some(pose), want);
             for generation in 0..2 {
-                for mirror in poses.mirrors(generation) {
-                    mirror.mark_all();
-                }
+                let [entities, instances] = poses.mirrors(generation);
+                entities.mark_all();
+                instances.mark_all();
             }
-        }
-        let pose = self
-            .base
-            .as_ref()
-            .and_then(|base| base.pose)
-            .expect("made above");
-        let pose_bytes = (want.0 + want.1) as u64 * poses::POSE_BYTES as u64;
+            pose
+        } else {
+            old.expect("nonzero capacity has pose buffers")
+        };
         for (i, slot) in slots.iter_mut().enumerate() {
             if self.made.len() == i {
                 let made = self.make::<MULTI>(w, layout, slot, pixel.as_deref_mut());
@@ -414,51 +411,45 @@ impl Gpu {
             }
             let store = &mut slot.store;
             let wants = [store.high(), store.ordered(), store.payloads.high()];
-            let mirrors = [
+            let mut mirrors = [
                 &mut store.records,
                 &mut store.order,
                 &mut store.payloads.mirror,
             ];
-            let strides = [
-                mirrors[0].stride() as u64,
-                mirrors[1].stride() as u64,
-                mirrors[2].stride() as u64,
-            ];
-            debug_assert_eq!(strides[0], records::RECORD_BYTES as u64);
+            debug_assert_eq!(mirrors[0].stride(), records::RECORD_BYTES);
+            let mut bindings = [(Handle::new(0, 0), 0); 3];
             let mut grown = false;
-            for (b, mirror) in mirrors.into_iter().enumerate() {
+            for (b, mirror) in mirrors.iter_mut().enumerate() {
                 let have = self.made[i].buffers[b];
-                let want = mirror::capacity(wants[b]).max(have.map_or(0, |have| have.1));
-                if have.is_none_or(|have| have.1 != want) {
-                    if let Some((old, _)) = have {
-                        w.destroy(Kind::Buffer, old);
+                let stride = mirror.stride() as u64;
+                let (buffer, capacity) = match have {
+                    Some(pair) if pair.1 >= wants[b] => pair,
+                    _ => {
+                        if let Some((old, _)) = have {
+                            w.destroy(Kind::Buffer, old);
+                        }
+                        let capacity = mirror::capacity(wants[b]);
+                        let buffer = self.buffer(w, stride * capacity as u64, BufferUsage::STORAGE);
+                        self.made[i].buffers[b] = Some((buffer, capacity));
+                        if !self.fault(RenderFault::RetainedMirrorTails) {
+                            mirror.truncate(wants[b]);
+                        }
+                        mirror.mark_all();
+                        grown = true;
+                        (buffer, capacity)
                     }
-                    let buffer = self.buffer(w, strides[b] * want as u64, BufferUsage::STORAGE);
-                    self.made[i].buffers[b] = Some((buffer, want));
-                    if !self.fault(RenderFault::RetainedMirrorTails) {
-                        mirror.truncate(wants[b]);
-                    }
-                    mirror.mark_all();
-                    grown = true;
-                }
-                let (buffer, _) = self.made[i].buffers[b].expect("made above");
+                };
+                bindings[b] = (buffer, stride * capacity as u64);
                 if self.fault(RenderFault::FrameWhole) {
                     mirror.mark_all();
                 }
                 if b == 2 && have.is_some() && self.fault(RenderFault::PayloadNotUploaded) {
-                    drop(mirror.take());
+                    mirror.drain(|_, _| {});
                 }
                 w.upload(buffer, 0, mirror);
             }
             if grown || regrown {
-                let b0 = self.made[i].buffers[0].expect("made above");
-                let b1 = self.made[i].buffers[1].expect("made above");
-                let b2 = self.made[i].buffers[2].expect("made above");
-                let sizes = [
-                    strides[0] * b0.1 as u64,
-                    strides[1] * b1.1 as u64,
-                    strides[2] * b2.1 as u64,
-                ];
+                let [records, order, payload] = bindings;
                 if let Some((core, own)) = self.made[i].groups.take() {
                     w.destroy(Kind::BindGroup, core[0]);
                     w.destroy(Kind::BindGroup, core[1]);
@@ -467,7 +458,7 @@ impl Gpu {
                     }
                 }
                 let own = if self.made[i].extra.is_none() {
-                    self.group(w, i, b2.0, sizes[2], pixel.as_deref(), &[])
+                    self.group(w, i, payload.0, payload.1, pixel.as_deref(), &[])
                 } else {
                     Handle::new(0, 0)
                 };
@@ -479,8 +470,8 @@ impl Gpu {
                         whole(0, globals, self.globals_bytes),
                         whole(1, pose[now ^ 1], pose_bytes),
                         whole(2, pose[now], pose_bytes),
-                        whole(3, b0.0, sizes[0]),
-                        whole(4, b1.0, sizes[1]),
+                        whole(3, records.0, records.1),
+                        whole(4, order.0, order.1),
                     ];
                     w.push(Command::CreateBindGroup(group, layout, entries));
                     *slot_group = group;
@@ -502,12 +493,13 @@ impl Gpu {
         for (generation, buffer) in pose.into_iter().enumerate() {
             let [entities, instances] = poses.mirrors(generation);
             if self.fault(RenderFault::PoseUploadPerRow) {
-                for (start, bytes) in entities.take() {
-                    for (i, pose) in bytes.chunks_exact(poses::POSE_BYTES).enumerate() {
+                entities.drain(|start, bytes| {
+                    let (rows, _) = bytes.as_chunks::<{ poses::POSE_BYTES }>();
+                    for (i, pose) in rows.iter().enumerate() {
                         let offset = (start as usize + i) * poses::POSE_BYTES;
                         w.write(buffer, offset as u64, pose);
                     }
-                }
+                });
             } else {
                 w.upload(buffer, 0, entities);
             }
