@@ -1265,11 +1265,16 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         for id in n.bindings.iter() {
             let b = p.binding(id);
             #[cfg(not(exact_core_no_std))]
-            if b.kind == BindingKind::Style
-                && b.id == exact_schema::StyleId::TransformOrigin as u16
-                && (host == AdmissionHost::AppKit || !presentation::scale_origin(p, &n, &b))
+            if b.kind == BindingKind::Style && b.id == exact_schema::StyleId::TransformOrigin as u16
             {
-                mapped("value.style.transform_origin".into(), 1);
+                // A hostless native scene run can explicitly request the iOS column.
+                let uikit = host == AdmissionHost::UIKit
+                    || (cfg!(exact_native)
+                        && host == AdmissionHost::Portable
+                        && links.style_column == Some(StyleColumn::Ios));
+                if !uikit || !presentation::scale_origin(p, &n, &b) {
+                    mapped("value.style.transform_origin".into(), 1);
+                }
             }
             // A container declaration needs inherited invalidation on all its symbol descendants.
             if name != Some("Image")
