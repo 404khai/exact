@@ -379,6 +379,27 @@ fn exercise_pointer(worker: bool) {
     );
 }
 
+#[test]
+#[ignore = "checks pinned grouped headings in a worker window"]
+fn section_headers_on_appkit() {
+    exercise_headers(true);
+}
+
+#[test]
+#[ignore = "checks pinned grouped headings with the worker disabled"]
+fn section_headers_on_main() {
+    exercise_headers(false);
+}
+
+fn exercise_headers(worker: bool) {
+    exercise_list_fixture(
+        worker,
+        "Headers",
+        include_str!("headers.contract"),
+        include_str!("HeadersWindow.swift"),
+    );
+}
+
 fn exercise_list_fixture(worker: bool, case: &str, contract: &str, fixture: &str) {
     let name = format!("List{case}");
     let app = tempfile::tempdir().unwrap();

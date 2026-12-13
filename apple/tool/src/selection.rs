@@ -1221,7 +1221,7 @@ pub fn autofocus(plan: &exact_plan::Plan) -> bool {
     native_property(plan, &[PropId::Autofocus])
 }
 
-pub(crate) fn pinned_headers(plan: &exact_plan::Plan) -> bool {
+pub fn pinned_headers(plan: &exact_plan::Plan) -> bool {
     plan.nodes.iter().enumerate().any(|(index, node)| {
         node.bindings.iter().any(|id| {
             let b = plan.binding(id);

@@ -196,6 +196,37 @@ fn only_authored_mac_focus_rings_select_the_override() {
 }
 
 #[test]
+fn only_grouped_header_candidates_link_appkit_pinning() {
+    for (position, selected) in [
+        ("", false),
+        (r#"position="relative""#, false),
+        (r#"position="sticky""#, true),
+        (r#"position=(pin ? "sticky" : "static")"#, true),
+    ] {
+        let plan = contract::compile(&format!(
+            r#"component App:
+  state pin = true
+  view:
+    list listStyle="inset-grouped":
+      section:
+        header {position} top=0:
+          text "Title"
+        row:
+          text "Row"
+"#
+        ))
+        .unwrap();
+        let app = select_for_plan(&plan, &MacosAppConfig::defaults_for("Sections"), true);
+        let (_, swift) = emit_links(&app);
+        assert_eq!(
+            swift.contains("SceneFlag.stickyTopHeader"),
+            selected,
+            "{position}"
+        );
+    }
+}
+
+#[test]
 fn element_reveal_only_links_with_a_scroll_command() {
     for enabled in [false, true] {
         let action = if enabled {

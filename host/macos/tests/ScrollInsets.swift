@@ -2,6 +2,9 @@ let macosHasSnap = true
 
 let macosHasVisualEffects = false
 final class MacRowImages {}
+struct MacSectionHeaders {
+  func position(_ clip: NSClipView) {}
+}
 final class SceneTextView: NSView {}
 struct MacPointerTarget {
   let listens = false
