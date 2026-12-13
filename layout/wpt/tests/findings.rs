@@ -45,6 +45,124 @@ fn vertical_scrollports_clip_content_at_the_viewport_boundary() {
 }
 
 #[test]
+fn sticky_grid_offsets_follow_the_nearest_scrollport() {
+    for (overflow, top, expected) in [
+        ("visible", "40px", 10),
+        ("auto", "40px", 40),
+        ("visible", "50%", 60),
+        ("auto", "50%", 130),
+        ("visible", "500px", 238),
+        ("auto", "500px", 338),
+        ("visible", "35.5px", 6),
+    ] {
+        let page = format!(
+            r#"<div style="overflow:auto;width:200px;height:180px;border:3px solid">
+            <div style="height:30px"></div>
+            <div id="t" style="display:grid;grid-template-rows:100px 100px 160px;
+                grid-template-columns:100px;height:260px;position:relative;overflow:{overflow}">
+                <div style="position:-webkit-sticky!important;position:sticky;top:{top};
+                    height:20px;border:1px solid;align-self:start"
+                    data-offset-y="{expected}" data-total-y="{}">
+                    <div style="margin-top:4px;height:5px" data-offset-y="4"></div>
+                </div>
+                <div style="grid-row:3" data-offset-y="200"></div>
+            </div><div style="height:1200px"></div></div>"#,
+            expected + 1
+        );
+        admit(&page, CHECK);
+        let natural = page.replace(&format!("position:sticky;top:{top}"), "position:relative");
+        let run = fixture(&natural, CHECK, crate::seeds::HARNESS);
+        assert!(matches!(run.outcome, Outcome::Differs(d)
+            if d.attribute == "data-offset-y" && d.got == "0"));
+    }
+}
+
+#[test]
+fn sticky_offsets_respect_alignment_and_the_viewport() {
+    for (insets, x, y) in [
+        ("top:20px;left:35px", 40, 30),
+        ("bottom:50px;right:50px", 30, 10),
+        ("left:30px;right:70px;top:10px;bottom:90px", 30, 10),
+    ] {
+        admit(
+            &format!(
+                r#"<div id="t" style="position:relative;overflow:auto;width:120px;height:100px;border:3px solid">
+                <div style="display:grid;grid-template-rows:100px;place-items:center;height:200px">
+                    <div style="position:sticky;width:40px;height:40px;{insets}"
+                        data-offset-x="{x}" data-offset-y="{y}"></div>
+                </div></div>"#
+            ),
+            CHECK,
+        );
+    }
+    admit(
+        r#"<div id="t" style="height:270px">
+            <div style="width:90px;position:sticky;top:40px;left:30px;height:31px;border:2px solid"
+                data-offset-x="30" data-offset-y="40">
+                <div style="position:absolute;top:6px;left:3px;height:4px" data-offset-x="3" data-offset-y="6"></div>
+            </div></div>"#,
+        CHECK,
+    );
+}
+
+pub(crate) const STICKY_GRID: &str = r#"<style>
+    #item { position: sticky; position: -WEBKIT-STICKY !important; top: 40px; height: 20px }
+    </style><div style="overflow:auto;width:200px;height:100px">
+    <div style="height:30px"></div>
+    <div id="t" style="display:grid;position:relative;height:180px">
+        <div id="item" data-offset-y="10"></div>
+    </div></div>"#;
+
+pub(crate) const CHANGE_SCROLLPORT: &str = r#"setup({explicit_done:true});
+    checkLayout('#t', false);
+    t.style.overflow = 'auto';
+    item.setAttribute('data-offset-y', '40');
+    checkLayout('#t', true);"#;
+
+#[test]
+fn sticky_offsets_follow_scrollport_edits() {
+    let script = format!("<script>{CHANGE_SCROLLPORT}</script>");
+    let run = fixture(STICKY_GRID, &script, crate::seeds::HARNESS);
+    assert!(matches!(run.outcome, Outcome::Matched), "{:?}", run.outcome);
+    assert_eq!((run.reading.calls, run.reading.expectations), (2, 2));
+    let stale = fixture(
+        STICKY_GRID,
+        &script.replace("'auto'", "'visible'"),
+        crate::seeds::HARNESS,
+    );
+    assert!(matches!(stale.outcome, Outcome::Differs(d)
+        if d.attribute == "data-offset-y" && d.got == "10" && d.expected == "40"));
+}
+
+#[test]
+fn sticky_projection_refuses_unmodeled_limits() {
+    for (from, to, reason) in [
+        (
+            "width:200px",
+            "width:200px;padding:10px",
+            "sticky scroller padding",
+        ),
+        (
+            "position:relative",
+            "position:sticky",
+            "sticky-nested-or-inline",
+        ),
+        (
+            "height: 20px",
+            "height: 20px;margin:auto",
+            "sticky placement",
+        ),
+    ] {
+        refuse(&STICKY_GRID.replace(from, to), CHECK, reason);
+    }
+    refuse(
+        STICKY_GRID,
+        "<script>item.style.position = '-webkit-sticky'; checkLayout('#t');</script>",
+        "value position",
+    );
+}
+
+#[test]
 fn grid_auto_margins_follow_direct_and_inherited_font_size() {
     let page = format!(
         r#"{AHEM}<div id="grid" style="display:grid;position:relative;width:120px;height:80px;font:10px/1 Ahem">

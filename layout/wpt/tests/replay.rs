@@ -158,6 +158,16 @@ mod seeds {
                 "pass",
             ),
             same(
+                "sticky-scrollport",
+                page(
+                    "",
+                    "",
+                    crate::findings::STICKY_GRID,
+                    crate::findings::CHANGE_SCROLLPORT,
+                ),
+                "pass",
+            ),
+            same(
                 "two-calls",
                 page(
                     "",

@@ -292,10 +292,11 @@ impl Checks {
         laid: &LaidOut,
         select: impl Fn(&str) -> bool,
     ) -> Result<Reading, String> {
-        let frames = frames(laid);
+        let mut frames = frames(laid);
         if unsupported_overflow(laid, &frames, rtl) {
             return Err("scrollbar geometry".into());
         }
+        project_sticky(laid, &mut frames)?;
         let mut reading = Reading {
             harness_tests: doc.harness_tests,
             calls: doc.calls,
@@ -347,6 +348,7 @@ struct BoxGeometry {
     origin: [f64; 2],
     offset_in_parent: [f64; 2],
     inside_scrollport: bool,
+    sticky: LayoutPoint,
 }
 
 fn frames(laid: &LaidOut) -> HashMap<NodeKey, BoxGeometry> {
@@ -373,10 +375,44 @@ fn frames(laid: &LaidOut) -> HashMap<NodeKey, BoxGeometry> {
                 origin,
                 offset_in_parent,
                 inside_scrollport,
+                sticky: LayoutPoint::default(),
             },
         );
     }
     frames
+}
+
+fn project_sticky(
+    laid: &LaidOut,
+    frames: &mut HashMap<NodeKey, BoxGeometry>,
+) -> Result<(), String> {
+    let job = &laid.job;
+    if !frames
+        .keys()
+        .any(|&key| job.tree().style(key).position == Position::Sticky)
+    {
+        return Ok(());
+    }
+    let [width, height] = crate::VIEWPORT.map(crate::parity::unit);
+    let constraints = job
+        .sticky_constraints(LayoutSize { width, height }, LayoutPoint::default())
+        .map_err(|reason| match reason {
+            LayoutRefusal::UnlinkedSolver(name) => name.to_owned(),
+            other => format!("sticky projection {other:?}"),
+        })?;
+    for (key, constraint) in constraints {
+        // The solver currently insets the sticky view rectangle by the
+        // scroller's padding (LLP 1186.000 S8.3).
+        if let Some(scroller) = constraint.scroller {
+            let port = frames.get(&scroller).ok_or("sticky projection")?;
+            if port.fragment.padding != LayoutSides::default() {
+                return Err("sticky scroller padding".into());
+            }
+        }
+        let frame = frames.get_mut(&key).ok_or("sticky projection")?;
+        frame.sticky = constraint.offset(LayoutPoint::default());
+    }
+    Ok(())
 }
 
 enum Actual {
@@ -543,7 +579,10 @@ fn observe(
             }
             None => 0.,
         };
-        Some(round(frame.origin[axis] - origin))
+        // A sticky ancestor moves the offset parent and this box together.
+        // Only the box's own shift survives the subtraction.
+        let shift = [frame.sticky.x, frame.sticky.y][axis];
+        Some(round(frame.origin[axis] - origin + shift.to_f64()))
     };
     let value = match metric {
         // Blink computes `offsetWidth` / `offsetHeight` as `LayoutUnit::Round()` of the

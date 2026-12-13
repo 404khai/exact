@@ -771,6 +771,13 @@ pub fn convert_with_overrides(
         let parent = parent_id.map(|id| &computed[id]);
         let mut style = parity::compute(&styles[index].css, parent, &mut tree.calc)
             .map_err(|reason| format!("style adapter {reason}"))?;
+        if style.style.position == Position::Sticky
+            && (matches!(doc.elements[index].name.as_str(), "html" | "body")
+                || matches!(styles[index].display, Display::Inline | Display::Contents)
+                || style.style.margin.contains(&LengthValue::Auto))
+        {
+            return Err("sticky placement".into());
+        }
         if doc.inline_call
             && matches!(doc.elements[index].name.as_str(), "html" | "body")
             && !matches!(

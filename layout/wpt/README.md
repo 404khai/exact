@@ -100,8 +100,9 @@ refuse lost matches by name, and the ordinary replay names new matches.
   declarations and inline declarations are refused by name. Before ranking
   declarations, the converter discards a literal `left` or `right` on
   `align-self` or its `-webkit-` alias. These keywords are valid on
-  `justify-self`. The cascade applies importance, inline precedence, specificity
-  and source order.
+  `justify-self`. The pinned browser also discards `position: -webkit-sticky`,
+  so it cannot override `position: sticky` even with `!important`. The cascade
+  applies importance, inline precedence, specificity and source order.
   [CSS Align 3 §6](https://www.w3.org/TR/css-align-3/#self-alignment) ·
   [CSS Cascade 5 §5](https://www.w3.org/TR/css-cascade-5/#filtering)
 - **Properties.** [The declaration and value allowlist](tests/values.rs) covers
@@ -207,6 +208,15 @@ containing block and the body's own offset is zero. For the body as offset
 parent, the reader uses the browser's canvas origin when it is static and its
 border-box origin when it is positioned.
 [Chromium's body offset handling](https://chromium.googlesource.com/chromium/src/+/9e85c2dcfd5346dc545992315b13e8cac5ce3155/third_party/blink/renderer/core/layout/layout_box_model_object.cc#1054)
+
+For `position: sticky`, each check uses the current layout's sticky constraints
+at zero scroll. The checker adds the box's shift before rounding its offset.
+A descendant and its offset parent move together. The shift leaves their
+relative offset, box sizes and scrollable overflow unchanged. The converter
+refuses sticky root and body boxes, non-atomic inlines, `display: contents`,
+automatic margins, padded scrollports and nested sticky boxes in the same
+scrollport.
+[CSS Position 3 §3.4](https://www.w3.org/TR/css-position-3/#sticky-pos)
 
 Padding and margin string checks admit only fixed integer px values.
 

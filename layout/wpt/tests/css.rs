@@ -130,11 +130,15 @@ impl<'i> DeclarationParser<'i> for Declarations {
         }
         let name = name.to_ascii_lowercase();
         let value = value.trim_matches(space);
-        // CSS Align §6.2 excludes left and right from align-self. Filter them
-        // before ranking declarations so even !important keeps the fallback.
-        let expanded = if matches!(name.as_str(), "align-self" | "-webkit-align-self")
-            && (value.eq_ignore_ascii_case("left") || value.eq_ignore_ascii_case("right"))
-        {
+        // Filter invalid values before ranking so even !important keeps the fallback.
+        let invalid = match name.as_str() {
+            "align-self" | "-webkit-align-self" => {
+                value.eq_ignore_ascii_case("left") || value.eq_ignore_ascii_case("right")
+            }
+            "position" => value.eq_ignore_ascii_case("-webkit-sticky"),
+            _ => false,
+        };
+        let expanded = if invalid {
             Vec::new()
         } else {
             values::expand(&name, value).map_err(ParseError::custom)?
