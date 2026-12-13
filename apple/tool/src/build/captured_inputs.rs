@@ -539,6 +539,48 @@ fn back_guard_products_use_the_ordinary_acknowledgement() {
 }
 
 #[test]
+fn uikit_focus_commands_bind_only_the_core_turn_and_revision_drains() {
+    for action in [
+        "focus(\"search\")",
+        "blur()",
+        "setScheme(\"dark\")",
+        "saved = \"done\"",
+    ] {
+        let plan = contract::compile(&format!(
+            "component App\n  state saved = \"\"\n  action edit\n    {action}\n  view\n    column\n      input id=\"search\" value=saved aria-label=\"Editor\"\n      button press=edit\n        text \"Go\"\n"
+        )).unwrap();
+        let (mut header, mut swift, mut sources) = (String::new(), String::new(), Vec::new());
+        emit_field_entries(
+            &mut sources,
+            &mut header,
+            &mut swift,
+            FieldEntries {
+                origin: None,
+                canvas: false,
+                selected: CapturedInputs::for_plan(&plan, false, false, false, false),
+                companion: true,
+                submit: false,
+                completion: false,
+                commands: exact_core_link::plan_uses_field_commands(&plan),
+                image_queue_probe: false,
+                secure: false,
+                shown: true,
+            },
+        );
+        let expected = action.starts_with("focus") || action == "blur()";
+        for entry in ["take_host_commands", "acknowledge_host_commands"] {
+            let symbol = format!("exact_clock_shown_{entry}");
+            assert_eq!(header.contains(&symbol), expected, "{action}: {header}");
+            assert_eq!(swift.contains(&symbol), expected, "{action}: {swift}");
+        }
+        assert_eq!(
+            sources.iter().any(|p| p.ends_with("FieldCommands.swift")),
+            expected
+        );
+    }
+}
+
+#[test]
 fn secure_field_text_links_follow_the_compiled_type() {
     for (kind, secure) in [
         ("\"text\"", false),
@@ -568,6 +610,7 @@ fn secure_field_text_links_follow_the_compiled_type() {
                     companion: crate::selection::native(&plan, "Image"),
                     submit: false,
                     completion: false,
+                    commands: false,
                     image_queue_probe: false,
                     secure: crate::selection::secure_field_text(&plan),
                     shown: true,
@@ -599,6 +642,7 @@ fn canvas_capture_requires_the_secure_field_and_shown_text() {
                 companion: false,
                 submit: false,
                 completion: false,
+                commands: false,
                 image_queue_probe: false,
                 secure,
                 shown,
@@ -624,6 +668,7 @@ pub(super) struct FieldEntries {
     pub companion: bool,
     pub submit: bool,
     pub completion: bool,
+    pub commands: bool,
     pub image_queue_probe: bool,
     pub secure: bool,
     pub shown: bool,
@@ -657,6 +702,7 @@ pub(super) fn emit_field_entries(
         companion,
         submit,
         completion,
+        commands,
         image_queue_probe,
         secure,
         shown,
@@ -673,6 +719,19 @@ pub(super) fn emit_field_entries(
         "exact_canvas_"
     } else {
         let inputs = selected.expect("a UIKit field selects the shown-input session");
+        if commands {
+            // The image companion shares its first member with the captured session.
+            let base = inputs.prefix();
+            sources.push(root.join("apple/swift/FieldCommands.swift"));
+            *header += &format!(
+                "uint32_t {base}take_host_commands(void *, void *, void (*)(void *, uint32_t, uint32_t));\n\
+                 uint32_t {base}acknowledge_host_commands(void *, const ExactSceneAcknowledgement *, void *, void (*)(void *, uint32_t, uint32_t));\n"
+            );
+            *swift += &format!(
+                "let takeFieldCommands = {base}take_host_commands\n\
+                 let acknowledgeFieldCommands = {base}acknowledge_host_commands\n"
+            );
+        }
         if companion {
             inputs.image_prefix()
         } else {
@@ -1107,6 +1166,7 @@ mod field_observation_selection {
                             companion,
                             submit: false,
                             completion: crate::selection::field_completion(&plan),
+                            commands: false,
                             image_queue_probe: false,
                             secure: crate::selection::secure_field_text(&plan),
                             shown: selected.shown,

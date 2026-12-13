@@ -135,7 +135,52 @@ final class FakeRootView: UIView {
   override var keyboardLayoutGuide: UIKeyboardLayoutGuide { fakeKeyboard }
 }
 
+#if VIEWPORT
+struct ExactSceneAcknowledgement { let revision: UInt64 }
+enum SceneFlag { static let disabled = 1 }
+struct FocusScene {
+  var flags = 0
+  var blocked = false
+  func node(_ id: UInt32) -> FocusScene? { id == 7 ? self : nil }
+  func inert(_ id: UInt32) -> Bool { blocked }
+}
+@MainActor protocol TextInputView: UIView {
+  var textInputHost: SessionView? { get }
+  var textInputIsEnabled: Bool { get }
+}
+final class CommandField: UITextField, TextInputView {
+  weak var textInputHost: SessionView?
+  var textInputIsEnabled: Bool { isEnabled }
+  override var canBecomeFirstResponder: Bool { true }
+  override func becomeFirstResponder() -> Bool {
+    textInputHost?.calls.append("focus")
+    return true
+  }
+}
+typealias Receive = @convention(c) (UnsafeMutableRawPointer?, UInt32, UInt32) -> Void
+func takeFieldCommands(_ owner: UnsafeMutableRawPointer, _ buffer: UnsafeMutableRawPointer, _ receive: Receive) -> UInt32 {
+  receive(buffer, 2, 7)
+  receive(buffer, 3, 0)
+  return 2
+}
+func acknowledgeFieldCommands(_ owner: UnsafeMutableRawPointer, _ ack: inout ExactSceneAcknowledgement, _ buffer: UnsafeMutableRawPointer, _ receive: Receive) -> UInt32 {
+  if ack.revision != 9 { return 0 }
+  receive(buffer, 2, 7)
+  return 1
+}
+#endif
+
 final class SessionView: UIView {
+  #if VIEWPORT
+    let session = UnsafeMutableRawPointer(bitPattern: 1)
+    var views: [UInt32: UIView] = [:]
+    var snapshot: FocusScene? = FocusScene()
+    var calls: [String] = []
+    override func endEditing(_ force: Bool) -> Bool {
+      calls.append(force ? "forced" : "blur")
+      return true
+    }
+  #endif
   let identity: UInt64
   var viewportCover = true
   var mockFocus = false
@@ -225,6 +270,35 @@ struct KeyboardResizeMain {
       FoldHost.sampleKeyboardHeight(of: session) == 0,
       "initial FoldHost keyboardHeight must be 0; got \(FoldHost.sampleKeyboardHeight(of: session))"
     )
+
+    #if VIEWPORT
+      let editor = CommandField()
+      editor.textInputHost = session
+      session.views[7] = editor
+      session.addSubview(editor)
+      let owner = session.session!
+      let accepted = ExactSceneAcknowledgement(revision: 9)
+      session.applyFieldCommands(owner, nil)
+      check(session.calls == ["focus", "blur"], "command-only order and local dismissal")
+      session.applyFieldCommands(owner, accepted)
+      check(session.calls == ["focus", "blur", "focus"], "focus newly acknowledged editor")
+      session.calls.removeAll()
+      session.applyFieldCommands(UnsafeMutableRawPointer(bitPattern: 2)!, nil)
+      session.applyFieldCommands(owner, ExactSceneAcknowledgement(revision: 8))
+      session.snapshot?.blocked = true
+      session.applyFieldCommands(owner, accepted)
+      session.snapshot?.blocked = false
+      session.snapshot?.flags = SceneFlag.disabled
+      session.applyFieldCommands(owner, accepted)
+      session.snapshot?.flags = 0
+      window.current = false
+      session.applyFieldCommands(owner, accepted)
+      window.current = true
+      editor.removeFromSuperview()
+      session.applyFieldCommands(owner, accepted)
+      check(session.calls.isEmpty, "reject stale, inert, disabled, inactive and detached targets")
+      session.views = [:]
+    #endif
 
     // 1. First-open race: UIKit updates keyboardLayoutGuide.layoutFrame to the open rect (508)
     //    WITHOUT triggering viewDidLayoutSubviews before the first keyboardWillChangeFrameNotification
@@ -565,6 +639,8 @@ fn ios_keyboard_notifications_resize_viewport_and_update_fold_host() {
             1,
         );
     let kb_src = fs::read_to_string(swift_dir.join("KeyboardHost.swift")).unwrap();
+    let field_src = fs::read_to_string(swift_dir.join("FieldCommands.swift")).unwrap();
+    let kb_src = format!("{kb_src}\n{field_src}");
     let fold_src = fs::read_to_string(swift_dir.join("FoldHost.swift")).unwrap();
 
     let compile_full = |dir: &Path, kb: &str, name: &str| -> PathBuf {
@@ -716,6 +792,9 @@ fn ios_keyboard_notifications_resize_viewport_and_update_fold_host() {
     assert_ne!(stale_end, kb_src);
     let stale_end_bin = compile_full(tmp.path(), &stale_end, "keyboard_stale_end");
 
+    let no_blur = kb_src.replacen("endEditing(false)", "endEditing(true)", 1);
+    assert_ne!(no_blur, kb_src);
+    let forced_bin = compile_full(tmp.path(), &no_blur, "keyboard_forced_blur");
     let sim = Simulator::fresh_named("keyboard-resize").expect("owned simulator");
     let res = run_on_sim(&sim, &bin);
     let stdout = String::from_utf8_lossy(&res.stdout);
@@ -723,6 +802,12 @@ fn ios_keyboard_notifications_resize_viewport_and_update_fold_host() {
     assert!(
         res.status.success() && stdout.contains("IOS_KEYBOARD_RESIZE_PASSED"),
         "ios keyboard resize test failed:\nstdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+
+    let forced = run_on_sim(&sim, &forced_bin);
+    assert!(!forced.status.success());
+    assert!(
+        String::from_utf8_lossy(&forced.stderr).contains("command-only order and local dismissal")
     );
 
     let stale = run_on_sim(&sim, &stale_end_bin);
