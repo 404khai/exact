@@ -84,6 +84,7 @@ impl Lowerer<'_> {
         {
             commands.insert((action, asm.position() as usize), span);
         }
+        self.sets_locale |= name == "setLocale";
         asm.command(self.b.str(name), argc);
         Ok(())
     }
