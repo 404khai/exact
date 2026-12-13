@@ -108,17 +108,36 @@ where
             return;
         }
         let reader = session.reader();
-        let mut origins = std::collections::BTreeMap::new();
+        let mut content_origins = std::collections::BTreeMap::new();
         let mut frames = std::collections::BTreeMap::new();
         for item in &view.tables.items {
             let n = &item.node;
             if let Some(row) = reader.resolve(n.node).and_then(|id| reader.get(id)) {
                 let parent = row.layout.and_then(|l| l.parent);
                 let (px, py) = parent
-                    .and_then(|p| origins.get(&p).copied())
+                    .and_then(|p| content_origins.get(&p).copied())
                     .unwrap_or_default();
                 let (x, y) = (px + n.x as f64, py + n.y as f64);
-                origins.insert(row.id, (x, y));
+                // The port stays in place. Only its children travel with the document.
+                let mut content = (x, y);
+                if n.flags & exact_scene::flag::SCROLLS != 0 {
+                    if let Some((top, _)) = session.observed_window_position(row.id) {
+                        content.1 -= top;
+                    } else {
+                        let offset = self.view.numbers.scroll_offset(row.id);
+                        if offset != 0.
+                            && session
+                                .core()
+                                .computed_style(row.id)
+                                .is_some_and(|style| Self::horizontal_scroll(&style))
+                        {
+                            content.0 -= offset;
+                        } else {
+                            content.1 -= offset;
+                        }
+                    }
+                }
+                content_origins.insert(row.id, content);
                 if let Ok(Some(id)) = row.properties.owned(StringProperty::Id) {
                     if !id.is_empty() {
                         frames.insert(id, [x, y, n.width as f64, n.height as f64]);

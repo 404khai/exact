@@ -967,6 +967,7 @@ grow = [
   [25, "Identify section headers through plan regions and publish eligibility (LLP 1263.004)."],
   [12, "Expose literal numeric alternatives for Mac worker font selection using the existing branch analysis (LLP 1190 C7)."],
   [84, "Round Mac text per window and refresh measured leaves on a change of scale (LLP 1190 C4)."],
+  [21, "Use accepted plain and windowed positions for action frames in scrolling content (LLP 1263.003 D2)."],
 ]
 
 [[piece]]
