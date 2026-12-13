@@ -616,6 +616,7 @@ grow = [
   [96, "Compose the selected system symbol colors with UIKit image and button faces (LLP 1258.003 D1)."],
   [4, "Keep the symbol palette on the inner image across safe-area extension remounts (LLP 1263.001 D2)."],
   [-1, "Share image hook selection for dynamic and resident products (LLP 1258.003 D1)."],
+  [6, "Limit scroll term queries to the reporting UIKit content view when a pane changes without a new scene (LLP 1245.000 S3)."],
 ]
 
 [[piece]]
