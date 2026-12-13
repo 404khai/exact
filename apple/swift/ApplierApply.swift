@@ -479,6 +479,10 @@ extension SessionView {
       #if VIEWPORT && SCROLL
         var positions: [UInt32: ViewportScrollInsets.Position] = [:]
       #endif
+      scrolls.formUnion(revision.scroll_extents.map(\.node))
+      for removal in revision.removals where removal.table == SceneTable.scrollextent.rawValue {
+        scrolls.insert(UInt32(truncatingIfNeeded: removal.key))
+      }
       for id in scrolls {
         if let scroll = views[id] as? UIScrollView, !(scroll is UITextView) {
           let size = snapshot.scrollExtent(id)

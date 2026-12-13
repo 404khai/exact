@@ -1,6 +1,45 @@
 use super::*;
 
 #[test]
+#[ignore = "checks incremental placement in a native AppKit window"]
+fn repainting_a_mounted_container_leaves_its_children_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("app.contract"),
+        r##"component Panel:
+  state tinted = false
+  state count = 100
+  action tint:
+    tinted = !tinted
+  action expand:
+    count = 800
+  view:
+    column width=320 height=900:
+      button testId="expand" press=expand:
+        text "More"
+      button testId="tint" press=tint:
+        text (tinted ? "Reset" : "Color")
+      column width=300 height=800 background-color=(tinted ? "#234567" : "#e1e1e1"):
+        for i in range(count) key=i:
+          box width=120 height=1 background-color="#555555"
+"##,
+    )
+    .unwrap();
+    let output = workspace_root().join("target/macos-container-paint");
+    let app = build_app(root, &release_in(output)).unwrap();
+    let mut work = Vec::new();
+    for (script, rows) in [("press:tint", 100), ("press:expand;press:tint", 800)] {
+        let report =
+            run_with_probe_and_script(&app.executable, &root.join("paint.json"), Some(script));
+        assert!(probe_texts(&report).contains(&"Reset"));
+        assert!(report["view_count"].as_u64().unwrap() >= rows);
+        work.push(report["last_apply_placements"].as_u64().unwrap());
+    }
+    assert_eq!(work, [2, 2], "only the button and the panel need placement");
+}
+
+#[test]
 #[ignore = "builds a wrapping row and hit-tests its buttons in AppKit"]
 fn nested_buttons_survive_row_background_changes() {
     let dir = tempfile::tempdir().unwrap();
@@ -117,6 +156,8 @@ fn caption_window(output: &str, routes: &str, root: &str) {
             if !open:
               image "symbol:sf/star.fill" font-size=18
           row gap=12:
+            button appearance="auto" press=toggle testId="activity" aria-label="Hike" width=68 height=46:
+              image "symbol:select-fill" font-size=24 -exact-symbol-rendering="palette" -exact-symbol-palette=(open ? "white -exact-system-indigo" : "white -exact-system-red")
             button press=toggle testId="auto":
               image "symbol:sf/map.fill" font-size=18
               text (open ? "Clear trail" : "Trail") font-size=14
@@ -129,6 +170,7 @@ fn caption_window(output: &str, routes: &str, root: &str) {
               image "symbol:sf/map.fill" font-size=18
               text "Trail" font-size=14
           row:
+            image "symbol:select-fill" testId="standalone" width=40 height=40 -exact-symbol-rendering="palette" -exact-symbol-palette="white light-dark(red, blue)"
             button press=toggle testId="unavailable":
               image (open ? "symbol:sf/exact.unavailable" : "symbol:sf/map.fill") font-size=18
               text "Trail" font-size=14

@@ -51,6 +51,8 @@ extension SessionView {
     var focusTopologyChanged = whole || !removed.isEmpty
     var inertRoots: [UInt32] = []
     var reorderedParents: [UInt32] = []
+    var placementSet = Set<UInt32>()
+    var movedParents = Set<UInt32>()
     if !whole {
       let children = revision.children
       let focusFlags =
@@ -58,11 +60,21 @@ extension SessionView {
         | SceneFlag.fieldPolicy | SceneFlag.fieldReadonly | SceneFlag.fieldEditable
         | SceneFlag.fieldInput | SceneFlag.fieldChange
       for row in revision.nodes {
-        if row.children_count > 1 {
+        let before = snapshot.node(row.node)
+        if row.children_count > 0 {
           let next = children.dropFirst(Int(row.children_offset)).prefix(Int(row.children_count))
-          if !snapshot.children(row.node).elementsEqual(next) { reorderedParents.append(row.node) }
+          let reordered = row.children_count > 1 && !snapshot.children(row.node).elementsEqual(next)
+          if reordered { reorderedParents.append(row.node) }
+          if before?.generation != row.generation || before?.x != row.x || before?.y != row.y {
+            movedParents.insert(row.node)
+          } else if reordered || row.children_count == 1 {
+            // An unchanged child can move between parents without a node update.
+            for child in next where snapshot.parent(child) != Int64(row.node) {
+              placementSet.insert(child)
+            }
+          }
         }
-        guard let before = snapshot.node(row.node) else { continue }
+        guard let before else { continue }
         let changed = before.flags ^ row.flags
         if changed & SceneFlag.authoredInert != 0 { inertRoots.append(row.node) }
         if changed & focusFlags != 0
@@ -101,11 +113,11 @@ extension SessionView {
     }
     adoptAppRecycledViews(self, detachedRecycled)
 
-    let placementIds: [UInt32]
+    let updates: [UInt32]
     let touched: Set<UInt32>
     if whole {
       touched = []
-      placementIds = snapshot.all
+      updates = snapshot.all
     } else {
       var set = Set(revision.nodes.map(\.node))
       set.formUnion(changedRoots)
@@ -151,17 +163,10 @@ extension SessionView {
         focusTopologyChanged = true
       }
       touched = set
-      // A paint change can add or remove a parent view. The first mounted
-      // descendants move with it, even through several layout-only boxes.
-      var placementSet = set
+      updates = Array(set)
+      for child in placementSet where views[child] == nil { movedParents.insert(child) }
+      placementSet.formUnion(set)
       placementSet.formUnion(dirtyScrollIds)
-      var parents = Array(set)
-      while let id = parents.popLast() {
-        for child in snapshot.children(id) where placementSet.insert(child).inserted {
-          if views[child] == nil { parents.append(child) }
-        }
-      }
-      placementIds = Array(placementSet)
     }
 
     // A layout-only node can own keydown without mounting an AppKit view.
@@ -170,11 +175,12 @@ extension SessionView {
     let grid = PixelGrid(
       scale: window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2)
 
-    for id in whole ? placementIds : Array(touched) {
+    for id in updates {
       guard let node = snapshot.node(id) else { continue }
       let tier = routeRoots.contains(id) ? SceneTier.view : snapshot.tier(node)
       if tier == .nothing {
         if let old = views[id] {
+          if !whole { movedParents.insert(id) }
           retireAppBoxShadow(self, id)
           if let oldParent = old.superview {
             dirtyParentViews[ObjectIdentifier(oldParent)] = oldParent
@@ -184,19 +190,36 @@ extension SessionView {
         }
         continue
       }
-      let existed = views[id] != nil
-      let prevZ = views[id]?.layer?.zPosition ?? 0
+      let previous = views[id]
+      let checkGlass =
+        !whole && macosHasMaterial && previous is SceneBoxView && !movedParents.contains(id)
+      let glass = checkGlass ? previous.flatMap(macGlassContent) : nil
+      let prevZ = previous?.layer?.zPosition ?? 0
       let view = ensureView(for: id, node: node, focusChanged: &focusTopologyChanged)
-      if !existed {
-        newlyMountedIds.append(id)
-      }
+      if previous == nil { newlyMountedIds.append(id) }
       configureView(view, id: id, node: node, snapshot: snapshot)
+      if !whole && (previous !== view || (checkGlass && glass !== macGlassContent(view))) {
+        movedParents.insert(id)
+      }
+      syncMacFocusRing(view, node.flags)
       applyMacTitle(view, snapshot, id)
+      applyMacPointerTarget(view, snapshot, id)
       let nextZ = view.layer?.zPosition ?? 0
       if prevZ != nextZ, let parent = view.superview {
         dirtyParentViews[ObjectIdentifier(parent)] = parent
       }
     }
+
+    // A paint change can add or remove a parent view. Follow layout-only
+    // boxes to the first mounted descendants after configuring their parents.
+    var parents = Array(movedParents)
+    while let id = parents.popLast() {
+      for child in snapshot.children(id) {
+        placementSet.insert(child)
+        if views[child] == nil && movedParents.insert(child).inserted { parents.append(child) }
+      }
+    }
+    let placementIds = whole ? updates : Array(placementSet)
 
     // Mount and frame strictly `placementIds` (`O(changed)` on incremental revisions; `LLP 1253.000` D1).
     var placedCount = 0
@@ -263,6 +286,7 @@ extension SessionView {
     if macosHasSceneAdmission {
       applyAppColourScopes(
         self, snapshot, revision, whole: whole, changed: touched, removed: removed)
+      syncAppCaretRevision(self, revision, focusTopologyChanged || !reorderedParents.isEmpty)
     }
     syncMacTabs(self, snapshot, placementIds)
     syncMacWorkspace(self, snapshot, whole, touched, removed, revision)
@@ -282,6 +306,7 @@ extension SessionView {
 
     if focusTopologyChanged {
       keyViewLoopDirty = true
+      if isWindowKey { restoreRootResponder() }
     }
 
     if macosHasSceneAdmission {
@@ -833,6 +858,7 @@ extension SessionView {
 
   func refreshAllAppearances() {
     refreshAppearances(in: views.keys)
+    syncAppCaret(self)
   }
 
   func refreshAppearances<IDs: Sequence>(in ids: IDs) where IDs.Element == UInt32 {

@@ -118,7 +118,7 @@ where
 {
     /// Supply a mounted route's allocation, or withdraw it to resume projected sizing.
     pub fn update_owner(&mut self, owner: ContentOwnerId, report: Option<OwnerSample>) -> Verdict {
-        self.report_owner(owner, report, None)
+        self.report_owner(owner, report, None, None)
     }
 
     /// Report physical occupancy in the mounted controller's own coordinates.
@@ -128,7 +128,18 @@ where
         report: Option<OwnerSample>,
         keyboard: f32,
     ) -> Verdict {
-        self.report_owner(owner, report, Some(keyboard))
+        self.report_owner(owner, report, Some(keyboard), None)
+    }
+
+    /// Report one controller's allocation and physical minimum margins atomically.
+    pub fn update_controller(
+        &mut self,
+        owner: ContentOwnerId,
+        report: OwnerSample,
+        keyboard: Option<f32>,
+        minimum: [f32; 2],
+    ) -> Verdict {
+        self.report_owner(owner, Some(report), keyboard, Some(minimum))
     }
 
     fn report_owner(
@@ -136,6 +147,7 @@ where
         owner: ContentOwnerId,
         report: Option<OwnerSample>,
         keyboard: Option<f32>,
+        minimum: Option<[f32; 2]>,
     ) -> Verdict {
         let next = if let Some(sample) = report {
             if sample.cover > 1 {
@@ -155,6 +167,15 @@ where
                     return Verdict::AppRefused;
                 }
                 block.keyboard = Some((f64::from(height) * 64. + 0.5) as i32);
+            }
+            if let Some(sides) = minimum {
+                if sides
+                    .iter()
+                    .any(|&v| !v.is_finite() || v < 0. || v > sample.width)
+                {
+                    return Verdict::AppRefused;
+                }
+                block.minimum_margins = Some(sides.map(|v| (f64::from(v) * 64. + 0.5) as i32));
             }
             Some(block)
         } else {
@@ -860,6 +881,14 @@ pub(super) fn measure_paragraph(strut: exact_schema::TextStyle) -> exact_schema:
 }
 
 #[cfg(not(exact_core_no_std))]
+pub(super) fn paragraph_hyphens(value: u8) -> exact_schema::Hyphens {
+    value
+        .checked_sub(1)
+        .and_then(exact_schema::Hyphens::from_wire)
+        .unwrap_or_default()
+}
+
+#[cfg(not(exact_core_no_std))]
 pub(super) fn field_white_space(
     field: bool,
     authored: exact_schema::WhiteSpace,
@@ -878,8 +907,8 @@ pub(super) fn measure_points(
     platform: Box<dyn exact_scene::text::StyledPlatform>,
 ) -> exact_core::layout_seam::MeasurePoints {
     use exact_schema::{
-        AxisOffer, Direction, FontStyle, Hyphens, OverflowWrap, Paragraph, TextAlign,
-        TextMeasureRequest, TextOverflow, TextRun, TextStyle, TextWrapStyle, WhiteSpace,
+        AxisOffer, Direction, FontStyle, OverflowWrap, Paragraph, TextAlign, TextMeasureRequest,
+        TextOverflow, TextRun, TextStyle, TextWrapStyle, WhiteSpace,
     };
     let base = measure_style();
     let plain = measure_paragraph(base);
@@ -903,12 +932,7 @@ pub(super) fn measure_points(
             .checked_sub(1)
             .and_then(TextAlign::from_wire)
             .unwrap_or(TextAlign::Start);
-        let hyphens = r
-            .typography
-            .hyphens
-            .checked_sub(1)
-            .and_then(Hyphens::from_wire)
-            .unwrap_or_default();
+        let hyphens = paragraph_hyphens(r.typography.hyphens);
         let single_run;
         let multi_runs;
         let runs: &[TextRun<'_>] = if r.runs.is_empty() {
@@ -1275,6 +1299,43 @@ mod tests {
                 ("Bold ".into(), 24.0, 700, 1.5),
                 ("plain".into(), 12.0, 400, 0.0),
             ]
+        );
+    }
+}
+
+/// On each overflowing axis the document fills the owner. Only travel beyond the inner
+/// clip adds travel. The host adjusts its own safe area separately.
+pub(super) fn publish_scroll_geometry(
+    sides: &mut exact_scene::Sides,
+    node: u32,
+    layout: exact_core::layout_seam::LayoutOutput,
+    extended: Option<exact_core::layout_seam::Extended>,
+    width: f32,
+    height: f32,
+) {
+    use super::publication::side;
+    let p = layout.scroll_port(extended);
+    side(
+        sides,
+        exact_scene::ClipRect::new(node, p.left, p.top, p.width, p.height),
+    );
+    // A short document can be smaller than the owner. Filling the port
+    // there would turn UIKit's adjusted insets into extra travel.
+    let span = |owner, travel: f64| {
+        if travel > 0. {
+            owner + travel as f32
+        } else {
+            0.
+        }
+    };
+    if p.horizontal_maximum > 0. || p.maximum > 0. {
+        side(
+            sides,
+            exact_scene::ScrollExtent::new(
+                node,
+                span(width, p.horizontal_maximum),
+                span(height, p.maximum),
+            ),
         );
     }
 }

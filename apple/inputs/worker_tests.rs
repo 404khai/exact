@@ -26,6 +26,25 @@ unsafe extern "C" fn measure_fixed(
     };
 }
 
+#[test]
+fn quiet_key_completion_only_wakes_a_registered_waiter() {
+    let mut keys = mac::KeyCompletion::default();
+    assert!(!keys.finish(1));
+    assert!(!keys.needs_wake(1));
+
+    assert!(keys.needs_wake(2));
+    assert!(keys.finish(2));
+    // A third key cannot pass the pending AppKit callback.
+    assert!(keys.needs_wake(2));
+
+    // A canceled request may complete while a new window turn has a waiter.
+    assert!(keys.needs_wake(3));
+    assert!(!keys.finish(2));
+    assert!(keys.finish(3));
+    assert!(!keys.finish(4));
+    assert!(!keys.needs_wake(4));
+}
+
 struct WakeFlag {
     count: Mutex<usize>,
     cv: Condvar,

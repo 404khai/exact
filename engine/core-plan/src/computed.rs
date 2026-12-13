@@ -16,6 +16,7 @@ pub enum Declaration {
     Set(StyleValue),
     Clear,
     EmptyShadow,
+    Palette(crate::paint::Palette),
     Shadows(crate::paint::ShadowList),
     Paint(crate::paint::PaintOp),
     PlaceholderColour([u32; 2]),
@@ -153,6 +154,7 @@ pub(crate) struct Alternatives {
 pub fn open_style_supported(p: exact_core::style_ir::StylePropId) -> bool {
     use exact_core::style_ir::StylePropId as P;
     p.limit().is_some()
+        || p.scroll_spacing()
         || p.padding_side().is_some()
         || p.margin_side().is_some()
         || p.border_style_side().is_some()
@@ -589,6 +591,7 @@ impl Declaration {
             Declaration::Clear => None,
             Declaration::Paint(_)
             | Declaration::PlaceholderColour(_)
+            | Declaration::Palette(_)
             | Declaration::Shadows(_)
             | Declaration::EmptyShadow => return Err(CoreFault::InvalidPlan),
             Declaration::Invalid(detail) => {
