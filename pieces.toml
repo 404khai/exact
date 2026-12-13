@@ -972,6 +972,7 @@ grow = [
   [21, "Use accepted plain and windowed positions for action frames in scrolling content (LLP 1263.003 D2)."],
   [-10, "Share the UTF-8 span encoder for turn writes and native properties (LLP 1172.005 E12)."],
   [35, "Apply observed travel to scroll actions while keeping list windows inside the measured index (LLP 1172.002 E7)."],
+  [19, "Keep rem line heights relative to the host body size and reject invalid multiples (LLP 1190 C7)."],
 ]
 
 [[piece]]
