@@ -883,7 +883,7 @@ class SceneState {
             caption.symbol = node
             caption.leading = sb.isEmpty()
         }
-        val text = node.text.trim()
+        val text = if (caption == null) node.text else node.text.trim()
         if (text.isNotEmpty()) {
             if (caption != null && caption.face == null) caption.face = node
             if (sb.isNotEmpty()) sb.append(' ')

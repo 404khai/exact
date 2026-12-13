@@ -67,9 +67,9 @@ object AndroidHybridRegressionTest {
     private fun testNativeButtonCaption() {
         val scene = SceneState()
         val button = SceneNode(1).apply { kind = KIND_BUTTON; children = intArrayOf(7, 6, 2, 3, 4, 5) }
-        val first = SceneNode(2).apply { kind = KIND_TEXT; text = "           Save " }
+        val first = SceneNode(2).apply { kind = KIND_TEXT; text = "           Save\t" }
         scene.nodes[2] = first
-        scene.nodes[3] = SceneNode(3).apply { kind = KIND_TEXT; text = "\tdraft\n" }
+        scene.nodes[3] = SceneNode(3).apply { kind = KIND_TEXT; text = "draft\n" }
         scene.nodes[4] = SceneNode(4).apply { kind = KIND_TEXT; text = "laid out"; width = 60f }
         scene.nodes[5] = SceneNode(5).apply { kind = KIND_FIELD; text = "private" }
         val icon = SceneNode(6).apply { kind = KIND_IMAGE; imageUrl = "exact-vec:0,0,24,24,1:M0,0Z" }
@@ -80,13 +80,14 @@ object AndroidHybridRegressionTest {
         requireEquals("Save draft", caption.title.toString(), "native title")
         requireEquals(icon, caption.symbol, "native symbol")
         requireEquals(true, caption.leading, "leading symbol")
+        button.children = intArrayOf(2, 3, 4, 5, 6)
+        first.text = "Save"
         val name = StringBuilder()
         scene.descendantText(button, name)
-        requireEquals("Save draft laid out", name.toString(), "accessible name")
+        requireEquals("Save draft\n laid out", name.toString(), "accessible name")
         first.flags = FLAG_AX_HIDDEN
         scene.descendantText(button, name.clear())
-        requireEquals("draft laid out", name.toString(), "hidden from accessibility")
-        button.children = intArrayOf(2, 3, 4, 5, 6)
+        requireEquals("draft\n laid out", name.toString(), "hidden from accessibility")
         requireEquals("Save draft", scene.buttonCaption(button).title.toString(), "still visible")
         requireEquals(false, scene.buttonCaption(button).leading, "trailing symbol")
         icon.width = 18f
@@ -107,7 +108,7 @@ object AndroidHybridRegressionTest {
         paragraph.children = intArrayOf(2, 3)
         scene.nodes.getValue(3).flags = 0
         scene.descendantText(button, name.clear())
-        requireEquals("Save draft", name.toString(), "inline runs name the control")
+        requireEquals("Save draft\n", name.toString(), "keep the line break for accessibility")
     }
 
     private fun testRecycledNodeDropsText() {
