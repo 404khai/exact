@@ -74,7 +74,7 @@ fn eager_percentage_height_updates_the_scene_and_scroll_range() {
     view:
       button "Toggle" press=toggle
       list listStyle="none" height=48 width=120 overflow-y="auto":
-        view height=64:
+        view height=(full ? "64px" : "64.015625px"):
           view height="100%"
         for i in range(2) key=i:
           view height=(full ? "100%" : "0%")
@@ -85,7 +85,11 @@ fn eager_percentage_height_updates_the_scene_and_scroll_range() {
     engine.open("/").unwrap();
     let mut scene = Snapshot::default();
     let mut button = None;
-    for height in [48., 0., 48.] {
+    for (basis, height, maximum) in [
+        (64., 48., 112.),
+        (64.015625, 0., 16.015625),
+        (64., 48., 112.),
+    ] {
         if let Some(node) = button {
             assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
             assert_eq!(engine.run(), Verdict::Accepted);
@@ -96,7 +100,8 @@ fn eager_percentage_height_updates_the_scene_and_scroll_range() {
         button = Some(root.children[0]);
         let list = scene.item(root.children[1]).unwrap();
         let first = scene.item(list.children[0]).unwrap();
-        assert_eq!(scene.item(first.children[0]).unwrap().node.height, 64.);
+        assert_eq!(first.node.height, basis);
+        assert_eq!(scene.item(first.children[0]).unwrap().node.height, basis);
         assert_eq!(list.children.len(), 3);
         for &row in &list.children[1..] {
             assert_eq!(scene.item(row).unwrap().node.height, height);
@@ -115,7 +120,6 @@ fn eager_percentage_height_updates_the_scene_and_scroll_range() {
         else {
             panic!("missing scroll position");
         };
-        let maximum = 16. + 2. * f64::from(height);
         assert_eq!((pos.offset, pos.maximum), (maximum, maximum));
     }
 }
