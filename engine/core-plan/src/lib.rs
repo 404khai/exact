@@ -723,7 +723,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     let mut bindings = Vec::with_capacity(p.bindings.len());
     let grid_guard = styles.and_then(|unit| unit.grid?.guard_in_scope);
     let mut refused_grids = 0;
-    let mut duplicate_grid = false;
+    let mut refuse_duplicates = false;
     let mut need_typography = styles.and_then(|unit| unit.typography).is_none();
     let mut need_stacking = SELECT & links.property_mask & PAINT_ORDER == 0;
     let (mut missing_typography, mut missing_stacking) = (false, false);
@@ -1054,15 +1054,14 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         {
             mapped("layout.covered-header".into(), 1);
         }
-        if SELECT & PROPERTY_WORDS != 0 {
-            tags::inspect(
+        let regional_description = SELECT & PROPERTY_WORDS != 0
+            && tags::inspect(
                 p,
                 &n,
                 links.regions.is_some_and(|r| r.descriptions.is_some()),
                 &mut in_region,
                 &mut mapped,
             );
-        }
         let key = ordinal("node", catalog::NODES, n.node_type.into());
         let text = matches!(lookup(&key), Some(Lower::Node(k)) if k.is_text());
         let name = catalog::name(catalog::NODES, n.node_type.into());
@@ -1190,8 +1189,12 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         });
         let parent = exact_core_regions::template::layout_parent;
         let direct_child = parent(p, &n).is_none_or(|id| parent(p, &p.node(id)).is_none());
-        let mut box_style =
-            BoxStyle::inspect(kind, direct_child, declarations, |key| mapped(key, 1));
+        let mut box_style = BoxStyle::inspect(kind, direct_child, declarations, |key| {
+            if regional_description && key == "style-binding.duplicate-computed" {
+                refuse_duplicates = true;
+            }
+            mapped(key, 1)
+        });
         for id in n.bindings.iter() {
             let b = p.binding(id);
             if const { SELECT & support::PLAIN_TEXT_NONE != 0 }
@@ -1205,7 +1208,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 && b.kind == BindingKind::Style
                 && b.id == crate::vocab::StyleId::GridTemplateColumns as u16
             {
-                duplicate_grid = duplicate_grid
+                refuse_duplicates = refuse_duplicates
                     || n.bindings.iter().any(|other| {
                         let row = p.binding(other);
                         other != id && row.kind == b.kind && row.id == b.id
@@ -1314,7 +1317,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         |key| mapped(key.into(), 1),
     );
     for (key, &n) in &a.used {
-        if (duplicate_grid && key == "style-binding.duplicate-computed")
+        if (refuse_duplicates && key == "style-binding.duplicate-computed")
             || !links.supports::<DATA>(key, &lookup, p.router.is_some())
         {
             a.missing.insert(key.clone(), n);

@@ -195,7 +195,22 @@ fn check_tag_refusal(source: &str, key: &str) {
     use exact_kernel_style::PropId;
     use exact_plan::BindingKind;
 
-    let mut p = compile(source);
+    check_wire_refusal(compile(source), key, |p| {
+        // Seed tag expressions the compiler never emits for a description.
+        for b in p.bindings.to_mut() {
+            if b.kind == BindingKind::Prop
+                && matches!(
+                    PropId::from_wire(b.id),
+                    Some(PropId::TestId | PropId::AccessibilityLabel)
+                )
+            {
+                b.id = PropId::SemanticTag as u16;
+            }
+        }
+    });
+}
+
+fn check_wire_refusal(mut p: Plan, key: &str, seed: impl FnOnce(&mut Plan)) {
     let mut controls = exact_core_link::dynamic(exact_core_plan::StyleColumn::Web);
     controls.property_mask |= exact_core_plan::CONTROLS;
     let host = |p: &Plan| {
@@ -210,17 +225,7 @@ fn check_tag_refusal(source: &str, key: &str) {
         )
     };
     host(&p).unwrap();
-    // Seed tag expressions the compiler never emits for a description.
-    for b in p.bindings.to_mut() {
-        if b.kind == BindingKind::Prop
-            && matches!(
-                PropId::from_wire(b.id),
-                Some(PropId::TestId | PropId::AccessibilityLabel)
-            )
-        {
-            b.id = PropId::SemanticTag as u16;
-        }
-    }
+    seed(&mut p);
     let wire = Plan::decode(&p.encode()).unwrap();
     for gaps in [
         admit(&wire).unwrap().missing,
@@ -265,4 +270,50 @@ fn conditional_description_rejects_open_tags_on_hosts_with_controls() {
 "#,
         "value.prop.semanticTag",
     );
+}
+
+#[test]
+fn conditional_description_refuses_competing_margin_writers() {
+    use exact_kernel_style::StyleId;
+    use exact_plan::BindingKind;
+
+    let source = r#"component App:
+  state shown = true
+  state alternate = false
+  action toggle:
+    alternate = !alternate
+  view:
+    view width=200:
+      if shown:
+        dl:
+          dt:
+            text "Term" height=16
+          dd:
+            text "Day" height=16
+"#;
+    for (tag, replacement, first, second) in [
+        (
+            "dl:",
+            r#"dl margin-top=(alternate ? 8 : 4) margin-bottom="unset":"#,
+            StyleId::MarginTop,
+            StyleId::MarginBottom,
+        ),
+        (
+            "dd:",
+            r#"dd margin-left=(alternate ? 8 : 4) margin-right="unset":"#,
+            StyleId::MarginLeft,
+            StyleId::MarginRight,
+        ),
+    ] {
+        let source = source.replace(tag, replacement);
+        check_wire_refusal(compile(&source), "style-binding.duplicate-computed", |p| {
+            let clear = p
+                .bindings
+                .to_mut()
+                .iter_mut()
+                .find(|b| b.kind == BindingKind::Style && b.id == second as u16)
+                .unwrap();
+            clear.id = first as u16;
+        });
+    }
 }

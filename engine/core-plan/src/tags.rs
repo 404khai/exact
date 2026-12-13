@@ -85,13 +85,15 @@ fn inline_start(p: &Plan, n: &NodesRow, regional: bool) -> Option<P> {
     }
 }
 
+/// Report tag refusals and identify regional descriptions whose style writers must agree.
 pub(super) fn inspect(
     p: &Plan,
     n: &NodesRow,
     descriptions: bool,
     in_region: &mut impl FnMut(NodesRow) -> bool,
     missing: &mut impl FnMut(String, usize),
-) {
+) -> bool {
+    let mut regional_description = false;
     for b in tags(p, n) {
         let fixed = literal(p, &b);
         let mut check = |word: &str| {
@@ -111,6 +113,7 @@ pub(super) fn inspect(
                 }
                 "dl" | "dd" => {
                     let regional = in_region(*n);
+                    regional_description |= regional;
                     fixed.is_none()
                         || regional && (!descriptions || !conditional_scope(p, n))
                         || word == "dd" && inline_start(p, n, regional).is_none()
@@ -127,6 +130,7 @@ pub(super) fn inspect(
             missing("value.prop.semanticTag".into(), 1);
         }
     }
+    regional_description
 }
 
 pub(super) fn mount(

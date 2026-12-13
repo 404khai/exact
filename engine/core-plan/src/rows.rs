@@ -29,7 +29,7 @@ impl crate::Links {
                             || key.starts_with("node.")
                             || key.starts_with("nodes.")
                             || key.starts_with("prop.")
-                            // Controls cannot install description margins. An open tag can name either kind.
+                            // An open tag can select a description, whose layout the host cannot supply.
                             || (key.starts_with("value.prop.")
                                 && !matches!(
                                     key,
