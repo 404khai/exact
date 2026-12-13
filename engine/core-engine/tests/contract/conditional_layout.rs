@@ -62,16 +62,25 @@ fn conditional_description_margins_match_static_layout_after_remount() {
         let conditional = format!("if shown:\n  {}", indent(&fixed));
         let nested = format!("for entry in [1] key=entry:\n  {}", indent(&conditional));
         let matched = format!(
-            "match picked:\n  some(day):\n    {}\n  none:\n    text \"Empty\"",
+            "match picked:\n  some(day):\n    {}\n  none:\n    view height=8",
             indent(&indent(&conditional))
         );
-        for (body, turns) in [(fixed, 0), (conditional, 2), (nested, 2), (matched, 2)] {
+        for (body, presses) in [
+            (fixed, &[][..]),
+            (conditional, &[1, 1]),
+            (nested, &[1, 1]),
+            (matched, &[1, 1, 2, 3]),
+        ] {
             let input = format!(
                 r#"component App:
   state shown = true
   state picked = some(1)
   action toggle:
     shown = !shown
+  action clear:
+    picked = none
+  action pick:
+    picked = some(1)
   view:
     view:
       view width=200 direction="{direction}" font-size={font}:
@@ -79,6 +88,8 @@ fn conditional_description_margins_match_static_layout_after_remount() {
         {}
         view height=8
       button "Toggle" press=toggle
+      button "Clear" press=clear
+      button "Pick" press=pick
 "#,
                 body.replace('\n', "\n        ")
             );
@@ -86,7 +97,7 @@ fn conditional_description_margins_match_static_layout_after_remount() {
             let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
             engine.open("/").unwrap();
             let mut scene = Snapshot::default();
-            for turn in 0..=turns {
+            for turn in 0..=presses.len() {
                 let ack = received(&mut engine, &mut scene);
                 assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
                 let root = scene.item(scene.tables().roots[0]).unwrap();
@@ -94,6 +105,9 @@ fn conditional_description_margins_match_static_layout_after_remount() {
                 if turn == 1 {
                     assert_eq!(container.children.len(), 2);
                     assert_eq!(container.node.height, 16.);
+                } else if turn == 3 {
+                    assert_eq!(container.children.len(), 3);
+                    assert_eq!(container.node.height, 24.);
                 } else {
                     assert_eq!(container.node.height, 48. + top + bottom);
                     let dl = scene.item(container.children[1]).unwrap();
@@ -101,8 +115,8 @@ fn conditional_description_margins_match_static_layout_after_remount() {
                     assert_eq!((dl.node.y, dl.node.height), (8. + top, 32.));
                     assert_eq!((dd.x, dd.width), (left, 200. - left - right));
                 }
-                if turn < turns {
-                    let node = root.children[1];
+                if let Some(&index) = presses.get(turn) {
+                    let node = root.children[index];
                     assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
                     assert_eq!(engine.run(), Verdict::Accepted);
                 }
