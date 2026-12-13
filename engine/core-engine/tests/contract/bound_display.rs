@@ -35,9 +35,9 @@ fn bound_block_display_restores_stacked_children_and_reflows_the_next_box() {
     removed = !removed
   view:
     view:
-      view display=(removed ? "none" : "block"):
-        view height=12
-        text "Panel" height=16
+      view position="static" display=(removed ? "none" : "block"):
+        view position="static" height=12
+        text "Panel" position="static" height=16
       button "Toggle" press=toggle
 "#,
     )

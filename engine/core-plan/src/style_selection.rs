@@ -31,8 +31,8 @@ pub fn unread_rows(p: &Plan) -> u32 {
     styles.fold(0, |rows, b| rows | support::unread_row(b.id).unwrap_or(0))
 }
 
-// Intrinsic keywords require a flex parent. A list's outer margins can collapse
-// through a block, and positioned children have their own alignment rules.
+// Switching to block changes how lists collapse margins and positioned children align.
+// Numeric sizes avoid dependence on flex sizing or a percentage reference box.
 fn flow_box(p: &Plan, node: &exact_plan::NodesRow) -> bool {
     use crate::vocab::{NodeType, PropId, StyleId};
     matches!(
@@ -40,7 +40,8 @@ fn flow_box(p: &Plan, node: &exact_plan::NodesRow) -> bool {
         Some(NodeType::View | NodeType::Text)
     ) && node.bindings.iter().map(|id| p.binding(id)).all(|b| {
         if b.kind == BindingKind::Prop {
-            // Split placement can change a placeholder's display after mount.
+            // Semantic elements and popovers can have their own box rules.
+            // Split placement can replace a placeholder's display after mount.
             return ![
                 PropId::SemanticTag,
                 PropId::Popover,
@@ -51,7 +52,10 @@ fn flow_box(p: &Plan, node: &exact_plan::NodesRow) -> bool {
             .any(|prop| b.id == prop as u16);
         }
         match StyleId::from_bit(b.id.into()) {
-            Some(StyleId::PositionType | StyleId::FlexBasis) => false,
+            Some(StyleId::PositionType) => {
+                viewport_literal(p, &b).is_some_and(|v| v.as_str() == Some("static"))
+            }
+            Some(StyleId::FlexBasis) => false,
             Some(
                 StyleId::Width
                 | StyleId::Height

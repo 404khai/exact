@@ -60,6 +60,39 @@ fn bound_block_display_requires_a_supported_layout_in_every_branch() {
 }
 
 #[test]
+fn bound_block_display_accepts_explicit_static_flow() {
+    let source = r#"component App:
+  state hidden = false
+  view:
+    view display=(hidden ? "none" : "block"):
+      view height=12
+      text "Panel" height=16
+"#;
+    for site in ["display=", "height=12", "height=16"] {
+        let placed =
+            |position| compile(&source.replace(site, &format!("position={position} {site}")));
+        let plan = placed(r#""static""#);
+        let missing = admit(&plan).unwrap().missing;
+        assert!(missing.is_empty(), "{site}: {missing:?}");
+        exact_core_link::emit(&plan).unwrap();
+
+        let mut builder = exact_plan::builder::PlanBuilder::from_plan(plan);
+        builder.theme_token("static", "", "absolute", 1, &[]);
+        for invalid in [
+            builder.finish().unwrap(),
+            placed(r#""absolute""#),
+            placed(r#"(hidden ? "absolute" : "static")"#),
+        ] {
+            let missing = admit(&invalid).unwrap().missing;
+            assert!(
+                missing.contains_key("style-binding.computed"),
+                "{site}: {missing:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn bound_block_display_checks_slot_and_option_alternatives() {
     for fixture in [
         include_str!("../fixtures/display-toggle.contract"),
