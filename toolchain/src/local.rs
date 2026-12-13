@@ -17,11 +17,11 @@ use std::{
     path::{Path, PathBuf},
 };
 #[cfg(windows)]
-pub(crate) use windows::regular;
-#[cfg(windows)]
 pub use windows::{directory, Parent, CWD};
 #[cfg(windows)]
 use windows::{entered, identity, open_optional};
+#[cfg(windows)]
+pub(crate) use windows::{regular, root};
 
 #[cfg(unix)]
 pub fn directory(parent: impl Parent, name: &Path) -> Result<File> {

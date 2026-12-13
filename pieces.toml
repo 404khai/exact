@@ -1172,6 +1172,7 @@ grow = [[64, "Enroll a distributor root through the bootstrap, preserve trust fl
   [11, "Reject ambiguous verbatim file names and exercise drive-relative and rooted Windows refusals."],
   [70, "Admit Windows cache entries by file identity, write and change times, and executable suffix through held directories."],
   [2, "Limit Windows suffix checks to Windows archives and name the root on enumeration failure."],
+  [73, "Lock the Windows cache directory stream and create private stages and files through retained handles."],
 ]
 
 [[piece]]

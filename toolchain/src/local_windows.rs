@@ -27,7 +27,7 @@ fn text(path: &Path) -> stdio::Result<&str> {
         .ok_or_else(|| exact_filesystem::refuse("non-Unicode path"))
 }
 
-fn root(path: &Path) -> stdio::Result<Directory> {
+pub(crate) fn root(path: &Path) -> stdio::Result<Directory> {
     if path.as_os_str().is_empty()
         || (!path.is_absolute()
             && (path.has_root()

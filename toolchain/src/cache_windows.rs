@@ -1,6 +1,67 @@
 use super::{differs, refuse, unread, BTreeMap, Complete, Path, Result, Stamp, ENTRY};
-use crate::local::{directory, CWD};
+use crate::local::{directory, root as open_root, CWD};
+use crate::{io, Files};
 use exact_filesystem::Directory;
+use std::{
+    fs::File,
+    io::{self as stdio, ErrorKind, Write},
+};
+
+pub(crate) fn lock_existing(cache: &Path) -> Result<Option<File>> {
+    let dir = match open_root(cache) {
+        Ok(dir) => dir,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(io(e)),
+    };
+    let lock = dir.lock_stream().map_err(io)?;
+    lock.lock().map_err(io)?;
+    Ok(Some(lock))
+}
+
+fn parent(path: &Path) -> stdio::Result<(Directory, &str)> {
+    let leaf = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| exact_filesystem::refuse("expected a cache file name"))?;
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    Ok((open_root(dir)?, leaf))
+}
+
+pub(crate) fn create_private_dir(path: &Path) -> stdio::Result<()> {
+    let (parent, leaf) = parent(path)?;
+    parent.private_child(leaf).map(drop)
+}
+
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
+    let (parent, leaf) = parent(path).map_err(io)?;
+    parent
+        .private_file(leaf)
+        .and_then(|mut file| file.write_all(bytes))
+        .map_err(io)
+}
+
+pub(super) fn write_files(root: &Path, files: Files) -> Result<()> {
+    let root = open_root(root).map_err(io)?;
+    for (name, (bytes, _)) in files {
+        let mut dir = Directory(root.0.try_clone().map_err(io)?);
+        let mut parts = name.split('/');
+        let leaf = parts.next_back().expect("split always yields a leaf");
+        for part in parts {
+            dir = match dir.child(part, false) {
+                Err(e) if e.kind() == ErrorKind::NotFound => dir.private_child(part),
+                found => found,
+            }
+            .map_err(io)?;
+        }
+        dir.private_file(leaf)
+            .and_then(|mut file| file.write_all(&bytes))
+            .map_err(io)?;
+    }
+    Ok(())
+}
 
 pub(super) fn read_marker(root: &Path) -> Result<Option<Complete>> {
     let dir =
