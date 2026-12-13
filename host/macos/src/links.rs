@@ -25,6 +25,15 @@ pub(crate) fn emit_with_updates(
         selected.worker_engine,
         exact_scene::state::VALUED
     ));
+    if selected.worker_engine {
+        header.push_str("int32_t exact_worker_text_scale(void *, float);\n");
+        swift.push_str("let exact_mac_text_scale = exact_worker_text_scale\n");
+        swift.push_str(
+            "func workerTextAdvance(_ owner: WorkerCoreTextMeasurer, _ width: CGFloat) -> CGFloat { width }\n",
+        );
+    } else {
+        header.push_str("int32_t exact_mac_text_scale(void *, float);\n");
+    }
     swift.push_str(&updates::hooks(delivery, ibex));
     if selected.origin {
         header.push_str("#include \"Origin.h\"\n");
@@ -499,7 +508,7 @@ func setAppScrollInteractive(_ session: UnsafeMutableRawPointer, _ active: Bool)
     swift.push_str(
         "func appLinks(_ openAtCreation: Bool = true) -> UnsafeMutableRawPointer? { openAtCreation ? nil : UnsafeMutableRawPointer(bitPattern: 1) }\n",
     );
-    if selected.worker_engine && selected.font_families {
+    if selected.worker_engine && selected.worker_needs_faces() {
         header.push_str("void *exact_worker_create_mac_fonts(const uint8_t *, size_t, uint64_t, float, float, float, void *, ExactWorkerCtxDrop, ExactWorkerStyledMeasure, void *);\n");
         swift.push_str(include_str!("../swift/WorkerFonts.swift"));
         let custom = if selected.custom_fonts {
@@ -508,10 +517,10 @@ func setAppScrollInteractive(_ session: UnsafeMutableRawPointer, _ active: Bool)
             "nil"
         };
         swift.push_str(&format!(r#"func createAppSession(_ b: UnsafePointer<UInt8>?, _ n: Int, _ id: UInt64, _ w: Float, _ h: Float, _ font: Float, _ openAtCreation: Bool = true) -> UnsafeMutableRawPointer? {{
-  let seed = MacFontSeed(custom: {custom}, weights: {weights:?})
+  let seed = MacFontSeed(custom: {custom}, weights: {weights:?}, families: {families})
   return exact_worker_create_mac_fonts(b, n, id, w, h, font, Unmanaged.passRetained(seed).toOpaque(), dropMacFontSeed, measureMacFontSeed, appLinks(openAtCreation))
 }}
-"#, weights = selected.worker_font_weights));
+"#, weights = selected.worker_font_weights, families = selected.font_families));
     } else if selected.worker_engine {
         swift.push_str(r#"func createAppSession(_ b: UnsafePointer<UInt8>?, _ n: Int, _ id: UInt64, _ w: Float, _ h: Float, _ font: Float, _ openAtCreation: Bool = true) -> UnsafeMutableRawPointer? {
   exact_worker_create_styled_ctx_inputs(b, n, id, w, h, font, createWorkerCoreTextContext, dropWorkerCoreTextContext, measureWorkerCoreText, appLinks(openAtCreation))

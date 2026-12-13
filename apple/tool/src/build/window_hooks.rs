@@ -474,6 +474,19 @@ pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
 }
 
 impl super::SwiftHooks {
+    pub(super) fn emit_scroll_base(&self, out: &mut String, scroll: &str) {
+        if !self.appearance {
+            return;
+        }
+        if self.pinned_headers {
+            let _ = writeln!(out, "typealias SectionScrollBase = {scroll}");
+            out.push_str("typealias SceneScrollBase = SectionScroll\n");
+        } else {
+            let _ = writeln!(out, "typealias SceneScrollBase = {scroll}");
+            out.push_str("@inline(__always) func applySectionHeaders(_ host: SessionView, _ snapshot: Snapshot, _ owners: Set<UInt32>, _ touched: Set<UInt32>) {}\n");
+        }
+    }
+
     pub(super) fn emit_viewport_hooks(&self, out: &mut String) {
         if self.fold_env {
             out.push_str(

@@ -1036,6 +1036,7 @@ impl<const SELECT: u32> Sites<SELECT> {
         let flags = kind.flags()
             | listeners
             | indicators
+            | helpers::header_flags::<SELECT>(&self.plan, site, row)
             | if rtl { exact_scene::flag::LAYOUTRTL } else { 0 }
             | if kind == Kind::Field {
                 helpers::editor_flags(row)

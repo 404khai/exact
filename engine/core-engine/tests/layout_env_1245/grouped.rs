@@ -550,3 +550,71 @@ fn keyboard_dismissal_follows_the_scroll_owner_through_edits() {
         }
     }
 }
+
+#[test]
+fn pinned_section_headers_follow_the_resolved_top_edge() {
+    let plan = compile(
+        r#"
+routes nav:
+  home "/"
+component App:
+  state pinned = true
+  action toggle:
+    pinned = !pinned
+  view:
+    column flex=1:
+      list listStyle="inset-grouped" height=200 testId="list":
+        section:
+          header position=(pinned ? "sticky" : "static") top=0 testId="first":
+            text "First"
+          row min-height=240:
+            text "One"
+        section:
+          header testId="ordinary":
+            text "Ordinary"
+          row min-height=120:
+            text "Two"
+        section:
+          header position="sticky" top=(pinned ? 12 : 0) testId="third":
+            text "Third"
+          row min-height=180:
+            text "Three"
+        section:
+          header position="sticky" testId="automatic":
+            text "Automatic"
+          row min-height=130:
+            text "Four"
+      button "Toggle" testId="toggle" press=toggle
+"#,
+    );
+    let mut inputs = host(sample_at(466., 678.).viewport());
+    inputs.column = Column::Ios;
+    let mut engine = CoreEngine::new(&plan, 1, inputs).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    let mut natural = None;
+    for step in 0..3 {
+        if step != 0 {
+            let node = node_id(&mut engine, "toggle");
+            engine.post(exact_engine_api::Event::Press { node });
+            assert_eq!(engine.run(), Verdict::Accepted);
+        }
+        sync_snapshot(&mut engine, &mut scene);
+        let frame = node_frame(&mut engine, &scene, "first");
+        assert_eq!(frame, *natural.get_or_insert(frame));
+        for (name, expected) in [
+            ("first", step != 1),
+            ("ordinary", false),
+            ("third", step == 1),
+            ("automatic", false),
+        ] {
+            let id = node_id(&mut engine, name);
+            let flags = scene.item(id).unwrap().node.flags;
+            assert_eq!(
+                flags & exact_scene::flag::STICKYTOPHEADER != 0,
+                expected,
+                "{name} at step {step}"
+            );
+        }
+    }
+}

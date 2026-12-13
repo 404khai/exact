@@ -8,12 +8,26 @@ struct MacPointerTarget {
 }
 func macClippedRowImage(_ view: NSView) -> Bool { false }
 final class SceneBoxView: NSView {
+  var headerFace = MacHeaderFace()
   let isPressable = false, isFocusableNode = false, listensKey = false
   let pointerTarget = MacPointerTarget()
   let hitSlop = NSEdgeInsets()
 }
 let macCoreOffMain = false
+typealias ExactSceneNode = (
+  flags: UInt32, generation: UInt32, frame: CGRect, x: CGFloat, y: CGFloat
+)
+struct ExactScenePaint { var background_light: UInt32 = 0, background_dark: UInt32 = 0 }
+enum SceneTable { case paint }
+func packedNSColor(_ rgba: UInt32) -> NSColor { .clear }
+struct PixelGrid {
+  func snap(_ v: CGFloat) -> CGFloat { v.rounded() }
+}
+func appOuterShadowCarriers(_ host: SessionView, _ id: UInt32) -> [NSView] {
+  host.shadows[id] ?? []
+}
 enum SceneFlag {
+  static let stickyTopHeader: UInt32 = 1 << 30
   static let nativeHover: UInt32 = 1, disabled: UInt32 = 2, scrollCompletion: UInt32 = 4
 }
 struct ExactSceneTarget {
@@ -24,13 +38,16 @@ final class Snapshot {
   var generation: UInt32 = 1
   var frames: [UInt32: CGRect] = [:]
   var parents: [UInt32: Int] = [:]
+  var childIds: [UInt32: [UInt32]] = [:]
+  func children(_ id: UInt32) -> [UInt32] { childIds[id] ?? [] }
+  func firstChild(_ id: UInt32) -> UInt32? { children(id).first }
   func parent(_ id: UInt32) -> Int { parents[id] ?? -1 }
-  func node(_ id: UInt32) -> (
-    flags: UInt32, generation: UInt32, frame: CGRect, x: CGFloat, y: CGFloat
-  )? {
+  func row(_ id: UInt32, _ table: SceneTable) -> ExactScenePaint? { nil }
+  func node(_ id: UInt32) -> ExactSceneNode? {
     let rect = frames[id] ?? .zero
     return (
-      id == 5 || id == 8 ? 0 : SceneFlag.scrollCompletion, generation, rect, rect.minX, rect.minY
+      id == 23 ? SceneFlag.stickyTopHeader : (id == 5 || id == 8 ? 0 : SceneFlag.scrollCompletion),
+      generation, rect, rect.minX, rect.minY
     )
   }
   func place(_ id: UInt32) -> Int? { Int(id) }
@@ -71,6 +88,10 @@ final class SessionView {
   var window: NSWindow?
   var session: UnsafeMutableRawPointer? { Unmanaged.passUnretained(self).toOpaque() }
   var views: [UInt32: NSView] = [:]
+  var shadows: [UInt32: [NSView]] = [:]
+  func placement(_ id: UInt32, in snapshot: Snapshot) -> (NSView, CGRect, CGPoint) {
+    (views[id]!, snapshot.frames[id] ?? .zero, .zero)
+  }
   var ends: [Double] = []
   var changes: [Double] = []
   static func sortMacSubviews(_ parent: NSView, _ desired: [NSView]) {}
@@ -84,6 +105,41 @@ func snapMacScrollTarget(_ host: SessionView, _ id: UInt32, _ view: NSView, _ po
   -> CGPoint
 {
   CGPoint(x: 0, y: 100)
+}
+
+@MainActor func checkHeaderTransfer() {
+  let host = SessionView()
+  let scene = host.snapshot!
+  let a = SceneScrollView(nodeId: 20, frame: NSMakeRect(0, 0, 320, 200))
+  let b = SceneScrollView(nodeId: 21, frame: a.frame)
+  for list in [a, b] {
+    list.updateExtent(CGSize(width: 320, height: 900))
+    host.views[list.nodeId] = list
+  }
+  let section = SceneBoxView(frame: NSMakeRect(0, 50, 320, 500))
+  let heading = SceneBoxView(frame: NSMakeRect(0, 0, 320, 32))
+  let shadow = NSView(frame: heading.frame.insetBy(dx: -4, dy: -4))
+  a.flippedDoc.addSubview(section)
+  section.addSubview(shadow)
+  section.addSubview(heading)
+  host.views[22] = section
+  host.views[23] = heading
+  host.shadows[23] = [shadow]
+  scene.frames = [22: section.frame, 23: heading.frame]
+  scene.childIds = [20: [22], 22: [23]]
+  scene.parents = [22: 20, 23: 22]
+  applyMacSectionHeaders(host, scene, [20, 22, 23], PixelGrid(), changed: nil)
+  a.contentView.scrollToPosition(CGPoint(x: 0, y: 110))
+  precondition(heading.frame.minY == 60 && shadow.frame.minY == 56)
+  scene.childIds = [21: [22], 22: [23]]
+  scene.parents[22] = 21
+  b.flippedDoc.addSubview(section)
+  applyMacSectionHeaders(host, scene, [20, 21, 22], PixelGrid(), changed: [20, 21])
+  b.contentView.scrollToPosition(CGPoint(x: 0, y: 160))
+  a.contentView.scrollToPosition(CGPoint(x: 0, y: 210))
+  precondition(
+    heading.frame.minY == 110 && shadow.frame.minY == 106,
+    "transfer failed at \(heading.frame.minY)")
 }
 
 MainActor.assumeIsolated {
@@ -117,7 +173,16 @@ MainActor.assumeIsolated {
   scroll.setNavigationInsets(primary: true, creditLimit: NSEdgeInsets())
   precondition(scroll.contentView.bounds.minY == -bar)
   host.window = window
+  let heading = SceneBoxView(frame: NSMakeRect(0, 20, 400, 32))
+  scroll.flippedDoc.addSubview(heading)
   let snapshot = host.snapshot!
+  snapshot.frames[22] = NSMakeRect(0, 20, 400, 232)
+  snapshot.frames[23] = NSMakeRect(0, 0, 400, 32)
+  snapshot.childIds = [3: [22], 22: [23]]
+  snapshot.parents = [22: 3, 23: 22]
+  host.views[23] = heading
+  applyMacSectionHeaders(host, snapshot, [3, 22, 23], PixelGrid(), changed: nil)
+  precondition(heading.frame.minY == 20)
   snapshot.parents[11] = 3
   var reveal = MacReveal()
   @MainActor func revealRow(
@@ -142,7 +207,7 @@ MainActor.assumeIsolated {
   revealRow((bar + 5 + 9 + bottomAligned) / 2, 1)
   revealRow((bar + 5 + 9 + bottomAligned) / 2, 3)
   scroll.contentView.scroll(to: CGPoint(x: 0, y: 180 - bar))
-  precondition(scroll.mainAxis().offset == 180)
+  precondition(scroll.mainAxis().offset == 180 && heading.frame.minY == 180)
   func checkIndicators(hidden: Bool, thin: Bool) {
     let position = scroll.contentView.bounds.origin
     let size = scroll.contentView.bounds.size
@@ -165,7 +230,7 @@ MainActor.assumeIsolated {
     let offset = scroll.mainAxis().offset
     let target = NSRect(x: 0, y: offset + 500, width: 1, height: 30)
     precondition(scroll.flippedDoc.scrollToVisible(target))
-    precondition(scroll.mainAxis().offset > offset)
+    precondition(scroll.mainAxis().offset > offset && heading.frame.minY == 220)
   }
   checkIndicators(hidden: false, thin: false)
   scroll.contentView.scroll(to: CGPoint(x: 0, y: 180 - bar))
@@ -179,12 +244,15 @@ MainActor.assumeIsolated {
   scroll.setNavigationInsets(
     primary: true, creditLimit: NSEdgeInsets(top: 12, left: 0, bottom: 0, right: 0),
     padding: NSEdgeInsets(top: 12, left: 0, bottom: 0, right: 0))
+  precondition(heading.frame.minY == 112, "stale heading before layout")
   root.layoutSubtreeIfNeeded()
   precondition(scroll.contentInsets.top == title - 12 && scroll.scrollerInsets.top == 12)
   precondition(scroll.contentView.bounds.minY == 100 - title + 12)
+  precondition(heading.frame.minY == 112, "header at \(heading.frame.minY) lost credited padding")
   window.toolbar = NSToolbar(identifier: "again")
   root.layoutSubtreeIfNeeded()
   precondition(scroll.contentInsets.top == bar - 12)
+  precondition(heading.frame.minY == scroll.contentView.bounds.minY + bar)
   revealRow(bar + 5 + 9, 0)
   revealRow(bottomAligned, 2)
 
@@ -437,4 +505,8 @@ MainActor.assumeIsolated {
   precondition(
     !scroll.automaticallyAdjustsContentInsets && scroll.contentView.bounds.origin == .zero)
   precondition(scroll.contentInsets.top == 0 && scroll.scrollerInsets.top == 0)
+  let retired = heading.frame
+  scroll.contentView.scrollToPosition(CGPoint(x: 0, y: 150))
+  precondition(heading.frame == retired)
+  checkHeaderTransfer()
 }

@@ -310,6 +310,22 @@ fn emit_scroll_and_recycle_links(selected: &SelectedPlan, swift: &mut String) {
             "@inline(__always) func appRowImage(_ view: NSView, _ label: MacLabel, _ ink: CGColor, _ scale: CGFloat, _ space: CGColorSpace, _ draw: () -> CGImage?) -> CGImage? { draw() }\n",
         );
     }
+    if selected.pinned_headers {
+        swift.push_str(include_str!("../swift/SectionHeaders.swift"));
+    } else {
+        swift.push_str(
+            r#"struct MacHeaderFace {
+  static func pins(_ node: ExactSceneNode) -> Bool { false }
+  var pinned: Bool { false }
+  func ground(_ dark: Bool) -> CGColor? { nil }
+}
+struct MacSectionHeaders {
+  func position(_ list: NSScrollView) {}
+}
+@inline(__always) func applyMacSectionHeaders(_ host: SessionView, _ snapshot: Snapshot, _ ids: [UInt32], _ grid: PixelGrid, changed: Set<UInt32>?) {}
+"#,
+        );
+    }
     if selected.scroll && selected.reveal {
         swift.push_str(include_str!("../swift/Reveal.swift"));
     } else {
