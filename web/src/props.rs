@@ -265,7 +265,7 @@ pub(crate) const fn disposition(id: PropId) -> Disposition {
         P::MenuPlacement => Inert("desktop menu placement retains the ordinary button on the web"),
         P::RetainFocus => Attribute("data-exact-retain-focus", Printer::Presence, Target::HtmlButton),
         P::HeightDragFor => Inert("the validated target site supplies the drag attachment"),
-        P::TransformDragFor => Attribute("data-transformdragfor", Printer::String, Target::Any),
+        P::TransformDragFor => Attribute("data-transformdragfor", Printer::Reference, Target::Any),
         P::ReorderFor => Attribute("data-reorderfor", Printer::String, Target::Any),
         P::ReorderGroup => Attribute("data-reordergroup", Printer::String, Target::Any),
         P::ShowsScrollIndicator | P::Selectable | P::Focusable |

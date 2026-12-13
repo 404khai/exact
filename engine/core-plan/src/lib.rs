@@ -531,7 +531,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     }
     // An entry that varies by app tuple or names a value the core reads as no literal
     // changes what every node shows; fixed colour (including fixed literal role overrides
-    // such as `AccentColor` in `app.forma`, `LLP 1258.003` D3), family, length, and number
+    // such as `AccentColor` in `app.forma`, `LLP 1258.003` D3), family, length, number, and shadow
     // entries translate.
     if let (false, Some(theme)) = (p.theme.is_empty(), links.theme) {
         if !theme.contextual {
@@ -542,7 +542,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     } else {
                         (theme.colour)(p, p.str(r.name)).is_none()
                             && theme::family(p, p.str(r.name)).is_none()
-                            && theme::fixed_scalar(p, p.str(r.name)).is_none()
+                            && theme::fixed_style(p, r).is_none()
                     }
             };
             if !p.axes.is_empty() || p.theme.iter().any(contextual) {
@@ -1091,7 +1091,6 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     } else {
         Default::default()
     };
-    let mut hidden_span = None;
     for (i, n) in p.nodes.iter().enumerate() {
         if SELECT & BOUND_STYLE != 0
             && control_ancestors.contains(&(i as u32))
@@ -1345,11 +1344,8 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             }
             if SELECT & links.property_mask & HIDDEN_TEXT != 0 && visibility::declaration(&b) {
                 let node = exact_plan::NodesId(i as u32);
-                let span =
-                    hidden_span.get_or_insert_with(|| links.regions.and_then(|r| (r.interval)(p)));
                 if !visibility::hidden_label(p, &n)
                     || children[i] != 0
-                    || regions::in_forest(p, *span, n)
                     || p.regions.iter().any(|r| r.parent == Some(node))
                     || p.component_uses.iter().any(|u| u.parent == Some(node))
                     || p.component_slots.iter().any(|s| s.parent == Some(node))

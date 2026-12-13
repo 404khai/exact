@@ -600,8 +600,10 @@ class ExternalParts(unittest.TestCase):
             self.assertEqual(parts["ios-dev-host"], {"hash": digest, "archive_bytes": len(blob)})
             self.assertEqual(pins["ios-dev-host"], {"sha256": digest, "archive_bytes": len(blob)})
             self.assertTrue((origin / f"{digest}.tar.gz").is_file())
-            embedded = json.loads((core / "share/host-manifests/ios-dev-host.json").read_text())
-            self.assertEqual(embedded, manifest)
+            embedded = (core / "share/host-manifests/ios-dev-host.json").read_bytes()
+            self.assertEqual(json.loads(embedded), manifest)
+            self.assertTrue(embedded.endswith(b"\n"))
+            self.assertNotIn(b"\r", embedded)
 
             # Seeded tamper: mutating the archive bytes fails closed.
             (ext / f"{digest}.tar.gz").write_bytes(b"tampered")

@@ -1,4 +1,4 @@
-import UIKit
+import Foundation
 
 final class Revision: SceneRevision {
   let raw: UnsafeMutableRawPointer
