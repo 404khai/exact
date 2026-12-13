@@ -278,7 +278,7 @@ fn inspect(
             admission.push(message.into(), message.into());
         }
     }
-    let vector = exact_vector::bake(plan).unwrap_or_else(|error| {
+    let vector = exact_apple_stamp::vectors::bake(plan).unwrap_or_else(|error| {
         let message = format!("SVG bake refused: {error}");
         admission.push(error.into(), message);
         Vec::new()
