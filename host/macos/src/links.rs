@@ -191,9 +191,11 @@ func acknowledgeAppRevision(_ host: SessionView, _ session: UnsafeMutableRawPoin
         }
         swift.push_str(
             r#"@inline(__always) func refreshShownAuthority(_ session: UnsafeMutableRawPointer, _ snapshot: Snapshot) {}
-@inline(__always) func queryAppScrollQuiet(_ session: UnsafeMutableRawPointer, _ node: UInt32, _ lo: UnsafeMutablePointer<Double>, _ hi: UnsafeMutablePointer<Double>) -> Bool { false }
-func postAppScrolled(_ session: UnsafeMutableRawPointer, _ sessId: UInt64, _ pubGen: UInt32, _ target: UnsafeMutablePointer<ExactSceneTarget>, _ offset: Double) -> Bool {
-  exact_session_scrolled(session, sessId, pubGen, target, offset)
+@inline(__always) func queryAppScrollQuiet(_ session: UnsafeMutableRawPointer, _ node: UInt32, _ lo: UnsafeMutablePointer<Double>, _ hi: UnsafeMutablePointer<Double>) -> Bool {
+  exact_origin_view_scroll_quiet(session, node, lo, hi)
+}
+func postAppScrolled(_ session: UnsafeMutableRawPointer, _ sessId: UInt64, _ pubGen: UInt32, _ target: UnsafeMutablePointer<ExactSceneTarget>, _ offset: Double, _ completed: Bool) -> Bool {
+  exact_session_scrolled(session, sessId, pubGen, target, offset, completed)
 }
 @inline(__always) func setAppScrollInteractive(_ session: UnsafeMutableRawPointer, _ active: Bool) {}
 @inline(__always) func postAppFieldSubmit(_ session: UnsafeMutableRawPointer, _ target: ExactSceneTarget, _ snapshot: Snapshot) -> Bool { false }
@@ -399,8 +401,8 @@ func acknowledgeAppRevision(_ host: SessionView, _ session: UnsafeMutableRawPoin
             r#"func queryAppScrollQuiet(_ session: UnsafeMutableRawPointer, _ node: UInt32, _ lo: UnsafeMutablePointer<Double>, _ hi: UnsafeMutablePointer<Double>) -> Bool {
   exact_session_scroll_quiet(session, node, lo, hi)
 }
-func postAppScrolled(_ session: UnsafeMutableRawPointer, _ sessId: UInt64, _ pubGen: UInt32, _ target: UnsafeMutablePointer<ExactSceneTarget>, _ offset: Double) -> Bool {
-  exact_session_scrolled(session, sessId, pubGen, target, offset)
+func postAppScrolled(_ session: UnsafeMutableRawPointer, _ sessId: UInt64, _ pubGen: UInt32, _ target: UnsafeMutablePointer<ExactSceneTarget>, _ offset: Double, _ completed: Bool) -> Bool {
+  exact_session_scrolled(session, sessId, pubGen, target, offset, completed)
 }
 func setAppScrollInteractive(_ session: UnsafeMutableRawPointer, _ active: Bool) {
   exact_session_scroll_interactive(session, active)
@@ -410,7 +412,7 @@ func setAppScrollInteractive(_ session: UnsafeMutableRawPointer, _ active: Bool)
     } else {
         swift.push_str(
             r#"@inline(__always) func queryAppScrollQuiet(_ session: UnsafeMutableRawPointer, _ node: UInt32, _ lo: UnsafeMutablePointer<Double>, _ hi: UnsafeMutablePointer<Double>) -> Bool { false }
-@inline(__always) func postAppScrolled(_ session: UnsafeMutableRawPointer, _ sessId: UInt64, _ pubGen: UInt32, _ target: UnsafeMutablePointer<ExactSceneTarget>, _ offset: Double) -> Bool { false }
+@inline(__always) func postAppScrolled(_ session: UnsafeMutableRawPointer, _ sessId: UInt64, _ pubGen: UInt32, _ target: UnsafeMutablePointer<ExactSceneTarget>, _ offset: Double, _ completed: Bool) -> Bool { false }
 @inline(__always) func setAppScrollInteractive(_ session: UnsafeMutableRawPointer, _ active: Bool) {}
 "#,
         );

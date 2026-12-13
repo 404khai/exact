@@ -900,10 +900,12 @@ fn emit_for(
     if windows {
         property_mask |= exact_core_plan::WINDOWS;
     }
-    if p.handlers
-        .iter()
-        .any(|h| h.event == exact_plan::EventKind::Scroll)
-    {
+    if p.handlers.iter().any(|h| {
+        matches!(
+            h.event,
+            exact_plan::EventKind::Scroll | exact_plan::EventKind::Scrollend
+        )
+    }) {
         property_mask |= exact_core_plan::SCROLL_ACTIONS;
     }
     if uses_images {
