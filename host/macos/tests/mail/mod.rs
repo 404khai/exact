@@ -756,3 +756,24 @@ fn multiple_email_links_only_the_address_editor() {
         assert!(contract::compile(&src).is_err(), "{attrs}");
     }
 }
+
+#[test]
+#[ignore = "exercises AppKit spring navigation and a text drop in a worker window"]
+fn spring_loaded_drop_on_appkit() {
+    exercise_spring_drop(true);
+}
+
+#[test]
+#[ignore = "exercises AppKit spring navigation and a text drop on the main thread"]
+fn spring_loaded_drop_on_main() {
+    exercise_spring_drop(false);
+}
+
+fn exercise_spring_drop(worker: bool) {
+    exercise_list_fixture(
+        worker,
+        "Spring",
+        include_str!("spring.contract"),
+        include_str!("SpringWindow.swift"),
+    );
+}

@@ -14,6 +14,11 @@ struct Revision {
 enum SceneTable: Int { case viewportfit }
 
 @MainActor
+func openingViewportCover(_ raw: UnsafeMutableRawPointer) -> Bool {
+  Unmanaged<SessionView>.fromOpaque(raw).takeUnretainedValue().openingCover
+}
+
+@MainActor
 func exact_session_viewport_cover(_ raw: UnsafeMutableRawPointer) -> Bool {
   Unmanaged<SessionView>.fromOpaque(raw).takeUnretainedValue().cover
 }
@@ -34,9 +39,14 @@ final class SessionView: NSView {
   var samples: [ExactSafeAreaInsets] = []
   var ready = false
   var started = false
+  var openingCover = false
   var openings = 0
   func finishBoot(_ session: UnsafeMutableRawPointer) {
     precondition(session == raw)
+    if openingCover {
+      precondition(!cover && safeAreaInsets.top > 0)
+      precondition(samples.count == 1 && samples.first?.top == Float(safeAreaInsets.top))
+    }
     openings += 1
     cover = true
     viewport.applied(self, session, Revision(viewports: [1]))
@@ -78,6 +88,15 @@ MainActor.assumeIsolated {
   let frame = NSMakeRect(100, 100, 600, 400)
   let window = NSWindow(
     contentRect: frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+  let workerView = SessionView(frame: frame)
+  window.contentView = workerView
+  workerView.openingCover = true
+  workerView.ready = true
+  workerView.needsLayout = true
+  workerView.verify(1)
+  precondition(workerView.openings == 1)
+  window.contentView = nil
+  window.styleMask.remove(.fullSizeContentView)
   let firstView = SessionView(frame: frame)
   window.contentView = firstView
   window.setFrame(window.frameRect(forContentRect: frame), display: false)

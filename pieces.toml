@@ -1021,6 +1021,7 @@ grow = [
   [47, "Cover the live AppKit clip while measuring rows and distinguish a settled end jump (LLP 1172.002 E7)."],
   [7, "Publish internal spring navigation with the destination (LLP 1263.003 D2)."],
   [10, "Publish the computed bottom anchor on a named drag target (LLP 1215.003)."],
+  [4, "Share the literal viewport cover check with the AppKit builder (LLP 1252 D3)."],
 ]
 
 [[piece]]
@@ -2357,9 +2358,12 @@ grow = [
   [60, "Keep a measured list end through AppKit gesture settlement without following appended pages (LLP 1252 D3)."],
   [16, "Compare and hash Mac labels by the UTF-8 bytes drawn by Core Text (LLP 1252 section 11)."],
   [2, "Test a one-line Mac title for overflow before shaping its full text (LLP 1252 section 11)."],
+  [12, "Find native line breaks in Mac previews without spaces (LLP 1252 section 11)."],
   [28, "Scan Mac labels for mandatory breaks in both measurement paths (LLP 1252 section 11)."],
   [73, "Size the Mac preview by width and reuse its layout for measurement (LLP 1252 section 11)."],
   [155, "Recheck AppKit spring destinations through control reuse (LLP 1263.003 D2)."],
+  [20, "Keep dropped text in the AppKit draft until the field commits and recheck the destination through pasteboard delivery (LLP 1253.000 D3, LLP 1263.003 D2)."],
+  [24, "Open a worker window with the declared cover style before sending the first AppKit measurement (LLP 1252 D3)."],
 ]
 
 [[piece]]
