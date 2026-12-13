@@ -1278,3 +1278,40 @@ mod tests {
         );
     }
 }
+
+/// On each overflowing axis the document fills the owner. Only travel beyond the inner
+/// clip adds travel. The host adjusts its own safe area separately.
+pub(super) fn publish_scroll_geometry(
+    sides: &mut exact_scene::Sides,
+    node: u32,
+    layout: exact_core::layout_seam::LayoutOutput,
+    extended: Option<exact_core::layout_seam::Extended>,
+    width: f32,
+    height: f32,
+) {
+    use super::publication::side;
+    let p = layout.scroll_port(extended);
+    side(
+        sides,
+        exact_scene::ClipRect::new(node, p.left, p.top, p.width, p.height),
+    );
+    // A short document can be smaller than the owner. Filling the port
+    // there would turn UIKit's adjusted insets into extra travel.
+    let span = |owner, travel: f64| {
+        if travel > 0. {
+            owner + travel as f32
+        } else {
+            0.
+        }
+    };
+    if p.horizontal_maximum > 0. || p.maximum > 0. {
+        side(
+            sides,
+            exact_scene::ScrollExtent::new(
+                node,
+                span(width, p.horizontal_maximum),
+                span(height, p.maximum),
+            ),
+        );
+    }
+}
