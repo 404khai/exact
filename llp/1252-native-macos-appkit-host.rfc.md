@@ -941,6 +941,11 @@ steps the projected position at 250 is 300, so AppKit reports 250 before
 the clip accelerates to 400. The host still posts the actual position
 without waiting for the worker.
 
+After a refill, Core measures the new rows. If their measured window
+matches the placement and its subscriptions still hold, the worker
+can keep that placement (LLP 1190 C10). AppKit still receives the
+quiet interval for the committed measurements.
+
 A delayed display callback can be followed immediately by another.
 During sustained travel over a viewport per step, Core reserves space for a burst
 within the existing maximum lead (LLP 1190 C10). As the document
