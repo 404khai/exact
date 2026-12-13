@@ -20,6 +20,7 @@ impl CoreSession {
         body: BodyFont,
     ) -> Result<(), crate::CoreVerdict> {
         self.turn(|turn| {
+            turn.set_font_viewport([space.width as f32 / 64., space.height as f32 / 64.])?;
             turn.set_body_font(roots, body)?;
             roots
                 .iter()

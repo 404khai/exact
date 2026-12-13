@@ -115,6 +115,7 @@ pub const DYNAMIC: Links = Links {
         borders: Some(exact_core_plan::read_border),
         grid: Some(grid::LINK),
         math: Some(style::math::attach),
+        font_math: Some(style::math::resolve_font),
         typography: Some(exact_core_layout::with_typography),
         insets: Some(exact_core::layout_seam::enable_insets),
         named: Some(exact_core_plan::NAMED_STYLES),
@@ -168,6 +169,7 @@ const DYNAMIC_LITERAL_COLOURS: Links = Links {
         borders: Some(exact_core_plan::read_border),
         grid: Some(grid::LINK),
         math: Some(style::math::attach),
+        font_math: Some(style::math::resolve_font),
         typography: Some(exact_core_layout::with_typography),
         insets: Some(exact_core::layout_seam::enable_insets),
         named: Some(exact_core_plan::NAMED_STYLES),
@@ -223,6 +225,7 @@ pub const fn dynamic(column: StyleColumn) -> Links {
             borders: Some(exact_core_plan::read_border),
             grid: Some(grid::LINK),
             math: Some(style::math::attach),
+            font_math: Some(style::math::resolve_font),
             typography: Some(exact_core_layout::with_typography),
             insets: Some(exact_core::layout_seam::enable_insets),
             named: Some(exact_core_plan::NAMED_STYLES),
@@ -259,6 +262,7 @@ pub const fn dynamic_images(column: StyleColumn) -> Links {
             borders: Some(exact_core_plan::read_border),
             grid: Some(grid::LINK),
             math: Some(style::math::attach),
+            font_math: Some(style::math::resolve_font),
             typography: Some(exact_core_layout::with_typography),
             insets: Some(exact_core::layout_seam::enable_insets),
             named: Some(exact_core_plan::NAMED_STYLES),
@@ -297,6 +301,7 @@ const TERMINAL_STYLES: StyleUnit = StyleUnit {
     borders: Some(exact_core_plan::read_border),
     grid: Some(grid::TERMINAL_LINK),
     math: Some(style::math::attach),
+    font_math: Some(style::math::resolve_font),
     typography: Some(exact_core_layout::terminal::with_typography),
     insets: Some(exact_core::layout_seam::enable_insets),
     named: Some(exact_core_plan::NAMED_STYLES),
@@ -1000,6 +1005,8 @@ fn style_entries(
     let mut arms = std::collections::BTreeSet::new();
     let mut templates = BTreeSet::new();
     let mut insets = false;
+    let mut font_math = false;
+    let mut box_math = false;
     let mut math_ids: Vec<u32> = Vec::new();
     let mut math_roots: Vec<u16> = Vec::new();
     let mut math_ops: Vec<exact_core_layout::math::MathOp> = Vec::new();
@@ -1053,6 +1060,12 @@ fn style_entries(
                     format!("Set(Inset(exact_core::style_ir::{v:?}))")
                 }
                 Declaration::Set(StyleValue::Math(orig_id)) => {
+                    if b.id == exact_kernel_style::StyleId::FontSize as u16 {
+                        font_math = true;
+                        insets = true;
+                    } else {
+                        box_math = true;
+                    }
                     let local_id = if let Some(pos) = math_ids.iter().position(|&id| id == orig_id)
                     {
                         (pos + 1) as u32
@@ -1414,18 +1427,24 @@ fn style_entries(
         )
         .unwrap();
     }
-    let math = if math_roots.is_empty() {
-        "None".to_owned()
-    } else {
-        let ops_src = math_ops
+    if !math_roots.is_empty() {
+        let ops = math_ops
             .iter()
             .copied()
             .map(style::math::format_op)
             .collect::<Vec<_>>()
             .join(", ");
-        format!(
-            "Some(|d| {{ const MATH_TABLE: &exact_core_layout::math::MathTable = &{{ use exact_core_layout::math::{{MathOp as Op, ViewportAxis as Axis}}; exact_core_layout::math::MathTable {{ roots: &{math_roots:?}, ops: &[{ops_src}] }} }}; exact_core_layout::with_math(d, |id, env, signed, intern| exact_core_layout::math::eval_table(MATH_TABLE, id, env, signed, intern)) }})"
-        )
+        out.insert_str(0, &format!("{{ const MATH_TABLE: &exact_core_layout::math::MathTable = &{{ use exact_core_layout::math::{{MathOp as Op, ViewportAxis as Axis}}; exact_core_layout::math::MathTable {{ roots: &{math_roots:?}, ops: &[{ops}] }} }}; "));
+    }
+    let math = if box_math {
+        "Some(|d| exact_core_layout::with_math(d, |id, env, signed, intern| exact_core_layout::math::eval_table(MATH_TABLE, id, env, signed, intern)))"
+    } else {
+        "None"
+    };
+    let font_math = if font_math {
+        "Some(|id, vp, body, parent| MATH_TABLE.font(id, vp, body, parent))"
+    } else {
+        "None"
     };
     let insets = if insets {
         "Some(exact_core::layout_seam::enable_insets)"
@@ -1438,9 +1457,12 @@ fn style_entries(
     };
     write!(
         out,
-        ", math: {math}, insets: {insets}, typography: {typography} }})"
+        ", math: {math}, font_math: {font_math}, insets: {insets}, typography: {typography} }})"
     )
     .unwrap();
+    if !math_roots.is_empty() {
+        out.push('}');
+    }
     Some(out)
 }
 

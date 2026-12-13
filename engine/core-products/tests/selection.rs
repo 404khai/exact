@@ -183,6 +183,76 @@ fn route_font_size_tracks_the_selected_tab_and_the_host_body() {
 }
 
 #[test]
+fn responsive_font_inherits_and_follows_viewport_and_reader_settings() {
+    const LINKS: Links = include!(concat!(env!("OUT_DIR"), "/responsive-font.with.rs"));
+    let plan = Plan::decode(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/responsive-font.plan"
+    )))
+    .unwrap();
+    fn check(mut engine: impl EnvViewport) {
+        engine.open("/").unwrap();
+        let mut scene = Snapshot::default();
+        let check_sizes = |engine: &mut _, scene: &mut Snapshot, expected: f32| {
+            drain_scene(engine, scene);
+            for (id, size) in [("label", expected), ("entry", expected / 2. + 1.)] {
+                let node = find(engine, id);
+                assert_eq!(scene.row::<exact_scene::Font>(node).unwrap().0.size, size);
+                assert!((scene.item(node).unwrap().node.height - size * 1.2).abs() <= 1. / 64.);
+            }
+        };
+        check_sizes(&mut engine, &mut scene, 12.);
+        for (width, font, expected) in [(500., 16., 15.), (1000., 16., 16.), (1000., 32., 22.)] {
+            let viewport = Viewport {
+                width,
+                font,
+                ..VIEWPORT
+            };
+            assert_eq!(engine.resize(viewport), Verdict::Accepted);
+            check_sizes(&mut engine, &mut scene, expected);
+            assert_eq!(
+                engine.resize_with_sample(ViewportSample::from_viewport(viewport)),
+                Verdict::Idle
+            );
+        }
+        let oversize = ViewportSample::from_viewport(Viewport {
+            width: 320.,
+            height: 20_000_000.,
+            ..VIEWPORT
+        });
+        assert_eq!(engine.resize_with_sample(oversize), Verdict::CommitRefused);
+        assert!(engine.take_revision().unwrap().is_none());
+        assert_eq!(
+            engine.resize_with_sample(ViewportSample::from_viewport(VIEWPORT)),
+            Verdict::Accepted
+        );
+        check_sizes(&mut engine, &mut scene, 12.);
+    }
+    const MISSING: Links = Links {
+        styles: Some(&exact_core_plan::StyleUnit {
+            font_math: None,
+            ..*LINKS.styles.unwrap()
+        }),
+        ..LINKS
+    };
+    let report = MISSING
+        .in_column(StyleColumn::Web)
+        .admit_linked::<{ LINKS.data.is_some() }, { LINKS.selection() }>(&plan)
+        .unwrap();
+    assert!(!report.missing.is_empty());
+    check(CoreEngine::new(&plan, 7, measured()).unwrap());
+    check(
+        CoreEngine::<
+            { LINKS.data.is_some() },
+            { edits(&LINKS) },
+            { routes(&LINKS) },
+            { LINKS.selection() },
+        >::product(&plan, 7, measured(), LINKS)
+        .unwrap(),
+    );
+}
+
+#[test]
 fn grid_choices_only_need_the_mounted_table_in_the_keyed_forest() {
     const LINKS: Links = include!(concat!(env!("OUT_DIR"), "/grid-choice-only.with.rs"));
     const LITERAL: Links = include!(concat!(env!("OUT_DIR"), "/grid-lines.with.rs"));
