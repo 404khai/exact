@@ -578,7 +578,11 @@ fn prepare_inner(
     })?;
     if let Some(policy) = manifest.get("web_tooltips") {
         census.tooltips = serde_json::from_value(policy.clone()).map_err(|why| {
-            refusal(INPUT, why.to_string(), "Check the web_tooltips settings in app.json")
+            refusal(
+                INPUT,
+                why.to_string(),
+                "Check the web_tooltips settings in app.json",
+            )
         })?;
     }
     census.shortcuts = shortcuts::read(manifest, &plan).map_err(|why| {
