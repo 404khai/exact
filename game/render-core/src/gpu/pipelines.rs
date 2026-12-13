@@ -35,11 +35,7 @@ impl Gpu {
         for image in &registered.textures {
             let binding = image.binding;
             let (texture, view) = (image.make)(self, w, image);
-            entries.push(BindingLayout {
-                binding,
-                visibility: Stages::Fragment,
-                kind: BindingKind::Texture,
-            });
+            bind_fragment(&mut entries, binding, BindingKind::Texture);
             textures.push((binding, texture, view));
         }
         let arrays = match registered.layers {
@@ -59,14 +55,11 @@ impl Gpu {
             } else {
                 w.push(Command::CreateSampler(sampler, desc.clone()));
             }
-            entries.push(BindingLayout {
-                binding,
-                visibility: Stages::Fragment,
-                kind: match desc.compare {
-                    Some(_) => BindingKind::ComparisonSampler,
-                    None => BindingKind::Sampler,
-                },
-            });
+            let kind = match desc.compare {
+                Some(_) => BindingKind::ComparisonSampler,
+                None => BindingKind::Sampler,
+            };
+            bind_fragment(&mut entries, binding, kind);
             samplers.push((binding, sampler));
         }
         if let Some(pixel) = pixel {
@@ -111,14 +104,11 @@ impl Gpu {
                 let (inputs, sampling) = (self.handle(), self.handle());
                 let mut sample_entries = Vec::with_capacity(pipeline.samples.len());
                 for &(binding, _, kind) in &pipeline.samples {
-                    sample_entries.push(BindingLayout {
-                        binding,
-                        visibility: Stages::Fragment,
-                        kind: match kind {
-                            Sampled::Color => BindingKind::Texture,
-                            Sampled::Depth => BindingKind::DepthTexture,
-                        },
-                    });
+                    let kind = match kind {
+                        Sampled::Color => BindingKind::Texture,
+                        Sampled::Depth => BindingKind::DepthTexture,
+                    };
+                    bind_fragment(&mut sample_entries, binding, kind);
                 }
                 if MULTI {
                     if let Some(binding) = step.filter_binding {
@@ -136,11 +126,7 @@ impl Gpu {
                             ));
                             sampler
                         });
-                        sample_entries.push(BindingLayout {
-                            binding,
-                            visibility: Stages::Fragment,
-                            kind: BindingKind::Sampler,
-                        });
+                        bind_fragment(&mut sample_entries, binding, BindingKind::Sampler);
                     }
                 }
                 w.push(Command::CreateBindGroupLayout(inputs, sample_entries));

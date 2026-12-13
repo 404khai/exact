@@ -2,7 +2,7 @@
 //! after start (LLP 1183.006 B8, B9). Only a producer that registers an array
 //! reaches this module ([`LAYERS`]): a page that registers none links none of it.
 
-use crate::gpu::{extent, Gpu, Writer};
+use crate::gpu::{bind_fragment, extent, Gpu, Writer};
 use crate::producer::Registered;
 use crate::renderer::{RenderFault, Renderer, Slot};
 use exact_gpu_device::*;
@@ -86,11 +86,7 @@ fn make_arrays<const MIPS: bool>(
             layers: array.layers,
         };
         let (texture, view) = gpu.texture_with_view::<MIPS>(w, desc, array.levels);
-        entries.push(BindingLayout {
-            binding: array.binding,
-            visibility: Stages::Fragment,
-            kind: BindingKind::TextureArray,
-        });
+        bind_fragment(entries, array.binding, BindingKind::TextureArray);
         textures.push((array.binding, texture, view));
         arrays.push(texture);
     }

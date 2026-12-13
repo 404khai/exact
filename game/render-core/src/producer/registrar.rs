@@ -140,6 +140,7 @@ impl Registrar<'_> {
 
     /// A texture the producer samples, at a binding of its group: `rgba` is its
     /// pixels, four bytes each, row by row from the top.
+    #[inline]
     pub fn texture(&mut self, binding: u32, size: [u32; 2], rgba: Vec<u8>) {
         self.registered.textures.push(Image {
             binding,
