@@ -501,7 +501,7 @@ fn classify_plan(
             reasons,
             "gesture_bridge_unsupported",
             format!(
-                "host `{}` lacks the native bridge for gestures and drag to reorder",
+                "host `{}` lacks the native gesture bridge for gesture programs, drag handles and reorder lists",
                 template.id
             ),
             Some("app.contract"),
