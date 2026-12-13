@@ -1,4 +1,4 @@
-use super::viewport::publish_scroll_geometry;
+use super::viewport::publish_overflow;
 use super::*;
 use crate::carried::remove_rows;
 #[cfg(exact_core_no_std)]
@@ -1104,10 +1104,10 @@ impl<const SELECT: u32> Sites<SELECT> {
                 state.1 = scaled;
             }
         }
-        if flags & exact_scene::flag::SCROLLS != 0 {
-            publish_scroll_geometry::<SELECT>(sides, &host, site.clips, extended, [width, height])?;
-        }
         let item = Node::new(node, generation, kind as u32, flags, x, y, width, height);
+        if site.clips || flags & exact_scene::flag::SCROLLS != 0 {
+            publish_overflow::<SELECT>(sides, &host, site.clips, extended, &item)?;
+        }
         let mut fields = row
             .display_fields(
                 kind == Kind::Text,
