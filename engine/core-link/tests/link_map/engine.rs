@@ -16,21 +16,18 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
     ];
     let words = &["exact_core_plan", "translate", "first_word"][..];
     let grid_guard = &["exact_core_plan", "style_selection", "grid_guard_in_scope"][..];
-    let grid_choice = &["exact_core_plan", "code", "string_choice"][..];
-    let mismatches = |map: &Map, styled: bool| {
-        style_fields
-            .iter()
-            .map(|&path| (path, styled))
-            .chain([(words, false), (grid_guard, false), (grid_choice, false)])
-            .filter_map(|(path, needed)| {
-                let bytes = map.family(path);
-                ((bytes != 0) != needed).then_some((path, bytes))
-            })
-            .collect::<Vec<_>>()
-    };
-    let block = &["exact_core_plan", "style_selection", "unsupported_blocks"];
+    let choice = &["exact_core_plan", "code", "string_choice"][..];
+    let block = &["exact_core_plan", "style_selection", "unsupported_blocks"][..];
+    let option = &["exact_core_plan", "code", "domain", "optional_display"][..];
     let seed = product_in("exact-core-products", "seed_adapter_hello_styles", &[]);
-    assert_ne!(seed.family(block), 0, "missing seeded block checks");
+    // A boolean block panel shares the string choice with grid templates.
+    for path in style_fields.iter().copied().chain([words, choice, block]) {
+        assert_ne!(seed.family(path), 0, "seed lacks {path:?}");
+    }
+    for path in [grid_guard, option] {
+        assert_eq!(seed.family(path), 0, "seed retains {path:?}");
+    }
+    assert_ne!(named_styles(&seed), 0, "Hello: the named text styles");
     // The product that names a text style has scalar styles: it is held to the named
     // family, and not to the fields a styled product selects.
     for (name, styled, routed, named) in [
@@ -40,10 +37,15 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
         ("adapter_named", None, false, true),
     ] {
         let map = product_in("exact-core-products", name, &[]);
-        assert_eq!(map.family(block), 0, "{name} retains the block checks");
         assert_eq!(map.family(&["exact_core_plan", "visibility"]), 0, "{name}");
-        let failed = styled.map_or(vec![], |styled| mismatches(&map, styled));
-        assert!(failed.is_empty(), "{name}: {failed:?}");
+        for path in [block, option, grid_guard, choice, words] {
+            assert_eq!(map.family(path), 0, "{name} retains {path:?}");
+        }
+        if let Some(styled) = styled {
+            for path in style_fields {
+                assert_eq!(map.family(path) != 0, styled, "{name}: {path:?}");
+            }
+        }
         assert_eq!(
             map.family(&["exact_location", "declared"]) != 0,
             routed,
@@ -68,9 +70,6 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
             assert!(lacks.is_empty(), "{name} lacks {lacks:?}");
         }
     }
-    let failed = mismatches(&seed, false);
-    assert_eq!(failed.len(), style_fields.len() + 1, "Hello: {failed:?}");
-    assert_ne!(named_styles(&seed), 0, "Hello: the named text styles");
 }
 
 /// The work of a named text style, by an item each part is known by: the name lookup,
