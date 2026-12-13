@@ -52,15 +52,20 @@ extension ExactMacAppDelegate {
     for (name, reference, expected) in [
       ("normal", "space", "One Two"), ("nowrap", "space", "One Two"),
       ("lines", "break", "One\nTwo"), ("wrap", "break", "One\nTwo"),
+      ("vertical", "break", "One\u{b}Two"), ("collapsed", "space", "One Two"),
+      ("page", "break", "One\u{c}Two"), ("next", "break", "One\u{85}Two"),
+      ("line", "break", "One\u{2028}Two"), ("paragraph", "break", "One\u{2029}Two"),
     ] {
       let id = find(name)!
       let view = host.views[id] as! SceneTextView
       let node = host.snapshot!.node(id)!
       let other = host.snapshot!.node(find(reference)!)!
       precondition(view.label?.text == expected, "wrong displayed text for \(name)")
-      precondition(
-        node.width == other.width && node.height == other.height,
-        "line endings changed the measured size of \(name)")
+      if node.width != other.width || node.height != other.height {
+        let sizes = "\(node.width) × \(node.height) vs \(other.width) × \(other.height)"
+        FileHandle.standardError.write(Data("\(name) vs \(reference) measured \(sizes)\n".utf8))
+        fatalError("line endings changed the measured size")
+      }
     }
     let list = find("rows")!
     let scroll = host.views[list] as! SceneScrollView

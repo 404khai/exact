@@ -1,5 +1,5 @@
 use super::*;
-use exact_plan::{Code, Opcode, Stdlib};
+use exact_plan::{Code, Opcode, Stdlib, Value};
 use std::{collections::BTreeSet, path::Path};
 
 #[path = "../../core-link/src/style.rs"]
@@ -261,6 +261,7 @@ fn schema_entries_have_one_disposition_and_no_stale_positive_rows() {
 "#,
     )
     .unwrap();
+    let transfer = Plan::decode(&transfer.encode()).unwrap();
     let transfer = DYNAMIC.admit(&transfer).unwrap();
     assert!(transfer.missing.is_empty(), "{:?}", transfer.missing);
     for key in [
@@ -335,8 +336,7 @@ type Reading = {
 }
 component App:
   state count = 0
-  resource reading = readClock() as shape Reading else empty()
-  resource label = readLabel() with count as shape string
+  resource reading = readClock() with count as shape Reading else empty()
   action tick:
     count = count + 1
   task changed key=1:
@@ -347,7 +347,7 @@ component App:
     column contextmenu=tick:
       text `${count}/${reading.timestamp}`
 "#;
-    let mut poll_plan = Plan::decode(&contract::compile(poll_src).unwrap().encode()).unwrap();
+    let mut poll_plan = contract::compile(poll_src).unwrap();
     poll_plan.slots[0].persist = true;
     let source_index = poll_plan
         .sources
@@ -355,11 +355,9 @@ component App:
         .position(|row| poll_plan.str(row.name) == "readClock")
         .unwrap();
     let mut poll_builder = exact_plan::builder::PlanBuilder::from_plan(poll_plan);
-    poll_builder.set_resource_initial(
-        exact_plan::generated::ResourcesId(0),
-        &exact_plan::Value::record(vec![exact_plan::Value::Number(0.0)]),
-    );
-    poll_builder.set_resource_initial_args(exact_plan::generated::ResourcesId(0), &[]);
+    let reading = exact_plan::generated::ResourcesId(0);
+    poll_builder.set_resource_initial(reading, &Value::record(vec![Value::Number(0.0)]));
+    poll_builder.set_resource_initial_args(reading, &[Value::Number(0.0)]);
     poll_builder.module(
         exact_plan::generated::SourcesId(source_index as u32),
         ("fixture", "@fixture/meters"),
@@ -370,13 +368,10 @@ component App:
         "",
         r#"{"takes":[],"default":{"timestamp":0},"poll":{"option":"period","default":5},"samples":{"rate":1000}}"#,
     );
-    poll_builder.set_resource_initial(
-        exact_plan::generated::ResourcesId(0),
-        &exact_plan::Value::Record(vec![exact_plan::Value::Number(0.0)].into()),
-    );
-    poll_builder.set_resource_initial_args(exact_plan::generated::ResourcesId(0), &[]);
-    poll_builder.set_resource_reader(exact_plan::generated::ResourcesId(0), true);
-    let poll_plan = poll_builder.finish().unwrap();
+    poll_builder.set_resource_reader(reading, true);
+    let poll_plan = Plan::decode(&poll_builder.finish().unwrap().encode()).unwrap();
+    let clock = &poll_plan.resources[0];
+    assert_eq!((clock.args.len, clock.context), (1, 1));
     let poll_adm = DYNAMIC.admit(&poll_plan).unwrap();
     assert_eq!(poll_adm.used.get("resources.context"), Some(&1));
     assert!(poll_adm.missing.is_empty(), "{:?}", poll_adm.missing);
@@ -409,8 +404,7 @@ component App:
             .filter(|f| exact_core_eval::calls::handler(*f).is_some())
             .map(|f| format!("stdlib.{}", f.name())),
     );
-    // Only AppKit admits authored caret color and scroll spacing. Exercise
-    // both lookups regardless of which host runs this test.
+    // Only AppKit supports caret paint and scroll reveal insets.
     for appkit in [true, false] {
         let lookup = DYNAMIC.target_lookup::<UNREAD_ROWS>(appkit);
         let mut classified = Admission::default();
@@ -424,9 +418,9 @@ component App:
         let mut expected = positive.clone();
         if !appkit {
             assert!(expected.remove("style.caret_color"));
-            for side in ["top", "right", "bottom", "left"] {
-                assert!(expected.remove(&format!("style.scroll_padding_{side}")));
-                assert!(expected.remove(&format!("style.scroll_margin_{side}")));
+            for edge in ["top", "right", "bottom", "left"] {
+                assert!(expected.remove(&format!("style.scroll_margin_{edge}")));
+                assert!(expected.remove(&format!("style.scroll_padding_{edge}")));
             }
         }
         assert_eq!(classified.used.len(), keys.len());
@@ -598,7 +592,10 @@ fn decimal_percent_parses_exact_basis_points_and_admits() {
 #[test]
 fn each_schema_property_reaches_its_wire_disposition() {
     use exact_core::scene_delta::columns::Kind;
-    let mut p = hello();
+    let mut plain = hello();
+    // Native admission checks both the command word and its target.
+    let mut command =
+        contract::compile("component App:\n  view:\n    text \"close\" id=\"close\"").unwrap();
     let check = |plan: &Plan, id, name: &str, lookup: fn(&str) -> Option<Lower>| {
         let key = format!("prop.{name}");
         let report = inspect(plan, lookup, &mut code::Scan::default(), DYNAMIC).unwrap();
@@ -610,9 +607,14 @@ fn each_schema_property_reaches_its_wire_disposition() {
     let schema: serde_json::Value =
         serde_json::from_str(include_str!("../../../kernel/tables/schema.json")).unwrap();
     let (mut carried, mut refused) = (0, vec![]);
-    for row in schema["props"].as_array().unwrap() {
+    let props = schema["props"].as_array().unwrap();
+    for row in props {
         let id = u16::try_from(row["id"].as_u64().unwrap()).unwrap();
         let name = row["name"].as_str().unwrap();
+        let p = match name {
+            "command" | "commandfor" => &mut command,
+            _ => &mut plain,
+        };
         p.bindings.to_mut()[0].id = id;
         let wire = Plan::decode(&p.encode()).unwrap();
         assert!(check(&wire, id, name, support::lookup), "{name}");
@@ -625,11 +627,8 @@ fn each_schema_property_reaches_its_wire_disposition() {
                     Kind::Int => "int",
                     Kind::Float => "float",
                 };
-                assert_eq!(
-                    (column, named),
-                    (id, row["kind"].as_str().unwrap()),
-                    "{name}"
-                );
+                let expected = (id, row["kind"].as_str().unwrap());
+                assert_eq!((column, named), expected, "{name}");
                 assert_eq!(crate::carried_kind(id), Some(kind), "{name}");
                 carried += 1;
             }
@@ -637,13 +636,9 @@ fn each_schema_property_reaches_its_wire_disposition() {
             None => refused.push(name),
         }
         if name == "accessibilityRole" {
-            assert!(!check(&wire, id, name, |key| {
-                if key == "prop.accessibilityRole" {
-                    None
-                } else {
-                    support::lookup(key)
-                }
-            }));
+            let omit_role =
+                |key: &str| support::lookup(key).filter(|_| key != "prop.accessibilityRole");
+            assert!(!check(&wire, id, name, omit_role));
         }
     }
     // Every refused property is named with its reason in the awaited record, by its own
@@ -658,7 +653,7 @@ fn each_schema_property_reaches_its_wire_disposition() {
     }
     assert_eq!(
         carried + refused.len() + 16,
-        306 - usize::from(catalog::IMAGE_NODES)
+        props.len() - usize::from(catalog::IMAGE_NODES)
     );
 }
 

@@ -800,7 +800,12 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
                         .styles
                         .ok_or("link the computed style")?
                         .prepare(p, &b, paint)
-                        .ok_or("unrepresented style alternative")?,
+                        .ok_or_else(|| {
+                            format!(
+                                "unrepresented style alternative for {}",
+                                crate::binding_name(&b)
+                            )
+                        })?,
                 )
             } else {
                 None
