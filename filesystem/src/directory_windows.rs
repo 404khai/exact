@@ -268,12 +268,38 @@ impl Directory {
     }
     pub fn kind(&self, leaf: &str) -> io::Result<Kind> {
         let file = open(&self.0, leaf, FILE_READ_ATTRIBUTES, FILE_OPEN, false)?;
+        Self::file_kind(&file)
+    }
+    /// Returns the kind, last write and status change from one retained handle.
+    /// Both times count 100 ns ticks since the Windows epoch.
+    pub fn kind_with_times(&self, leaf: &str) -> io::Result<(Kind, i64, i64)> {
+        let file = open(&self.0, leaf, FILE_READ_ATTRIBUTES, FILE_OPEN, false)?;
+        let mut basic = FILE_BASIC_INFO::default();
+        // SAFETY: the handle stays live and the output matches FileBasicInfo.
+        if unsafe {
+            GetFileInformationByHandleEx(
+                file.as_raw_handle(),
+                FileBasicInfo,
+                std::ptr::from_mut(&mut basic).cast(),
+                size_of::<FILE_BASIC_INFO>() as u32,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok((
+            Self::file_kind(&file)?,
+            basic.LastWriteTime,
+            basic.ChangeTime,
+        ))
+    }
+    fn file_kind(file: &File) -> io::Result<Kind> {
         let info = file.metadata()?;
         Ok(Kind {
             directory: info.is_dir(),
             regular: info.is_file(),
             len: info.len(),
-            identity: identity(&file)?,
+            identity: identity(file)?,
         })
     }
     pub fn names(&self) -> io::Result<Vec<String>> {

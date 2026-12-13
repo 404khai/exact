@@ -21,6 +21,54 @@ fn junction(target: &Path, link: &Path) {
 }
 
 #[test]
+fn seeded_file_change_with_restored_write_time() {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileBasicInfo, SetFileInformationByHandle, FILE_BASIC_INFO,
+    };
+    let f = Fixture::new();
+    let dir = f.dir("cache");
+    let path = f.path("cache/file");
+    fs::write(&path, b"abcd").unwrap();
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
+    // Two writes can fall in one clock tick. Seed a distinct prior status time.
+    let file = fs::File::options().write(true).open(&path).unwrap();
+    let basic = FILE_BASIC_INFO {
+        ChangeTime: 116444736000000000,
+        ..Default::default()
+    };
+    // SAFETY: the live file and initialized FileBasicInfo buffer outlive the call.
+    assert_ne!(
+        unsafe {
+            SetFileInformationByHandle(
+                file.as_raw_handle(),
+                FileBasicInfo,
+                std::ptr::from_ref(&basic).cast(),
+                std::mem::size_of_val(&basic) as u32,
+            )
+        },
+        0
+    );
+    drop(file);
+    let (before, write, change) = dir.kind_with_times("file").unwrap();
+    assert_eq!(change, basic.ChangeTime);
+    fs::write(&path, b"efgh").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    let (after, restored, changed) = dir.kind_with_times("file").unwrap();
+    assert_eq!(before.identity, after.identity);
+    assert_eq!(before.len, after.len);
+    assert_eq!(write, restored);
+    assert_ne!(change, changed);
+    junction(&f.path("cache"), &f.path("cache/loop"));
+    assert!(dir.kind_with_times("loop").is_err());
+}
+
+#[test]
 fn unicode_tree_copy_and_immutable_bytes() {
     let f = Fixture::new();
     let root = f.dir("café assets");

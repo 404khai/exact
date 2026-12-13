@@ -2,13 +2,19 @@
 //! the metadata disagrees: then the bytes settle it (`crate::install`).
 use crate::{digest, io, refuse, release, Files, Result};
 use serde::{Deserialize, Serialize};
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::{
     collections::BTreeMap,
     fs::{self, DirBuilder, File, OpenOptions, Permissions},
     io::Write,
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     path::Path,
 };
+#[cfg(windows)]
+#[path = "cache_windows.rs"]
+mod windows;
+#[cfg(windows)]
+use windows::{read_marker, stamps};
 
 pub fn lock(cache: &Path) -> Result<File> {
     lock_existing(cache)?.ok_or_else(|| io("the cache directory disappeared"))
@@ -105,6 +111,7 @@ impl Complete {
         }
     }
 }
+#[cfg(unix)]
 fn stamps(root: &Path, dir: &Path, files: &mut BTreeMap<String, Stamp>) -> Result<()> {
     for entry in fs::read_dir(dir).map_err(|e| unread(dir, e))? {
         let path = entry.map_err(|e| unread(dir, e))?.path();
@@ -191,6 +198,7 @@ pub fn restamp(root: &Path, complete: Complete, held: bool, durable: bool) -> Re
 /// A marker that is no regular file, a link or special file, and a name the marker lacks or
 /// the entry lacks are refused here, before anything is hashed. A marker that does not parse
 /// (one cut short by a power loss) disagrees, and the bytes settle it.
+#[cfg(unix)]
 fn read_marker(root: &Path) -> Result<Option<Complete>> {
     let at = root.join(".complete.json");
     let regular = |m: fs::Metadata| m.is_file() && m.len() < 8 * 1024 * 1024;
