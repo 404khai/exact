@@ -62,7 +62,11 @@ refuse lost matches by name, and the ordinary replay names new matches.
 
 ## Admission
 
-- **Documents.** Standards-mode HTML with no parse errors. ASCII is admitted without an
+- **Documents.** Standards-mode HTML must parse without errors. A single
+  redundant `<body>` start tag is allowed if removing it yields an error-free
+  parse with the identical node tree and document mode. The converter uses
+  the original tree and the browser receives the original source.
+  ASCII is admitted without an
   encoding declaration. Non-ASCII bytes require UTF-8 with a BOM or a UTF-8
   `meta charset` in the head within the first 1,024 bytes. Other declarations and
   response headers are refused. The DOM is depth-checked before conversion.
@@ -78,8 +82,10 @@ refuse lost matches by name, and the ordinary replay names new matches.
   relative sizes and margins. Preformatted blocks preserve whitespace and have
   1 em block margins. The default family on `pre` and `code` is monospace.
   The browser profile uses 16 px proportional and 13 px fixed defaults.
-  Monospace text and line-box metrics are refused. Lists with markers and
-  replaced elements are outside admission.
+  Monospace text and line-box metrics are refused. Lists with markers
+  are outside admission. Replaced elements with verified dimensions or
+  ratios use measured leaves. A matching `::before` rule stays in the browser
+  reading and generates no layout child on a replaced element.
   [HTML §15.3.3–15.3.7](https://html.spec.whatwg.org/multipage/rendering.html#flow-content)
 - **Attributes.** `id class style title data-*`, `dir=ltr|rtl`, and empty or English
   `lang` are admitted globally. `dir` supplies direction and bidi isolation.
@@ -135,6 +141,18 @@ refuse lost matches by name, and the ordinary replay names new matches.
   arrow. Exactly the last call completes the harness. Linked scripts, imports and handlers
   discovered outside these forms can enter the census and receive a refusal.
   [HTML §13.2.7](https://html.spec.whatwg.org/multipage/parsing.html#the-end)
+- **Grid template changes.** A load handler or a script after the grids may
+  call helpers with literal templates, sizes, item placements and records of
+  expected sizes and offsets. A helper may set expectations for each record
+  in its argument list and then call `checkLayout` once. Targets are IDs or
+  the first element of a class. Every check reads the published positions
+  after incremental layout, including named lines and collapsed `auto-fit`
+  tracks. Clearing an area assignment requires an absent original declaration.
+  Both browser documents run the original script. Refuse attribute selectors,
+  computed arguments, writes that replace an important declaration or change
+  the calculation table, and sequences over 256 expanded actions.
+  [CSS Grid 2 §7](https://www.w3.org/TR/css-grid-2/#grid-definition) ·
+  [CSSOM §6.6](https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-setproperty)
 - **Fonts.** Only the pinned regular Ahem face supplies glyphs or line metrics.
   Text and line-box struts require the Ahem sheet and a checker called after
   `document.fonts.ready`. Once ready, `ch` uses the pinned face’s zero advance

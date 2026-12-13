@@ -95,6 +95,7 @@ The painted hosts' renderer measured direct Metal 21 to 30 % faster than wgpu on
 ### D2. Shaders at build, uploads without allocation, and first launch stated honestly
 
 - **WGSL is the source, and the build reads all of it.** Every shader is validated and reflected when a game is built, so a shader error is a build error with a file and a line, and bindings are generated, never written by hand. The engine's shaders, a capability's templates (shipped as data the bake reads) and a game's material functions (LLP 1183.000 C7) are assembled into whole shaders at that step.
+- **Native source diagnostics.** When the native reference executor refuses a WGSL module, it reads the compiler error before discarding the module. A valid location names the one-based line and Unicode scalar column. A game identifies the producer from the assembled source and subtracts the generated lines. The module index identifies other shaders and errors in the generated prelude. The final stderr line carries the diagnostic so a held run and `game inspect` show the same cause. It includes up to 160 characters of the offending line around a valid location, with control characters escaped. Successful submissions skip diagnostic lookup.
 - **Ahead-of-time libraries where the implementation takes them.** On `wgpu`, Metal libraries and persistent pipelines go through exact2's patches, and the translator is still linked, because `wgpu-hal` depends on it and takes its reflection from it. A native binary with no translator and no shader text would come only with a native replacement (D1); it is not a property of the first version.
 - **Uploads without allocation.** Changed rows go to the GPU in bounded runs, into buffers that live across frames, with no buffer allocated per tick. exact2 reached this by writing uploads in 2 MiB runs after a 10 MB buffer allocated each tick had cost a quarter of the render thread; exact3 starts there. WebGPU has no persistent mapping, so the interface asks for none; an implementation that has one may use it privately.
 - **A pipeline manifest.** The build lists the pipelines a game's first frame can reach. They are made off the frame's thread; a general pipeline draws at once while a specialized one is made.
@@ -166,6 +167,7 @@ A column's page is reference-counted. A capture copies the table of page pointer
 ### D6. A small core, and passes that are declared
 
 - **The first version runs a fixed schedule of passes,** each declaring what it reads and writes and which attachments are never allocated in memory. That is enough for a 2D game and an unlit one.
+- **A schedule can be reused, but each frame plans its batches.** After `Producer::sync` updates changed records and any `Producer::fit` supplies depth cameras, the core calls `Producer::draw` for each participating pass and nonempty scope. It checks the whole plan before `Producer::frame` writes registered view buffers, so refusal preserves pending uploads. A look report calls `draw` to count batches and never calls `frame`. Both paths skip clear-only passes and empty scopes. A producer that reports rejected owners can still receive `report` for an empty scope.
 - **The schedule is composed when capabilities bring passes** (P2): from the declarations the core derives what is loaded, stored or transient and which passes share an attachment. It is recomputed when the pass set changes (a resize, a quality step, a capability switched on), not each frame. While `wgpu-core` is beneath it, resource states are `wgpu-core`'s.
 - **Merging that needs a pass to read its own depth** (soft particles: 179 MB of reloaded attachments on an iPad Pro, LLP 1172.022.002 F6) is framebuffer fetch on Metal, a qualified native path behind a measured workload, in P3. exact2 already draws translucency in the opaque pass when nothing reads the scene; that is kept.
 - **Reverse depth from the first commit,** with a floating-point depth format, where it buys precision.
@@ -186,6 +188,8 @@ No feature is a cargo feature of a core crate (LLP 1172 P9). A game's generated 
 A producer that groups records by the high 32 bits of their sort key can read the occupied groups in order with `Pass::sort_key_prefixes`. Each world or overlay pass reads its own order before culling. A binary search of chunk ends and one within the selected chunk find the next group, even when a run spans several chunks. The pass keeps no second index.
 
 The slice checks the interface with two producers of draw records at once (sprites, and an unlit mesh with a model of several parts) and one pass that draws both in another role (depth only), which is what shadows will ask of it.
+
+Both world and overlay draws read the current view through `Pass::view_id` and `Pass::view_pixels`. These match `FrameAt::view` and `FrameAt::pixels` even for a pass with a smaller target. `Pass::view` identifies only the record scope. Derive visible ranges and uploads from the same inputs each time, since the first capture has no prior upload and a resize, another view or a retry can arrive at the same tick.
 
 A 2D arcade game links the core, the 2D crate, kinematic physics and audio, and nothing of lit 3D or a rigid-body solver. The 2D crate owns its atlas because the painted hosts' renderer is not in the process on the web or on Apple.
 
@@ -233,7 +237,11 @@ exact2's reading (LLP 1182.000 §6) found that drawing a voxel terrain through r
 
 ### D12. Bytes
 
+The web host’s source ceilings cover shared code. Standalone games under `game/web/examples/` own their source.
+
 - **A sidecar schema.** Component and field names, JSON forms and debug formatting are written at build to a file beside the binary. Development hosts and tools read it to decode a world. A release links ids, tags, the binary codec and validators.
+- The web build compares the sorted set of sidecar names of at least four characters found in the stripped Wasm against the page’s `namesHeld` for that toolchain. A byte match can come from a longer label. The refusal gives the first unlisted name’s byte offset and nearby text so an author can find the overlap. A match inside game text still counts.
+- When float formatting exceeds its byte ceiling, the build looks for Rust’s clamp panic text in the failing module. Its presence suggests checking runtime bounds even if the compiler inlined the call. The byte count alone decides the refusal.
 - **What this saves is a hypothesis.** exact2's size receipt attributes bytes before `wasm-bindgen` and `wasm-opt` and says it is not a breakdown of the shipped file (`game/bench/size.mjs`); in it `wgpu` is some 46 KB of 1.3 MB. P1 therefore builds one game both ways and reads the shipped files: with and without the reflection, and on `wgpu` against the command ring.
 - **Assets are thinned by platform:** one compressed family per target and no uncompressed copy beside it. Asset bytes are a separate line of the size ledger.
 - **Ceilings for first delivery on the web,** compressed, counting wasm, the renderer's JavaScript and the first shaders together: 120 KiB for a simple 2D game, 220 KiB for unlit 3D, 300 KiB for a Beacons-class game. Provisional until the paired measurement.
