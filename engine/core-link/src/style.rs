@@ -563,15 +563,23 @@ fn parse_metric(
 ) -> Option<Declaration> {
     let parsed = parse_with_roles(plan, b, written, allow_roles)?;
     // The metric column supplies a fallback. A UIKit product can use the web column.
-    if value.as_str() == Some("-exact-grouped-card-inset") {
+    if let Declaration::Set(length @ (StyleValue::Length(_) | StyleValue::Points(_))) = &parsed {
         use exact_core::style_ir::StylePropId as P;
         let id = exact_kernel_style::StyleId::from_bit(u32::from(b.id))?;
-        if let (
-            Some(P::MARGIN_LEFT | P::MARGIN_RIGHT),
-            Declaration::Set(StyleValue::Length(fallback)),
-        ) = (super::style_operand(id), &parsed)
-        {
-            return Some(Declaration::Set(StyleValue::ControllerMargin(*fallback)));
+        if matches!(
+            (value.as_str(), super::style_operand(id)),
+            (
+                Some("-exact-grouped-card-inset"),
+                Some(P::MARGIN_LEFT | P::MARGIN_RIGHT)
+            ) | (
+                Some("-exact-grouped-section-top-first"),
+                Some(P::MARGIN_TOP)
+            )
+        ) {
+            // Fractional sheet metrics can arrive as points. Keep their layout units.
+            return Some(Declaration::Set(StyleValue::ControllerMargin(
+                length.length(0).ok()??,
+            )));
         }
     }
     Some(parsed)
