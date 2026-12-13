@@ -51,6 +51,50 @@ component App:
         "block",
         "flex",
     ),
+    (
+        "block-slot",
+        r#"component App:
+  state shown = "block"
+  action toggle:
+    shown = (shown == "block" ? "none" : "block")
+  view:
+    view:
+      view display=shown height=24
+      button "Toggle" press=toggle testId="apply"
+"#,
+        "block",
+        "flex",
+    ),
+    (
+        "block-option",
+        r#"component App:
+  state fixed = some(24)
+  action toggle:
+    fixed = (fixed == none ? some(24) : none)
+  view:
+    view:
+      view display=(match fixed { case some(h) => "block", case none => "none" }) height=24
+      button "Toggle" press=toggle testId="apply"
+"#,
+        "block",
+        "flex",
+    ),
+    (
+        "block-region",
+        r#"component App:
+  state shown = true
+  state hidden = false
+  action toggle:
+    hidden = !hidden
+  view:
+    view:
+      if shown:
+        view display=(hidden ? "none" : "block") height=24
+      button "Toggle" press=toggle testId="apply"
+"#,
+        "block",
+        "flex",
+    ),
     ("columns", "component App\n  view\n    text \"A\" testId=\"a\" disabled=true\n", " disabled=true", ""),
     ("schedule", "component App\n  mutation answer as shape number queue\n  action ask\n    send answer = read(7)\n  view\n    button \"Ask\" press=ask testId=\"apply\"\n", " queue", ""),
     ("state", "component App\n  state a = \"A\"\n  view\n    text a\n", "  state a = \"A\"\n  view\n    text a", "  view\n    text \"A\""),

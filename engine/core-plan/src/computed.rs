@@ -25,13 +25,15 @@ pub enum Declaration {
 
 pub type Bind = fn(&Plan, &BindingsRow, StyleLink) -> Option<Box<dyn BoundStyle>>;
 pub type StyleLink = fn(&Plan, &BindingsRow, &Value) -> Option<Declaration>;
-pub type BlockGuard = fn(&Plan, &[BindingsId], bool, &mut dyn FnMut(BindingsId));
+pub type BlockGuard =
+    fn(&Plan, &[BindingsId], Option<crate::StyleColumn>, &mut dyn FnMut(BindingsId));
 
 /// The generated product supplies the parser's answers for its own wire rows. Only
 /// a product with a dynamic declaration takes the evaluator for a bound style.
 #[derive(Clone, Copy)]
 pub struct StyleUnit {
     pub borders: Option<exact_core::layout_seam::BorderReader>,
+    /// Check flow and slot scope only for bindings that can select block layout.
     pub block: Option<BlockGuard>,
     pub grid: Option<GridLink>,
     pub math: Option<TypographyLink>,

@@ -128,6 +128,33 @@ fn only_a_bound_block_selects_the_flow_checks() {
     assert!(WITH.styles.unwrap().block.is_some());
     assert!(LITERAL.styles.and_then(|s| s.block).is_none());
     assert!(WITHOUT.styles.unwrap().block.is_none());
+
+    const OPTION: Links = include!(concat!(env!("OUT_DIR"), "/block-option.with.rs"));
+    assert_eq!(WITH.selection() & exact_core_plan::OPTIONAL_DISPLAY, 0);
+    assert_ne!(OPTION.selection() & exact_core_plan::OPTIONAL_DISPLAY, 0);
+    // Keep the option parser and remove only the block guard's option check.
+    const MIXED: Links = Links {
+        styles: Some(&exact_core_plan::StyleUnit {
+            block: WITH.styles.unwrap().block,
+            ..*OPTION.styles.unwrap()
+        }),
+        ..OPTION
+    };
+    let plan = Plan::decode(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/block-option.plan"
+    )))
+    .unwrap();
+    let missing = MIXED
+        .in_column(StyleColumn::Web)
+        .admit_linked::<{ MIXED.data.is_some() }, { MIXED.selection() }>(&plan)
+        .unwrap()
+        .missing;
+    assert_eq!(
+        missing.get("style-binding.computed"),
+        Some(&1),
+        "{missing:?}"
+    );
 }
 
 #[test]
@@ -345,6 +372,9 @@ fn each_selected_entry_agrees_and_its_absence_refuses_at_admission() {
             | exact_core_plan::CENTERED_CAPTION
     );
     pair!("bound-block", 0, "style.value-unlinked");
+    pair!("block-slot", 0, "style.value-unlinked");
+    pair!("block-option", 0, "style.value-unlinked");
+    pair!("block-region", 0, "style.value-unlinked");
     pair!("button-frame", 0, "layout.button-frame-unlinked");
     pair!("flex", 0, "layout.solver.flex");
     pair!("grid", 0, "layout.solver.grid");

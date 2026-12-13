@@ -86,7 +86,7 @@ pub use style::parse as parse_style;
 
 const DYNAMIC_STYLES: StyleUnit = StyleUnit {
     borders: Some(exact_core_plan::read_border),
-    block: Some(exact_core_plan::unsupported_blocks),
+    block: Some(exact_core_plan::unsupported_blocks::<true>),
     grid: Some(grid::LINK),
     math: Some(style::math::attach),
     typography: Some(exact_core_layout::with_typography),
@@ -1297,9 +1297,10 @@ fn style_entries(
         named
     };
     let block = if bound_block {
-        "Some(exact_core_plan::unsupported_blocks)"
+        let optional = choices & exact_core_plan::OPTIONAL_DISPLAY != 0;
+        format!("Some(exact_core_plan::unsupported_blocks::<{optional}>)")
     } else {
-        "None"
+        "None".into()
     };
     let mut out =
         format!("Some(&exact_core_plan::StyleUnit {{ block: {block}, borders: {borders}, {named}");

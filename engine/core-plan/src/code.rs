@@ -200,7 +200,7 @@ mod domain {
         (pair[0] != pair[1]).then_some(pair)
     }
 
-    pub(crate) fn local_display_guard(p: &Plan, b: &BindingsRow) -> bool {
+    pub(crate) fn local_display_guard<const OPTIONAL: bool>(p: &Plan, b: &BindingsRow) -> bool {
         let Some((steps, ret)) = decode(p.code(b.expr)) else {
             return false;
         };
@@ -213,7 +213,7 @@ mod domain {
             }
             Opcode::LoadDerive => false,
             _ => true,
-        }) && (optional_display(p, b, &steps, ret).is_some()
+        }) && (OPTIONAL && optional_display(p, b, &steps, ret).is_some()
             || super::string_choice(p, b).is_some())
     }
 

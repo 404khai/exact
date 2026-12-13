@@ -1385,8 +1385,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         }
     }
     if let Some(check) = block_guard.filter(|_| !block_bindings.is_empty()) {
-        let terminal = links.style_column == Some(StyleColumn::Terminal);
-        check(p, &block_bindings, terminal, &mut |id| {
+        check(p, &block_bindings, links.style_column, &mut |id| {
             site(AdmissionSite::Binding(id), "style-binding.computed");
             refused_layout += 1;
         });

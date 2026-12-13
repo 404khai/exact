@@ -69,13 +69,17 @@ fn flow_box(p: &Plan, node: &exact_plan::NodesRow) -> bool {
     })
 }
 
-fn local_display(p: &Plan, b: &BindingsRow, terminal: bool) -> bool {
+fn local_display<const OPTIONAL: bool>(
+    p: &Plan,
+    b: &BindingsRow,
+    column: Option<crate::StyleColumn>,
+) -> bool {
     use exact_plan::{Opcode, SlotsId, Value};
     let Some(slot) = crate::direct(p.code(b.expr), Opcode::LoadSlot).map(SlotsId) else {
-        return crate::code::local_display_guard(p, b);
+        return crate::code::local_display_guard::<OPTIONAL>(p, b);
     };
     // Terminal reload can carry a keyword outside the new plan's choices.
-    !terminal
+    column != Some(crate::StyleColumn::Terminal)
         && !crate::code::external_slot(p, slot)
         && p.route_hold_slot() != Some(slot)
         && ["block", "none"]
@@ -84,10 +88,10 @@ fn local_display(p: &Plan, b: &BindingsRow, terminal: bool) -> bool {
 }
 
 /// Report unsafe panels for the sorted binding IDs that can choose block layout.
-pub fn unsupported_blocks(
+pub fn unsupported_blocks<const OPTIONAL: bool>(
     p: &Plan,
     bindings: &[BindingsId],
-    terminal: bool,
+    column: Option<crate::StyleColumn>,
     refuse: &mut dyn FnMut(BindingsId),
 ) {
     let mut panels = alloc::collections::BTreeMap::new();
@@ -104,7 +108,7 @@ pub fn unsupported_blocks(
                         && b.kind == BindingKind::Style
                         && b.id == crate::vocab::StyleId::Display as u16
                 })
-                && local_display(p, &p.binding(id), terminal)
+                && local_display::<OPTIONAL>(p, &p.binding(id), column)
                 && flow_box(p, &node);
             panels.insert(exact_plan::NodesId(index as u32), (id, safe));
         }

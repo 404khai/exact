@@ -7,7 +7,7 @@ fn main() {
         property_mask: 128,
         styles: Some(&exact_core_plan::StyleUnit {
             borders: Some(exact_core_plan::read_border),
-            block: Some(exact_core_plan::unsupported_blocks),
+            block: Some(exact_core_plan::unsupported_blocks::<false>),
             grid: None,
             typography: None,
             insets: None,
