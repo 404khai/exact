@@ -190,3 +190,79 @@ fn conditional_description_requires_one_stable_direction_at_the_nearest_site() {
         assert_eq!(gaps.len(), 1);
     }
 }
+
+fn check_tag_refusal(source: &str, key: &str) {
+    use exact_kernel_style::PropId;
+    use exact_plan::BindingKind;
+
+    let mut p = compile(source);
+    let mut controls = exact_core_link::dynamic(exact_core_plan::StyleColumn::Web);
+    controls.property_mask |= exact_core_plan::CONTROLS;
+    let host = |p: &Plan| {
+        exact_core_link::boot_at_with_facts(
+            p,
+            1,
+            exact_core::layout_seam::Constraints::new(200 * 64, 100 * 64),
+            "/",
+            0.,
+            exact_core_plan::StyleColumn::Web,
+            None,
+        )
+    };
+    host(&p).unwrap();
+    // Seed tag expressions the compiler never emits for a description.
+    for b in p.bindings.to_mut() {
+        if b.kind == BindingKind::Prop
+            && matches!(
+                PropId::from_wire(b.id),
+                Some(PropId::TestId | PropId::AccessibilityLabel)
+            )
+        {
+            b.id = PropId::SemanticTag as u16;
+        }
+    }
+    let wire = Plan::decode(&p.encode()).unwrap();
+    for gaps in [
+        admit(&wire).unwrap().missing,
+        controls.admit(&wire).unwrap().missing,
+    ] {
+        assert_eq!(gaps.get(key), Some(&1), "{gaps:?}");
+        assert_eq!(gaps.len(), 1);
+    }
+    let error = host(&wire).err().expect("host accepted an unproved tag");
+    assert!(error.contains(key), "{error}");
+}
+
+#[test]
+fn conditional_description_needs_a_single_tag_writer() {
+    let source = r#"component App:
+  state shown = true
+  state alternate = true
+  action toggle:
+    alternate = !alternate
+  view:
+    view width=200:
+      if shown:
+        view testId=(alternate ? "section" : "article") aria-label="dd" height=16
+"#;
+    check_tag_refusal(source, "value.prop.semanticTag.dd");
+    check_tag_refusal(
+        &source.replace("\"dd\"", "\"dl\""),
+        "value.prop.semanticTag.dl",
+    );
+}
+
+#[test]
+fn conditional_description_rejects_open_tags_on_hosts_with_controls() {
+    check_tag_refusal(
+        r#"component App:
+  state shown = true
+  view:
+    view:
+      for item in ["dd"] key=item:
+        if shown:
+          view testId=item height=16
+"#,
+        "value.prop.semanticTag",
+    );
+}

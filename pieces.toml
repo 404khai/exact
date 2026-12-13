@@ -891,7 +891,7 @@ grow = [
   [14, "Map the scrollbar width to native scene flags (LLP 1190)."],
   [88, "Carry completed offsets and resolve scrollend on the surviving target after its last scroll (LLP 1172.002 E7)."],
   [13, "Give HTML rules their implicit AppKit menu separator role (LLP 1253.001 D1)."],
-  [104, "Select and apply implied description margins when a region mounts a fixed tag (LLP 1190)."],
+  [109, "Select and apply implied description margins when a region mounts a fixed tag (LLP 1190)."],
 ]
 
 [[piece]]

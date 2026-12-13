@@ -14,8 +14,11 @@ fn literal<'p>(p: &'p Plan, b: &BindingsRow) -> Option<&'p str> {
     crate::direct(p.code(b.expr), Opcode::Str).map(|id| p.str(StrId(id)))
 }
 
-fn tag(b: &BindingsRow) -> bool {
-    b.kind == BindingKind::Prop && b.id == PropId::SemanticTag as u16
+fn tags<'a>(p: &'a Plan, n: &'a NodesRow) -> impl Iterator<Item = BindingsRow> + 'a {
+    n.bindings
+        .iter()
+        .map(move |id| p.binding(id))
+        .filter(|b| b.kind == BindingKind::Prop && b.id == PropId::SemanticTag as u16)
 }
 
 /// Whether a generated product needs the implied margins on a region mount.
@@ -23,15 +26,16 @@ pub fn needs_conditional_descriptions(p: &Plan) -> bool {
     let span = exact_core_regions::template::interval(p);
     p.nodes.iter().any(|n| {
         n.node_type == NodeType::View as u8
-            && n.bindings
-                .iter()
-                .map(|id| p.binding(id))
-                .any(|b| tag(&b) && matches!(literal(p, &b), Some("dl" | "dd")))
+            && tags(p, &n).any(|b| matches!(literal(p, &b), Some("dl" | "dd")))
             && crate::regions::in_forest(p, span, n)
     })
 }
 
 fn conditional_scope(p: &Plan, n: &NodesRow) -> bool {
+    // A retained row republishes only changed fields. A second tag could leave stale margins.
+    if tags(p, n).nth(1).is_some() {
+        return false;
+    }
     if n.arm
         .is_some_and(|a| p.region(p.arm(a).region).kind != RegionKind::When)
     {
@@ -64,7 +68,7 @@ fn inline_start(p: &Plan, n: &NodesRow, regional: bool) -> Option<P> {
         if let Some(first) = directions.next() {
             let last = directions.last();
             let word = literal(p, &last.unwrap_or(first))?;
-            // The region fixes the margin side before the host resolves style fields.
+            // A theme token or a second writer can change direction after the region fixes the side.
             if regional && (last.is_some() || crate::theme::any_token(p, word).is_some()) {
                 return None;
             }
@@ -88,7 +92,7 @@ pub(super) fn inspect(
     in_region: &mut impl FnMut(NodesRow) -> bool,
     missing: &mut impl FnMut(String, usize),
 ) {
-    for b in n.bindings.iter().map(|id| p.binding(id)).filter(tag) {
+    for b in tags(p, n) {
         let fixed = literal(p, &b);
         let mut check = |word: &str| {
             let prop = |id: PropId| {
@@ -148,7 +152,7 @@ pub(super) fn defaults(p: &Plan, n: &NodesRow, rules: &mut Vec<StyleRule>) {
     if n.node_type != NodeType::View as u8 {
         return;
     }
-    let Some(b) = n.bindings.iter().map(|id| p.binding(id)).filter(tag).last() else {
+    let Some(b) = tags(p, n).last() else {
         return;
     };
     let mut implied = |property, value| {

@@ -186,6 +186,7 @@ pub(super) fn lower<const ROWS: u32>(
 }
 
 impl crate::RegionLinks {
+    /// Install the implied margins of fixed description tags on each region mount.
     pub const fn with_descriptions(mut self) -> Self {
         self.descriptions = Some(crate::tags::mount);
         self

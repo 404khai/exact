@@ -29,10 +29,13 @@ impl crate::Links {
                             || key.starts_with("node.")
                             || key.starts_with("nodes.")
                             || key.starts_with("prop.")
+                            // Controls cannot install description margins. An open tag can name either kind.
                             || (key.starts_with("value.prop.")
                                 && !matches!(
                                     key,
-                                    "value.prop.semanticTag.dl" | "value.prop.semanticTag.dd"
+                                    "value.prop.semanticTag"
+                                        | "value.prop.semanticTag.dl"
+                                        | "value.prop.semanticTag.dd"
                                 ))
                             || key.starts_with("regions.")
                             || key.starts_with("timers.")
