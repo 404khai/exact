@@ -24,7 +24,7 @@ pub(crate) use finite_eval::DeriveFacts;
 mod printer;
 #[path = "expr_script.rs"]
 mod scripts;
-pub(crate) use analysis::{capture_thunk, indexed, navigation_hints};
+pub(crate) use analysis::{capture_thunk, constant, id_text, indexed, navigation_hints};
 use analysis::{hint_values, reused, Navigation};
 pub(crate) use calls::{can_refuse as call_can_refuse, check as call_check, CallCheck};
 use printer::{call, literal, merge_entries, optional_result};
@@ -501,25 +501,6 @@ pub(crate) fn collect_with_sites(
         }
     };
     (value, errors)
-}
-
-pub(crate) fn constant(plan: &Plan, code: Code, scope: &Scope) -> Option<Value> {
-    let mut scope = scope.clone();
-    scope.alternatives = true;
-    scope.finite_items = true;
-    let lowered = lower_checked(plan, code, &scope, None, &mut false, None).ok()?;
-    lowered.value
-}
-
-pub(crate) fn id_text(plan: &Plan, code: Code, scope: &Scope) -> Option<IdText> {
-    let mut scope = scope.clone();
-    scope.alternatives = true;
-    scope.prove_id_text = true;
-    scope.string_choices = false;
-    scope.finite_items = false;
-    lower_checked(plan, code, &scope, None, &mut false, None)
-        .ok()?
-        .id_text()
 }
 
 /// Map only the result's finite leaves, leaving its conditions in their original scopes.

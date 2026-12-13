@@ -379,27 +379,6 @@ use support::Lower;
 
 pub use exact_core::vm::{Admission, Counts};
 
-/// Link transport diagnostics only for plans that inspect failure records.
-pub fn needs_failure_records(used: &Counts) -> bool {
-    used.contains_key("opcode.FailureMutation")
-        || used.contains_key("opcode.FailureResource")
-        || used.contains_key("opcode.FailureMoreResource")
-}
-
-/// The unsupported keys, with the repair for a product's list selection.
-pub fn require_supported<const SELECT: u32>(admission: &Admission) -> Result<(), String> {
-    admission.require_supported().map_err(|mut reason| {
-        let gaps = &admission.missing;
-        if SELECT & LISTS == 0 && gaps.contains_key("node.List") {
-            reason.push_str(". Regenerate the product links with the list entry");
-        }
-        if SELECT & LISTS != 0 {
-            lists::repair(&admission.missing, &mut reason);
-        }
-        reason
-    })
-}
-
 pub use style_selection::{
     grid_column_count, grid_guard_in_scope, grid_style_links, grid_template_id, grid_templates,
     measures_typography, needs_paint_order, plain_text_style, style_operand, suppress_focus_ring,
@@ -409,32 +388,6 @@ pub use translate::{linked_literal, names_text_style};
 mod style_selection;
 use style_selection::{binding_name, ordinal};
 pub(crate) use terminal::style as terminal_style;
-
-fn inspect(
-    p: &Plan,
-    lookup: impl Fn(&str) -> Option<Lower>,
-    scan: &mut code::Scan,
-    links: Links,
-) -> Result<Admission, String> {
-    inspect_selected::<true, { u32::MAX }>(
-        p,
-        lookup,
-        AdmissionHost::CURRENT,
-        scan,
-        links,
-        |_, _| {},
-    )
-}
-
-/// A plan row responsible for a development admission finding.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum AdmissionSite {
-    Node(exact_plan::NodesId),
-    ModuleSource(exact_plan::StrId),
-    Send(exact_plan::StrId),
-    Binding(exact_plan::BindingsId),
-    Resource(exact_plan::ResourcesId),
-}
 
 fn inspect_selected<const DATA: bool, const SELECT: u32>(
     p: &Plan,
@@ -1499,7 +1452,11 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
 
 mod admission_support;
 pub(crate) use admission_support::boot_refused;
-pub use admission_support::{needs_data, translate, uses_data};
+use admission_support::inspect;
+pub use admission_support::AdmissionSite;
+pub use admission_support::{
+    needs_data, needs_failure_records, require_supported, translate, uses_data,
+};
 
 mod tabs;
 mod tier2;

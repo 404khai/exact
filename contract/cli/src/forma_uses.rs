@@ -360,12 +360,12 @@ pub fn sites(
             // only a row that takes one (`text-align: center` names none),
             // another kind the rows the kernel admits it in (a shadow its own).
             let Some(row) = exact_kernel_style::StyleId::from_bit(b.id as u32).filter(|r| {
-                kinds
-                    .iter()
-                    .any(|kind| match exact_kernel_style::style::theme::Kind::of(*kind) {
+                kinds.iter().any(
+                    |kind| match exact_kernel_style::style::theme::Kind::of(*kind) {
                         Some(exact_kernel_style::style::theme::Kind::Color) | None => colours(*r),
                         Some(k) => exact_kernel_style::style::theme::admits(k, *r),
-                    })
+                    },
+                )
             }) else {
                 continue;
             };
