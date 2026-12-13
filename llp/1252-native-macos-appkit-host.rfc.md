@@ -1173,9 +1173,11 @@ without waiting for the worker.
 
 A distant jump uses a smaller buffer than continuous travel. On landing
 at or near either end, use the clipped part of that buffer for the first
-movement back into the list (LLP 1190 C10). When there are enough
-mounted rows for a jump threshold on each side, keep them available for
-a larger reversal. Keep reporting movement until the list leaves the
+movement back into the list (LLP 1190 C10). For dense lists, keep
+available rows up to a jump threshold on each side. A jump from
+the end to the middle can cross a partial row on each side. Trim
+only the excess so the next jump back to the edge can still reuse
+the other rows. Keep reporting movement until the list leaves the
 compact window.
 
 After a refill, Core measures the new rows. If their measured window
@@ -1620,6 +1622,35 @@ median through reversal fell in every pair. CPU fell in 28 pairs. Neither
 build created native views on landing. Through settlement the larger
 buffer saved 49 new views per trial, with the same total created or
 recycled. These runs exclude physical input and screen presentation.
+
+### Consecutive jumps in the Ibex3 mailbox
+
+Repeat the reversal exercise from an end. Jump to the middle, then back
+to that end before reversing. Alternate ends and use the same four
+distances. For a 758-point viewport and 36-point rows, the middle at
+3,221 points intersects 42 rows with both extensions. The end supplies
+41. Keep 41 in the middle and on returning to the end. That covers a
+660-point reversal with 58 points left. Check whether the rows cover
+the clip immediately after it moves, before the next worker reply.
+Account for both the time to land and the time through the reversal.
+
+Sixteen pairs of signed hidden windows on the M5 MacBook Air alternated
+build order. Each launch made 16 reversals. Timings start with the jump
+back to the edge and end when the target row is available after layout.
+
+| Measurement | Compact fallback | Retain available rows |
+| --- | ---: | ---: |
+| Reversals covered immediately | 128 / 256 | 256 / 256 |
+| End row ready, median / p95 (ms) | 19.08 / 26.22 | 21.19 / 29.75 |
+| Through reversal, median / p95 (ms) | 27.27 / 46.03 | 21.31 / 29.88 |
+| Through 320 / 450 points, median (ms) | 16.23 / 22.05 | 19.03 / 23.13 |
+| Through 600 / 660 points, median (ms) | 35.93 / 36.99 | 22.60 / 20.50 |
+
+The median through reversal improved in all 16 pairs. The shorter
+movements were already covered and paid for seven extra rows on
+landing. The longer movements no longer waited for a second reply.
+Neither build created views on landing. The runs exclude physical
+input and screen presentation.
 
 ### Illustrated Ibex3 rows on the 60 Hz M5 MacBook Air, 2026-12-13
 
