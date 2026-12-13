@@ -1502,6 +1502,7 @@ grow = [
   [40, "Bind wheel displacement through the existing relative input axis and replay journal"],
   [84, "Reserve delivery of each held slot’s release and encode logical contacts in replay metadata."],
     [10, "Account for the eight AAudio FFI items individually in their owning game crate."],
+  [26, "Inventory Vector Swarm's WebAssembly exports and the native glyph bridge functions"],
 ]
 
 [[piece]]
@@ -2464,6 +2465,7 @@ check = "cargo test --manifest-path game/Cargo.toml -p exact-game-os-text"
 seeded = "cargo test --manifest-path game/Cargo.toml -p exact-game-os-text seeded_"
 interface = "game/os-text/src/lib.rs"
 ceiling = 1500
+grow = [[23, "Confine glyph FFI to individual functions and isolate overlapping WebAssembly packets"]]
 
 [[piece]]
 path = "game/fixtures/chronobounce"
