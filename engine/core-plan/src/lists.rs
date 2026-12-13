@@ -283,21 +283,28 @@ fn absolute(v: &Value) -> bool {
 }
 
 // Zero and the full height resolve exactly even when the basis is an odd number of units.
-fn eager_height(p: &Plan, id: NodesId, b: &BindingsRow) -> bool {
+fn eager_height_value(v: &Value) -> bool {
     use exact_core::style_ir::literal::basis_points;
-    every_value(p, b, absolute)
-        || b.id == StyleId::Height as u16
-            && p.node(id).node_type == NodeType::View as u8
-            && local_values(p, id, b, |v| {
-                let percent = v
-                    .as_str()
-                    .and_then(|s| s.strip_suffix('%'))
-                    .filter(|s| crate::computed::parse_css_number_open(s).is_some());
-                layout_length(v).is_some()
-                    || matches!(percent.and_then(basis_points), Some(0 | 10_000))
+    let percent = v
+        .as_str()
+        .and_then(|s| s.strip_suffix('%'))
+        .filter(|s| crate::computed::parse_css_number_open(s).is_some());
+    layout_length(v).is_some() || matches!(percent.and_then(basis_points), Some(0 | 10_000))
+}
+
+fn exact_eager_height(p: &Plan, id: NodesId) -> bool {
+    use StyleId::*;
+    p.node(id).node_type == NodeType::View as u8
+        && flow_block(p, id)
+        && crate::sites::enclosing(p, id).is_some_and(|parent| exact_block_height(p, parent))
+        // An implied limit can clamp a full height between grid points.
+        && bindings(p, id)
+            .filter(|b| b.kind == BindingKind::Style)
+            .all(|b| match StyleId::from_bit(b.id.into()) {
+                Some(Height) => local_values(p, id, &b, eager_height_value),
+                Some(MinHeight | MaxHeight) => local_values(p, id, &b, |v| layout_length(v).is_some()),
+                _ => true,
             })
-            && flow_block(p, id)
-            && crate::sites::enclosing(p, id).is_some_and(|parent| exact_block_height(p, parent))
 }
 
 fn indefinite_flex_row(p: &Plan, id: NodesId) -> bool {
@@ -585,7 +592,11 @@ fn row_geometry(
                 {
                     "list.window-flex-percentage-height"
                 }
-                "height" | "min_height" | "max_height" if !window && !eager_height(p, id, &b) => {
+                "height" | "min_height" | "max_height"
+                    if !window
+                        && !every_value(p, &b, absolute)
+                        && (key != StyleId::Height || !exact_eager_height(p, id)) =>
+                {
                     "list.row-percentage-height"
                 }
                 "margin_top" | "margin_bottom"
@@ -730,7 +741,7 @@ pub(super) fn repair(missing: &crate::Counts, reason: &mut String) {
         ),
         (
             "list.row-percentage-height",
-            "Use fixed height bounds, or give a block view 0% or 100% height inside a block with a fixed height on the layout grid and no vertical padding, borders or height limits",
+            "Use fixed height bounds. For 0% or 100% height on a block view, give its block parent a fixed height on the layout grid. Keep the parent in block flow without vertical padding, borders or height limits",
         ),
         (
             "list.row-percentage-inset",

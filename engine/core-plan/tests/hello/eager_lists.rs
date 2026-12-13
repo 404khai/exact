@@ -121,6 +121,54 @@ fn eager_percentage_height_requires_unthemed_values() {
 }
 
 #[test]
+fn eager_percentage_height_checks_implied_and_themed_limits() {
+    use exact_kernel_style::StyleId;
+    use exact_plan::{BindingKind, Plan};
+    let mut links = exact_core_link::dynamic(exact_core_plan::StyleColumn::Web);
+    links.theme = Some(exact_core_plan::FULL_THEME);
+    for (limit, key, height) in [
+        ("max-height", StyleId::MaxHeight, "100%"),
+        ("min-height", StyleId::MinHeight, "0%"),
+    ] {
+        let source = format!(
+            r#"component App:
+  view:
+    list listStyle="none" height=48 width=120:
+      view height="40.015625px":
+        view height="{height}" {limit}="40px"
+"#
+        );
+        let plan = compile(&source);
+        assert!(links.admit(&plan).unwrap().missing.is_empty());
+        let mut builder = exact_plan::builder::PlanBuilder::from_plan(plan);
+        builder.theme_token("40px", "", "50%", 1, &[]);
+        let themed = builder.finish().unwrap();
+        let mut implied = compile(&source.replace("40px", "50%"));
+        let index = implied
+            .bindings
+            .iter()
+            .position(|b| b.kind == BindingKind::Style && b.id == key as u16)
+            .unwrap();
+        implied.bindings.to_mut()[index].written = false;
+        let mut duplicate = implied.clone();
+        duplicate.bindings.to_mut()[index].id = StyleId::Height as u16;
+        for (case, p) in [
+            ("duplicate", duplicate),
+            ("implied", implied),
+            ("themed", themed),
+        ] {
+            let wire = Plan::decode(&p.encode()).unwrap();
+            let gaps = links.admit(&wire).unwrap().missing;
+            assert_eq!(
+                gaps.get("list.row-percentage-height"),
+                Some(&1),
+                "{case} {limit}: {gaps:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn eager_percentage_height_needs_a_known_layout_parent_in_a_slot() {
     let plan = contract::compile_at_tier(
         r#"component App:
