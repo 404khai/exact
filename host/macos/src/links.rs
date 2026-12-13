@@ -899,7 +899,11 @@ fn emit_field_and_tier2_links(selected: &SelectedPlan, swift: &mut String) {
     );
     if selected.field && selected.native_hints {
         swift.push_str(
-            r#"func snapshotFieldHints(_ snapshot: Snapshot, _ id: UInt32) -> MacFieldHints? {
+            r#"func macFieldInsets(_ snapshot: Snapshot, _ id: UInt32) -> NSEdgeInsets {
+  guard let row: ExactSceneFieldInsets = snapshot.row(id, .fieldinsets) else { return NSEdgeInsets() }
+  return NSEdgeInsets(top: CGFloat(row.top), left: CGFloat(row.left), bottom: CGFloat(row.bottom), right: CGFloat(row.right))
+}
+func snapshotFieldHints(_ snapshot: Snapshot, _ id: UInt32) -> MacFieldHints? {
   guard let row: ExactSceneFieldHints = snapshot.row(id, .fieldhints) else { return nil }
   let placeholder = stringBytes {
     exact_snapshot_side_text(snapshot.raw, SceneTable.fieldhints.rawValue, UInt64(id), $0)
@@ -913,7 +917,7 @@ fn emit_field_and_tier2_links(selected: &SelectedPlan, swift: &mut String) {
         );
     } else {
         swift.push_str(
-            "@inline(__always) func snapshotFieldHints(_ snapshot: Snapshot, _ id: UInt32) -> MacFieldHints? { nil }\n",
+            "@inline(__always) func macFieldInsets(_ snapshot: Snapshot, _ id: UInt32) -> NSEdgeInsets { NSEdgeInsets() }\n@inline(__always) func snapshotFieldHints(_ snapshot: Snapshot, _ id: UInt32) -> MacFieldHints? { nil }\n",
         );
     }
 
@@ -1019,41 +1023,7 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
     // Resolve dark mode against `host.isDarkAppearance` while `field` is still detached during
     // initial configure (`Wave 6a B2`, `Wave 6h Bug #3`).
     let dark = field.superview != nil ? macViewIsDark(field) : host.isDarkAppearance
-    if let paint: ExactScenePaint = snapshot.row(id, .paint) {
-      let bgRgba = dark ? paint.background_dark : paint.background_light
-      let hasBg = (bgRgba & 255) != 0
-      let bw = CGFloat(max(paint.top, max(paint.right, max(paint.bottom, paint.left))))
-      let radius = CGFloat(paint.top_left_x)
-      field.isBezeled = false
-      field.isBordered = false
-      field.drawsBackground = false
-      field.wantsLayer = true
-      field.layer?.backgroundColor = hasBg ? packedNSColor(bgRgba).cgColor : nil
-      field.layer?.cornerRadius = radius
-      field.layer?.cornerCurve = .continuous
-      field.layer?.borderWidth = bw
-      let bcRgba = dark ? paint.top_dark : paint.top_light
-      field.layer?.borderColor = (bw > 0 && (bcRgba & 255) != 0) ? packedNSColor(bcRgba).cgColor : nil
-    } else if snapshot.row(id, .textstyle) as ExactSceneTextStyle? != nil && fontSize >= 17 {
-      // A large display/title input with authored typography (e.g. borderless document title field
-      // where `border-width=0` and `background-color="transparent"` emit no `Paint` row) stays
-      // borderless (`B9`), while ordinary form inputs keep their native AppKit bezel (`Wave 6a B1`).
-      field.isBezeled = false
-      field.isBordered = false
-      field.drawsBackground = false
-      field.layer?.backgroundColor = nil
-      field.layer?.cornerRadius = 0
-      field.layer?.borderWidth = 0
-      field.layer?.borderColor = nil
-    } else {
-      field.isBezeled = true
-      field.bezelStyle = .roundedBezel
-      field.drawsBackground = true
-      field.layer?.backgroundColor = nil
-      field.layer?.cornerRadius = 0
-      field.layer?.borderWidth = 0
-      field.layer?.borderColor = nil
-    }
+    applyMacFieldBox(field, node, snapshot, dark)
     if disabled && field.alphaValue == 1 { field.alphaValue = 0.45 }
     if let ink: ExactSceneTextColour = snapshot.row(id, .textcolour) {
       field.textColor = packedNSColor(dark ? ink.dark : ink.light)
@@ -1085,6 +1055,7 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
     let font = resolveMacFont(size: fontSize, weight: ts?.weight ?? 0, slant: 0, numeric: 0)
     if field.font != font { field.font = font }
     let dark = field.superview != nil ? macViewIsDark(field) : host.isDarkAppearance
+    applyMacFieldBox(field, node, snapshot, dark)
     if let ink: ExactSceneTextColour = snapshot.row(id, .textcolour) {
       field.textColor = packedNSColor(dark ? ink.dark : ink.light)
     } else {
@@ -1132,33 +1103,10 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
             );
         }
         swift.push_str(
-            r#"    if let paint: ExactScenePaint = snapshot.row(id, .paint) {
-      let bgRgba = dark ? paint.background_dark : paint.background_light
-      let hasBg = (bgRgba & 255) != 0
-      let bw = CGFloat(max(paint.top, max(paint.right, max(paint.bottom, paint.left))))
-      let radius = CGFloat(paint.top_left_x)
-      areaScroll.borderType = .noBorder
-      areaScroll.drawsBackground = false
-      areaScroll.wantsLayer = true
-      areaScroll.layer?.backgroundColor = hasBg ? packedNSColor(bgRgba).cgColor : nil
-      areaScroll.layer?.cornerRadius = radius
-      areaScroll.layer?.cornerCurve = .continuous
-      areaScroll.layer?.borderWidth = bw
-      let bcRgba = dark ? paint.top_dark : paint.top_light
-      areaScroll.layer?.borderColor =
-        (bw > 0 && (bcRgba & 255) != 0) ? packedNSColor(bcRgba).cgColor : nil
-    } else {
-      areaScroll.borderType = .bezelBorder
-      areaScroll.drawsBackground = true
-      areaScroll.backgroundColor = .textBackgroundColor
-      areaScroll.layer?.backgroundColor = nil
-      areaScroll.layer?.cornerRadius = 0
-      areaScroll.layer?.borderWidth = 0
-      areaScroll.layer?.borderColor = nil
-    }
+            r#"    applyMacFieldBox(areaScroll, node, snapshot, dark)
     if macFieldSettled(host, node) { area.applyControlledValue(snapshot.text(id)) }
     let hints = snapshotFieldHints(snapshot, id)
-    area.applySubstitutionHints(hints)
+    areaScroll.writingSettings = MacWritingSettings(hints)
     if let hints {
       let phColor: NSColor? =
         hints.coloured != 0 ? packedNSColor(dark ? hints.dark : hints.light) : nil

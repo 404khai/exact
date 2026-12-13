@@ -251,6 +251,15 @@ impl WorkerCore {
                     request,
                     ..
                 } if request != 0 => Some(request),
+                Event::Native {
+                    kind: exact_scene::NativeEvent::Key,
+                    request,
+                    ..
+                } if request != 0 => {
+                    // Even a stale listener must release the following key.
+                    self.requests.shortcut = Some(request);
+                    None
+                }
                 _ => None,
             },
             _ => None,
@@ -270,7 +279,14 @@ impl WorkerCore {
         self.requests.in_flight = false;
         let host = self.loaded.engine.take_acknowledged_host_commands(ack);
         let shortcut = self.requests.projected_shortcut.take();
-        if !commands.is_empty() || !host.is_empty() || shortcut.is_some() {
+        if commands.is_empty() && host.is_empty() {
+            if let Some(request) = shortcut {
+                let notify = self.meta.0.lock().unwrap().appkit.keys.finish(request);
+                if notify {
+                    self.publish_updates([WindowUpdate::Shortcut(request)]);
+                }
+            }
+        } else {
             let dialogs = commands.into_iter().map(WindowUpdate::Dialog);
             let effects = host.into_iter().map(exact_apple_session::host_command_wire);
             self.publish_updates(
@@ -335,6 +351,16 @@ impl WorkerCore {
             wake.call();
         }
     }
+}
+
+/// # Safety
+/// The caller owns the live session on the main thread.
+#[cfg(exact_native)]
+#[no_mangle]
+pub unsafe extern "C" fn exact_worker_key_needs_wake(raw: *mut c_void, request: u64) -> bool {
+    let worker = &*raw.cast::<WorkerSession>();
+    let mut meta = worker.meta.0.lock().unwrap();
+    meta.appkit.keys.needs_wake(request)
 }
 
 /// # Safety
@@ -609,6 +635,34 @@ impl Recovery {
     }
 }
 
+// Both operations hold the projection lock. A frame with no commands reaches
+// AppKit before its acknowledgement, so it needs a wake only for waiting input.
+#[cfg(any(exact_native, test))]
+#[derive(Default)]
+pub(super) struct KeyCompletion {
+    ready: Option<u64>,
+    waiting: Option<u64>,
+}
+
+#[cfg(any(exact_native, test))]
+impl KeyCompletion {
+    pub(super) fn needs_wake(&mut self, request: u64) -> bool {
+        if self.ready == Some(request) {
+            return false;
+        }
+        self.waiting = Some(request);
+        true
+    }
+
+    pub(super) fn finish(&mut self, request: u64) -> bool {
+        if self.waiting == Some(request) {
+            return true;
+        }
+        self.ready = Some(request);
+        false
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Projection {
     #[cfg(all(exact_host_appkit, exact_core_product))]
@@ -619,6 +673,8 @@ pub(super) struct Projection {
     bound: Option<fn(exact_scene::NativeEvent, usize) -> Result<(), &'static str>>,
     #[cfg(exact_native)]
     pub(super) updates: Vec<WindowUpdate>,
+    #[cfg(exact_native)]
+    keys: KeyCompletion,
     #[cfg(exact_mac_calls)]
     calls: Vec<Call<<CoreEngine as Engine>::Capability>>,
 }

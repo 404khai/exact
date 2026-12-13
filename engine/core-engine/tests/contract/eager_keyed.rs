@@ -503,6 +503,11 @@ fn grouped_symbols_track_the_session_body_and_row_font() {
                 else {
                     panic!("{s}")
                 };
+                #[cfg(exact_typography)]
+                if s == "title" && !override_sizes {
+                    let style = scene.row::<exact_scene::TextStyle>(id).unwrap().0;
+                    assert_eq!(style.hyphens, exact_schema::Hyphens::Auto as u32);
+                }
                 scene.item(id).unwrap().node
             });
             let points = |n: f32| (n * 64.).trunc() / 64.;

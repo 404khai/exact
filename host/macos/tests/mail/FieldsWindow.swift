@@ -37,11 +37,80 @@ extension ExactMacAppDelegate {
       let area = (host.views[find("note")!] as? SceneTextAreaScroll)?.textArea,
       let secure = host.views[find("code")!] as? SceneSecureTextField
     else { fatalError("missing editors") }
+    func contentBox(_ phase: Int) {
+      window.layoutIfNeeded()
+      let inset = phase == 1
+      let rect = field.cell!.drawingRect(forBounds: field.bounds)
+      guard !field.isBezeled, !field.isBordered, !field.drawsBackground,
+        rect.minX == (inset ? 19 : 0), rect.maxX == field.bounds.width - (inset ? 7 : 0),
+        abs(rect.midY - field.bounds.midY - (inset ? 2 : 0)) <= 0.5
+      else {
+        fatalError("subject box \(phase) \(rect) in \(field.bounds), bezel \(field.isBezeled)")
+      }
+      guard let scroll = area.enclosingScrollView, scroll.borderType == .noBorder,
+        !scroll.drawsBackground, let container = area.textContainer,
+        container.lineFragmentPadding == 0,
+        area.textContainerOrigin == NSPoint(x: inset ? 15 : 0, y: inset ? 3 : 8),
+        container.size.width == area.bounds.width - (inset ? 20 : 0)
+      else {
+        fatalError(
+          "message box \(phase) \(area.textContainerOrigin), width \(area.textContainer?.size.width ?? -1) of \(area.bounds.width)"
+        )
+      }
+    }
+    contentBox(0)
+    guard let prompt = area.subviews.compactMap({ $0 as? NSTextField }).first,
+      prompt.stringValue == "Write a message", prompt.frame.origin == area.textContainerOrigin,
+      prompt.frame.width == area.bounds.width
+    else { fatalError("message placeholder missed its content box") }
+    precondition(window.makeFirstResponder(host))
+    window.becomeKey()
+    window.resignKey()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+    guard window.fieldEditor(false, for: nil) == nil, text("events") == "" else {
+      fatalError("an inactive window prepared its field editor")
+    }
+    window.becomeKey()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    precondition(window.fieldEditor(false, for: nil) == nil, "editor prepared during first display")
+    until("prepare the shared editor at idle") { window.fieldEditor(false, for: nil) != nil }
+    guard let prepared = window.fieldEditor(false, for: nil) as? NSTextView,
+      prepared.window == nil, prepared.delegate == nil, prepared.string.isEmpty,
+      prepared.selectedRange() == NSRange(location: 0, length: 0),
+      window.firstResponder === host, field.currentEditor() == nil, text("events") == ""
+    else { fatalError("editor preparation started editing") }
     press("start")
     expect("F")
-    guard let editor = field.activeEditor else { fatalError("missing field editor") }
+    guard let editor = field.activeEditor, editor === prepared else {
+      fatalError("did not reuse the window editor")
+    }
+    func checkEditor(_ input: NSTextField, _ editing: NSTextView, inset: CGFloat) {
+      window.layoutIfNeeded()
+      let bounds = input.convert(editing.visibleRect, from: editing)
+      guard abs(bounds.minX - inset) <= 0.5, abs(bounds.maxX - (input.bounds.maxX - inset)) <= 0.5
+      else { fatalError("editor moved to \(bounds), expected inset \(inset) in \(input.bounds)") }
+    }
+    checkEditor(field, editor, inset: 0)
+    guard field.focusRingType == .none, field.cell?.focusRingType == NSFocusRingType.none,
+      secure.focusRingType == .default
+    else { fatalError("outline must suppress only the authored control's focus ring") }
+    // Mirror a change made through the native editor's Substitutions menu.
+    precondition(editor.isAutomaticQuoteSubstitutionEnabled)
+    editor.isAutomaticQuoteSubstitutionEnabled = false
     editor.insertText("x", replacementRange: NSRange(location: 0, length: 0))
     host.refreshAllAppearances()
+    guard !editor.isAutomaticQuoteSubstitutionEnabled else {
+      fatalError("a field refresh reset the user's quote setting")
+    }
+    let original = field.fieldHints
+    field.fieldHints = MacFieldHints(
+      placeholder: "Subject", coloured: 0, light: 0, dark: 0, secure: 0, multiple: 0,
+      correctionOff: 0, spellingOff: 0, substitutionsOff: 2)
+    precondition(
+      !editor.isAutomaticDashSubstitutionEnabled && !editor.isAutomaticQuoteSubstitutionEnabled)
+    field.fieldHints = original
+    precondition(
+      editor.isAutomaticDashSubstitutionEnabled && !editor.isAutomaticQuoteSubstitutionEnabled)
     guard editor.string == "x", text("saved-subject") == "" else {
       fatalError("refresh replaced or committed the single-line draft: \(editor.string)")
     }
@@ -52,13 +121,26 @@ extension ExactMacAppDelegate {
     precondition(text("saved-subject") == "x")
     guard window.makeFirstResponder(area) else { fatalError("focus note") }
     expect("F")
+    guard area.focusRingType == .none,
+      area.enclosingScrollView?.focusRingType == NSFocusRingType.none,
+      field.focusRingType == .none
+    else { fatalError("focus or refresh restored a suppressed ring") }
+    precondition(area.isAutomaticTextReplacementEnabled)
+    area.isAutomaticTextReplacementEnabled = false
     area.insertText("海🌊", replacementRange: NSRange(location: 0, length: 0))
     host.refreshAllAppearances()
+    guard !area.isAutomaticTextReplacementEnabled else {
+      fatalError("a text area refresh reset the user's replacement setting")
+    }
     guard area.string == "海🌊", text("saved-note") == "" else { fatalError("lost multiline draft") }
     guard window.makeFirstResponder(secure) else { fatalError("focus secure field") }
     expect("CBF")
     precondition(text("saved-note") == "海🌊")
     guard let hidden = secure.currentEditor() as? NSTextView else { fatalError("missing editor") }
+    guard let cell = secure.cell as? NSSecureTextFieldCell, cell.echosBullets,
+      !secure.isBezeled
+    else { fatalError("bare password field lost its secure cell") }
+    checkEditor(secure, hidden, inset: 7)
     hidden.insertText("7", replacementRange: NSRange(location: 0, length: 0))
     host.refreshAllAppearances()
     guard secure.stringValue == "7" else { fatalError("lost secure draft") }
@@ -72,8 +154,14 @@ extension ExactMacAppDelegate {
     press("start")
     expect("F")
     guard let value = field.activeEditor else { fatalError("refocus subject") }
+    precondition(
+      value.isAutomaticQuoteSubstitutionEnabled, "shared editor retained the old override")
     value.insertText("order", replacementRange: NSRange(location: 0, length: 1))
     value.setSelectedRange(NSRange(location: 1, length: 2))
+    window.resignKey()
+    window.becomeKey()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+    precondition(field.activeEditor === value && value.string == "order")
     press("start")
     host.refreshAllAppearances()
     precondition(value.selectedRange() == NSRange(location: 1, length: 2))
@@ -104,8 +192,13 @@ extension ExactMacAppDelegate {
       window.makeFirstResponder(copies), let copy = copies.currentEditor() as? NSTextView
     else { fatalError("focus recipients") }
     expect("F")
+    let spelling = copy.isContinuousSpellCheckingEnabled
+    copy.isContinuousSpellCheckingEnabled = !spelling
     copy.insertText("list@example.test", replacementRange: copy.selectedRange())
     host.refreshAllAppearances()
+    guard copy.isContinuousSpellCheckingEnabled != spelling else {
+      fatalError("a recipient refresh reset the user's spelling setting")
+    }
     precondition(text("saved-copies") == "" && copy.string == "list@example.test")
     precondition(host.commitActiveFieldDraft())
     expect("C")
@@ -120,7 +213,18 @@ extension ExactMacAppDelegate {
       let query = host.views[find("query")!] as? SceneTextField,
       let size = host.views[find("size")!]
     else { fatalError("missing Tab controls") }
+    guard option.focusRingType == .exterior, inner.focusRingType == .none,
+      query.focusRingType == .default
+    else { fatalError("outline leaked between controls") }
+    syncMacFocusRing(inner, 0)
+    precondition(inner.focusRingType == .exterior, "recycled button lost its ring")
+    syncMacFocusRing(inner, host.snapshot!.node(inner.nodeId)!.flags)
+    precondition(inner.focusRingType == .none)
+    guard query.isBezeled, query.bezelStyle == .roundedBezel else {
+      fatalError("plain field lost its native rounded bezel")
+    }
     func order(_ phase: Int) {
+      if phase < 3 { contentBox(phase) }
       host.rebuildKeyViewLoopIfNeeded()
       var expected = [step]
       if phase != 1 { expected.append(option) }
@@ -181,6 +285,13 @@ extension ExactMacAppDelegate {
     until("typing immediately after the shortcut") { field.activeEditor?.string == "in" }
     precondition(window.makeFirstResponder(host))
     until("committed subject") { text("saved-subject") == "in" }
+    // Ordinary key handlers can also request focus without publishing a new scene.
+    window.sendEvent(stroke("/", 44))
+    window.sendEvent(stroke("n", 45))
+    window.sendEvent(stroke("o", 31))
+    until("typing after a key handler requested focus") { field.activeEditor?.string == "no" }
+    precondition(window.makeFirstResponder(host))
+    until("committed new subject") { text("saved-subject") == "no" }
     // A shortcut without a focus command must return input to the list exactly once.
     precondition(host.performKeyEquivalent(with: stroke("u", 32, .command)))
     window.sendEvent(stroke("a", 0))
@@ -208,6 +319,19 @@ extension ExactMacAppDelegate {
     until("newly mounted filter") {
       text("filter-value") == "in" && text("events") == beforeShortcuts + "j"
     }
+    guard let filter = host.views[find("filter")!] as? SceneTextField,
+      let editing = filter.activeEditor
+    else { fatalError("missing painted filter") }
+    checkEditor(filter, editing, inset: 11)
+    editing.insertText("x", replacementRange: NSRange(location: 2, length: 0))
+    until("update padding during typing") { text("filter-value") == "inx" }
+    checkEditor(filter, editing, inset: 17)
+    guard filter.activeEditor === editing,
+      editing.selectedRange() == NSRange(location: 3, length: 0)
+    else { fatalError("updating the active box lost the insertion point") }
+    editing.insertText("", replacementRange: NSRange(location: 2, length: 1))
+    until("restore padding during typing") { text("filter-value") == "in" }
+    checkEditor(filter, editing, inset: 11)
     print("Checked field transitions and Tab order, worker=\(macCoreOffMain)")
   }
 }

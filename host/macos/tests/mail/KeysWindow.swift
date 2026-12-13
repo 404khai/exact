@@ -54,6 +54,35 @@ extension ExactMacAppDelegate {
     guard text("log") == expected else {
       fatalError("expected key owners \(expected), got \(text("log"))")
     }
+    if !window.isKeyWindow { window.becomeKey() }
+    precondition(window.makeFirstResponder(host))
+    func type(_ value: String, _ code: UInt16) {
+      window.sendEvent(
+        NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: [],
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, characters: value, charactersIgnoringModifiers: value, isARepeat: false,
+          keyCode: code)!)
+    }
+    // These events can all be waiting in the same AppKit run-loop turn.
+    type("j", 38)
+    type("/", 44)
+    type("i", 34)
+    type("n", 45)
+    until("slash followed by immediate typing") {
+      text("query") == "in" && text("log") == expected + "I"
+    }
+    // A fast user can already be composing when the window reaches its first idle editor pass.
+    guard let editor = window.firstResponder as? NSTextView else { fatalError("missing editor") }
+    editor.setMarkedText(
+      "あ", selectedRange: NSRange(location: 1, length: 0),
+      replacementRange: NSRange(location: 2, length: 0))
+    let marked = editor.markedRange()
+    let selection = editor.selectedRange()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+    guard window.firstResponder === editor, editor.hasMarkedText(), editor.markedRange() == marked,
+      editor.selectedRange() == selection, editor.string == "inあ", text("query") == "in"
+    else { fatalError("idle preparation disturbed the active composition") }
     print("Checked key owners \(expected), worker=\(macCoreOffMain)")
   }
 }
