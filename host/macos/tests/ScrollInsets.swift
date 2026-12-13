@@ -348,6 +348,40 @@ MainActor.assumeIsolated {
   scroll.updateExtent(CGSize(width: 600, height: 1200))
   scroll.setNavigationInsets(primary: true, creditLimit: NSEdgeInsets())
   root.layoutSubtreeIfNeeded()
+  // AppKit can lay out the window after placement and before the new
+  // navigation credit. Both changes must keep the same document point.
+  do {
+    let pane = SceneScrollView(nodeId: 32, frame: root.bounds)
+    root.addSubview(pane)
+    pane.updateExtent(CGSize(width: 1200, height: 1200))
+    let padding = NSEdgeInsets(top: 140, left: 80, bottom: 0, right: 0)
+    pane.setNavigationInsets(
+      primary: true, creditLimit: NSEdgeInsets(top: bar, left: 0, bottom: 0, right: 0),
+      padding: padding)
+    root.layoutSubtreeIfNeeded()
+    pane.contentView.scroll(to: CGPoint(x: 180, y: 300))
+    let point = CGPoint(x: 240, y: 400)
+    let anchor = pane.flippedDoc.convert(point, to: nil)
+    let changes: [(CGFloat, CGFloat)] = [(16, 16), (0, 0), (16, 8), (0, 0)]
+    for (delta, paid) in changes {
+      pane.updateExtent(CGSize(width: 1200 + delta, height: 1200 + delta))
+      root.additionalSafeAreaInsets = NSEdgeInsets(top: delta, left: delta / 2, bottom: 0, right: 0)
+      root.layoutSubtreeIfNeeded()
+      precondition(pane.contentView.contentInsets.top == delta)
+      precondition(pane.contentView.contentInsets.left == delta / 2)
+      precondition(pane.flippedDoc.convert(point, to: nil) == anchor, "layout moved the reader")
+      pane.setNavigationInsets(
+        primary: true,
+        creditLimit: NSEdgeInsets(top: bar + paid, left: paid / 2, bottom: 0, right: 0),
+        padding: padding)
+      root.layoutSubtreeIfNeeded()
+      let actual = pane.flippedDoc.convert(point, to: nil)
+      precondition(pane.contentView.contentInsets.top == delta - paid)
+      precondition(pane.contentView.contentInsets.left == (delta - paid) / 2)
+      precondition(actual == anchor, "settled credit moved the reader from \(anchor) to \(actual)")
+    }
+    pane.removeFromSuperview()
+  }
   for distance: CGFloat in [20, 0] {
     let unpadded = CGSize(width: 600, height: 1200)
     let padded = CGSize(width: 600, height: 1232)
