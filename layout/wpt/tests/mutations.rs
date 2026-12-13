@@ -429,13 +429,47 @@ fn extract_named_function<'a>(source: &'a str, fn_name: &str) -> Result<Option<&
     Ok(Some(&body[..end]))
 }
 
+// Both mutation forms require a single literal class. Only a named
+// box-sizing handler may use a mutable loop binding.
+fn class_loop<'a>(
+    source: &'a str,
+    doc: &Document<'_>,
+    function: Option<&str>,
+) -> Option<(&'a str, &'a str, &'a str)> {
+    static HEADER: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^(?-u:for\s*\(\s*(let|const)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s+of\s+document\.querySelectorAll\s*\()").unwrap()
+    });
+    let header = HEADER.captures(source)?;
+    if function.is_none() && &header[1] != "const" {
+        return None;
+    }
+    let binding = header.get(2)?.as_str();
+    const RESERVED: &str =
+        "document arguments eval await break case catch class const continue debugger \
+        default delete do else enum export extends false finally for function if implements import \
+        in instanceof interface let new null package private protected public return static super \
+        switch this throw true try typeof var void while with yield";
+    if RESERVED
+        .split_ascii_whitespace()
+        .any(|word| word == binding || Some(word) == function)
+    {
+        return None;
+    }
+    let (selector, tail) = parse_string_lit(&source[header[0].len()..])?;
+    let class = selector.strip_prefix('.')?;
+    if !class
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        || doc.rules.iter().any(Rule::reads_style)
+    {
+        return None;
+    }
+    Some((binding, selector, tail))
+}
+
 // The pinned harness finishes loading on a later task. Both synchronous
 // checks in a load handler register their tests before that task runs.
-fn box_sizing_recheck(
-    source: &str,
-    function: &str,
-    doc: &crate::document::Document<'_>,
-) -> Option<ParsedScript> {
+fn box_sizing_recheck(source: &str, function: &str, doc: &Document<'_>) -> Option<ParsedScript> {
     fn check(source: &str) -> Option<(&str, &str)> {
         let args = skip_comments(source).ok()?.strip_prefix("checkLayout(")?;
         let (selector, rest) = parse_string_lit(args)?;
@@ -445,32 +479,7 @@ fn box_sizing_recheck(
         ))
     }
     let (selector, rest) = check(source)?;
-    let class = selector.strip_prefix('.')?;
-    if !class
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-        || doc.rules.iter().any(crate::css::Rule::reads_style)
-    {
-        return None;
-    }
-    static HEADER: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^(?-u:for\s*\(\s*(?:let|const)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s+of\s+document\.querySelectorAll\s*\()").unwrap()
-    });
-    let rest = skip_comments(rest).ok()?;
-    let header = HEADER.captures(rest)?;
-    let binding = &header[1];
-    const RESERVED: &str =
-        "document arguments eval await break case catch class const continue debugger \
-        default delete do else enum export extends false finally for function if implements import \
-        in instanceof interface let new null package private protected public return static super \
-        switch this throw true try typeof var void while with yield";
-    if RESERVED
-        .split_ascii_whitespace()
-        .any(|word| word == binding || word == function)
-    {
-        return None;
-    }
-    let (query, rest) = parse_string_lit(&rest[header[0].len()..])?;
+    let (binding, query, rest) = class_loop(skip_comments(rest).ok()?, doc, Some(function))?;
     let body = rest
         .trim_start_matches(js_space)
         .strip_prefix("))")?
@@ -595,31 +604,7 @@ fn size_loop<'a>(
     doc: &Document<'_>,
     actions: &mut Vec<ScriptAction>,
 ) -> Option<(&'a str, &'a str)> {
-    static HEADER: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^(?-u:for\s*\(\s*const\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s+of\s+document\.querySelectorAll\s*\()").unwrap()
-    });
-    let header = HEADER.captures(source)?;
-    let binding = header.get(1)?.as_str();
-    const RESERVED: &str =
-        "document arguments eval await break case catch class const continue debugger \
-        default delete do else enum export extends false finally for function if implements import \
-        in instanceof interface let new null package private protected public return static super \
-        switch this throw true try typeof var void while with yield";
-    if RESERVED
-        .split_ascii_whitespace()
-        .any(|word| word == binding)
-        || doc.rules.iter().any(crate::css::Rule::reads_style)
-    {
-        return None;
-    }
-    let (selector, tail) = parse_string_lit(&source[header[0].len()..])?;
-    let class = selector.strip_prefix('.')?;
-    if !class
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-    {
-        return None;
-    }
+    let (binding, selector, tail) = class_loop(source, doc, None)?;
     let indices = doc.select_indices(&Selectors::parse(selector).ok()?);
     if indices.is_empty() {
         return None;

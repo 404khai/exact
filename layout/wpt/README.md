@@ -117,7 +117,8 @@ refuse lost matches by name, and the ordinary replay names new matches.
   declarations, the converter discards a literal `left` or `right` on
   `align-self` or its `-webkit-` alias. These keywords are valid on
   `justify-self`. The pinned browser also discards `position: -webkit-sticky`,
-  so it cannot override `position: sticky` even with `!important`. It also discards an invalid single-keyword `writing-mode`
+  so it cannot override `position: sticky` even with `!important`. It also
+  discards an invalid single-keyword `writing-mode`
   declaration. Sideways modes, legacy SVG aliases, CSS-wide keywords and
   unsupported scripted writes still cause a refusal. The cascade applies
   importance, inline precedence, specificity and source order.
@@ -178,7 +179,7 @@ refuse lost matches by name, and the ordinary replay names new matches.
   the calculation table, and sequences over 256 expanded actions.
   [CSS Grid 2 §7](https://www.w3.org/TR/css-grid-2/#grid-definition) ·
   [CSSOM §6.6](https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-setproperty)
-- **Intrinsic flex sizes.** To recheck intrinsic flex sizes, a script may iterate one literal class
+- **Intrinsic flex sizes.** A script may iterate one literal class
   with `for (const item of document.querySelectorAll(".class"))` and finish
   with `checkLayout` on that class. The loop may read `offsetWidth` or
   `offsetHeight` and set the width or height of each match or its first
@@ -296,8 +297,8 @@ refuse lost matches by name, and the ordinary replay names new matches.
   parent has zero line height and its rounded strut contributes no
   descent. Keeping the break inline preserves both line baselines.
   Leading, trailing and consecutive breaks in these runs are refused.
-- **Replaced content in flow.** Direct body text may form anonymous blocks between normal-flow containers
-  of replaced elements. With an unstyled root and body, these lines can shift
+- **Replaced content in flow.** Direct body text may form anonymous blocks
+  between normal-flow containers of replaced elements. With an unstyled root and body, these lines can shift
   the containers vertically while leaving their client widths and the replaced
   elements' local client sizes unchanged. Only those measurements qualify.
   The converter refuses floats, positioning, generated boxes, style mutations
@@ -416,7 +417,9 @@ horizontal scrollbars, negative automatic scroll origins and forced viewport scr
 [CSS Overflow 3 §2.2](https://www.w3.org/TR/css-overflow-3/#scrollable) ·
 [§3.3](https://www.w3.org/TR/css-overflow-3/#overflow-propagation)
 
-The pinned browser uses overlay scrollbars. A live replay fixture checks both
+The pinned profile reserves no space for scrollbars. On Linux, the launcher
+passes `--hide-scrollbars` to reproduce the geometry of overlay scrollbars.
+A live replay fixture checks both
 client dimensions of an inner `overflow: scroll` box under a root with
 `scrollbar-gutter: stable both-edges`. Neither reserves space in this profile.
 The engine receives the computed overflow pair and zero gutter insets. The

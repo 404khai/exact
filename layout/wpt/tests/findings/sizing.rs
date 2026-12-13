@@ -10,6 +10,9 @@ fn seeded_normal_flow_sibling_sizes_do_not_need_the_preceding_line_metrics() {
     assert!(changed.html.unwrap().contains(">Leading text</p>"));
     admit(&page.replace("\"20\"", "\"30\""), resize);
 
+    // A float also has an independent size. Its position still depends on the text.
+    let floated = page.replace("width:80px", "float:left;width:80px");
+    admit(&floated, CHECK);
     for unsafe_page in [
         page.replace("<p>", "<pre>").replace("</p>", "</pre>"),
         page.replace("<p>", "<p data-expected-height=\"12\">"),
@@ -21,7 +24,8 @@ fn seeded_normal_flow_sibling_sizes_do_not_need_the_preceding_line_metrics() {
         page.replace("Leading text", "<span>Leading text</span>"),
         page.replace("</p>", "</p>more text"),
         page.replace("</p>", "</p><span></span>"),
-        page.replace("width:80px", "float:left;width:80px"),
+        floated.replace("data-expected-height", "data-offset-y"),
+        format!("{floated}<div></div>"),
         page.replace("width:80px", "position:absolute;width:80px"),
         page.replace("data-expected-height", "data-offset-y"),
         page.replace("data-expected-height", "data-expected-client-height"),
