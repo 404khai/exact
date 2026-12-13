@@ -1037,7 +1037,7 @@ impl<const SELECT: u32> Sites<SELECT> {
             | indicators
             | if rtl { exact_scene::flag::LAYOUTRTL } else { 0 }
             | if kind == Kind::Field {
-                crate::submit::editor_flags(row)
+                helpers::editor_flags(row)
             } else {
                 0
             };

@@ -71,8 +71,8 @@ final class TypographyLabel: UILabel, TypographyApplied {
   // UIKit retains private tracking after removing its public attribute. A projection
   // of the whole current string has no history and keeps the mounted view's identity.
   private func projection(_ label: UILabel, paint: Bool = false) -> UILabel {
-    (label.attributedText, label.numberOfLines) = (attributedText, numberOfLines)
     if paint { label.textColor = textColor.resolvedColor(with: traitCollection) }
+    (label.attributedText, label.numberOfLines) = (attributedText, numberOfLines)
     return label
   }
   override func didMoveToSuperview() {
@@ -194,6 +194,11 @@ extension SessionView {
       CGFloat(row?.spacing ?? 0), writingDirection(id), row?.decoration ?? 0
     )
     let hyphenate = row?.hyphens == SceneKernelHyphens.auto.rawValue
+    if let paragraph = inlineParagraph(self, id, label, height, dir, hyphenate, white) {
+      (label as? TypographyApplied)?.applied = nil
+      if label.attributedText?.isEqual(to: paragraph) != true { label.attributedText = paragraph }
+      return
+    }
     let packed =
       UInt64(label.textAlignment.rawValue & 0xff) | (UInt64(mode.rawValue & 0xff) << 8)
       | (UInt64(dir.rawValue & 0xff) << 16) | (UInt64(dec) << 24)
@@ -249,6 +254,13 @@ extension SessionView {
       if let cached = label as? TypographyApplied { cached.applied = nil }
     }
   }
+}
+@inline(__always) private func inlineParagraph<T: UIView>(
+  _: T, _: UInt32, _: UILabel, _: CGFloat?, _: NSWritingDirection, _: Bool, _: UInt32
+)
+  -> NSAttributedString?
+{
+  nil
 }
 func paragraphSettings(_ clamp: UInt32, _ overflow: UInt32, _ whitespace: UInt32) -> (
   Int, NSLineBreakMode

@@ -27,6 +27,135 @@ fn settle(s: &mut Session, id: SlotId, mut at: f64) {
     panic!("rows did not settle");
 }
 
+#[test]
+fn first_clip_step_has_a_bounded_reserve_at_either_mac_list_edge() {
+    let source = r#"component App
+  state seen = false
+  action reached
+    seen = true
+  view
+    list listStyle="none" virtualized=true initial-item-count=3 estimated-item-height=5 height=96 width=120 testId="window"
+      for i in range(200) key=i
+        view height=5 testId=`row-${i}`
+"#;
+    for option in [
+        "",
+        "reachend=reached",
+        "reachstart=reached",
+        "scrollFollowEnd=true",
+    ] {
+        for (edge, direction) in [(0., 1.), (904., -1.)] {
+            let mut s = boot(&source.replace("listStyle", &format!("{option} listStyle")));
+            let id = s.target("window").unwrap();
+            let rows = |s: &Session| {
+                s.list(id)
+                    .unwrap()
+                    .mounted
+                    .iter()
+                    .filter_map(|m| match m.child {
+                        Child::Row(i) => Some(i),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(rows(&s), [0, 1, 2]);
+            settle(&mut s, id, edge);
+            let live = rows(&s);
+            if cfg!(exact_host_appkit) && option.is_empty() {
+                let start = (edge + direction * 102.) as usize;
+                for i in start / 5..(start + 96).div_ceil(5) {
+                    assert!(
+                        live.contains(&i),
+                        "row {i} missing on the first step from {edge}"
+                    );
+                }
+                assert_eq!(live.len(), 41);
+                // A run of small movements must request rows before a
+                // projected step reaches two fifths of the viewport.
+                let (lo, hi) = s.window_quiet_interval(id).unwrap();
+                let quiet = if direction > 0. { hi - edge } else { edge - lo };
+                assert!((33.0..38.4).contains(&quiet), "quiet for {quiet} at {edge}");
+            } else {
+                assert_eq!(live.len(), 39, "{option} at {edge}");
+            }
+            settle(&mut s, id, edge);
+            assert_eq!(rows(&s), live);
+        }
+    }
+}
+
+#[cfg(exact_host_appkit)]
+#[test]
+fn mac_matching_measurements_leave_mounted_keys_alone() {
+    let measure = |len| {
+        let source = r#"component App
+  view
+    list listStyle="none" virtualized=true initial-item-count=3 estimated-item-height=5 height=96 width=120 testId="window"
+      for i in range(200) key=`prefix-${i}`
+        view height=5 testId=`row-${i}`
+"#.replace("prefix", &"x".repeat(len));
+        let mut s = boot(&source);
+        let id = s.target("window").unwrap();
+        settle(&mut s, id, 0.);
+        let first = s.report_window(id, 102.).unwrap();
+        assert!(!first.measured);
+        drain(&mut s);
+        let row = s.target("row-45").unwrap();
+        let ready = |s: &Session| s.list(id).unwrap().index.borrow().is_measured_at(45);
+        assert!(!ready(&s));
+        s.limits().outcome_records = s.core().outcomes().len();
+        assert!(s.report_window(id, 102.).is_err());
+        assert!(!ready(&s), "refusal must roll back measured heights");
+        s.limits().outcome_records = usize::MAX;
+        let (calls, bytes) = super::super::work_tests::allocation_work(|| {
+            let next = s.report_window(id, 102.).unwrap();
+            assert!(next.measured);
+            assert_eq!((next.offset, next.maximum), (102., 904.));
+        });
+        assert!(ready(&s));
+        assert_eq!(s.target("row-45"), Some(row));
+        assert!(s.take_revision().is_none());
+        let (lo, hi) = s.window_quiet_interval(id).unwrap();
+        assert!(lo <= 102. && hi > 102.);
+        (calls, bytes)
+    };
+    let (short_calls, short) = measure(8);
+    let (long_calls, long) = measure(1024);
+    eprintln!("matching measurement: {short_calls}/{short} vs {long_calls}/{long}");
+    assert!(long <= short + 512, "copied row keys: {short} to {long}");
+}
+
+#[cfg(exact_host_appkit)]
+#[test]
+fn mac_changed_row_heights_still_refill_a_nested_window_at_rest() {
+    let mut s = boot(
+        r#"component App
+  state short = false
+  action shrink
+    short = true
+  view
+    column
+      for group in [1] key=group
+        list listStyle="none" virtualized=true estimated-item-height=8 height=96 width=120 testId="window"
+          for i in range(200) key=i
+            view height=(short ? 4 : 8) testId=`row-${i}`
+"#,
+    );
+    let id = s.target("window").unwrap();
+    settle(&mut s, id, 0.);
+    let first = s.target("row-0").unwrap();
+    assert!(s.target("row-26").is_none());
+    s.action(exact_plan::ActionsId(0), &[]).unwrap();
+    drain(&mut s);
+    assert!(s.window_quiet_interval(id).is_none());
+    settle(&mut s, id, 0.);
+    assert_eq!(s.target("row-0"), Some(first));
+    assert!(s.target("row-50").is_some());
+    assert!(s.target("row-51").is_none());
+    assert!(s.window_quiet_interval(id).is_some());
+    assert_eq!(s.window_position(id), Some((0., 1300.)));
+}
+
 #[cfg(exact_host_appkit)]
 #[test]
 fn mac_fast_turn_covers_three_clip_steps_before_the_worker_catches_up() {
@@ -51,7 +180,7 @@ fn mac_fast_turn_covers_three_clip_steps_before_the_worker_catches_up() {
             .count()
     };
     let step = 102.;
-    assert_eq!(row_count(&s), 39);
+    assert_eq!(row_count(&s), 41);
     settle(&mut s, id, step);
     assert!(
         row_count(&s) <= 69,
