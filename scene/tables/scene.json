@@ -79,7 +79,8 @@
     "suppressFocusRing",
     "fieldBare",
     "keyCapture",
-    "stickyTopHeader"
+    "stickyTopHeader",
+    "heightDragPinnedBottom"
   ],
   "roles": [
     {
