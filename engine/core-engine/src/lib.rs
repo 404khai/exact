@@ -1067,6 +1067,12 @@ where
     }
 
     fn take_revision(&mut self) -> Result<Option<Revision>, String> {
+        // A timer or a data reply can request a distant row without changing
+        // any visible state. Mount it before testing whether a scene is due.
+        #[cfg(all(exact_host_appkit, not(exact_core_no_std)))]
+        if !self.view.status.in_flight() {
+            self.collect_host_commands();
+        }
         #[cfg(all(exact_native, not(exact_core_no_std)))]
         let dialog_ready = self.has_pending_dialog_commands() && !self.view.status.in_flight();
         #[cfg(not(all(exact_native, not(exact_core_no_std))))]

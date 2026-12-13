@@ -39,8 +39,7 @@
           let origin = CGPoint(x: range.minX + next.x, y: range.minY + next.y)
           clip.animator().setBoundsOrigin(origin)
         } else {
-          clip.scrollToPosition(next)
-          scroll.reflectScrolledClipView(clip)
+          scroll.revealPosition(next)
         }
       }
       rect = rect.offsetBy(dx: -next.x, dy: -next.y)
