@@ -64,8 +64,45 @@ extension ExactMacAppDelegate {
       app.items.filter { $0.keyEquivalent == "," && $0.keyEquivalentModifierMask == .command }
     }
     guard settings().isEmpty else { fatalError("inactive window owns Settings") }
+    func dock(_ flagged: Bool) -> NSMenu {
+      guard let menu = NSApp.delegate?.applicationDockMenu?(NSApp) else {
+        fatalError("the app delegate supplied no Dock menu")
+      }
+      menu.update()
+      guard
+        menu.items.map({ $0.isSeparatorItem ? "-" : $0.title }) == [
+          "Export", "Pin", "-", "Show unread", "Archive",
+        ], menu.items.allSatisfy({ $0.keyEquivalent.isEmpty }),
+        menu.items[1].state == (flagged ? .on : .off),
+        menu.items[1].toolTip == "Pin this message",
+        menu.items[3].state == (flagged ? .on : .off),
+        menu.items[4].isEnabled == !flagged
+      else { fatalError("incorrect Dock commands \(menu.items)") }
+      return menu
+    }
+    func choose(_ item: NSMenuItem) {
+      guard let target = item.target, let action = item.action else {
+        fatalError("Dock command has no target")
+      }
+      precondition(NSApp.sendAction(action, to: target, from: item))
+    }
+    precondition(NSApp.delegate?.applicationDockMenu?(NSApp) == nil)
     window.becomeKey()
     checkTitles(false)
+    let initialDock = dock(false)
+    let oldArchive = initialDock.items[4]
+    choose(initialDock.items[1].copy() as! NSMenuItem)
+    checkTitles(true)
+    choose(oldArchive)
+    checkTitles(true)
+    let flaggedDock = dock(true)
+    choose(flaggedDock.items[4])
+    checkTitles(true)
+    choose(flaggedDock.items[3])
+    checkTitles(false)
+    choose(oldArchive)
+    checkTitles(false)
+    precondition(!bar.items.compactMap(\.submenu).contains { contains($0, "Pin") })
     guard contains(app, "Mailboxes"), contains(edit, "Mark read"), contains(windows, "Next message")
     else {
       fatalError(
@@ -228,6 +265,11 @@ extension ExactMacAppDelegate {
     checkTitles(false)
     window.resignKey()
     checkWindowMenu(active: false)
+    let inactiveDock = dock(false)
+    choose(inactiveDock.items[0])
+    precondition(host.snapshot!.order.contains { host.snapshot!.text($0) == "Flagged" })
+    choose(dock(true).items[1])
+    precondition(host.snapshot!.order.contains { host.snapshot!.text($0) == "Unflagged" })
     precondition(selectAll.keyEquivalent == "a")
     precondition(settings().isEmpty)
     precondition(bar.items.elementsEqual(standard, by: ===))
