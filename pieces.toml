@@ -359,6 +359,7 @@ grow = [
   [15, "Fail closed in apple/stamp when a prebuilt host cannot stamp app-owned Swift native views (LLP 1024)."],
   [21, "Mark SVG descendants in plan order when no arm enters their subtree (LLP 1242 D4)."],
   [55, "Write spoken app names and pronunciation hints into iOS bundle metadata."],
+  [-89, "Share gesture detection with native scale origin admission (LLP 1172.012 E1)."],
   [117, "Check compiled gesture keys and reorder plans before selecting a prebuilt host (LLP 1242 D4)."],
   [22, "Check grouped defaults against the native paragraph and column settings (LLP 1258.003 D4)."],
   [35, "Bake SVG-only Forma icons into the optional UIKit vector catalogue (LLP 1177.019)."],
@@ -698,6 +699,8 @@ grow = [
   [18, "Coordinate UIKit sheet drags with scrollable content insets and the window-space pan (LLP 1215.003)."],
   [32, "Select native transform presentation and preserve authored rotation with scale (LLP 1172.012)."],
   [17, "Preserve the layout edge and layer anchor during a UIKit height drag (LLP 1215.003)."],
+  [76, "Commit scale and translation with their animations and check the first frame in the UIKit appearance probe (LLP 1172.012 E1)."],
+  [60, "Apply scale pivot offsets on the scale clock and verify resizing and conflicts (LLP 1172.012 E1)."],
 ]
 
 [[piece]]
@@ -1045,6 +1048,7 @@ grow = [
   [25, "Carry four independent transition timings and select the first tab only for eligible system Back requests (LLP 1215.003, LLP 1212.003)."],
   [47, "Cover the live AppKit clip while measuring rows and distinguish a settled end jump (LLP 1172.002 E7)."],
   [10, "Project independently measured hidden labels in conditional and keyed regions."],
+  [244, "Resolve scale pivots against the mounted box, share gesture detection and test native transforms (LLP 1172.012 E1)."],
   [7, "Publish internal spring navigation with the destination (LLP 1263.003 D2)."],
   [47, "Select UIKit layout transitions and carry independent frame timing and cubic curves (LLP 1215.003)."],
   [60, "Anchor a visible row across vertical padding changes, lay out opposing insets and report native display mode."],

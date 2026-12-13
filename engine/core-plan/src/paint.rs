@@ -15,6 +15,7 @@ pub enum PaintValue {
     None,
     Current,
     Pair([u32; 2]),
+    Origin([u32; 2], u8),
     Fit(u32),
     Index(Option<i32>),
     Opacity(u32),
@@ -77,6 +78,8 @@ pub struct PaintInputs<'a> {
     pub translate_percent: Option<[f32; 2]>,
     pub translate_z: Option<f32>,
     pub scale: Option<f32>,
+    /// Position of the authored pivot relative to the centre of the mounted box.
+    pub scale_origin: Option<[f32; 2]>,
     pub color_scheme: Option<u8>,
     pub accent_color: Option<ScopeColor>,
     pub caret_color: Option<ScopeColor>,
@@ -314,6 +317,24 @@ impl PaintOp {
             apply: |out, [bits, _], _, _| out.translate_z = Some(f32::from_bits(bits)),
         }
     }
+    pub fn transform_origin(bits: [u32; 2], percent: u8) -> Self {
+        Self {
+            field: PaintField::TransformOrigin,
+            value: PaintValue::Origin(bits, percent),
+            apply: |out, bits, percent, basis| {
+                out.scale_origin = Some(core::array::from_fn(|i| {
+                    let size = basis.size[i];
+                    let value = f32::from_bits(bits[i]);
+                    let point = if percent & (1 << i) != 0 {
+                        value * 0.01 * size
+                    } else {
+                        value
+                    };
+                    point - 0.5 * size
+                }));
+            },
+        }
+    }
     pub fn scale(bits: u32) -> Self {
         Self {
             field: PaintField::Scale,
@@ -429,6 +450,7 @@ impl Op {
                     | PaintField::TranslatePercent
                     | PaintField::TranslateZ
                     | PaintField::Scale
+                    | PaintField::TransformOrigin
                     | PaintField::ColorScheme
                     | PaintField::AccentColor
                     | PaintField::CaretColor
@@ -439,6 +461,10 @@ impl Op {
                 let value = match op.value {
                     PaintValue::None | PaintValue::Current => [0; 2],
                     PaintValue::Pair(pair) => pair,
+                    PaintValue::Origin(pair, percent) => {
+                        index = percent.into();
+                        pair
+                    }
                     PaintValue::Role(id) => {
                         index += usize::from(matches!(op.field, PaintField::Border(_)));
                         [id.into(), 0]
