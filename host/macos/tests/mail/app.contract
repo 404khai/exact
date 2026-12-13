@@ -1,3 +1,5 @@
+type WindowState = { hasFocus: bool }
+
 type Thread = {
   id: number,
   sender: string,
@@ -19,12 +21,16 @@ component Mail:
   state copies = ""
   state body = ""
   state rich = true
+  resource windowState = exactPage() as shape WindowState
   resource page = mailWindow(box, start) as shape Thread[] else empty()
   derive rows = page.slice(0, 200)
   derive inbox = done.length == 0 ? rows : rows.filter(t => !done.includes(t.id))
   derive visible = mode == "search" && query != "" ? inbox.filter(t => t.subject.toLowerCase().includes(query.toLowerCase())) : inbox
   derive active = match visible.at(cursor) { case some(t) => t.id, case none => -1 }
   derive subject = match visible.at(cursor) { case some(t) => t.subject, case none => "" }
+
+  action finishDraft:
+    mode = "list"
 
   action toggleFormat:
     rich = !rich
@@ -84,7 +90,10 @@ component Mail:
       row(height=42, gap=18, align-items="center", padding="0 12px"):
         button(press=switchBox):
           text(box == 0 ? "Inbox" : "Updates")
-        button(press=openPalette, aria-keyshortcuts="Meta+K", aria-label="Commands"):
+        button(
+          press=openPalette, aria-keyshortcuts="Meta+K", aria-label="Commands", testId="commands",
+          buttonStyle=(mode == "palette" ? "prominent-clear-glass" : "bordered")
+        ):
           text("Commands")
         text(`Thread ${active}`, testId="cursor")
         text(`${visible.length} loaded`, testId="count")
@@ -92,7 +101,10 @@ component Mail:
         text(`${done.length} done`, testId="done")
         text(mode, testId="mode")
       if mode == "palette" || mode == "search":
-        row(height=44, gap=12, align-items="center"):
+        row(
+          height=44, gap=12, align-items="center", border-radius=14, testId="command-bar",
+          backgroundMaterial=(mode == "palette" ? "glass" : "sidebar"), glassInteractive=false
+        ):
           input(bind=query, placeholder="Filter", aria-label="Filter", testId="query", width="17.5rem")
           if mode == "palette":
             for cmd in ["Archive", "Compose", "Move", "Search", "Undo"] key=cmd:
@@ -107,6 +119,11 @@ component Mail:
           row:
             text(recipients, testId="to-value")
             text(copies, testId="cc-value")
+            button(
+              press=finishDraft, appearance="none", testId="send", color="#FFFFFF", padding="2px 10px",
+              background-color=(windowState.hasFocus ? "#1F6FEB" : "#67686A")
+            ):
+              text("Send")
             button(press=toggleFormat, testId="format"):
               text(rich ? "Plain Text" : "Markdown")
           textarea(bind=body, markup=(rich ? "markdown" : "none"), aria-label="Message body", height=80, testId="body")

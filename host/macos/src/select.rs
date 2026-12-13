@@ -21,6 +21,7 @@ pub struct SelectedPlan {
     pub snap: bool,
     pub scroll: bool,
     pub viewport: bool,
+    pub window_focus: bool,
     pub image_edges: bool,
     pub field: bool,
     pub recipient_fields: bool,
@@ -28,6 +29,7 @@ pub struct SelectedPlan {
     pub textarea: bool,
     pub form_controls: bool,
     pub tab_strips: bool,
+    pub radio_strips: bool,
     pub choice_states: bool,
     pub vectors: bool,
     pub transport: bool,
@@ -60,6 +62,12 @@ pub struct SelectedPlan {
     pub worker_engine: bool,
     pub no_std: bool,
     pub tier2: bool,
+}
+
+impl SelectedPlan {
+    pub fn segmented_controls(&self) -> bool {
+        self.tab_strips || self.radio_strips
+    }
 }
 
 /// Target triple for native Apple Silicon / Intel macOS builds.
@@ -107,10 +115,10 @@ fn plan_uses_form_controls(plan: &Plan) -> bool {
 }
 
 // The scene carries the role and selection, but no per-node appearance override.
-// Leave a plan with custom tab faces in charge of its own presentation.
-fn plan_uses_tab_strips(plan: &Plan) -> bool {
+// A custom face excludes only its own family, so custom radios can coexist with plain tabs.
+fn plan_uses_segments(plan: &Plan, group: &str, item: &str, state: PropId) -> bool {
     use exact_plan::BindingKind;
-    if !plan_uses_prop(plan, PropId::AccessibilitySelected) {
+    if !plan_uses_prop(plan, state) {
         return false;
     }
     let mut has_group = false;
@@ -122,7 +130,7 @@ fn plan_uses_tab_strips(plan: &Plan) -> bool {
             .filter(|b| b.kind == BindingKind::Prop && b.id == PropId::AccessibilityRole as u16)
         {
             let name = selection::literal_string(plan, role.expr);
-            if matches!(name, Some("tablist" | "tab") | None) {
+            if name.is_none_or(|role| role == group || role == item) {
                 if node.bindings.iter().any(|id| {
                     let b = plan.binding(id);
                     b.kind == BindingKind::Style
@@ -131,7 +139,7 @@ fn plan_uses_tab_strips(plan: &Plan) -> bool {
                 }) {
                     return false;
                 }
-                has_group |= name != Some("tab");
+                has_group |= name != Some(item);
             }
         }
     }
@@ -357,13 +365,18 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         snap,
         scroll,
         viewport,
+        window_focus: plan
+            .resources
+            .iter()
+            .any(|row| exact_core_plan::host_facts::reads_focus(plan, row)),
         image_edges: plan_uses_prop(plan, PropId::SafeAreaExtend),
         field,
         recipient_fields: text_input_has(PropId::Multiple),
         markdown_editor,
         textarea,
         form_controls,
-        tab_strips: plan_uses_tab_strips(plan),
+        tab_strips: plan_uses_segments(plan, "tablist", "tab", PropId::AccessibilitySelected),
+        radio_strips: plan_uses_segments(plan, "radiogroup", "radio", PropId::AccessibilityChecked),
         choice_states: [
             PropId::AccessibilityChecked,
             PropId::AccessibilityPressed,
@@ -436,6 +449,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         snap: true,
         scroll: true,
         viewport: true,
+        window_focus: true,
         image_edges: true,
         field: true,
         recipient_fields: true,
@@ -443,6 +457,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         textarea: true,
         form_controls: true,
         tab_strips: true,
+        radio_strips: true,
         choice_states: true,
         vectors: true,
         transport: true,

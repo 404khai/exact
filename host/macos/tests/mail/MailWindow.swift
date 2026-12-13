@@ -9,6 +9,12 @@ extension ExactMacAppDelegate {
       guard let id = find(name) else { return "" }
       return host.snapshot?.text(id) ?? ""
     }
+    func backdrop(_ id: String) -> NSView? {
+      guard let node = find(id), let backdrop = host.views[node]?.subviews.first,
+        isAppBackdropSubview(backdrop)
+      else { return nil }
+      return backdrop.subviews.first
+    }
     func expect(_ name: String, _ value: String) {
       if text(name) != value {
         fatalError("\(name) expected \(value), got \(text(name))")
@@ -223,7 +229,29 @@ extension ExactMacAppDelegate {
         }
         expect("filter-value", "i")
         if mode == "search" { precondition(text("count") != "200 loaded") }
+        if cycle == 0 {
+          if mode == "search" {
+            let sidebar = backdrop("command-bar") as? NSVisualEffectView
+            precondition(sidebar?.material == .sidebar)
+          } else if #available(macOS 26.0, *) {
+            guard let face = backdrop("commands") as? NSGlassEffectView
+            else { fatalError("missing glass on the Commands button") }
+            guard let panel = backdrop("command-bar") as? NSGlassEffectView
+            else { fatalError("missing glass on the palette") }
+            precondition(face.style == .clear && face.tintColor == NSColor.controlAccentColor)
+            precondition(panel.style == .regular && panel.cornerRadius == 14)
+            #if compiler(>=6.4)
+              if #available(macOS 27.0, *) {
+                precondition(face.effectIsInteractive && !panel.effectIsInteractive)
+              }
+            #endif
+          }
+        }
         escape()
+        if cycle == 0 {
+          precondition(backdrop("commands") == nil, "a closed command retained its glass")
+          print("Checked \(mode) material and removal")
+        }
       }
       key("compose", "c", 8)
       expect("mode", "compose")
@@ -322,6 +350,35 @@ extension ExactMacAppDelegate {
         until("committed composition") { text("body-value") == "a海🌊" }
         let selection = NSRange(location: 1, length: 3)
         editor.setSelectedRange(selection)
+        if !visible {
+          func sendColor(_ active: Bool) -> Bool {
+            guard let id = find("send"), let box = host.views[id] as? SceneBoxView,
+              let layer = box.layer, let paint = box.paint
+            else { return false }
+            let expected: UInt32 = active ? 0x1F6F_EBFF : 0x6768_6AFF
+            let actual = macViewIsDark(box) ? paint.background_dark : paint.background_light
+            guard actual == expected else { return false }
+            // An offscreen window has no display pass to flush the pending AppKit repaint.
+            box.displayIfNeeded()
+            let layers = [layer] + (layer.sublayers ?? [])
+            guard layers.contains(where: { $0.backgroundColor == packedNSColor(expected).cgColor })
+            else {
+              fatalError(
+                "Paint \(String(expected, radix: 16)) missing from \(layers.map { String(describing: $0.backgroundColor) })"
+              )
+            }
+            return true
+          }
+          until("key Send color") { sendColor(true) }
+          window.resignKey()
+          until("inactive Send color") { sendColor(false) }
+          precondition(window.firstResponder === editor && editor.selectedRange() == selection)
+          window.becomeKey()
+          until("restored Send color") { sendColor(true) }
+          precondition(window.firstResponder === editor && editor.selectedRange() == selection)
+          expect("body-value", "a海🌊")
+          print("Send followed key changes without losing the selection")
+        }
         precondition(host.performKeyEquivalent(with: italic), "italic not routed to composer")
         let source = editor.string
         precondition(source == "a*海🌊*", "italic changed the wrong UTF-16 range")

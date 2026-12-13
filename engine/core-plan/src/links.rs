@@ -57,6 +57,7 @@ pub struct SourceLinks {
     pub(crate) viewport: Option<exact_core_data::viewport::Project>,
     pub(crate) terminal_surface: Option<exact_core_data::terminal_surface::Project>,
     pub(crate) host_facts: Option<exact_core_data::host_facts::Project>,
+    page: bool,
     pub(crate) accounts: bool,
     pub(crate) members: bool,
     pub(crate) paginated: bool,
@@ -88,9 +89,33 @@ impl SourceLinks {
     /// `exactActivities`, `exactSurface`) and activity mutations.
     pub const fn with_host_facts(&self) -> Self {
         Self {
-            host_facts: Some(exact_core_data::host_facts::project),
+            host_facts: Some(if self.page {
+                exact_core_data::host_facts::project_with_page
+            } else {
+                exact_core_data::host_facts::project
+            }),
             ..*self
         }
+    }
+
+    /// Link the page projector independently of time, delivery, activities and surfaces.
+    pub const fn with_page(&self) -> Self {
+        if self.page {
+            return *self;
+        }
+        Self {
+            page: true,
+            host_facts: Some(if self.host_facts.is_some() {
+                exact_core_data::host_facts::project_with_page
+            } else {
+                exact_core_data::host_facts::project_page
+            }),
+            ..*self
+        }
+    }
+
+    pub const fn reads_page(&self) -> bool {
+        self.page
     }
 
     /// Select account partition sources (`exactAccount`, `exactSignIn`, `exactSignOut`)
@@ -133,6 +158,7 @@ pub const READS: &SourceLinks = &SourceLinks {
     viewport: None,
     terminal_surface: None,
     host_facts: None,
+    page: false,
     accounts: false,
     members: false,
     paginated: false,
@@ -145,6 +171,7 @@ pub const CALL_SENDS: &SourceLinks = &SourceLinks {
     viewport: None,
     terminal_surface: None,
     host_facts: None,
+    page: false,
     accounts: false,
     members: false,
     paginated: false,
@@ -157,6 +184,7 @@ pub const HTTP_SENDS: &SourceLinks = &SourceLinks {
     viewport: None,
     terminal_surface: None,
     host_facts: None,
+    page: false,
     accounts: false,
     members: false,
     paginated: false,
