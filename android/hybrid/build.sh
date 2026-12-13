@@ -252,16 +252,16 @@ fi
 if [ "$has_dialogs" = "1" ]; then
     rustflags="--cfg exact_dialogs $rustflags"
 fi
-cargo_text_flags=""
+cargo_feature_flags=""
 if [ "$back_to_first_tab" = "1" ]; then
-    cargo_text_flags="--features back-to-first-tab"
+    cargo_feature_flags="--features back-to-first-tab"
 fi
 if [ "$has_tier2" = "1" ]; then
     rustflags="--cfg exact_tier2_text --cfg exact_typography $rustflags"
-    cargo_text_flags="$cargo_text_flags --features tier2-text"
+    cargo_feature_flags="$cargo_feature_flags --features tier2-text"
 fi
 if [ "$has_paragraphs" = "1" ]; then
-    cargo_text_flags="$cargo_text_flags --features inline-text"
+    cargo_feature_flags="$cargo_feature_flags --features inline-text"
 fi
 jni_map_file="$root/target/android/jni.map"
 if [ "$has_dialogs" = "1" ]; then
@@ -362,7 +362,7 @@ if [ "$profile" = "web" ] && [ -n "$sysroot" ] && [ -d "$sysroot/lib/rustlib/src
             RUSTFLAGS="$rustflags -Zunstable-options -C panic=immediate-abort"
         run_locked_cdylib_build "$android_lock" "$stage/unstripped/libexact_android.so" \
             cargo build --manifest-path "$root/Cargo.toml" --profile "$profile" \
-            --config "profile.${profile}.strip=false" -p exact-android $cargo_text_flags \
+            --config "profile.${profile}.strip=false" -p exact-android $cargo_feature_flags \
             --target aarch64-linux-android --message-format=json-render-diagnostics \
             -Z build-std=std,panic_abort
     )
@@ -374,7 +374,7 @@ else
             RUSTFLAGS="$rustflags"
         run_locked_cdylib_build "$android_lock" "$stage/unstripped/libexact_android.so" \
             cargo build --manifest-path "$root/Cargo.toml" --profile "$profile" \
-            --config "profile.${profile}.strip=false" -p exact-android $cargo_text_flags \
+            --config "profile.${profile}.strip=false" -p exact-android $cargo_feature_flags \
             --target aarch64-linux-android --message-format=json-render-diagnostics
     )
 fi
