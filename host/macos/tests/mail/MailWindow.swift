@@ -115,7 +115,10 @@ extension ExactMacAppDelegate {
       guard let id = find("thread-\(index)"), let row = host.views[id] else { return false }
       let frame = scroll.flippedDoc.convert(row.bounds, from: row)
       let clip = scroll.contentView.documentVisibleRect
-      return frame.height == 36 && frame.minY >= clip.minY && frame.maxY <= clip.maxY
+      let room = min(72, max(0, (clip.height - frame.height) / 2))
+      let top = max(0, frame.minY - room)
+      let bottom = min(scroll.flippedDoc.bounds.height, frame.maxY + room)
+      return frame.height == 36 && top >= clip.minY && bottom <= clip.maxY
     }
     func key(
       _ label: String, _ value: String, _ code: UInt16, command: Bool = false,

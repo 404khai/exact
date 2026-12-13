@@ -400,7 +400,9 @@ fn set(
         {
             return None;
         }
-        return box_values::lower(p, id, &patch, value).map(Declaration::Set);
+        return box_values::lower(p, id, &patch, value)
+            .filter(|v| !p.scroll_spacing() || !matches!(v, StyleValue::Math(_)))
+            .map(Declaration::Set);
     }
     let typed = match id {
         K::TextColor => match patch.text_color {

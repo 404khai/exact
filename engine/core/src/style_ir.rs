@@ -89,10 +89,21 @@ impl StylePropId {
     pub const GRID_ROW: Self = Self(73);
     pub const SAFE_AREA: Self = Self(74);
     pub const SCROLLBAR_WIDTH: Self = Self(75);
-    const LAST: Self = Self::SCROLLBAR_WIDTH;
+    pub const SCROLL_PADDING: [Self; 4] = [Self(76), Self(77), Self(78), Self(79)];
+    pub const SCROLL_MARGIN: [Self; 4] = [Self(80), Self(81), Self(82), Self(83)];
+    const LAST: Self = Self::SCROLL_MARGIN[3];
+    pub fn scroll_spacing(self) -> bool {
+        (Self::SCROLL_PADDING[0]..=Self::LAST).contains(&self)
+    }
+    pub fn scroll_margin(self) -> bool {
+        (Self::SCROLL_MARGIN[0]..=Self::LAST).contains(&self)
+    }
     pub fn margin_side(self) -> Option<usize> {
+        self.side(Self::MARGIN_TOP)
+    }
+    fn side(self, first: Self) -> Option<usize> {
         self.0
-            .checked_sub(Self::MARGIN_TOP.0)
+            .checked_sub(first.0)
             .filter(|&n| n < 4)
             .map(usize::from)
     }
@@ -106,26 +117,14 @@ impl StylePropId {
         }
     }
     pub fn border_width_side(self) -> Option<usize> {
-        self.0
-            .checked_sub(Self::BORDER_WIDTH_TOP.0)
-            .filter(|&n| n < 4)
-            .map(usize::from)
+        self.side(Self::BORDER_WIDTH_TOP)
     }
     pub fn border_style_side(self) -> Option<usize> {
-        self.0
-            .checked_sub(Self::BORDER_STYLE_TOP.0)
-            .filter(|&n| n < 4)
-            .map(usize::from)
+        self.side(Self::BORDER_STYLE_TOP)
     }
 
     pub fn padding_side(self) -> Option<usize> {
-        match self {
-            Self::PAD_TOP => Some(0),
-            Self::PAD_RIGHT => Some(1),
-            Self::PAD_BOTTOM => Some(2),
-            Self::PAD_LEFT => Some(3),
-            _ => None,
-        }
+        self.side(Self::PAD_TOP)
     }
     pub fn admission_gap(self, value: StyleValue, control: bool) -> Option<&'static str> {
         match (self, value) {
@@ -144,6 +143,7 @@ impl StylePropId {
     /// Properties whose computed length can depend on the box's resolved font.
     pub fn font_relative_length(self) -> bool {
         self.limit().is_some()
+            || self.scroll_spacing()
             || self.padding_side().is_some()
             || self.margin_side().is_some()
             || matches!(
@@ -168,6 +168,7 @@ impl StylePropId {
         if let Em(bits) | Points(bits) = v {
             let n = f32::from_bits(bits);
             let signed = self.margin_side().is_some()
+                || self.scroll_margin()
                 || matches!(
                     self,
                     Self::TOP | Self::RIGHT | Self::BOTTOM | Self::LEFT | Self::LETTER_SPACING
@@ -180,7 +181,8 @@ impl StylePropId {
         }
         if let Inset(inset) = v {
             return inset.edge < 4
-                && (self.padding_side().is_some()
+                && (self.scroll_spacing()
+                    || self.padding_side().is_some()
                     || self.margin_side().is_some()
                     || self.limit().is_some()
                     || matches!(
@@ -224,6 +226,10 @@ impl StylePropId {
             Self::TEXT_OVERFLOW => matches!(v, Keyword(0..=1)),
             Self::TEXT_DECORATION => matches!(v, Keyword(0..=3)),
             Self::POINTER_EVENTS => matches!(v, Keyword(0..=1)),
+            p if p.scroll_spacing() => {
+                matches!(v, Length(_) | Rem(_) | Auto | Calc(_))
+                    || (!p.scroll_margin() && matches!(v, Percent(_)))
+            }
             Self::SCROLL_SNAP_TYPE => matches!(v, Keyword(0..=6)),
             Self::SAFE_AREA => matches!(v, Keyword(0..=63)),
             Self::SCROLL_SNAP_ALIGN => matches!(v, Keyword(0..=15)),
@@ -1430,6 +1436,7 @@ impl ComputedStyle {
                 self.text.start.weight = k;
                 self.text.presence |= 8;
             }
+            (p, v) if p.scroll_spacing() => self.set_extension(p, v)?,
             (P::APPEARANCE, StyleValue::Keyword(k)) => self.appearance = k as u8,
             (P::LETTER_SPACING, StyleValue::Points(bits)) => {
                 self.set_extension(p, StyleValue::Factor(bits))?;

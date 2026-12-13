@@ -737,8 +737,7 @@ pub unsafe extern "C" fn exact_session_take_host_commands(
             .unwrap_or_default();
         let count = cmds.len() as u32;
         if let Some(cb) = receive {
-            for cmd in cmds {
-                let (kind, arg) = host_command_wire(cmd);
+            for (kind, arg) in cmds.into_iter().flat_map(host_command_wire) {
                 cb(context, kind, arg);
             }
         }
@@ -774,8 +773,7 @@ pub unsafe extern "C" fn exact_session_acknowledge_host_commands(
             .unwrap_or_default();
         let count = cmds.len() as u32;
         if let Some(cb) = receive {
-            for cmd in cmds {
-                let (kind, arg) = host_command_wire(cmd);
+            for (kind, arg) in cmds.into_iter().flat_map(host_command_wire) {
                 cb(context, kind, arg);
             }
         }
@@ -1056,8 +1054,13 @@ pub use exact_core_engine::HostCommand;
 
 /// Shared by the direct, captured and worker presenters (LLP 1258.001 D3).
 #[doc(hidden)]
-pub fn host_command_wire(command: HostCommand) -> (u32, u32) {
-    match command {
+pub fn host_command_wire(command: HostCommand) -> impl Iterator<Item = (u32, u32)> {
+    let mut edges = None;
+    let first = match command {
+        HostCommand::RevealInsets(node, values) => {
+            edges = Some(values);
+            (48, node)
+        }
         HostCommand::SetScheme(v) => (1, u32::from(v)),
         HostCommand::Focus(node) => (2, node),
         HostCommand::Blur => (3, 0),
@@ -1079,7 +1082,14 @@ pub fn host_command_wire(command: HostCommand) -> (u32, u32) {
             };
             (kind, node)
         }
-    }
+    };
+    core::iter::once(first).chain(
+        edges
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .map(|(i, value)| (49 + i as u32, value as u32)),
+    )
 }
 
 mod controller;
@@ -1339,8 +1349,8 @@ macro_rules! window_entries {
                     .unwrap_or_default();
                 let count = cmds.len() as u32;
                 if let Some(cb) = receive {
-                    for cmd in cmds {
-                        let (kind, arg) = $crate::window::host_command_wire(cmd);
+                    for (kind, arg) in cmds.into_iter().flat_map($crate::window::host_command_wire)
+                    {
                         cb(context, kind, arg);
                     }
                 }
@@ -1374,8 +1384,8 @@ macro_rules! window_entries {
                     .unwrap_or_default();
                 let count = cmds.len() as u32;
                 if let Some(cb) = receive {
-                    for cmd in cmds {
-                        let (kind, arg) = $crate::window::host_command_wire(cmd);
+                    for (kind, arg) in cmds.into_iter().flat_map($crate::window::host_command_wire)
+                    {
                         cb(context, kind, arg);
                     }
                 }

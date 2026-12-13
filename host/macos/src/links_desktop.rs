@@ -866,11 +866,11 @@ struct MacPointerInput {
             ""
         };
         let apply = if selected.host_commands {
-            "host.applyMacHostCommands([(update.kind, update.arg)])"
+            "host.applyMacHostCommand(update.kind, update.arg, &reveal)"
         } else {
             ""
         };
-        swift.push_str(&format!("@MainActor func applyWorkerHostCommand(_ host: SessionView, _ update: AppWindowUpdates.Update) {{\n{shortcut}{menu}  {apply}\n}}\n"));
+        swift.push_str(&format!("@MainActor func applyWorkerHostCommand(_ host: SessionView, _ update: AppWindowUpdates.Update, _ reveal: inout MacReveal) {{\n{shortcut}{menu}  {apply}\n}}\n"));
     } else {
         swift.push_str("struct AppWindowUpdates { @inline(__always) func drain(_ host: SessionView, _ session: UnsafeMutableRawPointer) -> Bool { true } }\n");
     }
