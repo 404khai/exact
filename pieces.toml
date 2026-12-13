@@ -1169,6 +1169,7 @@ grow = [[64, "Enroll a distributor root through the bootstrap, preserve trust fl
   [71, "Use target-specific toolchain entry points and executable flags, normalize staged names for payload checks, and refuse Windows path aliases."],
   [82, "Open Windows origin files relative to retained directories, compare directory identities, and share required and optional read limits."],
   [35, "Distinguish operator working paths from confined record names and test relative roots and invalid ancestors."],
+  [11, "Reject ambiguous verbatim file names and exercise drive-relative and rooted Windows refusals."],
 ]
 
 [[piece]]

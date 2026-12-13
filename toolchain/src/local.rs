@@ -503,7 +503,18 @@ mod bounded_read_tests {
                 read_confined_optional(&held, Path::new("sub/../app.json"), 2, "invalid").is_err()
             );
         }
-        assert!(directory(CWD, Path::new("")).is_err());
+        for bad in ["", "C:relative", r"\rooted"] {
+            assert!(directory(CWD, Path::new(bad)).is_err(), "{bad}");
+        }
+        let mut mixed = fs::canonicalize(&app).unwrap().into_os_string();
+        mixed.push(r"\sub/app.json");
+        let mixed = PathBuf::from(mixed);
+        assert_eq!(
+            regular(CWD, &mixed, "unavailable", "invalid")
+                .unwrap_err()
+                .code,
+            "invalid"
+        );
         for name in ["app.json/child", "app.json/", "app.json/."] {
             let err = regular(CWD, &absolute.join(name), "unavailable", "invalid").unwrap_err();
             assert_eq!(err.code, "invalid", "{name}");

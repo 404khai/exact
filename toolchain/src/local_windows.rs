@@ -101,7 +101,7 @@ pub(crate) fn regular(
             .map_err(|e| refuse(invalid, e))?
             .rsplit(['/', '\\'])
             .next()
-            .filter(|leaf| !leaf.is_empty() && *leaf != "." && *leaf != "..")
+            .filter(|leaf| path.file_name() == Some(std::ffi::OsStr::new(leaf)))
             .ok_or_else(|| refuse(invalid, "expected a file"))?;
         let dir = if dir.as_os_str().is_empty() {
             Path::new(".")
