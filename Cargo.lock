@@ -3411,6 +3411,7 @@ dependencies = [
 name = "exact-toolchain"
 version = "0.1.0"
 dependencies = [
+ "exact-grants",
  "exact-toolchain-api",
  "exact-trust",
  "flate2",

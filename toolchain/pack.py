@@ -348,7 +348,10 @@ def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap,
     installed_bootstrap = origin / bootstrap.name
     if core_target == WINDOWS_X64:
         for name, root in (("core", core), ("javascript", javascript)):
-            command(str(bootstrap), "verify-payload", name, target, str(root))
+            try:
+                command(str(bootstrap), "verify-payload", name, target, str(root))
+            except subprocess.CalledProcessError as error:
+                raise SystemExit(error.returncode) from None
     shutil.copyfile(bootstrap, installed_bootstrap)
     installed_bootstrap.chmod(0o755)
     bootstrap_sha256 = hashlib.sha256(installed_bootstrap.read_bytes()).hexdigest()
