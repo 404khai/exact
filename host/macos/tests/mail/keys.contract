@@ -6,6 +6,17 @@ component App:
   state log = ""
   state filtering = false
   state query = ""
+  state title = ""
+  state editorLog = ""
+  action onEditorKey(k: string, e: KeyboardEvent):
+    if e.isComposing:
+      editorLog = editorLog + "M"
+    else:
+      editorLog = editorLog + e.code
+      if k == "Escape":
+        blur()
+      if k == "ArrowUp":
+        filtering = false
   action flip:
     reversed = !reversed
   action pause:
@@ -25,6 +36,7 @@ component App:
     log = log + "P"
   view:
     column width="100%" height="100%":
+      input(bind=title, keydown=onEditorKey, aria-label="Title", testId="title", width=180, height=30)
       row height=40:
         button press=flip testId="flip":
           text (reversed ? "Restore" : "Swap") testId="order"
@@ -50,8 +62,9 @@ component App:
                   text "Details"
       text(log, testId="log")
       if filtering:
-        input(autofocus=true, bind=query, aria-label="Filter", width=180, height=30)
+        input(autofocus=true, bind=query, keydown=onEditorKey, testId="query-field", aria-label="Filter", width=180, height=30)
         text(query, testId="query")
+        text(editorLog, testId="editor-log")
       list virtualized=true listStyle="none" width=320 height=180 estimated-item-height=40:
         for i in rows key=`m${i}`:
           row height=40:
