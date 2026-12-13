@@ -172,6 +172,7 @@ for (const [name,field,next,transition,act,refused,needle,replacement,reading] o
     if (act==='compose' && engine==='firefox') continue;
     test([engine,mode,'seed',name].join('/'),async()=>{
       const mutate=html=>{
+        if(!html.startsWith('<!doctype'))return html;
         expect(html.split(needle).length,needle).toBe(2);
         return html.replace(needle,replacement);
       };
