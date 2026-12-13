@@ -16,6 +16,7 @@ pub enum Declaration {
     Set(StyleValue),
     Clear,
     EmptyShadow,
+    Palette(crate::paint::Palette),
     Shadows(crate::paint::ShadowList),
     Paint(crate::paint::PaintOp),
     PlaceholderColour([u32; 2]),
@@ -589,6 +590,7 @@ impl Declaration {
             Declaration::Clear => None,
             Declaration::Paint(_)
             | Declaration::PlaceholderColour(_)
+            | Declaration::Palette(_)
             | Declaration::Shadows(_)
             | Declaration::EmptyShadow => return Err(CoreFault::InvalidPlan),
             Declaration::Invalid(detail) => {
