@@ -1284,6 +1284,7 @@ grow = [
     [271, "Drive one Drift simulation per UIKit scene and draw independent maps in the native picker."],
     [479, "Show live sprite-sheet replacement, cached layers and window resize on the direct Metal executor."],
     [-27, "Use the native schema builder for the counter HUD and its two message directions (LLP 1183.011 B8)."],
+    [25, "Identify failed WGSL modules on native draws and uploads and keep shader errors out of device recovery."],
 ]
 
 [[piece]]
@@ -1317,6 +1318,7 @@ ceiling = 15101
 grow = [
   [17, "Share the chunk and entry searches between batch spans and occupied sort key prefixes (LLP 1183 D7)."],
   [3, "Release a pass's pane order when it no longer has a deferred batch (LLP 1183.007 L7)."],
+  [13, "Resolve a refused WGSL source to its producer and count its generated lines, including the optional time field."],
 ]
 
 [[piece]]
@@ -1365,6 +1367,7 @@ grow = [
   [351, "Drive two seeded sessions from one AppKit display link and retain partial ticks across suspension."],
   [-29, "The UIKit and AppKit examples share the session clock and its suspension tests."],
   [20, "Admit bound canvas wheel travel with absolute pointer input through the existing device accumulator."],
+  [3, "Let the native host ask the session which producer supplied a refused shader."],
 ]
 
 [[piece]]
