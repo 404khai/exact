@@ -200,6 +200,7 @@ private func sliceUTF8(
 
 func normalizeMacWhitespace(_ input: String, whitespace: UInt32) -> String {
   if macWhitespaceIsPre(whitespace) {
+    guard input.utf8.contains(13) else { return input }
     return input.replacingOccurrences(of: "\r\n", with: "\n")
       .replacingOccurrences(of: "\r", with: "\n")
   }
@@ -207,6 +208,17 @@ func normalizeMacWhitespace(_ input: String, whitespace: UInt32) -> String {
 }
 
 func collapseWhitespace(_ input: String, preservingLines: Bool = false) -> String {
+  // Already normalized labels can share their original UTF-8 storage.
+  if input.utf8.withContiguousStorageIfAvailable({ bytes in
+    var previous: UInt8 = 32
+    for byte in bytes {
+      if byte < 32 || (byte == 32 && previous == 32) { return false }
+      previous = byte
+    }
+    return previous != 32
+  }) == true {
+    return input
+  }
   // CRLF is one Swift Character. Match CSS whitespace bytes without splitting UTF-8 scalars.
   var out: [UInt8] = []
   out.reserveCapacity(input.utf8.count)

@@ -49,6 +49,19 @@ extension ExactMacAppDelegate {
       }
     }
     check(0)
+    for (name, reference, expected) in [
+      ("normal", "space", "One Two"), ("nowrap", "space", "One Two"),
+      ("lines", "break", "One\nTwo"), ("wrap", "break", "One\nTwo"),
+    ] {
+      let id = find(name)!
+      let view = host.views[id] as! SceneTextView
+      let node = host.snapshot!.node(id)!
+      let other = host.snapshot!.node(find(reference)!)!
+      precondition(view.label?.text == expected, "wrong displayed text for \(name)")
+      precondition(
+        node.width == other.width && node.height == other.height,
+        "line endings changed the measured size of \(name)")
+    }
     let list = find("rows")!
     let scroll = host.views[list] as! SceneScrollView
     precondition(scriptAppScroll(host, list, scroll.mainAxis().maximum))

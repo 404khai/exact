@@ -82,6 +82,8 @@ extension ExactMacAppDelegate {
           // A pending focus or selection change can publish first.
           guard host.snapshot?.header.revision != previous else { return false }
           switch label {
+          case "first_j", "j": return text("cursor") == "Thread 1"
+          case "first_k", "k": return text("cursor") == "Thread 0"
           case "repeat_j_30ms", "repeat_j_60hz":
             // The worker acknowledges the clip movement after the cursor label arrives.
             return text("cursor") == "Thread \(cursor + 1)" && selectionVisible(cursor + 1)

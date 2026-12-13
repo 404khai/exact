@@ -30,6 +30,9 @@ pub(crate) fn emit_with_updates(
         swift.push_str("let exact_mac_text_scale = exact_worker_text_scale\n");
         swift.push_str(
             r#"func workerTextAdvance(_ owner: WorkerCoreTextMeasurer, _ width: CGFloat) -> CGFloat { width }
+func workerLabelText(_ owner: WorkerCoreTextMeasurer, _ text: String, _ whitespace: UInt32) -> String? {
+  normalizeMacWhitespace(text, whitespace: whitespace)
+}
 func workerLineForFit(
   _: WorkerCoreTextMeasurer, _ text: CFAttributedString, _ width: CGFloat, _ clamp: Int
 ) -> CTLine {
