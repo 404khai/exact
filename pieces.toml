@@ -1515,6 +1515,11 @@ grow = [
   [26, "Inventory Vector Swarm's WebAssembly exports and the native glyph bridge functions"],
     [17, "Release held input slots when an opted-in world hides or suspends and reopen them when it can receive touches."],
   [36, "Serialize producer capacities and refusal counts in held frames and explain them in inspect."],
+    [26, "Select the 3D starter's shadow maps, post effects and look registrations together at build time (LLP 1183.009 O1)."],
+    [-2, "Share the courtyard camera setup across graphics builds before selecting view effects."],
+    [7, "Give the low-power 3D page separate delivery records and measured stable library limits (LLP 1183.009 O1)."],
+    [1, "Use the selected starter record for a copy's stable delivery allowance (LLP 1183.009 O4)."],
+    [-39, "Share ordered scenery, tree layers and patterned materials across both courtyard builds (LLP 1183.009 O1)."],
 ]
 
 [[piece]]
