@@ -16,9 +16,7 @@ extension FoldHost {
   }
 
   static func verticalBarEdgeRaw(of view: UIView) -> Int {
-    if #available(iOS 27.1, *) {
-      return view.traitCollection.verticalBarEdge.rawValue
-    }
-    return 0
+    guard #available(iOS 27.1, *) else { return 0 }
+    return view.traitCollection.verticalBarEdge.rawValue
   }
 }
