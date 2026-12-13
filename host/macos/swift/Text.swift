@@ -146,11 +146,11 @@ func measureStyledTextMac(
       var desc: CGFloat = 0
       var lead: CGFloat = 0
       let lineW = CGFloat(CTLineGetTypographicBounds(line, &asc, &desc, &lead))
-      if !effectiveWidth.isFinite || ceil(lineW) <= CGFloat(effectiveWidth) {
+      if !effectiveWidth.isFinite || lineW <= CGFloat(effectiveWidth) {
         let h = ceil(lineHeight ?? (asc + desc + lead))
         let base = asc + (lineHeight.map { ($0 - asc - desc) / 2 } ?? 0)
         out.pointee = ExactSceneMetrics(
-          width: Float(ceil(lineW)), height: Float(h),
+          width: Float(lineW), height: Float(h),
           baseline: clampBaseline(base, height: Float(h)))
         return
       }
@@ -267,7 +267,7 @@ private func measureAttributedMac(
   }
   let h = Float(ceil(totalH))
   return ExactSceneMetrics(
-    width: Float(ceil(min(maxW, maxLineW))),
+    width: Float(min(maxW, maxLineW)),
     height: h,
     baseline: clampBaseline(firstBaseline, height: h))
 }

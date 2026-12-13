@@ -300,6 +300,19 @@ impl CoreSession {
             });
         }
     }
+    /// A backing scale change can alter intrinsic widths at a fixed viewport.
+    #[cfg(exact_host_appkit)]
+    pub fn remeasure_text(&mut self) -> Result<(), crate::CoreVerdict> {
+        self.turn(|turn| {
+            let session = &mut *turn.session;
+            if let Some(driver) = session.layout_links.driver.as_deref_mut() {
+                driver.remeasure_text();
+                session.layout.needs_flush = true;
+            }
+            Ok(())
+        })
+    }
+
     /// Exact shrink-wrap width (in 1/64 px) for a Tier-2 text slot (`LLP 1186.004` D4).
     pub fn tight_text_width(&mut self, id: SlotId, max_width: i32, precision: i32) -> Option<i32> {
         self.layout_links

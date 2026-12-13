@@ -178,6 +178,13 @@ pub(super) fn apply_window(
             core.refresh_meta();
             result
         }
+        WindowEvent::TextScale(scale) => {
+            let result = core.loaded.engine.set_text_scale(scale);
+            let now = core.loaded.now();
+            core.loaded.settle(now);
+            core.refresh_meta();
+            result
+        }
         WindowEvent::Page {
             focused,
             kept,
@@ -194,6 +201,25 @@ pub(super) fn apply_window(
             Verdict::Accepted
         }
         _ => Verdict::AppRefused,
+    }
+}
+
+/// # Safety
+/// The caller owns this live worker session on the main thread.
+#[cfg(exact_host_appkit)]
+#[no_mangle]
+pub unsafe extern "C" fn exact_worker_text_scale(raw: *mut c_void, scale: f32) -> i32 {
+    let session = &mut *raw.cast::<WorkerSession>();
+    let Some(worker) = &session.worker else {
+        return 0;
+    };
+    match worker.set_text_scale(scale) {
+        Ok(_) => 1,
+        Err(Verdict::QueueFull) => -1,
+        Err(error) => {
+            session.error = format!("text scale refused ({error:?})");
+            0
+        }
     }
 }
 

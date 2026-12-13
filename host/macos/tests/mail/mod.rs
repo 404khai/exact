@@ -384,8 +384,18 @@ fn exercise_pointer(worker: bool) {
 #[test]
 #[ignore = "checks the advances of an unstyled system family on an AppKit worker"]
 fn system_label_widths_on_appkit() {
+    exercise_weights(true);
+}
+
+#[test]
+#[ignore = "checks changes of backing scale in a direct AppKit window"]
+fn system_label_widths_on_main() {
+    exercise_weights(false);
+}
+
+fn exercise_weights(worker: bool) {
     exercise_list_fixture(
-        true,
+        worker,
         "Weights",
         include_str!("weights.contract"),
         include_str!("WeightsWindow.swift"),
@@ -564,15 +574,15 @@ static inline bool mailSessionSettled(void *session) {
     bridge
 }
 
-// Keep the selected window event override in the path for live input.
-pub(super) fn live_input(root: &Path) -> PathBuf {
+// Keep the selected window's responder overrides in both exercises.
+pub(super) fn window_input(root: &Path, superclass: &str) -> PathBuf {
     let input = root.join("Input.swift");
     let source = include_str!("../../swift/Input.swift");
     let base = "class ExactWindow: NSWindow";
     assert_eq!(source.matches(base).count(), 1);
     fs::write(
         &input,
-        source.replace(base, "class ExactWindow: MailWheelWindow"),
+        source.replace(base, &format!("class ExactWindow: {superclass}")),
     )
     .unwrap();
     input

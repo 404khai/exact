@@ -10,6 +10,7 @@ extension ExactMacAppDelegate {
         RunLoop.main.run(until: Date().addingTimeInterval(0.01))
       }
       window.layoutIfNeeded()
+      let scale = window.backingScaleFactor
       for (prefix, name) in [
         ("square", "FlowSquare-Regular"), ("serif", "Georgia-BoldItalic"),
         ("mono", "Menlo-Regular"),
@@ -35,11 +36,12 @@ extension ExactMacAppDelegate {
           let last = attrs[kCTFontAttributeName] as! CTFont
           precondition(CTFontCopyPostScriptName(last) as String == "Menlo-Regular")
         }
-        let width = Float(ceil(CTLineGetTypographicBounds(line, nil, nil, nil)))
+        let width = Float(ceil(CTLineGetTypographicBounds(line, nil, nil, nil) * scale) / scale)
         if prefix == "digits" {
           let nines = CTLineCreateWithAttributedString(
             NSAttributedString(string: "9999999", attributes: [.font: label.font]))
-          precondition(width == Float(ceil(CTLineGetTypographicBounds(nines, nil, nil, nil))))
+          precondition(
+            width == Float(ceil(CTLineGetTypographicBounds(nines, nil, nil, nil) * scale) / scale))
         }
         guard abs(node.width - width) < 0.01 else {
           fatalError("\(name) expected \(width), got \(node.width)")

@@ -28,6 +28,10 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
     pub fn set_layout_env_revision(&mut self, rev: u64) {
         self.core.set_layout_env_revision(rev);
     }
+    #[cfg(exact_host_appkit)]
+    pub fn remeasure_text(&mut self) -> Result<(), exact_core::CoreVerdict> {
+        self.core.remeasure_text()
+    }
     /// Constrain every root to a new viewport in one layout turn.
     pub fn resize_roots(
         &mut self,
