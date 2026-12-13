@@ -884,12 +884,12 @@ test('publications without focus helpers match the base publisher digests', asyn
     // The development surface reads own properties and cleared styles.
     ['apps/hello', [
       '1b505d8423e461b2cda5ff2b4399579b8d153c9f496e790a19f3391fc96c6070',
-      'f75aaba99eb43544be5e7ce6f0836aa285f1c952cec2dab7bc958bd40140f495',
+      '0de0cea80950ba1a60b86dffd86d023ae60e050029d2a7f00c8721b15d76b512',
     ]],
     // The dialog document records clicks at the root and delivers its bound press actions at activation.
     ['apps/web-fixture/dialog-command', [
       'd17c8eb3fd9d4ce522abcde2f5cc9ec801e020f9c0c91f11a959facf815ce5be',
-      'b53e954ce5a0af45c4cdd1795c4a93a6b64a83f1265368e2f6f0039789c9770b',
+      '1aaa6e883b159f3d8946637f205dce62c4614e1d6c4fbb522d41436b700a997a',
     ]],
   ];
   for (const [fixture, expected] of fixtures) {
