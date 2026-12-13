@@ -102,20 +102,18 @@ impl Site<'_> {
             paint_parts,
         } = parts;
         let site = format!("binding:{}", id.0);
+        let style = StyleId::from_bit(b.id.into()).expect("validated style");
         if crate::mode::pin(b)
-            || b.id == StyleId::RotateAxis as u16
-            || StyleId::from_bit(b.id.into())
-                .and_then(crate::projection::styles::part)
-                .is_some()
+            || style == StyleId::RotateAxis
+            || crate::projection::styles::part(style).is_some()
         {
             return Ok(());
         }
         if !crate::projection::nodes::keep_style(tag, b.id, b.written) {
             return Ok(());
         }
-        if let Some(row) = StyleId::from_bit(b.id.into())
-            .filter(|&id| tag == "pattern" && crate::projection::styles::pattern_length(id))
-        {
+        if tag == "pattern" && crate::projection::styles::pattern_length(style) {
+            let row = style;
             let mut length_scope = scope.clone();
             length_scope.svg_length = Some(row);
             let name = crate::projection::styles::css_name(row);
@@ -151,10 +149,10 @@ impl Site<'_> {
             return Ok(());
         }
         let translation = matches!(
-            StyleId::from_bit(b.id.into()),
-            Some(StyleId::Translate | StyleId::TranslatePercent | StyleId::TranslateZ)
+            style,
+            StyleId::Translate | StyleId::TranslatePercent | StyleId::TranslateZ
         );
-        if translation && !plan.facts.motion.enabled() && b.id != StyleId::Translate as u16 {
+        if translation && !plan.facts.motion.enabled() && style != StyleId::Translate {
             return Ok(());
         }
         if (!translation || plan.facts.motion.enabled())
@@ -170,12 +168,10 @@ impl Site<'_> {
                     return Ok(());
                 }
             }
-            return Err(crate::projection::styles::unsupported(
-                StyleId::from_bit(b.id.into()).expect("validated style"),
-            ));
+            return Err(crate::projection::styles::unsupported(style));
         }
         if census.pointer.binding(id.0) {
-            declared.set(StyleId::from_bit(b.id as u32).expect("validated style"));
+            declared.set(style);
             return Ok(());
         }
         let link_color_fallback = |census: &mut Census,
@@ -209,8 +205,8 @@ impl Site<'_> {
         color_scope.numeric_style = numeric(b);
         color_scope.dimension_strings = crate::bindings::length(b);
         color_scope.optional_style = true;
-        color_scope.root_background = root_background && b.id == StyleId::BackgroundColor as u16;
-        color_scope.swatch = !document_root && b.id == StyleId::BackgroundColor as u16;
+        color_scope.root_background = root_background && style == StyleId::BackgroundColor;
+        color_scope.swatch = !document_root && style == StyleId::BackgroundColor;
         let stops = if color_scope.dimension_strings {
             plan.facts
                 .length_stops
@@ -222,8 +218,8 @@ impl Site<'_> {
         };
         if plan.facts.motion.enabled()
             && matches!(
-                StyleId::from_bit(b.id.into()),
-                Some(StyleId::Rotate | StyleId::Scale | StyleId::Opacity | StyleId::Height)
+                style,
+                StyleId::Rotate | StyleId::Scale | StyleId::Opacity | StyleId::Height
             )
             && crate::active::reads_state(plan, b.expr)
         {
@@ -235,7 +231,11 @@ impl Site<'_> {
             }
         }
         let mut leaf = |value: &exact_plan::Value| {
-            if b.id == StyleId::Translate as u16 && !plan.facts.motion.enabled() {
+            // An absent property leaves the cascade alone, including for links and transforms.
+            if matches!(value, exact_plan::Value::Option(None)) {
+                return Ok(quote(""));
+            }
+            if style == StyleId::Translate && !plan.facts.motion.enabled() {
                 let pixels = value
                     .as_str()
                     .is_some_and(|s| s.split_ascii_whitespace().count() <= 2 && !s.contains('%'));
@@ -248,12 +248,9 @@ impl Site<'_> {
             census.paired_paint |=
                 css.paired && (!shadow_binding(b) || census.mounted_shadows.contains(&node_site));
             if themed {
-                let name = exact_kernel_style::StyleId::from_bit(b.id as u32)
-                    .unwrap()
-                    .name();
-                tokens.insert(name, value.text().to_string());
+                tokens.insert(style.name(), value.text().to_string());
             }
-            let css = if b.id == StyleId::TextColor as u16 {
+            let css = if style == StyleId::TextColor {
                 demand.color(plan, ink, css.text, themed.then_some((b, value)))?
             } else {
                 css.text
@@ -264,7 +261,7 @@ impl Site<'_> {
             crate::component_factories::dynamic_numeric_style(plan, b, scope)?
         {
             dyn_css
-        } else if let Some(value) = (b.id == StyleId::Transition as u16)
+        } else if let Some(value) = (style == StyleId::Transition)
             .then(|| crate::bindings::fixed_value(plan, b.expr))
             .flatten()
         {
@@ -281,8 +278,7 @@ impl Site<'_> {
             }
         };
         if declares_defaults {
-            declared
-                .set(exact_kernel_style::StyleId::from_bit(b.id as u32).expect("validated style"));
+            declared.set(style);
         }
         let literal = serde_json::from_str::<String>(&css).is_ok();
         if let Some(edit) = &mut census.shadow_edit {
