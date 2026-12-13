@@ -293,6 +293,7 @@ grow = [
   [-4, "Use the selected publisher’s collection capability and source files for target checks."],
   [31, "Locate each refused module operation at the calls and resources that use it."],
   [-1, "Resolve UIKit refusals through the authored property or style binding"],
+  [5, "Use UIKit admission when checking a Contract for iOS (LLP 1172.012)."],
 ]
 
 [[piece]]
@@ -358,6 +359,7 @@ grow = [
   [117, "Check compiled gesture keys and reorder plans before selecting a prebuilt host (LLP 1242 D4)."],
   [22, "Check grouped defaults against the native paragraph and column settings (LLP 1258.003 D4)."],
   [35, "Bake SVG-only Forma icons into the optional UIKit vector catalogue (LLP 1177.019)."],
+  [14, "Check rotation against the gesture presenter’s affine transform (LLP 1172.012)."],
 ]
 
 [[piece]]
@@ -691,6 +693,7 @@ grow = [
   [92, "Bind UIKit spring loading to the mounted destination (LLP 1263.003 D2)."],
   [143, "Link SDK-specific frameworks for app views and present menu indicators and viewport insets in UIKit."],
   [18, "Coordinate UIKit sheet drags with scrollable content insets and the window-space pan (LLP 1215.003)."],
+  [32, "Select native transform presentation and preserve authored rotation with scale (LLP 1172.012)."],
 ]
 
 [[piece]]
@@ -1041,6 +1044,7 @@ grow = [
   [7, "Publish internal spring navigation with the destination (LLP 1263.003 D2)."],
   [47, "Select UIKit layout transitions and carry independent frame timing and cubic curves (LLP 1215.003)."],
   [60, "Anchor a visible row across vertical padding changes, lay out opposing insets and report native display mode."],
+  [52, "Carry the declared rotation axis and angle to the UIKit presenter and gesture row (LLP 1172.012)."],
 ]
 
 [[piece]]

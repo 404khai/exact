@@ -965,6 +965,10 @@ fn record_gesture(
         }
         None => 1.0,
     };
+    let rotate = presentation.planar_rotation().map_or(0., |angle| {
+        mask |= 1 << 2;
+        angle
+    });
     let opacity = match paint.and_then(|p| p.opacity) {
         Some(o) => {
             mask |= 1 << 3;
@@ -991,7 +995,7 @@ fn record_gesture(
             tx,
             ty,
             scale,
-            0.0,
+            rotate,
             opacity,
             height,
             presentation.depth,

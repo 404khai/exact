@@ -85,6 +85,10 @@ pub fn admit_ios_plan(
         || crate::selection::colour_scopes(plan)
         || exact_core_link::plan_uses_set_scheme(plan);
     let native_hints = crate::selection::native_hints(plan)
+        || plan
+            .bindings
+            .iter()
+            .any(|b| exact_core_plan::presentation::selects(&b))
         || scene_admission
         || crate::selection::alerts(plan)
         || exact_core_link::dialog_commands_required(plan)

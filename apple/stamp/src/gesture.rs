@@ -33,6 +33,21 @@ pub fn has_gesture(plan: &Plan, node: &NodesRow) -> bool {
     })
 }
 
+/// Gesture nodes apply rotation through an affine matrix and own their geometry.
+pub fn presentation_style(plan: &Plan, b: &exact_plan::BindingsRow, gesture: bool) -> bool {
+    use exact_schema::StyleId;
+    if gesture {
+        match StyleId::from_bit(b.id.into()) {
+            Some(StyleId::Rotate | StyleId::RotateAxis) => {
+                return exact_core_plan::presentation::carries_on_gesture(plan, b)
+            }
+            Some(StyleId::LayoutTransition) => return false,
+            _ => {}
+        }
+    }
+    exact_core_plan::presentation::carries(plan, b)
+}
+
 // Dataset keys are unconditional literals. Follow one path through each value
 // expression and track which stack entries still hold the reserved literal.
 fn gesture_dataset(plan: &Plan, code: Code) -> bool {
