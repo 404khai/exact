@@ -22,7 +22,7 @@ impl Edit {
 }
 
 /// Rewrite retired spellings, including Contract Slate v1 declarations/operators and
-/// press paints moved into an active part. Other syntax errors refuse the migration
+/// literal list projections and press paints moved into an active part. Other syntax errors refuse the migration
 /// without changing the source.
 pub fn migrate(src: &str) -> Result<String, Vec<SyntaxError>> {
     let (parsed, edits) = crate::parser::parsed_with_edits(src, 0);
