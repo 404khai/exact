@@ -261,6 +261,15 @@ int32_t exact_session_update_owner_with_keyboard(void *s, ExactContentOwnerId id
     g_owner_keyboard = keyboard;
     return exact_session_update_owner(s, id, sample);
 }
+static float g_min_left = -1, g_min_right = -1;
+float probe_min_left(void) { return g_min_left; }
+float probe_min_right(void) { return g_min_right; }
+int32_t exact_session_update_controller(void *s, ExactContentOwnerId id, const ExactOwnerSample *sample, float left, float right, const float *keyboard) {
+    g_min_left = left;
+    g_min_right = right;
+    g_owner_keyboard = keyboard ? *keyboard : -1;
+    return exact_session_update_owner(s, id, sample);
+}
 bool exact_session_viewport_cover(void *s) {
     (void)s;
     return g_cover;
@@ -323,6 +332,8 @@ void probe_cover(void);
 int probe_owner_calls(void);
 int probe_second_calls(void);
 float probe_owner_keyboard(void);
+float probe_min_left(void);
+float probe_min_right(void);
 ExactOwnerSample probe_owner(void);
 int probe_insets_calls(void);
 ExactViewportSample probe_last_sample(void);
@@ -853,6 +864,14 @@ struct FoldHostProbeMain {
     let owner = probe_owner()
     check(owner.cover == 0 && owner.width == 390 && owner.height == 844, "owner allocation")
     check(owner.safe_area.top == 106 && owner.safe_area.bottom == 34 && owner.safe_area.left == 20 && owner.safe_area.right == 10, "owner edges")
+    let minimum = controller.systemMinimumLayoutMargins
+    let rtl = content.effectiveUserInterfaceLayoutDirection == .rightToLeft
+    check(probe_min_left() == Float(rtl ? minimum.trailing : minimum.leading) &&
+      probe_min_right() == Float(rtl ? minimum.leading : minimum.trailing), "controller minimums")
+    controller.viewRespectsSystemMinimumLayoutMargins = false
+    content.layoutMarginsDidChange()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    check(probe_min_left() == 0 && probe_min_right() == 0, "explicit zero minimums")
     let beforeBurst = probe_owner_calls()
     let beforeTakes = view.takes
     for i in 0..<8 {
