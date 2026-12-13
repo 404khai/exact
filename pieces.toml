@@ -818,7 +818,7 @@ grow = [
   [101, "Select and deliver typed scroll actions after movement (LLP 1172.002 and LLP 1252 section 8)."],
   [-36, "Select native scroll callbacks and hidden text independently while keeping target colour admission out of the executable mask."],
   [24, "Resolve native button symbol tint consistently in both image paths (LLP 1245.000 S3)."],
-  [138, "Select the scroll port check for bound horizontal overflow on flex rows (LLP 1190)."],
+  [146, "Select the scroll port check for bound horizontal overflow on flex rows (LLP 1190)."],
 ]
 
 [[piece]]

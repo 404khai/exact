@@ -373,3 +373,37 @@ fn bound_scroll_overflow_needs_a_left_to_right_scroll_range() {
         gaps(&builder.finish().unwrap());
     }
 }
+
+#[test]
+fn bound_scroll_overflow_ignores_an_unrelated_list() {
+    let mut mixed = PORT
+        .replace(r#"    list listStyle="none""#, "    column:\n      scroll")
+        .replace("      view width", "        view width");
+    mixed.push_str("      list listStyle=\"none\" width=100 height=40:\n        view height=20\n");
+    let links = exact_core_link::emit(&compile(&mixed)).unwrap();
+    assert!(links.contains("bound_clips::<false>()"));
+}
+
+#[test]
+fn bound_scroll_overflow_ignores_unused_wire_bindings() {
+    let mut plan = compile(PORT);
+    let mut rows: Vec<_> = plan
+        .node(exact_plan::NodesId(0))
+        .bindings
+        .iter()
+        .map(|id| plan.binding(id))
+        .collect();
+    let x = rows
+        .iter_mut()
+        .find(|b| {
+            b.kind == exact_plan::BindingKind::Style
+                && b.id == exact_kernel_style::StyleId::OverflowX as u16
+        })
+        .unwrap();
+    x.expr = plan.slots[1].init;
+    plan.nodes.to_mut()[0].bindings.start = plan.bindings.len() as u32;
+    plan.bindings.to_mut().extend(rows);
+    let wire = exact_plan::Plan::decode(&plan.encode()).unwrap();
+    let links = exact_core_link::emit(&wire).unwrap();
+    assert!(!links.contains("bound_clips"));
+}

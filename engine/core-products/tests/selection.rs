@@ -188,6 +188,25 @@ fn only_bound_horizontal_overflow_selects_the_port_check() {
     const WITHOUT: Links = include!(concat!(env!("OUT_DIR"), "/bound-overflow.without.rs"));
     assert!(WITH.clips.unwrap().horizontal_port.is_some());
     assert!(WITHOUT.clips.unwrap().horizontal_port.is_none());
+    let plan = Plan::decode(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/bound-overflow.plan"
+    )))
+    .unwrap();
+    let stripped = Links {
+        clips: WITHOUT.clips,
+        ..WITH
+    };
+    let missing = stripped
+        .in_column(StyleColumn::Web)
+        .admit_linked::<{ WITH.data.is_some() }, { WITH.selection() }>(&plan)
+        .unwrap()
+        .missing;
+    assert_eq!(
+        missing.get("style-binding.computed"),
+        Some(&1),
+        "{missing:?}"
+    );
 }
 
 #[test]

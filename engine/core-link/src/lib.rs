@@ -712,12 +712,20 @@ fn emit_for(
     } else {
         "None"
     };
-    let clips = if p.bindings.iter().any(|b| {
-        b.kind == exact_plan::BindingKind::Style
-            && b.id == exact_kernel_style::StyleId::OverflowX as u16
-            && exact_core_plan::literal_value(p, &b).is_none()
-    }) {
-        if admission.used.contains_key("node.List") {
+    let mut ports = p
+        .nodes
+        .iter()
+        .filter(|n| {
+            n.bindings.iter().any(|id| {
+                let b = p.binding(id);
+                b.kind == exact_plan::BindingKind::Style
+                    && b.id == exact_kernel_style::StyleId::OverflowX as u16
+                    && exact_core_plan::literal_value(p, &b).is_none()
+            })
+        })
+        .peekable();
+    let clips = if ports.peek().is_some() {
+        if ports.any(|n| n.node_type == exact_kernel_style::generated::NodeType::List as u8) {
             "Some(exact_core_plan::bound_clips::<true>())"
         } else {
             "Some(exact_core_plan::bound_clips::<false>())"
