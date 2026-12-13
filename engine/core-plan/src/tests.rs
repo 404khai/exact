@@ -1,5 +1,5 @@
 use super::*;
-use exact_plan::{Code, Opcode, Stdlib};
+use exact_plan::{Code, Opcode, Stdlib, Value};
 use std::{collections::BTreeSet, path::Path};
 
 #[path = "../../core-link/src/style.rs"]
@@ -288,7 +288,7 @@ component App:
     main contextmenu=tick keyboardgeometrychange=tick:
       text `${count}/${reading.timestamp}`
 "#;
-    let mut poll_plan = Plan::decode(&contract::compile(poll_src).unwrap().encode()).unwrap();
+    let mut poll_plan = contract::compile(poll_src).unwrap();
     poll_plan.slots[0].persist = true;
     let source_index = poll_plan
         .sources
@@ -296,14 +296,9 @@ component App:
         .position(|row| poll_plan.str(row.name) == "readClock")
         .unwrap();
     let mut poll_builder = exact_plan::builder::PlanBuilder::from_plan(poll_plan);
-    poll_builder.set_resource_initial(
-        exact_plan::generated::ResourcesId(0),
-        &exact_plan::Value::record(vec![exact_plan::Value::Number(0.0)]),
-    );
-    poll_builder.set_resource_initial_args(
-        exact_plan::generated::ResourcesId(0),
-        &[exact_plan::Value::Number(0.0)],
-    );
+    let reading = exact_plan::generated::ResourcesId(0);
+    poll_builder.set_resource_initial(reading, &Value::record(vec![Value::Number(0.0)]));
+    poll_builder.set_resource_initial_args(reading, &[Value::Number(0.0)]);
     poll_builder.module(
         exact_plan::generated::SourcesId(source_index as u32),
         ("fixture", "@fixture/meters"),
@@ -314,8 +309,10 @@ component App:
         "",
         r#"{"takes":[],"default":{"timestamp":0},"poll":{"option":"period","default":5},"samples":{"rate":1000}}"#,
     );
-    poll_builder.set_resource_reader(exact_plan::generated::ResourcesId(0), true);
-    let poll_plan = poll_builder.finish().unwrap();
+    poll_builder.set_resource_reader(reading, true);
+    let poll_plan = Plan::decode(&poll_builder.finish().unwrap().encode()).unwrap();
+    let clock = &poll_plan.resources[0];
+    assert_eq!((clock.args.len, clock.context), (1, 1));
     let poll_adm = DYNAMIC.admit(&poll_plan).unwrap();
     assert!(poll_adm.missing.is_empty(), "{:?}", poll_adm.missing);
     for key in ["resources.context", "handlers.event.keyboardgeometrychange"] {
