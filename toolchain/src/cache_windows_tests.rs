@@ -4,6 +4,34 @@ use crate::{Component, Manifest, Target};
 use std::fs;
 
 #[test]
+fn seeded_windows_stamp_matches_native_metadata() {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let path = root.join("helper.EXE");
+    fs::write(&path, b"abcd").unwrap();
+    // Separate the write and change times without waiting for a clock tick.
+    let time = UNIX_EPOCH + Duration::new(1_600_000_000, 123_456_700);
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(time)
+        .unwrap();
+    let dir = Directory(directory(CWD, root).unwrap());
+    let (kind, write, change) = dir.kind_with_times("helper.EXE").unwrap();
+    assert_ne!(write, change);
+    let mut files = BTreeMap::new();
+    stamps(root, root, &mut files).unwrap();
+    let stamp = &files["helper.EXE"];
+    assert_eq!(stamp.modified, (1_600_000_000, 123_456_700));
+    assert_eq!(stamp.changed, timestamp(change));
+    assert_eq!((stamp.device, stamp.inode), kind.identity);
+    assert_ne!(stamp.mode & 0o111, 0);
+}
+
+#[test]
 fn seeded_windows_cache_admission() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
@@ -33,6 +61,13 @@ fn seeded_windows_cache_admission() {
     let save = |m: &Complete| fs::write(&at, serde_json::to_vec(m).unwrap()).unwrap();
     save(&marker);
     assert!(fast(root, "pin").unwrap());
+    let canonical = fs::canonicalize(root).unwrap();
+    assert_eq!(fs::read(canonical.join("bin/exact.exe")).unwrap(), b"abcd");
+    assert!(
+        crate::cache::without_archive(&canonical, "pin", &manifest.target)
+            .unwrap()
+            .is_some()
+    );
     let stamp = marker.files.get_mut("bin/exact.exe").unwrap();
     let original = stamp.changed;
     stamp.changed.1 ^= 100;
