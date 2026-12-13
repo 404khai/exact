@@ -2473,6 +2473,10 @@
           "f32"
         ],
         [
+          "target_depth",
+          "u32"
+        ],
+        [
           "spec",
           "str"
         ]
@@ -2980,6 +2984,26 @@
         [
           "scale",
           "f32"
+        ],
+        [
+          "continuous",
+          "u32"
+        ],
+        [
+          "touch_action",
+          "u32"
+        ],
+        [
+          "transitions",
+          "u32"
+        ],
+        [
+          "duration",
+          "f32"
+        ],
+        [
+          "curve",
+          "u32"
         ]
       ],
       "raises": {
@@ -4323,6 +4347,10 @@
     [
       "submit",
       23
+    ],
+    [
+      "transform-geometry",
+      24
     ]
   ],
   "native_field_events": [],
@@ -4362,8 +4390,7 @@
     "box_shadow": "shadows",
     "translate": "transforms",
     "translate_percent": "transforms",
-    "translate_z": "transforms",
-    "scale": "transforms"
+    "translate_z": "transforms"
   },
   "appearance_sources": {
     "hit-testing": "https://developer.apple.com/documentation/uikit/uiview/hittest(_:with:)",

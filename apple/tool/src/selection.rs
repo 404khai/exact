@@ -886,14 +886,20 @@ pub(crate) fn uses_box_transforms(plan: &exact_plan::Plan) -> bool {
     }
     let vectors = vector_sites(plan);
     plan.nodes.iter().enumerate().any(|(site, node)| {
-        !vectors.contains(&(site as u32))
-            && node.bindings.iter().any(|id| {
-                let b = plan.binding(id);
-                b.kind == exact_plan::BindingKind::Style
-                    && b.id == exact_schema::StyleId::Scale as u16
-                    && !matches!(exact_core_plan::literal_value(plan, &b), Some(exact_plan::Value::Number(n)) if n as f32 == 1.0)
-            })
-            && !exact_apple_stamp::gesture::has_gesture(plan, &node)
+        node.bindings.iter().any(|id| {
+            let binding = plan.binding(id);
+            if !exact_core_plan::presentation::selects(&binding) {
+                return false;
+            }
+            if binding.kind != exact_plan::BindingKind::Style
+                || binding.id != exact_schema::StyleId::Scale as u16
+            {
+                return true;
+            }
+            !vectors.contains(&(site as u32))
+                && !matches!(exact_core_plan::literal_value(plan, &binding), Some(exact_plan::Value::Number(n)) if n as f32 == 1.0)
+                && !exact_apple_stamp::gesture::has_gesture(plan, &node)
+        })
     })
 }
 
@@ -970,6 +976,7 @@ pub(crate) fn style_refusals_for_product(
                         return Some((i as u32, name));
                     }
                     let carried = carried
+                        || exact_core_plan::presentation::carries(plan, &b)
                         || exact_scene::uikit_style(id).is_some_and(|r| r.1)
                         || exact_apple_stamp::classify::native_row_default(plan, &b, tier2)
                         || exact_core_plan::plain_text_style(plan, &n, &b) == Some(true)
@@ -982,6 +989,7 @@ pub(crate) fn style_refusals_for_product(
                         .then_some((i as u32, name))
                 })
         })
+        .chain(exact_core_plan::presentation::invalid_handles(plan))
         .collect()
 }
 
