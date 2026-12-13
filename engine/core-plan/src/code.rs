@@ -507,6 +507,7 @@ pub(crate) use domain::{external_slot, values as binding_values};
 pub(crate) fn offset_values(
     p: &exact_plan::Plan,
     b: &exact_plan::BindingsRow,
+    terminal: bool,
     accept: impl Fn(&exact_plan::Value) -> Option<()>,
 ) -> bool {
     use exact_plan::{SlotsId, TypeKind};
@@ -535,8 +536,9 @@ pub(crate) fn offset_values(
         return false;
     }
     let value_type = if rest.is_empty() {
-        // Host inputs and restored state can differ from every authored write.
-        if ty.is_some()
+        // Terminal reload can carry root slots even when the plan declares a GUI.
+        if terminal
+            || ty.is_some()
             || external_slot(p, id)
             || !matches!(p.type_(slot.ty).kind, TypeKind::String | TypeKind::Number)
         {

@@ -303,8 +303,9 @@ pub fn needs_offset_bases(used: &crate::Counts) -> bool {
 
 /// A product without percentage offsets omits the checks and their root count.
 pub struct OffsetLink {
-    pub(crate) input: fn(&Plan, &BindingsRow) -> bool,
-    pub(crate) covers: fn(&mut OffsetBases, &Plan, &exact_plan::NodesRow, crate::StyleLink) -> bool,
+    pub(crate) input: fn(&Plan, &BindingsRow, bool) -> bool,
+    pub(crate) covers:
+        fn(&mut OffsetBases, &Plan, &exact_plan::NodesRow, crate::StyleLink, bool) -> bool,
     pub(crate) record: fn(OffsetBases, &mut crate::Admission),
 }
 
@@ -314,8 +315,8 @@ pub const OFFSET_BASES: OffsetLink = OffsetLink {
     record: OffsetBases::record,
 };
 
-fn offset_input(p: &Plan, b: &BindingsRow) -> bool {
-    crate::code::offset_values(p, b, |_| Some(()))
+fn offset_input(p: &Plan, b: &BindingsRow, terminal: bool) -> bool {
+    crate::code::offset_values(p, b, terminal, |_| Some(()))
 }
 
 /// Siblings share one proof, including the scan of all writes to a bound height.
@@ -323,7 +324,13 @@ fn offset_input(p: &Plan, b: &BindingsRow) -> bool {
 pub(super) struct OffsetBases(alloc::collections::BTreeMap<exact_plan::NodesId, bool>);
 
 impl OffsetBases {
-    fn covers(&mut self, p: &Plan, node: &exact_plan::NodesRow, parse: crate::StyleLink) -> bool {
+    fn covers(
+        &mut self,
+        p: &Plan,
+        node: &exact_plan::NodesRow,
+        parse: crate::StyleLink,
+        terminal: bool,
+    ) -> bool {
         if node.surface.is_some() || node.arm.is_some() {
             return false;
         }
@@ -357,7 +364,7 @@ impl OffsetBases {
             && *self
                 .0
                 .entry(parent)
-                .or_insert_with(|| definite_root_height(p, parent, parse))
+                .or_insert_with(|| definite_root_height(p, parent, parse, terminal))
     }
 
     fn record(self, admission: &mut crate::Admission) {
@@ -386,7 +393,12 @@ fn changes_layout_kind(b: &BindingsRow) -> bool {
 }
 
 /// Only block flow is proven here. A grid item resolves against its grid area.
-fn definite_root_height(p: &Plan, parent: exact_plan::NodesId, parse: crate::StyleLink) -> bool {
+fn definite_root_height(
+    p: &Plan,
+    parent: exact_plan::NodesId,
+    parse: crate::StyleLink,
+    terminal: bool,
+) -> bool {
     use crate::vocab::{NodeType, StyleId};
     let root = p.node(parent);
     if root.parent.is_some()
@@ -413,7 +425,7 @@ fn definite_root_height(p: &Plan, parent: exact_plan::NodesId, parse: crate::Sty
         }
     }
     height.is_some_and(|b| {
-        crate::code::offset_values(p, &b, |v| {
+        crate::code::offset_values(p, &b, terminal, |v| {
             use exact_core::style_ir::{
                 literal::{self, Literal},
                 StylePropId,

@@ -43,6 +43,53 @@ fn relative_percent_offset_tracks_the_parent_height_and_the_inset() {
 }
 
 #[test]
+fn relative_percent_offset_uses_the_padded_content_height() {
+    let source = r#"component App:
+  state tall = false
+  state h = 96
+  derive inset = tall ? "75%" : "25%"
+  action grow:
+    h = 160
+    tall = true
+  view:
+    view height=h padding=12 box-sizing="border-box":
+      view position="relative" top=inset height=8
+      button "Grow" press=grow
+"#;
+    let plan = contract::compile(source).unwrap();
+    let web = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+    let terminal = source
+        .replace("state h = 96", "derive h = tall ? 160 : 96")
+        .replace("    h = 160\n", "");
+    let terminal = exact_core_engine::CoreEngine::open_terminal(
+        contract::compile(&terminal).unwrap(),
+        1,
+        host(VIEWPORT).platform,
+        VIEWPORT,
+        exact_core_link::terminal(),
+    )
+    .unwrap();
+    // The terminal snaps each vertical padding to a 16 px row.
+    for (mut engine, padding) in [(web, 12.), (terminal, 16.)] {
+        engine.open("/").unwrap();
+        let mut scene = Snapshot::default();
+        for (height, fraction) in [(96., 0.25), (160., 0.75)] {
+            let ack = received(&mut engine, &mut scene);
+            assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
+            let root = scene.item(scene.tables().roots[0]).unwrap();
+            assert_eq!(root.node.height, height);
+            let y = scene.item(root.children[0]).unwrap().node.y;
+            assert_eq!(y, padding + fraction * (height - 2. * padding));
+            if height == 96. {
+                let node = root.children[1];
+                assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+                assert_eq!(engine.run(), Verdict::Accepted);
+            }
+        }
+    }
+}
+
+#[test]
 fn viewport_zero_minima_distinguish_a_theme_entry_from_a_literal() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(

@@ -178,22 +178,31 @@ fn terminal_siblings_share_one_height_but_cannot_rely_on_carried_lengths() {
     let mut p = compile(&format!(
         "{SOURCE}      view position=\"relative\" bottom=(tall ? \"50%\" : \"25%\") height=8\n"
     ));
-    p.surface = "terminal".into();
-    let a = exact_core_link::terminal().admit(&p).unwrap();
-    assert!(a.missing.is_empty(), "{:?}", a.missing);
-    assert_eq!(a.used.get("layout.computed-offset-basis"), Some(&1));
-
-    let mut direct = compile(
-        &SOURCE
-            .replace("  view:", "  state h = 40\n  view:")
-            .replace("(tall ? 80 : 40)", "h"),
-    );
-    direct.surface = "terminal".into();
-    let a = exact_core_link::terminal().admit(&direct).unwrap();
-    assert_eq!(
-        a.missing.get("layout.positioned-percent-block-offset"),
-        Some(&1)
-    );
+    for surface in ["gui", "", "terminal"] {
+        p.surface = surface.into();
+        let a = exact_core_link::terminal().admit(&p).unwrap();
+        assert!(a.missing.is_empty(), "{:?}", a.missing);
+        assert_eq!(a.used.get("layout.computed-offset-basis"), Some(&1));
+        assert!(exact_core_link::emit_terminal(&p).is_ok());
+        for (choice, init) in [
+            ("(tall ? 80 : 40)", "40"),
+            (r#"(tall ? "50%" : "25%")"#, r#""25%""#),
+        ] {
+            let mut direct = compile(
+                &SOURCE
+                    .replace("  view:", &format!("  state length = {init}\n  view:"))
+                    .replace(choice, "length"),
+            );
+            direct.surface = surface.into();
+            let a = exact_core_link::terminal().admit(&direct).unwrap();
+            let key = "layout.positioned-percent-block-offset";
+            assert_eq!(a.missing.get(key), Some(&1), "{surface}, {choice}");
+            assert!(!exact_core_plan::needs_offset_bases(&a.used));
+            assert!(exact_core_link::emit_terminal(&direct)
+                .unwrap_err()
+                .contains(key));
+        }
+    }
 }
 
 #[test]
