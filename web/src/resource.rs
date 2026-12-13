@@ -408,7 +408,8 @@ fn nested(
                         && census
                             .unreachable_destructive
                             .contains(&NodesId(node_site as u32)))
-                        || (split && crate::routes::split::owns_property(plan, node_site, prop))
+                        || split && crate::routes::split::owns_property(plan, node_site, prop)
+                        || crate::routes::split::default_binding(plan, prop, b.expr)
                     {
                         return Ok(());
                     }
