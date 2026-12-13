@@ -249,16 +249,16 @@ pub enum ReorderStepAction {
     MoveUp,
     /// Swap one slot later in the owning list.
     MoveDown,
-    /// Transfer to the end of another list in the same `reorderGroup`.
+    /// Transfer within a group to the mounted end or before the first mounted row.
     MoveToList(u64),
 }
 
 /// Available atomic screen-reader actions for a handle (omitting impossible boundary moves).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ReorderAvailableActions {
-    /// True when the row is not at logical index 0.
+    /// True when the preceding logical row is mounted.
     pub can_move_up: bool,
-    /// True when the row is not at the last logical index.
+    /// True when the next row and the insertion point after it are known.
     pub can_move_down: bool,
     /// Eligible destination `(list_node, list_id)` pairs in the same `reorderGroup`.
     pub target_lists: Vec<(u64, String)>,
