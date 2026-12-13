@@ -817,7 +817,10 @@ extension SessionView {
   }
 
   func deliverFieldFocus(nodeId: UInt32, focused: Bool) {
-    if focused { flushPendingFocusOut() }
+    if focused {
+      syncAppCaret(self, field: nodeId)
+      flushPendingFocusOut()
+    }
     deliverMacNodeFocus(nodeId, focused: focused)
   }
 

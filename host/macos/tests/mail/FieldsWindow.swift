@@ -90,7 +90,15 @@ extension ExactMacAppDelegate {
       guard abs(bounds.minX - inset) <= 0.5, abs(bounds.maxX - (input.bounds.maxX - inset)) <= 0.5
       else { fatalError("editor moved to \(bounds), expected inset \(inset) in \(input.bounds)") }
     }
+    func checkCaret(_ editor: NSTextView, _ rgba: UInt32) {
+      guard editor.insertionPointColor == packedNSColor(rgba) else {
+        fatalError(
+          "caret \(String(describing: editor.insertionPointColor)), expected \(packedNSColor(rgba))"
+        )
+      }
+    }
     checkEditor(field, editor, inset: 0)
+    checkCaret(editor, 0xed18_18ff)
     guard field.focusRingType == .none, field.cell?.focusRingType == NSFocusRingType.none,
       secure.focusRingType == .default
     else { fatalError("outline must suppress only the authored control's focus ring") }
@@ -125,6 +133,15 @@ extension ExactMacAppDelegate {
       area.enclosingScrollView?.focusRingType == NSFocusRingType.none,
       field.focusRingType == .none
     else { fatalError("focus or refresh restored a suppressed ring") }
+    let initialAppearance = window.appearance
+    window.appearance = NSAppearance(named: .darkAqua)
+    host.refreshAllAppearances()
+    checkCaret(area, 0xbbff_aaff)
+    window.appearance = NSAppearance(named: .aqua)
+    host.refreshAllAppearances()
+    checkCaret(area, 0x187c_35ff)
+    window.appearance = initialAppearance
+    host.refreshAllAppearances()
     precondition(area.isAutomaticTextReplacementEnabled)
     area.isAutomaticTextReplacementEnabled = false
     area.insertText("海🌊", replacementRange: NSRange(location: 0, length: 0))
@@ -141,6 +158,7 @@ extension ExactMacAppDelegate {
       !secure.isBezeled
     else { fatalError("bare password field lost its secure cell") }
     checkEditor(secure, hidden, inset: 7)
+    checkCaret(hidden, 0xfb71_25ff)
     hidden.insertText("7", replacementRange: NSRange(location: 0, length: 0))
     host.refreshAllAppearances()
     guard secure.stringValue == "7" else { fatalError("lost secure draft") }
@@ -192,6 +210,7 @@ extension ExactMacAppDelegate {
       window.makeFirstResponder(copies), let copy = copies.currentEditor() as? NSTextView
     else { fatalError("focus recipients") }
     expect("F")
+    checkCaret(copy, 0xcc22_88ff)
     let spelling = copy.isContinuousSpellCheckingEnabled
     copy.isContinuousSpellCheckingEnabled = !spelling
     copy.insertText("list@example.test", replacementRange: copy.selectedRange())
@@ -257,7 +276,11 @@ extension ExactMacAppDelegate {
       precondition(host.keyLoopRebuildCount == before, "eager Tab work")
       if phase == 5 {
         window.selectKeyView(preceding: field)
-        guard query.currentEditor() != nil else { fatalError("Shift-Tab missed Find") }
+        guard let findEditor = query.currentEditor() as? NSTextView else {
+          fatalError("Shift-Tab missed Find")
+        }
+        guard findEditor === prepared, findEditor.insertionPointColor == .textInsertionPointColor
+        else { fatalError("the shared editor retained another field's caret") }
       } else if phase == 7 {
         window.selectKeyView(following: field)
         guard secure.currentEditor() != nil else { fatalError("Tab missed secure field") }
@@ -323,15 +346,18 @@ extension ExactMacAppDelegate {
       let editing = filter.activeEditor
     else { fatalError("missing painted filter") }
     checkEditor(filter, editing, inset: 11)
+    checkCaret(editing, 0xcc22_88ff)
     editing.insertText("x", replacementRange: NSRange(location: 2, length: 0))
     until("update padding during typing") { text("filter-value") == "inx" }
     checkEditor(filter, editing, inset: 17)
+    checkCaret(editing, 0x5773_dfff)
     guard filter.activeEditor === editing,
       editing.selectedRange() == NSRange(location: 3, length: 0)
     else { fatalError("updating the active box lost the insertion point") }
     editing.insertText("", replacementRange: NSRange(location: 2, length: 1))
     until("restore padding during typing") { text("filter-value") == "in" }
     checkEditor(filter, editing, inset: 11)
+    checkCaret(editing, 0xcc22_88ff)
     print("Checked field transitions and Tab order, worker=\(macCoreOffMain)")
   }
 }
