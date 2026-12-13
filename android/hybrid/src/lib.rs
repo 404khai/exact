@@ -97,6 +97,9 @@ pub struct Session {
     pub(crate) flight: FlightState,
     pub(crate) next_flight_seq: u64,
     pub(crate) need_whole_delta: bool,
+    pub(crate) snapshot_back_top: Option<u64>,
+    #[cfg(exact_native)]
+    pub(crate) snapshot_back_guarded: bool,
     #[cfg(any(not(exact_core_product), exact_clock))]
     pub(crate) deadline: deadlines::DeadlineState,
     pub(crate) error: String,
@@ -243,6 +246,9 @@ impl Session {
             flight: FlightState::Idle,
             next_flight_seq: 0,
             need_whole_delta: false,
+            snapshot_back_top: None,
+            #[cfg(exact_native)]
+            snapshot_back_guarded: false,
             #[cfg(any(not(exact_core_product), exact_clock))]
             deadline,
             error: String::new(),
@@ -557,14 +563,43 @@ impl Session {
         matches!(v, Verdict::Accepted | Verdict::Idle | Verdict::Dropped)
     }
 
-    /// Post and run a back navigation event.
+    /// Post and run a back navigation event, refusing while a native dialog is open or opening.
     pub fn back(&mut self, now_ms: u64) -> bool {
-        if self.engine_mut().post(Event::Back) != Verdict::Queued {
+        if !self.no_open_dialogs() || self.engine_mut().post_back_fenced(None) != Verdict::Queued {
             return false;
         }
-        let v = self.run_engine();
+        let v = self.drain_engine();
         self.pump_loader(now_ms);
-        matches!(v, Verdict::Accepted | Verdict::Idle | Verdict::Dropped)
+        v == Verdict::Accepted
+    }
+
+    /// Live visit id at the top of the selected navigation stack (when depth > 1).
+    pub fn back_top_visit(&self) -> Option<u64> {
+        self.engine().back_top_visit()
+    }
+
+    /// True when no native dialog is open or pending presentation on this session.
+    pub(crate) fn no_open_dialogs(&self) -> bool {
+        #[cfg(all(exact_native, exact_dialogs))]
+        return self.dialogs.open.is_empty()
+            && !self.dialogs.has_pending_open()
+            && !self.engine.has_pending_dialog_show();
+        #[cfg(not(all(exact_native, exact_dialogs)))]
+        true
+    }
+
+    /// Post and run a back navigation event fenced at engine dispatch time to `expected_visit`
+    /// (after auth-fence sync and due work), refusing when a native dialog is open or opening.
+    pub fn back_if_visit(&mut self, expected_visit: u64, now_ms: u64) -> bool {
+        if !self.no_open_dialogs()
+            || self.engine().back_top_visit() != Some(expected_visit)
+            || self.engine_mut().post_back_fenced(Some(expected_visit)) != Verdict::Queued
+        {
+            return false;
+        }
+        let v = self.drain_engine();
+        self.pump_loader(now_ms);
+        v == Verdict::Accepted
     }
 
     /// Update viewport dimensions and safe-area insets.

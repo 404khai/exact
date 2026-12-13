@@ -770,8 +770,6 @@ where
             }
         }
         self.view.status.changed(false);
-        #[cfg(all(exact_native, not(exact_core_no_std)))]
-        self.collect_dialog_commands();
         #[cfg(not(exact_core_no_std))]
         self.collect_host_commands();
         #[cfg(all(
@@ -859,8 +857,6 @@ where
             }
         }
         self.view.status.changed(false);
-        #[cfg(all(exact_native, not(exact_core_no_std)))]
-        self.collect_dialog_commands();
         #[cfg(not(exact_core_no_std))]
         self.collect_host_commands();
         #[cfg(all(
@@ -1036,8 +1032,6 @@ where
             }
         }
         self.view.status.changed(false);
-        #[cfg(all(exact_native, not(exact_core_no_std)))]
-        self.collect_dialog_commands();
         #[cfg(not(exact_core_no_std))]
         self.collect_host_commands();
         #[cfg(all(
@@ -1334,6 +1328,8 @@ where
                 issued_epoch,
             });
         }
+        #[cfg(all(exact_native, not(exact_core_no_std)))]
+        self.collect_dialog_commands();
     }
 
     /// Read the retained host offset after a refused scroll without sending another input.

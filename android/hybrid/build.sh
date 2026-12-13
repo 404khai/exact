@@ -210,10 +210,14 @@ echo "[2/6] Building libexact_android.so (aarch64-linux-android, profile=$profil
 cargo run --quiet --manifest-path "$root/Cargo.toml" --profile host-dev \
     -p exact-core-link --bin exact-core-link -- \
     --has-images --has-clock --has-video --has-fonts \
-    --has-font-typography --has-color-scheme --has-dialogs --tier2-text \
+    --has-font-typography --has-color-scheme --has-dialogs --has-routes --tier2-text \
     "$stage/assets/app.plan" > "$stage/plan-flags"
 read -r has_images has_clock has_video has_fonts \
-    has_font_typography has_color_scheme has_dialogs has_tier2 < "$stage/plan-flags"
+    has_font_typography has_color_scheme has_dialogs has_routes has_tier2 < "$stage/plan-flags"
+has_predictive_back="0"
+if [ "$has_routes" = "1" ]; then
+    has_predictive_back="1"
+fi
 if [ "$has_fonts" != "1" ] && [ -d "$app_dir/assets/fonts" ] && [ ! -L "$app_dir/assets/fonts" ]; then
     if find "$app_dir/assets/fonts" -maxdepth 4 -type f \( -iname '*.ttf' -o -iname '*.otf' \) -print -quit 2>/dev/null | grep -q .; then
         has_fonts="1"
@@ -472,6 +476,9 @@ for f in "$root"/android/hybrid/app/src/main/java/exact/android/*.kt; do
     if [ "$has_dialogs" = "1" ] && [ "$base" = "ExactDialogHostStub.kt" ]; then
         continue
     fi
+    if [ "$has_predictive_back" = "1" ] && [ "$base" = "ExactPredictiveBackStub.kt" ]; then
+        continue
+    fi
     kt_sources="$kt_sources $f"
 done
 if [ "$has_clock" = "1" ]; then
@@ -482,6 +489,11 @@ if [ "$has_video" = "1" ]; then
 fi
 if [ "$has_dialogs" = "1" ]; then
     kt_sources="$kt_sources $root/android/hybrid/app/src/main/java/exact/android/dialogs/ExactDialogHost.kt"
+fi
+if [ "$has_predictive_back" = "1" ]; then
+    for pbf in "$root"/android/hybrid/app/src/main/java/exact/android/predictiveback/*.kt; do
+        kt_sources="$kt_sources $pbf"
+    done
 fi
 if [ "$has_fonts" = "1" ]; then
     kt_sources="$kt_sources $root/android/hybrid/app/src/main/java/exact/android/fonts/ExactFontRegistry.kt"

@@ -79,7 +79,7 @@ object Native {
     @JvmStatic external fun nativeEvent(handle: Long, revision: Long, node: Int, generation: Int, wireKind: Int, value: String, nowMs: Long): Boolean
     @JvmStatic external fun scroll(handle: Long, node: Int, offsetY: Float, nowMs: Long): Boolean
     @JvmStatic external fun quietInterval(handle: Long, node: Int, out: FloatArray): Boolean
-    @JvmStatic external fun back(handle: Long, nowMs: Long): Boolean
+    @JvmStatic external fun back(handle: Long, nowMs: Long, expectedVisit: Long): Boolean
     @JvmStatic external fun resizeWindow(
         handle: Long,
         width: Float,
