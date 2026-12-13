@@ -246,6 +246,31 @@ pub fn needs_clips(p: &Plan, n: &exact_plan::NodesRow) -> bool {
         })
 }
 
+/// The bound horizontal axes used by nodes and whether any belongs to a list.
+/// Binding ranges can overlap or leave rows in the wire table unused.
+pub fn bound_overflows(p: &Plan) -> (Vec<bool>, bool) {
+    let mut used = Vec::new();
+    let mut lists = false;
+    for node in p.nodes.iter() {
+        for id in node.bindings.iter() {
+            if bound_overflow(p, &p.binding(id)) {
+                if used.is_empty() {
+                    used.resize(p.bindings.len(), false);
+                }
+                used[id.0 as usize] = true;
+                lists |= node.node_type == NodeType::List as u8;
+            }
+        }
+    }
+    (used, lists)
+}
+
+pub fn bound_overflow(p: &Plan, b: &exact_plan::BindingsRow) -> bool {
+    b.kind == BindingKind::Style
+        && b.id == crate::vocab::StyleId::OverflowX as u16
+        && crate::direct(p.code(b.expr), Opcode::Str).is_none()
+}
+
 /// The clipped axes through the product's clip link; a node that needs none clips nothing.
 pub(super) fn axes(
     clips: Option<crate::ClipUnit>,

@@ -470,4 +470,22 @@ fn bound_scroll_overflow_ignores_unused_wire_bindings() {
     let wire = exact_plan::Plan::decode(&plan.encode()).unwrap();
     let links = exact_core_link::emit(&wire).unwrap();
     assert!(!links.contains("bound_clips"));
+    const LITERALS: exact_core_plan::StyleUnit = exact_core_plan::StyleUnit {
+        bind: None,
+        paint: None,
+        ..*exact_core_link::DYNAMIC.styles.unwrap()
+    };
+    const LINKS: exact_core_plan::Links = exact_core_plan::Links {
+        styles: Some(&LITERALS),
+        clips: Some(exact_core_plan::CLIPS),
+        ..exact_core_link::DYNAMIC
+    };
+    assert_eq!(LINKS.selection() & exact_core_plan::BOUND_STYLE, 0);
+    let missing = LINKS
+        .admit_linked::<true, { LINKS.selection() }>(&wire)
+        .unwrap()
+        .missing;
+    assert!(missing.is_empty(), "{missing:?}");
+    assert!(!links.contains("exact_core_plan::bind_style"));
+    assert!(!links.contains(r#"Some("scroll")"#));
 }

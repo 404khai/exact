@@ -712,20 +712,9 @@ fn emit_for(
     } else {
         "None"
     };
-    let mut ports = p
-        .nodes
-        .iter()
-        .filter(|n| {
-            n.bindings.iter().any(|id| {
-                let b = p.binding(id);
-                b.kind == exact_plan::BindingKind::Style
-                    && b.id == exact_kernel_style::StyleId::OverflowX as u16
-                    && exact_core_plan::literal_value(p, &b).is_none()
-            })
-        })
-        .peekable();
-    let clips = if ports.peek().is_some() {
-        if ports.any(|n| n.node_type == exact_kernel_style::generated::NodeType::List as u8) {
+    let (ports, list_port) = exact_core_plan::bound_overflows(p);
+    let clips = if !ports.is_empty() {
+        if list_port {
             "Some(exact_core_plan::bound_clips::<true>())"
         } else {
             "Some(exact_core_plan::bound_clips::<false>())"
@@ -803,6 +792,7 @@ fn emit_for(
     let mut edges = BTreeSet::new();
     let styles = style_entries(
         p,
+        &ports,
         &mut edges,
         unread,
         choices,
@@ -977,6 +967,7 @@ fn style_choices(p: &Plan) -> u32 {
 pub fn linked_styles(p: &Plan) -> Option<String> {
     style_entries(
         p,
+        &exact_core_plan::bound_overflows(p).0,
         &mut BTreeSet::new(),
         exact_core_plan::unread_rows(p),
         style_choices(p),
@@ -987,6 +978,7 @@ pub fn linked_styles(p: &Plan) -> Option<String> {
 
 fn style_entries(
     p: &Plan,
+    ports: &[bool],
     painted_edges: &mut BTreeSet<u16>,
     unread: u32,
     choices: u32,
@@ -1035,7 +1027,10 @@ fn style_entries(
     // A product whose plan has a guard that calls reads each binding's alternatives, and
     // bakes them, by the links that admit the call.
     let guarded = choices & exact_core_plan::GUARD_CALLS != 0;
-    for b in p.bindings.iter() {
+    for (index, b) in p.bindings.iter().enumerate() {
+        if exact_core_plan::bound_overflow(p, &b) && !ports.get(index).copied().unwrap_or(false) {
+            continue;
+        }
         named |= exact_core_plan::names_text_style(p, &b, base_links);
         if b.kind != exact_plan::BindingKind::Style {
             styled |= b.kind == exact_plan::BindingKind::Prop

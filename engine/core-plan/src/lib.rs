@@ -50,7 +50,7 @@ mod sites;
 mod state;
 pub use exact_core::layout_seam::read_border;
 pub use exact_core::style_ir::named::NAMED_STYLES;
-pub use sites::{button_box, needs_clips, Site};
+pub use sites::{bound_overflow, bound_overflows, button_box, needs_clips, Site};
 pub mod visibility;
 #[cfg(not(exact_core_no_std))]
 pub use state::hooks::{ActionHook, CanonicalPlanOptions};
@@ -673,6 +673,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     let mut bindings = Vec::with_capacity(p.bindings.len());
     let grid_guard = styles.and_then(|unit| unit.grid?.guard_in_scope);
     let mut refused_layout = 0;
+    let mut overflow_uses = None;
     let mut duplicate_grid = false;
     let mut need_typography = styles.and_then(|unit| unit.typography).is_none();
     let mut need_stacking = SELECT & links.property_mask & PAINT_ORDER == 0;
@@ -723,10 +724,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         };
         if let Some(reason) = unlinked {
             mapped(reason.into(), 1);
-            if links.property_mask & CONTROLS != 0
-                && style == Some(exact_core::style_ir::StylePropId::OVERFLOW_X)
-                && scan.literal(p.code(b.expr)).is_err()
-            {
+            if links.property_mask & CONTROLS != 0 && bound_overflow(p, &b) {
                 binding_site(id, "style-binding.computed");
                 refused_layout += 1;
             }
@@ -870,6 +868,18 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                             closed || crate::computed::open_style_supported(prop)
                         }) || paint)
                         && styles.and_then(|unit| unit.prepare(p, &b, paint)).is_some();
+                    if SELECT & STYLED != 0
+                        && !computed_style
+                        && style == Some(exact_core::style_ir::StylePropId::OVERFLOW_X)
+                        && !overflow_uses
+                            .get_or_insert_with(|| bound_overflows(p).0)
+                            .get(index)
+                            .copied()
+                            .unwrap_or(false)
+                    {
+                        bindings.push((key, Some(rule), None, false));
+                        continue;
+                    }
                     let dynamic_field_type = matches!(rule, Lower::ControlType)
                         && SELECT & PROPERTY_WORDS != 0
                         && links.selected_columns::<SELECT>().is_some()
