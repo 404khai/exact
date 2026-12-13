@@ -156,8 +156,18 @@ layout-only rows. Translate the rectangle by the inner scroll movement
 before aligning an outer view. Use the current clip bounds, since native
 scrolling within loaded rows can move the clip without reporting to Core.
 
+For each clip, exclude the current content insets and the share of the
+safe area credited to document padding. The logical scroll position
+already includes the leading content insets. Shift the target by just
+the leading credit when aligning it. Translate the result into the
+outer document using the inner clip’s native origin. A toolbar can
+change these distances without changing the window size.
+`appkit_navigation_scroll_keeps_native_range_and_indicator_clearance`
+checks all four alignments under a toolbar and compares a nested reveal
+with AppKit’s conversion of the row rectangle.
+
 Expand the target once by its `scroll-margin`. Leave each scroll view's
-`scroll-padding` between this rectangle and the clip edges. If the
+`scroll-padding` between this rectangle and the unobscured edges. If the
 clearance cannot fit, reduce the two padding values on that axis in
 proportion. Keep a row inside that area in place for `nearest`. Otherwise
 move it the shortest distance and clamp to the document. A signed offset

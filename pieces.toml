@@ -2230,6 +2230,7 @@ grow = [
   [80, "Reveal elements and keyed list rows using the actual AppKit clip bounds (LLP 1252 D3)."],
   [28, "Settle immediate keyboard reveals after quiet movement without delaying scroll callbacks (LLP 1252 D3)."],
   [44, "Align the target with its requested clearance in each native clip (LLP 1252 D3)."],
+  [9, "Reveal within each AppKit clip’s unobscured area and carry its native origin to the enclosing clip (LLP 1252 D3)."],
 ]
 
 [[piece]]
