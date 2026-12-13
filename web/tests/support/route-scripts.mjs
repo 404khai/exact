@@ -16,13 +16,18 @@ function reference(html) {
 export function routeSource(dir, html) {
   const ref = reference(html);
   if (!ref) return;
+  return {...ref, source: checkedSource(dir, ref)};
+}
+
+export function checkedSource(dir, ref) {
+  if (!/^\/regions\/[\w-]{43}\.js$/.test(ref.path)) throw Error('Unexpected region ' + ref.path);
   const source = readFileSync(join(dir, ref.path), 'utf8');
   const hash = createHash('sha256').update(source).digest();
   if ('sha256-' + hash.toString(ref.encoding) !== ref.integrity ||
       ref.path !== '/regions/' + hash.toString('base64url') + '.js') {
     throw Error('Unexpected integrity for ' + ref.path);
   }
-  return {...ref, source};
+  return source;
 }
 
 // A release can share one deferred script across its route documents. Keep an

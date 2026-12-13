@@ -14,6 +14,7 @@ import { join, resolve } from 'node:path';
 import { RouteNode, routeCSS, routeMedia } from '../../routes-hostless.mjs';
 import { world, apply, run, see, topOf, TODAY, RULE, SAME, GO, FORM, SCALAR_SCHEMA } from './session.mjs';
 import { once } from '../../support/differential.mjs';
+import { checkedSource, routeSource } from '../../support/route-scripts.mjs';
 import { privateDraft, sequences, fragmentOpens, SHOP, TABS, WORDS, TRIPS, AWAY, redoScalar, redoDraft, savedDraft, savedDraftEvents, forwardJumpEvents, draftRepublication, identicalDraft, passwordDraft, legacyDeparture, legacyStamp, legacyValue } from './sequences.mjs';
 import { delivery, deliveryFixtures } from './delivery.mjs';
 
@@ -240,6 +241,54 @@ function prepare(work, selection) {
 }
 
 const sites = new Map();
+
+// NavigationHistoryEntry.getState deserializes into the calling document.
+// Use that realm's arrays, including empty slots in malformed test records.
+export const recordReader = new vm.Script(`(function copy(value) {
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) {
+    const result = new Array(value.length);
+    value.forEach((v, i) => { result[i] = copy(v); });
+    return result;
+  }
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, copy(v)]));
+})`);
+
+export function withoutStampGuard(source) {
+  return once(source, /else if\(routeTop\(\)\[2\]!==(?:routeAddress|\(0,\$c\.routeAddress\))\(\)\)return;/, '');
+}
+
+// One module registry per document. Preload and activation can request the
+// same route while its first import is pending. A seed can affect the
+// shared runtime, the route's own receipt handler or both.
+function splitScript(out, html, launch) {
+  const map = JSON.parse(html.match(/<script type="importmap">([^<]+)<\/script>/)[1]);
+  const runtime = routeSource(out, html);
+  const sources = new Map([[runtime.path, runtime.source]]);
+  return (library, route) => ({runInContext(context) {
+    const modules = new Map();
+    async function load(path) {
+      if (!sources.has(path)) {
+        sources.set(path, checkedSource(out, {path, integrity: map.integrity[path], encoding: 'base64url'}));
+      }
+      const source = sources.get(path), mutate = path === runtime.path ? library : route;
+      const module = new vm.SourceTextModule(mutate ? mutate(source) : source,
+        {context, identifier: path, importModuleDynamically});
+      await module.link(name => { throw Error('Unexpected static import ' + name); });
+      await module.evaluate();
+      return module.namespace;
+    }
+    function importModuleDynamically(name) {
+      const prefix = Object.keys(map.imports).find(key => name.startsWith(key));
+      if (!prefix) throw Error('Unmapped route module ' + name);
+      const path = map.imports[prefix] + name.slice(prefix.length);
+      if (!modules.has(path)) modules.set(path, load(path));
+      return modules.get(path);
+    }
+    return new vm.Script(launch, {importModuleDynamically}).runInContext(context);
+  }});
+}
+
 function publication(work, rows, form, schema, scroll, profile = 'site') {
   return site(join(work, fixture(rows, form, schema, scroll).id, profile));
 }
@@ -258,10 +307,21 @@ export function site(out, prepareScript, variant = '') {
         const blocks = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]);
         const activation = blocks.pop();
         if (!activation) throw Error('no activation in ' + row.document);
-        scripts.set(row.document, { prefix: blocks.join('\n') + '\n', activation: prepareScript ? prepareScript(activation) : activation });
+        if (html.includes('<script type="importmap">')) {
+          if (prepareScript) throw Error('Expected inline script for ' + variant);
+          scripts.set(row.document, {split: splitScript(out, html, activation)});
+        } else {
+          scripts.set(row.document, { prefix: blocks.join('\n') + '\n', activation: prepareScript ? prepareScript(activation) : activation });
+        }
       }
-      const { prefix, activation } = scripts.get(row.document);
-      if (mutate) return new vm.Script(prefix + mutate(activation));
+      const { prefix, activation, split } = scripts.get(row.document);
+      const library = typeof mutate === 'function' ? mutate : mutate?.library;
+      const route = mutate?.route;
+      if (split) return split(library, route);
+      if (mutate) {
+        const source = library ? library(activation) : activation;
+        return new vm.Script(prefix + (route ? route(source) : source));
+      }
       if (!compiled.has(row.document)) compiled.set(row.document, new vm.Script(prefix + activation));
       return compiled.get(row.document);
     };
@@ -276,6 +336,9 @@ export class Pane extends RouteNode {
     this.insertBefore(child, null);
     return child;
   }
+  removeEventListener(type, listener) {
+    if (this['on' + type] === listener) delete this['on' + type];
+  }
   closest() { for (let n = this; n; n = n.parentElement) if (n.inert || n.getAttribute('inert') !== null || n.getAttribute('hidden') !== null) return n; return null; }
   getClientRects() { return this.closest() ? [] : [{}]; }
 }
@@ -285,7 +348,7 @@ function emitted(site, seed, mutate, walk = false, trip = false, authored = fals
   const b = { entries: [], at: -1, keys: 0 }, origin = 'https://routes.invalid';
   const current = () => b.entries[b.at];
   let listeners, windowListeners, root, hook, focusPath, queued, active, dropStamp = false;
-  let blockReceipt, failReplace, focusCount, timers, lastReceipt, walkContext, hostWrite;
+  let blockReceipt, failReplace, focusCount, timers, lastReceipt, walkContext, hostWrite, readState;
   const addressMismatches = [];
   let submission, nextSerial = 0, forgotten, settled, turns, publications, entryWrites, historyWork;
   const click = id => {
@@ -305,7 +368,7 @@ function emitted(site, seed, mutate, walk = false, trip = false, authored = fals
     return origin + e.url;
   }, getState() {
     historyWork?.reads.push(e.key);
-    return e.record === undefined ? undefined : structuredClone(e.record);
+    return readState(e.record);
   } });
   const fire = (name, event) => {
     let stopped = false;
@@ -474,13 +537,17 @@ function emitted(site, seed, mutate, walk = false, trip = false, authored = fals
       fetch: () => new Promise(() => {}),
     });
     context.self = context;
+    readState = recordReader.runInContext(context);
     if (walk) walkContext = Object.assign(context, {
       countTurn: () => { turns++; }, countPublication: () => { publications++; },
       dropForward: () => { b.entries.length = b.at + 1; },
     });
-    site.script(location.pathname, mutate).runInContext(context);
-    hook = root.routeCheck;
-    if (!walk && !trip && !authored && !hook?.move) throw Error('the page offers no route hook');
+    const result = site.script(location.pathname, mutate).runInContext(context);
+    function ready() {
+      hook = root.routeCheck;
+      if (!walk && !trip && !authored && !hook?.move) throw Error('the page offers no route hook');
+    }
+    return result?.then ? result.then(ready) : ready();
   }
   const leave = (kind, url) => { fire('navigate', departure(kind, url)); for (const f of windowListeners.pagehide ?? []) f({ persisted: false }); };
   function event([kind, a, c]) {
@@ -488,7 +555,7 @@ function emitted(site, seed, mutate, walk = false, trip = false, authored = fals
       if (b.at >= 0) leave('push', a);
       b.entries.length = ++b.at;
       b.entries.push({ key: 'k' + b.keys++, id: b.keys, url: a, record: c && {host:c.host,kept:c.kept} });
-      boot();
+      return boot();
     } else if (['push', 'replace', 'go', 'open', 'select', 'back'].includes(kind)) {
       // The browser carries out requested traversals in order: `hold` leaves one queued for
       // `confirm`, and `reject` drops it.
@@ -548,7 +615,7 @@ function emitted(site, seed, mutate, walk = false, trip = false, authored = fals
       if (!b.entries[b.at + a]) return;
       leave('traverse', b.entries[b.at + a].url);
       b.at += a;
-      boot();
+      return boot();
     } else if (kind === 'traverse') traverse(b.at + a);
     else if (kind === 'publish') site = a;
     else if (kind === 'entry-next') {
@@ -556,10 +623,10 @@ function emitted(site, seed, mutate, walk = false, trip = false, authored = fals
       assert.ok(b.entries.slice(b.at + 1).some(entry => entry.record?.router?.next > a));
       navigation.updateCurrentEntry({ state: {...state,router:{...state.router,next:a}} });
     }
-    else if (kind === 'reload') { leave('reload', current().url); boot(); }
+    else if (kind === 'reload') { leave('reload', current().url); return boot(); }
     else if (kind === 'away') leave('push', '/elsewhere');
     else if (kind === 'return') {
-      if (a === 'evicted') boot();
+      if (a === 'evicted') return boot();
       else { active = null; for (const f of windowListeners.pageshow ?? []) f({persisted:true}); }
     }
     else if (kind === 'focus-bump') {
@@ -743,7 +810,7 @@ async function compareOwnerWords(work, failures, length) {
       }
       const correct = [[2,'/b'],'/a','',3];
       assert.deepEqual(await savedRouter(), correct, 'a saved router cannot mint A’s id for B');
-      const seeded = await savedRouter(source => once(source, 'Math.max(live.next,nav.next)', 'live.next'));
+      const seeded = await savedRouter(source => once(source, /Math\.max\(live\.next,(?:\$c\.)?nav\.next\)/, 'live.next'));
       assert.deepEqual(seeded, [[1,'/b'],'/a','B only',2], 'the stale counter leaks B’s edit to A');
       assert.throws(() => assert.deepEqual(seeded, correct, 'a saved router cannot mint A’s id for B'));
       console.info('ROUTE_SEED ' + profile + ' stale router leaked B only and was refused');
@@ -871,8 +938,7 @@ async function adverse(work) {
   for (const profile of ['site','release']) {
     try {
       await editAfterRefusal(profile);
-      await assert.rejects(() => editAfterRefusal(profile, script =>
-        once(script, 'else if(routeTop()[2]!==routeAddress())return;', '')),
+      await assert.rejects(() => editAfterRefusal(profile, withoutStampGuard),
       error => error.code === 'ERR_ASSERTION' && error.actual?.[0]?.address === '/a' && error.actual[0].top === '/');
       console.info('ROUTE_SEED ' + profile + ' refused the root record written at /a');
     } catch (error) { failures.push({name:'refused pop, reload and Forward/' + profile,error:error.message}); }
