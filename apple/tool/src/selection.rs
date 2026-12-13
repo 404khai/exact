@@ -888,13 +888,10 @@ pub(crate) fn uses_box_transforms(plan: &exact_plan::Plan) -> bool {
     plan.nodes.iter().enumerate().any(|(site, node)| {
         node.bindings.iter().any(|id| {
             let binding = plan.binding(id);
-            if !exact_core_plan::presentation::selects(&binding) {
-                return false;
-            }
             if binding.kind != exact_plan::BindingKind::Style
                 || binding.id != exact_schema::StyleId::Scale as u16
             {
-                return true;
+                return exact_core_plan::presentation::selects(&binding);
             }
             !vectors.contains(&(site as u32))
                 && !matches!(exact_core_plan::literal_value(plan, &binding), Some(exact_plan::Value::Number(n)) if n as f32 == 1.0)

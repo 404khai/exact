@@ -4,6 +4,10 @@ use crate::sites::{enclosing, literal_prop};
 use exact_motion::{Easing, Property, TimingFunction, TransitionProperty, Transitions};
 use exact_plan::{BindingKind, BindingsRow, EventKind, NodesId, Opcode, Plan, StrId};
 use exact_schema::{PropId, StyleId};
+use std::collections::BTreeMap;
+
+/// Active policies, sorted by declaration, including drag handles and their targets.
+pub type Policies = Box<[(u32, Presentation)]>;
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Presentation {
@@ -28,9 +32,7 @@ pub fn selects(b: &BindingsRow) -> bool {
         ),
         BindingKind::Style => matches!(
             StyleId::from_bit(b.id.into()),
-            Some(
-                StyleId::CornerShape | StyleId::TouchAction | StyleId::Transition | StyleId::Scale
-            )
+            Some(StyleId::CornerShape | StyleId::TouchAction | StyleId::Transition)
         ),
     }
 }
@@ -76,9 +78,6 @@ impl Presentation {
 
     fn style(&mut self, plan: &Plan, b: &BindingsRow) -> Option<()> {
         let id = StyleId::from_bit(b.id.into())?;
-        if id == StyleId::Scale {
-            return Some(());
-        }
         let text = plan.str(StrId(crate::direct(plan.code(b.expr), Opcode::Str)?));
         match id {
             StyleId::TouchAction => {
@@ -106,8 +105,8 @@ impl Presentation {
 
 pub fn carries(plan: &Plan, binding: &BindingsRow) -> bool {
     binding.kind == BindingKind::Style
-        && selects(binding)
-        && Presentation::default().style(plan, binding).is_some()
+        && (binding.id == StyleId::Scale as u16
+            || (selects(binding) && Presentation::default().style(plan, binding).is_some()))
 }
 
 fn drag(plan: &Plan, handle: NodesId, photo: bool) -> Option<(NodesId, u32)> {
@@ -176,9 +175,10 @@ pub fn invalid_handles(plan: &Plan) -> impl Iterator<Item = (u32, &'static str)>
     })
 }
 
-pub fn resolve(plan: &Plan) -> Vec<Presentation> {
-    let mut rows = vec![Presentation::default(); plan.nodes.len()];
+pub fn resolve(plan: &Plan) -> Policies {
+    let mut rows = BTreeMap::<u32, Presentation>::new();
     for (i, node) in plan.nodes.iter().enumerate() {
+        let mut row = Presentation::default();
         for b in node
             .bindings
             .iter()
@@ -186,16 +186,21 @@ pub fn resolve(plan: &Plan) -> Vec<Presentation> {
             .filter(selects)
         {
             if b.kind == BindingKind::Style {
-                rows[i].style(plan, &b);
+                row.style(plan, &b);
             } else {
                 let photo = b.id == PropId::TransformDragFor as u16;
                 if let Some((target, depth)) = drag(plan, NodesId(i as u32), photo) {
-                    rows[target.0 as usize].target = true;
-                    rows[i].depth = depth;
-                    rows[i].photo = photo;
+                    rows.entry(target.0).or_default().target = true;
+                    row.depth = depth;
+                    row.photo = photo;
                 }
             }
         }
+        if row.styled() || row.depth != 0 {
+            let entry = rows.entry(i as u32).or_default();
+            row.target = entry.target;
+            *entry = row;
+        }
     }
-    rows
+    rows.into_iter().collect()
 }

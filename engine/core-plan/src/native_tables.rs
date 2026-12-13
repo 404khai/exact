@@ -103,7 +103,7 @@ pub struct NativeTables {
     #[cfg(exact_native)]
     pub snap: Option<rows::Snap>,
     #[cfg(exact_native)]
-    pub presentation: Option<fn(&Plan) -> Vec<crate::presentation::Presentation>>,
+    pub presentation: Option<fn(&Plan) -> crate::presentation::Policies>,
 }
 
 impl NativeTables {

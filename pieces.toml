@@ -620,6 +620,7 @@ grow = [
   [37, "Select UIKit presentation policies and ordinary scale by use and check the Canvas product at admission."],
   [5, "Read the cursor name from a native pointer target (LLP 1172.023.000 R3)."],
   [11, "Encode Mac scroll alignment and signed row offsets in the ordered command stream (LLP 1258.001 D3)."],
+  [-3, "Select the scale compositor separately from the native policy reader."],
 ]
 
 [[piece]]
@@ -932,6 +933,7 @@ grow = [
   [132, "Publish Mac pointer targets and dispatch typed pointer events to live handlers (LLP 1190 C10)."],
   [36, "Emit the returned literal inset of a mixed scalar padding choice in product styles (LLP 1245.000 S3)."],
   [136, "Resolve Mac element and keyed row requests against the published scene and materialize distant list rows (LLP 1190 C10)."],
+  [3, "Store native presentation policies by declaration for the sites that use them."],
 ]
 
 [[piece]]

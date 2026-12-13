@@ -60,13 +60,17 @@ fn tier1_apps_stay_on_tier1_and_balance_promotes_with_node_and_property() {
 
 #[test]
 fn ordinary_scale_selects_the_box_presenter_only_when_it_can_change_the_view() {
-    for (styles, selects) in [
-        ("", false),
-        ("scale=1", false),
-        ("scale=0", true),
-        (r#"scale=1 corner-shape="-exact-continuous""#, true),
-        ("scale=zoom", true),
-        (r#"gesture="detents(translate, 0, 200)" scale=zoom"#, false),
+    for (styles, selects, policies) in [
+        ("", false, 0),
+        ("scale=1", false, 0),
+        ("scale=0", true, 0),
+        (r#"scale=1 corner-shape="-exact-continuous""#, true, 1),
+        ("scale=zoom", true, 0),
+        (
+            r#"gesture="detents(translate, 0, 200)" scale=zoom"#,
+            false,
+            0,
+        ),
     ] {
         let plan = contract::compile(&format!(
             "component App\n  state zoom = 2\n  view\n    column {styles}\n      text \"Box\"\n"
@@ -78,7 +82,14 @@ fn ordinary_scale_selects_the_box_presenter_only_when_it_can_change_the_view() {
             selects,
             "{styles}"
         );
+        assert_eq!(
+            exact_core_plan::presentation::resolve(&plan).len(),
+            policies,
+            "{styles}"
+        );
         if styles == "scale=zoom" {
+            let links = exact_core_link::emit_native(&plan, true, false, true, false).unwrap();
+            assert!(links.contains("native: None"), "{links}");
             assert!(
                 crate::selection::style_refusals_for_product(&plan, false, true)
                     .iter()
@@ -332,9 +343,12 @@ fn a_sheet_binds_its_ancestor_and_rejects_unavailable_timing() {
     assert!(style_refusals(&plan).is_empty());
     assert!(exact_apple_stamp::gesture::needs_gesture_bridge(&plan));
     let rows = exact_core_plan::presentation::resolve(&plan);
-    assert!(rows[0].target && rows[0].continuous);
-    assert_eq!((rows[0].transitions, rows[0].duration), (8, 0.25));
-    assert_eq!((rows[2].depth, rows[2].touch), (2, 2));
+    let [(0, target), (2, handle)] = rows.as_ref() else {
+        panic!("unexpected sheet policies: {rows:?}");
+    };
+    assert!(target.target && target.continuous);
+    assert_eq!((target.transitions, target.duration), (8, 0.25));
+    assert_eq!((handle.depth, handle.touch), (2, 2));
     let delayed = contract::compile(&source.replace("ease-out", "ease-out 200ms")).unwrap();
     assert_eq!(style_refusals(&delayed), vec![(0, "transition")]);
 }
