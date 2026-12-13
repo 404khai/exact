@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { availableParallelism } from 'node:os';
 import { documentFor } from '../routes-publication.mjs';
 import { editActivation, exactlyOne } from '../support/reply-script.mjs';
+import { routeScripts } from '../support/route-scripts.mjs';
 import { height, reply, width } from './generate.mjs';
 
 function countExceptions(html) {
@@ -16,6 +17,7 @@ function countExceptions(html) {
 
 export function site(root) {
   const pages = new Map(), failures = [], tables = new Map(), documents = new Map();
+  const scripts = routeScripts();
   const server = Bun.serve({
     hostname:'127.0.0.1', port:0, idleTimeout:0,
     fetch(request) {
@@ -39,6 +41,7 @@ export function site(root) {
       if (url.pathname === '/favicon.ico') return new Response(null,{status:204});
       const dir = join(root,'sites',page.fixture,page.mode);
       try {
+        if (url.pathname.startsWith('/regions/')) return scripts.region(dir, url.pathname);
         if (!tables.has(dir)) tables.set(dir, JSON.parse(readFileSync(join(dir,'routes.json'),'utf8')));
         const table = tables.get(dir);
         const row = Array.isArray(table) ? documentFor(table,url.pathname + url.search)
@@ -48,10 +51,10 @@ export function site(root) {
         const path = join(dir,row.document);
         const variant = `${path}:${page.instrument ? 'counted' : 'plain'}:${page.fault ?? ''}`;
         if (!documents.has(variant)) {
-          let html = readFileSync(path,'utf8');
-          if (page.mutate) html = page.mutate(html);
-          if (page.instrument) html = countExceptions(html);
-          documents.set(variant, html);
+          const edit = page.instrument
+            ? source => countExceptions(page.mutate ? page.mutate(source) : source)
+            : page.mutate;
+          documents.set(variant, scripts.edit(dir, readFileSync(path,'utf8'), edit));
         }
         const headers = {'content-type':'text/html','cache-control':'no-store'};
         if (page.cold) headers['content-security-policy'] = "script-src 'none'";
