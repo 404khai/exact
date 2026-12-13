@@ -91,24 +91,23 @@ impl Gpu {
         if let Some(pixel) = pixel {
             pixel.make_uniform(self, w, i, &mut entries);
         }
-        let mut geometry = Vec::new();
+        let mut geometry = Vec::with_capacity(registered.geometry.len());
         for registered in &mut registered.geometry {
-            // A buffer made again is written whole.
-            if let Some(arrival) = &registered.arrival {
-                arrival.replay(&mut registered.vertices, registered.indices.as_mut());
-            } else {
-                registered.vertices.mark_all();
-                if let Some(indices) = &mut registered.indices {
-                    indices.mark_all();
-                }
-            }
-            let mut buffer = |mirror: &mut Mirror, usage| {
-                let size = mirror.len() as u64 * mirror.stride() as u64;
+            let mut buffer = |mirror: &mut Mirror, usage, which: usize| {
+                mirror.replay(registered.arrival.as_ref().map(|a| &a[which]));
+                let size = mirror.byte_len();
                 (self.buffer(w, size, usage), size)
             };
-            let vertices = buffer(&mut registered.vertices, BufferUsage::VERTEX);
-            let indices = registered.indices.as_mut();
-            geometry.push((vertices, indices.map(|i| buffer(i, BufferUsage::INDEX))));
+            let vertices = buffer(&mut registered.vertices, BufferUsage::VERTEX, 0);
+            let indices = registered.indices.as_mut().map(|m| {
+                let (handle, _) = buffer(m, BufferUsage::INDEX, 1);
+                let elements = u64::from(registered.elements);
+                match m.stride() {
+                    2 => (handle, IndexFormat::Uint16, elements * 2),
+                    _ => (handle, IndexFormat::Uint32, elements * 4),
+                }
+            });
+            geometry.push((vertices, indices));
         }
         let extra = registered
             .buffers

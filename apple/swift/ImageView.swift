@@ -44,6 +44,14 @@ final class SceneImageView: UIImageView {
     updateMode()
   }
 
+  #if VECTORS
+    weak var templateCatalogue: VectorCatalogue?
+    private func template(_ size: CGSize) -> UIImage? {
+      templateCatalogue?.templateImage(
+        source, points: max(17, size.width, size.height),
+        scale: max(1, traitCollection.displayScale))
+    }
+  #endif
   private weak var loader: ImageLoader?
   private var interest: (URL, UUID)?
   private var assetInterest: (NSString, UUID)?
@@ -205,7 +213,11 @@ final class SceneImageView: UIImageView {
       }
       if source.isEmpty { onNatural?(nil) }
       if kind == 2 {
-        image = UIImage(systemName: source)
+        #if VECTORS
+          image = template(initialSize ?? bounds.size) ?? UIImage(systemName: source)
+        #else
+          image = UIImage(systemName: source)
+        #endif
         if image == nil {
           NSLog(
             "Exact refused image: unknown system symbol %@; choose an installed system symbol",
@@ -226,6 +238,9 @@ final class SceneImageView: UIImageView {
   override func layoutSubviews() {
     if backdrop != nil && edgeBinding?.isActive != true { remountEdges() }
     super.layoutSubviews()
+    #if VECTORS
+      if kind == 2, let resized = template(bounds.size), image !== resized { image = resized }
+    #endif
     if kind != 2 { requestIfSized(false, in: bounds.size) }
     updateMode()
   }

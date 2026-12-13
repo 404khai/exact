@@ -25,6 +25,16 @@ pub struct WindowFeedback {
     pub reached: bool,
 }
 
+fn physical_max(index: &SizeIndex, port: &exact_core::layout_seam::ScrollPort) -> f64 {
+    (index.total_height() + f64::from(port.padding[0]) + f64::from(port.padding[2])
+        - f64::from(port.height))
+    .max(0.0)
+}
+
+fn row_width(port: &exact_core::layout_seam::ScrollPort) -> f64 {
+    (f64::from(port.width) - f64::from(port.padding[1]) - f64::from(port.padding[3])).max(0.0)
+}
+
 fn window(state: Option<&State>, id: SlotId) -> Option<(&List, &Instances<Value>)> {
     let region = state?.region.as_ref()?;
     if let Some(windows) = region.windows() {
@@ -184,14 +194,13 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                 let index = list.index.borrow();
                 let pos = index.position(&ident)?;
                 let top = index.prefix(pos)?;
-                let height = self
-                    .core
-                    .scroll_port(slot)
-                    .map_or(0.0, |p| f64::from(p.height));
-                let max_offset = (index.total_height() - height).max(0.0);
+                let port = self.core.scroll_port(slot)?;
+                let max_offset = physical_max(&index, &port);
                 if !top.is_finite() || !max_offset.is_finite() {
                     return None;
                 }
+                let height = f64::from(port.height);
+                let top = top + f64::from(port.padding[0]);
                 let extent = index.height(pos)?;
                 let target = match block {
                     "center" => top - (height - extent) / 2.,
@@ -299,8 +308,12 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
 
     pub fn window_position(&self, id: SlotId) -> Option<(f64, f64)> {
         let l = self.list(id)?;
-        let port = f64::from(self.core.scroll_port(id)?.height);
-        Some((l.offset, (l.index.borrow().total_height() - port).max(0.)))
+        let port = self.core.scroll_port(id)?;
+        let index = l.index.borrow();
+        Some((
+            (l.offset + index.leading()).max(0.0),
+            physical_max(&index, &port),
+        ))
     }
 
     /// A native inset can move the clip past the last full window of rows.
@@ -313,10 +326,11 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
 
     pub fn observed_window_position(&self, id: SlotId) -> Option<(f64, f64)> {
         let l = self.list(id)?;
-        let port = f64::from(self.core.scroll_port(id)?.height);
+        let port = self.core.scroll_port(id)?;
+        let index = l.index.borrow();
         Some((
-            l.observed_offset,
-            (l.index.borrow().total_height() - port).max(0.),
+            (l.observed_offset + index.leading()).max(0.0),
+            physical_max(&index, &port),
         ))
     }
 
@@ -335,7 +349,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             return None;
         }
         let port = self.core.scroll_port(id)?;
-        let (height, width) = (f64::from(port.height), f64::from(port.width));
+        let (height, width) = (f64::from(port.height), row_width(&port));
         if height <= 0.0 {
             return None;
         }
@@ -365,6 +379,11 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             return None;
         }
         let index = list.index.borrow();
+        if index.leading() != f64::from(port.padding[0])
+            || index.trailing() != f64::from(port.padding[2])
+        {
+            return None;
+        }
         if list.remeasure {
             // A paint change invalidates the height tokens too. Only skip reports
             // if every live wrapper still matches its indexed extent. The next
@@ -410,7 +429,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             bottom_last - height - guard
         };
         if list.options.follow_end {
-            let bottom_edge = (index.total_height() - height - 2.0).max(0.0);
+            let bottom_edge = index.max_offset(height) - 2.0;
             hi = hi.min(bottom_edge);
         }
         if self.handler(id, EventKind::Reachstart).is_some() {
@@ -429,7 +448,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             let last_top = index.prefix(index.len().saturating_sub(1)).unwrap_or(0.0);
             hi = hi.min(last_top - height - band - 1.0);
         }
-        (lo < hi).then_some((lo, hi))
+        (lo < hi).then_some((lo + index.leading(), hi + index.leading()))
     }
 
     pub fn rearm_window_start(&mut self, id: SlotId) {
@@ -458,12 +477,17 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             .core
             .scroll_port(id)
             .ok_or_else(|| fault(CoreFault::InvalidPlan))?;
-        let (height, width) = (f64::from(port.height), f64::from(port.width));
+        let (height, width) = (f64::from(port.height), row_width(&port));
+        let leading = f64::from(port.padding[0]);
+        let trailing = f64::from(port.padding[2]);
         let body = self.core.body_font();
         let reader = self.core.reader();
         let geometry = old.index.clone();
         let zeroes = old.zeroes.clone();
-        let before = geometry.borrow().total_height();
+        let before = {
+            let index = geometry.borrow();
+            index.leading() + index.scroll_extent()
+        };
         let armed = IndexTurn::arm(old);
         let mut next = old.clone();
         // Measure movement between row windows. The host can be farther
@@ -526,11 +550,18 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         };
         let mut measure = || -> Result<(), IndexError> {
             let mut index = geometry.borrow_mut();
+            if old.port.is_none() {
+                index.set_leading(leading);
+                index.set_trailing(trailing);
+            }
+            let previous_leading = index.leading();
             let anchor = index.capture_anchor(
-                offset,
+                offset - previous_leading,
                 old.port.map_or(height, |s| s.0),
                 old.options.follow_end,
             )?;
+            index.set_leading(leading);
+            index.set_trailing(trailing);
             // Two invalidations. At another width the mounted rows were laid out for the
             // old one, and their heights are discarded with the rest. At another body
             // they are laid out at the new body already: every height the list holds
@@ -556,7 +587,11 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                     }
                 }
             }
-            next.offset = index.restore_anchor(&anchor, height, Some)?;
+            next.offset = if !SizeIndex::follows_end(&anchor) && offset <= previous_leading {
+                (offset.max(0.0) - leading).min(index.max_offset(height))
+            } else {
+                index.restore_anchor(&anchor, height, Some)?
+            };
             next.port = Some((height, width, body));
             if shift_at_edges && height > 0. {
                 // A first clip movement can exceed a viewport before the worker
@@ -910,11 +945,11 @@ impl List {
         if end_edge {
             self.edge_armed = false;
         }
-        let total = index.total_height();
+        let total = index.leading() + index.scroll_extent();
         self.observed_offset = self.offset;
         Ok(WindowFeedback {
-            offset: self.offset,
-            maximum: (total - height).max(0.),
+            offset: (self.offset + index.leading()).max(0.0),
+            maximum: index.max_offset(height) + index.leading(),
             measured: measured && total == before,
             reached_start: start_edge,
             reached: end_edge,

@@ -22,7 +22,11 @@ fn spring_link_rechecks_the_window_hit_and_presented_destination() {
     let spring = include_str!("../swift/SpringLinks.swift");
     assert!(controls.contains("wasPressed && acceptsPointerPress(at: event.locationInWindow)"));
     assert!(spring.contains("acceptsPointerPress(at: point)"));
-    run_appkit(&[spring, include_str!("SpringLinkProbe.swift")]);
+    run_appkit(&[
+        include_str!("../swift/WindowHit.swift"),
+        spring,
+        include_str!("SpringLinkProbe.swift"),
+    ]);
 }
 
 #[cfg(target_os = "macos")]

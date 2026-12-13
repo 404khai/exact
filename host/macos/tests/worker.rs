@@ -766,3 +766,60 @@ fn fieldbook_workspace_waits_for_engine_and_store_before_discard() {
         assert!(swift.contains("MacWorkspace.review(windows:"));
     }
 }
+
+#[test]
+fn worker_opens_only_a_literal_cover_root_before_the_first_frame() {
+    let source = include_str!("mail/spring.contract");
+    let root = r#"viewport-fit="cover""#;
+    let mut config = MacosAppConfig::defaults_for("Collections");
+    let entry = "func openingViewportCover(_ session: UnsafeMutableRawPointer) -> Bool";
+    for (value, expected) in [
+        (root, Some(true)),
+        (r#"viewport-fit="auto""#, Some(false)),
+        (r#"viewport-fit="contain""#, Some(false)),
+        (
+            r#"viewport-fit=(opened == 0 ? "auto" : "cover")"#,
+            Some(false),
+        ),
+        ("", None),
+    ] {
+        let plan = contract::compile(&source.replace(root, value)).unwrap();
+        let selected = select_for_plan(&plan, &config, true);
+        assert!(selected.worker_engine);
+        let (_, swift) = emit_links(&selected);
+        if let Some(cover) = expected {
+            assert!(swift.contains(&format!("{entry} {{ {cover} }}")), "{value}");
+            assert!(swift.contains("exact_session_viewport_cover(session)"));
+        } else {
+            assert!(!swift.contains(entry));
+        }
+    }
+    let plain = source.replace(root, "");
+    for other in [
+        plain.replace(
+            "navigationKey=`${e.id}`",
+            "navigationKey=`${e.id}` viewport-fit=\"cover\"",
+        ),
+        plain.replace(
+            "      for e in ",
+            "      column viewport-fit=\"cover\"\n      for e in ",
+        ),
+    ] {
+        let plan = contract::compile(&other).unwrap();
+        let selected = select_for_plan(&plan, &config, true);
+        assert!(selected.worker_engine && selected.viewport);
+        assert!(!selected.opening_cover, "{other}");
+        assert!(emit_links(&selected)
+            .1
+            .contains(&format!("{entry} {{ false }}")));
+    }
+
+    config.worker_engine = false;
+    let plan = contract::compile(source).unwrap();
+    let selected = select_for_plan(&plan, &config, true);
+    assert!(!selected.worker_engine);
+    let (_, swift) = emit_links(&selected);
+    assert!(swift.contains(&format!(
+        "{entry} {{ exact_session_viewport_cover(session) }}"
+    )));
+}

@@ -32,13 +32,14 @@ final class SessionView: NSView {
     return followAppHref(self, id, snapshot)
   }
 }
-class SceneControlView: NSView {
+class SceneBoxView: NSView {
+  var pointerEventsNone = false
+  var isDisabled = false
+  var expandedHitBounds: NSRect { bounds }
+}
+class SceneControlView: SceneBoxView {
   let nodeId: UInt32 = 9
   var presses = 0
-  var pointerEventsNone = false
-  func acceptsPointerPress(at point: NSPoint) -> Bool {
-    !pointerEventsNone && bounds.contains(convert(point, from: nil))
-  }
   func enclosingSessionView() -> SessionView? { superview as? SessionView }
   func resetForRecycle(newId: UInt32) {}
 }
@@ -142,4 +143,26 @@ MainActor.assumeIsolated {
   activate()
   precondition(link.presses == 3, "leaving and returning should permit another activation")
   precondition(link.updateSpring(2, at: point) == .enabled)
+
+  // AppKit can attach a toolbar during the final focus callback, before the
+  // scene has moved the link to the new safe edge.
+  window.styleMask = [.titled, .fullSizeContentView]
+  window.layoutIfNeeded()
+  let top = host.bounds.maxY - host.safeAreaInsets.top
+  link.frame.origin.y = top - link.bounds.height
+  let held = host.convert(NSPoint(x: link.frame.midX, y: top - 4), to: nil)
+  precondition(link.updateSpring(3, at: held) == .enabled)
+  host.finishEditing = { window.toolbar = NSToolbar(identifier: "navigation") }
+  link.activateSpring(3, at: held)
+  precondition(host.hitTest(host.superview!.convert(held, from: nil)) === child)
+  precondition(!window.contentLayoutRect.contains(held))
+  precondition(link.presses == 3, "link opened through the toolbar")
+  precondition(link.updateSpring(4, at: held).isEmpty)
+  // Extra safe padding can still contain interactive content.
+  host.additionalSafeAreaInsets = NSEdgeInsets(
+    top: link.bounds.height, left: 0, bottom: 0, right: 0)
+  let exposed = link.convert(NSPoint(x: link.bounds.midX, y: link.bounds.midY), to: nil)
+  precondition(window.contentLayoutRect.contains(exposed))
+  precondition(!host.safeAreaRect.contains(host.convert(exposed, from: nil)))
+  precondition(link.updateSpring(4, at: exposed) == .enabled)
 }

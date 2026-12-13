@@ -4,6 +4,7 @@
 //! attribute sets beside it, each row taking its part of one value.
 
 use super::{parse_pixel_length, StyleId, StyleValueError, Vec2};
+use exact_schema::rotation::parse as rotate_grammar;
 
 #[cfg(target_arch = "wasm32")]
 type Parsers = (
@@ -41,22 +42,6 @@ impl Default for RotateAxis {
     }
 }
 
-/// An angle in degrees: `deg`, `rad`, `grad`, `turn`, or a bare number.
-fn angle(word: &str) -> Option<f32> {
-    let lower = word.to_ascii_lowercase();
-    let (number, per_degree) = [
-        ("deg", 1.0),
-        ("grad", 0.9),
-        ("rad", 180.0 / std::f32::consts::PI),
-        ("turn", 360.0),
-    ]
-    .into_iter()
-    .find_map(|(unit, k)| lower.strip_suffix(unit).map(|n| (n.to_string(), k)))
-    .unwrap_or((lower.clone(), 1.0));
-    let n = exact_num::parse_f32(&number).ok()? * per_degree;
-    n.is_finite().then_some(n)
-}
-
 /// `rotate`'s value: `none`, `<angle>`, `x|y|z <angle>`, or
 /// `<number>{3} <angle>`, as its axis and its angle in degrees.
 pub fn rotate(text: &str) -> Option<([f32; 3], f32)> {
@@ -64,31 +49,6 @@ pub fn rotate(text: &str) -> Option<([f32; 3], f32)> {
     return LINKED.get().and_then(|p| (p.0)(text));
     #[cfg(not(target_arch = "wasm32"))]
     rotate_grammar(text)
-}
-
-fn rotate_grammar(text: &str) -> Option<([f32; 3], f32)> {
-    let words: Vec<&str> = text.split_ascii_whitespace().collect();
-    match words[..] {
-        [none] if none.eq_ignore_ascii_case("none") => Some(([0.0, 0.0, 1.0], 0.0)),
-        [a] => Some(([0.0, 0.0, 1.0], angle(a)?)),
-        [axis, a] | [a, axis] if angle(a).is_some() && axis.len() == 1 => {
-            let axis = match axis.to_ascii_lowercase().as_str() {
-                "x" => [1.0, 0.0, 0.0],
-                "y" => [0.0, 1.0, 0.0],
-                "z" => [0.0, 0.0, 1.0],
-                _ => return None,
-            };
-            Some((axis, angle(a)?))
-        }
-        [x, y, z, a] => {
-            let v = [x, y, z].map(|n| exact_num::parse_f32(n).ok().filter(|n| n.is_finite()));
-            let [Some(x), Some(y), Some(z)] = v else {
-                return None;
-            };
-            (x != 0.0 || y != 0.0 || z != 0.0).then_some(([x, y, z], angle(a)?))
-        }
-        _ => None,
-    }
 }
 
 impl RotateAxis {

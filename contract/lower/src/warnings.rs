@@ -796,7 +796,7 @@ fn performance_now(root: &contract_syntax::Component, fns: &[FnDecl], out: &mut 
     // An action called from another is in both bodies: once per argument.
     let mut seen = BTreeSet::new();
     for (span, source) in found {
-        if !seen.insert((span.line, span.col, span.end_col)) {
+        if !seen.insert(span) {
             continue;
         }
         out.push(LowerError {

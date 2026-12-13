@@ -144,11 +144,13 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
 
 #### Pointer input on boxes and buttons
 
+Start a window hit at the top of the AppKit view hierarchy in window coordinates. A toolbar can take the point before the next scene moves the underlying control. For hover, cursor, context menus, pointer capture and text drops, use the hit only if it belongs to the session view. An uncovered control can accept input inside additional safe-area padding. A safe-area rectangle cannot decide which view owns the point.
+
 A primary mouse press captures the nearest enabled listener under the pointer. A nested button owns its press. Keep the original view, node and generation through layout changes. Coordinates use points from the top left of the target and the session view. Keep the captured cursor while dragging. A literal `cursor="col-resize"` on a clear divider uses the horizontal resize cursor.
 
-Deliver the latest motion at the next display callback, or on the next main queue turn for a hidden window. Flush any remaining motion before release. Losing key status ends a live drag once. Removal or reuse of the view invalidates capture. A button press requires release inside the hit bounds without moving more than four points from the start.
+Deliver the latest motion at the next display callback, or on the next main queue turn for a hidden window. Flush any remaining motion before release. Losing key status ends a live drag once. Removal or reuse of the view invalidates capture. Deliver release to a live capture even if a toolbar has covered the point. A button press also requires that the button still owns the hit inside its hit bounds and that the pointer moved at most four points from the start. Apply the same hit check to spring loading (LLP 1263.003 D2).
 
-`mail::list_pointer_on_appkit` and `mail::list_pointer_on_main` send window events through the worker and direct paths. They drag a seven-point divider beyond its bounds, check the last move before release, resign the window during a drag and distinguish a click from a drag and a replacement.
+`mail::list_pointer_on_appkit` and `mail::list_pointer_on_main` send window events through the worker and direct paths. They drag a seven-point divider beyond its bounds, check the last move before release, resign the window during a drag and distinguish a click from a drag and a replacement. Attach a toolbar between down and up. Check that the button receives the release without a click, the covered divider cannot capture a new press and the system keeps its cursor.
 
 #### Revealing a selection
 
@@ -226,6 +228,10 @@ Expose one accessibility element per progress view. A bar reports the same fract
 #### Content under window chrome
 
 For a session with `viewport-fit`, map cover to the window’s `.fullSizeContentView` style. Read the effective fit on startup and after a whole revision or a change to the viewport table, including removal. Suppress synchronous layout reports while AppKit changes the style.
+
+A worker has no presented viewport row before open. When the first unconditional root of the window declares a literal `viewport-fit="cover"`, select that opening style at build time using Core’s literal check. Apply it before sampling the window. Send the resulting size and insets on the worker queue ahead of open (LLP 1250.001 D2). Conditional and nested declarations cannot select the opening style. Direct sessions keep their existing Core query. In both paths the presented viewport table takes over as soon as a scene exists.
+
+`worker_opens_only_a_literal_cover_root_before_the_first_frame` checks link selection. The `mail::spring_loaded_drop` tests require a full-size content view at launch and compare the first collection link with AppKit’s safe edge before starting the drag. A later toolbar can change that edge. Read the window again after the toolbar changes.
 
 The session view supplies all four edges from `NSView.safeAreaInsets`. Observe changes to schedule layout even when the bounds stay fixed. At startup and during layout, send size, font and edges together through the session’s `resize_with_insets` entry point. Skip a sample equal to the last accepted one. A refused sample remains eligible for retry. Open once the first report succeeds. Resample before leaving layout if opening first reveals cover. This lets content such as the shop header use `env(safe-area-inset-top)` without measuring a title bar or toolbar.
 
@@ -1302,23 +1308,36 @@ per em of available width from the first font, rounding up to between
 64 and 512 units per line. A fixed allowance can run out of text in a
 wide reading pane. Skip the trial if each unit has at least an em of
 space. Cap the prefix at half the text and cut before the last space
-in the second half of that range. The estimate decides only how much
-text to try. Keep the trial frame only if two complete
-lines beyond the clamp fit before the cut and the framed text contains a
-letter without right-to-left runs, direction controls or paragraph breaks.
+in the second half of that range. If there is no such space, ask the
+platform line break tokenizer for the start of the token at the limit.
+Accept only a break within the same half of the range. This allows
+Japanese, Chinese and Korean text without spaces to use a short trial.
+An unbroken word still requires the full string. The two list font
+tests compare the visible line ranges and advances with a full frame.
+
+The estimate decides only how much text to try. Keep the trial frame
+only if two complete lines beyond the clamp fit before the cut and
+the framed text contains a letter without right-to-left runs, direction
+controls or paragraph breaks.
 Otherwise use the full string. The mail test checks the shaped range for
 medium and long previews, wide labels, unbroken words, neutral prefixes
 and right-to-left paragraphs.
 
 For a single run with zero spacing, a finite offer of at least one
-point and a clamp of at least two lines, both Mac measurement paths
-try the frame first. Apply any fixed line height. If the advances in
-the accepted frame exceed twice the offer after subtracting trailing
-whitespace on each line, reuse that frame for the visible metrics.
-This leaves room for shaping near the cut. Otherwise a single line
-through the same word boundary may still reject a fit using the same
-advance and direction checks. For a possible fit or an intrinsic width,
-measure the whole line.
+point and a positive clamp, both Mac measurement paths can use a
+prefix to rule out a fit. For a one-line title, shape the prefix as
+one line. Reject the fit only if the direction is stable and the
+advance excluding trailing whitespace exceeds twice the offer.
+This leaves room for shaping near the cut. For a possible fit or
+an intrinsic width, measure the whole line. The two list font tests
+check the amount shaped at two widths and require the whole line for
+a wide offer, an intrinsic width and ambiguous or right-to-left text.
+
+For a clamp of two or more lines, try the frame first. Apply any
+fixed line height. If the advances in the accepted frame exceed
+twice the offer after subtracting trailing whitespace on each line,
+reuse that frame for the visible metrics. Otherwise check the fit
+as for a one-line title.
 
 When the last visible line overflows and the author requests an ellipsis,
 let AppKit tighten spacing unless the author sets nonzero letter spacing.
@@ -1504,6 +1523,118 @@ and fell from 431 to 249 of 992 in the repeat. Timing varied between
 runs. The results do not establish fewer stalls. The preview bitmap
 digest matched for each workload. The two font exercises also passed
 on the 1× desktop and the 2× Air, including both spellings of U+01F0.
+
+### One-line titles on the M5 MacBook Air, 2026-12-13
+
+Repeat the 280-point Ibex3 workload with a one-line clamp. Each
+hidden window starts with 45 mounted rows. Alternate the order of
+signed builds across 32 pairs. Each launch makes 32 switches and
+compares a title bitmap at every step. The builds use the same app,
+plan and Rust archive. Times run through layout and exclude display
+presentation and physical input.
+
+| Time in ms | Full line | Prefix fit check |
+| --- | ---: | ---: |
+| Median launch to first rows | 176.98 | 127.08 |
+| Median first switch | 61.39 | 15.97 |
+| 95th percentile first switch | 76.20 | 18.87 |
+| Median later switch | 9.96 | 9.85 |
+| 95th percentile later switch | 11.47 | 11.39 |
+
+The first switch improved in every pair. The median paired saving
+was 45.47 ms. The number of first switches within a 60 Hz interval
+rose from zero to 28. The slowest still took 19.35 ms. Of 992 later
+switches, zero before and two after exceeded that interval.
+
+The bitmap digests matched within each machine. On both the 1× desktop
+and 2× Air, the worker and direct paths each preserved their width,
+height and baseline bits across 3,300 inputs varying script, offer,
+clamp, spacing, line height and whitespace.
+
+### Japanese previews on the M5 MacBook Air, 2026-12-13
+
+Use 280-point, two-line previews with roughly 4,440 UTF-16 units of
+Japanese text per row and no spaces. Alternate order in 16 pairs of
+signed hidden launches with the same plan, app and Rust archive. Each
+launch mounts 45 rows, switches 32 times and checks a preview bitmap
+after each switch. Timings include layout and exclude presentation
+and physical input.
+
+| Time in ms | Full text | Native line break |
+| --- | ---: | ---: |
+| Median launch to first rows | 361.73 | 145.26 |
+| Median first switch | 230.19 | 27.99 |
+| Slowest first switch | 483.45 | 43.88 |
+| Median later switch | 16.60 | 16.61 |
+| 95th percentile later switch | 21.03 | 19.10 |
+
+Launch and first switch improved in every pair. The median paired
+saving on the first switch was 201.61 ms. Every first switch still
+exceeded one 60 Hz interval. Of 496 later switches, 240 before and
+239 after exceeded that interval.
+
+The preview digests matched. In a separate comparison within each
+of the 1× and 2× Macs, 1,152 label bitmaps matched and the direct and
+worker paths each preserved their metrics on 1,344 inputs. These
+included combining marks, emoji, punctuation and mixed directions.
+
+### Writing Ibex3 replies on the M5 MacBook Air, 2026-12-13
+
+Compare the direct string writer in LLP 1208 D2 with the previous
+writer. Each row covers 32 pairs of signed hidden launches. Alternate
+order within pairs and reverse the starting order in the repeats.
+Hold the plan, app, Swift code and inputs fixed within each comparison.
+Use the preceding two-line 280-point Japanese and English previews
+and the original short mailbox snippets. Each launch mounts 45 rows.
+Measure 31 switches after the first, through layout. Check a preview
+bitmap on every switch. The digests matched within each workload.
+
+| Text | Median later switch before / after (ms) | Median paired saving (ms) | Pairs faster | Later switches over 1/60 s before / after, out of 992 |
+| --- | ---: | ---: | ---: | ---: |
+| Japanese | 17.46 / 14.57 | 3.37 | 28 | 693 / 382 |
+| Japanese repeat | 19.13 / 18.00 | 2.82 | 28 | 852 / 554 |
+| English with emoji | 11.61 / 11.70 | −0.01 | 16 | 271 / 202 |
+| Short | 8.08 / 8.25 | −0.10 | 13 | 47 / 119 |
+| Short repeat | 12.41 / 12.71 | −0.27 | 12 | 379 / 380 |
+
+The median switch time pools all 992 later switches in each build.
+The paired columns compare the median of those switches in each
+launch with its partner. The 95th percentile for Japanese text fell
+from 42.25 to 38.79 ms and from 57.84 to 37.11 ms. Both runs still
+include stalls. In the Japanese repeat, total process CPU time fell
+in 24 of 32 pairs, with a median paired saving of 96 ms per launch.
+This includes launch and the bitmap checks.
+
+Short snippets were slightly slower at the median in both runs. Their
+95th percentile rose from 16.16 to 20.76 ms and from 25.16 to 26.21 ms.
+The benefit is clearest for long Japanese previews. These timings vary
+between runs and exclude physical input and display presentation.
+
+### Recording mailbox replies on the M5 MacBook Air, 2026-12-13
+
+Use the preceding mailbox comparison with the direct Ibex3 writer in
+both builds. Compare the byte scan with the eight-byte prefix scan
+in LLP 1172.005 E12. Each row covers 32 alternating pairs of hidden
+launches and 992 later switches per build. Reverse the starting order
+in the repeats. The paired saving compares each launch’s median after
+the first switch with its partner. The bitmap digests matched.
+
+| Text | Median later switch before / after (ms) | Median paired saving (ms) | Pairs faster | Later switches over 1/60 s before / after |
+| --- | ---: | ---: | ---: | ---: |
+| Japanese | 37.47 / 34.35 | 1.46 | 20 | 983 / 985 |
+| Japanese repeat | 12.71 / 11.98 | 0.70 | 31 | 7 / 5 |
+| English with emoji | 19.00 / 18.95 | 0.28 | 19 | 530 / 533 |
+| English repeat | 10.02 / 9.74 | 0.31 | 25 | 4 / 7 |
+| Short | 8.13 / 8.12 | −0.03 | 16 | 19 / 68 |
+| Short repeat | 7.17 / 7.27 | −0.04 | 13 | 5 / 4 |
+
+The machine ran more slowly in the first comparisons. In the Japanese
+repeat the 95th percentile fell from 14.11 to 13.27 ms. Total process
+CPU time, including launch and bitmap checks, fell in 27 pairs with a
+median paired saving of 28.70 ms per launch. Short snippets show no
+reliable gain. Their 95th percentile rose from 13.71 to 18.30 ms in
+the first run and from 9.32 to 9.47 ms in the repeat. These runs
+exclude foreground presentation and physical input.
 
 ### Offscreen CPU comparison on the M5 MacBook Air, 2026-12-12
 
