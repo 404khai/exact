@@ -2147,6 +2147,8 @@ grow = [
   [111, "Apply standard Mac menu settings to the active window and stamp each development bundle (LLP 1253.001 D1 and LLP 1258.002 D2)."],
   [6, "Keep background windows offscreen and service probes without a desktop event loop (LLP 1252 D3)."],
   [44, "Validate Mac probe outputs and report a failed snapshot or report write (LLP 1252 D3)."],
+  [102, "Project Dock commands from the most recent key window and reject stale menu actions (LLP 1253.001 D1 and D2)."],
+  [31, "Update live menu items in place and transfer editor shortcuts as commands become disabled (LLP 1253.001 D2)."],
 ]
 
 [[piece]]

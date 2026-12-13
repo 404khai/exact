@@ -102,7 +102,7 @@ struct MacKeyChord: Hashable {
 }
 
 /// Contract validates the placement. Keep the title literal, including spaces and case.
-func macMenuPlacement(_ raw: String) -> (title: String, startsSection: Bool)? {
+func macMenuPlacement(_ raw: String) -> (title: String?, startsSection: Bool, dock: Bool)? {
   var tokens = raw
   var custom: String?
   if let open = raw.range(of: "menu("), let close = raw.firstIndex(of: ")"), close > open.upperBound
@@ -112,26 +112,35 @@ func macMenuPlacement(_ raw: String) -> (title: String, startsSection: Bool)? {
   }
   let parts = tokens.split(whereSeparator: \.isWhitespace)
   let separator = parts.contains("separator")
-  if let custom { return (custom, separator) }
-  guard let id = parts.first(where: { $0 != "dock" && $0 != "separator" }) else { return nil }
+  let dock = parts.contains("dock")
+  if let custom { return (custom, separator, dock) }
+  let id = parts.first { $0 != "dock" && $0 != "separator" } ?? ""
   switch id {
-  case "app", "about": return ("", separator)
-  case "file", "edit", "view", "go", "window", "help": return (id.capitalized, separator)
-  default: return nil
+  case "app", "about": return ("", separator, dock)
+  case "file", "edit", "view", "go", "window", "help": return (id.capitalized, separator, dock)
+  default: return dock ? (nil, false, true) : nil
   }
 }
 
-/// Projected menu-bar item owned by one `SessionView` (`LLP 1253.001` D2, `P12`).
+/// Projected menu or Dock item owned by one `SessionView` (`LLP 1253.001` D2, `P12`).
 struct MacProjectedMenuItem: Equatable {
-  let menuTitle: String
+  let menuTitle: String?
   let title: String
   let nodeId: UInt32
+  let generation: UInt32
   let chord: MacKeyChord?
   let enabled: Bool
   let checked: Bool
   let startsSection: Bool
   let toolTip: String?
+  var inDock = false
   var isDefaultSettings = false
+
+  func sameCommand(as other: Self) -> Bool {
+    nodeId == other.nodeId && generation == other.generation
+      && menuTitle == other.menuTitle && startsSection == other.startsSection
+      && chord == other.chord && isDefaultSettings == other.isDefaultSettings
+  }
 }
 
 /// Session-owned menu-bar projection that installs onto `NSApp.mainMenu` strictly when its
@@ -139,12 +148,14 @@ struct MacProjectedMenuItem: Equatable {
 @MainActor
 final class MacMainMenuController {
   private weak var activeHost: MacMenuHost?
+  var dockStorage: AnyObject?
 
   func activate(_ menuHost: MacMenuHost) {
     guard activeHost !== menuHost, let main = NSApp.mainMenu else { return }
     activeHost?.removeProjectedMenusFromMainMenu()
     activeHost?.standard.restore()
     activeHost = menuHost
+    activateMacDock(self, menuHost)
     menuHost.standard.install(on: main)
     menuHost.installProjectionOnMainMenu()
   }
@@ -241,6 +252,7 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
   private(set) var shortcutIndex: [MacKeyChord: [UInt32]] = [:]
   private(set) var projectedItems: [MacProjectedMenuItem] = []
   private var installedTopLevelItems: [NSMenuItem] = []
+  private var mounted: [UInt32: NSMenuItem] = [:]
   private var insertedCommands: [NSMenuItem] = []
   private var documentCommands: [NSMenuItem] = []
   private var editorKeys: [(command: NSMenuItem, standard: NSMenuItem?, key: String)] = []
@@ -252,15 +264,29 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
 
   var isTracking: Bool { trackingCount > 0 }
 
-  /// Update this session's menu-bar projection (`LLP 1253.001` D2). Rebuilds `NSApp.mainMenu`
-  /// custom entries strictly when the projection changed and this session's window is key (`P1`).
   @MainActor
   func setProjectedMenuItems(_ items: [MacProjectedMenuItem]) {
-    guard items != projectedItems else { return }
+    let previous = projectedItems
+    guard items != previous else { return }
     projectedItems = items
-    if host?.isWindowKey == true {
-      installProjectionOnMainMenu()
+    guard host?.isWindowKey == true else { return }
+    // Keep AppKit's tracking and accessibility objects when only command state changes.
+    guard previous.count == items.count, mounted.count == items.count,
+      zip(previous, items).allSatisfy({ $0.sameCommand(as: $1) })
+    else { return installProjectionOnMainMenu() }
+    var editorKeysChanged = false
+    for (old, entry) in zip(previous, items) where old != entry {
+      guard let item = mounted[entry.nodeId], item.menu?.supermenu === NSApp.mainMenu
+      else { return installProjectionOnMainMenu() }
+      if old.title != entry.title { item.title = entry.title }
+      if old.toolTip != entry.toolTip { item.toolTip = entry.toolTip }
+      if old.checked != entry.checked { item.state = entry.checked ? .on : .off }
+      if old.enabled != entry.enabled {
+        item.isEnabled = entry.enabled
+        if entry.chord?.belongsToEditor == true { editorKeysChanged = true }
+      }
     }
+    if editorKeysChanged { syncEditorKeys(refresh: true) }
   }
 
   @MainActor
@@ -272,11 +298,12 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
     var sections: [(String, [MacProjectedMenuItem])] = []
     var indexByTitle: [String: Int] = [:]
     for entry in projectedItems {
-      if let idx = indexByTitle[entry.menuTitle] {
+      guard let title = entry.menuTitle else { continue }
+      if let idx = indexByTitle[title] {
         sections[idx].1.append(entry)
       } else {
-        indexByTitle[entry.menuTitle] = sections.count
-        sections.append((entry.menuTitle, [entry]))
+        indexByTitle[title] = sections.count
+        sections.append((title, [entry]))
       }
     }
     func position(_ title: String) -> Int {
@@ -333,13 +360,14 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
             $0.keyEquivalent == chord.key && $0.keyEquivalentModifierMask == chord.modifiers
           }
           item.keyEquivalent = ""
-          editorKeys.append((item, entry.enabled ? standard : nil, chord.key))
+          editorKeys.append((item, standard, chord.key))
         }
         item.target = self
         item.tag = Int(entry.nodeId)
         item.isEnabled = entry.enabled
         item.state = entry.checked ? .on : .off
         item.toolTip = entry.toolTip
+        mounted[entry.nodeId] = item
         insert(item)
       }
       if title.isEmpty && index < submenu.numberOfItems { insert(.separator()) }
@@ -358,13 +386,23 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
   // AppKit also tries the menu after the window declines a keystroke.
   // Remove the equivalent while editing, keeping the action clickable.
   @MainActor
-  func syncEditorKeys(restoring: Bool = false) {
+  func syncEditorKeys(restoring: Bool = false, refresh: Bool = false) {
     let native = restoring || host.flatMap(macInputWindow)?.firstResponder is NSTextView
-    guard native != editorOwnsKeys else { return }
+    guard refresh || native != editorOwnsKeys else { return }
     editorOwnsKeys = native
+    // Several commands can share a chord. Restore the native equivalent only
+    // when the last enabled owner gives it up or an editor takes focus.
+    var claimed = Set<ObjectIdentifier>()
     for (command, standard, key) in editorKeys {
-      standard?.keyEquivalent = native ? key : ""
-      command.keyEquivalent = native ? "" : key
+      let showKey = !native && (standard == nil || command.isEnabled)
+      if showKey, let standard { claimed.insert(ObjectIdentifier(standard)) }
+      let equivalent = showKey ? key : ""
+      if command.keyEquivalent != equivalent { command.keyEquivalent = equivalent }
+    }
+    for (_, standard, key) in editorKeys {
+      guard let standard else { continue }
+      let equivalent = claimed.contains(ObjectIdentifier(standard)) ? "" : key
+      if standard.keyEquivalent != equivalent { standard.keyEquivalent = equivalent }
     }
   }
 
@@ -372,6 +410,7 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
   func removeProjectedMenusFromMainMenu() {
     syncEditorKeys(restoring: true)
     editorKeys.removeAll(keepingCapacity: true)
+    mounted.removeAll(keepingCapacity: true)
     guard let mainMenu = NSApp?.mainMenu else {
       installedTopLevelItems.removeAll(keepingCapacity: true)
       return
@@ -435,7 +474,7 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
     var items: [MacProjectedMenuItem] = []
     var settings: MacProjectedMenuItem?
     for command in ordered {
-      guard let item = command.item else { continue }
+      guard let item = command.item, item.menuTitle != nil else { continue }
       if !item.isDefaultSettings {
         items.append(item)
       } else if settings == nil && (activeSettings == nil || activeSettings == item.nodeId) {
