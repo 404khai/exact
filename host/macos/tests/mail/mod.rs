@@ -286,6 +286,27 @@ fn exercise_list_video(worker: bool) {
     );
 }
 
+#[test]
+#[ignore = "exercises focus, blur and native field editing on the worker"]
+fn list_fields_on_appkit() {
+    exercise_fields(true);
+}
+
+#[test]
+#[ignore = "checks the same AppKit editors with the worker disabled"]
+fn list_fields_on_main() {
+    exercise_fields(false);
+}
+
+fn exercise_fields(worker: bool) {
+    exercise_list_fixture(
+        worker,
+        "Fields",
+        include_str!("fields.contract"),
+        include_str!("FieldsWindow.swift"),
+    );
+}
+
 fn exercise_list_fixture(worker: bool, case: &str, contract: &str, fixture: &str) {
     let name = format!("List{case}");
     let app = tempfile::tempdir().unwrap();
