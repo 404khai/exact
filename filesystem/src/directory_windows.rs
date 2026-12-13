@@ -151,6 +151,18 @@ pub fn lock_exclusive(file: &File) -> io::Result<()> {
     Ok(())
 }
 
+/// Validate the entire spelling before looking up a possibly missing component.
+/// Only a missing name can mean that an optional toolchain record is absent.
+pub fn open_confined(root: &File, relative: &Path) -> io::Result<File> {
+    validate(root)?;
+    let path = relative
+        .to_str()
+        .ok_or_else(|| refuse("non-Unicode path"))?;
+    let (parent, leaf) =
+        Directory(root.try_clone()?).into_parent(&path.replace('\\', "/"), false)?;
+    parent.file(&leaf, libc::O_RDONLY)
+}
+
 pub struct Directory(pub File);
 impl Directory {
     pub fn root(path: &str, create: bool) -> io::Result<Self> {
@@ -198,15 +210,17 @@ impl Directory {
         .map(Self)
     }
     pub fn parent(&self, relative: &str, create: bool) -> io::Result<(Self, String)> {
+        Self(self.0.try_clone()?).into_parent(relative, create)
+    }
+    fn into_parent(mut self, relative: &str, create: bool) -> io::Result<(Self, String)> {
         let parts: Vec<_> = relative.split('/').collect();
         for part in &parts {
             name(part)?;
         }
-        let mut dir = Self(self.0.try_clone()?);
         for part in &parts[..parts.len() - 1] {
-            dir = dir.child(part, create)?;
+            self = self.child(part, create)?;
         }
-        Ok((dir, parts.last().unwrap().to_string()))
+        Ok((self, parts.last().unwrap().to_string()))
     }
     pub fn file(&self, leaf: &str, flags: i32) -> io::Result<File> {
         let mut access = 0;
