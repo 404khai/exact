@@ -206,6 +206,10 @@ impl Links {
         }
     }
 
+    fn admits_pages<const SELECT: u32>(&self) -> bool {
+        SELECT & self.property_mask & PAGINATED != 0 && self.data.is_some_and(|link| link.paginated)
+    }
+
     fn lookup<const SELECT: u32>(self) -> impl Fn(&str) -> Option<Lower> {
         self.target_lookup::<SELECT>(cfg!(exact_host_appkit))
     }
@@ -230,6 +234,10 @@ impl Links {
                 })
                 .or_else(|| {
                     (SELECT & self.property_mask & ROOT_FONT != 0 && key == support::ROOT_FONT_KEY)
+                        .then_some(Lower::Metadata)
+                })
+                .or_else(|| {
+                    (self.admits_pages::<SELECT>() && catalog::PAGE_TABLES.contains(&key))
                         .then_some(Lower::Metadata)
                 })
                 .or_else(|| {
@@ -432,10 +440,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     );
     const WITHOUT_PAGES: u128 =
         exact_plan::table_id::ALL_MASK & !exact_plan::table_id::PAGINATED_MASK;
-    if SELECT & PAGINATED != 0
-        && links.property_mask & PAGINATED != 0
-        && links.data.is_some_and(|link| link.paginated)
-    {
+    if links.admits_pages::<SELECT>() {
         p.validate()
     } else {
         p.validate_admitted::<WITHOUT_PAGES>()

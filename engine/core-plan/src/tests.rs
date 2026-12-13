@@ -81,6 +81,18 @@ fn a_page_table_requires_explicit_admission_even_without_tail_opcodes() {
         ..DYNAMIC
     };
     assert!(links.admit(&plan).is_err());
+
+    let key = "table.resource_pages";
+    assert!(support::lookup(key).is_none());
+    let pages = Links {
+        property_mask: links.property_mask | PAGINATED,
+        data: Some(const { &SOURCES.with_pages() }),
+        ..links
+    };
+    assert!(pages.lookup::<0>()(key).is_none());
+    let admission = pages.admit(&plan).unwrap();
+    assert_eq!(admission.used.get(key), Some(&1));
+    assert!(!admission.missing.contains_key(key));
 }
 
 #[test]

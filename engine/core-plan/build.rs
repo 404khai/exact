@@ -221,14 +221,20 @@ fn main() {
         tables.len() + 3
     )
     .unwrap();
+    let mut page_tables = Vec::new();
     for row in tables {
-        let key = row["name"].as_str().unwrap();
-        writeln!(out, "(\"table.{key}\", p.{key}.len()),").unwrap();
+        let name = row["name"].as_str().unwrap();
+        let key = format!("table.{name}");
+        writeln!(out, "({key:?}, p.{name}.len()),").unwrap();
+        if row["paginated_extension"] == true {
+            page_tables.push(key);
+        }
     }
     for key in ["strings", "code", "data"] {
         writeln!(out, "(\"pool.{key}\", p.{key}.len()),").unwrap();
     }
     out.push_str("] }\n");
+    writeln!(out, "pub const PAGE_TABLES: &[&str] = &{page_tables:?};").unwrap();
     out.push_str("pub fn header(p: &Plan, visit: &mut dyn FnMut(&str)) {\n");
     for field in rows(&format["header"]) {
         let key = field["name"].as_str().unwrap();

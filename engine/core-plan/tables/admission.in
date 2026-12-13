@@ -80,7 +80,6 @@ admission! {
         ("table.sources", Metadata),
         ("table.source_params", Metadata),
         ("table.resources", Metadata),
-        ("table.resource_pages", Metadata),
         ("resources.args", Metadata),
         ("resources.context", Metadata),
         ("resources.gate", Metadata),
