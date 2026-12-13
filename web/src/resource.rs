@@ -264,9 +264,9 @@ fn nested(
         census.editable_button_layout |= editable_button;
         let (mut attrs, mut text, mut press, mut inert) =
             (vec![], None, "null".to_string(), String::new());
-        if crate::height_drag::target(plan, node_id) {
-            attrs.push("'data-exact-height-target':''".into());
-        }
+        crate::height_drag::attributes(plan, node_id, |name, id| {
+            attrs.push(format!("'{name}':'{id}'"));
+        });
         let mut style_parts = crate::bindings::styles::Parts::default();
         let mut split_key = None;
         let mut always_shown = false;

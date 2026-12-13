@@ -10,7 +10,7 @@ function heightSpring(target, from, velocity) {
     target.removeAttribute('data-exact-hold-height');
     return;
   }
-  const [stiffness, damping, mass, delay] = heightSpringConfig;
+  const [stiffness, damping, mass, delay] = heightSpringConfigs[target.dataset.exactHeightTarget];
   const x = from - to;
   const alpha = damping / (2 * mass), omegaSquared = stiffness / mass;
   const d = alpha * alpha - omegaSquared, epsilon = omegaSquared * 1e-12;

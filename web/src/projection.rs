@@ -950,9 +950,9 @@ fn emit_checked(
         let tuple = crate::mode::words(plan, runner.view_tuple_at(node.id)).join(" ");
         attrs.push_str(&format!(" data-exact-mode=\"{}\"", escape(&tuple)));
     }
-    if crate::height_drag::target(plan, site) {
-        attrs.push_str(" data-exact-height-target");
-    }
+    crate::height_drag::attributes(plan, site, |name, id| {
+        attrs.push_str(&format!(r#" {name}="{id}""#));
+    });
     if census.control_paint.contains_key(&(site.0 as usize)) {
         attrs.push_str(&format!(" data-exact-control=\"{}\"", site.0));
     }

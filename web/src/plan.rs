@@ -183,7 +183,7 @@ pub(crate) struct Facts {
     pub(crate) live_style_choice: bool,
     pub(crate) live_length: bool,
     pub(crate) dead_length_arms: Rc<OnceCell<BTreeSet<exact_plan::ArmsId>>>,
-    pub(crate) height_drag: OnceCell<Option<crate::height_drag::Shape>>,
+    pub(crate) height_drag: OnceCell<crate::height_drag::Checked>,
     pub(crate) transition_css: Cell<bool>,
     pub(crate) local_insets: Cell<bool>,
     pub(crate) container_units: Cell<bool>,
