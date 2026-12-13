@@ -302,6 +302,7 @@ grow = [
   [8, "Compute overflow clipping directly from exact-kernel StyleProps in scene/src/walk.rs after retiring StyleTaffy."],
   [3, "Emit SceneFlag::FieldMultiline for Kind::Field textarea nodes in scene/src/walk.rs (LLP 1245.000 S2)."],
   [2, "Initialize the selected edge mask on synthesized image rows (LLP 1263.001 D2)."],
+  [3, "Generate the hyphenation enum beside the paragraph fields (LLP 1172.023.000 R4)."],
 ]
 
 [[piece]]
@@ -321,6 +322,7 @@ grow = [
   [21, "Mark SVG descendants in plan order when no arm enters their subtree (LLP 1242 D4)."],
   [55, "Write spoken app names and pronunciation hints into iOS bundle metadata."],
   [117, "Check compiled gesture keys and reorder plans before selecting a prebuilt host (LLP 1242 D4)."],
+  [22, "Check grouped defaults against the native paragraph and column settings (LLP 1258.003 D4)."],
 ]
 
 [[piece]]
@@ -603,6 +605,7 @@ grow = [
   [13, "Pass window focus, retention and restore count to the owning Apple session (LLP 1253.000 D3)."],
   [21, "Read and refresh measured scroll extents when content padding changes (LLP 1172.023.000 R4)."],
   [44, "Release shortcut input with the matching worker frame or command-only turn (LLP 1250.001 D3)."],
+  [14, "Keep label measurement, caching and row rendering on one hyphenation policy (LLP 1258.003 D4)."],
 ]
 
 [[piece]]
@@ -904,6 +907,7 @@ grow = [
   [53, "Refresh subscribed page fields from an ordered window sample and roll back refusals (LLP 1253.000 D3)."],
   [134, "Check every strip height basis and publish measured overflow for native documents (LLP 1190, LLP 1172.002 E7)."],
   [23, "Select and admit the grouped row length reader for compiler metrics (LLP 1258.003 D4)."],
+  [3, "Send the resolved hyphenation value to both the measurer and the scene (LLP 1172.023.000 R4)."],
 ]
 
 [[piece]]
