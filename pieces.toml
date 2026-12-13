@@ -2208,6 +2208,7 @@ grow = [
   [19, "Rasterize in the mounted appearance and coalesce unchanged symbol measurements (LLP 1258.003 D1)."],
   [51, "Apply scoped insertion point colours to the active Mac editor and reset the shared editor on focus (LLP 1253.000 D3)."],
   [28, "Finish marked text before a Mac command and deliver the final multiline edit before blur (LLP 1252 D3 and LLP 1253.000 D3)."],
+  [71, "Restore Mac list keys at launch and deliver focused editor keys alongside native typing (LLP 1253.000 D2 and LLP 1258.001 D2.1)."],
 ]
 
 [[piece]]

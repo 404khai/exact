@@ -64,6 +64,7 @@ pub struct SelectedPlan {
     pub box_shadow: bool,
     pub hover: bool,
     pub field_keys: bool,
+    pub editor_keys: bool,
     pub focus_ring_override: bool,
     pub video: bool,
     pub webview: bool,
@@ -511,6 +512,13 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         box_shadow,
         hover,
         field_keys,
+        editor_keys: plan.nodes.iter().any(|node| {
+            node.node_type == NodeType::TextInput as u8
+                && node
+                    .handlers
+                    .iter()
+                    .any(|h| plan.handler(h).event == exact_plan::EventKind::Key)
+        }),
         focus_ring_override,
         video,
         webview,
@@ -601,6 +609,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         box_shadow: true,
         hover: true,
         field_keys: true,
+        editor_keys: true,
         focus_ring_override: true,
         video: true,
         webview: false,
