@@ -1,0 +1,213 @@
+extension ExactMacAppDelegate {
+  @MainActor func exerciseWindow() {
+    applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+    guard let window, let host = sessionView, macCoreOffMain == expectsWorker
+    else { fatalError("missing window or wrong owner") }
+
+    func find(_ name: String) -> UInt32? { host.testIds.first { $0.value == name }?.key }
+    func text(_ name: String) -> String? { find(name).flatMap { host.snapshot?.text($0) } }
+    func until(_ label: String, _ ready: () -> Bool) {
+      let deadline = Date().addingTimeInterval(4)
+      while !ready() {
+        if Date() > deadline { fatalError("\(label) received \(text("events") ?? "no events")") }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+      }
+    }
+    // The app appends F for focus, C for change, B for blur, S for submit and j for the list key.
+    var events = ""
+    func expect(_ suffix: String) {
+      events += suffix
+      until(events) { text("events") == events }
+    }
+    func press(_ name: String) {
+      guard let id = find(name), host.performAccessiblePress(id) else {
+        fatalError("press \(name)")
+      }
+    }
+    func key() {
+      host.keyDown(
+        with: NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: [],
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, characters: "j", charactersIgnoringModifiers: "j", isARepeat: false,
+          keyCode: 38)!)
+    }
+    until("mounted fields") { find("code") != nil }
+    guard let field = host.views[find("subject")!] as? SceneTextField,
+      let area = (host.views[find("note")!] as? SceneTextAreaScroll)?.textArea,
+      let secure = host.views[find("code")!] as? SceneSecureTextField
+    else { fatalError("missing editors") }
+    press("start")
+    expect("F")
+    guard let editor = field.activeEditor else { fatalError("missing field editor") }
+    editor.insertText("x", replacementRange: NSRange(location: 0, length: 0))
+    host.refreshAllAppearances()
+    guard editor.string == "x", text("saved-subject") == "" else {
+      fatalError("refresh replaced or committed the single-line draft: \(editor.string)")
+    }
+    press("finish")
+    until("return to list") { window.firstResponder === host }
+    key()
+    expect("CBj")
+    precondition(text("saved-subject") == "x")
+    guard window.makeFirstResponder(area) else { fatalError("focus note") }
+    expect("F")
+    area.insertText("海🌊", replacementRange: NSRange(location: 0, length: 0))
+    host.refreshAllAppearances()
+    guard area.string == "海🌊", text("saved-note") == "" else { fatalError("lost multiline draft") }
+    guard window.makeFirstResponder(secure) else { fatalError("focus secure field") }
+    expect("CBF")
+    precondition(text("saved-note") == "海🌊")
+    guard let hidden = secure.currentEditor() as? NSTextView else { fatalError("missing editor") }
+    hidden.insertText("7", replacementRange: NSRange(location: 0, length: 0))
+    host.refreshAllAppearances()
+    guard secure.stringValue == "7" else { fatalError("lost secure draft") }
+    guard window.makeFirstResponder(host) else { fatalError("blur secure field") }
+    key()
+    expect("CBj")
+    guard window.makeFirstResponder(field) else { fatalError("refocus") }
+    expect("F")
+    guard window.makeFirstResponder(host) else { fatalError("blur unchanged field") }
+    expect("B")
+    press("start")
+    expect("F")
+    guard let value = field.activeEditor else { fatalError("refocus subject") }
+    value.insertText("order", replacementRange: NSRange(location: 0, length: 1))
+    value.setSelectedRange(NSRange(location: 1, length: 2))
+    press("start")
+    host.refreshAllAppearances()
+    precondition(value.selectedRange() == NSRange(location: 1, length: 2))
+    value.keyDown(
+      with: NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+        context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false,
+        keyCode: 36)!)
+    until("submit must read the committed value") { text("submitted") == "order" }
+    guard window.makeFirstResponder(host) else { fatalError("blur after submit") }
+    expect("CSB")
+    guard window.makeFirstResponder(area) else { fatalError("refocus note") }
+    expect("F")
+    let end = NSRange(location: area.string.utf16.count, length: 0)
+    area.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0), replacementRange: end)
+    host.refreshAllAppearances()
+    precondition(area.hasMarkedText() && !host.commitActiveFieldDraft())
+    precondition(text("saved-note") == "海🌊")
+    area.insertText("愛", replacementRange: area.markedRange())
+    host.refreshAllAppearances()
+    precondition(host.commitActiveFieldDraft())
+    expect("C")
+    precondition(text("saved-note") == "海🌊愛")
+    guard window.makeFirstResponder(host) else { fatalError("blur after review") }
+    expect("B")
+    guard let copies = host.views[find("copies")!] as? NSTokenField,
+      window.makeFirstResponder(copies), let copy = copies.currentEditor() as? NSTextView
+    else { fatalError("focus recipients") }
+    expect("F")
+    copy.insertText("list@example.test", replacementRange: copy.selectedRange())
+    host.refreshAllAppearances()
+    precondition(text("saved-copies") == "" && copy.string == "list@example.test")
+    precondition(host.commitActiveFieldDraft())
+    expect("C")
+    precondition(text("saved-copies") == "list@example.test")
+    guard window.makeFirstResponder(host) else { fatalError("blur recipients") }
+    expect("B")
+    key()
+    expect("j")
+    guard let step = host.views[find("step")!],
+      let option = host.views[find("option")!] as? SceneControlView,
+      let inner = host.views[find("inner")!] as? SceneControlView,
+      let query = host.views[find("query")!] as? SceneTextField,
+      let size = host.views[find("size")!]
+    else { fatalError("missing Tab controls") }
+    func order(_ phase: Int) {
+      host.rebuildKeyViewLoopIfNeeded()
+      var expected = [step]
+      if phase != 1 { expected.append(option) }
+      if phase != 3 { expected.append(inner) }
+      if phase != 3 && phase != 9 { expected.append(query) }
+      if phase != 5 { expected.append(size) }
+      expected.append(field)
+      if phase != 7 { expected.append(area) }
+      expected.append(secure)
+      for (index, pair) in zip(expected, expected.dropFirst()).enumerated() {
+        guard pair.0.nextKeyView === pair.1, pair.1.previousKeyView === pair.0 else {
+          fatalError("wrong Tab order at step \(phase), link \(index)")
+        }
+      }
+      guard option.acceptsFirstResponder == (phase != 1),
+        inner.acceptsFirstResponder == (phase != 3), query.isEnabled == (phase != 3),
+        query.isEditable == (phase != 3 && phase != 9)
+      else { fatalError("native controls retained stale availability at step \(phase)") }
+    }
+    order(0)
+    let rebuilds = host.keyLoopRebuildCount
+    key()
+    expect("j")
+    order(0)
+    precondition(host.keyLoopRebuildCount == rebuilds, "typing invalidated Tab order")
+    for phase in [1, 2, 3, 4, 5, 6, 7, 8, 9, 0] {
+      let before = host.keyLoopRebuildCount
+      press("step")
+      until("step \(phase)") { text("current") == "Step \(phase)" }
+      precondition(host.keyLoopRebuildCount == before, "eager Tab work")
+      if phase == 5 {
+        window.selectKeyView(preceding: field)
+        guard query.currentEditor() != nil else { fatalError("Shift-Tab missed Find") }
+      } else if phase == 7 {
+        window.selectKeyView(following: field)
+        guard secure.currentEditor() != nil else { fatalError("Tab missed secure field") }
+      } else {
+        window.selectKeyView(following: field)
+        guard window.firstResponder === area else { fatalError("Tab missed note") }
+      }
+      precondition(window.makeFirstResponder(host))
+      precondition(host.keyLoopRebuildCount == before + 1)
+      order(phase)
+      precondition(host.keyLoopRebuildCount == before + 1)
+    }
+    if !window.isKeyWindow { window.becomeKey() }
+    precondition(window.makeFirstResponder(host))
+    func stroke(_ name: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: flags,
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+        context: nil, characters: name, charactersIgnoringModifiers: name, isARepeat: false,
+        keyCode: code)!
+    }
+    precondition(host.performKeyEquivalent(with: stroke("k", 40, .command)))
+    window.sendEvent(stroke("i", 34))
+    window.sendEvent(stroke("n", 45))
+    until("typing immediately after the shortcut") { field.activeEditor?.string == "in" }
+    precondition(window.makeFirstResponder(host))
+    until("committed subject") { text("saved-subject") == "in" }
+    // A shortcut without a focus command must return input to the list exactly once.
+    precondition(host.performKeyEquivalent(with: stroke("u", 32, .command)))
+    window.sendEvent(stroke("a", 0))
+    window.sendEvent(stroke("b", 11))
+    until("list keys after shortcut") {
+      text("current") == "Step 1" && text("events")?.hasSuffix("ab") == true
+    }
+    if macCoreOffMain {
+      precondition(host.performKeyEquivalent(with: stroke("u", 32, .command)))
+      window.sendEvent(stroke("x", 7))
+      window.resignKey()
+      window.becomeKey()
+      until("canceled shortcut") { text("current") == "Step 2" }
+      window.sendEvent(stroke("j", 38))
+      until("discard keys on window change") { text("events")?.hasSuffix("abj") == true }
+    }
+    // The destination does not exist when AppKit receives the first key.
+    precondition(find("filter") == nil)
+    let beforeShortcuts = text("events")!
+    precondition(host.performKeyEquivalent(with: stroke("u", 32, .command)))
+    window.sendEvent(stroke("j", 38))
+    precondition(host.performKeyEquivalent(with: stroke("l", 37, .command)))
+    window.sendEvent(stroke("i", 34))
+    window.sendEvent(stroke("n", 45))
+    until("newly mounted filter") {
+      text("filter-value") == "in" && text("events") == beforeShortcuts + "j"
+    }
+    print("Checked field transitions and Tab order, worker=\(macCoreOffMain)")
+  }
+}

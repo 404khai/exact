@@ -7,7 +7,7 @@ use exact_apple_session::{
 use exact_engine_api::*;
 use exact_engine_worker::{Mailbox, Notification, Worker};
 use exact_loader::{faults::Faults, Exchange, Loaded};
-use exact_scene::{Observation, Observed, Phase, Revision, Target};
+use exact_scene::{Revision, Target};
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::c_void;
 use std::ptr;
@@ -141,6 +141,8 @@ impl SharedClock {
 // deadline arrives before the worker reaches an earlier image measurement.
 enum WorkerSignal {
     Deadline(ArmedDeadline, f64),
+    #[cfg(all(exact_host_appkit, exact_native))]
+    Shortcut(Target, ShownIdentity, u64),
     #[cfg(exact_canvas_images)]
     ImageSizes(Vec<exact_apple_session::ImageSize>),
     #[cfg(exact_mac_reader)]
@@ -247,6 +249,16 @@ impl WorkerCore {
             Event::Clock { by_ms: None } => {
                 let signal = self.pending_signals.lock().unwrap().pop_front();
                 match signal {
+                    #[cfg(all(exact_host_appkit, exact_native))]
+                    Some(WorkerSignal::Shortcut(target, shown, request)) => {
+                        self.requests.shortcut = Some(request);
+                        self.loaded.engine.post_shown(
+                            shown,
+                            target.revision,
+                            target.generation,
+                            Event::Press { node: target.node },
+                        )
+                    }
                     Some(WorkerSignal::Deadline(arm, now_ms)) => {
                         self.loaded.engine.post_deadline(arm, now_ms)
                     }
@@ -292,33 +304,6 @@ impl WorkerCore {
             }
         }
     }
-}
-
-fn parse_fixture_rows(text: &str) -> Result<Vec<exact_loader::faults::Row>, String> {
-    use exact_loader::faults::{Action, Row};
-    let rows: Vec<serde_json::Value> = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    let field = |v: &serde_json::Value, key: &str| {
-        v[key]
-            .as_str()
-            .map(String::from)
-            .ok_or_else(|| format!("fixture needs {key}"))
-    };
-    rows.iter()
-        .map(|v| {
-            Ok(Row {
-                prefix: field(v, "prefix")?,
-                method: Some(field(v, "method")?),
-                action: Action::Answer(Reply::Response {
-                    status: 200,
-                    headers: vec![],
-                    body: field(v, "body")?.into_bytes(),
-                }),
-                after: 0,
-                park: false,
-                times: None,
-            })
-        })
-        .collect()
 }
 
 impl Engine for WorkerCore {
@@ -521,6 +506,8 @@ pub struct WorkerSession {
     cancelled_queue: VecDeque<Ticket>,
     pending_replies: VecDeque<(WorkerCapability, Reply)>,
     wait_next_take_ms: u64,
+    #[cfg(any(exact_host_appkit, test))]
+    edits: BTreeMap<u32, (u32, u64)>,
     last_scroll_offset: BTreeMap<u32, f64>,
     viewport_height: f64,
 }
@@ -549,6 +536,8 @@ impl WorkerSession {
             cancelled_queue: VecDeque::new(),
             pending_replies: VecDeque::new(),
             wait_next_take_ms: 0,
+            #[cfg(any(exact_host_appkit, test))]
+            edits: BTreeMap::new(),
             last_scroll_offset: BTreeMap::new(),
             viewport_height: 844.0,
         }
@@ -691,6 +680,8 @@ impl WorkerSession {
                 cancelled_queue: VecDeque::new(),
                 pending_replies: VecDeque::new(),
                 wait_next_take_ms: 0,
+                #[cfg(any(exact_host_appkit, test))]
+                edits: BTreeMap::new(),
                 last_scroll_offset: BTreeMap::new(),
                 viewport_height,
             },
@@ -784,6 +775,9 @@ impl WorkerSession {
                     | Verdict::Dropped
                     | Verdict::StaleGeneration
                     | Verdict::OwnerGone => {}
+                    // A newer edit may supersede a pending app reply.
+                    #[cfg(exact_mac_calls)]
+                    Verdict::Cancelled => {}
                     v => {
                         self.error = format!("worker turn {v:?}");
                     }
@@ -803,6 +797,8 @@ impl WorkerSession {
             Ok(rev) => {
                 #[cfg(any(exact_host_appkit, test))]
                 if rev.is_some() {
+                    self.edits
+                        .retain(|_, (_, sequence)| *sequence > published.revision_through);
                     self.meta.0.lock().unwrap().appkit.take();
                 }
                 rev
@@ -1152,6 +1148,7 @@ pub unsafe extern "C" fn exact_worker_scrolled(
     publication_generation: u32,
     target: *const Target,
     offset: f64,
+    completed: bool,
 ) -> bool {
     let s = &mut *raw.cast::<WorkerSession>();
     let Some(ref worker) = s.worker else {
@@ -1160,19 +1157,8 @@ pub unsafe extern "C" fn exact_worker_scrolled(
     let t = *target;
     let prev = s.last_scroll_offset.insert(t.node, offset);
     let is_jump = prev.is_some_and(|p| (offset - p).abs() > s.viewport_height * 3.0);
-    let value = offset.to_string().into_bytes();
-    let record = Observation {
-        session,
-        revision: t.revision,
-        generation: publication_generation,
-        node: t.node,
-        node_generation: t.generation,
-        interaction: 0,
-        kind: Observed::Scroll as u32,
-        phase: Phase::Changed as u32,
-        value_offset: 0,
-        value_count: value.len() as u32,
-    };
+    let (record, value) =
+        exact_engine_api::scroll_observation(session, publication_generation, t, offset, completed);
     match worker.post_scroll_coalesced(Event::Observed { record, value }) {
         Ok(_) => {
             if is_jump && !cfg!(exact_host_appkit) {
@@ -1183,7 +1169,7 @@ pub unsafe extern "C" fn exact_worker_scrolled(
             }
             true
         }
-        Err(Verdict::QueueFull) if !cfg!(exact_host_appkit) => true,
+        Err(Verdict::QueueFull) if !completed && !cfg!(exact_host_appkit) => true,
         Err(v) => {
             s.error = format!("worker scroll {v:?}");
             false
@@ -1336,6 +1322,8 @@ impl WorkerSession {
         let Some(worker) = &self.worker else {
             return false;
         };
+        #[cfg(any(exact_host_appkit, test))]
+        let editing = matches!(input, Event::Text { .. });
         let event = Event::Shown {
             revision: target.revision,
             generation: target.generation,
@@ -1344,7 +1332,12 @@ impl WorkerSession {
         let mut identities = self.pending_shown.lock().unwrap();
         identities.push_back(identity);
         match worker.post_reserving_slot(event) {
-            Ok(_) => {
+            Ok(_sequence) => {
+                #[cfg(any(exact_host_appkit, test))]
+                if editing {
+                    self.edits
+                        .insert(target.node, (target.generation, _sequence));
+                }
                 if let Some(q) = queued.as_mut() {
                     *q = true
                 }

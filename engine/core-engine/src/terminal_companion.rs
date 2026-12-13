@@ -195,7 +195,20 @@ where
         if const { SELECT & exact_core_plan::HOST_COMMANDS != 0 } {
             for cmd in core::mem::take(&mut self.window.pending_host_commands) {
                 match cmd {
-                    crate::state::PendingHostCommand::FocusId(id) => {
+                    crate::state::PendingHostCommand::FocusWindow => {
+                        out.push(("focus".into(), Vec::new()));
+                    }
+                    crate::state::PendingHostCommand::HideWindow => {
+                        out.push(("hideWindow".into(), Vec::new()));
+                    }
+                    crate::state::PendingHostCommand::ExitFullscreen => {
+                        out.push(("exitFullscreen".into(), Vec::new()));
+                    }
+                    crate::state::PendingHostCommand::SetWindowOpacity(bits) => {
+                        let value = exact_plan::Value::Number(f32::from_bits(bits).into());
+                        out.push(("setWindowOpacity".into(), alloc::vec![value]));
+                    }
+                    crate::state::PendingHostCommand::Focus(id) => {
                         out.push(("focus".into(), alloc::vec![exact_plan::Value::str(&id)]));
                     }
                     crate::state::PendingHostCommand::Blur => {

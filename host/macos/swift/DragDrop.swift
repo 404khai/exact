@@ -100,8 +100,6 @@ final class MacDragDropHost {
       field?.lastAuthoredValue = editor.string
       area?.lastAuthoredValue = value
       area?.formatting?.refresh()
-      field?.editingStartValue = editor.string
-      area?.editingStartValue = value
       dropCount += 1
       view.take()
       return true
