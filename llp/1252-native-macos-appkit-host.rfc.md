@@ -522,6 +522,21 @@ The AppKit tests `mail::list_video_on_appkit` and
 scroll to another clip and remove the list. They retain each departed
 view to check its player directly, including at shutdown.
 
+`host.macos.window.keepRunning` is a boolean that defaults to false.
+With this setting enabled or a status item placed, Close and `hideWindow()`
+hide the primary window and keep its session. Refuse `hideWindow()` otherwise.
+A bare `focus()` restores the issuing window and clears its pending Dock
+reopen. A launch action can hide the window before its first presentation.
+On a Dock reopen request, bring the hidden primary window forward once,
+even if another window is visible. Leave later requests to AppKit. Closing
+an auxiliary window still retires its session. Quit still reviews unsaved
+work. Stamp the setting in the bundle so a reused development host uses
+the current manifest. Release builds omit the reopen callback by default.
+
+`choosing_a_pickup_location` checks two close and reopen cycles and Quit.
+The list window tests check that the scrolled inbox and a second window
+keep their state when the primary is hidden and a third window closes.
+
 A multi-window list has one worker per window and one shared application
 (LLP 1212.003 D1). AppKit can open or reuse a destination even when the
 source window has no new frame. Until its first frame, a window reserves

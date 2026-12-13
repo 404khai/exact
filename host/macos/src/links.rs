@@ -191,9 +191,11 @@ func acknowledgeAppRevision(_ host: SessionView, _ session: UnsafeMutableRawPoin
         }
         swift.push_str(
             r#"@inline(__always) func refreshShownAuthority(_ session: UnsafeMutableRawPointer, _ snapshot: Snapshot) {}
-@inline(__always) func queryAppScrollQuiet(_ session: UnsafeMutableRawPointer, _ node: UInt32, _ lo: UnsafeMutablePointer<Double>, _ hi: UnsafeMutablePointer<Double>) -> Bool { false }
-func postAppScrolled(_ session: UnsafeMutableRawPointer, _ sessId: UInt64, _ pubGen: UInt32, _ target: UnsafeMutablePointer<ExactSceneTarget>, _ offset: Double) -> Bool {
-  exact_session_scrolled(session, sessId, pubGen, target, offset)
+@inline(__always) func queryAppScrollQuiet(_ session: UnsafeMutableRawPointer, _ node: UInt32, _ lo: UnsafeMutablePointer<Double>, _ hi: UnsafeMutablePointer<Double>) -> Bool {
+  exact_origin_view_scroll_quiet(session, node, lo, hi)
+}
+func postAppScrolled(_ session: UnsafeMutableRawPointer, _ sessId: UInt64, _ pubGen: UInt32, _ target: UnsafeMutablePointer<ExactSceneTarget>, _ offset: Double, _ completed: Bool) -> Bool {
+  exact_session_scrolled(session, sessId, pubGen, target, offset, completed)
 }
 @inline(__always) func setAppScrollInteractive(_ session: UnsafeMutableRawPointer, _ active: Bool) {}
 @inline(__always) func postAppFieldSubmit(_ session: UnsafeMutableRawPointer, _ target: ExactSceneTarget, _ snapshot: Snapshot) -> Bool { false }
@@ -399,8 +401,8 @@ func acknowledgeAppRevision(_ host: SessionView, _ session: UnsafeMutableRawPoin
             r#"func queryAppScrollQuiet(_ session: UnsafeMutableRawPointer, _ node: UInt32, _ lo: UnsafeMutablePointer<Double>, _ hi: UnsafeMutablePointer<Double>) -> Bool {
   exact_session_scroll_quiet(session, node, lo, hi)
 }
-func postAppScrolled(_ session: UnsafeMutableRawPointer, _ sessId: UInt64, _ pubGen: UInt32, _ target: UnsafeMutablePointer<ExactSceneTarget>, _ offset: Double) -> Bool {
-  exact_session_scrolled(session, sessId, pubGen, target, offset)
+func postAppScrolled(_ session: UnsafeMutableRawPointer, _ sessId: UInt64, _ pubGen: UInt32, _ target: UnsafeMutablePointer<ExactSceneTarget>, _ offset: Double, _ completed: Bool) -> Bool {
+  exact_session_scrolled(session, sessId, pubGen, target, offset, completed)
 }
 func setAppScrollInteractive(_ session: UnsafeMutableRawPointer, _ active: Bool) {
   exact_session_scroll_interactive(session, active)
@@ -410,7 +412,7 @@ func setAppScrollInteractive(_ session: UnsafeMutableRawPointer, _ active: Bool)
     } else {
         swift.push_str(
             r#"@inline(__always) func queryAppScrollQuiet(_ session: UnsafeMutableRawPointer, _ node: UInt32, _ lo: UnsafeMutablePointer<Double>, _ hi: UnsafeMutablePointer<Double>) -> Bool { false }
-@inline(__always) func postAppScrolled(_ session: UnsafeMutableRawPointer, _ sessId: UInt64, _ pubGen: UInt32, _ target: UnsafeMutablePointer<ExactSceneTarget>, _ offset: Double) -> Bool { false }
+@inline(__always) func postAppScrolled(_ session: UnsafeMutableRawPointer, _ sessId: UInt64, _ pubGen: UInt32, _ target: UnsafeMutablePointer<ExactSceneTarget>, _ offset: Double, _ completed: Bool) -> Bool { false }
 @inline(__always) func setAppScrollInteractive(_ session: UnsafeMutableRawPointer, _ active: Bool) {}
 "#,
         );
@@ -1258,6 +1260,11 @@ fn emit_media_and_vector_links(selected: &SelectedPlan, header: &mut String, swi
             ));
         }
         swift.push_str(include_str!("../swift/ImageReports.swift"));
+        let status_image = if selected.status_items {
+            "if let host { refreshMacStatusImage(host, id) }"
+        } else {
+            ""
+        };
         let (size_fn, result, convert) = if selected.worker_engine {
             ("exact_worker_image_sizes_try".to_owned(), "int32_t", "")
         } else {
@@ -1323,6 +1330,7 @@ func configureMacImageView(
     source: source, kind: row?.kind ?? 0, fit: style?.fit ?? 0, tint: tint, dark: dark,
     label: snapshot.name(id), hintSize: node.frame.size, loader: macWindowImages(host).loader
   ) {{ [weak host] size in
+    {status_image}
     guard let host, let size, size.width > 0, size.height > 0 else {{ return }}
     let record = ExactSceneNaturalImageSize(
       session: sessionId, revision: revision, node: id, generation: gen,
