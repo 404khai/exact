@@ -497,6 +497,7 @@ grow = [
   [216, "Keep document grants on the displayed frame and bound retries after AppKit rejects a whole frame (LLP 1250.001 D3 and LLP 1253.002)."],
   [377, "Mount one Info controller in the native inspector or sheet and report its placement (LLP 1263.001 D1)."],
   [41, "Release accepted menu requests once AppKit acknowledges the updated frame (LLP 1258.001 D2 and LLP 1252 section 8)."],
+  [89, "Visit Table::Reorder rows through exact_snapshot_visit_reorders and its generated exact_images_snapshot_visit_reorders export so exact_gesture_reorder_sync_snapshot never casts opaque snapshot pointers across crate boundaries (LLP 1215.004, P9, P11, P12)."],
 ]
 
 [[piece]]
