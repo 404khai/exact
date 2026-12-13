@@ -777,24 +777,32 @@ fn selects_style(
     })
 }
 
-/// A leaf's authored state is already applied by the accessibility presenter.
-pub(crate) fn accessibility_hidden(plan: &exact_plan::Plan) -> bool {
+fn container_nodes(plan: &exact_plan::Plan) -> impl Iterator<Item = exact_plan::NodesId> + '_ {
     plan.nodes
         .iter()
         .filter_map(|node| node.parent)
         .chain(plan.regions.iter().filter_map(|region| region.parent))
         .chain(plan.component_uses.iter().filter_map(|u| u.parent))
         .chain(plan.component_slots.iter().filter_map(|sl| sl.parent))
-        .any(|parent| {
-            plan.node(parent)
-                .bindings
-                .iter()
-                .map(|id| plan.binding(id))
-                .any(|binding| {
-                    binding.kind == exact_plan::BindingKind::Prop
-                        && binding.id == exact_schema::PropId::AccessibilityElementsHidden as u16
-                })
-        })
+}
+
+/// A text container needs the styled measurer even when its runs use the default font.
+pub(crate) fn inline_paragraphs(plan: &exact_plan::Plan) -> bool {
+    container_nodes(plan).any(|parent| plan.node(parent).node_type == NodeType::Text as u8)
+}
+
+/// A leaf's authored state is already applied by the accessibility presenter.
+pub(crate) fn accessibility_hidden(plan: &exact_plan::Plan) -> bool {
+    container_nodes(plan).any(|parent| {
+        plan.node(parent)
+            .bindings
+            .iter()
+            .map(|id| plan.binding(id))
+            .any(|binding| {
+                binding.kind == exact_plan::BindingKind::Prop
+                    && binding.id == exact_schema::PropId::AccessibilityElementsHidden as u16
+            })
+    })
 }
 
 /// A dynamic role can produce a heading; the property id comes from the kernel table.
