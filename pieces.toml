@@ -252,6 +252,17 @@ grow = [
   [19, "Keep the source pane mounted until a cold link accepts its route stamp and retain declared scroll positions for recovery."],
   [1, "Return a refused literal route stamp to the cold navigation handler for recovery."],
   [5, "Distinguish rejection while preparing the destination from a failed history stamp (LLP 1172.007)."],
+  [9, "Register retained scrollers and their owning frames during cold adoption and fresh row creation (LLP 1172.007.000 I31)."],
+  [7, "Defer only tab panel stacks and locate the tab through conditional arms (LLP 1243.001 D4)."],
+  [23, "Restore stamped entries on release startup and preserve visit paths when adopting repeated rows (LLP 1172.007.000 I20)."],
+  [8, "Forward the first link to the waking route session and release dialogs after history accepts (LLP 1172.007.000 I18)."],
+  [50, "Select resource-only delivery and rollback without a mutation queue or duplicate route gates (LLP 1172.011 E10)."],
+  [27, "Keep the browser command wrapper callable by split route views and check its retry argument (LLP 1243.001 D4)."],
+  [220, "Capture the departing cold entry with the session’s visit IDs, path filter and scope before the browser commits the link (LLP 1172.007.000 I16, I30)."],
+  [-1, "Share the settled route stack between static markup and the first deferred departure (LLP 1172.007.000 I16)."],
+  [-21, "Share instance rollback across viewport, resource and mutation checkpoints (LLP 1172.011 E10)."],
+  [12, "Cover the narrow navigationSplit subtree and distinguish detail focus from adaptive list selection (LLP 1172.007.000 D3, D6)."],
+  [14, "Select the list or adaptive columns at publication and omit unused split inertness and embedding support (LLP 1172.007.000 D3)."],
 ]
 
 [[piece]]

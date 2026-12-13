@@ -295,7 +295,9 @@ fn strip_adopt_fn(runtime: &mut String) {
 /// Emit `applyWrite` with dead `ended`/`mode` branches pruned when release `tx_split` has
 /// no resources.
 pub(crate) fn apply_write(plan: &Plan, development: bool) -> &'static str {
-    if newest_only_no_resources(plan, development) {
+    if crate::resource::sources::read_only(plan) {
+        "function applyWrite(i,v){const a=read();a[i]=v;restore(a);}"
+    } else if newest_only_no_resources(plan, development) {
         "function applyWrite(i,v){const a=read();a[i]=v;restore(a);if(writes[i]>=0){const m=mutations[writes[i]];m.failure=null;m.active=[];}}"
     } else if no_resources(plan, development) {
         "function applyWrite(i,v){const a=read();a[i]=v;restore(a);if(writes[i]>=0){const m=mutations[writes[i]];m.failure=null;if(m.mode==='newest')m.active=[];}}"

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import {reference,observe,painted,lifecycle} from './routes-visible.mjs';
-import {existsSync,mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {siteFor} from './routes-browser.mjs';
 import {compareFrame,comparisons,at} from './comparison.mjs';
 import {fixtureReady} from './support/browser.mjs';
+import {routeScripts} from './support/route-scripts.mjs';
 import disagreements from './routes-disagreements.json';
 // One list of awaited disagreements; each consumer reads the rows of its subject and flags its stale ones.
 // Chrome measures history from the entry, so a row may name the fields Chrome sees as `chrome`.
@@ -58,19 +59,18 @@ export function documentFor(table,raw) {
   }
   return table.find(row=>row.notfound)??{document:'404.html',status:404};
 }
-export function publication(site,select=documentFor) {
+export function publication(site,select=documentFor,mutate) {
+  const scripts=routeScripts();
   const table=JSON.parse(readFileSync(join(site,'routes.json'))),received=[],held=new Map(),closed=[],documents=[];let epoch=0;
   const handler=(req,res)=>{
-    if(req.url==='/__outside'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Outside</title><body>Outside');return;}
-    const asset=req.url.split('?',1)[0];
-    if(asset.startsWith('/regions/')){
-      const path=join(site,asset);
-      const found=/^\/regions\/[\w-]{43}\.js$/.test(asset)&&existsSync(path);
-      res.statusCode=found?200:404;
+    if(req.url.startsWith('/regions/')){
+      const body=scripts.bytes(site,req.url.split('?',1)[0]);
+      res.statusCode=body===undefined?404:200;
       res.setHeader('Content-Type','text/javascript');
-      res.end(found?readFileSync(path):undefined);
+      res.end(body);
       return;
     }
+    if(req.url==='/__outside'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Outside</title><body>Outside');return;}
     if(req.url.startsWith('/__work/')) {
       const ticket=Number(req.url.split('/')[2]),chunks=[],issued=epoch;
       req.on('data',b=>chunks.push(b));req.on('end',()=>{received.push({ticket,method:req.method,body:Buffer.concat(chunks).toString(),headers:Object.entries(req.headers).filter(([k])=>['accept','content-type'].includes(k))});held.set(ticket,res);});
@@ -80,7 +80,8 @@ export function publication(site,select=documentFor) {
     const row=select(table,req.url);res.statusCode=row.status??200;documents.push({url:req.url,status:res.statusCode});
     if(row.redirect){res.setHeader('Location',row.redirect);res.end();return;}
     res.setHeader('Content-Type','text/html');
-    res.end(readFileSync(join(site,row.document)));
+    const html=readFileSync(join(site,row.document),'utf8');
+    res.end(scripts.edit(site,html,mutate));
   };
   return {handler,received,closed,documents,reply(step,expected){const res=held.get(step.ticket);if(!res||res.destroyed)return;const w=expected.requests.find(w=>w.ticket===step.ticket),id=w.url.split('/').at(-1);res.statusCode=step.status??200;res.end(JSON.stringify(step.body??(id==='notes'?[{id:1,title:'One'},{id:2,title:'Two'}]:{id:/^[12]$/.test(id)?Number(id):id,title:'Answer '+step.ticket})));}};
 }

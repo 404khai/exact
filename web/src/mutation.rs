@@ -163,9 +163,7 @@ pub(crate) fn script(
         drag.script(&mut js);
     }
     let launch = !page.request_head.sources.is_empty();
-    let routed = plan.router.is_some()
-        && (development || crate::routes::enabled(plan))
-        && plan.facts.cold_region.is_none();
+    let routed = crate::routes::activated(plan, development);
     let kept_windows = if routed {
         crate::list_window::kept_ports(
             plan,
@@ -445,10 +443,14 @@ pub(crate) fn script(
     let runtime = if plan.facts.cold_region.is_some() {
         include_str!("region-turn.js").to_owned()
     } else {
-        let template = reply_recovery(include_str!("mutation.js"), reply_source, reply_cause)?;
+        let template = host::request_template(
+            include_str!("mutation.js"),
+            !crate::resource::sources::read_only(plan),
+        );
+        let template = reply_recovery(&template, reply_source, reply_cause)?;
         let template = crate::resource::request_mount(&template, plan)?;
         let template = crate::commands::turn_template(plan, &template, popovers)?;
-        let template = late_checkpoint(&template, late)?;
+        let template = checkpoint(&template, late, instances.then_some(&instance_slots))?;
         let template = plan.facts.replies.transport(template, launch)?;
         transaction_with_requests(
             &template,
@@ -633,13 +635,13 @@ pub(crate) fn script(
     )?;
     let runtime = crate::commands::scheme_turn(plan, runtime, census.scheme_cookie.as_ref())?;
     let runtime = crate::number_rows::wire(plan, runtime, true)?;
-    let runtime = crate::commands::wire(plan, runtime, development, popovers)?;
     let delivery = !cold && !local;
     let runtime = if delivery {
         crate::resource::sources::wire(plan, runtime, &instance_slots, late, development)?
     } else {
         runtime
     };
+    let runtime = crate::commands::wire(plan, runtime, development, popovers, data_module)?;
     let runtime = crate::world::wire(plan, runtime)?;
     let runtime = crate::media::wire(plan, runtime)?;
     let runtime =
@@ -1016,6 +1018,8 @@ pub(crate) fn script(
         dom = crate::tx_patch::wire_cold_patch(
             dom,
             crate::head::enabled(authored.unwrap_or(plan)),
+            routed && !omit_dead_each,
+            row_hooks.mount,
             row_hooks.placement(),
             &row_hooks.remove(),
             row_hooks.after_patch,
@@ -1402,15 +1406,6 @@ pub(crate) use gates::{
     can_cycle_gates, guard_gates, guarded, keyed_gate, resource_gate, unread_router,
 };
 
-fn late_checkpoint(template: &str, late: bool) -> Checked<String> {
-    let (save, restore) = if late {
-        ("initialized,", "initialized=saved.initialized;")
-    } else {
-        ("", "")
-    };
-    crate::control_emission::parts(template, &[("late-save", save), ("late-restore", restore)])
-}
-
 fn route_turn(plan: &Plan, mut runtime: String, visit: bool, local: bool) -> Checked<String> {
     let gates = if crate::resource::sources::keyed(plan) {
         "sync();gates();"
@@ -1487,11 +1482,11 @@ fn local_request_rows(plan: &Plan) -> Checked<()> {
 
 #[path = "mutation_host.rs"]
 mod host;
+use host::{checkpoint, host_runtime, reply_recovery, transaction_with_requests};
 #[cfg(test)]
 pub(crate) use host::{full_transaction, transaction_template};
 #[cfg(test)]
 use host::{host_reply, DELIVERY_MARKERS};
-use host::{host_runtime, reply_recovery, transaction_with_requests};
 
 #[cfg(test)]
 #[path = "mutation_template_tests.rs"]

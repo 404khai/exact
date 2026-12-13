@@ -266,7 +266,7 @@ fn continuation(
     js.push_str(concat!(
         "const setup=regionSetup;regionSetup=null;for(const start of setup)start();",
         "published=nav;record=null;",
-        "if(regionState.depart?.key)regionCheckpoint(regionState.depart);",
+        "regionState.depart=null;",
         "patch(r,source);",
     ));
     if document.early_controls {

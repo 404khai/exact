@@ -1,5 +1,6 @@
 # Published-site digests for source_state.rs ROOT_ONLY, ROOT_ONLY with a root `for` resource (keyed),
 # and web/tests/auth-cookie (auth), in release (false) and development (true).
+# Resource-only transactions omit mutation queues in both modes (LLP 1172.011 E10).
 # Updated for 64 MiB streaming response body ceiling (LLP 1241 / I027), auth.js pagehide teardown (LLP 1245 Wave 2),
 # static-web release CSS/single-session specialization, release request retirement out of `book` (LLP 1247.002),
 # Format-7 development site metadata (LLP 1248), development console.error logging for unobserved resource failures,

@@ -706,8 +706,7 @@ class = "asymmetric-throttling-and-quiet-scroll-wake"
 platform = "web-chrome"
 unit = "web-routes-check-browser"
 seed = "seedQuietFrame"
-expect = ""
-awaited = "The unit printed the quiet-frame witness in development and exited 1 (2,171 passed, 26 failed across cold-entry, history commits, covering, and scroll-ownership release cases)."
+expect = "a same-route turn schedules no placement frame (development, 8 rows)"
 
 [[defect]]
 id = "asymmetric-throttling-and-quiet-scroll-wake-web-safari"

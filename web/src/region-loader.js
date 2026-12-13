@@ -6,9 +6,7 @@ const regionDoor=event=>{
   const a=event.sourceElement?.closest('a'),url=new URL(event.destination.url);
   if(url.origin!==location.origin||a&&(a.hasAttribute('target')||a.hasAttribute('download')))return;
   const name=regionTarget(url.pathname);if(!name)return;
-  const dp=[];for(let n=document.activeElement;n&&n!==r;n=n.parentElement){if(!n.dataset?.k){dp.length=0;break;}dp.unshift(n.dataset.k);}
-  regionState.entry=location.pathname+location.search;
-  regionState.depart={key:navigation.currentEntry?.key,state:navigation.currentEntry?.getState(),focus:dp,window:[scrollX,scrollY]};
+  regionCapture(event);
   event.intercept({focusReset:'manual',async handler(){
     let loaded=false;
     try{

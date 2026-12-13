@@ -270,12 +270,8 @@ fn restore_bounds(plan: &Plan, slots: &[OwnSlot<'_>]) -> String {
         .collect()
 }
 
-pub(super) fn session(
-    plan: &Plan,
-    source: &str,
-    mut key: serde_json::Value,
-    dev: bool,
-) -> Result<String, String> {
+pub(crate) fn scope_key(plan: &Plan) -> Result<(String, bool), String> {
+    let mut key = super::record_key(plan);
     let slots = eligible(plan, true)?;
     let own = !slots.is_empty();
     if own {
@@ -287,13 +283,18 @@ pub(super) fn session(
                 .collect::<Vec<_>>()));
     }
     let fingerprint = format!("{:x}", Sha256::digest(key.to_string()));
+    Ok((fingerprint[..16].to_owned(), own))
+}
+
+pub(super) fn session(plan: &Plan, source: &str, dev: bool) -> Result<String, String> {
+    let (fingerprint, own) = scope_key(plan)?;
     let source = super::select_template(source, "kept-prune", dev && own);
     let source = super::select_template(&source, "owner-kept", own);
     let app_key = crate::route_window::app_id_hash(plan, plan.facts.app_id.as_deref());
     let source = source.replace("/*app.key*/", &app_key);
     Ok(format!(
         "const scopeKey=\"{}\";{}",
-        &fingerprint[..16],
+        fingerprint,
         super::select_template(&source, "kept-work", dev && own)
     ))
 }
@@ -377,34 +378,9 @@ pub(super) fn instances(
 }
 
 pub(super) fn wire(tail: String, commit: &str, own: bool) -> Result<String, String> {
-    let (save, undo, finish) = if own {
-        (
-            "kept:keptBegin(),",
-            "keptFinish(saved.kept,true);",
-            "keptFinish();",
-        )
-    } else {
-        ("", "", "")
-    };
-    super::checked_route_hooks(
-        tail,
-        &[
-            (
-                "waiting:[...m.waiting]})),sequence};",
-                &format!(
-                    "waiting:[...m.waiting]}})),sequence,{save}instances:structuredClone(routeLocals)}};"
-                ),
-            ),
-            (
-                "sequence=saved.sequence;",
-                &format!("sequence=saved.sequence;routeLocals=saved.instances;{undo}"),
-            ),
-            (
-                commit,
-                &format!(
-                    "{commit}{finish}for(const key of routeLocals.keys())if(!routeSeen.has(key))routeLocals.delete(key);"
-                ),
-            ),
-        ],
-    )
+    let finish = if own { "keptFinish();" } else { "" };
+    let accepted = format!(
+        "{commit}{finish}for(const key of routeLocals.keys())if(!routeSeen.has(key))routeLocals.delete(key);"
+    );
+    super::replace_once(&tail, commit, &accepted)
 }

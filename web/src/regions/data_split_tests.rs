@@ -905,6 +905,12 @@ fn shop_splits_into_authenticated_modules_and_stays_compact() {
             .unwrap()
             .trim_start_matches('/'),
     );
+    assert!(
+        std::fs::read_to_string(&runtime)
+            .unwrap()
+            .contains("__exactLoaded.has("),
+        "Shop must defer the unopened tab panels"
+    );
     let home = out.join(
         regions["templates"]["home"]
             .as_str()
@@ -1057,20 +1063,29 @@ component App
   view
     main
       for tab in nav.tabs key=tab.name
-        for panel in ["left", "right"] key=panel
-          if visible
-            for visit in tab.stack key=visit.id
-              text visit.name
+        column role="tabpanel"
+          for panel in ["left", "right"] key=panel
+            if visible
+              for visit in tab.stack key=visit.id
+                text visit.name
 "#;
-    let compiled = contract::compile(source).unwrap();
-    let plan = crate::plan::Plan::new(&compiled);
-    let gates: Vec<_> = (0..plan.regions.len())
-        .filter_map(|i| {
-            let id = exact_plan::RegionsId(i as u32);
-            let scope = crate::expr::Scope::at_arm(&plan, plan.region(id).arm?);
-            super::tab_panel_active_expr(&plan, id, &scope, true)
-        })
-        .collect();
-    assert_eq!(gates.len(), 1);
-    assert!(gates[0].contains("nav[0]===items[2][0]||items[2][1].some("));
+    let gates = |source: &str| {
+        let compiled = contract::compile(source).unwrap();
+        let plan = crate::plan::Plan::new(&compiled);
+        (0..plan.regions.len())
+            .filter_map(|i| {
+                let id = exact_plan::RegionsId(i as u32);
+                let scope = crate::expr::Scope::at_arm(&plan, plan.region(id).arm?);
+                super::tab_panel_active_expr(&plan, id, &scope, true)
+            })
+            .collect::<Vec<_>>()
+    };
+    let panel = gates(source);
+    assert_eq!(panel.len(), 1);
+    assert!(panel[0].contains("nav[0]===items[2][0]||items[2][1].some("));
+    let visible = source.replace(" role=\"tabpanel\"", "");
+    assert!(
+        gates(&visible).is_empty(),
+        "an ordinary list shows every visit"
+    );
 }
