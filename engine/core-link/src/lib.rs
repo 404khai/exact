@@ -1155,16 +1155,16 @@ fn style_entries(
                         (F::Scale, V::Points(n)) => format!("scale({n})"),
                         (F::ColorScheme, V::Fit(c)) => format!("color_scheme({c})"),
                         (F::AccentColor, V::None) => {
-                            "accent_color(exact_core_plan::paint::AccentColor::Auto)".into()
+                            "accent_color(exact_core_plan::paint::ScopeColor::Auto)".into()
                         }
                         (F::AccentColor, V::Current) => {
-                            "accent_color(exact_core_plan::paint::AccentColor::Inherit)".into()
+                            "accent_color(exact_core_plan::paint::ScopeColor::Inherit)".into()
                         }
                         (F::AccentColor, V::Pair(p)) => {
-                            format!(
-                                "accent_color(exact_core_plan::paint::AccentColor::Pair({p:?}))"
-                            )
+                            format!("accent_color(exact_core_plan::paint::ScopeColor::Pair({p:?}))")
                         }
+                        (F::CaretColor, V::None) => "caret_color(None)".into(),
+                        (F::CaretColor, V::Pair(p)) => format!("caret_color(Some({p:?}))"),
                         (F::GlassTint, V::Pair(p)) => format!("glass_tint({p:?})"),
                         _ => unreachable!("a paint operand has its field's type"),
                     };
