@@ -1,7 +1,7 @@
 check = "cargo run --offline --quiet -p exact-loop --bin exact-loop -- defects --platform android"
-# Allow 90 s each for the accessibility and IME runs and 3 s for android-capability-door-defect.
+# The sum of the hourly estimates for the distinct active Android defect units.
 # Hourly derives the run deadline from the sum of its distinct candidates' effective phase allowances plus wrapper overhead.
-hourly_seconds = 183.0
+hourly_seconds = 843.0
 
 unavailable_exit = 77
 
@@ -10,7 +10,7 @@ platform = "macos"
 whole_tables = true
 cargo_inputs = true
 
-builds = "The candidates compile Android host checks and drive the hybrid APK on an attached emulator."
+builds = "The candidates build and drive the Android hybrid APK on an attached Android emulator."
 
 requires = ["command -v adb"]
 
@@ -22,7 +22,6 @@ paths = [
     "scene",
     "loader",
     "android",
-    "apps/notes",
 ]
 
 reason = "Run the active Android defect seeds each hour and record every witness on the checked tree."
