@@ -322,9 +322,22 @@ fn build_wrap_payload(
         && boot_body.contains("function regionEntryChange(")
     {
         "return {rl:regionRunLink,ec:regionEntryChange};"
-    } else if boot_body.contains("function routeInput(") && boot_body.contains("function routePop(")
-    {
-        "return {nav(e,u,a){let o=a;while(o&&!o._navigateRun)o=o.parentElement;o??=r.querySelector('[data-route-navigate]');traversing='link';try{routeInput(u.pathname+u.search+u.hash,o);}finally{traversing=false;routeScrollRestore?.(false);}},ec(){routePop();}};"
+    } else if boot_body.contains("function routeInput(") {
+        // A listener installed during dispatch can miss the event that woke the session.
+        // Give that event to the same handlers that own subsequent links and traversals.
+        for (event, handler, signature) in [
+            ("navigate", "firstLink", "event=>{"),
+            ("currententrychange", "firstEntry", "({navigationType"),
+        ] {
+            let listener = format!("navigation.addEventListener('{event}',");
+            let hook = format!("{listener}{signature}");
+            let (before, after) = boot_body.split_once(&hook)?;
+            if after.contains(&hook) {
+                return None;
+            }
+            boot_body = format!("{before}let {handler};{listener}{handler}={signature}{after}");
+        }
+        "return {nav(e){routeCapture(e);firstLink(e);},ec:firstEntry};"
     } else {
         "return {};"
     };
@@ -529,7 +542,7 @@ if(nv){{\
 on(nv,'navigate',e=>{{if(aw||!r.isConnected||!e.canIntercept||e.hashChange||e.downloadRequest!==null||!/^push|replace$/.test(e.navigationType))return;\
 const a=e.sourceElement?.closest('a');if(a?.matches('[target],[download]'))return;\
 const u=new URL(e.destination.url);if(u.origin!==location.origin)return;\
-e.intercept({{focusReset:'manual',scroll:'manual',handler(){{const b=wake();return b.rl?b.rl(e,u,a):b.nav?.(e,u,a);}}}});}});\
+const b=wake();if(b.nav)return b.nav(e);if(b.rl)e.intercept({{focusReset:'manual',scroll:'manual',handler:()=>b.rl(e,u,a)}});}});\
 on(nv,'currententrychange',e=>{{if(!aw&&e.navigationType==='traverse')wake().ec?.(e);}});\
 }}else on(self,'popstate',()=>{{if(!aw)wake().ec?.({{navigationType:'traverse'}});}});\
 {settle_hook}"

@@ -270,14 +270,18 @@ export async function mountedFinding(page, leg, {frame,toolbar,click,wait}) {
       assert.equal(await page.evaluate("matrix.shared===matrix.node('scroll')"),true,'both tabs use the same pane');
       assert.deepEqual(await pane(page),[0,0],'a shared pane resets for the incoming tab');
       break;
-    case 'cross-route-fragment':
+    case 'cross-route-fragment': {
+      const token = await page.evaluate('matrix.token');
       await pressLink(page,'cross-fragment');
       assert.equal(await wait(page,"location.pathname==='/other'&&location.hash==='#other-details'"),true,'the cross-route fragment is current');
       await frame(page);
+      assert.deepEqual(await page.evaluate('[matrix.token,matrix.calls,matrix.options]'),[token,[],[['push',false]]],
+        'one intercepted link keeps the document and needs no URL rewrite');
       assert.equal(await page.evaluate(`[...document.querySelectorAll('[id=other-details]')].some(node=>{
         const box=node.getBoundingClientRect();return !node.closest('[inert]')&&box.top>=0&&box.top<innerHeight
       })`),true,'the browser brings the cross-route fragment into view');
       break;
+    }
     case 'unreachable-window-pane-back': {
       await page.evaluate("matrix.extent=matrix.node('document-extent');scrollTo(0,900)");
       assert.equal(await page.evaluate('scrollY'),900,'the outgoing document reaches 900');
