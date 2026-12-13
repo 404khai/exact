@@ -427,11 +427,13 @@ fn uikit_carries_literal_rotation_and_rejects_unresolved_angles() {
       text "a" rotate="-45deg"
       text "b" rotate="1 2 3 0.25turn"
       text "c" rotate="none"
+      text "d" rotate="0.25turn 1 2 3"
 "#,
     )
     .unwrap();
     let rows = presentation::resolve(&plan);
-    assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), [1, 2, 4]);
+    assert_eq!(rows[2].1.rotation, rows[1].1.rotation);
     assert_eq!(rows[0].1.rotation, Some(([0., 0., 1.], -45.)));
     assert_eq!(rows[1].1.rotation, Some(([1., 2., 3.], 90.)));
     assert!(style_refusals(&plan).is_empty());
