@@ -28,7 +28,7 @@ class CompletionScroll: ReportingScrollBase {
 struct ScrollReport {
   weak var view: UIScrollView?
   let session: UInt64, publicationGeneration: UInt32, target: ExactSceneTarget
-  let offset: Double, interactive: Bool, completed: Bool
+  let offset: Double, maximum: Double, interactive: Bool, completed: Bool
 }
 final class ScrollReports {
   var pending: [UInt32: ScrollReport] = [:], observer: CFRunLoopObserver?
@@ -68,7 +68,7 @@ struct ScrollOrigins {
 }
 
 func mainAxis(_ s: UIScrollView) -> (
-  offset: Double, maximum: Double, across: Bool, inset: Double, origins: ScrollOrigins
+  offset: Double, maximum: Double, across: Bool, inset: Double, origins: ScrollOrigins, valid: Bool
 ) {
   let i = s.adjustedContentInset
   let size = s.contentSize
@@ -77,14 +77,17 @@ func mainAxis(_ s: UIScrollView) -> (
   let across = size.width > port.width && size.height <= port.height
   let x = raw.x + i.left
   let y = raw.y + i.top
-  let width = max(0, size.width + i.left + i.right - port.width)
-  let height = max(0, size.height + i.top + i.bottom - port.height)
+  let w = size.width + i.left + i.right - port.width
+  let h = size.height + i.top + i.bottom - port.height
+  let width = max(0, w)
+  let height = max(0, h)
   let origins = ScrollOrigins(
     position: CGPoint(x: max(0, min(width, x)), y: max(0, min(height, y))),
     raw: raw)
   return (
     Double(across ? x : y), Double(across ? width : height), across,
-    Double(across ? i.left : i.top), origins
+    Double(across ? i.left : i.top), origins,
+    x.isFinite && y.isFinite && w.isFinite && h.isFinite
   )
 }
 extension SessionView: UIScrollViewDelegate {
@@ -100,7 +103,9 @@ extension SessionView: UIScrollViewDelegate {
     guard let node = snapshot?.node(id), node.flags & SceneFlag.scrollCompletion != 0 else {
       return
     }
-    reports.lastOffset[id] = mainAxis(scroll).origins
+    let axis = mainAxis(scroll)
+    guard axis.valid else { return }
+    reports.lastOffset[id] = axis.origins
   }
   func resetRecycledScroll(_ id: UInt32, _ view: UIView) {
     guard let scroll = view as? UIScrollView else { return }
@@ -123,7 +128,9 @@ extension SessionView: UIScrollViewDelegate {
       guard views[id] === scroll else { return }
     }
     reports.settleWork.removeValue(forKey: id)?.cancel()
-    reports.lastOffset[id] = mainAxis(scroll).origins
+    let axis = mainAxis(scroll)
+    guard axis.valid else { return }
+    reports.lastOffset[id] = axis.origins
   }
   func scrollViewDidScroll(_ scroll: UIScrollView) {
     let id = UInt32(clamping: scroll.tag)
@@ -214,6 +221,7 @@ extension SessionView: UIScrollViewDelegate {
     }
     guard views[id] === scroll, let snapshot, let node = snapshot.node(id) else { return }
     let (header, axis) = (snapshot.header, mainAxis(scroll))
+    guard axis.valid else { return }
     let listens = node.flags & SceneFlag.scrollCompletion != 0
     let offset = listens ? max(0, min(axis.maximum, axis.offset)) : axis.offset
     let port = Double(axis.across ? scroll.bounds.width : scroll.bounds.height)
@@ -280,7 +288,7 @@ extension SessionView: UIScrollViewDelegate {
     reports.pending[id] = ScrollReport(
       view: scroll, session: header.session, publicationGeneration: header.generation,
       target: ExactSceneTarget(revision: header.revision, node: id, generation: node.generation),
-      offset: reportOffset, interactive: active, completed: completed)
+      offset: reportOffset, maximum: axis.maximum, interactive: active, completed: completed)
     // A direct jump can follow an end callback before the run loop waits.
     if ending && completed {
       flushReports(finishedOnly: true)
@@ -324,6 +332,7 @@ extension SessionView: UIScrollViewDelegate {
       guard let scroll = report.view, views[id] === scroll else { continue }
       var target = report.target
       var offset = report.offset
+      var maximum = report.maximum
       // An adjacent completion may already have advanced the scene.
       // Sample live motion again only on the surviving native view.
       if report.interactive, let snapshot, snapshot.header.revision != target.revision {
@@ -334,12 +343,14 @@ extension SessionView: UIScrollViewDelegate {
         target = ExactSceneTarget(
           revision: header.revision, node: id, generation: target.generation)
         let axis = mainAxis(scroll)
-        offset = max(0, min(axis.maximum, axis.offset))
+        guard axis.valid else { continue }
+        maximum = axis.maximum
+        offset = max(0, min(maximum, axis.offset))
       }
       sent = true
       exact_session_scroll_interactive(session, report.interactive)
       if !postScroll(
-        session, report.session, report.publicationGeneration, &target, offset,
+        session, report.session, report.publicationGeneration, &target, offset, maximum,
         report.completed)
       {
         refuse(sessionError())
@@ -370,19 +381,19 @@ extension SessionView: UIScrollViewDelegate {
   }
   private func postScroll(
     _ session: UnsafeMutableRawPointer, _ identity: UInt64, _ publicationGeneration: UInt32,
-    _ target: inout ExactSceneTarget, _ offset: Double, _ completed: Bool
+    _ target: inout ExactSceneTarget, _ offset: Double, _ maximum: Double, _ completed: Bool
   ) -> Bool {
     #if OBSERVATION || ACCEPTANCE
       reports.posted += 1
     #endif
     #if RESIDENT
       return exact_host_scrolled(
-        session, identity, publicationGeneration, &target, offset, completed)
+        session, identity, publicationGeneration, &target, offset, maximum, completed)
     #elseif IMAGE_REPORTS
-      return exact_images_scrolled(session, identity, &target, offset, completed)
+      return exact_images_scrolled(session, identity, &target, offset, maximum, completed)
     #else
       return exact_session_scrolled(
-        session, identity, publicationGeneration, &target, offset, completed)
+        session, identity, publicationGeneration, &target, offset, maximum, completed)
     #endif
   }
 }

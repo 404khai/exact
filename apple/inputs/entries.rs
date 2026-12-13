@@ -23,6 +23,7 @@ pub unsafe extern "C" fn exact_session_scrolled(
     publication_generation: u32,
     target: *const Target,
     offset: f64,
+    maximum: f64,
     completed: bool,
 ) -> bool {
     let s = &mut *raw.cast::<Session>();
@@ -31,6 +32,7 @@ pub unsafe extern "C" fn exact_session_scrolled(
         publication_generation,
         *target,
         offset,
+        maximum,
         completed,
     );
     s.post(Event::Observed { record, value }) && exact_session_run(raw)

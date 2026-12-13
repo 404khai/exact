@@ -1,5 +1,12 @@
 import UIKit
 
+private final class RangeProbeScroll: UIScrollView {
+  var invalid = false
+  override var adjustedContentInset: UIEdgeInsets {
+    UIEdgeInsets(top: 0, left: 0, bottom: invalid ? .infinity : 0, right: 0)
+  }
+}
+
 final class NavigationChecks {
   weak var host: SessionView?
   var stage = 0, ticks = 0, comparisons = 0, failures: [String] = [], finished = false
@@ -260,6 +267,10 @@ final class NavigationChecks {
       insetWork(h)
       return
     }
+    if argument("--scroll-range") != nil {
+      scrollRange(h)
+      return
+    }
     if argument("--window-padding") != nil {
       windowPadding(h)
       return
@@ -336,6 +347,51 @@ final class NavigationChecks {
     }
     stage += 1
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.next() }
+  }
+  private func scrollRange(_ host: SessionView) {
+    guard let nav = host.navigation.values.first,
+      let scroll = nav.topViewController?.contentScrollView(for: .top),
+      let snapshot = host.snapshot
+    else {
+      check(false, "missing native scroll view")
+      finish()
+      return
+    }
+    let adjusted = scroll.adjustedContentInset
+    let end = scroll.contentSize.height - scroll.bounds.height + adjusted.bottom
+    if stage < 2 {
+      // A large title can collapse during the first jump. Let UIKit settle
+      // the new inset before asking for the document's exact trailing edge.
+      scroll.contentOffset.y = stage == 0 ? 240 : end
+      stage += 1
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.next() }
+      return
+    }
+    let status = snapshot.all.map { snapshot.text($0) }.first { $0.hasPrefix("read:") }
+    check(adjusted.top + adjusted.bottom > 0, "needs adjusted travel")
+    check(abs(scroll.contentOffset.y - end) < 0.5, "did not reach the end")
+    geometry.append([
+      "native": end + adjusted.top, "reported": status ?? "", "raw": scroll.contentOffset.y,
+      "top": adjusted.top, "bottom": adjusted.bottom,
+    ])
+    let probe = RangeProbeScroll(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+    probe.tag = scroll.tag
+    let id = UInt32(probe.tag)
+    probe.contentSize = CGSize(width: 100, height: 190)
+    probe.contentOffset.y = 60
+    host.views[id] = probe
+    host.scrollViewDidScroll(probe)
+    check(host.reports.pending[id]?.maximum == 90, "missing initial scroll sample")
+    probe.contentOffset.y = 70
+    probe.invalid = true
+    host.scrollViewDidScroll(probe)
+    probe.invalid = false
+    let pending = host.reports.pending[id]
+    check(pending?.offset == 60 && pending?.maximum == 90, "invalid range replaced queued scroll")
+    check(host.reports.lastOffset[id]?.raw.y == 60, "invalid range changed movement history")
+    host.reports.retire(id)
+    host.views[id] = scroll
+    finish()
   }
   private func windowPadding(_ host: SessionView) {
     guard let window = host.window, let root = window.rootViewController,

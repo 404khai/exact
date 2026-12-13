@@ -303,6 +303,14 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         Some((l.offset, (l.index.borrow().total_height() - port).max(0.)))
     }
 
+    /// A native inset can move the clip past the last full window of rows.
+    /// Retain that reading without extending the measured index.
+    pub fn observe_native_offset(&mut self, id: SlotId, offset: f64) {
+        if let Some((list, _)) = self.window_mut(id) {
+            list.observed_offset = offset;
+        }
+    }
+
     pub fn observed_window_position(&self, id: SlotId) -> Option<(f64, f64)> {
         let l = self.list(id)?;
         let port = f64::from(self.core.scroll_port(id)?.height);
@@ -458,9 +466,9 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let before = geometry.borrow().total_height();
         let armed = IndexTurn::arm(old);
         let mut next = old.clone();
-        // Keep the landing compact through repeated measurements at the same
-        // offset. A small new step is still travel and needs the normal buffer.
-        let step = offset - old.observed_offset;
+        // Measure movement between row windows. The host can be farther
+        // along than the last full window while resting in a trailing inset.
+        let step = offset - old.offset;
         let is_teleport = old.port.is_some() && step.abs() > height * 3.0;
         let same_landing = old.jump_buffer.is_some() && step == 0.;
         let shift_at_edges =

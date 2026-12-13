@@ -68,7 +68,7 @@ func postAppNativeEvent(
 ) -> Bool { false }
 func postAppScrolled(
   _ raw: UnsafeMutableRawPointer, _ identity: UInt64, _ generation: UInt32,
-  _ target: inout ExactSceneTarget, _ offset: Double, _ completed: Bool
+  _ target: inout ExactSceneTarget, _ offset: Double, _ maximum: Double, _ completed: Bool
 ) -> Bool {
   let host = Unmanaged<SessionView>.fromOpaque(raw).takeUnretainedValue()
   if target.node == 5 || target.node == 8 { host.changes.append(offset) }

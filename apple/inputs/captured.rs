@@ -492,11 +492,12 @@ macro_rules! host_entries {
             publication_generation: u32,
             target: *const Target,
             offset: f64,
+            maximum: f64,
             completed: bool,
         ) -> bool {
             let s = &mut *raw.cast::<Session<$e>>();
             let (record, value) = exact_engine_api::scroll_observation(
-                session, publication_generation, *target, offset, completed,
+                session, publication_generation, *target, offset, maximum, completed,
             );
             match drain(s, &mut false) {
                 Ok(()) => s.post(Event::Observed { record, value }) && s.run(),
