@@ -3,7 +3,7 @@ use crate::cache_update::CacheUpdate;
 use crate::fetch::{Deadline, Origin};
 use crate::local::{keep, located, read_app_at, require_origin, separate};
 use crate::release::{
-    commit_path, signed_message, trusted_key, unix_time, verify_head, CommitRecord, ReleaseReceipt,
+    commit_name, signed_message, trusted_key, unix_time, verify_head, CommitRecord, ReleaseReceipt,
 };
 use crate::{digest, io, pin_from, refuse, Result, Use, TARGET};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -318,7 +318,7 @@ fn update_selected(
         return Ok(result);
     }
     lock.unlock().map_err(io)?;
-    let record = source.record(&commit_path(&result.commit)?)?;
+    let record = source.record(&commit_name(&result.commit)?)?;
     if digest(&record) != head.record_sha256 {
         return Err(refuse(
             "toolchain.hash-mismatch",

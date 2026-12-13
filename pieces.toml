@@ -1342,6 +1342,7 @@ grow = [[64, "Enroll a distributor root through the bootstrap, preserve trust fl
   [82, "Open Windows origin files relative to retained directories, compare directory identities, and share required and optional read limits."],
   [35, "Distinguish operator working paths from confined record names and test relative roots and invalid ancestors."],
   [11, "Reject ambiguous verbatim file names and exercise drive-relative and rooted Windows refusals."],
+  [-14, "Share published object names between the directory and HTTPS origin readers."],
 ]
 
 [[piece]]
