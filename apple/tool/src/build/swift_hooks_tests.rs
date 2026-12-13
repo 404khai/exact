@@ -656,6 +656,30 @@ component App
 }
 
 #[test]
+fn window_padding_refreshes_for_viewport_samples_without_a_controller_report() {
+    let plan = contract::compile(include_str!(
+        "../../tests/navigation/window_padding.contract"
+    ))
+    .unwrap();
+    let policy = super::owner_policy(&plan);
+    assert!(policy.inset_padding && !policy.enabled && !policy.dynamic_inset_padding);
+    for (scroll, viewport) in [(true, true), (false, true), (true, false)] {
+        let mut out = String::new();
+        SwiftHooks {
+            owner: policy,
+            viewport,
+            scroll,
+            ..Default::default()
+        }
+        .emit(&mut out);
+        assert_eq!(out.contains("func refreshScrollTerms("), scroll && viewport);
+        assert!(!out.contains("refreshUnpublishedPadding"));
+        assert!(!out.contains("exact_session_scroll_terms"));
+        assert!(!out.contains("scheduleOwnerReport"));
+    }
+}
+
+#[test]
 fn only_dynamic_padding_selects_clearance_without_a_new_scene() {
     for (attribute, selected) in [
         (

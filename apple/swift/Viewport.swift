@@ -46,6 +46,7 @@ import UIKit
       }
     }
     var applied: [UInt32: Contribution] = [:]
+    var beforeWindowChange: [UInt32: Position] = [:]
     // A nil route names scrolls directly in the window's viewport.
     var routes: [UInt32: UInt32?] = [:]
     var scrolls: [UInt32?: Set<UInt32>] = [:]
@@ -61,6 +62,7 @@ import UIKit
     mutating func remove(_ id: UInt32) -> Contribution? {
       if let route = routes.removeValue(forKey: id) { unlink(id, from: route) }
       mounted.removeValue(forKey: id)
+      beforeWindowChange.removeValue(forKey: id)
       return applied.removeValue(forKey: id)
     }
     private mutating func unlink(_ id: UInt32, from route: UInt32?) {
@@ -160,11 +162,14 @@ import UIKit
         defer { setHeaderCredit(scroll, topCredit) }
         let old = scrollInsets.applied[id] ?? .init()
         guard old != next else { continue }
-        let position = positions[id] ?? .init(scroll)
+        let position =
+          scrollInsets.beforeWindowChange.removeValue(forKey: id) ?? positions[id] ?? .init(scroll)
         let offset = position.offset
         scrollInsets.applied[id] = next == .init() ? nil : next
         next.replace(old, on: scroll)
         guard next.content != old.content || padding != old.padding else { continue }
+        // Leave a live pull or momentum with UIKit, including elastic offsets.
+        guard !scroll.isTracking, !scroll.isDragging, !scroll.isDecelerating else { continue }
         let after = scroll.adjustedContentInset
         // Moving clearance into the document shifts every row. Keep the
         // reading position independent of that shift on both axes.
@@ -274,6 +279,20 @@ extension SessionView {
   }
 
   func scheduleViewportUpdate() {
+    #if SCROLL
+      // UIKit can move an automatic scroll view before the settled window
+      // sample arrives. Keep the first position of each padded document.
+      if usesScrollPadding(self), !scrollInsets.applied.isEmpty,
+        scrollInsets.beforeWindowChange.isEmpty, safeAreaInsets != viewportInsets
+      {
+        for (id, value) in scrollInsets.applied where value.padding != .zero {
+          guard let scroll = views[id] as? UIScrollView,
+            scroll.contentInsetAdjustmentBehavior == .automatic
+          else { continue }
+          scrollInsets.beforeWindowChange[id] = .init(scroll)
+        }
+      }
+    #endif
     guard !viewportUpdatePending else { return }
     viewportUpdatePending = true
     DispatchQueue.main.async { [weak self] in
@@ -281,6 +300,9 @@ extension SessionView {
       self.window?.layoutIfNeeded()
       self.layoutIfNeeded()
       self.viewportUpdatePending = false
+      #if SCROLL
+        defer { self.scrollInsets.beforeWindowChange.removeAll(keepingCapacity: true) }
+      #endif
       #if RESIDENT
         guard self.hostStarted, self.snapshot?.header.revision != 0 else { return }
       #endif
