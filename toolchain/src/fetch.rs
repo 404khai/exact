@@ -1,6 +1,8 @@
 use crate::local::CWD;
 use crate::{hex, http, io, local, refuse, release, Result, LIMIT};
-use release::{blob_path, observe, HEAD_FILE, HEAD_LIMIT, RECORD_LIMIT};
+use release::{blob_path, observe};
+#[cfg(unix)]
+use release::{HEAD_FILE, HEAD_LIMIT, RECORD_LIMIT};
 use std::{
     fs::File,
     path::{Path, PathBuf},
@@ -62,6 +64,7 @@ impl<'a> Origin<'a> {
         }))
     }
 
+    #[cfg(unix)]
     pub(crate) fn head(&self) -> Result<Vec<u8>> {
         let path = Path::new(HEAD_FILE);
         let unavailable = "toolchain.offline";
@@ -134,6 +137,7 @@ impl<'a> Origin<'a> {
         }
     }
 
+    #[cfg(unix)]
     pub(crate) fn record(&self, path: &Path) -> Result<Vec<u8>> {
         match self {
             Self::Directory(directory) => {

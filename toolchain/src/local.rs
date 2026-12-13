@@ -233,6 +233,7 @@ pub(crate) fn read_app_at(parent: impl Parent, path: &Path) -> Result<(Vec<u8>, 
     Ok((bytes, metadata))
 }
 
+#[cfg(unix)]
 pub(crate) fn read_enrollment_app(parent: &File, path: &Path) -> Result<(Vec<u8>, Metadata)> {
     read_app_at(parent, path)
 }
