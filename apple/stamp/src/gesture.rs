@@ -2,10 +2,10 @@ use exact_plan::{
     bytecode::instructions, BindingKind, Code, NodesRow, Opcode as Op, Plan, Stdlib, StrId, TypesId,
 };
 
-/// The native bridge handles both authored gestures and drag-to-reorder lists.
+/// A named drag handle needs the bridge even when it has no gesture program of its own.
 pub fn needs_gesture_bridge(plan: &Plan) -> bool {
     use exact_plan::EventKind;
-    use exact_schema::PropId;
+    use exact_schema::PropId::{self, HeightDragFor, ReorderFor, ReorderGroup, TransformDragFor};
     plan.nodes.iter().any(|node| has_gesture(plan, &node))
         || plan
             .handlers
@@ -15,12 +15,7 @@ pub fn needs_gesture_bridge(plan: &Plan) -> bool {
             b.kind == BindingKind::Prop
                 && matches!(
                     PropId::from_wire(b.id),
-                    Some(
-                        PropId::ReorderFor
-                            | PropId::ReorderGroup
-                            | PropId::TransformDragFor
-                            | PropId::HeightDragFor
-                    )
+                    Some(ReorderFor | ReorderGroup | TransformDragFor | HeightDragFor)
                 )
         })
 }
@@ -31,6 +26,21 @@ pub fn has_gesture(plan: &Plan, node: &NodesRow) -> bool {
             && b.id == exact_schema::PropId::Dataset as u16
             && gesture_dataset(plan, b.expr)
     })
+}
+
+/// Gesture nodes apply rotation through an affine matrix and own their geometry.
+pub fn presentation_style(plan: &Plan, b: &exact_plan::BindingsRow, gesture: bool) -> bool {
+    use exact_schema::StyleId;
+    if gesture {
+        match StyleId::from_bit(b.id.into()) {
+            Some(StyleId::Rotate | StyleId::RotateAxis) => {
+                return exact_core_plan::presentation::carries_on_gesture(plan, b)
+            }
+            Some(StyleId::LayoutTransition) => return false,
+            _ => {}
+        }
+    }
+    exact_core_plan::presentation::carries(plan, b)
 }
 
 // Dataset keys are unconditional literals. Follow one path through each value
@@ -63,12 +73,10 @@ fn gesture_dataset(plan: &Plan, code: Code) -> bool {
                 stack.pop();
                 continue;
             }
-            Op::Call => {
-                let Some(f) = Stdlib::from_wire(id as u8) else {
-                    return false;
-                };
-                f.arity()
-            }
+            Op::Call => match Stdlib::from_wire(id as u8) {
+                Some(f) => f.arity(),
+                None => return false,
+            },
             Op::List => id,
             Op::Record => plan.type_(TypesId(id as u32)).fields.len as usize,
             Op::Add

@@ -53,6 +53,8 @@ extension ExactMacAppDelegate {
     let list = find("rows")!
     let scroll = host.views[list] as! SceneScrollView
     checkSpelling(in: scroll.flippedDoc)
+    checkPreviewBreaks()
+    checkTitleFit()
     for (name, reference, expected) in [
       ("normal", "space", "One Two"), ("nowrap", "space", "One Two"),
       ("lines", "break", "One\nTwo"), ("wrap", "break", "One\nTwo"),
@@ -77,6 +79,54 @@ extension ExactMacAppDelegate {
     precondition(find("square-0") == nil)
     precondition(macCoreOffMain == expectsWorker)
     print("Checked bundled, installed and fallback fonts on original and recycled rows")
+  }
+
+  @MainActor private func checkTitleFit() {
+    let title = String(repeating: "Review the agenda for next week. 🗓️ ", count: 120)
+    let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+    for (value, width, limit): (String, CGFloat, Int?) in [
+      (title, 280, 192), (title, 800, 510),
+      (title, .infinity, nil), (title, 50_000, nil),
+      (String(repeating: "明日の予定について。", count: 140), 280, 192),
+      (String(repeating: "Unbroken", count: 160), 280, nil),
+      (String(repeating: "1234.56 ", count: 160) + "متابعة", 280, nil),
+      (String(repeating: "نص طويل ", count: 160), 280, nil),
+    ] {
+      let text = NSAttributedString(string: value, attributes: [.font: font])
+      let fit = macTextFit(text, width: width, clamp: 1, lineHeight: nil)
+      guard case .line(let line) = fit else { fatalError("expected a single title line") }
+      let length = CTLineGetStringRange(line).length
+      if let limit {
+        guard length <= limit else { fatalError("shaped \(length) units for a \(width) pt title") }
+        precondition(CTLineGetTypographicBounds(line, nil, nil, nil) > 2 * width)
+      } else {
+        precondition(length == text.length, "cut a title without proof of overflow and direction")
+      }
+    }
+  }
+
+  @MainActor private func checkPreviewBreaks() {
+    for phrase in ["明日の予定について。", "明天我们将一起参加会议。", "오늘도좋은하루보내세요."] {
+      let text = NSAttributedString(
+        string: String(repeating: phrase, count: 120),
+        attributes: [.font: NSFont.systemFont(ofSize: 13)])
+      let (full, _) = macTextFrame(text, width: 280, clamp: 0)
+      let (short, _) = macTextFrame(text, width: 280, clamp: 2)
+      guard CTFrameGetStringRange(short).length <= 256 else {
+        fatalError("shaped the entire preview without spaces")
+      }
+      let expected = CTFrameGetLines(full) as! [CTLine]
+      let actual = CTFrameGetLines(short) as! [CTLine]
+      precondition(actual.count >= 4)
+      for (a, b) in zip(actual.prefix(2), expected) {
+        let range = CTLineGetStringRange(a)
+        let reference = CTLineGetStringRange(b)
+        precondition(range.location == reference.location && range.length == reference.length)
+        precondition(
+          CTLineGetTypographicBounds(a, nil, nil, nil)
+            == CTLineGetTypographicBounds(b, nil, nil, nil))
+      }
+    }
   }
 
   @MainActor private func checkSpelling(in document: NSView) {

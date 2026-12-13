@@ -100,7 +100,12 @@ fn checked_number(js: &str, prop: &str, signed: bool) -> String {
     )
 }
 
-fn numeric_css(id: exact_kernel_style::StyleId, value: &Entry) -> Checked<String> {
+fn numeric_css(
+    id: exact_kernel_style::StyleId,
+    value: &Entry,
+    length: bool,
+    map: &mut impl FnMut(&Value) -> Checked<String>,
+) -> Checked<String> {
     use exact_kernel_style::StyleId::*;
     let prop = if id == Translate {
         "translate"
@@ -149,12 +154,27 @@ fn numeric_css(id: exact_kernel_style::StyleId, value: &Entry) -> Checked<String
         Ok(format!("({css}+';')"))
     } else {
         let signed = matches!(id, Left | Right | Top | Bottom | Scale);
-        let unit = if matches!(id, FlexGrow | FlexShrink | Scale) {
-            ""
-        } else {
-            "px"
+        let (number, unit) = match value.template.as_deref() {
+            Some(template) if length => {
+                let unit = match template.shape.as_str() {
+                    "#%" => {
+                        // A percent alternative on the document root selects its viewport basis.
+                        map(&Value::str("1%"))?;
+                        "%"
+                    }
+                    "#px" => "px",
+                    _ => {
+                        return Err(format!(
+                            "{prop} needs a number or a numeric slot followed by px or %"
+                        ))
+                    }
+                };
+                (template.slots[0].as_str(), unit)
+            }
+            _ if matches!(id, FlexGrow | FlexShrink | Scale) => (value.js.as_str(), ""),
+            _ => (value.js.as_str(), "px"),
         };
-        Ok(format!("({css}+{}+'{unit};')", checked(&value.js, signed)))
+        Ok(format!("({css}+{}+'{unit};')", checked(number, signed)))
     }
 }
 
@@ -352,7 +372,7 @@ pub(super) fn finite_lower(
             ))
         } else if let Some(id) = cx.scope.numeric_style {
             *cx.traps = true;
-            numeric_css(id, value)
+            numeric_css(id, value, dimension, map)
         } else if cx.scope.swatch {
             *cx.traps = true;
             let name =

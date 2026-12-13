@@ -288,6 +288,8 @@ pub struct ScrollPort {
     pub height: f32,
     pub horizontal_maximum: f64,
     pub maximum: f64,
+    /// Resolved physical padding in top, right, bottom, left order.
+    pub padding: [f32; 4],
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LayoutOutput {
@@ -363,6 +365,14 @@ impl Extended {
 const _: () = assert!(core::mem::size_of::<LayoutOutput>() <= 88);
 
 impl LayoutOutput {
+    const PINNED_BOTTOM: u8 = 1 << 6;
+
+    /// A height change moves the top edge of an absolute box with only a bottom inset.
+    #[cfg(exact_native)]
+    pub fn pinned_bottom(&self) -> bool {
+        self.appearance & Self::PINNED_BOTTOM != 0
+    }
+
     pub(crate) fn wire_size(self) -> usize {
         38 + usize::from(self.precise.is_some()) * 20
             + usize::from(self.has_presentation()) * 5
@@ -386,6 +396,7 @@ impl LayoutOutput {
             overflow_width: self.rect.width,
             overflow_height: self.rect.height,
             overflow_bottom: self.rect.height,
+            padding: [0; 4],
         });
         let (horizontal_maximum, maximum) = s.travel();
         ScrollPort {
@@ -395,6 +406,7 @@ impl LayoutOutput {
             height: points(s.height),
             horizontal_maximum,
             maximum,
+            padding: s.padding.map(points),
         }
     }
     pub(crate) fn has_presentation(self) -> bool {
@@ -516,6 +528,10 @@ impl LayoutRow {
         let sticky_top = style.position == 3
             && matches!(style.insets, [Length(0), Auto, Auto, Auto])
             && matches!(style.margin, [Length(0), _, Length(0), _]);
+        let pinned_bottom = cfg!(exact_native)
+            && style.position == 2
+            && style.insets[0] == Auto
+            && style.insets[2] != Auto;
         LayoutOutput {
             precise: None,
             #[cfg(exact_typography)]
@@ -524,7 +540,12 @@ impl LayoutRow {
             appearance: style.appearance
                 | (u8::from(style.appearance != 0 && style.written(StylePropId::APPEARANCE)) << 3)
                 | (u8::from(style.position == 3) << 4)
-                | (u8::from(sticky_top) << 5),
+                | (u8::from(sticky_top) << 5)
+                | if pinned_bottom {
+                    LayoutOutput::PINNED_BOTTOM
+                } else {
+                    0
+                },
             relative: style.relative,
             parent: self.parent,
             rect: self.rect,

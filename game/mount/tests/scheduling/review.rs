@@ -1,5 +1,37 @@
 use super::*;
 
+#[cfg(exact_game_two_contacts)]
+#[test]
+fn hiding_with_a_full_mailbox_releases_both_contact_slots() {
+    use exact_game_mount::{ContactEdge, UnsentKind};
+    let mut h = Host::new();
+    h.frame(clock(0, 0, P)).unwrap();
+    let down = |h: &mut Host, slot| {
+        h.handle.contact_input(
+            HostTime(P),
+            E::Key {
+                code: 32,
+                down: true,
+            },
+            slot,
+            ContactEdge::Begin,
+        )
+    };
+    down(&mut h, 0).unwrap();
+    down(&mut h, 1).unwrap();
+    while h.handle.pressure(Level::Nominal, Level::Nominal).is_ok() {}
+    h.handle
+        .visible(false, WallTime(P))
+        .expect("hiding ends both held contacts");
+    while h.handle.pressure(Level::Nominal, Level::Nominal).is_ok() {}
+    assert!(h.handle.visible(true, WallTime(P)).is_err());
+    assert_eq!(down(&mut h, 0).unwrap_err().kind, UnsentKind::Invalid);
+    h.mount.turn(BOUND).unwrap();
+    h.handle.visible(true, WallTime(P)).unwrap();
+    down(&mut h, 0).unwrap();
+    down(&mut h, 1).unwrap();
+}
+
 fn reply(d: Drawable, outcome: Presentation) -> Reply {
     Reply {
         submission: d.submission,

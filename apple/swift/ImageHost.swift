@@ -83,8 +83,7 @@ extension SessionView {
       // An unavailable symbol still owns its font. Keep it out of the title.
       ids.remove(at: index)
       guard
-        let symbol = UIImage(
-          systemName: currentImageSource(snapshot, id), compatibleWith: traitCollection)
+        let symbol = symbolImage(currentImageSource(snapshot, id))
       else { return nil }
       let style: ExactSceneImageStyle? = snapshot.row(id, .imagestyle)
       let tint = imageTint(style)
@@ -149,6 +148,9 @@ extension SessionView {
     syncImageLoadSourceHook(self, id, n.generation, row?.kind ?? 0, source)
     view.preferredSymbolConfiguration = row?.kind == 2 ? symbolPaint(style, tint) : nil
     view.imageEdges = style?.extend ?? 0
+    #if VECTORS
+      view.templateCatalogue = vectorCatalogue
+    #endif
     view.configure(
       source: source, kind: row?.kind ?? 0, fit: style?.fit ?? 0, tint: tint,
       label: snapshot.name(id), loader: imageLoader, initialSize: initialSize, lazy: lazy

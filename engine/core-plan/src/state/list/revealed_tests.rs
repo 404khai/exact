@@ -779,3 +779,44 @@ fn seeded_report_window_rejects_nan_and_negative_offset_without_mutating_state()
     settle(&mut s, id, 240.);
     assert_eq!(s.window_position(id).unwrap().0, 240.);
 }
+
+#[test]
+fn virtual_window_keeps_the_top_and_visible_row_when_padding_changes() {
+    let source = r#"component App
+  state leading = 24
+  action expand
+    leading = 48
+  view
+    column
+      list listStyle="none" virtualized=true estimated-item-height=24 height=96 width=120 box-sizing="border-box" padding-top=leading padding-bottom=36 testId="window"
+        for i in range(40) key=i
+          view height=24 testId=`row-${i}`
+"#;
+    let plan = contract::compile(source).unwrap();
+    let mut s = crate::boot_selected(
+        &plan,
+        1,
+        Constraints::new(120 * 64, 250 * 64),
+        "/",
+        0.0,
+        crate::DYNAMIC.in_column(crate::StyleColumn::Ios),
+    )
+    .unwrap();
+    drain(&mut s);
+    let id = s.target("window").unwrap();
+    let port = s.core().scroll_port(id).unwrap();
+    assert_eq!((port.height, port.padding), (96., [24., 0., 36., 0.]));
+    settle(&mut s, id, 10.);
+    assert_eq!(s.window_position(id), Some((10., 924.)));
+
+    settle(&mut s, id, 144.);
+    s.action(exact_plan::ActionsId(0), &[]).unwrap();
+    drain(&mut s);
+    settle(&mut s, id, 144.);
+    assert_eq!(s.window_position(id), Some((168., 948.)));
+
+    settle(&mut s, id, 948.);
+    assert_eq!(s.window_position(id), Some((948., 948.)));
+    assert!(s.target("row-39").is_some());
+    assert!(s.target("row-0").is_none());
+}

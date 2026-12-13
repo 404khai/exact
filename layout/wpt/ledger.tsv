@@ -3,8 +3,8 @@ css/CSS2	18	4	0	14	0	0	3ce5b03b6433665e08578d0caedff66153c11948b6b8e0736279bf3a5
 css/css-align	107	62	0	45	0	0	6252cd2f93979dc9e256223a2c805e25449a23b48f9d931bf5a58bffb2053f84
 css/css-box	8	0	0	8	0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 css/css-display	0	0	0	0	0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
-css/css-flexbox	235	85	0	150	0	0	5c611d92a6748cfa7b714a88d4d881b35271b2413b00cd85e08361f1e92f9515
-css/css-grid	574	201	0	373	0	0	bba28e63296d6ee2b40f6fa0810a63da5a6f1766f25c058ac91b985b7d1a007a
+css/css-flexbox	235	86	0	149	0	0	43f441a5f873267034ecd0271d4adbfe0d6fffe9fd405b17841a62e6a069192a
+css/css-grid	574	203	0	371	0	0	d7dcc33101128753b8c5843e8a100372d4a19ca6d1c3f4d607eeea20f5dd54cd
 css/css-position	4	0	0	4	0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 css/css-sizing	100	16	0	84	0	0	63a5cbc7e99e01e125d9fdaeda639d3f42f008e1465b297b08ea4f0be80f5a3e
 css/css-values	10	0	0	10	0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
@@ -75,6 +75,7 @@ css/css-align/blocks/justify-self-vrl-ltr-vrl.html
 css/css-align/blocks/justify-self-vrl-rtl-htb.html
 css/css-align/blocks/justify-self-vrl-rtl-vlr.html
 css/css-align/blocks/justify-self-vrl-rtl-vrl.html
+css/css-flexbox/abspos/abspos-descendent-001.html
 css/css-flexbox/abspos/flex-abspos-staticpos-align-content-001.html
 css/css-flexbox/abspos/flex-abspos-staticpos-align-self-001.html
 css/css-flexbox/abspos/flex-abspos-staticpos-align-self-002.html
@@ -238,6 +239,8 @@ css/css-grid/alignment/grid-column-axis-alignment-positioned-items-009.html
 css/css-grid/alignment/grid-column-axis-alignment-positioned-items-010.html
 css/css-grid/alignment/grid-column-axis-alignment-positioned-items-011.html
 css/css-grid/alignment/grid-column-axis-alignment-positioned-items-017.html
+css/css-grid/alignment/grid-column-axis-alignment-sticky-positioned-items-001.html
+css/css-grid/alignment/grid-column-axis-alignment-sticky-positioned-items-002.html
 css/css-grid/alignment/grid-content-alignment-second-pass-001.html
 css/css-grid/alignment/grid-content-alignment-second-pass-002.html
 css/css-grid/alignment/grid-content-alignment-with-abspos-001.html

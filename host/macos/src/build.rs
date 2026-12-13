@@ -502,6 +502,7 @@ fn build_compiled(
         "Text.swift",
         "Controls.swift",
         "Input.swift",
+        "WindowHit.swift",
     ]
     .iter()
     .map(|f| swift_dir.join(f))
@@ -1094,6 +1095,7 @@ pub fn build_or_stamp_dev_host_generation(
             "VideoView.swift",
             "ControlServer.swift",
             "Input.swift",
+            "WindowHit.swift",
         ]
         .iter()
         .map(|f| swift_dir.join(f))

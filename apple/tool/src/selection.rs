@@ -443,6 +443,29 @@ fn canvas_selection(
             }
         }
     }
+    if !selected.is_empty() {
+        for (site, node) in plan.nodes.iter().enumerate() {
+            for b in node
+                .bindings
+                .iter()
+                .map(|id| plan.binding(id))
+                .filter(|b| b.kind == exact_plan::BindingKind::Style)
+            {
+                if let Some(
+                    id @ (exact_schema::StyleId::Rotate | exact_schema::StyleId::LayoutTransition),
+                ) = exact_schema::StyleId::from_bit(b.id.into())
+                {
+                    refusals.push((
+                        site,
+                        format!(
+                            "The UIKit canvas drawer cannot present {} on plan node {site}",
+                            id.name()
+                        ),
+                    ));
+                }
+            }
+        }
+    }
     Ok(CanvasSelection {
         drawers: selected,
         has_undrawn,
@@ -888,13 +911,31 @@ fn has_reorder_handle(plan: &exact_plan::Plan, node: &exact_plan::NodesRow) -> b
             && exact_schema::PropId::from_wire(b.id) == Some(exact_schema::PropId::ReorderFor)
     })
 }
+pub(crate) fn uses_box_transforms(plan: &exact_plan::Plan) -> bool {
+    if exact_core_link::plan_uses_translate(plan) {
+        return true;
+    }
+    let vectors = vector_sites(plan);
+    plan.nodes.iter().enumerate().any(|(site, node)| {
+        node.bindings.iter().any(|id| {
+            let binding = plan.binding(id);
+            if binding.kind != exact_plan::BindingKind::Style
+                || binding.id != exact_schema::StyleId::Scale as u16
+            {
+                return exact_core_plan::presentation::selects(&binding);
+            }
+            !vectors.contains(&(site as u32))
+                && !matches!(exact_core_plan::literal_value(plan, &binding), Some(exact_plan::Value::Number(n)) if n as f32 == 1.0)
+                && !exact_apple_stamp::gesture::has_gesture(plan, &node)
+        })
+    })
+}
+
 fn gesture_carried_style(id: u32) -> bool {
     id == exact_schema::StyleId::Translate as u32
         || id == exact_schema::StyleId::TranslatePercent as u32
         || id == exact_schema::StyleId::TranslateZ as u32
         || id == exact_schema::StyleId::Scale as u32
-        || id == exact_schema::StyleId::Rotate as u32
-        || id == exact_schema::StyleId::RotateAxis as u32
         || id == exact_schema::StyleId::Opacity as u32
         || id == exact_schema::StyleId::TouchAction as u32
 }
@@ -931,6 +972,14 @@ pub fn style_refusals(plan: &exact_plan::Plan) -> Vec<(u32, &'static str)> {
 
 /// Unsupported authored style refusals for Tier 1 (`tier2 = false`) or Tier 2 (`tier2 = true`).
 pub fn style_refusals_for_tier(plan: &exact_plan::Plan, tier2: bool) -> Vec<(u32, &'static str)> {
+    style_refusals_for_product(plan, tier2, false)
+}
+
+pub(crate) fn style_refusals_for_product(
+    plan: &exact_plan::Plan,
+    tier2: bool,
+    canvas: bool,
+) -> Vec<(u32, &'static str)> {
     use exact_schema::StyleId;
     let vectors = vector_sites(plan);
     plan.nodes
@@ -949,8 +998,11 @@ pub fn style_refusals_for_tier(plan: &exact_plan::Plan, tier2: bool) -> Vec<(u32
                     let id = b.id as u32;
                     let (name, carried, heading_only, _) =
                         exact_scene_images::uikit_style(id).expect("a plan style has a kernel row");
+                    if canvas && !gesture && id == StyleId::Scale as u32 {
+                        return Some((i as u32, name));
+                    }
                     let carried = carried
-                        || exact_core_plan::presentation::carries(plan, &b)
+                        || exact_apple_stamp::gesture::presentation_style(plan, &b, gesture)
                         || exact_scene::uikit_style(id).is_some_and(|r| r.1)
                         || exact_apple_stamp::classify::native_row_default(plan, &b, tier2)
                         || exact_core_plan::plain_text_style(plan, &n, &b) == Some(true)

@@ -185,8 +185,7 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
     switch event.type {
     case .leftMouseDown:
       if pending != nil || held != nil { end(host) }
-      guard let parent = host.superview else { return false }
-      let hit = host.hitTest(parent.convert(event.locationInWindow, from: nil))
+      let hit = host.contentHit(at: event.locationInWindow)
       guard let c = contact(host, event, hit), let box = c.owner else { return false }
       host.flushPendingFocusOut()
       self.host = host
@@ -200,7 +199,7 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
       if event.type == .leftMouseUp {
         end(host, release: event)
         if !c.dragged, let box = live(c, host), box.isPressable,
-          box.expandedHitBounds.contains(box.convert(p, from: nil))
+          box.acceptsPointerPress(at: p)
         {
           _ = host.performAccessiblePress(c.node)
         }

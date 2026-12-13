@@ -45,9 +45,7 @@ fn independent_turns(plan: &Plan) -> bool {
         || crate::projection::nodes::discrete_control(plan)
         || crate::projection::nodes::controlled(plan)
             && (!plan.resources.is_empty()
-                || (!plan.handlers.is_empty()
-                    || !plan.timers.is_empty()
-                    || !plan.mutations.is_empty())
+                || (!plan.handlers.is_empty() || !plan.timers.is_empty())
                     && !crate::active::admits_text_plan(plan))
         || crate::commands::enabled(plan)
         || plan
@@ -62,6 +60,7 @@ fn independent_turns(plan: &Plan) -> bool {
             && crate::active::writable(plan)
                 .iter()
                 .any(|&id| crate::list_maximum::contains(plan, plan.slots[id as usize].ty))
+        || active::changing_regions(plan)
 }
 fn turns(plan: &Plan) -> bool {
     independent_turns(plan) || extended_events(plan)
@@ -409,7 +408,8 @@ fn nested(
                         && census
                             .unreachable_destructive
                             .contains(&NodesId(node_site as u32)))
-                        || (split && crate::routes::split::owns_property(plan, node_site, prop))
+                        || split && crate::routes::split::owns_property(plan, node_site, prop)
+                        || crate::routes::split::default_binding(plan, prop, b.expr)
                     {
                         return Ok(());
                     }

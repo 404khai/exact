@@ -180,6 +180,7 @@ pub(crate) struct Scope {
     pub alternatives: bool,
     pub(crate) lazy_conditions: bool,
     pub(crate) dimension_strings: bool,
+    pub(crate) optional_style: bool,
     pub(crate) finite_items: bool,
     credential_alternatives: Option<fn(&str) -> bool>,
     pub(crate) command_site: Option<crate::commands::HandlerSite>,
@@ -364,6 +365,7 @@ struct Entry {
     option: bool,
     option_tag: Option<bool>,
     failure: bool,
+    needs_resource_projection: bool,
     value: Option<Value>,
     fragments: Option<std::rc::Rc<Vec<String>>>,
     credential: alternatives::Evidence,
@@ -635,6 +637,8 @@ fn lower_checked(
                             format!("(()=>{{if({condition}){{{yes_statements}return {};}}else{{{no_statements}return {};}}}})()",yes.js,no.js)
                         };
                         let mut result = entry(js, yes.scalar && no.scalar);
+                        result.needs_resource_projection =
+                            yes.needs_resource_projection || no.needs_resource_projection;
                         if staged {
                             result.option = yes.option || no.option;
                         }
@@ -964,8 +968,10 @@ fn lower_checked(
                 Opcode::None => Some(Entry {
                     option: true,
                     option_tag: Some(false),
-                    value: (scope.finite_items || scope.authored_data.enabled())
-                        .then_some(Value::NONE),
+                    value: (scope.finite_items
+                        || scope.optional_style
+                        || scope.authored_data.enabled())
+                    .then_some(Value::NONE),
                     ..entry("null".into(), false)
                 }),
                 Opcode::Some => {
@@ -1031,7 +1037,9 @@ fn lower_checked(
                 Opcode::FailedMutation => {
                     Some(entry(format!("(mutations[{id}].failure!==null)"), true))
                 }
-                Opcode::FailureMutation => Some(entry(format!("mutations[{id}].failure"), false)),
+                Opcode::FailureMutation => Some(printer::unprojected_payload(format!(
+                    "mutations[{id}].failure"
+                ))),
                 Opcode::Send => {
                     let n = stack
                         .len()
@@ -1054,17 +1062,12 @@ fn lower_checked(
                     }
                     None
                 }
-                Opcode::LoadResource => Some(entry(format!("resources[{id}].value"), false)),
+                Opcode::LoadResource => Some(printer::resource_value(plan, id)),
                 Opcode::PendingResource => Some(entry(format!("resources[{id}].pending"), true)),
                 Opcode::FailedResource => Some(entry(format!("resources[{id}].failed"), true)),
-                Opcode::FailureResource => {
-                    let js = format!("resources[{id}].failure");
-                    Some(Entry {
-                        failure: true,
-                        option: true,
-                        ..entry(js, false)
-                    })
-                }
+                Opcode::FailureResource => Some(printer::resource_failure(format!(
+                    "resources[{id}].failure"
+                ))),
                 Opcode::LoadItem => {
                     scope.record_outer_item_read(plan, i.args[0]);
                     let js = scope.item(u64::from(id), joined).ok_or_else(unlowered)?;
@@ -1096,7 +1099,7 @@ fn lower_checked(
                     ..entry(format!("p{id}"), false)
                 }),
                 Opcode::LoadBound if id == 0 && frame.is_none() && !plan.mutations.is_empty() => {
-                    Some(entry("v".into(), false))
+                    Some(printer::unprojected_payload("v".into()))
                 }
                 Opcode::LoadBound => {
                     scope.record_outer_item_read(plan, i.args[0]);
@@ -1104,6 +1107,7 @@ fn lower_checked(
                         frame.filter(|f| f.0.is_some()).ok_or_else(unlowered)?;
                     Some(Entry {
                         failure: *failure,
+                        needs_resource_projection: *failure,
                         ..entry(
                             if joined && (scope.flat || scope.shift > 0 || id > 0) {
                                 format!("items[{}]", id + scope.shift)
@@ -1409,11 +1413,10 @@ fn lower_checked(
                     if plan.pagination(exact_plan::ResourcesId(id)).is_none() {
                         return Err("current requires a paginated resource on the web".into());
                     }
-                    let failure = op == Opcode::FailureMoreResource;
-                    Some(Entry {
-                        failure,
-                        option: failure,
-                        ..entry(js, !failure)
+                    Some(if op == Opcode::FailureMoreResource {
+                        printer::resource_failure(js)
+                    } else {
+                        entry(js, true)
                     })
                 }
             })

@@ -77,7 +77,15 @@ pub(super) fn range_for_refusal_key(
     let sources: BTreeMap<&Path, &str> = ctx.map.compiled_sources().collect();
     if let Some(site) = key.strip_prefix("host.ios.node.") {
         let (index, name) = site.split_once(".style.")?;
-        return style_at(ctx, &sources, index.parse().ok()?, style_id_by_key(name)?);
+        let index = index.parse().ok()?;
+        let (kind, id) = style_id_by_key(name)
+            .map(|id| (BindingKind::Style, id as u16))
+            .or_else(|| prop_id_by_key(name).map(|id| (BindingKind::Prop, id)))?;
+        let (file, span) = ctx
+            .map
+            .binding_source(index, kind, id)
+            .or_else(|| ctx.map.node(index).map(|(file, (start, _))| (file, start)))?;
+        return span_to_range(ctx.cwd, &sources, file, span);
     }
     ranges_for_key(ctx, &sources, key).into_iter().next()
 }
@@ -105,10 +113,7 @@ fn ranges_for_key(
         let name = key
             .strip_prefix("prop.")
             .or_else(|| key.strip_prefix("value.prop."))?;
-        exact_schema::PropId::ALL
-            .iter()
-            .find(|id| id.name().eq_ignore_ascii_case(name))
-            .map(|&id| (BindingKind::Prop, id as u16))
+        prop_id_by_key(name).map(|id| (BindingKind::Prop, id))
     });
     if let Some((kind, wire)) = binding {
         let ids = ctx
@@ -252,15 +257,9 @@ fn span_to_range(
     Some((display.clone(), Range::in_text(&display, text, start, end)))
 }
 
-fn style_at(
-    ctx: &AdmissionContext<'_>,
-    sources: &BTreeMap<&Path, &str>,
-    idx: usize,
-    target: StyleId,
-) -> Option<(String, Range)> {
-    let (file, span) = ctx
-        .map
-        .binding_source(idx, BindingKind::Style, target as u16)
-        .or_else(|| ctx.map.node(idx).map(|(file, (start, _))| (file, start)))?;
-    span_to_range(ctx.cwd, sources, file, span)
+fn prop_id_by_key(name: &str) -> Option<u16> {
+    exact_schema::PropId::ALL
+        .iter()
+        .find(|id| id.name().eq_ignore_ascii_case(name))
+        .map(|&id| id as u16)
 }

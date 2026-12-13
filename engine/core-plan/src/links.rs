@@ -51,6 +51,13 @@ impl IntoPlan for &Plan {
     }
 }
 
+/// Link transport diagnostics only for plans that inspect failure records.
+pub fn needs_failure_records(used: &crate::Counts) -> bool {
+    used.contains_key("opcode.FailureMutation")
+        || used.contains_key("opcode.FailureResource")
+        || used.contains_key("opcode.FailureMoreResource")
+}
+
 /// The source book and optional current-time scheduler named by a generated product.
 #[derive(Clone, Copy)]
 pub struct SourceLinks {
