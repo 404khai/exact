@@ -156,6 +156,51 @@ fn seeded_titled_style_elements_are_refused() {
 }
 
 #[test]
+fn floated_grid_sizes_are_independent_of_the_preceding_paragraph() {
+    let page = r#"<div></div><p>Introduction</p>
+        <div id="t" style="float:left;display:grid;grid:20px / minmax(10px,1fr) minmax(10px,4fr);column-gap:33px;max-width:70px"
+            data-expected-width="70">
+            <div data-expected-width="10"></div><div data-expected-width="27"></div>
+        </div>"#;
+    let run = fixture(page, CHECK, crate::seeds::HARNESS);
+    assert!(matches!(run.outcome, Outcome::Matched), "{:?}", run.outcome);
+    assert_eq!((run.reading.elements, run.reading.expectations), (3, 3));
+    assert!(run.html.unwrap().contains(">Introduction</p>"));
+    admit(
+        r#"<p>Introduction</p><div style="float:left;height:20px"></div>
+        <br clear="all"><div style="float:right">
+            <div id="t" style="display:grid;grid:10px / 40px" data-expected-bounding-client-rect-width="40"></div>
+        </div>"#,
+        CHECK,
+    );
+    let changed = page.replace("max-width:70px", "min-width:108px");
+    assert!(matches!(
+        fixture(&changed, CHECK, crate::seeds::HARNESS).outcome,
+        Outcome::Differs(d) if d.expected == "70" && d.got == "108"));
+    for dependent in [
+        page.replace("float:left;", ""),
+        page.replace("data-expected-width", "data-expected-client-width"),
+        page.replace("data-expected-width", "data-offset-y"),
+        page.replace("Introduction", "<span>Introduction</span>"),
+        page.replace("<p>", "<p style='float:right'>"),
+        page.replace("<p>", "<pre>").replace("</p>", "</pre>"),
+        page.replace("<div></div>", "<div style='float:left'></div>"),
+        page.replace("display:grid", "display:none"),
+        page.replace("<div data-", "text<div data-"),
+        format!("<style>#t > div {{ position:absolute }}</style>{page}"),
+        format!(r#"<body data-expected-height="20">{page}"#),
+        format!("<style>#t::before {{ content:''; display:block }}</style>{page}"),
+    ] {
+        refuse(&dependent, CHECK, "font");
+    }
+    refuse(
+        page,
+        "<script>t.style.width='70px'; checkLayout('#t')</script>",
+        "font",
+    );
+}
+
+#[test]
 fn seeded_atomic_inline_spacing_only_allows_local_geometry() {
     let page = r#"<div></div><canvas width="30" height="20"></canvas>
         <div id="t" style="display:inline-grid;position:relative;grid-template:20px / 10px 40px"

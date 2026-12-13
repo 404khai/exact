@@ -1354,6 +1354,9 @@ impl Build<'_, '_, '_> {
                         continue;
                     }
                     if !verified_font {
+                        if self.precedes_only_floats(index) {
+                            continue;
+                        }
                         return Err("font".into());
                     }
                     let synthetic_hyphen = text.contains('\u{ad}').then_some('\u{2010}');

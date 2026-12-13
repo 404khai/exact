@@ -155,6 +155,16 @@ refuse lost matches by name, and the ordinary replay names new matches.
   Both browser documents retain the spaces and must fit the viewport.
   [CSS 2 §9.4.2](https://www.w3.org/TR/CSS22/visuren.html#inline-formatting) ·
   [CSS 2 §10.3.9–10](https://www.w3.org/TR/CSS22/visudet.html#inlineblock-width)
+- **Float sizes after text.** A leading text block can move a group of floats
+  down without changing the width available to them. The solver can leave
+  that text unmeasured when every check reads a border-box size on a float
+  or its descendants. The root, body, text-only block and any earlier empty
+  blocks must be unstyled and use the default writing mode. Only floats and
+  breaks that clear both sides may follow in the body. Scripted changes,
+  generated boxes and boxes with absolute or fixed positioning exclude this case.
+  Both browser documents keep the text and must fit the viewport.
+  [CSS 2 §9.5](https://www.w3.org/TR/CSS22/visuren.html#floats) ·
+  [CSS 2 §10.3.5](https://www.w3.org/TR/CSS22/visudet.html#float-width)
 - **Forced breaks.** Unstyled `br` between nonempty Ahem text runs emits the
   text engine's forced-break item. The parent is a left-to-right block or
   inline-block with normal white space and only alternating text and breaks

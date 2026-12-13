@@ -60,6 +60,24 @@ pub struct Checks {
     by_element: Vec<(usize, Vec<Assertion>)>,
 }
 
+fn static_checks(doc: &Document<'_>, allowed: impl Fn(usize, Metric) -> bool) -> bool {
+    doc.actions.is_empty()
+        && doc.checked.iter().flatten().all(|&i| {
+            ATTRIBUTES.iter().all(|&(name, metric)| {
+                !doc.elements[i].attrs.contains_key(name) || allowed(i, metric)
+            })
+        })
+}
+
+pub fn only_float_sizes(doc: &Document<'_>, body: usize, floated: impl Fn(usize) -> bool) -> bool {
+    static_checks(doc, |index, metric| {
+        matches!(metric, Metric::OffsetSize(_) | Metric::Bounds(_))
+            && std::iter::once(index)
+                .chain(ancestors(doc, index))
+                .any(|i| doc.elements[i].parent == Some(body) && floated(i))
+    })
+}
+
 /// Offsets cancel the line's translation only with a local offset parent.
 /// Client sizes can depend on the pixel-snapped origin.
 pub fn only_atomic_geometry(
@@ -67,18 +85,12 @@ pub fn only_atomic_geometry(
     body: usize,
     relative: impl Fn(usize) -> bool,
 ) -> bool {
-    doc.checked.iter().flatten().all(|&i| {
-        let node = &doc.elements[i];
-        ATTRIBUTES.iter().all(|&(name, metric)| {
-            !node.attrs.contains_key(name)
-                || match metric {
-                    Metric::OffsetSize(_) | Metric::Bounds(_) => i > body,
-                    Metric::Offset(_) => node
-                        .parent
-                        .is_some_and(|p| doc.elements[p].parent == Some(body) && relative(p)),
-                    _ => false,
-                }
-        })
+    static_checks(doc, |i, metric| match metric {
+        Metric::OffsetSize(_) | Metric::Bounds(_) => i > body,
+        Metric::Offset(_) => doc.elements[i]
+            .parent
+            .is_some_and(|p| doc.elements[p].parent == Some(body) && relative(p)),
+        _ => false,
     })
 }
 
