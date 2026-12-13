@@ -1165,3 +1165,24 @@ fn plain_scroll_selects_reports_only_with_a_listener() {
         );
     }
 }
+
+#[test]
+fn spring_link_behavior_is_opt_in() {
+    for (attr, expected) in [("", false), ("springload=true", true)] {
+        let plan = contract::compile(&format!(
+            "component App:\n  view:\n    link href=\"/items\" {attr}:\n      text \"Items\"\n"
+        ))
+        .unwrap();
+        let hooks = SwiftHooks {
+            hrefs: crate::selection::hrefs(&plan),
+            spring_links: crate::selection::spring_links(&plan),
+            ..Default::default()
+        };
+        let mut links = String::new();
+        hooks.emit(&mut links);
+        assert_eq!(
+            links.contains("UISpringLoadedInteractionBehavior"),
+            expected
+        );
+    }
+}
