@@ -227,6 +227,7 @@ grow = [
   [50, "Select resource-only delivery and rollback without a mutation queue or duplicate route gates (LLP 1172.011 E10)."],
   [27, "Keep the browser command wrapper callable by split route views and check its retry argument (LLP 1243.001 D4)."],
   [220, "Capture the departing cold entry with the session’s visit IDs, path filter and scope before the browser commits the link (LLP 1172.007.000 I16, I30)."],
+  [-1, "Share the settled route stack between static markup and the first deferred departure (LLP 1172.007.000 I16)."],
 ]
 
 [[piece]]

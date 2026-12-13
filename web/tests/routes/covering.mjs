@@ -861,6 +861,12 @@ ${rowPane}`)});
       await page.evaluate(settle);
       assert.deepEqual([before,await page.evaluate(rules)],mode==='development'?[1,1]:[0,1],
         'one covering rule across activation');
+      if (mode==='release') {
+        const departed = await page.evaluate('navigation.entries().at(-2).getState().router.stack');
+        const stack = [[0,'home','/','home',[],'']];
+        if (link==='home-link') stack.push([2,'detail','/detail','home',[],'']);
+        assert.deepEqual(departed,stack,'the source records its settled visits before the first link');
+      }
     };
     await observe('scalar',mode,'/detail',{check:check('home-link','/')});
     await observe('scalar',mode,'/',{check:check('detail-link','/detail')});

@@ -131,7 +131,7 @@
   "literal release /missing": "eb5f2aad1c9cf15a6be105d41742d75c2365453f7ddd24875623e5d5119b8265",
   "navigate release /detail": "d501b417b55b0534ecc7182e3cb06881aa488bb4fa45890c7d302d8f3e2fc1fc",
   "empty release /detail": "d9f677d2f96be221d31fe054cee14037c6c3bac48e965c3cd8a2b5ae0665dce5",
-  "scalar release /detail": "2ec71b5a05f8ce1e0220730262fffc9719d37b0d3c325ed9d6940e5157c232d1",
+  "scalar release /detail": "2ea9a5246feebae010748cdb6f8347ec8314d8cb4f96597a6ab2a97e2500d51a",
   "literal development /detail": "9260947494fd17974b752ef8a1057b6884fc35c3e328feb8473a84c8dd2b827c",
   "navigate development /detail": "872caa01e2489b1a233ca6df6105ed30260ee4803625a91b1cfe57327af128f8",
   "awaited release /detail/a/more": {

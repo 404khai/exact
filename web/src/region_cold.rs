@@ -147,8 +147,8 @@ impl ColdScript {
     }
 }
 
-// Each boot supplies the selected visit. Other roots are shared by the loader.
-// A pattern shell resolves the actual request before binding its ancestors.
+// Static documents already have the selected stack. A pattern shell must bind
+// the ancestors to the parameters of the actual request.
 pub(super) fn attach_stack(
     plan: &Plan,
     index: usize,
@@ -158,21 +158,24 @@ pub(super) fn attach_stack(
     literal: bool,
 ) -> Result<(), String> {
     let code = &mut script.code;
-    if dynamic {
-        code.push_str("regionState.stack=[routeTop()];");
-    } else {
-        let mut entry = String::new();
-        let top = top(runner.ok_or("Missing cold route settlement")?)?;
-        exact_data_seam::encoding::value_json(&top, &mut entry);
-        let entry = crate::sanitize::escape_inline_script(&entry);
-        code.push_str(&format!("regionState.stack=[{entry}];"));
+    if !dynamic {
+        let stack = runner
+            .and_then(|runner| crate::routes::split::selected_stack(plan, runner))
+            .filter(|stack| !stack.is_empty())
+            .ok_or("Missing cold route settlement")?;
+        let mut visits = String::new();
+        exact_data_seam::encoding::value_json(&exact_plan::Value::List(stack.clone()), &mut visits);
+        let visits = crate::sanitize::escape_inline_script(&visits);
+        code.push_str(&format!("regionState.stack={visits};"));
         if literal {
-            code.push_str("regionState.stack[0][2]=coldAddress.url;");
+            code.push_str("regionState.stack.at(-1)[2]=coldAddress.url;");
         }
+        return Ok(());
     }
 
+    code.push_str("regionState.stack=[routeTop()];");
     let parents = ancestors(plan, index);
-    let contexts = dynamic && tab_contexts(plan);
+    let contexts = tab_contexts(plan);
     if contexts {
         code.push_str("if(d.ctx)regionState.stack.unshift([0,d.ctx.row.name,d.ctx.url,'',regionState.stack[0][4].map(()=>''),'']);else{");
     }
@@ -180,10 +183,6 @@ pub(super) fn attach_stack(
         let bound = parents.iter().any(|&i| captured(plan, i));
         code.push_str("{const stack=regionState.stack,leaf=stack[0];");
         if bound {
-            if !dynamic {
-                // A static instance has the same captures as the compiled entry.
-                code.push_str(&crate::routes::url_prelude(plan));
-            }
             code.extend(include_str!("route-ancestor.js").lines().map(str::trim));
             code.push_str(
                 "const params=Object.fromEntries(paramNames.map((n,i)=>[n,leaf[4][i]]));",

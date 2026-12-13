@@ -1,8 +1,7 @@
 use crate::{census::Census, plan::Plan, projection::props};
 use exact_core_engine::{DevStyleSnapshot, SsrNode};
 use exact_kernel_style::PropId;
-use exact_plan::Value;
-use exact_plan::{Opcode, StrId};
+use exact_plan::{Items, Opcode, StrId, Value};
 
 const SPLIT_MINIMUM_PX: u16 = 900;
 
@@ -324,7 +323,7 @@ pub(crate) fn style_for(plan: &Plan, embed: bool) -> String {
     style
 }
 
-fn selected_stack<'a>(plan: &Plan, runner: &'a DevStyleSnapshot) -> Option<&'a [Value]> {
+pub(crate) fn selected_stack<'a>(plan: &Plan, runner: &'a DevStyleSnapshot) -> Option<&'a Items> {
     let slot = plan.slot(plan.router?);
     let Value::Record(router) = runner.slot(plan.str(slot.name))? else {
         return None;
@@ -339,7 +338,7 @@ fn selected_stack<'a>(plan: &Plan, runner: &'a DevStyleSnapshot) -> Option<&'a [
         let [name, Value::List(stack)] = &row[..] else {
             return None;
         };
-        (name == tab).then_some(&stack[..])
+        (name == tab).then_some(stack)
     })
 }
 
