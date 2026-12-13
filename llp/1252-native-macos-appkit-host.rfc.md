@@ -1268,6 +1268,14 @@ comparing pixels. All 4,758 label samples per machine matched across
 light and dark appearances. The combined pixel area fell by about 58%
 on each machine. This counts repeated uses of the same image.
 
+A label can use a single Core Text line only when its normalized text
+has no mandatory break. Scan the UTF-8 for line feed, vertical tab,
+form feed, carriage return, next line, line separator and paragraph
+separator. Normalize first so a form feed collapses in ordinary text
+and breaks a line in preserved text. A retained break requires a frame
+even if the combined glyph advances fit the offered width. The two
+list font exercises compare each break with an explicit second line.
+
 For clamped text, start with 32 points of path height per requested
 line plus one more line. Double the height until the text fits, Core Text
 returns at least one hidden line or the ordinary path limit is reached.
@@ -1397,6 +1405,25 @@ medians fell in seven pairs and one switch exceeded 1/60 s with the
 shared function, up from zero. The first preview bitmap digests
 matched across all runs of each length. The runs give no consistent
 evidence of faster launch.
+
+### Mandatory breaks on the M5 MacBook Air, 2026-12-13
+
+The two-line preview exercise above used 32 pairs of signed builds
+with 32 switches each, alternating launch order. Compare searching
+for a line feed with scanning normalized UTF-8 for mandatory breaks.
+
+| Operation | Samples per build | Line feed median / p95 (ms) | Mandatory breaks median / p95 (ms) |
+| --- | ---: | ---: | ---: |
+| First rows | 32 | 130.87 / 143.59 | 130.20 / 166.75 |
+| First switch | 32 | 25.84 / 32.75 | 22.63 / 25.87 |
+| Later switches | 992 | 10.37 / 13.41 | 10.42 / 12.80 |
+
+The first switch improved in 30 pairs with a median paired saving
+of 2.95 ms. Every first switch still exceeded one 60 Hz interval.
+First rows improved in 15 pairs and the median subsequent switch
+in 13. The preview bitmap digest matched across all 64 runs.
+The 480 text measurement cases above matched between builds on
+both Macs. These timings end before display presentation.
 
 ### Offscreen CPU comparison on the M5 MacBook Air, 2026-12-12
 

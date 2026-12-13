@@ -137,7 +137,7 @@ func measureStyledTextMac(
         size: CGFloat(run.style.size), weight: run.style.weight,
         slant: run.style.slant, numeric: run.style.numeric, family: run.style.family)
     let text = sliceUTF8(arena, run.text_offset, run.text_count, whitespace: whitespace)
-    if !text.contains("\n") && !text.contains("\t") {
+    if !macNeedsTextFrame(text, tabs: true) {
       // Measure with CoreText (`CTLineGetTypographicBounds`) so measurement width matches
       // `SceneTextView`'s CoreText drawing width identically across all weights/sizes (`B5`).
       let line = macLineForFit(
@@ -238,6 +238,31 @@ func collapseWhitespace(_ input: String, preservingLines: Bool = false) -> Strin
     afterCR = byte == 13
   }
   return String(decoding: out, as: UTF8.self)
+}
+
+// Core Text breaks on the Unicode newline set. Scan normalized UTF-8 so a long
+// single line needs no Character iteration or conversion to UTF-16.
+func macNeedsTextFrame(_ text: String, tabs: Bool) -> Bool {
+  if let needsFrame = text.utf8.withContiguousStorageIfAvailable({ bytes in
+    for i in bytes.indices {
+      switch bytes[i] {
+      case 9 where tabs, 10...13:
+        return true
+      case 0xC2 where i + 1 < bytes.count && bytes[i + 1] == 0x85:
+        return true
+      case 0xE2
+      where i + 2 < bytes.count && bytes[i + 1] == 0x80
+        && (bytes[i + 2] == 0xA8 || bytes[i + 2] == 0xA9):
+        return true
+      default:
+        continue
+      }
+    }
+    return false
+  }) {
+    return needsFrame
+  }
+  return text.rangeOfCharacter(from: .newlines) != nil || (tabs && text.utf8.contains(9))
 }
 
 func clampBaseline(_ value: CGFloat, height: Float) -> Float {
