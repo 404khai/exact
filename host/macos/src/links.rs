@@ -1324,7 +1324,9 @@ func configureMacImageView(
         ));
     } else {
         swift.push_str(
-            r#"@inline(__always) func isImageSceneKind(_ kind: UInt32) -> Bool { false }
+            r#"@inline(__always) func flushMacButtonSizes(_ host: SessionView) {}
+@inline(__always) func configureMacButtonSymbol(_ face: MacButtonFace, _ id: UInt32?, leading: Bool, _ snapshot: Snapshot, _ host: SessionView) {}
+@inline(__always) func isImageSceneKind(_ kind: UInt32) -> Bool { false }
 @inline(__always) func makeMacImageView(_ id: UInt32) -> NSView { SceneBoxView(nodeId: id, frame: .zero) }
 @inline(__always) func isMacImageView(_ view: NSView) -> Bool { false }
 @inline(__always) func macImagesPending(_ host: SessionView) -> Bool { false }

@@ -319,6 +319,7 @@ final class SessionView: NSView {
       drainAppWindowIntents(self)
       rearmAppClock(self)
       // A measured list can publish a larger window once this revision is acknowledged.
+      flushMacButtonSizes(self)
       flushAppViewports(self)
       // Refresh hover/cursor AFTER `exact_session_acknowledge` so hover events never re-enter
       // `take()` while a revision is still in flight under the one-in-flight rule.
