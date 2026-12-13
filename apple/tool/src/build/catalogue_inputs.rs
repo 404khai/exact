@@ -227,19 +227,23 @@ struct FileState {
 }
 
 fn file_state(path: &Path) -> io::Result<Option<FileState>> {
-    let link = match fs::symlink_metadata(path) {
-        Ok(meta) => (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error),
-    };
-    match fs::metadata(path) {
-        Ok(meta) => Ok(Some(FileState {
+    let state = fs::symlink_metadata(path).and_then(|entry| {
+        let link = (entry.dev(), entry.ino(), entry.ctime(), entry.ctime_nsec());
+        let meta = if entry.is_symlink() {
+            fs::metadata(path)?
+        } else {
+            entry
+        };
+        Ok(FileState {
             identity: (meta.dev(), meta.ino()),
             changed: (meta.ctime(), meta.ctime_nsec()),
             modified: (meta.mtime(), meta.mtime_nsec()),
             size: meta.len(),
             link,
-        })),
+        })
+    });
+    match state {
+        Ok(meta) => Ok(Some(meta)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     }
