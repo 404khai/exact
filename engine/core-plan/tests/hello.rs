@@ -29,6 +29,9 @@ fn real_hello_publishes_its_text_twice() {
     assert_eq!(first(1), first(2));
 }
 
+#[path = "hello/visibility.rs"]
+mod visibility;
+
 #[test]
 fn compiled_layout_reaches_the_scene_with_asymmetric_padding() {
     use exact_core::layout_seam::Constraints;
@@ -695,22 +698,26 @@ fn indefinite_rows_admit_alignment_with_no_cross_axis_effect() {
 }
 
 #[test]
-fn display_prefix_suffix_requires_closed_keywords() {
-    let source = include_str!("fixtures/display-prefix-suffix.contract");
-    let plan = compile(source);
-    assert_eq!(admit(&plan).unwrap().missing, Default::default());
-    assert_eq!(
-        exact_core_plan::guard_calls(&plan),
-        exact_core_plan::GUARD_CALLS
-    );
-    for value in [r#""grid""#, "name"] {
-        let seed = source.replace(r#""none""#, value);
-        let gaps = admit(&compile(&seed)).unwrap().missing;
+fn display_prefix_suffix_and_index_of_require_closed_keywords() {
+    for source in [
+        include_str!("fixtures/display-prefix-suffix.contract"),
+        include_str!("fixtures/display-index-of.contract"),
+    ] {
+        let plan = compile(source);
+        assert_eq!(admit(&plan).unwrap().missing, Default::default());
         assert_eq!(
-            gaps.get("style-binding.computed"),
-            Some(&2),
-            "{seed}: {gaps:?}"
+            exact_core_plan::guard_calls(&plan),
+            exact_core_plan::GUARD_CALLS
         );
+        for value in [r#""grid""#, "name"] {
+            let seed = source.replace(r#""none""#, value);
+            let gaps = admit(&compile(&seed)).unwrap().missing;
+            assert_eq!(
+                gaps.get("style-binding.computed"),
+                Some(&2),
+                "{seed}: {gaps:?}"
+            );
+        }
     }
 }
 
