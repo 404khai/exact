@@ -4,24 +4,40 @@ use crate::preflight::{segment, Issues};
 use serde_json::{Number, Value};
 use std::cmp::Ordering;
 
-fn app_schema() -> &'static Value {
-    static SCHEMA: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
-    SCHEMA.get_or_init(|| {
-        serde_json::from_str(include_str!("../../../../tools/browser/app.schema.json"))
-            .expect("the app manifest schema is JSON")
-    })
+// The root holds all names for required and unknown member diagnostics. Its
+// properties and definitions index immutable rules from the same schema.
+const ROWS: &[&str] = include!(concat!(env!("OUT_DIR"), "/app_schema.rs"));
+
+fn rule(index: usize) -> &'static Value {
+    use std::sync::OnceLock;
+    static RULES: [OnceLock<Value>; ROWS.len()] = [const { OnceLock::new() }; ROWS.len()];
+    RULES[index].get_or_init(|| serde_json::from_str(ROWS[index]).expect("built schema rule"))
+}
+
+fn resolve<'a>(root: &'a Value, pointer: &str) -> Option<&'a Value> {
+    let Some(tail) = pointer
+        .strip_prefix("/$defs/")
+        .or_else(|| pointer.strip_prefix("/properties/"))
+    else {
+        return root.pointer(pointer);
+    };
+    let end = pointer.len() - tail.len() + tail.find('/').unwrap_or(tail.len());
+    let index = root.pointer(&pointer[..end])?.as_u64()?;
+    rule(index as usize).pointer(&pointer[end..])
 }
 
 pub(super) fn check(value: &Value, issues: &mut Issues<'_>) {
-    let schema = app_schema();
+    let schema = rule(0);
     validate(value, schema, schema, "", issues);
 }
 
 fn validate(value: &Value, node: &Value, root: &Value, at: &str, issues: &mut Issues<'_>) {
     if let Some(reference) = node["$ref"].as_str() {
-        let target = root
-            .pointer(reference.strip_prefix('#').expect("local schema reference"))
-            .expect("schema reference resolves");
+        let target = resolve(
+            root,
+            reference.strip_prefix('#').expect("local schema reference"),
+        )
+        .expect("schema reference resolves");
         return validate(value, target, root, at, issues);
     }
     for (keyword, exactly_one) in [("oneOf", true), ("anyOf", false)] {
@@ -223,6 +239,11 @@ fn validate(value: &Value, node: &Value, root: &Value, at: &str, issues: &mut Is
                 validate(&Value::String(key.clone()), names, root, &pointer, issues);
             }
             if let Some(property) = known.and_then(|known| known.get(key)) {
+                let property = if std::ptr::eq(node, root) {
+                    rule(property.as_u64().unwrap() as usize)
+                } else {
+                    property
+                };
                 validate(member, property, root, &pointer, issues);
             } else if node["additionalProperties"] == false {
                 issues.unknown(
@@ -357,6 +378,24 @@ fn pattern_regex(pattern: &str) -> Result<Pattern, regex::Error> {
         positive: regex::Regex::new(&translated)?,
         forbidden: Vec::new(),
     })
+}
+
+#[cfg(test)]
+#[test]
+fn indexed_rules_restore_the_complete_shared_schema() {
+    let source: Value =
+        serde_json::from_str(include_str!("../../../../tools/browser/app.schema.json")).unwrap();
+    let root = rule(0);
+    let mut expanded = root.clone();
+    for section in ["properties", "$defs"] {
+        for (key, value) in expanded[section].as_object_mut().unwrap() {
+            let path = format!("/{section}/{}", segment(key));
+            *value = resolve(root, &path).unwrap().clone();
+        }
+    }
+    assert_eq!(expanded, source);
+    let path = "/properties/app/properties/id";
+    assert_eq!(resolve(root, path).unwrap(), source.pointer(path).unwrap());
 }
 
 #[cfg(test)]
