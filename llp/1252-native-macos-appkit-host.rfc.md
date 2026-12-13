@@ -1182,16 +1182,47 @@ comparing pixels. All 4,758 label samples per machine matched across
 light and dark appearances. The combined pixel area fell by about 58%
 on each machine. This counts repeated uses of the same image.
 
-When the final visible line overflows and the author requests an ellipsis,
-AppKit draws the remaining text with tail truncation. Let AppKit tighten
-spacing unless the author supplies nonzero letter spacing. Preserve the
-computed baseline, the full accessibility label and the cached image.
-Fieldbook requests ellipses for note titles, previews and tags.
+For clamped text, start with 32 points of path height per requested
+line plus one more line. Double the height until the text fits, Core Text
+returns at least one hidden line or the ordinary path limit is reached.
+Keep the same width and measure each baseline from the top of the actual
+path. This works for large fonts and explicit line heights without
+framing a whole message to draw a short preview.
 
-The Ibex3 mail fixture compares six cached bitmaps with native string
-drawing, including a fitting word, an overflowing subject, fractional
-width, centered text, emoji and a two-line clamp. All six matched byte
-for byte offscreen on the M5 Ultra and M5 MacBook Air on 2026-12-12.
+When the last visible line overflows and the author requests an ellipsis,
+let AppKit tighten spacing unless the author sets nonzero letter spacing.
+Give it at least two more shaped lines and two line widths of advances
+excluding trailing whitespace before cutting at a Core Text line boundary.
+Keep the full tail when there is too little context, no letter, an explicit
+direction control or a right-to-left run in the candidate. Later words can
+set the direction of a numeric prefix. Preserve the full accessibility
+label and cache key. Fieldbook uses ellipses for titles, previews and tags.
+
+The Ibex3 mail test compares twelve cached bitmaps with native string
+drawing, including long and mixed-direction subjects. It checks line
+ranges and baselines against a full frame for clamps of one to three
+lines at 13 and 93 points. A separate comparison of widths, scripts,
+alignment, spacing and line heights matched all 1,728 bitmap hashes on
+each of the M5 Ultra at 1× and the M5 MacBook Air at 2×.
+
+### Clamped previews on the M5 MacBook Air, 2026-12-13
+
+Eight pairs of signed builds alternated order in hidden windows. Each
+launch drew ten batches per length, discarding the first for timing.
+Each batch configured and updated 20 distinct labels, 280 by 34 points,
+with two lines of 13-point system text, a 16-point line height and an
+ellipsis. Hashes of all 600 bitmaps matched across all 16 launches.
+
+| UTF-16 units per label | Full layout median / p95 (ms) | Short layout median / p95 (ms) |
+| --- | ---: | ---: |
+| 52–53 | 1.08 / 1.35 | 1.03 / 1.37 |
+| 536–537 | 11.36 / 11.75 | 6.19 / 6.92 |
+| 4,408–4,409 | 119.37 / 122.86 | 24.52 / 29.37 |
+
+The median fell in every pair at the two longer lengths. One medium
+batch and all 72 long batches with shorter layout exceeded 1/60 s.
+These timings include normalization and rasterization. They exclude
+worker measurement, layer presentation and physical input.
 
 ### Offscreen CPU comparison on the M5 MacBook Air, 2026-12-12
 
