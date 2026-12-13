@@ -488,7 +488,25 @@ where
                 Event::Shown {
                     revision, input, ..
                 } => {
-                    if let Some(inner) = translate(*revision) {
+                    let inner = translate(*revision);
+                    #[cfg(exact_native)]
+                    let inner = if let Event::Submit { target } = input.as_mut() {
+                        // Text and Return can share a stamp even after the host displays the text.
+                        let stamp = inner.or_else(|| {
+                            self.previous
+                                .filter(|s| s.outer == *revision)
+                                .map(|s| s.inner)
+                        });
+                        let Some(inner) = stamp.filter(|_| target.revision == *revision) else {
+                            self.core.queue.pop_front();
+                            return Verdict::Dropped;
+                        };
+                        target.revision = inner;
+                        Some(inner)
+                    } else {
+                        inner
+                    };
+                    if let Some(inner) = inner {
                         *revision = inner;
                         #[cfg(exact_native)]
                         if let Event::Native { target, .. } = input.as_mut() {
