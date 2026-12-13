@@ -88,17 +88,9 @@ fn ranges_for_key(
     key: &str,
 ) -> Vec<(String, Range)> {
     if let Some(name) = key.strip_prefix("command.") {
-        let mut sites = BTreeSet::new();
-        for (index, action) in ctx.plan.actions.iter().enumerate() {
-            let id = exact_plan::ActionsId(index as u32);
-            for op in exact_plan::bytecode::instructions(ctx.plan.code(action.body)).flatten() {
-                if op.op == Opcode::Command
-                    && ctx.plan.str(exact_plan::StrId(op.args[0] as u32)) == name
-                {
-                    sites.extend(ctx.map.command(id, op.pc));
-                }
-            }
-        }
+        let sites = call_sites(ctx, |op, id| {
+            op == Opcode::Command && ctx.plan.str(id) == name
+        });
         return sites
             .into_iter()
             .filter_map(|(file, span)| span_to_range(ctx.cwd, sources, file, span))
@@ -130,9 +122,7 @@ fn ranges_for_key(
         return mapped_ranges(ctx, sources, &ids);
     }
     let event_name = key.strip_prefix("handlers.event.");
-    let node_name = key
-        .strip_prefix("node.")
-        .or_else(|| key.starts_with("list.").then_some("List"));
+    let node_name = key.strip_prefix("node.");
     let sites = ctx
         .plan
         .nodes
@@ -161,18 +151,62 @@ fn ranges_for_key(
         .collect()
 }
 
+fn call_sites<'a>(
+    ctx: &'a AdmissionContext<'_>,
+    matches: impl Fn(Opcode, exact_plan::StrId) -> bool,
+) -> BTreeSet<(&'a Path, contract_syntax::Span)> {
+    let mut sites = BTreeSet::new();
+    for (index, action) in ctx.plan.actions.iter().enumerate() {
+        let id = exact_plan::ActionsId(index as u32);
+        for op in exact_plan::bytecode::instructions(ctx.plan.code(action.body)).flatten() {
+            let name = match op.op {
+                Opcode::Command => op.args[0],
+                Opcode::Send => op.args[1],
+                _ => continue,
+            };
+            if matches(op.op, exact_plan::StrId(name as u32)) {
+                sites.extend(ctx.map.command(id, op.pc));
+            }
+        }
+    }
+    sites
+}
+
 fn mapped_ranges(
     ctx: &AdmissionContext<'_>,
     sources: &BTreeMap<&Path, &str>,
     ids: &BTreeSet<AdmissionSite>,
 ) -> Vec<(String, Range)> {
-    let mut sites: BTreeSet<_> = ids
+    let mut sites = BTreeSet::new();
+    for row in ids {
+        match row {
+            AdmissionSite::Node(id) => sites.extend(
+                ctx.map
+                    .node(id.0 as usize)
+                    .map(|(file, (span, _))| (file, span)),
+            ),
+            AdmissionSite::ModuleSource(_) | AdmissionSite::Send(_) => {}
+            AdmissionSite::Resource(id) => sites.extend(ctx.map.resource_source(*id)),
+            AdmissionSite::Binding(_) => {}
+        }
+    }
+    if ids
         .iter()
-        .filter_map(|row| match row {
-            AdmissionSite::Resource(id) => ctx.map.resource_source(*id),
-            AdmissionSite::Binding(_) => None,
-        })
-        .collect();
+        .any(|row| matches!(row, AdmissionSite::ModuleSource(_) | AdmissionSite::Send(_)))
+    {
+        sites.extend(call_sites(ctx, |op, name| {
+            ids.contains(&AdmissionSite::ModuleSource(name))
+                || (op == Opcode::Send && ids.contains(&AdmissionSite::Send(name)))
+        }));
+        for (index, resource) in ctx.plan.resources.iter().enumerate() {
+            if ids.contains(&AdmissionSite::ModuleSource(resource.source)) {
+                sites.extend(
+                    ctx.map
+                        .resource_source(exact_plan::ResourcesId(index as u32)),
+                );
+            }
+        }
+    }
     if ids
         .iter()
         .any(|row| matches!(row, AdmissionSite::Binding(_)))

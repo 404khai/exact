@@ -49,6 +49,7 @@ pub(super) struct SwiftLinkInputs<'a> {
     pub probe: Option<origin_product::Probe<'a>>,
     pub selected_inputs: Option<captured_inputs::CapturedInputs>,
     pub app_worlds: &'a BTreeMap<String, String>,
+    pub two_contacts: bool,
     pub delivery_json: Option<&'a [u8]>,
     pub auth: Option<&'a str>,
     pub own: &'a core_product::Selected,
@@ -165,6 +166,7 @@ pub(super) fn compile_and_link(
         &root(),
         ctx.app_worlds,
         ctx.selected_inputs.is_some(),
+        ctx.two_contacts,
         &mut bridge,
         &mut sources,
     );

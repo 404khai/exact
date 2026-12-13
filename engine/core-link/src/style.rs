@@ -502,6 +502,12 @@ fn set(
             _ => return None,
         },
         K::FontSize => match patch.relative.get(id) {
+            Some((Unit::FontMath(expr), _)) => {
+                StyleValue::Math(math::intern(exact_kernel_style::Dimension::Compare(expr)))
+            }
+            Some((Unit::Viewport(axis), amount)) => StyleValue::Math(math::intern(
+                exact_kernel_style::Dimension::Viewport(axis, amount),
+            )),
             Some((Unit::Em, n)) if n >= 0. && n.is_finite() => StyleValue::Factor(n.to_bits()),
             Some((Unit::Rem, n)) if n >= 0. && n.is_finite() => StyleValue::Rem(n.to_bits()),
             Some((Unit::TextStyle(i), 1.)) => StyleValue::NamedFont(u16::from(i)),

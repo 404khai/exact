@@ -419,6 +419,9 @@ fn version_inputs(
     navigation: bool,
 ) -> Result<VersionInputs, String> {
     let mut values = BTreeSet::new();
+    if kind == Version::Full && plan.facts.replies.reads_live_markdown(&codes) {
+        values.insert("!!liveReader".to_owned());
+    }
     let mut router = navigation && plan.router.is_some();
     let mut pending = codes;
     let mut seen = BTreeSet::new();

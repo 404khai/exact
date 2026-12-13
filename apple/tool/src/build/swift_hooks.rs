@@ -297,6 +297,7 @@ pub(super) struct SwiftHooks {
     pub canvas: bool,
     pub worlds: bool,
     pub world_surface: Option<String>,
+    pub contact_surfaces: Vec<String>,
     pub sdui: bool,
     pub canvas_field_events: bool,
     pub resident: bool,
@@ -515,18 +516,7 @@ impl SwiftHooks {
             out.push_str("  @inline(__always) func refreshAppearance() {}\n");
             out.push_str("  @inline(__always) func mountOrder(_ roots: [UInt32]) -> [UInt32] { snapshot?.subtree(roots) ?? [] }\n");
         }
-        let canvas_type = if self.worlds {
-            "WorldView.self"
-        } else if self.canvas {
-            "SceneCanvas.self"
-        } else {
-            "nil"
-        };
-        let _ = writeln!(
-            out,
-            "  @inline(__always) func canvasViewType() -> UIView.Type? {{ {canvas_type} }}"
-        );
-        super::world::emit_swift_hooks(out, self.worlds, self.world_surface.as_deref());
+        super::world::emit_view_hooks(out, self);
         if self.tier2_text {
             out.push_str("  func tier2TextViewType(_ id: UInt32) -> UIView.Type? { (snapshot?.row(id, .glyphlines) as ExactSceneGlyphLines?) != nil ? GlyphTextView.self : nil }\n");
             out.push_str("  func isNonInteractiveTextView(_ view: UIView) -> Bool {\n");
