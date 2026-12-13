@@ -1746,6 +1746,11 @@ grow = [
 ]
 
 [[piece]]
+path = "host/trials/watchos"
+exception = "trial"
+reason = "Test native SwiftUI buttons against the Apple session on a watch-sized surface before selecting a watchOS host."
+
+[[piece]]
 path = "game/trials/compare"
 exception = "trial"
 reason = "The experiment compares fixed simulations and cost laws before production depends on its result."
