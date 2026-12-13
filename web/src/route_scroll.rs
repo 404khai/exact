@@ -190,7 +190,7 @@ pub(crate) fn scroll_kinds(plan: &Plan) -> Vec<usize> {
         .collect()
 }
 
-fn dom_parent(
+pub(super) fn dom_parent(
     plan: &Plan,
     mut parent: Option<NodesId>,
     mut arm: Option<exact_plan::ArmsId>,

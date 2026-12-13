@@ -873,6 +873,48 @@ fn the_check_refuses_each_seed() {
     }
 }
 
+#[test]
+fn only_a_panel_defers_its_stack_and_reads_the_tab_through_a_conditional() {
+    let panel = r#"routes nav
+  tab home "/"
+  tab other "/other"
+component App
+  state show = true
+  action nextTab
+    nav = select(nav, "other")
+  view
+    main
+      button press=nextTab
+        text "Other"
+      for tab in nav.tabs key=tab.name
+        column role="tabpanel"
+          if show
+            for visit in tab.stack key=visit.id
+              text visit.url
+"#;
+    for (source, deferred) in [
+        (panel.to_owned(), true),
+        (panel.replace(" role=\"tabpanel\"", ""), false),
+    ] {
+        let compiled = contract::compile(&source).unwrap();
+        let plan = crate::plan::Plan::new(&compiled);
+        let visit = (0..plan.regions.len())
+            .map(|i| exact_plan::RegionsId(i as u32))
+            .find(|&id| crate::route_scroll::entries(&plan, id, true).is_some())
+            .expect("a tab stack");
+        let scope = crate::expr::Scope::at_arm(&plan, plan.region(visit).arm.unwrap());
+        let gate = super::tab_panel_active_expr(&plan, &scope, visit);
+        if deferred {
+            let tab = scope.row_item(&plan, 1).unwrap();
+            let gate = gate.unwrap();
+            assert!(gate.contains(&format!("nav[0]==={tab}[0]")), "{gate}");
+            assert!(gate.contains(&format!("{tab}[1].some(")), "{gate}");
+        } else {
+            assert!(gate.is_none(), "a visible list must render every visit");
+        }
+    }
+}
+
 /// `apps/shop` (tabbed app with `showModal("cart-alert")` in an async reply turn) splits cleanly
 /// into authenticated shared modules (`LLP 1243.001` D2/D4), with every tab route drawing its
 /// view from its own module and cold `/` well under 350 KB raw.
@@ -930,6 +972,10 @@ fn shop_splits_into_authenticated_modules_and_stays_compact() {
             all_js.push_str(&text);
         }
     }
+    assert!(
+        all_js.contains("__exactLoaded.has("),
+        "Shop must defer the unopened tab panels"
+    );
     let factory_count = (0..10)
         .filter(|i| all_js.contains(&format!("function _c{i}(")))
         .count();
