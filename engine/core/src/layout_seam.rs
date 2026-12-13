@@ -14,8 +14,8 @@ pub use points::{Collapsed, MeasurePoints, OwnedTextRun, PointFrame, TextRequest
 mod runs;
 mod session;
 pub use driver::{
-    DriverStats, LayoutDelta, LayoutDriver, LayoutDriverFactory, LayoutFlush, LayoutRefusalKey,
-    LayoutRetirement, OwnerBlock, ScrollBounds,
+    DriverStats, LayoutDelta, LayoutDriver, LayoutDriverFactory, LayoutFlush, LayoutInterior,
+    LayoutRefusalKey, LayoutRetirement, OwnerBlock, ScrollBounds,
 };
 pub(crate) use session::LayoutLinks;
 pub use session::SessionInputs;
@@ -312,6 +312,8 @@ pub struct Extended {
     /// The scroll port and extent the solver settled, from which a host's clip is built;
     /// `None` where the box is its own port.
     pub scroll: Option<ScrollBounds>,
+    #[cfg(exact_native)]
+    pub field_insets: [i32; 4],
     pub typography: crate::style_ir::TypographyRows,
     pub interactive: Option<bool>,
     /// Native decoration propagated through ancestors, kept beside the authored wire row.
@@ -319,6 +321,8 @@ pub struct Extended {
     pub decoration: u8,
     /// Packed scroll-snap state (low nibble type, high nibble align), kept beside the wire row.
     pub snap: u8,
+    /// Native indicator policy, independent of the scroll port and content extent.
+    pub scrollbar_width: u8,
 }
 impl Extended {
     /// Extra fields kept beside the wire row for change detection and native projection.
@@ -327,15 +331,20 @@ impl Extended {
         if self.decoration != 0 {
             return true;
         }
+        #[cfg(exact_native)]
+        if self.field_insets != [0; 4] {
+            return true;
+        }
         self.snap != 0
     }
     /// The nonempty sections, in wire order: border, scroll bounds, typography,
-    /// pointer events.
+    /// pointer events. The indicator width occupies bits 4–5 with no payload.
     pub(crate) fn bits(&self) -> u8 {
         u8::from(self.border.painted())
             | u8::from(self.scroll.is_some()) << 1
             | u8::from(self.typography != Default::default()) << 2
             | u8::from(self.interactive.is_some()) << 3
+            | self.scrollbar_width << 4
     }
     /// The bytes that follow a record's layout for these bits.
     pub(crate) fn wire_size(bits: u8) -> usize {
@@ -465,7 +474,7 @@ pub(crate) struct LayoutRow {
     content_baseline: u32,
     rect: Rect,
     baseline: i32,
-    scroll: Option<ScrollBounds>,
+    interior: Option<LayoutInterior>,
     participates: bool,
 }
 /// A box before its first style: what a mount is given.
@@ -513,12 +522,28 @@ impl LayoutRow {
     fn extended(&self, borders: Option<BorderReader>) -> Option<Extended> {
         let e = Extended {
             border: borders.map_or_else(Default::default, |read| read(&self.style.get())),
-            scroll: self.scroll,
+            #[cfg(exact_native)]
+            field_insets: match self.interior {
+                Some(LayoutInterior::FieldInsets(edges)) => edges,
+                _ => [0; 4],
+            },
+            scroll: match self.interior {
+                Some(LayoutInterior::Scroll(bounds)) => Some(bounds),
+                _ => None,
+            },
             typography: self.style.get().typography(),
             interactive: self.style.get().interactive(),
             #[cfg(exact_typography)]
             decoration: self.style.get().effective_decoration(),
             snap: self.style.get().snap(),
+            scrollbar_width: if self.kind == LayoutKind::Scroll {
+                match self.style.get().extension(StylePropId::SCROLLBAR_WIDTH) {
+                    Some(crate::style_ir::StyleValue::Keyword(width)) => width as u8,
+                    _ => 0,
+                }
+            } else {
+                0
+            },
         };
         (e.bits() != 0 || e.has_extra()).then_some(e)
     }
@@ -883,7 +908,7 @@ impl LayoutSeam {
             content_baseline: 0,
             rect: Rect::default(),
             baseline: 0,
-            scroll: None,
+            interior: None,
             participates: false,
         };
         self.rows.insert(id, row)?;
@@ -1293,7 +1318,7 @@ impl LayoutSeam {
         if cur.rect == delta.rect
             && cur.baseline == delta.baseline
             && cur.participates == delta.participates
-            && cur.scroll == delta.scroll
+            && cur.interior == delta.interior
             && first_line
         {
             return Ok(());
@@ -1309,7 +1334,7 @@ impl LayoutSeam {
         r.rect = delta.rect;
         r.baseline = delta.baseline;
         r.participates = delta.participates;
-        r.scroll = delta.scroll;
+        r.interior = delta.interior;
         #[cfg(exact_typography)]
         {
             r.content_baseline = points(delta.first_line).to_bits();

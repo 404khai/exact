@@ -43,6 +43,10 @@ fn core_products_admit_session_transport_shown_and_inputs_and_refuse_companions(
         Some("links.rs"),
     );
     assert!(hello.iter().any(|a| a.contains(NO_STD)), "{hello:?}");
+    let own = Selected::of(&BuildAction::LinkOwn(Own::Core));
+    let identified = own.ios_plan(false, ("rust", "aarch64-apple-ios", "session"), true);
+    let args = core_archive_recipe("out", &identified, Some("links.rs")).unwrap();
+    assert!(!args.iter().any(|a| a.contains(NO_STD)), "{args:?}");
     let notes = recipe(
         "out",
         "aarch64-apple-ios",
@@ -366,16 +370,7 @@ fn only_a_core_product_trades_its_registry_for_generated_links() {
     let plan = contract::compile_path_mapped(&source).unwrap().0;
     for own in [None, Some(Own::Seed), Some(Own::Core)] {
         let (mut header, mut registry) = ("header".to_owned(), "registry".to_owned());
-        let mut selected = Selected {
-            own,
-            observed: false,
-            stress_lab: false,
-            images: false,
-            worlds: false,
-            gestures: false,
-            ibex_carrier: false,
-            links: None,
-        };
+        let mut selected = Selected::of(&own.map_or(BuildAction::Link, BuildAction::LinkOwn));
         selected
             .register(
                 &plan,
@@ -464,6 +459,7 @@ fn every_other_product_links_the_catalogue_archive() {
             options,
             Path::new("/catalogue"),
             ("rust-typography", "aarch64-apple-ios", "transport"),
+            false,
         )
         .unwrap();
     assert_eq!(

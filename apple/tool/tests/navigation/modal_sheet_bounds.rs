@@ -5,6 +5,7 @@
 //!
 //! Builds a probe `.app` bundle compiling production `Navigation.swift`, `ModalPresent.swift`,
 //! and `SceneContent` inside a real `UIWindowScene` on an owned simulator and verifies:
+//! A separate push case checks initial installation, split collapse, live pushes and late callbacks.
 //! 1. Presenting a `.pageSheet` modal triggers `exact_session_set_modal_bounds` with the actual
 //!    presented sheet content bounds, followed by `take()`.
 //! 2. Resizing the modal `SceneContent` (simulating a detent drag / container resize) reports
@@ -33,7 +34,11 @@ const MODAL_BOUNDS_HARNESS: &str = r##"
 import Foundation
 import UIKit
 
-enum ScenePresentation: UInt32 { case push = 0, sheet = 1, fullscreen = 2 }
+enum ScenePresentation: UInt32 { case push = 0, sheet = 1, fullscreen = 2, inspector = 4 }
+final class DraggingSheet: UINavigationController {
+  var dragging = true
+  override var isBeingDismissed: Bool { dragging || super.isBeingDismissed }
+}
 enum SceneTable: UInt32 { case paintorder = 1 }
 
 struct ExactSceneHeader { var whole: UInt32 = 0 }
@@ -46,11 +51,14 @@ struct ExactSceneEntry {
   var route: UInt32 = 0
   var modal_group: UInt32 = 0
   var column: UInt32 = 0
-  var backGuarded: Bool { false }
+  var backGuarded: Bool = false
   var stackOrder: UInt32 { order }
 }
 
+struct ProbeNode { let generation: UInt32 }
 final class Snapshot {
+  var generation: UInt32 = 1
+  func node(_ id: UInt32) -> ProbeNode? { ProbeNode(generation: generation) }
   var header = ExactSceneHeader()
   var all: [UInt32] = []
   var entries: [ExactSceneEntry] = []
@@ -60,6 +68,7 @@ final class Snapshot {
 final class BoundsRecorder {
   var calls: [(group: UInt32, width: Float, height: Float)] = []
   var returnStatus: Int32 = 1
+  var backs = 0
 }
 
 func exact_session_set_modal_bounds(
@@ -71,9 +80,15 @@ func exact_session_set_modal_bounds(
   return rec.returnStatus
 }
 func exact_session_dismiss_modal(_ raw: UnsafeMutableRawPointer?, _ visit: UInt64, _ count: UInt32) -> Bool { true }
-func exact_session_back(_ raw: UnsafeMutableRawPointer?) -> Bool { true }
+func exact_session_back(_ raw: UnsafeMutableRawPointer?) -> Bool {
+  guard let raw else { return false }
+  Unmanaged<BoundsRecorder>.fromOpaque(raw).takeUnretainedValue().backs += 1
+  return true
+}
 
 @MainActor @inline(__always)
+func layoutSearchPanes(_ host: SessionView) {}
+func searchSidebar(_ host: SessionView, _ outlet: UInt32, _ frame: CGRect) -> CGRect { frame }
 func sceneContentDidLayoutHook(_ view: SessionView, _ content: UIView) {
   if let c = content as? SceneContent { view.sceneContentDidLayout(c) }
 }
@@ -96,7 +111,8 @@ final class SessionView: UIView {
   var refused: String?
 
   func take() { takeCount += 1 }
-  func runPosted() {}
+  var posts = 0
+  func runPosted() { posts += 1 }
   func sessionError() -> String { "err" }
   func refuse(_ msg: String) { refused = msg }
   func worked(_ name: String, _ id: UInt32) {}
@@ -111,7 +127,8 @@ final class SessionView: UIView {
     _ build: (ExactSceneEntry) -> UIViewController,
     _ makeNav: (UInt32) -> UINavigationController
   ) -> Bool { false }
-  func splitColumnCount(_ outlet: UInt32) -> Int { 0 }
+  var columns = 1
+  func splitColumnCount(_ outlet: UInt32) -> Int { columns }
   func layoutSplitColumns(_ outlet: UInt32) {}
   func splitColumnNavs() -> [UINavigationController] { [] }
   func splitColumnOwner(_ nav: UINavigationController) -> (outlet: UInt32, column: UInt32)? { nil }
@@ -202,6 +219,121 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       visit: 3, node: 30, outlet: 100, order: 1,
       presentation: ScenePresentation.fullscreen.rawValue, route: 3, modal_group: 3, column: 0)
 
+    if shouldRun("push") && !shouldRun("present") {
+      let snap = Snapshot()
+      let detail = ExactSceneEntry(visit: 4, node: 40, outlet: 100, order: 1)
+      var secondary = detail
+      secondary.column = 1
+      check(!SessionView.changesNavigation(from: detail, to: detail), "unchanged visit moved")
+      check(SessionView.changesNavigation(from: secondary, to: detail), "missed collapse")
+      check(SessionView.changesNavigation(from: detail, to: secondary), "missed expansion")
+      let next = ExactSceneEntry(visit: 5, node: 50, outlet: 100, order: 2)
+      host.snapshot = snap
+      snap.all = [100, 10, 40, 50]
+      func install(_ stack: [ExactSceneEntry]) {
+        snap.entries = stack
+        host.entryByNode = Dictionary(uniqueKeysWithValues: stack.map { ($0.node, $0) })
+        UIView.performWithoutAnimation { try! host.presentEntries(animatePush: true) }
+      }
+      install([home])
+      let nav = host.navigation[100]!
+      check(nav.transitionCoordinator == nil, "initial installation animated")
+      host.columns = 2
+      install([home, detail])
+      check(nav.transitionCoordinator == nil, "split collapse animated an existing detail")
+      _ = await waitUntil { nav.transitionCoordinator == nil }
+      host.columns = 1
+      let previous = nav.topViewController!
+      install([home, detail, next])
+      let transition = nav.transitionCoordinator
+      check(transition?.isAnimated == true && transition?.viewController(forKey: .from) === previous
+        && transition?.viewController(forKey: .to) === nav.topViewController,
+        "missing native push between retained and new controllers")
+      host.navigationController(nav, didShow: previous, animated: true)
+      check(host.posts == 0 && host.refused == nil, "late push completion posted Back")
+      let finished = await waitUntil { nav.transitionCoordinator == nil }
+      check(finished && nav.viewControllers.count == 3, "push failed to settle")
+      writeReport(failures: failures)
+      return
+    }
+    if shouldRun("present") {
+      // A resize can request attachment before a sheet drag settles.
+      let snap = Snapshot()
+      var requested = sheet
+      requested.presentation = ScenePresentation.inspector.rawValue
+      snap.all = [100, 10, 20]
+      snap.entries = [home, requested]
+      host.snapshot = snap
+      host.entryByNode = [10: home, 20: requested]
+      let info = UIViewController()
+      let moving = DraggingSheet(rootViewController: info)
+      host.modals.navigation[2] = moving
+      host.modals.order = [2]
+      host.modals.outlets[2] = 100
+      let pc = UIPresentationController(presentedViewController: moving, presenting: nil)
+      host.presentationControllerWillDismiss(pc)
+      for item in [requested, sheet] {
+        snap.entries = [home, item]
+        host.entryByNode[20] = item
+        do { try host.presentEntries() } catch { check(false, "drag interrupted") }
+        check(host.modals.group(of: moving) == 2 && moving.topViewController === info,
+          "a fold during dismissal lost the registered sheet")
+      }
+      let child = ExactSceneEntry(visit: 4, node: 40, outlet: 100, order: 2, modal_group: 2)
+      snap.all.append(40)
+      snap.entries.append(child)
+      host.entryByNode[40] = child
+      do { try host.presentEntries() } catch { check(false, "push during drag failed") }
+      check(moving.topViewController === info, "a push interrupted the drag")
+      moving.dragging = false
+      host.cancelledSheetDrag(pc)
+      await drainPendingMainTurns()
+      check(moving.topViewController?.view.tag == 40 && host.posts == 0,
+        "a cancelled drag lost a deferred push or posted Back")
+      snap.generation += 1
+      host.presentationControllerDidDismiss(pc)
+      check(host.posts == 0 && host.modals.navigation[2] === moving,
+        "a late completion after cancellation removed the surviving sheet")
+      moving.dragging = true
+      host.presentationControllerWillDismiss(pc)
+      snap.generation += 1
+      moving.dragging = false
+      moving.dismiss(animated: false)
+      host.presentationControllerDidDismiss(pc)
+      check(host.posts == 0, "a stale dismissal popped replacement content")
+      host.modals.retire(keeping: [])
+      var guarded = sheet
+      guarded.backGuarded = true
+      snap.entries = [home, guarded]
+      host.modals.navigation[2] = moving
+      host.modals.order = [2]
+      host.modals.outlets[2] = 100
+      check(!host.presentationControllerShouldDismiss(pc) && host.posts == 0,
+        "asking permission must not post a guarded Back")
+      host.presentationControllerDidAttemptToDismiss(pc)
+      check(host.posts == 1 && recorder.backs == 1, "a guarded drag must deliver exactly one Back")
+
+      // A guarded child can arrive after the root has accepted the drag.
+      snap.entries = [home, sheet]
+      moving.dragging = true
+      host.presentationControllerWillDismiss(pc)
+      var edited = child
+      edited.backGuarded = true
+      snap.entries.append(edited)
+      host.entryByNode[40] = edited
+      do { try host.presentEntries() } catch { check(false, "guarded push during drag failed") }
+      moving.dragging = false
+      host.presentationControllerDidDismiss(pc)
+      host.presentationControllerDidDismiss(pc)
+      await drainPendingMainTurns()
+      check(host.posts == 2 && recorder.backs == 2,
+        "a completed drag bypassed the new guard: \(host.posts) posts and \(recorder.backs) backs")
+      let restored = await waitUntil { host.modals.navigation[2]?.topViewController?.view.tag == 40 }
+      check(restored, "the guarded child was not restored")
+      check(host.modals.navigation[2]?.isModalInPresentation == true, "the new guard was not restored")
+      host.modals.retire(keeping: [])
+      await drainPendingMainTurns()
+    }
     if shouldRun("present") || shouldRun("detent_layout") {
       let snap = Snapshot()
       snap.all = [100, 10, 20]
@@ -487,8 +619,29 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
         &[&nav_path, &modal_path, &layout_seed_path, &harness_path],
     )?;
 
+    // Exercise the original unanimated installation without modifying the shipping host.
+    let push_seed_src = nav_src.replace(
+        "nav.pushViewController(destination, animated: true)",
+        "nav.pushViewController(destination, animated: false)",
+    );
+    assert_ne!(push_seed_src, nav_src);
+    let push_path = tmp.path().join("PushSeed.swift");
+    fs::write(&push_path, push_seed_src).unwrap();
+    let push_seed = build_probe_app(
+        tmp.path(),
+        "push-seed",
+        &[&push_path, &modal_path, &content_path, &harness_path],
+    )?;
+
     let mut device = Simulator::named(&format!("modal-sheet-bounds-{}", std::process::id()))?;
     let outcome = (|| -> exact_apple_tool::Result<()> {
+        let push = run_probe(&mut device, &control, &["--only=push"])?;
+        assert!(push.is_empty(), "push failures: {push:?}");
+        let missing = run_probe(&mut device, &push_seed, &["--only=push"])?;
+        assert!(
+            missing.iter().any(|f| f.contains("missing native push")),
+            "{missing:?}"
+        );
         let failures = run_probe(&mut device, &control, &[])?;
         assert!(
             failures.is_empty(),

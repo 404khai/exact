@@ -290,7 +290,7 @@ fn plain_plans_keep_their_wire_image() {
     bytes[16..24].fill(0);
     assert_eq!(
         format!("{:x}", Sha256::digest(bytes)),
-        "a01ef6b8e197cf09e7c18c4fb4eeb0fd31ae945f75f6f822dc84b0819338ca82"
+        "e86cfc5b30fd12be3473721b9e439248ed69fe7d0c7828836d2b46fe8758e59f"
     );
 }
 

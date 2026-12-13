@@ -23,6 +23,12 @@ component App:
         "true",
     ),
     (
+        "route-font",
+        include_str!("../../../core-plan/tests/fixtures/route-font.contract"),
+        r#"top(nav).name == "home""#,
+        "true",
+    ),
+    (
         "prefix-rows",
         include_str!("../../../core-plan/tests/fixtures/prefix-rows.contract"),
         "code.startsWith(typed)",
@@ -33,6 +39,7 @@ component App:
     ("schedule", "component App\n  mutation answer as shape number queue\n  action ask\n    send answer = read(7)\n  view\n    button \"Ask\" press=ask testId=\"apply\"\n", " queue", ""),
     ("state", "component App\n  state a = \"A\"\n  view\n    text a\n", "  state a = \"A\"\n  view\n    text a", "  view\n    text \"A\""),
     ("styles", "component App\n  view\n    text \"A\" width=80\n", " width=80", ""),
+    ("hidden-text", "component App\n  view\n    text \"A\" font-size=16 visibility=\"hidden\"\n", " visibility=\"hidden\"", ""),
     ("binding", "component App\n  state a = 40\n  action resize\n    a = 50\n  view\n    button \"Size\" press=resize testId=\"apply\" width=a\n", "width=a", "width=40"),
     (
         "display-toggle",
@@ -41,6 +48,7 @@ component App:
         r#""none""#,
     ),
     ("paint", "component App\n  view\n    view width=80 background-color=\"red\"\n", " background-color=\"red\"", ""),
+    ("root-font", "component App\n  state on = false\n  action size\n    on = !on\n    setRootFontSize(\"135%\")\n  view\n    column font-size=10\n      text \"Label\" width=\"2rem\"\n      button \"Size\" press=size testId=\"apply\"\n", "    setRootFontSize(\"135%\")\n", ""),
     ("borders", "component App\n  view\n    view width=80 border-top-width=2 border-top-style=\"solid\"\n", " border-top-style=\"solid\"", ""),
     ("words", "component App\n  view\n    text \"A\" testId=\"a\" role=\"status\"\n", " role=\"status\"", ""),
     ("lists", "component App\n  view\n    list listStyle=\"none\" height=64 testId=\"port\"\n      text \"A\" role=\"status\"\n", "list listStyle=\"none\"", "scroll appearance=\"none\""),
@@ -54,6 +62,63 @@ component App:
     ),
     ("flex", "component App\n  view\n    view display=\"flex\" width=80\n      view height=4\n", "flex", "block"),
     ("grid", "component App\n  view\n    view display=\"grid\" width=80\n      view height=4\n", "grid", "block"),
+    (
+        "grid-choice-only",
+        "component App:\n  state wide = false\n  view:\n    view display=\"grid\" grid-template-columns=(wide ? \"1fr 1fr\" : \"1fr\"):\n      view height=4\n",
+        "1fr 1fr",
+        "2fr 1fr",
+    ),
+    (
+        "grid-between",
+        r#"component App:
+  state shown = true
+  state wide = false
+  state panel = "flex"
+  action flip:
+    panel = (panel == "flex" ? "none" : "flex")
+  action toggle:
+    wide = !wide
+  view:
+    view:
+      if shown:
+        view height=2
+      view display=panel height=24
+      view:
+        view display="grid" width=100 grid-template-columns=(wide ? "1fr 1fr" : "1fr"):
+          view height=4
+          view height=4
+      if shown:
+        view height=2
+      button "Flip" press=flip testId="flip"
+      button "Move" press=toggle testId="apply"
+"#,
+        "!wide",
+        "wide",
+    ),
+    (
+        "grid-region",
+        r#"component App:
+  state shown = true
+  state wide = false
+  action toggle:
+    wide = !wide
+  view:
+    view:
+      if shown:
+        view display="grid" width=100 grid-template-columns=(wide ? "1fr 1fr" : "1fr"):
+          view height=4
+          view height=4
+      button "Move" press=toggle testId="apply"
+"#,
+        "!wide",
+        "wide",
+    ),
+    (
+        "grid-columns",
+        include_str!("../../../core-plan/tests/fixtures/grid-columns.contract"),
+        "100px 60px",
+        "80px 80px",
+    ),
     (
         "grid-lines",
         include_str!("../../../core-plan/tests/fixtures/grid-lines.contract"),
@@ -69,16 +134,20 @@ component App:
     ("style-value", "component App\n  view\n    view background-color=\"blue\"\n", "blue", "red"),
     ("body", "component App\n  state a = \"x\"\n  action go\n    a = a\n  view\n    text a.toUpperCase()\n", "toUpperCase", "toLowerCase"),
     (
+        "display-prefix-suffix",
+        include_str!("../../../core-plan/tests/fixtures/display-prefix-suffix.contract"),
+        "startsWith",
+        "endsWith",
+    ),
+    (
+        "display-index-of",
+        include_str!("../../../core-plan/tests/fixtures/display-index-of.contract"),
+        "indexOf(name) == 2",
+        "includes(name)",
+    ),
+    (
         "display-includes",
-        r#"component App:
-  state filter = "friends"
-  action toggle:
-    filter = (filter == "friends" ? "work" : "friends")
-  view:
-    column:
-      view height=24 display=(filter.includes("friend") ? "flex" : "none")
-      button "Toggle" press=toggle testId="apply"
-"#,
+        include_str!("../../../core-plan/tests/fixtures/display-includes.contract"),
         "filter.includes",
         "!filter.includes",
     ),
@@ -95,6 +164,12 @@ component App:
     ("bound-paint", "component App\n  state a = \"x\"\n  action go\n    a = (a == \"x\" ? \"y\" : \"x\")\n  view\n    column\n      button \"Edit\" press=go testId=\"apply\"\n      view width=(a == \"x\" ? 20 : 40) background-color=(a == \"x\" ? \"red\" : \"blue\")\n", "background-color=(a == \"x\" ? \"red\" : \"blue\")", "background-color=\"red\""),
     ("bound-box", "component App\n  state a = \"x\"\n  action go\n    a = (a == \"x\" ? \"y\" : \"x\")\n  view\n    column\n      button \"Edit\" press=go testId=\"apply\"\n      view width=(a == \"x\" ? 20 : 40) background-color=(a == \"x\" ? \"red\" : \"blue\")\n", "width=(a == \"x\" ? 20 : 40)", "width=20"),
     ("bound-value", "component App\n  state a = \"x\"\n  action go\n    a = (a == \"x\" ? \"y\" : \"x\")\n  view\n    column\n      button \"Edit\" press=go testId=\"apply\"\n      view background-color=(a == \"x\" ? \"red\" : \"blue\")\n", "\"blue\"", "\"green\""),
+    (
+        "display-first",
+        include_str!("../../../core-plan/tests/fixtures/display-first.contract"),
+        "first(items)",
+        r#"(items.isEmpty() ? none : some("shop"))"#,
+    ),
     (
         "display-empty",
         r#"component App:
