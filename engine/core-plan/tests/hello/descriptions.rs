@@ -324,3 +324,61 @@ fn conditional_description_refuses_competing_margin_writers() {
         });
     }
 }
+
+#[test]
+fn conditional_descriptions_need_proven_margin_values() {
+    let source = r#"component App:
+  state indent = "12px"
+  state shown = true
+  action toggle:
+    indent = "1em"
+  view:
+    view:
+      if shown:
+        dl:
+          dt:
+            text "Day"
+          dd margin-left=indent:
+            text "24 h"
+      button "Toggle" press=toggle
+"#;
+    let mut controls = exact_core_link::dynamic(exact_core_plan::StyleColumn::Web);
+    controls.property_mask |= exact_core_plan::CONTROLS;
+    let refuse = |p: &Plan, tag: &str| {
+        let key = format!("value.prop.semanticTag.{tag}");
+        for gaps in [
+            admit(p).unwrap().missing,
+            controls.admit(p).unwrap().missing,
+        ] {
+            assert_eq!(gaps.get(&key), Some(&1), "{gaps:?}");
+        }
+        assert!(exact_core_link::emit(p).unwrap_err().contains(&key));
+    };
+    let plan = compile(source);
+    assert!(admit(&plan).unwrap().missing.is_empty());
+    exact_core_link::emit(&plan).unwrap();
+    for value in ["UNSET", "1em"] {
+        let choice = format!(r#"(indent == "12px" ? "{value}" : "12px")"#);
+        let open = source.replace(r#"indent = "1em""#, &format!("indent = {choice}"));
+        refuse(&compile(&open), "dd");
+        let block = open
+            .replace("dl:", "dl margin-bottom=indent:")
+            .replace("dd margin-left=indent:", "dd:");
+        refuse(&compile(&block), "dl");
+    }
+    let mut themed = exact_plan::builder::PlanBuilder::from_plan(plan.clone());
+    themed.theme_token("12px", "", "2em", 1, &[]);
+    refuse(&themed.finish().unwrap(), "dd");
+    let mut restored = plan;
+    restored.slots[0].persist = true;
+    refuse(&restored, "dd");
+    let alias = source
+        .replace(
+            "  action toggle:",
+            "  derive offset = indent\n  action toggle:",
+        )
+        .replace("margin-left=indent", "margin-left=offset");
+    let mut derived = compile(&alias);
+    derived.slots[0].persist = true;
+    refuse(&derived, "dd");
+}

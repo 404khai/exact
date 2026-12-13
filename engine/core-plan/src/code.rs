@@ -369,12 +369,7 @@ mod domain {
         assert!(visit(31).is_none());
     }
 
-    pub(crate) fn values<const SELECT: u32>(
-        p: &Plan,
-        b: &BindingsRow,
-        allow_identical_arms: bool,
-        mut add: impl FnMut(Value) -> Option<()>,
-    ) -> Option<()> {
+    pub(crate) fn value_expr(p: &Plan, b: &BindingsRow) -> Option<exact_plan::Code> {
         let mut expr = b.expr;
         for _ in 0..8 {
             let Some(derive_id) = direct(p.code(expr), Opcode::LoadDerive) else {
@@ -382,6 +377,16 @@ mod domain {
             };
             expr = p.derives.get(derive_id as usize)?.body;
         }
+        Some(expr)
+    }
+
+    pub(crate) fn values<const SELECT: u32>(
+        p: &Plan,
+        b: &BindingsRow,
+        allow_identical_arms: bool,
+        mut add: impl FnMut(Value) -> Option<()>,
+    ) -> Option<()> {
+        let expr = value_expr(p, b)?;
         let Some(slot) = direct(p.code(expr), Opcode::LoadSlot).map(SlotsId) else {
             let (steps, ret) = decode(p.code(expr))?;
             if const { SELECT & crate::OPTIONAL_DISPLAY != 0 } && expr == b.expr && display(b) {
@@ -500,7 +505,7 @@ mod domain {
 }
 
 pub use domain::{display_toggles, optional_displays};
-pub(crate) use domain::{external_slot, values as binding_values};
+pub(crate) use domain::{external_slot, value_expr, values as binding_values};
 
 /// Both literal arms of a slot test in the binding or its settled derive,
 /// with their string offsets. Admission prepares the arms with `guarded_values`.

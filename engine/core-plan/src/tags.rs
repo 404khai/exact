@@ -33,7 +33,10 @@ pub fn needs_conditional_descriptions(p: &Plan) -> bool {
 
 pub(super) fn conditional_scope(p: &Plan, n: &NodesRow, word: &str) -> bool {
     // A retained row republishes only changed fields. A second tag could leave stale margins.
-    if tags(p, n).nth(1).is_some() || word == "dd" && inline_start::<true>(p, n).is_none() {
+    if tags(p, n).nth(1).is_some()
+        || word == "dd" && inline_start::<true>(p, n).is_none()
+        || !n.bindings.iter().all(|id| known_margin(p, &p.binding(id)))
+    {
         return false;
     }
     if n.arm
@@ -54,6 +57,35 @@ pub(super) fn conditional_scope(p: &Plan, n: &NodesRow, word: &str) -> bool {
         crate::sites::enclosing(p, id)
     })
     .any(|id| p.node(id).node_type == NodeType::List as u8)
+}
+
+// The generated row can restore a margin only for values covered by its declarations.
+fn known_margin(p: &Plan, b: &BindingsRow) -> bool {
+    use StyleId::{MarginBottom, MarginLeft, MarginRight, MarginTop};
+    if b.kind != BindingKind::Style
+        || !matches!(
+            StyleId::from_bit(u32::from(b.id)),
+            Some(MarginTop | MarginRight | MarginBottom | MarginLeft)
+        )
+    {
+        return true;
+    }
+    let fixed = |v: exact_plan::Value| {
+        v.as_str()
+            .is_none_or(|s| crate::theme::any_token(p, s).is_none())
+    };
+    if let Some(v) = crate::literal_value(p, b) {
+        return fixed(v);
+    }
+    if let Some(slot) = crate::code::value_expr(p, b)
+        .and_then(|expr| crate::direct(p.code(expr), Opcode::LoadSlot))
+        .map(exact_plan::SlotsId)
+    {
+        if crate::code::external_slot(p, slot) || p.route_hold_slot() == Some(slot) {
+            return false;
+        }
+    }
+    crate::code::closed_values(p, b, |v| fixed(v).then_some(())).is_some()
 }
 
 /// The inline start side of a description whose inherited direction is fixed.
