@@ -5,6 +5,7 @@ import Foundation
 final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
   private var window: ExactWindow?
   private var sessionView: SessionView?
+  private let headless = ProcessInfo.processInfo.arguments.contains("--exact-background")
   private var started = false
   private var sigtermSource: DispatchSourceSignal?
   var windowRegistryStorage: AnyObject?
@@ -16,13 +17,17 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
     let app = NSApplication.shared
     let delegate = ExactMacAppDelegate()
     app.delegate = delegate
-    let headless = ProcessInfo.processInfo.arguments.contains("--exact-background")
+    let headless = delegate.headless
     app.setActivationPolicy(headless ? .accessory : .regular)
     withExtendedLifetime(delegate) {
-      // A background launch can wait indefinitely for an AppKit launch
-      // notification with no active console login.
-      if headless { delegate.startIfNeeded() }
-      app.run()
+      if headless {
+        // Offscreen sessions use timers and the main queue. AppKit's event
+        // loop can wait on the login session's text services before either.
+        delegate.startIfNeeded()
+        RunLoop.main.run()
+      } else {
+        app.run()
+      }
     }
   }
 
@@ -73,7 +78,7 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
       contentRect: contentRect,
       styleMask: [.titled, .closable, .miniaturizable, .resizable],
       backing: .buffered,
-      defer: false)
+      defer: headless)
     win.title = title
     win.minSize = NSSize(width: minWidth, height: minHeight)
     // Optional `--exact-appearance light|dark` flag so automated screenshots can verify both
@@ -110,8 +115,9 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
     installMacWorkspace(win, view)
 
     view.bootIfNeeded()
-    if ProcessInfo.processInfo.arguments.contains("--exact-background") {
-      win.orderBack(nil)
+    if headless {
+      // Ordering even a background window can clamp its size to the screen.
+      win.layoutIfNeeded()
     } else {
       win.makeKeyAndOrderFront(nil)
       NSApp.activate(ignoringOtherApps: true)
