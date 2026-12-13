@@ -20,7 +20,7 @@
     "tierAllowance": {"bytes": 29696, "for": "every capability crate the tier admits, linked with Lantern Field's own rules and content, reads over the tier's budget for those crates, and the store's Transform fallback and decode budget and the renderer's restored reads, which every page links, and the merged arrival of a whole crop into each index, the one index of ownership and the edited wake of a scope (LLP 1183.008.004), which every page that presents looks links, and the store's coded fallback refusals, and the simulation's readers computing from the admitted world pose (LLP 1183.005 P2), which a page links with each reader it uses, and the look index in bands and the crop's fused scope (LLP 1183.008.004), which every page that presents looks links, and the admitted pose in the vertex stage and at the readers that describe what is drawn (LLP 1183.005 P2), and packed pose runs and exact near-unit quaternion normalization, and multi-view session scheduling, storage evolution, render-core scheduled passes and capability admission, and LLP 1232 web runtime updates"}
   },
   "lantern-field-stable": {
-    "total": 289702,
+    "total": 287696,
     "grow": [],
     "tierAllowance": {"bytes": 72704, "for": "the stable toolchain's prebuilt std, with the panic messages, panic locations and formatting that the pinned nightly's delivery leaves out of the std it builds, over Lantern Field's own excess on nightly, and the store's Transform fallback and decode budget and the renderer's restored reads, which every page links, and the merged arrival of a whole crop into each index, the one index of ownership and the edited wake of a scope (LLP 1183.008.004), which every page that presents looks links, and the store's coded fallback refusals, and the simulation's readers computing from the admitted world pose (LLP 1183.005 P2), which a page links with each reader it uses, and the look index in bands and the crop's fused scope (LLP 1183.008.004), which every page that presents looks links, and the admitted pose in the vertex stage and at the readers that describe what is drawn (LLP 1183.005 P2), and multi-view session scheduling, storage evolution, render-core scheduled passes and capability admission, and LLP 1232 web runtime updates"}
   },
@@ -39,7 +39,7 @@
     "grow": []
   },
   "belfry-stable": {
-    "total": 344535,
+    "total": 342524,
     "grow": [],
     "tierAllowance": {"bytes": 37888, "for": "the stable toolchain's prebuilt std, with the panic messages, panic locations and formatting that the pinned nightly's delivery leaves out of the std it builds, and the store's Transform fallback and decode budget and the renderer's restored reads, which every page links, and the merged arrival of a whole crop into each index, the one index of ownership and the edited wake of a scope (LLP 1183.008.004), which every page that presents looks links, and the simulation's readers computing from the admitted world pose (LLP 1183.005 P2), which a page links with each reader it uses, and the look index in bands and the crop's fused scope (LLP 1183.008.004), which every page that presents looks links, and the admitted pose in the vertex stage and at the readers that describe what is drawn (LLP 1183.005 P2), and a sound heard through a filter or by a distance model, and multi-view session scheduling, storage evolution, render-core scheduled passes and capability admission, and LLP 1232 web runtime updates"}
   },
@@ -149,7 +149,9 @@
   },
   "greybox-nightly": {
     "total": 312473,
-    "grow": []
+    "grow": [
+      {"bytes": 2827, "for": "Grey Box polls standard gamepads and reconciles held controls with saved actions (LLP 1226.002 D3). In one checkout the page grew from 312,092 to 315,300 Brotli bytes, 2,827 above the 312,473 record. The opt-in adds 2,282 Wasm, 572 host, 326 worker and 28 HTML bytes."}
+    ]
   },
   "greybox-stable": {
     "total": 359576,

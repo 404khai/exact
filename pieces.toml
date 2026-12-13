@@ -566,6 +566,7 @@ grow = [
   [-6, "Drain complete gesture batches during reorder autoscroll and generate test rows from their keys (LLP 1215.002 D2)."],
   [1, "Check scene activity for each cue before dispatch (LLP 1226.002 D3.1)."],
   [-1, "Use the generated foreground hook for routed launches too (LLP 1240.002 D3)."],
+  [-25, "Use the standard control table for rendered world gamepads (LLP 1226.002 D3)."],
   [10, "Hide and show the UIKit tab bar after a navigation stack that no tab slot held moves into a tab, which an unfolded iPhone Duo needs to show the bar."],
   [6, "Track synthesized UIAccessibilityElement containers in containerAccess so reused elements clear stale accessibilityElements and automationElements, update accessibility probe stubs, and align Simulator::boot first-boot bootstatus deadline to 240s."],
   [24, "Embed Simulator Keychain entitlements when linking app-owned Swift native views without an origin.account product."],
@@ -1520,6 +1521,10 @@ grow = [
     [7, "Give the low-power 3D page separate delivery records and measured stable library limits (LLP 1183.009 O1)."],
     [1, "Use the selected starter record for a copy's stable delivery allowance (LLP 1183.009 O4)."],
     [-39, "Share ordered scenery, tree layers and patterned materials across both courtyard builds (LLP 1183.009 O1)."],
+    [3, "Enable the four optional page exports and polling for Grey box (LLP 1226.002 D3)."],
+    [4, "Emit the gamepad snapshot descriptor from its Rust record in the Grey box page schema (LLP 1226.002 D3)."],
+    [-4, "Use one fallible binding table and the unit axis default for Grey Box controls (LLP 1226.002 D3)."],
+    [-18, "Refresh the spatial index from one list of marked rows in the query buffer (LLP 1183.000 C5)."],
 ]
 
 [[piece]]
@@ -1612,6 +1617,12 @@ grow = [
   [3, "Let the native host ask the session which producer supplied a refused shader."],
   [48, "Sum signed wheel lines per tick alongside directional steps when a player binds WheelTravel"],
   [36, "Coalesce each slot independently and cancel its latest sample on focus loss or restore."],
+  [9, "Share the conversion from standard stick directions to game axes across three hosts (LLP 1226.002 D3)."],
+  [13, "Use session connections for host samples that arrive without a join (LLP 1226.002 D3)."],
+  [9, "Reconcile a live sample against saved actions without pressing an action twice (LLP 1226.002 D3)."],
+  [14, "Keep releases after a refused physical press on load (LLP 1226.002 D3)."],
+  [2, "Resume controls from the supplied vector and reuse the session output buffer for each sample (LLP 1226.002 D3)."],
+  [11, "Collect saved and held inputs in one buffer and share release handling on disconnect and rebind (LLP 1226.002 D3)."],
 ]
 
 [[piece]]
@@ -1668,6 +1679,17 @@ grow = [
     [5, "Check supplied-content framing and require the same content exports from check modules (LLP 1183.006 B6)."],
     [-36, "Move the content check and Cargo runner to the shared game build code (LLP 1183.009 O4)."],
     [-1, "Reuse the pinned Cargo environment for the native and Wasm page builds (LLP 1183.009 O4)."],
+    [-14, "Read gamepad controls from the shared table and refuse invalid samples (LLP 1226.002 D3)."],
+    [-2, "Share host gamepad admission and retain pending releases on refused loads (LLP 1226.002 D3)."],
+    [-4, "Embed the controller poller and restore physical levels only on opted-in pages (LLP 1226.002 D3)."],
+    [15, "Resume connected controllers and their button masks together before restoring stick levels (LLP 1226.002 D3)."],
+    [-8, "Share input decoding and resume keys, buttons and page actions together with gamepads (LLP 1226.002 D3)."],
+    [1, "Import the generated gamepad shape only on opted-in pages (LLP 1226.002 D3)."],
+    [-1, "Reconcile standard controllers by occupied browser slot (LLP 1226.002 D3)."],
+    [1, "Order controller samples and delayed releases on the live page clock (LLP 1226.002 D3)."],
+    [-3, "Share the timestamp-ordered input iterator and clear pending input only after a successful load (LLP 1226.002 D3)."],
+    [-7, "Queue each device operation with its captured controls without storing a second function pointer (LLP 1226.002 D3)."],
+    [5, "Append keys and actions to the same held-control buffer as mouse and gamepad buttons (LLP 1226.002 D3)."],
 ]
 
 [[piece]]
@@ -1682,6 +1704,7 @@ grow = [
     [65, "LLP 1239 D3: opt-in FrameOverlay hook and continuous-frame demand on HostedWorld for compute/indirect/painter composition"],
     [15, "LLP 1244 D1: forward optional session-owned OsTextBridge from HostedWorld into FrameOverlay."],
   [6, "Validate coordinates and view scale for primary and slotted pointer input."],
+    [-36, "Remove the second set of gamepad connections from the native host (LLP 1226.002 D3)."],
 ]
 
 [[piece]]
@@ -1746,6 +1769,7 @@ grow = [
   [42, "Retry Android controller removals across a full world queue without delaying lifecycle saves (LLP 1226.002 D3)."],
   [15, "Keep focus-loss saves reachable behind ordinary inputs that a controller removal displaced (LLP 1183.014 N6, N8)."],
   [-5, "Use the same retry rule for a focus loss whose reserved slot was restored from a save (LLP 1183.014 N8)."],
+  [-30, "Decode gamepad indices into typed controls at the Android input boundary (LLP 1226.002 D3)."],
 ]
 
 [[piece]]
