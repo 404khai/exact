@@ -204,10 +204,7 @@ fn parse_in<const COLUMN: usize>(
     binding: &exact_plan::BindingsRow,
     value: &Value,
 ) -> Option<Declaration> {
-    match style::in_column(plan, binding, value, METRIC_COLUMNS[COLUMN]) {
-        Some(written) => style::parse(plan, binding, &written),
-        None => style::parse(plan, binding, value),
-    }
+    style::parse_in_column(plan, binding, value, METRIC_COLUMNS[COLUMN])
 }
 
 /// The dynamic loader's links for a session in `column`: every value a metric column

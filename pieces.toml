@@ -620,6 +620,7 @@ grow = [
   [6, "Limit scroll term queries to the reporting UIKit content view when a pane changes without a new scene (LLP 1245.000 S3)."],
   [5, "Read the cursor name from a native pointer target (LLP 1172.023.000 R3)."],
   [11, "Encode Mac scroll alignment and signed row offsets in the ordered command stream (LLP 1258.001 D3)."],
+  [77, "Report physical controller minimum margins with the existing owner geometry (LLP 1245.000 S3)."],
 ]
 
 [[piece]]
@@ -933,6 +934,8 @@ grow = [
   [36, "Emit the returned literal inset of a mixed scalar padding choice in product styles (LLP 1245.000 S3)."],
   [136, "Resolve Mac element and keyed row requests against the published scene and materialize distant list rows (LLP 1190 C10)."],
   [15, "Carry the rejected list declaration or row binding from list admission to the diagnostic."],
+  [77, "Resolve inset card margins from the nearest reported pane in both style paths (LLP 1245.000 S3)."],
+  [7, "Resolve the first headerless section at the reporting controller’s list origin (LLP 1245.000 S3)."],
 ]
 
 [[piece]]
@@ -1827,6 +1830,8 @@ grow = [
   [3, "Expose the acknowledged revision for live scroll input (LLP 1250.001 D3)."],
   [43, "Preserve decimal ratios and carry the measured horizontal range (LLP 1186 §1.2)."],
   [52, "Resolve checked length ramps through the existing body-size reader (LLP 1190)."],
+  [6, "Represent a controller minimum margin and its fallback (LLP 1245.000 S3)."],
+  [4, "Admit the controller margin operand for the default first-section top (LLP 1245.000 S3)."],
 ]
 
 [[piece]]

@@ -1,6 +1,11 @@
 use super::*;
+use exact_kernel_style::style::metrics::Column;
 
 fn list(style: &str, attrs: &str) -> (CoreEngine, Snapshot, ContentOwnerId) {
+    list_in(style, attrs, Column::Web)
+}
+
+fn list_in(style: &str, attrs: &str, column: Column) -> (CoreEngine, Snapshot, ContentOwnerId) {
     let projection = if style.is_empty() {
         String::new()
     } else {
@@ -41,7 +46,9 @@ component App:
           button "Toggle" testId="toggle" press=toggle
 "#
     ));
-    let mut engine = CoreEngine::new(&plan, 1, host(sample_at(466., 678.).viewport())).unwrap();
+    let mut inputs = host(sample_at(466., 678.).viewport());
+    inputs.column = column;
+    let mut engine = CoreEngine::new(&plan, 1, inputs).unwrap();
     engine.open("/").unwrap();
     let mut scene = Snapshot::default();
     sync_snapshot(&mut engine, &mut scene);
@@ -339,6 +346,171 @@ component App:
                     && row["row"]
                         .as_str()
                         .is_some_and(|name| name.starts_with("padding_"))));
+        }
+    }
+}
+
+#[test]
+fn inset_cards_follow_the_current_controllers_physical_minimum_margins() {
+    // UIKit's release product uses the web metric column.
+    for column in [Column::Web, Column::Ios] {
+        check_controller_margins(column);
+    }
+}
+
+fn check_controller_margins(column: Column) {
+    let (mut engine, mut scene, owner) = list_in("inset-grouped", r#"width="100%""#, column);
+    let port = node_id(&mut engine, "list");
+    let mut report = OwnerSample {
+        width: 466.,
+        height: 678.,
+        cover: 1,
+        safe_area: SafeAreaInsets {
+            left: 0.,
+            right: 84.,
+            top: 106.,
+            bottom: 34.,
+        },
+    };
+    let default_width = node_frame(&mut engine, &scene, "row").2;
+    assert_eq!(default_width, 434.);
+    for (width, margins, expected) in [
+        (466., [20., 0.], 362.),
+        (951., [20., 0.], 847.),
+        (466., [20., 0.], 362.),
+        (466., [0., 20.], 362.),
+        (466., [0., 0.], 382.),
+    ] {
+        report.width = width;
+        let result = engine.update_controller(owner, report, None, margins);
+        assert_eq!(result, Verdict::Accepted, "{width} {margins:?}");
+        sync_snapshot(&mut engine, &mut scene);
+        let row = node_frame(&mut engine, &scene, "row");
+        assert_eq!(row.2, expected, "{width} {margins:?}, {result:?}");
+        assert_eq!(
+            scene.window_frame(node_id(&mut engine, "row")).unwrap().0,
+            margins[0],
+            "{width} {margins:?}, {result:?}"
+        );
+        let clearance = engine
+            .scroll_clearance(scene.header.revision, port)
+            .unwrap();
+        assert_eq!([clearance.credit.left, clearance.credit.right], [0., 84.]);
+        assert_eq!(
+            engine.update_controller(owner, report, None, margins),
+            Verdict::Idle
+        );
+    }
+    for sides in [[-1., 0.], [0., f32::NAN], [f32::INFINITY, 0.]] {
+        assert_eq!(
+            engine.update_controller(owner, report, None, sides),
+            Verdict::AppRefused
+        );
+    }
+    report.safe_area.top = 47.;
+    assert_eq!(
+        engine.update_controller(owner, report, None, [0., 0.]),
+        Verdict::Idle
+    );
+    assert_eq!(engine.update_owner(owner, None), Verdict::Accepted);
+    sync_snapshot(&mut engine, &mut scene);
+    assert_eq!(node_frame(&mut engine, &scene, "row").2, default_width);
+}
+
+#[test]
+fn ordinary_lists_ignore_reported_controller_minimums() {
+    for (column, style) in [
+        (Column::Web, "grouped"),
+        (Column::Ios, "grouped"),
+        (Column::Ios, "plain"),
+    ] {
+        let (mut engine, mut scene, owner) = list_in(style, r#"width="100%""#, column);
+        let initial = node_frame(&mut engine, &scene, "row");
+        let report = OwnerSample {
+            width: 466.,
+            height: 678.,
+            cover: 1,
+            ..Default::default()
+        };
+        assert!(matches!(
+            engine.update_controller(owner, report, None, [20., 0.]),
+            Verdict::Accepted | Verdict::Idle
+        ));
+        sync_snapshot(&mut engine, &mut scene);
+        assert_eq!(
+            node_frame(&mut engine, &scene, "row"),
+            initial,
+            "{column:?} {style}"
+        );
+    }
+}
+
+#[test]
+fn controller_starts_a_headerless_first_section_at_the_list_origin() {
+    for style in ["inset-grouped", "grouped"] {
+        for (attrs, start) in [("", 0.), ("margin-top=12", 12.), ("class=Space", 7.)] {
+            let plan = compile(&format!(
+                r#"
+routes nav:
+  home "/"
+style Space:
+  margin-top=7
+component App:
+  view:
+    main viewport-fit="cover" width="100%" height="100%":
+      for e in stack(nav) key=e.id:
+        column navigationKey=`${{e.id}}` position="absolute" inset=0 testId="owner":
+          list listStyle="{style}" height=400 testId="list":
+            section testId="first" {attrs}:
+              row min-height=52:
+                text "Mount Fuji"
+            section testId="second":
+              row min-height=52:
+                text "Mount Everest"
+"#
+            ));
+            let mut engine =
+                CoreEngine::new(&plan, 1, host(sample_at(466., 678.).viewport())).unwrap();
+            engine.open("/").unwrap();
+            let mut scene = Snapshot::default();
+            sync_snapshot(&mut engine, &mut scene);
+            let owner = mounted(&mut engine, &scene, "owner");
+            let port = node_id(&mut engine, "list");
+            let first = node_id(&mut engine, "first");
+            let second = node_id(&mut engine, "second");
+            let positions = |s: &Snapshot| {
+                let a = s.window_frame(first).unwrap();
+                let b = s.window_frame(second).unwrap();
+                (a.1 - s.window_frame(port).unwrap().1, b.1 - a.1 - a.3)
+            };
+            let original = positions(&scene);
+            assert_eq!(
+                original,
+                (if attrs.is_empty() { 35.328125 } else { start }, 35.)
+            );
+            let report = OwnerSample {
+                width: 466.,
+                height: 678.,
+                cover: 1,
+                safe_area: SafeAreaInsets {
+                    top: 82.,
+                    ..Default::default()
+                },
+            };
+            let result = engine.update_controller(owner, report, None, [20., 0.]);
+            assert!(matches!(result, Verdict::Accepted | Verdict::Idle));
+            sync_snapshot(&mut engine, &mut scene);
+            assert_eq!(
+                positions(&scene),
+                (start, original.1),
+                "{style} {attrs}, initial {original:?}"
+            );
+            assert!(matches!(
+                engine.update_owner(owner, Some(report)),
+                Verdict::Accepted | Verdict::Idle
+            ));
+            sync_snapshot(&mut engine, &mut scene);
+            assert_eq!(positions(&scene), original);
         }
     }
 }
