@@ -5,6 +5,26 @@ use exact_macos::{
 use std::path::Path;
 
 #[test]
+fn editor_keys_link_only_for_fields_with_key_handlers() {
+    let config = MacosAppConfig::defaults_for("Keys");
+    for tag in ["input", "textarea"] {
+        for (handler, expected) in [("", false), ("keydown=onKey", true)] {
+            let plan = contract::compile(&format!(
+                "component App:\n  state log = \"\"\n  action onKey(k: string):\n    log = k\n  view:\n    column keydown=onKey:\n      {tag} aria-label=\"Title\" {handler}\n"
+            )).unwrap();
+            let selected = select_for_plan(&plan, &config, true);
+            let (_, swift) = emit_links(&selected);
+            assert!(selected.field_keys);
+            assert_eq!(selected.editor_keys, expected, "{tag} {handler}");
+            assert_eq!(
+                swift.contains("host.editorKeys.delivered = event"),
+                expected
+            );
+        }
+    }
+}
+
+#[test]
 fn caret_paint_links_only_for_mac_fields_with_a_scope() {
     let config = MacosAppConfig::defaults_for("Caret");
     for (node, expected) in [

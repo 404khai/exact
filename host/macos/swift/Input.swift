@@ -34,9 +34,15 @@ extension SessionView {
     for (index, view) in focusables.enumerated() {
       view.nextKeyView = focusables[(index + 1) % focusables.count]
     }
-    if owner === window && !focusables.isEmpty && owner.firstResponder === owner {
-      owner.makeFirstResponder(self)
-    }
+    restoreRootResponder()
+  }
+
+  // A window can remain its own responder at launch or after an editor is removed.
+  // AppKit does not forward those keys to its content view.
+  func restoreRootResponder() {
+    guard let window, !retired, window.firstResponder === window, macInputWindow(self) === window
+    else { return }
+    window.makeFirstResponder(self)
   }
 
   /// Synchronously enqueue any owed `blur` / `focusout` event before processing the next key,
@@ -179,13 +185,15 @@ extension SessionView {
       current = UInt32(exactly: snapshot.parent(id))
     }
     for id in keyListeners.order {
-      if let listener = eligible(id) { return listener }
+      if let listener = eligible(id), listener.kind != SceneKind.field.rawValue { return listener }
     }
     return nil
   }
 
   @discardableResult
   func dispatchMacKeyEvent(_ event: NSEvent) -> Bool {
+    // AppKit can forward a key the native editor did not consume.
+    if editorKeys.delivered === event { return true }
     flushPendingFocusOut()
     guard let session, let snapshot else { return false }
     let modalOpen = macosHasDialogs && appOpenDialogsCount(self) > 0
@@ -384,6 +392,7 @@ final class ExactWindow: NSWindow {
 
   override func becomeKey() {
     super.becomeKey()
+    sessionView?.restoreRootResponder()
     sessionView?.isWindowKey = true
     if let sessionView {
       activateAppWindowMenus(sessionView)
