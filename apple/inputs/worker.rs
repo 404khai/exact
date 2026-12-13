@@ -8,8 +8,7 @@
 //! - Scroll observations post non-blockingly and coalesce contiguous tail entries.
 //! - The worker proactively refreshes every mounted scroll container's quiet interval and
 //!   cached `ShownIdentity` into a lock-protected snapshot on each revision publication.
-//! - Main thread reads `take_revision()`, `scroll_quiet()`, and `shown_identity()` lock-fast
-//!   with zero synchronous round-trips into the worker thread.
+//! - Main reads `take_revision()`, `scroll_quiet()` and `shown_identity()` without waiting on the worker.
 use exact_apple_session::{
     core_engine, core_styled_engine, CoreEngine, Measure, PlatformMeasure, PlatformStyledMeasure,
     SessionLoader, StyledMeasure, BODY_CEILING,
@@ -61,6 +60,8 @@ impl Drop for HostWake {
 /// Metadata published atomically alongside each revision so main never blocks on the worker.
 #[derive(Default)]
 struct PublishedMeta {
+    #[cfg(any(test, feature = "worker-haptics"))]
+    haptics: Vec<u8>,
     #[cfg(not(exact_host_appkit))]
     quiet: BTreeMap<u32, (f64, f64)>,
     #[cfg(any(exact_host_appkit, test))]
@@ -214,10 +215,16 @@ impl WorkerCore {
             m.quiet = quiet;
         }
         m.armed_deadline = armed;
+        m.url = url;
         if let Some(bytes) = kept {
             m.kept_bytes = Some(bytes);
+            // A kept answer can change without producing a scene revision.
+            #[cfg(exact_host_appkit)]
+            if let Some(wake) = m.wake.clone() {
+                drop(m);
+                wake.call();
+            }
         }
-        m.url = url;
     }
 
     fn advance_loader_clock(&mut self) {
@@ -519,6 +526,7 @@ pub struct WorkerSession {
     error: String,
     work_queue: VecDeque<Work<WorkerCapability>>,
     cancelled_queue: VecDeque<Ticket>,
+    pending_replies: VecDeque<(WorkerCapability, Reply)>,
     wait_next_take_ms: u64,
     last_scroll_offset: BTreeMap<u32, f64>,
     viewport_height: f64,
@@ -546,6 +554,7 @@ impl WorkerSession {
             error,
             work_queue: VecDeque::new(),
             cancelled_queue: VecDeque::new(),
+            pending_replies: VecDeque::new(),
             wait_next_take_ms: 0,
             last_scroll_offset: BTreeMap::new(),
             viewport_height: 844.0,
@@ -574,7 +583,7 @@ impl WorkerSession {
         let kept_construct = pending_kept_seed.clone();
         let meta_wake = meta.clone();
 
-        let started = Worker::start_with_window_events(
+        let started = Worker::start_with_host(
             WORKER_QUEUE_CAPACITY,
             move || {
                 // Run the dedicated engine thread at QOS_CLASS_USER_INTERACTIVE (0x21)
@@ -663,6 +672,10 @@ impl WorkerSession {
             Some(mac::apply_window),
             #[cfg(not(exact_host_appkit))]
             None,
+            #[cfg(any(test, feature = "worker-haptics"))]
+            WorkerCore::publish_haptics,
+            #[cfg(not(any(test, feature = "worker-haptics")))]
+            |_| false,
         );
 
         match started {
@@ -678,6 +691,7 @@ impl WorkerSession {
                 error: String::new(),
                 work_queue: VecDeque::new(),
                 cancelled_queue: VecDeque::new(),
+                pending_replies: VecDeque::new(),
                 wait_next_take_ms: 0,
                 last_scroll_offset: BTreeMap::new(),
                 viewport_height,
@@ -760,12 +774,9 @@ impl WorkerSession {
         };
         #[cfg(not(all(exact_host_appkit, exact_native)))]
         let published = worker.drain();
-        for w in published.work {
-            self.work_queue.push_back(w);
-        }
-        for c in published.cancelled {
-            self.cancelled_queue.push_back(c);
-        }
+        self.receive_requests(published.work, published.cancelled);
+        // Retry after rearming the mailbox so a concurrent drain cannot lose the wake.
+        self.retry_replies();
         for n in published.notifications {
             match n {
                 Notification::Verdict { verdict, .. } => match verdict {
@@ -1467,6 +1478,12 @@ pub unsafe extern "C" fn exact_worker_free(raw: *mut c_void) {
         drop(Box::from_raw(raw.cast::<WorkerSession>()));
     }
 }
+
+#[cfg(any(test, feature = "worker-haptics"))]
+#[path = "worker_haptics.rs"]
+mod haptics;
+#[cfg(any(test, feature = "worker-haptics"))]
+pub use haptics::exact_worker_take_haptics;
 
 #[cfg(any(exact_host_appkit, test))]
 #[path = "worker_mac.rs"]
