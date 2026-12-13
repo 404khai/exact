@@ -364,7 +364,9 @@ const DATA_MARKERS: &[&str] = &[
     "submit",
     "tooltip-shortcut",
     "window-item",
+    "world-cursor",
     "world-options",
+    "world-pressed",
     ACTIVE_SITE_WORD,
 ];
 
