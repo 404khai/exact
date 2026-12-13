@@ -320,9 +320,9 @@ fn emit_scroll_and_recycle_links(selected: &SelectedPlan, swift: &mut String) {
   func ground(_ dark: Bool) -> CGColor? { nil }
 }
 struct MacSectionHeaders {
-  func position(_ clip: NSClipView) {}
+  func position(_ list: NSScrollView) {}
 }
-@inline(__always) func applyMacSectionHeaders(_ host: SessionView, _ snapshot: Snapshot, _ ids: [UInt32], _ grid: PixelGrid) {}
+@inline(__always) func applyMacSectionHeaders(_ host: SessionView, _ snapshot: Snapshot, _ ids: [UInt32], _ grid: PixelGrid, changed: Set<UInt32>?) {}
 "#,
         );
     }

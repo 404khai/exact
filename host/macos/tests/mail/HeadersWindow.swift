@@ -16,7 +16,7 @@ extension ExactMacAppDelegate {
       macCoreOffMain == expectsWorker
     else { fatalError("expected grouped list and correct session owner") }
     let doc = list.flippedDoc
-    let extent = doc.frame.size
+    var extent = doc.frame.size
     let clip = list.contentView
     let label = host.views[find("first")!]!
     func header(_ name: String) -> UInt32 { UInt32(snapshot.parent(find(name)!)) }
@@ -114,6 +114,19 @@ extension ExactMacAppDelegate {
     move(0)
     check("first", first.minY)
     precondition(slot("first") == first)
-    print("Verified pinned section positions, hits, paints and insets")
+    let section = snapshot.parent(header("third"))
+    let bottom = snapshot.node(section)!.frame.maxY
+    let resizeOffset = bottom + 24
+    move(resizeOffset)
+    for growth in [CGFloat(100), 0] {
+      guard host.performAccessiblePress(find("resize")!) else { fatalError("missing resize") }
+      wait { abs(snapshot.node(section)!.frame.maxY - bottom - growth) <= 0.5 }
+      extent.height += growth == 0 ? -100 : 100
+      let grid = PixelGrid(scale: window.backingScaleFactor)
+      let origin = host.placement(list.nodeId, in: snapshot).2.y
+      let edge = grid.snap(origin + bottom + growth) - grid.snap(origin)
+      check("third", min(resizeOffset, edge - host.views[header("third")]!.frame.height))
+    }
+    print("Verified pinned section positions, hits, paints, insets and section resizing")
   }
 }

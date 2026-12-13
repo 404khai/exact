@@ -253,7 +253,7 @@ extension SessionView {
       }
       updateAppScrollExtent(view, snapshot.scrollExtent(id))
     }
-    applyMacSectionHeaders(self, snapshot, updates, grid)
+    applyMacSectionHeaders(self, snapshot, placementIds, grid, changed: whole ? nil : touched)
     lastApplyPlacementCount = placedCount
 
     // Keyed siblings can trade places without changing their frames, superview or z-index.
