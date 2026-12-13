@@ -1887,6 +1887,7 @@ grow = [
   [230, "Select and configure the native recipient field with window-local completion (LLP 1253.000 D4)."],
   [16, "Prepare the key-view cycle when the field editor requests traversal (LLP 1252 D3)."],
   [281, "Style committed Markdown source in TextKit and apply formatting commands through native undo (LLP 1253.000 D5)."],
+  [333, "Keep inline images in the native editor and preserve Markdown through drops, saves and rich clipboard transfers (LLP 1253.000 D6)."],
 ]
 
 [[piece]]
