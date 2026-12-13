@@ -22,6 +22,7 @@ paths = [
     "scene",
     "loader",
     "android",
+    "apps/notes",
 ]
 
 reason = "Run the active Android defect seeds each hour and record every witness on the checked tree."
