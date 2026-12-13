@@ -1,0 +1,52 @@
+component App:
+  state rows = range(80)
+  state subject = ""
+  state note = ""
+  state code = ""
+  state copies = ""
+  state events = ""
+  state submitted = ""
+  action editSubject(value: string):
+    subject = value
+    events = events + "C"
+  action editNote(value: string):
+    note = value
+    events = events + "C"
+  action editCode(value: string):
+    code = value
+    events = events + "C"
+  action editCopies(value: string):
+    copies = value
+    events = events + "C"
+  action sendSubject:
+    submitted = subject
+    events = events + "S"
+  action entered:
+    events = events + "F"
+  action exited:
+    events = events + "B"
+  action typed(keyName: string):
+    events = events + keyName
+  action search:
+    focus("subject")
+  action leave:
+    blur()
+  view:
+    column keydown=typed width="100%" height="100%":
+      button press=search testId="start":
+        text "Edit subject"
+      button press=leave testId="finish":
+        text "Finish"
+      input(id="subject", value=subject, change=editSubject, submit=sendSubject, focus=entered, blur=exited, aria-label="Subject", testId="subject", width=320, height=30)
+      textarea(value=note, change=editNote, focus=entered, blur=exited, aria-label="Note", testId="note", width=320, height=90)
+      input(type="password", value=code, change=editCode, focus=entered, blur=exited, aria-label="Code", testId="code", width=320, height=30)
+      input(type="email", multiple=true, value=copies, change=editCopies, focus=entered, blur=exited, aria-label="Copies", testId="copies", width=320, height=30)
+      text(copies, testId="saved-copies")
+      text(events, testId="events")
+      text(submitted, testId="submitted")
+      text(subject, testId="saved-subject")
+      text(note, testId="saved-note")
+      list id="messages" virtualized=true listStyle="none" width=320 height=180 estimated-item-height=40 testId="rows":
+        for i in rows key=`m${i}`:
+          row height=40:
+            text `Message ${i}`

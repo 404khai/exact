@@ -21,6 +21,7 @@ pub struct SelectedPlan {
     pub appearance: bool,
     pub visual_effects: bool,
     pub snap: bool,
+    pub scroll_indicators: bool,
     pub scroll: bool,
     pub viewport: bool,
     pub window_focus: bool,
@@ -228,6 +229,8 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
             .any(|h| h.event == exact_plan::EventKind::Contextmenu);
     let tooltips = plan_uses_prop(plan, PropId::Title);
     let menus = plan_uses_prop(plan, PropId::MenuPlacement)
+        || plan_uses_prop(plan, PropId::MenuRemove)
+        || plan_uses_prop(plan, PropId::MenuKeys)
         || plan_uses_prop(plan, PropId::AccessibilityKeyShortcuts);
     let shortcuts = plan_uses_prop(plan, PropId::AccessibilityKeyShortcuts);
     let dialogs = selection::alerts(plan) || dialog_commands || context_popover;
@@ -371,6 +374,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         appearance,
         visual_effects,
         snap,
+        scroll_indicators: selection::scroll_indicators(plan),
         scroll,
         viewport,
         window_focus: plan
@@ -459,6 +463,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         appearance: true,
         visual_effects: true,
         snap: true,
+        scroll_indicators: true,
         scroll: true,
         viewport: true,
         window_focus: true,

@@ -12,7 +12,7 @@ final class SessionView: NSView {
   var testIds: [UInt32: String] = [:]
   var identifierCursor: OpaquePointer?
   var keyViewLoopDirty = true
-  var pendingFocusOutNode: UInt32?
+  var fieldFocus: (node: UInt32, generation: UInt32, ending: Bool)?
   var hoveredNode: UInt32?
   var currentCursor: NSCursor = .arrow
   var scrollReportsStorage: AnyObject?
@@ -153,11 +153,12 @@ final class SessionView: NSView {
   }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    flushPendingFocusOut()
     if dispatchAppMenuKeyEquivalent(self, event) { return true }
     // Standard macOS Back shortcut `⌘[` when router is active.
     if macosHasRouter,
       event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-      event.charactersIgnoringModifiers == "["
+      event.charactersIgnoringModifiers == "[", appMenuAllowsBack(self)
     {
       if performNavigationBack() { return true }
     }
@@ -405,6 +406,7 @@ final class SessionView: NSView {
     if owner !== window && owner.initialFirstResponder == nil {
       owner.initialFirstResponder = responderView
     }
+    if node.kind == SceneKind.field.rawValue, activeFocusedMacNodeId() == nodeId { return }
     let ok = owner.makeFirstResponder(responderView)
     if notifyEngine && (ok || ProcessInfo.processInfo.arguments.contains("--exact-background")) {
       deliverMacNodeFocus(nodeId, focused: true)
@@ -412,9 +414,26 @@ final class SessionView: NSView {
   }
 
   func deliverMacNodeFocus(_ nodeId: UInt32, focused: Bool) {
-    guard let session, let snapshot, let node = snapshot.node(nodeId),
-      !snapshot.inert(nodeId), (node.flags & SceneFlag.disabled) == 0
-    else { return }
+    guard let session, let snapshot, let node = snapshot.node(nodeId) else { return }
+    let allowed = !snapshot.inert(nodeId) && node.flags & SceneFlag.disabled == 0
+    if node.kind == SceneKind.field.rawValue {
+      // A host command, first responder change and first keystroke can all
+      // report the same visit to the shared AppKit editor.
+      let same = fieldFocus?.node == nodeId && fieldFocus?.generation == node.generation
+      if focused {
+        guard allowed, !same else { return }
+        if node.flags & SceneFlag.fieldPolicy != 0
+          && node.flags & (SceneFlag.fieldFocus | SceneFlag.fieldBlur) == 0
+        {
+          return
+        }
+        fieldFocus = (nodeId, node.generation, false)
+      } else {
+        guard same else { return }
+        fieldFocus = nil
+      }
+    }
+    guard allowed else { return }
     if (node.flags & SceneFlag.fieldPolicy) != 0 {
       let wanted = focused ? SceneFlag.fieldFocus : SceneFlag.fieldBlur
       if (node.flags & wanted) == 0 { return }
