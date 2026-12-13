@@ -227,7 +227,7 @@ Use the route’s published `navigationScroll` target as the primary scroll view
 
 A change from fixed padding to the same length read from a safe edge can change the credit without publishing a scene. On a successful take with no revision, read the clearance of each mounted primary scroll view again. Use the existing navigation binding and skip unchanged contributions. Apply the same rule on the main thread and on a worker (LLP 1250.001 D3). When a direct session accepts changed window insets without a scene, refresh the binding immediately. Skip duplicate, refused and queued samples.
 
-The clip view owns the legal bounds. Its resting origin includes negative leading insets. Report and snap in distances from that origin. Translate back on scripted scrolls and snap settlement. Preserve native elastic scrolling and use the clip view’s own constraint when the document shrinks. Read the used padding and its credit together (LLP 1245.000 S3). Preserve the reading position across a document or credit change. While the document pays for clearance, keep the same row through both AppKit layout and the settled credit update. Shift the logical offset by the change in leading padding plus the change in the clip view’s leading inset. Read that inset from the clip view because the indicator can move independently. An indicator change alone must leave the clip position untouched. A pending document resize still needs the old range to keep the reader at the new end. Let AppKit control the position during live scrolling. Clamp within the final range and keep a pinned end attached.
+The clip view owns the legal bounds. Its resting origin includes negative leading insets. Report and snap in distances from that origin. Translate back on scripted scrolls and snap settlement. Preserve native elastic scrolling and use the clip view’s own constraint when the document shrinks. Read the used padding and its credit together (LLP 1245.000 S3). Preserve the reading position across a document or credit change. While the document pays for clearance, keep the same row through both AppKit layout and the settled credit update. Before resizing the document, save the clip view’s native origin and which edges it touches. AppKit can lay out a new inset before the final clearance arrives. In the middle of the document, shift the saved origin only by the change in leading padding. Resolve attached edges against the new clip range. Check both axes with full and partial credit in `appkit_navigation_scroll_keeps_native_range_and_indicator_clearance`. An indicator change alone must leave the clip position untouched. Preserve a pinned end when the document grows alongside a change in credit. Let AppKit control the position during live scrolling. Clamp within the final range.
 
 ### D4. Staged Vertical Slices (`W4`, Hardware-Measured Between Every Slice)
 
@@ -834,8 +834,12 @@ discards entries when their nodes leave the scene or change generation.
 An unchanged batch makes no layout turn.
 
 The mail fixture uses a bundled 40 by 20 bitmap at its natural size in the
-header and cropped to a circle in each row. The mailbox switch checks the
-recycled views against the displayed senders.
+header and cropped to a circle in each row. Use the session window’s
+backing scale when requesting each decode, including before a new row
+joins that window. Otherwise detached and recycled rows can request
+different pixel sizes for the same avatar. The first mailbox switch
+checks every visible sender and bitmap before row edits can warm a
+second size in the image cache.
 
 A list can use `focus`, `blur` and `setScheme` on the worker (LLP 1258.001 D3).
 The mail test opens the palette with Command-K and search with slash.
