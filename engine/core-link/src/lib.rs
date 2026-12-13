@@ -15,12 +15,14 @@ use exact_core_plan::{
     grid_column_count, grid_guard_in_scope, grid_template_id, grid_templates, paint,
     root_font_command_required, style_operand, theme_fixed_literal, THEME,
 };
+mod development;
 mod fonts;
 mod grid;
 mod predicates;
 mod style;
 pub mod tier2;
 
+pub use development::development;
 pub use fonts::{
     plan_uses_android_typography, plan_uses_custom_fonts, plan_uses_font_typography,
     plan_uses_select, serialize_custom_font_stacks,
@@ -140,13 +142,7 @@ pub const DYNAMIC: Links = Links {
         },
     )),
     clips: Some(CLIPS),
-    data: Some(
-        &exact_core_plan::SOURCES
-            .with_members()
-            .with_viewport()
-            .with_host_facts()
-            .with_page(),
-    ),
+    data: Some(&development::DATA),
     fetches: Some(exact_core_fetch::listing(
         exact_core_fetch::FAILURE_RECORDS,
         |p, row, ty, body, held| {
