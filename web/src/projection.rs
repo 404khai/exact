@@ -893,8 +893,7 @@ fn emit_checked(
         census,
         census.literal_window.map(|_| runner),
         if split_prefix { Some(&excluded) } else { None },
-    )
-    .map_err(needs)?;
+    );
     let (css, prefix_split) = if census.development {
         (format!("{prefix}{body_css}"), None)
     } else if split_prefix {

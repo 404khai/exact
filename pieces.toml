@@ -225,6 +225,7 @@ grow = [
   [5, "Fit wrapped tooltip height inside the viewport inset and restore its limit on dismissal."],
   [5, "Time the wait for event-stream headers and body bytes separately from delivery of buffered edits."],
   [-3, "Bind stream callbacks to the authored root and repaint retained Markdown when the reader loads."],
+  [58, "Report every refused web style at its authored binding in document and live projections."],
 ]
 
 [[piece]]
