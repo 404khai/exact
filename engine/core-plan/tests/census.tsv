@@ -215,8 +215,8 @@ used	opcode.Filter	56
 used	opcode.Ge	12
 used	opcode.Gt	44
 used	opcode.HasMoreResource	2
-used	opcode.Jump	1319
-used	opcode.JumpIfFalse	1141
+used	opcode.Jump	1320
+used	opcode.JumpIfFalse	1142
 used	opcode.JumpIfNone	178
 used	opcode.Le	2
 used	opcode.List	102
@@ -227,7 +227,7 @@ used	opcode.LoadItem	1487
 used	opcode.LoadLocal	1672
 used	opcode.LoadParam	257
 used	opcode.LoadResource	341
-used	opcode.LoadSlot	1555
+used	opcode.LoadSlot	1556
 used	opcode.Lt	42
 used	opcode.Map	43
 used	opcode.MoreResource	2
@@ -246,15 +246,15 @@ used	opcode.Record	129
 used	opcode.Refresh	21
 used	opcode.Rem	3
 used	opcode.RetryResource	2
-used	opcode.Return	22733
+used	opcode.Return	22734
 used	opcode.Send	51
 used	opcode.Some	50
 used	opcode.StoreSlot	542
-used	opcode.Str	15999
+used	opcode.Str	16001
 used	opcode.Sub	58
 used	opcode.Unit	546
 used	opcode.Unwrap	178
-used	pool.code	107701
+used	pool.code	107727
 used	pool.data	625
 used	pool.strings	8626
 used	prop.accessibilityBusy	3
@@ -507,6 +507,7 @@ used	style.rx	3
 used	style.scale	1
 used	style.scroll_snap_align	6
 used	style.scroll_snap_type	3
+used	style.scrollbar_width	1
 used	style.stroke	38
 used	style.stroke_linecap	38
 used	style.stroke_linejoin	36
@@ -534,7 +535,7 @@ used	table.actions	443
 used	table.activity_slots	16
 used	table.args	710
 used	table.arms	1142
-used	table.bindings	19474
+used	table.bindings	19475
 used	table.component_def_frames	3
 used	table.component_defs	9
 used	table.component_use_actions	9
