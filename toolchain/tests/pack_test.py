@@ -20,6 +20,17 @@ pack = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pack)
 
 class PackHost(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows byte-range lock")
+    def test_windows_origin_lock_excludes_another_writer_until_close(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ".pack.lock"
+            with path.open("a+b") as second:
+                with path.open("a+b") as first:
+                    pack.lock_origin(first)
+                    with self.assertRaises(PermissionError):
+                        pack.lock_origin(second)
+                pack.lock_origin(second)
+
     def test_seeded_unsupported_host_is_named(self):
         with patch.object(pack.platform, "system", return_value="Darwin"), patch.object(
                 pack.platform, "machine", return_value="x86_64"):
@@ -36,11 +47,13 @@ class PackHost(unittest.TestCase):
         class StopAfterCopies(Exception):
             pass
         mac = "aarch64-apple-darwin"
+        windows = "x86_64-pc-windows-msvc"
         thin_arm = "cffaedfe0c000001" + "00" * 24
         thin_x86 = "cffaedfe07000001" + "00" * 24
         fat_x86 = "01000007" + "00" * 16
         fat_arm = "0100000c" + "00" * 16
         for system, machine, core, bootstrap, header, arm in (
+                ("Windows", "AMD64", windows, windows, "", True),
                 ("Darwin", "arm64", mac, mac, thin_arm, True),
                 ("Darwin", "arm64", mac, mac, "cafebabe00000002" + fat_x86 + fat_arm, True),
                 ("Darwin", "arm64", mac, mac, thin_x86, False),
@@ -65,7 +78,7 @@ class PackHost(unittest.TestCase):
                 def fake_run(argv, **kwargs):
                     if argv[:2] == ["/usr/bin/lipo", "-archs"]:
                         events.append(("lipo", argv[2]))
-                        archs = "x86_64 arm64\n" if argv[2].endswith("/bin/bun") and header.startswith("cafebabe") else "arm64\n"
+                        archs = "x86_64 arm64\n" if Path(argv[2]).name == "bun" and header.startswith("cafebabe") else "arm64\n"
                         return subprocess.CompletedProcess(argv, 0, archs, "")
                     if argv[:2] == ["/usr/bin/otool", "-arch"]:
                         events.append(("otool", argv[4], argv[2]))
@@ -85,7 +98,7 @@ class PackHost(unittest.TestCase):
                         patch.object(pack.subprocess, "check_output", side_effect=StopAfterCopies), \
                         patch.object(pack.shutil, "copyfile", wraps=pack.shutil.copyfile) as copy:
                     if not arm:
-                        with self.assertRaisesRegex(SystemExit, "toolchain.bun-target: .*[/]bun.*arm64"):
+                        with self.assertRaisesRegex(SystemExit, r"toolchain.bun-target: .*[/\\]bun.*arm64"):
                             pack.pack(root / "origin")
                         self.assertFalse((root / "origin/exact-bootstrap").exists())
                         continue
@@ -106,10 +119,15 @@ class PackHost(unittest.TestCase):
                 self.assertEqual(stage.parent, root / "target")
                 self.assertTrue(stage.name.startswith("toolchain-stage-"), stage)
                 self.assertFalse(stage.exists(), "the private stage outlived its pack")
-                packed_exact = stage / "core/bin/exact"
-                packed_bun = stage / "javascript/bin/bun"
+                suffix = ".exe" if system == "Windows" else ""
+                self.assertEqual(executable.name, "exact" + suffix)
+                self.assertEqual(launcher.name, "exact-bootstrap" + suffix)
+                self.assertEqual(staged.name, launcher.name)
+                packed_exact = stage / "core/bin" / executable.name
+                packed_bun = stage / "javascript/bin" / ("bun" + suffix)
                 copy.assert_any_call(executable, packed_exact)
-                copy.assert_any_call(staged, root / "origin/exact-bootstrap")
+                copy.assert_any_call(bun, packed_bun)
+                copy.assert_any_call(staged, root / "origin" / launcher.name)
                 self.assertIn(("bootstrap-target", str(staged)), events)
                 otool_paths = {call.args[0][4] for call in run.call_args_list if call.args[0][:2] == ["/usr/bin/otool", "-arch"]}
                 codesign_paths = {call.args[0][3] for call in run.call_args_list if call.args[0][:3] == ["/usr/bin/codesign", "--verify", "--strict"]}
@@ -266,7 +284,7 @@ class PackHost(unittest.TestCase):
                     if argv[:2] == ["/usr/bin/lipo", "-archs"]:
                         return subprocess.CompletedProcess(argv, 0, "arm64\n", "")
                     if argv[:2] == ["/usr/bin/otool", "-arch"]:
-                        dep = "/opt/homebrew/lib/libssl.3.dylib" if argv[4].endswith(bad_suffix) else "/usr/lib/libSystem.B.dylib"
+                        dep = "/opt/homebrew/lib/libssl.3.dylib" if Path(argv[4]).as_posix().endswith(bad_suffix) else "/usr/lib/libSystem.B.dylib"
                         return subprocess.CompletedProcess(
                             argv, 0, f"{argv[4]}:\n\t{dep} (compatibility version 1.0.0)\n", ""
                         )
@@ -310,7 +328,7 @@ class PackHost(unittest.TestCase):
                     return subprocess.CompletedProcess(
                         argv, 0, f"{argv[4]}:\n\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0)\n", ""
                     )
-                if argv[:3] == ["/usr/bin/codesign", "--verify", "--strict"] and argv[3].endswith("/bin/bun"):
+                if argv[:3] == ["/usr/bin/codesign", "--verify", "--strict"] and Path(argv[3]).name == "bun":
                     verified.append(Path(argv[3]).read_bytes())
                 return subprocess.CompletedProcess(argv, 0, "", "")
             def fake_check_output(args, **kwargs):

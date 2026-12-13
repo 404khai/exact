@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Pack a clean local commit into a core and hash-pinned optional parts."""
-import fcntl
 import hashlib
 import json
 import os
@@ -16,6 +15,16 @@ import tempfile
 ROOT = Path(__file__).resolve().parent.parent
 BUILD_DIRECTORY = "target"
 BUILD_PROFILE = "release"
+WINDOWS_X64 = "x86_64-pc-windows-msvc"
+
+def lock_origin(lock):
+    if os.name == "nt":
+        import msvcrt
+        lock.seek(0)
+        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(lock, fcntl.LOCK_EX)
 
 def command(*args):
     return subprocess.check_output(args, cwd=ROOT, text=True).strip()
@@ -26,6 +35,8 @@ def clean():
 
 def build_targets():
     system, machine = platform.system(), platform.machine()
+    if system == "Windows" and machine.lower() in ("amd64", "x86_64"):
+        return (WINDOWS_X64,) * 2
     if (system, machine) == ("Linux", "x86_64"):
         return "x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl"
     if (system, machine) == ("Darwin", "arm64"):
@@ -34,8 +45,8 @@ def build_targets():
 
 def build_products(root, core_target, bootstrap_target):
     directory = root / BUILD_DIRECTORY
-    return (directory / core_target / BUILD_PROFILE / "exact",
-            directory / bootstrap_target / BUILD_PROFILE / "exact-bootstrap")
+    return (directory / core_target / BUILD_PROFILE / ("exact.exe" if core_target == WINDOWS_X64 else "exact"),
+            directory / bootstrap_target / BUILD_PROFILE / ("exact-bootstrap.exe" if bootstrap_target == WINDOWS_X64 else "exact-bootstrap"))
 
 def has_arm64_slice(path):
     arm64 = 0x0100000C
@@ -253,9 +264,9 @@ def pack(origin, hourly=False, external_parts=None, version=None):
     env.pop("CROSS_COMPILE", None)
     env.setdefault("CARGO_BUILD_JOBS", "48")
     subprocess.run([*build, "--target", core_target,
-                    "-p", "exact-cli", "--bin", executable.name], cwd=ROOT, env=env, check=True)
+                    "-p", "exact-cli", "--bin", executable.stem], cwd=ROOT, env=env, check=True)
     subprocess.run([*build, "--target", bootstrap_target, *bootstrap_flags,
-                    "-p", "exact-toolchain", "--bin", bootstrap.name], cwd=ROOT, env=env, check=True)
+                    "-p", "exact-toolchain", "--bin", bootstrap.stem], cwd=ROOT, env=env, check=True)
     clean()
     if commit != command("git", "rev-parse", "HEAD"):
         raise SystemExit("toolchain.tree-moved: retry packing the committed tree")
@@ -274,7 +285,7 @@ def pack(origin, hourly=False, external_parts=None, version=None):
         )
 
 def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap, external_parts=None, version=None):
-    bootstrap = stage / "exact-bootstrap"
+    bootstrap = stage / built_bootstrap.name
     shutil.copyfile(built_bootstrap, bootstrap)
     bootstrap.chmod(0o755)
     if core_target == "aarch64-apple-darwin":
@@ -295,7 +306,7 @@ def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap,
     for root in (core, javascript, browser):
         root.mkdir()
     (core / "bin").mkdir()
-    packed_exact = core / "bin/exact"
+    packed_exact = core / "bin" / executable.name
     shutil.copyfile(executable, packed_exact)
     packed_exact.chmod(0o755)
     # Only the browser session driver runs JavaScript; static builds measure Brotli in process.
@@ -303,7 +314,7 @@ def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap,
     if not bun:
         raise SystemExit("toolchain.bun-missing: install Bun before packing")
     (javascript / "bin").mkdir()
-    packed_bun = javascript / "bin/bun"
+    packed_bun = javascript / "bin" / ("bun.exe" if core_target == WINDOWS_X64 else "bun")
     shutil.copyfile(bun, packed_bun)
     packed_bun.chmod(0o755)
     if core_target == "aarch64-apple-darwin":
@@ -321,7 +332,7 @@ def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap,
                 shutil.copyfile(path, destination / path.name)
     (core / "docs").mkdir()
     shutil.copyfile(ROOT / "cli/REFERENCE.md", core / "docs/REFERENCE.md")
-    installed_bootstrap = origin / "exact-bootstrap"
+    installed_bootstrap = origin / bootstrap.name
     shutil.copyfile(bootstrap, installed_bootstrap)
     installed_bootstrap.chmod(0o755)
     bootstrap_sha256 = hashlib.sha256(installed_bootstrap.read_bytes()).hexdigest()
@@ -438,8 +449,11 @@ def main():
     except ValueError:
         raise SystemExit("toolchain.retention-invalid: set EXACT_TOOLCHAIN_KEEP to a positive integer")
     origin.mkdir(parents=True, exist_ok=True)
-    with (origin / ".pack.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with (origin / ".pack.lock").open("a+b") as lock:
+        try:
+            lock_origin(lock)
+        except OSError as error:
+            raise SystemExit(f"toolchain.origin-lock: check origin access and retry after other packs finish: {error}")
         packed = pack(origin, hourly, external_parts=external_parts, version=version)
         retain(origin, keep)
     print(json.dumps(packed, indent=2))
