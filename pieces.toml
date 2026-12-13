@@ -1942,6 +1942,7 @@ grow = [
   [22, "Read and open the current external link on demand in AppKit (LLP 1252 D3 and section 8)."],
   [156, "Match worker font selection to AppKit drawing and cache window faces (LLP 1250.001 D1 and LLP 1252 section 8)."],
   [-8, "Remove the AppKit worker exclusion for scroll and edge handlers (LLP 1172.002 and LLP 1252 section 8)."],
+  [210, "Read HTML and RTF as Markdown in the selected AppKit editor (LLP 1253.000 D6)."],
 ]
 
 [[piece]]
