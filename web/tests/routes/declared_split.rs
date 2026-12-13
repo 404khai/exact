@@ -5,13 +5,7 @@ const MANIFEST: &str = include_str!("history-app.json");
 
 fn publish(app: &Path, development: bool) -> std::path::PathBuf {
     let out = app.join(if development { "dev" } else { "release" });
-    let result = exact_static_web::build(&exact_static_web::Build {
-        app: app.into(),
-        out: out.clone(),
-        development,
-        fragment: None,
-    });
-    assert_eq!(result.exit_code, 0, "{:#?}", result.findings);
+    super::publish(app, &out, development);
     out
 }
 
@@ -52,9 +46,6 @@ fn declared_split_has_separate_top_markup() {
         );
     }
     if requested.is_some() {
-        let waiting = directory.join("waiting");
-        fs::create_dir_all(&waiting).unwrap();
-        fs::write(waiting.join("app.json"), MANIFEST).unwrap();
         let source = CONTRACT.replacen(
             "component App:\n",
             "component App:\n  state room = false\n  action grow:\n    room = true\n  action shrink:\n    room = false\n",
@@ -63,18 +54,12 @@ fn declared_split_has_separate_top_markup() {
         let extent = "              text \"Detail extent\" height=900 min-height=900\n";
         assert_eq!(source.matches(extent).count(), 1);
         let source = source.replacen(extent, "              if room:\n                text \"Detail extent\" height=900 min-height=900\n              else:\n                text \"Short detail\" height=210 min-height=210\n            button press=grow testId=\"grow\":\n              text \"Grow detail\"\n            button press=shrink testId=\"shrink\":\n              text \"Shrink detail\"\n", 1);
-        fs::write(waiting.join("app.contract"), source).unwrap();
-        publish(&waiting, true);
-        publish(&waiting, false);
+        fixture(directory, "waiting", &source);
         for rows in [8, 64] {
             for scroll in [false, true] {
                 for tabs in [false, true] {
-                    let app = directory.join(format!("law-{rows}-{scroll}-{tabs}"));
-                    fs::create_dir_all(&app).unwrap();
-                    fs::write(app.join("app.json"), MANIFEST).unwrap();
-                    fs::write(app.join("app.contract"), law(rows, scroll, tabs)).unwrap();
-                    publish(&app, true);
-                    publish(&app, false);
+                    let name = format!("law-{rows}-{scroll}-{tabs}");
+                    fixture(directory, &name, &law(rows, scroll, tabs));
                 }
             }
         }
@@ -358,12 +343,7 @@ fn assert_width_refused(source: &str) {
     fs::write(app.join("app.contract"), source).unwrap();
     for development in [false, true] {
         let out = app.join("invalid");
-        let result = exact_static_web::build(&exact_static_web::Build {
-            app: app.into(),
-            out: out.clone(),
-            development,
-            fragment: None,
-        });
+        let result = exact_static_web::build(&super::publication(app, &out, development));
         assert_ne!(
             result.exit_code, 0,
             "a detail's width cannot select split support"

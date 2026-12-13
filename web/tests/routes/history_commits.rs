@@ -405,6 +405,42 @@ component Stack:
         r#"when searchParam(top(nav), "run") == "yes""#,
     );
     let query_timer_seed = query_timer.replace(r#"== "yes""#, r#"== "no""#);
+    let publish = |name: &str, development: bool, expected: Option<bool>| {
+        let mode = if development { "dev" } else { "release" };
+        let publication = out.join(mode).join(name);
+        let built = exact_static_web::build_with_cold_entries(
+            &exact_static_web::Build {
+                app: app.clone(),
+                out: publication.clone(),
+                development,
+                fragment: None,
+            },
+            exact_static_web::ColdEntries::CompareDeferred,
+        );
+        assert_eq!(built.exit_code, 0, "{publication:?}: {:?}", built.findings);
+        assert!(publication.join("index.html").is_file(), "{publication:?}");
+        let regions = &built.result["regions"];
+        let split = regions["continuation"].is_string();
+        if let Some(expected) = expected {
+            assert_eq!(
+                split, expected,
+                "{publication:?}: unexpected region selection"
+            );
+        }
+        if split {
+            fs::write(
+                publication.join("matrix-regions.json"),
+                serde_json::to_vec(regions).unwrap(),
+            )
+            .unwrap();
+            if name.starts_with("split") && !development {
+                for path in [&regions["continuation"], &regions["templates"]["other"]] {
+                    let path = path.as_str().unwrap().strip_prefix('/').unwrap();
+                    assert!(publication.join(path).is_file(), "missing region {path}");
+                }
+            }
+        }
+    };
     for (name, source) in [
         ("ready", ready),
         ("ready-sensitive", &sensitive_ready),
@@ -521,118 +557,49 @@ component Stack:
             .map(|(name, source)| (name.as_str(), source.as_str())),
     ) {
         fs::write(app.join("app.contract"), source).unwrap();
-        for (mode, development) in [("dev", true), ("release", false)] {
-            let publication = out.join(mode).join(name);
-            let built = exact_static_web::build_with_cold_entries(
-                &exact_static_web::Build {
-                    app: app.clone(),
-                    out: publication.clone(),
-                    development,
-                    fragment: None,
-                },
-                exact_static_web::ColdEntries::CompareDeferred,
-            );
-            assert_eq!(built.exit_code, 0, "{name}/{mode}: {:?}", built.findings);
-            assert!(
-                publication.join("index.html").is_file(),
-                "{name}/{mode}: missing entry"
-            );
-            if !name.starts_with("entry-") {
-                assert_eq!(
-                    built.result["regions"]["continuation"].is_string(),
-                    name.starts_with("split") && !development,
-                    "{name}/{mode}: unexpected region selection"
-                );
-            }
-            if name.starts_with("split") && !development {
-                let regions = &built.result["regions"];
-                for path in [&regions["continuation"], &regions["templates"]["other"]] {
-                    let path = path.as_str().unwrap().strip_prefix('/').unwrap();
-                    assert!(publication.join(path).is_file(), "missing region {path}");
-                }
-            }
-            if built.result["regions"]["continuation"].is_string() {
-                fs::write(
-                    publication.join("matrix-regions.json"),
-                    serde_json::to_vec(&built.result["regions"]).unwrap(),
-                )
-                .unwrap();
-            }
+        for development in [true, false] {
+            let expected =
+                (!name.starts_with("entry-")).then_some(name.starts_with("split") && !development);
+            publish(name, development, expected);
         }
     }
     let restore = include_str!("history-restore.contract");
+    let start = "        if panes:\n";
+    let end = "        if rows:\n          for";
+    let (head, rest) = restore.split_once(start).unwrap();
+    let (pane, tail) = rest.split_once(end).unwrap();
+    let second = pane.replace("testId=\"scroll\"", "testId=\"scroll-2\"");
     let mut accepted = 0;
-    for (mode, development) in [("dev", true), ("release", false)] {
-        for split in [false, true] {
-            if split && development {
-                continue;
-            }
-            for size in [24, 192] {
-                for panes in [0, 1, 2] {
-                    let source = restore.replace("range(24)", &format!("range({size})"));
-                    let start = "        if panes:\n";
-                    let end = "        if rows:\n          for";
-                    let (head, rest) = source.split_once(start).unwrap();
-                    let (pane, tail) = rest.split_once(end).unwrap();
-                    let mut source = head.to_owned();
-                    if panes > 0 {
-                        source.push_str(start);
-                        source.push_str(pane);
-                        if panes == 2 {
-                            source.push_str(
-                                &pane.replace("testId=\"scroll\"", "testId=\"scroll-2\""),
-                            );
-                        }
-                    }
-                    source.push_str(end);
-                    source.push_str(tail);
-                    if !split {
-                        source = source.replace(" render=request", " render=build");
-                    }
-                    fs::write(app.join("app.contract"), source).unwrap();
-                    let publication = out
-                        .join(mode)
-                        .join(format!("restore-{}-{panes}-{size}", u8::from(split)));
-                    let built = exact_static_web::build_with_cold_entries(
-                        &exact_static_web::Build {
-                            app: app.clone(),
-                            out: publication.clone(),
-                            development,
-                            fragment: None,
-                        },
-                        exact_static_web::ColdEntries::CompareDeferred,
-                    );
-                    assert_eq!(built.exit_code, 0, "{publication:?}: {:?}", built.findings);
-                    assert_eq!(
-                        built.result["regions"]["continuation"].is_string(),
-                        split,
-                        "{publication:?}"
-                    );
-                    if split {
-                        fs::write(
-                            publication.join("matrix-regions.json"),
-                            serde_json::to_vec(&built.result["regions"]).unwrap(),
-                        )
-                        .unwrap();
-                    }
-                    accepted += 1;
-                }
+    for (panes, body) in [
+        String::new(),
+        format!("{start}{pane}"),
+        format!("{start}{pane}{second}"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        for size in [24, 192] {
+            let source =
+                format!("{head}{body}{end}{tail}").replace(small, &format!("range({size})"));
+            let whole = source.replace(" render=request", " render=build");
+            for (development, split) in [(true, false), (false, false), (false, true)] {
+                fs::write(
+                    app.join("app.contract"),
+                    if split { &source } else { &whole },
+                )
+                .unwrap();
+                let name = format!("restore-{}-{panes}-{size}", u8::from(split));
+                publish(&name, development, Some(split));
+                accepted += 1;
             }
         }
     }
     assert_eq!(accepted, 18);
     let restore = restore.replace(" render=request", " render=build");
-    let pane = restore
-        .split_once("        if panes:\n")
-        .unwrap()
-        .1
-        .split_once("        if rows:\n          for")
-        .unwrap()
-        .0
-        .replace(
-            "height=2400 min-height=2400",
-            "height=2400 min-height=2400 width=1200",
-        );
+    let pane = second.replace(
+        "height=2400 min-height=2400",
+        "height=2400 min-height=2400 width=1200",
+    );
     let recovery = restore
         .replace("  state panes = true", "  state panes = true\n  state first = true")
         .replace(
@@ -647,20 +614,14 @@ component Stack:
             "        if panes:\n",
             &format!(
                 "        if panes:\n{}        if first:\n",
-                pane.replace("testId=\"scroll\"", "testId=\"scroll-2\"")
+                pane
             ),
         )
         .replace("height=2400 min-height=2400 testId=", "height=2400 min-height=2400 width=1200 testId=");
     fs::write(app.join("app.contract"), recovery).unwrap();
     for (mode, development) in [("dev", true), ("release", false)] {
         let publication = out.join(mode).join("scroll-recovery");
-        let built = exact_static_web::build(&exact_static_web::Build {
-            app: app.clone(),
-            out: publication.clone(),
-            development,
-            fragment: None,
-        });
-        assert_eq!(built.exit_code, 0, "{publication:?}: {:?}", built.findings);
+        super::publish(&app, &publication, development);
         assert!(publication.join("index.html").is_file());
     }
 }
