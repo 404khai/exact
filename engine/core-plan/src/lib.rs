@@ -1122,7 +1122,8 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     Some(Lower::Style(_) | Lower::Paint(_) | Lower::PlaceholderColour)
                 )
                 .then_some(literal.is_none()),
-                computed_block_offset: *computed
+                computed_block_offset: SELECT & BOUND_STYLE != 0
+                    && *computed
                     && style_selection::percent_block_offset::<SELECT>(p, &binding, styles),
                 style: rule.and_then(|r| r.style()).map(|p| (p, value)),
                 text: matches!(rule, Some(Lower::Property(support::Field::Text))),
@@ -1171,7 +1172,8 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 } else {
                     box_style.fixed_border_colours |= 1 << side;
                 }
-            } else if bindings[id.0 as usize].3
+            } else if SELECT & BOUND_STYLE != 0
+                && bindings[id.0 as usize].3
                 && b.kind == BindingKind::Style
                 && styles.is_some_and(|unit| {
                     crate::vocab::StyleId::from_bit(u32::from(b.id))

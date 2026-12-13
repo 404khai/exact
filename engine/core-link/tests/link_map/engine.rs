@@ -45,6 +45,13 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
             "{name}"
         );
         assert_eq!(column_types(&map), 0, "{name}");
+        if styled == Some(false) {
+            assert_eq!(
+                map.family(&["exact_core_plan", "code", "domain"]),
+                0,
+                "{name} has no binding alternatives"
+            );
+        }
         assert_eq!(
             map.family(&["exact_core_plan", "lists", "fallback_eager"]),
             0,

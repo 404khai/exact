@@ -757,7 +757,7 @@ grow = [
   [-9, "Bind ordered host commands on full and incremental scene publication (LLP 1263.002 D1)."],
   [135, "Project subscribed page focus in the owning session and retain input order (LLP 1253.000 D3)."],
   [28, "Project a search field through its header cover and check native event admission (LLP 1263.002 D1)."],
-  [13, "Check closed binding results against caller arguments and require active links for display guards (LLP 1190)."],
+  [15, "Check caller arguments and active display guard links, and select offset and border checks only with bound styles (LLP 1190)."],
   [11, "Queue presented dialog stacks alongside window focus and input (LLP 1250.001 D2-D3 and LLP 1258.001 D2.2)."],
   [41, "Apply live image sizes together in one layout turn and retire obsolete entries (LLP 1250.001 D3 and LLP 1252 section 8)."],
   [49, "Resolve the controlled result root inside its visit and admit its owner samples (LLP 1263.002 D1)."],
