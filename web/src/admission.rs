@@ -326,7 +326,11 @@ pub(crate) fn admit(
             "a drawing surface",
             unsupported_surface.map(Source::Node),
         ),
-        (!plan.faces.is_empty(), "an external font", None),
+        (
+            !plan.faces.is_empty() && (census.fragment.is_some() || census.embed.is_some()),
+            "an external font in an embedded document",
+            None,
+        ),
         (
             !plan.keyframes.is_empty() && census.fragment.is_some(),
             "standalone document scope for CSS keyframes",
