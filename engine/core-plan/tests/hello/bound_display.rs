@@ -279,6 +279,60 @@ component NotFound:
 }
 
 #[test]
+fn bound_block_display_excludes_component_children_and_slot_fills() {
+    use exact_kernel_style::StyleId;
+    use exact_plan::BindingKind;
+
+    let plan = contract::compile_at_tier(
+        r#"component App:
+  state hidden = false
+  view:
+    view:
+      view display=(hidden ? "none" : "block"):
+        text "Fixed"
+      view:
+        Panel():
+          text "First"
+        Panel():
+          text "Second"
+component Panel:
+  slot
+  view:
+    view:
+      children
+"#,
+        contract::ComponentTier::Frames,
+    )
+    .unwrap();
+    let panel = plan
+        .nodes
+        .iter()
+        .find(|node| {
+            node.bindings.iter().any(|id| {
+                let b = plan.binding(id);
+                b.kind == BindingKind::Style && b.id == StyleId::Display as u16
+            })
+        })
+        .unwrap();
+    let missing = admit(&plan).unwrap().missing;
+    assert!(missing.is_empty(), "{missing:?}");
+    for parent in [
+        plan.component_uses[0].parent,
+        plan.component_slots[0].parent,
+    ] {
+        let mut wire = plan.clone();
+        wire.nodes.to_mut()[parent.unwrap().0 as usize].bindings = panel.bindings;
+        let wire = Plan::decode(&wire.encode()).unwrap();
+        let missing = admit(&wire).unwrap().missing;
+        assert_eq!(
+            missing.get("style-binding.computed"),
+            Some(&1),
+            "{missing:?}"
+        );
+    }
+}
+
+#[test]
 fn bound_block_display_excludes_split_placeholders() {
     let source = r#"routes nav:
   inbox "/" split Inbox width=320 minWidth=600:
@@ -306,6 +360,8 @@ component NotFound:
     text "Missing"
 "#;
     let key = "style-binding.computed";
+    let owned = compile(source);
+    assert_eq!(admit(&owned).unwrap().missing.get(key), Some(&1));
     // A decoded route can read a root slot even when its panel mounts in an arm.
     let wire = |s: &str| {
         let mut plan = compile(s);
