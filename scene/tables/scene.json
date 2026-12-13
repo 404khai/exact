@@ -75,7 +75,8 @@
     "scrollbarHidden",
     "scrollbarThin",
     "scrollChanges",
-    "scrollCompletion"
+    "scrollCompletion",
+    "suppressFocusRing"
   ],
   "roles": [
     {
@@ -1956,6 +1957,14 @@
         [
           "family",
           "u32"
+        ],
+        [
+          "hyphens",
+          "u32",
+          [
+            0,
+            2
+          ]
         ]
       ]
     },
@@ -3499,6 +3508,7 @@
       "font_size",
       "font_weight",
       "text_align",
+      "hyphens",
       "line_height",
       "line_clamp",
       "text_overflow",
@@ -3516,6 +3526,7 @@
       "tint_color"
     ],
     "typography": [
+      "hyphens",
       "line_height",
       "line_clamp",
       "text_overflow",
@@ -3908,7 +3919,7 @@
     }
   ],
   "core_version": 49,
-  "typography_version": 51,
+  "typography_version": 54,
   "uikit_decoration": {
     "none": [],
     "underline": [
@@ -3922,8 +3933,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 54,
-  "admission_version": 55,
+  "native_version": 57,
+  "admission_version": 58,
   "field_traits": {
     "content": [
       [
@@ -4471,9 +4482,9 @@
     ]
   },
   "vector_version": 136,
-  "typography_vector_version": 137,
-  "native_vector_version": 140,
-  "admission_vector_version": 141,
+  "typography_vector_version": 140,
+  "native_vector_version": 143,
+  "admission_vector_version": 144,
   "vector_kinds": [
     {
       "name": "Svg",

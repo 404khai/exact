@@ -40,8 +40,26 @@ extension ExactMacAppDelegate {
     press("start")
     expect("F")
     guard let editor = field.activeEditor else { fatalError("missing field editor") }
+    guard field.focusRingType == .none, field.cell?.focusRingType == NSFocusRingType.none,
+      secure.focusRingType == .default
+    else { fatalError("outline must suppress only the authored control's focus ring") }
+    // Mirror a change made through the native editor's Substitutions menu.
+    precondition(editor.isAutomaticQuoteSubstitutionEnabled)
+    editor.isAutomaticQuoteSubstitutionEnabled = false
     editor.insertText("x", replacementRange: NSRange(location: 0, length: 0))
     host.refreshAllAppearances()
+    guard !editor.isAutomaticQuoteSubstitutionEnabled else {
+      fatalError("a field refresh reset the user's quote setting")
+    }
+    let original = field.fieldHints
+    field.fieldHints = MacFieldHints(
+      placeholder: "Subject", coloured: 0, light: 0, dark: 0, secure: 0, multiple: 0,
+      correctionOff: 0, spellingOff: 0, substitutionsOff: 2)
+    precondition(
+      !editor.isAutomaticDashSubstitutionEnabled && !editor.isAutomaticQuoteSubstitutionEnabled)
+    field.fieldHints = original
+    precondition(
+      editor.isAutomaticDashSubstitutionEnabled && !editor.isAutomaticQuoteSubstitutionEnabled)
     guard editor.string == "x", text("saved-subject") == "" else {
       fatalError("refresh replaced or committed the single-line draft: \(editor.string)")
     }
@@ -52,8 +70,17 @@ extension ExactMacAppDelegate {
     precondition(text("saved-subject") == "x")
     guard window.makeFirstResponder(area) else { fatalError("focus note") }
     expect("F")
+    guard area.focusRingType == .none,
+      area.enclosingScrollView?.focusRingType == NSFocusRingType.none,
+      field.focusRingType == .none
+    else { fatalError("focus or refresh restored a suppressed ring") }
+    precondition(area.isAutomaticTextReplacementEnabled)
+    area.isAutomaticTextReplacementEnabled = false
     area.insertText("海🌊", replacementRange: NSRange(location: 0, length: 0))
     host.refreshAllAppearances()
+    guard !area.isAutomaticTextReplacementEnabled else {
+      fatalError("a text area refresh reset the user's replacement setting")
+    }
     guard area.string == "海🌊", text("saved-note") == "" else { fatalError("lost multiline draft") }
     guard window.makeFirstResponder(secure) else { fatalError("focus secure field") }
     expect("CBF")
@@ -72,6 +99,8 @@ extension ExactMacAppDelegate {
     press("start")
     expect("F")
     guard let value = field.activeEditor else { fatalError("refocus subject") }
+    precondition(
+      value.isAutomaticQuoteSubstitutionEnabled, "shared editor retained the old override")
     value.insertText("order", replacementRange: NSRange(location: 0, length: 1))
     value.setSelectedRange(NSRange(location: 1, length: 2))
     press("start")
@@ -104,8 +133,13 @@ extension ExactMacAppDelegate {
       window.makeFirstResponder(copies), let copy = copies.currentEditor() as? NSTextView
     else { fatalError("focus recipients") }
     expect("F")
+    let spelling = copy.isContinuousSpellCheckingEnabled
+    copy.isContinuousSpellCheckingEnabled = !spelling
     copy.insertText("list@example.test", replacementRange: copy.selectedRange())
     host.refreshAllAppearances()
+    guard copy.isContinuousSpellCheckingEnabled != spelling else {
+      fatalError("a recipient refresh reset the user's spelling setting")
+    }
     precondition(text("saved-copies") == "" && copy.string == "list@example.test")
     precondition(host.commitActiveFieldDraft())
     expect("C")
@@ -120,6 +154,13 @@ extension ExactMacAppDelegate {
       let query = host.views[find("query")!] as? SceneTextField,
       let size = host.views[find("size")!]
     else { fatalError("missing Tab controls") }
+    guard option.focusRingType == .exterior, inner.focusRingType == .none,
+      query.focusRingType == .default
+    else { fatalError("outline leaked between controls") }
+    syncMacFocusRing(inner, 0)
+    precondition(inner.focusRingType == .exterior, "recycled button lost its ring")
+    syncMacFocusRing(inner, host.snapshot!.node(inner.nodeId)!.flags)
+    precondition(inner.focusRingType == .none)
     func order(_ phase: Int) {
       host.rebuildKeyViewLoopIfNeeded()
       var expected = [step]
@@ -165,6 +206,55 @@ extension ExactMacAppDelegate {
       precondition(host.keyLoopRebuildCount == before + 1)
       order(phase)
       precondition(host.keyLoopRebuildCount == before + 1)
+    }
+    if !window.isKeyWindow { window.becomeKey() }
+    precondition(window.makeFirstResponder(host))
+    func stroke(_ name: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: flags,
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+        context: nil, characters: name, charactersIgnoringModifiers: name, isARepeat: false,
+        keyCode: code)!
+    }
+    precondition(host.performKeyEquivalent(with: stroke("k", 40, .command)))
+    window.sendEvent(stroke("i", 34))
+    window.sendEvent(stroke("n", 45))
+    until("typing immediately after the shortcut") { field.activeEditor?.string == "in" }
+    precondition(window.makeFirstResponder(host))
+    until("committed subject") { text("saved-subject") == "in" }
+    // Ordinary key handlers can also request focus without publishing a new scene.
+    window.sendEvent(stroke("/", 44))
+    window.sendEvent(stroke("n", 45))
+    window.sendEvent(stroke("o", 31))
+    until("typing after a key handler requested focus") { field.activeEditor?.string == "no" }
+    precondition(window.makeFirstResponder(host))
+    until("committed new subject") { text("saved-subject") == "no" }
+    // A shortcut without a focus command must return input to the list exactly once.
+    precondition(host.performKeyEquivalent(with: stroke("u", 32, .command)))
+    window.sendEvent(stroke("a", 0))
+    window.sendEvent(stroke("b", 11))
+    until("list keys after shortcut") {
+      text("current") == "Step 1" && text("events")?.hasSuffix("ab") == true
+    }
+    if macCoreOffMain {
+      precondition(host.performKeyEquivalent(with: stroke("u", 32, .command)))
+      window.sendEvent(stroke("x", 7))
+      window.resignKey()
+      window.becomeKey()
+      until("canceled shortcut") { text("current") == "Step 2" }
+      window.sendEvent(stroke("j", 38))
+      until("discard keys on window change") { text("events")?.hasSuffix("abj") == true }
+    }
+    // The destination does not exist when AppKit receives the first key.
+    precondition(find("filter") == nil)
+    let beforeShortcuts = text("events")!
+    precondition(host.performKeyEquivalent(with: stroke("u", 32, .command)))
+    window.sendEvent(stroke("j", 38))
+    precondition(host.performKeyEquivalent(with: stroke("l", 37, .command)))
+    window.sendEvent(stroke("i", 34))
+    window.sendEvent(stroke("n", 45))
+    until("newly mounted filter") {
+      text("filter-value") == "in" && text("events") == beforeShortcuts + "j"
     }
     print("Checked field transitions and Tab order, worker=\(macCoreOffMain)")
   }

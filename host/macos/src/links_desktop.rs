@@ -698,12 +698,42 @@ func createAppSessionInApp(
         );
     }
 
-    if selected.worker_engine && (selected.host_commands || selected.dialogs) {
+    if selected.ordered_keys {
+        header.push_str("bool exact_worker_key_needs_wake(void *, uint64_t);\n");
+        header.push_str("bool exact_worker_shortcut(void *, const ExactSceneTarget *, const ExactShownIdentity *, uint64_t);\n");
+        swift.push_str(include_str!("../swift/WorkerShortcut.swift"));
+    } else {
+        swift.push_str(
+            r#"struct AppShortcutInput {
+  @inline(__always) func cancel() {}
+  @inline(__always) func postKey(_ host: SessionView, _ session: UnsafeMutableRawPointer, _ target: ExactSceneTarget, _ snapshot: Snapshot, _ event: NSEvent) -> Bool {
+    postAppNativeEvent(session, target, 6, macKeyboardPayload(event, composing: false), snapshot)
+  }
+  @inline(__always) func post(_ session: UnsafeMutableRawPointer, _ target: ExactSceneTarget, _ snapshot: Snapshot) -> Bool {
+    postAppPress(session, target, snapshot)
+  }
+}
+"#,
+        );
+    }
+
+    if selected.worker_engine
+        && (selected.host_commands || selected.dialogs || selected.ordered_keys)
+    {
         header.push_str("void exact_worker_take_window_updates(void *, void *, void (*)(void *, uint32_t, uint32_t, bool, uint64_t, uint32_t));\n");
         swift.push_str(include_str!("../swift/WorkerWindowUpdates.swift"));
         if !selected.dialogs {
             swift.push_str("@inline(__always) func applyWorkerDialog(_ host: SessionView, _ update: AppWindowUpdates.Update) {}\n");
         }
+        let shortcut = if selected.ordered_keys {
+            r#"  if update.kind == 9 {
+    host.shortcutInput.finish(host, update.request)
+    return
+  }
+"#
+        } else {
+            ""
+        };
         let menu = if selected.context_menus && selected.dialogs {
             r#"  if update.kind == 4 {
     (host.menuHostStorage as? MacMenuHost)?.resolveMenu(update.request)
@@ -718,7 +748,7 @@ func createAppSessionInApp(
         } else {
             ""
         };
-        swift.push_str(&format!("func applyWorkerHostCommand(_ host: SessionView, _ update: AppWindowUpdates.Update) {{\n{menu}  {apply}\n}}\n"));
+        swift.push_str(&format!("@MainActor func applyWorkerHostCommand(_ host: SessionView, _ update: AppWindowUpdates.Update) {{\n{shortcut}{menu}  {apply}\n}}\n"));
     } else {
         swift.push_str("struct AppWindowUpdates { @inline(__always) func drain(_ host: SessionView, _ session: UnsafeMutableRawPointer) -> Bool { true } }\n");
     }

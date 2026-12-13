@@ -6,7 +6,7 @@ import UIKit
 func lineAttributes(
   _ font: UIFont, _ height: CGFloat?, _ alignment: NSTextAlignment,
   _ mode: NSLineBreakMode = .byWordWrapping, _ spacing: CGFloat = 0,
-  _ direction: NSWritingDirection = .natural
+  _ direction: NSWritingDirection = .natural, hyphenate: Bool = false
 ) -> [NSAttributedString.Key: Any] {
   let (p, tab) = (NSMutableParagraphStyle(), (" " as NSString).size(withAttributes: [.font: font]))
   (p.alignment, p.lineBreakMode, p.baseWritingDirection, p.tabStops, p.defaultTabInterval) = (
@@ -20,6 +20,7 @@ func lineAttributes(
     attributes[.baselineOffset] = (height - font.ascender + font.descender) / 2
   }
   p.lineBreakStrategy = []
+  if hyphenate { p.hyphenationFactor = 1 }
   // A zero kern disables the font's own kerning; normal leaves that attribute absent.
   if spacing != 0 { attributes[.kern] = spacing }
   return attributes
@@ -192,10 +193,11 @@ extension SessionView {
     let (spacing, dir, dec) = (
       CGFloat(row?.spacing ?? 0), writingDirection(id), row?.decoration ?? 0
     )
+    let hyphenate = row?.hyphens == SceneKernelHyphens.auto.rawValue
     let packed =
       UInt64(label.textAlignment.rawValue & 0xff) | (UInt64(mode.rawValue & 0xff) << 8)
       | (UInt64(dir.rawValue & 0xff) << 16) | (UInt64(dec) << 24)
-      | (height != nil ? 1 << 56 : 0)
+      | (height != nil ? 1 << 56 : 0) | (hyphenate ? 1 << 57 : 0)
     let (key, cache) = (
       TypographyAttrKey(
         font: label.font, height: Double(height ?? 0).bitPattern,
@@ -206,7 +208,7 @@ extension SessionView {
       label as? TypographyApplied, label as? TypographyLabel
     )
     if let prev = cached?.applied, prev == next { return }
-    if height == nil && spacing == 0 && dec == 0 && dir == .natural
+    if !hyphenate && height == nil && spacing == 0 && dec == 0 && dir == .natural
       && typo?.hadTracking != true && !text.contains("\t")
       && isCleanParagraph(text, SceneKernelWhiteSpace(rawValue: white)!)
     {
@@ -222,7 +224,8 @@ extension SessionView {
     let attributes =
       cache.attrs[key]
       ?? {
-        var built = lineAttributes(label.font, height, label.textAlignment, mode, spacing, dir)
+        var built = lineAttributes(
+          label.font, height, label.textAlignment, mode, spacing, dir, hyphenate: hyphenate)
         built.merge(textDecoration(dec)) { _, new in new }
         if cache.attrs.count == 128 { cache.attrs.removeAll(keepingCapacity: true) }
         cache.attrs[key] = built
