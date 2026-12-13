@@ -24,6 +24,25 @@ pub(crate) fn literal_value(plan: &exact_plan::Plan, value: exact_plan::Code) ->
         .then(|| plan.str(StrId(value.args[0] as u32)))
 }
 
+pub(crate) fn default_binding(
+    plan: &exact_plan::Plan,
+    prop: PropId,
+    expr: exact_plan::Code,
+) -> bool {
+    browser_default(prop, || literal_value(plan, expr))
+}
+
+pub(crate) fn browser_default<'a>(
+    property: PropId,
+    value: impl FnOnce() -> Option<&'a str>,
+) -> bool {
+    match property {
+        PropId::NavigationSplit => value() == Some("none"),
+        PropId::NavigationHistory => value() == Some("back forward"),
+        _ => false,
+    }
+}
+
 pub(crate) fn width(plan: &Plan, site: usize) -> Option<f64> {
     if !pane(plan, site) {
         return None;

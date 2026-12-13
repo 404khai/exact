@@ -20,9 +20,10 @@ pub(super) struct Sites<const SELECT: u32> {
     #[cfg(exact_native)]
     native: Option<&'static exact_core_plan::native_tables::NativeTables>,
     #[cfg(exact_native)]
-    presentation: Vec<exact_core_plan::presentation::Presentation>,
+    presentation: exact_core_plan::presentation::Policies,
     pub roots: Vec<SlotId>,
     root_font: bool,
+    hidden_text: bool,
     pub stacking: bool,
     /// Development only: stacking inputs written into, or copied by a clone of, a
     /// retained map.
@@ -106,7 +107,7 @@ impl<const SELECT: u32> Sites<SELECT> {
         if stacking {
             return Err("paint order needs the kernel's stacking rules, which a product built without the standard library does not link; build the product with the standard library".into());
         }
-        let visibility = SELECT & links.property_mask & exact_core_plan::HIDDEN_TEXT != 0
+        let hidden_text = SELECT & links.property_mask & exact_core_plan::HIDDEN_TEXT != 0
             && exact_core_plan::visibility::selected(_uses);
         let mut authored = Vec::new();
         let mut roots = Vec::new();
@@ -115,14 +116,7 @@ impl<const SELECT: u32> Sites<SELECT> {
             if s.root {
                 roots.push(SlotId::initial(authored.len() as u32));
             }
-            // Text queries read the mounted kind independently of scene publication.
-            let site =
-                if visibility && exact_core_plan::visibility::hidden_label(plan, &plan.node(id)) {
-                    (Kind::Box, s)
-                } else {
-                    Self::kind(plan, s, None).map_err(fault)?
-                };
-            authored.push(site);
+            authored.push(Self::kind(plan, s, None, hidden_text).map_err(fault)?);
         }
         #[cfg(exact_native)]
         let chrome = [
@@ -150,6 +144,7 @@ impl<const SELECT: u32> Sites<SELECT> {
                 .map(|resolve| resolve(plan))
                 .unwrap_or_default(),
             authored,
+            hidden_text,
             roots,
             root_font: SELECT & exact_core_plan::ROOT_FONT != 0
                 && exact_core_plan::sets_root_font(_uses),
@@ -204,41 +199,43 @@ impl<const SELECT: u32> Sites<SELECT> {
         plan: &Plan,
         s: Site,
         row: Option<&TextNode>,
+        hidden_text: bool,
     ) -> Result<(Kind, Site), exact_core::CoreFault> {
         use exact_core::scene_delta::StringProperty::{RoleTokens, Value};
         let missing = exact_core::CoreFault::InvalidPlan;
         let ty = NodeType::from_wire(s.node_type).ok_or(missing)?;
+        // Admission has proved each visibility binding hides an independent text leaf.
+        if const { SELECT & exact_core_plan::HIDDEN_TEXT != 0 }
+            && hidden_text
+            && ty == NodeType::Text
+            && exact_core_plan::visibility::at(plan, exact_plan::NodesId(s.declaration))
+        {
+            return Ok((Kind::Box, s));
+        }
         // A plan that sets no property word authors no control type and no accessibility
         // role, so its nodes keep the implicit roles of their kinds and a product of one
         // links no table of control kinds. Admission refuses a bare `Control` on
         // `layout.control-metrics`; the native button it admits requires a `type` binding,
         // which is a property word.
-        let kind = {
-            let control = if ty != NodeType::Control {
-                None
-            } else if SELECT & exact_core_plan::PROPERTY_WORDS != 0 {
-                let role = row
-                    .map(|r| r.properties.owned(RoleTokens))
-                    .transpose()?
-                    .flatten();
-                let has_value = row
-                    .map(|r| r.properties.owned(Value))
-                    .transpose()?
-                    .flatten()
-                    .is_some();
-                exact_schema::ControlKind::from_parts(
-                    ty,
-                    s.control(plan),
-                    role.as_deref(),
-                    has_value,
-                )
-            } else {
-                Some(UNNAMED_CONTROL)
-            };
-            exact_scene::kind_of_schema(ty, control)
-                .or_else(|| matches!(ty, NodeType::Image | NodeType::Head).then_some(Kind::Box))
-                .ok_or(missing)?
+        let control = if ty != NodeType::Control {
+            None
+        } else if SELECT & exact_core_plan::PROPERTY_WORDS != 0 {
+            let role = row
+                .map(|r| r.properties.owned(RoleTokens))
+                .transpose()?
+                .flatten();
+            let has_value = row
+                .map(|r| r.properties.owned(Value))
+                .transpose()?
+                .flatten()
+                .is_some();
+            exact_schema::ControlKind::from_parts(ty, s.control(plan), role.as_deref(), has_value)
+        } else {
+            Some(UNNAMED_CONTROL)
         };
+        let kind = exact_scene::kind_of_schema(ty, control)
+            .or_else(|| matches!(ty, NodeType::Image | NodeType::Head).then_some(Kind::Box))
+            .ok_or(missing)?;
         Ok((kind, s))
     }
     /// A site's literal control type, read from the plan these sites were made from.
@@ -309,6 +306,7 @@ impl<const SELECT: u32> Sites<SELECT> {
                 &self.plan,
                 Site::with_styles(&self.plan, declared, None, self.clips),
                 None,
+                self.hidden_text,
             )
             .ok()
         })
@@ -784,7 +782,7 @@ impl<const SELECT: u32> Sites<SELECT> {
     ) -> Result<Item, String> {
         let (kind, site) = self.site(core, host.row.id).ok_or("missing mounted site")?;
         let kind = if site.node_type == NodeType::Control as u8 {
-            Self::kind(&self.plan, site, Some(&host.row))
+            Self::kind(&self.plan, site, Some(&host.row), self.hidden_text)
                 .map_err(fault)?
                 .0
         } else {
@@ -930,16 +928,19 @@ impl<const SELECT: u32> Sites<SELECT> {
             }
         }
         #[cfg(exact_native)]
+        let presentation = self
+            .presentation
+            .binary_search_by_key(&site.declaration, |(declaration, _)| *declaration)
+            .map(|index| self.presentation[index].1)
+            .unwrap_or_default();
+        #[cfg(exact_native)]
         crate::native::present::<SELECT>(
             sides,
             node,
             row,
             computed_style.as_deref(),
             paint.as_ref(),
-            self.presentation
-                .get(site.declaration as usize)
-                .copied()
-                .unwrap_or_default(),
+            presentation,
         );
         #[cfg(all(exact_native, exact_scene_admission))]
         crate::native::record_colour_scope(sides, node, paint.as_ref());
@@ -1022,6 +1023,13 @@ impl<const SELECT: u32> Sites<SELECT> {
                 helpers::editor_flags(row)
             } else {
                 0
+            };
+        #[cfg(exact_native)]
+        let flags =
+            if presentation.target && row.layout.is_some_and(|layout| layout.pinned_bottom()) {
+                flags | exact_scene::flag::HEIGHTDRAGPINNEDBOTTOM
+            } else {
+                flags
             };
         #[cfg(exact_native)]
         let flags = crate::submit::native_flags(self, site, &row.properties, flags);

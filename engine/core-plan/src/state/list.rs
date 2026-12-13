@@ -1067,8 +1067,7 @@ impl List {
                     != items.iter().position(|r| r.identity == source)
             });
             if moved {
-                let max_off = (index.total_height() - port).max(0.0);
-                self.offset = self.offset.clamp(0.0, max_off);
+                self.offset = self.offset.clamp(-index.leading(), index.max_offset(port));
             } else {
                 // A deleted key falls back to its next surviving neighbour, then its previous one.
                 let resolve = |old| {

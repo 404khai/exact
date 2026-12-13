@@ -138,6 +138,7 @@ pub struct ScrollBounds {
     pub overflow_height: i32,
     /// Physical bottom for readers that position content relative to the origin.
     pub overflow_bottom: i32,
+    pub padding: [i32; 4],
 }
 
 impl ScrollBounds {

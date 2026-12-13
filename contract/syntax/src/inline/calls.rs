@@ -294,7 +294,8 @@ pub(super) fn resolve(
 pub fn hygiene(actions: &mut [Action], records: &BTreeSet<String>) {
     let mut fresh = 0;
     for action in actions.iter_mut() {
-        if !any_call(&action.body, &|s| matches!(s, Stmt::Call { .. })) {
+        let (locals, calls) = name_counts(&action.body);
+        if calls == 0 {
             continue;
         }
         fresh += 1;
@@ -305,50 +306,57 @@ pub fn hygiene(actions: &mut [Action], records: &BTreeSet<String>) {
             map.insert(p.name.clone(), Expr::Ident(renamed.clone(), p.span));
             p.name = renamed;
         }
-        let body = subst_stmts(
-            &action.body,
-            &mut Subst::values(&map, records),
-            &BTreeMap::new(),
-        );
-        action.body = apart(&body, 'b', records, &mut fresh);
-        fresh += drawn(&action.body);
+        if locals != 0 || !map.is_empty() {
+            let body = subst_stmts(
+                &action.body,
+                &mut Subst::values(&map, records),
+                &BTreeMap::new(),
+            );
+            action.body = apart(&body, 'b', records, &mut fresh);
+        }
+        fresh += calls;
     }
 }
 
-/// The names LLP 1017 §11's resolver drew for the calls in `body`: one for
-/// each call's parameters, one for each binder of its body, and its own
-/// calls' in turn.
-fn drawn(body: &[Stmt]) -> u32 {
-    fn binders(body: &[Stmt]) -> u32 {
-        body.iter()
-            .map(|s| match s {
-                Stmt::Let { .. } => 1,
+/// Count the caller's local bindings and the names its calls draw (LLP 1017 §11).
+/// Even a caller with nothing to rename advances the counter for later actions.
+fn name_counts(body: &[Stmt]) -> (u32, u32) {
+    let (mut locals, mut calls) = (0, 0);
+    let mut stack: Vec<(&[Stmt], bool)> = Vec::new();
+    let mut next = Some((body, false));
+    while let Some((block, nested)) = next {
+        for stmt in block {
+            let names = if nested { &mut calls } else { &mut locals };
+            match stmt {
+                Stmt::Let { .. } => *names += 1,
                 Stmt::If {
                     then, otherwise, ..
-                } => binders(then) + binders(otherwise),
-                Stmt::Match { some, none, .. } => 1 + binders(&some.1) + binders(none),
-                Stmt::MatchArms { arms, .. } => arms
-                    .iter()
-                    .map(|arm| arm.pattern.bindings().len() as u32 + binders(&arm.body))
-                    .sum(),
-                _ => 0,
-            })
-            .sum()
-    }
-    body.iter()
-        .map(|s| match s {
-            Stmt::If {
-                then, otherwise, ..
-            } => drawn(then) + drawn(otherwise),
-            Stmt::Match { some, none, .. } => drawn(&some.1) + drawn(none),
-            Stmt::MatchArms { arms, .. } => arms.iter().map(|arm| drawn(&arm.body)).sum(),
-            Stmt::Call { args, body, .. } => {
-                let own = &body[args.len().min(body.len())..];
-                1 + binders(own) + drawn(own)
+                } => {
+                    stack.push((then, nested));
+                    stack.push((otherwise, nested));
+                }
+                Stmt::Match { some, none, .. } => {
+                    *names += 1;
+                    stack.push((&some.1, nested));
+                    stack.push((none, nested));
+                }
+                Stmt::MatchArms { arms, .. } => {
+                    for arm in arms {
+                        *names += arm.pattern.bindings().len() as u32;
+                        stack.push((&arm.body, nested));
+                    }
+                }
+                Stmt::Call { args, body, .. } => {
+                    // One name for the call's parameters. Skip their leading `let`s.
+                    calls += 1;
+                    stack.push((&body[args.len().min(body.len())..], true));
+                }
+                _ => {}
             }
-            _ => 0,
-        })
-        .sum()
+        }
+        next = stack.pop();
+    }
+    (locals, calls)
 }
 
 /// Every `let` and `match` binding in `body` renamed to a name no author
@@ -888,6 +896,9 @@ impl Cx<'_> {
             return Vec::new();
         }
         self.fresh += 1;
+        if callee.params.is_empty() && name_counts(&callee.body).0 == 0 {
+            return self.expand(target, &callee.body);
+        }
         let k = self.fresh;
         let tag = self.tags.0;
         let renamed = |p: &str| format!("{p}@{tag}{k}");

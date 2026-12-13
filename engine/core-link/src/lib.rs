@@ -18,6 +18,10 @@ use exact_core_plan::{
 mod development;
 mod fonts;
 mod grid;
+mod native;
+use exact_core_plan::AdmissionHost;
+use native::NativeTarget;
+pub use native::{emit_appkit, emit_native, emit_native_with_colours, emit_uikit};
 mod predicates;
 mod style;
 pub mod tier2;
@@ -280,7 +284,7 @@ pub fn admit_ios(plan: &Plan, with_images: bool) -> Result<Admission, String> {
     if with_images {
         links.property_mask |= exact_core_plan::IMAGES;
     }
-    let admission = links.admit(plan)?;
+    let admission = links.admit_on(AdmissionHost::UIKit, plan, |_, _| {})?;
     admission.require_supported()?;
     Ok(admission)
 }
@@ -414,56 +418,6 @@ pub fn emit_images_tier2(p: &Plan) -> Result<String, String> {
     emit_for(p, false, true, true, None, false).map(|(src, _)| src)
 }
 
-/// Emit product-scoped links for a target native archive whose `exact_native` /
-/// `exact_scene_admission` cfgs are known at build time (independent of the host tool's cfgs).
-pub fn emit_native(
-    p: &Plan,
-    with_images: bool,
-    tier2: bool,
-    native: bool,
-    scene_admission: bool,
-) -> Result<String, String> {
-    emit_native_with_colours(p, with_images, tier2, native, scene_admission, false)
-}
-
-/// Like [`emit_native`], optionally forcing literal-colour admission (`literal_colours = true`)
-/// for target archives compiled with `--cfg exact_no_scene_colours` (`LLP 1252` D2.2).
-pub fn emit_native_with_colours(
-    p: &Plan,
-    with_images: bool,
-    tier2: bool,
-    native: bool,
-    scene_admission: bool,
-    literal_colours: bool,
-) -> Result<String, String> {
-    let native_cfg = native.then_some(NativeTarget {
-        scene_admission,
-        appkit: false,
-    });
-    emit_for(p, false, with_images, tier2, native_cfg, literal_colours).map(|(src, _)| src)
-}
-
-#[derive(Clone, Copy)]
-struct NativeTarget {
-    scene_admission: bool,
-    appkit: bool,
-}
-
-/// Emit links with the command vocabulary and literal colours of the Mac archive.
-pub fn emit_appkit(
-    p: &Plan,
-    with_images: bool,
-    tier2: bool,
-    native: bool,
-    scene_admission: bool,
-) -> Result<String, String> {
-    let target = native.then_some(NativeTarget {
-        scene_admission,
-        appkit: true,
-    });
-    emit_for(p, false, with_images, tier2, target, true).map(|(src, _)| src)
-}
-
 /// Emit product-scoped terminal [`Links`] for `p` (LLP 1211): selects
 /// `StyleColumn::Terminal`, `exact_core_layout::driver_terminal`, and only the
 /// evaluators, styles, regions, clips, and sources `p` actually uses so shipped TUI
@@ -546,11 +500,8 @@ fn emit_for(
             },
         ));
     }
-    let admission = if native_target.is_some_and(|target| target.appkit) {
-        base_links.admit_appkit(p)?
-    } else {
-        base_links.admit(p)?
-    };
+    let host = native_target.map_or(AdmissionHost::CURRENT, |t| t.host);
+    let admission = base_links.admit_on(host, p, |_, _| {})?;
     admission.require_supported()?;
     let session = exact_core_plan::needs_session(p, &admission.used, base_links.opcodes);
     let mut out = String::from("exact_core_plan::Links {\n    body: |wire| match wire {\n");
@@ -830,8 +781,7 @@ fn emit_for(
         property_mask |= exact_core_plan::COMPONENTS;
     }
     if plan_uses_host_commands(p)
-        || (native_target.is_some_and(|t| t.appkit)
-            && admission.used.contains_key("command.scrollIntoView"))
+        || (host == AdmissionHost::AppKit && admission.used.contains_key("command.scrollIntoView"))
     {
         property_mask |= exact_core_plan::HOST_COMMANDS;
     }

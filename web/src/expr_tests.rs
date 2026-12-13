@@ -1001,16 +1001,19 @@ fn bytes(html: &str) -> Vec<String> {
 
 #[test]
 fn seeded_first_guard_collector_loses_the_later_guard() {
-    let p = contract::compile(
+    let mut p = contract::compile(
         r#"source rows() -> number:
   url "https://audit.example/rows"
 component App:
+  state rowsForSeed = [1]
   resource values = rows() as shape number else empty()
   view:
     text (performanceNow().toString() + values.toString())
 "#,
     )
     .unwrap();
+    // A mismatched plan offers a list where the checked expression expects a number.
+    p.resources[0].ty = p.slots[0].ty;
     let code = p
         .bindings
         .iter()

@@ -284,6 +284,35 @@ component App
 }
 
 #[test]
+fn page_projects_the_platform_alongside_viewport_display_mode() {
+    let plan = compile(
+        r#"
+type Page = { platform: string }
+type Viewport = { displayMode: string }
+component App:
+  resource page = exactPage() as shape Page
+  resource viewport = exactViewport() as shape Viewport
+  view:
+    text `${page.platform}:${viewport.displayMode}` testId="facts"
+"#,
+    );
+    let mut engine = CoreEngine::new(&plan, 1, host(sample_at(390., 844.).viewport())).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    sync_snapshot(&mut engine, &mut scene);
+    let platform = std::env::consts::OS;
+    let mode = if cfg!(target_os = "ios") {
+        "standalone"
+    } else {
+        "browser"
+    };
+    assert_eq!(
+        node_text(&mut engine, &scene, "facts"),
+        format!("{platform}:{mode}")
+    );
+}
+
+#[test]
 fn segments_relayout_at_fixed_size_restore_on_flat_refuse_malformed_and_sync_exact_viewport() {
     let src = r#"
 type Segment = {

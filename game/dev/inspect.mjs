@@ -392,6 +392,16 @@ export function verifyLookReport(rawText, { width, height, tick, hash, name = 's
     counts.set(entry.producer, (counts.get(entry.producer) ?? 0) + 1);
   }
   const producers = Object.fromEntries([...counts.entries()].sort(([a], [b]) => a.localeCompare(b)));
+  const { capacities, rejections } = data;
+  const count = n => Number.isSafeInteger(n) && n >= 0;
+  const named = entry => typeof entry?.producer === 'string' && typeof entry.code === 'string' && entry.code.length > 0;
+  if (capacities !== undefined && (!Array.isArray(capacities) || !capacities.every(s => named(s)
+    && [s.used, s.peak, s.capacity, s.refused].every(count) && s.capacity > 0 && s.used <= s.peak && s.peak <= s.capacity))) {
+    throw new Refusal('shot ' + name + ' report has invalid capacities', 'rebuild against current exact_game_native');
+  }
+  if (rejections !== undefined && (!Array.isArray(rejections) || !rejections.every(r => named(r) && count(r.count) && r.count > 0))) {
+    throw new Refusal('shot ' + name + ' report has invalid rejections', 'rebuild against current exact_game_native');
+  }
   const { render_passes, draws, direct_indices, direct_vertices, indirect_draws } = data.render_workload ?? {};
   const workload = { render_passes, draws, direct_indices, direct_vertices, indirect_draws };
   if (!Object.values(workload).every(n => Number.isSafeInteger(n) && n >= 0) || indirect_draws > draws) {
@@ -410,6 +420,8 @@ export function verifyLookReport(rawText, { width, height, tick, hash, name = 's
     off_screen_entries: offScreen,
     truncated: data.truncated,
     producers,
+    ...(capacities && { capacities }),
+    ...(rejections && { rejections }),
     render_workload: workload,
   };
 }
@@ -459,6 +471,24 @@ async function defaultBuildBin(game, binName, env, target) {
   return executable;
 }
 
+/** Keep a failed shot's cause and fix together on the CLI's single refusal line. */
+export function heldRefusal(stderr, stdout, code) {
+  const lines = (stderr.trim() || stdout.trim()).split(/[\r\n\u2028\u2029]+/).map(line => line.trim());
+  // The native host announces its screen before it reads the input script.
+  if (lines.length > 1 && (lines[0].startsWith('the host runs on the ') || lines[0].includes(': the host stays on wgpu'))) {
+    lines.shift();
+  }
+  const start = lines.findLastIndex(line => /^the device refuses command \d+:/.test(line));
+  const last = lines.at(-1);
+  const marker = '; fix: ';
+  const at = last.lastIndexOf(marker);
+  const fix = at < 0 ? 'run the binary with --held directly to inspect the error' : last.slice(at + marker.length);
+  if (at >= 0) lines[lines.length - 1] = last.slice(0, at);
+  const cause = lines.slice(Math.max(0, start)).filter(Boolean).join(' | ') || `exit ${code}`;
+  const clip = text => text.length <= 4096 ? text : `${text.slice(0, 2048)} … ${text.slice(-2048)}`;
+  return new Refusal(`held inspect shot failed (${clip(cause)})`, clip(fix));
+}
+
 /** Runs one `--held` capture shot against the built native binary. */
 async function defaultRunShot(executable, args, cwd, env) {
   const proc = Bun.spawn([executable, ...args], { cwd, stdout: 'pipe', stderr: 'pipe', env });
@@ -467,10 +497,7 @@ async function defaultRunShot(executable, args, cwd, env) {
     new Response(proc.stderr).text(),
     proc.exited,
   ]);
-  if (code !== 0) {
-    const first = stderr.trim().split('\n').at(-1) || stdout.trim().split('\n').at(-1) || `exit ${code}`;
-    throw new Refusal(`held inspect shot failed (${first})`, 'run the binary with --held directly to inspect the error');
-  }
+  if (code !== 0) throw heldRefusal(stderr, stdout, code);
   const hash = stdout.trim().split('\n').find(l => /^[0-9a-f]{16}$/i.test(l.trim()))?.trim() ?? null;
   return { hash, stdout, stderr };
 }
@@ -492,6 +519,17 @@ export function formatReport(report, cwd) {
         `black=${m.crushed_black_pct.toFixed(1)}% white=${m.clipped_white_pct.toFixed(1)}% ` +
         `dom=${m.dominant_color_pct.toFixed(1)}% sat=${m.mean_saturation.toFixed(2)}${delta}${hash}${looks}${warn}`,
     );
+    for (const r of s.look_report?.rejections ?? []) {
+      lines.push(`    ${r.producer} ${r.code} rejected=${r.count}`);
+    }
+    for (const slots of s.look_report?.capacities ?? []) {
+      const animation = slots.code === 'A-animate-capacity';
+      const fix = animation && slots.refused && slots.used === slots.capacity
+        ? ' fix: raise the instance capacity in animated_models or socket_models, or retain fewer ModelLook owners'
+        : '';
+      const label = animation ? 'animation slots' : slots.code;
+      lines.push(`    ${slots.producer} ${label}=${slots.used}/${slots.capacity} peak=${slots.peak} refused=${slots.refused}${fix}`);
+    }
     const w = s.render_workload;
     if (w) {
       lines.push(
@@ -575,6 +613,9 @@ export async function inspect(game, argv = [], seams = {}) {
         renameSync(tmpReportPath, shotReportPath);
         if (verified.total_entries > 0 && verified.on_screen_entries === 0) {
           metrics.warnings.push('no_on_screen_looks');
+        }
+        for (const entry of [...(verified.rejections ?? []), ...(verified.capacities ?? [])]) {
+          if ((entry.count || entry.refused) && !metrics.warnings.includes(entry.code)) metrics.warnings.push(entry.code);
         }
         result.look_report = { path: shotReportPath, ...verified };
         result.render_workload = render_workload;

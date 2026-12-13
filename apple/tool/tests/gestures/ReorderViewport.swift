@@ -115,6 +115,50 @@
     precondition(finishedReorderScroll(&scrolling, next: 11) == 10, "lost final scroll on handoff")
     precondition(finishedReorderScroll(&scrolling, next: nil) == 11)
     precondition(finishedReorderScroll(&scrolling, next: nil) == nil)
+    let handle = UIView()
+    let inner = UIScrollView(frame: CGRect(x: 0, y: 0, width: 160, height: 100))
+    handle.addSubview(inner)
+    var down = CGPoint(x: 0, y: 30)
+    precondition(sheetCanBegin(down, over: nil))
+    inner.contentSize = CGSize(width: 160, height: 92)
+    inner.contentInset = UIEdgeInsets(top: 20, left: 0, bottom: 8, right: 0)
+    inner.contentOffset.y = -20
+    precondition(gestureScrollAxes(inner) == 2, "both adjusted insets contribute to travel")
+    precondition(sheetScroll(at: inner, within: handle) === inner)
+    precondition(sheetScroll(at: inner, within: inner) === inner)
+    precondition(sheetCanBegin(down, over: inner))
+    inner.contentOffset.y = -9
+    precondition(!sheetCanBegin(down, over: inner), "a scrolled list owns the pan")
+    inner.contentOffset.y = -20
+    down.y = -30
+    precondition(!sheetCanBegin(down, over: inner), "an upward drag at the top belongs to the list")
+    inner.isScrollEnabled = false
+    precondition(sheetScroll(at: inner, within: handle) == nil)
+    // A shrinking bottom sheet follows the pull. The opposite edge survives
+    // intermediate samples and a cancellation restoring the original height.
+    for bottom in [true, false] {
+      let box = CALayer()
+      root.layer.addSublayer(box)
+      box.frame = CGRect(x: 12, y: 80, width: 160, height: 240)
+      box.anchorPoint = CGPoint(x: 0.4, y: 0.25)
+      box.setAffineTransform(CGAffineTransform(rotationAngle: .pi / 6))
+      let initial = box.position
+      func corner() -> CGPoint {
+        box.convert(
+          CGPoint(x: box.bounds.minX, y: bottom ? box.bounds.maxY : box.bounds.minY),
+          to: root.layer)
+      }
+      let fixed = corner()
+      for height: CGFloat in [200, 180, 240] {
+        resizeHeightDrag(box, to: height, pinnedBottom: bottom)
+        precondition(box.bounds.height == height)
+        let current = corner()
+        precondition(
+          hypot(current.x - fixed.x, current.y - fixed.y) < 0.001,
+          "the drag must preserve the layout anchor")
+      }
+      precondition(hypot(box.position.x - initial.x, box.position.y - initial.y) < 0.001)
+    }
     print("reorder geometry passed")
   }
 }

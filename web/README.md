@@ -1053,7 +1053,10 @@ length grammar, and each distinct reachable string is checked once.
 The publisher keeps up to 16 distinct numeric stops for a bound length.
 Offsets, box dimensions, flex basis, flex factors and scale can also read
 continuous numbers. Offsets and scale allow negative values. Sizes and flex
-factors must be nonnegative. Each number must be finite.
+factors must be nonnegative. Each number must be finite. A length may also
+interpolate a number followed by a fixed `px` or `%` unit. For example,
+`width=pct(progress)` can use a function that returns `` `${round(progress)}%` ``.
+The page checks the number before applying the unit.
 
 Use `translate` with one or two pixel lengths and `scale` with a number. Grid rows
 and columns accept up to 16 tracks in `px` or `fr`. Write the units in the

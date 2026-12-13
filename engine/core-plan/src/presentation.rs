@@ -1,19 +1,26 @@
 //! Literal UIKit policies are resolved once per plan. Dynamic scale, opacity and
 //! dimensions continue to come from the mounted row, including in keyed lists.
 use crate::sites::{enclosing, literal_prop};
-use exact_motion::{Easing, Property, TimingFunction, TransitionProperty, Transitions};
+use exact_motion::{Easing, Property, TimingFunction, Transition, TransitionProperty, Transitions};
 use exact_plan::{BindingKind, BindingsRow, EventKind, NodesId, Opcode, Plan, StrId};
 use exact_scene::TransitionTiming;
 use exact_schema::{PropId, StyleId};
+use std::collections::BTreeMap;
+
+/// Active policies, sorted by declaration, including drag handles and their targets.
+pub type Policies = Box<[(u32, Presentation)]>;
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Presentation {
     pub continuous: bool,
+    pub rotation: Option<([f32; 3], f32)>,
     /// 0 = default, 1 = none, 2 = pan-x, 3 = pan-y.
     pub touch: u32,
     /// Bits 0..3 select scale, opacity, translate and height respectively.
     pub transitions: u32,
     pub timing: [TransitionTiming; 4],
+    /// Bit 4 governs the box independently of CSS property transitions.
+    pub layout: TransitionTiming,
     /// A handle carries the distance to its ancestor, never a global id.
     pub depth: u32,
     pub photo: bool,
@@ -29,22 +36,89 @@ pub fn selects(b: &BindingsRow) -> bool {
         BindingKind::Style => matches!(
             StyleId::from_bit(b.id.into()),
             Some(
-                StyleId::CornerShape | StyleId::TouchAction | StyleId::Transition | StyleId::Scale
+                StyleId::CornerShape
+                    | StyleId::TouchAction
+                    | StyleId::Transition
+                    | StyleId::LayoutTransition
+                    | StyleId::Rotate
+                    | StyleId::RotateAxis
             )
         ),
     }
 }
 
 impl Presentation {
-    pub fn styled(self) -> bool {
-        self.continuous || self.touch != 0 || self.transitions != 0 || self.target
+    /// The gesture presenter owns an affine transform and accepts rotation around z.
+    pub fn planar_rotation(self) -> Option<f32> {
+        let ([x, y, z], angle) = self.rotation?;
+        if x != 0. || y != 0. {
+            return None;
+        }
+        Some(if z < 0. { -angle } else { angle })
     }
 
-    fn transition(&mut self, text: &str) -> Option<()> {
+    pub fn styled(self) -> bool {
+        self.rotation.is_some_and(|(_, degrees)| degrees != 0.)
+            || self.continuous
+            || self.touch != 0
+            || self.transitions != 0
+            || self.target
+    }
+
+    fn timing(row: &Transition) -> Option<TransitionTiming> {
+        let mut t = TransitionTiming {
+            duration: row.duration as f32,
+            delay: row.delay as f32,
+            ..Default::default()
+        };
+        if !t.delay.is_finite() || !t.duration.is_finite() {
+            return None;
+        }
+        t.curve = match row.timing {
+            TimingFunction::Easing(Easing::Linear) => 0,
+            TimingFunction::Easing(Easing::Ease) => 1,
+            TimingFunction::Easing(Easing::EaseIn) => 2,
+            TimingFunction::Easing(Easing::EaseOut) => 3,
+            TimingFunction::Easing(Easing::EaseInOut) => 4,
+            TimingFunction::Easing(Easing::CubicBezier { x1, y1, x2, y2 }) => {
+                [t.x1, t.y1, t.x2, t.y2] = [x1, y1, x2, y2].map(|n| n as f32);
+                if !t.y1.is_finite() || !t.y2.is_finite() {
+                    return None;
+                }
+                6
+            }
+            TimingFunction::Spring(spring) => {
+                t.stiffness = spring.stiffness as f32;
+                t.damping = spring.damping as f32;
+                t.mass = spring.mass as f32;
+                if !t.stiffness.is_finite()
+                    || t.stiffness <= 0.0
+                    || !t.damping.is_finite()
+                    || !t.mass.is_finite()
+                    || t.mass <= 0.0
+                {
+                    return None;
+                }
+                t.duration = spring.settle_time(1., 0.) as f32;
+                5
+            }
+            _ => return None,
+        };
+        Some(t)
+    }
+
+    fn transition(&mut self, text: &str, layout: bool) -> Option<()> {
         let rows = Transitions::parse(text).ok()?;
-        let mut timing = [TransitionTiming::default(); 4];
-        let mut mask = 0;
-        for row in rows.0 {
+        if layout {
+            self.transitions &= !16;
+            if let Some(row) = rows.matching(Property::Layout) {
+                self.layout = Self::timing(row)?;
+                self.transitions |= 16;
+            }
+            return Some(());
+        }
+        self.transitions &= 16;
+        for row in &rows.0 {
             let slot = match row.property {
                 TransitionProperty::Property(Property::Scale) => 0,
                 TransitionProperty::Property(Property::Opacity) => 1,
@@ -52,49 +126,25 @@ impl Presentation {
                 TransitionProperty::Property(Property::Height) => 3,
                 _ => return None,
             };
-            let mut t = TransitionTiming {
-                duration: row.duration as f32,
-                delay: row.delay as f32,
-                ..Default::default()
-            };
-            if !t.delay.is_finite() || !t.duration.is_finite() {
-                return None;
-            }
-            t.curve = match row.timing {
-                TimingFunction::Easing(Easing::Linear) => 0,
-                TimingFunction::Easing(Easing::Ease) => 1,
-                TimingFunction::Easing(Easing::EaseIn) => 2,
-                TimingFunction::Easing(Easing::EaseOut) => 3,
-                TimingFunction::Easing(Easing::EaseInOut) => 4,
-                TimingFunction::Spring(spring) => {
-                    t.stiffness = spring.stiffness as f32;
-                    t.damping = spring.damping as f32;
-                    t.mass = spring.mass as f32;
-                    if !t.stiffness.is_finite()
-                        || t.stiffness <= 0.0
-                        || !t.damping.is_finite()
-                        || !t.mass.is_finite()
-                        || t.mass <= 0.0
-                    {
-                        return None;
-                    }
-                    t.duration = spring.settle_time(1., 0.) as f32;
-                    5
-                }
-                _ => return None,
-            };
             // As in Transitions::matching, the last declaration for a property wins.
-            timing[slot] = t;
-            mask |= 1 << slot;
+            self.timing[slot] = Self::timing(row)?;
+            self.transitions |= 1 << slot;
         }
-        self.timing = timing;
-        self.transitions = mask;
         Some(())
     }
 
     fn style(&mut self, plan: &Plan, b: &BindingsRow) -> Option<()> {
         let id = StyleId::from_bit(b.id.into())?;
-        if id == StyleId::Scale {
+        if matches!(id, StyleId::Rotate | StyleId::RotateAxis) {
+            let rotation = match crate::code::Scan::default()
+                .literal(plan.code(b.expr))
+                .ok()?
+            {
+                crate::code::Value::Str(id) => exact_schema::rotation::parse(plan.str(id))?,
+                crate::code::Value::Number(n) if (n as f32).is_finite() => ([0., 0., 1.], n as f32),
+                _ => return None,
+            };
+            self.rotation = Some(rotation);
             return Some(());
         }
         let text = plan.str(StrId(crate::direct(plan.code(b.expr), Opcode::Str)?));
@@ -115,7 +165,9 @@ impl Presentation {
                     _ => return None,
                 }
             }
-            StyleId::Transition => return self.transition(text),
+            StyleId::Transition | StyleId::LayoutTransition => {
+                return self.transition(text, id == StyleId::LayoutTransition)
+            }
             _ => return None,
         }
         Some(())
@@ -124,8 +176,14 @@ impl Presentation {
 
 pub fn carries(plan: &Plan, binding: &BindingsRow) -> bool {
     binding.kind == BindingKind::Style
-        && selects(binding)
-        && Presentation::default().style(plan, binding).is_some()
+        && (binding.id == StyleId::Scale as u16
+            || (selects(binding) && Presentation::default().style(plan, binding).is_some()))
+}
+
+/// A gesture node uses its gesture row for transforms. Its affine matrix has no x or y axis rotation.
+pub fn carries_on_gesture(plan: &Plan, binding: &BindingsRow) -> bool {
+    let mut policy = Presentation::default();
+    policy.style(plan, binding).is_some() && policy.planar_rotation().is_some()
 }
 
 fn drag(plan: &Plan, handle: NodesId, photo: bool) -> Option<(NodesId, u32)> {
@@ -194,9 +252,10 @@ pub fn invalid_handles(plan: &Plan) -> impl Iterator<Item = (u32, &'static str)>
     })
 }
 
-pub fn resolve(plan: &Plan) -> Vec<Presentation> {
-    let mut rows = vec![Presentation::default(); plan.nodes.len()];
+pub fn resolve(plan: &Plan) -> Policies {
+    let mut rows = BTreeMap::<u32, Presentation>::new();
     for (i, node) in plan.nodes.iter().enumerate() {
+        let mut row = Presentation::default();
         for b in node
             .bindings
             .iter()
@@ -204,16 +263,21 @@ pub fn resolve(plan: &Plan) -> Vec<Presentation> {
             .filter(selects)
         {
             if b.kind == BindingKind::Style {
-                rows[i].style(plan, &b);
+                row.style(plan, &b);
             } else {
                 let photo = b.id == PropId::TransformDragFor as u16;
                 if let Some((target, depth)) = drag(plan, NodesId(i as u32), photo) {
-                    rows[target.0 as usize].target = true;
-                    rows[i].depth = depth;
-                    rows[i].photo = photo;
+                    rows.entry(target.0).or_default().target = true;
+                    row.depth = depth;
+                    row.photo = photo;
                 }
             }
         }
+        if row.styled() || row.depth != 0 {
+            let entry = rows.entry(i as u32).or_default();
+            row.target = entry.target;
+            *entry = row;
+        }
     }
-    rows
+    rows.into_iter().collect()
 }

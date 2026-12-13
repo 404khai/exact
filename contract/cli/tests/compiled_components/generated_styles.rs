@@ -8,7 +8,8 @@ fn authored(property: &str) -> String {
         "-exact-press-opacity-to" => "button \"Label\" testId=id\n      :active\n        opacity=value".into(),
         "resize" => "textarea aria-label=\"Field\" testId=id resize=(true ? value : value)".into(),
         "field-sizing" => "textarea aria-label=\"Field\" testId=id field-sizing=value".into(),
-        "outline" | "outline-style" =>
+        "outline" => "input aria-label=\"Field\" testId=id outline=(value ? \"none\" : \"2px solid #2563eb\")".into(),
+        "outline-style" =>
             format!("input aria-label=\"Field\" testId=id {property}=(value ? \"none\" : \"unset\")"),
         "-exact-control-size" | "-exact-corner-style" =>
             format!("button \"Label\" testId=id {property}=value"),
