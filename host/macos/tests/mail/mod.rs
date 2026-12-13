@@ -480,8 +480,8 @@ fn exercise_mail(ibex: bool) {
     let actions = &report["actions"];
     if worker {
         // Most one-row advances stay inside the already mounted band.
-        let follow = actions["follow_posted"]["n"].as_u64().unwrap_or(0);
-        let quiet = actions["follow_quiet"]["n"].as_u64().unwrap_or(0);
+        let follow = report["follow_posted"].as_u64().unwrap();
+        let quiet = report["follow_quiet"].as_u64().unwrap();
         assert!(follow < quiet, "{follow} follow reports, {quiet} quiet");
         let scroll = report["scroll_posted"].as_u64().unwrap();
         assert!((1..120).contains(&scroll), "{scroll} reports for 240 steps");

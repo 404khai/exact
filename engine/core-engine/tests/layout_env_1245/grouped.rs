@@ -444,3 +444,73 @@ fn ordinary_lists_ignore_reported_controller_minimums() {
         );
     }
 }
+
+#[test]
+fn controller_starts_a_headerless_first_section_at_the_list_origin() {
+    for style in ["inset-grouped", "grouped"] {
+        for (attrs, start) in [("", 0.), ("margin-top=12", 12.), ("class=Space", 7.)] {
+            let plan = compile(&format!(
+                r#"
+routes nav:
+  home "/"
+style Space:
+  margin-top=7
+component App:
+  view:
+    main viewport-fit="cover" width="100%" height="100%":
+      for e in stack(nav) key=e.id:
+        column navigationKey=`${{e.id}}` position="absolute" inset=0 testId="owner":
+          list listStyle="{style}" height=400 testId="list":
+            section testId="first" {attrs}:
+              row min-height=52:
+                text "Mount Fuji"
+            section testId="second":
+              row min-height=52:
+                text "Mount Everest"
+"#
+            ));
+            let mut engine =
+                CoreEngine::new(&plan, 1, host(sample_at(466., 678.).viewport())).unwrap();
+            engine.open("/").unwrap();
+            let mut scene = Snapshot::default();
+            sync_snapshot(&mut engine, &mut scene);
+            let owner = mounted(&mut engine, &scene, "owner");
+            let port = node_id(&mut engine, "list");
+            let first = node_id(&mut engine, "first");
+            let second = node_id(&mut engine, "second");
+            let positions = |s: &Snapshot| {
+                let a = s.window_frame(first).unwrap();
+                let b = s.window_frame(second).unwrap();
+                (a.1 - s.window_frame(port).unwrap().1, b.1 - a.1 - a.3)
+            };
+            let original = positions(&scene);
+            assert_eq!(
+                original,
+                (if attrs.is_empty() { 35.328125 } else { start }, 35.)
+            );
+            let report = OwnerSample {
+                width: 466.,
+                height: 678.,
+                cover: 1,
+                safe_area: SafeAreaInsets {
+                    top: 82.,
+                    ..Default::default()
+                },
+            };
+            let result = engine.update_controller(owner, report, None, [20., 0.]);
+            assert!(matches!(result, Verdict::Accepted | Verdict::Idle));
+            sync_snapshot(&mut engine, &mut scene);
+            assert_eq!(
+                positions(&scene),
+                (start, original.1),
+                "{style} {attrs}, initial {original:?}"
+            );
+            assert!(matches!(
+                engine.update_owner(owner, Some(report)),
+                Verdict::Accepted | Verdict::Idle
+            ));
+            sync_snapshot(&mut engine, &mut scene);
+            assert_eq!(positions(&scene), original);
+        }
+    }
+}

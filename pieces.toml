@@ -933,6 +933,8 @@ grow = [
   [36, "Emit the returned literal inset of a mixed scalar padding choice in product styles (LLP 1245.000 S3)."],
   [136, "Resolve Mac element and keyed row requests against the published scene and materialize distant list rows (LLP 1190 C10)."],
   [77, "Resolve inset card margins from the nearest reported pane in both style paths (LLP 1245.000 S3)."],
+  [7, "Resolve the first headerless section at the reporting controller’s list origin (LLP 1245.000 S3)."],
+  [4, "Collect timed Mac scroll requests before deciding whether to publish the list (LLP 1190 C10)."],
   [209, "Select a definite root height for relative percentage offsets only when both bindings can read stable, well-typed inputs (LLP 1190)."],
 ]
 
@@ -1829,6 +1831,7 @@ grow = [
   [43, "Preserve decimal ratios and carry the measured horizontal range (LLP 1186 §1.2)."],
   [52, "Resolve checked length ramps through the existing body-size reader (LLP 1190)."],
   [6, "Represent a controller minimum margin and its fallback (LLP 1245.000 S3)."],
+  [4, "Admit the controller margin operand for the default first-section top (LLP 1245.000 S3)."],
 ]
 
 [[piece]]
@@ -2224,6 +2227,7 @@ grow = [
   [265, "Capture Mac divider and button drags and deliver the last motion before release (LLP 1252 D3)."],
   [7, "Keep disjoint mail rows with clipped images and hover actions in place during live scrolling (LLP 1252 §11)."],
   [80, "Reveal elements and keyed list rows using the actual AppKit clip bounds (LLP 1252 D3)."],
+  [28, "Settle immediate keyboard reveals after quiet movement without delaying scroll callbacks (LLP 1252 D3)."],
 ]
 
 [[piece]]

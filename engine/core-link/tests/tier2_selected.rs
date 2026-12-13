@@ -509,6 +509,7 @@ component App:
 "#
         );
         let emitted = exact_core_link::emit(&contract::compile(&source).unwrap()).unwrap();
+        assert!(emitted.contains(r#"Web) if !b.written && v.as_str() == Some("-exact-grouped-section-top-first") => Some(Set(ControllerMargin("#));
         for (column, answer) in [
             ("Ios", "ControllerMargin(1024)"),
             ("Mac", "ControllerMargin(1280)"),
