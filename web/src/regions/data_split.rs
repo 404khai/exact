@@ -76,20 +76,19 @@ const RUNTIME_NAMES: [&str; 5] = [
 /// An ordinary list can display all the stacks at once.
 pub(crate) fn tab_panel_active_expr(
     plan: &Plan,
-    scope: &crate::expr::Scope,
     region_id: exact_plan::RegionsId,
+    scope: &crate::expr::Scope,
+    joined: bool,
 ) -> Option<String> {
-    let tab = crate::route_scroll::entry_tabs(plan, region_id).flatten()?;
+    let (_, depth) = crate::route_scroll::entry_frame(plan, region_id).flatten()?;
     let row = plan.region(region_id);
     let parent = crate::route_scroll::dom_parent(plan, row.parent, row.arm)?;
     if !crate::output::is_tabpanel(plan, parent.0 as usize) {
         return None;
     }
-    // A conditional between the tab and its stack adds a frame.
-    let depth = (0..scope.values_len() as u64).find(|&d| scope.frame_region(d) == Some(tab))?;
-    let item = scope.row_item(plan, depth)?;
+    let tab = scope.item(depth, joined)?;
     Some(format!(
-        "typeof globalThis.__exactLoaded==='undefined'||nav[0]==={item}[0]||{item}[1].some(e=>globalThis.__exactLoaded.has(e[1]))"
+        "typeof globalThis.__exactLoaded==='undefined'||nav[0]==={tab}[0]||{tab}[1].some(e=>globalThis.__exactLoaded.has(e[1]))"
     ))
 }
 

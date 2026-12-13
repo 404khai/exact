@@ -163,8 +163,9 @@ pub(super) fn emit(
             let list_expr = if census.data_regions {
                 if let Some(gate) = crate::regions::data_split::tab_panel_active_expr(
                     plan,
-                    scope,
                     RegionsId(id as u32),
+                    scope,
+                    joined,
                 ) {
                     format!("(({gate})?{subject}:[])")
                 } else {
