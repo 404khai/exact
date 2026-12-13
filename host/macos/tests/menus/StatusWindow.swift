@@ -35,7 +35,8 @@ extension ExactMacAppDelegate {
         "presentation \(direct.title) \(direct.toolTip ?? "-") \(symbol.title) \(symbol.toolTip ?? "-") \(String(describing: symbol.image))"
       )
     }
-    guard let initial = tools.menu, initial.items.map(\.title) == ["Mute", "", "Pin message"],
+    guard let initial = tools.menu,
+      initial.items.map(\.title) == ["Mute", "", "Pin message", "Show window"],
       initial.items[1].isSeparatorItem, initial.items[0].state == .off, initial.items[2].isEnabled
     else {
       fatalError(
@@ -61,6 +62,14 @@ extension ExactMacAppDelegate {
     guard NSApp.delegate?.applicationShouldHandleReopen?(NSApp, hasVisibleWindows: false) == false,
       sessionView === host, status.items[tray] === tools
     else { fatalError("lost status items on reopen") }
+    press("hide")
+    guard keptWindow.active, let show = tools.menu?.items.last else {
+      fatalError("placed item did not keep the window")
+    }
+    send(show)
+    guard !keptWindow.active, sessionView === host, !host.retired,
+      NSApp.delegate?.applicationShouldHandleReopen?(NSApp, hasVisibleWindows: false) == true
+    else { fatalError("status menu did not restore the window") }
     press("lock")
     _ = NSApp.sendAction(action, to: target, from: direct)
     guard !direct.isEnabled, !symbol.isEnabled, direct.title == "Pinned", tools.menu == nil
@@ -70,6 +79,8 @@ extension ExactMacAppDelegate {
     press("toggle")
     guard status.items.isEmpty, !hasMacStatusItems(host), tools.menu == nil
     else { fatalError("removed status items survived") }
+    press("hide")
+    guard !keptWindow.active else { fatalError("hid the window without a way back") }
     press("toggle")
     _ = NSApp.sendAction(action, to: target, from: direct)
     guard let current = menus.statusStorage as? MacStatusItems,

@@ -5,7 +5,7 @@
 use crate::build::SelectedPlan;
 
 pub(crate) fn emit_desktop_links(selected: &SelectedPlan, header: &mut String, swift: &mut String) {
-    emit_window_focus(selected, header, swift);
+    emit_window_page(selected, header, swift);
     emit_video_and_world_links(selected, swift);
     emit_form_control_links(selected, swift);
     emit_box_shadow_links(selected, swift);
@@ -13,28 +13,35 @@ pub(crate) fn emit_desktop_links(selected: &SelectedPlan, header: &mut String, s
     emit_multi_window_and_host_command_links(selected, header, swift);
 }
 
-fn emit_window_focus(selected: &SelectedPlan, header: &mut String, swift: &mut String) {
-    if !selected.window_focus {
-        swift.push_str("@inline(__always) func publishWindowFocus(_ host: SessionView) {}\n");
+fn emit_window_page(selected: &SelectedPlan, header: &mut String, swift: &mut String) {
+    if !selected.window_page {
+        swift.push_str("@inline(__always) func publishWindowPage(_ host: SessionView) {}\n");
         return;
     }
     let entry = if selected.worker_engine {
-        "exact_worker_window_focus"
+        "exact_worker_window_page"
     } else {
-        "exact_mac_window_focus"
+        "exact_mac_window_page"
     };
-    header.push_str(&format!("int32_t {entry}(void *, bool);\n"));
+    header.push_str(&format!("int32_t {entry}(void *, bool, bool, uint16_t);\n"));
     swift.push_str(&format!(
         r#"
-func publishWindowFocus(_ host: SessionView) {{
+@MainActor private func macWindowPage(_ host: SessionView) -> (focused: Bool, kept: Bool, restores: UInt16) {{
+  guard host.isPrimaryWindow, let app = NSApp.delegate as? ExactMacAppDelegate
+  else {{ return (host.isWindowKey, false, 0) }}
+  let kept = app.keptWindow.active
+  return (host.isWindowKey && !kept, kept, app.keptWindow.restores)
+}}
+
+@MainActor func publishWindowPage(_ host: SessionView) {{
   guard !host.retired, let raw = host.session else {{ return }}
-  let key = host.isWindowKey
-  let status = {entry}(raw, key)
+  let page = macWindowPage(host)
+  let status = {entry}(raw, page.focused, page.kept, page.restores)
   if status < 0 {{
-    // A full input queue must not leave the final activation unreported.
+    // Retry only the current sample. A later restore supersedes an earlier hide.
     DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(8)) {{ [weak host] in
-      guard let host, host.isWindowKey == key else {{ return }}
-      publishWindowFocus(host)
+      guard let host, macWindowPage(host) == page else {{ return }}
+      publishWindowPage(host)
     }}
   }} else if status == 0 {{
     host.presentRefusal(host.sessionError())
@@ -499,12 +506,30 @@ fn emit_multi_window_and_host_command_links(
     header: &mut String,
     swift: &mut String,
 ) {
-    if selected.keep_running || selected.status_items {
+    if selected.window_commands {
+        swift.push_str(include_str!("../swift/WindowCommands.swift"));
+    } else {
+        swift.push_str(
+            "@inline(__always) func applyMacWindowCommand(_ host: SessionView, _ kind: UInt32, _ arg: UInt32) {}\n",
+        );
+    }
+    let retains_window = selected.keep_running || selected.status_items || selected.accessory;
+    swift.push_str(if selected.accessory {
+        "let macAccessory = Bundle.main.object(forInfoDictionaryKey: \"LSUIElement\") as? Bool == true\n"
+    } else {
+        "let macAccessory = false\n"
+    });
+    if retains_window {
         swift.push_str(include_str!("../swift/KeptWindow.swift"));
     } else {
         swift.push_str(
-            r#"struct MacKeptWindow { var active: Bool { false } }
-@inline(__always) func hideMacWindowOnClose(_ window: ExactWindow) -> Bool { false }
+            r#"struct MacKeptWindow {
+  var active: Bool { false }
+  var restores: UInt16 { 0 }
+}
+@inline(__always) func settleMacAccessory(_ host: SessionView) {}
+@inline(__always) func hideMacWindowIfKept(_ window: ExactWindow) -> Bool { false }
+@inline(__always) func clearMacReopen(_ window: ExactWindow) {}
 "#,
         );
     }
@@ -532,7 +557,7 @@ func appLiveWindowCount(_ app: ExactMacAppDelegate?) -> Int {
 "#,
         );
     } else {
-        let install = if selected.keep_running || selected.status_items {
+        let install = if retains_window {
             "win.delegate = app"
         } else {
             ""

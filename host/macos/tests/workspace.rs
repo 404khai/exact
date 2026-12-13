@@ -71,6 +71,40 @@ fn keep_running_selects_primary_window_retention_only_when_requested() {
 }
 
 #[test]
+fn accessory_launch_is_explicit_and_excludes_document_windows() {
+    let parse = |macos, mode| {
+        MacosAppConfig::parse_json(
+            &json!({"host":{"macos":macos},"launch_handler":{"client_mode":mode}}).to_string(),
+            "sample",
+        )
+    };
+    for (policy, expected) in [
+        (json!({}), false),
+        (json!({"activationPolicy":"regular"}), false),
+        (json!({"activationPolicy":"accessory"}), true),
+    ] {
+        let config = parse(policy, json!(["navigate-existing", "navigate-new"])).unwrap();
+        assert_eq!(
+            render_info_plist(&config)
+                .unwrap()
+                .contains("<key>LSUIElement</key>\n  <true/>"),
+            expected
+        );
+    }
+    for bad in [json!(null), json!(true), json!("hidden")] {
+        assert!(parse(json!({"activationPolicy":bad}), json!("auto"))
+            .unwrap_err()
+            .contains("activationPolicy"));
+    }
+    for new in [json!("navigate-new"), json!(["unknown", "navigate-new"])] {
+        assert!(parse(json!({"activationPolicy":"accessory"}), new.clone())
+            .unwrap_err()
+            .contains("manifest-accessory-documents"));
+        assert!(parse(json!({}), new).is_ok());
+    }
+}
+
+#[test]
 fn only_workspace_apps_declare_the_document_class() {
     let standard = render_info_plist(&MacosAppConfig::defaults_for("hello")).unwrap();
     assert!(!standard.contains("CFBundleDocumentTypes"));

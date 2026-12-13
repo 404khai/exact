@@ -45,7 +45,11 @@ impl<C> Default for Published<C> {
 }
 /// Window changes share the input queue so later events see the reported state.
 pub enum WindowEvent {
-    Focus(bool),
+    Page {
+        focused: bool,
+        kept: bool,
+        restores: u16,
+    },
     ResizeWithInsets(Viewport, SafeAreaInsets),
     PresentedDialogs(Vec<Node>),
 }
@@ -542,8 +546,21 @@ where
         }
         Ok(())
     }
-    pub fn set_window_focus(&self, focused: bool) -> Result<Sequence, Verdict> {
-        self.enqueue(Call::Window(WindowEvent::Focus(focused)), false, false)
+    pub fn set_window_page(
+        &self,
+        focused: bool,
+        kept: bool,
+        restores: u16,
+    ) -> Result<Sequence, Verdict> {
+        self.enqueue(
+            Call::Window(WindowEvent::Page {
+                focused,
+                kept,
+                restores,
+            }),
+            false,
+            false,
+        )
     }
     pub fn set_presented_dialogs(&self, open: Vec<Node>) -> Result<Sequence, Verdict> {
         self.enqueue(
