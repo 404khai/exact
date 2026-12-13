@@ -128,7 +128,24 @@ fn paginated_resources_negotiate_and_validate_before_loading() {
     refuse(|bad| bad.resources[0].context = 1);
     refuse(|bad| bad.args[0].expr = bad.actions[0].body);
     refuse(|bad| bad.resources[0].gate = bad.resources[0].args);
-    refuse(|bad| bad.resource_pages.clear());
+    let mut orphan = plan.clone();
+    orphan.resource_pages.clear();
+    let bytes = orphan.encode();
+    let missing_page = Err(PlanError::BadCode {
+        table: "actions",
+        row: 0,
+        field: "body",
+        error: CodeError::BadIndex {
+            pc: 0,
+            table: "resource_pages",
+            index: resource.0,
+        },
+    });
+    assert_eq!(Plan::decode(&bytes), missing_page);
+    assert_eq!(
+        Plan::decode_admitted::<{ table_id::BASE_MASK }>(&bytes),
+        missing_page
+    );
 
     let mut builder = PlanBuilder::from_plan(plan);
     let home = builder.route("home", "/", None, false, false);

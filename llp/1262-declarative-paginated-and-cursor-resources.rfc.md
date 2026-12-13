@@ -125,6 +125,7 @@ Transitions:
   - `next_expr: code` (bytecode `(page, prev_cursor_opt) -> option<cursor>`)
   - `max_pages: u32`
 - **Opcodes:** `Opcode::MoreResource(u32)`, `Opcode::RetryResource(u32)`, `Opcode::HasMoreResource(u32)`, `Opcode::CappedResource(u32)`, `Opcode::PendingMoreResource(u32)`, `Opcode::FailedMoreResource(u32)`, `Opcode::FailureMoreResource(u32)`.
+- The loader and the engine each enforce their own table mask. They share the bytecode checker when they agree on page support. Each page instruction must name a resource with a `resource_pages` row.
 - **Native Engine (`engine/core-data/src/pages.rs`):** Follows `members::Family`'s pay-for-use `Box<dyn Any>` + `PAGINATED` const-generic bit so plans without paginated resources link zero pagination code (`P9`). Propagates request abort on generation bump when the host carrier supports cancellation (`P14`).
 - **Static Web (`web/src/sources-pages.js`):** Opt-in runtime helper (0 B when unused) implementing the identical dual-generation state machine with `AbortController` cancellation and verified by a cross-host differential test against `CoreEngine` (`P11`).
 
