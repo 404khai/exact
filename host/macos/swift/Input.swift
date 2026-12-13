@@ -195,6 +195,7 @@ extension SessionView {
 
   @discardableResult
   func dispatchMacKeyEvent(_ event: NSEvent) -> Bool {
+    editorIdle.activity()
     // AppKit can forward a key the native editor did not consume.
     if editorKeys.delivered === event { return true }
     flushPendingFocusOut()
