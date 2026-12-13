@@ -21,6 +21,7 @@ pub struct SelectedPlan {
     pub appearance: bool,
     pub visual_effects: bool,
     pub snap: bool,
+    pub scroll_indicators: bool,
     pub scroll: bool,
     pub viewport: bool,
     pub window_focus: bool,
@@ -352,13 +353,8 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         && release
         && scroll
         && !no_std
-        && exact_core_plan::lists::uses_window(plan)
         && !tier2
-        && config.workspace.is_none()
-        && !archive_plan
-            .mac_store_sources
-            .iter()
-            .any(|n| n == "discardDraft");
+        && (exact_core_plan::lists::uses_window(plan) || config.workspace.is_some());
     archive_plan.mac_reader = worker_engine && webview;
     SelectedPlan {
         worker_engine,
@@ -376,6 +372,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         appearance,
         visual_effects,
         snap,
+        scroll_indicators: selection::scroll_indicators(plan),
         scroll,
         viewport,
         window_focus: plan
@@ -464,6 +461,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         appearance: true,
         visual_effects: true,
         snap: true,
+        scroll_indicators: true,
         scroll: true,
         viewport: true,
         window_focus: true,
