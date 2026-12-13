@@ -3,24 +3,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { engine } from '../src/motion-runtime.js';
+import { webPublisher } from './support/browser.mjs';
 
-function loadRealMotionWasm() {
-  const repoRoot = resolve(import.meta.dir, '../..');
-  const cargoTarget = process.env.CARGO_TARGET_DIR || resolve(repoRoot, 'target');
-  const triple = 'wasm32-unknown-unknown';
-  const wasmFile = 'exact_web_motion.wasm';
-  const releasePath = join(cargoTarget, triple, 'release', wasmFile);
-  if (!existsSync(releasePath)) {
-    const built = Bun.spawnSync(
-      ['cargo', 'rustc', '--release', '--target', triple, '--lib', '-p', 'exact-web-motion', '--crate-type', 'cdylib'],
-      { cwd: repoRoot, stdout: 'inherit', stderr: 'inherit' },
-    );
-    if (built.exitCode !== 0) {
-      throw new Error(`failed to build exact-web-motion cdylib wasm (exit ${built.exitCode})`);
-    }
-  }
-  return new Uint8Array(readFileSync(releasePath));
-}
+const publisher = webPublisher();
 
 function makeFakeElement(id) {
   return {
@@ -39,20 +24,17 @@ describe('apps/apple-gestures on exact-static-web + exact-web-motion (LLP 1215.0
     const repoRoot = resolve(import.meta.dir, '../..');
     const outDir = mkdtempSync(join(tmpdir(), 'exact-apple-gestures-static-web-'));
     const distDir = join(outDir, 'dist');
+    let wasmBytes;
     try {
-      const exactBin = existsSync(join(repoRoot, 'target/release/exact'))
-        ? [join(repoRoot, 'target/release/exact')]
-        : existsSync(join(repoRoot, 'target/debug/exact'))
-          ? [join(repoRoot, 'target/debug/exact')]
-          : ['cargo', 'run', '--quiet', '-p', 'exact-cli', '--bin', 'exact', '--'];
       const build = Bun.spawnSync(
-        [...exactBin, '--static-web', 'build', 'apps/apple-gestures', '--out', distDir, '--json'],
+        [publisher, '--static-web', 'build', 'apps/apple-gestures', '--out', distDir, '--json'],
         { cwd: repoRoot, stdout: 'pipe', stderr: 'pipe' },
       );
-      expect(build.exitCode).toBe(0);
+      expect(build.exitCode, build.stdout.toString() + build.stderr.toString()).toBe(0);
       const envelope = JSON.parse(build.stdout.toString());
       expect(envelope.verdict).toBe('pass');
       expect(existsSync(join(distDir, 'exact-motion.mjs'))).toBe(true);
+      wasmBytes = readFileSync(join(distDir, 'motion.wasm'));
       const html = readFileSync(join(distDir, 'index.html'), 'utf8');
       expect(html).toContain('swipe(both, knee=64, commit=110, resistance=0.2)');
       expect(html).toContain('photo-transform(min-scale=0.6, max-scale=3.0); tap(taps=2); simultaneous(0, 1)');
@@ -67,7 +49,6 @@ describe('apps/apple-gestures on exact-static-web + exact-web-motion (LLP 1215.0
       rmSync(outDir, { recursive: true, force: true });
     }
 
-    const wasmBytes = loadRealMotionWasm();
     const animateOps = [];
     const swipeCard = makeFakeElement('swipe-card');
     const photoCard = makeFakeElement('photo-card');
