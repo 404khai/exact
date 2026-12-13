@@ -459,6 +459,21 @@ async function defaultBuildBin(game, binName, env, target) {
   return executable;
 }
 
+/** Keep a failed shot's cause and fix together on the CLI's single refusal line. */
+export function heldRefusal(stderr, stdout, code) {
+  const lines = (stderr.trim() || stdout.trim()).split(/[\r\n\u2028\u2029]+/).map(line => line.trim());
+  // The host can announce a fallback before the command that failed.
+  const start = lines.findLastIndex(line => /^the device refuses command \d+:/.test(line));
+  const last = lines.at(-1);
+  const marker = '; fix: ';
+  const at = last.lastIndexOf(marker);
+  const fix = at < 0 ? 'run the binary with --held directly to inspect the error' : last.slice(at + marker.length);
+  if (at >= 0) lines[lines.length - 1] = last.slice(0, at);
+  const cause = lines.slice(Math.max(0, start)).filter(Boolean).join(' | ') || `exit ${code}`;
+  const clip = text => text.length <= 4096 ? text : `${text.slice(0, 2048)} … ${text.slice(-2048)}`;
+  return new Refusal(`held inspect shot failed (${clip(cause)})`, clip(fix));
+}
+
 /** Runs one `--held` capture shot against the built native binary. */
 async function defaultRunShot(executable, args, cwd, env) {
   const proc = Bun.spawn([executable, ...args], { cwd, stdout: 'pipe', stderr: 'pipe', env });
@@ -467,10 +482,7 @@ async function defaultRunShot(executable, args, cwd, env) {
     new Response(proc.stderr).text(),
     proc.exited,
   ]);
-  if (code !== 0) {
-    const first = stderr.trim().split('\n').at(-1) || stdout.trim().split('\n').at(-1) || `exit ${code}`;
-    throw new Refusal(`held inspect shot failed (${first})`, 'run the binary with --held directly to inspect the error');
-  }
+  if (code !== 0) throw heldRefusal(stderr, stdout, code);
   const hash = stdout.trim().split('\n').find(l => /^[0-9a-f]{16}$/i.test(l.trim()))?.trim() ?? null;
   return { hash, stdout, stderr };
 }
