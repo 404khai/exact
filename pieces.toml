@@ -244,6 +244,7 @@ grow = [
   [2, "Preserve native browser link behavior during drags (LLP 1263.003 D2)."],
   [60, "Publish local font faces and admit explicit browser navigation defaults in static pages."],
   [20, "Preserve the authored unit of a checked live length and select the document basis for percentage heights."],
+  [-8, "Use the same lexical row bindings throughout each emitted component factory."],
 ]
 
 [[piece]]
@@ -703,6 +704,7 @@ grow = [
   [60, "Apply scale pivot offsets on the scale clock and verify resizing and conflicts (LLP 1172.012 E1)."],
   [19, "Measure the visible reorder rectangle separately from native scroll travel and row positions (LLP 1215.004)."],
   [9, "Check every enclosing UIKit list before a height handle takes the pan (LLP 1215.003)."],
+  [56, "Present authored alerts and announce grouped error text at the requested priority (LLP 1209.005)."],
 ]
 
 [[piece]]
