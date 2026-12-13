@@ -833,6 +833,14 @@ only after that turn succeeds, keeps one generation per image node and
 discards entries when their nodes leave the scene or change generation.
 An unchanged batch makes no layout turn.
 
+Bundled images and system symbols need no network session or disk cache.
+For a remote image, the window's serial disk queue resolves the cache
+path, hashes the URL and checks the stored bytes. Only a miss creates
+the window's shared network session. Create the cache directory on the
+first write. Register the completion handler before making a task
+available for cancellation. If the last waiter has already left, cancel
+the suspended task (LLP 1240.005 D1).
+
 The mail fixture uses a bundled 40 by 20 bitmap at its natural size in the
 header and cropped to a circle in each row. Use the session window’s
 backing scale when requesting each decode, including before a new row

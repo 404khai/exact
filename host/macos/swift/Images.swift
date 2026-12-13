@@ -114,6 +114,18 @@ final class MacImageLoader {
       [UUID: (
         pixels: CGSize, fit: UInt32, scale: CGFloat, done: (Result<MacLoadedImage, Error>) -> Void
       )] = [:]
+
+    func start(_ task: URLSessionDataTask) {
+      lock.lock()
+      if cancelled {
+        lock.unlock()
+        task.cancel()
+        return
+      }
+      self.task = task
+      lock.unlock()
+      task.resume()
+    }
   }
 
   private struct DiskMeta {
@@ -125,12 +137,22 @@ final class MacImageLoader {
     let immutable: Bool
   }
 
-  private let session: URLSession
-  private let delegate: MacImageSessionDelegate
   private let decodeQueue = DispatchQueue(
     label: "exact.macos.image.decode", qos: .userInitiated, attributes: .concurrent)
   private let diskQueue = DispatchQueue(label: "exact.macos.image.disk", qos: .utility)
-  private let cacheDir: URL
+  // Only the serial disk queue resolves the cache path or starts HTTP.
+  private lazy var cacheDir: URL = {
+    let caches =
+      FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+      ?? FileManager.default.temporaryDirectory
+    let bundlePart = MacImageLoader.sanitizeCachePart(Bundle.main.bundleIdentifier ?? "exact-macos")
+    return
+      caches
+      .appendingPathComponent("exact-macos-image-cache", isDirectory: true)
+      .appendingPathComponent(bundlePart, isDirectory: true)
+  }()
+  private lazy var delegate = MacImageSessionDelegate()
+  private var session: URLSession?
   private let diskLimitBytes: Int64 = 128 * 1024 * 1024
   private var diskWriteCount = 0
   private var flights: [URL: Flight] = [:]
@@ -142,20 +164,10 @@ final class MacImageLoader {
 
   init(decodedLimit: Int = 48 * 1024 * 1024) {
     self.decodedLimit = max(1, decodedLimit)
-    let caches =
-      FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-      ?? FileManager.default.temporaryDirectory
-    let bundlePart = Self.sanitizeCachePart(Bundle.main.bundleIdentifier ?? "exact-macos")
-    self.cacheDir =
-      caches
-      .appendingPathComponent("exact-macos-image-cache", isDirectory: true)
-      .appendingPathComponent(bundlePart, isDirectory: true)
-    let dir = self.cacheDir
-    diskQueue.async {
-      try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    }
-    let del = MacImageSessionDelegate(maxBytes: 16 * 1024 * 1024)
-    self.delegate = del
+  }
+
+  private func remoteSession() -> URLSession {
+    if let session { return session }
     let cfg = URLSessionConfiguration.ephemeral
     cfg.urlCache = nil
     cfg.httpCookieStorage = nil
@@ -164,11 +176,13 @@ final class MacImageLoader {
     cfg.timeoutIntervalForRequest = 20
     cfg.timeoutIntervalForResource = 60
     cfg.httpMaximumConnectionsPerHost = 12
-    self.session = URLSession(configuration: cfg, delegate: del, delegateQueue: nil)
+    let session = URLSession(configuration: cfg, delegate: delegate, delegateQueue: nil)
+    self.session = session
+    return session
   }
 
   deinit {
-    session.invalidateAndCancel()
+    session?.invalidateAndCancel()
   }
 
   private static func sanitizeCachePart(_ raw: String) -> String {
@@ -416,9 +430,9 @@ final class MacImageLoader {
     let flight = Flight()
     flight.waiters[ticket] = (pixels, fit, scale, done)
     flights[url] = flight
-    let file = diskFile(for: url)
     diskQueue.async { [weak self, weak flight] in
       guard let self, let flight else { return }
+      let file = self.diskFile(for: url)
       let nowWallMs = Int64(Date().timeIntervalSince1970 * 1000)
       if let raw = try? Data(contentsOf: file),
         let diskBytes = Self.decodeFreshExic(
@@ -431,14 +445,7 @@ final class MacImageLoader {
       var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
       req.setValue(
         "image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8", forHTTPHeaderField: "Accept")
-      let task = self.session.dataTask(with: req)
-      flight.lock.lock()
-      if flight.cancelled {
-        flight.lock.unlock()
-        return
-      }
-      flight.task = task
-      flight.lock.unlock()
+      let task = self.remoteSession().dataTask(with: req)
       self.delegate.register(task) { [weak self, weak flight] data, resp, err in
         guard let self, let flight else { return }
         let code = resp?.statusCode ?? 0
@@ -469,7 +476,7 @@ final class MacImageLoader {
           }
         }
       }
-      task.resume()
+      flight.start(task)
     }
     return ticket
   }
