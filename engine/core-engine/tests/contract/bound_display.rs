@@ -65,3 +65,57 @@ fn bound_block_display_restores_stacked_children_and_reflows_the_next_box() {
         assert_eq!(check(&mut engine, height), node);
     }
 }
+
+#[test]
+fn bound_block_display_rechecks_carried_terminal_state() {
+    use exact_core_engine::CoreEngine;
+
+    let source = include_str!("../../../core-plan/tests/fixtures/display-toggle.contract")
+        .replace("flex", "block");
+    let previous = source
+        .replace("display=shown", r#"display="block""#)
+        .replace(r#""none""#, r#""grid""#);
+    let mut engine: CoreEngine = CoreEngine::open_terminal(
+        contract::compile(&previous).unwrap(),
+        1,
+        host(VIEWPORT).platform,
+        VIEWPORT,
+        exact_core_link::terminal(),
+    )
+    .unwrap();
+    let initial = engine
+        .open_terminal_with_surface("/", Default::default())
+        .unwrap();
+    let mut scene = Snapshot::default();
+    let ack = received(&mut engine, &mut scene);
+    assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
+    let node = scene.item(scene.tables().roots[0]).unwrap().children[1];
+    assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+    assert_eq!(engine.run(), Verdict::Accepted);
+
+    let reload = |source: &str| {
+        engine.reload_terminal_plan(
+            contract::compile(source).unwrap(),
+            2,
+            &initial,
+            Default::default(),
+        )
+    };
+    let Err(reason) = reload(&source) else {
+        panic!("the direct binding admitted a carried grid keyword");
+    };
+    assert!(reason.contains("style-binding.computed"), "{reason}");
+
+    let guarded = source.replace(
+        "display=shown",
+        r#"display=(shown == "block" ? "block" : "none")"#,
+    );
+    let (mut next, _, report) = reload(&guarded).unwrap();
+    assert_eq!(report.carried_slots.len(), 1);
+    let mut scene = Snapshot::default();
+    let ack = received(&mut next, &mut scene);
+    assert_eq!(next.acknowledge(ack), Verdict::Accepted);
+    let root = scene.item(scene.tables().roots[0]).unwrap();
+    assert_eq!(scene.row::<Text>(root.children[2]).unwrap().1, "grid");
+    assert_eq!(scene.item(root.children[1]).unwrap().node.y, 0.);
+}
