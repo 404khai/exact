@@ -488,3 +488,48 @@ fn symbol_palette_requires_a_resolved_role_override() {
     );
     assert_eq!(color(Some(("#112233", &["#112233", "#445566"]))), None);
 }
+
+#[test]
+fn open_grouped_padding_keeps_its_literal_safe_area_alternative() {
+    for class in ["custom ? Sum : Tint", "!custom ? Tint : Sum"] {
+        let source = format!(
+            r#"
+style Tint:
+  listStyle="inset-grouped"
+style Sum = Tint with:
+  padding=(6 + 6)
+component App:
+  state custom = false
+  view:
+    main viewport-fit="cover":
+      list class=({class}) width="100%":
+        section:
+          row:
+            text "Mount Fuji"
+"#
+        );
+        let emitted = exact_core_link::emit(&contract::compile(&source).unwrap()).unwrap();
+        assert!(emitted.contains("Op::LocalInset(1)") && emitted.contains("Op::LocalInset(3)"));
+        assert!(emitted.contains("insets: Some(") && emitted.contains("parse_scalar_open"));
+        let contained = source.replace("viewport-fit=\"cover\"", "");
+        let other = exact_core_link::emit(&contract::compile(&contained).unwrap()).unwrap();
+        assert!(other.contains("math: None, insets: None"));
+    }
+}
+
+#[test]
+fn open_grouped_padding_ignores_a_string_used_only_in_the_guard() {
+    let source = r#"
+component App:
+  state name = "default"
+  view:
+    main viewport-fit="cover":
+      list listStyle="inset-grouped" padding-right=(name == "var(--exact-safe-area-inset-right, 0px)" ? (6 + 6) : 8) padding-left=0:
+        section:
+          row:
+            text "Mount Fuji"
+"#;
+    let emitted = exact_core_link::emit(&contract::compile(source).unwrap()).unwrap();
+    assert!(!emitted.contains("Op::LocalInset"));
+    assert!(emitted.contains("math: None, insets: None"));
+}

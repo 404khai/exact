@@ -617,6 +617,7 @@ grow = [
   [4, "Keep the symbol palette on the inner image across safe-area extension remounts (LLP 1263.001 D2)."],
   [-1, "Share image hook selection for dynamic and resident products (LLP 1258.003 D1)."],
   [6, "Limit scroll term queries to the reporting UIKit content view when a pane changes without a new scene (LLP 1245.000 S3)."],
+  [5, "Read the cursor name from a native pointer target (LLP 1172.023.000 R3)."],
 ]
 
 [[piece]]
@@ -926,6 +927,8 @@ grow = [
   [45, "Admit Mac caret paint and publish the inherited colour scope with explicit auto (LLP 1190 C7 and LLP 1172.023.000 R3)."],
   [44, "Escape transfer text and quoted attributes with bounded output in the evaluator (LLP 1263.003 D1)."],
   [60, "Dispatch captured Mac keys in one shown turn and bound native records before decode and queue admission (LLP 1190 C10)."],
+  [132, "Publish Mac pointer targets and dispatch typed pointer events to live handlers (LLP 1190 C10)."],
+  [36, "Emit the returned literal inset of a mixed scalar padding choice in product styles (LLP 1245.000 S3)."],
   [216, "Select a definite root height for relative percentage offsets only when both bindings can read stable, well-typed inputs (LLP 1190)."],
 ]
 
@@ -2213,6 +2216,8 @@ grow = [
   [28, "Finish marked text before a Mac command and deliver the final multiline edit before blur (LLP 1252 D3 and LLP 1253.000 D3)."],
   [71, "Restore Mac list keys at launch and deliver focused editor keys alongside native typing (LLP 1253.000 D2 and LLP 1258.001 D2.1)."],
   [28, "Select native key capture and route focused editor input through the panel that owns it (LLP 1253.000 D2)."],
+  [265, "Capture Mac divider and button drags and deliver the last motion before release (LLP 1252 D3)."],
+  [7, "Keep disjoint mail rows with clipped images and hover actions in place during live scrolling (LLP 1252 §11)."],
 ]
 
 [[piece]]

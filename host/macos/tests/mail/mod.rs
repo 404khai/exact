@@ -328,6 +328,27 @@ fn exercise_keys(worker: bool) {
     );
 }
 
+#[test]
+#[ignore = "drag a narrow divider with a worker list open"]
+fn list_pointer_on_appkit() {
+    exercise_pointer(true);
+}
+
+#[test]
+#[ignore = "drag a narrow divider with a direct list open"]
+fn list_pointer_on_main() {
+    exercise_pointer(false);
+}
+
+fn exercise_pointer(worker: bool) {
+    exercise_list_fixture(
+        worker,
+        "Pointer",
+        include_str!("pointer.contract"),
+        include_str!("PointerWindow.swift"),
+    );
+}
+
 fn exercise_list_fixture(worker: bool, case: &str, contract: &str, fixture: &str) {
     let name = format!("List{case}");
     let app = tempfile::tempdir().unwrap();
@@ -477,6 +498,20 @@ static inline bool mailSessionSettled(void *session) {
     };
     fs::write(&bridge, format!("#include \"Bridge.h\"\n{query}\n")).unwrap();
     bridge
+}
+
+// Keep the selected window event override in the path for live input.
+pub(super) fn live_input(root: &Path) -> PathBuf {
+    let input = root.join("Input.swift");
+    let source = include_str!("../../swift/Input.swift");
+    let base = "class ExactWindow: NSWindow";
+    assert_eq!(source.matches(base).count(), 1);
+    fs::write(
+        &input,
+        source.replace(base, "class ExactWindow: MailWheelWindow"),
+    )
+    .unwrap();
+    input
 }
 
 // The opt-in replay and trackpad tests use a foreground NSWindow.
