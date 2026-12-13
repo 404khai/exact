@@ -165,6 +165,7 @@ pub(super) fn emit(
                     plan,
                     RegionsId(id as u32),
                     scope,
+                    joined,
                 ) {
                     format!("(({gate})?{subject}:[])")
                 } else {

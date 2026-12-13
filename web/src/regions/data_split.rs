@@ -72,19 +72,21 @@ const RUNTIME_NAMES: [&str; 5] = [
     "regionModule",
 ];
 
-/// A conditional arm may sit between the tab row and its stack. Read
-/// the same enclosing frame as the stack expression.
+/// Keep inactive tab panels mounted but render their rows only after a route
+/// in their stack has loaded (LLP 1243.001 D4).
 pub(crate) fn tab_panel_active_expr(
     plan: &Plan,
-    region: exact_plan::RegionsId,
+    region_id: exact_plan::RegionsId,
     scope: &crate::expr::Scope,
+    joined: bool,
 ) -> Option<String> {
-    crate::route_scroll::entry_tabs(plan, region).flatten()?;
-    let body = plan.code(plan.region(region).subject);
-    let tab = exact_plan::bytecode::instructions(body).next()?.ok()?;
-    let item = scope.row_item(plan, tab.args[0])?;
+    if !plan.routes.iter().any(|r| r.tab) {
+        return None;
+    }
+    let (_, depth) = crate::route_scroll::entry_frame(plan, region_id).flatten()?;
+    let tab = scope.item(depth, joined)?;
     Some(format!(
-        "typeof globalThis.__exactLoaded==='undefined'||nav[0]==={item}[0]||{item}[1].some(e=>globalThis.__exactLoaded.has(e[1]))"
+        "typeof globalThis.__exactLoaded==='undefined'||nav[0]==={tab}[0]||{tab}[1].some(e=>globalThis.__exactLoaded.has(e[1]))"
     ))
 }
 

@@ -337,6 +337,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
             || host_commands
             || test_identifiers,
         ibex_carrier,
+        worker_haptics: false,
         mac_store: config.store.then(|| "store.rs".into()),
         mac_store_sources: if config.store && config.store_sources.is_empty() {
             exact_core_plan::app_sources(plan)
@@ -352,12 +353,9 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         && scroll
         && !no_std
         && exact_core_plan::lists::uses_window(plan)
-        && !transport
-        && !router
         && !multi_window
         && !tier2
         && !video
-        && !nav_chrome
         && config.workspace.is_none()
         && !archive_plan
             .mac_store_sources
@@ -455,6 +453,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
             mac_reader: false,
             host_requires_std: true,
             ibex_carrier: false,
+            worker_haptics: false,
             mac_store: None,
             mac_store_sources: Vec::new(),
         },
