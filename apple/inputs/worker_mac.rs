@@ -340,6 +340,7 @@ impl WorkerCore {
         if self.requests.in_flight {
             return;
         }
+        self.refresh_scroll_clearance();
         let host = self.loaded.engine.take_host_commands();
         if !host.is_empty() {
             let effects = host
@@ -363,6 +364,40 @@ impl WorkerCore {
         if decision.request > self.requests.last_close {
             self.requests.last_close = decision.request;
             self.publish_updates([WindowUpdate::Decision(decision)]);
+        }
+    }
+
+    // A change in padding source can leave every scene row intact. Recheck only
+    // the displayed primary scrolls, outside the UI lock and after acknowledgement.
+    fn refresh_scroll_clearance(&self) {
+        if self.live_scroll_nodes.is_empty() {
+            return;
+        }
+        let Some(frame) = self.meta.0.lock().unwrap().appkit.visible.clone() else {
+            return;
+        };
+        let mut changed = None;
+        for (index, &(node, previous)) in frame.clearance.iter().enumerate() {
+            let Some(next) = self.loaded.engine.scroll_clearance(frame.revision, node) else {
+                return;
+            };
+            if next != previous {
+                changed.get_or_insert_with(|| frame.clearance.clone())[index].1 = next;
+            }
+        }
+        let Some(next) = changed else { return };
+        drop(frame);
+        let wake = {
+            let mut meta = self.meta.0.lock().unwrap();
+            // Only a concurrent reader of identifiers can still hold this frame.
+            let Some(visible) = meta.appkit.visible.as_mut() else {
+                return;
+            };
+            Arc::make_mut(visible).clearance = next;
+            meta.wake.clone()
+        };
+        if let Some(wake) = wake {
+            wake.call();
         }
     }
 
@@ -486,7 +521,7 @@ mod reader {
         source: Arc<str>,
     }
 
-    #[derive(Default)]
+    #[derive(Clone, Default)]
     pub(super) struct Readers {
         session: u64,
         revision: u64,
@@ -709,7 +744,7 @@ pub(super) struct Projection {
     calls: Vec<Call<<CoreEngine as Engine>::Capability>>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Frame {
     pub(super) quiet: BTreeMap<u32, (f64, f64)>,
     #[cfg(exact_native)]
