@@ -956,9 +956,10 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         && SELECT & PROPERTY_WORDS != 0
                         && links.selected_columns::<SELECT>().is_some()
                         && theme::dynamic_text_input_type(p, &b);
-                    // A dynamic host can mask a guard that its compiled entry contains.
+                    // Display needs a closed choice even when the host masks a compiled guard.
                     let masked = SELECT & GUARD_CALLS != 0
                         && links.property_mask & GUARD_CALLS == 0
+                        && style == Some(P::DISPLAY)
                         && computed::needs_guard_calls(p, &b);
                     if masked || (!computed_style && controls_need_style) {
                         site(AdmissionSite::Binding(id), "style-binding.computed");

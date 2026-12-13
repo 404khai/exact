@@ -117,6 +117,27 @@ fn display_length_guard_requires_closed_supported_alternatives() {
 }
 
 #[test]
+fn masking_display_guards_preserves_open_text_colours() {
+    const LINKS: exact_core_plan::Links = exact_core_plan::Links {
+        property_mask: exact_core_link::DYNAMIC.property_mask & !exact_core_plan::GUARD_CALLS,
+        ..exact_core_link::DYNAMIC
+    };
+    let plan = compile(
+        r##"component App:
+  state query = "a"
+  view:
+    text "Result" color=(query.includes("a") ? "#111111" : "#222222")
+"##,
+    );
+    let links = LINKS.in_column(exact_core_plan::StyleColumn::Web);
+    let selected = links
+        .admit_linked::<true, { LINKS.selection() }>(&plan)
+        .unwrap();
+    assert!(selected.missing.is_empty(), "{:?}", selected.missing);
+    assert_eq!(links.admit(&plan).unwrap().missing, selected.missing);
+}
+
+#[test]
 fn display_length_guard_needs_one_writer_even_with_host_controls() {
     super::grid_columns::check_one_writer(
         r#"component App:
