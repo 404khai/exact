@@ -903,20 +903,94 @@ contents and accessibility identifier.
 
 In §8 worker builds, a scroll view can reuse a short label's immutable
 image. The key includes the text, font, alignment, decoration, spacing,
-line height, clamp, ellipsis, resolved foreground color, exact point size
-and backing scale. Labels with box paint draw separately because padding
-affects glyph placement. Each scroll view keeps up to 32 images in
-insertion order. Strings over 32 UTF-8 bytes and images over 64 KiB bypass
-storage. This bounds retained pixel data to 2 MiB per scroll view. Recycling
-the scroll view releases its cache.
+line height, clamp, ellipsis, resolved foreground color, exact point size,
+backing scale and bitmap color space. Labels with box paint draw separately
+because padding affects glyph placement. Each scroll view keeps up to 32
+images. Strings over 32 UTF-8 bytes and images over 64 KiB bypass
+storage. This bounds retained pixel data to 2 MiB per scroll view.
+Recycling the scroll view releases its cache.
+
+Draw scroll-view labels without box paint or ellipsis in the window's
+RGB color space when it supports output in the standard range. This
+lets Core Text convert the ink before drawing and saves a conversion of
+the whole image during the layer commit. Use device RGB elsewhere.
+Reconsider the profile when the backing changes, even at the same scale.
+The mail test switches between sRGB and Display P3 at a fixed scale. It
+checks the image profile, the premultiplied ink and reuse after recycling.
+
+Use second-chance replacement. A cache hit marks its slot. On a miss
+with a full cache, clear and skip marked slots in circular order and
+replace the first unmarked one. If all slots are marked, one pass clears
+them and the starting slot is replaced. Repeated senders can survive a
+stream of unique subjects. Once a sender stops recurring, it can be
+evicted on the next pass.
 
 The §7 mail test checks sharing for checkboxes and repeated senders, and
 separation for weight, text, selection, appearance, fractional width and
-letter spacing. It checks both ends of the cache after eviction, the
-length and image size limits, and the removal of a recycled view's old
-image and accessibility label. An offscreen comparison on M5 Ultra
+letter spacing. It checks a recurring sender among unique subjects,
+eviction once reuse stops, a full cache with every slot marked, the length
+and image size limits, and the removal of a recycled view's old image
+and accessibility label. An offscreen comparison on M5 Ultra
 matched the labels and bitmap bytes for 1,564 samples in each of light
 and dark appearances.
+
+### Repeated inbox labels on the M5 MacBook Air, 2026-12-13
+
+Three sets of 16 pairs repeated the §7 native caption experiment with
+the same native caption updates in both builds. Each launch switched
+inboxes 32 times. Both builds went first equally often. A separate
+instrumented comparison counted 112 and 91 new text bitmaps at the
+median after the first switch. The repeated labels included sender
+names, checkboxes and unread markers.
+
+| Measurement | Insertion order | Second chance |
+| --- | ---: | ---: |
+| Median first switch (ms) | 22.23 | 21.62 |
+| Median subsequent switch (ms) | 17.13 | 16.31 |
+| Subsequent switch p95 / p99 (ms) | 18.62 / 20.59 | 18.53 / 23.81 |
+| Subsequent switches over 1/60 s | 1,279 / 1,488 | 383 / 1,488 |
+| Subsequent switches over 25 ms | 9 / 1,488 | 9 / 1,488 |
+| Median subsequent main-thread CPU (ms) | 13.16 | 12.37 |
+| Median subsequent process CPU (ms) | 18.89 | 18.10 |
+| Median peak resident memory (MiB) | 130.77 | 129.31 |
+
+The median subsequent switch took less time in 44 of 48 pairs. Paired
+changes ranged from 1.25 ms saved to 0.94 ms extra. The p95 increased
+in two sets and decreased in one. The runs show less typical work and
+still include stalls. They exclude screen presentation and physical
+input.
+
+In two further pairs, hashes of label strings, image dimensions, row
+strides and bitmap bytes matched at each switch. Each launch checked
+1,800 label positions including 1,560 nonempty bitmaps across four light
+and four dark switches.
+
+### Drawing in the window profile on the M5 MacBook Air, 2026-12-13
+
+Two sets of 16 pairs repeated the §7 native caption experiment with
+second-chance replacement in both builds. The order reversed between
+sets. Each launch switched 32 times in a hidden window with backing.
+
+| Measurement | Device RGB | Window profile |
+| --- | ---: | ---: |
+| Median first switch (ms) | 21.91 | 17.36 |
+| Median subsequent switch (ms) | 16.44 | 12.23 |
+| Subsequent switch p95 / p99 (ms) | 18.67 / 26.90 | 14.43 / 17.98 |
+| Subsequent switches over 1/60 s | 352 / 992 | 18 / 992 |
+| Subsequent switches over 25 ms | 11 / 992 | 4 / 992 |
+| Median subsequent main-thread CPU (ms) | 12.45 | 8.31 |
+| Median subsequent process CPU (ms) | 18.24 | 13.96 |
+| Median peak resident memory (MiB) | 129.46 | 113.48 |
+
+The per-run median subsequent switch improved in all 32 pairs, by
+2.77 to 5.41 ms. The longest switch after the first still took 35.38 ms.
+These runs exclude physical input and screen presentation.
+
+A separate pair compared 1,560 nonempty label images after drawing them
+into the window profile over four light and four dark switches. Strings,
+dimensions, alpha, red and green matched across all 11,545,984 pixels.
+Blue differed by one 8-bit level in 314,948 pixels. The two paths round
+at different stages of color conversion and antialiasing.
 
 ### Offscreen Ibex3 scrolling on M5 MacBook Air, 2026-12-12
 
