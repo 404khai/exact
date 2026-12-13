@@ -84,6 +84,21 @@ pub use style::math::resolve as resolve_math;
 /// The current engine's style parser for one declaration.
 pub use style::parse as parse_style;
 
+const DYNAMIC_STYLES: StyleUnit = StyleUnit {
+    borders: Some(exact_core_plan::read_border),
+    grid: Some(grid::LINK),
+    math: Some(style::math::attach),
+    font_math: Some(style::math::resolve_font),
+    typography: Some(exact_core_layout::with_typography),
+    insets: Some(exact_core::layout_seam::enable_insets),
+    named: Some(exact_core::style_ir::named::WITH_LENGTHS),
+    metric: Some(style::metric),
+    baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
+    paint: Some(&BOUND_PAINT),
+    parse: style::parse,
+    bind: Some(exact_core_plan::bind_painted_style),
+};
+
 /// Every link, each answering at run time: the dynamic loader's. Its style parser is given
 /// no metric column and refuses a value one decides; [`dynamic`] is these links for a
 /// session in a column.
@@ -113,20 +128,7 @@ pub const DYNAMIC: Links = Links {
     layout: Some(exact_core_layout::driver_all_without_inline),
     body: exact_core_eval::lower,
     run: Some(exact_core_eval::run),
-    styles: Some(&StyleUnit {
-        borders: Some(exact_core_plan::read_border),
-        grid: Some(grid::LINK),
-        math: Some(style::math::attach),
-        font_math: Some(style::math::resolve_font),
-        typography: Some(exact_core_layout::with_typography),
-        insets: Some(exact_core::layout_seam::enable_insets),
-        named: Some(exact_core::style_ir::named::WITH_LENGTHS),
-        metric: Some(style::metric),
-        baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
-        paint: Some(&BOUND_PAINT),
-        parse: style::parse,
-        bind: Some(exact_core_plan::bind_painted_style),
-    }),
+    styles: Some(&DYNAMIC_STYLES),
     routes: Some(ROUTES),
     regions: Some(exact_core_plan::delivering(
         exact_core_plan::tab_regions_with::<
@@ -162,18 +164,9 @@ pub const DYNAMIC: Links = Links {
 const DYNAMIC_LITERAL_COLOURS: Links = Links {
     property_mask: DYNAMIC.property_mask | exact_core_plan::LITERAL_COLOURS,
     styles: Some(&StyleUnit {
-        borders: Some(exact_core_plan::read_border),
-        grid: Some(grid::LINK),
-        math: Some(style::math::attach),
-        font_math: Some(style::math::resolve_font),
-        typography: Some(exact_core_layout::with_typography),
-        insets: Some(exact_core::layout_seam::enable_insets),
-        named: Some(exact_core::style_ir::named::WITH_LENGTHS),
         metric: Some(style::metric_literal_colours),
-        baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
-        paint: Some(&BOUND_PAINT),
         parse: style::parse_literal_colours,
-        bind: Some(exact_core_plan::bind_painted_style),
+        ..DYNAMIC_STYLES
     }),
     ..DYNAMIC
 };
@@ -218,18 +211,8 @@ fn parse_in<const COLUMN: usize>(
 pub const fn dynamic(column: StyleColumn) -> Links {
     const fn unit<const COLUMN: usize>() -> StyleUnit {
         StyleUnit {
-            borders: Some(exact_core_plan::read_border),
-            grid: Some(grid::LINK),
-            math: Some(style::math::attach),
-            font_math: Some(style::math::resolve_font),
-            typography: Some(exact_core_layout::with_typography),
-            insets: Some(exact_core::layout_seam::enable_insets),
-            named: Some(exact_core::style_ir::named::WITH_LENGTHS),
-            metric: Some(style::metric),
-            baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
-            paint: Some(&BOUND_PAINT),
             parse: parse_in::<COLUMN>,
-            bind: Some(exact_core_plan::bind_painted_style),
+            ..DYNAMIC_STYLES
         }
     }
     let styles: &'static StyleUnit = match column {
@@ -255,18 +238,9 @@ pub const fn dynamic_images(column: StyleColumn) -> Links {
     const IMAGE_PAINT: paint::PaintUnit = paint::dynamic_bound_with::<ROWS>();
     const fn unit<const COLUMN: usize>() -> StyleUnit {
         StyleUnit {
-            borders: Some(exact_core_plan::read_border),
-            grid: Some(grid::LINK),
-            math: Some(style::math::attach),
-            font_math: Some(style::math::resolve_font),
-            typography: Some(exact_core_layout::with_typography),
-            insets: Some(exact_core::layout_seam::enable_insets),
-            named: Some(exact_core::style_ir::named::WITH_LENGTHS),
-            metric: Some(style::metric),
-            baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
             paint: Some(&IMAGE_PAINT),
             parse: parse_in::<COLUMN>,
-            bind: Some(exact_core_plan::bind_painted_style),
+            ..DYNAMIC_STYLES
         }
     }
     let styles: &'static StyleUnit = match column {
@@ -294,18 +268,10 @@ pub const fn dynamic_images(column: StyleColumn) -> Links {
 }
 
 const TERMINAL_STYLES: StyleUnit = StyleUnit {
-    borders: Some(exact_core_plan::read_border),
     grid: Some(grid::TERMINAL_LINK),
-    math: Some(style::math::attach),
-    font_math: Some(style::math::resolve_font),
     typography: Some(exact_core_layout::terminal::with_typography),
-    insets: Some(exact_core::layout_seam::enable_insets),
-    named: Some(exact_core::style_ir::named::WITH_LENGTHS),
-    metric: Some(style::metric),
-    baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
-    paint: Some(&BOUND_PAINT),
     parse: parse_in::<5>,
-    bind: Some(exact_core_plan::bind_painted_style),
+    ..DYNAMIC_STYLES
 };
 
 const TERMINAL_DATA: exact_core_plan::SourceLinks = exact_core_plan::SOURCES
