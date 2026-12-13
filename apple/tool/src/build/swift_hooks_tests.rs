@@ -854,6 +854,48 @@ component App
 }
 
 #[test]
+fn only_header_candidates_link_pinning() {
+    for (style, selected) in [
+        ("", false),
+        (r#"position="relative" top=0"#, false),
+        (r#"position="sticky" top=0"#, true),
+        (r#"position=(pin ? "sticky" : "static") top=0"#, true),
+    ] {
+        let plan = contract::compile(&format!(
+            r#"
+component App:
+  state pin = true
+  view:
+    list listStyle="inset-grouped":
+      section:
+        header {style}:
+          text "Title"
+        row:
+          text "First"
+"#
+        ))
+        .unwrap();
+        let hooks = SwiftHooks {
+            appearance: true,
+            pinned_headers: crate::selection::pinned_headers(&plan),
+            ..Default::default()
+        };
+        let mut out = String::new();
+        hooks.emit(&mut out);
+        assert_eq!(
+            out.contains("SceneScrollBase = SectionScroll"),
+            selected,
+            "{style}"
+        );
+        assert_eq!(
+            out.contains("func applySectionHeaders"),
+            !selected,
+            "{style}"
+        );
+    }
+}
+
+#[test]
 fn header_search_selects_the_uikit_editor_only_for_routed_search_fields() {
     let body = contract::compile(
         r#"

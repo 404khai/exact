@@ -110,7 +110,7 @@ extension SessionView {
       #endif
       let shape =
         old == nil || old!.tier != n.tier || old!.kind != n.kind || old!.generation != n.generation
-        || ((old!.flags ^ n.flags) & shapeFlags) != 0
+        || ((old!.flags ^ n.flags) & (shapeFlags | SceneFlag.stickyTopHeader)) != 0
       if shape || old!.frame != n.frame { geometry.append(n.node) }
       if old == nil || old!.flags != n.flags || old!.kind != n.kind
         || old!.generation != n.generation
@@ -637,6 +637,9 @@ extension SessionView {
         presentColourScopes(
           revision, mounted: created + replaced + reparented + movedRoots + entryScope)
       }
+    #endif
+    #if APPEARANCE && (SCROLL || NOTES)
+      applySectionHeaders(self, snapshot, scrolls, touched)
     #endif
     announceModal()
     #if ALERTS
