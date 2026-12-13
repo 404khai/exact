@@ -87,7 +87,7 @@ extension SessionView {
     if result < 0 { self.refuse(self.sessionError()) }
     if result > 0 { self.take() }
     // Cover can change only the inset terms, with no new scene to take.
-    if result == 0 { refreshScrollTerms(self) }
+    if result == 0 { refreshScrollTerms(self, within: content) }
   }
 }
 

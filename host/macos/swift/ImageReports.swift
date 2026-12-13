@@ -20,8 +20,12 @@ func configureMacButtonSymbol(
   var config = NSImage.SymbolConfiguration(
     pointSize: CGFloat(snapshot.font(id) ?? Float(NSFont.systemFontSize)),
     weight: weight == 0 ? .regular : macTextWeight(weight))
-  if let style: ExactSceneImageStyle = snapshot.row(id, .imagestyle), style.tint == 1 {
-    config = config.applying(.init(paletteColors: [macCaptionColor(style.light, style.dark)]))
+  let style: ExactSceneImageStyle? = snapshot.row(id, .imagestyle)
+  let tint = style.flatMap { $0.tint == 1 ? macCaptionColor($0.light, $0.dark) : nil }
+  if let paint = symbolPaint(style, tint) {
+    config = config.applying(paint)
+  } else if let tint {
+    config = config.applying(.init(paletteColors: [tint]))
   }
   cell.image =
     source.isEmpty
@@ -142,3 +146,7 @@ final class MacWindowImages {
     }
   }
 }
+
+@inline(__always) private func symbolPaint<T>(_ style: T?, _ tint: NSColor?) -> NSImage
+  .SymbolConfiguration?
+{ nil }

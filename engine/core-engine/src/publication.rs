@@ -42,6 +42,8 @@ pub(super) struct Sites<const SELECT: u32> {
     pub field_policy: bool,
     #[cfg(exact_native)]
     pub hover: bool,
+    #[cfg(all(exact_native, exact_host_appkit))]
+    pub key_capture: bool,
     #[cfg(exact_native)]
     pub snap: bool,
     #[cfg(exact_native)]
@@ -173,6 +175,8 @@ impl<const SELECT: u32> Sites<SELECT> {
             .any(|key| _uses.contains_key(*key)),
             #[cfg(exact_native)]
             hover: false,
+            #[cfg(all(exact_native, exact_host_appkit))]
+            key_capture: _uses.contains_key("handlers.event.keycapture"),
             #[cfg(exact_native)]
             snap: links.native.is_some_and(|n| n.snap.is_some())
                 && (_uses.contains_key("style.scroll_snap_type")
@@ -273,7 +277,11 @@ impl<const SELECT: u32> Sites<SELECT> {
         if caption && tint != Some(Tint::Current) {
             (true, tint)
         } else {
-            (caption, ink.map(Tint::Pair))
+            let ink = match row.layout {
+                Some(l) if l.text.role_ink() && ink.is_some() => Some(Tint::Role(l.color as u8)),
+                _ => ink.map(Tint::Pair),
+            };
+            (caption, ink)
         }
     }
 
@@ -1169,24 +1177,22 @@ impl<const SELECT: u32> Sites<SELECT> {
                     image.source,
                 );
                 let fit = paint.as_ref().map_or(0, |p| p.object_fit);
-                let tint = tint
-                    .map(|t| crate::border::image_tint(sides, node, row, t))
-                    .transpose()?;
+                let (ink, tint) = match tint {
+                    Some(exact_core_plan::paint::Tint::Role(id)) if image.kind == 2 => {
+                        (u32::from(id), None)
+                    }
+                    Some(t) => (0, Some(crate::border::image_tint(sides, node, row, t)?)),
+                    None => (0, None),
+                };
                 let extend = crate::carried::image_edges(row).map_err(fault)?;
-                if fit != 0 || tint.is_some() || extend != 0 {
-                    let said = tint.is_some();
-                    let tint = tint.unwrap_or_default();
-                    side(
-                        sides,
-                        exact_scene::ImageStyle::new(
-                            node,
-                            fit,
-                            extend,
-                            said.into(),
-                            tint[0],
-                            tint[1],
-                        ),
-                    );
+                let (mode, colors) = paint
+                    .as_ref()
+                    .map(|p| p.symbol(image.kind))
+                    .unwrap_or_default();
+                if let Some(style) =
+                    exact_scene::ImageStyle::for_image(node, fit, extend, tint, ink, mode, colors)
+                {
+                    side(sides, style);
                 }
             }
         }

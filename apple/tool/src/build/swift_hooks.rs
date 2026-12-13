@@ -263,6 +263,7 @@ pub(super) struct SwiftHooks {
     pub images: bool,
     pub image_load: bool,
     pub image_edges: bool,
+    pub symbol_paint: bool,
     pub video: bool,
     pub native_views: bool,
     pub select_control: bool,
@@ -1131,6 +1132,10 @@ impl SwiftHooks {
             out.push_str(
                 "@MainActor @inline(__always) func notifyScrollRebalanceImages(_ view: SessionView) { view.scheduleImagePriorityRebalance() }\n",
             );
+        }
+        if self.images && self.symbol_paint {
+            out.push_str(exact_scene_images::SYMBOL_INK_SWIFT);
+            out.push_str(include_str!("../../../image-pipeline/SymbolPaint.swift"));
         }
         if self.image_edges {
             out.push_str(super::images::IMAGE_EDGES);
