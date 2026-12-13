@@ -208,10 +208,10 @@ fn element_reveal_only_links_with_a_scroll_command() {
   action run
     {action}
   view
-    scroll height=80
+    scroll height=80 scroll-padding-top=12
       column
         button "Run" press=run
-        text "End" id="end"
+        text "End" id="end" scroll-margin-bottom=4
 "#
         ))
         .unwrap();
@@ -221,6 +221,8 @@ fn element_reveal_only_links_with_a_scroll_command() {
         assert_eq!(selected.reveal, enabled);
         let (_, swift) = emit_links(&selected);
         assert_eq!(swift.contains("macRevealOrigin("), enabled);
+        exact_core_link::emit_appkit(&plan, false, false, true, selected.scene_admission).unwrap();
+        assert!(exact_core_link::admit_ios(&plan, false).is_err());
     }
 }
 

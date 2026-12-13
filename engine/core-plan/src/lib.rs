@@ -207,7 +207,8 @@ impl Links {
         move |key| {
             support::lookup(key)
                 .filter(|rule| {
-                    appkit || !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16)
+                    appkit || (!matches!(rule, Lower::Style(p) if p.scroll_spacing())
+                        && !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16))
                 })
                 .or_else(|| {
                     (appkit && matches!(key,

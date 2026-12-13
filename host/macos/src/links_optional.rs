@@ -313,7 +313,7 @@ fn emit_scroll_and_recycle_links(selected: &SelectedPlan, swift: &mut String) {
     if selected.scroll && selected.reveal {
         swift.push_str(include_str!("../swift/Reveal.swift"));
     } else {
-        swift.push_str("@inline(__always) func revealMacTarget(_ host: SessionView, _ id: UInt32, _ kind: UInt32) {}
+        swift.push_str("struct MacReveal { @inline(__always) func apply(_ host: SessionView, _ id: UInt32, _ kind: UInt32) {} }
 ");
     }
     if selected.scroll {

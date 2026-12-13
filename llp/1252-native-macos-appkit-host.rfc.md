@@ -156,10 +156,13 @@ layout-only rows. Translate the rectangle by the inner scroll movement
 before aligning an outer view. Use the current clip bounds, since native
 scrolling within loaded rows can move the clip without reporting to Core.
 
-Keep a fully visible row in place for `nearest`. When the selection
-moves past an edge, show it with the smallest movement. Clamp the
-destination to the document. A signed offset restores the position
-relative to the keyed row on its list axis. Animate a requested smooth
+Expand the target once by its `scroll-margin`. Leave each scroll view's
+`scroll-padding` between this rectangle and the clip edges. If the
+clearance cannot fit, reduce the two padding values on that axis in
+proportion. Keep a row inside that area in place for `nearest`. Otherwise
+move it the shortest distance and clamp to the document. A signed offset
+restores the exact position relative to the keyed row on its list axis,
+independent of margins and padding. Animate a requested smooth
 move only within one viewport and with reduced motion off. A distant
 jump may have no intermediate rows to display.
 
@@ -172,7 +175,8 @@ A gesture takes over settlement. Recycling a scroll view cancels the wait.
 
 `mail::scroll_actions_on_appkit` and `mail::scroll_actions_on_main` check
 the native offsets after pagination, repeated keys in both directions,
-a missing key, signed restoration and horizontal element alignment.
+a missing key, unequal top and bottom padding, signed restoration and
+horizontal element alignment with both a margin and padding.
 
 #### Scroll indicators
 
@@ -433,6 +437,8 @@ alignment. A mailbox switch waits for the first ID of the requested page
 before centering the selected thread. End and Home check the last and first
 threads of the split. The timer includes the worker acknowledgement and
 stops only when the label matches and the whole native row is visible.
+The inbox checks for 72 points on either side of that row where the
+document and viewport allow two more rows.
 The separate scroll traces move the native clip view by 12 points
 at 120 Hz and by 54 points in bursts of eight. A posted report can include a
 settle. Percent CPU includes the worker and main thread during each paced
