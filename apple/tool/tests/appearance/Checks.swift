@@ -95,7 +95,10 @@ final class AppearanceChecks {
             }
         }else{check(false,"disabled control missing")}
 #if SNAP
-        if let scroll=host.views.values.compactMap({$0 as? UIScrollView}).first {
+      checkHeaders(host)
+      if let scroll = host.views.values.compactMap({ $0 as? UIScrollView }).first(where: {
+        $0.bounds.height == 100
+      }) {
             check(scroll.delegate === host,"snap delegate attached");check(!scroll.isPagingEnabled,"variable positions use the delegate")
             check(abs(scroll.contentSize.width-900)<0.5,"scroll extent")
         let dismissal: [UIScrollView.KeyboardDismissMode] = [
@@ -116,6 +119,83 @@ final class AppearanceChecks {
             button("Advance")?.sendActions(for:.touchUpInside)
             stage += 1;DispatchQueue.main.asyncAfter(deadline:.now()+0.15){self.next()}
         }else{finish()}
+  }
+  func checkHeaders(_ host: SessionView) {
+    guard let snapshot = host.snapshot,
+      let label = host.views.values.compactMap({ $0 as? UILabel }).first(where: {
+        $0.text == "Peaks"
+      }),
+      let scroll = sequence(first: label as UIView, next: { $0.superview })
+        .first(where: { $0 is UIScrollView }) as? UIScrollView
+    else {
+      check(false, "section missing")
+      return
+    }
+    let headerID = snapshot.parent(label.tag)
+    let sectionID = snapshot.parent(headerID)
+    guard let header = snapshot.node(headerID), let section = snapshot.node(sectionID),
+      let text = snapshot.node(label.tag)
+    else {
+      check(false, "header geometry missing")
+      return
+    }
+    let natural = section.frame.minY + header.frame.minY
+    let bottom = section.frame.maxY - header.frame.height
+    let content = scroll.contentSize
+    func sample(_ edge: CGFloat, _ expected: CGFloat, _ message: String) {
+      scroll.contentOffset.y = edge - scroll.adjustedContentInset.top
+      let y = label.convert(label.bounds, to: scroll).minY - text.frame.minY
+      check(abs(y - expected) < 0.5, "\(message) at \(y), expected \(expected)")
+      scroll.layoutIfNeeded()
+    }
+    let pins = stage != 1
+    sample(0, natural, "natural header")
+    sample(60, pins ? 60 : natural, "scrolled header")
+    let offset = scroll.contentOffset
+    scroll.contentInset.top += 13
+    scroll.layoutIfNeeded()
+    let edge = scroll.bounds.minY + scroll.adjustedContentInset.top
+    let y = label.convert(label.bounds, to: scroll).minY - text.frame.minY
+    check(abs(y - (pins ? edge : natural)) < 0.5, "adjusted edge")
+    scroll.contentInset.top -= 13
+    scroll.contentOffset = offset
+    host.refreshAppearance()
+    let container = host.views[UInt32(headerID)]
+    check(!pins || container?.layer.backgroundColor != nil, "header ground after refresh")
+    if let view = container {
+      let hit = scroll.hitTest(CGPoint(x: scroll.bounds.midX, y: 75), with: nil)
+      check(
+        !pins || hit === view || hit?.isDescendant(of: view) == true, "row under header took hit")
+    } else {
+      check(!pins, "missing header container")
+    }
+    sample(bottom + 15, pins ? bottom : natural, "end of section")
+    check(scroll.contentSize == content, "pinning changed content size")
+    sample(60, pins ? 60 : natural, "return to section")
+    guard
+      let middle = host.views.values.compactMap({ $0 as? UILabel }).first(where: {
+        $0.text == "Valleys"
+      }),
+      let box = middle.superview, let parent = box.superview,
+      let middleSlot = snapshot.node(box.tag)?.frame,
+      let middleSection = snapshot.node(parent.tag)?.frame
+    else {
+      check(false, "missing middle section")
+      return
+    }
+    let start = middleSection.minY + middleSlot.minY
+    let hover = box.gestureRecognizers?.contains { $0 is UIHoverGestureRecognizer && $0.isEnabled }
+    check(hover == true, "native header hover")
+    scroll.contentOffset.y = start + 60 - scroll.adjustedContentInset.top
+    let contact = scroll.hitTest(CGPoint(x: scroll.bounds.midX, y: start + 65), with: nil)
+    check(contact === box || contact?.isDescendant(of: box) == true, "touch through hover header")
+    for refresh in [false, true] {
+      scroll.contentOffset.y = middleSection.maxY + 90 - scroll.adjustedContentInset.top
+      if refresh { host.refreshAppearance() }
+      scroll.contentOffset.y = start - 32 - scroll.adjustedContentInset.top
+      let restored = box.convert(box.bounds, to: scroll).minY
+      check(abs(restored - start) < 0.5, "middle slot after reverse jump refresh=\(refresh)")
+    }
   }
   func readParagraph(_ host: SessionView) {
     func report() {

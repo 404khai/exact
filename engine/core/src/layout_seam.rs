@@ -398,6 +398,10 @@ impl LayoutOutput {
         self.text != Default::default() || self.relative || self.appearance != 0
     }
     #[inline]
+    pub fn sticky_top_edge(self) -> bool {
+        self.appearance & (1 << 5) != 0
+    }
+    #[inline]
     pub fn sticky(self) -> bool {
         self.appearance & (1 << 4) != 0
     }
@@ -504,7 +508,11 @@ impl LayoutRow {
         })
     }
     fn output(&self) -> LayoutOutput {
+        use crate::style_ir::StyleValue::{Auto, Length};
         let style = &*self.style.get();
+        let sticky_top = style.position == 3
+            && matches!(style.insets, [Length(0), Auto, Auto, Auto])
+            && matches!(style.margin, [Length(0), _, Length(0), _]);
         LayoutOutput {
             precise: None,
             #[cfg(exact_typography)]
@@ -512,7 +520,8 @@ impl LayoutRow {
             text: style.text,
             appearance: style.appearance
                 | (u8::from(style.appearance != 0 && style.written(StylePropId::APPEARANCE)) << 3)
-                | (u8::from(style.position == 3) << 4),
+                | (u8::from(style.position == 3) << 4)
+                | (u8::from(sticky_top) << 5),
             relative: style.relative,
             parent: self.parent,
             rect: self.rect,

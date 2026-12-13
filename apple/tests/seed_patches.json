@@ -2180,8 +2180,8 @@
         "box-swallows-press"
       ],
       "infrastructure": false,
-      "find": "    n.flags & (SceneFlag.pressable | SceneFlag.editable) == 0 && !hasGestureBridge(box)\n  {\n",
-      "replace": "    n.flags & (SceneFlag.pressable | SceneFlag.editable) == 0 && !hasGestureBridge(box)\n      && !host.seeded(\"box-swallows-press\")\n  {\n"
+      "find": "    n.flags & (SceneFlag.pressable | SceneFlag.editable | SceneFlag.stickyTopHeader) == 0\n      && !hasGestureBridge(box)\n  {\n",
+      "replace": "    n.flags & (SceneFlag.pressable | SceneFlag.editable | SceneFlag.stickyTopHeader) == 0\n      && !hasGestureBridge(box)\n      && !host.seeded(\"box-swallows-press\")\n  {\n"
     },
     {
       "file": "Style.swift",
