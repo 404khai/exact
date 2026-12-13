@@ -67,7 +67,11 @@ func workerTextFrame(
         }
     }
     if selected.archive_plan.tier2 {
-        header.push_str(TIER2_TEXT_C_HEADER);
+        header.push_str(if selected.worker_engine {
+            "const void *exact_worker_font_ref(void *, uint32_t, uint32_t);\n"
+        } else {
+            TIER2_TEXT_C_HEADER
+        });
     }
     if selected.transport {
         header.push_str("#include \"Carrier.h\"\n");
@@ -1180,9 +1184,18 @@ func readGlyphLinesWire(_ snapshot: Snapshot, _ id: UInt32) -> String {
 func addGlyphTextTouched(_ set: inout Set<UInt32>, _ revision: Revision) {
   for row in revision.glyph_lines { set.insert(row.node) }
 }
-func macTier2FontRef(_ session: UnsafeMutableRawPointer, _ face: UInt32, _ sizeBits: UInt32) -> UnsafeRawPointer? {
-  exact_session_font_ref(session, face, sizeBits)
-}
+"#,
+        );
+        let font_ref = if selected.worker_engine {
+            "exact_worker_font_ref"
+        } else {
+            "exact_session_font_ref"
+        };
+        swift.push_str(&format!(
+            "func macTier2FontRef(_ session: UnsafeMutableRawPointer, _ face: UInt32, _ sizeBits: UInt32) -> UnsafeRawPointer? {{ {font_ref}(session, face, sizeBits) }}\n"
+        ));
+        swift.push_str(
+            r#"
 func makeMacGlyphTextView() -> NSView { MacGlyphTextView(frame: .zero) }
 func isMacGlyphTextView(_ view: NSView) -> Bool { view is MacGlyphTextView }
 func configureMacGlyphTextView(_ view: NSView, _ id: UInt32, _ snapshot: Snapshot, _ host: SessionView, _ testId: String?) -> Bool {
