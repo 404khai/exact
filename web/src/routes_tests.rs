@@ -110,6 +110,24 @@ fn routed_helpers_hold_their_raw_and_brotli_ceilings() {
 }
 
 #[test]
+fn seeded_instance_rollback_requires_one_slot_snapshot_and_restore() {
+    let commit = "patch(r,prepared);";
+    for writes in [false, true] {
+        let runtime = select_template(include_str!("mutation.js"), "writes", writes);
+        let wire = |tail| kept::wire(tail, commit, true);
+        let wired = wire(runtime.clone()).unwrap();
+        assert!(wired.contains("instances:structuredClone(routeLocals)"));
+        assert!(wired.contains("routeLocals=saved.instances;keptFinish(saved.kept,true);"));
+        for hook in ["slots:read(),", "restore(saved.slots);", commit] {
+            for seed in [String::new(), hook.repeat(2)] {
+                let error = wire(runtime.replace(hook, &seed)).unwrap_err();
+                assert!(error.contains(hook), "{error}");
+            }
+        }
+    }
+}
+
+#[test]
 fn seeded_initializer_hooks_refuse_missing_and_duplicate_anchors() {
     for own in [false, true] {
         let runtime = select_template(include_str!("route-instances.js"), "mixed-kept", own);
