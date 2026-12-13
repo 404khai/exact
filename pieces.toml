@@ -175,8 +175,36 @@ grow = [
   [328, "Publish app-local game bundles with their relative imports and bind each canvas to its game mount."],
   [12, "Preserve explicit image decoding hints across document and live publication (LLP 1263.001 D2)."],
   [2, "Leave native writing substitutions to the browser editor (LLP 1253.000 D3)."],
+  [23, "Resolve web check ranges against compiled source files, including editor overlays."],
+  [25, "Project declared JavaScript package arguments and release commands after a successful turn (LLP 1241 D3)."],
+  [19, "Use resource argument identities for standalone state-dependent HTTP reads (LLP 1172.011 E10)."],
+  [-14, "Use the existing transactional handler for captured input arguments on routed pages with mutations."],
+  [147, "Check Contract payloads against the mounted game’s inbound topics and send accepted actions through its handle."],
+  [74, "Evaluate a bundled canvas render scale from Contract state and resize its live game once ready."],
+  [40, "Publish measured backing dimensions through the existing optional canvas performance record for the active game."],
   [1, "Refuse keyboard subscriptions without a settled source (LLP 1263.002 D2)."],
+  [16, "Publish ordered foreground filters and combine each rotation angle and axis into one CSS declaration."],
+  [36, "Apply an accepted root font size to the owning document and preserve the browser percentage basis."],
+  [14, "Deliver the context menu event with optional pointer records and accepted default cancellation."],
+  [1, "Identify style rows printed together in the generated web reference."],
+  [-46, "Resolve web command refusals from compiler spans and remove the dialog source reparser."],
+  [55, "Send typed mutation arguments to pure TypeScript exports and settle replies through the session."],
+  [353, "Share wall time, action elapsed time and browser color preference across a standalone page’s host observations."],
+  [67, "Select CSS keyframes used by the document and update animation shorthands through live style bindings."],
+  [-13, "Compose gates for HTTP and host rows and select keyed cache retirement when emitting the scope."],
+  [61, "Observe fractional browser display density for viewport rows that read it."],
+  [114, "Publish and fingerprint the required gesture runtime and track recognizers across DOM insertions, moves and retirement."],
+  [38, "Deliver native dialog close events and validate close targets before applying accepted browser commands."],
   [2, "Keep search result placement in the authored document (LLP 1263.002 D1)."],
+  [0, "Support an accepted cancel handler keeping the owning native dialog open."],
+  [13, "Paint the selected native range thumb shadows and preserve native geometry and input."],
+  [167, "Locate the first authored source that explains a refused early control recording."],
+  [103, "Resolve native selection and scrollbar colors per Forma tuple from the existing part-paint carrier."],
+  [210, "Keep explicitly versioned web settings across publications and validate each legacy value separately."],
+  [4, "Resolve explicitly local sources against the serving origin and exercise typed reads and writes on two ports."],
+  [77, "Show referenced manual tooltip popovers against the current keyed control inside its modal."],
+  [88, "Route declared browser shortcuts to the active modal or document before bundled game input."],
+  [10, "Paint a world control’s focus state when its own backing canvas holds keyboard focus."],
   [23, "Select inline containment for split panes reading container units (LLP 1263.000 D4)."],
 ]
 
@@ -220,6 +248,10 @@ grow = [
   [105, "Follow the imported Mac TypeScript sources and package choices across live rebuilds (LLP 1199)."],
   [3, "Surface macOS reader admission failures as actionable findings (LLP 1253.002)."],
   [-3, "Collect dev watch inputs in vectors and sort the app files once per poll (LLP 1199)."],
+  [2, "Keep virtual source names when displaying host check ranges."],
+  [15, "Report the Mac collection startup refusal at the declaration checked by the editor."],
+  [6, "Locate refused native commands, properties and handlers at their authored tokens."],
+  [10, "Resolve computed style refusals to the attributes the host rejected."],
 ]
 
 [[piece]]
@@ -273,6 +305,7 @@ grow = [
   [81, "Traverse compiled-once component/slot/arm boundaries in apple/stamp ancestry and vector_sites, and enforce component-wise symlink confinement in collect_bundled_fonts."],
   [15, "Fail closed in apple/stamp when a prebuilt host cannot stamp app-owned Swift native views (LLP 1024)."],
   [21, "Mark SVG descendants in plan order when no arm enters their subtree (LLP 1242 D4)."],
+  [55, "Write spoken app names and pronunciation hints into iOS bundle metadata."],
 ]
 
 [[piece]]
@@ -481,6 +514,8 @@ grow = [
   [32, "LLP 1245.000 S3. Publish settled scroll padding and inset credit together on Apple hosts."],
   [141, "Link native image extensions when requested and keep one sharp bitmap through remounts (LLP 1263.001 D2)."],
   [108, "Measure docked occupancy on the mounted controller and keep the document stable (LLP 1263.001 D2)."],
+  [1, "Use the CoreEngine hidden label rule for UIKit build selection."],
+  [-6, "Share plist options across linked products and development previews."],
   [33, "Expose the shared UTF-16 Markdown style and edit wire to AppKit (LLP 1253.000 D5)."],
   [184, "Bind keyboard completion to the active window and subscribed session (LLP 1263.002 D2)."],
   [104, "Deliver ordered focus and blur to mounted UIKit fields (LLP 1263.002 D1)."],
@@ -498,8 +533,10 @@ grow = [
   [377, "Mount one Info controller in the native inspector or sheet and report its placement (LLP 1263.001 D1)."],
   [41, "Release accepted menu requests once AppKit acknowledges the updated frame (LLP 1258.001 D2 and LLP 1252 section 8)."],
   [89, "Visit Table::Reorder rows through exact_snapshot_visit_reorders and its generated exact_images_snapshot_visit_reorders export so exact_gesture_reorder_sync_snapshot never casts opaque snapshot pointers across crate boundaries (LLP 1215.004, P9, P11, P12)."],
+  [-28, "Use the compiler’s original collection declaration range during Apple product selection."],
   [23, "Transfer the window font environment to the Apple worker (LLP 1250.001 D1 and LLP 1252 section 8)."],
   [51, "Preserve embedded accessibility and bind native button symbols with the current caption (LLP 1245.000 S3)."],
+  [3, "Resolve native button symbols against the mounted host traits (LLP 1245.000 S3)."],
 ]
 
 [[piece]]
@@ -760,6 +797,7 @@ grow = [
   [89, "Resolve independent route exemptions with controller-local lengths and scroll terms (LLP 1263.001 D2)."],
   [2, "Distinguish a native email list from a single address (LLP 1253.000 D4)."],
   [348, "Place adjacent child boxes against reserved controller and keyboard edges (LLP 1263.001 D2)."],
+  [95, "Measure hidden text leaves and exclude them from paint, input and accessibility."],
   [1, "Read the Markdown text area mode into native field hints (LLP 1253.000 D5)."],
   [52, "Dispatch optional keyboard records after a matching viewport commit (LLP 1263.002 D2)."],
   [-9, "Bind ordered host commands on full and incremental scene publication (LLP 1263.002 D1)."],
@@ -770,10 +808,16 @@ grow = [
   [49, "Resolve the controlled result root inside its visit and admit its owner samples (LLP 1263.002 D1)."],
   [3, "Defer command-only drains during a pending acknowledgement (LLP 1250.001 D3 and LLP 1258.001 D3)."],
   [49, "Resolve a worker reader grant and check the live message before applying its height (LLP 1250.001 D3 and LLP 1253.002)."],
+  [28, "Explain the unavailable serving origin before constructing a native HTTP request."],
   [157, "Keep the measured attachment of the active inspector and dismiss it with its detail (LLP 1263.001 D1)."],
   [2, "Identify Mac context listeners on layout boxes (LLP 1258.001 D2 and LLP 1252 section 8)."],
+  [11, "Share installation-directory admission between collection startup and product checks."],
   [161, "Evaluate CSS container dimensions from the fixed pane axes before layout (LLP 1263.000 D4)."],
+  [18, "Report the binding behind an admission refusal while inspecting the plan."],
   [23, "Preserve separate size and weight for native symbol captions (LLP 1245.000 S3)."],
+  [101, "Select and deliver typed scroll actions after movement (LLP 1172.002 and LLP 1252 section 8)."],
+  [-36, "Select native scroll callbacks and hidden text independently while keeping target colour admission out of the executable mask."],
+  [24, "Resolve native button symbol tint consistently in both image paths (LLP 1245.000 S3)."],
 ]
 
 [[piece]]
@@ -1231,6 +1275,10 @@ grow = [
     [123, "Glass Hall lighting, held image comparisons and stable edges for the pool and window grid (LLP 1232.007 D3)."],
     [191, "Glass Hall surface separation, facial features and reflected daylight (LLP 1232.007 D3)."],
     [324, "Glass Hall live material editing, reference views and held visual comparisons (LLP 1232.007 D3)."],
+    [141, "Copy a seeded Drift map into a UIKit preview through the example’s C header."],
+    [271, "Drive one Drift simulation per UIKit scene and draw independent maps in the native picker."],
+    [479, "Show live sprite-sheet replacement, cached layers and window resize on the direct Metal executor."],
+    [-27, "Use the native schema builder for the counter HUD and its two message directions (LLP 1183.011 B8)."],
 ]
 
 [[piece]]
@@ -1261,6 +1309,10 @@ check = "cargo test --manifest-path game/Cargo.toml -p exact-game-render-core --
 seeded = "cargo test --manifest-path game/Cargo.toml -p exact-game-render-core --lib seeded_"
 interface = "game/render-core/src/lib.rs"
 ceiling = 15101
+grow = [
+  [17, "Share the chunk and entry searches between batch spans and occupied sort key prefixes (LLP 1183 D7)."],
+  [3, "Release a pass's pane order when it no longer has a deferred batch (LLP 1183.007 L7)."],
+]
 
 [[piece]]
 path = "game/2d"
@@ -1282,6 +1334,7 @@ grow = [
   [44, "Validate finite Emitter3D kinematics, colors, and non-negative sizes before mutating Particles3D state."],
   [137, "Opt-in diffuse bounce patches and directional timber (LLP 1183.007 L2)."],
   [45, "Reusable finishes and per-solid surface parameters (LLP 1183.007 L7)."],
+  [-2, "Plan solid batches from occupied sort keys and drop the registered material class mask (LLP 1183.007 L6)."],
 ]
 
 [[piece]]
@@ -1303,6 +1356,10 @@ ceiling = 5164
 grow = [
   [6, "Clear stale resume and probe_fork state on Session::load and forward self.capabilities in adopt_staged."],
   [164, "Run the elapsed-level timer through capped frames, suspension, restore and replay."],
+  [29, "Keep the earned fraction of a live tick across scene suspension."],
+  [351, "Drive two seeded sessions from one AppKit display link and retain partial ticks across suspension."],
+  [-29, "The UIKit and AppKit examples share the session clock and its suspension tests."],
+  [20, "Admit bound canvas wheel travel with absolute pointer input through the existing device accumulator."],
 ]
 
 [[piece]]
@@ -1323,6 +1380,7 @@ interface = "game/asset-bake/src/lib.rs"
 ceiling = 6663
 grow = [
   [48, "Decode EXAR v2 animated models via AnimatedModel::read in baked_model_facts instead of reading v1 header offsets."],
+  [515, "Convert layered Aseprite exports into named atlas rectangles and shared simulation clips at the game tick rate."],
 ]
 
 [[piece]]
@@ -1338,6 +1396,11 @@ grow = [
     [21, "Support page-controlled backing-store render scale (maxPixelRatio, renderScale, and serialized live handle.renderScale committing only after worker ack) in game/web/host.mjs, update build.mjs ceilings and resize seed, and add W1 seeded tests."],
     [10, "Re-queue remaining unprocessed events in game/web Session::flush_queued and Session::live_placed before returning a recoverable Refusal."],
     [1, "Account for game/web/build.mjs comment line raising the Rust source ceiling by #355's 10 lines (#400)."],
+  [6, "Publish inbound and outbound message shapes from the game schema in its delivery manifest."],
+    [20, "Generate and check the typed bridge in the native page schema, sharing the fixture formatter (LLP 1183.011 B8)."],
+    [34, "Reject bridge names and payloads that the page cannot decode unambiguously or report in a packet (LLP 1183.011 B8)."],
+    [290, "Run a typed game publication in an offline Canvas 2D page and replay the same inputs natively."],
+  [15, "Select the canvas wheel listener and its Wasm entry point independently of pointer lock."],
 ]
 
 [[piece]]
@@ -1362,6 +1425,7 @@ ceiling = 27500
 grow = [
     [100, "3D CCD sweep cache, direct 3-vector arithmetic, and geometry fast paths"],
     [65, "LLP 1188/contact-owner W1 fault-seed hooks in core state.rs and 3d commit.rs/lib.rs"],
+    [30, "Bound mesh projection error and resolve nearly cancelling edge areas so a capsule can distinguish crossing a crease from stopping on it (LLP 1188 D4)."],
 ]
 
 [[piece]]
@@ -1635,6 +1699,7 @@ interface = "data/seam/src/lib.rs"
 ceiling = 6600
 grow = [
   [48, "Reject path traversal/NUL in body_from_refusal, enforce strict RFC 4648 base64, reject duplicate top-level JSON keys, fail closed on invalid auth callback URLs, and parse whole grant sets."],
+  [6, "Report the missing serving origin when the data host resolves a declared request."],
 ]
 
 [[piece]]
@@ -1872,6 +1937,7 @@ interface = "host/macos/src/lib.rs"
 ceiling = 3500
 grow = [
   [1600, "Implement Slice 1b (Scroll.swift quiet-band/knob-drag/rounded-clip, RowRecycle.swift, Field.swift IME/TextKit 2, GlyphText.swift Tier-2 EXGL, and cached CoreText CGImage rendering; LLP 1252)."],
+  [12, "Resolve a single Cargo and Swift work directory across aliased macOS output paths (LLP 1258.002 D2)."],
   [2100, "Implement Slice 1c (links.rs split, Images.swift CGImage+EXIC/SF Symbols, Vectors.swift CAShapeLayer, TransportHost.swift URLCarrier, Wake.swift, Fonts.swift, Router.swift, and stampable dynamic-core dev host; LLP 1252)."],
   [1200, "Implement Slices 2 & 3 (Menus.swift O(1) chord index + CFRunLoop popup, Dialogs.swift serialized SheetTransitions, Chrome.swift toolbar/split/material/window registry, OriginStartup.swift, ControlServer.swift AF_UNIX host, DragDrop.swift, VideoView.swift, WorldView.swift Metal, and package.rs .dmg/.dSYM; LLP 1252)."],
   [700, "Hardening pass: CoreText tall-path framing + line-clamp ellipsis + CSS half-leading, per-side CSS borders/radii/z-index/hitSlop, true TextKit 2 NSTextLayoutManager + SceneSecureTextField + custom-painted fields, wheel latching/chaining, real hover/key/focusout/href/dialog preventDefault wiring, and P9 optional-host link stripping in links_optional.rs (LLP 1252)."],
@@ -1933,7 +1999,10 @@ grow = [
   [17, "Select the worker reader entry points only for list windows with local HTML (LLP 1250.001 D3 and LLP 1253.002)."],
   [42, "Resolve right clicks and validate context menu actions against live row owners (LLP 1258.001 D2 and LLP 1252 section 8)."],
   [22, "Read and open the current external link on demand in AppKit (LLP 1252 D3 and section 8)."],
+  [0, "Check AppKit collection directory requirements and retain the compiler-produced envelope."],
   [156, "Match worker font selection to AppKit drawing and cache window faces (LLP 1250.001 D1 and LLP 1252 section 8)."],
+  [-8, "Remove the AppKit worker exclusion for scroll and edge handlers (LLP 1172.002 and LLP 1252 section 8)."],
+  [210, "Read HTML and RTF as Markdown in the selected AppKit editor (LLP 1253.000 D6)."],
 ]
 
 [[piece]]

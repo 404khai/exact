@@ -103,6 +103,7 @@ export function assertNoNames(wasm, names, held) {
   assert.deepEqual(found, held, `delivery wasm holds names the sidecar owns: ${found.join(', ')}, against the list ${held.join(', ')}; fix: reach a name through data::shown, or remove one gone from the page's namesHeld`);
 }
 export const AUDIO_LIST = 'exact-game-audio::exact_game_audio', POST_LISTS = 'exact-game-post::', HEARD_SET = /^<exact_game_audio::sound::heard::Heard>::set\b/;
+const hasPost = sidecar => Object.values(sidecar).some(name => name.startsWith(POST_LISTS));
 export const frameMipCommands = names => names.some(name => /(?:Registrar>?::mip_array|Renderer>?::write_layer_mip)/.test(name));
 export const frameComputeCommands = names => names.some(name => /(?:Registrar>?::(?:compute_pipeline|storage_texture|mip_view)|Renderer>?::(?:compute_pass|read_buffer)|::compute_histogram_pass\b)/.test(name));
 export const wireMode = (source, reading) => source.replace(/const strict = .+; let offset = 0;/, `const strict = ${reading}, sizing = false, reading = ${reading}; let offset = 0;`).replace('function encode(value, shape, bytes)', reading ? 'function encode(value, shape, bytes)' : 'function encode(value, shape)');
@@ -370,6 +371,13 @@ export function bridgePublication(shape) {
   const { convert: _, ...description } = publication(shape);
   return description;
 }
+export function bridgeSchema({ publications = {}, messagesIn = {}, messagesOut = {} }) {
+  return {
+    publications: Object.fromEntries(Object.entries(publications).map(([name, shape]) => [name, bridgePublication(shape)])),
+    messagesIn,
+    messagesOut,
+  };
+}
 async function hasAssetInput(dir) {
   const names = await readdir(dir).catch(error => {
     if (error.code === 'ENOENT') return [];
@@ -427,7 +435,7 @@ export function assertCompilerLinks(bytes, { game, kind, sidecar = {}, heard = f
   assertDeviceExports(game, WebAssembly.Module.exports(new WebAssembly.Module(bytes)).map(e => e.name));
   assertOneCallDriver(names, game.name === 'starter-2d');
   if (!WebAssembly.Module.exports(new WebAssembly.Module(bytes)).some(e => e.name === 'bridge_new')) assertNoPublicationCode(names);
-  if (!Object.values(sidecar).some(name => name.startsWith(POST_LISTS))) assertNoPost(names, bytes);
+  if (!hasPost(sidecar)) assertNoPost(names, bytes);
   if (!heard && !WebAssembly.Module.exports(new WebAssembly.Module(bytes)).some(e => e.name === 'messages_attach')) assertNoDeliveryQueue(game.name, names);
   assertTierLinks(game, links.rows);
 }
@@ -539,7 +547,8 @@ export async function build(argv = process.argv) {
   // Opt-in OS_TEXT OffscreenCanvas 2D bridge, compute staged/custom-hook exports, and deletion-equivalence gate (0 B when unused) add 31 Rust lines, 256 shipped JS lines, and 7 build lines.
   // Page render scale controls (`maxPixelRatio`, `renderScale`, live `renderScale(...)`) add 19 shipped JS lines and 2 build comment lines. The embed handle’s named messages, cancellation fence and live scale add 12 shipped JS lines.
   // Re-queuing a session's unprocessed events before a recoverable refusal (#355) adds 10 Rust lines and 1 build comment line.
-  const ceilings = [946 + 685 + 120 + 120 + 14 + 118 + 13 + 76 + 20 + 122 + 272 + 9 + 31 + 10, 402 + 175 + 45 + 236 + 21 + 35 + 3 + 86 + 215 + 1 + 6 + 1 + 28 + 27 + 14 + 9 + 7 + 3 + 6 + 2 + 49 + 24 + 2 + 68 + 20 + 30 + 17 + 3 + 6 + 72 + 2 + 256 + 19 + 12, 511 + 9 + 5 + 4 + 5 + 6 + 45 + 1 + 1 + 8 - 1 + 1 + 6 + 6 + 2 + 6 + 40 + 1 + 10 + 4 + 16 + 3 + 1 + 6 + 14 + 3 + 2 + 1 + 3 + 1 + 1 + 1 + 3 + 1 + 3 + 2 + 2 + 1 + 2 + 39 + 28 + 7 + 7 + 2 + 1];
+  // The shared native page and bridge schema generator adds 67 Rust lines including validation and this build comment (LLP 1183.011 B8).
+  const ceilings = [946 + 685 + 120 + 120 + 14 + 118 + 13 + 76 + 20 + 122 + 272 + 9 + 31 + 10 + 30 + 37, 402 + 175 + 45 + 236 + 21 + 35 + 3 + 86 + 215 + 1 + 6 + 1 + 28 + 27 + 14 + 9 + 7 + 3 + 6 + 2 + 49 + 24 + 2 + 68 + 20 + 30 + 17 + 3 + 6 + 72 + 2 + 256 + 19 + 12, 511 + 9 + 5 + 4 + 5 + 6 + 45 + 1 + 1 + 8 - 1 + 1 + 6 + 6 + 2 + 6 + 40 + 1 + 10 + 4 + 16 + 3 + 1 + 6 + 14 + 3 + 2 + 1 + 3 + 1 + 1 + 1 + 3 + 1 + 3 + 2 + 2 + 1 + 2 + 39 + 28 + 7 + 7 + 2 + 1 + 6];
   assert(rustLines <= ceilings[0] && shippedJsLines <= ceilings[1] && buildJsLines <= ceilings[2], `source ceiling: Rust ${rustLines}/${ceilings[0]}, shipped JS ${shippedJsLines}/${ceilings[1]}, build.mjs ${buildJsLines}/${ceilings[2]}`);
   assertToolchainsAgree(await readFile('loop/tables/units/engine-game-miri.toml', 'utf8'), await readFile('tools/browser/cargo-check.mjs', 'utf8'));
   const markers = [...deliveryRefusalMarkers, ...storeRefusalMarkers(await readFile('game/store/src/refusal.rs', 'utf8')), ...(game.refusals?.marker ? [[`${game.name} refusal`, game.refusals.marker]] : [])];
@@ -580,7 +589,6 @@ export async function build(argv = process.argv) {
   const speed = (process.env.EXACT_GAME_WEB_SPEED ?? '').split(',').filter(Boolean).map(p => p.split(':'));
   assert(speed.every(([p, level = '3']) => ['render-core', 'store', 'core'].includes(p) && ['1', '2', '3', 's', 'z'].includes(level)), 'unknown speed package or level');
   const optimizations = development ? [] : speed.flatMap(([p, level = '3']) => ['--config', `profile.release.package.exact-game-${p}.opt-level=${isNaN(Number(level)) ? JSON.stringify(level) : level}`]);
-  const wasmBuild = (example, pkg = game.package) => pageWasm(['build', '--manifest-path', place.manifest, '-p', pkg, ...(example ? ['--example', example] : ['--lib']), ...optimizations, '--target', 'wasm32-unknown-unknown', ...(development ? [] : ['--release']), '--locked', ...(toolchain.nightly ? NIGHTLY_CARGO : [])], pkg, example, env, !development);
   const description = game.looks && resolve(place.scratch, `${game.wasm}${development ? '.development' : ''}.look-description`);
   if (game.looks) {
     await run(['cargo', 'run', ...(development ? [] : ['--release']), '--manifest-path', 'game/Cargo.toml', '-p', game.package, '--example', 'description', '--quiet', '--', description], native);
@@ -591,32 +599,33 @@ export async function build(argv = process.argv) {
     await run(['cargo', 'run', ...(development ? [] : ['--release']), '--manifest-path', 'game/Cargo.toml', '-p', 'exact-game-scene-text', '--bin', 'scene-check', '--quiet', '--', description, join(game.dir, game.looks), '--look-package', lookPkg, '--look-rust', env[`EXACT_LOOK_ROWS_${lookPackage}`], ...(development ? ['--looks', `${dist}/looks`] : [])], native);
     if (development) written.add('looks');
   }
-  const sourcePath = await ownCopy(await wasmBuild(game.entry));
-  const profile = development ? 'debug' : 'release';
-  const compiler = await readFile(sourcePath), compilerModule = await WebAssembly.compile(compiler);
-  const schema = seedHeld(await run(['cargo', 'run', '--manifest-path', place.manifest, '-p', game.package, '--example', 'schema', '--quiet'], schemaEnv), game);
+  const schema = seedHeld(await run(['cargo', 'run', '--locked', '--manifest-path', place.manifest, '-p', game.package, '--example', 'schema', '--quiet'], schemaEnv), game);
   const commandLine = schema.match(/^export const developmentCommands = (.+);$/m);
   assert(commandLine, 'the schema must print `export const developmentCommands = [...];` (use exact_game_web::schema::print)');
   const commandMarkers = JSON.parse(commandLine[1]);
   const [shapes, namesLine] = schema.replace(commandLine[0] + '\n', '').split('\nexport const names = ');
+  const sidecar = JSON.parse(namesLine.replace(/;$/, ''));
+  const wasmBuild = (example, pkg = game.package) => pageWasm(['build', '--manifest-path', place.manifest, '-p', pkg, ...(example ? ['--example', example] : ['--lib']), ...optimizations, '--target', 'wasm32-unknown-unknown', ...(development ? [] : ['--release']), '--locked', ...(toolchain.nightly ? NIGHTLY_CARGO : [])], pkg, example, { ...env, EXACT_GAME_WEB_POST: development || hasPost(sidecar) ? '1' : '0' }, !development);
+  const sourcePath = await ownCopy(await wasmBuild(game.entry));
+  const profile = development ? 'debug' : 'release';
+  const compiler = await readFile(sourcePath), compilerModule = await WebAssembly.compile(compiler);
   const schemaBuild = `${dist}/.bridge-schema.mjs`;
   if (game.embed || game.away) await writeFile(schemaBuild, shapes);
   const schemaValues = (game.embed || game.away) && await import(schemaBuild);
   if (game.embed || game.away) { await rm(schemaBuild); written.delete(output(schemaBuild)); }
   if (game.away) assert(schemaValues.messagesIn?.[game.away.topic] === 'U64', 'away topic must take U64 milliseconds; fix: export its message shape');
-  const sidecar = JSON.parse(namesLine.replace(/;$/, ''));
   await writeFile(`${dist}/names.json`, JSON.stringify(sidecar));
   const exports = WebAssembly.Module.exports(compilerModule).map(e => e.name);
   game.pointerLock = exports.includes('devices_lock');
   game.wheel = exports.includes('devices_wheel');
   assertBridgeExports(exports);
   if (!development) assertNoCheckOnly(exports, ''); // Where the exports are first read: a proof's build taken for a delivery is named as one, before any other scan refuses what else it holds.
-  assertStoreLinks(game, exports, functionsOf(inspectWasm(compiler)).names);
+  const wasmNames = functionsOf(inspectWasm(compiler)).names;
+  assertStoreLinks(game, exports, wasmNames);
   const heard = assertHeard(game.name, sidecar, exports), bridge = exports.includes('bridge_new');
   if (development) {
-    const { names } = functionsOf(inspectWasm(compiler));
-    assertOneCallDriver(names, game.name === 'starter-2d');
-    if (!heard && !exports.includes('messages_attach')) assertNoDeliveryQueue(game.name, names);
+    assertOneCallDriver(wasmNames, game.name === 'starter-2d');
+    if (!heard && !exports.includes('messages_attach')) assertNoDeliveryQueue(game.name, wasmNames);
   }
   const named = await optimizeWasm(sourcePath, development, { check: bytes => assertCompilerLinks(bytes, { game, kind: toolchain.kind, sidecar, heard }) });
   if (development) await rm(`${target}/${game.name}-${toolchain.name}-release.named.wasm`, { force: true }); else await writeFile(`${target}/${game.name}-${toolchain.name}-release.named.wasm`, named);
@@ -644,7 +653,7 @@ export async function build(argv = process.argv) {
     for (const name of await runtimeAssets(cache, '')) if (name !== 'memo' && name !== '.lock') await copyFile(join(cache, name), join(dist, 'assets', name));
   }
   if (!development) assertNoNames(wasm, sidecar, game.namesHeld?.[toolchain.kind] ?? []);
-  const messages = protocolOf(JSON.parse(await readFile('game/web/messages.json', 'utf8')), [...(heard ? ['sound'] : []), ...(bridge ? ['bridge'] : []), ...(game.away ? ['away'] : []), ...(game.devices ? ['devices'] : []), ...(game.pointerLock ? ['pointerLock'] : []), ...(development && game.looks ? ['looks'] : []), ...(development ? ['development'] : [])]);
+  const messages = protocolOf(JSON.parse(await readFile('game/web/messages.json', 'utf8')), [...(heard ? ['sound'] : []), ...(bridge ? ['bridge'] : []), ...(game.away ? ['away'] : []), ...(game.devices ? ['devices'] : []), ...(game.pointerLock || game.wheel ? ['pointerLock'] : []), ...(development && game.looks ? ['looks'] : []), ...(development ? ['development'] : [])]);
   const protocol = rows => `// Generated from messages.json.\nexport const messages = ${JSON.stringify(rows)};\n`;
   const tables = await Promise.all(refusalSources(game).map(async ([path, n]) => refusalTable(await readFile(path, 'utf8'), n)));
   const refusals = Object.assign({}, ...tables);
@@ -662,7 +671,6 @@ export async function build(argv = process.argv) {
   if (game.embed) baseSources['./embed.mjs'] = (await readFile('game/web/embed.mjs', 'utf8')).replace('EMBED_COMMAND', JSON.stringify(game.embed.command));
   if (game.store) baseSources['./store.mjs'] = await readFile('game/web/store.mjs', 'utf8');
   // These entry points are kept out of line so the compiler's links name frames that can carry mips.
-  const wasmNames = functionsOf(inspectWasm(compiler)).names;
   const mips = development || frameMipCommands(wasmNames);
   const compute = development || !!game.compute || frameComputeCommands(wasmNames);
   const timestamps = resolveTimestamps(game, development, argv);
@@ -758,8 +766,7 @@ export async function build(argv = process.argv) {
   }
   if (argv.includes('--seed-home-path')) await writeFile(`${dist}/fixture.wasm`, Buffer.concat([wasm, Buffer.from(homedir())]));
   if (game.embed) {
-    const publications = Object.fromEntries(Object.entries(schemaValues.publications ?? {}).map(([name, shape]) => [name, bridgePublication(shape)]));
-    const manifest = { files: [...files, 'names.json', 'refusals.json', 'bridge.json', ...(game.assets ? await runtimeAssets(dist) : [])], recordBytes: 262144, packetBytes: 65536, publications, command: game.embed.command };
+    const manifest = { files: [...files, 'names.json', 'refusals.json', 'bridge.json', ...(game.assets ? await runtimeAssets(dist) : [])], recordBytes: 262144, packetBytes: 65536, ...bridgeSchema(schemaValues), command: game.embed.command };
     await writeFile(`${dist}/bridge.json`, JSON.stringify(manifest) + '\n'); files.push('bridge.json');
   }
   for (const name of [...files, 'refusals.json']) assert(!(await readFile(`${dist}/${name}`)).includes(Buffer.from(homedir())), `home path in ${name}; fix: remap compiler paths`);
