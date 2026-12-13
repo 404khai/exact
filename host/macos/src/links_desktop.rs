@@ -698,6 +698,35 @@ func createAppSessionInApp(
         );
     }
 
+    if selected.prepare_editor {
+        swift.push_str(
+            r#"@MainActor func prepareMacShortcutEditor(_ host: SessionView) {
+  guard host.isWindowKey, host.firstFrameTime != nil, let window = host.window,
+    window.fieldEditor(false, for: nil) == nil
+  else { return }
+  // The first idle turn can precede the opening rows and their images.
+  DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(100)) { [weak host, weak window] in
+    let idle = CFRunLoopObserverCreateWithHandler(
+      nil, CFRunLoopActivity.beforeWaiting.rawValue, false, CFIndex.max
+    ) { [weak host, weak window] _, _ in
+      guard let host, let window, !host.retired, host.isWindowKey, host.window === window,
+        window.firstResponder === host || window.firstResponder === window,
+        window.fieldEditor(false, for: nil) == nil,
+        let editor = window.fieldEditor(true, for: nil) as? NSTextView,
+        editor.delegate == nil, editor.window == nil, editor.string.isEmpty
+      else { return }
+      // AppKit initializes cursor services on the first selection. Leave the
+      // unattached editor empty and the window's first responder untouched.
+      editor.setSelectedRange(NSRange(location: 0, length: 0))
+    }
+    CFRunLoopAddObserver(CFRunLoopGetMain(), idle, .defaultMode)
+  }
+}
+"#,
+        );
+    } else {
+        swift.push_str("@inline(__always) func prepareMacShortcutEditor(_ host: SessionView) {}\n");
+    }
     if selected.ordered_keys {
         header.push_str("bool exact_worker_key_needs_wake(void *, uint64_t);\n");
         header.push_str("bool exact_worker_shortcut(void *, const ExactSceneTarget *, const ExactShownIdentity *, uint64_t);\n");

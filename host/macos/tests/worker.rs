@@ -5,6 +5,50 @@ use exact_macos::{
 use std::path::Path;
 
 #[test]
+fn idle_editor_preparation_requires_keyboard_focus_and_a_shared_editor() {
+    let config = MacosAppConfig::defaults_for("Keys");
+    for (tag, extra, command, shortcut, expect) in [
+        ("input", "", "focus(\"query\")", true, true),
+        ("input", "", "focus(\"query\")", false, false),
+        ("textarea", "", "focus(\"query\")", true, false),
+        (
+            "input",
+            "type=\"password\"",
+            "focus(\"query\")",
+            true,
+            false,
+        ),
+        ("input", "", "blur()", true, false),
+    ] {
+        let attr = if shortcut {
+            r#"aria-keyshortcuts="Meta+K""#
+        } else {
+            ""
+        };
+        let source = format!(
+            r#"component App:
+  state query = ""
+  action show:
+    {command}
+  view:
+    column:
+      button press=show {attr}:
+        text "Find"
+      {tag} id="query" bind=query aria-label="Find" {extra}
+"#
+        );
+        let plan = contract::compile(&source).unwrap();
+        let selected = select_for_plan(&plan, &config, true);
+        let (_, swift) = emit_links(&selected);
+        assert_eq!(
+            swift.contains("fieldEditor(true, for: nil)"),
+            expect,
+            "{source}"
+        );
+    }
+}
+
+#[test]
 fn only_authored_mac_focus_rings_select_the_override() {
     let config = MacosAppConfig::defaults_for("Focus");
     for (node, expected) in [

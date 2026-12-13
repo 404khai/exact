@@ -37,9 +37,27 @@ extension ExactMacAppDelegate {
       let area = (host.views[find("note")!] as? SceneTextAreaScroll)?.textArea,
       let secure = host.views[find("code")!] as? SceneSecureTextField
     else { fatalError("missing editors") }
+    precondition(window.makeFirstResponder(host))
+    window.becomeKey()
+    window.resignKey()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+    guard window.fieldEditor(false, for: nil) == nil, text("events") == "" else {
+      fatalError("an inactive window prepared its field editor")
+    }
+    window.becomeKey()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    precondition(window.fieldEditor(false, for: nil) == nil, "editor prepared during first display")
+    until("prepare the shared editor at idle") { window.fieldEditor(false, for: nil) != nil }
+    guard let prepared = window.fieldEditor(false, for: nil) as? NSTextView,
+      prepared.window == nil, prepared.delegate == nil, prepared.string.isEmpty,
+      prepared.selectedRange() == NSRange(location: 0, length: 0),
+      window.firstResponder === host, field.currentEditor() == nil, text("events") == ""
+    else { fatalError("editor preparation started editing") }
     press("start")
     expect("F")
-    guard let editor = field.activeEditor else { fatalError("missing field editor") }
+    guard let editor = field.activeEditor, editor === prepared else {
+      fatalError("did not reuse the window editor")
+    }
     guard field.focusRingType == .none, field.cell?.focusRingType == NSFocusRingType.none,
       secure.focusRingType == .default
     else { fatalError("outline must suppress only the authored control's focus ring") }
@@ -103,6 +121,10 @@ extension ExactMacAppDelegate {
       value.isAutomaticQuoteSubstitutionEnabled, "shared editor retained the old override")
     value.insertText("order", replacementRange: NSRange(location: 0, length: 1))
     value.setSelectedRange(NSRange(location: 1, length: 2))
+    window.resignKey()
+    window.becomeKey()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+    precondition(field.activeEditor === value && value.string == "order")
     press("start")
     host.refreshAllAppearances()
     precondition(value.selectedRange() == NSRange(location: 1, length: 2))
