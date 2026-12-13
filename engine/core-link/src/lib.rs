@@ -119,7 +119,7 @@ pub const DYNAMIC: Links = Links {
         math: Some(style::math::attach),
         typography: Some(exact_core_layout::with_typography),
         insets: Some(exact_core::layout_seam::enable_insets),
-        named: Some(exact_core_plan::NAMED_STYLES),
+        named: Some(exact_core::style_ir::named::WITH_LENGTHS),
         metric: Some(style::metric),
         baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
         paint: Some(&BOUND_PAINT),
@@ -166,7 +166,7 @@ const DYNAMIC_LITERAL_COLOURS: Links = Links {
         math: Some(style::math::attach),
         typography: Some(exact_core_layout::with_typography),
         insets: Some(exact_core::layout_seam::enable_insets),
-        named: Some(exact_core_plan::NAMED_STYLES),
+        named: Some(exact_core::style_ir::named::WITH_LENGTHS),
         metric: Some(style::metric_literal_colours),
         baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
         paint: Some(&BOUND_PAINT),
@@ -221,7 +221,7 @@ pub const fn dynamic(column: StyleColumn) -> Links {
             math: Some(style::math::attach),
             typography: Some(exact_core_layout::with_typography),
             insets: Some(exact_core::layout_seam::enable_insets),
-            named: Some(exact_core_plan::NAMED_STYLES),
+            named: Some(exact_core::style_ir::named::WITH_LENGTHS),
             metric: Some(style::metric),
             baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
             paint: Some(&BOUND_PAINT),
@@ -257,7 +257,7 @@ pub const fn dynamic_images(column: StyleColumn) -> Links {
             math: Some(style::math::attach),
             typography: Some(exact_core_layout::with_typography),
             insets: Some(exact_core::layout_seam::enable_insets),
-            named: Some(exact_core_plan::NAMED_STYLES),
+            named: Some(exact_core::style_ir::named::WITH_LENGTHS),
             metric: Some(style::metric),
             baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
             paint: Some(&IMAGE_PAINT),
@@ -295,7 +295,7 @@ const TERMINAL_STYLES: StyleUnit = StyleUnit {
     math: Some(style::math::attach),
     typography: Some(exact_core_layout::terminal::with_typography),
     insets: Some(exact_core::layout_seam::enable_insets),
-    named: Some(exact_core_plan::NAMED_STYLES),
+    named: Some(exact_core::style_ir::named::WITH_LENGTHS),
     metric: Some(style::metric),
     baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
     paint: Some(&BOUND_PAINT),
@@ -1040,6 +1040,7 @@ fn style_entries(
     let mut open_paint = false;
     // A declaration that can name a text style: the product links the styles' reader.
     let mut named = false;
+    let mut lengths = false;
     // A product whose plan has a guard that calls reads each binding's alternatives, and
     // bakes them, by the links that admit the call.
     let guarded = choices & exact_core_plan::GUARD_CALLS != 0;
@@ -1194,6 +1195,7 @@ fn style_entries(
             for &col in metric_cols {
                 if let Some(decl) = style::metric_with_roles(p, &b, &v, col, allow_roles) {
                     named |= matches!(decl, Declaration::Set(v) if v.named_font().is_some());
+                    lengths |= matches!(decl, Declaration::Set(StyleValue::LengthRamp(_)));
                     paints |= paint && matches!(decl, Declaration::Paint(_));
                     let expr = render_decl(decl)?;
                     let (guard, not) = (style_guard_for(p, &v)?, if b.written { "" } else { "!" });
@@ -1285,7 +1287,11 @@ fn style_entries(
     } else {
         "None"
     };
-    let named = if named {
+    let named = if named && lengths {
+        "named: Some(exact_core::style_ir::named::WITH_LENGTHS), "
+    } else if lengths {
+        "named: Some(exact_core::style_ir::named::LENGTHS_ONLY), "
+    } else if named {
         "named: Some(exact_core_plan::NAMED_STYLES), "
     } else {
         ""
