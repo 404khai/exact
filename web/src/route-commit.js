@@ -13,7 +13,12 @@ function routeCommit(){publishing++;try{if(publishing>1)return;
   /*native-pop{*/const target=!traversing&&/*tabs{*/!tabChanged&&/*}else{*//*}tabs*/changed&&now.length<old.length&&(pending||routeTarget(top));
   if(target||pending&&!traversing&&!changed&&prev===top){
     if(!pending)routePop(target);
-  }else /*}else{*//*}native-pop*/{stamp(
+  }else /*}else{*//*}native-pop*/{/*continuation{*/
+    if(traversing==='install')traversing='stamp';
+    /*}else{*//*}continuation*/stamp(
     (changed/*native-pop{*/||pending&&prev!==top/*}else{*//*}native-pop*//*continuation{*/||traversing===true/*}else{*//*}continuation*/)&&(published&&!traversing||routeAddress()!==url)&&url,
     published&&!traversing&&/*tabs{*/(tabChanged||/*}else{*//*}tabs*//*stack-prefix{*/(now.length>old.length&&old.every((e,i)=>e[0]===now[i][0])/*split-push{*/||routeSplitPush/*}else{*//*}split-push*/)/*}else{*/(old.length<now.length/*split-push{*/||routeSplitPush/*}else{*//*}split-push*/)/*}stack-prefix*//*tabs{*/)/*}else{*//*}tabs*/);/*split-push{*/routeSplitPush=false;/*}else{*//*}split-push*//*native-pop{*/pending=null;/*}else{*//*}native-pop*/}
-/*continuation{*/if(traversing==='install')patch(r,prepared);/*}else{*//*}continuation*/
+/*continuation{*/if(traversing==='stamp'){
+  traversing='install';
+  patch(r,prepared);
+}/*}else{*//*}continuation*/

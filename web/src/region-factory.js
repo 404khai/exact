@@ -16,7 +16,7 @@ function regionPrepareView(name,factory,destination){
     try{
       const result=turn(()=>{nav=next;});
       if(result==='Accepted')regionViews.set(name,factory);
-      else if(result!=='CommitRefused'||traversing!=='install')throw turn.error;
+      else if(result!=='CommitRefused'||(traversing!=='install'&&traversing!=='stamp'))throw turn.error;
     }finally{regionCandidate=null;}
   };
 }

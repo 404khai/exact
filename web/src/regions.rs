@@ -287,7 +287,8 @@ fn continuation(
     } else {
         "routeInput(destination,r.querySelector('[data-route-navigate]'));"
     });
-    js.push_str("if(verdict==='CommitRefused')return turn.error;");
+    // A refused view keeps the committed address. Only a failed stamp restores the source entry.
+    js.push_str("if(traversing==='stamp'&&verdict==='CommitRefused')return turn.error;");
     if covering {
         js.push_str("if(verdict==='Accepted'&&regionState.needsCover)");
         js.push_str(&crate::output::covering_script_if(true, tabpanel_covering));

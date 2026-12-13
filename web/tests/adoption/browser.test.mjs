@@ -183,7 +183,12 @@ async function runOnce(engine, row, mutate) {
       await page.waitForFunction(wanted => !navigation.transition &&
         location.pathname==='/home' && document.querySelector('[data-testid=route]')?.textContent===wanted,
         turn === 'accepted' ? 'home' : 'start');
-      if (time === 'chunk') expect(origin.counts().chunks).toBeGreaterThan(1);
+      if (time === 'chunk') {
+        expect(origin.counts().chunks).toBeGreaterThan(1);
+        if (turn !== 'accepted') {
+          expect(await page.evaluate(() => navigation.currentEntry.getState() ?? null)).toBeNull();
+        }
+      }
     } else if (time === 'reply') {
       await page.waitForFunction(() => document.querySelector('[data-testid=rows]').textContent==='2');
       expect(origin.counts().chunks).toBe(0);
