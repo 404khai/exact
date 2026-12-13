@@ -5,24 +5,34 @@ import Foundation
 final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
   private var window: ExactWindow?
   private var sessionView: SessionView?
+  private var started = false
   private var sigtermSource: DispatchSourceSignal?
   var windowRegistryStorage: AnyObject?
   var appHandle: UnsafeMutableRawPointer?
   var planData: Data = Data()
   var mainMenuControllerStorage: AnyObject?
 
-  static func main() {
+  @MainActor static func main() {
     let app = NSApplication.shared
     let delegate = ExactMacAppDelegate()
     app.delegate = delegate
     let headless = ProcessInfo.processInfo.arguments.contains("--exact-background")
     app.setActivationPolicy(headless ? .accessory : .regular)
     withExtendedLifetime(delegate) {
+      // A background launch can wait indefinitely for an AppKit launch
+      // notification with no active console login.
+      if headless { delegate.startIfNeeded() }
       app.run()
     }
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    startIfNeeded()
+  }
+
+  @MainActor private func startIfNeeded() {
+    guard !started else { return }
+    started = true
     installSigtermHandler()
     installStandardMenuBar()
     installMacDocumentCommands()

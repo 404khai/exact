@@ -394,7 +394,10 @@ fn emit_shortcut_and_context_menu_links(selected: &SelectedPlan, swift: &mut Str
         selected.dialogs || selected.menus || selected.shortcuts || selected.context_menus;
     if has_menu_host && selected.native_hints {
         swift.push_str(
-            r#"func dispatchAppMenuKeyEquivalent(_ host: SessionView, _ event: NSEvent) -> Bool {
+            r#"func appMenuAllowsBack(_ host: SessionView) -> Bool {
+  (host.menuHostStorage as? MacMenuHost)?.allowsBack ?? true
+}
+func dispatchAppMenuKeyEquivalent(_ host: SessionView, _ event: NSEvent) -> Bool {
   (host.menuHostStorage as? MacMenuHost)?.dispatchKeyEquivalent(event) ?? false
 }
 func dispatchAppShortcutSpec(_ host: SessionView, _ spec: String) -> Bool {
@@ -412,7 +415,8 @@ func dispatchAppShortcutSpec(_ host: SessionView, _ spec: String) -> Bool {
         );
     } else {
         swift.push_str(
-            "@inline(__always) func dispatchAppMenuKeyEquivalent(_ host: SessionView, _ event: NSEvent) -> Bool { false }\n\
+            "@inline(__always) func appMenuAllowsBack(_ host: SessionView) -> Bool { true }\n\
+             @inline(__always) func dispatchAppMenuKeyEquivalent(_ host: SessionView, _ event: NSEvent) -> Bool { false }\n\
              @inline(__always) func dispatchAppShortcutSpec(_ host: SessionView, _ spec: String) -> Bool { false }\n",
         );
     }
