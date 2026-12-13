@@ -178,15 +178,22 @@ fn scalar(p: StylePropId, v: &exact_plan::Value, names: Names) -> Option<StyleVa
     exact_core::style_ir::literal::value_in(p, literal, names)
 }
 
-/// The table entry a mounted row needs in addition to the scalar parser, where every
-/// link is held: what generates a product's links asks this, and no product does.
-pub fn selected(
+fn clear_needs_table(v: &exact_plan::Value) -> bool {
+    v.as_str()
+        .is_some_and(|s| !exact_core::style_ir::literal::clears(s))
+}
+
+/// Whether a generated product needs a mounted table for this alternative.
+pub fn needs_table(
     p: StylePropId,
     v: &exact_plan::Value,
     declaration: &crate::Declaration,
-) -> Option<StyleValue> {
+) -> bool {
     let names = Some(exact_core::style_ir::named::NAMED_STYLES);
-    selected_in(p, v, declaration, names)
+    match declaration {
+        crate::Declaration::Clear => clear_needs_table(v),
+        _ => selected_in(p, v, declaration, names).is_some(),
+    }
 }
 
 /// The table entry a mounted row needs in addition to the scalar parser of a product
@@ -218,12 +225,11 @@ pub(crate) fn region_value(
         return Some(());
     }
     let unit = unit?;
-    let decl = (unit.parse)(p, b, v)?;
-    if matches!(decl, crate::Declaration::Clear) {
-        return Some(());
+    match (unit.parse)(p, b, v)? {
+        crate::Declaration::Clear if !clear_needs_table(v) => Some(()),
+        crate::Declaration::Clear | crate::Declaration::Set(_) => unit.baked.map(drop),
+        _ => None,
     }
-    unit.baked?;
-    selected_in(prop, v, &decl, names).map(drop)
 }
 
 impl Values {

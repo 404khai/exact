@@ -266,6 +266,42 @@ fn descriptions_between_conditions_keep_their_margins() {
 }
 
 #[test]
+fn a_computed_clear_restores_the_implied_description_margin() {
+    const WITH: Links = include!(concat!(env!("OUT_DIR"), "/description-clear.with.rs"));
+    const SCALAR: Links = include!(concat!(env!("OUT_DIR"), "/description-clear.without.rs"));
+    let plan = Plan::decode(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/description-clear.plan"
+    )))
+    .unwrap();
+    fn check(mut engine: impl Engine) {
+        engine.open("/").unwrap();
+        let mut scene = Snapshot::default();
+        for (turn, x) in [12., 40., 12.].into_iter().enumerate() {
+            if turn != 0 {
+                let node = find(&mut engine, "apply");
+                assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+                assert_eq!(engine.run(), Verdict::Accepted);
+            }
+            drain_scene(&mut engine, &mut scene);
+            let node = find(&mut engine, "detail");
+            assert_eq!(scene.item(node).unwrap().node.x, x);
+        }
+    }
+    check(CoreEngine::new(&plan, 7, measured()).unwrap());
+    check(
+        CoreEngine::<
+            { WITH.data.is_some() },
+            { edits(&WITH) },
+            { routes(&WITH) },
+            { WITH.selection() },
+        >::product(&plan, 7, measured(), WITH)
+        .unwrap(),
+    );
+    assert_eq!(SCALAR.selection() & MOUNTED_STYLE, 0);
+}
+
+#[test]
 fn delivered_tab_descriptions_keep_their_indent() {
     const LINKS: Links = include!(concat!(env!("OUT_DIR"), "/descriptions.with.rs"));
     let plan = Plan::decode(include_bytes!(concat!(

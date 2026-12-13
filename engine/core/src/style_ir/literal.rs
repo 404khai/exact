@@ -7,6 +7,11 @@ pub enum Literal<'a> {
 }
 use super::{Align, Direction, Display, FlexDirection, StylePropId as P, StyleValue as V};
 
+/// Clear spellings a mounted row recognizes without the product's declaration table.
+pub fn clears(text: &str) -> bool {
+    matches!(text.trim(), "" | "inherit" | "unset" | "initial")
+}
+
 /// The selected product's additional typed constants, shared by its mounted rows.
 pub trait Baked {
     fn get(&self, property: P, written: bool, value: Literal<'_>) -> Option<V>;

@@ -1255,7 +1255,7 @@ fn style_entries(
         for (v, d) in forms {
             if !p.regions.is_empty()
                 && style_operand(id)
-                    .is_some_and(|prop| exact_core_plan::baked::selected(prop, &v, &d).is_some())
+                    .is_some_and(|prop| exact_core_plan::baked::needs_table(prop, &v, &d))
             {
                 baked = true;
             }

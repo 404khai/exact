@@ -42,6 +42,26 @@ component App:
         "view role=\"status\":\n        text \"Day\" height=16\n        view:",
     ),
     (
+        "description-clear",
+        r#"component App:
+  state shown = true
+  state clear = false
+  action toggle:
+    clear = !clear
+  view:
+    view:
+      if shown:
+        dl:
+          dt:
+            text "Day"
+          dd margin-left=(clear ? "UNSET" : "12px") testId="detail":
+            text "24 h"
+      button "Toggle" press=toggle testId="apply"
+"#,
+        "UNSET",
+        "unset",
+    ),
+    (
         "descriptions",
         r#"source days() -> number[]:
   url "https://rows.example/days"
