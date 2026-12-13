@@ -205,12 +205,20 @@ impl Links {
     }
 
     fn lookup<const SELECT: u32>(self) -> impl Fn(&str) -> Option<Lower> {
-        self.target_lookup::<SELECT>(cfg!(exact_host_appkit))
+        self.target_lookup::<SELECT>(
+            cfg!(exact_host_appkit),
+            cfg!(target_os = "ios") || matches!(self.style_column, Some(StyleColumn::Ios)),
+        )
     }
 
-    fn target_lookup<const SELECT: u32>(self, appkit: bool) -> impl Fn(&str) -> Option<Lower> {
+    fn target_lookup<const SELECT: u32>(
+        self,
+        appkit: bool,
+        uikit: bool,
+    ) -> impl Fn(&str) -> Option<Lower> {
         move |key| {
             support::lookup(key)
+                .or_else(|| (uikit && key == "style.layout_transition").then_some(Lower::Metadata))
                 .filter(|rule| {
                     appkit || (!matches!(rule, Lower::Style(p) if p.scroll_spacing())
                         && !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16))
@@ -263,10 +271,15 @@ impl Links {
     /// The build tool runs outside the target archive. Use the same host
     /// admission as the AppKit session compiled with exact_host_appkit.
     pub fn admit_appkit(self, p: &Plan) -> Result<Admission, String> {
+        self.admit_apple(p, true)
+    }
+
+    /// The build tool selects the target's presenter independently of its own host.
+    pub fn admit_apple(self, p: &Plan, appkit: bool) -> Result<Admission, String> {
         inspect_selected::<true, { u32::MAX }>(
             p,
-            self.target_lookup::<{ u32::MAX }>(true),
-            true,
+            self.target_lookup::<{ u32::MAX }>(appkit, !appkit),
+            appkit,
             &mut code::Scan::default(),
             self,
             |_, _| {},

@@ -1,7 +1,7 @@
 //! Literal UIKit policies are resolved once per plan. Dynamic scale, opacity and
 //! dimensions continue to come from the mounted row, including in keyed lists.
 use crate::sites::{enclosing, literal_prop};
-use exact_motion::{Easing, Property, TimingFunction, TransitionProperty, Transitions};
+use exact_motion::{Easing, Property, TimingFunction, Transition, TransitionProperty, Transitions};
 use exact_plan::{BindingKind, BindingsRow, EventKind, NodesId, Opcode, Plan, StrId};
 use exact_scene::TransitionTiming;
 use exact_schema::{PropId, StyleId};
@@ -14,6 +14,8 @@ pub struct Presentation {
     /// Bits 0..3 select scale, opacity, translate and height respectively.
     pub transitions: u32,
     pub timing: [TransitionTiming; 4],
+    /// Bit 4 governs the box independently of CSS property transitions.
+    pub layout: TransitionTiming,
     /// A handle carries the distance to its ancestor, never a global id.
     pub depth: u32,
     pub photo: bool,
@@ -29,7 +31,11 @@ pub fn selects(b: &BindingsRow) -> bool {
         BindingKind::Style => matches!(
             StyleId::from_bit(b.id.into()),
             Some(
-                StyleId::CornerShape | StyleId::TouchAction | StyleId::Transition | StyleId::Scale
+                StyleId::CornerShape
+                    | StyleId::TouchAction
+                    | StyleId::Transition
+                    | StyleId::LayoutTransition
+                    | StyleId::Scale
             )
         ),
     }
@@ -40,11 +46,60 @@ impl Presentation {
         self.continuous || self.touch != 0 || self.transitions != 0 || self.target
     }
 
-    fn transition(&mut self, text: &str) -> Option<()> {
+    fn timing(row: &Transition) -> Option<TransitionTiming> {
+        let mut t = TransitionTiming {
+            duration: row.duration as f32,
+            delay: row.delay as f32,
+            ..Default::default()
+        };
+        if !t.delay.is_finite() || !t.duration.is_finite() {
+            return None;
+        }
+        t.curve = match row.timing {
+            TimingFunction::Easing(Easing::Linear) => 0,
+            TimingFunction::Easing(Easing::Ease) => 1,
+            TimingFunction::Easing(Easing::EaseIn) => 2,
+            TimingFunction::Easing(Easing::EaseOut) => 3,
+            TimingFunction::Easing(Easing::EaseInOut) => 4,
+            TimingFunction::Easing(Easing::CubicBezier { x1, y1, x2, y2 }) => {
+                [t.x1, t.y1, t.x2, t.y2] = [x1, y1, x2, y2].map(|n| n as f32);
+                if !t.y1.is_finite() || !t.y2.is_finite() {
+                    return None;
+                }
+                6
+            }
+            TimingFunction::Spring(spring) => {
+                t.stiffness = spring.stiffness as f32;
+                t.damping = spring.damping as f32;
+                t.mass = spring.mass as f32;
+                if !t.stiffness.is_finite()
+                    || t.stiffness <= 0.0
+                    || !t.damping.is_finite()
+                    || !t.mass.is_finite()
+                    || t.mass <= 0.0
+                {
+                    return None;
+                }
+                t.duration = spring.settle_time(1., 0.) as f32;
+                5
+            }
+            _ => return None,
+        };
+        Some(t)
+    }
+
+    fn transition(&mut self, text: &str, layout: bool) -> Option<()> {
         let rows = Transitions::parse(text).ok()?;
-        let mut timing = [TransitionTiming::default(); 4];
-        let mut mask = 0;
-        for row in rows.0 {
+        if layout {
+            self.transitions &= !16;
+            if let Some(row) = rows.matching(Property::Layout) {
+                self.layout = Self::timing(row)?;
+                self.transitions |= 16;
+            }
+            return Some(());
+        }
+        self.transitions &= 16;
+        for row in &rows.0 {
             let slot = match row.property {
                 TransitionProperty::Property(Property::Scale) => 0,
                 TransitionProperty::Property(Property::Opacity) => 1,
@@ -52,43 +107,10 @@ impl Presentation {
                 TransitionProperty::Property(Property::Height) => 3,
                 _ => return None,
             };
-            let mut t = TransitionTiming {
-                duration: row.duration as f32,
-                delay: row.delay as f32,
-                ..Default::default()
-            };
-            if !t.delay.is_finite() || !t.duration.is_finite() {
-                return None;
-            }
-            t.curve = match row.timing {
-                TimingFunction::Easing(Easing::Linear) => 0,
-                TimingFunction::Easing(Easing::Ease) => 1,
-                TimingFunction::Easing(Easing::EaseIn) => 2,
-                TimingFunction::Easing(Easing::EaseOut) => 3,
-                TimingFunction::Easing(Easing::EaseInOut) => 4,
-                TimingFunction::Spring(spring) => {
-                    t.stiffness = spring.stiffness as f32;
-                    t.damping = spring.damping as f32;
-                    t.mass = spring.mass as f32;
-                    if !t.stiffness.is_finite()
-                        || t.stiffness <= 0.0
-                        || !t.damping.is_finite()
-                        || !t.mass.is_finite()
-                        || t.mass <= 0.0
-                    {
-                        return None;
-                    }
-                    t.duration = spring.settle_time(1., 0.) as f32;
-                    5
-                }
-                _ => return None,
-            };
             // As in Transitions::matching, the last declaration for a property wins.
-            timing[slot] = t;
-            mask |= 1 << slot;
+            self.timing[slot] = Self::timing(row)?;
+            self.transitions |= 1 << slot;
         }
-        self.timing = timing;
-        self.transitions = mask;
         Some(())
     }
 
@@ -115,7 +137,9 @@ impl Presentation {
                     _ => return None,
                 }
             }
-            StyleId::Transition => return self.transition(text),
+            StyleId::Transition | StyleId::LayoutTransition => {
+                return self.transition(text, id == StyleId::LayoutTransition)
+            }
             _ => return None,
         }
         Some(())
