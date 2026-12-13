@@ -993,7 +993,7 @@ fn dimension_pages_publish_with_their_css_context_and_reachable_values() {
             }
             let document = html(dir.path());
             if case == "pointer" {
-                if !document.contains("data-exact-pointer") {
+                if !document.contains("data-vp") {
                     failures.push(format!("{name}: missing pointer dimension stylesheet"));
                 }
                 if document.contains("</style><probe id=intruder></probe>") {

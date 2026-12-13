@@ -54,7 +54,7 @@ impl Sheet {
         }
         use std::fmt::Write;
         self.nodes.insert(site);
-        let selector = format!("[data-exact-pointer=\"{site}\"]");
+        let selector = format!("[data-vp=\"{site}\"]");
         let values = values.map(|value| value.replace('<', "\\3c "));
         // This is the authored value. The inline box and control defaults
         // still apply to properties outside this binding.
@@ -83,7 +83,7 @@ impl Sheet {
             self.nodes.insert(site);
             write!(
                 self.css,
-                "@media {}{{[data-exact-pointer=\"{site}\"]{{display:none!important}}}}",
+                "@media {}{{[data-vp=\"{site}\"]{{display:none!important}}}}",
                 queries.join(",")
             )
             .unwrap();
