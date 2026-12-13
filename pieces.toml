@@ -641,6 +641,7 @@ grow = [
   [30, "Refresh window padding on accepted UIKit samples and keep the reader in place during native adjustment (LLP 1245.000 S3)."],
   [1, "Recognize the bracketed IPv6 loopback host for Apple launch preloads (LLP 1240.005 D3)."],
   [36, "Validate and keep the native range with the offset across Apple scroll callbacks and image sessions (LLP 1172.002 E7)."],
+  [27, "Share ImageIO thumbnail sizing and oriented decoding across Apple hosts (LLP 1240.003 D4)."],
 ]
 
 [[piece]]
@@ -2293,6 +2294,7 @@ grow = [
   [12, "Validate, capture and refresh the AppKit clip range with its native offset (LLP 1172.002 E7)."],
   [7, "Defer Mac image networking to the first remote cache miss and cancel tasks abandoned during setup (LLP 1252 section 8)."],
   [39, "Promote and evict decoded Mac images without scanning other entries (LLP 1252 section 8)."],
+  [-37, "Replace the Mac thumbnail decoder with the shared Apple implementation (LLP 1252 section 8)."],
 ]
 
 [[piece]]

@@ -12,6 +12,24 @@ extension MacImageLoader {
     precondition(flight.task == nil)
   }
 
+  static func checkRasterFit() throws {
+    let png = try Data(contentsOf: URL(fileURLWithPath: "tests/mail/assets/sender.png"))
+    func check(_ fit: UInt32, _ w: Int, _ h: Int, _ expectedWidth: Int) throws {
+      let image = try decodeCGImage(png, pixels: CGSize(width: w, height: h), fit: fit, scale: 2)
+      precondition(image.natural == CGSize(width: 40, height: 20))
+      precondition(
+        image.cgImage.width == expectedWidth && image.cgImage.height == expectedWidth / 2,
+        "Fit \(fit) in \(w) by \(h) decoded \(image.cgImage.width) by \(image.cgImage.height)")
+    }
+    try check(3, 10, 10, 20)
+    try check(0, 10, 10, 20)
+    try check(1, 10, 10, 20)
+    try check(2, 40, 10, 20)
+    try check(5, 40, 10, 20)
+    try check(4, 10, 10, 40)
+    try check(3, 80, 80, 40)
+  }
+
   static func checkDecodedEviction() throws {
     let source = URL(fileURLWithPath: "tests/mail/assets/sender.png")
     let size = CGSize(width: 40, height: 20)
@@ -75,6 +93,7 @@ extension MacImageLoader {
 }
 
 MainActor.assumeIsolated {
+  try! MacImageLoader.checkRasterFit()
   try! MacImageLoader.checkDecodedEviction()
   MacImageLoader.checkCancelledStart()
   try! MacImageLoader().checkFreshDiskHit()

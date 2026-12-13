@@ -2,7 +2,6 @@ import AppKit
 import CoreGraphics
 import CryptoKit
 import Foundation
-import ImageIO
 import QuartzCore
 
 /// Multi-session-safe persistent encoded image disk cache (`EXIC` v1, RFC 9111) + bounded
@@ -398,48 +397,7 @@ final class MacImageLoader {
   static func decodeCGImage(_ data: Data, pixels: CGSize, fit: UInt32, scale: CGFloat) throws
     -> MacLoadedImage
   {
-    guard let src = CGImageSourceCreateWithData(data as CFData, nil) else {
-      throw NSError(domain: "image bytes cannot be parsed", code: 1)
-    }
-    let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
-    let rawW = (props?[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue ?? 0
-    let rawH = (props?[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue ?? 0
-    let orient = (props?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
-    let swapped = orient >= 5 && orient <= 8
-    let natW = swapped ? rawH : rawW
-    let natH = swapped ? rawW : rawH
-    guard natW > 0, natH > 0 else {
-      throw NSError(domain: "image has zero natural dimensions", code: 2)
-    }
-    let natural = CGSize(width: natW, height: natH)
-    let cg: CGImage?
-    if fit == 4 {
-      // `object-fit: none` renders 1:1 unscaled CSS pixels; never thumbnail-downsample before
-      // `.center` cropping (`Wave 6b Bug #3`).
-      let fullOpts: [CFString: Any] = [
-        kCGImageSourceShouldCacheImmediately: true,
-        kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceCreateThumbnailFromImageAlways: true,
-        kCGImageSourceThumbnailMaxPixelSize: max(1, Int(ceil(max(natW, natH)))),
-      ]
-      cg =
-        CGImageSourceCreateThumbnailAtIndex(src, 0, fullOpts as CFDictionary)
-        ?? CGImageSourceCreateImageAtIndex(src, 0, nil)
-    } else {
-      let longest = max(1, Int(ceil(max(pixels.width, pixels.height))))
-      let thumbOpts: [CFString: Any] = [
-        kCGImageSourceCreateThumbnailFromImageAlways: true,
-        kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceShouldCacheImmediately: true,
-        kCGImageSourceThumbnailMaxPixelSize: min(longest, Int(max(natW, natH))),
-      ]
-      cg =
-        CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary)
-        ?? CGImageSourceCreateImageAtIndex(src, 0, nil)
-    }
-    guard let cg else {
-      throw NSError(domain: "image pixels cannot be decoded", code: 3)
-    }
+    let (cg, natural) = try ImagePixels.decode(data, pixels: pixels, fit: fit, allowFullImage: true)
     return MacLoadedImage(
       cgImage: cg, natural: natural, isTemplate: false, decodedOnMain: Thread.isMainThread)
   }
