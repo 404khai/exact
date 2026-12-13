@@ -229,6 +229,7 @@ grow = [
   [220, "Capture the departing cold entry with the session’s visit IDs, path filter and scope before the browser commits the link (LLP 1172.007.000 I16, I30)."],
   [-1, "Share the settled route stack between static markup and the first deferred departure (LLP 1172.007.000 I16)."],
   [-21, "Share instance rollback across viewport, resource and mutation checkpoints (LLP 1172.011 E10)."],
+  [12, "Cover the narrow navigationSplit subtree and distinguish detail focus from adaptive list selection (LLP 1172.007.000 D3, D6)."],
 ]
 
 [[piece]]

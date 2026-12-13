@@ -293,8 +293,12 @@ pub(crate) fn style_for(plan: &Plan, embed: bool) -> String {
         }
         return style;
     }
-    // Legacy `PropId::NavigationSplit` path kept byte-identical (`declared-split-bytes.json`).
-    let mut style = String::from("[data-route-top=false]{visibility:hidden}");
+    // An explicitly visible child can paint through a hidden ancestor.
+    let covered = "[data-route-list][data-route-top=false]";
+    let mut style = format!(
+        "[data-route-top=false]{{visibility:hidden}}\
+         @media (width<{SPLIT_MINIMUM_PX}px){{{covered},{covered} *{{visibility:hidden!important}}}}"
+    );
     let mut widths: Vec<_> = (0..plan.nodes.len())
         .filter_map(|site| width(plan, site))
         .collect();
