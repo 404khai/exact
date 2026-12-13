@@ -703,8 +703,7 @@ pub unsafe extern "C" fn exact_world_set_suspended(handle: *mut ExactWorldHandle
     }
 }
 
-/// Reports window keyboard focus (`didResignKey` / `didBecomeKey`) so held keys
-/// release cleanly without suspending desktop rendering (`LLP 1258.000` D1).
+/// Posts UIKit scene activation or AppKit key-window focus in device input order.
 ///
 /// # Safety
 /// `handle` must be null or a live pointer returned by `exact_world_mount`.

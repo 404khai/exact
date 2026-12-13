@@ -355,6 +355,36 @@ fn seeded_placement_against_the_last_due_tick_is_refused() {
     assert_eq!(tick_of_a_sample(Seed::PlaceFromLastTick), 1);
 }
 
+#[test]
+fn focus_edges_gate_device_samples_in_timestamp_order() {
+    let mut w = world(Seed::None);
+    frame(&mut w, T0);
+    w.admit(down(T0 + MS)).unwrap();
+    w.admit(Input::Focus {
+        at: HostTime(T0 + 2 * MS),
+        focused: false,
+    })
+    .unwrap();
+    w.admit(down(T0 + 3 * MS)).unwrap();
+    w.admit(key("jump", true, T0 + 4 * MS)).unwrap();
+    frame(&mut w, T0 + 17 * MS);
+    let lost = tally(&w.sim);
+    w.admit(Input::Focus {
+        at: HostTime(T0 + 20 * MS),
+        focused: true,
+    })
+    .unwrap();
+    w.admit(down(T0 + 21 * MS)).unwrap();
+    w.admit(key("jump", true, T0 + 22 * MS)).unwrap();
+    frame(&mut w, T0 + 34 * MS);
+    let gained = tally(&w.sim);
+    assert_eq!((lost.taps, lost.cancels, lost.jump_held), (1, 1, false));
+    assert_eq!(
+        (gained.taps, gained.cancels, gained.jump_held),
+        (2, 1, true)
+    );
+}
+
 /// The restored and the live world both release held input on their first
 /// resumed tick, even when the host has no new samples to deliver.
 fn holds_after_suspension(seed: Seed) -> [(bool, u32); 2] {

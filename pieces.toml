@@ -617,6 +617,7 @@ grow = [
   [4, "Keep the symbol palette on the inner image across safe-area extension remounts (LLP 1263.001 D2)."],
   [-1, "Share image hook selection for dynamic and resident products (LLP 1258.003 D1)."],
   [6, "Limit scroll term queries to the reporting UIKit content view when a pane changes without a new scene (LLP 1245.000 S3)."],
+  [19, "Release UIKit touch ownership on focus loss and apply focus in order with Apple world input (LLP 1187.000 A7)."],
   [5, "Read the cursor name from a native pointer target (LLP 1172.023.000 R3)."],
   [11, "Encode Mac scroll alignment and signed row offsets in the ordered command stream (LLP 1258.001 D3)."],
   [77, "Report physical controller minimum margins with the existing owner geometry (LLP 1245.000 S3)."],

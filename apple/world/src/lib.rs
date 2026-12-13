@@ -811,8 +811,7 @@ impl WorldSession {
         }
     }
 
-    /// Updates window keyboard focus so losing focus releases held keys without
-    /// suspending desktop rendering (`LLP 1258.000` D1).
+    /// Posts a scene or window focus change in device input order.
     pub fn set_focus(&self, focused: bool) -> bool {
         let at = self.clocks.monotonic();
         let wall = self.clocks.wall();

@@ -485,6 +485,11 @@ impl<S: WorldSurface> HostedWorld<S> {
         let mut extra_steps = 0u64;
         for (_, msg) in batch {
             match msg {
+                Message::Device { event, .. }
+                    if !self.focused && !matches!(event, AppleDeviceEvent::Step(_)) =>
+                {
+                    continue
+                }
                 Message::Device { event, released } => match event {
                     AppleDeviceEvent::Pointer { phase, at } => {
                         let pressing = matches!(phase, PointerPhase::Down | PointerPhase::Move);
@@ -732,7 +737,7 @@ impl<S: WorldSurface> World<AppleDeviceEvent> for HostedWorld<S> {
     }
 
     fn admit(&mut self, input: Input<'_, AppleDeviceEvent>) -> Result<(), Refusal> {
-        if !self.visible || !self.active || !self.focused {
+        if !self.visible || !self.active {
             if let Input::Device { at, event } = input {
                 return self.queue.admit_released(at, event);
             }
