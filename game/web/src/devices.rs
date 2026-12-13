@@ -184,6 +184,13 @@ macro_rules! export_devices {
         $crate::export_devices!(@lock $bindings, true);
         $crate::calls! { devices_wheel(s, x: f64, y: f64, fx:f64, fy:f64) -> u32 = $crate::devices::wheel_scaled(s, [x,y], [fx,fy]); }
     };
+    ($bindings:expr, wheel) => {
+        $crate::export_devices!(@controls $bindings, true);
+        $crate::calls! {
+            devices_wants(s) -> u32 = u32::from(s.shared().wants_canvas_wheel());
+            devices_wheel(s, x: f64, y: f64, fx:f64, fy:f64) -> u32 = $crate::devices::canvas_wheel(s, [x,y], [fx,fy]);
+        }
+    };
     ($bindings:expr, motion) => {
         $crate::export_devices!(@lock $bindings, false);
     };
@@ -229,6 +236,12 @@ pub fn wheel(s: &mut Session, delta: [f64; 2]) -> u32 {
 /// Accumulates a wheel callback in its source units against each axis’s CSS extent.
 pub fn wheel_scaled(s: &mut Session, delta: [f64; 2], factors: [f64; 2]) -> u32 {
     let done = admit(s, move |sh| sh.wheel_scaled(delta, factors));
+    s.done(done)
+}
+
+/// Admits canvas-local wheel input independently of pointer capture.
+pub fn canvas_wheel(s: &mut Session, delta: [f64; 2], factors: [f64; 2]) -> u32 {
+    let done = admit(s, move |sh| sh.canvas_wheel(delta, factors));
     s.done(done)
 }
 

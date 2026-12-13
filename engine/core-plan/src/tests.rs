@@ -23,6 +23,7 @@ pub(crate) const DYNAMIC: Links = Links {
         | CENTERED_CAPTION
         | TABS
         | WINDOWS
+        | SCROLL_ACTIONS
         | TIMERS,
     style_column: Some(StyleColumn::Web),
     layout: Some(exact_core_layout::driver_all_without_inline),
@@ -44,7 +45,13 @@ pub(crate) const DYNAMIC: Links = Links {
     routes: Some(ROUTES),
     regions: Some(KEYED_REGIONS),
     clips: Some(CLIPS),
-    data: Some(&SOURCES.with_members().with_viewport().with_host_facts()),
+    data: Some(
+        &SOURCES
+            .with_members()
+            .with_viewport()
+            .with_host_facts()
+            .with_page(),
+    ),
     fetches: None,
     theme: Some(THEME),
     columns: Some(&COLUMNS),

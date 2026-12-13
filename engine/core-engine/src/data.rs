@@ -195,6 +195,10 @@ pub struct SurfaceMessage {
 impl<const EDITS: bool, const ROUTES: bool, const SELECT: u32>
     CoreEngine<false, EDITS, ROUTES, SELECT>
 {
+    pub fn set_window_focus(&mut self, _focused: bool) -> Verdict {
+        Verdict::Accepted
+    }
+
     /// Data-free products carry no `exactSurface(name)` records.
     pub fn set_surface_record(&mut self, _name: &str, _json: Option<&str>) -> Verdict {
         Verdict::Dropped
@@ -206,6 +210,24 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
 where
     Self: DataPath,
 {
+    /// Deliver committed cues in action order as indices into [`exact_plan::HAPTIC_KINDS`].
+    pub fn take_haptics(&mut self, mut emit: impl FnMut(u8)) {
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        for args in session.drain_named_commands("haptic") {
+            let [kind] = args.as_slice() else { continue };
+            let Some(kind) = kind.as_str() else { continue };
+            // Computed strings can fall outside the vocabulary checked for literals.
+            if let Some(code) = exact_plan::HAPTIC_KINDS
+                .iter()
+                .position(|&name| name == kind)
+            {
+                emit(code as u8);
+            }
+        }
+    }
+
     /// Drains queued `postMessage(text, target)` commands in FIFO order (`LLP 1221.000` D4.3).
     pub fn take_surface_messages(&mut self) -> Vec<crate::SurfaceMessage> {
         core::mem::take(&mut self.window.surface_messages)
@@ -1276,6 +1298,34 @@ impl<const EDITS: bool, const ROUTES: bool, const SELECT: u32>
                 })
         };
         (verdict, writes)
+    }
+
+    /// Window activation is independent of the first responder and session activity.
+    /// Keep the sample across opens, including a window opened in the background.
+    pub fn set_window_focus(&mut self, focused: bool) -> Verdict {
+        let current = self.host.facts.as_ref().and_then(|f| f.window_focused);
+        if current.unwrap_or(true) == focused {
+            return Verdict::Accepted;
+        }
+        if let Some(session) = self.session.as_mut() {
+            match session.set_window_focus(focused) {
+                Ok(false) => return Verdict::Accepted,
+                Ok(true) => self.view.status.changed(false),
+                Err(_) => return Verdict::CommitRefused,
+            }
+        } else if !self
+            .plan
+            .resources
+            .iter()
+            .any(|row| exact_core_plan::host_facts::reads_focus(&self.plan, row))
+        {
+            return Verdict::Accepted;
+        }
+        self.host
+            .facts
+            .get_or_insert_with(Default::default)
+            .window_focused = Some(focused);
+        Verdict::Accepted
     }
 
     /// Transactionally update host-owned facts (`exactTime`, `exactDelivery`,

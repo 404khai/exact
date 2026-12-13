@@ -9,8 +9,9 @@ pub use crate::links::emit_links;
 use crate::package::{self, MacosPackage, ReleaseOptions};
 pub use crate::select::{macos_target_triple, select_for_plan, swift_target_triple, SelectedPlan};
 use crate::{
-    admit::format_refusal_guidance, plist::render_info_plist_with_fonts, select, MacosAppConfig,
-    MacosBuildOptions, MacosProduct,
+    admit::format_refusal_guidance,
+    plist::{render_info_plist_with_fonts, render_plan_plist},
+    select, MacosAppConfig, MacosBuildOptions, MacosProduct,
 };
 use exact_apple_tool::build::delivery;
 use exact_apple_tool::{
@@ -47,14 +48,10 @@ pub fn compile_app_or_origin(app_dir: &Path) -> Result<(Plan, Vec<u8>, Option<Ve
             Ok((plan, bytes, None))
         }
         contract::PortCompiled::Collection(coll) => {
-            let envelope = exact_plan::collection::CollectionPlan::encode(
-                coll.plan.plan(),
-                std::slice::from_ref(coll.plan.declaration()),
-            )
-            .map_err(|e| format!("encode origin envelope: {e}"))?;
+            crate::admit::admit_collection(&coll)?;
             let plan = coll.plan.into_plan();
             let bytes = plan.encode();
-            Ok((plan, bytes, Some(envelope)))
+            Ok((plan, bytes, Some(coll.envelope)))
         }
     }
 }
@@ -105,6 +102,24 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
     }
     Ok(())
 }
+
+// Clang records module paths in its cache. An alias of the same directory
+// can otherwise import a module twice when rebuilding the bridging header.
+fn compiler_work_dir(output: &Path) -> Result<PathBuf, String> {
+    let work = output.join("work");
+    fs::create_dir_all(&work).map_err(|e| format!("create {}: {e}", work.display()))?;
+    let path = work
+        .canonicalize()
+        .map_err(|e| format!("resolve {}: {e}", work.display()))?;
+    if path.to_str().is_none() {
+        return Err("choose a build directory with a UTF-8 path".into());
+    }
+    Ok(path)
+}
+
+#[cfg(all(test, unix))]
+#[path = "build_tests.rs"]
+mod tests;
 
 /// Build an atomic native macOS `.app` bundle for the Contract app at `app_dir`.
 pub fn build_app(app_dir: &Path, options: &MacosBuildOptions) -> Result<MacosProduct, String> {
@@ -235,12 +250,11 @@ fn build_compiled(
         .clone()
         .unwrap_or_else(|| app_dir.join(".exact/build/macos"));
     // Keep build caches outside the disposable generation.
-    let work_dir = out_dir.join("work");
+    let work_dir = compiler_work_dir(&out_dir)?;
     if let Some(id) = generation {
         out_dir = out_dir.join(format!("app-gen-{id}"));
         fs::create_dir_all(&out_dir).map_err(|e| format!("create {}: {e}", out_dir.display()))?;
     }
-    fs::create_dir_all(&work_dir).map_err(|e| format!("create {}: {e}", work_dir.display()))?;
 
     let lock = fs::File::create(work_dir.join(".mac-build.lock")).map_err(|e| e.to_string())?;
     lock.try_lock().map_err(|e| {
@@ -497,7 +511,7 @@ fn build_compiled(
     if selected.dialogs || selected.menus || selected.shortcuts || selected.context_menus {
         swift_sources.push(swift_dir.join("Menus.swift"));
     }
-    if selected.tab_strips {
+    if selected.segmented_controls() {
         swift_sources.push(swift_dir.join("TabStrip.swift"));
     }
     if selected.form_controls && selected.native_hints {
@@ -507,7 +521,12 @@ fn build_compiled(
         swift_sources.push(swift_dir.join("BoxShadow.swift"));
         swift_sources.push(work_dir.join("ShadowWire.swift"));
     }
-    if selected.nav_chrome || selected.material || selected.router || selected.multi_window {
+    if selected.nav_chrome
+        || selected.material
+        || selected.router
+        || selected.multi_window
+        || selected.workspace
+    {
         swift_sources.push(swift_dir.join("Chrome.swift"));
     }
     if selected.field {
@@ -825,7 +844,7 @@ fn build_compiled(
         copy_dir_recursive(&assets_src, &resources_dir.join("assets"))?;
     }
     let has_bundled_fonts = selected.custom_fonts && resources_dir.join("assets/fonts").is_dir();
-    let plist_xml = render_info_plist_with_fonts(&config, has_bundled_fonts)?;
+    let plist_xml = render_plan_plist(&config, has_bundled_fonts, &plan)?;
     fs::write(contents_dir.join("Info.plist"), plist_xml).map_err(|e| e.to_string())?;
 
     let mut hardened_runtime = false;
@@ -1036,8 +1055,7 @@ pub fn build_or_stamp_dev_host_generation(
 
     // Compile the cached dynamic-core host template once per cache key.
     if !cache_fresh {
-        let work_dir = cache_dir.join("work");
-        fs::create_dir_all(&work_dir).map_err(|e| e.to_string())?;
+        let work_dir = compiler_work_dir(cache_dir)?;
         let archive = build_target_dynamic_core_archive(
             &work_dir,
             macos_target_triple(),
@@ -1276,7 +1294,7 @@ pub fn build_or_stamp_dev_host_generation(
         stamped_cfg.name = "ExactDevHost".to_owned();
         let has_bundled_fonts =
             exact_core_link::plan_uses_custom_fonts(&plan) && assets_dst.join("fonts").is_dir();
-        let stamped_plist = render_info_plist_with_fonts(&stamped_cfg, has_bundled_fonts)?;
+        let stamped_plist = render_plan_plist(&stamped_cfg, has_bundled_fonts, &plan)?;
         fs::write(candidate_bundle.join("Contents/Info.plist"), stamped_plist)
             .map_err(|e| e.to_string())?;
         let sign = Command::new("/usr/bin/codesign")

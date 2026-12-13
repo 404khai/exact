@@ -873,42 +873,7 @@ fn has_heading(plan: &exact_plan::Plan, n: &exact_plan::NodesRow) -> bool {
             && u32::from(b.id) == exact_scene::UIKIT_HEADING_PROPERTY
     })
 }
-fn has_gesture(plan: &exact_plan::Plan, n: &exact_plan::NodesRow) -> bool {
-    n.bindings.iter().map(|id| plan.binding(id)).any(|b| {
-        b.kind == exact_plan::BindingKind::Prop
-            && b.id == exact_schema::PropId::Dataset as u16
-            && pushes_str(plan, b.expr, "exact-gesture")
-    })
-}
-fn pushes_str(plan: &exact_plan::Plan, code: exact_plan::Code, target: &str) -> bool {
-    use exact_plan::{Opcode, Operand};
-    let bytes = &plan.code[code.offset as usize..(code.offset + code.len) as usize];
-    let mut at = 0;
-    while at < bytes.len() {
-        let Some(op) = Opcode::from_wire(bytes[at]) else {
-            return false;
-        };
-        at += 1;
-        for operand in op.operands() {
-            let width = match operand {
-                Operand::U8 | Operand::Enum(_) => 1,
-                Operand::U16 => 2,
-                Operand::U32 | Operand::Str | Operand::Idx(_) => 4,
-                Operand::F64 => 8,
-            };
-            if let (Operand::Str, Some(word)) = (operand, bytes.get(at..at + 4)) {
-                let text = plan.str(exact_plan::StrId(u32::from_le_bytes(
-                    word.try_into().unwrap(),
-                )));
-                if text == target {
-                    return true;
-                }
-            }
-            at = at.saturating_add(width);
-        }
-    }
-    false
-}
+
 fn has_reorder_handle(plan: &exact_plan::Plan, node: &exact_plan::NodesRow) -> bool {
     node.bindings.iter().map(|id| plan.binding(id)).any(|b| {
         b.kind == exact_plan::BindingKind::Prop
@@ -965,7 +930,7 @@ pub fn style_refusals_for_tier(plan: &exact_plan::Plan, tier2: bool) -> Vec<(u32
         .enumerate()
         .filter(|(i, _)| !vectors.contains(&(*i as u32)))
         .flat_map(|(i, n)| {
-            let gesture = has_gesture(plan, &n);
+            let gesture = exact_apple_stamp::gesture::has_gesture(plan, &n);
             let reorder_handle = has_reorder_handle(plan, &n);
             let is_input = n.node_type == NodeType::TextInput as u8;
             n.bindings
@@ -982,7 +947,8 @@ pub fn style_refusals_for_tier(plan: &exact_plan::Plan, tier2: bool) -> Vec<(u32
                         || (tier2 && tier2_carried_style(id))
                         || (gesture && gesture_carried_style(id))
                         || (reorder_handle && id == StyleId::TouchAction as u32)
-                        || (is_input && id == StyleId::OverflowWrap as u32);
+                        || (is_input && id == StyleId::OverflowWrap as u32)
+                        || exact_core_plan::visibility::carried(plan, &n, &b);
                     (!carried && !(heading_only && has_heading(plan, &n)))
                         .then_some((i as u32, name))
                 })
@@ -1209,6 +1175,9 @@ fn native_style_group(plan: &exact_plan::Plan, group: &str) -> bool {
 pub fn colour_scopes(plan: &exact_plan::Plan) -> bool {
     native_style_group(plan, "colour_scope")
 }
+pub fn scroll_indicators(plan: &exact_plan::Plan) -> bool {
+    native_style_group(plan, "indicators")
+}
 pub fn snap(plan: &exact_plan::Plan) -> bool {
     native_style_group(plan, "snap")
 }
@@ -1224,6 +1193,31 @@ fn native_property(plan: &exact_plan::Plan, props: &[PropId]) -> bool {
         b.kind == exact_plan::BindingKind::Prop && props.iter().any(|&prop| b.id == prop as u16)
     })
 }
+pub fn autofocus(plan: &exact_plan::Plan) -> bool {
+    native_property(plan, &[PropId::Autofocus])
+}
+
+pub(crate) fn header_search(plan: &exact_plan::Plan) -> bool {
+    plan.router.is_some()
+        && plan.nodes.iter().any(|node| {
+            node.node_type == NodeType::TextInput as u8
+                && node.bindings.iter().any(|id| {
+                    let b = plan.binding(id);
+                    b.kind == exact_plan::BindingKind::Prop
+                        && b.id == PropId::Type as u16
+                        && literal_string(plan, b.expr).is_none_or(|value| value == "search")
+                })
+                && ancestor_nodes(plan, node.parent, node.arm).any(|parent| {
+                    plan.node(parent).bindings.iter().any(|id| {
+                        let b = plan.binding(id);
+                        b.kind == exact_plan::BindingKind::Prop
+                            && b.id == PropId::SemanticTag as u16
+                            && literal_string(plan, b.expr) == Some("header")
+                    })
+                })
+        })
+}
+
 pub fn navigation_chrome(plan: &exact_plan::Plan) -> bool {
     plan.router.is_some()
         && (native_property(
@@ -1245,11 +1239,17 @@ pub fn viewport(plan: &exact_plan::Plan) -> bool {
     native_property(plan, &[PropId::ViewportFit])
 }
 
+pub fn keyboard_geometry(plan: &exact_plan::Plan) -> bool {
+    plan.handlers
+        .iter()
+        .any(|h| h.event == exact_plan::EventKind::Keyboardgeometrychange)
+}
+
 /// Opt-in foldable posture & layout-region sampling selection (`LLP 1245.000` S1, `P9`).
 ///
 /// Select sampling for split routes, viewport fields and styles that read fold geometry.
 pub fn fold_env(plan: &exact_plan::Plan) -> bool {
-    if !plan.route_splits.is_empty() {
+    if !plan.route_splits.is_empty() || keyboard_geometry(plan) {
         return true;
     }
     let reads_viewport_fold = plan.resources.iter().any(|res| {
