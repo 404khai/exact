@@ -440,7 +440,7 @@ fn list_shaped_text_on_appkit() {
             r#"component App
   state rows = range(80)
   view
-    list virtualized=true listStyle="none" estimated-item-height=70 width="100%" height=210 testId="rows"
+    list virtualized=true listStyle="none" width="100%" height=210 testId="rows"
       for i in rows key=`r${i}`
         row height=70 width="100%" gap=8
           text `Mail ${i}: 日本語 العربية` text-wrap="balance" font-size=17 width=190 testId=`mail-${i}`
@@ -448,7 +448,15 @@ fn list_shaped_text_on_appkit() {
 "#,
             include_str!("ShapedWindow.swift"),
         );
-        fs::read(home.path().join("pixels")).unwrap()
+        let pixels = home.path().join("pixels");
+        let released = fs::read(&pixels).unwrap();
+        fs::rename(&pixels, home.path().join("hold")).unwrap();
+        run_window(&home, "ListShaped", Some("--exact-background"));
+        assert!(
+            fs::read(&pixels).unwrap() == released,
+            "held jump drew different rows"
+        );
+        released
     };
     let worker = render(true);
     let direct = render(false);

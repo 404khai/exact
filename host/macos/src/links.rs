@@ -116,7 +116,7 @@ func workerTextFrame(
     emit_media_and_vector_links(selected, &mut header, &mut swift);
     crate::reader::emit(selected, &mut header, &mut swift);
     emit_font_links(selected, &mut swift);
-    crate::links_optional::emit_optional_host_links(selected, &mut swift);
+    crate::links_optional::emit_optional_host_links(selected, &mut header, &mut swift);
     crate::links_desktop::emit_desktop_links(selected, &mut header, &mut swift);
     (header, swift)
 }

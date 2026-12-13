@@ -139,6 +139,8 @@ final class SceneScrollView: NSScrollView {
   private var revealing = false
   private var revealTimer: Timer?
   private var measuredPort: CGSize = .zero
+  private var pendingEndGeneration: UInt32?
+  fileprivate var listRowCount = 0
   private var roundedMask: CAShapeLayer?
   private var observers: [NSObjectProtocol] = []
 
@@ -471,6 +473,7 @@ final class SceneScrollView: NSScrollView {
 
   private func handleBoundsDidChange() {
     sectionHeaders.position(self)
+    if !adjustingGeometry { pendingEndGeneration = nil }
     // Guard against AppKit's scrollbar thumb mouse-up offset jump when virtualized height shifts (`Trap 6`).
     if isKnobDragging {
       if NSApp.currentEvent?.type == .leftMouseUp {
@@ -543,6 +546,14 @@ final class SceneScrollView: NSScrollView {
   /// Apply CSS `scroll-snap-type` / `scroll-snap-align` alignment (matching iOS `Snap.swift`)
   /// and flush the final settled scroll position to `CoreEngine` (`Wave 5d Bug #5`).
   func finishScrollSettle() {
+    if let generation = pendingEndGeneration {
+      pendingEndGeneration = nil
+      if let host, host.snapshot?.node(nodeId)?.generation == generation,
+        let session = host.session, appListRowCount(session, nodeId) == listRowCount
+      {
+        moveToMeasuredEnd()
+      }
+    }
     if macosHasSnap && snapAxis != 0, let host {
       let cur = contentView.scrollPosition
       let snapped = snapMacScrollTarget(host, nodeId, self, cur)
@@ -573,6 +584,11 @@ final class SceneScrollView: NSScrollView {
     )
   }
 
+  private func moveToMeasuredEnd() {
+    contentView.scroll(to: CGPoint(x: contentView.bounds.minX, y: contentView.scrollRange.maxY))
+    reflectScrolledClipView(contentView)
+  }
+
   func updateExtent(_ size: CGSize) {
     let adjusting = adjustingGeometry
     adjustingGeometry = true
@@ -582,7 +598,22 @@ final class SceneScrollView: NSScrollView {
     let prev = flippedDoc.frame.size
     if prev != target {
       if primary { beforeResize = ClipPosition(contentView) }
+      // Measured rows can grow the document after the clip reached its old end.
+      // Appending another page changes the logical count and leaves the reader there.
+      let rows = host?.session.map { appListRowCount($0, nodeId) } ?? 0
+      let sameList = rows > 0 && rows == listRowCount
+      listRowCount = rows
+      if !sameList { pendingEndGeneration = nil }
+      let end = contentView.scrollRange
+      let reached = end.height > 0 && contentView.bounds.minY >= end.maxY - 1e-7
       flippedDoc.frame = CGRect(origin: .zero, size: target)
+      if target.height > prev.height, sameList, reached, let host {
+        if isLiveScrolling {
+          pendingEndGeneration = host.snapshot?.node(nodeId)?.generation
+        } else {
+          moveToMeasuredEnd()
+        }
+      }
       // Let the clip view recompute the legal origins after an extent change.
       let cur = contentView.bounds.origin
       let clamped = contentView.constrainBoundsRect(contentView.bounds).origin
@@ -644,6 +675,8 @@ final class SceneScrollView: NSScrollView {
     lastClipOffset = .zero
     lastReportedOffset = 0
     measuredPort = .zero
+    listRowCount = 0
+    pendingEndGeneration = nil
     nodeId = newId
     incarnation &+= 1
     snapAxis = 0
@@ -749,7 +782,8 @@ extension SessionView {
     }
     var completed = false
     if !interactive && !scroll.isLiveScrolling {
-      if node.flags & SceneFlag.scrollCompletion != 0 {
+      let listEnd = scroll.listRowCount > 0 && axis.maximum > 0 && offset == axis.maximum
+      if node.flags & SceneFlag.scrollCompletion != 0 || listEnd {
         completed = scroll.movedGeneration == node.generation
         if let pending = scrollReports.pending[id], pending.completed,
           pending.view === scroll, pending.session == header.session,

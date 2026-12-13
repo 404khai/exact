@@ -746,6 +746,8 @@ pub(super) struct Projection {
 
 #[derive(Clone, Default)]
 pub(super) struct Frame {
+    #[cfg(exact_host_appkit)]
+    list_counts: BTreeMap<u32, usize>,
     #[cfg(all(exact_core_product, exact_tier2_text))]
     fonts: exact_apple_session::tier2_text::appkit::DrawFonts,
     pub(super) quiet: BTreeMap<u32, (f64, f64)>,
@@ -780,6 +782,21 @@ pub unsafe extern "C" fn exact_worker_font_ref(
         .map_or(ptr::null(), |frame| frame.fonts.get(face, size_bits))
 }
 
+/// # Safety
+/// Supply the live worker session for the presenting window.
+#[cfg(exact_host_appkit)]
+#[no_mangle]
+pub unsafe extern "C" fn exact_worker_list_row_count(raw: *mut c_void, node: u32) -> usize {
+    let s = &*raw.cast::<WorkerSession>();
+    let meta = s.meta.0.lock().unwrap();
+    meta.appkit
+        .visible
+        .as_ref()
+        .and_then(|frame| frame.list_counts.get(&node))
+        .copied()
+        .unwrap_or(0)
+}
+
 impl Projection {
     pub(super) fn take(&mut self) {
         self.visible = self.pending.take();
@@ -798,6 +815,13 @@ impl WorkerCore {
         let mut names = Frame {
             shown: Some(self.loaded.engine.shown_identity()),
             quiet: self.quiet_intervals(),
+            #[cfg(exact_host_appkit)]
+            list_counts: self
+                .live_scroll_nodes
+                .iter()
+                .copied()
+                .filter_map(|node| Some((node, self.loaded.engine.list_row_count(node)?)))
+                .collect(),
             #[cfg(exact_native)]
             revision: revision.header.revision,
             #[cfg(exact_native)]
