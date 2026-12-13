@@ -308,6 +308,8 @@ function makeHeldJson({
   ],
   total_entries = seen.length,
   truncated = false,
+  capacities,
+  rejections,
   render_workload = workload,
 } = {}) {
   return JSON.stringify({
@@ -318,6 +320,8 @@ function makeHeldJson({
     view_id,
     total_entries,
     truncated,
+    capacities,
+    rejections,
     render_workload,
     seen,
     frames: [{ tick, phase, digest: 'aaaaaaaaaaaaaaaa' }],
@@ -344,6 +348,8 @@ test('inspect --report fuses real held::json output on the same invocation and r
   const seenArgs = [];
   let staleExistedDuringRun = true;
   let printed;
+  const slots = { producer: 'solids', code: 'A-animate-capacity', used: 3, peak: 3, capacity: 3, refused: 1 };
+  const rejections = [{ producer: 'other', code: 'B-limit', count: 2 }];
   const workloads = [workload, { ...workload, draws: 3, direct_vertices: 6, indirect_draws: 0 }];
   const images = [0, 32].map(shift => encodePng(makeRichRgba(16, 12, shift), 16, 12, { stored: true }));
   const result = await inspect(game, ['--shot', 'hero:1', '--shot', 'moved:45', '--report', '--json', '--out', outDir], {
@@ -356,7 +362,7 @@ test('inspect --report fuses real held::json output on the same invocation and r
       const outJson = args[args.indexOf('--report') + 1];
       assert.notEqual(outJson, join(outDir, ['hero', 'moved'][i] + '.report.json'));
       writeFileSync(outPng, images[i]);
-      writeFileSync(outJson, makeHeldJson({ tick: [1, 45][i], render_workload: workloads[i] }));
+      writeFileSync(outJson, makeHeldJson({ tick: [1, 45][i], render_workload: workloads[i], capacities: i ? [slots] : undefined, rejections: i ? rejections : undefined }));
       return { hash: '0123456789abcdef' };
     },
     print: line => { printed = line; },
@@ -387,8 +393,16 @@ test('inspect --report fuses real held::json output on the same invocation and r
   });
   assert.match(formatReport(result, dir), /looks=1\/2/);
   for (const text of [printed, readFileSync(result.reportPath, 'utf8')]) {
+    assert.deepEqual(JSON.parse(text).shots[1].look_report.capacities, [slots]);
+    assert.deepEqual(JSON.parse(text).shots[1].look_report.rejections, rejections);
     assert.deepEqual(JSON.parse(text).shots.map(s => s.render_workload), workloads);
   }
+  assert(result.shots[1].metrics.warnings.includes('A-animate-capacity'));
+  assert.match(formatReport(result, dir), /animation slots=3\/3 peak=3 refused=1.*fix: .*animated_models/);
+  assert.match(formatReport(result, dir), /other B-limit rejected=2/);
+  result.shots[1].look_report.capacities[0].used = 2;
+  assert.doesNotMatch(formatReport(result, dir), /raise the instance capacity/);
+  assert.doesNotMatch(formatReport(result, dir), /capture another frame/);
   assert.match(formatReport(result, dir), /render passes=3 draws=7 direct indices=90 nonindexed vertices=12 indirect draws=2 \(inputs unknown\)/);
 });
 
@@ -474,6 +488,9 @@ test('inspect --report emits no_on_screen_looks warning and refuses mismatched p
   // 6. Malformed JSON.
   await expectRefusal('malformed json', 'malformed-json', p => writeFileSync(p, '{not valid json'), /malformed report JSON/);
 
+  await expectRefusal('invalid slots', 'invalid-slots', p => writeFileSync(p, makeHeldJson({
+    tick: 5, hash: '1111222233334444', capacities: [{ producer: 'solids', code: 'A-animate-capacity', used: 4, peak: 3, capacity: 3, refused: 1 }],
+  })), /capacities/);
   await expectRefusal('missing workload', 'missing-workload', p => writeFileSync(p, makeHeldJson({
     tick: 5, hash: '1111222233334444', render_workload: null,
   })), /render_workload/);

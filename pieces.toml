@@ -1444,6 +1444,7 @@ grow = [
     [25, "Compile a standalone proof with the author package’s checked rows under the page lock (LLP 1183.009 O4)."],
     [-5, "Use the page’s checked engine pin for the content lock, description and picture cache (LLP 1183.009 O4)."],
   [40, "Bind wheel displacement through the existing relative input axis and replay journal"],
+  [36, "Serialize producer capacities and refusal counts in held frames and explain them in inspect."],
 ]
 
 [[piece]]
@@ -1481,6 +1482,7 @@ grow = [
   [17, "Share the chunk and entry searches between batch spans and occupied sort key prefixes (LLP 1183 D7)."],
   [3, "Release a pass's pane order when it no longer has a deferred batch (LLP 1183.007 L7)."],
   [13, "Resolve a refused WGSL source to its producer and count its generated lines, including the optional time field."],
+  [29, "Report each producer’s resource pool use, lifetime peak and refusals independently."],
 ]
 
 [[piece]]
@@ -1504,6 +1506,7 @@ grow = [
   [137, "Opt-in diffuse bounce patches and directional timber (LLP 1183.007 L2)."],
   [45, "Reusable finishes and per-solid surface parameters (LLP 1183.007 L7)."],
   [-2, "Plan solid batches from occupied sort keys and drop the registered material class mask (LLP 1183.007 L6)."],
+  [38, "Retry waiting models after a slot is freed and report a waiting socket only once."],
 ]
 
 [[piece]]

@@ -546,6 +546,38 @@ pub fn json(drawn: &Drawn) -> String {
         )
     });
     let head = format!("\"tick\":{tick},\"hash\":\"{hash:016x}\",\"pixels\":{pixels:?}");
+    let mut counts = BTreeMap::new();
+    for r in &drawn.report.rejected {
+        *counts.entry((r.producer, r.reason)).or_insert(0usize) += 1;
+    }
+    let rejections = counts
+        .into_iter()
+        .map(|((producer, code), count)| {
+            format!(
+                r#"{{"producer":{},"code":{},"count":{count}}}"#,
+                json_escape(producer),
+                json_escape(code)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let capacities = drawn
+        .report
+        .capacities
+        .iter()
+        .map(|s| {
+            format!(
+                r#"{{"producer":{},"code":{},"used":{},"peak":{},"capacity":{},"refused":{}}}"#,
+                json_escape(s.producer),
+                json_escape(s.code),
+                s.used,
+                s.peak,
+                s.capacity,
+                s.refused
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
     let workload = drawn.render_workload.as_ref().map_or_else(String::new, |w| {
         format!(
             ",\"render_workload\":{{\"render_passes\":{},\"draws\":{},\"direct_indices\":{},\"direct_vertices\":{},\"indirect_draws\":{}}}",
@@ -562,7 +594,7 @@ pub fn json(drawn: &Drawn) -> String {
         )
     });
     format!(
-        "{{{head},\"phase\":{phase},\"view_id\":{view_id},\"total_entries\":{total_entries},\"truncated\":{truncated},\"seen\":[{seen}],\"frames\":[{frames}],\"colours\":[{colours}],\"records\":[{records}]{metrics}{workload}}}"
+        "{{{head},\"phase\":{phase},\"view_id\":{view_id},\"total_entries\":{total_entries},\"truncated\":{truncated},\"seen\":[{seen}],\"frames\":[{frames}],\"colours\":[{colours}],\"records\":[{records}]{metrics}{workload},\"capacities\":[{capacities}],\"rejections\":[{rejections}]}}"
     )
 }
 /// Display-referred RGBA frame luminance and clipping diagnostics computed from
