@@ -560,6 +560,7 @@ final class MacButtonFace: NSView {
   let cell = NSButtonCell(textCell: "")
   var reported: (UInt32, UInt32, String, NSSize)?
   var selectedBezel = false
+  var titleInk: ExactSceneTextColour?
 
   override func draw(_ dirtyRect: NSRect) { cell.draw(withFrame: bounds, in: self) }
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -599,6 +600,14 @@ class SceneControlView: SceneBoxView {
   func applyNativeButton(
     title: String, font: NSFont, ink: ExactSceneTextColour?, drawBezel: Bool
   ) -> MacButtonFace {
+    let selected = drawBezel && isAccessibilitySelected()
+    let bordered = drawBezel && !selected
+    if let face, face.selectedBezel == selected, face.cell.isBordered == bordered,
+      face.cell.isHighlighted == pressed, face.cell.font == font, face.cell.title == title,
+      face.titleInk?.light == ink?.light, face.titleInk?.dark == ink?.dark
+    {
+      return face
+    }
     let view = face ?? MacButtonFace(frame: bounds)
     if face == nil {
       view.autoresizingMask = [.width, .height]
@@ -607,8 +616,9 @@ class SceneControlView: SceneBoxView {
     }
     let cell = view.cell
     cell.bezelStyle = .push
-    view.selectedBezel = drawBezel && isAccessibilitySelected()
-    cell.isBordered = drawBezel && !view.selectedBezel
+    view.selectedBezel = selected
+    view.titleInk = ink
+    cell.isBordered = bordered
     cell.lineBreakMode = .byTruncatingTail
     cell.font = font
     if let ink {
