@@ -1572,6 +1572,38 @@ of the 1× and 2× Macs, 1,152 label bitmaps matched and the direct and
 worker paths each preserved their metrics on 1,344 inputs. These
 included combining marks, emoji, punctuation and mixed directions.
 
+### Writing Ibex3 replies on the M5 MacBook Air, 2026-12-13
+
+Compare the direct string writer in LLP 1208 D2 with the previous
+writer. Each row covers 32 pairs of signed hidden launches. Alternate
+order within pairs and reverse the starting order in the repeats.
+Hold the plan, app, Swift code and inputs fixed within each comparison.
+Use the preceding two-line 280-point Japanese and English previews
+and the original short mailbox snippets. Each launch mounts 45 rows.
+Measure 31 switches after the first, through layout. Check a preview
+bitmap on every switch. The digests matched within each workload.
+
+| Text | Median later switch before / after (ms) | Median paired saving (ms) | Pairs faster | Later switches over 1/60 s before / after, out of 992 |
+| --- | ---: | ---: | ---: | ---: |
+| Japanese | 17.46 / 14.57 | 3.37 | 28 | 693 / 382 |
+| Japanese repeat | 19.13 / 18.00 | 2.82 | 28 | 852 / 554 |
+| English with emoji | 11.61 / 11.70 | −0.01 | 16 | 271 / 202 |
+| Short | 8.08 / 8.25 | −0.10 | 13 | 47 / 119 |
+| Short repeat | 12.41 / 12.71 | −0.27 | 12 | 379 / 380 |
+
+The median switch time pools all 992 later switches in each build.
+The paired columns compare the median of those switches in each
+launch with its partner. The 95th percentile for Japanese text fell
+from 42.25 to 38.79 ms and from 57.84 to 37.11 ms. Both runs still
+include stalls. In the Japanese repeat, total process CPU time fell
+in 24 of 32 pairs, with a median paired saving of 96 ms per launch.
+This includes launch and the bitmap checks.
+
+Short snippets were slightly slower at the median in both runs. Their
+95th percentile rose from 16.16 to 20.76 ms and from 25.16 to 26.21 ms.
+The benefit is clearest for long Japanese previews. These timings vary
+between runs and exclude physical input and display presentation.
+
 ### Offscreen CPU comparison on the M5 MacBook Air, 2026-12-12
 
 Eight paired runs alternated build order. The display link drove each
