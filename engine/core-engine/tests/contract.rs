@@ -215,11 +215,11 @@ fn display_index_of_uses_the_first_utf16_offset_or_list_position() {
 
 fn check_display_swap(source: &str, initial: &[f32], alternate: &[f32]) {
     let plan = contract::compile(source).unwrap();
-    check_display_plan(&plan, initial, alternate);
+    check_display_plan([&plan, &plan], initial, alternate);
 }
 
-fn check_display_plan(plan: &Plan, initial: &[f32], alternate: &[f32]) {
-    let mut engine = exact_core_engine::CoreEngine::new(plan, 1, host(VIEWPORT)).unwrap();
+fn check_display_plan(designs: [&Plan; 2], initial: &[f32], alternate: &[f32]) {
+    let mut engine = exact_core_engine::CoreEngine::new(designs[0], 1, host(VIEWPORT)).unwrap();
     engine.open("/").unwrap();
     let mut scene = Snapshot::default();
     let mut check = |engine: &mut exact_core_engine::CoreEngine, heights: &[f32]| {
@@ -238,24 +238,14 @@ fn check_display_plan(plan: &Plan, initial: &[f32], alternate: &[f32]) {
         root.children.clone()
     };
     let children = check(&mut engine, initial);
-    #[cfg(feature = "development")]
-    let mut designs = {
-        let mut edited = plan.clone();
-        if let Some(colour) = plan.theme.iter().find(|t| plan.str(t.name) == "flex") {
-            edited.strings.set(colour.value.0 as usize, "#abcdef");
-        }
-        [edited.encode(), plan.encode()].into_iter()
-    };
     let node = *children.last().unwrap();
-    for heights in [alternate, initial] {
+    for (heights, _design) in [(alternate, designs[1]), (initial, designs[0])] {
         assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
         assert_eq!(engine.run(), Verdict::Accepted);
         assert_eq!(check(&mut engine, heights), children);
         #[cfg(feature = "development")]
         {
-            engine
-                .replace_design_plan(&designs.next().unwrap())
-                .unwrap();
+            engine.replace_design_plan(&_design.encode()).unwrap();
             assert_eq!(check(&mut engine, heights), children);
         }
     }

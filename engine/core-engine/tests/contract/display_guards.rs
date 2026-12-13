@@ -122,22 +122,28 @@ fn display_length_guard_reflows_a_retained_row_when_its_item_changes() {
 
 #[test]
 fn display_outside_a_region_keeps_its_keyword_when_a_colour_shares_the_name() {
-    let source = r#"component App:
+    let source = r##"component App:
   state query = "shown"
   action toggle:
     query = (query.length == 0 ? "shown" : "")
   view:
     view display="block":
-      view height=24 display=(query.length > 0 ? "flex" : "none")
+      view height=24 display=(query.length > 0 ? "flex" : "none"):
+        text "#123456"
       button "Toggle" display="block" press=toggle
-"#;
+"##;
     for guard in ["query.length > 0", r#"query != """#] {
         let plan = contract::compile(&source.replace("query.length > 0", guard)).unwrap();
-        let mut builder = exact_plan::builder::PlanBuilder::from_plan(plan);
-        builder.theme_entry("flex", "", "#123456");
-        let plan = builder.finish().unwrap();
+        let design = |colour| {
+            let mut builder = exact_plan::builder::PlanBuilder::from_plan(plan.clone());
+            builder.theme_entry("flex", "", colour);
+            builder.finish().unwrap()
+        };
+        let plan = design("#123456");
+        let edited = design("#abcdef");
+        assert_eq!(plan.structure(), edited.structure());
         exact_core_link::emit(&plan).unwrap();
-        super::check_display_plan(&plan, &[24.], &[0.]);
+        super::check_display_plan([&plan, &edited], &[24.], &[0.]);
     }
 }
 
