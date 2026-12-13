@@ -193,6 +193,7 @@ extension SessionView {
       configureView(view, id: id, node: node, snapshot: snapshot)
       syncMacFocusRing(view, node.flags)
       applyMacTitle(view, snapshot, id)
+      applyMacPointerTarget(view, snapshot, id)
       let nextZ = view.layer?.zPosition ?? 0
       if prevZ != nextZ, let parent = view.superview {
         dirtyParentViews[ObjectIdentifier(parent)] = parent

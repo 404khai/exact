@@ -5,6 +5,32 @@ use exact_macos::{
 use std::path::Path;
 
 #[test]
+fn pointer_drag_input_is_selected_for_appkit_only() {
+    let config = MacosAppConfig::defaults_for("Divider");
+    for (binding, expected) in [
+        ("", false),
+        (r#"cursor="col-resize""#, true),
+        ("pointerdown=track", true),
+        ("pointermove=track", true),
+        ("pointerup=track", true),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App:\n  state x = 0\n  action track(e: PointerEvent):\n    x = e.clientX\n  view:\n    column width=7 height=100 {binding}\n"
+        )).unwrap();
+        let selected = select_for_plan(&plan, &config, true);
+        assert_eq!(selected.pointer, expected, "{binding}");
+        let (_, swift) = emit_links(&selected);
+        assert_eq!(swift.contains("SceneTable.pointertarget"), expected);
+        if binding.starts_with("pointer") {
+            assert!(selected.native_hints && selected.captured.is_some_and(|c| c.shown));
+            exact_core_link::emit_appkit(&plan, false, false, true, selected.scene_admission)
+                .unwrap_or_else(|error| panic!("{binding}: {error}"));
+            assert!(exact_core_link::admit_ios(&plan, false).is_err());
+        }
+    }
+}
+
+#[test]
 fn mac_capture_links_for_a_panel_without_field_keydown() {
     let config = MacosAppConfig::defaults_for("Palette");
     for (tag, editor) in [
