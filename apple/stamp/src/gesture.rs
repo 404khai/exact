@@ -2,7 +2,7 @@ use exact_plan::{
     bytecode::instructions, BindingKind, Code, NodesRow, Opcode as Op, Plan, Stdlib, StrId, TypesId,
 };
 
-/// The native bridge handles both authored gestures and drag-to-reorder lists.
+/// Select the per-app gesture bridge for gesture programs and named drag handles.
 pub fn needs_gesture_bridge(plan: &Plan) -> bool {
     use exact_plan::EventKind;
     use exact_schema::PropId;
@@ -15,7 +15,12 @@ pub fn needs_gesture_bridge(plan: &Plan) -> bool {
             b.kind == BindingKind::Prop
                 && matches!(
                     PropId::from_wire(b.id),
-                    Some(PropId::ReorderFor | PropId::ReorderGroup)
+                    Some(
+                        PropId::HeightDragFor
+                            | PropId::TransformDragFor
+                            | PropId::ReorderFor
+                            | PropId::ReorderGroup
+                    )
                 )
         })
 }
