@@ -260,6 +260,10 @@ fn scrolls_right(p: &Plan, mut id: NodesId) -> bool {
     let direction = |b: &exact_plan::BindingsRow| {
         b.kind == BindingKind::Style && b.id == crate::vocab::StyleId::Direction as u16
     };
+    let ltr = |b: exact_plan::BindingsRow| {
+        crate::direct(p.code(b.expr), Opcode::Str).is_some_and(|id| p.str(StrId(id)) == "ltr")
+            && crate::theme::any_token(p, "ltr").is_none()
+    };
     loop {
         let node = p.node(id);
         let mut rows = node
@@ -268,16 +272,13 @@ fn scrolls_right(p: &Plan, mut id: NodesId) -> bool {
             .map(|id| p.binding(id))
             .filter(direction);
         if let Some(b) = rows.next() {
-            return rows.next().is_none()
-                && crate::direct(p.code(b.expr), Opcode::Str)
-                    .is_some_and(|id| p.str(StrId(id)) == "ltr")
-                && crate::theme::any_token(p, "ltr").is_none();
+            return rows.next().is_none() && ltr(b);
         }
         let Some(parent) = enclosing(p, id) else {
             // A component may inherit from several different use sites.
             return node.arm.is_none()
                 || p.component_defs.is_empty()
-                || !p.bindings.iter().any(|b| direction(&b));
+                || p.bindings.iter().filter(direction).all(ltr);
         };
         id = parent;
     }
@@ -293,7 +294,17 @@ pub(super) fn horizontal_port<const LISTS: bool>(p: &Plan, id: NodesId) -> bool 
         Some(NodeType::List) if LISTS => true,
         _ => return false,
     };
+    let unthemed = |word| crate::theme::any_token(p, word).is_none();
     for b in n.bindings.iter().map(|id| p.binding(id)) {
+        if b.kind == BindingKind::Style
+            && b.id == StyleId::JustifyContent as u16
+            && !crate::direct(p.code(b.expr), Opcode::Str).is_some_and(|id| {
+                let word = p.str(StrId(id));
+                matches!(word, "flex-start" | "start" | "normal") && unthemed(word)
+            })
+        {
+            return false;
+        }
         if b.kind != BindingKind::Prop {
             continue;
         }
@@ -330,7 +341,6 @@ pub(super) fn horizontal_port<const LISTS: bool>(p: &Plan, id: NodesId) -> bool 
             scoped = false;
         }
     });
-    let unthemed = |word| crate::theme::any_token(p, word).is_none();
     if !scoped
         || !scrolls_right(p, id)
         || !arms

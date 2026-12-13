@@ -820,7 +820,7 @@ grow = [
   [-36, "Select native scroll callbacks and hidden text independently while keeping target colour admission out of the executable mask."],
   [24, "Resolve native button symbol tint consistently in both image paths (LLP 1245.000 S3)."],
   [33, "Queue inset samples and route links past virtual list wrappers (LLP 1250.001 D2 and LLP 1252 section 8)."],
-  [165, "Select the scroll port check for bound horizontal overflow on flex rows (LLP 1190)."],
+  [175, "Select the scroll port check for bound horizontal overflow on flex rows (LLP 1190)."],
 ]
 
 [[piece]]

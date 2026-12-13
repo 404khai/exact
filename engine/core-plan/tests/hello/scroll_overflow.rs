@@ -375,6 +375,70 @@ fn bound_scroll_overflow_needs_a_left_to_right_scroll_range() {
 }
 
 #[test]
+fn bound_scroll_overflow_requires_start_alignment() {
+    let mut controls = exact_core_link::DYNAMIC;
+    controls.property_mask |= exact_core_plan::CONTROLS;
+    for port in [r#"list listStyle="none""#, "scroll"] {
+        let row = PORT.replace(r#"list listStyle="none""#, port);
+        let aligned =
+            |at: &str| compile(&row.replace("display=", &format!("justify-content={at} display=")));
+        for at in [
+            r#""flex-end""#,
+            r#""center""#,
+            r#"(automatic ? "flex-start" : "flex-end")"#,
+        ] {
+            let plan = aligned(at);
+            for links in [&exact_core_link::DYNAMIC, &controls] {
+                let missing = links.admit(&plan).unwrap().missing;
+                assert_eq!(
+                    missing.get("style-binding.computed"),
+                    Some(&1),
+                    "{port} {at}: {missing:?}"
+                );
+            }
+        }
+        for at in [r#""flex-start""#, r#""normal""#, r#""start""#] {
+            assert!(admit(&aligned(at)).unwrap().missing.is_empty(), "{at}");
+        }
+        let mut builder = exact_plan::builder::PlanBuilder::from_plan(aligned(r#""flex-start""#));
+        builder.theme_token("flex-start", "", "flex-end", 1, &[]);
+        assert_eq!(
+            admit(&builder.finish().unwrap())
+                .unwrap()
+                .missing
+                .get("style-binding.computed"),
+            Some(&1)
+        );
+    }
+}
+
+#[test]
+fn bound_scroll_overflow_checks_direction_across_a_component_slot() {
+    let fill = PORT
+        .replace(
+            r#"    list listStyle="none""#,
+            "    column:\n      Wrapper():\n        view direction=\"ltr\"\n      Wrapper():\n        scroll",
+        )
+        .replace("      view width", "          view width");
+    let source =
+        format!("{fill}component Wrapper:\n  slot\n  view:\n    column:\n      children\n");
+    let check = |source: &str| {
+        let plan = contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
+        assert!(plan
+            .component_use_frames
+            .iter()
+            .any(|f| f.slot_arm.is_some()));
+        admit(&plan).unwrap().missing
+    };
+    let rtl = source.replacen("    column:", r#"    column direction="rtl":"#, 1);
+    assert_eq!(check(&rtl).get("style-binding.computed"), Some(&1));
+    let reset = rtl.replace("scroll display=", r#"scroll direction="ltr" display="#);
+    assert!(check(&reset).is_empty());
+    let missing = check(&source);
+    assert!(missing.is_empty(), "{missing:?}");
+}
+
+#[test]
 fn bound_scroll_overflow_ignores_an_unrelated_list() {
     let mut mixed = PORT
         .replace(r#"    list listStyle="none""#, "    column:\n      scroll")
