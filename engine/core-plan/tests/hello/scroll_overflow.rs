@@ -331,3 +331,45 @@ fn bound_scroll_overflow_needs_styles_even_with_host_controls() {
         );
     }
 }
+
+#[test]
+fn bound_scroll_overflow_needs_a_left_to_right_scroll_range() {
+    let mut controls = exact_core_link::DYNAMIC;
+    controls.property_mask |= exact_core_plan::CONTROLS;
+    for port in [r#"list listStyle="none""#, "scroll"] {
+        let source = PORT
+            .replace(
+                r#"    list listStyle="none""#,
+                &format!("    column:\n      {port}"),
+            )
+            .replace("      view width", "        view width");
+        let gaps = |plan: &exact_plan::Plan| {
+            for links in [&exact_core_link::DYNAMIC, &controls] {
+                let missing = links.admit(plan).unwrap().missing;
+                assert_eq!(
+                    missing.get("style-binding.computed"),
+                    Some(&1),
+                    "{port}: {missing:?}"
+                );
+            }
+        };
+        for direction in [r#""rtl""#, r#"(automatic ? "ltr" : "rtl")"#] {
+            gaps(&compile(&source.replace(
+                "display=",
+                &format!("direction={direction} display="),
+            )));
+            gaps(&compile(&source.replace(
+                "column:",
+                &format!("column direction={direction}:"),
+            )));
+        }
+        let reset = source
+            .replace("column:", r#"column direction="rtl":"#)
+            .replace("display=", r#"direction="ltr" display="#);
+        let plan = compile(&reset);
+        assert!(admit(&plan).unwrap().missing.is_empty());
+        let mut builder = exact_plan::builder::PlanBuilder::from_plan(plan);
+        builder.theme_token("ltr", "", "rtl", 1, &[]);
+        gaps(&builder.finish().unwrap());
+    }
+}
