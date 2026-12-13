@@ -245,6 +245,7 @@ grow = [
   [60, "Publish local font faces and admit explicit browser navigation defaults in static pages."],
   [20, "Preserve the authored unit of a checked live length and select the document basis for percentage heights."],
   [-8, "Use the same lexical row bindings throughout each emitted component factory."],
+  [31, "Reuse formatted Markdown on keyed resource rows through direct list props (LLP 1264.002 D4)."],
 ]
 
 [[piece]]
