@@ -632,6 +632,7 @@ grow = [
   [48, "Preserve fractional Mac label advances and deliver backing scale to both session types (LLP 1250.001 D1)."],
   [3, "Share the module cache location with the Mac Swift compiler job (LLP 1258.002 D2)."],
   [48, "Keep UIKit headings clear of credited padding and refresh dynamic inset credit at equal lengths (LLP 1263.004 D2 and LLP 1245.000 S3)."],
+  [8, "Use a consistent SDK environment for Mac archive builds across launchers (LLP 1258.002 D2)."],
 ]
 
 [[piece]]
