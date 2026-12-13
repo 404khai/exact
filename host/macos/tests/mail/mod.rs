@@ -393,7 +393,10 @@ fn exercise_mail(ibex: bool) {
         app
     };
     let mode = std::env::var("EXACT_MAIL_VISIBLE").unwrap_or_default();
-    if matches!(mode.as_str(), "live" | "physical" | "stage" | "replay") {
+    if matches!(
+        mode.as_str(),
+        "live" | "physical" | "stage" | "replay" | "acceleration"
+    ) {
         return live_mail(&app, &out, &mode, worker);
     }
     let visible = mode == "1";
@@ -445,11 +448,45 @@ fn exercise_mail(ibex: bool) {
     }
 }
 
+#[test]
+fn mail_replay_attaches_to_the_shipping_entry() {
+    let source = include_str!("../../swift/App.swift");
+    let fixture = live_entry(source.to_owned());
+    assert_eq!(fixture.matches("var mailLive: MailLive?").count(), 1);
+    assert_eq!(fixture.matches("mailLive!.start()").count(), 1);
+    for required in [
+        "view.bootIfNeeded()",
+        "win.makeKeyAndOrderFront(nil)",
+        "app.run()",
+    ] {
+        assert_eq!(fixture.matches(required).count(), 1, "{required}");
+    }
+}
+
+// An empty AppKit scroll queue does not tell us whether the engine has
+// finished publishing the last scroll. Use the existing worker barrier.
+pub(super) fn live_bridge(root: &Path, worker: bool) -> PathBuf {
+    let bridge = root.join("MailBridge.h");
+    let query = if worker {
+        r#"bool exact_worker_draft_ready(void *);
+static inline bool mailSessionSettled(void *session) {
+  return exact_worker_draft_ready(session);
+}"#
+    } else {
+        "static inline bool mailSessionSettled(void *session) { return true; }"
+    };
+    fs::write(&bridge, format!("#include \"Bridge.h\"\n{query}\n")).unwrap();
+    bridge
+}
+
 // The opt-in replay and trackpad tests use a foreground NSWindow.
 pub(super) fn live_entry(source: String) -> String {
+    let policy = "app.setActivationPolicy(";
     let activate = "win.makeKeyAndOrderFront(nil)\n      NSApp.activate(ignoringOtherApps: true)";
-    let policy = "headless ? .accessory : .regular";
-    assert!(source.contains(activate) && source.contains(policy));
+    let boot = "    view.bootIfNeeded()";
+    for anchor in [policy, activate, boot, "  private var window: ExactWindow?"] {
+        assert_eq!(source.matches(anchor).count(), 1, "{anchor}");
+    }
     source
         .replace(
             "  private var window: ExactWindow?",
@@ -457,16 +494,15 @@ pub(super) fn live_entry(source: String) -> String {
         )
         .replace(
             policy,
-            r#"headless || !(CommandLine.arguments.contains("--trackpad") || CommandLine.arguments.contains("--replay")) ? .accessory : .regular"#,
+            "app.setActivationPolicy(!MailLive.foreground ? .accessory : ",
+        )
+        .replace(
+            boot,
+            &format!("{boot}\n    defer {{\n      mailLive = MailLive(win, view)\n      mailLive!.start()\n    }}"),
         )
         .replace(
             activate,
-            r#"if CommandLine.arguments.contains("--trackpad") || CommandLine.arguments.contains("--replay") {
-        win.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-      } else { win.orderFront(nil) }
-      mailLive = MailLive(win, view)
-      mailLive!.start()"#,
+            &format!("if MailLive.foreground {{\n        {activate}\n      }} else {{ win.orderFront(nil) }}"),
         )
 }
 
@@ -487,6 +523,7 @@ fn live_mail(app: &Path, out: &Path, mode: &str, worker: bool) {
     let arg = match mode {
         "physical" => Some("--trackpad"),
         "replay" => Some("--replay"),
+        "acceleration" => Some("--exact-background"),
         _ => None,
     };
     run_window(&home, "MailBench", arg);
@@ -497,8 +534,13 @@ fn live_mail(app: &Path, out: &Path, mode: &str, worker: bool) {
     assert_eq!(report["worker"], worker);
     assert_eq!(report["repeat"]["dispatch"]["n"], 64);
     assert_eq!(report["repeat"]["to_next_target"]["n"], 64);
-    if mode == "replay" {
-        assert_eq!(report["sweep"]["dispatch"]["n"], 400);
+    assert_eq!(report["hidden"], mode == "acceleration");
+    if matches!(mode, "replay" | "acceleration") {
+        let count = if mode == "replay" { 400 } else { 254 };
+        assert_eq!(report["sweep"]["dispatch"]["n"], count);
+        assert!(report["callback_intervals"]["n"].as_u64().unwrap() >= count);
+        assert!(report["offset"].as_f64().unwrap().abs() <= 1.0);
+        assert_eq!(report["idle_scroll_posts"], 0);
         assert!(report["peak_offset"].as_f64().unwrap() > 6_000.);
         assert_eq!(report["occluded_frames"], 0);
         assert_eq!(report["settled"], true);

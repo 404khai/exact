@@ -406,15 +406,28 @@ fn set(
             }
             _ => return None,
         },
-        K::AspectRatio => match patch.get(id) {
-            RowValue::AspectRatio(r) => match (r.auto, r.ratio) {
-                (true, None) => StyleValue::Auto,
-                (false, Some([w, h])) => StyleValue::Ratio([w.to_bits(), h.to_bits()]),
-                (true, Some([w, h])) => StyleValue::AutoRatio([w.to_bits(), h.to_bits()]),
-                (false, None) => return None,
-            },
-            _ => return None,
-        },
+        K::AspectRatio => {
+            use exact_core::style_ir::{
+                literal::{value_in, Literal},
+                StylePropId,
+            };
+            let raw = match value {
+                Value::Number(n) => Some(Literal::Number(*n)),
+                _ => value.as_str().map(Literal::Str),
+            };
+            if let Some(ratio) = raw.and_then(|v| value_in(StylePropId::ASPECT_RATIO, v, None)) {
+                return Some(Declaration::Set(ratio));
+            }
+            match patch.get(id) {
+                RowValue::AspectRatio(r) => match (r.auto, r.ratio) {
+                    (true, None) => StyleValue::Auto,
+                    (false, Some([w, h])) => StyleValue::Ratio([w.to_bits(), h.to_bits()]),
+                    (true, Some([w, h])) => StyleValue::AutoRatio([w.to_bits(), h.to_bits()]),
+                    (false, None) => return None,
+                },
+                _ => return None,
+            }
+        }
         K::LetterSpacing => match patch.relative.get(id) {
             Some((Unit::Em, n)) => StyleValue::Em(n.to_bits()),
             Some(_) => return None,
@@ -502,9 +515,23 @@ pub(super) fn metric_with_roles(
         super::style_operand(id)?;
     }
     let written = in_column(plan, b, value, column)?;
+    // Keep authored scale tokens separate from compiler-selected row metrics.
+    let row_length = !b.written
+        && value
+            .as_str()
+            .and_then(exact_kernel_style::style::metrics::named)
+            .is_some()
+        && super::style_operand(id).is_some_and(|p| p.font_relative_length());
+    if row_length {
+        use exact_kernel_style::style::relative::{named_length, Unit};
+        if let Some(Unit::Ramp(index)) = written.as_str().and_then(named_length) {
+            return Some(Declaration::Set(StyleValue::LengthRamp(index)));
+        }
+    }
     match parse_with_roles(plan, b, &written, allow_roles)? {
         d @ Declaration::Clear => Some(d),
         d @ Declaration::Paint(_) if is_paint => Some(d),
+        d @ Declaration::Set(StyleValue::Em(_)) if row_length => Some(d),
         Declaration::Set(
             v @ (StyleValue::Length(_)
             | StyleValue::Points(_)
