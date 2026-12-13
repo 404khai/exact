@@ -1,7 +1,6 @@
 package exact.android
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RenderNode
@@ -41,7 +40,7 @@ class ExactCanvasView(
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val minFlingVel = ViewConfiguration.get(context).scaledMinimumFlingVelocity
     private val maxFlingVel = ViewConfiguration.get(context).scaledMaximumFlingVelocity
-    private val gestures = GestureController(
+    private val gestures: GestureController = GestureController(
         this,
         scene,
         density,
@@ -58,8 +57,9 @@ class ExactCanvasView(
             scrolledLocally(node)
             maybeReportScroll(node, force = force)
         },
+        onTransformsChanged = { ax.onVisibilityGeometryChanged() },
     )
-    private val ax = CanvasAccessibility(
+    private val ax: CanvasAccessibility = CanvasAccessibility(
         this,
         scene,
         gestures,
@@ -105,17 +105,20 @@ class ExactCanvasView(
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     }
 
-    fun onSceneUpdated() {
+    internal fun syncGesturesFromScene() {
         if (lastGesturesVersion != scene.gesturesVersion) {
             lastGesturesVersion = scene.gesturesVersion
             gestures.syncFromScene()
         }
+    }
+
+    fun onSceneUpdated() {
+        syncGesturesFromScene()
         if (rippleNodeId != 0 && !isRippleTargetLive(scene, rippleNodeId, rippleNodeGen, renderRootOverride)) {
             clearPressRipple()
         }
         invalidate()
-        // A service holding the old virtual tree reads it again (TalkBack caches by event).
-        ax.contentChanged()
+        ax.onSceneUpdated()
     }
 
     private fun scrolledLocally(node: SceneNode) {
@@ -535,6 +538,7 @@ class ExactCanvasView(
     var isDarkMode: Boolean = false
     var passThroughUnclaimedTouches: Boolean = false
     var renderRootOverride: Int = 0
+    var isAnnouncementSurfaceActive: () -> Boolean = { true }
     var videoAncestorCheck: ((Int) -> Boolean)? = null
     var videoPreLayerPunch: ((Canvas, SceneNode, Float, Float, Float, Float, Int, (Int) -> GestureController.TransformState?, (Canvas, SceneNode, Float, Float) -> Unit) -> Unit)? = null
     private var clearVideoPaint: Paint? = null
@@ -543,7 +547,7 @@ class ExactCanvasView(
     }.also { clearVideoPaint = it }
 
     override fun onDraw(canvas: Canvas) {
-        ax.stale = true
+        if (gestures.isAnimating()) ax.markGeometryStale()
         val onlyRoot = renderRootOverride
         drawPbFrame = if (ExactPredictiveBack.ENABLED && onlyRoot == 0) {
             val pb = predictiveBack
@@ -612,43 +616,8 @@ class ExactCanvasView(
         }
     }
 
-    /**
-     * The colour a press ripples in: the pressed node's content colour, the colour of the first
-     * visible text or symbol inside it, as Material's ripple takes `LocalContentColor`. A child
-     * with its own background is another surface and is not searched. Where the node holds no
-     * text or symbol, the scheme's ink.
-     */
-    private fun contentColour(node: SceneNode, depth: Int = 0): Int {
-        if (node.kind == KIND_TEXT && node.text.isNotEmpty() && node.width > 0f && node.height > 0f) {
-            if (node.textColor == 0) return ink()
-            if ((node.textColor ushr 24) != 0) return node.textColor
-        }
-        if (node.kind == KIND_IMAGE && node.imageUrl.startsWith("exact-vec:") && node.width > 0f && node.height > 0f) {
-            if ((node.textColor ushr 24) != 0) return node.textColor
-            if (node.textColor == 0) return ink()
-        }
-        if (depth < MAX_SCENE_DEPTH) {
-            for (id in node.children) {
-                val child = scene.nodes[id] ?: continue
-                if (child.isCovered || child.isDialogRoot || child.opacity <= 0f || (child.bgColor ushr 24) != 0) continue
-                val colour = contentColour(child, depth + 1)
-                if (colour != 0) return colour
-            }
-        }
-        return if (depth == 0) ink() else 0
-    }
-
     /** The scheme's colour for text that names none. */
     private fun ink(): Int = if (isDarkMode) 0xFFF8FAFC.toInt() else 0xFF0F172A.toInt()
-
-    private fun isInvisibleLeaf(node: SceneNode): Boolean =
-        node.kind == KIND_BOX &&
-            node.children.isEmpty() &&
-            node.bgColor == 0 &&
-            node.borderTop == 0f &&
-            node.borderRight == 0f &&
-            node.borderBottom == 0f &&
-            node.borderLeft == 0f
 
     private fun isOccludedByOpaqueChild(node: SceneNode, parentHasRadius: Boolean): Boolean {
         if (parentHasRadius || node.isScrollable || node.children.isEmpty()) return false
@@ -690,8 +659,8 @@ class ExactCanvasView(
         val allowCovered = ExactPredictiveBack.ENABLED && isIncomingPreview && pb.phase != ExactPredictiveBack.Phase.SETTLING_COMMIT
         val isOutgoingPreview = ExactPredictiveBack.ENABLED && pb != null && node.id == pb.outgoingNodeId
         if (!allowCovered) {
-            if (node.isCovered || (node.isDialogRoot && !allowDialogRoot) || node.opacity <= 0f || node.id == gestures.hiddenReorderRowId || isInvisibleLeaf(node)) return
-        } else if ((node.isDialogRoot && !allowDialogRoot) || node.opacity <= 0f || node.id == gestures.hiddenReorderRowId || isInvisibleLeaf(node)) {
+            if (node.isCovered || (node.isDialogRoot && !allowDialogRoot) || node.opacity <= 0f || node.id == gestures.hiddenReorderRowId || primitives.isInvisibleLeaf(node)) return
+        } else if ((node.isDialogRoot && !allowDialogRoot) || node.opacity <= 0f || node.id == gestures.hiddenReorderRowId || primitives.isInvisibleLeaf(node)) {
             return
         }
         val gt = gestures.transformFor(node.id)
@@ -893,16 +862,19 @@ class ExactCanvasView(
             } else {
                 val bmp = images.getOrFetch(node.imageUrl, ceil(wPx).toInt(), ceil(hPx).toInt(), node.objectFit)
                 if (bmp != null) {
-                    drawFittedBitmap(canvas, bmp, node, wPx, hPx, hasRadius)
+                    primitives.drawFittedBitmap(canvas, bmp, node, wPx, hPx, hasRadius)
                 }
             }
         }
 
+        if (node.kind == KIND_BUTTON && wPx > 0f && hPx > 0f) {
+            primitives.drawButtonCaption(canvas, scene, node, wPx, hPx, symbols, ink())
+        }
         if (node.kind == KIND_TEXT && wPx > 0f) {
             if (!scene.tier2.draw(canvas, node, density, isDarkMode)) {
                 when {
                     INLINE_PARAGRAPHS && node.children.isNotEmpty() -> primitives.drawParagraph(canvas, scene, node, wPx, ink())
-                    node.text.isNotEmpty() -> drawTextFast(canvas, node, wPx)
+                    node.text.isNotEmpty() -> primitives.drawTextFast(canvas, node, wPx, ink())
                 }
             }
         }
@@ -1015,21 +987,6 @@ class ExactCanvasView(
         if (alphaSave >= 0) canvas.restoreToCount(alphaSave)
     }
 
-    private fun drawFittedBitmap(
-        canvas: Canvas,
-        bmp: Bitmap,
-        node: SceneNode,
-        wPx: Float,
-        hPx: Float,
-        hasRadius: Boolean,
-    ) {
-        primitives.drawFittedBitmap(canvas, bmp, node, wPx, hPx, hasRadius)
-    }
-
-    private fun drawTextFast(canvas: Canvas, node: SceneNode, wPx: Float) {
-        primitives.drawTextFast(canvas, node, wPx, ink())
-    }
-
     override fun dispatchHoverEvent(event: MotionEvent): Boolean {
         if (ax.dispatchHoverEvent(event)) return true
         return super.dispatchHoverEvent(event)
@@ -1113,7 +1070,7 @@ class ExactCanvasView(
                         hits.pressableW * density,
                         hits.pressableH * density,
                         rippleCorners,
-                        contentColour(pressed),
+                        primitives.contentColour(scene, pressed, ink()),
                         inScroller = activeScrollId != 0,
                     )
                 }
@@ -1309,17 +1266,46 @@ class ExactCanvasView(
     private fun hitTest(xDp: Float, yDp: Float): CanvasHitResult =
         hitTestScene(scene, renderRootOverride, gestures::transformFor, xDp, yDp)
 
+    fun enableImmediateLiveAnnouncements() {
+        ax.enableImmediateLiveAnnouncements()
+    }
+
+    fun syncAccessibilityTrackingBeforeDelta() {
+        ax.syncTrackingBeforeDelta()
+    }
+
+    fun onSurfaceActivityChanged(active: Boolean) {
+        ax.onSurfaceActivityChanged(active)
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        ax.onSurfaceVisibilityChanged(visibility == VISIBLE)
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (ExactPredictiveBack.ENABLED && (w != oldw || h != oldh)) {
             pbRender?.discardExitSnapshot()
             if (predictiveBack?.isActive == true) notifyPredictiveBackTransform()
         }
+        if ((w != oldw || h != oldh) && w > 0 && h > 0) {
+            ax.onVisibilityGeometryChanged()
+        }
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (changed) ax.markGeometryStale()
+        if (right > left && bottom > top) {
+            ax.onLaidOut()
+        }
     }
 
     override fun onDetachedFromWindow() {
         if (ExactPredictiveBack.ENABLED) cancelPredictiveBackImmediate(clearGestureFence = true)
         clearPressRipple()
+        ax.detach()
         super.onDetachedFromWindow()
         symbols.clear()
     }
@@ -1329,6 +1315,10 @@ class ExactCanvasView(
     internal fun focusedAccessibilityTarget(): Long = ax.focusedTarget()
 
     internal fun restoreAccessibilityTarget(packed: Long): Boolean = ax.restoreFocusTarget(packed)
+
+    internal fun exportAccessibilityLiveState(): CanvasAccessibility.SavedLiveTrackingState = ax.exportLiveState()
+
+    internal fun importAccessibilityLiveState(state: CanvasAccessibility.SavedLiveTrackingState?) = ax.importLiveState(state)
 
     internal data class ScrollAxisLock(val nodeId: Int, val axis: Int)
     internal data class ScrollStepResult(val nextX: Float, val nextY: Float)
@@ -1378,16 +1368,21 @@ class ExactCanvasView(
         ): Boolean {
             if (nodeId == 0) return false
             var node = scene.nodes[nodeId] ?: return false
-            if (node.generation != generation) return false
+            if (node.generation != generation || node.inert) return false
+            val maxSteps = scene.nodes.size
             var steps = 0
-            while (steps < MAX_SCENE_DEPTH) {
+            while (steps <= maxSteps) {
                 val allowDialogRoot = rootOverride != 0 && node.id == rootOverride
-                if (node.inert || node.isCovered || (node.isDialogRoot && !allowDialogRoot) || node.opacity <= 0f) {
+                if (node.isCovered ||
+                    (node.isDialogRoot && !allowDialogRoot) ||
+                    node.opacity <= 0f
+                ) {
                     return false
                 }
                 if (allowDialogRoot) return true
                 val pid = node.parentId
                 if (pid == 0) return rootOverride == 0
+                if (pid == node.id) return false
                 node = scene.nodes[pid] ?: return rootOverride == 0
                 steps++
             }

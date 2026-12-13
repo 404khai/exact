@@ -6,7 +6,7 @@ use crate::carried::remove_rows;
 use crate::no_std_prelude::*;
 use exact_core::scene_delta::{StringProperty, TextNode};
 use exact_core::scene_names::{HostRow, NodeNumbers};
-use exact_core::SlotId;
+use exact_core::{style_ir::Display, SlotId};
 use exact_core_plan::vocab::{NodeType, PropId};
 use exact_core_plan::Site;
 use exact_scene::{Font, Item, Kind, Node, Tables, Text, TextColour, TextStyle};
@@ -1091,6 +1091,9 @@ impl<const SELECT: u32> Sites<SELECT> {
                 insert(sides, exact_scene::Shortcut::new(node), chords);
             }
         }
+        if row.layout.is_some_and(|l| l.display == Display::None) {
+            state.0 |= exact_scene::state::DISPLAYNONE;
+        }
         if kind == Kind::Progress && SELECT & exact_core_plan::PROPERTY_WORDS != 0 {
             state.0 &= !exact_scene::state::VALUED;
             state.1 = 0;
@@ -1137,23 +1140,21 @@ impl<const SELECT: u32> Sites<SELECT> {
                     image.tint,
                     paint.as_ref().and_then(|p| p.tint),
                 );
-                if caption {
-                    if let Some(layout) = row.layout {
-                        if layout.text.font() {
-                            side(sides, Font::new(node, layout.text.size(layout.font_size)));
-                        }
-                        let weight = layout.text.scene_weight(false);
-                        if weight != 0 {
-                            side(
-                                sides,
-                                TextStyle {
-                                    node,
-                                    weight: weight.into(),
-                                    own_weight: layout.text.own_weight().into(),
-                                    ..Default::default()
-                                },
-                            );
-                        }
+                if let Some(layout) = row.layout.filter(|_| caption) {
+                    if layout.text.font() {
+                        side(sides, Font::new(node, layout.text.size(layout.font_size)));
+                    }
+                    let weight = layout.text.scene_weight(false);
+                    if weight != 0 {
+                        side(
+                            sides,
+                            TextStyle {
+                                node,
+                                weight: weight.into(),
+                                own_weight: layout.text.own_weight().into(),
+                                ..Default::default()
+                            },
+                        );
                     }
                 }
                 insert(

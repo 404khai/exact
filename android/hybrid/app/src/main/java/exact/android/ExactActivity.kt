@@ -93,6 +93,7 @@ class ExactActivity : Activity() {
     )
     private var lastWindow = WindowSample(0f, 0f, 0f, 0f, 0f, 0f, 0f)
     private var darkMode = false
+    private var activityResumed = false
 
 
     private val flushImagesRunnable = Runnable {
@@ -324,7 +325,10 @@ class ExactActivity : Activity() {
             },
         )
         canvasView.isDarkMode = darkMode
-        fieldHost = createFieldHost(rootLayout, canvasView)
+        canvasView.isAnnouncementSurfaceActive = {
+            activityResumed && (!::dialogHost.isInitialized || !dialogHost.hasOpenDialog())
+        }
+        fieldHost = createFieldHost(rootLayout, canvasView, canvasView.isAnnouncementSurfaceActive)
         if (ExactPredictiveBack.ENABLED) {
             canvasView.onPredictiveBackTransformChanged = { frame, outId, outX, outY ->
                 fieldHost.applyPredictiveBackTransform(frame, outId, outX, outY)
@@ -397,6 +401,11 @@ class ExactActivity : Activity() {
             } else {
                 null
             },
+            onSurfaceActivityChanged = {
+                if (::canvasView.isInitialized) {
+                    canvasView.onSurfaceActivityChanged(canvasView.isAnnouncementSurfaceActive())
+                }
+            },
         )
         scene.dialogTailHook = { buf -> dialogHost.applyTail(buf) }
         scene.dialogClearHook = { dialogHost.clear() }
@@ -466,13 +475,18 @@ class ExactActivity : Activity() {
         applySystemBarAppearance(darkMode)
     }
 
-    private fun createFieldHost(container: FrameLayout, targetCanvas: ExactCanvasView?): ExactFieldHost =
+    private fun createFieldHost(
+        container: FrameLayout,
+        targetCanvas: ExactCanvasView?,
+        isSurfaceActive: () -> Boolean,
+    ): ExactFieldHost =
         ExactFieldHost(
             context = this,
             packageName = packageName,
             rootLayout = container,
             scene = scene,
             canvasView = targetCanvas,
+            isSurfaceActive = isSurfaceActive,
             fonts = fonts,
             onDispatchText = { nodeId, rev, gen, value, secure, onSettled ->
                 owner.post {
@@ -626,6 +640,9 @@ class ExactActivity : Activity() {
 
     override fun onPause() {
         activityPaused = true
+        activityResumed = false
+        if (::canvasView.isInitialized) canvasView.onSurfaceActivityChanged(false)
+        if (::dialogHost.isInitialized) dialogHost.onActivityActiveChanged(false)
         deadlineWake.onPause()
         syncBackCallback()
         if (::canvasView.isInitialized) canvasView.cancelPredictiveBackImmediate(clearGestureFence = true)
@@ -641,6 +658,11 @@ class ExactActivity : Activity() {
         activityPaused = false
         syncBackCallback()
         if (::dialogHost.isInitialized) dialogHost.onResumePredictiveBack()
+        activityResumed = true
+        if (::dialogHost.isInitialized) dialogHost.onActivityActiveChanged(true)
+        if (::canvasView.isInitialized) {
+            canvasView.onSurfaceActivityChanged(canvasView.isAnnouncementSurfaceActive())
+        }
         if (::videoHost.isInitialized) videoHost.onResume()
         worldHost.onResume()
         deadlineWake.onResume()
@@ -1099,6 +1121,8 @@ class ExactActivity : Activity() {
             val whole = if (delta.size >= 13) headerBuf.get().toInt() != 0 else true
             runOnUiThread {
                 if (activityDestroyed) return@runOnUiThread
+                canvasView.syncAccessibilityTrackingBeforeDelta()
+                if (::dialogHost.isInitialized) dialogHost.syncAccessibilityTrackingBeforeDelta()
                 val applied = try {
                     scene.applyDelta(delta)
                     true
@@ -1117,14 +1141,19 @@ class ExactActivity : Activity() {
                 if (applied) {
                     consecutiveDecodeFailures = 0
                     syncSceneImages()
-                    if (scene.editableChanged || scene.editableIds.isNotEmpty()) {
-                        syncNativeFields()
-                    }
                     if (::videoHost.isInitialized) {
                         videoHost.sync()
                     }
+                    // Sync gesture transforms before dialog sync so dismissing the last dialog
+                    // reactivates canvas accessibility against current gesture/reorder visibility.
+                    canvasView.syncGesturesFromScene()
+                    // Synchronize dialogs before main fields so `dialogHost.hasOpenDialog()`
+                    // reflects the current delta before field accessibility events gate on it.
                     if (::dialogHost.isInitialized) {
                         dialogHost.sync(darkMode)
+                    }
+                    if (scene.editableChanged || scene.editableIds.isNotEmpty()) {
+                        syncNativeFields()
                     }
                     if (!windowBgCleared && scene.roots.isNotEmpty()) {
                         windowBgCleared = true

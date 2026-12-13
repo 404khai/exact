@@ -29,6 +29,7 @@ internal fun hitTestScene(
     yDp: Float,
 ): CanvasHitResult {
     val result = CanvasHitResult()
+    val hasActiveModal = scene.hasActiveModalEntry()
     if (renderRootOverride != 0) {
         val root = scene.nodes[renderRootOverride]
         if (root != null) {
@@ -43,6 +44,7 @@ internal fun hitTestScene(
                 -offX,
                 -root.y,
                 result,
+                hasActiveModal = hasActiveModal,
                 allowDialogRoot = true,
             )
         }
@@ -50,7 +52,7 @@ internal fun hitTestScene(
     }
     for (i in scene.roots.size - 1 downTo 0) {
         val root = scene.nodes[scene.roots[i]] ?: continue
-        if (hitTestNode(scene, transformFor, root, xDp, yDp, 0f, 0f, result)) break
+        if (hitTestNode(scene, transformFor, root, xDp, yDp, 0f, 0f, result, hasActiveModal = hasActiveModal)) break
     }
     return result
 }
@@ -64,9 +66,11 @@ private fun hitTestNode(
     screenOffsetX: Float,
     screenOffsetY: Float,
     out: CanvasHitResult,
+    hasActiveModal: Boolean,
     allowDialogRoot: Boolean = false,
 ): Boolean {
-    if (node.inert || node.isCovered || (node.isDialogRoot && !allowDialogRoot) || node.opacity <= 0f) return false
+    if (node.isCovered || (node.isDialogRoot && !allowDialogRoot) || node.opacity <= 0f) return false
+    if (node.inert && !hasActiveModal) return false
     val gt = transformFor(node.id)
     val effH = gt.heightOr(node.height)
     val column = scene.columnOf(node.id)
@@ -107,23 +111,26 @@ private fun hitTestNode(
     for (i in node.children.size - 1 downTo 0) {
         if (clipped) break
         val child = scene.nodes[node.children[i]] ?: continue
-        if (hitTestNode(scene, transformFor, child, childX, childY, childSx, childSy, out)) {
-            if (node.gestureSpec.isNotEmpty() || node.isReorderHandle) out.gestures.add(node.id)
-            if (node.isScrollable) {
-                out.scrollables.add(node.id)
-                if (out.scrollId == 0) out.scrollId = node.id
-            }
-            if (out.pressableId == 0 && node.isPressable && !node.isDisabled) {
-                out.pressableId = node.id
-                out.pressableGen = node.generation
-                out.pressableX = sx
-                out.pressableY = sy
-                out.pressableW = node.width
-                out.pressableH = effH
+        if (hitTestNode(scene, transformFor, child, childX, childY, childSx, childSy, out, hasActiveModal = hasActiveModal)) {
+            if (!node.inert) {
+                if (node.gestureSpec.isNotEmpty() || node.isReorderHandle) out.gestures.add(node.id)
+                if (node.isScrollable) {
+                    out.scrollables.add(node.id)
+                    if (out.scrollId == 0) out.scrollId = node.id
+                }
+                if (out.pressableId == 0 && node.isPressable && !node.isDisabled) {
+                    out.pressableId = node.id
+                    out.pressableGen = node.generation
+                    out.pressableX = sx
+                    out.pressableY = sy
+                    out.pressableW = node.width
+                    out.pressableH = effH
+                }
             }
             return true
         }
     }
+    if (node.inert) return false
     if (node.gestureSpec.isNotEmpty() || node.isReorderHandle) out.gestures.add(node.id)
     if (node.isScrollable) {
         out.scrollables.add(node.id)

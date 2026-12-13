@@ -38,6 +38,7 @@ class GestureController(
     private val touchSlopDp: Float,
     private val onCommit: (Int, Int, String) -> Unit,
     private val onAutoScroll: (SceneNode, Boolean) -> Unit = { _, _ -> },
+    private val onTransformsChanged: () -> Unit = {},
 ) {
     class TransformState {
         var tx: Float = 0f
@@ -159,11 +160,14 @@ class GestureController(
             } else {
                 animating = false
                 lastFrameS = 0.0
+                onTransformsChanged()
             }
         }
     }
 
     fun hasReorderLists(): Boolean = scene.reorderLists.isNotEmpty()
+
+    fun isAnimating(): Boolean = animating
 
     fun isReorderAutoScrolling(): Boolean = autoScrollListId != 0
 
@@ -202,6 +206,7 @@ class GestureController(
         if (h == 0L) return
 
         var lostTouchTarget = false
+        var detachedNonIdentity = false
         val it = registrations.entries.iterator()
         while (it.hasNext()) {
             val (id, registered) = it.next()
@@ -210,7 +215,10 @@ class GestureController(
                 node.generation != registered.generation || node.gestureSpec != registered.spec) {
                 Native.gestureDetachNode(h, id.toLong())
                 it.remove()
-                transforms.remove(id)
+                val removed = transforms.remove(id)
+                if (removed != null && (removed.hasNonIdentity() || !removed.heightOverride.isNaN())) {
+                    detachedNonIdentity = true
+                }
                 composedTransforms.remove(id)
                 handoffBounds.remove(id)
                 if (id.toLong() in activeHitChain) lostTouchTarget = true
@@ -220,6 +228,9 @@ class GestureController(
             val now = nowSeconds()
             for (pid in activePointerIds) stepPointer(pid, PHASE_CANCEL, 0f, 0f, now, EMPTY_LONGS)
             resetTouchState()
+        }
+        if (detachedNonIdentity) {
+            onTransformsChanged()
         }
 
         for (id in scene.gestureNodeIds) {
@@ -329,12 +340,16 @@ class GestureController(
             writeU32(rh.listNode)
             out.write(if (rh.disabled) 1 else 0)
         }
+        val prevHidden = hiddenReorderRowId
+        val hadOffsets = reorderSiblingOffsets.isNotEmpty()
         reorderActive = Native.gestureSyncReorder(h, out.toByteArray(), nowS)
         drainHaptics()
         drainCommits()
         val vis = sampleReorderNow(nowS)
         if (reorderActive || vis) {
             ensureAnimating()
+        } else if (prevHidden != hiddenReorderRowId || hadOffsets != reorderSiblingOffsets.isNotEmpty()) {
+            onTransformsChanged()
         }
         scheduleDeadline(nowS)
     }
@@ -370,6 +385,7 @@ class GestureController(
         Native.gestureReorderRejectHold(h, nowS)
         if (sampleReorderNow(nowS)) ensureAnimating()
         hostView.invalidate()
+        onTransformsChanged()
     }
 
     private fun stepReorderAutoScroll(nowS: Double, dt: Double): Boolean {
@@ -749,8 +765,14 @@ class GestureController(
                 reorderPointerId = -1
                 drainHaptics()
                 drainCommits()
+                val prevHidden = hiddenReorderRowId
+                val hadOffsets = reorderSiblingOffsets.isNotEmpty()
                 val vis = sampleReorderNow(nowS)
-                if (vis) ensureAnimating()
+                if (vis) {
+                    ensureAnimating()
+                } else if (wasDragging || prevHidden != hiddenReorderRowId || hadOffsets != reorderSiblingOffsets.isNotEmpty()) {
+                    onTransformsChanged()
+                }
                 scheduleDeadline(nowS)
                 hostView.invalidate()
                 return if (wasDragging) TouchDecision.CLAIMED else null
@@ -928,6 +950,7 @@ class GestureController(
             tr.readSample(tmp6)
         }
         hostView.invalidate()
+        onTransformsChanged()
     }
 
     private fun drainCommits() {
