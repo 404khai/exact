@@ -204,7 +204,7 @@ used	opcode.Command	41
 used	opcode.Concat	1399
 used	opcode.Div	123
 used	opcode.DropLocal	1145
-used	opcode.Eq	840
+used	opcode.Eq	842
 used	opcode.FailedMoreResource	2
 used	opcode.FailedMutation	13
 used	opcode.FailedResource	22
@@ -215,8 +215,8 @@ used	opcode.Filter	56
 used	opcode.Ge	12
 used	opcode.Gt	44
 used	opcode.HasMoreResource	2
-used	opcode.Jump	1320
-used	opcode.JumpIfFalse	1142
+used	opcode.Jump	1322
+used	opcode.JumpIfFalse	1144
 used	opcode.JumpIfNone	178
 used	opcode.Le	2
 used	opcode.List	102
@@ -227,7 +227,7 @@ used	opcode.LoadItem	1489
 used	opcode.LoadLocal	1672
 used	opcode.LoadParam	257
 used	opcode.LoadResource	341
-used	opcode.LoadSlot	1556
+used	opcode.LoadSlot	1558
 used	opcode.Lt	42
 used	opcode.Map	43
 used	opcode.MoreResource	2
@@ -237,7 +237,7 @@ used	opcode.Ne	214
 used	opcode.Neg	63
 used	opcode.None	80
 used	opcode.Not	193
-used	opcode.Number	6318
+used	opcode.Number	6320
 used	opcode.PendingMoreResource	2
 used	opcode.PendingMutation	20
 used	opcode.PendingResource	35
@@ -246,17 +246,17 @@ used	opcode.Record	129
 used	opcode.Refresh	21
 used	opcode.Rem	3
 used	opcode.RetryResource	2
-used	opcode.Return	22740
+used	opcode.Return	22741
 used	opcode.Send	51
 used	opcode.Some	50
 used	opcode.StoreSlot	542
-used	opcode.Str	16007
+used	opcode.Str	16010
 used	opcode.Sub	58
 used	opcode.Unit	546
 used	opcode.Unwrap	178
-used	pool.code	107767
+used	pool.code	107833
 used	pool.data	625
-used	pool.strings	8630
+used	pool.strings	8632
 used	prop.accessibilityBusy	3
 used	prop.accessibilityChecked	23
 used	prop.accessibilityControls	25
@@ -305,6 +305,7 @@ used	prop.id	101
 used	prop.imageSource	54
 used	prop.inputMode	2
 used	prop.interactiveWidget	1
+used	prop.keyboardDismissMode	1
 used	prop.listRows	9
 used	prop.listStyle	2
 used	prop.loading	2
@@ -536,7 +537,7 @@ used	table.actions	443
 used	table.activity_slots	16
 used	table.args	710
 used	table.arms	1142
-used	table.bindings	19481
+used	table.bindings	19482
 used	table.component_def_frames	3
 used	table.component_defs	9
 used	table.component_use_actions	9

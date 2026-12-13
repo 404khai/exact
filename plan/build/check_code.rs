@@ -14,6 +14,15 @@ pub(super) fn write_check_code(
         self.check_code_admitted::<{ table_id::ALL_MASK }>(c)
     }
     fn check_code_admitted<const ADMITTED: u128>(&self, c: Code) -> Result<(), CodeError> {
+        // Only page support affects operands. Specializing on the full table
+        // mask would duplicate this loop in the loader and the engine.
+        if ADMITTED & table_id::PAGINATED_MASK == 0 {
+            self.check_instructions::<false>(c)
+        } else {
+            self.check_instructions::<true>(c)
+        }
+    }
+    fn check_instructions<const PAGES: bool>(&self, c: Code) -> Result<(), CodeError> {
         let end = c.offset.checked_add(c.len).ok_or(CodeError::Truncated { pc: 0 })?;
         let bytes = self.code.get(c.offset as usize..end as usize).ok_or(CodeError::Truncated { pc: 0 })?;
         if bytes.is_empty() { return Err(CodeError::Empty); }
@@ -50,7 +59,7 @@ pub(super) fn write_check_code(
         r#"
                     _ => 0 };
                     if v as usize >= len { return Err(CodeError::BadIndex { pc, table, index: v }); }
-                    if op.requires_pages() && ((ADMITTED & table_id::PAGINATED_MASK) == 0 || self.pagination(ResourcesId(v)).is_none()) {
+                    if op.requires_pages() && (!PAGES || self.pagination(ResourcesId(v)).is_none()) {
                         return Err(CodeError::BadIndex { pc, table: "resource_pages", index: v });
                     }
                 }

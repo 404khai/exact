@@ -62,6 +62,13 @@ final class TextMeasurementResources {
         height = nil
       }
     #endif
+    // UIKit fits natural lines to device pixels. A specified line height uses the
+    // paragraph's whole-point allocation after counting its lines.
+    func fittedHeight(_ value: CGFloat) -> Float {
+      if height != nil { return Float(ceil(value)) }
+      let scale = max(1, UITraitCollection.current.displayScale)
+      return Float(ceil(value * scale) / scale)
+    }
     let settings = paragraphSettings(p.clamp, p.overflow, p.whitespace)
     let rtl = p.direction == SceneKernelDirection.rtl.rawValue
     if runs.count == 1 && runs[0].style.spacing == 0 && !rtl {
@@ -101,7 +108,7 @@ final class TextMeasurementResources {
         {
           let base =
             font.ascender + (height.map { ($0 - font.ascender + font.descender) / 2 } ?? 0)
-          let h = Float(ceil(height ?? s.height))
+          let h = fittedHeight(height ?? s.height)
           return ExactSceneMetrics(
             width: Float(ceil(s.width)), height: h,
             baseline: clampBaseline(base, height: h))
@@ -151,7 +158,7 @@ final class TextMeasurementResources {
       let h =
         height.flatMap { $0 > 0 && m.height > 0 ? $0 * max(1, (m.height / $0).rounded()) : nil }
         ?? m.height
-      let mh = Float(ceil(h))
+      let mh = fittedHeight(h)
       return ExactSceneMetrics(
         width: Float(ceil(m.width)), height: mh, baseline: clampBaseline(baseline, height: mh))
     }
@@ -164,7 +171,7 @@ final class TextMeasurementResources {
       CGSize(width: CGFloat(width), height: .greatestFiniteMagnitude), projection: measuring)
     measuring.attributedText = nil
     label.attributedText = nil
-    let mh = Float(ceil(measured.height))
+    let mh = Float(height == nil ? measured.height : ceil(measured.height))
     return ExactSceneMetrics(
       width: Float(ceil(measured.width)), height: mh,
       baseline: clampBaseline(baseline, height: mh))
