@@ -448,7 +448,7 @@ impl Session {
 mod tests {
     use crate::entries_delta::{
         columns_disjoint_for_occlusion, decode_entries_tail, encode_entries_tail,
-        extract_core_entries as extract_entries, predictive_back_enabled, EntryDeltaRow,
+        extract_entries_with as extract_entries, predictive_back_enabled, EntryDeltaRow,
     };
     use exact_core_engine::{CoreEngine, ExactApp, HostInputs};
     use exact_core_plan::StyleColumn;
@@ -741,7 +741,12 @@ component App
         assert_eq!((rects[0].x_px, rects[0].width_px), (0, 400));
         assert_eq!((rects[1].x_px, rects[1].width_px), (432, 400));
 
-        let entries = extract_entries(&snap, &rects, engine.selected_tab_orders());
+        let entries = extract_entries(
+            &snap,
+            &rects,
+            engine.selected_tab_orders(),
+            engine.back_top_visit(),
+        );
         // Roundtrip binary delta tail encoding.
         let mut tail = Vec::new();
         encode_entries_tail(&mut tail, &entries);
@@ -772,8 +777,12 @@ component App
         // Navigating to `/inbox/42` pushes depth 2 -> Predictive Back enables!
         engine.open("/inbox/42").expect("open /inbox/42");
         take_and_apply(&mut engine, &mut snap);
-        let deep_entries =
-            extract_entries(&snap, &engine.column_rects(), engine.selected_tab_orders());
+        let deep_entries = extract_entries(
+            &snap,
+            &engine.column_rects(),
+            engine.selected_tab_orders(),
+            engine.back_top_visit(),
+        );
         assert!(
             predictive_back_enabled(&deep_entries),
             "Predictive Back must enable at depth > 1"
@@ -790,6 +799,7 @@ component App
             &tab_snap,
             &tab_engine.column_rects(),
             tab_engine.selected_tab_orders(),
+            tab_engine.back_top_visit(),
         );
         assert!(
             !predictive_back_enabled(&tab_entries),
@@ -801,10 +811,11 @@ component App
             &tab_snap,
             &tab_engine.column_rects(),
             tab_engine.selected_tab_orders(),
+            tab_engine.back_top_visit(),
         );
         assert!(predictive_back_enabled(&tab_deep));
 
-        // Seeded check: a standalone placeholder entry alone never enables Predictive Back.
+        // Seeded check: a placeholder entry (even if marked is_back_top) never enables Predictive Back.
         let only_root_and_ph = vec![
             EntryDeltaRow {
                 visit: 1,
@@ -818,6 +829,7 @@ component App
                 presentation: 0,
                 selected: true,
                 back_guarded: false,
+                is_back_top: false,
             },
             EntryDeltaRow {
                 visit: PLACEHOLDER_VISIT_BIT | 1,
@@ -831,6 +843,7 @@ component App
                 presentation: 0,
                 selected: true,
                 back_guarded: false,
+                is_back_top: true,
             },
             EntryDeltaRow {
                 visit: 2,
@@ -844,6 +857,7 @@ component App
                 presentation: 0,
                 selected: false,
                 back_guarded: false,
+                is_back_top: false,
             },
         ];
         assert!(!predictive_back_enabled(&only_root_and_ph));

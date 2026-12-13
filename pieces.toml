@@ -661,6 +661,7 @@ grow = [
   [30, "Refresh window padding on accepted UIKit samples and keep the reader in place during native adjustment (LLP 1245.000 S3)."],
   [1, "Recognize the bracketed IPv6 loopback host for Apple launch preloads (LLP 1240.005 D3)."],
   [36, "Validate and keep the native range with the offset across Apple scroll callbacks and image sessions (LLP 1172.002 E7)."],
+  [26, "Present each timing with its delay, spring and interruption behavior (LLP 1215.003)."],
   [27, "Share ImageIO thumbnail sizing and oriented decoding across Apple hosts (LLP 1240.003 D4)."],
 ]
 
@@ -1000,6 +1001,9 @@ grow = [
   [21, "Use accepted plain and windowed positions for action frames in scrolling content (LLP 1263.003 D2)."],
   [-10, "Share the UTF-8 span encoder for turn writes and native properties (LLP 1172.005 E12)."],
   [35, "Apply observed travel to scroll actions while keeping list windows inside the measured index (LLP 1172.002 E7)."],
+  [19, "Keep rem line heights relative to the host body size and reject invalid multiples (LLP 1190 C7)."],
+  [18, "Add borrowed Routes::back_top_visit, CoreEngine::back_top_visit/back_top_is_guarded/has_pending_dialog_show, out-of-band Android post_back_fenced/fence_last_queued_for_dialog dispatch fencing, and centralized apply_window_commit dialog collection (LLP 1212.003 D3)."],
+  [25, "Carry four independent transition timings and select the first tab only for eligible system Back requests (LLP 1215.003, LLP 1212.003)."],
 ]
 
 [[piece]]
@@ -2068,6 +2072,7 @@ grow = [
   [5, "Report bottom clearance from native placement and content resize (LLP 1245.000 S3)."],
   [3, "Retire native gestures on a scene generation change and cancel input captured on the old handle."],
   [54, "Measure Android Tier-1 paragraphs with each inline run’s metrics and pass its decoration to the canvas (LLP 1186.005 D1)."],
+  [82, "Add visit-fenced Session::back_if_visit, open/pending-dialog Back and light-dismiss RequestClose guards, snapshot-locked is_back_top/back_guarded projection, back_guards_required boot wiring, and stack_order() fix for Android Predictive Back (LLP 1212.003 D3)."],
 ]
 
 [[piece]]

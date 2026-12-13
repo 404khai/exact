@@ -502,7 +502,7 @@ object VideoCanvasTest {
         requireEquals(1, store.size(), "saved playback position survives whole delta")
 
         // Decode failure hard reset invokes hardReset=true and wipes saved positions.
-        val modal = SceneEntry(1, 10, 0, 0f, 0f, 0, 1, 0, 0, true, false, false)
+        val modal = SceneEntry(1, 10, 0, 0f, 0f, 0, 1, 0, 0, true, false, false, isBackTop = true)
         scene.entries.add(modal)
         scene.entryByNode[10] = modal
         check(scene.predictiveBackEnabled())

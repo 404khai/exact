@@ -2,14 +2,14 @@
 set -eu
 
 # Build a release ARM64 Android APK for any Exact Contract app using the hybrid HWUI host.
-# Usage: ./android/hybrid/build.sh <app-dir> [--out <apk>] [--pkg <package>] [--name <label>] [--profile <web|release|host-dev>] [--core] [--tier2] [--allow-cleartext] [--origin <from>=<to>]
+# Usage: ./android/hybrid/build.sh <app-dir> [--out <apk>] [--pkg <package>] [--name <label>] [--profile <web|release|host-dev>] [--core] [--tier2] [--back-to-first-tab] [--allow-cleartext] [--origin <from>=<to>]
 # `--origin` sends requests whose URL starts with <from> to <to> instead (a local replay server
 # reached through `adb reverse`). It is local-dev only: it needs `--allow-cleartext`, and the
 # verifier refuses the rewrite in a release APK. Without it the APK carries no rewrite.
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 if [ $# -lt 1 ]; then
-    echo "usage: $0 <app-dir> [--out <apk>] [--pkg <package>] [--name <label>] [--profile <web|release|host-dev>] [--core] [--tier2] [--allow-cleartext] [--origin <from>=<to>]" >&2
+    echo "usage: $0 <app-dir> [--out <apk>] [--pkg <package>] [--name <label>] [--profile <web|release|host-dev>] [--core] [--tier2] [--back-to-first-tab] [--allow-cleartext] [--origin <from>=<to>]" >&2
     exit 2
 fi
 
@@ -21,6 +21,7 @@ app_name=""
 profile="web"
 use_core="0"
 force_tier2="0"
+back_to_first_tab="0"
 allow_cleartext="0"
 origin=""
 origin_set="0"
@@ -32,6 +33,7 @@ while [ $# -gt 0 ]; do
         --name) app_name="$2"; shift 2 ;;
         --profile) profile="$2"; shift 2 ;;
         --core) use_core="1"; shift ;;
+        --back-to-first-tab) back_to_first_tab="1"; shift ;;
         --tier2) force_tier2="1"; shift ;;
         --allow-cleartext) allow_cleartext="1"; shift ;;
         --origin) origin="${2-}"; origin_set="1"; shift 2 ;;
@@ -210,10 +212,14 @@ echo "[2/6] Building libexact_android.so (aarch64-linux-android, profile=$profil
 cargo run --quiet --manifest-path "$root/Cargo.toml" --profile host-dev \
     -p exact-core-link --bin exact-core-link -- \
     --has-images --has-clock --has-video --has-fonts \
-    --has-font-typography --has-color-scheme --has-dialogs --tier2-text --has-paragraphs \
+    --has-font-typography --has-color-scheme --has-dialogs --has-routes --tier2-text --has-paragraphs \
     "$stage/assets/app.plan" > "$stage/plan-flags"
 read -r has_images has_clock has_video has_fonts \
-    has_font_typography has_color_scheme has_dialogs has_tier2 has_paragraphs < "$stage/plan-flags"
+    has_font_typography has_color_scheme has_dialogs has_routes has_tier2 has_paragraphs < "$stage/plan-flags"
+has_predictive_back="0"
+if [ "$has_routes" = "1" ]; then
+    has_predictive_back="1"
+fi
 if [ "$has_fonts" != "1" ] && [ -d "$app_dir/assets/fonts" ] && [ ! -L "$app_dir/assets/fonts" ]; then
     if find "$app_dir/assets/fonts" -maxdepth 4 -type f \( -iname '*.ttf' -o -iname '*.otf' \) -print -quit 2>/dev/null | grep -q .; then
         has_fonts="1"
@@ -246,13 +252,16 @@ fi
 if [ "$has_dialogs" = "1" ]; then
     rustflags="--cfg exact_dialogs $rustflags"
 fi
-cargo_text_flags=""
+cargo_feature_flags=""
+if [ "$back_to_first_tab" = "1" ]; then
+    cargo_feature_flags="--features back-to-first-tab"
+fi
 if [ "$has_tier2" = "1" ]; then
     rustflags="--cfg exact_tier2_text --cfg exact_typography $rustflags"
-    cargo_text_flags="--features tier2-text"
+    cargo_feature_flags="$cargo_feature_flags --features tier2-text"
 fi
 if [ "$has_paragraphs" = "1" ]; then
-    cargo_text_flags="$cargo_text_flags --features inline-text"
+    cargo_feature_flags="$cargo_feature_flags --features inline-text"
 fi
 jni_map_file="$root/target/android/jni.map"
 if [ "$has_dialogs" = "1" ]; then
@@ -353,7 +362,7 @@ if [ "$profile" = "web" ] && [ -n "$sysroot" ] && [ -d "$sysroot/lib/rustlib/src
             RUSTFLAGS="$rustflags -Zunstable-options -C panic=immediate-abort"
         run_locked_cdylib_build "$android_lock" "$stage/unstripped/libexact_android.so" \
             cargo build --manifest-path "$root/Cargo.toml" --profile "$profile" \
-            --config "profile.${profile}.strip=false" -p exact-android $cargo_text_flags \
+            --config "profile.${profile}.strip=false" -p exact-android $cargo_feature_flags \
             --target aarch64-linux-android --message-format=json-render-diagnostics \
             -Z build-std=std,panic_abort
     )
@@ -365,7 +374,7 @@ else
             RUSTFLAGS="$rustflags"
         run_locked_cdylib_build "$android_lock" "$stage/unstripped/libexact_android.so" \
             cargo build --manifest-path "$root/Cargo.toml" --profile "$profile" \
-            --config "profile.${profile}.strip=false" -p exact-android $cargo_text_flags \
+            --config "profile.${profile}.strip=false" -p exact-android $cargo_feature_flags \
             --target aarch64-linux-android --message-format=json-render-diagnostics
     )
 fi
@@ -478,6 +487,9 @@ for f in "$root"/android/hybrid/app/src/main/java/exact/android/*.kt; do
     if [ "$has_dialogs" = "1" ] && [ "$base" = "ExactDialogHostStub.kt" ]; then
         continue
     fi
+    if [ "$has_predictive_back" = "1" ] && [ "$base" = "ExactPredictiveBackStub.kt" ]; then
+        continue
+    fi
     kt_sources="$kt_sources $f"
 done
 if [ "$has_clock" = "1" ]; then
@@ -488,6 +500,11 @@ if [ "$has_video" = "1" ]; then
 fi
 if [ "$has_dialogs" = "1" ]; then
     kt_sources="$kt_sources $root/android/hybrid/app/src/main/java/exact/android/dialogs/ExactDialogHost.kt"
+fi
+if [ "$has_predictive_back" = "1" ]; then
+    for pbf in "$root"/android/hybrid/app/src/main/java/exact/android/predictiveback/*.kt; do
+        kt_sources="$kt_sources $pbf"
+    done
 fi
 if [ "$has_fonts" = "1" ]; then
     kt_sources="$kt_sources $root/android/hybrid/app/src/main/java/exact/android/fonts/ExactFontRegistry.kt"

@@ -579,8 +579,10 @@ pub(super) fn transform_row(
         policy.continuous.into(),
         policy.touch,
         policy.transitions,
-        policy.duration,
-        policy.curve,
+        policy.timing[0],
+        policy.timing[1],
+        policy.timing[2],
+        policy.timing[3],
     ))
 }
 

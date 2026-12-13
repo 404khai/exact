@@ -757,7 +757,21 @@ impl Session {
             &self.snapshot,
         );
         let col_rects = self.column_rects();
-        let entry_rows = crate::entries_delta::extract_entries(&self.snapshot, &col_rects);
+        #[cfg(not(exact_native))]
+        let selected_orders = self.engine.selected_tab_orders();
+        #[cfg(exact_native)]
+        let selected_orders = None;
+        #[allow(unused_mut)]
+        let mut entry_rows = crate::entries_delta::extract_entries_with(
+            &self.snapshot,
+            &col_rects,
+            selected_orders,
+            self.snapshot_back_top,
+        );
+        #[cfg(exact_native)]
+        if let Some(top) = entry_rows.iter_mut().find(|r| r.is_back_top) {
+            top.back_guarded = self.snapshot_back_guarded;
+        }
         crate::entries_delta::encode_entries_tail(&mut buf, &entry_rows);
         #[cfg(all(feature = "tier2-text", exact_tier2_text))]
         crate::tier2_text::encode_glyph_lines_tail(

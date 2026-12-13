@@ -346,6 +346,21 @@ mod tests {
     }
 
     #[test]
+    fn rem_line_height_preserves_the_multiple_and_rejects_invalid_operands() {
+        let prop = StylePropId::LINE_HEIGHT;
+        let value = literal::value(prop, literal::Literal::Str("1.5rem")).unwrap();
+        assert_eq!(value, StyleValue::Rem(1.5f32.to_bits()));
+        let ir = StyleIr::compile(&[rule(prop, value)]).unwrap();
+        assert_eq!(
+            StyleIr::decode(&ir.encode().unwrap()).unwrap().rules,
+            ir.rules
+        );
+        for n in [-1., f32::NAN, f32::INFINITY] {
+            assert!(StyleIr::compile(&[rule(prop, StyleValue::Rem(n.to_bits()))]).is_err());
+        }
+    }
+
+    #[test]
     fn rem_length_resolves_against_root_body_font_and_roundtrips_wire() {
         let parsed = literal::value(StylePropId::MAX_WIDTH, literal::Literal::Str("42rem"))
             .expect("42rem should parse");
