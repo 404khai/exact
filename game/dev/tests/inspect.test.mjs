@@ -337,8 +337,9 @@ test('grouped inspection takes one ordered pass per input and compares shots in 
     buildBin: async () => '/fake/series',
     runShot: async (_exe, args) => {
       const value = flag => args.includes(flag) ? args[args.indexOf(flag) + 1] : null;
-      const last = Number(value('--ticks'));
-      const earlier = value('--capture-at')?.split(',').map(Number) ?? [];
+      const earlier = (value('--capture-at') ?? value('--ticks')).split(',').map(Number);
+      const last = earlier.pop();
+      assert.notEqual(args.includes('--ticks'), args.includes('--capture-at'));
       const input = value('--input');
       calls.push([input, earlier, last]);
       assert.equal(value('--size'), '8x6');
@@ -373,6 +374,11 @@ test('grouped inspection takes one ordered pass per input and compares shots in 
   assert.equal(grouped.shots[4].metrics.changed_pixels, 0);
   assert(grouped.shots[4].metrics.warnings.includes('input_had_no_effect'));
   assert.deepEqual(JSON.parse(readFileSync(grouped.reportPath, 'utf8')), fresh);
+  calls.length = 0;
+  const same = await inspect(game, [...flags, '--grouped', '--shot', 'first:0', '--shot', 'second:0'], seams);
+  assert.deepEqual(calls, [[null, [], 0]]);
+  writeFileSync(same.shots[0].png, 'edited');
+  assert.deepEqual(decodePng(readFileSync(same.shots[1].png)).rgba, makeRichRgba(16, 12));
   for (const count of [2, 16]) {
     calls.length = 0;
     const ticks = Array.from({ length: count }, (_, i) => count - i);

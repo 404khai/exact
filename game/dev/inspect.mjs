@@ -511,12 +511,12 @@ export function formatReport(report, cwd) {
 /** Each input starts a separate held clock. Save replies always start their own. */
 async function captureGroup(shots, opts, stage, run) {
   const [first] = shots;
-  const earlier = [...new Set(shots.map(s => s.ticks))].sort((a, b) => a - b);
-  const last = earlier.pop();
+  const targets = [...new Set(shots.map(s => s.ticks))].sort((a, b) => a - b);
   const png = join(stage, `${first.name}.png`);
   const report = join(stage, `${first.name}.report.json`);
-  const args = ['--held', '--ticks', first.save ? '0' : String(last), '--hash', '--screenshot', png];
-  if (earlier.length) args.push('--capture-at', earlier.join(','));
+  const args = ['--held', '--hash', '--screenshot', png];
+  if (opts.grouped && !first.save) args.push('--capture-at', targets.join(','));
+  else args.push('--ticks', first.save ? '0' : String(first.ticks));
   if (opts.report) args.push('--report', report);
   if (first.input) args.push('--input', first.input);
   if (opts.size) args.push('--size', opts.size);
@@ -528,13 +528,14 @@ async function captureGroup(shots, opts, stage, run) {
   }
   const { hash, stdout = '' } = await run(args);
   if (first.save) rmSync(save, { force: true });
+  const last = targets.pop();
   const hashes = new Map([[last, hash]]);
   if (shots.length > 1) {
     const tags = stdout.split(/\r?\n/).filter(line => line.startsWith('capture '));
     const invalid = () => new Refusal(`group starting with ${first.name} has missing or invalid capture hashes`,
       'use a native host with --capture-at support or omit --grouped');
-    if (tags.length !== earlier.length || !/^[0-9a-f]{16}$/i.test(hash)) throw invalid();
-    for (const [i, tick] of earlier.entries()) {
+    if (tags.length !== targets.length || !/^[0-9a-f]{16}$/i.test(hash)) throw invalid();
+    for (const [i, tick] of targets.entries()) {
       const match = /^capture (\d+) ([0-9a-f]{16})$/i.exec(tags[i]);
       if (match?.[1] !== String(tick)) throw invalid();
       hashes.set(tick, match[2]);

@@ -441,6 +441,9 @@ pub(crate) fn run_on_by<G: Game>(
     let mut frames = vec![];
     #[cfg(debug_assertions)]
     for &tick in &command.capture_at {
+        if tick == command.ticks {
+            break;
+        }
         // Each stop is a run end for the script, including its refusal of later input.
         let drawn = capture(start + tick, &mut frames)?;
         let suffix = |path: &Path| path.with_added_extension(tick.to_string());

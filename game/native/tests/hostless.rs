@@ -189,7 +189,7 @@ fn grouped_inspect_draws_each_target_once_after_its_events() {
         let command = exact_game_native::Command {
             input: Some(script.clone()),
             report: Some(report.clone()),
-            capture_at: (0..shots - 1).map(|i| i * 3).collect(),
+            capture_at: (0..shots - 1).map(|i| i * 3).chain([60]).collect(),
             ..held(60)
         };
         let count = Count::default();
@@ -208,7 +208,7 @@ fn grouped_inspect_draws_each_target_once_after_its_events() {
                 .1
         };
         assert_eq!(last.hash, fresh(60).hash);
-        for tick in command.capture_at {
+        for &tick in &command.capture_at[..shots as usize - 1] {
             let json =
                 std::fs::read_to_string(report.with_added_extension(tick.to_string())).unwrap();
             let expected = fresh(tick);
@@ -227,7 +227,7 @@ fn grouped_inspect_draws_each_target_once_after_its_events() {
 fn grouped_inspect_refuses_ambiguous_targets_and_input_past_the_first_capture() {
     let parse = |targets: &str| {
         exact_game_native::Command::parse(
-            format!("--held --ticks 9 --hash --screenshot out.png --capture-at {targets}")
+            format!("--held --hash --screenshot out.png --capture-at {targets}")
                 .split_whitespace()
                 .map(String::from),
         )
@@ -237,8 +237,8 @@ fn grouped_inspect_refuses_ambiguous_targets_and_input_past_the_first_capture() 
         "3,",
         "4,4",
         "4,2",
-        "1,9",
-        "10",
+        "1 --ticks 0",
+        "1 --ticks 1",
         "-1",
         "abc",
         "1 --window",
@@ -250,8 +250,9 @@ fn grouped_inspect_refuses_ambiguous_targets_and_input_past_the_first_capture() 
     ] {
         assert!(parse(bad).unwrap_err().contains("--capture-at"));
     }
-    let mut command = parse("1,5").unwrap();
-    assert_eq!(command.capture_at, [1, 5]);
+    let mut command = parse("1,5,9").unwrap();
+    assert_eq!(command.ticks, 9);
+    assert_eq!(command.capture_at, [1, 5, 9]);
     let (_send, events) = mpsc::channel();
     let run = |options: &_, command: &_| {
         held::run_on(
@@ -265,6 +266,7 @@ fn grouped_inspect_refuses_ambiguous_targets_and_input_past_the_first_capture() 
     let mut kept = drift(DriftArgs::default());
     let store = scratch("store");
     kept.start = kept.start.store(&store);
+    refused(run(&kept, &parse("0").unwrap()), "persistent");
     refused(run(&kept, &command), "persistent");
     assert!(!store.exists());
     let script = scratch("later.script");
