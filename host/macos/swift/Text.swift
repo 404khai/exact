@@ -140,8 +140,9 @@ func measureStyledTextMac(
     if !text.contains("\n") && !text.contains("\t") {
       // Measure with CoreText (`CTLineGetTypographicBounds`) so measurement width matches
       // `SceneTextView`'s CoreText drawing width identically across all weights/sizes (`B5`).
-      let line = CTLineCreateWithAttributedString(
-        NSAttributedString(string: text, attributes: [.font: font]))
+      let line = macLineForFit(
+        NSAttributedString(string: text, attributes: [.font: font]),
+        width: CGFloat(effectiveWidth), clamp: clamp)
       var asc: CGFloat = 0
       var desc: CGFloat = 0
       var lead: CGFloat = 0
@@ -231,6 +232,30 @@ func clampBaseline(_ value: CGFloat, height: Float) -> Float {
   Float(min(CGFloat(height), max(0, value)))
 }
 
+private func macPreviewPrefix(_ text: NSAttributedString, clamp: Int) -> NSAttributedString? {
+  let budget = 64 * (clamp + 2)
+  guard clamp > 0, text.length >= 2 * budget else { return nil }
+  let cut = (text.string as NSString).range(
+    of: " ", options: .backwards, range: NSRange(location: budget / 2, length: budget / 2))
+  guard cut.location != NSNotFound else { return nil }
+  return text.attributedSubstring(from: NSRange(location: 0, length: cut.location))
+}
+
+// Only a failed fit may use a prefix. The caller takes all metrics from the
+// multiline frame in that case. Intrinsic widths always need the full line.
+func macLineForFit(_ text: NSAttributedString, width: CGFloat, clamp: Int) -> CTLine {
+  if clamp > 1, width.isFinite, width > 0, let part = macPreviewPrefix(text, clamp: clamp) {
+    let line = CTLineCreateWithAttributedString(part)
+    let advance = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+    if advance - CTLineGetTrailingWhitespaceWidth(line) > 2 * width,
+      macStableDirection([line][...], text: part.string as NSString)
+    {
+      return line
+    }
+  }
+  return CTLineCreateWithAttributedString(text)
+}
+
 // Read through the first hidden line so truncation can distinguish a fit from overflow.
 // Grow the path for large fonts and line heights until Core Text has answered that question.
 func macTextFrame(
@@ -253,21 +278,14 @@ func macTextFrame(
 
   // A framesetter shapes its entire input before seeing the path. Try a whole-word
   // prefix for long previews. Keep the full string if the cut approaches a visible line.
-  let budget = 64 * (clamp + 2)
-  if clamp > 0, text.length >= 2 * budget {
-    let string = text.string as NSString
-    let cut = string.range(
-      of: " ", options: .backwards, range: NSRange(location: budget / 2, length: budget / 2))
-    if cut.location != NSNotFound {
-      let part = text.attributedSubstring(from: NSRange(location: 0, length: cut.location))
-      let trial = layout(part)
-      let lines = CTFrameGetLines(trial.0) as! [CTLine]
-      if lines.count >= clamp + 2,
-        lines.count > clamp + 2 || CTFrameGetVisibleStringRange(trial.0).length < part.length,
-        macStableDirection(lines[...], text: string)
-      {
-        return trial
-      }
+  if let part = macPreviewPrefix(text, clamp: clamp) {
+    let trial = layout(part)
+    let lines = CTFrameGetLines(trial.0) as! [CTLine]
+    if lines.count >= clamp + 2,
+      lines.count > clamp + 2 || CTFrameGetVisibleStringRange(trial.0).length < part.length,
+      macStableDirection(lines[...], text: part.string as NSString)
+    {
+      return trial
     }
   }
   return layout(text)
