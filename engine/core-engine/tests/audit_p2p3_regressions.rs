@@ -691,7 +691,7 @@ fn native_scale_tracks_state_and_releases_the_compositor_at_identity() {
     column
       column testId="plain" scale=zoom width=80 height=40
         text "Scaled"
-      column testId="shift" scale=zoom translate="10px 5px" width=80 height=40
+      column testId="shift" scale=zoom translate="10px 5px" touch-action="pan-y" width=80 height=40
         text "Shifted"
       column testId="gesture" scale=zoom gesture="detents(translate, 0, 200)"
         text "Handle"
@@ -717,6 +717,7 @@ fn native_scale_tracks_state_and_releases_the_compositor_at_identity() {
         );
         let (row, _) = snap.row::<exact_scene::Transform>(shifted).unwrap();
         assert_eq!((row.scale, row.tx, row.ty), (scale, 10.0, 5.0));
+        assert_eq!(row.touch_action, 3);
         assert!(snap.row::<exact_scene::Transform>(gesture).is_none());
         assert_eq!(
             snap.row::<exact_scene::Gesture>(gesture).unwrap().0.scale,
