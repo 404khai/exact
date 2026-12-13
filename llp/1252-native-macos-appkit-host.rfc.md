@@ -599,6 +599,29 @@ time from ⌘K to first insertion through the next run-loop wait was
 12.99 ms (12.82 to 16.95 ms). All four runs covered the viewport
 and reported no late keys or missed movements.
 
+### Native caption drawing during inbox switches on the M5 MacBook Air, 2026-12-13
+
+This comparison allocates the window backing at launch and makes the
+hidden window key after starting the worker, before the first rows.
+The host pays for drawing when it commits the layer changes. Sixteen
+pairs of signed Ibex3 builds alternated order, with 32 switches per
+launch and the same selection and row checks as the launch experiment.
+
+| Measurement | Reapply all captions | Keep unchanged captions |
+| --- | ---: | ---: |
+| Median first switch (ms) | 22.46 | 22.07 |
+| Median subsequent switch (ms) | 18.01 | 17.10 |
+| Median subsequent main-thread CPU (ms) | 14.61 | 13.12 |
+| Median subsequent process CPU (ms) | 20.48 | 18.91 |
+| Subsequent switches over 16.67 ms (using 1/60 s) | 496 / 496 | 416 / 496 |
+
+The per-run median time after the first switch decreased in 15 pairs.
+Main-thread CPU decreased in all 16, by 0.61 to 2.14 ms per switch.
+Separate instrumentation found four native face draws per switch at
+the median, falling to one for the changed title (LLP 1258.003 D1).
+Most switches still exceeded one display period. The test counts work
+through layout and excludes screen presentation.
+
 ### Following keyboard selection on the M5 MacBook Air, 2026-12-13
 
 Four pairs of signed Ibex3 builds alternated order in background windows.
