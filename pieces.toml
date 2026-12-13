@@ -654,6 +654,7 @@ grow = [
   [31, "Publish changed AppKit scroll credit on an acknowledged frame with no scene change (LLP 1250.001 D3)."],
   [6, "Let the Mac worker select a shorter Core Text frame for clamped labels (LLP 1250.001 D1)."],
   [1, "Choose the host measurement path before creating a framesetter for clamped text (LLP 1250.001 D1)."],
+  [7, "Let a host reject a single-line fit without shaping a whole message (LLP 1250.001 D1)."],
   [30, "Refresh window padding on accepted UIKit samples and keep the reader in place during native adjustment (LLP 1245.000 S3)."],
 ]
 
@@ -990,6 +991,7 @@ grow = [
   [12, "Expose literal numeric alternatives for Mac worker font selection using the existing branch analysis (LLP 1190 C7)."],
   [84, "Round Mac text per window and refresh measured leaves on a change of scale (LLP 1190 C4)."],
   [29, "Identify the module operations, sends and resources responsible for admission findings."],
+  [21, "Use accepted plain and windowed positions for action frames in scrolling content (LLP 1263.003 D2)."],
 ]
 
 [[piece]]
@@ -2307,6 +2309,7 @@ grow = [
   [54, "Bound Mac preview layout and preserve AppKit tightening and text direction (LLP 1252 section 11)."],
   [27, "Shape a Mac preview prefix when it covers the visible lines and their context (LLP 1252 section 11)."],
   [1, "Pass the receiving window scale to detached Mac images (LLP 1252 section 8)."],
+  [23, "Share the preview prefix with the Mac single-line fit test and check its advance (LLP 1252 section 11)."],
   [8, "Preserve the row through AppKit layout and accepted window inset changes (LLP 1252 D3)."],
   [10, "Capture the clip origin and attached edges before AppKit lays out a resized document (LLP 1252 D3)."],
 ]

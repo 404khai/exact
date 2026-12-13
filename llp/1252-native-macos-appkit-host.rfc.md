@@ -1204,6 +1204,14 @@ Otherwise use the full string. The mail test checks the shaped range for
 medium and long previews, wide labels, unbroken words, neutral prefixes
 and right-to-left paragraphs.
 
+The one-line fit test in both Mac measurement paths may stop at the
+same word boundary for a single run with zero spacing and a clamp of
+at least two lines. Require a positive finite offer, the same direction
+checks and a prefix advance greater than twice the offer after removing
+trailing whitespace. This leaves room for shaping near the cut. Such a
+line can only reject a fit. Measure the visible lines in the frame as
+usual. For a possible fit or an intrinsic width, measure the whole line.
+
 When the last visible line overflows and the author requests an ellipsis,
 let AppKit tighten spacing unless the author sets nonzero letter spacing.
 Give it at least two more shaped lines and two line widths of advances
@@ -1259,6 +1267,34 @@ over 1/60 s fell from 144 to one. The longest remaining batch took
 of longer mixed-script labels matched all 2,592 bitmap hashes on each of
 the M5 Ultra at 1× and M5 MacBook Air at 2×. These are offscreen drawing
 measurements. They do not measure input latency or frame presentation.
+
+### First mailbox switch on the M5 MacBook Air, 2026-12-13
+
+Use an offscreen Ibex3 mailbox with 200 messages per folder. Give each
+row a 280-point preview at 13 points, a 16-point line height and a
+two-line clamp. Each message contains 4,412 to 4,416 UTF-16 units.
+The first scene mounts 45 rows. In one profile, creating the single line
+accounted for 54 of 72 worker text measurement samples.
+
+Compare the full one-line fit test with the prefix test. Alternate build
+order across 32 pairs of launches. Time first rows from process start.
+After two selection keys and a 150 ms pause, switch mailboxes 12 times.
+Time each key through the new rows and layout. Check the visible senders
+and subjects, avatar contents and a bitmap of the first preview after
+each switch.
+
+| Operation | Samples per build | Full line median / p95 (ms) | Prefix median / p95 (ms) |
+| --- | ---: | ---: | ---: |
+| First rows | 32 | 180.46 / 371.27 | 135.45 / 309.13 |
+| First switch | 32 | 71.78 / 75.05 | 28.90 / 30.63 |
+| Later switches | 352 | 13.54 / 14.51 | 13.57 / 14.86 |
+
+The first switch improved in all 32 pairs. The median paired saving
+was 42.98 ms. Later switches split evenly by launch median, with two
+over 1/60 s before and six after. All 64 preview bitmap digests matched.
+On each of the 1× and 2× Macs, 480 combinations of text, width, clamp and
+spacing gave identical width, height and baseline bits before and after
+in both Mac measurement paths. These timings end before presentation.
 
 ### Offscreen CPU comparison on the M5 MacBook Air, 2026-12-12
 

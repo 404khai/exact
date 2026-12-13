@@ -35,6 +35,14 @@ where
         Ok(())
     }
 
+    pub(crate) fn horizontal_scroll(style: &exact_core::style_ir::ComputedStyle) -> bool {
+        // A horizontal scrollport can contain a single row in a block.
+        // Overflow codes 2 and 3 mean scroll and auto respectively.
+        matches!(style.overflow, [2 | 3, 0 | 1 | 4])
+            || (style.display == exact_core::style_ir::Display::Flex
+                && style.flex_direction == exact_core::style_ir::FlexDirection::Row)
+    }
+
     pub(super) fn scroll(
         &mut self,
         node: u32,
@@ -123,11 +131,7 @@ where
         let extended = core.layout_extended(id);
         let port = layout.scroll_port(extended);
         let style = core.computed_style(id).ok_or(Verdict::AppRefused)?;
-        // A horizontal scrollport can contain a single row in a block.
-        // Overflow codes 2 and 3 mean scroll and auto respectively.
-        let horizontal = matches!(style.overflow, [2 | 3, 0 | 1 | 4])
-            || (style.display == exact_core::style_ir::Display::Flex
-                && style.flex_direction == exact_core::style_ir::FlexDirection::Row);
+        let horizontal = Self::horizontal_scroll(&style);
         // Use the same reachable overflow and end padding as the published document.
         let maximum = if extended.and_then(|e| e.scroll).is_some() {
             if horizontal {
