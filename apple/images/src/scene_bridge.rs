@@ -379,6 +379,14 @@ impl CoreImageScene {
                 || item.children != presented.children
                 || item.node.width != presented.node.width
                 || item.node.height != presented.node.height
+                || core_tables
+                    .sides
+                    .scroll_extents
+                    .get(&u64::from(item.node.node))
+                    .map(|(r, _)| (r.width, r.height))
+                    != shown
+                        .row::<scene::ScrollExtent>(item.node.node)
+                        .map(|(r, _)| (r.width, r.height))
             {
                 return Ok(false);
             }
