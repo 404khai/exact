@@ -181,6 +181,13 @@ extension ExactMacAppDelegate {
     until("typing immediately after the shortcut") { field.activeEditor?.string == "in" }
     precondition(window.makeFirstResponder(host))
     until("committed subject") { text("saved-subject") == "in" }
+    // Ordinary key handlers can also request focus without publishing a new scene.
+    window.sendEvent(stroke("/", 44))
+    window.sendEvent(stroke("n", 45))
+    window.sendEvent(stroke("o", 31))
+    until("typing after a key handler requested focus") { field.activeEditor?.string == "no" }
+    precondition(window.makeFirstResponder(host))
+    until("committed new subject") { text("saved-subject") == "no" }
     // A shortcut without a focus command must return input to the list exactly once.
     precondition(host.performKeyEquivalent(with: stroke("u", 32, .command)))
     window.sendEvent(stroke("a", 0))

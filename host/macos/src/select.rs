@@ -50,6 +50,7 @@ pub struct SelectedPlan {
     pub dialogs: bool,
     pub dialog_commands: bool,
     pub shortcuts: bool,
+    pub ordered_keys: bool,
     pub context_menus: bool,
     pub multi_window: bool,
     pub host_commands: bool,
@@ -388,6 +389,15 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         && !no_std
         && !tier2
         && (exact_core_plan::lists::uses_window(plan) || config.workspace.is_some());
+    let ordered_keys = worker_engine
+        && (shortcuts
+            || plan
+                .handlers
+                .iter()
+                .any(|h| h.event == exact_plan::EventKind::Key))
+        && (plan_uses_prop(plan, PropId::Autofocus)
+            || (host_commands
+                && exact_core_plan::any_command(plan, |name, _| matches!(name, "focus" | "blur"))));
     archive_plan.mac_reader = worker_engine && webview;
     SelectedPlan {
         worker_engine,
@@ -443,6 +453,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         dialogs,
         dialog_commands,
         shortcuts,
+        ordered_keys,
         context_menus,
         multi_window,
         host_commands,
@@ -528,6 +539,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         dialogs: true,
         dialog_commands: true,
         shortcuts: true,
+        ordered_keys: false,
         context_menus: true,
         multi_window: true,
         host_commands: true,

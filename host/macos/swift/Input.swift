@@ -194,10 +194,9 @@ extension SessionView {
       return true
     }
     if let node = keyListener(in: snapshot, modalOpen: modalOpen) {
-      let payload = macKeyboardPayload(event, composing: false)
       let target = ExactSceneTarget(
         revision: snapshot.header.revision, node: node.node, generation: node.generation)
-      if postAppNativeEvent(session, target, 6, payload, snapshot) {
+      if shortcutInput.postKey(self, session, target, snapshot, event) {
         take()
         return true
       }
