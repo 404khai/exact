@@ -700,7 +700,7 @@ class ExactCanvasView(
         val xPx = node.x * density + colOffsetXPx
         val yPx = node.y * density
         val wPx = node.width * density
-        val effHeightDp = if (gt != null && !gt.heightOverride.isNaN() && gt.heightOverride > 0f) gt.heightOverride else node.height
+        val effHeightDp = gt.heightOr(node.height)
         val hPx = effHeightDp * density
         if (wPx <= 0f && hPx <= 0f && node.children.isEmpty()) return
         val colClipWPx = if (colEntry != null) colEntry.colW * density else 0f
@@ -916,14 +916,14 @@ class ExactCanvasView(
             val visLeft = scrollX - 64f
             val visRight = scrollX + node.width + 64f
             val visTop = scrollY - 64f
-            val visBottom = scrollY + node.height + 64f
+            val visBottom = scrollY + hPx / density + 64f
             for (cid in node.children) {
                 val child = scene.nodes[cid] ?: continue
                 if (child.isCovered && !(ExactPredictiveBack.ENABLED && drawPbFrame != null && predictiveBack?.phase != ExactPredictiveBack.Phase.SETTLING_COMMIT && predictiveBack?.isIncomingNode(child.id) == true)) continue
                 val cgt = gestures.transformFor(child.id)
                 val cdx = cgt?.tx ?: 0f
                 val cdy = cgt?.ty ?: 0f
-                val ch = if (cgt != null && !cgt.heightOverride.isNaN() && cgt.heightOverride > 0f) cgt.heightOverride else child.height
+                val ch = cgt.heightOr(child.height)
                 if (child.x + cdx + child.width < visLeft || child.x + cdx > visRight) continue
                 if (child.y + cdy + ch < visTop || child.y + cdy > visBottom) continue
                 drawNode(
@@ -992,7 +992,7 @@ class ExactCanvasView(
                 val cgt = gestures.transformFor(child.id)
                 val cdx = cgt?.tx ?: 0f
                 val cdy = cgt?.ty ?: 0f
-                val ch = if (cgt != null && !cgt.heightOverride.isNaN() && cgt.heightOverride > 0f) cgt.heightOverride else child.height
+                val ch = cgt.heightOr(child.height)
                 if (cullX && (child.x + cdx + child.width < clipLeftDp || child.x + cdx > clipRightDp)) continue
                 if (cullY && (child.y + cdy + ch < clipTopDp || child.y + cdy > clipBottomDp)) continue
                 drawNode(
