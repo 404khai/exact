@@ -79,3 +79,61 @@ fn dev_host_keeps_build_products_outside_disposable_generations() {
     assert!(first.executable.is_file() && next.executable.is_file());
     assert!(!dir.join("app-gen-2/work").exists());
 }
+
+#[test]
+#[ignore = "runs a signed development host with invalid capture destinations"]
+fn seeded_probe_failures_do_not_claim_a_capture() {
+    let cache = workspace_root().join("target/macos-probe-dev");
+    let host =
+        exact_macos::build::build_or_stamp_dev_host(&workspace_root().join("apps/hello"), &cache)
+            .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let socket = root.join("control");
+    let error = root.join("error");
+    let run = |args: &[&str]| {
+        let mut cmd = Command::new(&host.executable);
+        cmd.current_dir(root)
+            .args([
+                "--exact-background",
+                "--exact-exit-after-probe",
+                "--exact-control-socket",
+            ])
+            .arg(&socket)
+            .args(args)
+            .stderr(fs::File::create(&error).unwrap());
+        let status = run_probe_command(&host.executable, &mut cmd);
+        assert!(!socket.exists(), "leaked control socket for {args:?}");
+        (status, fs::read_to_string(&error).unwrap())
+    };
+    let report = root.join("report");
+    fs::write(&report, b"previous").unwrap();
+    let probe = "--exact-probe";
+    let png = "--exact-snapshot-png";
+    let refuse = |args: &[&str], expected: &str| {
+        let (status, diagnostic) = run(args);
+        assert_eq!(status.code(), Some(1), "{args:?}: {diagnostic}");
+        assert!(diagnostic.contains(expected), "{args:?}: {diagnostic}");
+        assert_eq!(fs::read(&report).unwrap(), b"previous");
+    };
+    refuse(&[probe, "report", png, "."], png);
+    refuse(&[probe, "."], probe);
+    refuse(&[probe, "report", png, "./report"], "distinct");
+    std::os::unix::fs::symlink(root, root.join("alias")).unwrap();
+    refuse(&[probe, "new", png, "alias/new"], "distinct");
+    assert!(!root.join("new").exists());
+    if root.join("Report").exists() {
+        refuse(&[probe, "report", png, "Report"], "distinct");
+    }
+    refuse(&[probe, "report", png], png);
+    refuse(&[probe, png, "shot.png"], probe);
+    refuse(&[png, "shot.png"], probe);
+    let (status, diagnostic) = run(&[probe, "report", png, "shot.png"]);
+    assert!(status.success(), "{diagnostic}");
+    let json: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
+    assert!(probe_texts(&json).iter().any(|s| s.contains("Hello world")));
+    assert!(json.get("world_snapshot_captured").is_none());
+    assert!(fs::read(root.join("shot.png"))
+        .unwrap()
+        .starts_with(b"\x89PNG\r\n\x1a\n"));
+}
