@@ -101,6 +101,7 @@ const DYNAMIC_STYLES: StyleUnit = StyleUnit {
     paint: Some(&BOUND_PAINT),
     parse: style::parse,
     bind: Some(exact_core_plan::bind_painted_style),
+    offsets: Some(&exact_core_plan::OFFSET_BASES),
 };
 
 /// Every link, each answering at run time: the dynamic loader's. Its style parser is given
@@ -700,6 +701,7 @@ fn emit_for(
         &mut edges,
         unread,
         choices,
+        exact_core_plan::needs_offset_bases(&admission.used),
         terminal_surface,
         literal_colours,
     )
@@ -878,6 +880,7 @@ pub fn linked_styles(p: &Plan) -> Option<String> {
         &mut BTreeSet::new(),
         exact_core_plan::unread_rows(p),
         style_choices(p),
+        exact_core_plan::needs_offset_bases(&DYNAMIC.admit(p).ok()?.used),
         false,
         false,
     )
@@ -888,6 +891,7 @@ fn style_entries(
     painted_edges: &mut BTreeSet<u16>,
     unread: u32,
     choices: u32,
+    offsets: bool,
     terminal_surface: bool,
     literal_colours: bool,
 ) -> Option<String> {
@@ -947,7 +951,7 @@ fn style_entries(
             for (_, word) in exact_core_plan::grid_templates::<true>(p, &b) {
                 let tracks = grid::tracks(word)?;
                 templates.insert(format!("{word:?} => Some(&{tracks:?}),"));
-                arms.insert(format!("{} if b.written == {} && v.as_str() == Some({word:?}) => exact_core_plan::grid_template_id::<{grid_choices}>(p, b, {word:?}).map(|id| Set(GridColumns(id))),", b.id, b.written));
+                arms.insert((false, format!("{} if b.written == {} && v.as_str() == Some({word:?}) => exact_core_plan::grid_template_id::<{grid_choices}>(p, b, {word:?}).map(|id| Set(GridColumns(id))),", b.id, b.written)));
             }
             styled = true;
             continue;
@@ -1101,11 +1105,16 @@ fn style_entries(
                     lengths |= matches!(decl, Declaration::Set(StyleValue::LengthRamp(_)));
                     paints |= paint && matches!(decl, Declaration::Paint(_));
                     let expr = render_decl(decl)?;
-                    let (guard, not) = (style_guard_for(p, &v)?, if b.written { "" } else { "!" });
-                    metrics.insert(format!(
-                        "({}, {col:?}) if {not}b.written && {guard} => Some({expr}),",
-                        b.id
-                    ));
+                    let not = if b.written { "" } else { "!" };
+                    for (alias, guard) in style_guards(p, &v)? {
+                        metrics.insert((
+                            alias,
+                            format!(
+                                "({}, {col:?}) if {not}b.written && {guard} => Some({expr}),",
+                                b.id
+                            ),
+                        ));
+                    }
                     decided = true;
                 }
             }
@@ -1114,17 +1123,22 @@ fn style_entries(
                 continue;
             }
         }
-        let mut arm = |guard: String, d: Declaration| -> Option<()> {
+        let mut arm = |v: &Value, d: Declaration| -> Option<()> {
             let expr = render_decl(d)?;
-            arms.insert(format!(
-                "{} if b.written == {} && {guard} => Some({expr}),",
-                b.id, b.written
-            ));
+            for (alias, guard) in style_guards(p, v)? {
+                arms.insert((
+                    alias,
+                    format!(
+                        "{} if b.written == {} && {guard} => Some({expr}),",
+                        b.id, b.written
+                    ),
+                ));
+            }
             Some(())
         };
         if let Some(value) = exact_core_plan::linked_literal(p, &b, base_links) {
             let v = exact_core_plan::literal_value(p, &b)?;
-            arm(style_guard_for(p, &v)?, Declaration::Set(value))?;
+            arm(&v, Declaration::Set(value))?;
             baked = true;
             continue;
         }
@@ -1132,7 +1146,7 @@ fn style_entries(
             if let Some(v) = exact_core_plan::literal_value(p, &b) {
                 let declaration = parse_fn(p, &b, &v)?;
                 paints |= paint && !matches!(declaration, Declaration::EmptyShadow);
-                arm(style_guard_for(p, &v)?, declaration)?;
+                arm(&v, declaration)?;
                 continue;
             }
             if !paint {
@@ -1154,7 +1168,7 @@ fn style_entries(
                 {
                     computed = true;
                     open_scalar = true;
-                    style::open_padding(p, &b, parse_fn, style_guard_for, &mut arm)?;
+                    style::open_padding(p, &b, parse_fn, &mut arm)?;
                     if style_operand(id).is_some_and(|p| {
                         p.border_width_side().is_some() || p.border_style_side().is_some()
                     }) {
@@ -1179,8 +1193,7 @@ fn style_entries(
             {
                 baked = true;
             }
-            let guard = style_guard_for(p, &v)?;
-            arm(guard, d)?;
+            arm(&v, d)?;
         }
     }
     if !styled {
@@ -1232,7 +1245,7 @@ fn style_entries(
         "p"
     };
     write!(out, "parse: |{plan}, b, {value}| {{ #[allow(unused_imports)] use exact_core_plan::{{Declaration::*, StyleValue::*, Direction as Dir, paint::{{ShadowLayer, ShadowColour::*}}}}; match b.id {{\n").unwrap();
-    for arm in arms {
+    for (_, arm) in arms {
         writeln!(out, "        {arm}").unwrap();
     }
     if open_scalar {
@@ -1283,7 +1296,7 @@ fn style_entries(
         out.push_str(", metric: None");
     } else {
         out.push_str(", metric: Some(|_, b, v, column| { #[allow(unused_imports)] use exact_core_plan::{Declaration::*, StyleColumn::*, StyleValue::*, Direction as Dir}; match (b.id, column) {\n");
-        for arm in metrics {
+        for (_, arm) in metrics {
             writeln!(out, "        {arm}").unwrap();
         }
         out.push_str("        _ => None, } })");
@@ -1322,7 +1335,12 @@ fn style_entries(
             }
         }
     };
-    write!(out, ", paint: {paint}, grid: ").unwrap();
+    let offsets = if offsets {
+        "Some(&exact_core_plan::OFFSET_BASES)"
+    } else {
+        "None"
+    };
+    write!(out, ", paint: {paint}, offsets: {offsets}, grid: ").unwrap();
     if templates.is_empty() {
         out.push_str("None");
     } else {
@@ -1385,8 +1403,11 @@ fn style_entries(
     Some(out)
 }
 
-fn style_guard_for(p: &Plan, v: &Value) -> Option<String> {
-    Some(match v {
+// A token can resolve to another binding's literal. Sort aliases after all
+// authored values so the literal keeps its own declaration.
+fn style_guards(p: &Plan, v: &Value) -> Option<impl Iterator<Item = (bool, String)>> {
+    let mut alias = None;
+    let guard = match v {
         Value::Option(None) => "matches!(v, exact_plan::Value::Option(None))".into(),
         Value::Number(n) => format!(
             "matches!(v, exact_plan::Value::Number(n) if n.to_bits() == {})",
@@ -1394,10 +1415,11 @@ fn style_guard_for(p: &Plan, v: &Value) -> Option<String> {
         ),
         s => {
             let raw = s.as_str()?;
-            match theme_fixed_literal(p, raw).filter(|&resolved| resolved != raw) {
-                Some(resolved) => format!("matches!(v.as_str(), Some({raw:?} | {resolved:?}))"),
-                None => format!("v.as_str() == Some({raw:?})"),
-            }
+            alias = theme_fixed_literal(p, raw)
+                .filter(|&resolved| resolved != raw)
+                .map(|resolved| (true, format!("v.as_str() == Some({resolved:?})")));
+            format!("v.as_str() == Some({raw:?})")
         }
-    })
+    };
+    Some(std::iter::once((false, guard)).chain(alias))
 }

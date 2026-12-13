@@ -64,6 +64,12 @@ fn main() {
                     }
                 }
             }
+            if name == "offset-basis" {
+                // A sibling's token resolves to the relative child's literal inset.
+                let mut builder = exact_plan::builder::PlanBuilder::from_plan(plan);
+                builder.theme_token("25%", "", "50%", 1, &[]);
+                plan = builder.finish().unwrap();
+            }
             let links = exact_core_link::emit(&plan).unwrap_or_else(|e| panic!("{name}: {e}"));
             fs::write(output.join(format!("{name}.{variant}.rs")), links).unwrap();
             if variant == "with" {

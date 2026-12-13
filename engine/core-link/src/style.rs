@@ -854,8 +854,7 @@ pub(super) fn open_padding(
     plan: &Plan,
     binding: &BindingsRow,
     parse: fn(&Plan, &BindingsRow, &Value) -> Option<Declaration>,
-    guard: fn(&Plan, &Value) -> Option<String>,
-    arm: &mut impl FnMut(String, Declaration) -> Option<()>,
+    arm: &mut impl FnMut(&Value, Declaration) -> Option<()>,
 ) -> Option<()> {
     use exact_kernel_style::StyleId::{PaddingBottom, PaddingLeft, PaddingRight, PaddingTop};
     use exact_plan::{Opcode, StrId};
@@ -876,7 +875,7 @@ pub(super) fn open_padding(
                 if let Some(d @ Declaration::Set(StyleValue::Math(_) | StyleValue::Inset(_))) =
                     parse(plan, binding, &value)
                 {
-                    arm(guard(plan, &value)?, d)?;
+                    arm(&value, d)?;
                 }
             }
         }

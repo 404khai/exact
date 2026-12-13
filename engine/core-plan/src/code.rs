@@ -517,6 +517,78 @@ mod domain {
 pub use domain::{display_toggles, literal_numbers, optional_displays};
 pub(crate) use domain::{external_slot, values as binding_values};
 
+/// A length can read one root slot or choose literals with a root Boolean.
+/// The closed value scan checks the guard type and both jump targets.
+pub(crate) fn offset_values(
+    p: &exact_plan::Plan,
+    b: &exact_plan::BindingsRow,
+    terminal: bool,
+    accept: impl Fn(&exact_plan::Value) -> Option<()>,
+) -> bool {
+    use exact_plan::{SlotsId, TypeKind};
+    use Opcode::{Jump, JumpIfFalse, LoadDerive, LoadSlot, Number, Str};
+    let (expr, ty) = match crate::direct(p.code(b.expr), LoadDerive) {
+        Some(id) => {
+            let Some(row) = p.derives.get(id as usize) else {
+                return false;
+            };
+            if row.unsettled || row.owner.is_some() {
+                return false;
+            }
+            (row.body, Some(row.ty))
+        }
+        None => (b.expr, None),
+    };
+    let Some((steps, _)) = domain::decode(p.code(expr)) else {
+        return false;
+    };
+    let [(_, LoadSlot, id), rest @ ..] = steps.as_slice() else {
+        return false;
+    };
+    let id = SlotsId(*id as u32);
+    let slot = p.slot(id);
+    if slot.owner.is_some() || slot.late || p.route_hold_slot() == Some(id) {
+        return false;
+    }
+    let value_type = if rest.is_empty() {
+        // Terminal reload can carry root slots even when the plan declares a GUI.
+        if terminal
+            || ty.is_some()
+            || external_slot(p, id)
+            || !matches!(p.type_(slot.ty).kind, TypeKind::String | TypeKind::Number)
+        {
+            return false;
+        }
+        Some(slot.ty)
+    } else {
+        let [(_, JumpIfFalse, _), (_, op @ (Number | Str), _), (_, Jump, _), (_, other, _)] = rest
+        else {
+            return false;
+        };
+        if op != other
+            || !matches!(
+                Scan::default().literal(p.code(slot.init)),
+                Ok(Value::Bool(_))
+            )
+        {
+            return false;
+        }
+        ty
+    };
+    closed_values(p, b, |v| {
+        if value_type.is_some_and(|ty| !v.conforms(p, ty)) {
+            return None;
+        }
+        if v.as_str()
+            .is_some_and(|s| crate::theme::any_token(p, s).is_some())
+        {
+            return None;
+        }
+        accept(&v)
+    })
+    .is_some()
+}
+
 /// Both literal arms of a slot test in the binding or its settled derive,
 /// with their string offsets. Admission prepares the arms with `guarded_values`.
 pub(crate) fn string_choice<'a>(

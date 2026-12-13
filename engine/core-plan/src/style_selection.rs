@@ -295,6 +295,159 @@ pub(super) fn percent_block_offset<const SELECT: u32>(
     proven.is_some() && percent
 }
 
+const OFFSET_BASIS_KEY: &str = "layout.computed-offset-basis";
+
+pub fn needs_offset_bases(used: &crate::Counts) -> bool {
+    used.contains_key(OFFSET_BASIS_KEY)
+}
+
+/// A product without percentage offsets omits the checks and their root count.
+pub struct OffsetLink {
+    pub(crate) covers:
+        fn(&mut OffsetBases, &Plan, &exact_plan::NodesRow, crate::StyleLink, bool) -> bool,
+    pub(crate) record: fn(OffsetBases, &mut crate::Admission),
+}
+
+pub const OFFSET_BASES: OffsetLink = OffsetLink {
+    covers: OffsetBases::covers,
+    record: OffsetBases::record,
+};
+
+fn offset_input(p: &Plan, b: &BindingsRow, parse: crate::StyleLink, terminal: bool) -> bool {
+    use crate::vocab::StyleId;
+    use exact_core::style_ir::{StylePropId as P, StyleValue};
+    let property = match StyleId::from_bit(b.id.into()) {
+        Some(StyleId::Top) => P::TOP,
+        Some(StyleId::Bottom) => P::BOTTOM,
+        Some(StyleId::Height) => P::HEIGHT,
+        _ => return false,
+    };
+    crate::code::offset_values(p, b, terminal, |v| {
+        // A design refresh reads the original scalar. The column parser can
+        // accept other spellings or round a length through f32.
+        let exact = crate::baked::scalar(property, v, None)?;
+        if property == P::HEIGHT && !matches!(exact, StyleValue::Length(_)) {
+            return None;
+        }
+        (parse(p, b, v)? == crate::Declaration::Set(exact)).then_some(())
+    })
+}
+
+/// Siblings share one proof, including the scan of all writes to a bound height.
+#[derive(Default)]
+pub(super) struct OffsetBases(alloc::collections::BTreeMap<exact_plan::NodesId, bool>);
+
+impl OffsetBases {
+    fn covers(
+        &mut self,
+        p: &Plan,
+        node: &exact_plan::NodesRow,
+        parse: crate::StyleLink,
+        terminal: bool,
+    ) -> bool {
+        if node.surface.is_some() || node.arm.is_some() {
+            return false;
+        }
+        let Some(parent) = node.parent else {
+            return false;
+        };
+        use crate::vocab::StyleId;
+        let mut position = None;
+        let (mut top, mut bottom) = (None, None);
+        for b in node.bindings.iter().map(|id| p.binding(id)) {
+            if changes_layout_kind(&b) {
+                return false;
+            }
+            if b.kind != BindingKind::Style {
+                continue;
+            }
+            // Two subscriptions can publish in a different order after a state change.
+            match StyleId::from_bit(b.id.into()) {
+                Some(StyleId::Top) if top.is_none() => top = Some(b),
+                Some(StyleId::Bottom) if bottom.is_none() => bottom = Some(b),
+                Some(StyleId::PositionType) if position.is_none() && b.written => {
+                    position = Some(b)
+                }
+                Some(StyleId::Top | StyleId::Bottom | StyleId::PositionType) => return false,
+                _ => {}
+            }
+        }
+        // The host can trim a literal or expand a token inside a function.
+        let stable_inset = |b| match unthemed_literal(p, &b) {
+            Some(v) => v.as_str().is_none_or(|s| s == s.trim() && !s.contains('(')),
+            None => offset_input(p, &b, parse, terminal),
+        };
+        position
+            .and_then(|b| unthemed_literal(p, &b))
+            .is_some_and(|v| v.as_str() == Some("relative"))
+            // Refresh and reload publish both insets even when only one sets the position.
+            && [top, bottom].into_iter().flatten().all(stable_inset)
+            && *self
+                .0
+                .entry(parent)
+                .or_insert_with(|| definite_root_height(p, parent, parse, terminal))
+    }
+
+    fn record(self, admission: &mut crate::Admission) {
+        let roots = self.0.values().filter(|&&fixed| fixed).count();
+        if roots != 0 {
+            admission.count(OFFSET_BASIS_KEY.into(), roots, true);
+        }
+    }
+}
+
+fn changes_layout_kind(b: &BindingsRow) -> bool {
+    use crate::vocab::{PropId, StyleId};
+    if b.kind == BindingKind::Style {
+        return b.id == StyleId::SafeArea as u16;
+    }
+    b.kind == BindingKind::Prop
+        && matches!(
+            PropId::from_wire(b.id),
+            Some(
+                PropId::SemanticTag
+                    | PropId::Popover
+                    | PropId::NavigationKey
+                    | PropId::NavigationSplit
+            )
+        )
+}
+
+/// Only block flow is proven here. A grid item resolves against its grid area.
+fn definite_root_height(
+    p: &Plan,
+    parent: exact_plan::NodesId,
+    parse: crate::StyleLink,
+    terminal: bool,
+) -> bool {
+    use crate::vocab::{NodeType, StyleId};
+    let root = p.node(parent);
+    if root.parent.is_some()
+        || root.arm.is_some()
+        || root.surface.is_some()
+        || root.node_type != NodeType::View as u8
+    {
+        return false;
+    }
+    let mut height = None;
+    for b in root.bindings.iter().map(|id| p.binding(id)) {
+        if changes_layout_kind(&b) {
+            return false;
+        }
+        if b.kind != BindingKind::Style {
+            continue;
+        }
+        match StyleId::from_bit(b.id.into()) {
+            Some(StyleId::Display)
+                if unthemed_literal(p, &b).is_some_and(|v| v.as_str() == Some("block")) => {}
+            Some(StyleId::Height) if b.written && height.is_none() => height = Some(b),
+            Some(StyleId::Height | StyleId::Display | StyleId::PositionType) => return false,
+            _ => {}
+        }
+    }
+    height.is_some_and(|b| offset_input(p, &b, parse, terminal))
+}
+
 pub(super) fn paint_order_key<const SELECT: u32>(links: crate::Links) -> &'static str {
     if SELECT & links.property_mask & crate::PAINT_ORDER != 0 {
         "layout.positioned-paint-order"
@@ -349,7 +502,7 @@ fn is_terminal_dialog(p: &Plan, links: crate::Links, declaration: exact_plan::No
 
 pub const POSITIONED_VIEWPORT_GEOMETRY: &str = "layout.positioned-viewport-geometry";
 
-fn viewport_literal(p: &Plan, b: &BindingsRow) -> Option<exact_plan::Value> {
+fn unthemed_literal(p: &Plan, b: &BindingsRow) -> Option<exact_plan::Value> {
     let value = crate::literal_value(p, b)?;
     value
         .as_str()
@@ -386,7 +539,7 @@ fn plain_viewport_root(p: &Plan, id: exact_plan::NodesId) -> bool {
                 return true;
             }
             // The resolved box loses theme names and skips clears that remove earlier rules at mount.
-            let Some(value) = viewport_literal(p, &b) else {
+            let Some(value) = unthemed_literal(p, &b) else {
                 return false;
             };
             let word = value.as_str();
@@ -424,7 +577,7 @@ fn viewport_roots(p: &Plan, boxes: &[exact_core::layout_seam::eligibility::BoxSt
                     BindingKind::Style => match StyleId::from_bit(u32::from(b.id)) {
                         Some(StyleId::MarginTop | StyleId::MarginBottom) => true,
                         // A clear can remove a positioned ancestor that paint_gaps still sees.
-                        Some(StyleId::PositionType) => viewport_literal(p, &b)
+                        Some(StyleId::PositionType) => unthemed_literal(p, &b)
                             .and_then(|v| {
                                 literal::value_in(
                                     P::POSITION,

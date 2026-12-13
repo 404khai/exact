@@ -32,6 +32,7 @@ pub type StyleLink = fn(&Plan, &BindingsRow, &Value) -> Option<Declaration>;
 pub struct StyleUnit {
     pub borders: Option<exact_core::layout_seam::BorderReader>,
     pub grid: Option<GridLink>,
+    pub offsets: Option<&'static crate::OffsetLink>,
     pub math: Option<TypographyLink>,
     pub font_math: Option<exact_core::layout_seam::FontResolver>,
     pub typography: Option<TypographyLink>,
@@ -67,6 +68,7 @@ pub struct GridLink {
 pub const SCALAR_STYLES: StyleUnit = StyleUnit {
     borders: None,
     grid: None,
+    offsets: None,
     math: None,
     font_math: None,
     typography: None,
