@@ -78,6 +78,13 @@ pub fn value_in(
     value: Literal<'_>,
     names: Option<super::named::NamedStyles>,
 ) -> Option<V> {
+    let property = if property.scroll_margin() {
+        P::MARGIN_TOP
+    } else if property.scroll_spacing() {
+        P::PAD_TOP
+    } else {
+        property
+    };
     if property.border_style_side().is_some() {
         let Literal::Str(s) = value else {
             return None;
