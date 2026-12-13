@@ -170,7 +170,7 @@ used	header.snapshot_entry	3
 used	header.snapshot_refresh	1
 used	header.surface	101
 used	layout.image-paint-order	46
-used	layout.positioned-paint-order	41
+used	layout.positioned-paint-order	42
 used	mutations.assigned	2
 used	mutations.mode.newest	27
 used	mutations.mode.queue	4
@@ -245,17 +245,17 @@ used	opcode.Record	136
 used	opcode.Refresh	21
 used	opcode.Rem	3
 used	opcode.RetryResource	2
-used	opcode.Return	22855
+used	opcode.Return	22857
 used	opcode.Send	51
 used	opcode.Some	50
 used	opcode.StoreSlot	542
-used	opcode.Str	16057
+used	opcode.Str	16059
 used	opcode.Sub	58
 used	opcode.Unit	554
 used	opcode.Unwrap	178
-used	pool.code	108704
+used	pool.code	108710
 used	pool.data	616
-used	pool.strings	8650
+used	pool.strings	8651
 used	prop.accessibilityBusy	3
 used	prop.accessibilityChecked	20
 used	prop.accessibilityControls	25
@@ -305,7 +305,7 @@ used	prop.interactiveWidget	1
 used	prop.listRows	9
 used	prop.listStyle	2
 used	prop.loading	2
-used	prop.markup	4
+used	prop.markup	5
 used	prop.max	3
 used	prop.menuPlacement	10
 used	prop.min	2
@@ -419,7 +419,7 @@ used	stdlib.toString	854
 used	stdlib.toUpperCase	1
 used	stdlib.top	77
 used	stdlib.trim	16
-used	style-binding.implied	4501
+used	style-binding.implied	4502
 used	style.accent_color	1
 used	style.align_items	231
 used	style.align_self	6
@@ -493,7 +493,7 @@ used	style.padding_top	342
 used	style.placeholder_color	1
 used	style.pointer_events	24
 used	style.position_area	4
-used	style.position_type	231
+used	style.position_type	232
 used	style.r	6
 used	style.right	65
 used	style.row_gap	354
@@ -528,7 +528,7 @@ used	table.actions	443
 used	table.activity_slots	16
 used	table.args	712
 used	table.arms	1158
-used	table.bindings	19576
+used	table.bindings	19578
 used	table.component_def_frames	3
 used	table.component_defs	9
 used	table.component_use_actions	9

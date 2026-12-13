@@ -108,7 +108,7 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
 1. **Lazy `nextKeyView` Tab-loop rebuild (hooked at AppKit's actual traversal entry points):**
    - Set `window.autorecalculatesKeyViewLoop = false` and set `window.initialFirstResponder = sessionView` at attach time so AppKit never builds an implicit loop on first key.
    - Mark `keyViewLoopDirty = true` **only** when a focusable node is added/removed/reordered or its `inert`/`disabled`/`focusable`/`modal` state changes (never on text, colour, or highlight edits).
-   - Rebuild the closed `nextKeyView` cycle **only** when AppKit actually requests sequential focus traversal — overriding `NSWindow.selectKeyView(following:)`, `NSWindow.selectKeyView(preceding:)`, `selectNextKeyView(_:)`, and `selectPreviousKeyView(_:)` (covering `Tab`, `⇧Tab`, field-editor `insertTab:`, Full Keyboard Access, and VoiceOver traversal — not just `SessionView.keyDown`!).
+   - Rebuild the closed `nextKeyView` cycle only for sequential focus traversal. Prepare it when an editor receives `insertTab:` or `insertBacktab:` because AppKit checks the next valid view before calling the window. The window also prepares the cycle for `selectKeyView(following:)`, `selectKeyView(preceding:)`, `selectNextKeyView(_:)` and `selectPreviousKeyView(_:)`, covering Full Keyboard Access and VoiceOver traversal. Fieldbook checks the first Tab from title to tags. The mail composer checks both directions between To and Cc.
    - Walk the snapshot's modal-aware reading order (`exact_snapshot_order`, `scene/src/read.rs:316` — which already handles open modal sheets escaping inert ancestors!) once top-down, carrying `inert`/`hidden` in O(N) with zero ancestor re-walks.
    - **Work law (`W10`):** Non-Tab key turns (`j`, `k`, `x`, `F13`, typing) execute **`0`** key-view-loop visits (`keyLoopRebuilds == 0`), verified by a counted test at 100 and 1,000 rows.
 
@@ -132,6 +132,10 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
    - **Responsive scrolling + `scroll_quiet` safety (Slice 1b):** `SceneScrollView: NSScrollView` sets `isCompatibleWithResponsiveScrolling = true` and **never** reads `exact_snapshot_*` FFI from any `draw(_:)` or `prepareContent(in:)` background tile call (every text/shape view snapshots immutable Swift/CoreText data on the main thread during `apply`). Wheel routing latches at gesture start (`event.phase == .began`) with a per-event fallback for phase-less mice; scroll reports coalesce once per `CFRunLoopActivity.beforeWaiting`, cache `(revision, bounds, lo, hi)` from `exact_session_scroll_quiet` (unmasked by D1.3!), clamp rubber-band overscroll offsets, and flush final settled offsets on `NSScrollView.didEndLiveScrollNotification` and scrollbar knob-drag end. A mounted list reports its first nonempty viewport and subsequent viewport size changes even at offset zero, so the initial item count cannot leave a tall window partly empty.
    - **AppKit defaults (`plist.rs` & `App.swift`):** Default `window.isRestorable = false` unless restoration is requested, and support `NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac` (setting explicit `NSTextContentType` when authored; treated as a hypothesis to verify on hardware during Slice 1b focus benchmarks).
 
+#### Progress indicators
+
+Expose one accessibility element per progress view. A bar reports the same fraction it paints, from zero to one. A spinner reports the busy indicator role without a numeric range. The Product Tabs window check reads both roles and verifies the change from 40% to 80% after “Upload more”.
+
 #### Content under window chrome
 
 For a session with `viewport-fit`, map cover to the window’s `.fullSizeContentView` style. Read the effective fit on startup and after a whole revision or a change to the viewport table, including removal. Suppress synchronous layout reports while AppKit changes the style.
@@ -139,6 +143,10 @@ For a session with `viewport-fit`, map cover to the window’s `.fullSizeContent
 The session view supplies all four edges from `NSView.safeAreaInsets`. Observe changes to schedule layout even when the bounds stay fixed. At startup and during layout, send size, font and edges together through the session’s `resize_with_insets` entry point. Skip a sample equal to the last accepted one. A refused sample remains eligible for retry. Open once the first report succeeds. Resample before leaving layout if opening first reveals cover. This lets content such as the shop header use `env(safe-area-inset-top)` without measuring a title bar or toolbar.
 
 Plans without viewport support and the size-only local origin archive retain the size callback. They install no observer.
+
+#### External links
+
+The builder takes the built-in `href` schemes from Contract (LLP 1191 D2.4). AppKit hands admitted URLs to `NSWorkspace` so the system chooses the handler. Internal links stay in the session.
 
 #### Navigation scrolling
 

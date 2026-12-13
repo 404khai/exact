@@ -424,6 +424,13 @@ impl Lowerer<'_> {
         let expanded = back.as_deref().unwrap_or(expanded);
         values::check_glass_group(&t, expanded)?;
         let has = |names: &[&str]| expanded.iter().any(|a| names.contains(&a.name.as_str()));
+        if has(&["keyboardgeometrychange"]) && !(first && tag == "main") {
+            return err(
+                "lower-keyboardgeometrychange-root",
+                "`keyboardgeometrychange` belongs to the root `main`".to_string(),
+                *span,
+            );
+        }
         if tag == "scroll" {
             scroll_bounds::check(
                 expanded,
@@ -632,9 +639,7 @@ impl Lowerer<'_> {
                 ));
                 &[][..]
             }
-            // @ref LLP 1069.001 D1, LLP 1069.002 D1 — HTML's `switch`
-            // and `multiple`.
-            [word] if self.control_word(tag, word, control, &mut bindings)? => &[][..],
+            [word] if self.control_word(tag, word, control, expanded, &mut bindings)? => &[][..],
             all => all,
         };
         if let Some(first) = positional.first() {
