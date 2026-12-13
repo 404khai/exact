@@ -134,6 +134,37 @@ fn sticky_offsets_follow_scrollport_edits() {
         if d.attribute == "data-offset-y" && d.got == "10" && d.expected == "40"));
 }
 
+pub(crate) const STICKY_ROWS: &str = r#"<div style="position:relative;padding-top:4px">
+    <div id="board" style="display:grid;grid-template-columns:30px">
+        <div id="tile" style="position:sticky;bottom:570px;grid-row:mark;height:100%"></div>
+    </div></div>"#;
+
+pub(crate) const MOVE_STICKY_LINE: &str = r#"setup({explicit_done:true});
+    board.style.gridTemplateRows = '10px [mark] 20px';
+    tile.setAttribute('data-offset-y', '4');
+    checkLayout('#board', false);
+    board.style.gridTemplateRows = '22px [mark] 8px';
+    tile.setAttribute('data-offset-y', '14');
+    checkLayout('#board', false);
+    board.style.gridTemplateRows = '12px [mark] 18px';
+    tile.setAttribute('data-offset-y', '4');
+    checkLayout('#board', true);"#;
+
+#[test]
+fn sticky_offsets_follow_a_line_move_inside_an_unchanged_grid() {
+    let script = format!("<script>{MOVE_STICKY_LINE}</script>");
+    let run = fixture(STICKY_ROWS, &script, crate::seeds::HARNESS);
+    assert!(matches!(run.outcome, Outcome::Matched), "{:?}", run.outcome);
+    assert_eq!((run.reading.calls, run.reading.expectations), (3, 3));
+    let stale = fixture(
+        STICKY_ROWS,
+        &script.replace("'14'", "'16'"),
+        crate::seeds::HARNESS,
+    );
+    assert!(matches!(stale.outcome, Outcome::Differs(d)
+        if d.attribute == "data-offset-y" && d.got == "14" && d.expected == "16"));
+}
+
 #[test]
 fn sticky_projection_refuses_unmodeled_limits() {
     for (from, to, reason) in [

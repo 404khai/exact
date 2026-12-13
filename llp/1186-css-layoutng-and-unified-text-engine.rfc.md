@@ -356,7 +356,10 @@ no traversal or storage for this projection.
 
 **Sticky positioning.** Layout places a sticky box in flow. A host that
 needs sticky positioning calls `LayoutJob::sticky_constraints` with the
-viewport size and the accepted root’s physical border-box origin in that viewport. Each record identifies the nearest scroll
+viewport size and the accepted root’s physical border-box origin in that viewport.
+At each child edge, use the parent’s placement and the published child fragment.
+A grid can change a sticky item’s size and position without changing its own box.
+Each record identifies the nearest scroll
 container (the viewport if absent), the accepted root key and subtree epoch, the natural border box, the port inside the scroller’s padding,
 containing limits after margins, and four optional physical insets. All
 rectangles are in the scroller's coordinates at zero scroll. An automatic margin does not inset a sticky box’s containing-block limit. The pinned browser places a 40 px flex or grid item centered in 200 px at x = 80, 100 and 160 for scroll x = 0, 100 and 210. CSS Positioned Layout’s margin-box wording and the current engine keep the item at its laid-out x = 80.

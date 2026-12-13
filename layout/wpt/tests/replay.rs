@@ -168,6 +168,16 @@ mod seeds {
                 "pass",
             ),
             same(
+                "sticky-grid-line",
+                page(
+                    "",
+                    "",
+                    crate::findings::STICKY_ROWS,
+                    crate::findings::MOVE_STICKY_LINE,
+                ),
+                "pass",
+            ),
+            same(
                 "two-calls",
                 page(
                     "",

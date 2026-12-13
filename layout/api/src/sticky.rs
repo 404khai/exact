@@ -185,7 +185,7 @@ impl<T: LayoutTree> LayoutJob<T> {
             }
             stack.extend(f.children.iter().map(|child| {
                 (
-                    child.fragment,
+                    self.published_child(child.fragment),
                     LayoutPoint {
                         x: origin.x + child.offset.x,
                         y: origin.y + child.offset.y,
