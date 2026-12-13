@@ -151,7 +151,7 @@ impl<'i> DeclarationParser<'i> for Declarations {
         let expanded = if invalid {
             Vec::new()
         } else {
-            values::expand(&name, value).map_err(ParseError::custom)?
+            values::expand_static(&name, value).map_err(ParseError::custom)?
         };
         Ok(RawDeclaration {
             expanded,

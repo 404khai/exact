@@ -98,3 +98,32 @@ fn seeded_trim_refuses_unmodelled_edges() {
         "margin-trim requires layout",
     );
 }
+
+#[test]
+fn seeded_stretch_fallbacks_follow_the_size_cascade() {
+    let page = |style: &str| {
+        format!(
+            r#"<div style="display:flex;align-items:start"><div id="t" style="{style}" data-expected-height="60"></div><div style="height:60px"></div></div>"#
+        )
+    };
+    admit(
+        &page("height:-moz-available!important;height:-webkit-fill-available;height:stretch"),
+        CHECK,
+    );
+    admit(&page("block-size:-webkit-fill-available"), CHECK);
+    admit(
+        r#"<div style="height:90px"><div id="t" style="height:60px;height:-moz-available!important" data-expected-height="60"></div></div>"#,
+        CHECK,
+    );
+    refuse(
+        &page("height:60px"),
+        r#"<script>document.body.offsetTop; document.getElementById('t').style.height = '-moz-available'; checkLayout('#t');</script>"#,
+        "value height",
+    );
+    refuse(&page("height:-unknown-available"), CHECK, "value height");
+    refuse(
+        &page("flex-basis:-webkit-fill-available"),
+        CHECK,
+        "value flex-basis",
+    );
+}

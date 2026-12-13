@@ -1931,6 +1931,7 @@ grow = [
   [44, "Resolve repeated grid line names with the placement repeat count (LLP 1186.000 S6.1)."],
   [15, "Share the live boundary lookup between receipt comparison and walks of committed layout (LLP 1186 §6)."],
   [152, "Resolve adjoining block margins for CSS Box 4 §3.3.1 and apply the trimmed sides during sizing, placement and incremental layout."],
+  [8, "Resolve preferred cross-axis stretch against each flex line and guard single-pass layout and incremental reuse (LLP 1186.000 S5.5)."],
 ]
 
 [[piece]]
