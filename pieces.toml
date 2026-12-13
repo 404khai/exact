@@ -2257,6 +2257,7 @@ grow = [
   [17, "Give recurring Mac list labels a second chance before bitmap eviction within the existing bounds (LLP 1252 section 9)."],
   [14, "Draw Mac list text in the window profile and match cached images to that profile (LLP 1252 section 9)."],
   [151, "Pin grouped Mac headers with their labels, hit targets and snapped section edges (LLP 1263.004 D2 and LLP 1252 D3)."],
+  [19, "Keep Mac headings below credited toolbar space and bind moved sections to their receiving list (LLP 1263.004 D2)."],
 ]
 
 [[piece]]

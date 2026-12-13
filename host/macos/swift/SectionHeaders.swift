@@ -51,7 +51,7 @@ struct MacHeaderFace: Equatable {
       pinned: true, light: paint?.background_light ?? 0, dark: paint?.background_dark ?? 0)
     var next: [Header] = []
     for section in snapshot.children(list.nodeId) {
-      guard let id = snapshot.children(section).first, let node = snapshot.node(id),
+      guard let id = snapshot.firstChild(section), let node = snapshot.node(id),
         MacHeaderFace.pins(node), let box = host.views[id] as? SceneBoxView,
         let parent = box.superview, let group = snapshot.node(section)?.frame
       else { continue }
@@ -70,15 +70,17 @@ struct MacHeaderFace: Equatable {
     }
     headers = next.sorted { $0.natural < $1.natural }
     active = nil
-    position(list.contentView)
+    position(list)
     for (index, header) in headers.enumerated() where index != active {
       header.move(header.natural)
     }
   }
 
-  func position(_ clip: NSClipView) {
+  func position(_ list: NSScrollView) {
     guard !headers.isEmpty else { return }
-    let edge = clip.scrollPosition.y
+    // The clip accounts for the content inset. The scroller also clears the
+    // part of the toolbar paid by padding that has since scrolled away.
+    let edge = list.contentView.scrollPosition.y + list.scrollerInsets.top
     var lo = 0
     var hi = headers.count
     while lo < hi {
@@ -95,16 +97,26 @@ struct MacHeaderFace: Equatable {
 // A row repaint also places its scroll ancestor for extent accounting. Only a
 // change to the list, a section or a current or former header changes the pins.
 @MainActor func applyMacSectionHeaders(
-  _ host: SessionView, _ snapshot: Snapshot, _ updates: [UInt32], _ grid: PixelGrid
+  _ host: SessionView, _ snapshot: Snapshot, _ placements: [UInt32], _ grid: PixelGrid,
+  changed: Set<UInt32>?
 ) {
   var owners = Set<UInt32>()
-  for id in updates {
-    if let list = host.views[id] as? SceneScrollView, !list.sectionHeaders.mounted.isEmpty {
-      owners.insert(id)
+  for id in placements {
+    if let list = host.views[id] as? SceneScrollView {
+      if changed?.contains(id) != false && !list.sectionHeaders.mounted.isEmpty {
+        owners.insert(id)
+      }
+      continue
     }
     guard let parent = UInt32(exactly: snapshot.parent(id)) else { continue }
-    if let list = host.views[parent] as? SceneScrollView, !list.sectionHeaders.mounted.isEmpty {
-      owners.insert(parent)
+    if let list = host.views[parent] as? SceneScrollView {
+      // When a section changes lists only the parents may be in the revision.
+      // Its new owner can be receiving its first pinned heading.
+      if !list.sectionHeaders.mounted.isEmpty
+        || snapshot.firstChild(id).flatMap({ snapshot.node($0) }).map(MacHeaderFace.pins) == true
+      {
+        owners.insert(parent)
+      }
     } else if let owner = UInt32(exactly: snapshot.parent(parent)),
       let list = host.views[owner] as? SceneScrollView,
       list.sectionHeaders.mounted.contains(id) || snapshot.node(id).map(MacHeaderFace.pins) == true
