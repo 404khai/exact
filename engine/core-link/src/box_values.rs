@@ -1,4 +1,4 @@
-//! Only box values that the solver input can represent exactly enter a closed choice.
+//! Closed choices retain the same style values as literal declarations.
 use exact_core::style_ir::{literal, CalcExpr, StylePropId as P, StyleValue as V};
 use exact_kernel_style::{Dimension, RowValue, StyleId, StyleProps};
 
@@ -107,7 +107,8 @@ pub(super) fn lower(
             if p == P::SHRINK
                 || p == P::FLEX_GROW
                 || p == P::OPACITY
-                || (p.border_width_side().is_some() && units(n as f32, 64.).is_some()) =>
+                || (p.border_width_side().is_some()
+                    && exact_core::layout_seam::point_units(n as f32).is_ok()) =>
         {
             literal::value(p, literal::Literal::Number(n))?
         }

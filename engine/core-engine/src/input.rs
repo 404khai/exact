@@ -356,7 +356,7 @@ where
                 motion,
                 position,
             } => {
-                let result = self.scroll(*node, *motion, writes);
+                let result = self.scroll(*node, *motion, None, writes);
                 *position = result.ok().flatten();
                 result.map_or_else(|v| v, |_| Verdict::Accepted)
             }
@@ -593,7 +593,10 @@ where
                     return Verdict::Dropped;
                 };
                 let session = self.session.as_ref().expect("displayed document");
-                if session.handler(id, event_kind).is_none() {
+                if session.handler(id, event_kind).is_none()
+                    || (*kind == exact_scene::NativeEvent::HeightRelease
+                        && !gesture_commit::height_release_allowed(session, id))
+                {
                     return Verdict::Dropped;
                 }
                 self.deliver_action_args(id, event_kind, &args, writes)
@@ -743,8 +746,6 @@ where
             Self::collect_window_commit(session, self.window.webpage_origin.as_deref());
         let surface_messages = Self::collect_surface_messages(session);
         self.view.status.changed(false);
-        #[cfg(all(exact_native, not(exact_core_no_std)))]
-        self.collect_dialog_commands();
         #[cfg(not(exact_core_no_std))]
         self.collect_host_commands();
         #[cfg(all(
@@ -849,8 +850,6 @@ where
             Self::collect_window_commit(session, self.window.webpage_origin.as_deref());
         let surface_messages = Self::collect_surface_messages(session);
         self.view.status.changed(false);
-        #[cfg(all(exact_native, not(exact_core_no_std)))]
-        self.collect_dialog_commands();
         #[cfg(not(exact_core_no_std))]
         self.collect_host_commands();
         #[cfg(all(
@@ -1017,8 +1016,6 @@ where
             Self::collect_window_commit(session, self.window.webpage_origin.as_deref());
         let surface_messages = Self::collect_surface_messages(session);
         self.view.status.changed(false);
-        #[cfg(all(exact_native, not(exact_core_no_std)))]
-        self.collect_dialog_commands();
         #[cfg(not(exact_core_no_std))]
         self.collect_host_commands();
         #[cfg(all(
@@ -1208,6 +1205,8 @@ where
                 issued_epoch,
             });
         }
+        #[cfg(all(exact_native, not(exact_core_no_std)))]
+        self.collect_dialog_commands();
     }
 
     /// Read the retained host offset after a refused scroll without sending another input.

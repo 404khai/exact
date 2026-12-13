@@ -7,7 +7,29 @@
 use crate::build::SelectedPlan;
 use contract_types::url::{allowed_schemes, UrlSink};
 
-pub(crate) fn emit_optional_host_links(selected: &SelectedPlan, swift: &mut String) {
+pub(crate) fn emit_optional_host_links(
+    selected: &SelectedPlan,
+    header: &mut String,
+    swift: &mut String,
+) {
+    if selected.scroll {
+        if let Some(captured) = selected
+            .captured
+            .filter(|_| selected.virtual_lists && !selected.origin)
+        {
+            let prefix = if selected.worker_engine {
+                "exact_worker_"
+            } else {
+                captured.prefix()
+            };
+            header.push_str(&format!(
+                "size_t {prefix}list_row_count(void *, uint32_t);\n"
+            ));
+            swift.push_str(&format!("let appListRowCount = {prefix}list_row_count\n"));
+        } else {
+            swift.push_str("func appListRowCount(_ session: UnsafeMutableRawPointer, _ node: UInt32) -> Int { 0 }\n");
+        }
+    }
     if selected.archive_plan.images && selected.symbol_paint {
         swift.push_str(exact_scene_images::SYMBOL_INK_SWIFT);
         swift.push_str(include_str!(
@@ -257,7 +279,8 @@ fn emit_host_init_and_window_links(selected: &SelectedPlan, swift: &mut String) 
     }
     if !selected.field {
         swift.push_str(
-            r#"@inline(__always) func macWorkspaceComposing(_ host: SessionView) -> Bool { false }
+            r#"@inline(__always) func addMacPlainPaste(to menu: NSMenu) {}
+@inline(__always) func macWorkspaceComposing(_ host: SessionView) -> Bool { false }
 @inline(__always) func finishAppFieldComposition(_ host: SessionView) -> Bool { false }
 "#,
         );
@@ -297,17 +320,33 @@ fn emit_host_init_and_window_links(selected: &SelectedPlan, swift: &mut String) 
 fn emit_scroll_and_recycle_links(selected: &SelectedPlan, swift: &mut String) {
     if selected.worker_engine {
         swift.push_str(
-            r#"@MainActor func appRowImage(_ view: NSView, _ label: MacLabel, _ ink: CGColor, _ scale: CGFloat, _ draw: () -> CGImage?) -> CGImage? {
+            r#"@MainActor func appRowImage(_ view: NSView, _ label: MacLabel, _ ink: CGColor, _ scale: CGFloat, _ space: CGColorSpace, _ draw: () -> CGImage?) -> CGImage? {
   guard label.text.utf8.count <= 32, let list = view.enclosingScrollView as? SceneScrollView else { return draw() }
   let images = list.rowImages ?? MacRowImages()
   if list.rowImages == nil { list.rowImages = images }
-  return images.image(label, ink, view.bounds.size, scale, draw)
+  return images.image(label, ink, view.bounds.size, scale, space, draw)
 }
 "#,
         );
     } else {
         swift.push_str(
-            "@inline(__always) func appRowImage(_ view: NSView, _ label: MacLabel, _ ink: CGColor, _ scale: CGFloat, _ draw: () -> CGImage?) -> CGImage? { draw() }\n",
+            "@inline(__always) func appRowImage(_ view: NSView, _ label: MacLabel, _ ink: CGColor, _ scale: CGFloat, _ space: CGColorSpace, _ draw: () -> CGImage?) -> CGImage? { draw() }\n",
+        );
+    }
+    if selected.pinned_headers {
+        swift.push_str(include_str!("../swift/SectionHeaders.swift"));
+    } else {
+        swift.push_str(
+            r#"struct MacHeaderFace {
+  static func pins(_ node: ExactSceneNode) -> Bool { false }
+  var pinned: Bool { false }
+  func ground(_ dark: Bool) -> CGColor? { nil }
+}
+struct MacSectionHeaders {
+  func position(_ list: NSScrollView) {}
+}
+@inline(__always) func applyMacSectionHeaders(_ host: SessionView, _ snapshot: Snapshot, _ ids: [UInt32], _ grid: PixelGrid, changed: Set<UInt32>?) {}
+"#,
         );
     }
     if selected.scroll && selected.reveal {
@@ -809,7 +848,6 @@ fn emit_chrome_material_and_scope_links(selected: &SelectedPlan, swift: &mut Str
         if selected.scroll && selected.viewport && !selected.origin {
             swift.push_str(
                 r#"private func syncNavigationScroll(_ host: SessionView, _ snapshot: Snapshot, _ revision: Revision, _ th: MacToolbarHost, whole: Bool) {
-  guard let session = host.session else { return }
   let previous = th.primaryScrolls
   if whole {
     th.primaryScrolls.removeAll(keepingCapacity: true)
@@ -824,6 +862,11 @@ fn emit_chrome_material_and_scope_links(selected: &SelectedPlan, swift: &mut Str
   for (route, id) in previous where th.primaryScrolls[route] != id {
     (host.views[id] as? SceneScrollView)?.setNavigationInsets(primary: false, creditLimit: NSEdgeInsets())
   }
+  refreshNavigationInsets(host)
+}
+func refreshNavigationInsets(_ host: SessionView) {
+  guard let th = host.toolbarHostStorage as? MacToolbarHost,
+    let session = host.session, let snapshot = host.snapshot else { return }
   for id in th.primaryScrolls.values {
     guard let scroll = host.views[id] as? SceneScrollView else { continue }
     var measured = ExactScrollClearance()

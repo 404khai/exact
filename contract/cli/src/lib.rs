@@ -58,6 +58,8 @@ use lowered::{
     compile_path_warned_inline,
 };
 mod manifest;
+mod migrate_styles;
+pub use migrate_styles::migrate_source;
 mod preflight;
 pub use preflight::{preflight, PreflightDiagnostic};
 /// Multi-file preview listing and hostless layout + a11y verification (`LLP 1223.003` D3).
@@ -120,8 +122,8 @@ pub use contract_types::strings::Strings;
 /// crate its grants for the compatibility id (`Caltrain.grants()`).
 pub use exact_data_seam::DataSource;
 pub use manifest::{
-    web_auth, Activity, AuthManifest, CapturedManifest, Configuration, Manifest, Parameter,
-    WebAuth, Widget, WEB_FIX, WEB_PATHS,
+    web_auth, Activity, AuthManifest, CapturedManifest, Configuration, EventStream, Manifest,
+    Parameter, WebAuth, Widget, WEB_FIX, WEB_PATHS,
 };
 pub use map::{
     compile_path_mapped_inline, compile_path_mapped_with_omissions,

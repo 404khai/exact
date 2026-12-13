@@ -178,6 +178,13 @@ pub(super) fn apply_window(
             core.refresh_meta();
             result
         }
+        WindowEvent::TextScale(scale) => {
+            let result = core.loaded.engine.set_text_scale(scale);
+            let now = core.loaded.now();
+            core.loaded.settle(now);
+            core.refresh_meta();
+            result
+        }
         WindowEvent::Page {
             focused,
             kept,
@@ -194,6 +201,25 @@ pub(super) fn apply_window(
             Verdict::Accepted
         }
         _ => Verdict::AppRefused,
+    }
+}
+
+/// # Safety
+/// The caller owns this live worker session on the main thread.
+#[cfg(exact_host_appkit)]
+#[no_mangle]
+pub unsafe extern "C" fn exact_worker_text_scale(raw: *mut c_void, scale: f32) -> i32 {
+    let session = &mut *raw.cast::<WorkerSession>();
+    let Some(worker) = &session.worker else {
+        return 0;
+    };
+    match worker.set_text_scale(scale) {
+        Ok(_) => 1,
+        Err(Verdict::QueueFull) => -1,
+        Err(error) => {
+            session.error = format!("text scale refused ({error:?})");
+            0
+        }
     }
 }
 
@@ -314,6 +340,7 @@ impl WorkerCore {
         if self.requests.in_flight {
             return;
         }
+        self.refresh_scroll_clearance();
         let host = self.loaded.engine.take_host_commands();
         if !host.is_empty() {
             let effects = host
@@ -337,6 +364,40 @@ impl WorkerCore {
         if decision.request > self.requests.last_close {
             self.requests.last_close = decision.request;
             self.publish_updates([WindowUpdate::Decision(decision)]);
+        }
+    }
+
+    // A change in padding source can leave every scene row intact. Recheck only
+    // the displayed primary scrolls, outside the UI lock and after acknowledgement.
+    fn refresh_scroll_clearance(&self) {
+        if self.live_scroll_nodes.is_empty() {
+            return;
+        }
+        let Some(frame) = self.meta.0.lock().unwrap().appkit.visible.clone() else {
+            return;
+        };
+        let mut changed = None;
+        for (index, &(node, previous)) in frame.clearance.iter().enumerate() {
+            let Some(next) = self.loaded.engine.scroll_clearance(frame.revision, node) else {
+                return;
+            };
+            if next != previous {
+                changed.get_or_insert_with(|| frame.clearance.clone())[index].1 = next;
+            }
+        }
+        let Some(next) = changed else { return };
+        drop(frame);
+        let wake = {
+            let mut meta = self.meta.0.lock().unwrap();
+            // Only a concurrent reader of identifiers can still hold this frame.
+            let Some(visible) = meta.appkit.visible.as_mut() else {
+                return;
+            };
+            Arc::make_mut(visible).clearance = next;
+            meta.wake.clone()
+        };
+        if let Some(wake) = wake {
+            wake.call();
         }
     }
 
@@ -460,7 +521,7 @@ mod reader {
         source: Arc<str>,
     }
 
-    #[derive(Default)]
+    #[derive(Clone, Default)]
     pub(super) struct Readers {
         session: u64,
         revision: u64,
@@ -683,8 +744,12 @@ pub(super) struct Projection {
     calls: Vec<Call<<CoreEngine as Engine>::Capability>>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Frame {
+    #[cfg(exact_host_appkit)]
+    list_counts: BTreeMap<u32, usize>,
+    #[cfg(all(exact_core_product, exact_tier2_text))]
+    fonts: exact_apple_session::tier2_text::appkit::DrawFonts,
     pub(super) quiet: BTreeMap<u32, (f64, f64)>,
     #[cfg(exact_native)]
     revision: u64,
@@ -697,6 +762,39 @@ pub(super) struct Frame {
     readers: Readers,
     stamp: Option<(u64, u64)>,
     rows: Vec<(u32, u32, Box<str>)>,
+}
+
+/// # Safety
+/// The AppKit thread supplies its live worker handle and uses the returned
+/// CTFont only until it takes the next frame or closes this window.
+#[cfg(all(exact_core_product, exact_tier2_text))]
+#[no_mangle]
+pub unsafe extern "C" fn exact_worker_font_ref(
+    raw: *mut c_void,
+    face: u32,
+    size_bits: u32,
+) -> *const c_void {
+    let s = &*raw.cast::<WorkerSession>();
+    let meta = s.meta.0.lock().unwrap();
+    meta.appkit
+        .visible
+        .as_ref()
+        .map_or(ptr::null(), |frame| frame.fonts.get(face, size_bits))
+}
+
+/// # Safety
+/// Supply the live worker session for the presenting window.
+#[cfg(exact_host_appkit)]
+#[no_mangle]
+pub unsafe extern "C" fn exact_worker_list_row_count(raw: *mut c_void, node: u32) -> usize {
+    let s = &*raw.cast::<WorkerSession>();
+    let meta = s.meta.0.lock().unwrap();
+    meta.appkit
+        .visible
+        .as_ref()
+        .and_then(|frame| frame.list_counts.get(&node))
+        .copied()
+        .unwrap_or(0)
 }
 
 impl Projection {
@@ -717,6 +815,13 @@ impl WorkerCore {
         let mut names = Frame {
             shown: Some(self.loaded.engine.shown_identity()),
             quiet: self.quiet_intervals(),
+            #[cfg(exact_host_appkit)]
+            list_counts: self
+                .live_scroll_nodes
+                .iter()
+                .copied()
+                .filter_map(|node| Some((node, self.loaded.engine.list_row_count(node)?)))
+                .collect(),
             #[cfg(exact_native)]
             revision: revision.header.revision,
             #[cfg(exact_native)]
@@ -725,6 +830,13 @@ impl WorkerCore {
             clearance: self.loaded.engine.navigation_scroll_clearances(),
             ..Frame::default()
         };
+        #[cfg(all(exact_core_product, exact_tier2_text))]
+        {
+            if let Some(frame) = &self.meta.0.lock().unwrap().appkit.visible {
+                names.fonts = frame.fonts.clone();
+            }
+            names.fonts.project(&self.loaded.engine, revision);
+        }
         #[cfg(exact_mac_reader)]
         {
             let visible = self.meta.0.lock().unwrap().appkit.visible.clone();

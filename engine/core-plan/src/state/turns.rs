@@ -28,6 +28,10 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
     pub fn set_layout_env_revision(&mut self, rev: u64) {
         self.core.set_layout_env_revision(rev);
     }
+    #[cfg(exact_host_appkit)]
+    pub fn remeasure_text(&mut self) -> Result<(), exact_core::CoreVerdict> {
+        self.core.remeasure_text()
+    }
     /// Constrain every root to a new viewport in one layout turn.
     pub fn resize_roots(
         &mut self,
@@ -140,6 +144,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let body = self.state.effective(host)?;
         let edit = move |turn: &mut exact_core::Turn<'_>| {
             change(turn)?;
+            turn.set_font_viewport(points)?;
             turn.set_body_font(roots, body)?;
             roots
                 .iter()
@@ -252,6 +257,8 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let edit = move |turn: &mut exact_core::Turn<'_>| {
             if let Some(env) = env {
                 turn.set_layout_env(env)?;
+            } else {
+                turn.set_font_viewport(viewport_sample.points)?;
             }
             turn.set_body_font(roots, body)?;
             roots

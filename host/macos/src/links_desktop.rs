@@ -600,16 +600,16 @@ func findAppWindowByTarget(_ app: UnsafeMutableRawPointer?, _ targetId: String) 
 ) -> UnsafeMutableRawPointer? {
 "#,
             );
-            if selected.font_families {
+            if selected.worker_needs_faces() {
                 let custom = if selected.custom_fonts {
                     "MacCustomFontRegistry().resolve"
                 } else {
                     "nil"
                 };
-                swift.push_str(&format!(r#"  let seed = MacFontSeed(custom: {custom}, weights: {weights:?})
+                swift.push_str(&format!(r#"  let seed = MacFontSeed(custom: {custom}, weights: {weights:?}, families: {families})
   return exact_worker_create_mac_window(app, id, primary, rooted, w, h, font, Unmanaged.passRetained(seed).toOpaque(), nil, dropMacFontSeed, measureMacFontSeed)
 }}
-"#, weights = selected.worker_font_weights));
+"#, weights = selected.worker_font_weights, families = selected.font_families));
             } else {
                 swift.push_str(r#"  return exact_worker_create_mac_window(app, id, primary, rooted, w, h, font, nil, createWorkerCoreTextContext, dropWorkerCoreTextContext, measureWorkerCoreText)
 }

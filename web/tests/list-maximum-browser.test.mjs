@@ -8,7 +8,8 @@ import { tool } from '../../tools/browser/paths.mjs';
 import { fixtureReady } from './support/browser.mjs';
 import { once } from './support/differential.mjs';
 
-import { tooltipContent } from './support/tooltip-content.mjs';
+import { tooltipContent, tooltipFixture } from './support/tooltip-content.mjs';
+import { shortcutHints } from './support/shortcut-hints.mjs';
 import { appShortcuts } from './support/app-shortcuts.mjs';
 
 for (const engine of ['chromium','firefox']) for (const dev of [false,true]) {
@@ -503,7 +504,7 @@ theme
 }
 for (const engine of ['chromium', 'firefox']) for (const dev of [false, true]) {
   test(`a delayed tooltip follows the live keyed target in a scrolling modal in ${engine} (dev=${dev})`, async () => {
-    const html = publish(`modal-tooltip-${engine}-${dev}`, readFileSync(join(import.meta.dir, 'fixtures/tooltip/app.contract'), 'utf8'), dev);
+    const html = publish(`modal-tooltip-${engine}-${dev}`, tooltipFixture(), dev);
     const host = engine === 'chromium' ? browser : await suiteBrowser(engine);
     try {
       await visit(html, async (page, url) => {
@@ -566,10 +567,9 @@ for (const engine of ['chromium', 'firefox']) for (const dev of [false, true]) {
   }, 15000);
 }
 
-test('keyed tooltips wrap to the authored width and open only for live content', async () => {
-  const html = publish('keyed-tooltip-content', readFileSync(join(import.meta.dir, 'fixtures/tooltip/app.contract'), 'utf8'), false);
-  await visit(html, tooltipContent);
-});
+test('a visual shortcut hint leaves focus and dialog Escape with the control', () => shortcutHints(build, visit));
+test('keyed tooltips wrap to the authored width and open only for live content', () =>
+  visit(publish('keyed-tooltip-content', tooltipFixture(), false), tooltipContent));
 
 test('modal backdrop tint and blur stay behind the dialog across Escape and reopen', async () => {
   const source = `component App:

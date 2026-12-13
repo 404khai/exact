@@ -116,6 +116,30 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
 where
     Self: DataPath,
 {
+    /// Install the display scale before opening or reflow the mounted window.
+    #[cfg(exact_host_appkit)]
+    pub fn set_text_scale(&mut self, scale: f32) -> Verdict {
+        if !scale.is_finite() || scale <= 0. {
+            return Verdict::AppRefused;
+        }
+        if self.host.text_scale.get() == scale {
+            return Verdict::Idle;
+        }
+        if self.session.is_some() {
+            self.drain();
+        }
+        let previous = self.host.text_scale.replace(scale);
+        if let Some(session) = &mut self.session {
+            if session.remeasure_text().is_err() {
+                self.host.text_scale.set(previous);
+                return Verdict::CommitRefused;
+            }
+            // Even unchanged layout boxes must snap to the new grid.
+            self.view.status.changed(true);
+        }
+        Verdict::Accepted
+    }
+
     /// Supply a mounted route's allocation, or withdraw it to resume projected sizing.
     pub fn update_owner(&mut self, owner: ContentOwnerId, report: Option<OwnerSample>) -> Verdict {
         self.report_owner(owner, report, None, None)
@@ -1305,16 +1329,38 @@ mod tests {
 
 /// On each overflowing axis the document fills the owner. Only travel beyond the inner
 /// clip adds travel. The host adjusts its own safe area separately.
-pub(super) fn publish_scroll_geometry<const SELECT: u32>(
+pub(super) fn publish_overflow<const SELECT: u32>(
     sides: &mut exact_scene::Sides,
     host: &exact_core::scene_names::HostRow,
     clips: bool,
     extended: Option<exact_core::layout_seam::Extended>,
-    [width, height]: [f32; 2],
+    item: &exact_scene::Node,
 ) -> Result<(), &'static str> {
     use super::publication::side;
     use exact_core::scene_delta::columns::Value;
     let (node, row) = (host.node, &host.row);
+    let (width, height) = (item.width, item.height);
+    if item.flags & exact_scene::flag::SCROLLS == 0 {
+        // An overflow clip can have no scrollport. Its padding edge is
+        // the inner edge of each painted border, even without travel.
+        if !host.children.is_empty() {
+            let [top, right, bottom, left] = extended
+                .map_or_else(Default::default, |e| e.border)
+                .widths
+                .map(f32::from_bits);
+            side(
+                sides,
+                exact_scene::ClipRect::new(
+                    node,
+                    left,
+                    top,
+                    (width - left - right).max(0.),
+                    (height - top - bottom).max(0.),
+                ),
+            );
+        }
+        return Ok(());
+    }
     let dismissal = if const { SELECT & exact_core_plan::CARRIED != 0 } {
         let props = row.properties.carried();
         match props

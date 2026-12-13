@@ -3,8 +3,10 @@
 pub mod driver;
 pub mod env;
 pub use env::{LayoutEnv, LayoutRegions, SegmentRect, ViewportFold};
-mod insets;
-pub use insets::{enable as enable_insets, enable_with_env as enable_layout_env};
+pub(crate) mod insets;
+pub use insets::{
+    enable as enable_insets, enable_with_env as enable_layout_env, FontCalculation, FontResolver,
+};
 pub mod eligibility;
 mod kind;
 pub use kind::{form_control_size, native_button_size, LayoutKind};
@@ -79,7 +81,8 @@ pub struct Measurement {
     pub height: i32,
     pub baseline: i32,
 }
-pub(crate) fn point_units(v: f32) -> Result<i32, CoreFault> {
+/// Round a nonnegative point length to the signed layout grid, checking its range.
+pub fn point_units(v: f32) -> Result<i32, CoreFault> {
     let scaled = f64::from(v) * 64. + 0.5;
     (v >= 0. && scaled < f64::from(i32::MAX) + 1.)
         .then_some(scaled as i32)
@@ -398,6 +401,10 @@ impl LayoutOutput {
         self.text != Default::default() || self.relative || self.appearance != 0
     }
     #[inline]
+    pub fn sticky_top_edge(self) -> bool {
+        self.appearance & (1 << 5) != 0
+    }
+    #[inline]
     pub fn sticky(self) -> bool {
         self.appearance & (1 << 4) != 0
     }
@@ -504,7 +511,11 @@ impl LayoutRow {
         })
     }
     fn output(&self) -> LayoutOutput {
+        use crate::style_ir::StyleValue::{Auto, Length};
         let style = &*self.style.get();
+        let sticky_top = style.position == 3
+            && matches!(style.insets, [Length(0), Auto, Auto, Auto])
+            && matches!(style.margin, [Length(0), _, Length(0), _]);
         LayoutOutput {
             precise: None,
             #[cfg(exact_typography)]
@@ -512,7 +523,8 @@ impl LayoutRow {
             text: style.text,
             appearance: style.appearance
                 | (u8::from(style.appearance != 0 && style.written(StylePropId::APPEARANCE)) << 3)
-                | (u8::from(style.position == 3) << 4),
+                | (u8::from(style.position == 3) << 4)
+                | (u8::from(sticky_top) << 5),
             relative: style.relative,
             parent: self.parent,
             rect: self.rect,
@@ -873,7 +885,7 @@ impl LayoutSeam {
                 kind,
                 self.body,
                 &self.token_work,
-                self.insets.as_ref().map(|insets| insets.values),
+                self.insets.as_deref(),
             )?;
             let cacheable = mount_key.filter(|_| {
                 !style.has_tokens() && parent_style.as_deref().is_none_or(|p| !p.has_tokens())
@@ -1186,6 +1198,13 @@ impl LayoutSeam {
         for &root in roots {
             self.restyle(root, j, driver)?;
         }
+        if let Some(held) = &self.insets {
+            for id in held.root_font_readers()? {
+                if !roots.contains(&id) {
+                    self.restyle(id, j, driver)?;
+                }
+            }
+        }
         // The marked boxes are the link's to visit: a session without it has none.
         if let Some(visit) = self.named.as_deref().map(named::Held::restyle) {
             visit(self, roots, j, driver)?;
@@ -1271,7 +1290,7 @@ impl LayoutSeam {
                 row.kind,
                 self.body,
                 &self.token_work,
-                self.insets.as_ref().map(|insets| insets.values),
+                self.insets.as_deref(),
             )?;
             let (changes, was, relayout) = {
                 let old = row.style.get();

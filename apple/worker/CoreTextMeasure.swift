@@ -32,9 +32,8 @@ final class WorkerCoreTextMeasurer {
       family: style.family, numeric: style.numeric)
     if let hit = fonts[key] { return hit }
     let points = CGFloat(style.size)
-    if style.family >= 3,
-      let custom = resolveWorkerCustomFontHook(
-        self, style.family, points, style.weight, style.slant)
+    if let custom = resolveWorkerCustomFontHook(
+      self, style.family, points, style.weight, style.slant)
     {
       var resolved = custom
       if style.numeric == 1 {
@@ -96,6 +95,7 @@ final class WorkerCoreTextMeasurer {
   private static let whiteSpacePre: UInt32 = 4
 
   private func normalizeWhitespace(_ text: String, _ whitespace: UInt32) -> String {
+    if let normalized = workerLabelText(self, text, whitespace) { return normalized }
     guard !text.isEmpty else { return "" }
     // Matches `kernel/tables/schema.json` WhiteSpace: 0=normal, 1=pre-wrap, 2=nowrap, 3=pre-line, 4=pre.
     if whitespace == Self.whiteSpacePreWrap || whitespace == Self.whiteSpacePre {
@@ -212,11 +212,15 @@ final class WorkerCoreTextMeasurer {
       if !text.contains("\n") {
         let attrStr = CFAttributedStringCreate(
           kCFAllocatorDefault, text as CFString, attrs as CFDictionary)!
-        let line = CTLineCreateWithAttributedString(attrStr)
+        let line = workerLineForFit(
+          self, attrStr, CGFloat(measureWidth), run.style.spacing == 0 ? clamp : 0)
         let lineW = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
-        if clamp == 1 || !measureWidth.isFinite || ceil(lineW) <= CGFloat(measureWidth) {
+        if clamp == 1 || !measureWidth.isFinite
+          || workerTextAdvance(self, lineW) <= CGFloat(measureWidth)
+        {
           let h = Float(ceil(fixedLH ?? naturalLH))
-          let w = Float(ceil(width.isFinite ? min(lineW, CGFloat(width)) : lineW))
+          let w = Float(
+            workerTextAdvance(self, width.isFinite ? min(lineW, CGFloat(width)) : lineW))
           result = ExactSceneMetrics(
             width: w, height: h, baseline: clampBaseline(baseAscender, height: h))
           storeCache(cacheKey, result)
@@ -291,9 +295,9 @@ final class WorkerCoreTextMeasurer {
     combined: CFAttributedString, width: Float, clamp: Int, fixedLH: CGFloat?,
     naturalLH: CGFloat, baseAscender: CGFloat
   ) -> ExactSceneMetrics {
-    let framesetter = CTFramesetterCreateWithAttributedString(combined)
     let maxW: CGFloat = width.isFinite ? CGFloat(width) : 1_000_000.0
     if clamp == 0 {
+      let framesetter = CTFramesetterCreateWithAttributedString(combined)
       let fit = CTFramesetterSuggestFrameSizeWithConstraints(
         framesetter, CFRange(location: 0, length: 0), nil,
         CGSize(width: maxW, height: .greatestFiniteMagnitude), nil)
@@ -303,11 +307,10 @@ final class WorkerCoreTextMeasurer {
         } ?? fit.height
       let mh = Float(ceil(rawH))
       return ExactSceneMetrics(
-        width: Float(ceil(fit.width)), height: mh,
+        width: Float(workerTextAdvance(self, fit.width)), height: mh,
         baseline: clampBaseline(baseAscender, height: mh))
     }
-    let path = CGPath(rect: CGRect(x: 0, y: 0, width: maxW, height: 100_000.0), transform: nil)
-    let frame = CTFramesetterCreateFrame(framesetter, CFRange(location: 0, length: 0), path, nil)
+    let frame = workerTextFrame(self, combined, maxW, clamp)
     let lines = CTFrameGetLines(frame) as! [CTLine]
     let n = min(clamp, lines.count)
     guard n > 0 else { return ExactSceneMetrics(width: 0, height: 0, baseline: 0) }
@@ -323,7 +326,7 @@ final class WorkerCoreTextMeasurer {
     }
     let mh = Float(ceil(totalH > 0 ? totalH : naturalLH * CGFloat(n)))
     return ExactSceneMetrics(
-      width: Float(ceil(min(maxLineW, maxW))), height: mh,
+      width: Float(workerTextAdvance(self, min(maxLineW, maxW))), height: mh,
       baseline: clampBaseline(baseAscender, height: mh))
   }
 
@@ -414,6 +417,31 @@ func measureWorkerCoreText(
   let arena = UnsafeBufferPointer(start: bytes, count: byteCount)
   output.pointee = measurer.measure(styles, paragraph.pointee, arena, width)
 }
+@inline(__always) private func workerLabelText<T: AnyObject>(
+  _: T, _: String, _: UInt32
+) -> String? { nil }
+
+@inline(__always) private func workerLineForFit<T: AnyObject>(
+  _: T, _ text: CFAttributedString, _: CGFloat, _: Int
+) -> CTLine {
+  CTLineCreateWithAttributedString(text)
+}
+
+@inline(__always) private func workerTextFrame<T: AnyObject>(
+  _: T, _ text: CFAttributedString, _ width: CGFloat, _: Int
+) -> CTFrame {
+  let setter = CTFramesetterCreateWithAttributedString(text)
+  let path = CGPath(rect: CGRect(x: 0, y: 0, width: width, height: 100_000), transform: nil)
+  return CTFramesetterCreateFrame(setter, CFRange(location: 0, length: 0), path, nil)
+}
+
+// AppKit supplies a concrete overload to keep the cached advance independent of the display.
+@inline(__always) private func workerTextAdvance<T: AnyObject>(_ owner: T, _ width: CGFloat)
+  -> CGFloat
+{
+  ceil(width)
+}
+
 @inline(__always) private func resolveWorkerCustomFontHook<T: AnyObject>(
   _: T, _: UInt32, _: CGFloat, _: UInt32, _: UInt32
 ) -> CTFont? { nil }

@@ -261,9 +261,9 @@ entry!(exact_account_view_refuse(v, ack: *const Acknowledgement) -> bool {
     v.verdict("refuse the revision in flight", |e| e.refuse(ack), &[Verdict::Accepted])
 });
 
-entry!(exact_account_view_scrolled(v, session: u64, generation: u32, target: *const Target, offset: f64, completed: bool) -> bool {
+entry!(exact_account_view_scrolled(v, session: u64, generation: u32, target: *const Target, offset: f64, maximum: f64, completed: bool) -> bool {
     let (record, value) =
-        exact_engine_api::scroll_observation(session, generation, *target, offset, completed);
+        exact_engine_api::scroll_observation(session, generation, *target, offset, maximum, completed);
     let remedy = "check the displayed scroll target";
     let posted = v.verdict(remedy, |e| e.post(Event::Observed { record, value }), &[Verdict::Queued]);
     posted && v.run()

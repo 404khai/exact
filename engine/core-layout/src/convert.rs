@@ -79,15 +79,8 @@ impl CoreLayoutDriver {
         let uniform_border = style.border.length(0)?.unwrap_or(0).max(0);
         let painted = style.painted_border();
         let border_side = |i: usize| -> Result<LayoutUnit, CoreFault> {
-            if !painted[i].is_finite() || painted[i] < 0. {
-                return Err(CoreFault::OutOfBounds);
-            }
-            let scaled = f64::from(painted[i]) * 64. + 0.5;
-            if scaled >= f64::from(i32::MAX) + 1. {
-                return Err(CoreFault::OutOfBounds);
-            }
             let sum = uniform_border
-                .checked_add(scaled as i32)
+                .checked_add(exact_core::layout_seam::point_units(painted[i])?)
                 .ok_or(CoreFault::IntegerOverflow)?;
             Ok(LayoutUnit::from_raw(sum))
         };

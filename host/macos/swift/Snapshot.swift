@@ -75,6 +75,12 @@ final class Snapshot {
     exact_snapshot_parent(raw, UInt32(id))
   }
 
+  func firstChild(_ id: UInt32) -> UInt32? {
+    var count = 0
+    guard let ptr = exact_snapshot_children(raw, id, &count), count > 0 else { return nil }
+    return ptr.pointee
+  }
+
   func children(_ id: UInt32) -> [UInt32] {
     var count = 0
     guard let ptr = exact_snapshot_children(raw, id, &count), count > 0 else { return [] }
@@ -143,6 +149,7 @@ final class Snapshot {
       return true
     }
     if base != .view && n.kind == SceneKind.box.rawValue {
+      if MacHeaderFace.pins(n) { return .view }
       if macTabContainer(self, n.node) || macHasTitle(self, n.node) || appContextTarget(self, n)
         || macHasPointerTarget(self, n.node)
       {

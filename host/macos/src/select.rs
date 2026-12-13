@@ -24,6 +24,8 @@ pub struct SelectedPlan {
     pub snap: bool,
     pub scroll_indicators: bool,
     pub scroll: bool,
+    pub virtual_lists: bool,
+    pub pinned_headers: bool,
     pub viewport: bool,
     pub window_page: bool,
     pub keep_running: bool,
@@ -86,6 +88,12 @@ impl SelectedPlan {
         self.native_hints && (self.context_menus || (self.status_items && self.dialogs))
     }
 
+    pub(crate) fn worker_needs_faces(&self) -> bool {
+        self.font_families
+            || self.worker_font_weights.is_empty()
+            || self.worker_font_weights.iter().any(|w| w % 100 != 0)
+    }
+
     pub fn segmented_controls(&self) -> bool {
         self.tab_strips || self.radio_strips
     }
@@ -117,16 +125,10 @@ fn worker_font_weights(plan: &Plan) -> Vec<u32> {
     for b in plan.bindings.iter().filter(|b| {
         b.kind == exact_plan::BindingKind::Style && b.id == exact_schema::StyleId::FontWeight as u16
     }) {
-        let [op, operand @ .., ret] = plan.read_code(plan.code(b.expr)).0 else {
+        let Some(choices) = exact_core_plan::literal_numbers(plan, &b) else {
             return Vec::new();
         };
-        if *op != Opcode::Number as u8 || *ret != Opcode::Return as u8 {
-            return Vec::new();
-        }
-        let Ok(bytes) = operand.try_into() else {
-            return Vec::new();
-        };
-        weights.insert((f64::from_le_bytes(bytes) as u32).clamp(100, 900));
+        weights.extend(choices.into_iter().map(|n| (n as u32).clamp(100, 900)));
         if weights.len() > 9 {
             return Vec::new();
         }
@@ -435,12 +437,12 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
     let no_std = archive_plan.uses_no_std();
     // Every selected entry must accept a WorkerSession. Companions with
     // direct engine access stay on the ordinary captured session.
+    let virtual_lists = scroll && exact_core_plan::lists::uses_window(plan);
     let worker_engine = config.worker_engine
         && release
         && scroll
         && !no_std
-        && !tier2
-        && (exact_core_plan::lists::uses_window(plan) || config.workspace.is_some());
+        && (virtual_lists || config.workspace.is_some());
     let keyboard = key_capture
         || shortcuts
         || plan
@@ -480,7 +482,9 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         visual_effects,
         snap,
         scroll_indicators: selection::scroll_indicators(plan),
+        pinned_headers: scroll && selection::pinned_headers(plan),
         scroll,
+        virtual_lists,
         viewport,
         keep_running: config.window.keep_running,
         accessory: config.accessory,
@@ -594,6 +598,8 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         snap: true,
         scroll_indicators: true,
         scroll: true,
+        virtual_lists: true,
+        pinned_headers: true,
         viewport: true,
         window_page: true,
         keep_running: true,

@@ -67,7 +67,7 @@ const uint32_t *exact_snapshot_all(const void *, size_t *);
 int64_t exact_snapshot_place(const void *, uint32_t);
 
 bool exact_session_development_sites(void *, const uint8_t *, size_t);
-bool exact_session_scrolled(void *, uint64_t, uint32_t, const ExactSceneTarget *, double, bool);
+bool exact_session_scrolled(void *, uint64_t, uint32_t, const ExactSceneTarget *, double, double, bool);
 bool exact_session_scroll_quiet(void *, uint32_t, double *, double *);
 void exact_session_scroll_interactive(void *, bool);
 void exact_session_take_renewed(void *, void *, void (*)(void *, uint32_t));

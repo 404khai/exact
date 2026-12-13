@@ -5,6 +5,12 @@ use super::*;
 #[allow(unused_imports)]
 use crate::no_std_prelude::*;
 
+enum WindowTarget {
+    Anchor,
+    End,
+    NativeClip,
+}
+
 impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
     CoreEngine<DATA, EDITS, ROUTES, SELECT>
 where
@@ -30,18 +36,39 @@ where
             else {
                 continue;
             };
-            self.scroll_window(id, ScrollMotion::Offset(offset), offset, &mut Vec::new())?;
+            self.scroll_window(id, WindowTarget::Anchor, offset, &mut Vec::new())?;
         }
         Ok(())
+    }
+
+    /// Count logical items, including rows outside the mounted window.
+    #[cfg(exact_host_appkit)]
+    pub fn list_row_count(&self, node: u32) -> Option<usize> {
+        if const { SELECT & exact_core_plan::WINDOWS == 0 } {
+            return None;
+        }
+        let session = self.session.as_ref()?;
+        let id = self.view.numbers.resolve(&session.reader(), node)?;
+        session.list_total_count(id)
+    }
+
+    pub(crate) fn horizontal_scroll(style: &exact_core::style_ir::ComputedStyle) -> bool {
+        // A horizontal scrollport can contain a single row in a block.
+        // Overflow codes 2 and 3 mean scroll and auto respectively.
+        matches!(style.overflow, [2 | 3, 0 | 1 | 4])
+            || (style.display == exact_core::style_ir::Display::Flex
+                && style.flex_direction == exact_core::style_ir::FlexDirection::Row)
     }
 
     pub(super) fn scroll(
         &mut self,
         node: u32,
         motion: ScrollMotion,
+        native_range: Option<(f64, bool)>,
         writes: &mut Vec<Write>,
     ) -> Result<Option<ScrollPosition>, Verdict> {
         let session = self.session.as_ref().ok_or(Verdict::Ended)?;
+        let native_maximum = native_range.map(|(maximum, _)| maximum);
         let reader = session.reader();
         let id = self
             .view
@@ -97,23 +124,72 @@ where
                 if !at.is_finite() {
                     return Err(Verdict::AppRefused);
                 }
+                // A window with no scroll listeners may be reporting a prefetch hint.
+                let native = native_maximum
+                    .filter(|_| {
+                        use exact_plan::EventKind::{Scroll, Scrollend};
+                        (const { SELECT & exact_core_plan::SCROLL_ACTIONS != 0 })
+                            && (session.handler(id, Scroll).is_some()
+                                || session.handler(id, Scrollend).is_some())
+                    })
+                    .map(|maximum| ScrollPosition {
+                        offset: at.clamp(0., maximum),
+                        maximum,
+                    });
+                if let Some(position) = native {
+                    at = position.offset;
+                }
                 let reaches = at > maximum && !matches!(motion, ScrollMotion::End);
+                // AppKit owns the clip while a gesture runs. A settled jump to
+                // the end can instead follow the final measurement, provided
+                // the landing cannot request another page.
+                let target = match native_range {
+                    Some((limit, completed)) if cfg!(exact_host_appkit) => {
+                        if completed
+                            && limit > 0.
+                            && at == limit
+                            && session
+                                .handler(id, exact_plan::EventKind::Reachend)
+                                .is_none()
+                            && session
+                                .handler(id, exact_plan::EventKind::Reachstart)
+                                .is_none()
+                        {
+                            WindowTarget::End
+                        } else {
+                            WindowTarget::NativeClip
+                        }
+                    }
+                    _ if matches!(motion, ScrollMotion::End) => WindowTarget::End,
+                    _ => WindowTarget::Anchor,
+                };
                 let mut maximum = maximum;
                 if remeasures && reaches {
-                    self.scroll_window(id, ScrollMotion::Offset(offset), offset, writes)?;
+                    // Measure the current rows before clamping a jump to a stale extent.
+                    let (window, _) = session.window_position(id).ok_or(Verdict::AppRefused)?;
+                    self.scroll_window(id, WindowTarget::Anchor, window, writes)?;
                     let session = self.session.as_ref().ok_or(Verdict::Ended)?;
                     let (offset, measured) = session
                         .observed_window_position(id)
                         .ok_or(Verdict::AppRefused)?;
                     maximum = measured;
-                    at = apply(offset, maximum);
+                    at = native.map_or_else(|| apply(offset, maximum), |p| p.offset);
                     if !at.is_finite() {
                         return Err(Verdict::AppRefused);
                     }
                 }
-                let position = self.scroll_window(id, motion, at.clamp(0., maximum), writes)?;
+                let position = self.scroll_window(id, target, at.clamp(0., maximum), writes)?;
                 if let Some(current) = position {
-                    self.scroll_action(id, offset, current, false, writes)?;
+                    // The index settles a window of real rows. The host can travel
+                    // farther when it reserves space below the last one.
+                    let shown = native.unwrap_or(current);
+                    if shown.offset != current.offset {
+                        self.session
+                            .as_mut()
+                            .unwrap()
+                            .observe_native_offset(id, shown.offset);
+                    }
+                    self.scroll_action(id, offset, shown, false, writes)?;
                 }
                 return Ok(position);
             }
@@ -123,13 +199,12 @@ where
         let extended = core.layout_extended(id);
         let port = layout.scroll_port(extended);
         let style = core.computed_style(id).ok_or(Verdict::AppRefused)?;
-        // A horizontal scrollport can contain a single row in a block.
-        // Overflow codes 2 and 3 mean scroll and auto respectively.
-        let horizontal = matches!(style.overflow, [2 | 3, 0 | 1 | 4])
-            || (style.display == exact_core::style_ir::Display::Flex
-                && style.flex_direction == exact_core::style_ir::FlexDirection::Row);
-        // Use the same reachable overflow and end padding as the published document.
-        let maximum = if extended.and_then(|e| e.scroll).is_some() {
+        let horizontal = Self::horizontal_scroll(&style);
+        // A host reports its adjusted range. For a command or an offset alone,
+        // use the reachable overflow and end padding in the published document.
+        let maximum = if let Some(maximum) = native_maximum {
+            maximum
+        } else if extended.and_then(|e| e.scroll).is_some() {
             if horizontal {
                 port.horizontal_maximum
             } else {
@@ -239,7 +314,7 @@ where
     fn scroll_window(
         &mut self,
         id: exact_core::SlotId,
-        motion: ScrollMotion,
+        mut target: WindowTarget,
         mut offset: f64,
         writes: &mut Vec<Write>,
     ) -> Result<Option<ScrollPosition>, Verdict> {
@@ -278,6 +353,9 @@ where
                 None
             };
             if let Some(kind) = reached_kind {
+                if matches!(target, WindowTarget::NativeClip) {
+                    target = WindowTarget::Anchor;
+                }
                 let repeated = initial.is_some();
                 let before = initial.get_or_insert_with(|| {
                     let session = self.session.as_ref().unwrap();
@@ -320,10 +398,11 @@ where
             else {
                 return Ok(None);
             };
-            let next = if matches!(motion, ScrollMotion::End) {
-                maximum
-            } else {
-                corrected.clamp(0., maximum)
+            let next = match target {
+                WindowTarget::End => maximum,
+                // Once measured, accept the anchor's subpixel end adjustment.
+                WindowTarget::NativeClip if !frame.measured => offset.min(maximum),
+                WindowTarget::NativeClip | WindowTarget::Anchor => corrected.clamp(0., maximum),
             };
             if reached_kind.is_none()
                 && frame.measured
@@ -349,17 +428,32 @@ where
     pub(crate) fn report_scroll(
         &mut self,
         record: Observation,
-        offset: f64,
+        text: &str,
         writes: &mut Vec<Write>,
     ) -> Verdict {
-        match self.scroll(record.node, ScrollMotion::Offset(offset), writes) {
+        let finite = |s: &str| s.parse::<f64>().ok().filter(|x| x.is_finite());
+        let (offset, maximum) = match text.split_once('/') {
+            Some((value, range)) => {
+                let Some(maximum) = finite(range).filter(|m| *m >= 0.) else {
+                    return Verdict::Dropped;
+                };
+                (value, Some(maximum))
+            }
+            None => (text, None),
+        };
+        let Some(offset) = finite(offset) else {
+            return Verdict::Dropped;
+        };
+        let completed = record.phase == exact_scene::Phase::Completed as u32;
+        let range = maximum.map(|limit| (limit, completed));
+        match self.scroll(record.node, ScrollMotion::Offset(offset), range, writes) {
             Ok(Some(_)) => {}
             Ok(None) => return Verdict::Accepted,
             Err(Verdict::CommitRefused) => return Verdict::CommitRefused,
             Err(_) => return Verdict::Dropped,
         }
         if const { SELECT & exact_core_plan::SCROLL_ACTIONS != 0 } {
-            if record.phase == exact_scene::Phase::Completed as u32 {
+            if completed {
                 let kind = exact_plan::EventKind::Scrollend;
                 let target = self.session.as_ref().and_then(|session| {
                     let id = session.shown_target(
@@ -444,13 +538,7 @@ where
                 self.back(writes)
             }
             (Some(Observed::Navigation), Some(_)) => Verdict::Accepted,
-            (Some(Observed::Scroll), Some(_)) => {
-                let offset = text.parse::<f64>().ok().filter(|n| n.is_finite());
-                let Some(offset) = offset else {
-                    return Verdict::Dropped;
-                };
-                self.report_scroll(record, offset, writes)
-            }
+            (Some(Observed::Scroll), Some(_)) => self.report_scroll(record, text, writes),
             _ => Verdict::Dropped,
         }
     }

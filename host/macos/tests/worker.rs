@@ -196,6 +196,37 @@ fn only_authored_mac_focus_rings_select_the_override() {
 }
 
 #[test]
+fn only_grouped_header_candidates_link_appkit_pinning() {
+    for (position, selected) in [
+        ("", false),
+        (r#"position="relative""#, false),
+        (r#"position="sticky""#, true),
+        (r#"position=(pin ? "sticky" : "static")"#, true),
+    ] {
+        let plan = contract::compile(&format!(
+            r#"component App:
+  state pin = true
+  view:
+    list listStyle="inset-grouped":
+      section:
+        header {position} top=0:
+          text "Title"
+        row:
+          text "Row"
+"#
+        ))
+        .unwrap();
+        let app = select_for_plan(&plan, &MacosAppConfig::defaults_for("Sections"), true);
+        let (_, swift) = emit_links(&app);
+        assert_eq!(
+            swift.contains("SceneFlag.stickyTopHeader"),
+            selected,
+            "{position}"
+        );
+    }
+}
+
+#[test]
 fn element_reveal_only_links_with_a_scroll_command() {
     for enabled in [false, true] {
         let action = if enabled {
@@ -366,6 +397,24 @@ fn only_virtualized_local_lists_select_the_worker_without_a_store() {
     assert!(links.contains("exact_worker_scrolled"));
     assert!(!links.contains("exact_worker_mac_calls_pump"));
     assert!(!links.contains("exact_worker_take_window_updates"));
+    assert!(!links.contains("exact_worker_font_ref"));
+    let shaped =
+        contract::compile(&source.replace("`Row ${i}`", "`Row ${i}` text-wrap=\"balance\""))
+            .unwrap();
+    for worker in [true, false] {
+        let mut config = MacosAppConfig::defaults_for("ShapedList");
+        config.worker_engine = worker;
+        let shaped = select_for_plan(&shaped, &config, true);
+        assert!(shaped.tier2);
+        assert_eq!(shaped.worker_engine, worker);
+        let (header, swift) = emit_links(&shaped);
+        for source in [header, swift] {
+            assert!(source.contains("list_row_count"));
+            assert_eq!(source.contains("exact_worker_list_row_count"), worker);
+            assert_eq!(source.contains("exact_worker_font_ref"), worker);
+            assert_eq!(source.contains("exact_session_font_ref"), !worker);
+        }
+    }
     for action in ["reachstart", "reachend", "scroll"] {
         let params = if action == "scroll" {
             "(x: number, y: number)"
@@ -459,6 +508,26 @@ fn only_virtualized_local_lists_select_the_worker_without_a_store() {
     assert!(!links.contains("NSWorkspace.shared.open("));
     assert!(!links.contains("MacCustomFontRegistry"));
     assert!(!links.contains("MacFontSeed"));
+    for (weight, needs_faces) in [
+        ("400", false),
+        ("700", false),
+        ("(i == 0 ? 700 : 400)", false),
+        ("(i == 0 ? 700 : (i == 1 ? 500 : 400))", false),
+        ("425", true),
+        ("(400 + i)", true),
+        ("(i == 0 ? 425 : 501)", true),
+    ] {
+        let weighted = source.replace(
+            "text `Row ${i}`",
+            &format!("text `Row ${{i}}` font-weight={weight}"),
+        );
+        let plan = contract::compile(&weighted).unwrap();
+        let selected = select_for_plan(&plan, &opt, true);
+        let (_, links) = emit_links(&selected);
+        assert!(selected.worker_engine && !selected.font_families);
+        assert_eq!(links.contains("MacFontSeed"), needs_faces, "{weight}");
+        assert!(!links.contains("MacCustomFontRegistry"));
+    }
     let dir = tempfile::tempdir().unwrap();
     let app = dir.path();
     std::fs::create_dir(app.join("assets")).unwrap();
@@ -491,7 +560,8 @@ fn only_virtualized_local_lists_select_the_worker_without_a_store() {
         if family == "ui-rounded" {
             for (weight, expected) in [
                 ("425", vec![400, 425, 700]),
-                ("(i == 0 ? 425 : 500)", vec![]),
+                ("(i == 0 ? 425 : 500)", vec![400, 425, 500, 700]),
+                ("(400 + i)", vec![]),
             ] {
                 let styled = window.replace(
                     "font-family=",
@@ -524,7 +594,9 @@ fn only_virtualized_local_lists_select_the_worker_without_a_store() {
         assert!(!links.contains("exact_clock_shown_"));
     }
     let ordinary = contract::compile(&source.replace("virtualized=true ", "")).unwrap();
-    assert!(!select_for_plan(&ordinary, &opt, true).worker_engine);
+    let ordinary = select_for_plan(&ordinary, &opt, true);
+    assert!(!ordinary.worker_engine);
+    assert!(!emit_links(&ordinary).0.contains("list_row_count"));
 }
 
 #[test]
@@ -642,6 +714,18 @@ fn video_list_keeps_the_selected_owner_and_uses_snapshot_media() {
             swift.contains("exact_worker_create_styled_ctx_inputs("),
             worker
         );
+    }
+}
+
+#[test]
+fn shop_shapes_balanced_titles_on_the_list_worker_in_release() {
+    let app = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/shop");
+    let (plan, _) = compile_app_plan(&app).unwrap();
+    let config = MacosAppConfig::load(&app).unwrap();
+    for release in [false, true] {
+        let selected = select_for_plan(&plan, &config, release);
+        assert!(selected.tier2 && selected.transport && selected.archive_plan.images);
+        assert_eq!(selected.worker_engine, release);
     }
 }
 

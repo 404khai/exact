@@ -25,6 +25,29 @@ pub(crate) fn emit_with_updates(
         selected.worker_engine,
         exact_scene::state::VALUED
     ));
+    if selected.worker_engine {
+        header.push_str("int32_t exact_worker_text_scale(void *, float);\n");
+        swift.push_str("let exact_mac_text_scale = exact_worker_text_scale\n");
+        swift.push_str(
+            r#"func workerTextAdvance(_ owner: WorkerCoreTextMeasurer, _ width: CGFloat) -> CGFloat { width }
+func workerLabelText(_ owner: WorkerCoreTextMeasurer, _ text: String, _ whitespace: UInt32) -> String? {
+  normalizeMacWhitespace(text, whitespace: whitespace)
+}
+func workerLineForFit(
+  _: WorkerCoreTextMeasurer, _ text: CFAttributedString, _ width: CGFloat, _ clamp: Int
+) -> CTLine {
+  macLineForFit(text as NSAttributedString, width: width, clamp: clamp)
+}
+func workerTextFrame(
+  _: WorkerCoreTextMeasurer, _ text: CFAttributedString, _ width: CGFloat, _ clamp: Int
+) -> CTFrame {
+  macTextFrame(text as NSAttributedString, width: width, clamp: clamp).0
+}
+"#,
+        );
+    } else {
+        header.push_str("int32_t exact_mac_text_scale(void *, float);\n");
+    }
     swift.push_str(&updates::hooks(delivery, ibex));
     if selected.origin {
         header.push_str("#include \"Origin.h\"\n");
@@ -44,7 +67,11 @@ pub(crate) fn emit_with_updates(
         }
     }
     if selected.archive_plan.tier2 {
-        header.push_str(TIER2_TEXT_C_HEADER);
+        header.push_str(if selected.worker_engine {
+            "const void *exact_worker_font_ref(void *, uint32_t, uint32_t);\n"
+        } else {
+            TIER2_TEXT_C_HEADER
+        });
     }
     if selected.transport {
         header.push_str("#include \"Carrier.h\"\n");
@@ -89,7 +116,7 @@ pub(crate) fn emit_with_updates(
     emit_media_and_vector_links(selected, &mut header, &mut swift);
     crate::reader::emit(selected, &mut header, &mut swift);
     emit_font_links(selected, &mut swift);
-    crate::links_optional::emit_optional_host_links(selected, &mut swift);
+    crate::links_optional::emit_optional_host_links(selected, &mut header, &mut swift);
     crate::links_desktop::emit_desktop_links(selected, &mut header, &mut swift);
     (header, swift)
 }
@@ -200,8 +227,8 @@ func acknowledgeAppRevision(_ host: SessionView, _ session: UnsafeMutableRawPoin
 @inline(__always) func queryAppScrollQuiet(_ session: UnsafeMutableRawPointer, _ node: UInt32, _ lo: UnsafeMutablePointer<Double>, _ hi: UnsafeMutablePointer<Double>) -> Bool {
   exact_origin_view_scroll_quiet(session, node, lo, hi)
 }
-func postAppScrolled(_ session: UnsafeMutableRawPointer, _ sessId: UInt64, _ pubGen: UInt32, _ target: UnsafeMutablePointer<ExactSceneTarget>, _ offset: Double, _ completed: Bool) -> Bool {
-  exact_session_scrolled(session, sessId, pubGen, target, offset, completed)
+func postAppScrolled(_ session: UnsafeMutableRawPointer, _ sessId: UInt64, _ pubGen: UInt32, _ target: UnsafeMutablePointer<ExactSceneTarget>, _ offset: Double, _ maximum: Double, _ completed: Bool) -> Bool {
+  exact_session_scrolled(session, sessId, pubGen, target, offset, maximum, completed)
 }
 @inline(__always) func setAppScrollInteractive(_ session: UnsafeMutableRawPointer, _ active: Bool) {}
 @inline(__always) func postAppFieldSubmit(_ session: UnsafeMutableRawPointer, _ target: ExactSceneTarget, _ snapshot: Snapshot) -> Bool { false }
@@ -407,8 +434,8 @@ func acknowledgeAppRevision(_ host: SessionView, _ session: UnsafeMutableRawPoin
             r#"func queryAppScrollQuiet(_ session: UnsafeMutableRawPointer, _ node: UInt32, _ lo: UnsafeMutablePointer<Double>, _ hi: UnsafeMutablePointer<Double>) -> Bool {
   exact_session_scroll_quiet(session, node, lo, hi)
 }
-func postAppScrolled(_ session: UnsafeMutableRawPointer, _ sessId: UInt64, _ pubGen: UInt32, _ target: UnsafeMutablePointer<ExactSceneTarget>, _ offset: Double, _ completed: Bool) -> Bool {
-  exact_session_scrolled(session, sessId, pubGen, target, offset, completed)
+func postAppScrolled(_ session: UnsafeMutableRawPointer, _ sessId: UInt64, _ pubGen: UInt32, _ target: UnsafeMutablePointer<ExactSceneTarget>, _ offset: Double, _ maximum: Double, _ completed: Bool) -> Bool {
+  exact_session_scrolled(session, sessId, pubGen, target, offset, maximum, completed)
 }
 func setAppScrollInteractive(_ session: UnsafeMutableRawPointer, _ active: Bool) {
   exact_session_scroll_interactive(session, active)
@@ -418,7 +445,7 @@ func setAppScrollInteractive(_ session: UnsafeMutableRawPointer, _ active: Bool)
     } else {
         swift.push_str(
             r#"@inline(__always) func queryAppScrollQuiet(_ session: UnsafeMutableRawPointer, _ node: UInt32, _ lo: UnsafeMutablePointer<Double>, _ hi: UnsafeMutablePointer<Double>) -> Bool { false }
-@inline(__always) func postAppScrolled(_ session: UnsafeMutableRawPointer, _ sessId: UInt64, _ pubGen: UInt32, _ target: UnsafeMutablePointer<ExactSceneTarget>, _ offset: Double, _ completed: Bool) -> Bool { false }
+@inline(__always) func postAppScrolled(_ session: UnsafeMutableRawPointer, _ sessId: UInt64, _ pubGen: UInt32, _ target: UnsafeMutablePointer<ExactSceneTarget>, _ offset: Double, _ maximum: Double, _ completed: Bool) -> Bool { false }
 @inline(__always) func setAppScrollInteractive(_ session: UnsafeMutableRawPointer, _ active: Bool) {}
 "#,
         );
@@ -499,7 +526,7 @@ func setAppScrollInteractive(_ session: UnsafeMutableRawPointer, _ active: Bool)
     swift.push_str(
         "func appLinks(_ openAtCreation: Bool = true) -> UnsafeMutableRawPointer? { openAtCreation ? nil : UnsafeMutableRawPointer(bitPattern: 1) }\n",
     );
-    if selected.worker_engine && selected.font_families {
+    if selected.worker_engine && selected.worker_needs_faces() {
         header.push_str("void *exact_worker_create_mac_fonts(const uint8_t *, size_t, uint64_t, float, float, float, void *, ExactWorkerCtxDrop, ExactWorkerStyledMeasure, void *);\n");
         swift.push_str(include_str!("../swift/WorkerFonts.swift"));
         let custom = if selected.custom_fonts {
@@ -508,10 +535,10 @@ func setAppScrollInteractive(_ session: UnsafeMutableRawPointer, _ active: Bool)
             "nil"
         };
         swift.push_str(&format!(r#"func createAppSession(_ b: UnsafePointer<UInt8>?, _ n: Int, _ id: UInt64, _ w: Float, _ h: Float, _ font: Float, _ openAtCreation: Bool = true) -> UnsafeMutableRawPointer? {{
-  let seed = MacFontSeed(custom: {custom}, weights: {weights:?})
+  let seed = MacFontSeed(custom: {custom}, weights: {weights:?}, families: {families})
   return exact_worker_create_mac_fonts(b, n, id, w, h, font, Unmanaged.passRetained(seed).toOpaque(), dropMacFontSeed, measureMacFontSeed, appLinks(openAtCreation))
 }}
-"#, weights = selected.worker_font_weights));
+"#, weights = selected.worker_font_weights, families = selected.font_families));
     } else if selected.worker_engine {
         swift.push_str(r#"func createAppSession(_ b: UnsafePointer<UInt8>?, _ n: Int, _ id: UInt64, _ w: Float, _ h: Float, _ font: Float, _ openAtCreation: Bool = true) -> UnsafeMutableRawPointer? {
   exact_worker_create_styled_ctx_inputs(b, n, id, w, h, font, createWorkerCoreTextContext, dropWorkerCoreTextContext, measureWorkerCoreText, appLinks(openAtCreation))
@@ -1157,9 +1184,18 @@ func readGlyphLinesWire(_ snapshot: Snapshot, _ id: UInt32) -> String {
 func addGlyphTextTouched(_ set: inout Set<UInt32>, _ revision: Revision) {
   for row in revision.glyph_lines { set.insert(row.node) }
 }
-func macTier2FontRef(_ session: UnsafeMutableRawPointer, _ face: UInt32, _ sizeBits: UInt32) -> UnsafeRawPointer? {
-  exact_session_font_ref(session, face, sizeBits)
-}
+"#,
+        );
+        let font_ref = if selected.worker_engine {
+            "exact_worker_font_ref"
+        } else {
+            "exact_session_font_ref"
+        };
+        swift.push_str(&format!(
+            "func macTier2FontRef(_ session: UnsafeMutableRawPointer, _ face: UInt32, _ sizeBits: UInt32) -> UnsafeRawPointer? {{ {font_ref}(session, face, sizeBits) }}\n"
+        ));
+        swift.push_str(
+            r#"
 func makeMacGlyphTextView() -> NSView { MacGlyphTextView(frame: .zero) }
 func isMacGlyphTextView(_ view: NSView) -> Bool { view is MacGlyphTextView }
 func configureMacGlyphTextView(_ view: NSView, _ id: UInt32, _ snapshot: Snapshot, _ host: SessionView, _ testId: String?) -> Bool {
@@ -1206,6 +1242,9 @@ func resetRecycledMacGlyphText(_ view: NSView) {
     }
 }
 
+pub(crate) const IMAGE_PIXELS: &str =
+    include_str!("../../../apple/image-pipeline/ImagePixels.swift");
+
 fn emit_media_and_vector_links(selected: &SelectedPlan, header: &mut String, swift: &mut String) {
     if selected.archive_plan.images {
         if selected.image_edges {
@@ -1213,6 +1252,7 @@ fn emit_media_and_vector_links(selected: &SelectedPlan, header: &mut String, swi
                 "../../../apple/image-pipeline/ImageEdges.swift"
             ));
         }
+        swift.push_str(IMAGE_PIXELS);
         swift.push_str(include_str!("../swift/ImageReports.swift"));
         let status_image = if selected.status_items {
             "if let host { refreshMacStatusImage(host, id) }"
@@ -1264,7 +1304,7 @@ func configureMacImageView(
     exact_snapshot_side_text(snapshot.raw, SceneTable.imagesource.rawValue, UInt64(id), $0)
   }}
   let style: ExactSceneImageStyle? = snapshot.row(id, .imagestyle)
-  // A detached image inherits the session's appearance until it has a parent.
+  // New rows request images before attachment. Use the same display as recycled rows.
   let drawing = macViewAppearance(imgView.superview == nil ? host : imgView)
   let dark = drawing.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
   let tint: NSColor? =
@@ -1287,7 +1327,8 @@ func configureMacImageView(
     borderColor: borderColor)
   imgView.configure(
     source: source, kind: row?.kind ?? 0, fit: style?.fit ?? 0, tint: tint, drawing: drawing, generation: gen,
-    label: snapshot.name(id), hintSize: node.frame.size, loader: macWindowImages(host).loader
+    label: snapshot.name(id), hintSize: node.frame.size, scale: host.window?.backingScaleFactor ?? host.textScale,
+    loader: macWindowImages(host).loader
   ) {{ [weak host] size in
     {status_image}
     guard let host, let size, size.width > 0, size.height > 0 else {{ return }}

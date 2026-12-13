@@ -53,6 +53,7 @@ pub(super) struct WindowState {
     pub(super) viewport: Constraints,
     pub(super) env: Option<Box<BoxedEnv>>,
     pub(super) rooted: bool,
+    pub(super) back_to_first_tab: bool,
     pub(super) webpage_origin: Option<String>,
     pub(super) intents: Vec<WindowIntent>,
     pub(super) surface_messages: Vec<SurfaceMessage>,
@@ -86,6 +87,7 @@ impl WindowState {
             viewport,
             env: None,
             rooted: false,
+            back_to_first_tab: false,
             webpage_origin: None,
             intents: Vec::new(),
             surface_messages: Vec::new(),
@@ -115,6 +117,7 @@ impl WindowState {
             viewport: self.viewport,
             env: self.env.as_deref().copied().map(Box::new),
             rooted: self.rooted,
+            back_to_first_tab: self.back_to_first_tab,
             webpage_origin: self.webpage_origin.clone(),
             intents: Vec::new(),
             surface_messages: Vec::new(),
@@ -190,6 +193,8 @@ pub(super) struct KeptStore {
 pub(super) struct HostConfig {
     pub(super) facts: Option<Box<exact_core_plan::host_facts::HostFacts>>,
     pub(super) measure: exact_core::layout_seam::MeasurePoints,
+    #[cfg(exact_host_appkit)]
+    pub(super) text_scale: alloc::rc::Rc<core::cell::Cell<f32>>,
     #[cfg(exact_tier2_text)]
     pub(super) tier2_driver: Option<viewport::Tier2DriverHook>,
     #[cfg(exact_tier2_text)]
@@ -208,6 +213,8 @@ impl HostConfig {
         Self {
             facts: None,
             measure,
+            #[cfg(exact_host_appkit)]
+            text_scale: alloc::rc::Rc::new(core::cell::Cell::new(1.)),
             #[cfg(exact_tier2_text)]
             tier2_driver: None,
             #[cfg(exact_tier2_text)]
@@ -226,6 +233,8 @@ impl HostConfig {
         Self {
             facts: self.facts.clone(),
             measure: self.measure.clone(),
+            #[cfg(exact_host_appkit)]
+            text_scale: alloc::rc::Rc::new(core::cell::Cell::new(self.text_scale.get())),
             #[cfg(exact_tier2_text)]
             tier2_driver: None,
             #[cfg(exact_tier2_text)]
@@ -244,7 +253,27 @@ impl HostConfig {
     ) -> SessionInputs {
         let mut inputs =
             SessionInputs::with_column(scene_session, self.column).expect("kernel font column");
-        inputs.measure = Some(self.measure.clone());
+        #[cfg(not(exact_host_appkit))]
+        {
+            inputs.measure = Some(self.measure.clone());
+        }
+        #[cfg(exact_host_appkit)]
+        {
+            // Keep cached CoreText advances display independent. Only the
+            // layout receipt belongs to this particular window's pixel grid.
+            let measure = self.measure.clone();
+            let scale = self.text_scale.clone();
+            inputs.measure = Some(alloc::rc::Rc::new(move |request| {
+                let mut metrics = measure(request);
+                let factor = scale.get();
+                #[cfg(exact_core_no_std)]
+                let ceil = libm::ceilf;
+                #[cfg(not(exact_core_no_std))]
+                let ceil = f32::ceil;
+                metrics[0] = ceil(metrics[0] * factor) / factor;
+                metrics
+            }));
+        }
         inputs.body = window.body;
         inputs.viewport_points = window.points;
         inputs.insets = window.insets;

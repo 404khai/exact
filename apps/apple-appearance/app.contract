@@ -4,6 +4,9 @@ component App:
   state stage = 0
   state clicks = 0
   state disabled = true
+  state hovering = false
+  action hoverChanged(inside: bool):
+    hovering = inside
   action advance:
     stage = stage + 1
   action click:
@@ -35,3 +38,19 @@ component App:
             text "Two"
           column width=300 height=100 scroll-snap-align="end":
             text "Three"
+      list listStyle="inset-grouped" width=300 height=150 flex-shrink=0:
+        section:
+          header position=(stage == 1 ? "static" : "sticky") top=0:
+            text "Peaks"
+          button press=click min-height=240:
+            text "Peak"
+        section:
+          header position="sticky" top=0 hover=hoverChanged:
+            text "Valleys"
+          button press=click min-height=130:
+            text "Valley"
+        section:
+          header position="sticky" top=0:
+            text "Lakes"
+          row min-height=250:
+            text (hovering ? "Lake" : "Water")
