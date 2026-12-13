@@ -246,8 +246,8 @@ fn spent(
 ) -> Checked<String> {
     // A spent page failure can release a held route or redirect it. Run
     // the same guards, gates and view commit as an ordinary reply.
-    let pages = !plan.resource_pages.is_empty();
-    let recovery = (plan.facts.covered_regions.get() || pages) && !plan.fetches.is_empty();
+    let recovery = !plan.resource_pages.is_empty()
+        || (plan.facts.covered_regions.get() && !plan.fetches.is_empty());
     let clock = if crate::admission::clock::enabled(plan) && reuse {
         "/*clock.release*/"
     } else {

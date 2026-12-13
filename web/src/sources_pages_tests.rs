@@ -605,15 +605,23 @@ fn page_failure_recovery_enforces_guards_and_keeps_mutation_refreshes() {
         .replace("/*mode.body*/", "body();")
         .replace("/*guard.enforce*/", "routeGuardEnforce();")
         .replace("sync();gates();", "sync();routeGates();");
-    for (feed, covered) in [(paged, true), (paged, false), (r#"catalog("")"#, true)] {
-        let source = format!(
-            r#"routes nav:
-  home "/" render=build
-source catalog(after: string) -> string:
-  url "https://requests.example/{{after}}"
+    let http = r#"source catalog(after: string) -> string:
+  url "https://requests.example/{after}"
 source write() -> string:
   url "https://requests.example/save"
   method "POST"
+"#;
+    let module = format!("{paged}\n    as shape string");
+    for (sources, feed, covered) in [
+        (http, paged, true),
+        (http, paged, false),
+        (http, r#"catalog("")"#, true),
+        ("", module.as_str(), false),
+    ] {
+        let source = format!(
+            r#"routes nav:
+  home "/" render=build
+{sources}
 component App:
   resource feed = {feed}
   mutation saved as shape string queue refreshes feed
@@ -626,7 +634,12 @@ component App:
 "#
         );
         let compiled = contract::compile(&source).unwrap();
-        let plan = Plan::new(&compiled);
+        let mut plan = Plan::new(&compiled);
+        if sources.is_empty() {
+            let module = &mut plan.facts.app_module;
+            module.asset_path = "app.mjs".into();
+            module.exports.extend(["catalog".into(), "write".into()]);
+        }
         plan.facts.binding_graph.set(true);
         plan.facts.covered_regions.set(covered);
         let template = crate::bindings::cache_turn(&plan, &template, true).unwrap();
