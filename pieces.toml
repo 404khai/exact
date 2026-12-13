@@ -240,6 +240,7 @@ grow = [
   [154, "Route pointer samples through the clipped photo and restore its authored pose on cancellation"],
   [-142, "Share mounted gesture ownership and measure each photo and its clip with the browser’s resize observer."],
   [2, "Preserve native browser link behavior during drags (LLP 1263.003 D2)."],
+  [60, "Publish local font faces and admit explicit browser navigation defaults in static pages."],
 ]
 
 [[piece]]
@@ -688,6 +689,7 @@ grow = [
   [178, "Read the adjusted UIKit list viewport at lift, during movement and on release through one gesture query (LLP 1215.004)."],
   [42, "Decode, tint and cache Forma templates for UIKit images, buttons, bars and tabs (LLP 1177.019)."],
   [92, "Bind UIKit spring loading to the mounted destination (LLP 1263.003 D2)."],
+  [143, "Link SDK-specific frameworks for app views and present menu indicators and viewport insets in UIKit."],
 ]
 
 [[piece]]
@@ -1037,6 +1039,7 @@ grow = [
   [10, "Project independently measured hidden labels in conditional and keyed regions."],
   [7, "Publish internal spring navigation with the destination (LLP 1263.003 D2)."],
   [47, "Select UIKit layout transitions and carry independent frame timing and cubic curves (LLP 1215.003)."],
+  [60, "Anchor a visible row across vertical padding changes, lay out opposing insets and report native display mode."],
 ]
 
 [[piece]]
