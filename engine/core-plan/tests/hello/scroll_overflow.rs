@@ -510,11 +510,15 @@ fn bound_scroll_overflow_ignores_unused_wire_bindings() {
         ..exact_core_link::DYNAMIC
     };
     assert_eq!(LINKS.selection() & exact_core_plan::BOUND_STYLE, 0);
-    let missing = LINKS
-        .admit_linked::<true, { LINKS.selection() }>(&wire)
-        .unwrap()
-        .missing;
-    assert!(missing.is_empty(), "{missing:?}");
+    exact_core_plan::boot_linked::<true, { LINKS.selection() }>(
+        &wire,
+        1,
+        Default::default(),
+        "/",
+        0.,
+        LINKS.in_column(exact_core_plan::StyleColumn::Web),
+    )
+    .unwrap();
     assert!(!links.contains("exact_core_plan::bind_style"));
     assert!(!links.contains(r#"Some("scroll")"#));
 }
@@ -540,11 +544,15 @@ fn bound_scroll_overflow_outside_a_plain_view_needs_no_style_links() {
         clips: None,
         ..exact_core_link::DYNAMIC
     };
-    let missing = PLAIN
-        .admit_linked::<true, { PLAIN.selection() }>(&wire)
-        .unwrap()
-        .missing;
-    assert!(missing.is_empty(), "{missing:?}");
+    exact_core_plan::boot_linked::<true, { PLAIN.selection() }>(
+        &wire,
+        1,
+        Default::default(),
+        "/",
+        0.,
+        PLAIN.in_column(exact_core_plan::StyleColumn::Web),
+    )
+    .unwrap();
 }
 
 #[test]
