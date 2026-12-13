@@ -13,19 +13,20 @@ func clampBaseline(_ baseline: CGFloat, height: Float) -> Float {
   guard b.isFinite, height.isFinite, height > 0 else { return 0 }
   return min(max(0, b), height)
 }
+@inline(__always)
 func measureSingleLineCoreText(
   _ raw: UnsafeBufferPointer<UInt8>, _ font: UIFont, _ width: Float
 ) -> ExactSceneMetrics? {
-  guard !raw.isEmpty, width > 0, !raw.contains(where: { $0 == 0x0A || $0 == 0x0D || $0 == 0x09 })
+  guard !raw.isEmpty, width > 0, !raw.contains(where: { $0 < 0x20 })
   else { return nil }
   let line = CTLineCreateWithAttributedString(
     NSAttributedString(string: String(decoding: raw, as: UTF8.self), attributes: [.font: font]))
-  let w = CTLineGetTypographicBounds(line, nil, nil, nil)
-  let h = Float(ceil(font.lineHeight))
-  return !width.isFinite || ceil(w) + 1 <= CGFloat(width)
-    ? ExactSceneMetrics(
-      width: Float(ceil(w)), height: h, baseline: clampBaseline(font.ascender, height: h))
-    : nil
+  let w = ceil(CTLineGetTypographicBounds(line, nil, nil, nil))
+  guard w + 1 <= CGFloat(width) else { return nil }
+  let scale = max(1, UITraitCollection.current.displayScale)
+  let h = Float(ceil(font.lineHeight * scale) / scale)
+  return ExactSceneMetrics(
+    width: Float(w), height: h, baseline: clampBaseline(font.ascender, height: h))
 }
 func measureText(
   _ bytes: UnsafePointer<UInt8>?, _ count: Int, _ size: Float, _ width: Float,
@@ -43,7 +44,7 @@ func measureText(
   let label = UILabel()
   (label.font, label.numberOfLines, label.text) = (font, 0, String(decoding: raw, as: UTF8.self))
   let m = label.sizeThatFits(CGSize(width: CGFloat(width), height: .greatestFiniteMagnitude))
-  let h = Float(ceil(m.height))
+  let h = Float(m.height)
   output.pointee = ExactSceneMetrics(
     width: Float(ceil(m.width)), height: h, baseline: clampBaseline(font.ascender, height: h))
 }
@@ -61,6 +62,7 @@ final class SessionView: UIView {
   #endif
   #if COLOUR_SCOPES
     var installedColourScopes = Set<UInt32>()
+    private var needsAppearanceRefresh = false
   #endif
   var failure: UILabel?
   var orderIndex: [ObjectIdentifier: [ObjectIdentifier: Int]]?
@@ -313,6 +315,7 @@ final class SessionView: UIView {
   #if NAVIGATION || DOCUMENT_HEAD || CANVAS
     override func didMoveToWindow() {
       super.didMoveToWindow()
+      updateHapticWindow(self)
       #if CANVAS
         if window != nil, session == nil, failure == nil {
           do {
@@ -389,12 +392,9 @@ final class SessionView: UIView {
       controlFace(id)
     }
     let colourChanged = traitCollection.hasDifferentColorAppearance(comparedTo: previous)
-    #if CANVAS && COLOUR_SCOPES
-      if colourChanged {
-        DispatchQueue.main.async { [weak self] in self?.refreshAppearance() }
-      } else {
-        refreshAppearance()
-      }
+    #if COLOUR_SCOPES
+      // UIKit updates descendants after this callback. Resolve their layer colours at layout.
+      needsAppearanceRefresh = true
     #else
       refreshAppearance()
     #endif
@@ -417,6 +417,12 @@ final class SessionView: UIView {
   }
   override func layoutSubviews() {
     super.layoutSubviews()
+    #if COLOUR_SCOPES
+      if needsAppearanceRefresh {
+        needsAppearanceRefresh = false
+        refreshAppearance()
+      }
+    #endif
     _ = resize(frame)
   }
   #if VIEWPORT
@@ -578,6 +584,7 @@ final class SessionView: UIView {
     closeDeliveryHost(self)
     closeRowRasterHost(self)
     closeWorkerHost(self)
+    closeHapticCommands(self)
     closeFoldHost(self)
     disposeVideoViews(self)
     disposeNativeViews(self)
@@ -615,6 +622,7 @@ final class SessionView: UIView {
     #endif
     #if COLOUR_SCOPES
       installedColourScopes.removeAll()
+      needsAppearanceRefresh = false
     #endif
     #if APPEARANCE
       layers.values.forEach { $0.removeFromSuperlayer() }
@@ -659,6 +667,8 @@ private func closeAuthHost<T: UIView>(_: T) {}
 @inline(__always) private func refreshRowRasterTraits<T: UIView>(_: T) {}
 @inline(__always) private func attachWorkerHost<T: UIView>(_: T, _: UnsafeMutableRawPointer) {}
 @inline(__always) private func closeWorkerHost<T: UIView>(_: T) {}
+@inline(__always) private func closeHapticCommands<T: UIView>(_: T) {}
+@inline(__always) private func updateHapticWindow<T: UIView>(_: T) {}
 @inline(__always) private func closeFoldHost<T: UIView>(_: T) {}
 @inline(__always) private func disposeAccess<T: UIView>(_: T) {}
 @inline(__always) private func disposeTextArea<T: UIView>(_: T, _: UInt32, _: UIView) {}

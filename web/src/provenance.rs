@@ -63,13 +63,28 @@ pub(crate) fn declared(
         .transpose()
 }
 
-pub(crate) fn dialog_call(
+pub(crate) fn binding<'a>(
+    map: &'a contract::SourceMap,
+    node: usize,
+    binding: &exact_plan::BindingsRow,
+    app: &Path,
+) -> Option<(&'a str, Range)> {
+    let (file, span) = map.binding_source(node, binding.kind, binding.id)?;
+    let text = source(map, file).ok()?;
+    let (start, end) = contract::edits::span_byte_range(text, span)?;
+    Some((
+        text.get(start..end)?,
+        Range::in_text(display(file, app).ok()?, text, start, end),
+    ))
+}
+
+pub(crate) fn command(
     map: &contract::SourceMap,
-    action: &str,
-    mut index: usize,
+    action: exact_plan::ActionsId,
+    pc: usize,
     app: &Path,
 ) -> Option<Range> {
-    let (file, span) = action_dialog_call(map, action, &mut index)?;
+    let (file, span) = map.command(action, pc)?;
     location(
         map,
         file,
@@ -79,60 +94,8 @@ pub(crate) fn dialog_call(
     .ok()
 }
 
-fn action_dialog_call<'a>(
-    map: &'a contract::SourceMap,
-    action: &str,
-    index: &mut usize,
-) -> Option<(&'a Path, contract_syntax::Span)> {
-    use contract_syntax::{Span, Stmt};
-
-    fn calls<'a>(
-        map: &'a contract::SourceMap,
-        file: &'a Path,
-        copy: Option<&str>,
-        body: &[Stmt],
-        index: &mut usize,
-    ) -> Option<(&'a Path, Span)> {
-        body.iter().find_map(|statement| match statement {
-            Stmt::Command { name, span, .. } if name == "showModal" => {
-                if *index == 0 {
-                    return Some((file, *span));
-                }
-                *index -= 1;
-                None
-            }
-            Stmt::Command { name, .. } => {
-                if let Some(copy) = copy {
-                    action_dialog_call(map, &format!("{name}#{copy}"), index)
-                } else {
-                    action_dialog_call(map, name, index)
-                }
-            }
-            Stmt::If {
-                then, otherwise, ..
-            } => calls(map, file, copy, then, index)
-                .or_else(|| calls(map, file, copy, otherwise, index)),
-            Stmt::Match { some, none, .. } => calls(map, file, copy, &some.1, index)
-                .or_else(|| calls(map, file, copy, none, index)),
-            _ => None,
-        })
-    }
-
-    let (file, declaration) = map.declared(action)?;
-    let (_, source) = map.compiled_sources().find(|(path, _)| *path == file)?;
-    let tree = contract_syntax::parse_source(source, declaration.source_id).ok()?;
-    let copy = action.split_once('#').map(|(_, copy)| copy);
-    let action = tree
-        .components
-        .iter()
-        .chain(&tree.members)
-        .flat_map(|component| &component.actions)
-        .find(|action| action.span.line == declaration.line)?;
-    calls(map, file, copy, &action.body, index)
-}
-
 /// One-based `[line, col, end_line, end_col]` of `file` as bytes, the end exclusive.
-fn location(
+pub(crate) fn location(
     map: &contract::SourceMap,
     file: &Path,
     at: [u32; 4],
@@ -239,6 +202,11 @@ pub(crate) struct Selections {
     rows: BTreeMap<usize, serde_json::Map<String, serde_json::Value>>,
 }
 
+pub(crate) fn site_css(id: exact_kernel_style::StyleId) -> bool {
+    use exact_kernel_style::StyleId::{BoxShadow, PressHaptic};
+    matches!(id, BoxShadow | PressHaptic)
+}
+
 pub(crate) fn sites(
     plan: &crate::plan::Plan,
     map: &contract::SourceMap,
@@ -282,15 +250,17 @@ pub(crate) fn sites(
             let mut site = serde_json::json!({"file":at.path,"position":at.position,
             "origins":style_origins(&table,plan,id as u64),
             "site":{"source":{"file":0,"start":at.range[0],"end":at.range[1]},"tokens":[]}});
-            if plan
-                .node(exact_plan::NodesId(id as u32))
+            let css = node
                 .bindings
                 .iter()
-                .any(|binding| crate::resource::shadow_binding(&plan.binding(binding)))
-            {
-                let row = exact_kernel_style::StyleId::BoxShadow;
-                site["style_css"] =
-                    serde_json::json!({row.name(): crate::projection::styles::css_name(row)});
+                .map(|id| plan.binding(id))
+                .filter(|b| b.kind == exact_plan::BindingKind::Style)
+                .filter_map(|b| exact_kernel_style::StyleId::from_bit(b.id.into()))
+                .filter(|&id| site_css(id))
+                .map(|id| (id.name(), crate::projection::styles::css_name(id)))
+                .collect::<BTreeMap<_, _>>();
+            if !css.is_empty() {
+                site["style_css"] = serde_json::json!(css);
             }
             let mut selections = serde_json::Map::new();
             for row in exact_kernel_style::StyleId::ALL {

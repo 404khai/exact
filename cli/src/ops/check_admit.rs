@@ -1,9 +1,10 @@
 //! Target-host plan-admission diagnostics with source ranges for `exact check [host]`.
 
+use exact_core_plan::AdmissionSite;
 use exact_diag::{ids, Diagnostic, Range};
 use exact_plan::{BindingKind, Opcode, Plan};
 use exact_schema::StyleId;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub(super) struct AdmissionContext<'a> {
@@ -14,10 +15,13 @@ pub(super) struct AdmissionContext<'a> {
     pub host: &'a str,
 }
 
+pub(super) type Sites = BTreeMap<String, BTreeSet<AdmissionSite>>;
+
 /// Emit ranged per-construct diagnostics for a `core-plan` admission refusal.
 pub(super) fn push_admission_missing(
     ctx: &AdmissionContext<'_>,
     missing: &BTreeMap<String, usize>,
+    admission_sites: &Sites,
     guidance_for: impl Fn(&str) -> Option<String>,
     findings: &mut Vec<Diagnostic>,
     text_lines: &mut Vec<String>,
@@ -43,9 +47,21 @@ pub(super) fn push_admission_missing(
         if let Some(h) = hint {
             diag = diag.expected(h);
         }
-        if let Some((file, range)) = first_range_for_key(ctx, &sources, key) {
-            text_lines.push(format!("{file}:{}: {msg}", range.line));
+        let mut ranges = match admission_sites.get(key) {
+            Some(ids) => mapped_ranges(ctx, &sources, ids),
+            None => ranges_for_key(ctx, &sources, key),
+        }
+        .into_iter();
+        if let Some((file, range)) = ranges.next() {
+            text_lines.push(format!("{file}:{}:{}: {msg}", range.line, range.column));
             diag = diag.range(range);
+            for (file, range) in ranges {
+                text_lines.push(format!(
+                    "{file}:{}:{}: also uses `{key}`",
+                    range.line, range.column
+                ));
+                diag = diag.related(range, format!("Another authored use of `{key}`."));
+            }
         } else {
             text_lines.push(format!("{} ({}): {msg}", ctx.target, ctx.host));
         }
@@ -63,49 +79,157 @@ pub(super) fn range_for_refusal_key(
         let (index, name) = site.split_once(".style.")?;
         return style_at(ctx, &sources, index.parse().ok()?, style_id_by_key(name)?);
     }
-    first_range_for_key(ctx, &sources, key)
+    ranges_for_key(ctx, &sources, key).into_iter().next()
 }
 
-fn first_range_for_key(
+fn ranges_for_key(
     ctx: &AdmissionContext<'_>,
     sources: &BTreeMap<&Path, &str>,
     key: &str,
-) -> Option<(String, Range)> {
-    if let Some(style_name) = key
+) -> Vec<(String, Range)> {
+    if let Some(name) = key.strip_prefix("command.") {
+        let sites = call_sites(ctx, |op, id| {
+            op == Opcode::Command && ctx.plan.str(id) == name
+        });
+        return sites
+            .into_iter()
+            .filter_map(|(file, span)| span_to_range(ctx.cwd, sources, file, span))
+            .collect();
+    }
+    let style = key
         .strip_prefix("style.")
         .or_else(|| key.strip_prefix("value.style."))
+        .and_then(style_id_by_key)
+        .map(|id| (BindingKind::Style, id as u16));
+    let binding = style.or_else(|| {
+        let name = key
+            .strip_prefix("prop.")
+            .or_else(|| key.strip_prefix("value.prop."))?;
+        exact_schema::PropId::ALL
+            .iter()
+            .find(|id| id.name().eq_ignore_ascii_case(name))
+            .map(|&id| (BindingKind::Prop, id as u16))
+    });
+    if let Some((kind, wire)) = binding {
+        let ids = ctx
+            .plan
+            .bindings
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| b.kind == kind && b.id == wire)
+            .map(|(idx, _)| AdmissionSite::Binding(exact_plan::BindingsId(idx as u32)))
+            .collect();
+        return mapped_ranges(ctx, sources, &ids);
+    }
+    let event_name = key.strip_prefix("handlers.event.");
+    let node_name = key.strip_prefix("node.");
+    let sites = ctx
+        .plan
+        .nodes
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, node)| {
+            let start = || ctx.map.node(idx).map(|(file, (span, _))| (file, span));
+            if let Some(name) = event_name {
+                let event = node
+                    .handlers
+                    .iter()
+                    .map(|id| ctx.plan.handler(id).event)
+                    .find(|event| format!("{event:?}").eq_ignore_ascii_case(name))?;
+                ctx.map.handler_source(idx, event).or_else(start)
+            } else {
+                let name = node_name?;
+                exact_schema::NodeType::from_wire(node.node_type)
+                    .filter(|ty| ty.name().eq_ignore_ascii_case(name))?;
+                start()
+            }
+        })
+        .collect::<BTreeSet<_>>();
+    sites
+        .into_iter()
+        .filter_map(|(file, span)| span_to_range(ctx.cwd, sources, file, span))
+        .collect()
+}
+
+fn call_sites<'a>(
+    ctx: &'a AdmissionContext<'_>,
+    matches: impl Fn(Opcode, exact_plan::StrId) -> bool,
+) -> BTreeSet<(&'a Path, contract_syntax::Span)> {
+    let mut sites = BTreeSet::new();
+    for (index, action) in ctx.plan.actions.iter().enumerate() {
+        let id = exact_plan::ActionsId(index as u32);
+        for op in exact_plan::bytecode::instructions(ctx.plan.code(action.body)).flatten() {
+            let name = match op.op {
+                Opcode::Command => op.args[0],
+                Opcode::Send => op.args[1],
+                _ => continue,
+            };
+            if matches(op.op, exact_plan::StrId(name as u32)) {
+                sites.extend(ctx.map.command(id, op.pc));
+            }
+        }
+    }
+    sites
+}
+
+fn mapped_ranges(
+    ctx: &AdmissionContext<'_>,
+    sources: &BTreeMap<&Path, &str>,
+    ids: &BTreeSet<AdmissionSite>,
+) -> Vec<(String, Range)> {
+    let mut sites = BTreeSet::new();
+    for row in ids {
+        match row {
+            AdmissionSite::Node(id) => sites.extend(
+                ctx.map
+                    .node(id.0 as usize)
+                    .map(|(file, (span, _))| (file, span)),
+            ),
+            AdmissionSite::ModuleSource(_) | AdmissionSite::Send(_) => {}
+            AdmissionSite::Resource(id) => sites.extend(ctx.map.resource_source(*id)),
+            AdmissionSite::Binding(_) => {}
+        }
+    }
+    if ids
+        .iter()
+        .any(|row| matches!(row, AdmissionSite::ModuleSource(_) | AdmissionSite::Send(_)))
     {
-        let style = style_id_by_key(style_name)?;
-        return ctx.plan.nodes.iter().enumerate().find_map(|(idx, node)| {
-            node.bindings
+        sites.extend(call_sites(ctx, |op, name| {
+            ids.contains(&AdmissionSite::ModuleSource(name))
+                || (op == Opcode::Send && ids.contains(&AdmissionSite::Send(name)))
+        }));
+        for (index, resource) in ctx.plan.resources.iter().enumerate() {
+            if ids.contains(&AdmissionSite::ModuleSource(resource.source)) {
+                sites.extend(
+                    ctx.map
+                        .resource_source(exact_plan::ResourcesId(index as u32)),
+                );
+            }
+        }
+    }
+    if ids
+        .iter()
+        .any(|row| matches!(row, AdmissionSite::Binding(_)))
+    {
+        for (idx, node) in ctx.plan.nodes.iter().enumerate() {
+            for id in node
+                .bindings
                 .iter()
-                .map(|id| ctx.plan.binding(id))
-                .find(|b| b.kind == BindingKind::Style && b.id == style as u16)?;
-            style_at(ctx, sources, idx, style)
-        });
+                .filter(|id| ids.contains(&AdmissionSite::Binding(*id)))
+            {
+                let binding = ctx.plan.binding(id);
+                let source = ctx
+                    .map
+                    .binding_source(idx, binding.kind, binding.id)
+                    .or_else(|| ctx.map.node(idx).map(|(file, (start, _))| (file, start)));
+                sites.extend(source);
+            }
+        }
     }
-    if let Some(event_name) = key.strip_prefix("handlers.event.") {
-        return find_handler_site(ctx, sources, event_name);
-    }
-    if let Some(cmd_name) = key.strip_prefix("command.") {
-        return find_command_site(ctx, sources, cmd_name);
-    }
-    if let Some(prop_name) = key
-        .strip_prefix("prop.")
-        .or_else(|| key.strip_prefix("value.prop."))
-    {
-        return find_prop_site(ctx, sources, prop_name);
-    }
-    if let Some(node_name) = key.strip_prefix("node.") {
-        return find_node_type_site(ctx, sources, node_name);
-    }
-    if key == "style-binding.computed" {
-        return find_computed_style_site(ctx, sources);
-    }
-    if key.starts_with("list.") {
-        return find_node_type_site(ctx, sources, "List");
-    }
-    None
+    sites
+        .into_iter()
+        .filter_map(|(file, span)| span_to_range(ctx.cwd, sources, file, span))
+        .collect()
 }
 
 fn style_id_by_key(name: &str) -> Option<StyleId> {
@@ -134,121 +258,9 @@ fn style_at(
     idx: usize,
     target: StyleId,
 ) -> Option<(String, Range)> {
-    let (file, (start, _)) = ctx.map.node(idx)?;
-    ctx.map
-        .written_style(idx, target)
-        .and_then(|written| span_to_range(ctx.cwd, sources, file, written.span))
-        .or_else(|| span_to_range(ctx.cwd, sources, file, start))
-}
-
-fn find_computed_style_site(
-    ctx: &AdmissionContext<'_>,
-    sources: &BTreeMap<&Path, &str>,
-) -> Option<(String, Range)> {
-    for (idx, node) in ctx.plan.nodes.iter().enumerate() {
-        let has = node
-            .bindings
-            .iter()
-            .map(|id| ctx.plan.binding(id))
-            .any(|b| {
-                b.kind == BindingKind::Style
-                    && !exact_plan::is_literal(ctx.plan, ctx.plan.code(b.expr))
-            });
-        if !has {
-            continue;
-        }
-        if let Some((file, (start, _))) = ctx.map.node(idx) {
-            return span_to_range(ctx.cwd, sources, file, start);
-        }
-    }
-    None
-}
-
-fn find_prop_site(
-    ctx: &AdmissionContext<'_>,
-    sources: &BTreeMap<&Path, &str>,
-    prop_name: &str,
-) -> Option<(String, Range)> {
-    let lower = prop_name.to_ascii_lowercase();
-    for (idx, node) in ctx.plan.nodes.iter().enumerate() {
-        let has = node
-            .bindings
-            .iter()
-            .map(|id| ctx.plan.binding(id))
-            .any(|b| {
-                b.kind == BindingKind::Prop
-                    && exact_schema::PropId::from_wire(b.id)
-                        .is_some_and(|p| p.name().eq_ignore_ascii_case(&lower))
-            });
-        if !has {
-            continue;
-        }
-        if let Some((file, (start, _))) = ctx.map.node(idx) {
-            return span_to_range(ctx.cwd, sources, file, start);
-        }
-    }
-    None
-}
-
-fn find_handler_site(
-    ctx: &AdmissionContext<'_>,
-    sources: &BTreeMap<&Path, &str>,
-    event_name: &str,
-) -> Option<(String, Range)> {
-    for (idx, node) in ctx.plan.nodes.iter().enumerate() {
-        let has = node.handlers.iter().any(|hid| {
-            format!("{:?}", ctx.plan.handler(hid).event).eq_ignore_ascii_case(event_name)
-        });
-        if !has {
-            continue;
-        }
-        if let Some((file, (start, _))) = ctx.map.node(idx) {
-            return span_to_range(ctx.cwd, sources, file, start);
-        }
-    }
-    None
-}
-
-fn find_node_type_site(
-    ctx: &AdmissionContext<'_>,
-    sources: &BTreeMap<&Path, &str>,
-    node_name: &str,
-) -> Option<(String, Range)> {
-    for (idx, node) in ctx.plan.nodes.iter().enumerate() {
-        if exact_schema::NodeType::from_wire(node.node_type)
-            .is_some_and(|nt| nt.name().eq_ignore_ascii_case(node_name))
-        {
-            if let Some((file, (start, _))) = ctx.map.node(idx) {
-                return span_to_range(ctx.cwd, sources, file, start);
-            }
-        }
-    }
-    None
-}
-
-fn find_command_site(
-    ctx: &AdmissionContext<'_>,
-    sources: &BTreeMap<&Path, &str>,
-    cmd_name: &str,
-) -> Option<(String, Range)> {
-    for action in ctx.plan.actions.iter() {
-        let (bytes, _) = ctx.plan.read_code(ctx.plan.code(action.body));
-        let mut r = exact_plan::bytes::Reader::new(bytes);
-        while !r.is_empty() {
-            let Ok((op, args)) = exact_core_eval::instruction(&mut r) else {
-                break;
-            };
-            if op == Opcode::Command
-                && u32::try_from(args[0])
-                    .ok()
-                    .is_some_and(|id| ctx.plan.str(exact_plan::StrId(id)) == cmd_name)
-            {
-                let action_name = ctx.plan.str(action.name);
-                if let Some((file, span)) = ctx.map.declared(action_name) {
-                    return span_to_range(ctx.cwd, sources, file, span);
-                }
-            }
-        }
-    }
-    None
+    let (file, span) = ctx
+        .map
+        .binding_source(idx, BindingKind::Style, target as u16)
+        .or_else(|| ctx.map.node(idx).map(|(file, (start, _))| (file, start)))?;
+    span_to_range(ctx.cwd, sources, file, span)
 }

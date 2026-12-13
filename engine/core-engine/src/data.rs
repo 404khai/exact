@@ -195,6 +195,10 @@ pub struct SurfaceMessage {
 impl<const EDITS: bool, const ROUTES: bool, const SELECT: u32>
     CoreEngine<false, EDITS, ROUTES, SELECT>
 {
+    pub fn set_window_page(&mut self, _focused: bool, _kept: bool, _restores: u16) -> Verdict {
+        Verdict::Accepted
+    }
+
     pub fn set_window_focus(&mut self, _focused: bool) -> Verdict {
         Verdict::Accepted
     }
@@ -210,6 +214,24 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
 where
     Self: DataPath,
 {
+    /// Deliver committed cues in action order as indices into [`exact_plan::HAPTIC_KINDS`].
+    pub fn take_haptics(&mut self, mut emit: impl FnMut(u8)) {
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        for args in session.drain_named_commands("haptic") {
+            let [kind] = args.as_slice() else { continue };
+            let Some(kind) = kind.as_str() else { continue };
+            // Computed strings can fall outside the vocabulary checked for literals.
+            if let Some(code) = exact_plan::HAPTIC_KINDS
+                .iter()
+                .position(|&name| name == kind)
+            {
+                emit(code as u8);
+            }
+        }
+    }
+
     /// Drains queued `postMessage(text, target)` commands in FIFO order (`LLP 1221.000` D4.3).
     pub fn take_surface_messages(&mut self) -> Vec<crate::SurfaceMessage> {
         core::mem::take(&mut self.window.surface_messages)
@@ -340,6 +362,9 @@ where
             None
         };
         let cutoff = live_start.map_or(end, |sample| end.min(sample));
+        // Every firing in this batch observes the same last published layout.
+        #[cfg(not(exact_core_no_std))]
+        self.sync_geometry_frames();
         let mut any_routed = false;
         let mut any_reset = false;
         let mut due_opened = Vec::new();
@@ -571,26 +596,17 @@ where
         firing: &ClockFiring,
         step: ClockStep,
     ) -> Verdict {
-        let cutoff = firing
-            .live
-            .as_ref()
-            .map_or(firing.now_ms, |live| live.cutoff_ms);
         let live = firing.live.is_some();
-        if let Some(live_info) = firing.live.as_ref() {
-            if live_info.samples.len() < 2 {
-                return Verdict::StaleGeneration;
+        let (cutoff, start_now, end_now) = match &firing.live {
+            Some(info) => {
+                let [start, .., end] = info.samples.as_slice() else {
+                    return Verdict::StaleGeneration;
+                };
+                (info.cutoff_ms, *start, *end)
             }
-        }
-        let start_now = firing
-            .live
-            .as_ref()
-            .and_then(|l| l.samples.first().copied())
-            .unwrap_or(firing.now_ms);
-        let end_now = firing
-            .live
-            .as_ref()
-            .and_then(|l| l.samples.last().copied())
-            .unwrap_or(start_now);
+            None => (firing.now_ms, firing.now_ms, firing.now_ms),
+        };
+        self.sync_geometry_frames();
         let session = self.session.as_mut().expect("open session");
         let scheduled = session.due().filter(|(at, _)| *at <= cutoff);
         if scheduled.map(|(at, _)| at) != step.scheduled_ms {
@@ -1285,28 +1301,48 @@ impl<const EDITS: bool, const ROUTES: bool, const SELECT: u32>
     /// Window activation is independent of the first responder and session activity.
     /// Keep the sample across opens, including a window opened in the background.
     pub fn set_window_focus(&mut self, focused: bool) -> Verdict {
-        let current = self.host.facts.as_ref().and_then(|f| f.window_focused);
-        if current.unwrap_or(true) == focused {
+        let page = self
+            .host
+            .facts
+            .as_ref()
+            .and_then(|f| f.window_page)
+            .unwrap_or_default();
+        self.set_window_page(focused, page.persisted, page.restores)
+    }
+
+    /// The host sends a complete sample. A retry can arrive after several restores.
+    pub fn set_window_page(&mut self, focused: bool, kept: bool, restores: u16) -> Verdict {
+        let current = self
+            .host
+            .facts
+            .as_ref()
+            .and_then(|f| f.window_page)
+            .unwrap_or_default();
+        let page = exact_plan::page::Page {
+            has_focus: focused && !kept,
+            hidden: kept,
+            persisted: kept,
+            restores,
+            ..current
+        };
+        if current == page {
             return Verdict::Accepted;
         }
         if let Some(session) = self.session.as_mut() {
-            match session.set_window_focus(focused) {
+            match session.set_window_page(page) {
                 Ok(false) => return Verdict::Accepted,
                 Ok(true) => self.view.status.changed(false),
                 Err(_) => return Verdict::CommitRefused,
             }
-        } else if !self
-            .plan
-            .resources
-            .iter()
-            .any(|row| exact_core_plan::host_facts::reads_focus(&self.plan, row))
-        {
+        } else if !self.plan.resources.iter().any(|row| {
+            exact_core_plan::host_facts::reads_window(&self.plan, row, Some((current, page)))
+        }) {
             return Verdict::Accepted;
         }
         self.host
             .facts
             .get_or_insert_with(Default::default)
-            .window_focused = Some(focused);
+            .window_page = Some(page);
         Verdict::Accepted
     }
 

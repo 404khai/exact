@@ -15,6 +15,8 @@ pub enum DeviceEvent {
     /// A pointer button, and whether it went down.
     Button(PointerButton, bool),
     Pointer(At),
+    #[cfg(exact_game_two_contacts)]
+    Contact(exact_game_core::ContactSlot, At),
     /// Host confirmation of capture or its loss.
     PointerLock(bool),
     /// Relative device units since the previous callback, right and down positive.
@@ -87,7 +89,10 @@ impl Held {
                 let away = value.is_finite() && *value != 0.0;
                 (Held::PadAxis(index, *axis, *value), away)
             }
-            RawEvent::Pointer(_) | RawEvent::Motion(_) | RawEvent::Wheel(_) => return None,
+            RawEvent::Pointer(_)
+            | RawEvent::Motion(_)
+            | RawEvent::Wheel(_)
+            | RawEvent::WheelTravel(_) => return None,
         })
     }
 

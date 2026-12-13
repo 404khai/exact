@@ -15,7 +15,8 @@ pub(super) fn lookup(key: &str) -> Option<Lower> {
 
 use crate::code::{Scan, Value as Literal};
 use crate::vocab::{NodeType, PropId, StyleId};
-use exact_plan::{BindingKind, BindingsRow, EventKind, NodesId, Plan, RegionKind, Value};
+use crate::AdmissionSite;
+use exact_plan::{ArmsId, BindingKind, BindingsRow, EventKind, NodesId, Plan, RegionKind, Value};
 mod margin;
 use margin::Margin;
 
@@ -72,7 +73,14 @@ pub(crate) fn owned_option(b: &BindingsRow) -> bool {
 }
 
 fn bindings(p: &Plan, id: NodesId) -> impl Iterator<Item = BindingsRow> + '_ {
-    p.node(id).bindings.iter().map(|b| p.binding(b))
+    binding_sites(p, id).map(|(_, binding)| binding)
+}
+
+fn binding_sites(p: &Plan, id: NodesId) -> impl Iterator<Item = (AdmissionSite, BindingsRow)> + '_ {
+    p.node(id)
+        .bindings
+        .iter()
+        .map(|id| (AdmissionSite::Binding(id), p.binding(id)))
 }
 
 // Keep the inset test inside the selected list paths in release products.
@@ -227,7 +235,145 @@ fn indefinite_flex_row(p: &Plan, id: NodesId) -> bool {
         && !fixed_height(p, id)
 }
 
-fn box_shape(p: &Plan, id: NodesId, window: bool, count: &mut impl FnMut(String, usize)) {
+fn single_row_template(p: &Plan, port: NodesId) -> Result<(ArmsId, NodesId), &'static str> {
+    let mut content = p.regions.iter().filter(|r| r.parent == Some(port));
+    let arm = content
+        .next()
+        .filter(|r| r.kind == RegionKind::Each && r.arms.len == 1)
+        .and_then(|r| r.arms.iter().next())
+        .ok_or("list.window-content")?;
+    if content.next().is_some() || p.nodes.iter().any(|n| n.parent == Some(port)) {
+        return Err("list.window-content");
+    }
+    let mut roots = p
+        .nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| n.arm == Some(arm) && n.parent.is_none());
+    let (index, _) = roots.next().ok_or("list.row-root")?;
+    if roots.next().is_some()
+        || p.regions
+            .iter()
+            .any(|r| r.arm == Some(arm) && r.parent.is_none())
+    {
+        return Err("list.row-root");
+    }
+    Ok((arm, NodesId(index as u32)))
+}
+
+fn positive_layout_length(v: &Value) -> bool {
+    v.as_number()
+        .or_else(|| crate::computed::parse_css_number_open(v.as_str()?.strip_suffix("px")?))
+        .is_some_and(|n| {
+            let units = n * 64.;
+            n > 0. && units == f64::from(units as i32) && n == f64::from(n as f32)
+        })
+}
+
+fn guard_frame(p: &Plan, mut arm: Option<ArmsId>, depth: u64, bound: bool) -> bool {
+    for level in 0..=exact_plan::MAX_SITE_DEPTH {
+        let Some(id) = arm else { return false };
+        let region = p.region(p.arm(id).region);
+        if level as u64 == depth {
+            // Only the some arm carries a match payload. A loop carries an item and index.
+            return if bound {
+                region.kind == RegionKind::Match && region.arms.start == id.0
+            } else {
+                region.kind == RegionKind::Each
+            };
+        }
+        arm = region.arm;
+    }
+    false
+}
+
+fn local_values(p: &Plan, site: NodesId, b: &BindingsRow, allows: impl Fn(&Value) -> bool) -> bool {
+    use exact_plan::{Opcode, SlotsId};
+    let accepted = |v: &Value| {
+        v.as_str()
+            .is_none_or(|s| crate::theme::any_token(p, s).is_none())
+            && allows(v)
+    };
+    if let Some(value) = crate::literal_value(p, b) {
+        return accepted(&value);
+    }
+    let code = p.code(b.expr);
+    let direct = crate::direct(code, Opcode::LoadSlot).is_some();
+    let mut scoped = true;
+    Scan::default().walk(code, |i| match i.op {
+        // A derive can hide a caller's argument or alias a slot supplied by the host.
+        Opcode::LoadDerive
+        | Opcode::LoadParam
+        | Opcode::LoadLocal
+        | Opcode::BindLocal
+        | Opcode::DropLocal => scoped = false,
+        Opcode::LoadBound | Opcode::LoadItem | Opcode::LoadIndex => {
+            scoped &= guard_frame(p, p.node(site).arm, i.operand, i.op == Opcode::LoadBound);
+        }
+        Opcode::LoadSlot => {
+            let slot = SlotsId(i.operand as u32);
+            let row = p.slot(slot);
+            scoped &= !row.late
+                && p.route_hold_slot() != Some(slot)
+                && (!direct || !crate::code::external_slot(p, slot))
+                && row
+                    .owner
+                    .is_none_or(|owner| crate::grid_guard_in_scope(p, p.node(site).arm, owner));
+        }
+        _ => {}
+    });
+    let minimum = b.id == StyleId::MinWidth as u16;
+    scoped
+        && crate::code::binding_values::<0>(p, b, minimum, |v| accepted(&v).then_some(())).is_some()
+}
+
+fn keyed_min_width(p: &Plan, port: NodesId) -> bool {
+    use StyleId::*;
+    let Ok((arm, row)) = single_row_template(p, port) else {
+        return false;
+    };
+    // Uses and slot outlets contribute children outside the node table.
+    let sibling = |parent: Option<NodesId>, owner| {
+        parent == Some(port) || parent.is_none() && owner == Some(arm)
+    };
+    if p.node(row).node_type != NodeType::View as u8
+        || p.component_uses.iter().any(|u| sibling(u.parent, u.arm))
+        || p.component_slots.iter().any(|s| sibling(s.parent, s.arm))
+    {
+        return false;
+    }
+    let block = |id| {
+        bindings(p, id).all(|b| {
+            if b.kind == BindingKind::Prop {
+                return !option(&b, PropId::SemanticTag)
+                    && !option(&b, PropId::Popover)
+                    && !option(&b, PropId::NavigationKey)
+                    && !option(&b, PropId::NavigationSplit);
+            }
+            b.id != Display as u16 || local_values(p, id, &b, |v| v.as_str() == Some("block"))
+        })
+    };
+    if !block(port) || !block(row) {
+        return false;
+    }
+    let mut positive = false;
+    for b in bindings(p, row).filter(|b| b.kind == BindingKind::Style) {
+        match StyleId::from_bit(b.id.into()) {
+            Some(MinWidth) if b.written && local_values(p, row, &b, positive_layout_length) => {
+                positive = true
+            }
+            Some(PositionType) if local_values(p, row, &b, |v| v.as_str() == Some("static")) => {}
+            Some(
+                MinWidth | PositionType | MarginLeft | MarginRight | Translate | TranslatePercent
+                | TranslateZ | Scale,
+            ) => return false,
+            _ => {}
+        }
+    }
+    positive
+}
+
+fn box_shape(p: &Plan, id: NodesId, window: bool, count: &mut impl FnMut(String, AdmissionSite)) {
     let parent = exact_core_regions::template::layout_parent(p, &p.node(id));
     let display = parent.and_then(|id| style(p, id, StyleId::Display));
     let flex = display.is_some_and(|b| !every_value(p, &b, |v| v.as_str() != Some("flex")));
@@ -251,16 +397,20 @@ fn box_shape(p: &Plan, id: NodesId, window: bool, count: &mut impl FnMut(String,
     if !window && (horizontal || possibly_zero) && !positive_width(id) {
         // A zero-area child cannot supply a scrollable overflow rectangle. Its
         // height still contributes to the current engine's eager content size.
-        if p.regions.iter().any(|r| r.parent == Some(id))
-            || p.nodes
+        let rows_have_width = if p.regions.iter().any(|r| r.parent == Some(id)) {
+            keyed_min_width(p, id)
+        } else {
+            p.nodes
                 .iter()
                 .enumerate()
-                .any(|(i, n)| n.parent == Some(id) && !positive_width(NodesId(i as u32)))
-        {
-            count("list.eager-cross-size".into(), 1);
+                .all(|(i, n)| n.parent != Some(id) || positive_width(NodesId(i as u32)))
+        };
+        if !rows_have_width {
+            count("list.eager-cross-size".into(), AdmissionSite::Node(id));
         }
     }
-    for b in bindings(p, id).filter(|b| b.kind == BindingKind::Style && b.written) {
+    for (site, b) in binding_sites(p, id).filter(|(_, b)| b.kind == BindingKind::Style && b.written)
+    {
         let Some(key) = StyleId::from_bit(u32::from(b.id)) else {
             continue;
         };
@@ -309,8 +459,70 @@ fn box_shape(p: &Plan, id: NodesId, window: bool, count: &mut impl FnMut(String,
             }
             _ => continue,
         };
-        count(refusal.into(), 1);
+        count(refusal.into(), site);
     }
+}
+
+// A full cross size copies the strip's resolved height without rounding
+// another fraction per card. Every intervening box must supply a basis.
+fn full_strip_height(
+    p: &Plan,
+    port: NodesId,
+    id: NodesId,
+    styles: Option<&crate::StyleUnit>,
+) -> bool {
+    use exact_core::style_ir::StyleValue;
+    let plain = |s: &str| crate::theme::any_token(p, s).is_none();
+    let unique = |node, key: StyleId| {
+        let mut values =
+            bindings(p, node).filter(|b| b.kind == BindingKind::Style && b.id == key as u16);
+        let first = values.next()?;
+        values.next().is_none().then_some(first)
+    };
+    let keyword = |key, word: &str| {
+        unique(port, key)
+            .is_some_and(|b| every_value(p, &b, |v| v.as_str() == Some(word) && plain(word)))
+    };
+    if !keyword(StyleId::Display, "flex")
+        || (style(p, port, StyleId::FlexDirection).is_some()
+            && !keyword(StyleId::FlexDirection, "row"))
+        || !plain("100%")
+    {
+        return false;
+    }
+    let mut parent = crate::sites::enclosing(p, id);
+    while let Some(box_id) = parent {
+        let Some(b) = unique(box_id, StyleId::Height) else {
+            return false;
+        };
+        if !every_value(p, &b, |v| {
+            if let Some(s) = v.as_str() {
+                if !plain(s) {
+                    return false;
+                }
+                if s == "100%" {
+                    return box_id != port;
+                }
+                if s.contains('%') || s.contains("var(") {
+                    return false;
+                }
+            }
+            positive_layout_length(v)
+                || matches!(
+                    styles.and_then(|s| (s.parse)(p, &b, v)),
+                    Some(crate::Declaration::Set(
+                        StyleValue::Math(_) | StyleValue::Inset(_) | StyleValue::Length(_)
+                    ))
+                )
+        }) {
+            return false;
+        }
+        if box_id == port {
+            return true;
+        }
+        parent = crate::sites::enclosing(p, box_id);
+    }
+    false
 }
 
 /// Both the flow of eager siblings and the measured index add each row's extent.
@@ -320,7 +532,8 @@ fn row_geometry(
     port: NodesId,
     window: bool,
     images: bool,
-    count: &mut impl FnMut(String, usize),
+    styles: Option<&crate::StyleUnit>,
+    count: &mut impl FnMut(String, AdmissionSite),
 ) {
     for i in 0..p.nodes.len() {
         let id = NodesId(i as u32);
@@ -329,10 +542,12 @@ fn row_geometry(
             continue;
         }
         if !images && p.node(id).node_type == NodeType::Image as u8 {
-            count("list.row-image".into(), 1);
+            count("list.row-image".into(), AdmissionSite::Node(id));
         }
         let root = parent == Some(port);
-        for b in bindings(p, id).filter(|b| b.written && b.kind == BindingKind::Style) {
+        for (site, b) in
+            binding_sites(p, id).filter(|(_, b)| b.written && b.kind == BindingKind::Style)
+        {
             let Some(key) = StyleId::from_bit(b.id.into()) else {
                 continue;
             };
@@ -370,7 +585,13 @@ fn row_geometry(
                     "list.window-flex-percentage-height"
                 }
                 "height" | "min_height" | "max_height"
-                    if !window && !every_value(p, &b, absolute) =>
+                    if !window
+                        && !every_value(p, &b, |v| {
+                            absolute(v)
+                                || key == StyleId::Height
+                                    && v.as_str() == Some("100%")
+                                    && full_strip_height(p, port, id, styles)
+                        }) =>
                 {
                     "list.row-percentage-height"
                 }
@@ -391,7 +612,7 @@ fn row_geometry(
                 }
                 _ => continue,
             };
-            count(reason.into(), 1);
+            count(reason.into(), site);
         }
     }
 }
@@ -400,16 +621,16 @@ pub(super) fn inspect<const SELECT: u32>(
     p: &Plan,
     id: NodesId,
     links: crate::Links,
-    count: &mut impl FnMut(String, usize),
+    count: &mut impl FnMut(String, AdmissionSite),
 ) {
     let n = p.node(id);
     let list = n.node_type == NodeType::List as u8;
     let virtualized = list && enabled(p, id);
     if virtualized && SELECT & links.property_mask & crate::WINDOWS == 0 {
-        count("list.window-unlinked".into(), 1);
+        count("list.window-unlinked".into(), AdmissionSite::Node(id));
         return;
     }
-    for b in bindings(p, id) {
+    for (site, b) in binding_sites(p, id) {
         let name = if option(&b, PropId::Virtualized) {
             "virtualized"
         } else if option(&b, PropId::InitialItemCount) {
@@ -424,7 +645,7 @@ pub(super) fn inspect<const SELECT: u32>(
                 && name == "virtualized"
                 && crate::literal_value(p, &b) == Some(Value::Bool(false)))
         {
-            count(format!("value.prop.{name}"), 1);
+            count(format!("value.prop.{name}"), site);
         }
     }
     if n.handlers.iter().any(|h| {
@@ -434,56 +655,38 @@ pub(super) fn inspect<const SELECT: u32>(
         )
     }) && !virtualized
     {
-        count("list.edge-without-window".into(), 1);
+        count("list.edge-without-window".into(), AdmissionSite::Node(id));
     }
     if list {
         let images = crate::IMAGE_NODES || (SELECT & links.property_mask & crate::IMAGES != 0);
         box_shape(p, id, virtualized, count);
-        row_geometry(p, id, virtualized, images, count);
+        row_geometry(p, id, virtualized, images, links.styles, count);
     }
     if !virtualized {
         return;
     }
     if let Err(reason) = Options::read(p, id) {
-        count(reason.into(), 1);
+        count(reason.into(), AdmissionSite::Node(id));
     }
-    let mut content = p.regions.iter().filter(|r| r.parent == Some(id));
-    let row = content
-        .next()
-        .filter(|r| r.kind == RegionKind::Each && r.arms.len == 1);
-    if links.regions.is_none_or(|r| r.kept.is_none())
-        || row.is_none()
-        || content.next().is_some()
-        || p.nodes.iter().any(|c| c.parent == Some(id))
-    {
-        count("list.window-content".into(), 1);
-    } else if let Some(arm) = row.and_then(|r| r.arms.iter().next()) {
-        if p.nodes
-            .iter()
-            .filter(|n| n.arm == Some(arm) && n.parent.is_none())
-            .count()
-            != 1
-            || p.regions
-                .iter()
-                .any(|r| r.arm == Some(arm) && r.parent.is_none())
-        {
-            count("list.row-root".into(), 1);
-        }
+    if links.regions.is_none_or(|r| r.kept.is_none()) {
+        count("list.window-content".into(), AdmissionSite::Node(id));
+    } else if let Err(reason) = single_row_template(p, id) {
+        count(reason.into(), AdmissionSite::Node(id));
     }
     if core::iter::successors(crate::sites::enclosing(p, id), |&n| {
         crate::sites::enclosing(p, n)
     })
     .any(|n| enabled(p, n))
     {
-        count("list.nested-window".into(), 1);
+        count("list.nested-window".into(), AdmissionSite::Node(id));
     }
     if !crate::theme::contextual(links) {
-        for b in bindings(p, id) {
+        for (site, b) in binding_sites(p, id) {
             if unsupported_window_inset(p, &b) {
-                count("list.window-insets".into(), 1);
+                count("list.window-insets".into(), site);
             }
             if let Some(reason) = window_policy_gap(p, &b) {
-                count(reason.into(), 1);
+                count(reason.into(), site);
             }
         }
     }
@@ -518,7 +721,7 @@ pub(super) fn repair(missing: &crate::Counts, reason: &mut String) {
         ),
         (
             "list.eager-cross-size",
-            "Give the eager list or its children a definite positive width when a flex row or a zero width can collapse its scrollable area",
+            "Give the list a positive fixed width, or give its keyed block row a positive minimum width without horizontal margins, translation or scaling",
         ),
         (
             "list.content-alignment",
@@ -534,7 +737,7 @@ pub(super) fn repair(missing: &crate::Counts, reason: &mut String) {
         ),
         (
             "list.row-percentage-height",
-            "Give eager row content fixed height bounds so the row extents add exactly",
+            "Use fixed height bounds or height 100% through definite boxes in a horizontal flex strip",
         ),
         (
             "list.row-percentage-inset",

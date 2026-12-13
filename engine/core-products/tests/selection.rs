@@ -2,8 +2,8 @@
 //! admission when omitted.
 use exact_core_engine::{edits, routes, CoreEngine, HostInputs};
 use exact_core_plan::{
-    Links, StyleColumn, BORDERS, BOUND_STYLE, CARRIED, LISTS, MOUNTED_STYLE, PROPERTY_WORDS,
-    ROOT_FONT, SCHEDULED, STATEFUL, STYLED, TABS,
+    Links, StyleColumn, BORDERS, BOUND_STYLE, CARRIED, HIDDEN_TEXT, LISTS, MOUNTED_STYLE,
+    PROPERTY_WORDS, ROOT_FONT, SCHEDULED, STATEFUL, STYLED, TABS,
 };
 use exact_engine_api::*;
 use exact_plan::Plan;
@@ -58,6 +58,14 @@ fn drain_scene(engine: &mut impl Engine, snapshot: &mut Snapshot) {
     }
 }
 
+fn find(engine: &mut impl Engine, id: &str) -> Node {
+    let Answered::Node(Some(node)) = engine.sync(Question::Find { test_id: id.into() }).unwrap()
+    else {
+        panic!("missing {id}");
+    };
+    node
+}
+
 #[test]
 fn route_text_colour_tracks_the_selected_tab() {
     const WITH: Links = include!(concat!(env!("OUT_DIR"), "/route-colour.with.rs"));
@@ -67,15 +75,6 @@ fn route_text_colour_tracks_the_selected_tab() {
         "/route-colour.plan"
     )))
     .unwrap();
-
-    fn find(engine: &mut impl Engine, id: &str) -> Node {
-        let Answered::Node(Some(node)) =
-            engine.sync(Question::Find { test_id: id.into() }).unwrap()
-        else {
-            panic!("missing {id}");
-        };
-        node
-    }
 
     fn check(mut engine: impl Engine) {
         engine.open("/").unwrap();
@@ -118,6 +117,169 @@ fn route_text_colour_tracks_the_selected_tab() {
         missing.get("style-binding.computed"),
         Some(&1),
         "{missing:?}"
+    );
+}
+
+#[test]
+fn route_font_size_tracks_the_selected_tab_and_the_host_body() {
+    const WITH: Links = include!(concat!(env!("OUT_DIR"), "/route-font.with.rs"));
+    const WITHOUT: Links = include!(concat!(env!("OUT_DIR"), "/route-font.without.rs"));
+    let plan = Plan::decode(include_bytes!(concat!(env!("OUT_DIR"), "/route-font.plan"))).unwrap();
+
+    fn check(label: &str, mut engine: impl Engine) {
+        engine.open("/").unwrap();
+        let mut scene = Snapshot::default();
+        for (tab, font, expected) in [
+            (None, None, 14.),
+            (Some("cart"), None, 17.),
+            (None, Some(24.), 19.),
+            (Some("home"), None, 14.),
+            (Some("cart"), None, 19.),
+            (None, Some(16.), 16.),
+        ] {
+            if let Some(id) = tab {
+                let node = find(&mut engine, id);
+                assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+                assert_eq!(engine.run(), Verdict::Accepted, "{label} switched to {id}");
+            }
+            if let Some(font) = font {
+                assert_eq!(
+                    engine.resize(Viewport { font, ..VIEWPORT }),
+                    Verdict::Accepted
+                );
+            }
+            drain_scene(&mut engine, &mut scene);
+            let title = find(&mut engine, "title");
+            let (row, _) = scene.row::<exact_scene::Font>(title).unwrap();
+            assert_eq!(row.size, expected, "{label} after {tab:?}, body {font:?}");
+        }
+    }
+
+    check("dynamic", CoreEngine::new(&plan, 7, measured()).unwrap());
+    check(
+        "generated",
+        CoreEngine::<
+            { WITH.data.is_some() },
+            { edits(&WITH) },
+            { routes(&WITH) },
+            { WITH.selection() },
+        >::product(&plan, 7, measured(), WITH)
+        .unwrap(),
+    );
+    assert_eq!(
+        WITH.selection() ^ WITHOUT.selection(),
+        exact_core_plan::GUARD_CALLS
+    );
+    let missing = WITHOUT
+        .in_column(StyleColumn::Web)
+        .admit_linked::<{ WITHOUT.data.is_some() }, { WITHOUT.selection() }>(&plan)
+        .unwrap()
+        .missing;
+    assert_eq!(
+        missing.get("style-binding.computed"),
+        Some(&1),
+        "{missing:?}"
+    );
+}
+
+#[test]
+fn responsive_font_inherits_and_follows_viewport_and_reader_settings() {
+    const LINKS: Links = include!(concat!(env!("OUT_DIR"), "/responsive-font.with.rs"));
+    let plan = Plan::decode(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/responsive-font.plan"
+    )))
+    .unwrap();
+    fn check(mut engine: impl EnvViewport) {
+        engine.open("/").unwrap();
+        let mut scene = Snapshot::default();
+        let check_sizes = |engine: &mut _, scene: &mut Snapshot, expected: f32| {
+            drain_scene(engine, scene);
+            for (id, size) in [("label", expected), ("entry", expected / 2. + 1.)] {
+                let node = find(engine, id);
+                assert_eq!(scene.row::<exact_scene::Font>(node).unwrap().0.size, size);
+                assert!((scene.item(node).unwrap().node.height - size * 1.2).abs() <= 1. / 64.);
+            }
+        };
+        check_sizes(&mut engine, &mut scene, 12.);
+        for (width, font, expected) in [(500., 16., 15.), (1000., 16., 16.), (1000., 32., 22.)] {
+            let viewport = Viewport {
+                width,
+                font,
+                ..VIEWPORT
+            };
+            assert_eq!(engine.resize(viewport), Verdict::Accepted);
+            check_sizes(&mut engine, &mut scene, expected);
+            assert_eq!(
+                engine.resize_with_sample(ViewportSample::from_viewport(viewport)),
+                Verdict::Idle
+            );
+        }
+        let oversize = ViewportSample::from_viewport(Viewport {
+            width: 320.,
+            height: 20_000_000.,
+            ..VIEWPORT
+        });
+        assert_eq!(engine.resize_with_sample(oversize), Verdict::CommitRefused);
+        assert!(engine.take_revision().unwrap().is_none());
+        assert_eq!(
+            engine.resize_with_sample(ViewportSample::from_viewport(VIEWPORT)),
+            Verdict::Accepted
+        );
+        check_sizes(&mut engine, &mut scene, 12.);
+    }
+    let admitted =
+        exact_core_plan::Admitted::<{ LINKS.data.is_some() }, { LINKS.selection() }>::new(
+            plan.clone(),
+            LINKS.in_column(StyleColumn::Terminal),
+        )
+        .unwrap();
+    let env = exact_core::layout_seam::LayoutEnv {
+        viewport: [500., 700.],
+        safe_area: [12., 3., 4., 5.],
+        ..Default::default()
+    };
+    let inputs = |id| exact_core::layout_seam::SessionInputs {
+        layout_env: Some(env),
+        ..exact_core::layout_seam::SessionInputs::from(id)
+    };
+    let space = exact_core::layout_seam::Constraints::from_points(320., 700.).unwrap();
+    let first = admitted.boot(inputs(1), space, "/", 0.).unwrap();
+    let carry = first.extract_terminal_carry(&first.snapshot_root_slot_inits(), Default::default());
+    let (restored, _, _) = admitted
+        .boot_terminal_with_carry(inputs(2), space, "/", 0., &carry)
+        .unwrap();
+    for session in [&first, &restored] {
+        assert_eq!(session.core().layout_env(), Some(&env));
+        for (name, units) in [("label", 15 * 64), ("entry", 8 * 64 + 32)] {
+            let node = session.target(name).unwrap();
+            assert_eq!(
+                session.core().computed_style(node).unwrap().font_size,
+                units
+            );
+        }
+    }
+    const MISSING: Links = Links {
+        styles: Some(&exact_core_plan::StyleUnit {
+            font_math: None,
+            ..*LINKS.styles.unwrap()
+        }),
+        ..LINKS
+    };
+    let report = MISSING
+        .in_column(StyleColumn::Web)
+        .admit_linked::<{ LINKS.data.is_some() }, { LINKS.selection() }>(&plan)
+        .unwrap();
+    assert!(!report.missing.is_empty());
+    check(CoreEngine::new(&plan, 7, measured()).unwrap());
+    check(
+        CoreEngine::<
+            { LINKS.data.is_some() },
+            { edits(&LINKS) },
+            { routes(&LINKS) },
+            { LINKS.selection() },
+        >::product(&plan, 7, measured(), LINKS)
+        .unwrap(),
     );
 }
 
@@ -262,9 +424,11 @@ fn each_selected_entry_agrees_and_its_absence_refuses_at_admission() {
         exact_core_plan::CENTERED_CAPTION,
         "layout.button-text-direction"
     );
+    pair!("hidden-text", HIDDEN_TEXT, "style.visibility");
     assert_eq!(
         bits,
         u32::from(u8::MAX)
+            | HIDDEN_TEXT
             | ROOT_FONT
             | LISTS
             | TABS
@@ -282,6 +446,7 @@ fn each_selected_entry_agrees_and_its_absence_refuses_at_admission() {
     pair!("style-value", 0, "style.value-unlinked");
     pair!("body", 0, "evaluator.body-unlinked");
     pair!("display-includes", 0, "evaluator.body-unlinked");
+    pair!("display-index-of", 0, "evaluator.body-unlinked");
     pair!("display-prefix-suffix", 0, "evaluator.body-unlinked");
     pair!("clips", 0, "layout.clips-unlinked");
     pair!("theme", 0, "theme.unlinked");
@@ -295,6 +460,7 @@ fn each_selected_entry_agrees_and_its_absence_refuses_at_admission() {
     pair!("bound-paint", 0, "paint.binding-unlinked");
     pair!("bound-box", 0, "style.binding-unlinked");
     pair!("display-empty", 0, "evaluator.body-unlinked");
+    pair!("display-first", 0, "evaluator.body-unlinked");
     pair!("bound-value", 0, "style.value-unlinked");
     pair!("metric", 0, "style.metric-unlinked");
     pair!("edge-binding", 0, "style.border-binding-unlinked");

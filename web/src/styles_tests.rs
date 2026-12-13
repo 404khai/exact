@@ -85,6 +85,21 @@ fn values(id: StyleId, printer: Printer) -> Vec<(String, String)> {
         Fill | Stroke | StopColor | FloodColor | LightingColor => {
             return quoted(&["red", "#008000", "currentcolor", "none"])
         }
+        Animation => return quoted(&["none", "probe 1s linear paused"]),
+        ClipPath => {
+            return quoted(&[
+                "none",
+                "inset(50%)",
+                "inset(2px 5% round 3px)",
+                "ellipse(45% 30% at 50% 50%)",
+                "circle(8px)",
+                "circle(8px at center)",
+                "polygon(0 0, 100% 0, 0 100%)",
+                "path('M0 0 L10 0 L10 10 Z')",
+            ])
+        }
+        Filter => return quoted(&["none", "blur(2px)", "contrast(1.5) saturate(0.5)"]),
+        Rotate => return quoted(&["none", "0deg", "45deg", "x 30deg", "1 2 3 20deg"]),
         BackdropFilter => return quoted(&["none", "blur(4px)", "saturate(1.5) blur(2px)"]),
         BackgroundImage => return pairs(&[
             (
@@ -230,7 +245,9 @@ pub(crate) fn lower(cases: &[Case]) -> (Vec<Outcome>, String) {
     std::fs::copy(hello, temp.join("app.json")).unwrap();
     let mut outcomes: Vec<Option<Outcome>> = cases.iter().map(|_| None).collect();
     let page = loop {
-        let mut source = String::from("component Styles\n  view\n    column\n");
+        let mut source = String::from(
+            "keyframes probe:\n  to opacity=1\ncomponent Styles\n  view\n    column\n",
+        );
         let mut lines = BTreeMap::new();
         for (index, case) in cases
             .iter()
@@ -426,7 +443,7 @@ fn every_printed_row_holds_to_the_browsers_recorded_verdict() {
         .zip(&outcomes)
         .filter_map(|(c, o)| verdict(&c.key(), o, &recorded))
         .collect();
-    for &(id, _, printer) in &STYLES {
+    for &(id, _, _) in &STYLES {
         let accepted = cases
             .iter()
             .zip(&outcomes)
@@ -434,15 +451,9 @@ fn every_printed_row_holds_to_the_browsers_recorded_verdict() {
                 c.style == id && !c.authored.is_empty() && matches!(o, Outcome::Generated(_))
             })
             .count();
-        // outline-style admits only `none`; all other rows need two set values.
-        let floor = if printer == Printer::Keyword && id.enum_names().len() == 1 {
-            1
-        } else {
-            2
-        };
-        if accepted < floor {
+        if accepted < 2 {
             failures.push(format!(
-                "{}: {accepted} accepted values, floor {floor}",
+                "{}: {accepted} accepted values, expected at least two",
                 id.name()
             ));
         }
@@ -465,6 +476,36 @@ fn every_row_the_web_does_not_print_says_why() {
 /// The retained seeds: each mutates a printed declaration as a wrong table row would,
 /// and the recorded verdict refuses it. The browser comparison runs the same seeds.
 pub(crate) const SEEDS: &[(&str, &str, &str, &str)] = &[
+    (
+        "lost percentage clip",
+        "clip_path=\"inset(50%)\"",
+        "clip-path:inset(50% 50% 50% 50% round 0px)",
+        "clip-path:none",
+    ),
+    (
+        "a paused animation runs",
+        "animation=\"probe 1s linear paused\"",
+        "paused probe",
+        "running probe",
+    ),
+    (
+        "lost rotation axis",
+        "rotate=\"x 30deg\"",
+        "rotate:x 30deg",
+        "rotate:30deg",
+    ),
+    (
+        "none creates a stacking context",
+        "rotate=\"none\"",
+        "rotate:unset;",
+        "rotate:0deg;",
+    ),
+    (
+        "lost foreground blur",
+        "filter=\"blur(2px)\"",
+        "blur(2px)",
+        "blur(0px)",
+    ),
     (
         "lost hard gradient edge",
         "background_image=\"radial-gradient(circle, white 1px, transparent 1px)\"",
@@ -558,6 +599,7 @@ fn styles_cases_for_the_browser() {
         .filter_map(|id| match disposition(*id) {
             Disposition::Behaviour(why) => Some(json!({"style": id.name(), "behaviour": why})),
             Disposition::NotYet(why) => Some(json!({"style": id.name(), "not_yet": why})),
+            Disposition::MergedInto(owner) => Some(json!({"style": id.name(), "behaviour": format!("printed with {}", super::styles::css_name(owner))})),
             Disposition::Print(..) => None,
         })
         .collect();

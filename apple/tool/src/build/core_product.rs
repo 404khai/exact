@@ -51,6 +51,7 @@ pub(super) struct Selected {
     worlds: bool,
     gestures: bool,
     ibex_carrier: bool,
+    worker_haptics: bool,
     links: Option<String>,
 }
 
@@ -168,6 +169,7 @@ impl Selected {
             worlds: false,
             gestures: false,
             ibex_carrier: false,
+            worker_haptics: false,
             links: None,
         }
     }
@@ -283,6 +285,19 @@ impl Selected {
         self.own == Some(Own::DynamicCore)
     }
 
+    pub(super) fn select_haptic_commands(
+        &mut self,
+        plan: &exact_plan::Plan,
+        hooks: &swift_hooks::SwiftHooks,
+    ) -> bool {
+        let needed = exact_core_plan::haptic_commands_required(plan)
+            || self.is_dynamic_core()
+            || hooks.resident
+            || hooks.delivery != swift_hooks::DeliveryHooks::None;
+        self.worker_haptics = hooks.worker_engine && needed;
+        needed
+    }
+
     /// What names the product apart from the default one; nothing for the default.
     pub(super) fn suffix(&self) -> &'static str {
         self.own.map_or("", |own| own.suffix(self.observed))
@@ -309,7 +324,7 @@ impl Selected {
         }
         if matches!(self.own, Some(Own::Core | Own::Tier2)) {
             self.images = images;
-            let emitted = exact_core_link::emit_native(
+            let emitted = crate::admit::ios_links(
                 plan,
                 images,
                 self.is_tier2(),
@@ -390,6 +405,7 @@ impl Selected {
             mac_reader: false,
             host_requires_std,
             ibex_carrier: self.ibex_carrier,
+            worker_haptics: self.worker_haptics,
             mac_store: None,
             mac_store_sources: Vec::new(),
         }
@@ -545,12 +561,9 @@ fn recipe_with_options(
     core_archive_recipe(directory, &plan, links).unwrap()
 }
 
-fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>) -> Vec<String> {
-    let target = &plan.target;
-    let catalogue = &plan.catalogue;
-    let piece = plan.piece.as_str();
+fn core_archive_args(directory: &str, target: &str, piece: &str) -> Vec<String> {
     let (package, _) = package_for(piece).expect("admitted core product piece");
-    let mut args = strings(&[
+    strings(&[
         "rustc",
         "--locked",
         "--offline",
@@ -566,8 +579,15 @@ fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>)
         "--target-dir",
         directory,
         "--config",
-        "toolchain/device/release.toml",
-    ]);
+        catalogue::RELEASE_CONFIG,
+    ])
+}
+
+fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>) -> Vec<String> {
+    let target = &plan.target;
+    let catalogue = &plan.catalogue;
+    let piece = plan.piece.as_str();
+    let mut args = core_archive_args(directory, target, piece);
     let mut features = Vec::new();
     if plan.tier2 {
         let name = if plan.tier2_stress_lab {
@@ -595,6 +615,9 @@ fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>)
             "exact-apple-session/ibex-carrier".to_owned()
         });
     }
+    if plan.worker_haptics {
+        features.push("worker-haptics".to_owned());
+    }
     if !features.is_empty() {
         args.push("--features".into());
         args.push(features.join(","));
@@ -606,35 +629,7 @@ fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>)
             "--remap-path-prefix=/rustc/=/rustc/",
         ]);
     }
-    let base_catalogue = catalogue.strip_suffix("-images").unwrap_or(catalogue);
-    let is_vectors = base_catalogue.starts_with("rust-vectors");
-    if is_vectors {
-        flags.extend(["--cfg", "exact_vectors"]);
-    }
-    match base_catalogue {
-        "rust-admission" | "rust-vectors-admission" => flags.extend([
-            "--cfg",
-            "exact_typography",
-            "--cfg",
-            "exact_native",
-            "--cfg",
-            "exact_scene_admission",
-        ]),
-        "rust-native" | "rust-vectors-native" => {
-            flags.extend(["--cfg", "exact_typography", "--cfg", "exact_native"])
-        }
-        "rust-typography" | "rust-vectors-typography" => {
-            flags.extend(["--cfg", "exact_typography"])
-        }
-        _ if plan.images => flags.extend(["--cfg", "exact_typography"]),
-        _ => {}
-    }
-    if plan.images {
-        flags.extend(["--cfg", "exact_canvas_images"]);
-        if is_vectors {
-            flags.extend(["--cfg", "exact_vector_images"]);
-        }
-    }
+    catalogue_flags(&mut flags, catalogue, plan.images);
     if plan.worlds {
         flags.extend(["--cfg", "exact_apple_world"]);
     }
@@ -651,15 +646,7 @@ fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>)
         args.push("--config".into());
         args.push(format!("env.EXACT_CORE_LINKS={links:?}"));
     }
-    if !flags.is_empty() {
-        let joined = flags
-            .iter()
-            .map(|flag| format!("'{flag}'"))
-            .collect::<Vec<_>>()
-            .join(",");
-        args.push("--config".into());
-        args.push(format!("build.rustflags=[{joined}]"));
-    }
+    push_rustflags(&mut args, &flags);
     args
 }
 
@@ -667,27 +654,8 @@ fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>)
 /// isolated in `rust-core-dynamic` with `exact_core_dynamic` so per-app core products never
 /// depend on `exact-core-link`, `exact-runner`, or `exact-kernel` (P9).
 fn dynamic_recipe(directory: &str, target: &str, catalogue: &str, piece: &str) -> Vec<String> {
-    let (package, _) = package_for(piece).expect("admitted core product piece");
-    let mut args = strings(&[
-        "rustc",
-        "--locked",
-        "--offline",
-        "--message-format=json-render-diagnostics",
-        "-p",
-        package,
-        "--release",
-        "--lib",
-        "--target",
-        target,
-        "--crate-type",
-        "staticlib",
-        "--target-dir",
-        directory,
-        "--config",
-        "toolchain/device/release.toml",
-        "--config",
-        "profile.release.panic=\"abort\"",
-    ]);
+    let mut args = core_archive_args(directory, target, piece);
+    args.extend(strings(&["--config", "profile.release.panic=\"abort\""]));
     let mut flags = vec![
         "--remap-path-prefix=.=exact3",
         "--remap-path-prefix=/rustc/=/rustc/",
@@ -703,13 +671,7 @@ fn dynamic_recipe(directory: &str, target: &str, catalogue: &str, piece: &str) -
     if catalogue.ends_with("-images") {
         flags.extend(["--cfg", "exact_canvas_images"]);
     }
-    let joined = flags
-        .iter()
-        .map(|flag| format!("'{flag}'"))
-        .collect::<Vec<_>>()
-        .join(",");
-    args.push("--config".into());
-    args.push(format!("build.rustflags=[{joined}]"));
+    push_rustflags(&mut args, &flags);
     args
 }
 
@@ -751,15 +713,14 @@ pub(super) fn command(
     out: &Path,
     options: Options,
     selected: (&str, &str),
-    links: &Option<String>,
+    product: &Selected,
 ) -> Result<(std::process::Command, Vec<String>)> {
-    let own = Selected::of(&BuildAction::LinkOwn(Own::Core));
-    let plan = own.ios_plan(
+    let plan = product.ios_plan(
         options.development,
         (selected.0, catalogue::target(options.simulator), selected.1),
         false,
     );
-    archive_command(out, &plan, links.as_deref())
+    archive_command(out, &plan, product.links.as_deref())
 }
 
 /// Shared single-archive Apple Core-product recipe plan (`LLP 1252` D1.2, `P11`).
@@ -786,6 +747,7 @@ pub struct CoreArchivePlan {
     /// Swift entry points that need the full session even in the minimal scene catalogue.
     pub host_requires_std: bool,
     pub ibex_carrier: bool,
+    pub worker_haptics: bool,
     pub mac_store: Option<PathBuf>,
     /// Names of app calls routed to the native store.
     pub mac_store_sources: Vec<String>,

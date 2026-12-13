@@ -25,18 +25,16 @@ const BETA_SLUGS: &[&str] = &[
 
 #[derive(Clone, Default)]
 pub(crate) struct Modules {
-    /// Extension short name -> emitted relative asset path (e.g. `"exact-pkg/clipboard.mjs"`).
+    /// Extension short name -> asset path within the publication.
     pub(crate) loaders: BTreeMap<String, String>,
     /// Extension short name -> web config JSON object from `app.json` `"packages"`.
     pub(crate) configs: BTreeMap<String, Value>,
     /// Normalized newline-joined grant lines from `app.json` `"grants"`.
     pub(crate) grants: String,
-    /// Plan-declared module operations by source name (`source -> (extension, declared)`).
-    pub(crate) ops: BTreeMap<String, (String, String)>,
+    /// Plan module row for each imported operation, keyed by its local source name.
+    ops: BTreeMap<String, usize>,
     /// Native view tag -> `(extension, view_name)` for both package views and app-owned `modules/web/`.
     pub(crate) views: BTreeMap<String, (String, String)>,
-    /// Emitted module host runtime path (`"exact-modules.mjs"` when enabled).
-    pub(crate) host_path: String,
 }
 
 impl Modules {
@@ -60,12 +58,11 @@ impl Modules {
             .nodes
             .iter()
             .any(|n| n.node_type == exact_kernel_style::NodeType::NativeView as u8);
-        let has_app_web_module = app_web_entry(app).is_some();
         if plan.modules.is_empty()
             && plan.views.is_empty()
             && plan.module_events.is_empty()
             && !has_native_views
-            && !has_app_web_module
+            && app_web_entry(app).is_none()
         {
             return Ok(());
         }
@@ -105,11 +102,9 @@ impl Modules {
         let mut views: BTreeMap<String, (String, String)> = BTreeMap::new();
         let mut needs_auth_callback = false;
 
-        for row in &plan.modules {
+        for (index, row) in plan.modules.iter().enumerate() {
             let source = plan.str(plan.sources[row.source.0 as usize].name);
-            let ext = plan.str(row.extension);
-            let declared = plan.str(row.declared);
-            ops.insert(source.into(), (ext.into(), declared.into()));
+            ops.insert(source.into(), index);
         }
         for row in &plan.views {
             let tag = plan.str(row.tag);
@@ -151,7 +146,7 @@ impl Modules {
                     })?;
                     assets.insert(format!("exact-pkg/{slug}/{extra}"), extra_bytes);
                 }
-                loaders.insert(ext.to_owned(), format!("./{emitted}"));
+                loaders.insert(ext.to_owned(), emitted);
                 if matches!(slug, "auth-session" | "oauth") {
                     needs_auth_callback = true;
                 }
@@ -161,7 +156,7 @@ impl Modules {
                 })?;
                 let emitted = format!("exact-pkg/{ext}.mjs");
                 assets.insert(emitted.clone(), bytes);
-                loaders.insert(ext.to_owned(), format!("./{emitted}"));
+                loaders.insert(ext.to_owned(), emitted);
             } else {
                 return Err(format!(
                     "Package {pkg} ({ext}) has no web implementation available"
@@ -180,7 +175,7 @@ impl Modules {
         if let Some(entry_rel) = app_web_entry(app) {
             if !app_tags.is_empty() || manifest.get("modules").is_some() {
                 bundle_app_web_dir(app, assets)?;
-                loaders.insert("app".to_owned(), format!("./exact-app-modules/{entry_rel}"));
+                loaders.insert("app".to_owned(), format!("exact-app-modules/{entry_rel}"));
                 for tag in &app_tags {
                     views.insert(tag.clone(), ("app".to_owned(), tag.clone()));
                 }
@@ -225,7 +220,6 @@ impl Modules {
             grants,
             ops,
             views,
-            host_path: "./exact-modules.mjs".into(),
         })
     }
 
@@ -245,10 +239,37 @@ impl Modules {
         self.ops.contains_key(source)
     }
 
-    pub(crate) fn operation(&self, source: &str) -> Option<(&str, &str)> {
-        self.ops
-            .get(source)
-            .map(|(ext, op)| (ext.as_str(), op.as_str()))
+    pub(crate) fn call(
+        &self,
+        plan: &Plan,
+        name: &str,
+        args: &[String],
+    ) -> Result<Option<String>, String> {
+        let Some(&index) = self.ops.get(name) else {
+            return Ok(None);
+        };
+        let row = &plan.modules[index];
+        let params = plan.sources[row.source.0 as usize].params;
+        if params.len as usize != args.len() {
+            return Err(format!(
+                "module operation {name} needs {} arguments",
+                params.len
+            ));
+        }
+        let values = params
+            .iter()
+            .zip(args)
+            .map(|(id, value)| {
+                let ty = plan.source_params[id.0 as usize].ty;
+                crate::app_data::esm::encode_arg(plan, ty, value, 0)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Some(format!(
+            "{},{},[{}]",
+            quote(plan.str(row.extension)),
+            quote(plan.str(row.declared)),
+            values.join(",")
+        )))
     }
 }
 
@@ -293,15 +314,18 @@ pub(crate) fn resource(plan: &Plan, row: &ResourcesRow) -> bool {
     plan.facts.modules.enabled() && plan.facts.modules.has_operation(plan.str(row.source))
 }
 
-pub(crate) fn runtime(plan: &Plan) -> String {
+pub(crate) fn runtime(plan: &Plan, census: &crate::census::Census) -> String {
     if !plan.facts.modules.enabled() {
         return String::new();
     }
     let m = &plan.facts.modules;
+    let routed = !plan.routes.is_empty() && census.embed.is_none() && census.fragment.is_none();
+    let base = if routed { "/" } else { "./" };
+    let import = |file: &str| quote(&format!("{base}{file}"));
     let bound = m
         .loaders
         .iter()
-        .map(|(ext, path)| format!("{}:()=>import({})", quote(ext), quote(path)))
+        .map(|(ext, path)| format!("{}:()=>import({})", quote(ext), import(path)))
         .collect::<Vec<_>>()
         .join(",");
     let configs = crate::sanitize::escape_inline_script(
@@ -311,7 +335,7 @@ pub(crate) fn runtime(plan: &Plan) -> String {
         &serde_json::to_string(&m.views).unwrap_or_else(|_| "{}".into()),
     );
     let grants = quote(&m.grants);
-    let host_url = quote(&m.host_path);
+    let host_url = import("exact-modules.mjs");
     let view_helpers = if m.has_views() {
         "function $modDispatch(node,name,payload){const h=node._modEvents?.[name];if(h){h({target:node,key:payload,data:payload,value:payload,payload,type:name==='hover'?(payload?'pointerenter':'pointerleave'):name,stopPropagation(){}});}}\
         function $modMountView(node,spec){if(!spec)return;const [tag,props]=spec;node._modSpec=spec;const emit=(n,p)=>$modDispatch(node,n,p);if($modHost){$modHost.mountView(node,tag,props,emit);}else{$modReady.then(h=>{if(!hidden&&node.isConnected&&node._modSpec)h.mountView(node,node._modSpec[0],node._modSpec[1],emit);},()=>{});}}\
@@ -321,7 +345,7 @@ pub(crate) fn runtime(plan: &Plan) -> String {
     };
     format!(
         "let $modHost=null;const $modReady=import({host_url}).then(m=>{{$modHost=m.modules({{}},{{{bound}}},{views},{{}},{{configs:{configs},grants:{grants}}});$modHost(r);return $modHost;}});\
-        function moduleCommand(ext,op,args){{$modReady.then(h=>h?.command(ext,op,args),()=>{{}});}}\
+        function moduleCommand([ext,op,args]){{$modReady.then(h=>h?.command(ext,op,args),()=>{{}});}}\
         function moduleSend(idx,ext,op,args){{const m=mutations[idx];m.pending=true;m.failure=null;$modReady.then(h=>h.call(ext,op,args)).then(v=>{{if(hidden)return;turn(()=>{{m.pending=false;if(v&&typeof v==='object'&&typeof v.error==='string'){{m.failure=['error',v.error,''];}}else{{m.value=v;m.failure=null;}}}});}},e=>{{if(hidden)return;turn(()=>{{m.pending=false;m.failure=['error',String(e?.message??e),''];}});}});}}\
         {view_helpers}\
         addEventListener('pagehide',e=>{{if(!e.persisted)$modHost?.destroy();}});"
@@ -364,12 +388,9 @@ fn collect_app_native_view_tags(
 
 fn app_web_entry(app: &Path) -> Option<&'static str> {
     let dir = app.join("modules/web");
-    for name in ["index.mjs", "index.js"] {
-        if dir.join(name).is_file() {
-            return Some(name);
-        }
-    }
-    None
+    ["index.mjs", "index.js"]
+        .into_iter()
+        .find(|name| dir.join(name).is_file())
 }
 
 fn bundle_app_web_dir(app: &Path, assets: &mut BTreeMap<String, Vec<u8>>) -> Result<(), String> {

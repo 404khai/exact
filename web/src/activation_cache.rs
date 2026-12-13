@@ -34,7 +34,7 @@ pub(crate) struct ActivationInput {
     request_head_count: usize,
     initial_read: bool,
     window_baked: bool,
-    live_shadow: bool,
+    live_style_choice: bool,
     live_length: bool,
     authored_tab_keys: BTreeSet<u32>,
     fragment_mode: Option<String>,
@@ -102,6 +102,7 @@ pub(crate) struct ActivationOutput {
     transition_css_fact: bool,
     local_insets_fact: bool,
     container_units: bool,
+    emitted_press_haptic: bool,
     scoped_dialog_fact: bool,
     unscoped_dialog_fact: bool,
 }
@@ -148,7 +149,7 @@ impl ActivationCache {
             request_head_count: page.request_head.html.len(),
             initial_read: page.initial_read,
             window_baked: page.window_baked,
-            live_shadow: plan.facts.live_shadow,
+            live_style_choice: plan.facts.live_style_choice,
             live_length: plan.facts.live_length,
             authored_tab_keys: plan.facts.authored_tab_keys.clone(),
             fragment_mode: census.fragment_mode.clone(),
@@ -277,6 +278,7 @@ fn capture_output(
         transition_css_fact: plan.facts.transition_css.get(),
         local_insets_fact: plan.facts.local_insets.get(),
         container_units: plan.facts.container_units.get(),
+        emitted_press_haptic: plan.facts.emitted_press_haptic.get(),
         scoped_dialog_fact: plan.facts.scoped_dialog.get(),
         unscoped_dialog_fact: plan.facts.unscoped_dialog.get(),
     }
@@ -330,6 +332,9 @@ fn apply_output(plan: &Plan, page: &mut Page, census: &mut Census, out: &Activat
     census.row_tables.extend(out.row_tables.iter().copied());
     census.list_windows.merge_from(&out.list_windows);
 
+    if out.emitted_press_haptic {
+        plan.facts.emitted_press_haptic.set(true);
+    }
     plan.facts.expr_helpers.set(out.expr_helpers);
     plan.facts
         .expr_finite

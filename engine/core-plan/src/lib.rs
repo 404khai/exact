@@ -11,13 +11,15 @@ pub mod vocab;
 use vocab::no_std_prelude::*;
 mod catalog;
 pub mod native_tables;
+#[cfg(not(exact_core_no_std))]
+pub mod presentation;
 /// The suffix of the census and ledger recorded for the selected admission catalogue.
 pub use catalog::CATALOGUE;
 /// Whether the selected scene catalogue publishes image nodes.
 pub use catalog::IMAGE_NODES;
 pub mod baked;
 mod code;
-pub use code::{closed_words, display_toggles, optional_displays};
+pub use code::{closed_words, display_toggles, literal_numbers, optional_displays};
 mod computed;
 pub mod paint;
 mod paint_field;
@@ -37,13 +39,18 @@ mod field;
 pub mod live_time;
 mod panels;
 pub use panels::{native_bar, tabs};
+/// Commands whose host is an AppKit window. Bare focus is shared with other hosts.
+pub fn appkit_command(name: &str) -> bool {
+    matches!(name, "hideWindow" | "setWindowOpacity" | "exitFullscreen")
+}
+
 #[cfg(not(exact_core_no_std))]
 mod queries;
 #[cfg(not(exact_core_no_std))]
 pub use queries::{
-    app_source_names, app_sources, back_guards_required, dialog_commands_required, has_app_sources,
-    list_seek_required, needs_dialogs, never_wakes, root_font_command_required,
-    surface_resource_reads,
+    any_command, app_source_names, app_sources, back_guards_required, dialog_commands_required,
+    haptic_commands_required, has_app_sources, list_seek_required, needs_dialogs, never_wakes,
+    root_font_command_required, surface_resource_reads,
 };
 mod regions;
 mod sites;
@@ -51,6 +58,7 @@ mod state;
 pub use exact_core::layout_seam::read_border;
 pub use exact_core::style_ir::named::NAMED_STYLES;
 pub use sites::{button_box, needs_clips, Site};
+pub mod visibility;
 #[cfg(not(exact_core_no_std))]
 pub use state::hooks::{ActionHook, CanonicalPlanOptions};
 pub use state::{
@@ -73,11 +81,11 @@ pub use links::{
     LaunchRoute, PlanRef, Product, RegionOccurrence, RegionOccurrences, RegionRender, RegionShape,
     Repeated, RouteLinks, RouterCheck, RunLink, SourceLinks, ThemeLink, BORDERS, BOUND_STYLE,
     CALL_SENDS, CARRIED, CENTERED_CAPTION, CLIPS, COMPONENTS, CONTROLS, DECODE_COMPONENTS,
-    DISPLAY_TOGGLE, GUARD_CALLS, HOST_COMMANDS, HTTP_SENDS, IMAGES, KEYED_REGIONS, LAUNCH_ROOTED,
-    LISTS, LITERAL_COLOURS, MOUNTED_STYLE, NATIVE_BAR, OPTIONAL_DISPLAY, PAINT_ORDER,
-    PROPERTY_WORDS, READS, REGIONS, ROOT_FONT, ROUTES, SCHEDULED, SCHEDULED_HTTP_SENDS,
-    SCROLL_ACTIONS, SOURCES, STATEFUL, STYLED, TABS, THEME, TIMERS, UNREAD_ROWS, VIEWPORT_MINIMA,
-    WINDOWS,
+    DISPLAY_TOGGLE, GUARD_CALLS, HIDDEN_TEXT, HOST_COMMANDS, HTTP_SENDS, IMAGES, KEYED_REGIONS,
+    LAUNCH_ROOTED, LISTS, LITERAL_COLOURS, MOUNTED_STYLE, NATIVE_BAR, OPTIONAL_DISPLAY,
+    PAINT_ORDER, PROPERTY_WORDS, READS, REGIONS, ROOT_FONT, ROUTES, SCHEDULED,
+    SCHEDULED_HTTP_SENDS, SCROLL_ACTIONS, SOURCES, STATEFUL, STYLED, TABS, THEME, TIMERS,
+    UNREAD_ROWS, VIEWPORT_MINIMA, WINDOWS,
 };
 pub use regions::RegionLinks;
 pub use theme::{family as theme_family, fixed_literal as theme_fixed_literal, FULL_THEME};
@@ -93,7 +101,7 @@ pub struct Links {
     /// list, a region at a delivered list's places ([`delivers`]) or a row of the admission
     /// table with no unit, makes a call in a guard, toggles display or matches an option, sets a
     /// native bar, or declares a tab. The bits are [`PROPERTY_WORDS`], [`LISTS`], [`WINDOWS`],
-    /// [`DELIVERED`], [`UNREAD_ROWS`], [`GUARD_CALLS`], [`DISPLAY_TOGGLE`], [`OPTIONAL_DISPLAY`], [`NATIVE_BAR`] and [`TABS`].
+    /// [`DELIVERED`], [`UNREAD_ROWS`], [`GUARD_CALLS`], [`DISPLAY_TOGGLE`], [`OPTIONAL_DISPLAY`], [`NATIVE_BAR`], [`TABS`] and [`HIDDEN_TEXT`].
     pub property_mask: u32,
     pub body: BodyLink,
     /// The opcode names admission accepts: the evaluator's own table where admission is
@@ -173,28 +181,7 @@ impl Links {
             }
         }) | (if self.run.is_some() { STATEFUL } else { 0 })
             | (if self.columns.is_some() { CARRIED } else { 0 })
-            | (self.property_mask
-                & (PROPERTY_WORDS
-                    | LISTS
-                    | WINDOWS
-                    | CENTERED_CAPTION
-                    | IMAGES
-                    | ROOT_FONT
-                    | SCROLL_ACTIONS
-                    | TIMERS
-                    | CONTROLS
-                    | HOST_COMMANDS
-                    | UNREAD_ROWS
-                    | DELIVERED
-                    | GUARD_CALLS
-                    | DISPLAY_TOGGLE
-                    | OPTIONAL_DISPLAY
-                    | NATIVE_BAR
-                    | PAINT_ORDER
-                    | VIEWPORT_MINIMA
-                    | TABS
-                    | DECODE_COMPONENTS
-                    | COMPONENTS))
+            | (self.property_mask & links::PROPERTY_SELECTION)
             | (if matches!(self.data, Some(d) if d.schedule) {
                 SCHEDULED
             } else {
@@ -218,8 +205,27 @@ impl Links {
     }
 
     fn lookup<const SELECT: u32>(self) -> impl Fn(&str) -> Option<Lower> {
+        self.target_lookup::<SELECT>(cfg!(exact_host_appkit))
+    }
+
+    fn target_lookup<const SELECT: u32>(self, appkit: bool) -> impl Fn(&str) -> Option<Lower> {
         move |key| {
             support::lookup(key)
+                .filter(|rule| {
+                    appkit || (!matches!(rule, Lower::Style(p) if p.scroll_spacing())
+                        && !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16))
+                })
+                .or_else(|| {
+                    (appkit && matches!(key,
+                        "handlers.event.pointerdown" | "handlers.event.pointermove" | "handlers.event.pointerup"))
+                        .then_some(Lower::Metadata)
+                })
+                .or_else(|| {
+                    (appkit
+                        && SELECT & self.property_mask & HOST_COMMANDS != 0
+                        && (key == "command.scrollIntoView" || key.strip_prefix("command.").is_some_and(appkit_command)))
+                    .then_some(Lower::Metadata)
+                })
                 .or_else(|| {
                     (SELECT & self.property_mask & ROOT_FONT != 0 && key == support::ROOT_FONT_KEY)
                         .then_some(Lower::Metadata)
@@ -237,6 +243,11 @@ impl Links {
                     }
                 })
                 .or_else(|| theme::lookup_extra::<SELECT>(self, key))
+                .or_else(|| {
+                    (SELECT & self.property_mask & HIDDEN_TEXT != 0
+                        && key == support::VISIBILITY_KEY)
+                        .then_some(Lower::Metadata)
+                })
                 // A row with no unit is in the table of the links that select it.
                 .or_else(|| {
                     support::unread_key::<SELECT>(self.property_mask, key)
@@ -246,11 +257,48 @@ impl Links {
     }
 
     pub fn admit(self, p: &Plan) -> Result<Admission, String> {
-        inspect(
+        self.admit_with_sites(p, |_, _| {})
+    }
+
+    /// The build tool runs outside the target archive. Use the same host
+    /// admission as the AppKit session compiled with exact_host_appkit.
+    pub fn admit_appkit(self, p: &Plan) -> Result<Admission, String> {
+        inspect_selected::<true, { u32::MAX }>(
             p,
-            self.lookup::<{ u32::MAX }>(),
+            self.target_lookup::<{ u32::MAX }>(true),
+            true,
             &mut code::Scan::default(),
             self,
+            |_, _| {},
+        )
+    }
+
+    /// Inspect the dynamic product and identify bindings behind value and scope refusals.
+    pub fn admit_with_binding_sites(
+        self,
+        p: &Plan,
+        mut site: impl FnMut(exact_plan::BindingsId, &str),
+    ) -> Result<Admission, String> {
+        self.admit_with_sites(p, |row, key| {
+            if let AdmissionSite::Binding(id) = row {
+                site(id, key);
+            }
+        })
+    }
+
+    /// Report individual plan rows while checking the session's selected links.
+    pub fn admit_with_sites(
+        self,
+        p: &Plan,
+        site: impl FnMut(AdmissionSite, &str),
+    ) -> Result<Admission, String> {
+        inspect_selected::<true, { u32::MAX }>(
+            p,
+            self.lookup::<{ u32::MAX }>(),
+            cfg!(exact_host_appkit),
+            &mut code::Scan::default(),
+            self,
+            site,
         )
     }
 
@@ -266,8 +314,10 @@ impl Links {
         inspect_selected::<DATA, SELECT>(
             p,
             self.lookup::<SELECT>(),
+            cfg!(exact_host_appkit),
             &mut code::Scan::default(),
             self,
+            |_, _| {},
         )
     }
 
@@ -325,8 +375,8 @@ pub fn require_supported<const SELECT: u32>(admission: &Admission) -> Result<(),
 
 pub use style_selection::{
     grid_column_count, grid_guard_in_scope, grid_style_links, grid_template_id, grid_templates,
-    measures_typography, needs_paint_order, plain_text_style, style_operand, unread_rows,
-    unread_style, POSITIONED_VIEWPORT_GEOMETRY,
+    measures_typography, needs_paint_order, plain_text_style, style_operand, suppress_focus_ring,
+    unread_rows, unread_style, POSITIONED_VIEWPORT_GEOMETRY,
 };
 pub use translate::{linked_literal, names_text_style};
 mod style_selection;
@@ -339,14 +389,33 @@ fn inspect(
     scan: &mut code::Scan,
     links: Links,
 ) -> Result<Admission, String> {
-    inspect_selected::<true, { u32::MAX }>(p, lookup, scan, links)
+    inspect_selected::<true, { u32::MAX }>(
+        p,
+        lookup,
+        cfg!(exact_host_appkit),
+        scan,
+        links,
+        |_, _| {},
+    )
+}
+
+/// A plan row responsible for a development admission finding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AdmissionSite {
+    Node(exact_plan::NodesId),
+    ModuleSource(exact_plan::StrId),
+    Send(exact_plan::StrId),
+    Binding(exact_plan::BindingsId),
+    Resource(exact_plan::ResourcesId),
 }
 
 fn inspect_selected<const DATA: bool, const SELECT: u32>(
     p: &Plan,
     lookup: impl Fn(&str) -> Option<Lower>,
+    appkit: bool,
     scan: &mut code::Scan,
     links: Links,
+    mut site: impl FnMut(AdmissionSite, &str),
 ) -> Result<Admission, String> {
     #[cfg(exact_native)]
     let native_tables = links.native.map_or(0, |unit| unit.mask());
@@ -382,10 +451,17 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         }
         // A reply settles its destination's type: a resource declared unlike its
         // source, or a type too deep or too large for its stand-in, is refused here.
-        for r in &p.resources {
+        for (index, r) in p.resources.iter().enumerate() {
+            let mut missing_resource = |key: &str| {
+                site(
+                    AdmissionSite::Resource(exact_plan::ResourcesId(index as u32)),
+                    key,
+                );
+                mapped(key.into(), 1);
+            };
             let signature = p.sources.iter().find(|s| s.name == r.source);
             if r.each.len != 0 && !links.data.is_some_and(|link| link.members) {
-                mapped("resources.members-unlinked".into(), 1);
+                missing_resource("resources.members-unlinked");
             }
             // A member settles the element type. The aggregate itself asks nothing.
             let answer = if r.each.len == 0 {
@@ -408,10 +484,10 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         })
                         .is_none())
             {
-                mapped("resources.viewport-fields".into(), 1);
+                missing_resource("resources.viewport-fields");
             }
             if sampled_surface && !terminal::surface_fields_ok(p, r, terminal_surface) {
-                mapped("resources.terminal-surface-fields".into(), 1);
+                missing_resource("resources.terminal-surface-fields");
             }
             if sampled_host
                 && host_facts
@@ -420,13 +496,13 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     })
                     .is_none()
             {
-                mapped("resources.host-fact-fields".into(), 1);
+                missing_resource("resources.host-fact-fields");
             }
             if signature.is_some_and(|s| {
                 (!sampled && !answer.is_some_and(|a| exact_core_data::same_type(p, s.ty, a)))
                     || s.params.len != r.args.len
             }) {
-                mapped("resources.signature".into(), 1);
+                missing_resource("resources.signature");
             }
             if !exact_core_data::stand_in_fits(p, r.ty) {
                 mapped("resources.stand-in".into(), 1);
@@ -476,6 +552,16 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             mapped(catalog::qualified(prefix, value), 1);
         }
     });
+    for row in &p.modules {
+        catalog::module_features(p, row, &mut |prefix, value| {
+            let key = catalog::qualified(prefix, value);
+            site(
+                AdmissionSite::ModuleSource(p.sources[row.source.0 as usize].name),
+                &key,
+            );
+            mapped(key, 1);
+        });
+    }
     let mutation_slots: alloc::collections::BTreeSet<_> = if DATA {
         p.mutations.iter().map(|m| m.slot).collect()
     } else {
@@ -513,7 +599,8 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 if i.operand >= 1 << 24 || i.string.unwrap().0 >= 1 << 24 {
                     mapped("send.operand-range".into(), 1);
                 }
-                let kind = sources.kind(p.str(i.string.unwrap()));
+                let name = i.string.unwrap();
+                let kind = sources.kind(p.str(name));
                 let mutation = p.mutations.get(i.operand as usize);
                 if matches!(kind, "sources" | "fetches") {
                     let signature = p.sources.iter().find(|s| Some(s.name) == i.string);
@@ -538,7 +625,11 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     mapped("send.schedule-unlinked".into(), 1);
                 }
                 for prefix in ["send", "completion"] {
-                    mapped(format!("{prefix}.{kind}"), 1);
+                    let key = format!("{prefix}.{kind}");
+                    if matches!(kind, "modules" | "modules.live") {
+                        site(AdmissionSite::Send(name), &key);
+                    }
+                    mapped(key, 1);
                 }
             }
         });
@@ -563,10 +654,18 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     // Custom font stacks and members (`plan.stacks`, `plan.stack_members`, `plan.families`,
     // `plan.faces`) are carried directly to hosts by stack ordinal (`LLP 1019`).
     if let (true, Some(sources)) = (DATA, sources.as_ref()) {
-        for r in &p.resources {
+        for (index, r) in p.resources.iter().enumerate() {
             let kind = sources.kind(p.str(r.source));
-            mapped(format!("resource.{kind}"), 1);
-            mapped(format!("completion.{kind}"), 1);
+            for prefix in ["resource", "completion"] {
+                let key = format!("{prefix}.{kind}");
+                if matches!(kind, "modules" | "modules.live") {
+                    site(
+                        AdmissionSite::Resource(exact_plan::ResourcesId(index as u32)),
+                        &key,
+                    );
+                }
+                mapped(key, 1);
+            }
             if p.str(p.type_(r.ty).name) == "Entry" && (links.property_mask & CONTROLS == 0) {
                 mapped("resources.entry".into(), 1);
             }
@@ -682,7 +781,12 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     let (mut missing_typography, mut missing_stacking) = (false, false);
     #[cfg(exact_native)]
     let mut native_required = 0;
-    for b in p.bindings.iter() {
+    for (index, b) in p.bindings.iter().enumerate() {
+        let id = exact_plan::BindingsId(index as u32);
+        let mut mapped = |key: String, count| {
+            site(AdmissionSite::Binding(id), &key);
+            mapped(key, count);
+        };
         if need_typography && style_selection::typography_style(&b) {
             missing_typography = true;
             need_typography = false;
@@ -745,6 +849,10 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         && word.is_some_and(|s| p.theme.iter().any(|t| p.str(t.name) == s))
                     {
                         // The token takes its colour or family from the missing theme.
+                    } else if matches!(constant, Some(Linked(_, StyleValue::LengthRamp(id)))
+                        if !styles.and_then(|s| s.named).is_some_and(|n| n.has_length(id)))
+                    {
+                        mapped("style.named-unlinked".into(), 1);
                     } else if styles.and_then(|s| s.named).is_none()
                         && (matches!(constant, Some(Linked(_, v)) if v.named_font().is_some())
                             || constant.is_none()
@@ -825,9 +933,12 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                             }) && !product.bound_edges.contains(&b.id)
                         });
                     // The entry's own selection reads the guard, whatever binder its links name.
-                    let without_insets =
-                        styles.filter(|unit| rule.style().is_some() && unit.insets.is_none());
-                    let mut inset = false;
+                    let unchecked_environment = rule.style().zip(styles).filter(|(prop, unit)| {
+                        unit.insets.is_none()
+                            || (*prop == exact_core::style_ir::StylePropId::FONT_SIZE
+                                && unit.font_math.is_none())
+                    });
+                    let mut environment_gap = None;
                     // Explicit lines and spans can leave holes in an automatic row.
                     let placed = |id| rules.contains_key(&(BindingKind::Style, id as u16));
                     let grid_missing = SELECT & BOUND_STYLE != 0
@@ -840,19 +951,17 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                                 .is_none());
                     let closed = SELECT & BOUND_STYLE != 0
                         && code::guarded_values::<SELECT>(p, &b, |v| {
-                            inset |= without_insets.is_some_and(|unit| {
-                                matches!(
-                                    (unit.parse)(p, &b, &v),
-                                    Some(Declaration::Set(
-                                        exact_core::style_ir::StyleValue::Inset(_)
-                                    ))
-                                )
-                            });
+                            if let Some((prop, unit)) = unchecked_environment {
+                                if let Some(Declaration::Set(value)) = (unit.parse)(p, &b, &v) {
+                                    environment_gap =
+                                        environment_gap.or(unit.missing_environment(prop, value));
+                                }
+                            }
                             Some(())
                         })
                         .is_some();
-                    if closed && inset {
-                        mapped("style.inset-unlinked".into(), 1);
+                    if let Some(gap) = environment_gap.filter(|_| closed) {
+                        mapped(gap.into(), 1);
                     }
                     computed_style = !edge_missing
                         && !grid_missing
@@ -869,6 +978,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         && style == Some(exact_core::style_ir::StylePropId::GRID_COLUMNS)
                         && links.property_mask & CONTROLS != 0
                     {
+                        site(AdmissionSite::Binding(id), "style-binding.computed");
                         refused_grids += 1;
                     } else if !computed_style
                         && !dynamic_field_type
@@ -946,7 +1056,11 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     let mut children = vec![0usize; p.nodes.len()];
     for (index, n) in p.nodes.iter().enumerate() {
         if SELECT & LISTS != 0 && links.property_mask & LISTS != 0 {
-            lists::inspect::<SELECT>(p, exact_plan::NodesId(index as u32), links, &mut mapped);
+            let id = exact_plan::NodesId(index as u32);
+            lists::inspect::<SELECT>(p, id, links, &mut |key, row| {
+                site(row, &key);
+                mapped(key, 1);
+            });
         }
         if let Some(parent) = n.parent {
             children[parent.0 as usize] += 1;
@@ -957,6 +1071,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     } else {
         Default::default()
     };
+    let mut hidden_span = None;
     for (i, n) in p.nodes.iter().enumerate() {
         if SELECT & BOUND_STYLE != 0
             && control_ancestors.contains(&(i as u32))
@@ -1130,9 +1245,23 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             BoxStyle::inspect(kind, direct_child, declarations, |key| mapped(key, 1));
         for id in n.bindings.iter() {
             let b = p.binding(id);
+            // A container declaration needs inherited invalidation on all its symbol descendants.
+            if name != Some("Image")
+                && b.kind == BindingKind::Style
+                && matches!(
+                    crate::vocab::StyleId::from_bit(b.id.into()),
+                    Some(
+                        crate::vocab::StyleId::SymbolRendering
+                            | crate::vocab::StyleId::SymbolPalette
+                    )
+                )
+            {
+                mapped(format!("value.{}", bindings[id.0 as usize].0), 1);
+            }
             if const { SELECT & support::PLAIN_TEXT_NONE != 0 }
                 && bindings[id.0 as usize].1.is_some()
                 && plain_text_style(p, &n, &b) == Some(false)
+                && !(appkit && style_selection::outline_none(p, &b))
             {
                 mapped(format!("value.{}", bindings[id.0 as usize].0), 1);
             }
@@ -1153,6 +1282,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         if owner
                             .is_some_and(|id| !grid_guard.is_some_and(|check| check(p, n.arm, id)))
                         {
+                            site(AdmissionSite::Binding(id), "style-binding.computed");
                             refused_grids += 1;
                         }
                     }
@@ -1192,6 +1322,20 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         })
                 })
             {
+            }
+            if SELECT & links.property_mask & HIDDEN_TEXT != 0 && visibility::declaration(&b) {
+                let node = exact_plan::NodesId(i as u32);
+                let span =
+                    hidden_span.get_or_insert_with(|| links.regions.and_then(|r| (r.interval)(p)));
+                if !visibility::hidden_label(p, &n)
+                    || children[i] != 0
+                    || regions::in_forest(p, *span, n)
+                    || p.regions.iter().any(|r| r.parent == Some(node))
+                    || p.component_uses.iter().any(|u| u.parent == Some(node))
+                    || p.component_slots.iter().any(|s| s.parent == Some(node))
+                {
+                    mapped(format!("value.{}", support::VISIBILITY_KEY), 1);
+                }
             }
         }
         boxes.push(box_style);

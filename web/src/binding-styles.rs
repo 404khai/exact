@@ -10,6 +10,17 @@ use exact_kernel_style::{StyleId, StyleMask};
 use exact_plan::{BindingsId, BindingsRow};
 use std::collections::BTreeMap;
 
+pub(crate) fn live_choice(plan: &Plan, b: &BindingsRow) -> bool {
+    b.kind == exact_plan::BindingKind::Style
+        && matches!(
+            StyleId::from_bit(b.id.into()),
+            Some(
+                StyleId::BoxShadow | StyleId::Animation | StyleId::ClipPath | StyleId::PressHaptic
+            )
+        )
+        && crate::active::reads_state(plan, b.expr)
+}
+
 pub(crate) fn numeric(b: &BindingsRow) -> Option<StyleId> {
     use StyleId::*;
     let id = StyleId::from_bit(b.id.into())?;
@@ -92,6 +103,7 @@ impl Site<'_> {
         } = parts;
         let site = format!("binding:{}", id.0);
         if crate::mode::pin(b)
+            || b.id == StyleId::RotateAxis as u16
             || StyleId::from_bit(b.id.into())
                 .and_then(crate::projection::styles::part)
                 .is_some()
@@ -158,7 +170,9 @@ impl Site<'_> {
                     return Ok(());
                 }
             }
-            return Err(format!("resource style {} projection", b.id));
+            return Err(crate::projection::styles::unsupported(
+                StyleId::from_bit(b.id.into()).expect("validated style"),
+            ));
         }
         if census.pointer.binding(id.0) {
             declared.set(StyleId::from_bit(b.id as u32).expect("validated style"));
@@ -208,7 +222,7 @@ impl Site<'_> {
         if plan.facts.motion.enabled()
             && matches!(
                 StyleId::from_bit(b.id.into()),
-                Some(StyleId::Scale | StyleId::Opacity | StyleId::Height)
+                Some(StyleId::Rotate | StyleId::Scale | StyleId::Opacity | StyleId::Height)
             )
             && crate::active::reads_state(plan, b.expr)
         {
@@ -249,6 +263,11 @@ impl Site<'_> {
             crate::component_factories::dynamic_numeric_style(plan, b, scope)?
         {
             dyn_css
+        } else if let Some(value) = (b.id == StyleId::Transition as u16)
+            .then(|| crate::bindings::fixed_value(plan, b.expr))
+            .flatten()
+        {
+            leaf(&value)?
         } else if let Some(stops) = stops {
             super::stops::print(plan, b.expr, &color_scope, &stops, &mut leaf)?
         } else {

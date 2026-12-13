@@ -50,6 +50,7 @@ mod disabled_look;
 pub mod editor_grammar;
 mod edits;
 mod entry;
+pub mod part_colors;
 pub use entry::{
     lower, lower_admitted, lower_admitted_with_options, lower_all, lower_all_inline,
     lower_all_with_options, lower_at_tier, lower_inline, lower_with_collection_port,
@@ -308,6 +309,8 @@ pub(crate) struct Lowerer<'a> {
     errors: Vec<LowerError>,
     /// The locale slot, once a `t` call made it (LLP 1060 D4).
     locale: Option<exact_plan::SlotsId>,
+    /// A command-only catalog gets its slot after lowering the action bodies.
+    sets_locale: bool,
     /// The format locale's slot, once the first localized formatter's call
     /// decided it: `Some(None)` when no table formats otherwise than `en`
     /// (LLP 1054.000.003 D6).
@@ -505,6 +508,7 @@ fn lower_with_sites(
         fixed: BTreeMap::new(),
         errors: Vec::new(),
         locale: None,
+        sets_locale: false,
         format: None,
         texts_used: Default::default(),
         profile,
@@ -733,7 +737,7 @@ fn lower_body<'a>(
         if let Some(origin) = &mut l.origin {
             origin.set_action(l.actions[i]);
         }
-        l.block(&mut asm, &a.body, &inner, &mut locals)?;
+        l.block(l.actions[i], &mut asm, &a.body, &inner, &mut locals)?;
         let code = l.b.code(asm);
         if let Some(sites) = &mut l.sites {
             for (pc, _) in &mut sites.writes[first..] {

@@ -25,6 +25,7 @@ extension SessionView {
     (view.isAccessibilityElement, view.accessibilityTraits, view.semanticContentAttribute) = (
       isLabel, isLabel ? .staticText : [], .unspecified
     )
+    resetRecycledLabel(self, view)
     if let label = view as? UILabel {
       (label.numberOfLines, label.textColor, label.lineBreakMode, label.textAlignment) = (
         0, .label, .byWordWrapping, .natural
@@ -37,7 +38,6 @@ extension SessionView {
     resetRecycledColourScope(id, view)
     resetRecycledGesture(view)
     resetRecycledGlyphText(view)
-    resetRecycledLabel(self, view)
     resetRecycledVideo(self, view)
     resetRecycledNativeView(self, view)
     resetRecycledMaterial(self, id, view)
@@ -147,6 +147,11 @@ extension SessionView {
     for (new, view, layer) in detached {
       if let view {
         (views[new], view.tag) = (view, Int(new))
+        #if REPORTS
+          if let scroll = view as? UIScrollView {
+            recordCompletionOrigin(new, scroll)
+          }
+        #endif
         adoptRecycledTestIdentifier(new, view)
         worked("recycled", new)
       }

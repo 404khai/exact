@@ -872,7 +872,7 @@ pub fn migrate(request: &Request) -> Outcome {
     }
     let from_exact2 = request.flag("from-exact2");
     let general = [
-        "contract: run `contract migrate <file.contract>` to rewrite retired syntax to Contract Slate v1, then `exact fix` for local repairs (`Name(base, k=v)` -> `base with { k: v }`)",
+        "contract: run `contract migrate <file.contract>` to rewrite retired syntax to Contract Slate v1, then `contract check <file.contract> --fix` for local repairs (`Name(base, k=v)` -> `base with { k: v }`)",
         "data-layer: declare HTTP reads and mutations as Contract `source` blocks (using `{secret:name}` headers), durable local rows as Contract `collection`s, and TypeScript logic as one named export per source in `app.ts` (instead of a single `answer` dispatcher)",
         "persist: declare exact3 persisted slots explicitly (LLP 1209.008 D4)",
         "secret.keep: preserve Keychain/Keystore entries under same bundle ID via recoverable namespace rebinding",
@@ -907,7 +907,7 @@ fn migration_sources(project: &Path, checklist: &mut Vec<String>) -> std::io::Re
     let (_, files, truncated) = policy.list_contract_files(None, usize::MAX, 128, usize::MAX)?;
     for file in files {
         let (_, _, source) = policy.read_relative_file(&file, policy.max_file_bytes())?;
-        match contract_syntax::migrate::migrate(&source) {
+        match contract::migrate_source(&source) {
             Ok(after) if after != source => {
                 checklist.push(format!("{file}: ready for `contract migrate`."))
             }

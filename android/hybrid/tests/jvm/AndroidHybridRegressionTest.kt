@@ -6,17 +6,17 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicInteger
 
-private fun requireTrue(condition: Boolean, message: () -> String) {
+internal fun requireHybridTrue(condition: Boolean, message: () -> String) {
     if (!condition) throw AssertionError(message())
 }
 
-private fun requireEquals(expected: Any?, actual: Any?, label: String) {
+internal fun requireHybridEquals(expected: Any?, actual: Any?, label: String) {
     if (expected != actual) {
         throw AssertionError("$label: expected <$expected>, got <$actual>")
     }
 }
 
-private fun requireThrows(label: String, block: () -> Unit) {
+internal fun requireThrows(label: String, block: () -> Unit) {
     var threw = false
     try {
         block()
@@ -25,27 +25,43 @@ private fun requireThrows(label: String, block: () -> Unit) {
     } catch (_: IllegalArgumentException) {
         threw = true
     }
-    requireTrue(threw) { "$label: expected fail-closed exception" }
+    requireHybridTrue(threw) { "$label: expected fail-closed exception" }
 }
 
 /**
  * JVM regression suite covering:
- * 1. `SceneState` dropping removed text and rejecting truncated `ENTR` tails.
+ * 1. `SceneState` recycled node cleanup, strict `ENTR`/`AXVL`/UTF-8/reorder wire decoding, and
+ *    gesture ancestor updates on reparenting.
  * 2. `Tier2Host.applyTail` failing closed on truncated/negative `EXGL` tails without mutating state.
- * 3. `ImageStore.Flight` cancellation-before-handle-install, late demand arrival after flight
- *    completion, and non-permanent `422` backoff classification.
+ * 3. `ExactFontRegistry` font-stack fallback resolution and `ImageStore.Flight` cancellation /
+ *    late-demand / non-permanent `422` backoff behavior.
+ * 4. `ExactWorldHost` unattached vs closed postMessage semantics.
+ * 5. Wave 3 accessibility wire decoding, modal/sheet escape across hit-testing and ripples,
+ *    ARIA role/state mapping, and `LiveRegionTracker` cadence and occlusion rules.
  */
 object AndroidHybridRegressionTest {
     @JvmStatic
     fun main(args: Array<String>) {
+        testNativeButtonCaption()
         testRecycledNodeDropsText()
         testTruncatedEntriesTailThrowsFailClosed()
         testTruncatedExglTailThrowsWithoutMutatingTier2Host()
         testReparentedGesture()
+        testParagraphRuns()
+        // A 40px trailing span puts the baseline below the requested 20px line box.
+        requireHybridEquals(48f, paragraphHeight(48, 1, 20f, true, true), "retain the larger run's descent")
+        requireHybridEquals(71f, paragraphHeight(71, 2, 20f, true, true), "retain wrapped extents")
+        requireHybridEquals(60f, paragraphHeight(48, 2, 30f, true, true), "retain extra leading")
+        requireHybridEquals(20f, paragraphHeight(24, 1, 20f, true, false), "plain text uses explicit height")
+        requireHybridEquals(48f, paragraphHeight(48, 1, 20f, false, true), "natural height")
         testFontStackGenericBeforeBundledDoesNotInvert()
         testImageFlightCancelBeforeHandleInstallAndLateDemandHandshake()
         testWorldHostDistinguishesUnattachedFromClosed()
-        println("AndroidHybridRegressionTest: all 6 suites passed")
+        testFocusScopeAndCoverDetection()
+        testQuietScrollWakeSuppression()
+        testBidiUtf16SelectionPreservation()
+        Wave3AccessibilityTest.runAll()
+        println("AndroidHybridRegressionTest passed")
     }
 
     private fun emptyScene(): ByteBuffer {
@@ -60,12 +76,74 @@ object AndroidHybridRegressionTest {
 
     private fun ByteBuffer.bytes() = array().copyOf(position())
 
+    private fun testNativeButtonCaption() {
+        val scene = SceneState()
+        val button = SceneNode(1).apply { kind = KIND_BUTTON; children = intArrayOf(7, 6, 2, 3, 4, 5) }
+        val first = SceneNode(2).apply { kind = KIND_TEXT; text = "           Save\t" }
+        scene.nodes[2] = first
+        scene.nodes[3] = SceneNode(3).apply { kind = KIND_TEXT; text = "draft\n" }
+        scene.nodes[4] = SceneNode(4).apply { kind = KIND_TEXT; text = "laid out"; width = 60f }
+        scene.nodes[5] = SceneNode(5).apply { kind = KIND_FIELD; text = "private" }
+        val icon = SceneNode(6).apply { kind = KIND_IMAGE; imageUrl = "exact-vec:0,0,24,24,1:M0,0Z" }
+        scene.nodes[6] = icon
+        scene.nodes[7] = SceneNode(7).apply { kind = KIND_TEXT; text = " \t " }
+        val caption = scene.buttonCaption(button)
+        requireHybridEquals(first, caption.face, "title font")
+        requireHybridEquals("Save draft", caption.title.toString(), "native title")
+        requireHybridEquals(icon, caption.symbol, "native symbol")
+        requireHybridEquals(true, caption.leading, "leading symbol")
+        button.children = intArrayOf(2, 3, 4, 5, 6)
+        first.text = "Save"
+        val name = StringBuilder()
+        scene.descendantText(button, name)
+        requireHybridEquals("Save draft\n laid out", name.toString(), "accessible name")
+        first.flags = FLAG_AX_HIDDEN
+        scene.descendantText(button, name.clear())
+        requireHybridEquals("draft\n laid out", name.toString(), "hidden from accessibility")
+        requireHybridEquals("Save draft", scene.buttonCaption(button).title.toString(), "still visible")
+        requireHybridEquals(false, scene.buttonCaption(button).leading, "trailing symbol")
+        icon.width = 18f
+        requireHybridEquals(null, scene.buttonCaption(button).symbol, "image with its own box")
+        icon.width = 0f
+        icon.imageUrl = ""
+        requireHybridEquals(null, scene.buttonCaption(button).symbol, "unavailable symbol")
+        scene.nodes.getValue(3).flags = FLAG_COVERED
+        requireHybridEquals("Save", scene.buttonCaption(button).title.toString(), "display none")
+        scene.descendantText(button, name.clear())
+        requireHybridEquals("laid out", name.toString(), "hidden subtree contributes no name")
+
+        button.kind = KIND_PRESSABLE
+        button.children = intArrayOf(4)
+        first.flags = 0
+        val paragraph = scene.nodes.getValue(4)
+        paragraph.text = ""
+        paragraph.children = intArrayOf(2, 3)
+        first.text = "Re"
+        scene.nodes.getValue(3).apply { flags = 0; text = "try\n" }
+        scene.descendantText(button, name.clear())
+        requireHybridEquals("Retry\n", name.toString(), "inline styles keep words and line breaks intact")
+        first.text = "Please "
+        scene.nodes[8] = SceneNode(8).apply { kind = KIND_TEXT; text = "Error." }
+        button.children = intArrayOf(8, 4)
+        scene.descendantText(button, name.clear())
+        requireHybridEquals("Error. Please try\n", name.toString(), "separate labels and keep authored spaces")
+
+        val field = SceneNode(9).apply { kind = KIND_FIELD; text = "private"; children = intArrayOf(8) }
+        scene.nodes[9] = field
+        button.children = intArrayOf(9)
+        scene.descendantText(button, name.clear())
+        requireHybridEquals("", name.toString(), "field subtree excluded from button name")
+        requireHybridEquals("", scene.buttonCaption(button).title.toString(), "field subtree excluded from paint")
+        scene.descendantText(field, name.clear())
+        requireHybridEquals("", name.toString(), "field root excluded from descendant text")
+    }
+
     private fun testRecycledNodeDropsText() {
         val scene = SceneState()
         val old = SceneNode(1).apply { text = "Note" }
         scene.nodes[old.id] = old
         scene.applyDelta(emptyScene().bytes())
-        requireTrue(old.text.isEmpty()) { "Pooled node kept removed text" }
+        requireHybridTrue(old.text.isEmpty()) { "Pooled node kept removed text" }
     }
 
     private fun testTruncatedEntriesTailThrowsFailClosed() {
@@ -116,7 +194,7 @@ object AndroidHybridRegressionTest {
         good.flip()
         var dirtyCount = 0
         host.applyTail(good, scene) { dirtyCount++ }
-        requireEquals(1, dirtyCount, "valid EXGL tail marks node dirty")
+        requireHybridEquals(1, dirtyCount, "valid EXGL tail marks node dirty")
 
         // Now feed a truncated EXGL tail (claims 1 update + 1 removal, truncated before removal id).
         val bad = ByteBuffer.allocate(128).order(ByteOrder.LITTLE_ENDIAN)
@@ -133,7 +211,7 @@ object AndroidHybridRegressionTest {
         requireThrows("truncated EXGL tail") {
             host.applyTail(bad, scene) { badDirty++ }
         }
-        requireEquals(0, badDirty, "truncated EXGL tail must not mutate node state before failing")
+        requireHybridEquals(0, badDirty, "truncated EXGL tail must not mutate node state before failing")
 
         // Negative faceCount must also throw rather than returning silently.
         val neg = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
@@ -145,17 +223,41 @@ object AndroidHybridRegressionTest {
         }
     }
 
+    private fun testParagraphRuns() {
+        val scene = SceneState()
+        val paragraph = SceneNode(1).apply { kind = KIND_TEXT; children = intArrayOf(2, 3, 6) }
+        scene.nodes[2] = SceneNode(2).apply { kind = KIND_TEXT; text = "Join" }
+        scene.nodes[3] = SceneNode(3).apply { kind = KIND_TEXT; children = intArrayOf(4, 5) }
+        scene.nodes[4] = SceneNode(4).apply { kind = KIND_TEXT; text = "ed" }
+        scene.nodes[5] = SceneNode(5).apply { kind = KIND_TEXT; text = " 📚"; flags = FLAG_AX_HIDDEN }
+        scene.nodes[6] = SceneNode(6).apply { kind = KIND_TEXT; text = "hidden"; flags = FLAG_COVERED }
+        val painted = buildString { scene.textRuns(paragraph, accessible = false) { append(it.text) } }
+        requireHybridEquals("Joined 📚", painted, "paint nested runs in order")
+        requireHybridEquals("Joined", scene.paragraphText(paragraph), "no synthetic spaces or hidden text")
+    }
+
     private fun testReparentedGesture() {
         val scene = SceneState()
-        for (parent in 1..2) {
-            val buf = ByteBuffer.allocate(96).order(ByteOrder.LITTLE_ENDIAN)
+        fun publish(parent: Int, generation: Int, declareGesture: Boolean = false): Boolean {
+            val version = scene.gesturesVersion
+            val buf = ByteBuffer.allocate(128).order(ByteOrder.LITTLE_ENDIAN)
             buf.putLong(1).putInt(1).put(0.toByte()).put(ByteArray(12)) // incremental, no root or ID lists
             buf.putInt(1).putInt(3).put(MASK_GEOM.toByte())
-            buf.putInt(1).putShort(0).putInt(0).putInt(parent).put(ByteArray(17))
-            if (parent == 1) buf.putInt(1).putInt(3).putInt(1).put(65.toByte())
+            buf.putInt(generation).putShort(0).putInt(0).putInt(parent).put(ByteArray(17))
+            if (declareGesture) {
+                buf.putInt(1).putInt(3).putInt(1).put(65.toByte())
+                repeat(3) { buf.putInt(0) } // removed gestures, styles, reorders
+            } else {
+                repeat(4) { buf.putInt(0) } // gestures, removed gestures, styles, reorders
+            }
             scene.applyDelta(buf.array().copyOf(buf.position()))
             check(scene.gestureAncestors == setOf(parent))
+            return scene.gesturesVersion != version
         }
+        check(publish(1, 1, declareGesture = true))
+        check(!publish(2, 1))
+        check(publish(2, 2))
+        check(!publish(2, 2))
     }
 
     private fun testFontStackGenericBeforeBundledDoesNotInvert() {
@@ -166,7 +268,7 @@ object AndroidHybridRegressionTest {
             lookupAsset = { bundled[it] },
             isInstalled = { false },
         )
-        requireEquals(null, genericFirst, "generic-first stack must not skip to bundled fallback")
+        requireHybridEquals(null, genericFirst, "generic-first stack must not skip to bundled fallback")
 
         // Bundled font ahead of generic selects the bundled asset.
         val bundledFirst = ExactFontRegistry.resolveStackAssetPathWith(
@@ -174,7 +276,7 @@ object AndroidHybridRegressionTest {
             lookupAsset = { bundled[it] },
             isInstalled = { false },
         )
-        requireEquals("app_assets/fonts/CustomFallback.ttf", bundledFirst, "bundled-first stack resolves asset")
+        requireHybridEquals("app_assets/fonts/CustomFallback.ttf", bundledFirst, "bundled-first stack resolves asset")
 
         // Installed system font ahead of bundled font stops at installed system font.
         val installedFirst = ExactFontRegistry.resolveStackAssetPathWith(
@@ -182,7 +284,7 @@ object AndroidHybridRegressionTest {
             lookupAsset = { bundled[it] },
             isInstalled = { it == "Roboto" },
         )
-        requireEquals(null, installedFirst, "installed system font stops before bundled fallback")
+        requireHybridEquals(null, installedFirst, "installed system font stops before bundled fallback")
 
         // Missing unknown family falls through to bundled fallback.
         val missingThenBundled = ExactFontRegistry.resolveStackAssetPathWith(
@@ -190,7 +292,7 @@ object AndroidHybridRegressionTest {
             lookupAsset = { bundled[it] },
             isInstalled = { false },
         )
-        requireEquals("app_assets/fonts/CustomFallback.ttf", missingThenBundled, "missing family falls through to bundled")
+        requireHybridEquals("app_assets/fonts/CustomFallback.ttf", missingThenBundled, "missing family falls through to bundled")
     }
 
     private fun testImageFlightCancelBeforeHandleInstallAndLateDemandHandshake() {
@@ -202,70 +304,70 @@ object AndroidHybridRegressionTest {
         //    must immediately cancel that handle and return false (no leaked uncancelled fetch).
         val flightCancelled = ImageStore.Flight(url)
         flightCancelled.addDemand(k1, HTTP_PRIORITY_NORMAL)
-        requireEquals(null, flightCancelled.cancel(), "no handle installed yet on early cancel")
+        requireHybridEquals(null, flightCancelled.cancel(), "no handle installed yet on early cancel")
         val handleCancels = AtomicInteger(0)
         val lateHandle = object : HttpCallHandle {
             override fun cancel() {
                 handleCancels.incrementAndGet()
             }
         }
-        requireEquals(
+        requireHybridEquals(
             false,
             flightCancelled.installHandle(lateHandle),
             "installHandle must refuse cancelled flight",
         )
-        requireEquals(1, handleCancels.get(), "cancelled flight must immediately cancel newly installed handle")
+        requireHybridEquals(1, handleCancels.get(), "cancelled flight must immediately cancel newly installed handle")
 
         // 2. Active flight drains K1, accepts K2 arriving during K1 decode, then marks completed
         //    so any K3 arriving after completion is rejected (forcing caller to spawn a fresh flight).
         val flight = ImageStore.Flight(url)
-        requireTrue(flight.addDemand(k1, HTTP_PRIORITY_NORMAL)) { "add k1" }
+        requireHybridTrue(flight.addDemand(k1, HTTP_PRIORITY_NORMAL)) { "add k1" }
         val processed = HashSet<ImageCacheKey>()
         val first = flight.nextUnprocessedOrComplete(processed)
-        requireEquals(k1, first, "drains k1 first")
+        requireHybridEquals(k1, first, "drains k1 first")
         processed.add(k1)
 
         // K2 arrives before flight finishes draining.
-        requireTrue(flight.addDemand(k2, HTTP_PRIORITY_HIGH)) { "add k2 while still draining" }
+        requireHybridTrue(flight.addDemand(k2, HTTP_PRIORITY_HIGH)) { "add k2 while still draining" }
         val second = flight.nextUnprocessedOrComplete(processed)
-        requireEquals(k2, second, "drains late-arriving k2 before completion")
+        requireHybridEquals(k2, second, "drains late-arriving k2 before completion")
         processed.add(k2)
 
         // Now all demands are drained -> flight transitions atomically to completed.
-        requireEquals(null, flight.nextUnprocessedOrComplete(processed), "completes once drained")
+        requireHybridEquals(null, flight.nextUnprocessedOrComplete(processed), "completes once drained")
         val k3 = ImageCacheKey(url, 512, 512, 0)
-        requireEquals(false, flight.addDemand(k3, HTTP_PRIORITY_HIGH), "completed flight rejects k3 so caller starts new flight")
+        requireHybridEquals(false, flight.addDemand(k3, HTTP_PRIORITY_HIGH), "completed flight rejects k3 so caller starts new flight")
 
         // 3. Local decode failure status 422 must NOT be permanent session-long suppression.
         val backoff422 = ImageStore.nextHttpFailureBackoff(null, 422, nowMs = 1_000L)
-        requireEquals(false, backoff422.permanent, "422 decode failure must not permanently suppress retries")
+        requireHybridEquals(false, backoff422.permanent, "422 decode failure must not permanently suppress retries")
         val backoff404 = ImageStore.nextHttpFailureBackoff(null, 404, nowMs = 1_000L)
-        requireEquals(true, backoff404.permanent, "404 remains permanent")
+        requireHybridEquals(true, backoff404.permanent, "404 remains permanent")
     }
 
     private fun testWorldHostDistinguishesUnattachedFromClosed() {
         // Before attach(), postMessage("world", ...) must return POST_FULL (queued for retry),
         // NEVER POST_CLOSED (which would drop initial boot messages permanently).
         val host = ExactWorldHost()
-        requireEquals(
+        requireHybridEquals(
             ExactWorldHost.POST_FULL,
             host.postMessage("world", "boot-ping"),
             "unattached ExactWorldHost queues world posts via POST_FULL",
         )
-        requireEquals(
+        requireHybridEquals(
             ExactWorldHost.POST_ACCEPTED,
             host.postMessage("other", "ignored"),
             "non-world target accepted without blocking",
         )
 
         // Pure state-machine checks across all lifecycle states.
-        requireEquals(
+        requireHybridEquals(
             ExactWorldHost.POST_FULL,
             ExactWorldHost.resolvePostStatus("world", ExactWorldHost.STATE_UNATTACHED, null),
             "STATE_UNATTACHED returns POST_FULL",
         )
         var forwarded = 0
-        requireEquals(
+        requireHybridEquals(
             ExactWorldHost.POST_ACCEPTED,
             ExactWorldHost.resolvePostStatus("world", ExactWorldHost.STATE_ATTACHED) {
                 forwarded++
@@ -273,8 +375,8 @@ object AndroidHybridRegressionTest {
             },
             "STATE_ATTACHED forwards to surface",
         )
-        requireEquals(1, forwarded, "attached surface postMessage invoked once")
-        requireEquals(
+        requireHybridEquals(1, forwarded, "attached surface postMessage invoked once")
+        requireHybridEquals(
             ExactWorldHost.POST_CLOSED,
             ExactWorldHost.resolvePostStatus("world", ExactWorldHost.STATE_CLOSED) {
                 throw AssertionError("closed host must not call surface")
@@ -284,10 +386,100 @@ object AndroidHybridRegressionTest {
 
         // After onDestroy(), host transitions to permanently closed and returns POST_CLOSED.
         host.onDestroy()
-        requireEquals(
+        requireHybridEquals(
             ExactWorldHost.POST_CLOSED,
             host.postMessage("world", "late-ping"),
             "destroyed ExactWorldHost returns POST_CLOSED",
         )
+    }
+
+    private fun testBidiUtf16SelectionPreservation() {
+        val bidi = "مرحبا Exact 42 שלום"
+        // Mid-string selection across RTL/LTR boundary stays preserved across engine updates.
+        requireHybridEquals(
+            6 to 11,
+            ExactFieldHost.resolvePreservedSelection(bidi, 6, 11, "مرحبا Exact 99 שלום"),
+            "mid-string BiDi range selection preserved",
+        )
+        // Caret parked at end of old text follows the end of newly pushed engine text.
+        requireHybridEquals(
+            12 to 12,
+            ExactFieldHost.resolvePreservedSelection("hello", 5, 5, "server-reset"),
+            "end-of-field caret tracks new end",
+        )
+        // Clamping into the middle of a UTF-16 surrogate pair snaps safely to the leading boundary.
+        val withEmoji = "مرحبا \uD83D\uDE80 abc"
+        requireHybridEquals(
+            6,
+            ExactFieldHost.clampSelectionUtf16(withEmoji, 7),
+            "surrogate pair split avoided",
+        )
+        requireHybridEquals(
+            8,
+            ExactFieldHost.clampSelectionUtf16(withEmoji, 8),
+            "post-surrogate code point boundary preserved",
+        )
+    }
+
+    private fun testQuietScrollWakeSuppression() {
+        val negInf = Float.NEGATIVE_INFINITY
+        val posInf = Float.POSITIVE_INFINITY
+        requireHybridEquals(true, ExactCanvasView.isUnboundedQuiet(negInf, posInf), "unbounded quiet interval recognized")
+        requireHybridEquals(false, ExactCanvasView.isUnboundedQuiet(negInf, 400f), "finite upper bound is bounded")
+        requireHybridEquals(false, ExactCanvasView.isUnboundedQuiet(posInf, negInf), "empty interval is not quiet")
+
+        // Unbounded quiet scroller must never wake during drag or on settle.
+        requireHybridEquals(false, ExactCanvasView.shouldWakeForScroll(120f, negInf, posInf, force = false), "unbounded quiet skips drag wake")
+        requireHybridEquals(false, ExactCanvasView.shouldWakeForScroll(120f, negInf, posInf, force = true), "unbounded quiet skips settle wake")
+
+        // Finite virtualized quiet window suppresses mid-drag wakes inside [lo, hi], wakes outside or on settle.
+        requireHybridEquals(false, ExactCanvasView.shouldWakeForScroll(180f, 50f, 350f, force = false), "inside finite quiet skips drag wake")
+        requireHybridEquals(true, ExactCanvasView.shouldWakeForScroll(380f, 50f, 350f, force = false), "crossing upper bound wakes immediately")
+        requireHybridEquals(true, ExactCanvasView.shouldWakeForScroll(20f, 50f, 350f, force = false), "crossing lower bound wakes immediately")
+        requireHybridEquals(true, ExactCanvasView.shouldWakeForScroll(180f, 50f, 350f, force = true), "settle on finite virtualized window reports once")
+
+        // Unknown/empty interval (+Inf, -Inf) wakes normally.
+        requireHybridEquals(true, ExactCanvasView.shouldWakeForScroll(10f, posInf, negInf, force = false), "unknown interval wakes")
+    }
+
+    private fun testFocusScopeAndCoverDetection() {
+        val scene = SceneState()
+        val root = SceneNode(1)
+        val homeEntry = SceneNode(2).apply {
+            parentId = 1
+            flags = FLAG_COVERED
+            inert = true
+        }
+        val homeField = SceneNode(3).apply { parentId = 2 }
+        val unroutedField = SceneNode(4).apply { parentId = 1 }
+        scene.nodes[1] = root
+        scene.nodes[2] = homeEntry
+        scene.nodes[3] = homeField
+        scene.nodes[4] = unroutedField
+        val entry = SceneEntry(
+            visit = 42L,
+            nodeId = 2,
+            outlet = 1,
+            colX = 0f,
+            colW = 0f,
+            order = 0,
+            modalGroup = 0,
+            column = 0,
+            presentation = 0,
+            selected = true,
+            backGuarded = false,
+            isPlaceholder = false,
+        )
+        scene.entries.add(entry)
+        scene.entryByNode[2] = entry
+
+        requireHybridEquals(42L, scene.enclosingEntryVisit(3), "routed field resolves enclosing visit")
+        requireHybridEquals(0L, scene.enclosingEntryVisit(4), "unrouted field resolves root scope 0")
+        requireHybridEquals(true, scene.hasEntryVisit(42L), "present visit reported live")
+        requireHybridEquals(false, scene.hasEntryVisit(99L), "popped visit reported absent")
+        requireHybridEquals(true, scene.isHiddenByCoverOrInert(3), "descendant of covered route is hidden")
+        requireHybridEquals(false, scene.isHiddenByCoverOrInert(4), "uncovered unrouted field is visible")
+        unroutedField.inert = true
+        requireHybridEquals(true, scene.isHiddenByCoverOrInert(4), "inert unrouted field is hidden")
     }
 }

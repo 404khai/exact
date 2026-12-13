@@ -44,11 +44,15 @@ pub enum VectorColor {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AccentColor {
+pub enum ScopeColor {
     Auto,
     Inherit,
     Pair([u32; 2]),
 }
+
+/// One to three light/dark RGBA pairs and their optional one-based platform roles.
+/// The linked declaration owns the storage, shared by repeated mounts.
+pub type Palette = alloc::sync::Arc<[[u32; 3]]>;
 
 #[derive(Default)]
 pub struct PaintInputs<'a> {
@@ -60,6 +64,8 @@ pub struct PaintInputs<'a> {
     pub borders: [Option<[u32; 2]>; 4],
     /// Zero for an absent declaration, otherwise one plus the schema enum.
     pub object_fit: u32,
+    pub symbol_rendering: u32,
+    pub symbol_palette: Option<Palette>,
     pub tint: Option<Tint>,
     pub corners: [[f32; 2]; 4],
     pub placeholder: Option<[u32; 2]>,
@@ -72,8 +78,24 @@ pub struct PaintInputs<'a> {
     pub translate_z: Option<f32>,
     pub scale: Option<f32>,
     pub color_scheme: Option<u8>,
-    pub accent_color: Option<AccentColor>,
+    pub accent_color: Option<ScopeColor>,
+    pub caret_color: Option<ScopeColor>,
     pub glass_tint: Option<[u32; 2]>,
+}
+
+impl PaintInputs<'_> {
+    pub fn symbol(&self, kind: u32) -> (u32, &[[u32; 3]]) {
+        use exact_schema::SymbolRendering;
+        if kind != 2 {
+            return (0, &[]);
+        }
+        let palette = if self.symbol_rendering == SymbolRendering::Palette as u32 {
+            self.symbol_palette.as_deref().unwrap_or_default()
+        } else {
+            &[]
+        };
+        (self.symbol_rendering, palette)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -232,6 +254,13 @@ impl PaintOp {
             apply,
         }
     }
+    pub fn symbol_rendering(code: u32) -> Self {
+        Self {
+            field: PaintField::SymbolRendering,
+            value: PaintValue::Fit(code),
+            apply: |out, [code, _], _, _| out.symbol_rendering = code,
+        }
+    }
     pub fn fit(value: u32) -> Self {
         Self {
             field: PaintField::ObjectFit,
@@ -299,22 +328,33 @@ impl PaintOp {
             apply: |out, [code, _], _, _| out.color_scheme = Some(code as u8),
         }
     }
-    pub fn accent_color(accent: AccentColor) -> Self {
+    pub fn accent_color(accent: ScopeColor) -> Self {
         let (value, apply): (PaintValue, Apply) = match accent {
-            AccentColor::Auto => (PaintValue::None, |p, _, _, _| {
-                p.accent_color = Some(AccentColor::Auto);
+            ScopeColor::Auto => (PaintValue::None, |p, _, _, _| {
+                p.accent_color = Some(ScopeColor::Auto);
             }),
-            AccentColor::Inherit => (PaintValue::Current, |p, _, _, _| {
-                p.accent_color = Some(AccentColor::Inherit);
+            ScopeColor::Inherit => (PaintValue::Current, |p, _, _, _| {
+                p.accent_color = Some(ScopeColor::Inherit);
             }),
-            AccentColor::Pair(pair) => (PaintValue::Pair(pair), |p, pair, _, _| {
-                p.accent_color = Some(AccentColor::Pair(pair));
+            ScopeColor::Pair(pair) => (PaintValue::Pair(pair), |p, pair, _, _| {
+                p.accent_color = Some(ScopeColor::Pair(pair));
             }),
         };
         Self {
             field: PaintField::AccentColor,
             value,
             apply,
+        }
+    }
+    pub fn caret_color(pair: Option<[u32; 2]>) -> Self {
+        Self {
+            field: PaintField::CaretColor,
+            value: pair.map_or(PaintValue::None, PaintValue::Pair),
+            apply: if pair.is_some() {
+                |out, pair, _, _| out.caret_color = Some(ScopeColor::Pair(pair))
+            } else {
+                |out, _, _, _| out.caret_color = Some(ScopeColor::Auto)
+            },
         }
     }
     pub fn glass_tint(pair: [u32; 2]) -> Self {
@@ -329,6 +369,7 @@ impl PaintOp {
 enum Op {
     Scalar(Scalar),
     Shadows(ShadowList),
+    Palette(Palette),
     Empty,
 }
 #[derive(Clone, Copy)]
@@ -378,6 +419,7 @@ impl Op {
                 let mut index = match op.field {
                     PaintField::Background
                     | PaintField::ObjectFit
+                    | PaintField::SymbolRendering
                     | PaintField::Tint
                     | PaintField::ZIndex
                     | PaintField::Opacity
@@ -389,6 +431,7 @@ impl Op {
                     | PaintField::Scale
                     | PaintField::ColorScheme
                     | PaintField::AccentColor
+                    | PaintField::CaretColor
                     | PaintField::GlassTint => 0,
                     PaintField::Border(i) | PaintField::Corner(i) if i < 4 => i,
                     _ => return None,
@@ -413,6 +456,7 @@ impl Op {
                     value,
                 }))
             }
+            Declaration::Palette(p) => Some(Self::Palette(p)),
             Declaration::Shadows(s) => Some(Self::Shadows(s)),
             Declaration::EmptyShadow | Declaration::Clear => Some(Self::Empty),
             Declaration::PlaceholderColour(pair) => Some(Self::Scalar(Scalar {
@@ -525,7 +569,7 @@ impl PaintRows {
                 .and_then(|d| d.bindings.get(&(declaration, field)))
             {
                 return self
-                    .publish_inline_translate(plan, binding, field, kind, value, turn, site);
+                    .publish_inline_translate(plan, binding, field, kind, value, turn, site, None);
             }
         }
         let idx = self
@@ -543,24 +587,21 @@ impl PaintRows {
         value: &exact_plan::Value,
         turn: &mut exact_core::Turn<'_>,
         site: exact_core::SlotId,
+        journal: Option<(&mut Vec<String>, u32)>,
     ) -> Result<(), exact_core::CoreFault> {
+        let clear = |turn: &mut exact_core::Turn<'_>| match kind {
+            InlineTranslateKind::Translate | InlineTranslateKind::TranslatePercent => {
+                turn.clear_style_choice_pair(site, ordinal)
+            }
+            InlineTranslateKind::TranslateZ => turn.clear_style_choice(site, ordinal),
+        };
         if matches!(value, exact_plan::Value::Option(None)) {
-            return match kind {
-                InlineTranslateKind::Translate | InlineTranslateKind::TranslatePercent => {
-                    turn.clear_style_choice_pair(site, ordinal)
-                }
-                InlineTranslateKind::TranslateZ => turn.clear_style_choice(site, ordinal),
-            };
+            return clear(turn);
         }
         if let Some(text) = value.as_str() {
             let trimmed = text.trim_matches(['\t', '\n', '\u{c}', '\r', ' ']);
             if trimmed.eq_ignore_ascii_case("none") {
-                return match kind {
-                    InlineTranslateKind::Translate | InlineTranslateKind::TranslatePercent => {
-                        turn.clear_style_choice_pair(site, ordinal)
-                    }
-                    InlineTranslateKind::TranslateZ => turn.clear_style_choice(site, ordinal),
-                };
+                return clear(turn);
             }
             if let Some((px, pct, z)) = crate::computed::parse_translate_parts_open(text) {
                 return match kind {
@@ -585,15 +626,16 @@ impl PaintRows {
             .as_ref()
             .ok_or(exact_core::CoreFault::InvalidPlan)?
             .parse;
-        let decl = parse(plan, binding, value).ok_or(exact_core::CoreFault::InvalidPlan)?;
-        match (kind, decl) {
-            (
-                InlineTranslateKind::Translate | InlineTranslateKind::TranslatePercent,
-                Declaration::Clear,
-            ) => turn.clear_style_choice_pair(site, ordinal),
-            (InlineTranslateKind::TranslateZ, Declaration::Clear) => {
-                turn.clear_style_choice(site, ordinal)
+        let Some(decl) = parse(plan, binding, value) else {
+            // An invalid computed translate unsets all three rows. Report it once.
+            value.as_str().ok_or(exact_core::CoreFault::InvalidPlan)?;
+            if let (InlineTranslateKind::Translate, Some((journal, view))) = (kind, journal) {
+                journal.push(format!("view {view}: invalid translate value; unset"));
             }
+            return clear(turn);
+        };
+        match (kind, decl) {
+            (_, Declaration::Clear) => clear(turn),
             (
                 InlineTranslateKind::Translate,
                 Declaration::Paint(PaintOp {
@@ -740,6 +782,7 @@ fn read<'a, const BOUND: bool>(
                         drop(ops);
                         (op.apply)(&mut out, op.value, op.index, Basis { size, row });
                     }
+                    Some(Op::Palette(p)) => out.symbol_palette = Some(p.clone()),
                     Some(Op::Shadows(s)) => {
                         let s = s.clone();
                         drop(ops);
@@ -780,6 +823,7 @@ fn read<'a, const BOUND: bool>(
         };
         match op {
             Op::Scalar(op) => (op.apply)(&mut out, op.value, op.index, Basis { size, row }),
+            Op::Palette(p) => out.symbol_palette = Some(p.clone()),
             Op::Shadows(s) => (s.read)(s, &mut out),
             Op::Empty => {}
         }
@@ -881,8 +925,8 @@ impl crate::BoundStyle for DynamicChoice {
         site: exact_core::SlotId,
         field: exact_core::scene_delta::Field,
         value: &exact_plan::Value,
-        _: &mut Vec<String>,
-        _: u32,
+        journal: &mut Vec<String>,
+        view: u32,
     ) -> Result<(), exact_core::CoreFault> {
         let exact_core::scene_delta::Field::HostStyle(ordinal) = field else {
             return Err(exact_core::CoreFault::InvalidPlan);
@@ -890,7 +934,16 @@ impl crate::BoundStyle for DynamicChoice {
         if let Some(kind) = inline_translate_kind(ordinal) {
             return paint
                 .ok_or(exact_core::CoreFault::InvalidPlan)?
-                .publish_inline_translate(plan, &self.0, ordinal, kind, value, turn, site);
+                .publish_inline_translate(
+                    plan,
+                    &self.0,
+                    ordinal,
+                    kind,
+                    value,
+                    turn,
+                    site,
+                    Some((journal, view)),
+                );
         }
         let idx = paint
             .and_then(|rows| rows.intern_binding(plan, &self.0, value))
@@ -909,6 +962,7 @@ fn choices<const ROWS: u32>(
         if !matches!(
             d,
             Declaration::Paint(_)
+                | Declaration::Palette(_)
                 | Declaration::Shadows(_)
                 | Declaration::EmptyShadow
                 | Declaration::PlaceholderColour(_)

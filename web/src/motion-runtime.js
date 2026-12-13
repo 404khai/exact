@@ -97,7 +97,7 @@ export async function engine({
   say = () => {},
   controller = null,
   inertAncestor = defaultInertAncestor,
-  wasmUrl = 'motion.wasm',
+  wasmUrl = new URL('motion.wasm', import.meta.url),
 } = {}) {
   const bytes = globalThis.__files ? globalThis.__files('motion.wasm') : await fetchMotionWasm(wasmUrl);
   const made = await WebAssembly.instantiate(bytes, {});
@@ -295,6 +295,7 @@ export async function engine({
       const id = viewId(el);
       if (id == null) return () => {};
       const prevTouchAction = el.style?.touchAction ?? '';
+      let origin;
       if (el.style) el.style.touchAction = gestureProgram.touchAction(id);
       const PHASE = { pointerdown: 0, pointermove: 1, pointerup: 2, pointercancel: 3, lostpointercapture: 4 };
       const hitChainOf = (start) => {
@@ -315,7 +316,8 @@ export async function engine({
       let deadlineTimer = null;
       const dispatchBatch = ({ status, events }) => {
         for (const ev of events) {
-          const targetEl = views.get(ev.node) ?? (ev.node === id ? el : null);
+          // IDREF programs present on the ancestor but commit to the handle.
+          const targetEl = ev.type === 'commit' && ev.node === id ? el : views.get(ev.node) ?? (ev.node === id ? el : null);
           if (ev.type === 'lifecycle') {
             if (ev.kind === 'began') {
               if (targetEl?.style && !authored.has(ev.node)) authored.set(ev.node, targetEl.style.cssText ?? '');
@@ -370,7 +372,13 @@ export async function engine({
         const timeS = (typeof e.timeStamp === 'number' && Number.isFinite(e.timeStamp) && e.timeStamp >= 0 ? e.timeStamp : now()) / 1000;
         const [lead, trail] = phase === 0 ? edgeDistances(e) : [Infinity, Infinity];
         const chain = phase === 0 ? hitChainOf(el) : [];
-        dispatchBatch(gestureProgram.pointer(e.pointerId ?? 1, phase, e.clientX ?? 0, e.clientY ?? 0, timeS, chain, lead, trail));
+        const photo = views.get(id);
+        if (phase === 0 && photo && photo !== el && (e.isPrimary || !origin)) {
+          const box = photo.getBoundingClientRect();
+          origin = [box.left + box.width / 2, box.top + box.height / 2];
+        }
+        const x = (e.clientX ?? 0) - (origin?.[0] ?? 0), y = (e.clientY ?? 0) - (origin?.[1] ?? 0);
+        dispatchBatch(gestureProgram.pointer(e.pointerId ?? 1, phase, x, y, timeS, chain, lead, trail));
         scheduleDeadline(timeS);
       };
       const types = Object.keys(PHASE);
@@ -461,32 +469,98 @@ export async function engine({
   };
 }
 
-/** Attach a document's `data-exact-gesture` nodes and `data-reorderfor` handles under `root`. */
+/** Keep gesture programs attached to their mounted DOM elements. */
 export async function mountMotion(root, options = {}) {
-  const views = new Map();
-  const ids = new WeakMap();
-  let nextId = 1;
-  const idOf = (el) => {
-    if (!el) return null;
-    let id = ids.get(el);
-    if (!id) { id = nextId++; ids.set(el, id); views.set(id, el); }
-    return id;
-  };
-  const mo = await engine({ views, viewId: idOf, ...options });
-  const sync = () => {
-    if (!root?.querySelectorAll) return;
-    for (const el of root.querySelectorAll('[data-exact-gesture]')) {
-      const dsl = el.getAttribute('data-exact-gesture');
-      if (dsl) {
-        const id = idOf(el);
-        const h = parseFloat(el.style?.height);
-        if (Number.isFinite(h)) mo.height(id, [h, el.style?.transition || null]);
-        mo.observe(id, [el.style?.translate || '0px 0px', parseFloat(el.style?.scale) || 1, parseFloat(el.style?.rotate) || 0, parseFloat(el.style?.opacity) || 1, el.style?.transition || null, null]);
-        mo.gesture(el, dsl);
+  const selector = '[data-exact-gesture],[data-transformdragfor]';
+  const views = new Map(), records = new Map();
+  const mo = await engine({views, viewId: el => records.get(el)?.id, ...options});
+  let nextId = 1, closed = false;
+  function retire(el) {
+    const record = records.get(el);
+    if (!record) return;
+    el.$gestureDetach?.();
+    record.resize?.disconnect();
+    mo.gone(record.id);
+    records.delete(el);
+    views.delete(record.id);
+  }
+  function update(el) {
+    const name = el.getAttribute('data-transformdragfor');
+    const key = el.getAttribute('data-k');
+    let target = el, clip = null;
+    if (name) {
+      target = el.parentElement;
+      while (target && target !== root && target.id !== name) target = target.parentElement;
+      clip = target?.parentElement;
+      if (!clip || target === root) { retire(el); return; }
+    }
+    const dsl = name ? 'photo-transform()' : el.getAttribute('data-exact-gesture');
+    let record = records.get(el);
+    if (record && (dsl !== record.dsl || key !== record.key || target !== record.target || clip !== record.clip)) {
+      retire(el);
+      record = undefined;
+    }
+    if (!dsl) return;
+    if (!record) {
+      record = {id:nextId++, dsl, key, target, clip};
+      records.set(el, record);
+      views.set(record.id, target);
+      if (clip) {
+        const measure = () => {
+          if (records.get(el) !== record || !el.isConnected || !el.$tgeometry) return;
+          const size = [clip.clientWidth, clip.clientHeight, target.offsetWidth, target.offsetHeight];
+          if (record.size?.every((n, i) => n === size[i])) return;
+          record.size = size;
+          el.$tgeometry(...size);
+        };
+        if (typeof ResizeObserver === 'function') {
+          record.resize = new ResizeObserver(measure);
+          record.resize.observe(clip);
+          record.resize.observe(target);
+        }
+        queueMicrotask(measure);
       }
     }
+    const h = parseFloat(target.style?.height);
+    if (Number.isFinite(h)) mo.height(record.id, [h, target.style?.transition || null]);
+    mo.observe(record.id, [target.style?.translate || '0px 0px', parseFloat(target.style?.scale) || 1, parseFloat(target.style?.rotate) || 0, parseFloat(target.style?.opacity) || 1, target.style?.transition || null, null]);
+    mo.gesture(el, dsl);
+  }
+  function sync() {
+    if (closed || !root?.querySelectorAll) return;
+    const current = new Set(root.querySelectorAll(selector));
+    for (const el of records.keys()) if (!current.has(el)) retire(el);
+    for (const el of current) update(el);
     mo.flush();
-  };
+  }
+  function collect(node, query, into) {
+    if (node.nodeType !== 1) return;
+    if (query === '*' || node.matches(query)) into.add(node);
+    for (const el of node.querySelectorAll(query)) into.add(el);
+  }
+  function changed(mutations) {
+    if (closed) return;
+    const removed = new Set(), touched = new Set();
+    for (const mutation of mutations) {
+      if (mutation.type === 'attributes') {
+        if (records.has(mutation.target) || mutation.target.matches(selector)) touched.add(mutation.target);
+      } else {
+        for (const node of mutation.removedNodes) collect(node, '*', removed);
+        for (const node of mutation.addedNodes) collect(node, selector, touched);
+      }
+    }
+    for (const el of removed) if (records.has(el) && !root.contains(el)) retire(el);
+    for (const el of touched) if (root.contains(el)) update(el);
+    if (touched.size) mo.flush();
+  }
+  const observer = typeof MutationObserver === 'function' && root?.nodeType ? new MutationObserver(changed) : null;
+  observer?.observe(root, {subtree:true, childList:true, attributes:true, attributeFilter:['data-exact-gesture','data-transformdragfor','data-k']});
   sync();
-  return { engine: mo, sync, close: () => mo.close() };
+  return {engine:mo, sync, close() {
+    if (closed) return;
+    closed = true;
+    observer?.disconnect();
+    for (const el of records.keys()) retire(el);
+    mo.close();
+  }};
 }

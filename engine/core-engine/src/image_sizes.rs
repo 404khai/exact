@@ -16,6 +16,8 @@ pub struct ImageNodeRow {
     pub extend: u32,
     pub tint: Option<[u32; 2]>,
     pub tint_role: Option<u8>,
+    pub symbol_rendering: u32,
+    pub palette: Option<exact_core_plan::paint::Palette>,
     pub lazy: bool,
 }
 
@@ -282,28 +284,41 @@ where
                         {
                             let fit = paint.as_ref().map_or(0, |p| p.object_fit);
                             let mut tint_role = None;
-                            let tint = if img_kind == 2 {
-                                sym_tint
-                            } else {
-                                paint.as_ref().and_then(|p| p.tint).and_then(|t| match t {
-                                    exact_core_plan::paint::Tint::Pair(pair) => Some(pair),
-                                    exact_core_plan::paint::Tint::Role(role) => {
-                                        tint_role = Some(role);
-                                        Some([0, 0])
+                            let (_, tint) = self.view.sites.image_paint(
+                                core,
+                                &row,
+                                img_kind,
+                                sym_tint,
+                                paint.as_ref().and_then(|p| p.tint),
+                            );
+                            let tint = tint.and_then(|t| match t {
+                                exact_core_plan::paint::Tint::Pair(pair) => Some(pair),
+                                exact_core_plan::paint::Tint::Role(role) => {
+                                    tint_role = Some(role);
+                                    (img_kind != 2).then_some([0, 0])
+                                }
+                                exact_core_plan::paint::Tint::Current => row.layout.map(|l| {
+                                    if l.text.paired_ink() {
+                                        [l.color, l.dark]
+                                    } else if l.text.colour() {
+                                        [l.color, l.color]
+                                    } else {
+                                        [0, 0]
                                     }
-                                    exact_core_plan::paint::Tint::Current => row.layout.map(|l| {
-                                        if l.text.paired_ink() {
-                                            [l.color, l.dark]
-                                        } else if l.text.colour() {
-                                            [l.color, l.color]
-                                        } else {
-                                            [0, 0]
-                                        }
-                                    }),
-                                })
-                            };
+                                }),
+                            });
                             let lazy = crate::carried::image_is_lazy(&row.properties);
+                            let (symbol_rendering, colors) = paint
+                                .as_ref()
+                                .map(|p| p.symbol(img_kind))
+                                .unwrap_or_default();
                             images.push(ImageNodeRow {
+                                symbol_rendering,
+                                palette: if colors.is_empty() {
+                                    None
+                                } else {
+                                    paint.as_ref().and_then(|p| p.symbol_palette.clone())
+                                },
                                 node,
                                 kind: img_kind,
                                 source,
@@ -493,12 +508,19 @@ where
                 if size.session != scene_session {
                     return Verdict::WrongSession;
                 }
-                let dimensions = (!size.source.is_empty()).then_some((size.width, size.height));
-                if dimensions.map_or((size.width, size.height) != (0., 0.), |(w, h)| {
-                    !(w.is_finite() && h.is_finite() && w > 0. && h > 0.)
-                }) {
-                    return Verdict::AppRefused;
-                }
+                let dimensions = match (size.width, size.height) {
+                    (0., 0.) if size.source.is_empty() || self.host.native_button_sizing => None,
+                    (w, h)
+                        if !size.source.is_empty()
+                            && w.is_finite()
+                            && h.is_finite()
+                            && w > 0.
+                            && h > 0. =>
+                    {
+                        Some((w, h))
+                    }
+                    _ => return Verdict::AppRefused,
+                };
                 if scene_revision == 0 || size.revision == 0 || size.revision > scene_revision {
                     continue;
                 }
@@ -533,13 +555,20 @@ where
                 if !is_image {
                     continue;
                 }
-                let current_source = resolved_image_source(&row, portable)
+                let (kind, current_source, _) = resolved_image_source(&row, portable)
                     .ok()
                     .flatten()
-                    .map(|(_, s, _)| s)
                     .unwrap_or_default();
                 if current_source != size.source {
                     continue;
+                }
+                // A missing system glyph has a name but no intrinsic face.
+                // Only that matching native caption may clear a named size.
+                if dimensions.is_none()
+                    && !current_source.is_empty()
+                    && !(kind == 2 && self.view.sites.button_caption(core, &row))
+                {
+                    return Verdict::AppRefused;
                 }
                 any_live = true;
                 let existing = self
@@ -616,26 +645,24 @@ where
         })
     }
 
+    /// A companion can still show the old frame after an action covers or removes a scroller.
+    pub fn image_scroll_visible(&self, node: u32, generation: u32) -> bool {
+        self.session
+            .as_ref()
+            .and_then(|session| session.shown_target(&self.view.numbers, node, generation))
+            .is_some_and(|id| !self.covers(id, node))
+    }
+
     /// Record one scroll resolved by a companion scene publisher that presented its target.
-    pub fn image_scroll(
-        &mut self,
-        record: Observation,
-        value: Vec<u8>,
-        offset: f64,
-        resolved: bool,
-    ) -> Verdict {
+    pub fn image_scroll(&mut self, record: Observation, value: Vec<u8>, resolved: bool) -> Verdict {
         let mut writes = Vec::new();
         let verdict = if !resolved {
             Verdict::Dropped
         } else {
-            self.dispatch(
-                &mut Event::Scroll {
-                    node: record.node,
-                    motion: ScrollMotion::Offset(offset),
-                    position: None,
-                },
-                &mut writes,
-            )
+            match exact_engine_api::observation_text(record, &value) {
+                Ok(text) => self.report_scroll(record, text, &mut writes),
+                Err(verdict) => verdict,
+            }
         };
         self.record(
             Cause::Event(Event::Observed { record, value }),

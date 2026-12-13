@@ -16,6 +16,7 @@ pub enum Declaration {
     Set(StyleValue),
     Clear,
     EmptyShadow,
+    Palette(crate::paint::Palette),
     Shadows(crate::paint::ShadowList),
     Paint(crate::paint::PaintOp),
     PlaceholderColour([u32; 2]),
@@ -32,6 +33,7 @@ pub struct StyleUnit {
     pub borders: Option<exact_core::layout_seam::BorderReader>,
     pub grid: Option<GridLink>,
     pub math: Option<TypographyLink>,
+    pub font_math: Option<exact_core::layout_seam::FontResolver>,
     pub typography: Option<TypographyLink>,
     pub insets: Option<fn(&mut exact_core::CoreSession, [i32; 4])>,
     /// The reader of the named text styles' rows: present exactly when a declaration of
@@ -66,6 +68,7 @@ pub const SCALAR_STYLES: StyleUnit = StyleUnit {
     borders: None,
     grid: None,
     math: None,
+    font_math: None,
     typography: None,
     insets: None,
     named: None,
@@ -76,6 +79,23 @@ pub const SCALAR_STYLES: StyleUnit = StyleUnit {
     parse: |_, _, _| None,
 };
 impl StyleUnit {
+    pub(crate) fn missing_environment(
+        &self,
+        prop: exact_core::style_ir::StylePropId,
+        value: StyleValue,
+    ) -> Option<&'static str> {
+        match value {
+            StyleValue::Inset(_) if self.insets.is_none() => Some("style.inset-unlinked"),
+            StyleValue::Math(_)
+                if prop == exact_core::style_ir::StylePropId::FONT_SIZE
+                    && (self.font_math.is_none() || self.insets.is_none()) =>
+            {
+                Some("style.font-calculation-unlinked")
+            }
+            _ => None,
+        }
+    }
+
     pub(crate) fn prepare(
         self,
         p: &Plan,
@@ -153,6 +173,7 @@ pub(crate) struct Alternatives {
 pub fn open_style_supported(p: exact_core::style_ir::StylePropId) -> bool {
     use exact_core::style_ir::StylePropId as P;
     p.limit().is_some()
+        || p.scroll_spacing()
         || p.padding_side().is_some()
         || p.margin_side().is_some()
         || p.border_style_side().is_some()
@@ -189,6 +210,7 @@ pub fn open_style_supported(p: exact_core::style_ir::StylePropId) -> bool {
                 | P::TEXT_ALIGN
                 | P::DIRECTION
                 | P::POINTER_EVENTS
+                | P::SCROLLBAR_WIDTH
                 | P::SCROLL_SNAP_TYPE
                 | P::SCROLL_SNAP_ALIGN
                 | P::ASPECT_RATIO
@@ -231,7 +253,7 @@ pub fn bind_scalar_style(
     })
 }
 
-fn parse_css_number_open(number: &str) -> Option<f64> {
+pub(crate) fn parse_css_number_open(number: &str) -> Option<f64> {
     let unsigned = number.strip_prefix(['+', '-']).unwrap_or(number);
     let (mantissa, exponent) = unsigned.find(['e', 'E']).map_or((unsigned, None), |i| {
         (&unsigned[..i], Some(&unsigned[i + 1..]))
@@ -588,6 +610,7 @@ impl Declaration {
             Declaration::Clear => None,
             Declaration::Paint(_)
             | Declaration::PlaceholderColour(_)
+            | Declaration::Palette(_)
             | Declaration::Shadows(_)
             | Declaration::EmptyShadow => return Err(CoreFault::InvalidPlan),
             Declaration::Invalid(detail) => {
@@ -624,7 +647,7 @@ pub(crate) fn alternatives<const SELECT: u32>(
 /// Whether a closed alternative of a computed style binding is a named text style: what
 /// the generated links ask of each binding, and no product does.
 pub(crate) fn names_style(p: &Plan, b: &BindingsRow, parse: StyleLink) -> bool {
-    alternatives::<0>(p, b, parse).is_some_and(|a| {
+    alternatives::<{ crate::GUARD_CALLS }>(p, b, parse).is_some_and(|a| {
         let mut all = a.numbers.values().chain(a.strings.values());
         all.any(|d| matches!(d, Declaration::Set(v) if v.named_font().is_some()))
     })

@@ -47,9 +47,6 @@ use locations::{declared_rows, location_table};
 pub(crate) use locations::{location_params, location_rows, CheckedLocations, LocationLookup};
 
 pub(crate) fn address(plan: &Plan, raw: &str) -> Result<String, String> {
-    if let Some(override_result) = crate::static_pages::closed_domain_address_override(plan, raw) {
-        return override_result;
-    }
     if plan.route_params.is_empty()
         && plan.redirects.is_empty()
         && !plan.routes.iter().any(|r| r.tab)
@@ -742,20 +739,6 @@ pub(crate) fn admit(plan: &Plan) -> Result<(), Box<exact_diag::Diagnostic>> {
         )
         .into());
     }
-    if expanded(plan)
-        && !plan.mutations.is_empty()
-        && plan
-            .handlers
-            .iter()
-            .any(|h| h.event == exact_plan::EventKind::Input && h.args.len > 0)
-    {
-        return Err(refusal(
-            STATIC,
-            "Routed inputs with captured arguments and mutations need parameter-frame lowering",
-            "Move the mutation or the captured input argument outside the child component",
-        )
-        .into());
-    }
     if !stateful(plan)
         && (!plan.resources.is_empty()
             || !plan.mutations.is_empty()
@@ -1185,6 +1168,7 @@ pub(crate) fn session(
     let source = select_template(&source, "startup", startup);
     let viewport = crate::resource::sources::platforms(plan);
     let source = select_template(&source, "platform-gates", viewport);
+    let source = select_template(&source, "world-gates", plan.facts.worlds.enabled());
     let source = select_template(
         &source,
         "route-gates",

@@ -48,6 +48,8 @@ struct Devices {
     scroll: Option<Box<WheelTravel>>,
     focused: bool,
     wants_pointer: bool,
+    wants_wheel: bool,
+    wants_wheel_travel: bool,
 
     world: Lifetime,
     /// Where a contact the hub no longer holds is cancelled: the pointer last read
@@ -60,6 +62,13 @@ struct Devices {
 }
 
 impl Devices {
+    fn refresh_pointer_bindings(&mut self) {
+        let bindings = self.hub.bindings();
+        self.wants_pointer = bindings.wants_pointer(Player(0));
+        self.wants_wheel = self.wheel && bindings.wants_wheel(Player(0));
+        self.wants_wheel_travel = self.wheel && bindings.wants_wheel_travel(Player(0));
+    }
+
     fn seeded(&self, seed: Seed) -> bool {
         cfg!(debug_assertions) && self.seed == Some(seed)
     }
@@ -345,12 +354,14 @@ pub(crate) fn installed<const WHEEL: bool>(bindings: Bindings, sim: &Sim) -> Box
         scroll: None,
         focused: true,
         wants_pointer: false,
+        wants_wheel: false,
+        wants_wheel_travel: false,
 
         pointers: vec![],
         due: true,
         seed: None,
     };
-    rules.wants_pointer = rules.hub.bindings().wants_pointer(Player(0));
+    rules.refresh_pointer_bindings();
     rules.reset_hub(sim.tick());
     Box::new(rules)
 }
@@ -500,6 +511,11 @@ impl<V: crate::ViewStorage> Session<V> {
             if !std::mem::take(&mut rules.due) {
                 return Ok(());
             }
+            #[cfg(exact_game_two_contacts)]
+            {
+                let cancels = self.sim_mut().contact_cancellations();
+                self.rules()?.out.extend(cancels);
+            }
             let world = self.sim.as_ref().expect("checked ready").holding();
             self.rules()?.reconcile(world, at);
         }
@@ -561,7 +577,11 @@ impl<V: crate::ViewStorage> Session<V> {
                     if !rules.wheel {
                         return Err(wheel_unavailable());
                     }
-                    rules.scroll.get_or_insert_default().add(delta, distance)?;
+                    rules.scroll.get_or_insert_default().add(
+                        delta,
+                        distance,
+                        rules.wants_wheel_travel,
+                    )?;
                 } else {
                     travel::checked(delta)?;
                     for (sum, value) in rules.motion.iter_mut().zip(delta) {
@@ -588,6 +608,19 @@ impl<V: crate::ViewStorage> Session<V> {
                 DeviceEvent::Button(button, down) => {
                     (MOUSE, RawEvent::PointerButton { button, down })
                 }
+                #[cfg(exact_game_two_contacts)]
+                DeviceEvent::Contact(slot, sample) => {
+                    if s.rules()?.focused && !s.supplied {
+                        let p = s.pointer(sample)?;
+                        s.queue(InputEvent {
+                            at,
+                            player: Player(0),
+                            kind: K::Contact(slot, p),
+                        })?;
+                        s.nudged = true;
+                    }
+                    return Ok(());
+                }
                 DeviceEvent::Pointer(pointer) => (MOUSE, RawEvent::Pointer(s.pointer(pointer)?)),
                 DeviceEvent::PointerLock(on) => {
                     let playing = !s.sim_mut().is_paused() && !s.supplied;
@@ -607,6 +640,11 @@ impl<V: crate::ViewStorage> Session<V> {
                         s.rules()?.locked = false;
                     }
                     s.rules()?.focus(focused, at);
+                    #[cfg(exact_game_two_contacts)]
+                    if !focused && !s.supplied {
+                        let cancels = s.sim_mut().contact_cancellations();
+                        s.rules()?.out.extend(cancels);
+                    }
                     return s.admit();
                 }
                 DeviceEvent::Pad(index, event) => {
@@ -701,7 +739,7 @@ impl<V: crate::ViewStorage> Session<V> {
                 }
                 hub_refused(error)
             })?;
-            rules.wants_pointer = rules.hub.bindings().wants_pointer(Player(0));
+            rules.refresh_pointer_bindings();
             if !rules.wants_pointer {
                 rules.withdraw();
             }

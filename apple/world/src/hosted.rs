@@ -35,10 +35,30 @@ const ENVELOPE_VERSION: u8 = 1;
 /// Device-originated events routed through `exact-game-mount::Handle` into [`HostedWorld`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum AppleDeviceEvent {
-    Pointer { phase: PointerPhase, at: [f64; 2] },
-    Action { name: String, down: bool },
-    PadButton { pad: u32, button: u8, down: bool },
-    PadAxis { pad: u32, axis: u8, value: f32 },
+    Pointer {
+        phase: PointerPhase,
+        at: [f64; 2],
+    },
+    #[cfg(exact_game_two_contacts)]
+    Contact {
+        slot: exact_game_core::ContactSlot,
+        phase: PointerPhase,
+        at: [f64; 2],
+    },
+    Action {
+        name: String,
+        down: bool,
+    },
+    PadButton {
+        pad: u32,
+        button: u8,
+        down: bool,
+    },
+    PadAxis {
+        pad: u32,
+        axis: u8,
+        value: f32,
+    },
     Step(u64),
 }
 
@@ -378,16 +398,19 @@ impl<S: WorldSurface> HostedWorld<S> {
         }
     }
 
+    fn owes_tick(&self) -> bool {
+        !self.queue.is_empty()
+            || self.sim.input_waits()
+            || self.pending_steps > 0
+            || self.owes_absence()
+    }
+
     /// The ticks due at `target` and when the last of them falls. A tick runs
     /// only for input, a requested step, absence to tell or the first frame. The first tick after
     /// the start or an absence falls at `target`; later ones keep the rate's
     /// spacing from the previous tick, at most [`MAX_TICKS_PER_FRAME`] a frame.
     fn ticks_due(&mut self, target: HostTime) -> (u8, HostTime) {
-        if self.initial_done
-            && self.queue.is_empty()
-            && self.pending_steps == 0
-            && !self.owes_absence()
-        {
+        if self.initial_done && !self.owes_tick() {
             return (0, target);
         }
         let last = match self.last_tick {
@@ -455,6 +478,10 @@ impl<S: WorldSurface> HostedWorld<S> {
         for name in std::mem::take(&mut self.held) {
             self.give(InputKind::Released(name));
         }
+        #[cfg(exact_game_two_contacts)]
+        for event in self.sim.contact_cancellations() {
+            self.give(event.kind);
+        }
         if let Some(at) = self.contact.take() {
             let cancel = self.pointer(PointerPhase::Cancel, at);
             self.give(InputKind::Pointer(cancel));
@@ -482,7 +509,18 @@ impl<S: WorldSurface> HostedWorld<S> {
         let mut extra_steps = 0u64;
         for (_, msg) in batch {
             match msg {
+                Message::Device { event, .. }
+                    if !self.focused && !matches!(event, AppleDeviceEvent::Step(_)) =>
+                {
+                    continue
+                }
                 Message::Device { event, released } => match event {
+                    #[cfg(exact_game_two_contacts)]
+                    AppleDeviceEvent::Contact { slot, phase, at } => {
+                        if !released || matches!(phase, PointerPhase::Up | PointerPhase::Cancel) {
+                            self.give(InputKind::Contact(*slot, self.pointer(*phase, *at)));
+                        }
+                    }
                     AppleDeviceEvent::Pointer { phase, at } => {
                         let pressing = matches!(phase, PointerPhase::Down | PointerPhase::Move);
                         if *released && pressing {
@@ -729,7 +767,7 @@ impl<S: WorldSurface> World<AppleDeviceEvent> for HostedWorld<S> {
     }
 
     fn admit(&mut self, input: Input<'_, AppleDeviceEvent>) -> Result<(), Refusal> {
-        if !self.visible || !self.active || !self.focused {
+        if !self.visible || !self.active {
             if let Input::Device { at, event } = input {
                 return self.queue.admit_released(at, event);
             }
@@ -771,8 +809,7 @@ impl<S: WorldSurface> World<AppleDeviceEvent> for HostedWorld<S> {
             self.dirty = false;
             self.publish_side_channels();
         }
-        let owed = !self.queue.is_empty() || self.pending_steps > 0 || self.owes_absence();
-        let next = if owed || self.dirty {
+        let next = if self.owes_tick() || self.dirty {
             Next::Frame
         } else {
             Next::Rest

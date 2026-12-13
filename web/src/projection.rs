@@ -57,6 +57,7 @@ pub(crate) struct Page {
     pub(crate) view_helpers: crate::expr::Helpers,
     pub viewport_activation: bool,
     pub(crate) has_inline_script: bool,
+    pub(crate) press_haptic: bool,
     pub(crate) window_baked: bool,
     pub viewport_reads: Option<exact_plan_analysis::viewport_reads::Reads>,
     pub root_height: bool,
@@ -65,6 +66,7 @@ pub(crate) struct Page {
     pub split_style: String,
     pub grouped_style: String,
     pub part_style: String,
+    pub animation_style: String,
     pub paired_paint: bool,
     pub destructive_ink: bool,
     pub head: exact_plan_kernel_helpers::head::Head,
@@ -292,6 +294,8 @@ pub(crate) fn project_plan<'p>(
     plan.facts.development = census.development;
     plan.facts.drawings = census.drawings.clone();
     plan.facts.worlds = census.worlds.clone();
+    plan.facts.tooltips = census.tooltips;
+    plan.facts.shortcuts.clone_from(&census.shortcuts);
     plan.facts.modules = census.modules.clone();
     plan.facts.motion = census.motion.clone();
     plan.facts.media = census.media.clone();
@@ -315,10 +319,10 @@ pub(crate) fn project_plan<'p>(
         })
         .collect();
     if style_candidate {
-        plan.facts.live_shadow = runner
+        plan.facts.live_style_choice = runner
             .roots()
             .iter()
-            .any(|root| mounted_live_shadow(runner.view_node(*root).unwrap(), runner, &plan));
+            .any(|root| mounted_live_style_choice(runner.view_node(*root).unwrap(), runner, &plan));
         plan.facts.live_length = crate::bindings::reachable_length(&plan);
     }
     census.live_style |= plan.facts.local_style_turn();
@@ -516,8 +520,22 @@ pub(crate) fn project_plan<'p>(
         page.html.push_str("</script>");
         page.has_inline_script = true;
     }
+    if plan.view_nodes().any(|(site, _)| {
+        props::literal(plan, site, PropId::AccessibilityRole).as_deref() == Some("tooltip")
+            && props::literal(plan, site, PropId::Popover).as_deref() == Some("manual")
+    }) {
+        plan.facts.tooltips.publish(plan, &mut page);
+    }
+    page.press_haptic = plan.facts.emitted_press_haptic.get();
+    if page.press_haptic && context.census.embed.is_none() {
+        crate::press_haptic::publish(&mut page);
+    }
+    if let Some(policy) = &plan.facts.shortcuts {
+        crate::shortcuts::publish(policy, &mut page);
+    }
     page.html.push_str(&page.activation);
     page.control_needs = crate::control::needs(plan, map, context.app);
+    page.animation_style = crate::keyframes::stylesheet(plan);
     page.part_style = plan.facts.part_rules.borrow().iter().cloned().collect();
     context.census.local_insets |= plan.facts.local_insets.get();
     if split {
@@ -605,7 +623,7 @@ fn viewport_inputs(plan: &crate::plan::Plan, codes: &mut Vec<exact_plan::Code>) 
     }
 }
 
-fn mounted_live_shadow(
+fn mounted_live_style_choice(
     node: SsrNode<'_>,
     runner: &DevStyleSnapshot,
     plan: &crate::plan::Plan,
@@ -620,10 +638,10 @@ fn mounted_live_shadow(
         plan.node(site)
             .bindings
             .iter()
-            .any(|id| crate::resource::live_shadow_binding(plan, &plan.binding(id)))
+            .any(|id| crate::bindings::styles::live_choice(plan, &plan.binding(id)))
     }) || node
         .child_nodes()
-        .any(|child| mounted_live_shadow(child, runner, plan))
+        .any(|child| mounted_live_style_choice(child, runner, plan))
 }
 
 fn emit(
@@ -880,8 +898,7 @@ fn emit_checked(
         census,
         census.literal_window.map(|_| runner),
         if split_prefix { Some(&excluded) } else { None },
-    )
-    .map_err(needs)?;
+    );
     let (css, prefix_split) = if census.development {
         (format!("{prefix}{body_css}"), None)
     } else if split_prefix {
@@ -934,9 +951,9 @@ fn emit_checked(
         let tuple = crate::mode::words(plan, runner.view_tuple_at(node.id)).join(" ");
         attrs.push_str(&format!(" data-exact-mode=\"{}\"", escape(&tuple)));
     }
-    if crate::height_drag::target(plan, site) {
-        attrs.push_str(" data-exact-height-target");
-    }
+    nodes::input_attributes(plan, site, tag, |name, value| {
+        attrs.push_str(&format!(r#" {name}="{value}""#));
+    });
     if census.control_paint.contains_key(&(site.0 as usize)) {
         attrs.push_str(&format!(" data-exact-control=\"{}\"", site.0));
     }
