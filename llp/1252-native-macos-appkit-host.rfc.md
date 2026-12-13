@@ -132,6 +132,10 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
    - **Responsive scrolling + `scroll_quiet` safety (Slice 1b):** `SceneScrollView: NSScrollView` sets `isCompatibleWithResponsiveScrolling = true` and **never** reads `exact_snapshot_*` FFI from any `draw(_:)` or `prepareContent(in:)` background tile call (every text/shape view snapshots immutable Swift/CoreText data on the main thread during `apply`). Wheel routing latches at gesture start (`event.phase == .began`) with a per-event fallback for phase-less mice; scroll reports coalesce once per `CFRunLoopActivity.beforeWaiting`, cache `(revision, bounds, lo, hi)` from `exact_session_scroll_quiet` (unmasked by D1.3!), clamp rubber-band overscroll offsets, and flush final settled offsets on `NSScrollView.didEndLiveScrollNotification` and scrollbar knob-drag end. A mounted list reports its first nonempty viewport and subsequent viewport size changes even at offset zero, so the initial item count cannot leave a tall window partly empty.
    - **AppKit defaults (`plist.rs` & `App.swift`):** Default `window.isRestorable = false` unless restoration is requested, and support `NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac` (setting explicit `NSTextContentType` when authored; treated as a hypothesis to verify on hardware during Slice 1b focus benchmarks).
 
+#### Scroll indicators
+
+For a scroll view or list with `scrollbar-width`, use AppKit’s own scrollers on both axes. Choose the small control size for `thin`, the regular size for `auto` and remove the scrollers for `none`. Keep the document, scroll range, automatic inset policy and scroller insets intact. Let AppKit keep auto-hiding visible scrollers. Check the clip bounds before and after each switch and scroll an offscreen rectangle into view with and without indicators. The worker list check restores thin scrollers on the same view after a button press.
+
 #### Progress indicators
 
 Expose one accessibility element per progress view. A bar reports the same fraction it paints, from zero to one. A spinner reports the busy indicator role without a numeric range. The Product Tabs window check reads both roles and verifies the change from 40% to 80% after “Upload more”.
@@ -485,15 +489,22 @@ failures. The requested 200 ms settling interval after the first two keys
 took 0.21 to 4.15 seconds across these runs. The report records it separately
 from launch and action timings.
 
-## 8. Off-main Core for list windows
+## 8. Off-main Core for lists and workspaces
 
 Release builds select the Apple engine worker by default for compatible
-plans with a virtualized list. Rows can be local or supplied
+plans with a virtualized list or a scrolling workspace. Rows can be local or supplied
 by HTTP, Ibex3 or a native store in the same window. Set `host.macos.workerEngine` to `false`
 in `app.json` to keep Core on main. Setting it to `true` preserves the
 capability checks in `host/macos/src/select.rs`. Development builds,
 prebuilt hosts, signed update plans and plans requiring direct session
-access keep Core on main. The workspace host still requires direct access.
+access keep Core on main.
+
+The workspace uses its own window worker for input, layout and app
+replies. AppKit owns the split view, table, panels and native editors.
+Before a close or quit decision, check the engine, outstanding calls and
+unreturned replies in addition to the store. An edit can still be queued
+when the store is idle and the window looks clean. Review uses the
+published unsaved state once those turns finish (LLP 1115.002).
 
 A video in a virtualized list uses the same engine owner as the list.
 AppKit reads the source, fit and playback flags from the displayed
