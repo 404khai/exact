@@ -60,21 +60,21 @@ pub struct Checks {
     by_element: Vec<(usize, Vec<Assertion>)>,
 }
 
-pub fn checked_offset_axes(doc: &Document<'_>, include: impl Fn(usize) -> bool) -> [bool; 2] {
+pub fn may_check_offset(doc: &Document<'_>, include: impl Fn(usize) -> bool) -> bool {
     // Scripts can change both the visited elements and their expectations.
     if !doc.actions.is_empty() {
-        return [(0..doc.elements.len()).any(include); 2];
+        return (0..doc.elements.len()).any(include);
     }
-    let mut axes = [false; 2];
-    for &i in doc.checked.iter().flatten().filter(|&&i| include(i)) {
-        let attrs = &doc.elements[i].attrs;
-        for (name, metric) in ATTRIBUTES {
-            if let Metric::Offset(axis) | Metric::Total(axis) = metric {
-                axes[axis] |= attrs.get(name).is_some_and(|value| !value.is_empty());
-            }
-        }
-    }
-    axes
+    doc.checked.iter().flatten().any(|&i| {
+        include(i)
+            && ATTRIBUTES.iter().any(|&(name, metric)| {
+                matches!(metric, Metric::Offset(_) | Metric::Total(_))
+                    && doc.elements[i]
+                        .attrs
+                        .get(name)
+                        .is_some_and(|v| !v.is_empty())
+            })
+    })
 }
 
 /// Local offsets require the parent and child to move together. Client sizes

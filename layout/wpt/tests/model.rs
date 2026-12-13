@@ -894,7 +894,7 @@ pub fn convert_with_overrides(
     let mut glyphs = BTreeMap::new();
     let mut add = Build {
         doc,
-        sticky_offsets: crate::compare::checked_offset_axes(doc, |i| {
+        checks_sticky_offset: crate::compare::may_check_offset(doc, |i| {
             !styles[i].hidden && computed[i].style.position == Position::Sticky
         }),
         styles: &styles,
@@ -947,7 +947,7 @@ pub fn convert_with_overrides(
 
 struct Build<'a, 'doc, 'font> {
     doc: &'a Document<'doc>,
-    sticky_offsets: [bool; 2],
+    checks_sticky_offset: bool,
     styles: &'a [Resolved],
     computed: &'a [parity::Computed],
     before_boxes: &'a [Option<(parity::Computed, String)>],
@@ -1152,8 +1152,6 @@ impl Build<'_, '_, '_> {
             WhiteSpace::Pre | WhiteSpace::PreWrap | WhiteSpace::PreLine | WhiteSpace::BreakSpaces
         );
         let verified_font = style.font.ready(self.doc);
-        let sticky_block_offset =
-            self.sticky_offsets[usize::from(!style.writing.mode.is_vertical())];
         // An in-flow inline box takes part in its line with its own font's
         // metrics, even when it is empty. Replaced inline elements are atomic inlines.
         if !style.hidden
@@ -1194,8 +1192,8 @@ impl Build<'_, '_, '_> {
                 }
             }
             // Even an empty atom shares a line with its parent's strut.
-            // Its block extent can move a sticky box within the scrollport.
-            if has_inline_box || (has_inline_atom && sticky_block_offset) {
+            // Floats and wrapping can turn its height into a horizontal shift.
+            if has_inline_box || (has_inline_atom && self.checks_sticky_offset) {
                 return Err("font".into());
             }
             if has_inline_atom && !line_height_zero {
@@ -1256,7 +1254,7 @@ impl Build<'_, '_, '_> {
                         && self.styles[*id].clear == ClearSide::None =>
                 {
                     // A zero-height separator omits the break's line box.
-                    if sticky_block_offset {
+                    if self.checks_sticky_offset {
                         return Err("br context".into());
                     }
                     let bkey = self.tree.insert(

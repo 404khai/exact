@@ -254,11 +254,12 @@ relative offset, box sizes and scrollable overflow unchanged. A sticky
 box's own offset can change when text moves its parent within the scrollport.
 Checks of that offset require measured paragraph text before floated grids
 and measured spaces between atomic inlines. Even an empty inline-block
-shares its line with a strut from the parent font. Checking a sticky
-offset along that line's block axis requires those font metrics and rules
-out treating a body `<br>` as a zero-height separator. The converter refuses
-sticky root and body boxes, non-atomic inlines, `display: contents`, automatic
-margins, padded scrollports and nested sticky boxes in the same scrollport.
+shares its line with a strut from the parent font. Its height can move a box
+beside a float or into another flex column. Checks on either axis require
+those metrics and rule out treating a body `<br>` as a zero-height separator.
+The converter refuses sticky root and body boxes, non-atomic inlines,
+`display: contents`, automatic margins, padded scrollports and nested sticky
+boxes in the same scrollport.
 It also refuses percentage margins when the sticky box and its containing
 block have perpendicular inline axes. The projection uses the box's own
 inline basis for those margins.

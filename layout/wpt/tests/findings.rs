@@ -231,6 +231,46 @@ fn sticky_offsets_require_the_text_that_positions_their_parent() {
 }
 
 #[test]
+fn a_float_or_wrapping_column_can_move_a_sticky_box_across_axes() {
+    let atom = r#"<span style="display:inline-block;height:1px;width:1px"></span>"#;
+    let sticky = r#"<div style="position:sticky;left:150px;width:10px;height:10px"
+        data-offset-x="42"></div>"#;
+    let float = format!(
+        r#"<div style="float:left;width:100px;font-size:60px">{atom}</div>
+        <div style="height:65px"></div>
+        <div id="t" style="position:relative;display:flow-root;width:200px;height:180px">
+            {sticky}</div>"#
+    );
+    let wrap = format!(
+        r#"<div style="display:flex;flex-direction:column;flex-wrap:wrap;width:300px;height:90px;align-content:start">
+        <div style="font-size:60px;width:100px">{atom}</div>
+        <div id="t" style="position:relative;width:200px;height:25px">{sticky}</div></div>"#
+    );
+    for page in [float, wrap] {
+        refuse(&page, CHECK, "font");
+        admit(
+            &page
+                .replace(atom, "")
+                .replace("font-size:60px", "height:69px"),
+            CHECK,
+        );
+    }
+}
+
+#[test]
+fn a_body_break_can_move_the_sticky_parent_below_a_float() {
+    let page = r#"<div style="float:left;width:100px;height:10px"></div><br>
+        <div id="t" style="display:flow-root;position:relative;width:200px;height:180px">
+        <div style="position:sticky;left:150px;width:10px;height:10px"
+            data-offset-x="142"></div></div>"#;
+    refuse(page, CHECK, "br context");
+    admit(
+        &page.replace("<br>", "").replace("\"142\"", "\"42\""),
+        CHECK,
+    );
+}
+
+#[test]
 fn sticky_offsets_depend_on_the_parent_line_strut_even_without_text() {
     let page = r#"<div style="font-size:60px">
         <span style="display:inline-block;height:1px;width:1px"></span></div>
@@ -242,12 +282,12 @@ fn sticky_offsets_depend_on_the_parent_line_strut_even_without_text() {
         &page.replace("data-offset-y=\"73\"", "data-expected-height=\"10\""),
         CHECK,
     );
-    admit(
-        &page
-            .replace("top:150px", "left:50px;width:10px")
-            .replace("data-offset-y=\"73\"", "data-offset-x=\"42\""),
-        CHECK,
-    );
+    let horizontal = page
+        .replace("top:150px", "left:50px;width:10px")
+        .replace("data-offset-y=\"73\"", "data-offset-x=\"42\"");
+    refuse(&horizontal, CHECK, "font");
+    let verified = horizontal.replace("font-size:60px", "font:60px/1 Ahem");
+    admit(&format!("{AHEM}{verified}"), READY);
 }
 
 #[test]
@@ -260,12 +300,11 @@ fn sticky_offsets_require_the_block_extent_of_body_breaks() {
         &page.replace("data-offset-y=\"74\"", "data-expected-height=\"10\""),
         CHECK,
     );
-    admit(
-        &page
-            .replace("top:100px", "left:50px;width:10px")
-            .replace("data-offset-y=\"74\"", "data-offset-x=\"42\""),
-        CHECK,
-    );
+    let horizontal = page
+        .replace("top:100px", "left:50px;width:10px")
+        .replace("data-offset-y=\"74\"", "data-offset-x=\"42\"");
+    refuse(&horizontal, CHECK, "br context");
+    admit(&horizontal.replace("<br>", ""), CHECK);
 }
 
 #[test]
@@ -291,9 +330,11 @@ fn sticky_offsets_require_the_space_between_atomic_inlines() {
     for prefix in ["", "<div></div>"] {
         let spaced = format!("{prefix}{page}");
         refuse(&spaced, CHECK, "font");
+        let adjacent = spaced.replace("> <", "><").replace("\"18\"", "\"22\"");
+        refuse(&adjacent, CHECK, "font");
         admit(
-            &spaced.replace("> <", "><").replace("\"18\"", "\"22\""),
-            CHECK,
+            &format!(r#"{AHEM}<body style="font:16px/1 Ahem">{adjacent}"#),
+            READY,
         );
         admit(
             &spaced.replace("data-offset-x=\"18\"", "data-expected-width=\"20\""),
