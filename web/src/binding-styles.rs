@@ -203,11 +203,12 @@ impl Site<'_> {
         }
         let mut color_scope = scope.clone();
         color_scope.numeric_style = numeric(b);
-        color_scope.dimension_strings = crate::bindings::length(b);
+        let length = crate::bindings::length(b);
+        color_scope.string_choices = length || style == StyleId::BackgroundColor;
         color_scope.optional_style = true;
         color_scope.root_background = root_background && style == StyleId::BackgroundColor;
         color_scope.swatch = !document_root && style == StyleId::BackgroundColor;
-        let stops = if color_scope.dimension_strings {
+        let stops = if length {
             plan.facts
                 .length_stops
                 .get()

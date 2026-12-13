@@ -779,23 +779,23 @@ test('numeric styles keep keyed controls mounted across fractional positions', a
   });
 });
 
-test('keyed swatches accept only six hexadecimal digits after the hash', async () => {
-  const { result, out } = build('swatches', `type Item = { color: string }
-component App:
-  resource points = load() as shape Item[] else empty()
-  state chosen = "#112233"
-  action edit(value: string):
-    chosen = value
-  view:
-    column:
-      input aria-label="Color" value=chosen input=edit
-      for item, i in points key=i:
-        view background-color=(i == 0 ? chosen : item.color) testId="swatch":
-          text "Node"
-`, false, { 'app.ts': 'export function load() { return [{color:"#112233"}, {color:"#13aAbB"}]; }' });
+test('backgrounds resolve finite theme names and validate hex colors in keyed rows', async () => {
+  const source = readFileSync(join(import.meta.dir, 'swatch-themes.contract.in'), 'utf8');
+  const { result, out } = build('swatches', source, false, {
+    'app.ts': 'export function load() { return [{color:"#112233"}, {color:"#13aAbB"}]; }',
+    'app.forma': 'forma Swatch\n\ntheme\n  red-soft = #ffaaaa\n  blue-soft = #aaaaff\n',
+  });
   expect(result.exitCode, result.stdout.toString() + result.stderr.toString()).toBe(0);
   await visit(readFileSync(join(out, 'index.html'), 'utf8'), async (page, url) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
     await page.goto(url.href);
+    const theme = () => page.getByTestId('theme').evaluate(node => getComputedStyle(node).backgroundColor);
+    expect(await theme()).toBe('rgb(255, 170, 170)');
+    await page.getByRole('button', {name:'Grow'}).click();
+    expect(await theme()).toBe('rgb(170, 170, 255)');
+    expect(await page.getByTestId('number').textContent()).toBe('75');
+    expect(errors).toEqual([]);
     const rows = page.getByTestId('swatch');
     await rows.nth(1).waitFor();
     const colors = () => rows.evaluateAll(nodes => nodes.map(n => getComputedStyle(n).backgroundColor));

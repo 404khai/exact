@@ -239,6 +239,8 @@ grow = [
   [120, "Publish measured target and clipping geometry for the active photo handles"],
   [154, "Route pointer samples through the clipped photo and restore its authored pose on cancellation"],
   [-142, "Share mounted gesture ownership and measure each photo and its clip with the browser’s resize observer."],
+  [1, "Resolve finite background-color names with the shared string-choice projection."],
+  [35, "Keep live symbol images in SVG and project their reachable artwork through the scoped binding."],
   [2, "Preserve native browser link behavior during drags (LLP 1263.003 D2)."],
   [60, "Publish local font faces and admit explicit browser navigation defaults in static pages."],
   [20, "Preserve the authored unit of a checked live length and select the document basis for percentage heights."],
