@@ -24,8 +24,8 @@ pub(crate) use finite_eval::DeriveFacts;
 mod printer;
 #[path = "expr_script.rs"]
 mod scripts;
+pub(crate) use analysis::{capture_thunk, indexed, navigation_hints};
 use analysis::{hint_values, reused, Navigation};
-pub(crate) use analysis::{indexed, navigation_hints};
 pub(crate) use calls::{can_refuse as call_can_refuse, check as call_check, CallCheck};
 use printer::{call, literal, merge_entries, optional_result};
 pub(crate) use printer::{
@@ -466,12 +466,6 @@ pub(crate) fn lower(plan: &Plan, code: Code, scope: &Scope) -> Checked<String> {
     lower_checked(plan, code, scope, None, &mut false, None).map(|v| v.js)
 }
 
-pub(crate) fn capture_thunk(plan: &Plan, derive: &exact_plan::DerivesRow) -> bool {
-    derive.unsettled
-        && crate::active::numeric(plan, derive.ty)
-        && plan.str(derive.name).starts_with("@argument:")
-}
-
 /// Continue past refused values while retaining the compiled result shape.
 #[derive(Debug)]
 pub(crate) struct CollectedError {
@@ -562,7 +556,7 @@ fn lower_checked(
     let mut joins: Vec<Join> = vec![];
     // Open callbacks remember the caller's stack and the start of their statements.
     let mut callbacks: Vec<(usize, Vec<Entry>, String, bool, usize)> = vec![];
-    let (reached, joined) = (slots(plan), crate::routes::joined(plan));
+    let joined = crate::routes::joined(plan);
     let transactional = scope.turns || transactional(plan);
     let pop = |s: &mut Vec<Entry>| s.pop().ok_or("resource expression stack".to_string());
     let ops = instructions(plan.code(code))
@@ -713,7 +707,11 @@ fn lower_checked(
             }
         }
         let id = i.args[0] as u32;
-        let state = || reached.binary_search(&id).map_err(|_| "unreached state");
+        let state = || {
+            slots(plan)
+                .binary_search(&id)
+                .map_err(|_| "unreached state")
+        };
         let unlowered = || format!("resource {:?} lowering", i.op);
         let frame = scope.frame(i.args[0]);
         let typed =
