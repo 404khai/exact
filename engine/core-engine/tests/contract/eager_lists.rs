@@ -77,7 +77,7 @@ fn eager_percentage_height_updates_the_scene_and_scroll_range() {
         view height=(full ? "64px" : "64.015625px"):
           view height="100%"
         for i in range(2) key=i:
-          view height=(full ? "100%" : "0%")
+          view height=(full ? "100%" : (i > 0 ? "16px" : "0%"))
 "#,
     )
     .unwrap();
@@ -85,10 +85,10 @@ fn eager_percentage_height_updates_the_scene_and_scroll_range() {
     engine.open("/").unwrap();
     let mut scene = Snapshot::default();
     let mut button = None;
-    for (basis, height, maximum) in [
-        (64., 48., 112.),
-        (64.015625, 0., 16.015625),
-        (64., 48., 112.),
+    for (basis, heights, maximum) in [
+        (64., [48., 48.], 112.),
+        (64.015625, [0., 16.], 32.015625),
+        (64., [48., 48.], 112.),
     ] {
         if let Some(node) = button {
             assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
@@ -103,7 +103,7 @@ fn eager_percentage_height_updates_the_scene_and_scroll_range() {
         assert_eq!(first.node.height, basis);
         assert_eq!(scene.item(first.children[0]).unwrap().node.height, basis);
         assert_eq!(list.children.len(), 3);
-        for &row in &list.children[1..] {
+        for (&row, height) in list.children[1..].iter().zip(heights) {
             assert_eq!(scene.item(row).unwrap().node.height, height);
         }
         let end = Event::Scroll {

@@ -449,3 +449,39 @@ fn eager_percentage_height_checks_the_guard_at_each_site() {
         }
     }
 }
+
+#[test]
+fn eager_percentage_height_reads_only_the_enclosing_item() {
+    use exact_kernel_style::StyleId;
+    use exact_plan::{BindingKind, Opcode, Plan};
+    let mut plan = compile(
+        r#"component App:
+  view:
+    list listStyle="none" height=48 width=120:
+      for i in range(2) key=i:
+        view height=(i > 0 ? "100%" : "16px")
+"#,
+    );
+    assert!(admit(&plan).unwrap().missing.is_empty());
+    super::boot(
+        &plan,
+        1,
+        Default::default(),
+        exact_core_plan::StyleColumn::Web,
+    )
+    .unwrap();
+    let expr = plan
+        .bindings
+        .iter()
+        .find(|b| {
+            b.kind == BindingKind::Style
+                && b.id == StyleId::Height as u16
+                && plan.code(b.expr)[0] == Opcode::LoadItem as u8
+        })
+        .unwrap()
+        .expr;
+    plan.code.to_mut()[expr.offset as usize + 1] = 1;
+    let wire = Plan::decode(&plan.encode()).unwrap();
+    let gaps = admit(&wire).unwrap().missing;
+    assert_eq!(gaps.get("list.row-percentage-height"), Some(&1), "{gaps:?}");
+}
