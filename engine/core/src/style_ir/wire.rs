@@ -53,6 +53,7 @@ fn read_value(tag: u8, input: &mut &[u8]) -> Result<StyleValue, CoreFault> {
         ),
         12 => V::Keyword(short(input)?),
         14 => V::NamedFont(short(input)?),
+        29 => V::LengthRamp(byte(input)?),
         28 => V::CappedFont(short(input)?, u32::from_le_bytes(bytes(input)?)),
         15 => V::HeadingWeight,
         18 => V::ColorRole(byte(input)?),
@@ -161,6 +162,7 @@ fn write_value(out: &mut Vec<u8>, value: StyleValue) {
             out.push(12);
             out.extend_from_slice(&k.to_le_bytes());
         }
+        V::LengthRamp(id) => out.extend_from_slice(&[29, id]),
         V::NamedFont(id) => {
             out.push(14);
             out.extend_from_slice(&id.to_le_bytes());

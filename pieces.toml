@@ -901,6 +901,7 @@ grow = [
   [20, "Admit window commands on AppKit and resolve bare focus in order using the shared command scan (LLP 1258.001 D3)."],
   [53, "Refresh subscribed page fields from an ordered window sample and roll back refusals (LLP 1253.000 D3)."],
   [134, "Check every strip height basis and publish measured overflow for native documents (LLP 1190, LLP 1172.002 E7)."],
+  [23, "Select and admit the grouped row length reader for compiler metrics (LLP 1258.003 D4)."],
 ]
 
 [[piece]]
@@ -1794,6 +1795,7 @@ grow = [
   [23, "Track indicator changes without invalidating the scroll layout (LLP 1190)."],
   [3, "Expose the acknowledged revision for live scroll input (LLP 1250.001 D3)."],
   [43, "Preserve decimal ratios and carry the measured horizontal range (LLP 1186 §1.2)."],
+  [52, "Resolve checked length ramps through the existing body-size reader (LLP 1190)."],
 ]
 
 [[piece]]
