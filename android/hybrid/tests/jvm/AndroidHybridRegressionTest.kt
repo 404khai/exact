@@ -42,13 +42,14 @@ object AndroidHybridRegressionTest {
         testTruncatedEntriesTailThrowsFailClosed()
         testTruncatedExglTailThrowsWithoutMutatingTier2Host()
         testReparentedGesture()
+        testParagraphRuns()
         testFontStackGenericBeforeBundledDoesNotInvert()
         testImageFlightCancelBeforeHandleInstallAndLateDemandHandshake()
         testWorldHostDistinguishesUnattachedFromClosed()
         testFocusScopeAndCoverDetection()
         testQuietScrollWakeSuppression()
         testBidiUtf16SelectionPreservation()
-        println("AndroidHybridRegressionTest: all 10 suites passed")
+        println("AndroidHybridRegressionTest passed")
     }
 
     private fun emptyScene(): ByteBuffer {
@@ -146,6 +147,19 @@ object AndroidHybridRegressionTest {
         requireThrows("negative EXGL face count") {
             host.applyTail(neg, scene) {}
         }
+    }
+
+    private fun testParagraphRuns() {
+        val scene = SceneState()
+        val paragraph = SceneNode(1).apply { kind = KIND_TEXT; children = intArrayOf(2, 3, 6) }
+        scene.nodes[2] = SceneNode(2).apply { kind = KIND_TEXT; text = "Join" }
+        scene.nodes[3] = SceneNode(3).apply { kind = KIND_TEXT; children = intArrayOf(4, 5) }
+        scene.nodes[4] = SceneNode(4).apply { kind = KIND_TEXT; text = "ed" }
+        scene.nodes[5] = SceneNode(5).apply { kind = KIND_TEXT; text = " 📚"; flags = FLAG_AX_HIDDEN }
+        scene.nodes[6] = SceneNode(6).apply { kind = KIND_TEXT; text = "hidden"; flags = FLAG_COVERED }
+        val painted = buildString { scene.textRuns(paragraph, accessible = false) { append(it.text) } }
+        requireEquals("Joined 📚", painted, "paint nested runs in order")
+        requireEquals("Joined", scene.paragraphText(paragraph), "no synthetic spaces or hidden text")
     }
 
     private fun testReparentedGesture() {

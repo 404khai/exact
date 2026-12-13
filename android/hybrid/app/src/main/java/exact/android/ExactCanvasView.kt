@@ -579,8 +579,11 @@ class ExactCanvasView(
         }
 
         if (node.kind == KIND_TEXT && wPx > 0f) {
-            if (!scene.tier2.draw(canvas, node, density, isDarkMode) && node.text.isNotEmpty()) {
-                drawTextFast(canvas, node, wPx)
+            if (!scene.tier2.draw(canvas, node, density, isDarkMode)) {
+                when {
+                    INLINE_PARAGRAPHS && node.children.isNotEmpty() -> primitives.drawParagraph(canvas, scene, node, wPx, ink())
+                    node.text.isNotEmpty() -> drawTextFast(canvas, node, wPx)
+                }
             }
         }
 

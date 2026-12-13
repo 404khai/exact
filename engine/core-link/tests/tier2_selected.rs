@@ -544,3 +544,17 @@ component App:
     assert!(!emitted.contains("Op::LocalInset"));
     assert!(emitted.contains("math: None, insets: None"));
 }
+
+#[test]
+fn inline_paragraphs_select_android_spans_without_promoting_plain_text() {
+    let plain = contract::compile("component App\n  view\n    text \"Hello\"\n").unwrap();
+    let styled = contract::compile(
+        "component App\n  view\n    text\n      text \"Hello \"\n      strong \"world\"\n",
+    )
+    .unwrap();
+    assert!(!exact_core_link::plan_uses_paragraphs(&plain));
+    assert!(!exact_core_link::plan_uses_android_typography(&plain));
+    assert!(exact_core_link::plan_uses_paragraphs(&styled));
+    assert!(exact_core_link::plan_uses_android_typography(&styled));
+    assert!(!exact_core_link::plan_needs_tier2_text(&styled));
+}

@@ -2023,6 +2023,7 @@ grow = [
   [100, "Apply the declared keyboard policy to system bars and IME samples in one turn (LLP 1245.000 S3)."],
   [5, "Report bottom clearance from native placement and content resize (LLP 1245.000 S3)."],
   [3, "Retire native gestures on a scene generation change and cancel input captured on the old handle."],
+  [54, "Measure Android Tier-1 paragraphs with each inline run’s metrics and pass its decoration to the canvas (LLP 1186.005 D1)."],
 ]
 
 [[piece]]

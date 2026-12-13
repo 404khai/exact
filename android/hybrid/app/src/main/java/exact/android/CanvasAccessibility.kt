@@ -381,7 +381,7 @@ internal class CanvasAccessibility(
             info.viewIdResourceName = "${view.context.packageName}:id/${node.testId}"
         }
         if (node.kind == KIND_TEXT) {
-            info.text = node.text
+            info.text = if (INLINE_PARAGRAPHS) scene.paragraphText(node) else node.text
         } else if (node.isPressable || isSemanticRole(node.role)) {
             val sb = StringBuilder()
             scene.descendantText(node, sb)
