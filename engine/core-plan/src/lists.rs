@@ -256,7 +256,7 @@ fn exact_block_height(p: &Plan, id: NodesId) -> bool {
     use StyleId::*;
     let in_flow = match crate::sites::enclosing(p, id) {
         Some(outer) => flow_block(p, outer),
-        // A slot fill can have no declared parent and still mount in a flex container.
+        // A component body or slot fill can mount in a flex container without a declared parent.
         None => p.node(id).arm.is_none(),
     };
     if !in_flow || !flow_block(p, id) {
@@ -344,8 +344,13 @@ fn layout_length(v: &Value) -> Option<f64> {
 fn guard_frame(p: &Plan, mut arm: Option<ArmsId>, depth: u64, bound: bool) -> bool {
     for level in 0..=exact_plan::MAX_SITE_DEPTH {
         let Some(id) = arm else { return false };
-        let region = p.region(p.arm(id).region);
+        let source = p.arm(id).region;
+        let region = p.region(source);
         if level as u64 == depth {
+            // Component frames have no match payload, item or index, regardless of the carrier kind.
+            if p.is_component_region(source) {
+                return false;
+            }
             // Only the some arm carries a match payload. A loop carries an item and index.
             return if bound {
                 region.kind == RegionKind::Match && region.arms.start == id.0

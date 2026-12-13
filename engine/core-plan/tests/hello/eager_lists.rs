@@ -268,12 +268,84 @@ component Panel(size: string, custom: bool, wide: bool):
     plan.bindings.to_mut()[height].expr = plan
         .bindings
         .iter()
-        .find(|b| b.kind == BindingKind::Prop)
+        .find(|b| b.kind == BindingKind::Prop && b.id == exact_kernel_style::PropId::Text as u16)
         .unwrap()
         .expr;
     let wire = Plan::decode(&plan.encode()).unwrap();
     let gaps = admit(&wire).unwrap().missing;
     assert_eq!(gaps.get("list.row-percentage-height"), Some(&1), "{gaps:?}");
+}
+
+#[test]
+fn eager_percentage_height_cannot_read_a_component_carrier_as_a_match() {
+    use exact_kernel_style::{NodeType, StyleId};
+    use exact_plan::{BindingKind, Opcode, Plan, RegionKind};
+    let mut plan = compile(
+        r#"component App:
+  state full = true
+  view:
+    view:
+      Panel(on=true)
+      Panel(on=false)
+component Panel(on: bool):
+  view:
+    view height=48 width=120:
+      view height="40.015625px":
+        view height=(on ? "100%" : "0%")
+"#,
+    );
+    let arm = plan.component_defs[0].arm;
+    let carrier = plan.arm(arm).region;
+    let port = plan
+        .nodes
+        .iter()
+        .position(|n| n.arm == Some(arm) && n.parent.is_none())
+        .unwrap();
+    plan.nodes.to_mut()[port].node_type = NodeType::List as u8;
+    plan.regions[carrier.0 as usize].kind = RegionKind::Match;
+    let expr = plan
+        .bindings
+        .iter()
+        .find(|b| {
+            b.kind == BindingKind::Style
+                && b.id == StyleId::Height as u16
+                && plan.code(b.expr)[0] == Opcode::LoadDerive as u8
+        })
+        .unwrap()
+        .expr;
+    let start = expr.offset as usize;
+    plan.code.to_mut()[start..start + 5].copy_from_slice(&[Opcode::LoadSlot as u8, 0, 0, 0, 0]);
+    let control = Plan::decode(&plan.encode()).unwrap();
+    assert!(admit(&control).unwrap().missing.is_empty());
+    super::boot(
+        &control,
+        1,
+        Default::default(),
+        exact_core_plan::StyleColumn::Web,
+    )
+    .unwrap();
+    plan.code.to_mut()[start..start + 5].copy_from_slice(&[
+        Opcode::LoadBound as u8,
+        0,
+        0,
+        Opcode::Not as u8,
+        Opcode::Not as u8,
+    ]);
+    let wire = Plan::decode(&plan.encode()).unwrap();
+    let gaps = admit(&wire).unwrap().missing;
+    let session = super::boot(
+        &wire,
+        1,
+        Default::default(),
+        exact_core_plan::StyleColumn::Web,
+    );
+    let error = session.err().unwrap();
+    assert_eq!(
+        gaps.get("list.row-percentage-height"),
+        Some(&1),
+        "{gaps:?}, {error}"
+    );
+    assert!(error.contains("list.row-percentage-height"), "{error}");
 }
 
 #[test]
