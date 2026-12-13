@@ -58,6 +58,24 @@ fn seeded_windows_cache_admission() {
         .unwrap_err()
         .reason
         .contains("mode"));
+    manifest.component = Component::Browser;
+    manifest.target = "any".into();
+    fs::create_dir_all(root.join("session/web")).unwrap();
+    fs::write(root.join("session/web/helper.mjs"), b"export {}").unwrap();
+    manifest.files.insert(
+        "session/web/helper.mjs".into(),
+        crate::File {
+            bytes: 9,
+            executable: true,
+            sha256: crate::digest(b"export {}"),
+        },
+    );
+    fs::write(
+        root.join("manifest.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    check_manifest(root, &manifest).unwrap();
     fs::write(&at, b"{").unwrap();
     assert!(!fast(root, "pin").unwrap());
     fs::remove_file(&at).unwrap();

@@ -22,7 +22,8 @@ pub(super) fn stamps(root: &Path, _: &Path, files: &mut BTreeMap<String, Stamp>)
 }
 
 fn visit(dir: &Directory, prefix: &str, files: &mut BTreeMap<String, Stamp>) -> Result<()> {
-    for leaf in dir.names().map_err(|e| unread(Path::new(prefix), e))? {
+    let at = if prefix.is_empty() { "." } else { prefix };
+    for leaf in dir.names().map_err(|e| unread(Path::new(at), e))? {
         let name = format!("{prefix}{leaf}");
         if name == ".complete.json" {
             continue;
