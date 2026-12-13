@@ -46,21 +46,42 @@ impl<T: Data> Publication<T> {
 ///     out.look(Publish::new(Publication::<u32>::named("hud"), &1));
 /// }
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Eq)]
 pub struct Publish {
     name: &'static str,
     bytes: Rc<[u8]>,
+    shape: fn() -> data::Shape,
     refusal: Option<PublicationRefusal>,
     born: u64,
 }
+impl std::fmt::Debug for Publish {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Publish")
+            .field("name", &self.name)
+            .field("bytes", &self.bytes)
+            .field("refusal", &self.refusal)
+            .field("born", &self.born)
+            .finish()
+    }
+}
+impl PartialEq for Publish {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+            && self.bytes == other.bytes
+            && self.refusal == other.refusal
+            && self.born == other.born
+            && (std::ptr::fn_addr_eq(self.shape, other.shape) || (self.shape)() == (other.shape)())
+    }
+}
+
 impl Publish {
-    /// Encodes a record of the declaration's type. A scope that does not rerun
-    /// calls none of this; byte equality decides whether a rerun changed it.
+    /// Encodes a record of the declaration's type.
     pub fn new<T: Data>(name: Publication<T>, value: &T) -> Self {
         let bytes = data::encode(value);
         Self {
             name: name.name,
             refusal: publication_limit(&T::shape(), &bytes),
+            shape: T::shape,
             bytes: bytes.into(),
             born: 0,
         }
@@ -200,6 +221,25 @@ impl crate::Looks {
     pub fn has_publication(&self, name: &str) -> bool {
         self.publication(name).is_some()
     }
+    pub fn read_publication<T: Data>(
+        &self,
+        publication: Publication<T>,
+    ) -> Result<Option<T>, String> {
+        let (name, requested) = publication.shape();
+        let Some(value) = self.publication(name) else {
+            return Ok(None);
+        };
+        let published = (value.shape)();
+        if published != requested {
+            return Err(format!(
+                "publication `{name}` holds {published:?}, requested {requested:?}; fix: use the publisher's Publication declaration"
+            ));
+        }
+        data::decode(value.bytes()).map(Some).map_err(|why| {
+            format!("cannot decode publication `{name}` as {published:?}: {why}; fix: make the Data decoder match the encoder")
+        })
+    }
+
     /// The latest value of a name without walking other publications.
     pub fn publication(&self, name: &str) -> Option<&Publish> {
         let rows = self.publication_rows()?;

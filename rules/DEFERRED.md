@@ -29,7 +29,10 @@ Without one of the two, a reviewer refuses the change.
 
 - **Windows, Linux, watchOS and tvOS app hosts.** They follow the beta. A change to shared
   code keeps them compiling where they compile today; nothing is built for them, and no check is
-  added that only they read. *(Native macOS AppKit host moved into active staged bring-up under
+  added that only they read. An owner waiver on 2026-12-13 covers four experiments and their
+  focused checks only. The Win32 tally, GTK 4 form, watchOS counter and tvOS scorekeeper may
+  use the shared runtime without a shipping app. The beta targets and release criteria stay
+  unchanged. *(Native macOS AppKit host moved into active staged bring-up under
   an explicit owner waiver on 2026-12-10; see `LLP 1252` below.)*
 - **Direct3D 12.** Games reach Metal, Vulkan and the web's command ring first (D9). Last commit
   holding the retired `gpu/d3d12` code: `9b7ab6c51`.

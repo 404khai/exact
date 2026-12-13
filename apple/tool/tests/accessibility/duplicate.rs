@@ -33,7 +33,7 @@ fn tagged_buttons_have_one_native_scroll_path() -> Result<()> {
         } else {
             body.to_owned()
         };
-        fs::write(&contract, format!("fn stripCount(): number = 3\n{body}"))
+        fs::write(&contract, format!("fn stripCount() -> number = 3\n{body}"))
             .map_err(|error| error.to_string())?;
         if kind == "painted" {
             products.push(build::build_scroll_only_automation_seed(

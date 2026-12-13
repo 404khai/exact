@@ -367,10 +367,12 @@ fn box_interior(geometry: &Geometry, _kind: LayoutKind) -> Option<LayoutInterior
         .map(LayoutUnit::raw);
         return (edges != [0; 4]).then_some(LayoutInterior::FieldInsets(edges));
     }
-    scroll_bounds(geometry.scroll.as_deref().copied()).map(LayoutInterior::Scroll)
+    let p = geometry.padding;
+    let padding = [p.top.raw(), p.right.raw(), p.bottom.raw(), p.left.raw()];
+    scroll_bounds(geometry.scroll.as_deref().copied(), padding).map(LayoutInterior::Scroll)
 }
 
-pub(crate) fn scroll_bounds(scroll: Option<ScrollGeometry>) -> Option<ScrollBounds> {
+fn scroll_bounds(scroll: Option<ScrollGeometry>, padding: [i32; 4]) -> Option<ScrollBounds> {
     scroll.map(|s| ScrollBounds {
         left: s.port.x.raw(),
         top: s.port.y.raw(),
@@ -379,6 +381,7 @@ pub(crate) fn scroll_bounds(scroll: Option<ScrollGeometry>) -> Option<ScrollBoun
         overflow_width: s.overflow.width.raw(),
         overflow_height: s.overflow.height.raw(),
         overflow_bottom: s.overflow.y.raw().saturating_add(s.overflow.height.raw()),
+        padding,
     })
 }
 

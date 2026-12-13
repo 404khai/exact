@@ -234,9 +234,8 @@ def load_external_parts(external_dir, origin, core_dir):
                     f"toolchain.external-part-invalid: {descriptor_path.name}: manifest must be a JSON object"
                 )
             manifest_dir.mkdir(parents=True, exist_ok=True)
-            (manifest_dir / f"{name}.json").write_text(
-                json.dumps(manifest, sort_keys=True, indent=2) + "\n"
-            )
+            content = json.dumps(manifest, sort_keys=True, indent=2) + "\n"
+            (manifest_dir / f"{name}.json").write_bytes(content.encode("utf-8"))
     return parts, pins
 
 def pack(origin, hourly=False, external_parts=None, version=None):
