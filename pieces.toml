@@ -1018,6 +1018,7 @@ grow = [
   [25, "Carry four independent transition timings and select the first tab only for eligible system Back requests (LLP 1215.003, LLP 1212.003)."],
   [47, "Cover the live AppKit clip while measuring rows and distinguish a settled end jump (LLP 1172.002 E7)."],
   [7, "Publish internal spring navigation with the destination (LLP 1263.003 D2)."],
+  [4, "Share the literal viewport cover check with the AppKit builder (LLP 1252 D3)."],
 ]
 
 [[piece]]
@@ -2358,6 +2359,7 @@ grow = [
   [73, "Size the Mac preview by width and reuse its layout for measurement (LLP 1252 section 11)."],
   [155, "Recheck AppKit spring destinations through control reuse (LLP 1263.003 D2)."],
   [20, "Keep dropped text in the AppKit draft until the field commits and recheck the destination through pasteboard delivery (LLP 1253.000 D3, LLP 1263.003 D2)."],
+  [24, "Open a worker window with the declared cover style before sending the first AppKit measurement (LLP 1252 D3)."],
 ]
 
 [[piece]]
