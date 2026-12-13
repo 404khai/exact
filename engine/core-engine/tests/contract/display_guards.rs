@@ -105,16 +105,7 @@ component Panel(query: string):
 #[test]
 fn display_length_guard_reflows_a_retained_row_when_its_item_changes() {
     super::check_display_swap(
-        r#"component App:
-  state query = "a"
-  action toggle:
-    query = (query.length == 0 ? "a" : "")
-  view:
-    column:
-      for name, i in [query] key=i:
-        view height=24 display=(name.length > 0 ? "flex" : "none")
-      button "Toggle" press=toggle
-"#,
+        include_str!("../../../core-plan/tests/fixtures/display-length-row.contract"),
         &[24.],
         &[0.],
     );
@@ -122,16 +113,7 @@ fn display_length_guard_reflows_a_retained_row_when_its_item_changes() {
 
 #[test]
 fn display_outside_a_region_keeps_its_keyword_when_a_colour_shares_the_name() {
-    let source = r##"component App:
-  state query = "shown"
-  action toggle:
-    query = (query.length == 0 ? "shown" : "")
-  view:
-    view display="block":
-      view height=24 display=(query.length > 0 ? "flex" : "none"):
-        text "#123456"
-      button "Toggle" display="block" press=toggle
-"##;
+    let source = include_str!("../../../core-plan/tests/fixtures/display-length.contract");
     for guard in ["query.length > 0", r#"query != """#] {
         let plan = contract::compile(&source.replace("query.length > 0", guard)).unwrap();
         let design = |colour| {

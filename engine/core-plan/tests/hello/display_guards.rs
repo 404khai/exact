@@ -246,6 +246,49 @@ fn display_theme_collisions_follow_the_retained_interval() {
 }
 
 #[test]
+fn display_length_guard_keeps_its_choice_when_the_design_changes() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_plan::{PlanRef, StyleColumn};
+
+    let column = StyleColumn::Web;
+    for (source, token) in [
+        (include_str!("../fixtures/display-length.contract"), "flex"),
+        (
+            include_str!("../fixtures/display-length-row.contract"),
+            "accent",
+        ),
+    ] {
+        let plan = compile(source);
+        let design = |colour| {
+            let mut builder = exact_plan::builder::PlanBuilder::from_plan(plan.clone());
+            builder.theme_entry(token, "", colour);
+            builder.finish().unwrap()
+        };
+        let space = Constraints::new(320 * 64, 640 * 64);
+        let mut session = super::boot(&design("#123456"), 1, space, column).unwrap();
+        let root = session.reader().node_at(0).unwrap().id;
+        let panel = session.reader().child_order(root).get(0).unwrap();
+        for (colour, height) in [("#abcdef", 0), ("#123456", 24 * 64)] {
+            session.action(exact_plan::ActionsId(0), &[]).unwrap();
+            let next = PlanRef::new(design(colour));
+            session
+                .replace_design_plan(next, exact_core_link::dynamic(column), &[root])
+                .unwrap();
+            let scene = session.reader();
+            assert_eq!(scene.child_order(root).get(0), Some(panel));
+            assert_eq!(
+                scene.get(panel).unwrap().layout.unwrap().rect.height,
+                height
+            );
+            if token == "flex" {
+                let label = scene.child_order(panel).get(0).unwrap();
+                assert_eq!(scene.get(label).unwrap().text, "#123456");
+            }
+        }
+    }
+}
+
+#[test]
 fn display_length_guard_needs_styles_even_with_host_controls() {
     use exact_core_plan::{Links, CONTROLS, GUARD_CALLS};
 
