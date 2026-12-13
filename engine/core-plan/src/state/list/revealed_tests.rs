@@ -70,6 +70,11 @@ fn first_clip_step_has_a_bounded_reserve_at_either_mac_list_edge() {
                     );
                 }
                 assert_eq!(live.len(), 41);
+                // A run of small movements must request rows before a
+                // projected step reaches two fifths of the viewport.
+                let (lo, hi) = s.window_quiet_interval(id).unwrap();
+                let quiet = if direction > 0. { hi - edge } else { edge - lo };
+                assert!((33.0..38.4).contains(&quiet), "quiet for {quiet} at {edge}");
             } else {
                 assert_eq!(live.len(), 39, "{option} at {edge}");
             }
