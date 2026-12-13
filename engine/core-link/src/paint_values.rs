@@ -192,6 +192,9 @@ pub(super) fn parse(
     match (f, patch.get(k)) {
         (PaintField::ZIndex, _) => Some(PaintOp::z_index(patch.z_index)),
         (PaintField::Opacity, _) => Some(PaintOp::opacity(patch.opacity.clamp(0., 1.).to_bits())),
+        (PaintField::SymbolRendering, RowValue::Enum(_)) => {
+            Some(PaintOp::symbol_rendering(patch.symbol_rendering as u32))
+        }
         (PaintField::ObjectFit, RowValue::Enum(_)) => {
             Some(PaintOp::fit(patch.object_fit as u32 + 1))
         }
