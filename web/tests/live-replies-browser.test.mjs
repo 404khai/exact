@@ -18,7 +18,12 @@ async function until(predicate,description){
   throw Error('No '+description);
 }
 
-test('a target without an event reader refuses the declared stream',()=>{
+test('stream admission follows the selected target',()=>{
+  for(const args of [[],['web']]){
+    const checked=Bun.spawnSync([cli,'check',...args,'--json'],{cwd:fixture});
+    expect(JSON.parse(checked.stdout).result.ok).toBe(true);
+    expect(checked.exitCode).toBe(0);
+  }
   for(const target of ['--strict','ios','android','macos']){
     const checked=Bun.spawnSync([cli,'check',target,'--json'],{cwd:fixture});
     expect(checked.exitCode).toBe(1);
@@ -190,7 +195,26 @@ test('publication checks callbacks and ships no unused reader',()=>{
     options.event_streams.event.on_end='reconnect';
     expect(build().result.stdout.toString()).toContain('never refresh');
     options.event_streams.event.on_end='absent';
-    expect(build().result.stdout.toString()).toContain('Missing stream action');
+    const missing=build();
+    const checked=Bun.spawnSync([cli,'check','web','--json'],{cwd:app});
+    expect(checked.exitCode).toBe(1);
+    expect(missing.json.findings[0].message).toContain('Missing stream action');
+    const errors=JSON.parse(checked.stdout).findings.filter(f=>f.severity==='error');
+    expect(errors.map(f=>f.message)).toEqual([missing.json.findings[0].message]);
+    // Only the editor buffer moves the callback into a child component.
+    const source=readFileSync(join(app,'app.contract'),'utf8');
+    const editor=source.replace('  action closed:\n    ends = ends + 1\n','')
+      .replace('component StreamCount(value: number):',
+        'component StreamCount(value: number):\n  state ends = 0\n  action closed:\n    ends = ends + 1');
+    for(const callback of ['closed','StreamCount::closed']){
+      options.event_streams.event.on_end=callback;
+      writeFileSync(join(app,'app.json'),JSON.stringify(options));
+      const unsaved=Bun.spawnSync([cli,'check','web','--stdin','--stdin-as','app.contract','--json'],
+        {cwd:app,stdin:Buffer.from(editor)});
+      expect(unsaved.exitCode).toBe(1);
+      const errors=JSON.parse(unsaved.stdout).findings.filter(f=>f.severity==='error');
+      expect(errors.map(f=>f.message)).toEqual(['Missing stream action '+callback+' on the root component']);
+    }
     delete options.event_streams;
     writeFileSync(join(app,'app.contract'),'component App:\n  view:\n    text "**ready**" markup="markdown"\n');
     const unused=build();
