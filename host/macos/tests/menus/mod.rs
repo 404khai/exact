@@ -84,6 +84,8 @@ fn cached_window_menus_follow_the_current_plan() {
         let probe = super::run_with_probe(&host.executable, &cache.join("menu.json"));
         assert!(super::probe_texts(&probe).contains(&"Window"));
         assert_eq!(probe["window_count"], 1);
+        assert_eq!(probe["window_width"], 900);
+        assert_eq!(probe["window_height"], 640);
     }
 }
 
