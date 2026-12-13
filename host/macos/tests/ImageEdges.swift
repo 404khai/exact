@@ -12,6 +12,34 @@ extension MacImageLoader {
     precondition(flight.task == nil)
   }
 
+  static func checkDecodedEviction() throws {
+    let source = URL(fileURLWithPath: "tests/mail/assets/sender.png")
+    let size = CGSize(width: 40, height: 20)
+    let image = try decodeCGImage(Data(contentsOf: source), pixels: size, fit: 0, scale: 1)
+    let loader = MacImageLoader(decodedLimit: 2 * image.bytes)
+    let local = loader.cacheKey("asset:sender.png", size, 0)
+    let remote = loader.cacheKey(source.absoluteString, size, 0)
+    let cropped = loader.cacheKey(source.absoluteString, size, 3)
+    loader.remember(image, local)
+    loader.remember(image, remote)
+    loader.loadBundledAsset("sender.png", pixels: size, scale: 1) { result in
+      precondition(try! result.get() === image)
+    }
+    loader.remember(image, cropped)
+    precondition(loader.decoded[local] != nil, "A bundled image hit must keep it in memory")
+    precondition(loader.decoded[remote] == nil)
+    loader.remember(image, remote)
+    loader.loadRemote(source, pixels: size, fit: 3, scale: 1) { result in
+      precondition(try! result.get() === image)
+    }
+    loader.remember(image, local)
+    precondition(loader.decoded[cropped] != nil, "A remote image hit must keep it in memory")
+    precondition(loader.decoded[remote] == nil && !loader.hasPendingLoads)
+    loader.remember(image, local)
+    precondition(loader.decoded.count == 2 && loader.decodedBytes == 2 * image.bytes)
+    loader.expectNoNetwork()
+  }
+
   func checkFreshDiskHit() throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -47,6 +75,7 @@ extension MacImageLoader {
 }
 
 MainActor.assumeIsolated {
+  try! MacImageLoader.checkDecodedEviction()
   MacImageLoader.checkCancelledStart()
   try! MacImageLoader().checkFreshDiskHit()
   guard #available(macOS 26, *) else { return }

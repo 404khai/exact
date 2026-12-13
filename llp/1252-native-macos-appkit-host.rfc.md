@@ -833,6 +833,13 @@ only after that turn succeeds, keeps one generation per image node and
 discards entries when their nodes leave the scene or change generation.
 An unchanged batch makes no layout turn.
 
+Each window keeps up to 48 MiB of decoded raster pixels. A hit for a
+bundled or remote image moves that size and fit to the most recently
+used end of the list. Evict from the opposite end until the next bitmap
+fits (LLP 1240.003 D2). Each hit and each eviction takes constant work
+in the number of images. The image test fills a two-image cache, reuses
+one image and checks which survives a third insertion on both paths.
+
 Bundled images and system symbols need no network session or disk cache.
 For a remote image, the window's serial disk queue resolves the cache
 path, hashes the URL and checks the stored bytes. Only a miss creates
