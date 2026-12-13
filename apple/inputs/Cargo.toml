@@ -29,6 +29,9 @@ contract = { path = "../../contract/cli" }
 exact-core-engine = { path = "../../engine/core-engine" }
 exact-plan = { path = "../../plan" }
 
+[target.'cfg(exact_native)'.dev-dependencies]
+exact-core-engine = { path = "../../engine/core-engine", features = ["development"] }
+
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 exact-engine-cost = { path = "../../engine/cost" }
 libc = "0.2"
