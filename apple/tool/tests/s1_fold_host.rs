@@ -627,6 +627,74 @@ struct FoldHostProbeMain {
       "large title did not collapse and expand")
     check(abs(list.contentOffset.y + list.adjustedContentInset.top) < 0.5,
       "did not return to the first row")
+
+    // Drive one scroll step per display tick. UIKit can change the offset
+    // when the title crosses a threshold, so start each step at its new value.
+    final class Frames: NSObject {
+      var sample: (() -> Void)?
+      @objc func observe() { sample?() }
+    }
+    func sweep(report: Bool) -> [CGFloat] {
+      let frames = Frames()
+      let path = IndexPath(item: 4, section: 0)
+      let steps = 28
+      let samples = 2 * steps + 3
+      var rows: [CGFloat] = []
+      var collapsed = false
+      frames.sample = {
+        guard rows.count < samples else { return }
+        guard let cell = list.cellForItem(at: path) else {
+          check(false, "missing reference row")
+          return
+        }
+        let origin = list.contentOffset
+        if report {
+          let queries = host.queries.count
+          let invalidations = layout.invalidations
+          let writes = (list.contentWrites, list.indicatorWrites)
+          host.terms.overlap.top = Float(content.safeAreaInsets.top)
+          host.reportContentOwner(content, rect: content.bounds, node: 7, generation: 2,
+            session: host.session!)
+          check(host.queries.count == queries + 1 && host.queries.last == 11,
+            "expected one query for the moving list")
+          check(invalidations == layout.invalidations && origin == list.contentOffset
+            && writes == (list.contentWrites, list.indicatorWrites), "writer disturbed a title frame")
+        }
+        rows.append(cell.convert(cell.bounds, to: window).minY)
+        if nav.navigationBar.bounds.height < heights[0] - 0.5 { collapsed = true }
+        if rows.count <= 2 * steps {
+          list.contentOffset.y = origin.y + (rows.count <= steps ? 4 : -4)
+        } else if rows.count < samples {
+          // Return to the native top after the expansion adjustment.
+          list.contentOffset.y = -top
+        }
+      }
+      let link = CADisplayLink(target: frames, selector: #selector(Frames.observe))
+      link.add(to: .main, forMode: .common)
+      defer { link.invalidate() }
+      let deadline = Date(timeIntervalSinceNow: 10)
+      while rows.count < samples && Date() < deadline {
+        RunLoop.main.run(mode: .default, before: deadline)
+      }
+      check(rows.count == samples && collapsed && abs(nav.navigationBar.bounds.height - heights[0]) < 0.5,
+        "title sweep did not collapse and expand")
+      check(abs(rows[0] - rows[steps]) > 1 && abs(rows[0] - rows[samples - 1]) < 0.5,
+        "reference row did not move and return")
+      return rows
+    }
+    let reference = sweep(report: false)
+    let observed = sweep(report: true)
+    func firstDrift(_ positions: [CGFloat]) -> Int? {
+      reference.indices.first { abs(reference[$0] - positions[$0]) >= 0.5 }
+    }
+    if let i = firstDrift(observed) {
+      check(false, "row moved at title frame \(i): \(reference[i]) to \(observed[i])")
+    }
+    // A single bad position between two matching endpoints must be visible.
+    var shifted = observed
+    shifted[7] += 1
+    check(firstDrift(shifted) == 7, "missed a one-point jump during title collapse")
+    print("title sweep matched UIKit at \(reference.count) positions")
   }
 
   static func main() {
@@ -1136,6 +1204,14 @@ struct FoldHostProbeMain {
     probe_cover()
     content.host = view
     view.snapshot?.generation = 2
+    // Mounting alone can move the offset by the top inset. The neighboring
+    // controller must retain its own native adjustment throughout the reports.
+    let nativeTop = port.adjustedContentInset.top
+    let portOrigin = port.contentOffset
+    check(portOrigin.y + nativeTop == 120, "list lost its initial position")
+    let neighborTop = neighbor.adjustedContentInset.top
+    let neighborOrigin = neighbor.contentOffset
+    check(neighborOrigin.y + neighborTop == 90, "neighbor lost its initial position")
     let beforeOwner = view.takes
     for top: Float in [106, 47, 0] {
       let beforeRefresh = view.refreshes
@@ -1148,10 +1224,13 @@ struct FoldHostProbeMain {
       print("scroll queries per local callback: \(view.queries.sorted())")
       check(view.queries == [11], "local callback read unrelated scrolls: \(view.queries.sorted())")
       check(neighbor.contentInset == .zero && neighbor.verticalScrollIndicatorInsets == .zero
-          && neighbor.contentOffset.y == 90, "one controller moved another controller's rows")
+          && neighbor.adjustedContentInset.top == neighborTop && neighbor.contentOffset == neighborOrigin,
+        "one controller moved another controller's rows")
       check(view.takes == beforeOwner && probe_owner().cover == 1, "unexpected cover revision")
-      check(port.contentInset.top == CGFloat(top), "idle owner left stale content")
-      check(port.verticalScrollIndicatorInsets.top == CGFloat(top), "idle owner left stale indicators")
+      check(port.adjustedContentInset.top == max(nativeTop, CGFloat(top)) && port.contentOffset == portOrigin,
+        "idle owner changed the reading position or left stale content")
+      check(port.verticalScrollIndicatorInsets.top == max(0, CGFloat(top) - port.safeAreaInsets.top),
+        "idle owner left stale indicators")
     }
     // Reparent an ancestor without remounting the scroll view. The next
     // report must use the live view tree even when the scene is unchanged.
@@ -1161,11 +1240,12 @@ struct FoldHostProbeMain {
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
     check(view.queries.isEmpty, "moved group still belonged to its old controller")
     check(view.scrollInsets.mounted[12] == true, "local pass cleared another pane's mount")
-    view.terms.overlap.top = 47
+    let movedTop = max(neighbor.adjustedContentInset.top, port.adjustedContentInset.top) + 47
+    view.terms.overlap.top = Float(movedTop)
     view.applyReportedInsets()
     check(view.scrollInsets.mounted.isEmpty, "window pass left pending mounts")
     check(view.queries.sorted() == [11, 12], "window refresh missed a pane")
-    check(neighbor.contentInset.top == 47 && port.contentInset.top == 47,
+    check(neighbor.adjustedContentInset.top == movedTop && port.adjustedContentInset.top == movedTop,
       "window refresh missed a moved group")
     view.terms.overlap.top = 0
     view.applyReportedInsets()
@@ -1192,13 +1272,17 @@ struct FoldHostProbeMain {
     embedded.applyScrollInsets(cover:false,barChanges:[])
     embedded.removeFromSuperview()
     view.terms.reach.bottom = 34
+    let keyboardOrigin = port.contentOffset
+    let keyboardTop = port.adjustedContentInset.top
+    check(keyboardOrigin.y + keyboardTop == 120, "lost position before keyboard update")
     for keyboard: Float in [328, 328, 0] {
       view.terms.keyboard.bottom = keyboard
       view.applyScrollInsets(cover:true,barChanges:[])
       let delta: CGFloat = keyboard == 0 ? 0 : 294
       check(port.contentInset.bottom == 6 + delta, "keyboard delta or duplicated clearance")
       check(port.verticalScrollIndicatorInsets.bottom == 2 + delta, "indicator delta")
-      check(port.contentOffset.y == 120, "keyboard changed reading position")
+      check(port.contentOffset == keyboardOrigin && port.adjustedContentInset.top == keyboardTop,
+        "keyboard changed reading position")
     }
     port.contentOffset.y = 606
     view.terms.keyboard.bottom = 328
