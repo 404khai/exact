@@ -74,7 +74,7 @@ refuse lost matches by name, and the ordinary replay names new matches.
   supply block display for `html body div p section article main header footer aside nav hgroup search figure figcaption form`,
   headings `h1` through `h6` and `pre`,
   inline display for `span a code` and the unknown HTML elements `container item`,
-  a forced break for `br` in the text context below,
+  a forced break for `br` in the inline contexts below,
   and no box for `head style script title meta link`.
   The body starts with 8 px margins, paragraphs with 1 em block margins, and figures
   with 1 em block and 40 px inline margins. The flow and section elements with HTML
@@ -211,12 +211,15 @@ refuse lost matches by name, and the ordinary replay names new matches.
   Both browser documents keep the paragraph and must fit the viewport.
   [CSS 2 §9.5](https://www.w3.org/TR/CSS22/visuren.html#floats) ·
   [CSSOM View §7](https://www.w3.org/TR/cssom-view-1/#extensions-to-the-htmlelement-interface)
-- **Forced breaks.** Unstyled `br` between nonempty Ahem text runs emits the
-  text engine's forced-break item. The parent is a left-to-right block or
-  inline-block with normal white space and only alternating text and breaks
-  in its flow. Runs contain ASCII letters with optional internal spaces.
-  Outer collapsible whitespace is allowed. Leading, trailing and consecutive
-  breaks and other box contexts are refused.
+- **Forced breaks.** An unstyled, non-clearing `br` emits a forced break
+  in a block or inline-block with normal white space. In a text run, each
+  line contains verified Ahem letters with optional internal spaces.
+  In an atomic run, each line contains one empty, in-flow inline-block
+  with the parent’s writing mode, nonnegative pixel margins, a definite
+  block size of at least one parent em and no maximum block size. The
+  parent has zero line height and its rounded strut contributes no
+  descent. Keeping the break inline preserves both line baselines.
+  Leading, trailing and consecutive breaks in these runs are refused.
 
 ## Comparison
 
