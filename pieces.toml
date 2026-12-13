@@ -263,6 +263,7 @@ grow = [
   [-21, "Share instance rollback across viewport, resource and mutation checkpoints (LLP 1172.011 E10)."],
   [12, "Cover the narrow navigationSplit subtree and distinguish detail focus from adaptive list selection (LLP 1172.007.000 D3, D6)."],
   [14, "Select the list or adaptive columns at publication and omit unused split inertness and embedding support (LLP 1172.007.000 D3)."],
+  [31, "Reuse formatted Markdown on keyed resource rows through direct list props (LLP 1264.002 D4)."],
 ]
 
 [[piece]]
@@ -721,6 +722,7 @@ grow = [
   [76, "Commit scale and translation with their animations and check the first frame in the UIKit appearance probe (LLP 1172.012 E1)."],
   [60, "Apply scale pivot offsets on the scale clock and verify resizing and conflicts (LLP 1172.012 E1)."],
   [19, "Measure the visible reorder rectangle separately from native scroll travel and row positions (LLP 1215.004)."],
+  [56, "Present authored alerts and announce grouped error text at the requested priority (LLP 1209.005)."],
 ]
 
 [[piece]]

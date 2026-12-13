@@ -285,3 +285,118 @@ test('a standalone state edit updates the selected preview without a stream',asy
     rmSync(app,{recursive:true,force:true});
   }
 },30000);
+
+for(const forwarded of [false,true])test('live Markdown follows keyed resource rows, prop='+forwarded,async()=>{
+  const app=mkdtempSync(join(tmpdir(),'exact-live-transcript-'));
+  const out=join(app,'site');
+  let browser;
+  try{
+    const config={app:{id:'dev.exact.transcript',name:'Transcript'},name:'Transcript',host:{web:{}}};
+    const source=`type Entry = { id: string, text: string }
+type Reply = { entries: Entry[] }
+
+component App:
+  state query = "Hello"
+  resource reply = chat(query) as shape Reply else empty()
+  action change:
+    query = "World"
+  action reorder:
+    query = "swap"
+  action remove:
+    query = "remove"
+  action unformatted:
+    query = "literal"
+  view:
+    column:
+      button "Change" press=change
+      button "Swap" press=reorder
+      button "Remove" press=remove
+      button "Literal" press=unformatted
+      ${forwarded?`Transcript(entries=reply.entries)
+
+component Transcript:
+  props:
+    entries: Entry[]
+  view:
+    column:
+      `:''}for e in ${forwarded?'entries':'reply.entries'} key=e.id:
+        text e.text markup="markdown" testId="reply"
+`;
+    writeFileSync(join(app,'app.ts'),`export function chat(query: string) {
+  const one = {id:"one",text:query === "literal" ? "[inert](https://example.org)" :
+    query === "Hello" ? "**Hello**" : "**World**"};
+  const two = {id:"two",text:"*café*"};
+  return {entries:query === "swap" ? [two,one] :
+    query === "remove" || query === "literal" ? [one] : [one,two]};
+}`);
+    writeFileSync(join(app,'app.contract'),source);
+    const check=()=>Bun.spawnSync([cli,'check','web','app.contract','--json'],{cwd:app});
+    writeFileSync(join(app,'app.json'),JSON.stringify(config));
+    const rejected=check();
+    expect(rejected.exitCode).toBe(1);
+    expect(rejected.stdout.toString()).toContain(forwarded?'component property':'not baked');
+    writeFileSync(join(app,'app.json'),JSON.stringify({...config,web_live_markdown:true}));
+    const computed=source.replace('reply.entries','reply.entries.filter(e => e.id != "")');
+    writeFileSync(join(app,'app.contract'),computed);
+    expect(check().stdout.toString()).toContain('Row Markdown list');
+    writeFileSync(join(app,'app.contract'),source);
+    const checked=check();
+    expect(checked.exitCode,checked.stdout.toString().slice(0,900)).toBe(0);
+    const built=Bun.spawnSync([cli,'--static-web','build',app,'--out',out,'--json']);
+    expect(built.exitCode,built.stdout.toString().slice(0,900)).toBe(0);
+    writeFileSync(out+'.json',built.stdout);
+    const serve=staticPublication(out);
+    browser=await suiteBrowser();
+    const page=await browser.newPage();
+    page.setDefaultTimeout(4000);
+    const errors=[];
+    page.on('pageerror',error=>errors.push(error.message));
+    await page.route('https://transcript.example/**',async route=>{
+      const {found}=await serve(new URL(route.request().url()).pathname);
+      if(!found)return route.abort();
+      const headers={'Content-Type':found.policy?'text/html; charset=utf-8':'text/javascript'};
+      if(found.policy)headers['Content-Security-Policy']=found.policy;
+      await route.fulfill({body:found.body,headers});
+    });
+    await page.addInitScript(()=>{
+      const original=WebAssembly.instantiate.bind(WebAssembly);
+      const ready=new Promise(resolve=>globalThis.loadReader=resolve);
+      globalThis.parses=0;
+      WebAssembly.instantiate=async(...args)=>{
+        await ready;
+        const {instance}=await original(...args);
+        const reader=instance.exports;
+        return {instance:{exports:{...reader,parse(){parses++;return reader.parse();}}}};
+      };
+    });
+    const rows=page.getByTestId('reply');
+    const show=async(texts,n)=>{
+      await until(async()=>JSON.stringify(await rows.allTextContents())===JSON.stringify(texts),
+        'replies '+texts);
+      expect(await page.evaluate(()=>parses)).toBe(n);
+    };
+    const click=name=>page.getByRole('button',{name,exact:true}).click();
+    await page.goto('https://transcript.example/');
+    await show(['**Hello**','*café*'],0);
+    await page.evaluate(()=>loadReader());
+    await show(['Hello','café'],2);
+    const first=await rows.first().elementHandle();
+    expect(await first.evaluate(el=>Number(getComputedStyle(el.firstElementChild).fontWeight))).toBeGreaterThan(500);
+    await click('Change');
+    await show(['World','café'],3);
+    await click('Swap');
+    await show(['café','World'],3);
+    expect(await rows.last().evaluate((el,prior)=>el===prior,first)).toBe(true);
+    await click('Remove');
+    await show(['World'],3);
+    await click('Literal');
+    await show(['[inert](https://example.org)'],4);
+    expect(await rows.locator('span,a,img').count()).toBe(0);
+    await click('Change');
+    await show(['World','café'],6);
+    expect(errors).toEqual([]);
+  }finally{
+    await browser?.close();
+    rmSync(app,{recursive:true,force:true});
+  }
+},30000);
