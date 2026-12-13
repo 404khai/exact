@@ -99,6 +99,7 @@ fn examples(property: &str) -> Option<(&'static str, &'static str)> {
         "font-stretch" => ("75%", "125%"),
         "-exact-drag-timeline" => ("--first x", "--second y"),
         "-exact-safe-area" => ("top", "bottom"),
+        "-exact-safe-area-ignore" => ("container top", "keyboard bottom"),
         "-exact-translate-velocity" => ("2 4", "4 8"),
         "mask" => ("none", "url(#mask)"),
         "marker-start" | "marker-mid" | "marker-end" | "marker" => ("none", "url(#arrow)"),

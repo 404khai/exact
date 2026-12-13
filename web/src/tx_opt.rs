@@ -2,7 +2,8 @@
 //! Keeps `mutation.rs` and `region_tx.rs` modular and under the 1,500-line file cap.
 use crate::{active::events, plan::Plan};
 
-/// Unified release single-session optimization predicate.
+/// Drawing arguments participate in binding dependencies. The delivery and
+/// cold patch predicates below still keep the drawing hooks in the runtime.
 pub(crate) fn release_single_session(
     plan: &Plan,
     options: &crate::Build,
@@ -17,7 +18,6 @@ pub(crate) fn release_single_session(
         && !crate::routes::visit_state(plan)
         && !crate::resource::sources::platforms(plan)
         && !crate::window_mode::enabled(plan)
-        && !plan.facts.drawings.enabled()
         && (tx_split || plan.nodes.len() >= 48)
 }
 
