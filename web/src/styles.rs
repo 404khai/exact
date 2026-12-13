@@ -494,7 +494,7 @@ pub(crate) const fn disposition(id: StyleId) -> Disposition {
         | S::BorderRadiusTopRight | S::BorderRadiusBottomRight | S::BorderRadiusBottomLeft => Print(Length),
         S::LineHeight => Print(LineHeight),
         S::FontVariantNumeric => Print(Bits),
-        S::CornerShape | S::BoxShadow | S::BackdropFilter | S::Filter | S::BackgroundImage => Print(Text),
+        S::ClipPath | S::CornerShape | S::BoxShadow | S::BackdropFilter | S::Filter | S::BackgroundImage => Print(Text),
         S::FontFamily => Print(FontStack),
 
         S::LocalInsetTop | S::LocalInsetRight | S::LocalInsetBottom | S::LocalInsetLeft => Print(Length),
@@ -549,7 +549,7 @@ pub(crate) const fn disposition(id: StyleId) -> Disposition {
         S::Translate | S::TranslatePercent | S::TranslateZ => NotYet("translation needs its pixel and percentage rows combined"),
         S::AnimationTimeline | S::AnimationRange | S::TimelineScope | S::AnimationTrigger
         | S::ScrollTimelineName | S::ViewTimelineName | S::ViewTimelineInset => NotYet("timeline values need an animated target and scroll-driven browser cases"),
-        S::ClipPath | S::ShapeOutside
+        S::ShapeOutside
         | S::TextShadow | S::MaskImage | S::PositionTryFallbacks
         | S::FontVariationSettings | S::FontFeatureSettings => NotYet(UNUSED),
     }
@@ -737,6 +737,12 @@ pub(crate) fn value(
             }
         }
         (Printer::Text, RowValue::BackdropFilter(v)) => v.css(),
+        (Printer::Text, RowValue::ClipPath(clip)) => {
+            if clip.url().is_some() {
+                return Err("clip-path requires a resolved SVG definition for url(#id)".into());
+            }
+            clip.css()
+        }
         (Printer::Text, RowValue::Filter(v)) => v.css(),
         (Printer::Text, RowValue::BoxShadow(v)) => {
             for shadow in v.shadows() {
