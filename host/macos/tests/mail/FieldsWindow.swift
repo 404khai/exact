@@ -37,6 +37,32 @@ extension ExactMacAppDelegate {
       let area = (host.views[find("note")!] as? SceneTextAreaScroll)?.textArea,
       let secure = host.views[find("code")!] as? SceneSecureTextField
     else { fatalError("missing editors") }
+    func contentBox(_ phase: Int) {
+      window.layoutIfNeeded()
+      let inset = phase == 1
+      let rect = field.cell!.drawingRect(forBounds: field.bounds)
+      guard !field.isBezeled, !field.isBordered, !field.drawsBackground,
+        rect.minX == (inset ? 19 : 0), rect.maxX == field.bounds.width - (inset ? 7 : 0),
+        abs(rect.midY - field.bounds.midY - (inset ? 2 : 0)) <= 0.5
+      else {
+        fatalError("subject box \(phase) \(rect) in \(field.bounds), bezel \(field.isBezeled)")
+      }
+      guard let scroll = area.enclosingScrollView, scroll.borderType == .noBorder,
+        !scroll.drawsBackground, let container = area.textContainer,
+        container.lineFragmentPadding == 0,
+        area.textContainerOrigin == NSPoint(x: inset ? 15 : 0, y: inset ? 3 : 8),
+        container.size.width == area.bounds.width - (inset ? 20 : 0)
+      else {
+        fatalError(
+          "message box \(phase) \(area.textContainerOrigin), width \(area.textContainer?.size.width ?? -1) of \(area.bounds.width)"
+        )
+      }
+    }
+    contentBox(0)
+    guard let prompt = area.subviews.compactMap({ $0 as? NSTextField }).first,
+      prompt.stringValue == "Write a message", prompt.frame.origin == area.textContainerOrigin,
+      prompt.frame.width == area.bounds.width
+    else { fatalError("message placeholder missed its content box") }
     precondition(window.makeFirstResponder(host))
     window.becomeKey()
     window.resignKey()
@@ -58,6 +84,21 @@ extension ExactMacAppDelegate {
     guard let editor = field.activeEditor, editor === prepared else {
       fatalError("did not reuse the window editor")
     }
+    func checkEditor(_ input: NSTextField, _ editing: NSTextView, inset: CGFloat) {
+      window.layoutIfNeeded()
+      let bounds = input.convert(editing.visibleRect, from: editing)
+      guard abs(bounds.minX - inset) <= 0.5, abs(bounds.maxX - (input.bounds.maxX - inset)) <= 0.5
+      else { fatalError("editor moved to \(bounds), expected inset \(inset) in \(input.bounds)") }
+    }
+    func checkCaret(_ editor: NSTextView, _ rgba: UInt32) {
+      guard editor.insertionPointColor == packedNSColor(rgba) else {
+        fatalError(
+          "caret \(String(describing: editor.insertionPointColor)), expected \(packedNSColor(rgba))"
+        )
+      }
+    }
+    checkEditor(field, editor, inset: 0)
+    checkCaret(editor, 0xed18_18ff)
     guard field.focusRingType == .none, field.cell?.focusRingType == NSFocusRingType.none,
       secure.focusRingType == .default
     else { fatalError("outline must suppress only the authored control's focus ring") }
@@ -92,6 +133,15 @@ extension ExactMacAppDelegate {
       area.enclosingScrollView?.focusRingType == NSFocusRingType.none,
       field.focusRingType == .none
     else { fatalError("focus or refresh restored a suppressed ring") }
+    let initialAppearance = window.appearance
+    window.appearance = NSAppearance(named: .darkAqua)
+    host.refreshAllAppearances()
+    checkCaret(area, 0xbbff_aaff)
+    window.appearance = NSAppearance(named: .aqua)
+    host.refreshAllAppearances()
+    checkCaret(area, 0x187c_35ff)
+    window.appearance = initialAppearance
+    host.refreshAllAppearances()
     precondition(area.isAutomaticTextReplacementEnabled)
     area.isAutomaticTextReplacementEnabled = false
     area.insertText("海🌊", replacementRange: NSRange(location: 0, length: 0))
@@ -104,6 +154,11 @@ extension ExactMacAppDelegate {
     expect("CBF")
     precondition(text("saved-note") == "海🌊")
     guard let hidden = secure.currentEditor() as? NSTextView else { fatalError("missing editor") }
+    guard let cell = secure.cell as? NSSecureTextFieldCell, cell.echosBullets,
+      !secure.isBezeled
+    else { fatalError("bare password field lost its secure cell") }
+    checkEditor(secure, hidden, inset: 7)
+    checkCaret(hidden, 0xfb71_25ff)
     hidden.insertText("7", replacementRange: NSRange(location: 0, length: 0))
     host.refreshAllAppearances()
     guard secure.stringValue == "7" else { fatalError("lost secure draft") }
@@ -155,6 +210,7 @@ extension ExactMacAppDelegate {
       window.makeFirstResponder(copies), let copy = copies.currentEditor() as? NSTextView
     else { fatalError("focus recipients") }
     expect("F")
+    checkCaret(copy, 0xcc22_88ff)
     let spelling = copy.isContinuousSpellCheckingEnabled
     copy.isContinuousSpellCheckingEnabled = !spelling
     copy.insertText("list@example.test", replacementRange: copy.selectedRange())
@@ -183,7 +239,11 @@ extension ExactMacAppDelegate {
     precondition(inner.focusRingType == .exterior, "recycled button lost its ring")
     syncMacFocusRing(inner, host.snapshot!.node(inner.nodeId)!.flags)
     precondition(inner.focusRingType == .none)
+    guard query.isBezeled, query.bezelStyle == .roundedBezel else {
+      fatalError("plain field lost its native rounded bezel")
+    }
     func order(_ phase: Int) {
+      if phase < 3 { contentBox(phase) }
       host.rebuildKeyViewLoopIfNeeded()
       var expected = [step]
       if phase != 1 { expected.append(option) }
@@ -216,7 +276,11 @@ extension ExactMacAppDelegate {
       precondition(host.keyLoopRebuildCount == before, "eager Tab work")
       if phase == 5 {
         window.selectKeyView(preceding: field)
-        guard query.currentEditor() != nil else { fatalError("Shift-Tab missed Find") }
+        guard let findEditor = query.currentEditor() as? NSTextView else {
+          fatalError("Shift-Tab missed Find")
+        }
+        guard findEditor === prepared, findEditor.insertionPointColor == .textInsertionPointColor
+        else { fatalError("the shared editor retained another field's caret") }
       } else if phase == 7 {
         window.selectKeyView(following: field)
         guard secure.currentEditor() != nil else { fatalError("Tab missed secure field") }
@@ -278,6 +342,83 @@ extension ExactMacAppDelegate {
     until("newly mounted filter") {
       text("filter-value") == "in" && text("events") == beforeShortcuts + "j"
     }
+    guard let filter = host.views[find("filter")!] as? SceneTextField,
+      let editing = filter.activeEditor
+    else { fatalError("missing painted filter") }
+    checkEditor(filter, editing, inset: 11)
+    checkCaret(editing, 0xcc22_88ff)
+    editing.insertText("x", replacementRange: NSRange(location: 2, length: 0))
+    until("update padding during typing") { text("filter-value") == "inx" }
+    checkEditor(filter, editing, inset: 17)
+    checkCaret(editing, 0x5773_dfff)
+    guard filter.activeEditor === editing,
+      editing.selectedRange() == NSRange(location: 3, length: 0)
+    else { fatalError("updating the active box lost the insertion point") }
+    editing.insertText("", replacementRange: NSRange(location: 2, length: 1))
+    until("restore padding during typing") { text("filter-value") == "in" }
+    checkEditor(filter, editing, inset: 11)
+    checkCaret(editing, 0xcc22_88ff)
+    func mark(_ view: NSTextView, _ value: String) {
+      let end = NSRange(location: view.string.utf16.count, length: 0)
+      let caret = NSRange(location: value.utf16.count, length: 0)
+      view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: end)
+      view.setMarkedText(value, selectedRange: caret, replacementRange: view.markedRange())
+      let range = view.markedRange()
+      host.refreshAllAppearances()
+      guard view.hasMarkedText(), view.markedRange() == range,
+        (view.string as NSString).substring(with: range) == value, !host.commitActiveFieldDraft()
+      else { fatalError("a refresh disturbed composition") }
+    }
+    guard let draft = (host.views[find("draft")!] as? SceneTextAreaScroll)?.textArea,
+      window.makeFirstResponder(draft)
+    else { fatalError("focus draft") }
+    let prior = text("events")!
+    mark(draft, "海")
+    guard text("draft-value") == "", text("events") == prior else {
+      fatalError("unconfirmed text reached the app")
+    }
+    guard window.makeFirstResponder(host) else { fatalError("blur draft") }
+    until("blur draft") { text("events")?.last == "B" }
+    guard text("events") == prior + "IB", text("draft-value") == "海", draft.string == "海",
+      !draft.hasMarkedText()
+    else {
+      fatalError(
+        "blur lost or repeated the edit, UI \(draft.string), app \(text("draft-value") ?? "-")")
+    }
+    guard window.makeFirstResponder(draft) else { fatalError("refocus draft") }
+    mark(draft, "風")
+    guard host.performKeyEquivalent(with: stroke("j", 38, .command)) else {
+      fatalError("missing review shortcut")
+    }
+    until("review draft") { text("reviewed") != "" }
+    guard text("reviewed") == "海風|in", text("events") == prior + "IBI",
+      window.firstResponder === draft, !draft.hasMarkedText()
+    else { fatalError("review read stale text \(text("reviewed") ?? "-")") }
+    guard window.makeFirstResponder(filter), let input = filter.activeEditor else {
+      fatalError("refocus filter")
+    }
+    mark(input, "語")
+    guard
+      !filter.control(
+        filter, textView: input, doCommandBy: #selector(NSResponder.insertNewline(_:))),
+      input.hasMarkedText(), text("filter-value") == "in"
+    else { fatalError("Return submitted marked text") }
+    guard host.performKeyEquivalent(with: stroke("j", 38, .command)) else {
+      fatalError("missing filter review shortcut")
+    }
+    until("review filter") { text("reviewed") != "海風|in" }
+    guard text("reviewed") == "海風|in語", !input.hasMarkedText(), filter.activeEditor === input
+    else { fatalError("review missed the single line edit") }
+    // The edit disables the command. Use a second shortcut as a barrier
+    // so a late worker press cannot make this check pass accidentally.
+    let priorStep = text("current")
+    mark(input, "止")
+    guard host.performKeyEquivalent(with: stroke("j", 38, .command)),
+      host.performKeyEquivalent(with: stroke("u", 32, .command))
+    else { fatalError("missing review or step shortcut") }
+    until("disable review") { text("filter-value") == "in語止" && text("current") != priorStep }
+    guard text("reviewed") == "海風|in語", !input.hasMarkedText()
+    else { fatalError("review ran after the edit disabled it") }
     print("Checked field transitions and Tab order, worker=\(macCoreOffMain)")
   }
 }
