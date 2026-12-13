@@ -9,7 +9,23 @@ gate = false
 
 package = "exact-static-web"
 
-paths = ["web/src", "web/tests/focus-controls-browser.test.mjs", "web/tests/support/browser.mjs", "web/tests/support/selection-regressions.mjs", "tools/browser", "package.json", "bun.lock"]
+paths = [
+    "apps/hello",
+    "apps/web-fixture/dialog-command",
+    "web/src",
+    "web/tests/focus-controls-browser.test.mjs",
+    "web/tests/fixtures/dialog-closure.contract",
+    "web/tests/fixtures/dialog-conditional-copy.contract",
+    "web/tests/fixtures/dialog-copy.contract",
+    "web/tests/fixtures/dialog-finite-id.contract",
+    "web/tests/fixtures/dialog-shared-button.contract",
+    "web/tests/support/browser.mjs",
+    "web/tests/support/dialog-regressions.mjs",
+    "web/tests/support/selection-regressions.mjs",
+    "tools/browser",
+    "package.json",
+    "bun.lock",
+]
 
 requires = ["command -v bun"]
 
