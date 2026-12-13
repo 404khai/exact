@@ -116,7 +116,7 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
     installMacWorkspace(win, view)
 
     view.bootIfNeeded()
-    if headless {
+    if headless || keptWindow.active {
       // Ordering even a background window can clamp its size to the screen.
       win.layoutIfNeeded()
     } else {
