@@ -362,7 +362,6 @@ pub(crate) fn project_plan<'p>(
         && crate::routes::joined(plan);
     let split = crate::routes::split::active(plan, census);
     if split {
-        page.split_style = crate::routes::split::style_for(plan, census.embed.is_some());
         page.covered = true;
     }
     let row_markup = census.row_markup.clone();
@@ -521,6 +520,9 @@ pub(crate) fn project_plan<'p>(
     page.control_needs = crate::control::needs(plan, context.map, context.app);
     page.part_style = plan.facts.part_rules.borrow().iter().cloned().collect();
     context.census.local_insets |= plan.facts.local_insets.get();
+    if split {
+        page.split_style = crate::routes::split::style_for(plan, context.census.embed.is_some());
+    }
     Ok(page)
 }
 
