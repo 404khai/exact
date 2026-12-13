@@ -123,6 +123,16 @@ mod seeds {
             "",
             r#"<div id="t" style="width:20px;height:10px" data-expected-width="20"></div>"#,
         );
+        let scroll_item = |overflow| {
+            simple(
+                "",
+                &format!(
+                    r#"<p>Flex item</p><div style="display:flex;width:40px">
+                    <div id="t" style="overflow:{overflow}" data-expected-width="80">
+                    <div style="width:80px;height:20px"></div></div></div>"#
+                ),
+            )
+        };
         let static_position = page(
             "",
             AHEM,
@@ -162,6 +172,13 @@ mod seeds {
                 ),
                 "fails",
             ),
+            Seed {
+                name: "single-axis-minimum",
+                original: scroll_item("clip hidden"),
+                believed: scroll_item("hidden"),
+                edit: None,
+                status: "reading-differs",
+            },
             same("one-call", page("", "", pair, "checkLayout('.t')"), "pass"),
             same(
                 "vertical-scrollport",

@@ -292,6 +292,16 @@ refuse lost matches by name, and the ordinary replay names new matches.
   and containers with automatic scrollbars in this case. Both browser documents
   retain the text and must pass the viewport checks.
   [CSS 2 §§9.2.1.1 and 9.4.1](https://www.w3.org/TR/CSS22/visuren.html#anonymous-block-level)
+- **Local scroll geometry.** Text in an unstyled sibling block can move a
+  scroll container without changing its size. With an unstyled root and body,
+  the solver may leave that text unmeasured when every check observes a
+  border-box size of a body-level scroll container, its direct child or a
+  scrolling item of a body-level flex or grid container. Offsets are allowed
+  only for direct children of relatively positioned body-level scroll
+  containers. Floats, out-of-flow boxes, generated boxes and scripted
+  mutations exclude this case. Both browser documents keep the text and
+  whitespace and must fit the viewport.
+  [CSS Overflow 3 §3.1](https://drafts.csswg.org/css-overflow-3/#overflow-properties)
 
 ## Comparison
 

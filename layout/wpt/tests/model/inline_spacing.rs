@@ -190,4 +190,50 @@ impl Build<'_, '_, '_> {
                 },
             })
     }
+
+    pub(super) fn plain_text_block(&self, id: usize) -> bool {
+        plain_block(&self.styles[id])
+            && !self.styles[id].font.monospace
+            && self.doc.elements[id]
+                .children
+                .iter()
+                .all(|c| matches!(c, Child::Text(_)))
+    }
+
+    // A scroll container establishes its own formatting context. Text in
+    // sibling blocks can move it, but cannot size it or position its children.
+    pub(super) fn local_scroll_checks(&self, body: usize) -> bool {
+        let scroll = |id: usize| self.computed[id].style.is_scroll_container();
+        let direct = |id: usize| self.doc.elements[id].parent == Some(body);
+        !self.checks_sticky_offset
+            && independent_flow(self.doc, self.styles, body)
+            && self.before_boxes.iter().all(Option::is_none)
+            && self.doc.elements[body]
+                .children
+                .iter()
+                .all(|child| match child {
+                    Child::Text(t) => css_whitespace(t),
+                    Child::Element(id) => {
+                        let s = &self.styles[*id];
+                        s.hidden
+                            || self.plain_text_block(*id)
+                            || match s.display {
+                                Display::Flex | Display::Grid => true,
+                                Display::Block | Display::InlineBlock => scroll(*id),
+                                _ => false,
+                            }
+                    }
+                })
+            && crate::compare::only_local_geometry(
+                self.doc,
+                |id| {
+                    (direct(id) && scroll(id))
+                        || self.doc.elements[id].parent.is_some_and(|p| {
+                            direct(p)
+                                && (scroll(p) || (atomic(self.styles[p].display) && scroll(id)))
+                        })
+                },
+                |p| direct(p) && scroll(p) && self.computed[p].style.position == Position::Relative,
+            )
+    }
 }

@@ -76,6 +76,7 @@ css/css-align/blocks/justify-self-vrl-ltr-vrl.html	pass	16	1
 css/css-align/blocks/justify-self-vrl-rtl-htb.html	pass	16	1
 css/css-align/blocks/justify-self-vrl-rtl-vlr.html	pass	16	1
 css/css-align/blocks/justify-self-vrl-rtl-vrl.html	pass	16	1
+css/css-align/content-distribution/default-overflow-alignment-single-axis-scroll-container.html	pass	4	1
 css/css-box/margin-trim/block-container-block-end-last-child-with-border.html	pass	2	1
 css/css-box/margin-trim/block-container-block-end-nested-last-child-with-border.html	pass	3	1
 css/css-box/margin-trim/block-container-block-end-self-collapsing-children-nested-at-bottom.html	pass	7	1
@@ -140,6 +141,7 @@ css/css-flexbox/flex-minimum-height-flex-items-009.html	pass	2	1
 css/css-flexbox/flex-minimum-height-flex-items-010.html	pass	2	1
 css/css-flexbox/flex-minimum-height-flex-items-012.html	pass	1	1
 css/css-flexbox/flex-minimum-size-001.html	pass	6	1
+css/css-flexbox/flex-minimum-size-single-axis-scroll-container.html	pass	4	1
 css/css-flexbox/flex-minimum-size-single-axis-scroll-container.html	reading-differs	4	1
 css/css-flexbox/flexbox-justify-content-wmvert-002.html	pass	4	1
 css/css-flexbox/flexbox-justify-content-wmvert-003.html	pass	4	1
@@ -379,6 +381,7 @@ css/css-grid/grid-items/grid-item-fixed-max-width-001.html	pass	1	1
 css/css-grid/grid-items/grid-item-min-contribution-behaves-as-auto-001.html	pass	2	1
 css/css-grid/grid-items/grid-item-min-contribution-fit-content-001.html	fails	1	1
 css/css-grid/grid-items/grid-item-min-max-width-contribution-001.html	pass	2	1
+css/css-grid/grid-items/grid-item-minimum-size-single-axis-scroll-container.html	pass	4	1
 css/css-grid/grid-items/grid-item-minimum-size-single-axis-scroll-container.html	reading-differs	4	1
 css/css-grid/grid-model/grid-float-002.html	pass	1	1
 css/css-grid/implicit-grids/grid-implicit-columns-auto-resolution-001.html	pass	3	1
@@ -408,6 +411,7 @@ css/css-grid/placement/grid-implicit-columns-for-items-locked-to-row-001.html	pa
 css/css-grid/placement/grid-implicit-track-placement-001.html	pass	8	1
 css/css-grid/placement/grid-negative-line-placement-001.html	pass	7	1
 css/css-grid/placement/grid-placement-negative-integer-explicit-grid-001.html	pass	4	1
+css/css-sizing/aspect-ratio/aspect-ratio-minimum-size-single-axis-scroll-container.html	pass	4	1
 css/css-sizing/aspect-ratio/fractional-aspect-ratio.html	pass	2	1
 css/css-sizing/aspect-ratio/replaced-element-042.html	pass	4	1
 css/css-sizing/aspect-ratio/replaced-element-044.html	pass	4	1

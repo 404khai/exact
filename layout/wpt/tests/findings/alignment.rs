@@ -283,3 +283,66 @@ fn fixed_grid_rows_protect_only_independent_columns() {
         refuse(&dependent, CHECK, "font");
     }
 }
+
+#[test]
+fn single_axis_scrolling_keeps_the_clipped_axis_ratio_minimum() {
+    for (overflow, width, height) in [("clip hidden", 80, 40), ("hidden clip", 40, 80)] {
+        let page = format!(
+            r#"<style>.box {{ aspect-ratio:1; overflow:{overflow} }}
+            .content {{ width:80px; height:80px }}</style>
+            <div id="t">
+              <div class="box" style="display:inline-block;height:40px" data-expected-width="{width}">
+                <div class="content"></div></div>
+              <div class="box" style="width:40px" data-expected-height="{height}">
+                <div class="content"></div></div>
+            </div>"#
+        );
+        admit(&page, CHECK);
+    }
+}
+
+#[test]
+fn single_axis_scrolling_checks_only_geometry_local_to_the_scroll_boxes() {
+    let page = r#"<p>Intro</p><div id="t" style="display:grid;position:relative;
+        overflow:hidden clip;width:100px;height:100px;justify-content:center;
+        grid-template:100px / 160px">
+        <div data-offset-x="-30" data-expected-width="160"></div></div><p>After</p>"#;
+    let run = fixture(page, CHECK, crate::seeds::HARNESS);
+    assert!(matches!(run.outcome, Outcome::Matched), "{:?}", run.outcome);
+    assert_eq!((run.reading.elements, run.reading.expectations), (1, 2));
+    let html = run.html.unwrap();
+    assert!(html.contains(">Intro</p>") && html.contains(">After</p>"));
+    let moved = page.replace("width:100px", "width:80px");
+    assert!(
+        matches!(fixture(&moved, CHECK, crate::seeds::HARNESS).outcome,
+        Outcome::Differs(d) if d.attribute == "data-offset-x" && d.got == "-40")
+    );
+    for dependent in [
+        page.replace("position:relative", "position:static"),
+        page.replace("data-expected-width", "data-expected-client-width"),
+        page.replace("overflow:hidden clip", "overflow:visible"),
+        page.replace("Intro", "<span>Intro</span>"),
+        page.replace("display:grid", "display:grid;float:left"),
+        page.replace("id=\"t\"", "id=\"t\" data-offset-y=\"10\""),
+        format!("<style>body {{ padding:1px }}</style>{page}"),
+        format!("<style>#t::before {{ content:'';display:block }}</style>{page}"),
+    ] {
+        refuse(&dependent, CHECK, "font");
+    }
+    let checked_text = page
+        .replace(
+            "<p>Intro",
+            r#"<p class="check" data-expected-height="20">Intro"#,
+        )
+        .replace(r#"id="t""#, r#"class="check""#);
+    refuse(
+        &checked_text,
+        "<script>checkLayout('.check')</script>",
+        "font",
+    );
+    refuse(
+        page,
+        "<script>document.getElementById('t').style.width='20px';checkLayout('#t')</script>",
+        "font",
+    );
+}

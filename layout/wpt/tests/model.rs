@@ -946,7 +946,7 @@ pub fn convert_with_overrides(
         nodes: &mut nodes,
         fixed_grids: vec![false; styles.len()],
     };
-    add.node(0, None)?;
+    add.node(0, None, false)?;
     trim::apply(doc, &styles, &nodes, &mut tree)?;
     let before_reading = before_boxes
         .into_iter()
@@ -1055,7 +1055,12 @@ impl Build<'_, '_, '_> {
             .unwrap_or(false)
     }
 
-    fn node(&mut self, index: usize, parent: Option<NodeKey>) -> Result<(), String> {
+    fn node(
+        &mut self,
+        index: usize,
+        parent: Option<NodeKey>,
+        unmeasured_text: bool,
+    ) -> Result<(), String> {
         let node = &self.doc.elements[index];
         let style = &self.styles[index];
         let computed = &self.computed[index];
@@ -1089,6 +1094,8 @@ impl Build<'_, '_, '_> {
             WhiteSpace::Pre | WhiteSpace::PreWrap | WhiteSpace::PreLine | WhiteSpace::BreakSpaces
         );
         let verified_font = style.font.ready(self.doc);
+        let local_scroll =
+            node.name == "body" && !maintained_space && self.local_scroll_checks(index);
         // An in-flow inline box takes part in its line with its own font's
         // metrics, even when it is empty. Replaced inline elements are atomic inlines.
         if !style.hidden
@@ -1133,7 +1140,7 @@ impl Build<'_, '_, '_> {
             if has_inline_box || (has_inline_atom && self.checks_sticky_offset) {
                 return Err("font".into());
             }
-            if has_inline_atom && !line_height_zero {
+            if has_inline_atom && !line_height_zero && !local_scroll {
                 let has_visible_text = node.children.iter().any(|child| {
                     matches!(child, Child::Text(t) if !css_whitespace(t) || maintained_space)
                 });
@@ -1189,7 +1196,7 @@ impl Build<'_, '_, '_> {
                 .iter()
                 .any(|child| matches!(child, Child::Text(t) if !css_whitespace(t)))
             && self.independent_replaced_sizes(index);
-        let atomic_gaps = !maintained_space && self.atomic_gaps(index, &children);
+        let atomic_gaps = local_scroll || (!maintained_space && self.atomic_gaps(index, &children));
         let body = node.name == "body" && !maintained_space;
         let local_geometry = body && self.local_geometry_only(index);
         for (child_index, child) in children.iter().enumerate() {
@@ -1197,7 +1204,7 @@ impl Build<'_, '_, '_> {
                 Child::Element(id) => next < id,
                 Child::Text(_) => *position <= child_index,
             }) {
-                self.node(next, Some(key))?;
+                self.node(next, Some(key), false)?;
             }
             match child {
                 Child::Element(id)
@@ -1223,7 +1230,7 @@ impl Build<'_, '_, '_> {
                         self.fixed_grids[*id] =
                             grid_labels::independent(self.doc, self.computed, *id);
                     }
-                    self.node(*id, Some(key))?;
+                    self.node(*id, Some(key), local_scroll && self.plain_text_block(*id))?;
                     if self.doc.elements[*id].name == "br"
                         && self.styles[*id].clear == ClearSide::None
                     {
@@ -1249,7 +1256,7 @@ impl Build<'_, '_, '_> {
                         continue;
                     }
                     if !verified_font {
-                        if node.parent.is_some_and(|p| self.fixed_grids[p]) {
+                        if unmeasured_text || node.parent.is_some_and(|p| self.fixed_grids[p]) {
                             continue;
                         }
                         return Err("font".into());
@@ -1289,7 +1296,7 @@ impl Build<'_, '_, '_> {
             }
         }
         for (_, next) in hidden {
-            self.node(next, Some(key))?;
+            self.node(next, Some(key), false)?;
         }
         Ok(())
     }
