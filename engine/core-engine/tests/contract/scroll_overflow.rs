@@ -127,7 +127,7 @@ fn check_scroll_row(port: &str, extra: &str, maximum: f64, terminal: bool) {
     automatic = !automatic
   view:
     column:
-      {port} display="flex" flex-direction="row" width=100 height=40 class=(automatic ? A : B) scroll=moved:
+      {port} display="flex" flex-direction="row" width=100 height=40 flex-shrink=0 class=(automatic ? A : B) scroll=moved:
         view width=240 height=20 flex-shrink=0{extra}
       button "Toggle" press=toggle
       text (automatic ? "Auto" : "Scroll")
@@ -194,6 +194,37 @@ style B:
         assert_eq!(
             scene.row::<Text>(report).unwrap().1,
             format!("{offset}:0:{offset}:{}:100", maximum + 100.)
+        );
+    }
+}
+
+#[test]
+fn bound_scroll_overflow_refuses_a_second_scroll_axis_and_cell_insets() {
+    let normal = r#"component App:
+  state automatic = true
+  view:
+    list listStyle="none" height=120:
+      scroll display="flex" flex-direction="row" width=100 height=40 flex-shrink=0 overflow-x=(automatic ? "auto" : "scroll") overflow-y="hidden":
+        view width=240 height=20 flex-shrink=0
+"#;
+    let open = |source: &str| {
+        let plan = contract::compile(source).unwrap();
+        let mut inputs = host(VIEWPORT);
+        inputs.column = exact_kernel_style::style::metrics::Column::Ios;
+        exact_core_engine::CoreEngine::new(&plan, 1, inputs)
+    };
+    open(normal).unwrap().open("/").unwrap();
+    for invalid in [
+        normal.replace("height=20", "height=80"),
+        normal.replace("height=20", "height=(automatic ? 20 : 80)"),
+        normal.replace(r#"listStyle="none""#, ""),
+    ] {
+        let error = open(&invalid).err();
+        assert!(
+            error
+                .as_deref()
+                .is_some_and(|e| e.contains("style-binding.computed")),
+            "{invalid}: {error:?}"
         );
     }
 }

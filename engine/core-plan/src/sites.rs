@@ -309,63 +309,88 @@ fn scrolls_right(p: &Plan, mut id: NodesId, all_ltr: &mut Option<bool>) -> bool 
     }
 }
 
-// The engine measures direct children. Native snapshots also visit descendants
-// and neither host receives an end margin as part of the child's frame.
-fn frame_item(p: &Plan, node: &exact_plan::NodesRow) -> bool {
-    use crate::vocab::StyleId::*;
-    matches!(
-        NodeType::from_wire(node.node_type),
-        Some(NodeType::View | NodeType::Text)
-    ) && node
-        .bindings
-        .iter()
-        .map(|id| p.binding(id))
-        .all(|b| match b.kind {
-            BindingKind::Prop => ![
+// Native hosts report the vertical axis if content is taller than the port.
+// Only a single line of fixed-height leaves keeps both axes in the same frames.
+fn frame_height(p: &Plan, n: &exact_plan::NodesRow, port: bool) -> Option<f64> {
+    use crate::vocab::StyleId::{self, *};
+    if !port
+        && !matches!(
+            NodeType::from_wire(n.node_type),
+            Some(NodeType::View | NodeType::Text)
+        )
+    {
+        return None;
+    }
+    let mut height = None;
+    let mut fixed = n.parent.is_none() && n.arm.is_none();
+    for b in n.bindings.iter().map(|id| p.binding(id)) {
+        if b.kind == BindingKind::Prop {
+            if [
                 PropId::SemanticTag,
                 PropId::Popover,
                 PropId::NavigationKey,
                 PropId::NavigationSplit,
             ]
             .iter()
-            .any(|&prop| b.id == prop as u16),
-            BindingKind::Style => !matches!(
-                crate::vocab::StyleId::from_bit(b.id.into()),
-                Some(
-                    MarginLeft
-                        | MarginRight
-                        | PositionType
-                        | SafeArea
-                        | Translate
-                        | TranslatePercent
-                        | TranslateZ
-                        | Scale
-                        | Rotate
-                        | RotateAxis
-                        | Transform
-                )
-            ),
-        })
+            .any(|&prop| b.id == prop as u16)
+            {
+                return None;
+            }
+            continue;
+        }
+        match StyleId::from_bit(b.id.into())? {
+            Height if height.is_none() => {
+                let h = crate::literal_value(p, &b)?.as_number()?;
+                if h <= 0. || h * 64. != f64::from((h * 64.) as i32) || h != f64::from(h as f32) {
+                    return None;
+                }
+                height = Some(h);
+            }
+            FlexShrink if port => {
+                if crate::literal_value(p, &b)?.as_number()? != 0. {
+                    return None;
+                }
+                fixed = true;
+            }
+            Width | MinWidth | MaxWidth | FlexShrink | BackgroundColor | TextColor | Opacity => {}
+            Appearance | Direction | Display | FlexDirection | JustifyContent | ColumnGap
+            | OverflowX | OverflowY
+                if port => {}
+            PositionType if port && !b.written => {}
+            _ => return None,
+        }
+    }
+    if port && !fixed {
+        return None;
+    }
+    height
 }
 
 pub(super) fn horizontal_ports<const LISTS: bool>(p: &Plan, children: &[usize]) -> Vec<bool> {
     let mut all_ltr = None;
-    let mut allowed: Vec<_> = p
+    let mut heights: Vec<_> = p
         .nodes
         .iter()
         .enumerate()
         .map(|(i, n)| {
-            n.bindings
+            if n.bindings
                 .iter()
                 .any(|id| bound_overflow(p, &p.binding(id)))
                 && horizontal_port::<LISTS>(p, NodesId(i as u32), &mut all_ltr)
+            {
+                frame_height(p, &n, true)
+            } else {
+                None
+            }
         })
         .collect();
     for (i, n) in p.nodes.iter().enumerate() {
         if let Some(parent) = n.parent {
-            let port = &mut allowed[parent.0 as usize];
-            if *port && (children[i] != 0 || !frame_item(p, &n)) {
-                *port = false;
+            let port = &mut heights[parent.0 as usize];
+            if let Some(limit) = *port {
+                if children[i] != 0 || frame_height(p, &n, false).is_none_or(|h| h > limit) {
+                    *port = None;
+                }
             }
         }
     }
@@ -377,12 +402,12 @@ pub(super) fn horizontal_ports<const LISTS: bool>(p: &Plan, children: &[usize]) 
         .chain(p.component_uses.iter().filter_map(|u| u.parent))
         .chain(p.component_slots.iter().filter_map(|s| s.parent))
     {
-        allowed[parent.0 as usize] = false;
+        heights[parent.0 as usize] = None;
         if let Some(port) = p.node(parent).parent {
-            allowed[port.0 as usize] = false;
+            heights[port.0 as usize] = None;
         }
     }
-    allowed
+    heights.into_iter().map(|h| h.is_some()).collect()
 }
 
 // Scroll input takes the horizontal extent of a flex row. A literal hidden Y
@@ -395,24 +420,15 @@ fn horizontal_port<const LISTS: bool>(p: &Plan, id: NodesId, all_ltr: &mut Optio
         Some(NodeType::List) if LISTS => true,
         _ => return false,
     };
+    // Cell padding is added at mount. The published child edge omits the end inset.
+    if exact_core_regions::template::layout_parent(p, &n).is_some_and(|parent| {
+        p.node(parent).node_type == NodeType::List as u8
+            && crate::lists::cells::pads_rows(p, parent)
+    }) {
+        return false;
+    }
     let unthemed = |word| crate::theme::any_token(p, word).is_none();
     for b in n.bindings.iter().map(|id| p.binding(id)) {
-        if b.kind == BindingKind::Style
-            && matches!(
-                StyleId::from_bit(b.id.into()),
-                Some(
-                    StyleId::PaddingLeft
-                        | StyleId::PaddingRight
-                        | StyleId::BorderWidthLeft
-                        | StyleId::BorderWidthRight
-                        | StyleId::BorderStyleLeft
-                        | StyleId::BorderStyleRight
-                        | StyleId::SafeArea
-                )
-            )
-        {
-            return false;
-        }
         if b.kind == BindingKind::Style
             && b.id == StyleId::JustifyContent as u16
             && !crate::direct(p.code(b.expr), Opcode::Str).is_some_and(|id| {
@@ -422,12 +438,9 @@ fn horizontal_port<const LISTS: bool>(p: &Plan, id: NodesId, all_ltr: &mut Optio
         {
             return false;
         }
-        if b.kind != BindingKind::Prop {
-            continue;
-        }
-        if b.id == PropId::NavigationSplit as u16
-            || (b.id == PropId::Virtualized as u16
-                && (!list || crate::literal_value(p, &b) != Some(exact_plan::Value::Bool(false))))
+        if b.kind == BindingKind::Prop
+            && b.id == PropId::Virtualized as u16
+            && (!list || crate::literal_value(p, &b) != Some(exact_plan::Value::Bool(false)))
         {
             return false;
         }

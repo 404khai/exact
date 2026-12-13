@@ -43,7 +43,7 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
             "horizontal_ports",
             "horizontal_port",
             "scrolls_right",
-            "frame_item",
+            "frame_height",
         ] {
             assert_eq!(
                 map.family(&["exact_core_plan", "sites", item]),

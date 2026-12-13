@@ -74,11 +74,26 @@ fn bound_scroll_overflow_requires_a_clipped_horizontal_port() {
         Some(&1),
         "{missing:?}"
     );
-    let mut scoped =
-        compile(&PORT.replace("      view width", "      if true:\n        view width"));
+    let sibling = PORT
+        .replace(
+            "    list listStyle",
+            "    view:\n      list flex-shrink=0 listStyle",
+        )
+        .replace("      view width", "        view width");
+    let mut scoped = compile(&format!("{sibling}      if true:\n        view\n"));
+    assert!(admit(&scoped).unwrap().missing.is_empty());
     scoped.slots[0].owner = Some(scoped.regions[0].arms.iter().next().unwrap());
     let wire = exact_plan::Plan::decode(&scoped.encode()).unwrap();
-    let missing = admit(&wire).unwrap().missing;
+    let mut refused_ids = Vec::new();
+    let missing = exact_core_link::DYNAMIC
+        .admit_with_binding_sites(&wire, |id, key| {
+            if key == "style-binding.computed" {
+                refused_ids.push(wire.binding(id).id);
+            }
+        })
+        .unwrap()
+        .missing;
+    assert_eq!(refused_ids, [exact_kernel_style::StyleId::OverflowX as u16]);
     assert_eq!(
         missing.get("style-binding.computed"),
         Some(&1),
@@ -348,7 +363,7 @@ fn bound_scroll_overflow_needs_a_left_to_right_scroll_range() {
         let source = PORT
             .replace(
                 r#"    list listStyle="none""#,
-                &format!("    column:\n      {port}"),
+                &format!("    column:\n      {port} flex-shrink=0"),
             )
             .replace("      view width", "        view width");
         let gaps = |plan: &exact_plan::Plan| {
@@ -425,7 +440,7 @@ fn bound_scroll_overflow_checks_direction_across_a_component_slot() {
     let fill = PORT
         .replace(
             r#"    list listStyle="none""#,
-            "    column:\n      Wrapper():\n        view direction=\"ltr\"\n      Wrapper():\n        scroll",
+            "    column:\n      Wrapper():\n        view direction=\"ltr\"\n      Wrapper():\n        scroll flex-shrink=0",
         )
         .replace("      view width", "          view width");
     let source =
@@ -440,7 +455,10 @@ fn bound_scroll_overflow_checks_direction_across_a_component_slot() {
     };
     let rtl = source.replacen("    column:", r#"    column direction="rtl":"#, 1);
     assert_eq!(check(&rtl).get("style-binding.computed"), Some(&1));
-    let reset = rtl.replace("scroll display=", r#"scroll direction="ltr" display="#);
+    let reset = rtl.replace(
+        "scroll flex-shrink=",
+        r#"scroll direction="ltr" flex-shrink="#,
+    );
     assert!(check(&reset).is_empty());
     let missing = check(&source);
     assert!(missing.is_empty(), "{missing:?}");
@@ -449,7 +467,10 @@ fn bound_scroll_overflow_checks_direction_across_a_component_slot() {
 #[test]
 fn bound_scroll_overflow_ignores_an_unrelated_list() {
     let mut mixed = PORT
-        .replace(r#"    list listStyle="none""#, "    column:\n      scroll")
+        .replace(
+            r#"    list listStyle="none""#,
+            "    column:\n      scroll flex-shrink=0",
+        )
         .replace("      view width", "        view width");
     mixed.push_str("      list listStyle=\"none\" width=100 height=40:\n        view height=20\n");
     let links = exact_core_link::emit(&compile(&mixed)).unwrap();
@@ -549,6 +570,9 @@ fn bound_scroll_overflow_requires_frame_bounds_on_every_host() {
         };
         for style in [
             "padding-right=20",
+            "padding-left=20",
+            r#"border-style="solid""#,
+            r#"-exact-safe-area-ignore="container left""#,
             "border-width=2",
             "padding-right=(automatic ? 0 : 20)",
         ] {
@@ -556,6 +580,12 @@ fn bound_scroll_overflow_requires_frame_bounds_on_every_host() {
         }
         for extra in [
             " margin-right=20",
+            r#" transform="translateX(-20px)""#,
+            " scale=2",
+            r#" -exact-safe-area-ignore="container right""#,
+            r#" popover="auto""#,
+            r#" navigationKey="a""#,
+            " navigationSplit=100",
             " margin=20",
             r#" translate="-20px 0""#,
             " margin-left=-20",
@@ -597,6 +627,101 @@ fn bound_scroll_overflow_excludes_components_in_the_row_or_an_item() {
             missing.get("style-binding.computed"),
             Some(&1),
             "{source}: {missing:?}"
+        );
+    }
+}
+
+#[test]
+fn bound_scroll_overflow_excludes_implicit_cell_insets() {
+    for port in [r#"list listStyle="none""#, "scroll"] {
+        for guard in ["", "      if automatic:\n  "] {
+            let indent = if guard.is_empty() { "" } else { "  " };
+            let nested = PORT
+                .replace(
+                    r#"    list listStyle="none""#,
+                    &format!("    list height=120:\n{guard}      {port} flex-shrink=0"),
+                )
+                .replace("      view width", &format!("{indent}        view width"));
+            let bare = nested.replace("list height=120", r#"list listStyle="none" height=120"#);
+            let control = admit(&compile(&bare)).unwrap().missing;
+            assert!(control.is_empty(), "{bare}: {control:?}");
+            let plan = compile(&nested);
+            let mut controls = exact_core_link::DYNAMIC;
+            controls.property_mask |= exact_core_plan::CONTROLS;
+            for links in [&exact_core_link::DYNAMIC, &controls] {
+                let missing = links.admit(&plan).unwrap().missing;
+                assert_eq!(
+                    missing.get("style-binding.computed"),
+                    Some(&1),
+                    "{nested}: {missing:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn bound_scroll_overflow_keeps_the_content_within_the_port_height() {
+    let mut controls = exact_core_link::DYNAMIC;
+    controls.property_mask |= exact_core_plan::CONTROLS;
+    for port in [r#"list listStyle="none""#, "scroll"] {
+        let source = PORT.replace(r#"list listStyle="none""#, port);
+        let reject = |s: &str| {
+            let plan = compile(s);
+            for links in [
+                exact_core_link::DYNAMIC,
+                controls,
+                exact_core_link::terminal(),
+            ] {
+                let missing = links.admit(&plan).unwrap().missing;
+                assert_eq!(
+                    missing.get("style-binding.computed"),
+                    Some(&1),
+                    "{s}: {missing:?}"
+                );
+            }
+        };
+        for size in [
+            "height=80",
+            "height=(automatic ? 20 : 80)",
+            "height=20 min-height=80",
+            "height=20 margin-top=25",
+            "height=20 padding-bottom=25",
+            "height=20 margin-bottom=-25",
+            "",
+        ] {
+            reject(&source.replace("height=20", size));
+        }
+        for size in [
+            "height=40 max-height=10",
+            "height=(automatic ? 40 : 10)",
+            "height=40 flex-basis=12",
+            "height=40 padding-top=30",
+            "height=40 border-top-width=30",
+            "",
+        ] {
+            reject(&source.replace("height=40", size));
+        }
+        let wrapping = source.replace("height=40", r#"height=40 flex-wrap="wrap""#);
+        reject(&format!(
+            "{wrapping}      view width=240 height=40 flex-shrink=0\n"
+        ));
+        let narrow = source
+            .replace(
+                &format!("    {port} display="),
+                &format!("    column height=12:\n      {port} display="),
+            )
+            .replace("      view width", "        view width");
+        reject(&narrow);
+        let locked = narrow.replace("height=40", "height=40 flex-shrink=0");
+        assert!(
+            admit(&compile(&locked)).unwrap().missing.is_empty(),
+            "{locked}"
+        );
+        let equal = source.replace("height=20", "height=40");
+        assert!(
+            admit(&compile(&equal)).unwrap().missing.is_empty(),
+            "{equal}"
         );
     }
 }

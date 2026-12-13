@@ -44,7 +44,7 @@ component App:
   view:
     column:
       button "Toggle" press=flip testId="apply"
-      scroll testId="port" width=(on ? 100 : 120) height=40 display="flex" flex-direction="row" overflow-x=(on ? "auto" : "scroll") overflow-y="hidden":
+      scroll testId="port" width=(on ? 100 : 120) height=40 flex-shrink=0 display="flex" flex-direction="row" overflow-x=(on ? "auto" : "scroll") overflow-y="hidden":
         view width=240 height=20 flex-shrink=0
         view width=20 height=20 flex-shrink=0
 "#,
