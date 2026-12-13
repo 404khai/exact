@@ -11,6 +11,13 @@ import Foundation
 /// - Never touches `field.alignment` / `placeholderString` while `currentEditor() != nil` without
 ///   preserving editing state, and clamps selection ranges after `makeFirstResponder`.
 
+@MainActor func addMacPlainPaste(to menu: NSMenu) {
+  let paste = menu.addItem(
+    withTitle: "Paste and Match Style", action: #selector(NSTextView.pasteAsPlainText(_:)),
+    keyEquivalent: "V")
+  paste.keyEquivalentModifierMask = [.command, .option]
+}
+
 // A refresh owns only the settings the app changed. A newly attached shared
 // editor takes all five from its field, independent of its previous owner.
 struct MacWritingSettings: Equatable {

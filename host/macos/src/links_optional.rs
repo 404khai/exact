@@ -257,7 +257,8 @@ fn emit_host_init_and_window_links(selected: &SelectedPlan, swift: &mut String) 
     }
     if !selected.field {
         swift.push_str(
-            r#"@inline(__always) func macWorkspaceComposing(_ host: SessionView) -> Bool { false }
+            r#"@inline(__always) func addMacPlainPaste(to menu: NSMenu) {}
+@inline(__always) func macWorkspaceComposing(_ host: SessionView) -> Bool { false }
 @inline(__always) func finishAppFieldComposition(_ host: SessionView) -> Bool { false }
 "#,
         );
@@ -825,7 +826,6 @@ fn emit_chrome_material_and_scope_links(selected: &SelectedPlan, swift: &mut Str
         if selected.scroll && selected.viewport && !selected.origin {
             swift.push_str(
                 r#"private func syncNavigationScroll(_ host: SessionView, _ snapshot: Snapshot, _ revision: Revision, _ th: MacToolbarHost, whole: Bool) {
-  guard let session = host.session else { return }
   let previous = th.primaryScrolls
   if whole {
     th.primaryScrolls.removeAll(keepingCapacity: true)
@@ -840,6 +840,11 @@ fn emit_chrome_material_and_scope_links(selected: &SelectedPlan, swift: &mut Str
   for (route, id) in previous where th.primaryScrolls[route] != id {
     (host.views[id] as? SceneScrollView)?.setNavigationInsets(primary: false, creditLimit: NSEdgeInsets())
   }
+  refreshNavigationInsets(host)
+}
+func refreshNavigationInsets(_ host: SessionView) {
+  guard let th = host.toolbarHostStorage as? MacToolbarHost,
+    let session = host.session, let snapshot = host.snapshot else { return }
   for id in th.primaryScrolls.values {
     guard let scroll = host.views[id] as? SceneScrollView else { continue }
     var measured = ExactScrollClearance()

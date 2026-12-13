@@ -639,6 +639,7 @@ component App
             attribute.contains("var("),
             "{attribute}"
         );
+        assert!(!out.contains("refreshUnpublishedPadding"), "{attribute}");
         assert_eq!(out.contains("scheduleOwnerReport"), enabled, "{attribute}");
         assert_eq!(
             out.contains("view.applyReportedInsets(within: owner)"),
@@ -651,6 +652,74 @@ component App
             "{attribute}"
         );
         assert_eq!(out.contains("keepsViewportHeight"), keeps, "{attribute}");
+    }
+}
+
+#[test]
+fn window_padding_refreshes_for_viewport_samples_without_a_controller_report() {
+    let plan = contract::compile(include_str!(
+        "../../tests/navigation/window_padding.contract"
+    ))
+    .unwrap();
+    let policy = super::owner_policy(&plan);
+    assert!(policy.inset_padding && !policy.enabled && !policy.dynamic_inset_padding);
+    for (scroll, viewport) in [(true, true), (false, true), (true, false)] {
+        let mut out = String::new();
+        SwiftHooks {
+            owner: policy,
+            viewport,
+            scroll,
+            ..Default::default()
+        }
+        .emit(&mut out);
+        assert_eq!(out.contains("func refreshScrollTerms("), scroll && viewport);
+        assert!(!out.contains("refreshUnpublishedPadding"));
+        assert!(!out.contains("exact_session_scroll_terms"));
+        assert!(!out.contains("scheduleOwnerReport"));
+    }
+}
+
+#[test]
+fn only_dynamic_padding_selects_clearance_without_a_new_scene() {
+    for (attribute, selected) in [
+        (
+            r#"padding-top=(paid ? "env(safe-area-inset-top)" : "50px")"#,
+            true,
+        ),
+        (
+            r#"padding-bottom=(paid ? "max(40px, var(--exact-keyboard-inset-bottom, 0px))" : "40px")"#,
+            true,
+        ),
+        (
+            r#"padding-right=(paid ? "max(10px, var(--exact-safe-area-inset-right, 0px))" : "10px")"#,
+            true,
+        ),
+        (r#"padding-top="env(safe-area-inset-top)""#, false),
+        (
+            r#"padding-left=(paid ? "16px" : "17px") padding-top="env(safe-area-inset-top)""#,
+            false,
+        ),
+        (
+            r#"margin-left=(paid ? "env(safe-area-inset-left)" : "1px")"#,
+            false,
+        ),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App\n  state paid = false\n  action toggle\n    paid = !paid\n  view\n    scroll height=120 {attribute}\n      button press=toggle\n        text \"Test\"\n"
+        )).unwrap();
+        let mut out = String::new();
+        SwiftHooks {
+            owner: super::owner_policy(&plan),
+            viewport: true,
+            scroll: true,
+            ..Default::default()
+        }
+        .emit(&mut out);
+        assert_eq!(
+            out.contains("refreshUnpublishedPadding"),
+            selected,
+            "{attribute}"
+        );
     }
 }
 

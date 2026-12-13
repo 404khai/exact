@@ -28,6 +28,7 @@ struct MacKeyChord: Hashable {
 
   var belongsToEditor: Bool {
     if modifiers.intersection([.command, .control]).isEmpty { return true }
+    if modifiers == [.command, .option] && key == "V" { return true }
     return modifiers == .command && ["a", "c", "v", "x", "z", "Z"].contains(key)
   }
 
