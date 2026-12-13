@@ -1020,7 +1020,7 @@ export function scrollOwnershipTests({test, afterAll}) {
       const coldRows = coldLink ? Number(fixture.slice('cold-link-placement'.length + 1)) : 0;
       const deferred = fixture === 'deferred-refusal' || coldLink;
       const appearance = fixture === 'apple-appearance';
-      const app = appearance ? join(repo, 'apps', fixture) : join(root, fixture);
+      const app = appearance ? join(repo, 'apps/web-fixture/routes/appearance') : join(root, fixture);
       if (!appearance) {
         mkdirSync(app);
         copyFileSync(join(import.meta.dir, 'history-app.json'), join(app, 'app.json'));

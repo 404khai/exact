@@ -503,6 +503,7 @@ fn routes_check_stays_under_its_line_ceiling() {
         "web/tests/routes-visible.mjs",
         "web/tests/routes-hostless.mjs",
         "apps/web-fixture/routes/app.contract",
+        "apps/web-fixture/routes/appearance/app.contract",
         "apps/web-fixture/routes/gates/app.contract",
         "apps/web-fixture/tabs/app.contract",
     ];
