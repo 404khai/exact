@@ -574,20 +574,74 @@ fn seeded_url_lowering_compares_every_engine_url_row() {
         let plan =
             contract::compile_path(&generate::root().join(&subject).join("app.contract")).unwrap();
         let source = url_lowering_source(&plan);
-        let rows=urls.iter().flat_map(|raw|[false,true].map(|external| {
-        let result=if subject.ends_with("/punctuation") {
-            let (routes, initial) = exact_core_route::Routes::from_launch(&plan, raw).unwrap();
-            let router = routes.router(&initial).unwrap();
-            Ok(exact_route::top(&router).unwrap().location())
-        } else if external {exact_core_route::web_entry_url(&plan,raw)}else{exact_core_route::canonical_url(&plan,Some(raw))};
-        json!({"raw":raw,"external":external,"expected":match result {Ok(url)=>json!({"url":url}),Err(e)=>json!({"refusal":{"reason":format!("{:?}",e.reason),"detail":e.detail,"fix":e.fix}})}})
-    })).collect::<Vec<_>>();
+        let expected = |raw: &str, external: bool| {
+            let result = if subject.ends_with("/punctuation") {
+                let (routes, initial) = exact_core_route::Routes::from_launch(&plan, raw).unwrap();
+                let router = routes.router(&initial).unwrap();
+                Ok(exact_route::top(&router).unwrap().location())
+            } else if external {
+                // Document admission sees only the path and query. The browser owns the hash.
+                let address = raw.split('#').next().unwrap();
+                exact_core_route::web_entry_url(&plan, address).map(|mut url| {
+                    let fragment = exact_location::url::fragment_of(raw);
+                    if !fragment.is_empty() {
+                        url.push('#');
+                        url.push_str(&fragment);
+                    }
+                    url
+                })
+            } else {
+                exact_core_route::canonical_url(&plan, Some(raw))
+            };
+            match result {
+                Ok(url) => json!({"url":url}),
+                Err(e) => {
+                    json!({"refusal":{"reason":format!("{:?}",e.reason),"detail":e.detail,"fix":e.fix}})
+                }
+            }
+        };
+        let mut rows = Vec::new();
+        for raw in &urls {
+            for external in [false, true] {
+                rows.push(json!({"raw":raw,"external":external,"expected":expected(raw,external)}));
+            }
+        }
         fn compare(source: &str, rows: &[Value]) -> Vec<Value> {
             let input = serde_json::to_vec(&json!({"source":source,"rows":rows})).unwrap();
-            let result = run_bun("const {isDeepStrictEqual}=await import('node:util');const p=await Bun.stdin.json();const run=new Function(p.source+`;return p=>{try{return {url:routeURL(p.raw,p.external).url}}catch(refusal){return {refusal}}}`)();const failures=p.rows.filter(r=>!isDeepStrictEqual(run(r),r.expected)).map(r=>({...r,actual:run(r)}));console.log(JSON.stringify(failures));", &input);
+            let result = run_bun(
+                r#"
+const {isDeepStrictEqual}=await import('node:util');
+const p=await Bun.stdin.json();
+const run=new Function(p.source+`;return p=>{
+  try {
+    const {url,fragment}=routeURL(p.raw,p.external);
+    return {url:fragment?url+'#'+fragment:url};
+  } catch(refusal){return {refusal}}
+}`)();
+const failures=p.rows.filter(r=>!isDeepStrictEqual(run(r),r.expected));
+console.log(JSON.stringify(failures.map(r=>({...r,actual:run(r)}))));
+"#,
+                &input,
+            );
             serde_json::from_slice(&result).unwrap()
         }
         let failures = compare(&source, &rows);
+        if subject == generate::FIXTURE {
+            let mut lost: Vec<_> = rows
+                .iter()
+                .filter(|r| r["raw"] == "/items/a#end")
+                .cloned()
+                .collect();
+            assert_eq!(lost.len(), 2);
+            for row in &mut lost {
+                row["raw"] = json!("/items/a");
+            }
+            assert_eq!(
+                compare(&source, &lost).len(),
+                2,
+                "both modes detect a lost fragment"
+            );
+        }
         let refusals = if plan.query_params.is_empty() {
             vec![]
         } else {
