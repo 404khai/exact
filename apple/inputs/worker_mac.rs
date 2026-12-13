@@ -227,6 +227,7 @@ pub(super) enum WindowUpdate {
     Host((u32, u32)),
     Decision(exact_scene::NativeDecision),
     Menu(u64),
+    Shortcut(u64),
 }
 
 #[cfg(all(exact_native, exact_host_appkit))]
@@ -235,6 +236,8 @@ pub(super) struct WindowRequests {
     last_close: u64,
     aiming: Option<u64>,
     menu: Option<u64>,
+    pub(super) shortcut: Option<u64>,
+    projected_shortcut: Option<u64>,
     in_flight: bool,
 }
 
@@ -266,18 +269,27 @@ impl WorkerCore {
         };
         self.requests.in_flight = false;
         let host = self.loaded.engine.take_acknowledged_host_commands(ack);
-        if !commands.is_empty() || !host.is_empty() {
+        let shortcut = self.requests.projected_shortcut.take();
+        if !commands.is_empty() || !host.is_empty() || shortcut.is_some() {
             let dialogs = commands.into_iter().map(WindowUpdate::Dialog);
             let effects = host.into_iter().map(exact_apple_session::host_command_wire);
-            self.publish_updates(dialogs.chain(effects.map(WindowUpdate::Host)));
+            self.publish_updates(
+                dialogs
+                    .chain(effects.map(WindowUpdate::Host))
+                    .chain(shortcut.map(WindowUpdate::Shortcut)),
+            );
         }
         Verdict::Accepted
     }
 
     // A take with no revision can mean an older frame still awaits acknowledgement.
-    // Release the latest menu only once all visual changes have reached AppKit.
+    // Release menus and keyboard input only after AppKit has applied the scene and focus.
     pub(super) fn finish_window_projection(&mut self, has_frame: bool) {
         if has_frame {
+            // Acknowledge this shortcut with its own frame even if the next turn draws again.
+            if let Some(request) = self.requests.shortcut.take() {
+                self.requests.projected_shortcut = Some(request);
+            }
             self.requests.in_flight = true;
             return;
         }
@@ -291,6 +303,9 @@ impl WorkerCore {
         }
         if let Some(request) = self.requests.menu.take() {
             self.publish_updates([WindowUpdate::Menu(request)]);
+        }
+        if let Some(request) = self.requests.shortcut.take() {
+            self.publish_updates([WindowUpdate::Shortcut(request)]);
         }
     }
 
@@ -323,9 +338,30 @@ impl WorkerCore {
 }
 
 /// # Safety
+/// Main supplies the live session, target and authority of the displayed shortcut.
+#[cfg(all(exact_native, exact_host_appkit))]
+#[no_mangle]
+pub unsafe extern "C" fn exact_worker_shortcut(
+    raw: *mut c_void,
+    target: *const Target,
+    shown: *const ShownIdentity,
+    request: u64,
+) -> bool {
+    let worker = &mut *raw.cast::<WorkerSession>();
+    match worker.queue_signal(WorkerSignal::Shortcut(*target, *shown, request)) {
+        Ok(_) => true,
+        Err(v) => {
+            worker.error = format!("worker shortcut {v:?}");
+            false
+        }
+    }
+}
+
+/// # Safety
 /// Main owns the worker session. The receiver only copies updates during the call.
 /// Kind zero carries a dialog command (request zero) or a close decision.
 /// Kinds 1 to 3 and 5 to 8 are host commands. Kind 4 releases a context menu request.
+/// Kind 9 releases input following a keyboard shortcut.
 #[cfg(exact_native)]
 #[no_mangle]
 pub unsafe extern "C" fn exact_worker_take_window_updates(
@@ -339,6 +375,7 @@ pub unsafe extern "C" fn exact_worker_take_window_updates(
         match update {
             WindowUpdate::Host((kind, arg)) => receive(ctx, kind, arg, false, 0, 0),
             WindowUpdate::Menu(request) => receive(ctx, 4, 0, false, request, 0),
+            WindowUpdate::Shortcut(request) => receive(ctx, 9, 0, false, request, 0),
             WindowUpdate::Dialog(c) => {
                 receive(ctx, 0, c.target, c.action == DialogAction::ShowModal, 0, 0)
             }

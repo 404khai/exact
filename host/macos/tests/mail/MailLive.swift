@@ -46,7 +46,14 @@ final class MailLive: NSObject {
   private var list: SceneScrollView!
   private var link: CADisplayLink?
   private let physical = CommandLine.arguments.contains("--trackpad")
-  private let replay = CommandLine.arguments.contains("--replay")
+  static var foreground: Bool {
+    CommandLine.arguments.contains("--trackpad") || CommandLine.arguments.contains("--replay")
+  }
+  private let hidden = CommandLine.arguments.contains("--exact-background")
+  private var replay: Bool { hidden || CommandLine.arguments.contains("--replay") }
+  private var targets = [Double]()
+  private var previousEntry = 0.0
+  private var callbackIntervals = [Double]()
   private var sweep = 0
   private var pending = [(String, Double)]()
   private var committed = [(String, Double)]()
@@ -58,6 +65,10 @@ final class MailLive: NSObject {
   private var lateFrames = 0
   private var lastMountCount = 0
   private var mountedPerFrame = [Int]()
+  private var peakMounts = 0
+  private var peakMountAt = 0.0
+  private var peakCreated = 0
+  private var lastCreated = 0
   private var lateWithMounts = 0
   private var missed = 0
   private var uncovered = 0
@@ -92,7 +103,8 @@ final class MailLive: NSObject {
     precondition(mailClipCovered(36, 72, [1, 2]))
     precondition(!mailClipCovered(37, 72, [1, 2]))
     precondition(!mailClipCovered(36, 72, [0, 2]))
-    precondition(!NSScreen.screens.isEmpty && window.makeFirstResponder(host))
+    guard let screen = NSScreen.main else { fatalError("MailLive requires a connected screen") }
+    precondition(window.makeFirstResponder(host))
     window.title = "Exact mail test • checking repeat keys"
     DispatchQueue.global().asyncAfter(deadline: .now() + 120) {
       fputs("MailLive timed out waiting for display or input\n", stderr)
@@ -103,7 +115,11 @@ final class MailLive: NSObject {
       self.window.orderOut(nil)
       exit(124)
     }
-    let driver = host.displayLink(target: self, selector: #selector(frame(_:)))
+    // An ordered-out view stops its display link. Drive the same clip from the screen.
+    let driver =
+      hidden
+      ? screen.displayLink(target: self, selector: #selector(frame(_:)))
+      : host.displayLink(target: self, selector: #selector(frame(_:)))
     link = driver
     driver.add(to: .main, forMode: .common)
   }
@@ -166,6 +182,7 @@ final class MailLive: NSObject {
       cpu = clock()
       previousFrame = 0
       intervals.removeAll()
+      callbackIntervals.removeAll()
       lateFrames = 0
       mountedPerFrame.removeAll()
       lateWithMounts = 0
@@ -222,9 +239,10 @@ final class MailLive: NSObject {
   }
 
   @objc private func frame(_ driver: CADisplayLink) {
+    let entry = CACurrentMediaTime()
     let shown = window.isVisible && window.screen != nil && window.occlusionState.contains(.visible)
     if list == nil {
-      guard shown, text("count") == "200 loaded", text("cursor") == "Thread 0",
+      guard hidden || shown, text("count") == "200 loaded", text("cursor") == "Thread 0",
         let id = host.testIds.first(where: { $0.value == "rows" })?.key,
         let scroll = host.views[id] as? SceneScrollView
       else { return }
@@ -246,20 +264,32 @@ final class MailLive: NSObject {
       posts = appScrollPostedCount(host)
       quiet = appScrollQuietHits(host)
     }
-    if !shown { inactiveFrames += 1 }
+    if hidden {
+      precondition(!window.isVisible)
+    } else if !shown {
+      inactiveFrames += 1
+    }
     let totalMounts = host.createdViewCount + host.recycledViewCount
     if previousFrame > 0 {
       let mounts = totalMounts - lastMountCount
       mountedPerFrame.append(mounts)
+      if mounts > peakMounts {
+        peakMounts = mounts
+        peakMountAt = list.mainAxis().offset
+        peakCreated = host.createdViewCount - lastCreated
+      }
       let gap = driver.timestamp - previousFrame
       intervals.append(gap)
+      callbackIntervals.append(entry - previousEntry)
       if gap > 1.5 * (driver.targetTimestamp - driver.timestamp) {
         if mounts > 0 { lateWithMounts += 1 }
         lateFrames += 1
       }
     }
+    lastCreated = host.createdViewCount
     lastMountCount = totalMounts
     previousFrame = driver.timestamp
+    previousEntry = entry
     if list.isLiveScrolling { motionFrames += 1 }
     if !covered() { uncovered += 1 }
     peakOffset = max(peakOffset, list.mainAxis().offset)
@@ -284,24 +314,47 @@ final class MailLive: NSObject {
     if replay {
       if sweep == 0 {
         window.title = "Exact mail test • automatic scrolling"
+        let maximum = Double(list.mainAxis().maximum)
+        precondition(maximum > 0 && maximum <= 7200)
+        if hidden && !CommandLine.arguments.contains("--replay") {
+          // LLP 1252 §11. One acceleration on the way down, two on return.
+          var position = 0.0
+          while position < maximum {
+            position = min(maximum, position + (position == 250 ? 150 : 50))
+            targets.append(position)
+          }
+          while position > 0 {
+            let travel = maximum - position
+            position = max(0, position - (travel == 250 || travel == 1100 ? 100 : 50))
+            targets.append(position)
+          }
+        } else {
+          targets = (1...400).map {
+            let step = $0 % 200
+            return Double(min(step, 200 - step)) * maximum / 100
+          }
+        }
         began = CACurrentMediaTime()
         cpu = clock()
         previousFrame = 0
         intervals.removeAll()
+        callbackIntervals.removeAll()
         lateFrames = 0
         mountedPerFrame.removeAll()
+        peakMounts = 0
+        peakMountAt = 0
+        peakCreated = 0
         lateWithMounts = 0
       }
-      if sweep < 400 {
+      if sweep < targets.count {
+        let target = targets[sweep]
         sweep += 1
-        let step = sweep % 200
-        let target = Double(min(step, 200 - step)) * list.mainAxis().maximum / 100
         measure("sweep") {
           precondition(scriptAppScroll(host, list.nodeId, target))
         }
         return
       }
-      if sweep == 400 {
+      if sweep == targets.count {
         sweep += 1
         precondition(scriptAppScrollSettle(host, list.nodeId))
         return
@@ -324,6 +377,7 @@ final class MailLive: NSObject {
     !list.isLiveScrolling && host.scrollReports.pending.isEmpty
       && !host.scrollReports.settle.contains(list.nodeId)
       && !host.scrollReports.skipped.contains(list.nodeId)
+      && host.session.map { mailSessionSettled($0) } == true
   }
 
   private func finish() {
@@ -355,9 +409,11 @@ final class MailLive: NSObject {
       "timing":
         "dispatch to beforeWaiting after commit and subsequent display-link target, in-process proxies",
       "trial_cpu_pct": activeCPU, "trial_seconds": duration,
+      "hidden": hidden, "callback_intervals": mailTimings(callbackIntervals),
       "frame_intervals": mailTimings(intervals), "late_frames": lateFrames,
       "mount_frames": mountedPerFrame.filter { $0 > 0 }.count,
-      "peak_mounts": mountedPerFrame.max() ?? 0, "total_mounts": mountedPerFrame.reduce(0, +),
+      "peak_mounts": peakMounts, "peak_mount_offset": peakMountAt,
+      "created_at_peak": peakCreated, "total_mounts": mountedPerFrame.reduce(0, +),
       "late_with_mounts": lateWithMounts,
       "missed_moves": missed, "uncovered_frames": uncovered,
       "offset": list.mainAxis().offset, "scroll_posted": posted - posts,
@@ -394,6 +450,7 @@ final class MailLive: NSObject {
         && host.snapshot!.header.revision == revision && appScrollPostedCount(host) == posted
       window.orderOut(nil)
       if !ok { exit(1) }
+      if hidden { exit(0) }
       NSApp.terminate(nil)
     }
   }
