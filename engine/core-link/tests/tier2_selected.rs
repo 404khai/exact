@@ -509,6 +509,16 @@ component App:
 "#
         );
         let emitted = exact_core_link::emit(&contract::compile(&source).unwrap()).unwrap();
+        for (column, answer) in [
+            ("Ios", "ControllerMargin(1024)"),
+            ("Mac", "ControllerMargin(1280)"),
+            ("Web", "ControllerMargin(1024)"),
+        ] {
+            let arm = format!(
+                r#"{column}) if !b.written && v.as_str() == Some("-exact-grouped-card-inset") => Some(Set({answer}))"#
+            );
+            assert_eq!(emitted.matches(&arm).count(), 2, "{arm}");
+        }
         assert!(emitted.contains("Op::LocalInset(1)") && emitted.contains("Op::LocalInset(3)"));
         assert!(emitted.contains("insets: Some(") && emitted.contains("parse_scalar_open"));
         let contained = source.replace("viewport-fit=\"cover\"", "");
