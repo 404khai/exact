@@ -53,17 +53,22 @@ fn conditional_scope(p: &Plan, n: &NodesRow) -> bool {
 }
 
 /// The inline start side of a description whose inherited direction is fixed.
-fn inline_start(p: &Plan, n: &NodesRow) -> Option<P> {
+fn inline_start(p: &Plan, n: &NodesRow, regional: bool) -> Option<P> {
     let mut node = *n;
     loop {
-        if let Some(b) = node
+        let mut directions = node
             .bindings
             .iter()
             .map(|id| p.binding(id))
-            .filter(|b| b.kind == BindingKind::Style && b.id == StyleId::Direction as u16)
-            .last()
-        {
-            return match literal(p, &b)? {
+            .filter(|b| b.kind == BindingKind::Style && b.id == StyleId::Direction as u16);
+        if let Some(first) = directions.next() {
+            let last = directions.last();
+            let word = literal(p, &last.unwrap_or(first))?;
+            // The region fixes the margin side before the host resolves style fields.
+            if regional && (last.is_some() || crate::theme::any_token(p, word).is_some()) {
+                return None;
+            }
+            return match word {
                 "ltr" => Some(P::MARGIN_LEFT),
                 "rtl" => Some(P::MARGIN_RIGHT),
                 _ => None,
@@ -101,9 +106,10 @@ pub(super) fn inspect(
                     fixed.is_none()
                 }
                 "dl" | "dd" => {
+                    let regional = in_region(*n);
                     fixed.is_none()
-                        || in_region(*n) && (!descriptions || !conditional_scope(p, n))
-                        || word == "dd" && inline_start(p, n).is_none()
+                        || regional && (!descriptions || !conditional_scope(p, n))
+                        || word == "dd" && inline_start(p, n, regional).is_none()
                 }
                 _ => false,
             };
@@ -161,7 +167,7 @@ pub(super) fn defaults(p: &Plan, n: &NodesRow, rules: &mut Vec<StyleRule>) {
             }
         }
         Some("dd") => {
-            if let Some(side) = inline_start(p, n) {
+            if let Some(side) = inline_start(p, n, false) {
                 implied(side, V::Length(40 * 64));
             }
         }

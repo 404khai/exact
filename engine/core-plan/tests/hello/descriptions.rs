@@ -147,3 +147,46 @@ component Details(active: bool):
         }
     }
 }
+
+#[test]
+fn conditional_description_requires_one_stable_direction_at_the_nearest_site() {
+    use exact_kernel_style::{PropId, StyleId};
+    use exact_plan::BindingKind;
+    let source = r#"component App:
+  state shown = true
+  view:
+    view direction="ltr" testId="rtl" width=200:
+      if shown:
+        dl:
+          dt:
+            text "Term" height=16
+          dd:
+            text "Day" height=16
+"#;
+    let mut links = exact_core_link::dynamic(exact_core_plan::StyleColumn::Web);
+    links.theme = Some(exact_core_plan::FULL_THEME);
+    let mut plan = compile(source);
+    assert!(links.admit(&plan).unwrap().missing.is_empty());
+    let mut builder = exact_plan::builder::PlanBuilder::from_plan(plan.clone());
+    builder.theme_token("ltr", "", "rtl", 1, &[]);
+    let themed = builder.finish().unwrap();
+    let other = plan
+        .bindings
+        .to_mut()
+        .iter_mut()
+        .find(|b| b.kind == BindingKind::Prop && b.id == PropId::TestId as u16)
+        .unwrap();
+    other.kind = BindingKind::Style;
+    other.id = StyleId::Direction as u16;
+    other.written = false;
+    let repeated = Plan::decode(&plan.encode()).unwrap();
+    for (name, p) in [("repeated", repeated), ("themed", themed)] {
+        let gaps = links.admit(&p).unwrap().missing;
+        assert_eq!(
+            gaps.get("value.prop.semanticTag.dd"),
+            Some(&1),
+            "{name}: {gaps:?}"
+        );
+        assert_eq!(gaps.len(), 1);
+    }
+}
