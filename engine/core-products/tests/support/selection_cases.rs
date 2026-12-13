@@ -23,6 +23,12 @@ component App:
         "true",
     ),
     (
+        "route-font",
+        include_str!("../../../core-plan/tests/fixtures/route-font.contract"),
+        r#"top(nav).name == "home""#,
+        "true",
+    ),
+    (
         "prefix-rows",
         include_str!("../../../core-plan/tests/fixtures/prefix-rows.contract"),
         "code.startsWith(typed)",
@@ -158,6 +164,12 @@ component App:
     ("bound-paint", "component App\n  state a = \"x\"\n  action go\n    a = (a == \"x\" ? \"y\" : \"x\")\n  view\n    column\n      button \"Edit\" press=go testId=\"apply\"\n      view width=(a == \"x\" ? 20 : 40) background-color=(a == \"x\" ? \"red\" : \"blue\")\n", "background-color=(a == \"x\" ? \"red\" : \"blue\")", "background-color=\"red\""),
     ("bound-box", "component App\n  state a = \"x\"\n  action go\n    a = (a == \"x\" ? \"y\" : \"x\")\n  view\n    column\n      button \"Edit\" press=go testId=\"apply\"\n      view width=(a == \"x\" ? 20 : 40) background-color=(a == \"x\" ? \"red\" : \"blue\")\n", "width=(a == \"x\" ? 20 : 40)", "width=20"),
     ("bound-value", "component App\n  state a = \"x\"\n  action go\n    a = (a == \"x\" ? \"y\" : \"x\")\n  view\n    column\n      button \"Edit\" press=go testId=\"apply\"\n      view background-color=(a == \"x\" ? \"red\" : \"blue\")\n", "\"blue\"", "\"green\""),
+    (
+        "display-first",
+        include_str!("../../../core-plan/tests/fixtures/display-first.contract"),
+        "first(items)",
+        r#"(items.isEmpty() ? none : some("shop"))"#,
+    ),
     (
         "display-empty",
         r#"component App:

@@ -619,10 +619,9 @@ expect = "reopen lost an acknowledged strict row"
 id = "store-crash-cut-and-flush-durability-web-safari"
 class = "store-crash-cut-and-flush-durability"
 platform = "web-safari"
-unit = ""
-seed = ""
-expect = ""
-awaited = "Add a seeded durability witness on this platform that catches a lost acknowledged write after reopening on web-safari."
+unit = "store-web-host-browser-safari"
+seed = "offset/safari"
+expect = "reopen lost an acknowledged strict row"
 
 [[defect]]
 id = "store-crash-cut-and-flush-durability-web-firefox"
