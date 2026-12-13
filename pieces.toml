@@ -234,6 +234,7 @@ grow = [
   [97, "Publish pointer-down vibration for controls that request it in documents and embedded mounts."],
   [6, "Expose optional press feedback in the development inspector only at its authored site."],
   [6, "Select live web regions from writable subjects and keys while keeping fixed root state static"],
+  [19, "Distinguish scalar list items and decoded source values from unprojected reply payloads in web text"],
 ]
 
 [[piece]]
