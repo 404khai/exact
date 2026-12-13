@@ -1618,6 +1618,7 @@ grow = [
     [5, "Expose the per-player gamepad binding query for Apple worlds (LLP 1226.002 D3)."],
     [64, "Make Grey Box mountable through the Apple world table with its baked shaders and controller bindings (LLP 1226.002 D3)."],
     [4, "Build the Grey Box virtual controls example with the production device exports (LLP 1183.008 F5)."],
+    [41, "Measure worker picture intervals and match GPU pass timings by submission in game/dev/frames.mjs for development pages."],
 ]
 
 [[piece]]
