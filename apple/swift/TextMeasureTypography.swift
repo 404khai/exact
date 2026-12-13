@@ -62,10 +62,10 @@ final class TextMeasurementResources {
         height = nil
       }
     #endif
-    // UIKit fits natural lines to device pixels. A specified line height uses the
-    // paragraph's whole-point allocation after counting its lines.
+    // Keep authored line boxes fractional through layout. Rounding each paragraph
+    // before stacking it would move every following baseline.
     func fittedHeight(_ value: CGFloat) -> Float {
-      if height != nil { return Float(ceil(value)) }
+      if height != nil { return Float(value) }
       let scale = max(1, UITraitCollection.current.displayScale)
       return Float(ceil(value * scale) / scale)
     }
@@ -171,7 +171,7 @@ final class TextMeasurementResources {
       CGSize(width: CGFloat(width), height: .greatestFiniteMagnitude), projection: measuring)
     measuring.attributedText = nil
     label.attributedText = nil
-    let mh = Float(height == nil ? measured.height : ceil(measured.height))
+    let mh = Float(measured.height)
     return ExactSceneMetrics(
       width: Float(ceil(measured.width)), height: mh,
       baseline: clampBaseline(baseline, height: mh))
