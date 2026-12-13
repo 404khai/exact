@@ -314,6 +314,7 @@ pub(crate) struct OwnerPolicy {
     pub search_detail: bool,
     pub inset_padding: bool,
     pub dynamic_inset_padding: bool,
+    pub reorder_padding: bool,
     pub scroll_indicators: bool,
     pub scroll_completion: bool,
     pub routed: bool,
@@ -335,14 +336,20 @@ pub(crate) fn owner_policy(plan: &exact_plan::Plan) -> OwnerPolicy {
     let reads_window = |s: &str| s.contains("env(safe-area-inset-");
     let local = crate::selection::style_reads(plan, |_, _, s| reads_local(s));
     let inset_padding = local || crate::selection::style_reads(plan, |_, _, s| reads_window(s));
+    let reads_padding = |id: u16, s: &str| {
+        matches!(
+            StyleId::from_bit(id.into()),
+            Some(PaddingTop | PaddingBottom | PaddingLeft | PaddingRight)
+        ) && (reads_local(s) || reads_window(s))
+    };
     let dynamic_inset_padding = inset_padding
         && crate::selection::style_reads(plan, |id, code, s| {
-            matches!(
-                StyleId::from_bit(id.into()),
-                Some(PaddingTop | PaddingBottom | PaddingLeft | PaddingRight)
-            ) && (reads_local(s) || reads_window(s))
-                && crate::selection::literal_string(plan, code).is_none()
+            reads_padding(id, s) && crate::selection::literal_string(plan, code).is_none()
         });
+    let reorder_padding = inset_padding
+        && crate::selection::native_property(plan, &[exact_schema::PropId::ReorderFor])
+        && (dynamic_inset_padding
+            || crate::selection::style_reads(plan, |id, _, s| reads_padding(id, s)));
     let routed = plan.router.is_some()
         && plan.bindings.iter().any(|b| {
             b.kind == exact_plan::BindingKind::Prop
@@ -373,6 +380,7 @@ pub(crate) fn owner_policy(plan: &exact_plan::Plan) -> OwnerPolicy {
             .any(|h| h.event == exact_plan::EventKind::Scrollend),
         inset_padding,
         dynamic_inset_padding,
+        reorder_padding,
         keep_height: owner_keyboard
             || matches!(widget, Some("overlays-content" | "resizes-visual")),
     }
@@ -425,6 +433,24 @@ pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
     }
     if hooks.owner.keep_height {
         out.push_str("@MainActor func keepsViewportHeight(_ view: SessionView) -> Bool { true }\n");
+    }
+    let drag_padding =
+        hooks.gestures && hooks.owner.reorder_padding && hooks.scroll && hooks.viewport;
+    if drag_padding {
+        out.push_str(
+            r#"struct ReorderClearance: Equatable { let edges: UIEdgeInsets }
+@MainActor func reorderCredit(_ view: SessionView, _ id: UInt32) -> UIEdgeInsets {
+  view.scrollInsets.applied[id]?.reorder.edges ?? .zero
+}
+"#,
+        );
+    } else {
+        if hooks.scroll && hooks.viewport {
+            out.push_str("struct ReorderClearance: Equatable { @inline(__always) init(edges: UIEdgeInsets) {} }\n");
+        }
+        if hooks.gestures {
+            out.push_str("@inline(__always) func reorderCredit(_ view: SessionView, _ id: UInt32) -> UIEdgeInsets { .zero }\n");
+        }
     }
     if hooks.owner.inset_padding && hooks.scroll && hooks.viewport {
         if !owner {
