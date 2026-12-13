@@ -219,6 +219,7 @@ grow = [
   [45, "Publish independent keyboard outlines and track the pressed cursor on opted-in world canvases"],
   [333, "Deliver typed events in order and format a selected live reply with the shared reader (LLP 1016.000 D2 and LLP 1264.002 D4)."],
   [120, "Publish measured target and clipping geometry for the active photo handles"],
+  [154, "Route pointer samples through the clipped photo and restore its authored pose on cancellation"],
 ]
 
 [[piece]]

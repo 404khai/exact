@@ -420,7 +420,7 @@ const seeds = [
     'one target height write and zero turns, bindings or other writes per move'],
 ];
 
-test('published photo handles report changes to the untransformed target and its clipping box', async () => {
+test('published photo handles measure the clip and drive their named ancestor', async () => {
   const dir = mkdtempSync(resolve(tmpdir(), 'exact-photo-geometry-'));
   const source = readFileSync(resolve(import.meta.dir, 'fixtures/gestures-extra.contract'), 'utf8');
   const browser = await cdpBrowser();
@@ -453,11 +453,12 @@ test('published photo handles report changes to the untransformed target and its
         await fixtureReady(page, 'remounted transform geometry', `${byId('geometry')}.textContent==='140/200/140/200'`);
         expect(await page.evaluate(count)).toBe('3');
       } finally { await page.close(); }
+      await checkPhotoInput(browser,server.url.href);
     }
     const start = source.indexOf('      column overflow='), end = source.indexOf('      text size',start);
     const repeated = source.slice(0,start) + '      for row in [1, 2] key=row:\n' +
       source.slice(start,end).replace(/^ +/gm, spaces => spaces + '  ') + source.slice(end);
-    await publish(dir, 'rows', repeated.replace('height=260','height=600'), false);
+    await publish(dir, 'rows', repeated.replace('height=320','height=600'), false);
     out = resolve(dir,'rows','out');
     const rows = await browserPage(browser,server.url.href,byId('geometry'));
     try {
@@ -480,6 +481,66 @@ test('published photo handles report changes to the untransformed target and its
     } finally { await rows.close(); }
   } finally { await browser.close(); server.stop(true); rmSync(dir,{recursive:true,force:true}); }
 }, 30000);
+
+async function checkPhotoInput(browser,address) {
+  const page = await browserPage(browser,address,byId('release'));
+  try {
+    await fixtureReady(page,'photo handle mounted',`${byId('geometry')}.textContent==='200/200/200/200'`);
+    const pose = () => page.evaluate(`${byId('release')}.textContent.split('|').map(Number)`);
+    const origin = await page.evaluate("const target=document.getElementById('photo'),handle=target.querySelector('[data-transformdragfor]');const r=handle.getBoundingClientRect();[r.x+15,r.y+r.height/2]");
+    const [x,y] = origin;
+    const mouse = input(page,false,x,y,'real');
+    await mouse('down',0,0);
+    await mouse('move',0,16,12);
+    await mouse('move',0,36,60);
+    // The first movement crosses the recognition threshold and anchors the photo.
+    expect(await page.evaluate('parseFloat(getComputedStyle(target).translate)')).toBe(48);
+    expect(await pose()).toEqual([0,0,0,1]);
+    await mouse('up',0,58,60);
+    expect(await pose()).toEqual([1,48,0,1]);
+    expect(await page.evaluate("handle.style.translate")).toBe('');
+    expect(await page.evaluate("getComputedStyle(target).rotate")).toBe('none');
+    await page.call('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:2});
+    const touch = (type,points) => page.call('Input.dispatchTouchEvent',{
+      type, touchPoints:points.map(([px,py],i)=>({x:px,y:py,id:i+1})),
+    });
+    await touch('touchStart',[[90,y]]);
+    await touch('touchStart',[[90,y],[140,y]]);
+    for (const spread of [30,36,43,50]) {
+      await touch('touchMove',[[115-spread,y-2],[115+spread,y+2]]);
+    }
+    const ratio = Math.hypot(100,4)/50;
+    await fixtureReady(page,'last pinch sample presented',`Math.abs(Number(getComputedStyle(target).scale)-${ratio})<0.0001`);
+    const pinched = await page.evaluate('Number(getComputedStyle(target).scale)');
+    expect(pinched).toBeCloseTo(ratio,4);
+    expect(await page.evaluate("getComputedStyle(target).rotate")).toBe('none');
+    expect((await pose())[0]).toBe(1);
+    await touch('touchEnd',[]);
+    const settled = await pose();
+    expect(settled[0]).toBe(2);
+    expect(settled[3]).toBeCloseTo(pinched,4);
+    expect(settled[1]).toBeCloseTo(15 + (48-15)*ratio,1);
+    expect(settled[2]).toBeCloseTo((y-100)*(1-ratio),1);
+    const authored = await page.evaluate('[target.style.translate,target.style.scale]');
+    const pos = await page.evaluate('const clip=target.parentElement.getBoundingClientRect();[clip.x+100,clip.y+10]');
+    const finger = input(page,true,...pos,'real');
+    await finger('down',0,0);
+    await finger('move',15,16);
+    await finger('move',45,40);
+    expect(await page.evaluate('target.style.translate')).not.toBe(authored[0]);
+    await finger('cancel',45,60);
+    expect(await pose()).toEqual(settled);
+    expect(await page.evaluate('[target.style.translate,target.style.scale]')).toEqual(authored);
+    await finger('down',0,0);
+    await finger('move',15,16);
+    await finger('move',45,40);
+    await page.evaluate("handle.setAttribute('data-k','new-generation')");
+    await fixtureReady(page,'recycled handle released the photo',`target.style.translate===${JSON.stringify(authored[0])}`);
+    await finger('up',45,60);
+    expect(await pose()).toEqual(settled);
+    expect(page.errors).toEqual([]);
+  } finally { await page.close(); }
+}
 
 test('published height drags follow trusted pointer samples and release once', async () => {
   const dir = mkdtempSync(resolve(tmpdir(), 'exact-height-drag-'));

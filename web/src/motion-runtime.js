@@ -266,6 +266,8 @@ export async function engine({
     registerPhotoTransform(node, cx = 0, cy = 0, minScale = 1, maxScale = 4) {
       return w.m_gp_register_photo_transform?.(node, cx, cy, minScale, maxScale) ?? 0;
     },
+    registerPhotoDrag(node) { return w.m_gp_register_photo_drag(node); },
+    cancelPointer(id) { w.m_gp_cancel_pointer(id); },
     remove(programId) {
       const status = w.m_gp_remove?.(programId) ?? 0;
       return { status, events: status & 2 ? readGpEvents() : [] };
@@ -291,16 +293,16 @@ export async function engine({
       const status = w.m_gp_cancel_node?.(node) ?? 0;
       return { status, events: status & 2 ? readGpEvents() : [] };
     },
-    attachProgram(el, programId, { onEvent, onPresent, onHaptic, onCommit, ancestorScrollAxes, cancelNodeOnDetach } = {}) {
-      const id = viewId(el);
+    attachProgram(el, programId, { onEvent, onPresent, onHaptic, onCommit, ancestorScrollAxes, cancelNodeOnDetach, handleBinding } = {}) {
+      const id = handleBinding?.node ?? viewId(el);
       if (id == null) return () => {};
       const prevTouchAction = el.style?.touchAction ?? '';
-      if (el.style) el.style.touchAction = gestureProgram.touchAction(id);
+      if (!handleBinding && el.style) el.style.touchAction = gestureProgram.touchAction(id);
       const PHASE = { pointerdown: 0, pointermove: 1, pointerup: 2, pointercancel: 3, lostpointercapture: 4 };
       const hitChainOf = (start) => {
         const chain = [];
         for (let cur = start; cur; cur = cur.parentElement) {
-          const cid = viewId(cur);
+          const cid = cur === el ? id : viewId(cur);
           if (cid != null) chain.push(cid);
         }
         return chain.length ? chain : [id];
@@ -340,7 +342,10 @@ export async function engine({
               else if (ev.wireKind === 10) targetEl.$swipeleft?.();
               else if (ev.wireKind === 11 && Number.isFinite(v[0]) && Number.isFinite(v[1])) targetEl.$detentrelease?.(v[0], v[1]);
               else if (ev.wireKind === 12 && Number.isFinite(v[0]) && Number.isFinite(v[1])) targetEl.$heightrelease?.(v[0], v[1]);
-              else if (ev.wireKind === 13 && v.every(Number.isFinite) && v[2] > 0) targetEl.$trelease?.(v[0], v[1], v[2], v[3], v[4], v[5]);
+              else if (ev.wireKind === 13 && v.every(Number.isFinite) && v[2] > 0) {
+                const receiver = ev.node === id && handleBinding ? handleBinding.receiver() : targetEl;
+                receiver?.$trelease?.(...v);
+              }
               else if (ev.wireKind === 14) targetEl.$dblclick?.();
               else if (ev.wireKind === 15) targetEl.$longpress?.();
               else if (ev.wireKind === 16 && Number.isFinite(v[0]) && Number.isFinite(v[1])) targetEl.$panrelease?.(v[0], v[1]);
@@ -366,11 +371,14 @@ export async function engine({
         if (e.type === 'lostpointercapture' && e.target && e.target !== el) return;
         const phase = PHASE[e.type];
         if (phase == null) return;
+        const point = handleBinding ? handleBinding.sample(e, phase) : e;
+        if (!point) return;
         if (phase === 0) { try { el.setPointerCapture?.(e.pointerId); } catch {} }
         const timeS = (typeof e.timeStamp === 'number' && Number.isFinite(e.timeStamp) && e.timeStamp >= 0 ? e.timeStamp : now()) / 1000;
         const [lead, trail] = phase === 0 ? edgeDistances(e) : [Infinity, Infinity];
         const chain = phase === 0 ? hitChainOf(el) : [];
-        dispatchBatch(gestureProgram.pointer(e.pointerId ?? 1, phase, e.clientX ?? 0, e.clientY ?? 0, timeS, chain, lead, trail));
+        dispatchBatch(gestureProgram.pointer(e.pointerId ?? 1, phase, point.clientX ?? 0, point.clientY ?? 0, timeS, chain, lead, trail));
+        handleBinding?.afterSample(e, phase);
         scheduleDeadline(timeS);
       };
       const types = Object.keys(PHASE);
@@ -381,7 +389,7 @@ export async function engine({
         detached = true;
         if (deadlineTimer != null) { clearTimeout(deadlineTimer); deadlineTimer = null; }
         for (const t of types) el.removeEventListener?.(t, onPointer);
-        if (el.style) el.style.touchAction = prevTouchAction;
+        if (!handleBinding && el.style) el.style.touchAction = prevTouchAction;
         if (cancelNodeOnDetach) gestureProgram.cancelNode(id);
         else if (programId) gestureProgram.remove(programId);
         const set = gpDetachers.get(id);
@@ -467,13 +475,21 @@ export async function mountMotion(root, options = {}) {
   const views = new Map(), records = new Map();
   const mo = await engine({views, viewId: el => records.get(el)?.id, ...options});
   let nextId = 1, closed = false;
+  function registerView(el) {
+    const id = nextId++;
+    views.set(id, el);
+    return id;
+  }
+  function removeView(id) {
+    mo.gone(id);
+    views.delete(id);
+  }
   function retire(el) {
     const record = records.get(el);
     if (!record) return;
     el.$gestureDetach?.();
-    mo.gone(record.id);
+    removeView(record.id);
     records.delete(el);
-    views.delete(record.id);
   }
   function update(el) {
     const dsl = el.getAttribute('data-exact-gesture'), key = el.getAttribute('data-k');
@@ -484,9 +500,8 @@ export async function mountMotion(root, options = {}) {
     }
     if (!dsl) return;
     if (!record) {
-      record = {id:nextId++, dsl, key};
+      record = {id:registerView(el), dsl, key};
       records.set(el, record);
-      views.set(record.id, el);
     }
     const h = parseFloat(el.style?.height);
     if (Number.isFinite(h)) mo.height(record.id, [h, el.style?.transition || null]);
@@ -523,7 +538,7 @@ export async function mountMotion(root, options = {}) {
   const observer = typeof MutationObserver === 'function' && root?.nodeType ? new MutationObserver(changed) : null;
   observer?.observe(root, {subtree:true, childList:true, attributes:true, attributeFilter:['data-exact-gesture','data-k']});
   sync();
-  return {engine:mo, sync, close() {
+  return {engine:mo, sync, registerView, removeView, close() {
     if (closed) return;
     closed = true;
     observer?.disconnect();
