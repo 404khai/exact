@@ -479,6 +479,7 @@ fn build_compiled(
     .collect();
     if selected.workspace
         || selected.field
+        || selected.field_keys
         || selected.dialogs
         || selected.menus
         || selected.shortcuts
