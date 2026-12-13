@@ -179,6 +179,32 @@ mod seeds {
                 edit: None,
                 status: "reading-differs",
             },
+            same(
+                "overlay-scrollbars",
+                page(
+                    r#" style="overflow:auto;scrollbar-gutter:stable both-edges""#,
+                    "<style>body{margin:0}</style>",
+                    r#"<div id="t" style="overflow:scroll;width:100vw;height:50px"
+                       data-expected-client-width="800" data-expected-client-height="50"></div>"#,
+                    "checkLayout('#t')",
+                ),
+                "pass",
+            ),
+            Seed {
+                name: "viewport-expectation",
+                original: page(
+                    "",
+                    "<style>body{margin:0}</style>",
+                    r#"<div id="t" style="width:100vw"></div>"#,
+                    "t.setAttribute('data-expected-width', window.innerWidth); checkLayout('#t')",
+                ),
+                believed: simple(
+                    "<style>body{margin:0}</style>",
+                    r#"<div id="t" style="width:100vw" data-expected-width="799"></div>"#,
+                ),
+                edit: None,
+                status: "reading-differs",
+            },
             same("one-call", page("", "", pair, "checkLayout('.t')"), "pass"),
             same(
                 "vertical-scrollport",

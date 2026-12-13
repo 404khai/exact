@@ -35,13 +35,16 @@ Set `EXACT_WPT_BROWSER` to the headless browser executable (a relative path is
 read from the workspace root) and have Bun on `PATH` to replay the harness. The
 replay serves the browser only the verified bytes, on loopback, and answers 404
 for any other path. It loads each admitted document at 800 by 600 CSS px and
-checks both viewport axes at every checker call. It then loads the converter's
-reading of the same document: the same elements, attributes, text and scripts,
-with each element's computed style as the converter handed it to the engine in
-its `style` attribute and no author sheet. For every node each checker call
+checks the window, root client and scroll dimensions at every checker call.
+It then loads the converter's reading of the document. This keeps the same
+elements, attributes, text and scripts. Each `style` attribute holds the
+computed style the converter handed to the engine, with no author sheet
+remaining. For every node each checker call
 visits, the browser must compute the same boxes, client and scroll sizes,
 display, padding and margins in both documents, and must use every declaration
-of the reading. A file that differs is refused as `browser reading differs`.
+of the reading. The width and height expectations must also agree, since a
+script can derive them from boxes outside the checker's visits. A file that
+differs is refused as `browser reading differs`.
 The browser runs sandboxed unless `CHROME_NO_SANDBOX=1` says the host cannot
 start one. [`browser.tsv`](browser.tsv) records, for each file the converter
 classifies, `pass` or `reading-differs`, the harness subtest count and the
@@ -190,6 +193,12 @@ refuse lost matches by name, and the ordinary replay names new matches.
   writes together must fit in 256 actions. The query must match at least
   one element. Selectors that read `style` and important declarations on the
   target property exclude this replay.
+- **Viewport sizes.** A viewport check may assign the selected element's expected width or
+  height from `window.innerWidth` or `window.innerHeight` immediately before
+  one final checker call. It may subtract one or two copies of a single
+  `offsetWidth - clientWidth` measurement on a visible scrolling block.
+  Both reads use the engine's physical width even in vertical writing modes.
+  The original script runs in both browser documents.
 - **Fonts.** Only the pinned regular Ahem face supplies glyphs or line metrics.
   Measuring text or line-box struts requires the Ahem sheet and a checker called after
   `document.fonts.ready`. Once ready, `ch` uses the pinned face’s zero advance
@@ -380,9 +389,16 @@ An inner scroll container clips its contents at the scrollport. Its border
 box and end margins still count toward viewport overflow. A live replay
 checks that downward overflow in an `overflow: auto` box leaves both client
 dimensions unchanged in the pinned browser. The converter refuses automatic
-horizontal scrollbars, negative automatic scroll origins and forced scrollbars.
+horizontal scrollbars, negative automatic scroll origins and forced viewport scrollbars.
 [CSS Overflow 3 §2.2](https://www.w3.org/TR/css-overflow-3/#scrollable) ·
 [§3.3](https://www.w3.org/TR/css-overflow-3/#overflow-propagation)
+
+The pinned browser uses overlay scrollbars. A live replay fixture checks both
+client dimensions of an inner `overflow: scroll` box under a root with
+`scrollbar-gutter: stable both-edges`. Neither reserves space in this profile.
+The engine receives the computed overflow pair and zero gutter insets. The
+reading retains the root gutter policy. Forced viewport scrollbars, thin
+scrollbars and stable inner gutters with visible scrollbars remain unsupported.
 
 Visible inline geometry requiring fragment unions and other
 unavailable CSSOM values are refused. The ledger preserves the first difference

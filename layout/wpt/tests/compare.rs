@@ -100,10 +100,13 @@ pub fn only_local_geometry(
     } else {
         // Scripted visits are collected during replay. Check every possible
         // target up front and require the expectations to stay unchanged.
-        !doc.actions
-            .iter()
-            .any(|action| matches!(action, crate::mutations::ScriptAction::SetDataAttr { .. }))
-            && (0..doc.elements.len()).all(local)
+        !doc.actions.iter().any(|action| {
+            matches!(
+                action,
+                crate::mutations::ScriptAction::SetDataAttr { .. }
+                    | crate::mutations::ScriptAction::SetViewportSize { .. }
+            )
+        }) && (0..doc.elements.len()).all(local)
     }
 }
 
@@ -556,6 +559,36 @@ fn unsupported_overflow(laid: &LaidOut, frames: &HashMap<NodeKey, BoxGeometry>, 
         let start = o.x.to_f64().min(0.) - margin_bound(laid, margin[3], widest);
         past_end || (rtl && frame.origin[0] + start < 0.)
     })
+}
+
+pub fn width_difference(
+    doc: &Document<'_>,
+    nodes: &[NodeKey],
+    hidden: &[bool],
+    laid: &LaidOut,
+    id: &str,
+) -> Result<f64, String> {
+    let mut matches = doc
+        .elements
+        .iter()
+        .enumerate()
+        .filter(|(_, element)| element.attrs.get("id").is_some_and(|value| value == id));
+    let (index, element) = matches.next().ok_or("script")?;
+    let style = laid.job.tree().style(nodes[index]);
+    if matches.next().is_some()
+        || matches!(element.name.as_str(), "html" | "body")
+        || hidden[index]
+        || style.display != Display::Block
+        || style.overflow != [Overflow::Scroll; 2]
+    {
+        return Err("script".into());
+    }
+    let frames = frames(laid);
+    let read = |metric| observe(doc, nodes, hidden, laid, &frames, index, metric);
+    match (read(Metric::OffsetSize(0)), read(Metric::Client(0))) {
+        (Actual::Number(offset), Actual::Number(client)) => Ok(offset - client),
+        _ => Err("script".into()),
+    }
 }
 
 fn observe(

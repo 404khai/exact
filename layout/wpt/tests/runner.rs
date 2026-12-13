@@ -259,6 +259,22 @@ pub fn evaluate_scripted(
                     .or_default()
                     .insert(attr.clone(), value.clone());
             }
+            ScriptAction::SetViewportSize {
+                target,
+                axis,
+                deduction,
+            } => {
+                let mut size = f64::from(crate::VIEWPORT[*axis]);
+                if let Some((id, factor)) = deduction {
+                    let width = crate::compare::width_difference(doc, &nodes, &hidden, &laid, id)?;
+                    size -= f64::from(*factor) * width;
+                }
+                let attr = ["data-expected-width", "data-expected-height"][*axis];
+                attr_overrides
+                    .entry(resolve_target(target)?)
+                    .or_default()
+                    .insert(attr.into(), size.to_string());
+            }
             ScriptAction::ForceLayout => {
                 if dirty {
                     match relayout_now(
@@ -313,6 +329,11 @@ pub fn evaluate_scripted(
                     }
                 }
                 let indices = doc.select_indices(selectors);
+                if let Some(ScriptAction::SetViewportSize { target, .. }) = doc.actions.first() {
+                    if !indices.contains(&resolve_target(target)?) {
+                        return Err("unchecked target".into());
+                    }
+                }
                 let mut visit_lists = Vec::with_capacity(indices.len());
                 for idx in indices {
                     let parent = doc.elements[idx].parent;

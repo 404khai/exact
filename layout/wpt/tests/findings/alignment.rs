@@ -93,13 +93,14 @@ fn atomic_vertical_align_uses_the_line_edges() {
 #[test]
 fn atomic_vertical_align_does_not_shift_anonymous_text() {
     use exact_layout::{LayoutTree, VerticalAlign};
-    let html = crate::Html::parse_document(&format!(
+    let source = format!(
         r#"<!doctype html>{}{AHEM}<body style="font:10px/1 Ahem"><div id="t" style="display:inline-block;vertical-align:bottom"
         data-expected-width="20">X<span>Y</span></div>{READY}"#,
         crate::seeds::HARNESS
-    ));
+    );
+    let html = crate::Html::parse_document(&source);
     let files = crate::seeds::fixture_files();
-    let doc = crate::Document::parse(&html, "seed.html", &files).unwrap();
+    let doc = crate::Document::parse(&html, &source, "seed.html", &files).unwrap();
     let case = crate::model::convert(&doc, "seed.html", &files, &crate::Font::read(None).unwrap())
         .unwrap();
     let index = doc.elements.iter().position(|e| e.name == "div").unwrap();
@@ -343,6 +344,103 @@ fn single_axis_scrolling_checks_only_geometry_local_to_the_scroll_boxes() {
     refuse(
         page,
         "<script>document.getElementById('t').style.width='20px';checkLayout('#t')</script>",
+        "font",
+    );
+}
+
+#[test]
+fn overlay_scrollbars_leave_the_padding_box_available() {
+    let page = r#"<div id="t" style="overflow:scroll;width:200px;height:50px;border:3px solid"
+        data-expected-width="206" data-expected-client-width="200"
+        data-expected-height="56" data-expected-client-height="50"></div>"#;
+    admit(page, CHECK);
+    refuse(
+        &page.replace("overflow:scroll", "overflow:scroll;scrollbar-width:thin"),
+        CHECK,
+        "scrollbar geometry",
+    );
+    refuse(
+        &page.replace(
+            "overflow:scroll",
+            "overflow:scroll;scrollbar-gutter:both-edges",
+        ),
+        CHECK,
+        "value scrollbar-gutter",
+    );
+    refuse(
+        &page.replace("overflow:scroll", "overflow:scroll;scrollbar-gutter:stable"),
+        CHECK,
+        "scrollbar geometry",
+    );
+}
+
+#[test]
+fn viewport_expectations_use_the_measured_client_box() {
+    let page = r#"<style>html{overflow:auto;scrollbar-gutter:stable both-edges}body{margin:0}</style>
+        <div id="t" style="width:calc(100vw - 6px);height:10px"></div>
+        <div id="probe" style="overflow:scroll;width:200px;border-left:3px solid"></div>"#;
+    let script = r#"<script>
+        const gap = probe.offsetWidth - probe.clientWidth;
+        let box = document.getElementById('t');
+        box.setAttribute("data-expected-width", window.innerWidth - 2*gap);
+        checkLayout('#t');
+    </script>"#;
+    let run = fixture(page, script, crate::seeds::HARNESS);
+    assert!(matches!(run.outcome, Outcome::Matched), "{:?}", run.outcome);
+    assert_eq!((run.reading.calls, run.reading.expectations), (1, 1));
+    let html = run.html.unwrap();
+    assert!(html.contains("scrollbar-gutter:stable both-edges;"));
+    assert!(html.contains("overflow:scroll;"));
+    assert!(html.contains("window.innerWidth - 2*gap"));
+    admit(
+        r#"<style>html{scrollbar-gutter:stable;scrollbar-width:none}body{margin:0}</style>
+            <div id="t" style="width:100vw"></div>"#,
+        r#"<script>let box = document.getElementById("t");
+            box.setAttribute('data-expected-width', window.innerWidth); checkLayout('#t');</script>"#,
+    );
+    let single = fixture(page, &script.replace("2*gap", "gap"), crate::seeds::HARNESS);
+    assert!(matches!(single.outcome, Outcome::Differs(d)
+        if d.expected == "797" && d.got == "794"));
+    let vertical = page
+        .replace("overflow:auto", "writing-mode:vertical-rl;overflow:auto")
+        .replace(
+            "width:calc(100vw - 6px);height:10px",
+            "height:594px;width:10px",
+        );
+    admit(
+        &vertical,
+        &script
+            .replace("innerWidth", "innerHeight")
+            .replace("expected-width", "expected-height"),
+    );
+    for invalid in [
+        script.replace("probe.clientWidth", "t.clientWidth"),
+        script.replace("probe.clientWidth", "probe.clientHeight"),
+        script.replace("2*gap", "unknown"),
+        script.replace("2*gap", "2 * gap + 1"),
+        script.replace("let box", "probe.style.width = '10px'; let box"),
+        script.replace("let box", "let gap"),
+        script.replace("checkLayout", "box.style.width = '10px'; checkLayout"),
+        script.replace("checkLayout", "gap = 0; checkLayout"),
+        script.replace("2*gap", "2*gap;"),
+    ] {
+        refuse(page, &invalid, "script");
+    }
+    refuse(page, &script.replace("#t", "#probe"), "unchecked target");
+    refuse(
+        &page.replace("overflow:scroll", "overflow:hidden"),
+        script,
+        "script",
+    );
+    refuse(&format!("{page}<div id='probe'></div>"), script, "script");
+    refuse(
+        &page.replace("height:10px", "height:601px"),
+        script,
+        "scrollbar geometry",
+    );
+    refuse(
+        &page.replace("solid\"></div>", "solid\">text</div>"),
+        script,
         "font",
     );
 }

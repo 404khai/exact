@@ -16,7 +16,8 @@ pub(super) fn independent_leading_text(
             .iter()
             .any(|s| s.positioned || s.float != FloatSide::None)
         || doc.actions.iter().any(|action| match action {
-            ScriptAction::SetDataAttr { .. } => true,
+            ScriptAction::SetDataAttr { .. }
+            | crate::mutations::ScriptAction::SetViewportSize { .. } => true,
             ScriptAction::SetStyle { prop, .. } => !matches!(prop.as_str(), "width" | "height"),
             _ => false,
         })

@@ -29,6 +29,12 @@ pub enum ScriptAction {
         attr: String,
         value: String,
     },
+    /// Set a physical size expectation from the window and an optional CSSOM width difference.
+    SetViewportSize {
+        target: ElementRef,
+        axis: usize,
+        deduction: Option<(String, u8)>,
+    },
     /// Force a synchronous layout flush (e.g. `document.body.offsetTop;`), which
     /// commits the pending transaction and runs a real incremental relayout step.
     ForceLayout,
@@ -113,6 +119,91 @@ fn is_ident(s: &str) -> bool {
         .next()
         .is_some_and(|c| c.is_ascii_alphabetic() || c == '_' || c == '$')
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
+}
+
+// Read a single immutable width difference before the expectation assignment.
+// Requiring adjacent statements keeps both reads on the same layout.
+fn viewport_expectation(source: &str) -> Option<(ScriptAction, &str)> {
+    fn binding(s: &str) -> Option<(&str, &str, &str)> {
+        let (lhs, rest) = s.split_once('=')?;
+        let (kind, name) = lhs.split_once(js_space)?;
+        let name = name.trim_matches(js_space);
+        if !matches!(kind, "let" | "const")
+            || !is_ident(name)
+            || matches!(name, "window" | "document" | "checkLayout")
+        {
+            return None;
+        }
+        Some((kind, name, rest.trim_start_matches(js_space)))
+    }
+
+    let (kind, name, value) = binding(source)?;
+    let (alias, lookup, measurement) = if value.starts_with("document.getElementById") {
+        (name, value, None)
+    } else {
+        let (read, rest) = value.split_once(';')?;
+        let (offset, client) = read.split_once('-')?;
+        let id = offset.trim_matches(js_space).strip_suffix(".offsetWidth")?;
+        let other = client.trim_matches(js_space).strip_suffix(".clientWidth")?;
+        let (_, alias, lookup) = binding(rest.trim_start_matches(js_space))?;
+        if kind != "const"
+            || !is_ident(id)
+            || matches!(id, "window" | "document" | "checkLayout")
+            || other != id
+            || id == name
+            || id == alias
+            || name == alias
+        {
+            return None;
+        }
+        (alias, lookup, Some((name, id)))
+    };
+    if !lookup.starts_with("document.getElementById") {
+        return None;
+    }
+    let (target, rest) = parse_target_expr(lookup, &BTreeMap::new())?;
+    let rest = rest.trim_start_matches(js_space).strip_prefix(';')?;
+    let rest = rest
+        .trim_start_matches(js_space)
+        .strip_prefix(alias)?
+        .strip_prefix(".setAttribute(")?;
+    let (attr, rest) = parse_string_lit(rest)?;
+    let expr = rest
+        .trim_start_matches(js_space)
+        .strip_prefix(',')?
+        .trim_start_matches(js_space);
+    let (axis, rest) = match attr {
+        "data-expected-width" => (0, expr.strip_prefix("window.innerWidth")?),
+        "data-expected-height" => (1, expr.strip_prefix("window.innerHeight")?),
+        _ => return None,
+    };
+    let (term, tail) = rest.split_once(')')?;
+    let term = term.trim_matches(js_space);
+    let deduction = match measurement {
+        None if term.is_empty() => None,
+        Some((variable, id)) => {
+            let term = term.strip_prefix('-')?.trim_start_matches(js_space);
+            let factor = match term
+                .split_once('*')
+                .map(|(n, v)| (n.trim_end_matches(js_space), v.trim_start_matches(js_space)))
+            {
+                Some(("2", v)) if v == variable => 2,
+                None if term == variable => 1,
+                _ => return None,
+            };
+            Some((id.to_owned(), factor))
+        }
+        _ => return None,
+    };
+    let tail = tail.trim_start_matches(js_space).strip_prefix(';')?;
+    Some((
+        ScriptAction::SetViewportSize {
+            target,
+            axis,
+            deduction,
+        },
+        tail,
+    ))
 }
 
 /// Parse a target expression: `document.body`, `document.getElementById('x')`, or a known var/id.
@@ -577,6 +668,19 @@ fn parse_mutation_body(
 ) -> Result<ParsedScript, String> {
     let source = skip_comments(source)?;
     let mut body = source;
+    if let Some((assignment, tail)) = viewport_expectation(body) {
+        let selectors = crate::document::final_check(tail)?;
+        return Ok(ParsedScript {
+            actions: vec![
+                assignment,
+                ScriptAction::Check {
+                    selectors,
+                    done: true,
+                },
+            ],
+            has_done_call: false,
+        });
+    }
     let mut vars: BTreeMap<String, ElementRef> = BTreeMap::new();
     let mut obj_vars: BTreeMap<String, MultiObj> = BTreeMap::new();
     let mut actions = Vec::new();
