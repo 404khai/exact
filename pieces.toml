@@ -672,6 +672,7 @@ grow = [
   [23, "Reuse the Core Text frame that established Mac label overflow (LLP 1250.001 D1)."],
   [178, "Read the adjusted UIKit list viewport at lift, during movement and on release through one gesture query (LLP 1215.004)."],
   [92, "Bind UIKit spring loading to the mounted destination (LLP 1263.003 D2)."],
+  [18, "Coordinate UIKit sheet drags with scrollable content insets and the window-space pan (LLP 1215.003)."],
 ]
 
 [[piece]]
