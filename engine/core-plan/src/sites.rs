@@ -317,22 +317,25 @@ fn scrolls_right(p: &Plan, mut id: NodesId, all_ltr: &mut Option<bool>) -> bool 
 // An id can make the row a search result whose controller replaces its height.
 fn frame_height(p: &Plan, n: &exact_plan::NodesRow, port: bool) -> Option<f64> {
     use crate::vocab::StyleId::{self, *};
-    if !port
-        && !matches!(
-            NodeType::from_wire(n.node_type),
-            Some(NodeType::View | NodeType::Text)
-        )
-    {
+    let node = NodeType::from_wire(n.node_type)?;
+    if !port && !matches!(node, NodeType::View | NodeType::Text) {
         return None;
     }
     let mut height = None;
     let mut fixed = n.parent.is_none() && n.arm.is_none();
     for b in n.bindings.iter().map(|id| p.binding(id)) {
+        let word = || crate::direct(p.code(b.expr), Opcode::Str).map(|id| p.str(StrId(id)));
         if b.kind == BindingKind::Prop {
             match PropId::from_wire(b.id)? {
                 PropId::TestId | PropId::AccessibilityLabel => {}
-                PropId::AccessibilityRole if !b.written => {}
-                PropId::Text if n.node_type == NodeType::Text as u8 => {}
+                // An implicit role still reaches the host. An alert dialog owns its content.
+                PropId::AccessibilityRole if !b.written => match (node, word()?) {
+                    (NodeType::List, "list")
+                    | (NodeType::Text, "paragraph")
+                    | (NodeType::View, "blockquote") => {}
+                    _ => return None,
+                },
+                PropId::Text if node == NodeType::Text => {}
                 PropId::Virtualized if port => {}
                 _ => return None,
             }
@@ -356,7 +359,11 @@ fn frame_height(p: &Plan, n: &exact_plan::NodesRow, port: bool) -> Option<f64> {
             Appearance | Direction | Display | FlexDirection | JustifyContent | ColumnGap
             | OverflowX | OverflowY
                 if port => {}
-            PositionType if port && !b.written => {}
+            PositionType
+                if port
+                    && !b.written
+                    && word()? == "relative"
+                    && crate::theme::any_token(p, "relative").is_none() => {}
             _ => return None,
         }
     }

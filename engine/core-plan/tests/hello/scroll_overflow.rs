@@ -620,6 +620,72 @@ fn bound_scroll_overflow_requires_frame_bounds_on_every_host() {
 }
 
 #[test]
+fn bound_scroll_overflow_checks_the_values_of_implicit_bindings() {
+    use exact_kernel_style::StyleId;
+    use exact_plan::{BindingKind, Plan};
+    use exact_schema::PropId;
+
+    let mut controls = exact_core_link::DYNAMIC;
+    controls.property_mask |= exact_core_plan::CONTROLS;
+    let port = PORT.replace(r#"list listStyle="none""#, "scroll");
+    let implied = |source: &str, kind, id| {
+        let mut plan = compile(source);
+        let row = plan
+            .bindings
+            .to_mut()
+            .iter_mut()
+            .find(|b| b.kind == kind && b.id == id && b.written)
+            .unwrap();
+        row.written = false;
+        Plan::decode(&plan.encode()).unwrap()
+    };
+    let role = |site, word| {
+        implied(
+            &port.replace(site, &format!(r#"{site} role="{word}""#)),
+            BindingKind::Prop,
+            PropId::AccessibilityRole as u16,
+        )
+    };
+    let position = |word| {
+        implied(
+            &port.replace(
+                "scroll display",
+                &format!(r#"scroll position="{word}" display"#),
+            ),
+            BindingKind::Style,
+            StyleId::PositionType as u16,
+        )
+    };
+    let relative = position("relative");
+    for plan in [
+        &relative,
+        &compile(&PORT.replace("view width", "blockquote width")),
+        &compile(&PORT.replace("view width", r#"p "Label" width"#)),
+    ] {
+        let missing = admit(plan).unwrap().missing;
+        assert!(missing.is_empty(), "{missing:?}");
+    }
+    let mut themed = exact_plan::builder::PlanBuilder::from_plan(relative);
+    themed.theme_token("relative", "", "absolute", 1, &[]);
+    for (case, wire) in [
+        ("port alert", role("scroll display=\"flex\"", "alertdialog")),
+        ("leaf alert", role("view width=240", "alertdialog")),
+        ("wrong node", role("view width=240", "list")),
+        ("absolute", position("absolute")),
+        ("themed", themed.finish().unwrap()),
+    ] {
+        for links in [&exact_core_link::DYNAMIC, &controls] {
+            let missing = links.admit(&wire).unwrap().missing;
+            assert_eq!(
+                missing.get("style-binding.computed"),
+                Some(&1),
+                "{case}: {missing:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn bound_scroll_overflow_excludes_components_in_the_row_or_an_item() {
     let leaf = "      view width=240 height=20 flex-shrink=0";
     for items in [
