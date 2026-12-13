@@ -58,7 +58,12 @@ func postAppScrolled(
   if completed { host.ends.append(offset) }
   return true
 }
+struct AppEditorIdle {
+  var inputs = 0
+  mutating func activity() { inputs += 1 }
+}
 final class SessionView {
+  var editorIdle = AppEditorIdle()
   let rowRecycleAllowed = false
   var scrollReportsStorage: AnyObject?
   var hoveredNode: UInt32?
@@ -377,14 +382,17 @@ MainActor.assumeIsolated {
   rotating.contentView.scrollToPosition(CGPoint(x: 0, y: rotating.mainAxis().maximum))
   host.flushMacScrollReports()
   let bottom = host.ends.count
+  let inputs = host.editorIdle.inputs
   rotating.contentView.bounds.size.height += 12
   host.enqueueMacScroll(rotating, allowQuiet: false, interactive: false)
   host.flushMacScrollReports()
+  precondition(host.editorIdle.inputs == inputs, "layout postponed editor preparation")
   let atRest = host.ends.count == bottom
   rotating.snapAxis = 2
   nc.post(name: start, object: rotating)
   rotating.contentView.bounds.size.height += 12
   host.enqueueMacScroll(rotating, allowQuiet: true, interactive: true)
+  precondition(host.editorIdle.inputs > inputs, "live scroll missed editor preparation")
   nc.post(name: end, object: rotating)
   precondition(
     atRest && host.ends.count == bottom
