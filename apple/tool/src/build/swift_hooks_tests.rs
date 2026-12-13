@@ -296,6 +296,16 @@ fn gesture_bridge_hooks_are_empty_stubs_until_opted_in() {
     assert!(plain.contains("@inline(__always) func syncGestureBridge("));
     assert!(plain.contains("@inline(__always) func detachAllGestureBridges() {}"));
     assert!(!plain.contains("ExactGestureBridge"));
+    assert!(!plain.contains("ScrollPolicyPan"));
+    let mut pans = String::new();
+    SwiftHooks {
+        appearance: true,
+        transform: true,
+        ..Default::default()
+    }
+    .emit(&mut pans);
+    assert!(pans.contains("$0 is ScrollPolicyPan"));
+    assert!(!pans.contains("ExactGestureBridge"));
 
     let mut wired = String::new();
     SwiftHooks {
@@ -305,7 +315,7 @@ fn gesture_bridge_hooks_are_empty_stubs_until_opted_in() {
     }
     .emit(&mut wired);
     assert!(wired.contains("ExactGestureBridge(nodeId: nodeId, dsl: dsl)"));
-    assert!(wired.contains("func hasGestureBridge(_ view: UIView) -> Bool { view.gestureRecognizers?.contains(where: { $0 is ExactGestureBridge || $0 is ExactReorderRecognizer }) == true }"));
+    assert!(wired.contains("func hasGestureBridge(_ view: UIView) -> Bool { view.gestureRecognizers?.contains(where: { $0 is ExactGestureBridge || $0 is ExactReorderRecognizer || $0 is ExactHeightDrag }) == true }"));
     assert!(wired.contains("ExactSceneGesture?"));
     assert!(wired.contains("SceneTable.gesture.rawValue"));
     assert!(wired.contains(
@@ -773,10 +783,11 @@ fn box_shadow_transform_hook_is_emitted_only_when_selected() {
 }
 
 #[test]
-fn only_images_requesting_edges_link_the_native_extension() {
+fn images_select_native_extension_and_symbol_colors_independently() {
     for attr in [
         "",
         " decoding=\"sync\"",
+        " -exact-symbol-rendering=\"multicolor\"",
         " -exact-safe-area-extend=\"top start end\"",
     ] {
         let plan = contract::compile(&format!(
@@ -787,9 +798,14 @@ fn only_images_requesting_edges_link_the_native_extension() {
         SwiftHooks {
             images: true,
             image_edges: crate::build::images::uses_edges(&plan),
+            symbol_paint: crate::build::images::uses_symbol_paint(&plan),
             ..SwiftHooks::default()
         }
         .emit(&mut links);
+        assert_eq!(
+            links.contains("nativeSymbolInk"),
+            attr.contains("symbol-rendering")
+        );
         assert_eq!(
             links.contains("UIBackgroundExtensionView()"),
             attr.contains("extend")

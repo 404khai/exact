@@ -5,10 +5,14 @@ extension ExactMacAppDelegate {
     else { fatalError("missing window or wrong owner") }
     func find(_ name: String) -> UInt32? { host.testIds.first { $0.value == name }?.key }
     func text(_ name: String) -> String { find(name).flatMap { host.snapshot?.text($0) } ?? "" }
-    func until(_ label: String, _ ready: () -> Bool) {
-      let deadline = Date().addingTimeInterval(4)
+    func until(_ label: String, timeout: TimeInterval = 4, _ ready: () -> Bool) {
+      let deadline = Date().addingTimeInterval(timeout)
       while !ready() {
-        if Date() > deadline { fatalError("waiting for \(label), received \(text("log"))") }
+        if Date() > deadline {
+          fatalError(
+            "waiting for \(label), received \(text("log")) / \(text("editor-log")) / \(text("query")), responder \(String(describing: window.firstResponder))"
+          )
+        }
         RunLoop.main.run(until: Date().addingTimeInterval(0.01))
       }
     }
@@ -34,7 +38,16 @@ extension ExactMacAppDelegate {
     guard let panel = find("panel"), host.views[panel] == nil else {
       fatalError("expected a layout-only key listener")
     }
-    send("I")
+    if !window.isKeyWindow { window.becomeKey() }
+    guard let title = host.views[find("title")!] as? SceneTextField, title.currentEditor() == nil
+    else { fatalError("launch focused a field without autofocus") }
+    guard window.firstResponder === host else {
+      fatalError("missing root responder at launch \(String(describing: window.firstResponder))")
+    }
+    type("j", 38)
+    // AppKit can wait for its text input service on the first background responder change.
+    until("launch list key", timeout: 15) { text("log") == "I" }
+    expected = "I"
     send("S", focus: "search")
     send("B", focus: "own")
     send("I")
@@ -53,6 +66,63 @@ extension ExactMacAppDelegate {
     send("I")
     guard text("log") == expected else {
       fatalError("expected key owners \(expected), got \(text("log"))")
+    }
+    if !window.isKeyWindow { window.becomeKey() }
+    precondition(window.makeFirstResponder(host))
+    func type(_ value: String, _ code: UInt16) {
+      window.sendEvent(
+        NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: [],
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, characters: value, charactersIgnoringModifiers: value, isARepeat: false,
+          keyCode: code)!)
+    }
+    // These events can all be waiting in the same AppKit run-loop turn.
+    type("j", 38)
+    type("/", 44)
+    type("i", 34)
+    type("n", 45)
+    until("slash followed by immediate typing") {
+      text("query") == "in" && text("log") == expected + "I"
+    }
+    guard text("editor-log") == "KeyIKeyN" else {
+      fatalError("field missed typing: \(text("editor-log"))")
+    }
+    // A fast user can already be composing when the window reaches its first idle editor pass.
+    guard let editor = window.firstResponder as? NSTextView else { fatalError("missing editor") }
+    editor.setMarkedText(
+      "あ", selectedRange: NSRange(location: 1, length: 0),
+      replacementRange: NSRange(location: 2, length: 0))
+    let marked = editor.markedRange()
+    let selection = editor.selectedRange()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+    guard window.firstResponder === editor, editor.hasMarkedText(), editor.markedRange() == marked,
+      editor.selectedRange() == selection, editor.string == "inあ", text("query") == "in"
+    else { fatalError("idle preparation disturbed the active composition") }
+    type("\u{f701}", 125)
+    until("composing key") { text("editor-log") == "KeyIKeyNM" }
+    editor.insertText(
+      "愛", replacementRange: NSRange(location: 2, length: editor.string.utf16.count - 2))
+    until("committed selection") { text("query") == "in愛" }
+    type("\u{f701}", 125)
+    until("field arrow") { text("editor-log") == "KeyIKeyNMArrowDown" }
+    type("\u{1b}", 53)
+    type("j", 38)
+    until("immediate list key after Escape") {
+      text("editor-log") == "KeyIKeyNMArrowDownEscape" && text("log") == expected + "II"
+    }
+    guard window.firstResponder === host, text("query") == "in愛" else {
+      fatalError("Escape must return focus without reverting the search")
+    }
+    guard let field = find("query-field").flatMap({ host.views[$0] }),
+      window.makeFirstResponder(field)
+    else {
+      fatalError("cannot refocus search")
+    }
+    type("\u{f700}", 126)
+    type("j", 38)
+    until("immediate list key after removing search") {
+      find("query-field") == nil && text("log") == expected + "III"
     }
     print("Checked key owners \(expected), worker=\(macCoreOffMain)")
   }

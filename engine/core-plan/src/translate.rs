@@ -132,6 +132,10 @@ fn binding_in<const SELECT: u32>(
                 .and_then(|s| s.metric?(plan, binding, &value, links.style_column?))
                 .or_else(|| styles?(plan, binding, &value))?;
             match decl {
+                crate::Declaration::Palette(_) => Some(Binding::Paint(
+                    crate::paint::PaintField::SymbolPalette,
+                    false,
+                )),
                 crate::Declaration::Shadows(_) => {
                     Some(Binding::Paint(crate::paint::PaintField::Shadows, false))
                 }
