@@ -1,6 +1,6 @@
 directory	selected	matched	differs	unsupported	refused	trapped	matched-sha256
 css/CSS2	18	4	0	14	0	0	3ce5b03b6433665e08578d0caedff66153c11948b6b8e0736279bf3a521927f4
-css/css-align	107	58	0	49	0	0	06e1d4a65ff1f0b23950636221054b041cfffda2f2d070ab9f3685d95e5bb21d
+css/css-align	107	61	0	46	0	0	0eb6a0399bcb53c3a82ebf208154e9a2dbb1a945e91d8ac8b9a22a9400ade85a
 css/css-box	8	0	0	8	0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 css/css-display	0	0	0	0	0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 css/css-flexbox	235	85	0	150	0	0	5c611d92a6748cfa7b714a88d4d881b35271b2413b00cd85e08361f1e92f9515
@@ -71,6 +71,9 @@ css/css-align/blocks/justify-self-vrl-ltr-vrl.html
 css/css-align/blocks/justify-self-vrl-rtl-htb.html
 css/css-align/blocks/justify-self-vrl-rtl-vlr.html
 css/css-align/blocks/justify-self-vrl-rtl-vrl.html
+css/css-align/blocks/safe-justify-self-htb.html
+css/css-align/blocks/safe-justify-self-vlr.html
+css/css-align/blocks/safe-justify-self-vrl.html
 css/css-flexbox/abspos/flex-abspos-staticpos-align-content-001.html
 css/css-flexbox/abspos/flex-abspos-staticpos-align-self-001.html
 css/css-flexbox/abspos/flex-abspos-staticpos-align-self-002.html

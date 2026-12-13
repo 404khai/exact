@@ -44,6 +44,12 @@ css/css-align/abspos/justify-self-vrl-ltr-vrl.html	pass	20	1
 css/css-align/abspos/justify-self-vrl-rtl-htb.html	pass	20	1
 css/css-align/abspos/justify-self-vrl-rtl-vlr.html	pass	20	1
 css/css-align/abspos/justify-self-vrl-rtl-vrl.html	pass	20	1
+css/css-align/abspos/safe-align-self-htb.html	fails	24	1
+css/css-align/abspos/safe-align-self-vlr.html	fails	24	1
+css/css-align/abspos/safe-align-self-vrl.html	fails	24	1
+css/css-align/abspos/safe-justify-self-htb.html	fails	24	1
+css/css-align/abspos/safe-justify-self-vlr.html	fails	24	1
+css/css-align/abspos/safe-justify-self-vrl.html	fails	24	1
 css/css-align/blocks/align-content-block-float-001.html	pass	4	1
 css/css-align/blocks/justify-self-htb-ltr-htb.html	pass	16	1
 css/css-align/blocks/justify-self-htb-ltr-vlr.html	pass	16	1
@@ -63,6 +69,9 @@ css/css-align/blocks/justify-self-vrl-ltr-vrl.html	pass	16	1
 css/css-align/blocks/justify-self-vrl-rtl-htb.html	pass	16	1
 css/css-align/blocks/justify-self-vrl-rtl-vlr.html	pass	16	1
 css/css-align/blocks/justify-self-vrl-rtl-vrl.html	pass	16	1
+css/css-align/blocks/safe-justify-self-htb.html	pass	24	1
+css/css-align/blocks/safe-justify-self-vlr.html	pass	24	1
+css/css-align/blocks/safe-justify-self-vrl.html	pass	24	1
 css/css-flexbox/abspos/flex-abspos-staticpos-align-content-001.html	pass	24	1
 css/css-flexbox/abspos/flex-abspos-staticpos-align-self-001.html	pass	24	1
 css/css-flexbox/abspos/flex-abspos-staticpos-align-self-002.html	pass	24	1
