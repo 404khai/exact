@@ -7,7 +7,7 @@ use exact_plan::Value;
 /// What a secure field's typed value is recorded as.
 const MASKED: &str = "•••";
 
-/// Check key payload length when the native key receiver is installed.
+/// Bound the key before decoding it, even in a session without a key receiver.
 #[cfg(exact_native)]
 fn check_key_bytes(kind: exact_scene::NativeEvent, len: usize) -> Result<(), &'static str> {
     if kind == exact_scene::NativeEvent::Key && len > MAX_NATIVE_KEY_BYTES {
@@ -50,10 +50,10 @@ where
                 value,
                 ..
             } => {
-                if !self.view.key_receiver_installed {
-                    Some(Verdict::WrongSession)
-                } else if value.len() > MAX_NATIVE_KEY_BYTES {
+                if value.len() > MAX_NATIVE_KEY_BYTES {
                     Some(Verdict::AppRefused)
+                } else if !self.view.key_receiver_installed {
+                    Some(Verdict::WrongSession)
                 } else {
                     None
                 }
@@ -571,9 +571,13 @@ where
                 kind:
                     kind @ (exact_scene::NativeEvent::SwipeRight
                     | exact_scene::NativeEvent::SwipeLeft
+                    | exact_scene::NativeEvent::PointerDown
+                    | exact_scene::NativeEvent::PointerMove
+                    | exact_scene::NativeEvent::PointerUp
                     | exact_scene::NativeEvent::DetentRelease
                     | exact_scene::NativeEvent::HeightRelease
                     | exact_scene::NativeEvent::TransformRelease
+                    | exact_scene::NativeEvent::TransformGeometry
                     | exact_scene::NativeEvent::DoubleTap
                     | exact_scene::NativeEvent::LongPress
                     | exact_scene::NativeEvent::PanRelease),
@@ -607,36 +611,15 @@ where
                 let Some(id) = self.live_native_slot(*target, true) else {
                     return Verdict::Dropped;
                 };
-                let handler = self
-                    .session
-                    .as_ref()
-                    .and_then(|s| s.handler(id, exact_plan::EventKind::Key));
-                let Some(handler_id) = handler else {
-                    return Verdict::Dropped;
-                };
-                let Some((key, record)) = crate::carried::parse_keyboard_event(value) else {
+                let Some(event) = crate::carried::parse_keyboard_event(value) else {
                     return Verdict::AppRefused;
                 };
                 value.clear();
-                let params = &self.plan.action(handler_id).params;
-                let mut param_iter = params.iter();
-                let first_record = param_iter.next().is_some_and(|p| {
-                    self.plan.type_(self.plan.param(p).ty).kind == exact_plan::TypeKind::Record
-                });
-                let second_record = param_iter.next().is_some_and(|p| {
-                    self.plan.type_(self.plan.param(p).ty).kind == exact_plan::TypeKind::Record
-                });
-                if !first_record && second_record {
-                    let args = [Value::str(&key), record];
-                    self.deliver_action_args(id, exact_plan::EventKind::Key, &args, writes)
-                } else {
-                    let payload = if first_record {
-                        record
-                    } else {
-                        Value::str(&key)
-                    };
-                    self.deliver_action(id, exact_plan::EventKind::Key, Some(payload), writes)
+                #[cfg(exact_host_appkit)]
+                if self.view.sites.key_capture {
+                    return self.dispatch_captured_key(*target, id, event, writes);
                 }
+                self.deliver_key(id, exact_plan::EventKind::Key, event, writes)
             }
             #[cfg(exact_native)]
             Event::Native {
@@ -782,6 +765,32 @@ where
         self.apply_window_commit(did_route_change, did_reset, opened_windows);
         self.window.surface_messages.extend(surface_messages);
         Verdict::Accepted
+    }
+
+    #[cfg(exact_native)]
+    pub(super) fn deliver_key(
+        &mut self,
+        id: exact_core::SlotId,
+        kind: exact_plan::EventKind,
+        (key, record): (String, Value),
+        writes: &mut Vec<Write>,
+    ) -> Verdict {
+        let Some(handler) = self.session.as_ref().and_then(|s| s.handler(id, kind)) else {
+            return Verdict::Dropped;
+        };
+        let mut params = self.plan.action(handler).params.iter();
+        let mut record_arg = || {
+            params.next().is_some_and(|p| {
+                self.plan.type_(self.plan.param(p).ty).kind == exact_plan::TypeKind::Record
+            })
+        };
+        if record_arg() {
+            self.deliver_action(id, kind, Some(record), writes)
+        } else if record_arg() {
+            self.deliver_action_args(id, kind, &[Value::str(&key), record], writes)
+        } else {
+            self.deliver_action(id, kind, Some(Value::str(&key)), writes)
+        }
     }
 
     fn deliver_action_args(
@@ -1092,7 +1101,7 @@ where
         }
     }
 
-    /// Single-pass ordered host command drain (`setScheme`, `focus`, `blur`) gated behind
+    /// Single-pass ordered host command drain gated behind
     /// `SELECT & HOST_COMMANDS != 0` so `apps/hello` pays `+0 B` (`LLP 1258.001` D3, `P9`).
     #[cfg(not(exact_core_no_std))]
     pub(super) fn collect_host_commands(&mut self) {
@@ -1102,18 +1111,15 @@ where
         let Some(session) = self.session.as_mut() else {
             return;
         };
-        let drained =
-            session.drain_matching_commands(|name| matches!(name, "setScheme" | "focus" | "blur"));
-        if drained.is_empty() {
-            return;
-        }
+        let drained = session.drain_matching_commands(|name| {
+            matches!(name, "setScheme" | "focus" | "blur")
+                || (cfg!(exact_host_appkit) && exact_core_plan::appkit_command(name))
+        });
         let session_id = self.view.scene.session();
         for (name, args) in drained {
-            match name.as_str() {
-                "setScheme" => {
-                    let Some(raw) = args.first().and_then(Value::as_str) else {
-                        continue;
-                    };
+            let command = match (name.as_str(), args.as_slice()) {
+                ("setScheme", [arg, ..]) => {
+                    let Some(raw) = arg.as_str() else { continue };
                     let scheme = match raw.trim().to_ascii_lowercase().as_str() {
                         "light" => 1u8,
                         "dark" => 2u8,
@@ -1125,28 +1131,30 @@ where
                     } else {
                         self.window.local_app_scheme = scheme;
                     }
-                    self.window
-                        .pending_host_commands
-                        .push(PendingHostCommand::SetScheme(scheme));
+                    PendingHostCommand::SetScheme(scheme)
                 }
-                "focus" => {
-                    if let Some(id) = args
-                        .first()
-                        .and_then(Value::as_str)
-                        .filter(|s| !s.is_empty())
-                    {
-                        self.window
-                            .pending_host_commands
-                            .push(PendingHostCommand::FocusId(id.to_owned()));
-                    }
+                ("focus", [arg, ..]) => {
+                    let Some(id) = arg.as_str().filter(|s| !s.is_empty()) else {
+                        continue;
+                    };
+                    PendingHostCommand::Focus(id.to_owned())
                 }
-                "blur" => {
-                    self.window
-                        .pending_host_commands
-                        .push(PendingHostCommand::Blur);
+                ("focus", []) if cfg!(exact_host_appkit) => PendingHostCommand::FocusWindow,
+                ("blur", _) => PendingHostCommand::Blur,
+                ("hideWindow", []) => PendingHostCommand::HideWindow,
+                ("exitFullscreen", []) => PendingHostCommand::ExitFullscreen,
+                ("setWindowOpacity", [Value::Number(value)]) => {
+                    // Refuse before rounding a value just outside the range back into it.
+                    let opacity = if (0.0..=1.0).contains(value) {
+                        *value as f32
+                    } else {
+                        f32::NAN
+                    };
+                    PendingHostCommand::SetWindowOpacity(opacity.to_bits())
                 }
-                _ => {}
-            }
+                _ => continue,
+            };
+            self.window.pending_host_commands.push(command);
         }
     }
 
@@ -1164,7 +1172,7 @@ where
         }
         let has_focus = pending
             .iter()
-            .any(|c| matches!(c, PendingHostCommand::FocusId(_)));
+            .any(|c| matches!(c, PendingHostCommand::Focus(_)));
         let by_id = if has_focus {
             let numbers = &self.view.numbers;
             let mut map = alloc::collections::BTreeMap::new();
@@ -1195,23 +1203,21 @@ where
             alloc::collections::BTreeMap::new()
         };
         for cmd in pending {
-            match cmd {
-                PendingHostCommand::SetScheme(s) => {
-                    self.window
-                        .resolved_host_commands
-                        .push(HostCommand::SetScheme(s));
+            let command = match cmd {
+                PendingHostCommand::SetScheme(s) => HostCommand::SetScheme(s),
+                PendingHostCommand::Focus(id) => {
+                    let Some(&node) = by_id.get(&id) else {
+                        continue;
+                    };
+                    HostCommand::Focus(node)
                 }
-                PendingHostCommand::FocusId(id) => {
-                    if let Some(&node) = by_id.get(&id) {
-                        self.window
-                            .resolved_host_commands
-                            .push(HostCommand::Focus(node));
-                    }
-                }
-                PendingHostCommand::Blur => {
-                    self.window.resolved_host_commands.push(HostCommand::Blur);
-                }
-            }
+                PendingHostCommand::Blur => HostCommand::Blur,
+                PendingHostCommand::FocusWindow => HostCommand::FocusWindow,
+                PendingHostCommand::HideWindow => HostCommand::HideWindow,
+                PendingHostCommand::SetWindowOpacity(bits) => HostCommand::SetWindowOpacity(bits),
+                PendingHostCommand::ExitFullscreen => HostCommand::ExitFullscreen,
+            };
+            self.window.resolved_host_commands.push(command);
         }
     }
 
@@ -1406,7 +1412,7 @@ where
     pub fn key_payload_bound(
         &self,
     ) -> Option<fn(exact_scene::NativeEvent, usize) -> Result<(), &'static str>> {
-        self.view.key_receiver_installed.then_some(check_key_bytes)
+        Some(check_key_bytes)
     }
 
     #[cfg(exact_native)]

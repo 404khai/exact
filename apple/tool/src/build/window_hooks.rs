@@ -314,6 +314,7 @@ pub(crate) struct OwnerPolicy {
     pub search_detail: bool,
     pub inset_padding: bool,
     pub scroll_indicators: bool,
+    pub scroll_completion: bool,
     pub routed: bool,
 }
 
@@ -353,6 +354,10 @@ pub(crate) fn owner_policy(plan: &exact_plan::Plan) -> OwnerPolicy {
                     && b.id == exact_schema::PropId::SearchResultsPlacement as u16
             }),
         scroll_indicators: crate::selection::scroll_indicators(plan),
+        scroll_completion: plan
+            .handlers
+            .iter()
+            .any(|h| h.event == exact_plan::EventKind::Scrollend),
         inset_padding: local
             || crate::selection::style_reads(plan, |s| s.contains("env(safe-area-inset-")),
         keep_height: owner_keyboard
@@ -414,7 +419,9 @@ pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
     }
     if owner && hooks.scroll {
         out.push_str(r#"@MainActor func usesScrollTerms(_ view: SessionView) -> Bool { true }
-@MainActor func refreshScrollTerms(_ view: SessionView) { view.applyReportedInsets() }
+@MainActor func refreshScrollTerms(_ view: SessionView, within owner: UIView? = nil) {
+  view.applyReportedInsets(within: owner)
+}
 @MainActor func scrollTermsHook(_ view: SessionView, _ revision: UInt64, _ node: UInt32) -> ExactScrollTerms? {
   guard let session = view.session else { return nil }
   var terms = ExactScrollTerms()

@@ -8,6 +8,34 @@ use crate::build::SelectedPlan;
 use contract_types::url::{allowed_schemes, UrlSink};
 
 pub(crate) fn emit_optional_host_links(selected: &SelectedPlan, swift: &mut String) {
+    if selected.archive_plan.images && selected.symbol_paint {
+        swift.push_str(exact_scene_images::SYMBOL_INK_SWIFT);
+        swift.push_str(include_str!(
+            "../../../apple/image-pipeline/SymbolPaint.swift"
+        ));
+    }
+    if selected.focus_ring_override {
+        swift.push_str(
+            r#"@MainActor func syncMacFocusRing(_ view: NSView, _ flags: UInt32) {
+  let suppress = flags & SceneFlag.suppressFocusRing != 0
+  guard suppress || view.focusRingType == .none else { return }
+  // A recycled control can move between declarations with different outlines.
+  func apply(_ owner: NSView) {
+    let normal: NSFocusRingType = owner is SceneControlView ? .exterior : .default
+    let ring: NSFocusRingType = suppress ? .none : normal
+    if owner.focusRingType != ring { owner.focusRingType = ring }
+  }
+  apply(view)
+  let target = macFocusTargetView(view)
+  if target !== view { apply(target) }
+}
+"#,
+        );
+    } else {
+        swift.push_str(
+            "@inline(__always) func syncMacFocusRing(_ view: NSView, _ flags: UInt32) {}\n",
+        );
+    }
     if selected.field_keys {
         swift.push_str(
             r#"typealias MacKeyListeners = MacProjectionIndex<UInt32>
@@ -66,7 +94,7 @@ pub(crate) fn emit_optional_host_links(selected: &SelectedPlan, swift: &mut Stri
         );
     }
     emit_host_init_and_window_links(selected, swift);
-    if selected.choice_states || (selected.context_menus && selected.native_hints) {
+    if selected.choice_states || selected.collects_menu_rows() {
         swift.push_str(&format!(
             "let macChoiceMask: UInt32 = {}\n",
             exact_scene::state::CHECKED
@@ -229,7 +257,9 @@ fn emit_host_init_and_window_links(selected: &SelectedPlan, swift: &mut String) 
     }
     if !selected.field {
         swift.push_str(
-            "@inline(__always) func macWorkspaceComposing(_ host: SessionView) -> Bool { false }\n",
+            r#"@inline(__always) func macWorkspaceComposing(_ host: SessionView) -> Bool { false }
+@inline(__always) func finishAppFieldComposition(_ host: SessionView) -> Bool { false }
+"#,
         );
     }
     if selected.field {
@@ -496,6 +526,22 @@ pub(crate) fn emit_worker_dialogs(header: &mut String, swift: &mut String) {
 }
 
 fn emit_dialog_and_menu_links(selected: &SelectedPlan, swift: &mut String) {
+    if selected.status_items {
+        swift.push_str(include_str!("../swift/StatusItems.swift"));
+        if selected.archive_plan.images {
+            swift.push_str(include_str!("../swift/StatusImages.swift"));
+        } else {
+            swift.push_str(
+                "@inline(__always) func macStatusImage(_ host: SessionView, _ snapshot: Snapshot, _ id: UInt32) -> NSImage? { nil }\n",
+            );
+        }
+    } else {
+        swift.push_str(
+            r#"@inline(__always) func hasMacStatusItems(_ host: SessionView) -> Bool { false }
+@inline(__always) func retireMacStatusItems(_ host: SessionView) {}
+"#,
+        );
+    }
     if (selected.dialogs || selected.menus || selected.shortcuts || selected.context_menus)
         && selected.native_hints
     {
@@ -603,9 +649,14 @@ private func decodeLenPrefixed3(_ raw: String) -> (String, String, String) {
     return MacMenuHost.Command(nodeId: id, item: item, chords: enabled ? chords : [])
   }
   if updated { menuHost.publishCommands() }
-}
 "#,
         );
+        if selected.status_items {
+            swift.push_str(
+                "  syncMacStatusItems(menuHost, host, snapshot, updated || whole || reordered || refresh, changed, removed)\n",
+            );
+        }
+        swift.push_str("}\n");
     } else {
         swift.push_str(
             r#"@inline(__always) func activateAppWindowMenus(_ host: SessionView) {}
@@ -917,6 +968,45 @@ func isAppToolbarChromeNode(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
         );
     }
 
+    if selected.caret_color {
+        swift.push_str(
+            r#"@MainActor func syncAppCaret(_ host: SessionView, field: UInt32? = nil) {
+  guard let snapshot = host.snapshot, let id = field ?? host.activeFocusedMacNodeId(),
+    let view = host.views[id],
+    let editor = (view as? SceneTextAreaScroll)?.textArea
+      ?? ((view as? NSTextField)?.currentEditor() as? NSTextView)
+  else { return }
+  // The window reuses its field editor, including its previous insertion point colour.
+  var color = NSColor.textInsertionPointColor
+  var current: UInt32? = id
+  while let node = current {
+    if let scope: ExactSceneColourScope = snapshot.row(node, .colourscope),
+      scope.caret != SceneScopeAccent.inherit.rawValue {
+      if scope.caret == SceneScopeAccent.rgba.rawValue {
+        color = packedNSColor(macViewIsDark(view) ? scope.caret_dark : scope.caret_light)
+      }
+      break
+    }
+    current = UInt32(exactly: snapshot.parent(node))
+  }
+  if editor.insertionPointColor != color { editor.insertionPointColor = color }
+}
+@MainActor func syncAppCaretRevision(_ host: SessionView, _ revision: Revision, _ topology: Bool) {
+  if topology || !revision.scopes.isEmpty || revision.removals.contains(where: {
+    $0.table == SceneTable.colourscope.rawValue
+  }) {
+    syncAppCaret(host)
+  }
+}
+"#,
+        );
+    } else {
+        swift.push_str(
+            r#"@inline(__always) func syncAppCaret(_ host: SessionView, field: UInt32? = nil) {}
+@inline(__always) func syncAppCaretRevision(_ host: SessionView, _ revision: Revision, _ topology: Bool) {}
+"#,
+        );
+    }
     if selected.scene_admission {
         swift.push_str(
             r#"func applyAppColourScopes(

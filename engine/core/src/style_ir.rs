@@ -162,6 +162,9 @@ impl StylePropId {
     }
     fn accepts(self, v: StyleValue) -> bool {
         use StyleValue::*;
+        if let LengthRamp(id) = v {
+            return self.font_relative_length() && named::valid_length(id);
+        }
         if let Em(bits) | Points(bits) = v {
             let n = f32::from_bits(bits);
             let signed = self.margin_side().is_some()
@@ -394,6 +397,8 @@ pub enum StyleValue {
     Math(u32),
     /// Root-font-relative length (`rem`), stored as `f32` bits.
     Rem(u32),
+    /// Index into the schema's lengths at each body size.
+    LengthRamp(u8),
     /// Packed numeric CSS grid placement `[start, end]`: top 2 bits tag (`0=Auto, 1=Line(i16), 2=Span(u16)`).
     GridPlacement([u32; 2]),
 }

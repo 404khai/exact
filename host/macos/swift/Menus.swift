@@ -116,6 +116,7 @@ func macMenuPlacement(_ raw: String) -> (title: String?, startsSection: Bool, do
   if let custom { return (custom, separator, dock) }
   let id = parts.first { $0 != "dock" && $0 != "separator" } ?? ""
   switch id {
+  case "status": return (nil, false, false)
   case "app", "about": return ("", separator, dock)
   case "file", "edit", "view", "go", "window", "help": return (id.capitalized, separator, dock)
   default: return dock ? (nil, false, true) : nil
@@ -134,6 +135,7 @@ struct MacProjectedMenuItem: Equatable {
   let startsSection: Bool
   let toolTip: String?
   var inDock = false
+  var inStatusBar: Bool { menuTitle == nil && !inDock }
   var isDefaultSettings = false
 
   func sameCommand(as other: Self) -> Bool {
@@ -249,6 +251,7 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
   }
 
   var commands = MacProjectionIndex<Command>()
+  var statusStorage: AnyObject?
   private(set) var shortcutIndex: [MacKeyChord: [UInt32]] = [:]
   private(set) var projectedItems: [MacProjectedMenuItem] = []
   private var installedTopLevelItems: [NSMenuItem] = []
@@ -499,7 +502,7 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
       guard let node = snapshot.node(id), !snapshot.inert(id),
         (node.flags & SceneFlag.disabled) == 0
       else { continue }
-      if host.performAccessiblePress(id) { return true }
+      if host.performAccessiblePress(id, shortcut: true) { return true }
     }
     return false
   }
@@ -592,7 +595,8 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
 
   @objc private func handleProjectedMenuItem(_ sender: NSMenuItem) {
     guard validateMenuItem(sender) else { return }
-    _ = host?.performAccessiblePress(UInt32(clamping: sender.tag))
+    _ = host?.performAccessiblePress(
+      UInt32(clamping: sender.tag), shortcut: !sender.keyEquivalent.isEmpty)
   }
 
   @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {

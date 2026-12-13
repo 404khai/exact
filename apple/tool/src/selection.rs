@@ -942,7 +942,9 @@ pub fn style_refusals_for_tier(plan: &exact_plan::Plan, tier2: bool) -> Vec<(u32
                     let (name, carried, heading_only, _) =
                         exact_scene_images::uikit_style(id).expect("a plan style has a kernel row");
                     let carried = carried
+                        || exact_core_plan::presentation::carries(plan, &b)
                         || exact_scene::uikit_style(id).is_some_and(|r| r.1)
+                        || exact_apple_stamp::classify::native_row_default(plan, &b, tier2)
                         || exact_core_plan::plain_text_style(plan, &n, &b) == Some(true)
                         || (tier2 && tier2_carried_style(id))
                         || (gesture && gesture_carried_style(id))
@@ -953,15 +955,22 @@ pub fn style_refusals_for_tier(plan: &exact_plan::Plan, tier2: bool) -> Vec<(u32
                         .then_some((i as u32, name))
                 })
         })
+        .chain(exact_core_plan::presentation::invalid_handles(plan))
         .collect()
 }
 
-/// A list's window and edges read the offset UIKit's scroll views report (LLP 1172.005 E2):
-/// an app with no list carries no report.
+/// Lists read offsets for windowing and edges. Plain scrollers need reports
+/// only for authored callbacks (LLP 1172.005 E2).
 pub fn reports(plan: &exact_plan::Plan) -> bool {
     plan.nodes
         .iter()
         .any(|n| n.node_type == NodeType::List as u8)
+        || plan.handlers.iter().any(|handler| {
+            matches!(
+                handler.event,
+                exact_plan::EventKind::Scroll | exact_plan::EventKind::Scrollend
+            )
+        })
 }
 /// Select a native wake handler when the engine can report a deadline.
 pub fn clock(plan: &exact_plan::Plan) -> bool {
@@ -1106,6 +1115,13 @@ fn names_role(plan: &exact_plan::Plan, code: exact_plan::Code, roles: &[String])
         }
     }
     false
+}
+
+/// The worker's line breaker does not apply the label's hyphenation factor.
+pub fn requires_label_breaks(plan: &exact_plan::Plan) -> bool {
+    plan.bindings.iter().any(|b| {
+        b.kind == exact_plan::BindingKind::Style && b.id == exact_schema::StyleId::Hyphens as u16
+    })
 }
 
 /// Optional typography fields select a separate catalogue; unused styles change no core records.

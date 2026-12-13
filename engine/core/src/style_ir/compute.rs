@@ -107,7 +107,10 @@ impl StyleSite {
                         relative.push((prop, bits));
                         continue;
                     }
-                    let v = if let StyleValue::Rem(bits) = v {
+                    let v = if let StyleValue::LengthRamp(id) = v {
+                        style.named = true;
+                        StyleValue::Points(column.length(id, body)?.to_bits())
+                    } else if let StyleValue::Rem(bits) = v {
                         style.named = column.tracks_body();
                         let resolved = range::em_length(body.points(), f32::from_bits(bits))?;
                         StyleValue::Points(resolved.to_bits())
@@ -327,6 +330,18 @@ mod tests {
             })
             .unwrap();
         assert_eq!(s.computed_style(c2).unwrap().font_size, 20 * 64);
+    }
+
+    #[test]
+    fn length_ramp_wire_checks_the_row_and_property() {
+        let value = StyleValue::LengthRamp(0);
+        let ir = StyleIr::compile(&[rule(StylePropId::WIDTH, value)]).unwrap();
+        let encoded = ir.encode().unwrap();
+        assert_eq!(ir.rules, StyleIr::decode(&encoded).unwrap().rules);
+        assert!(StyleIr::compile(&[rule(StylePropId::FONT_SIZE, value)]).is_err());
+        assert!(
+            StyleIr::compile(&[rule(StylePropId::WIDTH, StyleValue::LengthRamp(u8::MAX))]).is_err()
+        );
     }
 
     #[test]

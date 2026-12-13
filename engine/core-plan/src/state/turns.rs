@@ -436,16 +436,18 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
     }
 
     /// Change only the subscribed page rows. Large surface answers stay in place.
-    pub fn set_window_focus(&mut self, focused: bool) -> Result<bool, super::ActionError> {
+    pub fn set_window_page(
+        &mut self,
+        page: exact_plan::page::Page,
+    ) -> Result<bool, super::ActionError> {
         let Some(data) = self.state.as_mut().and_then(|s| s.data.as_mut()) else {
             return Ok(false);
         };
-        if data
+        let current = data
             .host_facts()
-            .and_then(|f| f.window_focused)
-            .unwrap_or(true)
-            == focused
-        {
+            .and_then(|f| f.window_page)
+            .unwrap_or_default();
+        if current == page {
             return Ok(false);
         }
         let refresh: alloc::collections::BTreeSet<usize> = data
@@ -453,13 +455,17 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             .iter()
             .copied()
             .filter(|&i| {
-                exact_core_data::host_facts::reads_focus(&self.plan, &self.plan.resources[i])
+                exact_core_data::host_facts::reads_window(
+                    &self.plan,
+                    &self.plan.resources[i],
+                    Some((current, page)),
+                )
             })
             .collect();
         if refresh.is_empty() {
             return Ok(false);
         }
-        let previous = data.replace_window_focus(Some(focused));
+        let previous = data.replace_window_page(Some(page));
         let result = self.settle(
             &Default::default(),
             |_, _| {
@@ -472,7 +478,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         );
         if result.is_err() {
             if let Some(data) = self.state.as_mut().and_then(|s| s.data.as_mut()) {
-                data.replace_window_focus(previous);
+                data.replace_window_page(previous);
             }
         }
         result.map(|_| true)

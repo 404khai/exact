@@ -56,8 +56,9 @@ fn mutable_markdown_refusal(
     let mut diagnostic = crate::diagnostic::refusal(
         crate::diagnostic::STATIC,
         "`markup=\"markdown\"` on static web renders at build time from constant text or a static `data`/baked resource field; it cannot read mutable state",
-        "Use constant Markdown or a static `data` field, or render plain `text` for live editable content",
+        "Keep Markdown static. For live data use plain `text` or render typed text runs with authored styles",
     );
+    diagnostic.doc = "web/AUTHORING.md#formatted-replies-and-ordered-history".into();
     diagnostic.range = crate::provenance::range(map, site, app).ok();
     Box::new(diagnostic)
 }
@@ -67,6 +68,7 @@ impl Readers {
         plan: &Plan,
         map: &contract::SourceMap,
         app: &Path,
+        replies: &mut crate::live_replies::Replies,
     ) -> Result<Self, Box<exact_diag::Diagnostic>> {
         let mut readers = BTreeMap::new();
         let mut deferred_refusals = BTreeMap::new();
@@ -90,6 +92,10 @@ impl Readers {
                     let mutable = !slots.is_disjoint(crate::active::writable(plan));
                     let in_each =
                         frames(plan, node.arm).any(|id| plan.region(id).kind == RegionKind::Each);
+                    if !in_each && replies.live && !crate::static_pages::has_static_pages(plan) {
+                        replies.sites.insert(site);
+                        continue;
+                    }
                     let diag = if !in_each
                         && reason == "text is not a row field path"
                         && slots
