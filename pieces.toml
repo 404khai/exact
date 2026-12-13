@@ -352,6 +352,7 @@ grow = [
   [55, "Write spoken app names and pronunciation hints into iOS bundle metadata."],
   [117, "Check compiled gesture keys and reorder plans before selecting a prebuilt host (LLP 1242 D4)."],
   [22, "Check grouped defaults against the native paragraph and column settings (LLP 1258.003 D4)."],
+  [35, "Bake SVG-only Forma icons into the optional UIKit vector catalogue (LLP 1177.019)."],
 ]
 
 [[piece]]
@@ -677,6 +678,7 @@ grow = [
   [32, "Publish logical list counts with AppKit worker frames and direct sessions (LLP 1252 D3)."],
   [4, "Let the Mac worker select a text frame for every retained line break (LLP 1250.001 D1)."],
   [178, "Read the adjusted UIKit list viewport at lift, during movement and on release through one gesture query (LLP 1215.004)."],
+  [42, "Decode, tint and cache Forma templates for UIKit images, buttons, bars and tabs (LLP 1177.019)."],
 ]
 
 [[piece]]

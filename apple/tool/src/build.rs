@@ -56,7 +56,7 @@ pub(crate) fn core_product_tier2_plan_check(
     if !promotions.is_empty() && !own.is_tier2() {
         let _ = own.promote_tier2();
     }
-    let vectors = crate::selection::native(plan, "Svg");
+    let vectors = exact_apple_stamp::vectors::needed(plan);
     let images = crate::selection::native(plan, "Image");
     let typography = crate::selection::typography(plan);
     let native_hints = crate::selection::native_hints(plan);
@@ -333,7 +333,7 @@ fn build_at(
                 .map_err(|error| Failure::finding(error, &fix))?;
         }
         let mut refusals = crate::selection::kind_refusals(&compiled.0, has_canvas || has_world);
-        if has_canvas && crate::selection::native(&compiled.0, "Svg") {
+        if has_canvas && exact_apple_stamp::vectors::needed(&compiled.0) {
             refusals.push(
                 "this Canvas 2D catalogue has no Svg companion; separate those compositions".into(),
             );
@@ -392,8 +392,8 @@ fn build_at(
             })?;
         }
         let vector_data = (!has_canvas
-            && (resident.is_some() || crate::selection::native(&compiled.0, "Svg")))
-        .then(|| exact_vector::bake(&compiled.0))
+            && (resident.is_some() || exact_apple_stamp::vectors::needed(&compiled.0)))
+        .then(|| exact_apple_stamp::vectors::bake(&compiled.0))
         .transpose()?;
         Some((compiled, bytes, vector_data))
     };

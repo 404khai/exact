@@ -1180,6 +1180,7 @@ dependencies = [
  "exact-core-plan",
  "exact-module-schema",
  "exact-plan",
+ "exact-plan-kernel-helpers",
  "exact-scene",
  "exact-scene-images",
  "exact-schema",

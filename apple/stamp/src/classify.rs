@@ -544,11 +544,7 @@ fn classify_plan(
             None,
         );
     }
-    if plan
-        .nodes
-        .iter()
-        .any(|n| n.node_type == exact_schema::NodeType::Svg as u8)
-    {
+    if crate::vectors::needed(plan) {
         if template.engine == "core" && !template.supports_surface("exact/vectors", "svg") {
             push(
                 reasons,
@@ -557,7 +553,7 @@ fn classify_plan(
                 Some("app.contract"),
                 None,
             );
-        } else if let Err(err) = exact_vector::bake(plan) {
+        } else if let Err(err) = crate::vectors::bake(plan) {
             push(
                 reasons,
                 "svg_bake_refused",
