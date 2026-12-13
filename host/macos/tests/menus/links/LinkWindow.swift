@@ -49,16 +49,35 @@ extension ExactMacAppDelegate {
       else { fatalError("expected one preferences window for session \(id)") }
       return win
     }
+    func dockPin() -> NSMenuItem {
+      guard let dock = NSApp.delegate?.applicationDockMenu?(NSApp),
+        dock.items.count == 1, dock.items[0].title == "Pin"
+      else { fatalError("missing the main window's Dock command") }
+      return dock.items[0]
+    }
+    func choose(_ item: NSMenuItem, pinned: Bool) {
+      guard let target = item.target, let action = item.action else {
+        fatalError("missing Dock target")
+      }
+      precondition(NSApp.sendAction(action, to: target, from: item))
+      let expected = pinned ? "Pinned" : "Unpinned"
+      precondition(host.snapshot!.order.contains { host.snapshot!.text($0) == expected })
+    }
+    let initialPin = dockPin()
     click("preferences")
     let second = preferences(2)
     window.resignKey()
     precondition(close.keyEquivalent == "w")
     second.becomeKey()
     checkStandardItems()
+    precondition(NSApp.delegate?.applicationDockMenu?(NSApp) == nil)
+    choose(initialPin, pinned: false)
     second.resignKey()
     precondition(close.keyEquivalent == "w" && close.keyEquivalentModifierMask == .command)
     window.becomeKey()
     checkStandardItems()
+    choose(initialPin, pinned: false)
+    choose(dockPin(), pinned: true)
     let key = NSEvent.keyEvent(
       with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
       windowNumber: window.windowNumber, context: nil, characters: ",",
@@ -85,5 +104,11 @@ extension ExactMacAppDelegate {
     precondition(preferences(4) === fromMenu)
     click("fresh")
     precondition(registry.liveCount == 3)
+    let beforeClose = dockPin()
+    window.resignKey()
+    window.close()
+    precondition(host.retired)
+    precondition(NSApp.delegate?.applicationDockMenu?(NSApp) == nil)
+    choose(beforeClose, pinned: true)
   }
 }
