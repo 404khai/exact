@@ -4,13 +4,14 @@ const targetFind=p=>{let best=-1;const walk=(n,i)=>{if(i===p.length){if(n.r>=0&&
 const target=/*aliases{*/path=>{const p=path.split('/');const m=/*}else{*//*fallback{*/path=>{const p=path.split('/');return /*}else{*/(path,p=path.split('/'))=>/*}fallback*//*}aliases*/targetFind(p)/*fallback{*/||rows.at(-1)/*}else{*//*}fallback*//*aliases{*/;return rows[m?.[1]]||m}/*}else{*//*fallback{*/}/*}else{*//*}fallback*//*}aliases*/;
 const held=new Set,read=(path,warmed,s)=>warmed?warmed.catch(()=>(s.throwIfAborted(),/*integrity{*/loadRegion(path)/*}else{*/import(path)/*}integrity*/)):/*integrity{*/loadRegion(path)/*}else{*/import(path)/*}integrity*/;
 const door=e=>{
-  if(regionState.native||!r.isConnected||!e.canIntercept||e.hashChange||e.downloadRequest!==null||!['push','replace'].includes(e.navigationType))return;
+  if(regionState.native||!r.isConnected||!e.canIntercept||e.downloadRequest!==null||!['push','replace'].includes(e.navigationType)||regionFragment(e))return;
   const a=e.sourceElement?.closest('a'),url=new URL(e.destination.url);
   if(a?.matches('[target],[download]'))return;
   const name=target(url.pathname),need=name&&/*redirect{*/[name[1],rows[/*region.source*/][1],/*region.kernel*/]/*}else{*/[[,/*region.kernel*/],name/*single{*//*}else{*/,rows[/*region.source*/]/*}single*/]/*}redirect*/;
   if(!name||need.some(/*redirect{*/p=>held.has(p)/*}else{*/([,p])=>held.has(p)/*}redirect*/))return;
   regionCapture(e);
   e.intercept({focusReset:'manual',async handler(){
+    regionState.depart.pending=navigation.currentEntry;
     let loaded=false;
     try{
     const hold=(path,load)=>(held.add(path),load.finally(()=>held.delete(path)));

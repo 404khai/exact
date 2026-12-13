@@ -17,6 +17,22 @@ function coldPrior(router){
     return /*tabs{*/{...router,stack:routeTab(router.tabs,router.tab)[1]}/*}else{*/router/*}tabs*/;
   }
 }
+function regionFragment(event){
+  if(!event.hashChange)return false;
+  const depart=regionState.depart;
+  if(depart?.pending===navigation.currentEntry){
+    event.intercept({focusReset:'manual',handler(){
+      if(event.signal.aborted||regionState.depart!==depart)return;
+      regionState.depart=null;
+      regionState.native=true;
+      try{
+        history.replaceState(history.state,'',regionState.entry+new URL(event.destination.url).hash);
+        navigation.updateCurrentEntry({state:depart.state});
+      }finally{regionState.native=false;}
+    }});
+  }
+  return true;
+}
 function regionCapture(event){
   const entry=navigation.currentEntry,state=entry.getState();
   regionState.entry=location.pathname+location.search;
