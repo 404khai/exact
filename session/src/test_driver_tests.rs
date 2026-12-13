@@ -63,6 +63,45 @@ fn verification_replay_opens_the_origin_notes_collection() {
 }
 
 #[test]
+fn shared_fetch_responses_reach_each_fresh_session() {
+    let dir = Dir::fresh().unwrap();
+    std::fs::write(dir.0.join("app.contract"), APP).unwrap();
+    let source = r#"answer fetch "https://fixture.example/" with 500
+answer fetch "https://fixture.example/item" method POST with 404
+answer fetch "https://fixture.example/item" method GET with 200 {"title":"Saved meal"}
+test "shared":
+  expect request GET "https://fixture.example/item"
+  expect no requests
+  expect text "status" == "Saved meal"
+test "override":
+  answer fetch "https://fixture.example/item" method GET with 200 {"title":"Breakfast"}
+  expect text "status" == "Breakfast"
+test "fresh":
+  expect text "status" == "Saved meal"
+"#;
+    let mode = CompileMode::Development;
+    let tests = parse(&dir.0, source, mode).unwrap();
+    assert_eq!(tests.len(), 3);
+    for test in tests {
+        run(&dir.0, crate::built_carrier(), &test, mode, |_, result| {
+            assert!(
+                result.failures.is_empty() && result.assertions.is_empty(),
+                "{result:?}"
+            );
+            assert!(matches!(
+                result.hits.as_slice(),
+                [Hit {
+                    reply: Reply::Response { status: 200, .. },
+                    ..
+                }]
+            ));
+            Ok(())
+        })
+        .unwrap();
+    }
+}
+
+#[test]
 fn a_typed_reply_survives_a_real_session_journal_replay() {
     let dir = Dir::fresh().unwrap();
     std::fs::write(dir.0.join("app.contract"), APP).unwrap();
@@ -184,7 +223,7 @@ fn a_foreign_capability_leaves_the_session_and_the_armed_failure_unchanged() {
             let faults = Faults::default();
             let mut table = faults.lock();
             assert!(table.arm(&Failure::Fetch(FailureKind::Timeout).step(work.url.clone())));
-            assert!(table.deliver(&work.url, false, |reply| {
+            assert!(table.deliver(&work.url, Some(&work.method), |reply| {
                 let mut foreign = work.capability.clone();
                 foreign.session += 1;
                 let verdict = call(

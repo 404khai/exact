@@ -225,14 +225,34 @@ fn drive(client: &mut Client, test: &TestDecl, faults: Faults, app: &Path) -> Te
         carrier_asks: table.carrier_asks,
     }
 }
-fn take_work_requests(client: &mut Client) -> Result<Vec<(String, String, Vec<u8>)>, String> {
+fn take_work_requests(
+    client: &mut Client,
+    faults: &Faults,
+    observed_hits: &mut usize,
+) -> Result<Vec<(String, String, Vec<u8>)>, String> {
     let Answer::Work(work) = call(client, Op::TakeWork)? else {
         return Err("the session did not return its released work".into());
     };
-    Ok(work
+    let mut issued: Vec<_> = work
         .into_iter()
         .map(|w| (w.method, w.url, w.body))
-        .collect())
+        .collect();
+    // Injected HTTP requests have already left the session's pending-work queue.
+    let table = faults.lock();
+    for hit in &table.hits[*observed_hits..] {
+        if matches!(
+            hit.reply,
+            exact_engine_api::Reply::Response { .. } | exact_engine_api::Reply::Failed { .. }
+        ) {
+            issued.push((
+                hit.work.method.clone(),
+                hit.work.url.clone(),
+                hit.work.body.clone(),
+            ));
+        }
+    }
+    *observed_hits = table.hits.len();
+    Ok(issued)
 }
 
 fn format_requests(issued: &[(String, String, Vec<u8>)]) -> String {
@@ -284,6 +304,9 @@ fn run_lines(
             Step::ExpectRequest { .. } | Step::ExpectNoRequests { .. }
         )
     });
+    let mut observed_hits = 0;
+    let mut take_requests =
+        |client: &mut Client| take_work_requests(client, faults, &mut observed_hits);
     let known_ids = std::cell::LazyCell::new(|| authored_test_ids(app));
     for step in steps {
         if faults.lock().arm(step) {
@@ -319,7 +342,7 @@ fn run_lines(
                 }
             },
             Step::ExpectNoRequests { .. } => {
-                let issued = take_work_requests(client)?;
+                let issued = take_requests(client)?;
                 if !issued.is_empty() {
                     assertions.push(format!(
                         "expected no HTTP requests, released {}",
@@ -331,7 +354,7 @@ fn run_lines(
                 method, url, body, ..
             } => {
                 let expected = crate::request_json::parse_expected(body.as_deref())?;
-                let issued = take_work_requests(client)?;
+                let issued = take_requests(client)?;
                 if !crate::request_json::matches_request(method, url, expected.as_ref(), &issued)? {
                     let wanted = match body {
                         Some(b) => format!("exactly one {method} {url} {b}"),
@@ -356,7 +379,7 @@ fn run_lines(
                         Step::Tap { .. } | Step::Type { .. } | Step::Back { .. }
                     )
                 {
-                    let _ = take_work_requests(client)?;
+                    let _ = take_requests(client)?;
                 }
                 if let Err(err) = run_step(client, step) {
                     let target = match step {

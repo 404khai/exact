@@ -31,6 +31,23 @@ test "a repeat is refused and keeps its text; the list survives a relaunch"
 | `request POST "/items" {…} as grace expect 409` | Writes as another person through [the app's server](rest-backend.md#where-the-server-lives), empty per test; a status not 2xx fails, or with `expect 409` any other. |
 | `size 390x844`, `at "/item/7#moves"`, `epoch`, `time-zone`, `locale`, `seed`, `before data` | Launch lines, first in a test or atop the file. |
 
+To share a response across `exact test` cases, place it before the first test.
+This fixture serves every matching GET as soon as the app issues it.
+
+```contract-test
+answer fetch "https://api.example.com/meals" method GET with 200 {"title":"Breakfast"}
+
+test "shows the saved meal":
+  expect request GET "https://api.example.com/meals"
+  expect text "title" == "Breakfast"
+```
+
+Omit `method GET` to match any method. After the status, add
+`header "name" "value"` for each header, followed by optional quoted text or
+a JSON value. A leading line in one test can override the shared response for
+the same prefix and method. A line after an interaction changes future replies.
+`pass fetch` clears the rules at its prefix.
+
 Run a typed failure test with `exact test`. Use `fail fetch "<prefix>" as <kind> times N`
 with `timeout`, `refused`, `status` or `decode`. Use `fail call "<source>" as <kind> times N`
 with `unknown-source`, `bad-arguments` or `unavailable` for a declared app source.
