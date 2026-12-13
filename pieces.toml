@@ -1330,6 +1330,7 @@ grow = [[64, "Enroll a distributor root through the bootstrap, preserve trust fl
   [238, "Extract PreparedOriginTrust::install into toolchain/src/trust_publish_install.rs (bringing trust_publish_origin.rs under 1,500 lines) with a test-only durable-operation observer and two-axis crash-image/error-return cut matrix (LLP 1247.003)."],
   [75, "Harden origin URL host, port, and literal loopback validation in toolchain/src/http.rs."],
   [42, "Reject multiple PT_DYNAMIC headers in ELF64 verification, enforce ENROLLMENT_APP_LIMIT in read_app_at, write component tarballs atomically, and slice VerifiedCatalog fields char-safely."],
+  [71, "Use target-specific toolchain entry points and executable flags, normalize staged names for payload checks, and refuse Windows path aliases."],
 ]
 
 [[piece]]
