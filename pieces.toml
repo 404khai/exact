@@ -706,6 +706,7 @@ grow = [
   [56, "Present authored alerts and announce grouped error text at the requested priority (LLP 1209.005)."],
   [141, "Update the identifier on the visible UIKit Back and tab buttons as the controls change (LLP 1172.007 E7)."],
   [57, "Expose each nested UIKit alert action once to automation while retaining its accessible button (LLP 1172.015 E2)."],
+  [111, "Keep each accessible item on one automation path through UIKit views, lists and modal containers (LLP 1172.015 E2)."],
 ]
 
 [[piece]]

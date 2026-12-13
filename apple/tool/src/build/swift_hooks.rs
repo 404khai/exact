@@ -917,28 +917,26 @@ impl SwiftHooks {
 
     fn emit_host_hooks(&self, out: &mut String) {
         if self.test_identifiers {
+            let publisher = if self.scene_content {
+                "view is SceneContent"
+            } else {
+                "false"
+            };
+            let _ = writeln!(
+                out,
+                "@inline(__always) func isSceneContentPublisher(_ view: UIView) -> Bool {{ {publisher} }}"
+            );
             if self.scroll_only_automation_seed {
                 out.push_str(
-                    "@available(iOS 17.0, *) extension SessionView {\n  func rootAutomationList(_ elements: [Any]) -> [Any] { automationList(elements) }\n}\n",
+                    "@available(iOS 17.0, *) extension UIView {\n  func rootAutomationList(_ elements: [Any]) -> [Any] { automationList(elements) }\n}\n@available(iOS 17.0, *) @MainActor @inline(__always) func containerAutomationList(_ view: UIView, _ elements: [Any]) -> [Any] { isSceneContentPublisher(view) ? view.automationList(elements) : elements }\n",
                 );
-            } else {
-                let publisher = if self.scene_content {
-                    "view is SceneContent"
+                out.push_str(if self.scroll {
+                    include_str!("../../../swift/AutomationScroll.swift")
                 } else {
-                    "false"
-                };
-                let _ = writeln!(
-                    out,
-                    "@inline(__always) func isSceneContentPublisher(_ view: UIView) -> Bool {{ {publisher} }}"
-                );
-                out.push_str(include_str!("../../../swift/AutomationList.swift"));
-            }
-            if self.scroll {
-                out.push_str(include_str!("../../../swift/AutomationScroll.swift"));
+                    "@available(iOS 17.0, *) extension UIView {\n  @inline(__always) func automationList(_ elements: [Any]) -> [Any] { elements }\n}\n"
+                });
             } else {
-                out.push_str("@available(iOS 17.0, *) extension UIView {\n");
-                out.push_str("  @inline(__always) func automationList(_ elements: [Any]) -> [Any] { elements }\n");
-                out.push_str("}\n");
+                out.push_str(include_str!("../../../swift/AutomationList.swift"));
             }
         }
         if self.appearance {

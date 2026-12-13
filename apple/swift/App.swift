@@ -443,7 +443,9 @@ final class ScreenController: LaunchScreen {
               return []
             }
           #endif
-          return host.map { automationList($0.accessibleContent(UInt32(tag), forAutomation: true)) }
+          return host.map {
+            containerAutomationList(self, $0.accessibleContent(UInt32(tag), forAutomation: true))
+          }
         }
         set { super.automationElements = newValue }
       }
