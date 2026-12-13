@@ -8,6 +8,8 @@ use super::*;
 #[allow(unused_imports)]
 use crate::vocab::no_std_prelude::*;
 
+const APPKIT_OPENING_RESERVE: f64 = 0.125;
+
 pub struct WindowFeedback {
     pub offset: f64,
     pub maximum: f64,
@@ -366,11 +368,19 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         }
         let top_first = index.prefix(first)?;
         let bottom_last = index.prefix(last + 1)?;
-        // Keep ~0.65× viewport of overscan guard on each side so the quiet band
-        // triggers a small (~0.35× viewport) incremental refill well before fast
-        // flings can exhaust the 1× viewport overscan, eliminating bursty 15ms frames
-        // and any high-speed blank edges.
-        let guard = height * 0.65;
+        // Keep the opening reserve available for a large first movement.
+        // Counting it as quiet space delays the refill during acceleration.
+        let mut guard = height * 0.65;
+        if cfg!(exact_host_appkit) {
+            let ahead = if list.offset == 0. {
+                list.lead_mult[1]
+            } else if list.offset + height == index.total_height() {
+                list.lead_mult[0]
+            } else {
+                1.
+            };
+            guard += height * (ahead - 1.).clamp(0., APPKIT_OPENING_RESERVE);
+        }
         if self.handler(id, EventKind::Scroll).is_some() {
             return None;
         }
@@ -529,15 +539,26 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             next.port = Some((height, width, body));
             if cfg!(exact_host_appkit)
                 && height > 0.
-                && old.port == next.port
-                && step.abs() >= 1.
-                && !old.jump_compact
-                && !next.jump_compact
                 && !handles_start
                 && !handles_end
                 && !next.options.follow_end
             {
-                next.appkit_scroll_lead(&index, height, old, step);
+                // A first clip movement can exceed a viewport before the worker
+                // replies. Borrow an eighth of the clipped buffer at an opening
+                // edge only when it can hold at least one estimated row.
+                if old.port.is_none() && next.options.estimate <= height * APPKIT_OPENING_RESERVE {
+                    if next.offset == 0. {
+                        next.lead_mult[1] += APPKIT_OPENING_RESERVE;
+                    } else if next.offset + height == index.total_height() {
+                        next.lead_mult[0] += APPKIT_OPENING_RESERVE;
+                    }
+                } else if old.port == next.port
+                    && step.abs() >= 1.
+                    && !old.jump_compact
+                    && !next.jump_compact
+                {
+                    next.appkit_scroll_lead(&index, height, old, step);
+                }
             }
             next.remeasure = false;
             Ok(())

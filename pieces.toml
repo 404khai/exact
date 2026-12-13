@@ -942,6 +942,8 @@ grow = [
   [39, "Retain mounted rows within the Mac list buffer at either edge and pass the padding guard into the shared parser (LLP 1190 C10)."],
   [14, "Use the measured Mac list window on a fast reversal inside the quiet interval (LLP 1190 C10)."],
   [22, "Cover bursts of Mac scroll movement within the fast list buffer and reuse it at both ends (LLP 1190 C10)."],
+  [8, "Reserve space for the first Mac list movement at either opening edge (LLP 1190 C10)."],
+  [11, "Keep extra Mac rows ready without delaying the first refill during acceleration (LLP 1190 C10)."],
 ]
 
 [[piece]]
