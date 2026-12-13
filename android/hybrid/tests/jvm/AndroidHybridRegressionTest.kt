@@ -66,15 +66,15 @@ object AndroidHybridRegressionTest {
 
     private fun testNativeButtonCaption() {
         val scene = SceneState()
-        val button = SceneNode(1).apply { kind = KIND_BUTTON; children = intArrayOf(2, 3, 4, 5) }
-        val first = SceneNode(2).apply { kind = KIND_TEXT; text = "Save" }
+        val button = SceneNode(1).apply { kind = KIND_BUTTON; children = intArrayOf(7, 6, 2, 3, 4, 5) }
+        val first = SceneNode(2).apply { kind = KIND_TEXT; text = "           Save " }
         scene.nodes[2] = first
-        scene.nodes[3] = SceneNode(3).apply { kind = KIND_TEXT; text = "draft" }
+        scene.nodes[3] = SceneNode(3).apply { kind = KIND_TEXT; text = "\tdraft\n" }
         scene.nodes[4] = SceneNode(4).apply { kind = KIND_TEXT; text = "laid out"; width = 60f }
         scene.nodes[5] = SceneNode(5).apply { kind = KIND_FIELD; text = "private" }
         val icon = SceneNode(6).apply { kind = KIND_IMAGE; imageUrl = "exact-vec:0,0,24,24,1:M0,0Z" }
         scene.nodes[6] = icon
-        button.children = intArrayOf(6) + button.children
+        scene.nodes[7] = SceneNode(7).apply { kind = KIND_TEXT; text = " \t " }
         val caption = scene.buttonCaption(button)
         requireEquals(first, caption.face, "title font")
         requireEquals("Save draft", caption.title.toString(), "native title")
