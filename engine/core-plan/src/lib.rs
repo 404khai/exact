@@ -521,7 +521,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     }
     // An entry that varies by app tuple or names a value the core reads as no literal
     // changes what every node shows; fixed colour (including fixed literal role overrides
-    // such as `AccentColor` in `app.forma`, `LLP 1258.003` D3), family, length, and number
+    // such as `AccentColor` in `app.forma`, `LLP 1258.003` D3), family, length, number, and shadow
     // entries translate.
     if let (false, Some(theme)) = (p.theme.is_empty(), links.theme) {
         if !theme.contextual {
@@ -532,7 +532,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     } else {
                         (theme.colour)(p, p.str(r.name)).is_none()
                             && theme::family(p, p.str(r.name)).is_none()
-                            && theme::fixed_scalar(p, p.str(r.name)).is_none()
+                            && theme::fixed_style(p, r).is_none()
                     }
             };
             if !p.axes.is_empty() || p.theme.iter().any(contextual) {
