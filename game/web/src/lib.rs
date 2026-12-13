@@ -41,19 +41,20 @@ pub trait WebGame: Game {
     }
 }
 
-/// One session and its byte buffers. All input and output allocations belong here.
-/// The host serializes calls; the ring consumes or owns a frame before returning.
 type DeferredApply =
     fn(&mut exact_game_session::Session<()>, Box<dyn std::any::Any>) -> Result<(), Refusal>;
+type Deferred = Box<dyn FnOnce(&mut exact_game_session::Session<()>) -> Result<(), Refusal>>;
 enum QueuedKind {
     Input(InputEvent),
-    Deferred(DeferredApply, Box<dyn std::any::Any>),
+    Deferred(Deferred),
 }
 struct Queued {
     at_ms: f64,
     kind: QueuedKind,
 }
 
+/// One session and its byte buffers. All input and output allocations belong here.
+/// The host serializes calls; the ring consumes or owns a frame before returning.
 pub struct Session {
     pub bytes: Vec<u8>,
     pub output: Vec<u8>,
@@ -128,9 +129,13 @@ impl Session {
 
     #[doc(hidden)]
     pub fn enqueue_deferred<T: 'static>(&mut self, at_ms: f64, data: T, apply: DeferredApply) {
+        self.defer(at_ms, Box::new(move |sh| apply(sh, Box::new(data))));
+    }
+
+    fn defer(&mut self, at_ms: f64, apply: Deferred) {
         self.queued.push(Queued {
             at_ms,
-            kind: QueuedKind::Deferred(apply, Box::new(data)),
+            kind: QueuedKind::Deferred(apply),
         });
         self.session.wake();
     }
@@ -143,7 +148,7 @@ impl Session {
                 }
                 self.session.input(event)
             }
-            QueuedKind::Deferred(apply, data) => apply(&mut self.session, data),
+            QueuedKind::Deferred(apply) => apply(&mut self.session),
         }
     }
 

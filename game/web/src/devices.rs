@@ -30,17 +30,7 @@ fn admit<T: 'static>(
     s.shared().healthy()?;
     match s.take_stamp() {
         Some(at_ms) if s.world().is_some() => {
-            type Pair<T> = (
-                T,
-                fn(
-                    &mut exact_game_session::Session<()>,
-                    T,
-                ) -> Result<(), exact_game_session::Refusal>,
-            );
-            s.enqueue_deferred(at_ms, (value, apply), |session, data| {
-                let (v, f) = *data.downcast::<Pair<T>>().expect("device payload");
-                f(session, v)
-            });
+            s.defer(at_ms, Box::new(move |sh| apply(sh, value)));
             Ok(())
         }
         _ => apply(s.shared(), value),

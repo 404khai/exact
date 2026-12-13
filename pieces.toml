@@ -1513,6 +1513,7 @@ grow = [
     [-1, "Reuse the pinned Cargo environment for the native and Wasm page builds (LLP 1183.009 O4)."],
     [89, "Generate per-contact actions, relative motion and focus ordering only for pages that export virtual controls (LLP 1183.008 F5)."],
     [1, "Share the timestamp-ordered input iterator and clear pending releases only after a successful load (LLP 1183.008 F5)."],
+    [-6, "Queue the device callback with its captured input so delivery needs no payload downcast (LLP 1183.008 F5)."],
 ]
 
 [[piece]]

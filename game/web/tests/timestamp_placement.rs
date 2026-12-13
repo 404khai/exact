@@ -231,6 +231,39 @@ fn device_events_place_across_multi_tick_frame_and_clamp_late_inputs() {
 }
 
 #[test]
+fn deferred_payloads_keep_clock_order_until_a_successful_load() {
+    use std::{cell::RefCell, rc::Rc};
+    type Sample = (Rc<RefCell<Vec<u8>>>, u8);
+    let mut session = make_session();
+    let delivered = Rc::new(RefCell::new(Vec::new()));
+    let enqueue = |s: &mut Session, at, value: u8| {
+        let sample: Sample = (Rc::clone(&delivered), value);
+        s.enqueue_deferred(at, sample, |_, payload| {
+            let (log, value) = *payload.downcast::<Sample>().unwrap();
+            log.borrow_mut().push(value);
+            Ok(())
+        });
+    };
+    assert_eq!(session.save(), 0);
+    let save = session.output.clone();
+    enqueue(&mut session, 2.0, 2);
+    enqueue(&mut session, 1.0, 1);
+    enqueue(&mut session, 2.0, 3);
+    session.bytes.clear();
+    assert_ne!(session.load(), 0);
+    assert!(delivered.borrow().is_empty());
+    session.flush_queued().unwrap();
+    assert_eq!(*delivered.borrow(), [1, 2, 3]);
+
+    enqueue(&mut session, 3.0, 4);
+    session.bytes = save;
+    assert_eq!(session.load(), 0);
+    session.flush_queued().unwrap();
+    assert_eq!(*delivered.borrow(), [1, 2, 3]);
+    assert_eq!(Rc::strong_count(&delivered), 1);
+}
+
+#[test]
 fn recoverable_refusal_requeues_remaining_queued_device_events_in_live_and_flush() {
     let mut s = make_session();
     let mut bindings = Bindings::new();
