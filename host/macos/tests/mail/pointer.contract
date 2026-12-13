@@ -35,7 +35,7 @@ component App:
     column width="100%" height="100%":
       row height=120 width="100%":
         column width=pane height=120 testId="left":
-          text "Inbox"
+          button "Inbox" pointerdown=edge("B") pointerup=edge("E") press=edge("P") width=140 height=120 testId="inbox"
         column width=7 height=120 pointerdown=start pointermove=move pointerup=finish cursor="col-resize" touch-action="none" testId="divider"
         column width=200 height=120:
           text "Messages"
