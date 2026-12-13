@@ -390,6 +390,11 @@ pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
     } else {
         out.push_str("@inline(__always) func applyScrollIndicators(_ view: UIView, _ node: ExactSceneNode) {}\n");
     }
+    if hooks.hrefs && hooks.spring_links {
+        out.push_str(include_str!("../../../swift/SpringLinks.swift"));
+    } else {
+        out.push_str("@inline(__always) func bindSpringLink(_ host: SessionView, _ view: UIView, _ node: ExactSceneNode?) {}\n");
+    }
     let owner = hooks.owner.enabled;
     if !(hooks.header_search && hooks.owner.search_detail) {
         out.push_str(r#"@MainActor @inline(__always) func bindSearchPanes(_ host: SessionView, _ scene: Snapshot, _ geometry: inout [UInt32]) {}

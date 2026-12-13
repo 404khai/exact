@@ -1268,6 +1268,9 @@ pub fn navigation_chrome(plan: &exact_plan::Plan) -> bool {
             .iter()
             .any(|h| h.event == exact_plan::EventKind::Navigate))
 }
+pub fn spring_links(plan: &exact_plan::Plan) -> bool {
+    native_property(plan, &[PropId::Springload])
+}
 pub fn hrefs(plan: &exact_plan::Plan) -> bool {
     native_property(plan, &[PropId::Href])
 }
