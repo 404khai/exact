@@ -2295,6 +2295,7 @@ grow = [
   [7, "Defer Mac image networking to the first remote cache miss and cancel tasks abandoned during setup (LLP 1252 section 8)."],
   [39, "Promote and evict decoded Mac images without scanning other entries (LLP 1252 section 8)."],
   [-37, "Replace the Mac thumbnail decoder with the shared Apple implementation (LLP 1252 section 8)."],
+  [35, "Refresh Mac raster detail for size, fit and display changes while retaining live image requests (LLP 1252 section 8)."],
 ]
 
 [[piece]]

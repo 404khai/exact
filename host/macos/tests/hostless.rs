@@ -1261,7 +1261,7 @@ fn macos_wave6_dogfood_regressions_hold() {
     assert!(images.contains("var pendingMeta: DiskMeta?"));
     assert!(images.contains("try ImagePixels.decode("));
     assert!(include_str!("../../../apple/image-pipeline/ImagePixels.swift").contains("fit == 4"));
-    assert!(images.contains("case .failure:\n          // Clear stale bitmap"));
+    assert!(images.contains("if self.currentImage == nil { self.onNatural?(nil) }"));
     assert!(images.contains("private func tintedRasterImage("));
     assert!(images.contains("imageLayer.contentsScale = usesCenter && kind != 2 ? 1.0 : scale"));
     assert!(images.contains("bounds.size != lastSymbolBounds"));
