@@ -485,12 +485,14 @@ fn set(
         K::FontStyle => StyleValue::Keyword(patch.font_style as u16),
         K::FontFamily => StyleValue::Keyword(patch.font_family),
         K::FontVariantNumeric => StyleValue::Keyword(patch.font_variant_numeric.into()),
-        K::LineHeight => match patch.line_height {
-            exact_kernel_style::LineHeight::Normal => StyleValue::Auto,
-            exact_kernel_style::LineHeight::Number(n) if n.is_finite() && n >= 0. => {
+        // A relative row holds a provisional length until the host supplies its body size.
+        K::LineHeight => match (patch.relative.get(id), patch.line_height) {
+            (Some((Unit::Rem, n)), _) => StyleValue::Rem(n.to_bits()),
+            (_, exact_kernel_style::LineHeight::Normal) => StyleValue::Auto,
+            (_, exact_kernel_style::LineHeight::Number(n)) if n.is_finite() && n >= 0. => {
                 StyleValue::Factor(n.to_bits())
             }
-            exact_kernel_style::LineHeight::Length(n) => {
+            (_, exact_kernel_style::LineHeight::Length(n)) => {
                 let units = f64::from(n) * 64.;
                 if units != f64::from(units as i32) || units < 0. {
                     return None;

@@ -252,7 +252,8 @@ pub fn value_in(
             | P::ROW_GAP
             | P::COLUMN_GAP
             | P::GAP
-            | P::BORDER,
+            | P::BORDER
+            | P::LINE_HEIGHT,
             Literal::Str(s),
         ) if s.ends_with("rem") => {
             let n: f32 = s.strip_suffix("rem")?.parse().ok()?;
