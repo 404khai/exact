@@ -177,7 +177,7 @@ where
         construct: impl FnOnce() -> E + Send + 'static,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> std::io::Result<Self> {
-        Self::start_worker(capacity, construct, wake, None, None, None)
+        Self::start_with_window_events(capacity, construct, wake, None)
     }
 
     /// Deliver window changes on the owning thread in the same FIFO as typing and opens.
@@ -187,7 +187,19 @@ where
         wake: impl Fn() + Send + Sync + 'static,
         window: Option<fn(&mut E, WindowEvent) -> Verdict>,
     ) -> std::io::Result<Self> {
-        Self::start_worker(capacity, construct, wake, None, None, window)
+        Self::start_with_host(capacity, construct, wake, window, |_| false)
+    }
+
+    /// Publish additional host output on the engine thread before each mailbox handover.
+    /// Return true when the output needs a host turn. It shares the mailbox's coalesced wake.
+    pub fn start_with_host(
+        capacity: usize,
+        construct: impl FnOnce() -> E + Send + 'static,
+        wake: impl Fn() + Send + Sync + 'static,
+        window: Option<fn(&mut E, WindowEvent) -> Verdict>,
+        output: impl Fn(&mut E) -> bool + Send + 'static,
+    ) -> std::io::Result<Self> {
+        Self::start_worker(capacity, construct, wake, None, None, window, output)
     }
 
     /// Start a worker whose posts carry the host's clock reading at admission.
@@ -207,6 +219,7 @@ where
             Some(Box::new(sample)),
             Some(post_at),
             None,
+            |_| false,
         )
     }
 
@@ -217,6 +230,7 @@ where
         sample: Option<Box<dyn Fn() -> f64 + Send + Sync>>,
         post_at: Option<PostAt<E>>,
         window: Option<fn(&mut E, WindowEvent) -> Verdict>,
+        output: impl Fn(&mut E) -> bool + Send + 'static,
     ) -> std::io::Result<Self> {
         if capacity == 0 {
             return Err(std::io::Error::new(
@@ -247,7 +261,9 @@ where
             .spawn(move || {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     let mut e = construct();
-                    publish(&thread, &mut e, None, &wake);
+                    let publish =
+                        |e: &mut E, notification| publish(&thread, e, notification, &wake, &output);
+                    publish(&mut e, None);
                     loop {
                         let next = {
                             let mut s = thread.state.lock().unwrap();
@@ -270,7 +286,7 @@ where
                             }
                         };
                         let Some((sequence, call)) = next else {
-                            publish(&thread, &mut e, None, &wake);
+                            publish(&mut e, None);
                             continue;
                         };
                         let verdict = match call {
@@ -301,28 +317,23 @@ where
                             Call::Open(url) => {
                                 let result = e.open(&url);
                                 let opened = Notification::Opened { sequence, result };
-                                publish(&thread, &mut e, Some(opened), &wake);
+                                publish(&mut e, Some(opened));
                                 continue;
                             }
                             Call::Sync(q, answer) => {
                                 let result = e.sync(q);
-                                publish(&thread, &mut e, None, &wake);
+                                publish(&mut e, None);
                                 let _ = answer.send(result);
                                 continue;
                             }
                             Call::Turns(from, answer) => {
                                 let result = e.turns(from);
-                                publish(&thread, &mut e, None, &wake);
+                                publish(&mut e, None);
                                 let _ = answer.send(result);
                                 continue;
                             }
                         };
-                        publish(
-                            &thread,
-                            &mut e,
-                            Some(Notification::Verdict { sequence, verdict }),
-                            &wake,
-                        );
+                        publish(&mut e, Some(Notification::Verdict { sequence, verdict }));
                     }
                     while !e.retire_step() {
                         std::thread::yield_now();
@@ -545,6 +556,7 @@ fn publish<E: Engine>(
     e: &mut E,
     notification: Option<Notification>,
     wake: &impl Fn(),
+    output: &impl Fn(&mut E) -> bool,
 ) {
     // Queued calls coalesce before a take; an unread handover keeps its slot and
     // marks pending_revision so draining the occupied slot wakes a deferred take.
@@ -565,6 +577,7 @@ fn publish<E: Engine>(
     let revision = if take { e.take_revision() } else { Ok(None) };
     let work = e.take_work();
     let cancelled = e.take_cancelled();
+    let host_output = output(e);
     let url = e.url();
     let actionable = match notification.as_ref() {
         Some(Notification::Verdict { verdict, .. }) => !matches!(
@@ -586,7 +599,8 @@ fn publish<E: Engine>(
         || !matches!(revision, Ok(None))
         || !work.is_empty()
         || !cancelled.is_empty()
-        || actionable;
+        || actionable
+        || host_output;
     #[cfg(test)]
     let available = available || tests::wake_on_acceptance(s.seed, notification.as_ref());
     s.url = Some(url);

@@ -8,8 +8,7 @@
 //! - Scroll observations post non-blockingly and coalesce contiguous tail entries.
 //! - The worker proactively refreshes every mounted scroll container's quiet interval and
 //!   cached `ShownIdentity` into a lock-protected snapshot on each revision publication.
-//! - Main thread reads `take_revision()`, `scroll_quiet()`, and `shown_identity()` lock-fast
-//!   with zero synchronous round-trips into the worker thread.
+//! - Main reads `take_revision()`, `scroll_quiet()` and `shown_identity()` without waiting on the worker.
 use exact_apple_session::{
     core_engine, core_styled_engine, CoreEngine, Measure, PlatformMeasure, PlatformStyledMeasure,
     SessionLoader, StyledMeasure, BODY_CEILING,
@@ -61,6 +60,8 @@ impl Drop for HostWake {
 /// Metadata published atomically alongside each revision so main never blocks on the worker.
 #[derive(Default)]
 struct PublishedMeta {
+    #[cfg(any(test, feature = "worker-haptics"))]
+    haptics: Vec<u8>,
     #[cfg(not(exact_host_appkit))]
     quiet: BTreeMap<u32, (f64, f64)>,
     #[cfg(any(exact_host_appkit, test))]
@@ -582,7 +583,7 @@ impl WorkerSession {
         let kept_construct = pending_kept_seed.clone();
         let meta_wake = meta.clone();
 
-        let started = Worker::start_with_window_events(
+        let started = Worker::start_with_host(
             WORKER_QUEUE_CAPACITY,
             move || {
                 // Run the dedicated engine thread at QOS_CLASS_USER_INTERACTIVE (0x21)
@@ -671,6 +672,10 @@ impl WorkerSession {
             Some(mac::apply_window),
             #[cfg(not(exact_host_appkit))]
             None,
+            #[cfg(any(test, feature = "worker-haptics"))]
+            WorkerCore::publish_haptics,
+            #[cfg(not(any(test, feature = "worker-haptics")))]
+            |_| false,
         );
 
         match started {
@@ -1473,6 +1478,12 @@ pub unsafe extern "C" fn exact_worker_free(raw: *mut c_void) {
         drop(Box::from_raw(raw.cast::<WorkerSession>()));
     }
 }
+
+#[cfg(any(test, feature = "worker-haptics"))]
+#[path = "worker_haptics.rs"]
+mod haptics;
+#[cfg(any(test, feature = "worker-haptics"))]
+pub use haptics::exact_worker_take_haptics;
 
 #[cfg(any(exact_host_appkit, test))]
 #[path = "worker_mac.rs"]
