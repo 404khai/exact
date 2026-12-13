@@ -51,10 +51,12 @@ fn bound_block_display_requires_a_supported_layout_in_every_branch() {
     stripped.styles = Some(&NO_BLOCK);
     let missing = stripped.admit(&plan).unwrap().missing;
     assert_eq!(missing.get("style-binding.computed"), Some(&1));
-    let mut themed = exact_plan::builder::PlanBuilder::from_plan(plan);
-    themed.theme_token("block", "", "flex", 1, &[]);
-    let missing = admit(&themed.finish().unwrap()).unwrap().missing;
-    assert_eq!(missing.get("style-binding.computed"), Some(&1));
+    for word in ["block", "none"] {
+        let mut themed = exact_plan::builder::PlanBuilder::from_plan(plan.clone());
+        themed.theme_token(word, "", "flex", 1, &[]);
+        let missing = admit(&themed.finish().unwrap()).unwrap().missing;
+        assert_eq!(missing.get("style-binding.computed"), Some(&1), "{word}");
+    }
 }
 
 #[test]

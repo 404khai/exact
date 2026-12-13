@@ -839,14 +839,16 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                                 .and_then(|unit| (unit.grid?.columns)(p, &b))
                                 .is_none());
                     let mut block = false;
+                    let mut none = false;
                     let mut other_display = false;
                     let closed = SELECT & BOUND_STYLE != 0
                         && code::guarded_values::<SELECT>(p, &b, |v| {
                             if style == Some(exact_core::style_ir::StylePropId::DISPLAY) {
-                                block |= v.as_str() == Some("block");
-                                other_display |= !matches!(v.as_str(), Some("block" | "none"))
-                                    || v.as_str()
-                                        .is_some_and(|word| theme::any_token(p, word).is_some());
+                                match v.as_str() {
+                                    Some("block") => block = true,
+                                    Some("none") => none = true,
+                                    _ => other_display = true,
+                                }
                             }
                             inset |= without_insets.is_some_and(|unit| {
                                 matches!(
@@ -863,7 +865,11 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         mapped("style.inset-unlinked".into(), 1);
                     }
                     computed_style = !edge_missing
-                        && (!block || (!other_display && block_guard.is_some()))
+                        && (!block
+                            || (!other_display
+                                && block_guard.is_some()
+                                && theme::any_token(p, "block").is_none()
+                                && (!none || theme::any_token(p, "none").is_none())))
                         && !grid_missing
                         && SELECT & BOUND_STYLE != 0
                         && (rule.style().is_some_and(|prop| {
