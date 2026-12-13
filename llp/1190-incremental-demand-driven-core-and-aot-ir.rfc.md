@@ -310,7 +310,7 @@ The row and its leaves accept test IDs, accessibility labels and implicit access
 
 Offsets run to the right from zero, so the row needs the default direction or a fixed, unthemed `ltr`. At a component boundary the row can inherit direction if every direction in the plan is a fixed, unthemed `ltr`. Otherwise it needs a local declaration. The row may omit `justify-content` or set it to `normal`, `start` or `flex-start`. Centering or aligning an overflowing row to the end can place content left of the port.
 
-Both overflow choices clip on both axes, so the published clip stays fixed across a switch. Only a bound horizontal axis selects the port check. The list branch is present only when a list uses such a binding. A computed binding outside all node ranges selects neither the check nor a style binder for that axis.
+Both overflow choices clip on both axes, so the published clip stays fixed across a switch. Only a bound horizontal axis selects the port check. Only a bound list selects the list port check. A scroll view nested in a list needs the list entry too, so admission can rule out implicit cell padding. Products without lists omit that padding check. A computed binding outside all node ranges selects neither the check nor a style binder for that axis.
 
 With a 240 px child in a 100 px port, scrolling to the end and moving by −25 and 10 px across two switches gives offsets of 140, 115 and 125 px. A second 20 px child raises the maximum to 160 px. For scroll events delivered to CoreEngine on either port type, the handler receives the offset in its first argument and in `scrollLeft`, with `scrollWidth` equal to the maximum plus the 100 px client width (`bound_scroll_overflow_keeps_the_clip_and_horizontal_position`).
 

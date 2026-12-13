@@ -1168,7 +1168,8 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             }
         });
         let parent = exact_core_regions::template::layout_parent;
-        let direct_child = parent(p, &n).is_none_or(|id| parent(p, &p.node(id)).is_none());
+        let layout_parent = parent(p, &n);
+        let direct_child = layout_parent.is_none_or(|id| parent(p, &p.node(id)).is_none());
         let mut box_style =
             BoxStyle::inspect(kind, direct_child, declarations, |key| mapped(key, 1));
         for id in n.bindings.iter() {
@@ -1179,6 +1180,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             {
                 mapped(format!("value.{}", bindings[id.0 as usize].name), 1);
             }
+            // Several nodes can share a binding. Report its missing link once.
             if let Some(gap) = bindings[id.0 as usize].refused_axis.take() {
                 if controls() {
                     binding_site(id, "style-binding.computed");
@@ -1197,15 +1199,27 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 && bindings[id.0 as usize].computed
                 && b.kind == BindingKind::Style
                 && b.id == crate::vocab::StyleId::OverflowX as u16
-                && ((name == Some("List") && SELECT & links.property_mask & LISTS == 0)
+            {
+                // A scroll view can be a cell even when no list binds its own axis.
+                // Native frames omit the end padding the list adds at mount.
+                let list_parent = || {
+                    layout_parent.filter(|&id| p.node(id).node_type == vocab::NodeType::List as u8)
+                };
+                let invalid_list = if SELECT & links.property_mask & LISTS != 0 {
+                    list_parent().is_some_and(|id| lists::cells::pads_rows(p, id))
+                } else {
+                    name == Some("List") || controls() && list_parent().is_some()
+                };
+                if invalid_list
                     || clips
                         .and_then(|unit| unit.horizontal_ports)
                         .is_none_or(|check| {
                             !horizontal_ports.get_or_insert_with(|| check(p, &children))[i]
-                        }))
-            {
-                binding_site(id, "style-binding.computed");
-                refused_layout += 1;
+                        })
+                {
+                    binding_site(id, "style-binding.computed");
+                    refused_layout += 1;
+                }
             }
             if SELECT & BOUND_STYLE != 0
                 && bindings[id.0 as usize].computed

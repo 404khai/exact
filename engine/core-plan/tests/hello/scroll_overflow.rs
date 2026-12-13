@@ -659,6 +659,21 @@ fn bound_scroll_overflow_excludes_implicit_cell_insets() {
             let plan = compile(&nested);
             let mut controls = exact_core_link::DYNAMIC;
             controls.property_mask |= exact_core_plan::CONTROLS;
+            if port == "scroll" {
+                controls.clips = Some(exact_core_plan::bound_clips::<false>());
+                let unpadded = compile(&bare);
+                assert!(controls.admit(&unpadded).unwrap().missing.is_empty());
+                let mut stripped = controls;
+                stripped.property_mask &= !exact_core_plan::LISTS;
+                for row in [&plan, &unpadded] {
+                    let missing = stripped.admit(row).unwrap().missing;
+                    assert_eq!(
+                        missing.get("style-binding.computed"),
+                        Some(&1),
+                        "{missing:?}"
+                    );
+                }
+            }
             for links in [&exact_core_link::DYNAMIC, &controls] {
                 let missing = links.admit(&plan).unwrap().missing;
                 assert_eq!(

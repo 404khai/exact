@@ -420,13 +420,6 @@ fn horizontal_port<const LISTS: bool>(p: &Plan, id: NodesId, all_ltr: &mut Optio
         Some(NodeType::List) if LISTS => true,
         _ => return false,
     };
-    // Cell padding is added at mount. The published child edge omits the end inset.
-    if exact_core_regions::template::layout_parent(p, &n).is_some_and(|parent| {
-        p.node(parent).node_type == NodeType::List as u8
-            && crate::lists::cells::pads_rows(p, parent)
-    }) {
-        return false;
-    }
     let unthemed = |word| crate::theme::any_token(p, word).is_none();
     for b in n.bindings.iter().map(|id| p.binding(id)) {
         if b.kind == BindingKind::Style

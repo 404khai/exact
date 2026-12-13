@@ -888,7 +888,7 @@ grow = [
   [1, "Allow a native button to own its conditional caption (LLP 1190)."],
   [22, "Stamp published frames and report pending turns without blocking the window (LLP 1250.001 D2 and LLP 1252 section 8)."],
   [14, "Map the scrollbar width to native scene flags (LLP 1190)."],
-  [318, "Select the scroll port check for bound horizontal overflow on flex rows (LLP 1190)."],
+  [323, "Select the scroll port check for bound horizontal overflow on flex rows (LLP 1190)."],
 ]
 
 [[piece]]
