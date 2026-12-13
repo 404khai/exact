@@ -1372,3 +1372,38 @@ fn viewport_zero_minima_keep_an_absolute_child_at_the_resized_corner() {
 
 #[path = "contract/reader.rs"]
 mod reader;
+
+#[test]
+fn plain_overflow_clips_descendants_at_the_padding_edge_without_scrolling() {
+    use exact_scene::{flag, ClipRect, ScrollExtent};
+    for (overflow, clips) in [
+        (r#"overflow="hidden""#, true),
+        (r#"overflow="clip""#, true),
+        (r#"overflow="visible""#, false),
+        (r#"overflow-x="clip" overflow-y="visible""#, false),
+    ] {
+        let plan = contract::compile(&format!(
+            r##"component App:
+  view:
+    column width=120 height=80 box-sizing="border-box" {overflow} border-radius=24 border-style="solid" border-top-width=2 border-right-width=4 border-bottom-width=6 border-left-width=8 border-color="#000000":
+      column width=180 height=160 flex-shrink=0 background-color="#0000ff"
+"##
+        ))
+        .unwrap();
+        let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+        engine.open("/").unwrap();
+        let mut scene = Snapshot::default();
+        received(&mut engine, &mut scene);
+        let root = scene.tables().roots[0];
+        let child = scene.tables().items[0].children[0];
+        assert_eq!(scene.tables().items[0].node.flags & flag::SCROLLS, 0);
+        assert!(scene.row::<ScrollExtent>(root).is_none());
+        assert!(scene.scroll_clip(root).is_none());
+        let clip = scene
+            .row::<ClipRect>(root)
+            .map(|(r, _)| (r.x, r.y, r.width, r.height));
+        let expected = clips.then_some((8., 2., 108., 72.));
+        assert_eq!(clip, expected, "{overflow}");
+        assert_eq!(scene.scroll_clip(child), expected, "{overflow}");
+    }
+}

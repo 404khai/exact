@@ -59,7 +59,7 @@ impl Site {
         Self {
             declaration: id.0,
             node_type: node.node_type,
-            clips: axes(clips, p, &node)[0],
+            clips: axes(clips, p, &node) == [true, true],
             placeholder_colour: node
                 .bindings
                 .iter()
