@@ -85,6 +85,8 @@ pub mod ibex_carrier;
 mod image_sizes;
 #[cfg(not(exact_core_no_std))]
 pub use image_sizes::{ImageNodeRow, VectorNodeRow};
+#[cfg(not(exact_core_no_std))]
+mod host_commands;
 mod input;
 mod journal;
 #[cfg(not(exact_core_no_std))]
@@ -228,7 +230,7 @@ pub struct CoreEngine<
 
 pub use data::SurfaceMessage;
 #[cfg(not(exact_core_no_std))]
-pub use state::HostCommand;
+pub use state::{HostCommand, RevealPosition};
 
 /// Opt-in virtualized list row-pair matcher callback (`LLP 1251.000`, P9).
 /// Installed only by Apple list constructors so `CoreEngine` never statically references
