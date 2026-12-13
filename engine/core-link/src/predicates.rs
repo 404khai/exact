@@ -2,6 +2,13 @@
 
 use exact_plan::{Plan, Value};
 
+/// Whether `p` declares any `Image` node (`LLP 1224.000` D2).
+pub fn plan_uses_images(p: &Plan) -> bool {
+    p.nodes
+        .iter()
+        .any(|n| n.node_type == exact_kernel_style::generated::NodeType::Image as u8)
+}
+
 /// Whether `p` declares any active `backgroundMaterial`, `glassGroup`, `glassInteractive`,
 /// `-exact-glass-tint`, or `buttonStyle` binding (`LLP 1053.000`, `LLP 1069.011`).
 pub fn plan_uses_material(p: &Plan) -> bool {

@@ -10,15 +10,17 @@ fn only_demand_advances_the_live_chain() {
 }
 
 #[test]
-fn window_focus_restarts_only_the_feed_that_reads_it() {
+fn window_changes_restart_only_the_feed_that_reads_the_changed_field() {
     let plan = contract::compile(
         r#"
 type Window = { hasFocus: bool }
+type History = { restores: number }
 source load(group: string, after: string) -> string:
   url "https://requests.example/{group}/{after}"
 component App:
   resource window = exactPage() as shape Window
-  resource stable = load("all", cursor ?? "first")
+  resource history = exactPage() as shape History
+  resource stable = load(history.restores == 0 ? "all" : "restored", cursor ?? "first")
     pages cursor: string
     next p => some(p)
     limit 3
@@ -80,6 +82,15 @@ component App:
     let next = engine.take_work();
     assert_eq!(next.len(), 1);
     assert!(next[0].url.ends_with("/all/last"));
+
+    assert_eq!(engine.set_window_page(false, false, 1), Verdict::Accepted);
+    assert_eq!(engine.take_cancelled(), [next[0].capability.ticket()]);
+    let restored = engine.take_work();
+    assert_eq!(restored.len(), 1);
+    assert!(restored[0].url.ends_with("/restored/first"));
+    assert_eq!(engine.set_window_page(false, false, 1), Verdict::Accepted);
+    assert!(engine.take_work().is_empty());
+    assert!(engine.take_cancelled().is_empty());
 }
 
 #[test]

@@ -15,20 +15,22 @@ use exact_core_plan::{
     grid_column_count, grid_guard_in_scope, grid_template_id, grid_templates, paint,
     root_font_command_required, style_operand, theme_fixed_literal, THEME,
 };
+mod development;
 mod fonts;
 mod grid;
 mod predicates;
 mod style;
 pub mod tier2;
 
+pub use development::development;
 pub use fonts::{
     plan_uses_android_typography, plan_uses_custom_fonts, plan_uses_font_typography,
     plan_uses_select, serialize_custom_font_stacks,
 };
 pub use predicates::{
     plan_uses_color_scheme, plan_uses_dialogs, plan_uses_field_commands, plan_uses_host_commands,
-    plan_uses_material, plan_uses_native_views, plan_uses_open_window, plan_uses_set_scheme,
-    plan_uses_video, plan_uses_window_commands,
+    plan_uses_images, plan_uses_material, plan_uses_native_views, plan_uses_open_window,
+    plan_uses_set_scheme, plan_uses_video, plan_uses_window_commands,
 };
 pub use style::paint_values::{plan_uses_box_shadow, plan_uses_translate};
 
@@ -141,14 +143,7 @@ pub const DYNAMIC: Links = Links {
         },
     )),
     clips: Some(CLIPS),
-    data: Some(
-        &exact_core_plan::SOURCES
-            .with_members()
-            .with_pages()
-            .with_viewport()
-            .with_host_facts()
-            .with_page(),
-    ),
+    data: Some(&development::DATA),
     fetches: Some(exact_core_fetch::listing(
         exact_core_fetch::with_pages(exact_core_fetch::FAILURE_RECORDS),
         |p, row, ty, body, held| {
@@ -455,15 +450,6 @@ fn driver(p: &Plan, flex: bool, grid: bool, buttons: bool, tier2: bool) -> &'sta
     }
 }
 
-/// A Rust expression for the plan's runtime links. Matching the complete
-/// wire body prevents a different plan's operand from selecting stale code.
-/// Whether `p` declares any `Image` node (`LLP 1224.000` D2).
-pub fn plan_uses_images(p: &Plan) -> bool {
-    p.nodes
-        .iter()
-        .any(|n| n.node_type == exact_kernel_style::generated::NodeType::Image as u8)
-}
-
 /// Whether `p` declares >= 2 `tab` routes and may mount a native root `role="tablist"`
 /// without `appearance="none"` whose `role="tab"` children carry `symbol:` images
 /// (`LLP 1059` / `LLP 1212` native `UITabBarController` projection).
@@ -544,6 +530,8 @@ pub fn plan_uses_native_tab_bar(p: &Plan) -> bool {
 
 pub(crate) use exact_core_plan::literal_value;
 
+/// A Rust expression for the plan's runtime links. Matching the complete
+/// wire body prevents a different plan's operand from selecting stale code.
 pub fn emit(p: &Plan) -> Result<String, String> {
     emit_for(p, false, exact_core_plan::IMAGE_NODES, false, None, false).map(|(src, _)| src)
 }
