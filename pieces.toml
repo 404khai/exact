@@ -774,6 +774,7 @@ grow = [
   [2, "Identify Mac context listeners on layout boxes (LLP 1258.001 D2 and LLP 1252 section 8)."],
   [161, "Evaluate CSS container dimensions from the fixed pane axes before layout (LLP 1263.000 D4)."],
   [23, "Preserve separate size and weight for native symbol captions (LLP 1245.000 S3)."],
+  [101, "Select and deliver typed scroll actions after movement (LLP 1172.002 and LLP 1252 section 8)."],
 ]
 
 [[piece]]
@@ -1934,6 +1935,7 @@ grow = [
   [42, "Resolve right clicks and validate context menu actions against live row owners (LLP 1258.001 D2 and LLP 1252 section 8)."],
   [22, "Read and open the current external link on demand in AppKit (LLP 1252 D3 and section 8)."],
   [156, "Match worker font selection to AppKit drawing and cache window faces (LLP 1250.001 D1 and LLP 1252 section 8)."],
+  [-8, "Remove the AppKit worker exclusion for scroll and edge handlers (LLP 1172.002 and LLP 1252 section 8)."],
 ]
 
 [[piece]]
