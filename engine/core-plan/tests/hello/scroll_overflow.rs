@@ -569,6 +569,7 @@ fn bound_scroll_overflow_requires_frame_bounds_on_every_host() {
             }
         };
         for style in [
+            r#"id="results""#,
             "padding-right=20",
             "padding-left=20",
             r#"border-style="solid""#,
@@ -600,7 +601,9 @@ fn bound_scroll_overflow_requires_frame_bounds_on_every_host() {
             "      view width",
             "      if automatic:\n        view width",
         ));
-        let text = source.replace("view width", r#"text "Label" width"#);
+        let text = source
+            .replace("display=", r#"testId="port" aria-label="Items" display="#)
+            .replace("view width", r#"text "Label" width"#);
         let missing = admit(&compile(&text)).unwrap().missing;
         assert!(missing.is_empty(), "{text}: {missing:?}");
     }

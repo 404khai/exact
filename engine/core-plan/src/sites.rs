@@ -265,6 +265,7 @@ pub fn bound_overflows(p: &Plan) -> (Vec<bool>, bool) {
     (used, lists)
 }
 
+/// Only a computed X axis can defer admission until a node uses it.
 pub fn bound_overflow(p: &Plan, b: &exact_plan::BindingsRow) -> bool {
     b.kind == BindingKind::Style
         && b.id == crate::vocab::StyleId::OverflowX as u16
@@ -312,8 +313,8 @@ fn scrolls_right(p: &Plan, mut id: NodesId, all_ltr: &mut Option<bool>) -> bool 
     }
 }
 
-// Native hosts report the vertical axis if content is taller than the port.
-// Only a single line of fixed-height leaves keeps both axes in the same frames.
+// A native host can report vertical movement if any leaf extends below the row.
+// An id can make the row a search result whose controller replaces its height.
 fn frame_height(p: &Plan, n: &exact_plan::NodesRow, port: bool) -> Option<f64> {
     use crate::vocab::StyleId::{self, *};
     if !port
@@ -328,16 +329,12 @@ fn frame_height(p: &Plan, n: &exact_plan::NodesRow, port: bool) -> Option<f64> {
     let mut fixed = n.parent.is_none() && n.arm.is_none();
     for b in n.bindings.iter().map(|id| p.binding(id)) {
         if b.kind == BindingKind::Prop {
-            if [
-                PropId::SemanticTag,
-                PropId::Popover,
-                PropId::NavigationKey,
-                PropId::NavigationSplit,
-            ]
-            .iter()
-            .any(|&prop| b.id == prop as u16)
-            {
-                return None;
+            match PropId::from_wire(b.id)? {
+                PropId::TestId | PropId::AccessibilityLabel => {}
+                PropId::AccessibilityRole if !b.written => {}
+                PropId::Text if n.node_type == NodeType::Text as u8 => {}
+                PropId::Virtualized if port => {}
+                _ => return None,
             }
             continue;
         }
