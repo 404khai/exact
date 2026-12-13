@@ -1354,7 +1354,9 @@ fn prepare_inner(
             file,
             tabs_by_document.contains_key(file),
         );
-        document_files.insert(file.clone());
+        if census.embed.is_none() {
+            document_files.insert(file.clone());
+        }
         files.insert(file.clone(), html.into_bytes());
     }
     census
