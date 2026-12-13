@@ -127,6 +127,15 @@ object AndroidHybridRegressionTest {
         button.children = intArrayOf(8, 4)
         scene.descendantText(button, name.clear())
         requireHybridEquals("Error. Please try\n", name.toString(), "separate labels and keep authored spaces")
+
+        val field = SceneNode(9).apply { kind = KIND_FIELD; text = "private"; children = intArrayOf(8) }
+        scene.nodes[9] = field
+        button.children = intArrayOf(9)
+        scene.descendantText(button, name.clear())
+        requireHybridEquals("", name.toString(), "field subtree excluded from button name")
+        requireHybridEquals("", scene.buttonCaption(button).title.toString(), "field subtree excluded from paint")
+        scene.descendantText(field, name.clear())
+        requireHybridEquals("", name.toString(), "field root excluded from descendant text")
     }
 
     private fun testRecycledNodeDropsText() {

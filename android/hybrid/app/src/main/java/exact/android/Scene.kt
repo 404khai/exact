@@ -1226,18 +1226,17 @@ class SceneState {
     ) = collectText(node, sb, null, skipNestedLive, transformFor)
 
     private fun collectText(
-        root: SceneNode, sb: StringBuilder, caption: ButtonCaption?,
+        node: SceneNode, sb: StringBuilder, caption: ButtonCaption?,
         skipNestedLive: Boolean = false,
         transformFor: ((Int) -> GestureController.TransformState?)? = null,
     ) {
-        // A native title owns unplaced runs. Accessibility also reads laid-out children.
+        if (node.kind == KIND_FIELD || node.isEditable) return
         // Inline runs share the paragraph start so they keep their authored spacing.
         val stack = ArrayList<Pair<SceneNode, Int>>(16)
-        stack.add(root to sb.length)
+        stack.add(node to sb.length)
         var remaining = nodes.size.coerceAtLeast(1)
         while (stack.isNotEmpty() && remaining-- > 0) {
             val (part, start) = stack.removeAt(stack.lastIndex)
-            if (part.kind == KIND_FIELD || part.isEditable) continue
             if (caption != null && caption.symbol == null && part.kind == KIND_IMAGE &&
                 part.imageUrl.startsWith("exact-vec:")) {
                 caption.symbol = part
@@ -1253,7 +1252,7 @@ class SceneState {
             val children = part.children
             for (i in children.lastIndex downTo 0) {
                 val child = nodes[children[i]] ?: continue
-                if (child.isCovered || child.isDialogRoot) continue
+                if (child.isCovered || child.isDialogRoot || child.kind == KIND_FIELD || child.isEditable) continue
                 if (caption != null) {
                     if (child.width != 0f || child.height != 0f || child.opacity <= 0f) continue
                 } else {
