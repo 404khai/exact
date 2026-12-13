@@ -289,10 +289,10 @@ for (const engine of ['chromium','firefox']) for (const mode of ['release','deve
         const arrival = await snapshot();
         await get('delayed').blur();
         expect(edit.hits()).toBe(Number(seeded));
-        // The seed's repeated delivery also replaces the focused draft and moves its caret.
-        const model=seeded?'k!':'k', third=seeded?value+'!':value, selection=seeded?[2,2,'forward']:[0,1,'backward'];
+        // The replay appends its mark after the selected text, preserving the backward range.
+        const model=seeded?'k!':'k', third=seeded?value+'!':value;
         expect([arrival, (await snapshot()).slice(0,5)]).toEqual([
-          [third,third,model,model,'b',true,...selection],[third,third,model,model,'b']]);
+          [third,third,model,model,'b',true,0,1,'backward'],[third,third,model,model,'b']]);
 
       } finally { origin.close(); await page.context().close(); }
     }, 10000);
