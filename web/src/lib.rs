@@ -8,6 +8,7 @@ mod address_check;
 pub(crate) mod admission;
 mod agent_manifest;
 mod shortcuts;
+mod tooltip;
 pub use agent_manifest::{build_recorded_with_agent_manifest, build_with_agent_manifest};
 mod embed_build;
 pub use embed_build::{build_embed, build_recorded_embed};
@@ -587,6 +588,7 @@ fn prepare_inner(
             "Declare root persisted states in web_settings.slots in app.json",
         )
     })?;
+    census.tooltips = tooltip::Policy::from_manifest(manifest)?;
     census.shortcuts = shortcuts::read(manifest, &plan).map_err(|why| {
         refusal(
             INPUT,
