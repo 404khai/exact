@@ -631,6 +631,8 @@ fn prepare_inner(
     }
     plan.facts.asset_dims = std::rc::Rc::new(collected.dims());
     plan.facts.asset_urls = std::rc::Rc::new(collected.urls());
+    let fonts = projection::styles::font_faces(&plan)
+        .map_err(|why| refusal(INPUT, why, "Use a local font file in the assets directory"))?;
     let mut assets = collected.files;
     let mut external_inputs = BTreeMap::new();
     let snapshot = snapshot::Snapshot::read(manifest.get("web"), &app, &mut external_inputs)?;
@@ -1248,12 +1250,12 @@ fn prepare_inner(
                 },
             );
         }
-        let covering = if page.covered && page.split_style.is_empty() {
+        let route_css = if page.covered && page.split_style.is_empty() {
             output::covering_css(output::plan_has_tabpanel(&plan))
         } else {
-            ""
+            &page.split_style
         };
-        let mut root_css = format!("{root_css}{layout_css}{covering}{}", page.split_style);
+        let mut root_css = format!("{root_css}{layout_css}{route_css}{fonts}");
         if let Some(scheme) = scheme {
             output::append_scheme(&mut root_css, scheme);
         }

@@ -13,10 +13,10 @@ mod catalog;
 pub mod native_tables;
 #[cfg(not(exact_core_no_std))]
 pub mod presentation;
-/// The suffix of the census and ledger recorded for the selected admission catalogue.
-pub use catalog::CATALOGUE;
 /// Whether the selected scene catalogue publishes image nodes.
 pub use catalog::IMAGE_NODES;
+/// The suffix of the census and ledger recorded for the selected admission catalogue.
+pub use catalog::{AdmissionHost, CATALOGUE};
 pub mod baked;
 mod code;
 pub use code::{closed_words, display_toggles, literal_numbers, optional_displays};
@@ -205,15 +205,22 @@ impl Links {
     }
 
     fn lookup<const SELECT: u32>(self) -> impl Fn(&str) -> Option<Lower> {
-        self.target_lookup::<SELECT>(cfg!(exact_host_appkit))
+        self.target_lookup::<SELECT>(AdmissionHost::CURRENT)
     }
 
-    fn target_lookup<const SELECT: u32>(self, appkit: bool) -> impl Fn(&str) -> Option<Lower> {
+    fn target_lookup<const SELECT: u32>(
+        self,
+        host: AdmissionHost,
+    ) -> impl Fn(&str) -> Option<Lower> {
+        let appkit = host == AdmissionHost::AppKit;
         move |key| {
             support::lookup(key)
                 .filter(|rule| {
                     appkit || (!matches!(rule, Lower::Style(p) if p.scroll_spacing())
                         && !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16))
+                })
+                .or_else(|| {
+                    (host == AdmissionHost::UIKit && matches!(key, "style.rotate" | "style.rotate_axis" | "style.layout_transition")).then_some(Lower::Metadata)
                 })
                 .or_else(|| {
                     (appkit && matches!(key,
@@ -263,13 +270,23 @@ impl Links {
     /// The build tool runs outside the target archive. Use the same host
     /// admission as the AppKit session compiled with exact_host_appkit.
     pub fn admit_appkit(self, p: &Plan) -> Result<Admission, String> {
+        self.admit_on(AdmissionHost::AppKit, p, |_, _| {})
+    }
+
+    /// Inspect a plan using the target presenter's rules, including when cross-compiling.
+    pub fn admit_on(
+        self,
+        host: AdmissionHost,
+        p: &Plan,
+        site: impl FnMut(AdmissionSite, &str),
+    ) -> Result<Admission, String> {
         inspect_selected::<true, { u32::MAX }>(
             p,
-            self.target_lookup::<{ u32::MAX }>(true),
-            true,
+            self.target_lookup::<{ u32::MAX }>(host),
+            host,
             &mut code::Scan::default(),
             self,
-            |_, _| {},
+            site,
         )
     }
 
@@ -292,14 +309,7 @@ impl Links {
         p: &Plan,
         site: impl FnMut(AdmissionSite, &str),
     ) -> Result<Admission, String> {
-        inspect_selected::<true, { u32::MAX }>(
-            p,
-            self.lookup::<{ u32::MAX }>(),
-            cfg!(exact_host_appkit),
-            &mut code::Scan::default(),
-            self,
-            site,
-        )
+        self.admit_on(AdmissionHost::CURRENT, p, site)
     }
 
     /// Admission as a product with this source selection inspects it.
@@ -314,7 +324,7 @@ impl Links {
         inspect_selected::<DATA, SELECT>(
             p,
             self.lookup::<SELECT>(),
-            cfg!(exact_host_appkit),
+            AdmissionHost::CURRENT,
             &mut code::Scan::default(),
             self,
             |_, _| {},
@@ -392,7 +402,7 @@ fn inspect(
     inspect_selected::<true, { u32::MAX }>(
         p,
         lookup,
-        cfg!(exact_host_appkit),
+        AdmissionHost::CURRENT,
         scan,
         links,
         |_, _| {},
@@ -412,7 +422,7 @@ pub enum AdmissionSite {
 fn inspect_selected<const DATA: bool, const SELECT: u32>(
     p: &Plan,
     lookup: impl Fn(&str) -> Option<Lower>,
-    appkit: bool,
+    host: AdmissionHost,
     scan: &mut code::Scan,
     links: Links,
     mut site: impl FnMut(AdmissionSite, &str),
@@ -521,7 +531,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     }
     // An entry that varies by app tuple or names a value the core reads as no literal
     // changes what every node shows; fixed colour (including fixed literal role overrides
-    // such as `AccentColor` in `app.forma`, `LLP 1258.003` D3), family, length, and number
+    // such as `AccentColor` in `app.forma`, `LLP 1258.003` D3), family, length, number, and shadow
     // entries translate.
     if let (false, Some(theme)) = (p.theme.is_empty(), links.theme) {
         if !theme.contextual {
@@ -532,7 +542,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     } else {
                         (theme.colour)(p, p.str(r.name)).is_none()
                             && theme::family(p, p.str(r.name)).is_none()
-                            && theme::fixed_scalar(p, p.str(r.name)).is_none()
+                            && theme::fixed_style(p, r).is_none()
                     }
             };
             if !p.axes.is_empty() || p.theme.iter().any(contextual) {
@@ -810,6 +820,16 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             mapped("value.style.safe_area".into(), 1);
         }
         let rule = *rule;
+        #[cfg(not(exact_core_no_std))]
+        if host == AdmissionHost::UIKit
+            && matches!(
+                key.as_str(),
+                "style.rotate" | "style.rotate_axis" | "style.layout_transition"
+            )
+            && !presentation::carries(p, &b)
+        {
+            mapped(format!("value.{key}"), 1);
+        }
         let style = rule.and_then(Lower::style);
         // A style row nothing lowers asks no style link of its product.
         let unread = matches!(rule, Some(Lower::Metadata));
@@ -1071,7 +1091,6 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     } else {
         Default::default()
     };
-    let mut hidden_span = None;
     for (i, n) in p.nodes.iter().enumerate() {
         if SELECT & BOUND_STYLE != 0
             && control_ancestors.contains(&(i as u32))
@@ -1261,7 +1280,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             if const { SELECT & support::PLAIN_TEXT_NONE != 0 }
                 && bindings[id.0 as usize].1.is_some()
                 && plain_text_style(p, &n, &b) == Some(false)
-                && !(appkit && style_selection::outline_none(p, &b))
+                && !(host == AdmissionHost::AppKit && style_selection::outline_none(p, &b))
             {
                 mapped(format!("value.{}", bindings[id.0 as usize].0), 1);
             }
@@ -1325,11 +1344,8 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             }
             if SELECT & links.property_mask & HIDDEN_TEXT != 0 && visibility::declaration(&b) {
                 let node = exact_plan::NodesId(i as u32);
-                let span =
-                    hidden_span.get_or_insert_with(|| links.regions.and_then(|r| (r.interval)(p)));
                 if !visibility::hidden_label(p, &n)
                     || children[i] != 0
-                    || regions::in_forest(p, *span, n)
                     || p.regions.iter().any(|r| r.parent == Some(node))
                     || p.component_uses.iter().any(|u| u.parent == Some(node))
                     || p.component_slots.iter().any(|s| s.parent == Some(node))

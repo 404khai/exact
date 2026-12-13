@@ -227,6 +227,10 @@ Expose one accessibility element per progress view. A bar reports the same fract
 
 For a session with `viewport-fit`, map cover to the window’s `.fullSizeContentView` style. Read the effective fit on startup and after a whole revision or a change to the viewport table, including removal. Suppress synchronous layout reports while AppKit changes the style.
 
+A worker has no presented viewport row before open. When the first unconditional root of the window declares a literal `viewport-fit="cover"`, select that opening style at build time using Core’s literal check. Apply it before sampling the window. Send the resulting size and insets on the worker queue ahead of open (LLP 1250.001 D2). Conditional and nested declarations cannot select the opening style. Direct sessions keep their existing Core query. In both paths the presented viewport table takes over as soon as a scene exists.
+
+`worker_opens_only_a_literal_cover_root_before_the_first_frame` checks link selection. The `mail::spring_loaded_drop` tests require a full-size content view at launch and compare the first collection link with AppKit’s safe edge before starting the drag. A later toolbar can change that edge. Read the window again after the toolbar changes.
+
 The session view supplies all four edges from `NSView.safeAreaInsets`. Observe changes to schedule layout even when the bounds stay fixed. At startup and during layout, send size, font and edges together through the session’s `resize_with_insets` entry point. Skip a sample equal to the last accepted one. A refused sample remains eligible for retry. Open once the first report succeeds. Resample before leaving layout if opening first reveals cover. This lets content such as the shop header use `env(safe-area-inset-top)` without measuring a title bar or toolbar.
 
 Plans without viewport support and the size-only local origin archive retain the size callback. They install no observer.
@@ -1571,6 +1575,64 @@ The preview digests matched. In a separate comparison within each
 of the 1× and 2× Macs, 1,152 label bitmaps matched and the direct and
 worker paths each preserved their metrics on 1,344 inputs. These
 included combining marks, emoji, punctuation and mixed directions.
+
+### Writing Ibex3 replies on the M5 MacBook Air, 2026-12-13
+
+Compare the direct string writer in LLP 1208 D2 with the previous
+writer. Each row covers 32 pairs of signed hidden launches. Alternate
+order within pairs and reverse the starting order in the repeats.
+Hold the plan, app, Swift code and inputs fixed within each comparison.
+Use the preceding two-line 280-point Japanese and English previews
+and the original short mailbox snippets. Each launch mounts 45 rows.
+Measure 31 switches after the first, through layout. Check a preview
+bitmap on every switch. The digests matched within each workload.
+
+| Text | Median later switch before / after (ms) | Median paired saving (ms) | Pairs faster | Later switches over 1/60 s before / after, out of 992 |
+| --- | ---: | ---: | ---: | ---: |
+| Japanese | 17.46 / 14.57 | 3.37 | 28 | 693 / 382 |
+| Japanese repeat | 19.13 / 18.00 | 2.82 | 28 | 852 / 554 |
+| English with emoji | 11.61 / 11.70 | −0.01 | 16 | 271 / 202 |
+| Short | 8.08 / 8.25 | −0.10 | 13 | 47 / 119 |
+| Short repeat | 12.41 / 12.71 | −0.27 | 12 | 379 / 380 |
+
+The median switch time pools all 992 later switches in each build.
+The paired columns compare the median of those switches in each
+launch with its partner. The 95th percentile for Japanese text fell
+from 42.25 to 38.79 ms and from 57.84 to 37.11 ms. Both runs still
+include stalls. In the Japanese repeat, total process CPU time fell
+in 24 of 32 pairs, with a median paired saving of 96 ms per launch.
+This includes launch and the bitmap checks.
+
+Short snippets were slightly slower at the median in both runs. Their
+95th percentile rose from 16.16 to 20.76 ms and from 25.16 to 26.21 ms.
+The benefit is clearest for long Japanese previews. These timings vary
+between runs and exclude physical input and display presentation.
+
+### Recording mailbox replies on the M5 MacBook Air, 2026-12-13
+
+Use the preceding mailbox comparison with the direct Ibex3 writer in
+both builds. Compare the byte scan with the eight-byte prefix scan
+in LLP 1172.005 E12. Each row covers 32 alternating pairs of hidden
+launches and 992 later switches per build. Reverse the starting order
+in the repeats. The paired saving compares each launch’s median after
+the first switch with its partner. The bitmap digests matched.
+
+| Text | Median later switch before / after (ms) | Median paired saving (ms) | Pairs faster | Later switches over 1/60 s before / after |
+| --- | ---: | ---: | ---: | ---: |
+| Japanese | 37.47 / 34.35 | 1.46 | 20 | 983 / 985 |
+| Japanese repeat | 12.71 / 11.98 | 0.70 | 31 | 7 / 5 |
+| English with emoji | 19.00 / 18.95 | 0.28 | 19 | 530 / 533 |
+| English repeat | 10.02 / 9.74 | 0.31 | 25 | 4 / 7 |
+| Short | 8.13 / 8.12 | −0.03 | 16 | 19 / 68 |
+| Short repeat | 7.17 / 7.27 | −0.04 | 13 | 5 / 4 |
+
+The machine ran more slowly in the first comparisons. In the Japanese
+repeat the 95th percentile fell from 14.11 to 13.27 ms. Total process
+CPU time, including launch and bitmap checks, fell in 27 pairs with a
+median paired saving of 28.70 ms per launch. Short snippets show no
+reliable gain. Their 95th percentile rose from 13.71 to 18.30 ms in
+the first run and from 9.32 to 9.47 ms in the repeat. These runs
+exclude foreground presentation and physical input.
 
 ### Offscreen CPU comparison on the M5 MacBook Air, 2026-12-12
 

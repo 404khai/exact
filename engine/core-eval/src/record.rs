@@ -34,7 +34,14 @@ pub(super) fn quote(s: &str, out: &mut String) {
 
     out.push('"');
     let mut start = 0;
-    for (i, byte) in s.bytes().enumerate() {
+    // A block can end inside a character. Skip bytes and slice only at escapes.
+    let (blocks, _) = s.as_bytes().as_chunks::<8>();
+    let prefix = 8 * blocks
+        .iter()
+        .take_while(|block| !needs_escape(block))
+        .count();
+    for (offset, &byte) in s.as_bytes()[prefix..].iter().enumerate() {
+        let i = prefix + offset;
         if byte >= b' ' && byte != b'"' && byte != b'\\' {
             continue;
         }
@@ -52,4 +59,16 @@ pub(super) fn quote(s: &str, out: &mut String) {
     }
     out.push_str(&s[start..]);
     out.push('"');
+}
+
+/// Subtract in all eight bytes at once. For ASCII, the high bit is
+/// set on underflow. A borrow into another byte already means a hit.
+/// XOR with an ASCII byte leaves the high bits unchanged.
+fn needs_escape(bytes: &[u8; 8]) -> bool {
+    let word = u64::from_ne_bytes(*bytes);
+    let ones = u64::from_ne_bytes([1; 8]);
+    let controls = word.wrapping_sub(u64::from_ne_bytes([b' '; 8]));
+    let quotes = (word ^ u64::from_ne_bytes([b'"'; 8])).wrapping_sub(ones);
+    let slashes = (word ^ u64::from_ne_bytes([b'\\'; 8])).wrapping_sub(ones);
+    (controls | quotes | slashes) & !word & u64::from_ne_bytes([0x80; 8]) != 0
 }

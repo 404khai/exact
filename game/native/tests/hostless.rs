@@ -129,6 +129,19 @@ fn a_report_counts_only_the_successful_final_draw() {
         }
         fn report(&self, view: &ViewMath, out: &mut Reported<'_>) {
             self.0.report(view, out);
+            if out.view().is_none() {
+                out.capacity("A-animate-capacity", 2, 3, 3, 1);
+                out.capacity("other", 1, 1, 4, 0);
+                for index in 0..2 {
+                    out.reject(
+                        &exact_game_core::Owner::Entity(exact_game_core::Entity {
+                            index,
+                            generation: 0,
+                        }),
+                        "example",
+                    );
+                }
+            }
         }
     }
 
@@ -154,6 +167,12 @@ fn a_report_counts_only_the_successful_final_draw() {
     ));
     let (_, drawn) = held::run_on(&options, &command, window, &mut time).unwrap();
     assert_eq!((count.frames(), count.presented()), (3, 2));
+    let json = held::json(&drawn);
+    assert!(
+        json.contains(r#""code":"A-animate-capacity","used":2,"peak":3,"capacity":3,"refused":1"#)
+    );
+    assert!(json.contains(r#""code":"other","used":1"#));
+    assert!(json.contains(r#""code":"example","count":2"#));
     let work = drawn.render_workload.unwrap();
     assert_eq!(work.render_passes, 1);
     assert_eq!(work.direct_indices, 3 * 3 * 6);

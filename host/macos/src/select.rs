@@ -27,6 +27,7 @@ pub struct SelectedPlan {
     pub virtual_lists: bool,
     pub pinned_headers: bool,
     pub viewport: bool,
+    pub opening_cover: bool,
     pub window_page: bool,
     pub keep_running: bool,
     pub accessory: bool,
@@ -487,6 +488,21 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         scroll,
         virtual_lists,
         viewport,
+        // Only the first unconditional root is known before the worker opens its URL.
+        opening_cover: worker_engine
+            && viewport
+            && plan.nodes.iter().any(|node| {
+                node.parent.is_none()
+                    && node.arm.is_none()
+                    && node.surface.is_none()
+                    && node.order == 0
+                    && node.bindings.iter().any(|id| {
+                        exact_core_plan::native_tables::literal_viewport_cover(
+                            plan,
+                            &plan.binding(id),
+                        )
+                    })
+            }),
         keep_running: config.window.keep_running,
         accessory: config.accessory,
         window_page: plan
@@ -603,6 +619,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         virtual_lists: true,
         pinned_headers: true,
         viewport: true,
+        opening_cover: false,
         window_page: true,
         keep_running: true,
         accessory: true,

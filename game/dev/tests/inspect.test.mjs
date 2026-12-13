@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
-import { analyzeImage, binaryName, decodePng, formatReport, inspect, parseInspectArgs, verifyLookReport } from '../inspect.mjs';
+import { analyzeImage, binaryName, decodePng, formatReport, heldRefusal, inspect, parseInspectArgs, verifyLookReport } from '../inspect.mjs';
 import { Refusal } from '../line.mjs';
 import { ENGINE, scratch } from './games.mjs';
 
@@ -308,6 +308,8 @@ function makeHeldJson({
   ],
   total_entries = seen.length,
   truncated = false,
+  capacities,
+  rejections,
   render_workload = workload,
 } = {}) {
   return JSON.stringify({
@@ -318,6 +320,8 @@ function makeHeldJson({
     view_id,
     total_entries,
     truncated,
+    capacities,
+    rejections,
     render_workload,
     seen,
     frames: [{ tick, phase, digest: 'aaaaaaaaaaaaaaaa' }],
@@ -350,6 +354,8 @@ test('grouped inspection takes one ordered pass per input and compares shots in 
         writeFileSync(value('--screenshot') + suffix, encodePng(makeRichRgba(16, 12, shift), 16, 12));
         if (value('--report')) writeFileSync(value('--report') + suffix, makeHeldJson({
           tick, hash, render_workload: { ...workload, direct_vertices: shift },
+          capacities: tick === 12 ? [{ producer: 'solids', code: 'A-animate-capacity', used: 3, peak: 3, capacity: 3, refused: 1 }] : [],
+          rejections: tick === 21 ? [{ producer: 'other', code: 'B-limit', count: 2 }] : [],
         }));
         return hash;
       };
@@ -373,6 +379,9 @@ test('grouped inspection takes one ordered pass per input and compares shots in 
   assert.deepEqual(grouped.shots.map(read), files);
   assert.equal(grouped.shots[4].metrics.changed_pixels, 0);
   assert(grouped.shots[4].metrics.warnings.includes('input_had_no_effect'));
+  const warned = code => grouped.shots.filter(s => s.metrics.warnings.includes(code)).map(s => s.name);
+  assert.deepEqual(warned('A-animate-capacity'), ['middle']);
+  assert.deepEqual(warned('B-limit'), ['late', 'again']);
   assert.deepEqual(JSON.parse(readFileSync(grouped.reportPath, 'utf8')), fresh);
   calls.length = 0;
   const same = await inspect(game, [...flags, '--grouped', '--shot', 'first:0', '--shot', 'second:0'], seams);
@@ -463,6 +472,8 @@ test('inspect --report fuses real held::json output on the same invocation and r
   const seenArgs = [];
   let staleExistedDuringRun = true;
   let printed;
+  const slots = { producer: 'solids', code: 'A-animate-capacity', used: 3, peak: 3, capacity: 3, refused: 1 };
+  const rejections = [{ producer: 'other', code: 'B-limit', count: 2 }];
   const workloads = [workload, { ...workload, draws: 3, direct_vertices: 6, indirect_draws: 0 }];
   const images = [0, 32].map(shift => encodePng(makeRichRgba(16, 12, shift), 16, 12, { stored: true }));
   const result = await inspect(game, ['--shot', 'hero:1', '--shot', 'moved:45', '--report', '--json', '--out', outDir], {
@@ -475,7 +486,7 @@ test('inspect --report fuses real held::json output on the same invocation and r
       const outJson = args[args.indexOf('--report') + 1];
       assert.notEqual(outJson, join(outDir, ['hero', 'moved'][i] + '.report.json'));
       writeFileSync(outPng, images[i]);
-      writeFileSync(outJson, makeHeldJson({ tick: [1, 45][i], render_workload: workloads[i] }));
+      writeFileSync(outJson, makeHeldJson({ tick: [1, 45][i], render_workload: workloads[i], capacities: i ? [slots] : undefined, rejections: i ? rejections : undefined }));
       return { hash: '0123456789abcdef' };
     },
     print: line => { printed = line; },
@@ -506,8 +517,16 @@ test('inspect --report fuses real held::json output on the same invocation and r
   });
   assert.match(formatReport(result, dir), /looks=1\/2/);
   for (const text of [printed, readFileSync(result.reportPath, 'utf8')]) {
+    assert.deepEqual(JSON.parse(text).shots[1].look_report.capacities, [slots]);
+    assert.deepEqual(JSON.parse(text).shots[1].look_report.rejections, rejections);
     assert.deepEqual(JSON.parse(text).shots.map(s => s.render_workload), workloads);
   }
+  assert(result.shots[1].metrics.warnings.includes('A-animate-capacity'));
+  assert.match(formatReport(result, dir), /animation slots=3\/3 peak=3 refused=1.*fix: .*animated_models/);
+  assert.match(formatReport(result, dir), /other B-limit rejected=2/);
+  result.shots[1].look_report.capacities[0].used = 2;
+  assert.doesNotMatch(formatReport(result, dir), /raise the instance capacity/);
+  assert.doesNotMatch(formatReport(result, dir), /capture another frame/);
   assert.match(formatReport(result, dir), /render passes=3 draws=7 direct indices=90 nonindexed vertices=12 indirect draws=2 \(inputs unknown\)/);
 });
 
@@ -593,6 +612,9 @@ test('inspect --report emits no_on_screen_looks warning and refuses mismatched p
   // 6. Malformed JSON.
   await expectRefusal('malformed json', 'malformed-json', p => writeFileSync(p, '{not valid json'), /malformed report JSON/);
 
+  await expectRefusal('invalid slots', 'invalid-slots', p => writeFileSync(p, makeHeldJson({
+    tick: 5, hash: '1111222233334444', capacities: [{ producer: 'solids', code: 'A-animate-capacity', used: 4, peak: 3, capacity: 3, refused: 1 }],
+  })), /capacities/);
   await expectRefusal('missing workload', 'missing-workload', p => writeFileSync(p, makeHeldJson({
     tick: 5, hash: '1111222233334444', render_workload: null,
   })), /render_workload/);
@@ -647,6 +669,35 @@ test('inspect locates sparse RGB changes even when the percentage rounds to zero
   assert(!changed.warnings.includes('input_had_no_effect'));
 });
 
+test('seeded multiline held failures keep the cause and the native fix on one line', () => {
+  const stderr = [
+    'the host stays on wgpu; fix: give the game a bundle',
+    'the device refuses command 5: wgpu validation',
+    '  WGSL crossing:8:9: error: reserved keyword',
+    '    let patch = 0.5;',
+    '',
+    "; fix: repair this command's descriptor",
+  ].join('\r\n');
+  const refusal = heldRefusal(stderr, '0123456789abcdef', 1);
+  assert(refusal instanceof Refusal);
+  assert.equal(refusal.message,
+    'held inspect shot failed (the device refuses command 5: wgpu validation | WGSL crossing:8:9: error: reserved keyword' +
+    " | let patch = 0.5;); fix: repair this command's descriptor");
+  const message = (err, out = '') => heldRefusal(err, out, 7).message;
+  const input = 'script line 2 refused; fix: write a tick';
+  for (const notice of ['no bundle: the host stays on wgpu; fix: supply a bundle', 'the host runs on the Metal screen (test)']) {
+    assert.equal(message(`${notice}\n${input}`), message(input));
+    assert.match(message(notice), /the host/);
+  }
+  assert.match(message(' ', 'asset unavailable\nmissing texture'), /asset unavailable \| missing texture\); fix: .*--held/);
+  assert.match(message(''), /held inspect shot failed \(exit 7\); fix: .*--held/);
+  assert.match(message('no adapter; fix: install a GPU driver: none found'), /no adapter\); fix: install a GPU driver: none found$/);
+  const long = 'noise'.repeat(1000);
+  const clipped = message(`failed to draw\n${long}\nunknown texture; fix: check ${long} name`);
+  assert.match(clipped, /failed to draw \| .* … .* \| unknown texture\); fix: check .* … .* name$/);
+  assert(clipped.length < 8300);
+});
+
 test('inspect reports the producer, authored location and source of a rejected shader', async () => {
   const out = join(root.dir, 'rejected-shader');
   const child = Bun.spawn([
@@ -656,7 +707,7 @@ test('inspect reports the producer, authored location and source of a rejected s
   const [status, error] = await Promise.all([child.exited, new Response(child.stderr).text()]);
   assert.equal(status, 2, error);
   assert.match(error, /held inspect shot failed/);
-  if (error.includes('no adapter; fix: install a GPU driver')) {
+  if (error.includes('no adapter); fix: install a GPU driver')) {
     console.error('NOT RUN: inspect shader diagnostic needs a GPU adapter');
     return;
   }
@@ -664,6 +715,8 @@ test('inspect reports the producer, authored location and source of a rejected s
   for (const detail of ['rain-ripples:3:16', 'reserved', '/*水🌊*/ let cast = true;"', 'correct the WGSL source']) {
     assert(refusal.includes(detail), refusal);
   }
+  assert.match(refusal, /; fix: correct the WGSL source$/);
+  assert.doesNotMatch(refusal, /host stays on wgpu|get_compilation_info/);
   assert(!existsSync(join(out, 'bad.png')));
 }, 600_000);
 

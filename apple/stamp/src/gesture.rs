@@ -2,7 +2,7 @@ use exact_plan::{
     bytecode::instructions, BindingKind, Code, NodesRow, Opcode as Op, Plan, Stdlib, StrId, TypesId,
 };
 
-/// The native bridge handles both authored gestures and drag-to-reorder lists.
+/// A named drag handle needs the bridge even when it has no gesture program of its own.
 pub fn needs_gesture_bridge(plan: &Plan) -> bool {
     use exact_plan::EventKind;
     use exact_schema::PropId;
@@ -31,6 +31,21 @@ pub fn has_gesture(plan: &Plan, node: &NodesRow) -> bool {
             && b.id == exact_schema::PropId::Dataset as u16
             && gesture_dataset(plan, b.expr)
     })
+}
+
+/// Gesture nodes apply rotation through an affine matrix and own their geometry.
+pub fn presentation_style(plan: &Plan, b: &exact_plan::BindingsRow, gesture: bool) -> bool {
+    use exact_schema::StyleId;
+    if gesture {
+        match StyleId::from_bit(b.id.into()) {
+            Some(StyleId::Rotate | StyleId::RotateAxis) => {
+                return exact_core_plan::presentation::carries_on_gesture(plan, b)
+            }
+            Some(StyleId::LayoutTransition) => return false,
+            _ => {}
+        }
+    }
+    exact_core_plan::presentation::carries(plan, b)
 }
 
 // Dataset keys are unconditional literals. Follow one path through each value

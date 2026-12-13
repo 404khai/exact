@@ -679,6 +679,45 @@ component App
 
 #[cfg(exact_native)]
 #[test]
+fn named_height_targets_use_their_current_vertical_anchor() {
+    let plan = contract::compile(r#"component App
+  state topEdge = false
+  action switchEdge
+    topEdge = !topEdge
+  action released(height: number, velocity: number)
+    topEdge = true
+  view
+    column height=240
+      button "Switch edge" testId="switch" press=switchEdge
+      column testId="sheet" id="sheet" position="absolute" bottom=0 top=(topEdge ? "60px" : "auto") height=180 box-sizing="border-box"
+        column heightDragFor="sheet" heightrelease=released
+      column testId="plain" position="absolute" bottom=0 height=80
+"#).unwrap();
+    let mut engine = CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    let first = engine.take_revision().unwrap().unwrap();
+    scene.apply(&first).unwrap();
+    ack(&mut engine, &first);
+    let sheet = find_node(&mut engine, "sheet");
+    let plain = find_node(&mut engine, "plain");
+    let flag = exact_scene::flag::HEIGHTDRAGPINNEDBOTTOM;
+    assert_ne!(scene.item(sheet).unwrap().node.flags & flag, 0);
+    assert_eq!(scene.item(plain).unwrap().node.flags & flag, 0);
+    let before = scene.item(sheet).unwrap().node.y;
+    let switch = find_node(&mut engine, "switch");
+    assert_eq!(engine.post(Event::Press { node: switch }), Verdict::Queued);
+    assert_eq!(engine.run(), Verdict::Accepted);
+    scene
+        .apply(&engine.take_revision().unwrap().unwrap())
+        .unwrap();
+    let after = &scene.item(sheet).unwrap().node;
+    assert_eq!(after.y, before);
+    assert_eq!(after.flags & flag, 0);
+}
+
+#[cfg(exact_native)]
+#[test]
 fn named_height_releases_require_one_eligible_mounted_ancestor() {
     let plan = contract::compile(
         r#"component App
@@ -769,6 +808,64 @@ fn named_height_releases_require_one_eligible_mounted_ancestor() {
         engine.slot_by_name("count"),
         Some(&exact_plan::Value::Number(600.))
     );
+}
+
+#[test]
+fn native_scale_tracks_state_and_releases_the_compositor_at_identity() {
+    let plan = contract::compile(
+        r#"component App
+  state zoom = 2
+  action hide
+    zoom = 0
+  action reset
+    zoom = 1
+  view
+    column
+      column testId="plain" scale=zoom width=80 height=40
+        text "Scaled"
+      column testId="shift" scale=zoom translate="10px 5px" touch-action="pan-y" width=80 height=40
+        text "Shifted"
+      column testId="gesture" scale=zoom gesture="detents(translate, 0, 200)"
+        text "Handle"
+      button "Hide" testId="hide" press=hide
+      button "Reset" testId="reset" press=reset
+"#,
+    )
+    .unwrap();
+    let mut engine = CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+    engine.open("/").unwrap();
+    let mut snap = Snapshot::default();
+    let rev = engine.take_revision().unwrap().unwrap();
+    snap.apply(&rev).unwrap();
+    ack(&mut engine, &rev);
+    let node = find_node(&mut engine, "plain");
+    let shifted = find_node(&mut engine, "shift");
+    let gesture = find_node(&mut engine, "gesture");
+    let check = |snap: &Snapshot, scale: f32| {
+        assert_eq!(
+            snap.row::<exact_scene::Transform>(node)
+                .map(|(row, _)| row.scale),
+            (scale != 1.0).then_some(scale)
+        );
+        let (row, _) = snap.row::<exact_scene::Transform>(shifted).unwrap();
+        assert_eq!((row.scale, row.tx, row.ty), (scale, 10.0, 5.0));
+        assert_eq!(row.touch_action, 3);
+        assert!(snap.row::<exact_scene::Transform>(gesture).is_none());
+        assert_eq!(
+            snap.row::<exact_scene::Gesture>(gesture).unwrap().0.scale,
+            scale
+        );
+    };
+    check(&snap, 2.0);
+    for (button, scale) in [("hide", 0.0), ("reset", 1.0)] {
+        let button = find_node(&mut engine, button);
+        assert_eq!(engine.post(Event::Press { node: button }), Verdict::Queued);
+        assert_eq!(engine.run(), Verdict::Accepted);
+        let rev = engine.take_revision().unwrap().unwrap();
+        snap.apply(&rev).unwrap();
+        ack(&mut engine, &rev);
+        check(&snap, scale);
+    }
 }
 
 #[cfg(exact_native)]
