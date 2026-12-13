@@ -20,6 +20,8 @@ fn bound_block_display_requires_a_supported_layout_in_every_branch() {
         source.replace(r#"? "none""#, r#"? "flex""#),
         source.replace("height=12", r#"width="max-content""#),
         source.replace("view display", r#"view width="fit-content" display"#),
+        source.replace("height=12", r#"min-width="50%""#),
+        source.replace("height=12", r#"max-height="25%""#),
         source.replace("view display", "main display"),
         source.replace(
             "view height=12",
@@ -111,6 +113,104 @@ component Panel(mode: string, custom: bool, wide: bool):
     assert!(plan.derives[mode].unsettled);
     plan.derives[mode].body = plan.bindings.get(display).unwrap().expr;
     plan.bindings.to_mut()[display].expr = nested;
+    let wire = Plan::decode(&plan.encode()).unwrap();
+    let missing = admit(&wire).unwrap().missing;
+    assert_eq!(
+        missing.get("style-binding.computed"),
+        Some(&1),
+        "{missing:?}"
+    );
+}
+
+#[test]
+fn bound_block_display_needs_one_writer_even_with_host_controls() {
+    use exact_plan::BindingKind;
+    let original = compile(
+        r#"component App:
+  state hidden = false
+  view:
+    view display="flex":
+      view display=(hidden ? "none" : "block")
+"#,
+    );
+    let literal = original
+        .bindings
+        .iter()
+        .find(|b| {
+            b.kind == BindingKind::Style
+                && b.id == exact_kernel_style::StyleId::Display as u16
+                && exact_core_plan::literal_value(&original, b).is_some()
+        })
+        .unwrap();
+    for first in [false, true] {
+        let mut plan = original.clone();
+        let mut rows: Vec<_> = plan
+            .nodes
+            .get(1)
+            .unwrap()
+            .bindings
+            .iter()
+            .map(|id| plan.binding(id))
+            .collect();
+        rows.insert(if first { 0 } else { rows.len() }, literal);
+        plan.nodes.to_mut()[1].bindings = exact_plan::BindingsRange {
+            start: plan.bindings.len() as u32,
+            len: rows.len() as u32,
+        };
+        plan.bindings.to_mut().extend(rows);
+        let wire = Plan::decode(&plan.encode()).unwrap();
+        let mut controls = exact_core_link::DYNAMIC;
+        controls.property_mask |= exact_core_plan::CONTROLS;
+        let missing = controls.admit(&wire).unwrap().missing;
+        assert_eq!(
+            missing.get("style-binding.computed"),
+            Some(&1),
+            "{first}: {missing:?}"
+        );
+    }
+}
+
+#[test]
+fn bound_block_display_requires_a_guard_available_at_mount() {
+    use exact_plan::Opcode;
+    let mut plan = compile(
+        r#"component App:
+  state hidden = false
+  view:
+    view display=(hidden ? "none" : "block")
+"#,
+    );
+    let binding = plan
+        .bindings
+        .iter()
+        .find(|b| b.id == exact_kernel_style::StyleId::Display as u16)
+        .unwrap();
+    let start = binding.expr.offset as usize;
+    assert_eq!(plan.code(binding.expr)[0], Opcode::LoadSlot as u8);
+    plan.code.to_mut()[start..start + 5].copy_from_slice(&[
+        Opcode::LoadParam as u8,
+        0,
+        0,
+        Opcode::Not as u8,
+        Opcode::Not as u8,
+    ]);
+    let wire = Plan::decode(&plan.encode()).unwrap();
+    let missing = admit(&wire).unwrap().missing;
+    assert_eq!(
+        missing.get("style-binding.computed"),
+        Some(&1),
+        "{missing:?}"
+    );
+}
+
+#[test]
+fn bound_block_display_slot_must_hold_both_keywords() {
+    let plan =
+        compile(&include_str!("../fixtures/display-toggle.contract").replace("flex", "block"));
+    let mut builder = exact_plan::builder::PlanBuilder::from_plan(plan);
+    let only_block = builder.string_enum(&["block".into()]);
+    let mut plan = builder.finish().unwrap();
+    plan.slots[0].ty = only_block;
     let wire = Plan::decode(&plan.encode()).unwrap();
     let missing = admit(&wire).unwrap().missing;
     assert_eq!(

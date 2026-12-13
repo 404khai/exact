@@ -1255,12 +1255,10 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             a.missing.insert(key.clone(), n);
         }
     }
-    // Host controls can supply style rows, but cannot prove a grid's placement or scope.
-    if !block_bindings.is_empty() {
-        if let Some(check) = block_guard {
-            refused_layout += check(p, &block_bindings);
-        }
+    if let Some(check) = block_guard.filter(|_| !block_bindings.is_empty()) {
+        refused_layout += check(p, &block_bindings);
     }
+    // Host controls can supply style rows, but cannot establish the required layout.
     if refused_layout != 0 {
         a.count("style-binding.computed".into(), refused_layout, false);
     }

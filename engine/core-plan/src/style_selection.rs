@@ -58,36 +58,33 @@ fn flow_box(p: &Plan, node: &exact_plan::NodesRow) -> bool {
 }
 
 fn local_display(p: &Plan, b: &BindingsRow) -> bool {
-    use exact_plan::{Opcode, SlotsId};
-    let code = p.code(b.expr);
-    if crate::direct(code, Opcode::LoadSlot)
-        .is_some_and(|slot| crate::code::external_slot(p, SlotsId(slot)))
-    {
-        return false;
-    }
-    // A caller can supply a component argument in place of a derive's body.
-    let mut local = true;
-    crate::code::Scan::default().walk(code, |i| {
-        if i.op == Opcode::LoadDerive
-            || i.op == Opcode::LoadSlot && p.slot(SlotsId(i.operand as u32)).owner.is_some()
-        {
-            local = false;
-        }
-    });
-    local
+    use exact_plan::{Opcode, SlotsId, Value};
+    let Some(slot) = crate::direct(p.code(b.expr), Opcode::LoadSlot).map(SlotsId) else {
+        return crate::code::local_display_guard(p, b);
+    };
+    !crate::code::external_slot(p, slot)
+        && p.route_hold_slot() != Some(slot)
+        && ["block", "none"]
+            .into_iter()
+            .all(|word| Value::str(word).conforms(p, p.slot(slot).ty))
 }
 
 /// Count unsafe panels for the sorted binding IDs that can choose block layout.
 pub fn unsupported_blocks(p: &Plan, bindings: &[u32]) -> usize {
     let mut panels = alloc::collections::BTreeMap::new();
     for (index, node) in p.nodes.iter().enumerate() {
-        let mut selected = node
+        if let Some(id) = node
             .bindings
             .iter()
-            .filter(|id| bindings.binary_search(&id.0).is_ok());
-        if let Some(id) = selected.next() {
+            .find(|id| bindings.binary_search(&id.0).is_ok())
+        {
             let safe = node.node_type == crate::vocab::NodeType::View as u8
-                && selected.next().is_none()
+                && !node.bindings.iter().any(|other| {
+                    let b = p.binding(other);
+                    other != id
+                        && b.kind == BindingKind::Style
+                        && b.id == crate::vocab::StyleId::Display as u16
+                })
                 && local_display(p, &p.binding(id))
                 && flow_box(p, &node);
             panels.insert(exact_plan::NodesId(index as u32), safe);
