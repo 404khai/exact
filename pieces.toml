@@ -934,6 +934,7 @@ grow = [
   [136, "Resolve Mac element and keyed row requests against the published scene and materialize distant list rows (LLP 1190 C10)."],
   [77, "Resolve inset card margins from the nearest reported pane in both style paths (LLP 1245.000 S3)."],
   [7, "Resolve the first headerless section at the reporting controller’s list origin (LLP 1245.000 S3)."],
+  [4, "Collect timed Mac scroll requests before deciding whether to publish the list (LLP 1190 C10)."],
 ]
 
 [[piece]]
@@ -2225,6 +2226,7 @@ grow = [
   [265, "Capture Mac divider and button drags and deliver the last motion before release (LLP 1252 D3)."],
   [7, "Keep disjoint mail rows with clipped images and hover actions in place during live scrolling (LLP 1252 §11)."],
   [80, "Reveal elements and keyed list rows using the actual AppKit clip bounds (LLP 1252 D3)."],
+  [28, "Settle immediate keyboard reveals after quiet movement without delaying scroll callbacks (LLP 1252 D3)."],
 ]
 
 [[piece]]

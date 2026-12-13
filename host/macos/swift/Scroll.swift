@@ -132,6 +132,8 @@ final class SceneScrollView: NSScrollView {
   var knobShownOrigin: NSPoint = .zero
   var knobShownAtEnd = false
   var wheelState = MacWheelState()
+  private var revealing = false
+  private var revealTimer: Timer?
   private var measuredPort: CGSize = .zero
   private var roundedMask: CAShapeLayer?
   private var observers: [NSObjectProtocol] = []
@@ -410,6 +412,7 @@ final class SceneScrollView: NSScrollView {
       host?.flushMacScrollReports(finishedOnly: true)
       guard host?.views[nodeId] === self else { return }
     }
+    revealTimer?.invalidate()
     isLiveScrolling = true
     if NSApp.currentEvent?.type == .leftMouseDown {
       isKnobDragging = true
@@ -417,6 +420,30 @@ final class SceneScrollView: NSScrollView {
       let m = mainAxis()
       knobShownAtEnd = m.maximum > 0 && m.offset >= m.maximum - 1.0
     }
+  }
+
+  // Key repeat moves the clip in small steps without a live-scroll end notification.
+  func revealPosition(_ point: CGPoint) {
+    revealing = true
+    contentView.scrollToPosition(point)
+    reflectScrolledClipView(contentView)
+    revealing = false
+    guard !isLiveScrolling, let host, host.scrollReports.skipped.contains(nodeId) else { return }
+    let due = Date().addingTimeInterval(0.1)
+    if let revealTimer, revealTimer.isValid {
+      revealTimer.fireDate = due
+      return
+    }
+    let timer = Timer(fire: due, interval: 0, repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self, !self.isLiveScrolling, let host = self.host,
+          host.views[self.nodeId] === self, host.scrollReports.skipped.contains(self.nodeId)
+        else { return }
+        host.flushMacScrollSettled(self)
+      }
+    }
+    revealTimer = timer
+    RunLoop.main.add(timer, forMode: .common)
   }
 
   private func handleBoundsDidChange() {
@@ -448,7 +475,8 @@ final class SceneScrollView: NSScrollView {
         knobShownAtEnd = m.maximum > 0 && m.offset >= m.maximum - 1.0
       }
     }
-    host?.enqueueMacScroll(self, allowQuiet: isLiveScrolling, interactive: isLiveScrolling)
+    host?.enqueueMacScroll(
+      self, allowQuiet: isLiveScrolling || revealing, interactive: isLiveScrolling)
   }
 
   private func handleDidEndLiveScroll() {
@@ -582,6 +610,7 @@ final class SceneScrollView: NSScrollView {
   }
 
   func resetForRecycle(oldId: UInt32, newId: UInt32, host: SessionView?) {
+    revealTimer?.invalidate()
     host?.clearMacScrollReports(for: oldId)
     rowImages = nil
     movedGeneration = nil
@@ -703,7 +732,7 @@ extension SessionView {
       }
       scroll.movedGeneration = nil
     }
-    if allowQuiet, let session {
+    if allowQuiet && !completed, let session {
       var q = scrollReports.quiet[id]
       if q?.revision != header.revision || q?.bounds != scroll.bounds.size {
         var lo: Double = 0
