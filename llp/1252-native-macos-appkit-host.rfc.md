@@ -335,6 +335,12 @@ remaining app sources must have exactly one TypeScript export. An error
 never retries through the other provider. Origin collections use a separate
 archive. A standalone `rust.module` does not provide a Mac call handler.
 
+A single reply can carry a full page of long previews. Mac inputs
+archives that handle app calls use the SIMD UTF-8 validator, compiled
+for speed. It stops at the first invalid block. Mac archives without
+app calls keep the standard validator. Both paths check the declared
+byte count before validating the string (LLP 1208 D2).
+
 The window hands off one owned batch at a time. Typing and navigation may
 invalidate a ticket before its reply arrives. Core decides whether the
 ticket is current. The engine owner handles delivery, turn settlement and
@@ -1635,6 +1641,43 @@ median paired saving of 28.70 ms per launch. Short snippets show no
 reliable gain. Their 95th percentile rose from 13.71 to 18.30 ms in
 the first run and from 9.32 to 9.47 ms in the repeat. These runs
 exclude foreground presentation and physical input.
+
+### Validating UTF-8 in Mac app replies, 2026-12-13
+
+Compare the standard plan reader with the SIMD reader in D6. Use
+the same Ibex3 inboxes and 45 mounted rows. Each row covers 16 pairs
+of alternating, signed hidden launches on the M5 MacBook Air. Reverse
+the starting order for repeats. Compare the median of the 31 later
+switches in each launch with its partner. Each build has 496 later
+switches per row. The preview digests matched.
+
+| Text | Median later switch before / after (ms) | Median paired saving (ms) | Pairs faster | Later switches over 1/60 s before / after |
+| --- | ---: | ---: | ---: | ---: |
+| Japanese | 11.79 / 11.11 | 0.59 | 16 | 4 / 4 |
+| Japanese repeat | 28.50 / 26.03 | 2.21 | 11 | 496 / 489 |
+| English with emoji | 9.44 / 9.42 | 0.05 | 9 | 1 / 3 |
+| Short | 9.90 / 9.64 | 0.16 | 11 | 33 / 10 |
+| Short repeat | 14.44 / 12.97 | 0.44 | 9 | 115 / 80 |
+
+An extended English comparison used 16 pairs of 224 switches. Each
+build exceeded 1/60 s on 14 of 3,568 later switches. The paired
+saving was 0.05 ms. The 95th percentile was 11.14 ms before and
+11.08 ms after. These timings exclude display and physical input.
+
+Launch times varied. For short snippets, launch to first rows took
+10.90 and 14.64 ms longer at the paired median on the Air. In 32
+pairs on the M5 Ultra, stopping at first rows before keyboard focus,
+the signed build with SIMD took 1.34 ms less at the paired median.
+On the same desktop, 14 of 16 Japanese pairs switched faster, saving
+0.91 ms at the paired median. The signed test binaries grew by 2,256
+bytes for short snippets and 2,656 bytes for long previews.
+
+Isolate the decoder on the Air with 16 pairs of processes. Encode
+200 rows per page once and time 16 batches of ten decodes each.
+Compare the median time per decode in each process. The SIMD reader
+saved 881 µs per Japanese page and 50 µs per English page at the paired
+median. The short page took 0.6 µs longer. Optimizing the validator
+for size instead made the mixed English page slower in all 16 pairs.
 
 ### Offscreen CPU comparison on the M5 MacBook Air, 2026-12-12
 
