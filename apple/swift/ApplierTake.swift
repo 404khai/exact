@@ -8,6 +8,8 @@ extension SessionView {
     #endif
   }
   @inline(__always)
+  private func applyFieldCommands<T>(_ session: T, _ ack: ExactSceneAcknowledgement?) {}
+  @inline(__always)
   func fieldCompletionAcknowledged<T>(_ accepted: T) {}
   @inline(__always)
   func fieldCompletionDidRun<T>(_ session: T, reported: Bool? = nil) {}
@@ -82,7 +84,10 @@ extension SessionView {
       if error.isEmpty { syncTestIdentifiers(session) }
       #if FIELD
         settleFields(queuedEdits)
-        if error.isEmpty { fieldCompletionInputsDrained(postedRuns) }
+        if error.isEmpty {
+          fieldCompletionInputsDrained(postedRuns)
+          applyFieldCommands(session, nil)
+        }
       #endif
       return
     }
@@ -235,6 +240,7 @@ extension SessionView {
       #else
         if !accepted { self.refuse(self.sessionError()) }
       #endif
+      if accepted { self.applyFieldCommands(session, ack) }
       self.acknowledgement = nil
       self.fieldCompletionAcknowledged(accepted)
       #if DIALOG_COMMANDS
@@ -361,6 +367,7 @@ extension SessionView {
     #endif
     DispatchQueue.main.async { [weak self] in
       guard let self = self, let session = self.session else { return }
+      // A recorded input turn requests a take even when it only changed focus.
       var publish = true
       #if CANVAS_FIELD_EVENTS
         let accepted =
