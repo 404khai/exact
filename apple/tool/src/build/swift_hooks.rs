@@ -73,27 +73,8 @@ const uint8_t *exact_session_stress_reflow(void *, float, float, float, uint32_t
 
 #[path = "gesture_hooks.rs"]
 mod gesture_hooks;
-pub use gesture_hooks::GESTURE_BRIDGE_C_HEADER;
-pub(super) use gesture_hooks::{plan_uses_gestures, plan_uses_reorder};
-
-/// Returns `true` when `plan` binds any declarative gesture commit handler (`LLP 1215.003` D1, `LLP 1215.004`).
-pub(super) fn plan_uses_gesture_commits(plan: &exact_plan::Plan) -> bool {
-    use exact_plan::EventKind;
-    plan.handlers.iter().any(|h| {
-        matches!(
-            h.event,
-            EventKind::Swiperight
-                | EventKind::Swipeleft
-                | EventKind::Detentrelease
-                | EventKind::Heightrelease
-                | EventKind::Transformrelease
-                | EventKind::Longpress
-                | EventKind::Dblclick
-                | EventKind::Panrelease
-                | EventKind::Reorderdrop
-        )
-    })
-}
+pub(super) use exact_apple_stamp::gesture::needs_gesture_bridge;
+pub(super) use gesture_hooks::{plan_uses_gesture_commits, GESTURE_BRIDGE_C_HEADER};
 
 impl SwiftHooks {
     pub(super) fn configure_window_hosts(
@@ -271,6 +252,7 @@ pub(super) struct SwiftHooks {
     pub typography: bool,
     pub button: bool,
     pub field: bool,
+    pub header_search: bool,
     pub padded_fields: bool,
     pub field_input: bool,
     pub field_keys: bool,
@@ -281,6 +263,7 @@ pub(super) struct SwiftHooks {
     pub images: bool,
     pub image_load: bool,
     pub image_edges: bool,
+    pub symbol_paint: bool,
     pub video: bool,
     pub native_views: bool,
     pub select_control: bool,
@@ -442,6 +425,19 @@ impl SwiftHooks {
     }
 
     pub(super) fn emit(&self, out: &mut String) {
+        let base = if self.scroll_touch {
+            "SceneTapScroll"
+        } else {
+            "UIScrollView"
+        };
+        let _ = writeln!(out, "typealias ReportingScrollBase = {base}");
+        let scroll = if self.row_recycle
+            && (self.owner.scroll_completion || self.development || self.resident)
+        {
+            "CompletionScroll"
+        } else {
+            base
+        };
         let _ = writeln!(
             out,
             "typealias PlatformControl = {}\ntypealias PlatformScroll = {}\ntypealias PlatformBox = {}\ntypealias PlatformLabel = {}",
@@ -452,13 +448,7 @@ impl SwiftHooks {
             } else {
                 "UIControl"
             },
-            if self.appearance {
-                "SceneScroll"
-            } else if self.scroll_touch {
-                "SceneTapScroll"
-            } else {
-                "UIScrollView"
-            },
+            if self.appearance { "SceneScroll" } else { scroll },
             if self.appearance {
                 "SceneBox"
             } else {
@@ -473,12 +463,7 @@ impl SwiftHooks {
             }
         );
         if self.appearance {
-            let base = if self.scroll_touch {
-                "SceneTapScroll"
-            } else {
-                "UIScrollView"
-            };
-            let _ = writeln!(out, "typealias SceneScrollBase = {base}");
+            let _ = writeln!(out, "typealias SceneScrollBase = {scroll}");
         }
         if self.scroll_touch {
             if self.appearance {
@@ -510,7 +495,11 @@ impl SwiftHooks {
             out,
             "  @inline(__always) func controlFace(_ id: UInt32) {{ {} {} }}",
             if self.field { "fieldFace(id);" } else { "" },
-            if self.button { "buttonFace(id)" } else { "" }
+            match (self.button, self.images) {
+                (true, true) => "buttonFace(id, symbolSource: buttonSymbol)",
+                (true, false) => "buttonFace(id)",
+                _ => "",
+            }
         );
         if !self.text_styles {
             out.push_str("  @inline(__always) func styledFont(_ id: UInt32, _ font: UIFont) -> UIFont { font }\n");
@@ -584,7 +573,7 @@ impl SwiftHooks {
             };
             let _ = writeln!(
                 out,
-                "  @MainActor func gestureFace(_ id: UInt32) {{ guard let view = views[id], let s = snapshot else {{ return }}; let row: ExactSceneGesture? = s.row(id, .gesture); let dsl: String? = row.map {{ _ in stringBytes {{ exact_snapshot_side_text(s.raw, SceneTable.gesture.rawValue, UInt64(id), $0) }} }}; ExactGestureBridge.sync(view, in: self, nodeId: UInt64(id), dsl: dsl, paintLayer: {paint}{commit_arg}, styleMask: row?.style_mask ?? 0, tx: Double(row?.tx ?? 0), ty: Double(row?.ty ?? 0), scale: Double(row?.scale ?? 1), rotate: Double(row?.rotate ?? 0), opacity: Double(row?.opacity ?? 1), height: Double(row?.height ?? 0)) }}"
+                "  @MainActor func gestureFace(_ id: UInt32) {{ guard let view = views[id], let s = snapshot else {{ return }}; let row: ExactSceneGesture? = s.row(id, .gesture); let dsl: String? = row.map {{ _ in stringBytes {{ exact_snapshot_side_text(s.raw, SceneTable.gesture.rawValue, UInt64(id), $0) }} }}; ExactGestureBridge.sync(view, in: self, nodeId: UInt64(id), dsl: dsl, paintLayer: {paint}{commit_arg}, styleMask: row?.style_mask ?? 0, tx: Double(row?.tx ?? 0), ty: Double(row?.ty ?? 0), scale: Double(row?.scale ?? 1), rotate: Double(row?.rotate ?? 0), opacity: Double(row?.opacity ?? 1), height: Double(row?.height ?? 0), targetDepth: row?.target_depth ?? 0) }}"
             );
             let _ = writeln!(
                 out,
@@ -972,10 +961,24 @@ impl SwiftHooks {
                 out,
                 "@inline(__always) func isSceneScrollSurface(_ view: UIView) -> Bool {{ {surface} }}"
             );
-            let gesture = if self.gestures {
-                "view.gestureRecognizers?.contains(where: { $0 is ExactGestureBridge || $0 is ExactReorderRecognizer }) == true"
+            let mut kinds = vec![];
+            if self.gestures {
+                kinds.extend([
+                    "$0 is ExactGestureBridge",
+                    "$0 is ExactReorderRecognizer",
+                    "$0 is ExactHeightDrag",
+                ]);
+            }
+            if self.transform {
+                kinds.push("$0 is ScrollPolicyPan");
+            }
+            let gesture = if kinds.is_empty() {
+                "false".to_owned()
             } else {
-                "false"
+                format!(
+                    "view.gestureRecognizers?.contains(where: {{ {} }}) == true",
+                    kinds.join(" || ")
+                )
             };
             let _ = writeln!(
                 out,
@@ -1130,6 +1133,10 @@ impl SwiftHooks {
                 "@MainActor @inline(__always) func notifyScrollRebalanceImages(_ view: SessionView) { view.scheduleImagePriorityRebalance() }\n",
             );
         }
+        if self.images && self.symbol_paint {
+            out.push_str(exact_scene_images::SYMBOL_INK_SWIFT);
+            out.push_str(include_str!("../../../image-pipeline/SymbolPaint.swift"));
+        }
         if self.image_edges {
             out.push_str(super::images::IMAGE_EDGES);
         }
@@ -1149,7 +1156,9 @@ impl SwiftHooks {
             );
         }
         // Without delivery the session view's private generic fallbacks compile to nothing.
-        if self.delivery != DeliveryHooks::None {
+        let shared_delivery =
+            self.window_host && self.in_app_abi && self.delivery == DeliveryHooks::View;
+        if self.delivery != DeliveryHooks::None && !shared_delivery {
             out.push_str(DELIVERY_HOOKS);
         }
         match self.delivery {
@@ -1160,6 +1169,9 @@ impl SwiftHooks {
         if let Some(hooks) = &self.auth {
             out.push_str(hooks);
         }
+        if !self.header_search {
+            super::captured_inputs::no_header_search(out);
+        }
         window_hooks::emit_owner_hooks(out, self);
         if self.ibex_carrier {
             out.push_str(
@@ -1168,10 +1180,14 @@ impl SwiftHooks {
                  func closeIbexCarrierHost(_ view: SessionView) { IbexCarrierHost.detach(from: view) }\n",
             );
         }
-        window_hooks::emit_app_hooks(out, self.window_host, self.in_app_abi);
+        if self.window_host && self.in_app_abi {
+            window_hooks::emit_app_hooks(out, shared_delivery, self.ibex_carrier);
+        }
         out.push_str("extension ScreenController {\n");
         if self.ibex_carrier {
-            if self.delivery != DeliveryHooks::None {
+            if shared_delivery {
+                out.push_str("  func prepareIbexCarrier() -> AnyObject? { WindowDelivery.current()?.makeCarrier() }\n");
+            } else if self.delivery != DeliveryHooks::None {
                 let plan_name = match self.delivery {
                     DeliveryHooks::Origin | DeliveryHooks::Account => "origin.plan",
                     DeliveryHooks::View | DeliveryHooks::None => "hello.plan",

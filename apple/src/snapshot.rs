@@ -251,8 +251,19 @@ pub unsafe extern "C" fn exact_snapshot_scroll_extent(
     }
     let scene = &(*raw.cast::<Held>()).scene;
     let (w, h) = scene.item(scroll).map_or((0.0, 0.0), |item| {
-        let (min_x, min_y, max_x, max_y) = walk(scene, &item.children, 0.0, 0.0);
-        ((max_x - min_x).max(0.0), (max_y - min_y).max(0.0))
+        let (w, h) = scene
+            .row::<exact_scene::ScrollExtent>(scroll)
+            .map_or((0., 0.), |(e, _)| (e.width, e.height));
+        if w > 0. && h > 0. {
+            return (w, h);
+        }
+        // The solver unions overflow with the port. A nonoverflowing
+        // axis still needs its actual span under adjusted insets.
+        let (x0, y0, x1, y1) = walk(scene, &item.children, 0.0, 0.0);
+        (
+            if w > 0. { w } else { x1 - x0 },
+            if h > 0. { h } else { y1 - y0 },
+        )
     });
     *width = w;
     *height = h;
@@ -466,6 +477,11 @@ pub unsafe extern "C" fn exact_snapshot_side_text(
             .row::<exact_scene::ChromeItem>(node as u32)
             .map(|(_, s)| s.as_str()),
         #[cfg(exact_native)]
+        Some(exact_scene::Table::PointerTarget) => (*raw.cast::<Held>())
+            .scene
+            .row::<exact_scene::PointerTarget>(node as u32)
+            .map(|(_, s)| s.as_str()),
+        #[cfg(exact_native)]
         Some(exact_scene::Table::AdvisoryTitle) => (*raw.cast::<Held>())
             .scene
             .row::<exact_scene::AdvisoryTitle>(node as u32)
@@ -530,6 +546,48 @@ pub unsafe extern "C" fn exact_snapshot_side_text(
     .unwrap_or("");
     *count = text.len();
     text.as_ptr()
+}
+
+/// Visits every `Table::Reorder` row in the held snapshot, supplying mounted row geometry
+/// (`row_y`, `row_height`) for row slots (`role == 1`).
+///
+/// # Safety
+/// Consumer is live; `ctx` is passed through untouched to `emit`.
+#[cfg(exact_native)]
+#[no_mangle]
+pub unsafe extern "C" fn exact_snapshot_visit_reorders(
+    raw: *const c_void,
+    ctx: *mut c_void,
+    emit: Option<ExactReorderRowEmit>,
+) {
+    if raw.is_null() {
+        return;
+    }
+    let Some(emit) = emit else {
+        return;
+    };
+    let scene = &(*raw.cast::<Held>()).scene;
+    for (row, text) in scene.rows::<exact_scene::Reorder>().values() {
+        let (row_y, row_height) = if row.role == 1 {
+            scene
+                .item(row.row_node)
+                .map_or((0.0, 0.0), |item| (item.node.y, item.node.height))
+        } else {
+            (0.0, 0.0)
+        };
+        let out = ExactReorderRow {
+            node: row.node,
+            role: row.role,
+            parent_list: row.parent_list,
+            row_node: row.row_node,
+            flags: row.flags,
+            index: row.index,
+            id_len: row.id_len,
+            row_y,
+            row_height,
+        };
+        emit(ctx, &out, text.as_ptr(), text.len());
+    }
 }
 
 /// # Safety

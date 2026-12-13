@@ -167,3 +167,38 @@ component App:
     );
     assert_eq!(contract_syntax::migrate::migrate(&after).unwrap(), after);
 }
+
+#[test]
+fn list_projection_matches_the_current_plan_after_migration() {
+    for (old, style) in [
+        (
+            r#"appearance="auto" listStyle="inset-grouped""#,
+            "inset-grouped",
+        ),
+        (r#"listStyle="grouped" appearance="auto""#, "grouped"),
+        (r#"appearance="auto" listStyle="plain""#, "plain"),
+        (r#"appearance="auto""#, "inset-grouped"),
+        (r#"appearance="none""#, "none"),
+        (r#"appearance=(("auto"))"#, "inset-grouped"),
+        (r#"appearance=("none")"#, "none"),
+        (r#"appearance=("auto") listStyle=("plain")"#, "plain"),
+    ] {
+        let body = if style == "none" {
+            "text \"Own\""
+        } else {
+            "section\n        row\n          text \"Mount Fuji\""
+        };
+        let list = |attrs: &str| {
+            format!(
+                "component App\n  view\n    list id=\"pages\" {attrs} height=300\n      {body}\n"
+            )
+        };
+        let migrated = contract_syntax::migrate::migrate(&list(old)).unwrap();
+        let expected = list(&format!(r#"listStyle="{style}""#));
+        assert_eq!(
+            contract::compile(&migrated).unwrap().encode(),
+            contract::compile(&expected).unwrap().encode(),
+            "{old}"
+        );
+    }
+}

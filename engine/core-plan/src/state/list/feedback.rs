@@ -96,21 +96,55 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
     /// When multiple sibling or nested windows share `list_id`, resolves `(list_id, key)` together
     /// before moving any window so an unrelated sibling is never scrolled or misrouted.
     pub fn seek_window_by_id(&mut self, list_id: &str, key: &Value) -> Result<bool, ActionError> {
+        Ok(self.seek_row(list_id, key, "start", None, true)?.is_some())
+    }
+
+    /// Return the mounted wrapper, materializing a distant list window when needed.
+    pub fn reveal_row(
+        &mut self,
+        list_id: &str,
+        key: &Value,
+        block: &str,
+        outer: Option<&Value>,
+    ) -> Result<Option<SlotId>, ActionError> {
+        self.seek_row(list_id, key, block, outer, false)
+    }
+
+    fn seek_row(
+        &mut self,
+        list_id: &str,
+        key: &Value,
+        block: &str,
+        outer: Option<&Value>,
+        force: bool,
+    ) -> Result<Option<SlotId>, ActionError> {
         if const { SELECT & crate::WINDOWS == 0 } {
-            return Ok(false);
+            return Ok(None);
         }
-        let ident = match key {
-            Value::Number(n) if n.is_finite() => {
-                let n = if *n == 0. { 0. } else { *n };
-                format!("n:{}", exact_num::Shortest(n))
-            }
-            Value::Bool(b) => format!("b:{b}"),
-            v if v.is_str() => format!("s:{}", v.text()),
-            _ => return Ok(false),
+        let identity = |key: &Value| {
+            Some(match key {
+                Value::Number(n) if n.is_finite() => {
+                    let n = if *n == 0. { 0. } else { *n };
+                    format!("n:{}", exact_num::Shortest(n))
+                }
+                Value::Bool(b) => format!("b:{b}"),
+                v if v.is_str() => format!("s:{}", v.text()),
+                _ => return None,
+            })
+        };
+        let Some(ident) = identity(key) else {
+            return Ok(None);
+        };
+        let owner = match outer {
+            Some(value) => match identity(value) {
+                Some(key) => Some(key),
+                None => return Ok(None),
+            },
+            None => None,
         };
         let resolved = {
             let Some(region) = self.state.as_ref().and_then(|s| s.region.as_ref()) else {
-                return Ok(false);
+                return Ok(None);
             };
             let reader = self.core.reader();
             let matches_id = |slot: SlotId| {
@@ -123,11 +157,21 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                         == Some(list_id)
                 })
             };
-            let resolve_slot = |slot: SlotId| -> Option<(SlotId, f64)> {
+            let resolve_slot = |slot: SlotId| -> Option<(SlotId, usize, f64)> {
                 if !matches_id(slot) {
                     return None;
                 }
                 let (list, _) = window(self.state.as_ref(), slot)?;
+                if let Some(key) = &owner {
+                    let enclosing = exact_core_regions::template::occurrences(&list.site.node)
+                        .filter(|s| {
+                            s.starts_with("n:") || s.starts_with("s:") || s.starts_with("b:")
+                        })
+                        .last();
+                    if enclosing != Some(key.as_str()) {
+                        return None;
+                    }
+                }
                 let index = list.index.borrow();
                 let pos = index.position(&ident)?;
                 let top = index.prefix(pos)?;
@@ -139,7 +183,14 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                 if !top.is_finite() || !max_offset.is_finite() {
                     return None;
                 }
-                Some((slot, top.clamp(0.0, max_offset)))
+                let extent = index.height(pos)?;
+                let target = match block {
+                    "center" => top - (height - extent) / 2.,
+                    "end" => top + extent - height,
+                    "nearest" if top >= list.offset => top + extent - height,
+                    _ => top,
+                };
+                Some((slot, pos, target.clamp(0.0, max_offset)))
             };
             if let Some(windows) = region.windows() {
                 windows.slots().find_map(resolve_slot)
@@ -147,11 +198,26 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                 resolve_slot(region.position.parent)
             }
         };
-        let Some((slot, target_offset)) = resolved else {
-            return Ok(false);
+        let Some((slot, pos, target_offset)) = resolved else {
+            return Ok(None);
         };
-        let _ = self.report_window(slot, target_offset)?;
-        Ok(true)
+        let mounted = |session: &Self| {
+            session
+                .list(slot)?
+                .mounted
+                .iter()
+                .find(|m| m.child == Child::Row(pos))?
+                .slot
+        };
+        // The clip may have moved within a quiet interval. Let the presenter
+        // align an existing row using the actual, possibly unreported position.
+        if !force {
+            if let Some(row) = mounted(self) {
+                return Ok(Some(row));
+            }
+        }
+        self.report_window(slot, target_offset)?;
+        Ok(mounted(self))
     }
 
     fn window_mut(&mut self, id: SlotId) -> Option<(&mut List, &mut Instances<Value>)> {
@@ -199,6 +265,27 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             return None;
         }
         Some(list.offset)
+    }
+
+    /// The event names the authored key, never an index identity or an overscan row.
+    pub fn first_visible_row(&self, id: SlotId, offset: f64, height: f64) -> Option<(Value, f64)> {
+        let list = self.list(id)?;
+        let index = list.index.borrow();
+        if height <= 0. {
+            return None;
+        }
+        let row = index.row_at(offset).ok()??;
+        let top = index.prefix(row)?;
+        let key = &list.row(row).key;
+        let text = match key.as_str() {
+            Some(_) => key.clone(),
+            None => {
+                let mut text = String::new();
+                exact_plan::value::push_json_number(key.as_number()?, &mut text);
+                Value::str(&text)
+            }
+        };
+        Some((Value::some(text), offset - top))
     }
 
     pub fn window_position(&self, id: SlotId) -> Option<(f64, f64)> {
@@ -440,6 +527,18 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             }
             next.offset = index.restore_anchor(&anchor, height, Some)?;
             next.port = Some((height, width, body));
+            if cfg!(exact_host_appkit)
+                && height > 0.
+                && old.port == next.port
+                && step.abs() >= 1.
+                && !old.jump_compact
+                && !next.jump_compact
+                && !handles_start
+                && !handles_end
+                && !next.options.follow_end
+            {
+                next.appkit_scroll_lead(&index, height, old, step);
+            }
             next.remeasure = false;
             Ok(())
         };
@@ -576,6 +675,77 @@ fn feedback_fault(failure: rows::Failure, diagnostic: &mut Option<Trap>) -> Core
 }
 
 impl List {
+    fn appkit_scroll_lead(&mut self, index: &SizeIndex, height: f64, old: &List, step: f64) {
+        let row = |m: &Mounted| match m.child {
+            Child::Row(i) => Some(i),
+            Child::Space(..) => None,
+        };
+        let total = index.total_height();
+        let end = self.offset + height;
+        if self.offset < 0. || end > total {
+            return;
+        }
+        // Grow in stages. A cold window still needs its first ordinary refill.
+        if step.abs() > height && old.lead_mult.iter().any(|&lead| lead >= 1.5) {
+            // Several clip movements can arrive before the next worker reply.
+            // Leave the last viewport to the usual edge refill so reaching the
+            // end of the quiet interval still records the approach.
+            let forward = usize::from(step > 0.);
+            let remaining = if step > 0. { total - end } else { self.offset } / height;
+            let lead = (3. * step.abs() / height).min(3.2);
+            let ahead = self.lead_mult[forward].max(lead.min(remaining - 1.));
+            self.lead_mult[forward] = ahead;
+            let clipped = lead - ahead.min(remaining);
+            if clipped > 0. {
+                let mut rows = self.mounted.iter().filter_map(row);
+                let behind = if step > 0. {
+                    rows.next()
+                        .map(|first| self.offset - index.prefix(first).unwrap())
+                } else {
+                    rows.next_back()
+                        .map(|last| index.prefix(last + 1).unwrap() - end)
+                };
+                if let Some(loaded) = behind {
+                    self.lead_mult[1 - forward] = (loaded / height).clamp(1., 1. + clipped);
+                }
+            }
+            return;
+        }
+        let [above, below] = self.lead_mult.map(|lead| lead * height);
+        let top = self.offset - above;
+        let bottom = end + below;
+        // Keep mounted rows within the clipped part of the forward buffer.
+        if top < 0. && bottom < total {
+            if let Some(last) = self.mounted.iter().rev().find_map(row) {
+                let keep = (index.prefix(last + 1).unwrap() - bottom).clamp(0., height.min(-top));
+                self.lead_mult[1] = (below + keep) / height;
+            }
+        } else if bottom > total && top > 0. {
+            if let Some(first) = self.mounted.iter().find_map(row) {
+                let keep =
+                    (top - index.prefix(first).unwrap()).clamp(0., height.min(bottom - total));
+                self.lead_mult[0] = (above + keep) / height;
+            }
+        } else if top >= 0. && bottom <= total {
+            // AppKit can turn around inside the quiet interval. The first
+            // report back may be close to the last one despite a fast fling.
+            // Transfer the previous lead once, within the measured row span.
+            let forward = usize::from(step > 0.);
+            let lead = old.lead_mult[1 - forward].min(1.5);
+            if lead <= self.lead_mult[forward] {
+                return;
+            }
+            let mut rows = self.mounted.iter().filter_map(row);
+            if let (Some(first), Some(last)) = (rows.next(), rows.next_back()) {
+                if (step > 0. && first == 0) || (step < 0. && last + 1 == index.len()) {
+                    let span = index.prefix(last + 1).unwrap() - index.prefix(first).unwrap();
+                    let spare = span / height - 2.;
+                    self.lead_mult[forward] = self.lead_mult[forward].max(lead.min(spare));
+                }
+            }
+        }
+    }
+
     fn feedback(
         &mut self,
         height: f64,

@@ -191,10 +191,22 @@ fn ibex_carrier_hooks_are_empty_stubs_until_opted_in() {
         .windows(2)
         .any(|w| w[0] == "--features" && w[1] == "gestures,ibex-carrier"));
 
-    // Gesture C header must match Rust's 5-parameter `exact_gesture_reorder_step_scroll`.
+    // Gesture C header must match Rust's 5-parameter `exact_gesture_reorder_step_scroll`
+    // and visitor-based `exact_gesture_reorder_sync_snapshot`.
     assert!(super::GESTURE_BRIDGE_C_HEADER.contains(
         "bool exact_gesture_reorder_step_scroll(void *, uint64_t, double, double, double);"
     ));
+    assert!(super::GESTURE_BRIDGE_C_HEADER
+        .contains("typedef void (*ExactReorderVisit)(const void *, void *, ExactReorderRowEmit);"));
+    assert!(super::GESTURE_BRIDGE_C_HEADER.contains(
+        "bool exact_gesture_reorder_sync_snapshot(void *, const void *, ExactReorderVisit, double, void *, ExactReorderListQuery, ExactReorderHandleEmit);"
+    ));
+    let (image_header, image_swift) = crate::build::images::image_api().unwrap();
+    assert!(image_header.contains(
+        "void exact_images_snapshot_visit_reorders(const void *, void *, ExactReorderRowEmit);"
+    ));
+    assert!(image_swift
+        .contains("let exact_snapshot_visit_reorders = exact_images_snapshot_visit_reorders"));
 
     let mut delivered = String::new();
     SwiftHooks {
@@ -284,6 +296,16 @@ fn gesture_bridge_hooks_are_empty_stubs_until_opted_in() {
     assert!(plain.contains("@inline(__always) func syncGestureBridge("));
     assert!(plain.contains("@inline(__always) func detachAllGestureBridges() {}"));
     assert!(!plain.contains("ExactGestureBridge"));
+    assert!(!plain.contains("ScrollPolicyPan"));
+    let mut pans = String::new();
+    SwiftHooks {
+        appearance: true,
+        transform: true,
+        ..Default::default()
+    }
+    .emit(&mut pans);
+    assert!(pans.contains("$0 is ScrollPolicyPan"));
+    assert!(!pans.contains("ExactGestureBridge"));
 
     let mut wired = String::new();
     SwiftHooks {
@@ -293,7 +315,7 @@ fn gesture_bridge_hooks_are_empty_stubs_until_opted_in() {
     }
     .emit(&mut wired);
     assert!(wired.contains("ExactGestureBridge(nodeId: nodeId, dsl: dsl)"));
-    assert!(wired.contains("func hasGestureBridge(_ view: UIView) -> Bool { view.gestureRecognizers?.contains(where: { $0 is ExactGestureBridge || $0 is ExactReorderRecognizer }) == true }"));
+    assert!(wired.contains("func hasGestureBridge(_ view: UIView) -> Bool { view.gestureRecognizers?.contains(where: { $0 is ExactGestureBridge || $0 is ExactReorderRecognizer || $0 is ExactHeightDrag }) == true }"));
     assert!(wired.contains("ExactSceneGesture?"));
     assert!(wired.contains("SceneTable.gesture.rawValue"));
     assert!(wired.contains(
@@ -619,6 +641,11 @@ component App
         );
         assert_eq!(out.contains("scheduleOwnerReport"), enabled, "{attribute}");
         assert_eq!(
+            out.contains("view.applyReportedInsets(within: owner)"),
+            enabled,
+            "{attribute}"
+        );
+        assert_eq!(
             out.contains("exact_session_scroll_terms"),
             enabled,
             "{attribute}"
@@ -761,10 +788,11 @@ fn box_shadow_transform_hook_is_emitted_only_when_selected() {
 }
 
 #[test]
-fn only_images_requesting_edges_link_the_native_extension() {
+fn images_select_native_extension_and_symbol_colors_independently() {
     for attr in [
         "",
         " decoding=\"sync\"",
+        " -exact-symbol-rendering=\"multicolor\"",
         " -exact-safe-area-extend=\"top start end\"",
     ] {
         let plan = contract::compile(&format!(
@@ -775,9 +803,14 @@ fn only_images_requesting_edges_link_the_native_extension() {
         SwiftHooks {
             images: true,
             image_edges: crate::build::images::uses_edges(&plan),
+            symbol_paint: crate::build::images::uses_symbol_paint(&plan),
             ..SwiftHooks::default()
         }
         .emit(&mut links);
+        assert_eq!(
+            links.contains("nativeSymbolInk"),
+            attr.contains("symbol-rendering")
+        );
         assert_eq!(
             links.contains("UIBackgroundExtensionView()"),
             attr.contains("extend")
@@ -817,5 +850,183 @@ component App
         "refreshOwnerKeyboards",
     ] {
         assert!(out.contains(hook), "{hook}");
+    }
+}
+
+#[test]
+fn header_search_selects_the_uikit_editor_only_for_routed_search_fields() {
+    let body = contract::compile(
+        r#"
+routes nav:
+  home "/"
+component App:
+  view:
+    main navigationBack="back":
+      input type="search" aria-label="Filter"
+"#,
+    )
+    .unwrap();
+    assert!(!crate::selection::header_search(&body));
+    assert!(!super::owner_policy(&body).owner_keyboard);
+    for (routes, kind, selected) in [
+        ("", "search", false),
+        ("routes nav:\n  home \"/\"\n", "text", false),
+        ("routes nav:\n  home \"/\"\n", "search", true),
+    ] {
+        let plan = contract::compile(&format!(
+            "{routes}component App:\n  view:\n    main:\n      header:\n        input type=\"{kind}\" aria-label=\"Find\"\n"
+        )).unwrap();
+        let mut sources = vec![];
+        let mut links = String::new();
+        let mut hooks = SwiftHooks {
+            field: true,
+            window_host: true,
+            ..Default::default()
+        };
+        hooks.select_header_search(crate::selection::header_search(&plan), &mut sources);
+        hooks.emit(&mut links);
+        assert_eq!(
+            sources.iter().any(|p| p.ends_with("HeaderSearch.swift")),
+            selected
+        );
+        assert_eq!(links.contains("func prepareHeaderSearch("), !selected);
+        let stack = contract::compile(&format!(
+            "routes nav:\n  home \"/\"\ncomponent App:\n  view:\n    main navigationBack=\"back\":\n      header:\n        input type=\"{kind}\" aria-label=\"Find\"\n"
+        )).unwrap();
+        let policy = super::owner_policy(&stack);
+        assert_eq!(
+            policy.owner_keyboard && policy.keep_height,
+            kind == "search"
+        );
+    }
+}
+
+#[test]
+fn detail_search_links_the_result_controller_only_when_requested() {
+    for (request, selected) in [("", false), ("searchResultsPlacement=\"detail\"", true)] {
+        let plan = contract::compile(&format!(
+            r#"
+routes nav:
+  home "/"
+component App:
+  view:
+    main navigationBack="back":
+      header:
+        input type="search" aria-label="Find" aria-controls="matches" {request}
+      column id="matches":
+        text "Results"
+"#
+        ))
+        .unwrap();
+        let mut hooks = SwiftHooks {
+            owner: super::owner_policy(&plan),
+            field: true,
+            window_host: true,
+            ..Default::default()
+        };
+        let mut sources = Vec::new();
+        hooks.select_header_search(crate::selection::header_search(&plan), &mut sources);
+        let mut links = String::new();
+        hooks.emit(&mut links);
+        assert_eq!(
+            sources.iter().any(|p| p.ends_with("SearchResults.swift")),
+            selected
+        );
+        assert_eq!(links.contains("func resultParent("), !selected);
+        assert!(links.contains("func usesOwnerKeyboard("));
+    }
+}
+
+#[test]
+fn inspector_adds_a_split_container_and_owner_sampling_only_when_requested() {
+    for (attr, selected) in [("", false), ("navigationInspector=true", true)] {
+        let plan = contract::compile(&format!(
+            r#"
+routes nav:
+  home "/":
+    detail "/detail"
+    info "/info"
+component App:
+  view:
+    main navigationBack="back" navigationKey=`${{top(nav).id}}`:
+      for e in stack(nav) key=e.id:
+        if e.name == "home":
+          column navigationKey=`${{e.id}}` navigationSplit="split":
+            text "Home"
+        if e.name == "info":
+          column navigationKey=`${{e.id}}` navigationPresentation="modal" {attr}:
+            text "Info"
+"#
+        ))
+        .unwrap();
+        let mut hooks = SwiftHooks {
+            owner: super::owner_policy(&plan),
+            window_host: true,
+            ..Default::default()
+        };
+        let mut sources = Vec::new();
+        hooks.select_header_search(false, &mut sources);
+        assert_eq!(
+            sources.iter().any(|p| p.ends_with("Inspector.swift")),
+            selected
+        );
+        assert_eq!(hooks.owner.enabled && hooks.owner.owner_keyboard, selected);
+    }
+}
+
+#[test]
+fn scroll_indicator_settings_select_the_native_writer() {
+    for attr in [
+        "",
+        r#" scrollbar-width="none""#,
+        r#" scrollbar-width="thin""#,
+    ] {
+        let plan = contract::compile(&format!(
+            "component App\n  view\n    scroll height=140{attr}\n      text \"Title\"\n"
+        ))
+        .unwrap();
+        assert!(crate::selection::style_refusals(&plan).is_empty());
+        let mut out = String::new();
+        SwiftHooks {
+            scroll: true,
+            owner: super::owner_policy(&plan),
+            ..Default::default()
+        }
+        .emit(&mut out);
+        assert_eq!(
+            out.contains("scroll.showsVerticalScrollIndicator"),
+            !attr.is_empty()
+        );
+    }
+}
+
+#[test]
+fn plain_scroll_selects_reports_only_with_a_listener() {
+    for attr in ["", " scroll=moved", " scrollend=settled"] {
+        let plan = contract::compile(&format!(
+            r#"component App
+  state seen = 0
+  action moved(x: number, y: number)
+    seen = y
+  action settled
+    seen = 0
+  view
+    scroll height=100{attr}
+      text "Body"
+"#
+        ))
+        .unwrap();
+        assert_eq!(crate::selection::reports(&plan), !attr.is_empty(), "{attr}");
+        let mut out = String::new();
+        SwiftHooks {
+            row_recycle: crate::selection::reports(&plan),
+            owner: super::owner_policy(&plan),
+            ..Default::default()
+        }
+        .emit(&mut out);
+        assert_eq!(
+            out.contains("typealias PlatformScroll = CompletionScroll"),
+            attr.contains("scrollend")
+        );
     }
 }

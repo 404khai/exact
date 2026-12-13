@@ -84,18 +84,18 @@ fn refused(view: &str, hint: &str, mapped: bool) {
 
 // Plans emitted by the legacy spellings in their matching SVG contexts.
 const SVG_DIGESTS: &[&str] = &[
-    "3125a0bf05486b49c96f051ad0e4ad698cdecb985896010b1252b86fd337e369",
-    "0c0560885f9d7717894fba8201731e50b07678fe3025063ed633b082a627f8a0",
-    "b0166099c35212f8e23c469b6d5a26b7f1ac399f33bf09544d465824b7f3b73f",
-    "13d88585b1f9acc9002ea12f07e5dea6c152902e7ebfce1a9a9d03151976059b",
-    "84347004a703130d67e903305ad8c2f109a7fdc47d20cfb879210206097eb107",
-    "29d184e0f08caf877a73e6ed2c89e2b83f48cc4765f897dca0a07505f042d472",
-    "e03aec60de695f03c9787109d56a5bad4b1f15f3792a4bc0434a7ed464e247aa",
-    "2cbf8069956b216b793b206529e4588108f92aa88de35933e813a9766cbacfb2",
-    "bbcefc325559003d199f039c32a167eae041c2aa023f9024938c0ba883a164c3",
-    "957149ae992a6d4f41e49e86e1f368dba243c8b7e2cde21edf399c1e03fd7415",
-    "f7ad09dc08ccc2491010b7f4a412eaa5c40c27c65febe49195f4039203dabd73",
-    "a81e38d23b1d4fe61e9e4d9a1005a8ad3131b730e0c93dd9bdad0ab18d234938",
+    "281997d0a9b8102e58202a8d6b5d2f8efddf18b8053833f8e67353eb4585f81c",
+    "a35610192beb89ba358d5636ba210d5b50274403d518d72d9aea089b1413fd31",
+    "033ca08c9df5312380f4040b3a9d661f23bdb32e7aae946dd56eb8cb3fe8278c",
+    "5b2959d579317a0344f9d9db2a9d0e465c62294678c3e00fb64ed5b1d3ddce24",
+    "5f5e55a73348748d09dce519f4f45f785005d4cade06acac76066545b2b9ae19",
+    "cde55516bb8603e23e4fa2312dcd4efde589a33b23c3ae93e11356a47c351370",
+    "0c1390a9e5a45c0c34c64ea2c0c52a5f2c9c86560fe735bf2d0cd06854de2d96",
+    "799bc094e0f7f1bfd84b970d03c734e22c9b41ca8923edffe2d8ef2e7bda0f0c",
+    "74a958fa10226c71b3c61901bfa4a4c31f0f32fa00267d91adcc6508e99da307",
+    "7015a6e52a9a0c5698f5327bee87d66e1195188be15dda160abe5a2de6ff87fb",
+    "c6290b79d915eb1664342ba5fcc85374a95160c590b904af3f1b0d552f8245fc",
+    "635e09b202fc80c328e46d5bcf48e9da6d49e26e38bd5379e251bc701e84b7f6",
 ];
 
 #[test]
@@ -128,7 +128,7 @@ component App
         let (plan, sites) = compile_with_sites(source, mapped).unwrap();
         assert_eq!(
             sha(&plan),
-            "d849df08ce28c2c56e790df1c33b3ed10559cd8dc07310830d006fa3c992fe39",
+            "fffc8cbfd60af084f51f9625308ce46ad4f80a8e77272b679faff08de10b0650",
         );
         if mapped {
             let sites = sites.unwrap();
@@ -339,7 +339,7 @@ fn authatt2_retired_spellings_are_refused_with_replacements() {
 
 /// The plan `list appearance="none"` lowered to before `listStyle` held the
 /// projection choice (the base control's build of the same view).
-const OWN_ROWS_DIGEST: &str = "bcb54eb6eea8ccd6f4755ce9c592c0f4db66d8f856f676bdea927dfe5fca055b";
+const OWN_ROWS_DIGEST: &str = "761c6682a25e8b59d4c72140468094b3a2fdaa057064896e09ce769b32e6ee72";
 
 #[test]
 fn a_lists_projection_is_its_list_style() {
@@ -404,22 +404,22 @@ const PRESS_FIXTURES: &[(&str, &str, &str)] = &[
     (
         "press",
         include_str!("fixtures/press.contract"),
-        "b3e742c06950ec36f7edb172de9b7e79631dbaa06f5538d65c2db09706fa99c6",
+        "9aa4d28ed14db7106e4a35df0d1846a54b2b85ea68810fa94ceb7935b1f80293",
     ),
     (
         "press-paint",
         include_str!("fixtures/press-paint.contract"),
-        "3c7d45e68686962b7c3607ac69b46d1a601a97c8077edc8c64b4da8563b582b5",
+        "71c7fb683d0c683fa7b580a2d4e3933c961744555b336150c3edd71edb0a3fd9",
     ),
     (
         "rowsmore",
         include_str!("fixtures/rowsmore.contract"),
-        "93f7ef3be36e4c8c9c601ef408749a425f48a569bdc6b620a1075dcea4e35e4d",
+        "1664d1f4a3f750be7c63265afc03a05f49a1aa290f719da929afbc58b397d50b",
     ),
     (
         "motion-feel",
         include_str!("../../corpus/motion-feel.contract"),
-        "2830fc2ee6b54ff9a7d69934a79e3c1124dcfd23714d585eb5b1e0608dd7aa2f",
+        "168f40a758a04ba4e083541836d7a059e142e4bca58b783a0d3e36a054571129",
     ),
 ];
 
@@ -494,5 +494,31 @@ fn time_names_a_link_from_datetime() {
             mapped,
         )
         .unwrap();
+    }
+}
+
+#[test]
+fn detail_search_requires_a_header_search_and_a_named_result_root() {
+    let source = r#"column:
+      header:
+        input type="search" aria-label="Find" aria-controls="results" searchResultsPlacement="detail"
+      column id="results":
+        text "Results""#;
+    for mapped in [false, true] {
+        lower(source, mapped).unwrap();
+        for bad in [
+            source.replace("header:", "column:"),
+            source.replace("\"search\"", "\"text\""),
+            source.replace("\"detail\"", "\"sidebar\""),
+            source.replace("aria-controls=\"results\"", ""),
+            source.replace("aria-controls=\"results\"", "aria-controls=\" \""),
+        ] {
+            let errs = lower(&bad, mapped).err().expect("invalid placement");
+            assert!(
+                errs.iter()
+                    .any(|e| e.message.contains("searchResultsPlacement")),
+                "{errs:?}"
+            );
+        }
     }
 }

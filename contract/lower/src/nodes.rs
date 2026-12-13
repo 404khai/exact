@@ -110,11 +110,13 @@ impl Lowerer<'_> {
             )
             .collect();
         let styles = |name: &str| self.styles.get(name).map(Vec::as_slice);
+        let covering_list = tag == "list" && grouped::covers_viewport(&self.root.view);
         let mut class_choices = std::collections::BTreeMap::new();
         let (class_label, mut expanded) = crate::class::rows_mapped(
             attrs,
             &styles,
             &unwritten,
+            covering_list.then_some(&*self),
             self.sites.is_some().then_some(&mut class_choices),
         )?
         .unzip();
@@ -337,6 +339,7 @@ impl Lowerer<'_> {
         let authored_children = children;
         let children: &[Node] = face.as_deref().unwrap_or(authored_children.as_slice());
         controls::check_nesting(tag, parent_tag, *span)?;
+        controls::check_search_results(tag, parent_tag, expanded)?;
         crate::tables::check(tag, parent_tag, self.in_dl_group, expanded, children, *span)?;
         controls::check_progress(tag, expanded, children)?;
         crate::live_time::check(tag, expanded, *span)?;
@@ -354,7 +357,8 @@ impl Lowerer<'_> {
         let mut sections = None;
         let (expanded, children) = match grouped {
             Some(style) => {
-                listed = [grouped::list_rows(style, *span), expanded.to_vec()].concat();
+                let defaults = grouped::list_rows(style, *span, covering_list, expanded);
+                listed = [defaults, expanded.to_vec()].concat();
                 sections = Some(grouped::sections(
                     style,
                     children,
@@ -1390,6 +1394,8 @@ impl Lowerer<'_> {
                     &self.styles,
                 );
             }
+            let origins = origins.as_deref().expect("site origins");
+            sites.record_bindings(id, self.b.plan(), attrs, &bindings, origins);
             debug_assert_eq!(sites.nodes.len(), id.0 as usize);
             let mut site = sites::node_site(
                 *span,
@@ -1397,7 +1403,7 @@ impl Lowerer<'_> {
                 parent.map(|p| p.0).or(self.site_parent),
                 button,
                 &bindings,
-                origins.as_deref().expect("site origins"),
+                origins,
                 look_sites,
             );
             site.component_def = self.components.active_def;

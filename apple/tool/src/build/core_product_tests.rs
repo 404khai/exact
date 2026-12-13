@@ -370,16 +370,7 @@ fn only_a_core_product_trades_its_registry_for_generated_links() {
     let plan = contract::compile_path_mapped(&source).unwrap().0;
     for own in [None, Some(Own::Seed), Some(Own::Core)] {
         let (mut header, mut registry) = ("header".to_owned(), "registry".to_owned());
-        let mut selected = Selected {
-            own,
-            observed: false,
-            stress_lab: false,
-            images: false,
-            worlds: false,
-            gestures: false,
-            ibex_carrier: false,
-            links: None,
-        };
+        let mut selected = Selected::of(&own.map_or(BuildAction::Link, BuildAction::LinkOwn));
         selected
             .register(
                 &plan,
@@ -765,4 +756,46 @@ fn unchanged_core_links_keep_cargos_input_timestamp() {
     assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), stamp);
     generate("other");
     assert_eq!(fs::read_to_string(path).unwrap(), "other");
+}
+
+fn registered_links(plan: &exact_plan::Plan, own: Own) -> String {
+    let mut product = Selected::of(&BuildAction::LinkOwn(own));
+    let (mut header, mut registry) = (String::new(), String::new());
+    product
+        .register(plan, false, false, false, false, &mut header, &mut registry)
+        .unwrap();
+    product.links.unwrap()
+}
+
+#[test]
+fn ios_products_bake_appearance_pairs_and_preserve_transparent_ink() {
+    let plan = contract::compile(
+        r#"component App:
+  view:
+    column:
+      text "Continent" color="-exact-secondary-label"
+      text "Invisible" color="transparent"
+"#,
+    )
+    .unwrap();
+    crate::admit_ios_plan(&plan, &root().join("apps/hello"), false).unwrap();
+    for own in [Own::Core, Own::Tier2] {
+        let links = registered_links(&plan, own);
+        let arm = |value: &str| links.lines().find(|line| line.contains(value)).unwrap();
+        let subtitle = arm("\"-exact-secondary-label\"");
+        let pair = [0x3c3c4399_u32, 0xebebf599];
+        assert!(
+            subtitle.contains(&format!("ColorPair({pair:?})")),
+            "{subtitle}"
+        );
+        let transparent = arm("\"transparent\"");
+        assert!(transparent.contains("Set(Color(0))"), "{transparent}");
+    }
+}
+
+#[test]
+fn ios_hello_links_are_byte_identical_without_semantic_colours() {
+    let plan = contract::compile_path(&root().join("apps/hello/app.contract")).unwrap();
+    let reference = exact_core_link::emit_native(&plan, false, false, false, false).unwrap();
+    assert_eq!(registered_links(&plan, Own::Core), reference);
 }

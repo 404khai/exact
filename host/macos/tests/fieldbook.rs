@@ -830,6 +830,7 @@ fn markdown_editor_selects_only_editable_markdown_plans() {
         );
         assert_eq!(links.contains("class MacMarkdownArea:"), expected, "{view}");
         assert_eq!(links.contains("class MacInlineImage:"), expected, "{view}");
+        assert_eq!(links.contains("import libxml2"), expected, "{view}");
         if expected {
             assert!(selected.native_hints && !selected.no_std);
             assert!(links.contains(r#"["http", "https", "mailto", "tel"].contains(scheme)"#));
@@ -844,20 +845,27 @@ fn markdown_editor_selects_only_editable_markdown_plans() {
 #[test]
 fn window_focus_link_requires_a_page_with_the_field() {
     let config = exact_macos::MacosAppConfig::defaults_for("Window");
-    for (field, expected) in [("hasFocus", true), ("onLine", false)] {
+    for (field, ty, expected) in [
+        ("hasFocus", "bool", true),
+        ("persisted", "bool", true),
+        ("restores", "number", true),
+        ("visibilityState", "string", true),
+        ("onLine", "bool", false),
+    ] {
         let source = r#"
-type Page = { FIELD: bool }
+type Page = { FIELD: TYPE }
 component App:
   resource page = exactPage() as shape Page
   view:
-    text(page.FIELD ? "Yes" : "No")
+    text `Page ${page.FIELD}`
 "#
-        .replace("FIELD", field);
+        .replace("FIELD", field)
+        .replace("TYPE", ty);
         let plan = contract::compile(&source).unwrap();
         let selected = exact_macos::select::select_for_plan(&plan, &config, true);
         let (header, links) = exact_macos::links::emit_links(&selected);
-        assert_eq!(header.contains("exact_mac_window_focus("), expected);
-        assert_eq!(links.contains("exact_mac_window_focus("), expected);
+        assert_eq!(header.contains("exact_mac_window_page("), expected);
+        assert_eq!(links.contains("exact_mac_window_page("), expected);
     }
 }
 
@@ -874,6 +882,21 @@ fn glass_link_covers_each_native_button_style_and_leaves_plain_boxes_alone() {
     );
     assert!(!plain.contains("NSGlassEffectView"));
     assert!(!plain.contains("NSGlassEffectContainerView"));
+    let dialog = r#"component App:
+  action show:
+    showModal("sheet")
+  view:
+    column:
+      button press=show:
+        text "New"
+      dialog id="sheet" width=320 height=180 aria-label="New" backgroundMaterial="glass":
+        input aria-label="Title"
+        button commandfor="sheet" command="close":
+          text "Cancel"
+"#;
+    let panel = "class MacGlassPanel: NSPanel";
+    assert!(emit(dialog).contains(panel));
+    assert!(!emit(&dialog.replace(r#" backgroundMaterial="glass""#, "")).contains(panel));
     for (name, clear, prominent) in [
         ("glass", false, false),
         ("clear-glass", true, false),
@@ -891,6 +914,7 @@ fn glass_link_covers_each_native_button_style_and_leaves_plain_boxes_alone() {
 "#
         );
         let links = emit(&source);
+        assert!(!links.contains(panel));
         let buttons = links.split_once("switch row.button_style").expect(name).1;
         let ordinal = exact_schema::BUTTON_STYLES
             .iter()
