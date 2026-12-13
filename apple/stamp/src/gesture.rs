@@ -78,7 +78,13 @@ fn gesture_dataset(plan: &Plan, code: Code) -> bool {
             | Op::Gt
             | Op::Ge
             | Op::Concat => 2,
-            Op::Return | Op::Send | Op::Command | Op::StoreSlot | Op::Refresh => return false,
+            Op::Return
+            | Op::Send
+            | Op::Command
+            | Op::StoreSlot
+            | Op::Refresh
+            | Op::MoreResource
+            | Op::RetryResource => return false,
             Op::Number
             | Op::Bool
             | Op::Str
@@ -96,6 +102,11 @@ fn gesture_dataset(plan: &Plan, code: Code) -> bool {
             | Op::FailedResource
             | Op::CurrentResource
             | Op::FailureResource
+            | Op::HasMoreResource
+            | Op::CappedResource
+            | Op::PendingMoreResource
+            | Op::FailedMoreResource
+            | Op::FailureMoreResource
             | Op::PendingMutation
             | Op::FailedMutation
             | Op::FailureMutation => 0,
