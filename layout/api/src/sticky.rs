@@ -26,14 +26,14 @@ pub struct StickyConstraint {
 
 impl StickyConstraint {
     pub fn offset(&self, scroll: LayoutPoint) -> LayoutPoint {
-        let axis = |i: usize, scroll, mut start: Option<U>, mut end: Option<U>, reversed| {
+        let axis = |i: usize, scroll, start: Option<U>, end: Option<U>, reversed| {
             let [lo, hi] = [self.natural[i], self.natural[i + 2]];
             let room = (self.port[i + 2] - self.port[i]) - (hi - lo);
-            if reversed {
-                start = start.map(|s| s.min(room - end.unwrap_or_default()));
-            } else {
-                end = end.map(|e| e.min(room - start.unwrap_or_default()));
-            }
+            let (start, end) = match (start, end) {
+                (Some(s), Some(e)) if reversed => (Some(s.min(room - e)), end),
+                (Some(s), Some(e)) => (start, Some(e.min(room - s))),
+                pair => pair,
+            };
             let pull = end.map_or(ZERO, |e| {
                 ((self.port[i + 2] + scroll - e) - hi)
                     .max((self.limits[i] - lo).min(ZERO))

@@ -106,6 +106,26 @@ fn sticky_offsets_respect_alignment_and_the_viewport() {
 }
 
 #[test]
+fn a_lone_sticky_inset_can_move_the_box_past_the_scrollport() {
+    for (insets, expected) in [
+        ("top:90px", 140),
+        ("top:90px;bottom:0", 110),
+        ("top:auto", 80),
+    ] {
+        let page = format!(
+            r#"<div style="overflow:hidden;width:100px;height:100px">
+            <div id="t" style="display:grid;grid-template-columns:200px;grid-template-rows:100px;
+                place-items:center;position:relative;top:-50px;width:100px;height:200px;
+                writing-mode:vertical-lr;direction:rtl">
+                <div style="position:sticky;width:40px;height:40px;{insets}"
+                    data-offset-y="{expected}"></div>
+            </div></div>"#
+        );
+        admit(&page, CHECK);
+    }
+}
+
+#[test]
 fn opposing_sticky_insets_yield_at_the_containing_blocks_logical_end() {
     for (mode, direction, x, y) in [
         ("vertical-rl", "ltr", 20, 40),
