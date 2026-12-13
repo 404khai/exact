@@ -195,19 +195,16 @@ fn display_prefix_suffix_distinguishes_both_ends_of_the_same_string() {
 
 #[test]
 fn display_includes_distinguishes_substrings_from_list_members() {
-    check_display_swap(
-        r#"component App:
-  state filter = "friends"
-  state tags = ["friend", "work"]
-  action toggle:
-    filter = (filter == "friends" ? "work" : "friends")
-  view:
-    column:
-      view height=24 display=(filter.includes("friend") ? "flex" : "none")
-      view height=36 display=(tags.includes(filter) ? "flex" : "none")
-      button "Toggle" press=toggle
-"#,
-    );
+    check_display_swap(include_str!(
+        "../../core-plan/tests/fixtures/display-includes.contract"
+    ));
+}
+
+#[test]
+fn display_index_of_uses_the_first_utf16_offset_or_list_position() {
+    check_display_swap(include_str!(
+        "../../core-plan/tests/fixtures/display-index-of.contract"
+    ));
 }
 
 fn check_display_swap(source: &str) {
