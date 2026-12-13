@@ -1317,20 +1317,16 @@ fn build_window_fixture(
         .status()
         .unwrap()
         .success());
-    // The display server is optional for a deferred window. Keep all production session,
-    // menu and view construction, replacing only presentation and the outer event loop.
+    // Exercise the same window setup as the executable. Replace only the event loop.
     let source = fs::read_to_string(host.join("App.swift")).unwrap();
-    assert!(source.contains("app.run()") && source.contains("win.orderBack(nil)"));
     let fixture = if live {
         mail::live_entry(source)
     } else {
+        let exercise = "MainActor.assumeIsolated { delegate.exerciseWindow() }";
+        assert!(source.contains("app.run()") && source.contains("RunLoop.main.run()"));
         source
-            .replace(
-                "app.run()",
-                "MainActor.assumeIsolated { delegate.exerciseWindow() }",
-            )
-            .replace("defer: false)", "defer: true)")
-            .replace("win.orderBack(nil)", "_ = win.contentView")
+            .replace("app.run()", exercise)
+            .replace("RunLoop.main.run()", exercise)
     };
     let entry = root.join("App.swift");
     fs::write(&entry, format!("{fixture}\n{exercise}")).unwrap();

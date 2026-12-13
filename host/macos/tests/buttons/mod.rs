@@ -35,6 +35,7 @@ fn nested_buttons_survive_row_background_changes() {
     let output = workspace_root().join("target/macos-nested-buttons");
     let app = build_app(root, &release_in(output)).unwrap();
     // Scene text survives a detached view. Hover goes through AppKit hit testing.
+    let mut elapsed = Vec::new();
     for (steps, expected) in [
         ("hover:a", "gray:A"),
         ("press:toggle;hover:b;hover:a", "clear:A"),
@@ -42,10 +43,27 @@ fn nested_buttons_survive_row_background_changes() {
         ("hover:clear;hover:a;hover:b", "clear:B"),
         ("hover:clear;hover:a", "clear:A"),
     ] {
+        let start = Instant::now();
         let probe = run_with_probe_and_script(&app.executable, &root.join("hit.json"), Some(steps));
+        elapsed.push(start.elapsed());
         let texts = probe_texts(&probe);
         assert!(texts.contains(&expected), "{steps}: {texts:?}");
     }
+    // A background launch without a console login could spend ten seconds
+    // waiting for text services before processing a single hover.
+    elapsed.sort_unstable();
+    assert!(
+        elapsed[elapsed.len() / 2] < Duration::from_secs(5),
+        "background reports stalled: {elapsed:?}"
+    );
+    let resized = run_with_probe_and_script(
+        &app.executable,
+        &root.join("resize.json"),
+        Some("resize:811:913;wait:40;hover:a"),
+    );
+    assert_eq!(resized["window_width"], 811);
+    assert_eq!(resized["window_height"], 913);
+    assert!(probe_texts(&resized).contains(&"gray:A"));
 }
 
 #[test]
