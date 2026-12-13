@@ -390,16 +390,17 @@ for (const engine of ['chromium','firefox']) for (const mode of ['development','
 }
 
 const activationSeeds = [
-  ['discard accepted input','accepted',"drain(verdict!=='Accepted');",'drain(true);','edits'],
-  ['deliver refused input','refused',"drain(verdict!=='Accepted');",'drain(false);','edits'],
-  ['discard another turn','nested','catch(error){putBack(saved);','catch(error){drain(true);putBack(saved);','edits'],
+  ['keep the launch script during adoption','accepted','launchScript.remove();','queueMicrotask(()=>launchScript.remove());','resource'],
+  ['discard accepted input','accepted',"drain(verdict!=='Accepted');",'drain(true);'],
+  ['deliver refused input','refused',"drain(verdict!=='Accepted');",'drain(false);'],
+  ['discard another turn','nested','catch(error){putBack(saved);','catch(error){drain(true);putBack(saved);'],
 ];
 for (const engine of ['chromium','firefox']) for (const mode of ['release','development']) {
-  for (const [name,turn,needle,replacement,field] of activationSeeds) test([engine,mode,'seed',name].join('/'), async () => {
+  for (const [name,turn,needle,replacement,kind='routed'] of activationSeeds) test([engine,mode,'seed',name].join('/'), async () => {
     const edit = editSource(needle, replacement);
-    const failures = await run(engine,{kind:'routed',mode,time:'script',action:'type',turn,history:'none'},edit.apply);
+    const failures = await run(engine,{kind,mode,time:'script',action:'type',turn,history:'none'},edit.apply);
     expect(edit.hits()).toBe(1);
-    expect(failures.map(f=>f.name)).toContain(field);
+    expect(failures.map(f=>f.name)).toContain('edits');
     if (engine === 'firefox' && name === 'deliver refused input') console.info(`seed refused: deliver refused input :: edits were delivered after refusal (${mode})`);
   });
 
