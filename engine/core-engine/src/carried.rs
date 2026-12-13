@@ -539,11 +539,17 @@ pub(super) fn shortcut_prop(properties: &exact_core::scene_delta::Properties) ->
 pub(super) fn transform_row(
     node: u32,
     paint: Option<&exact_core_plan::paint::PaintInputs<'_>>,
+    policy: exact_core_plan::presentation::Presentation,
 ) -> Option<exact_scene::Transform> {
-    let paint = paint?;
-    let [tx, ty] = paint.translate.unwrap_or([0.0, 0.0]);
-    let [tx_pct, ty_pct] = paint.translate_percent.unwrap_or([0.0, 0.0]);
-    let tz = paint.translate_z.unwrap_or(0.0);
+    let scale = paint
+        .and_then(|p| p.scale)
+        .filter(|n| n.is_finite())
+        .unwrap_or(1.0);
+    let [tx, ty] = paint.and_then(|p| p.translate).unwrap_or([0.0, 0.0]);
+    let [tx_pct, ty_pct] = paint
+        .and_then(|p| p.translate_percent)
+        .unwrap_or([0.0, 0.0]);
+    let tz = paint.and_then(|p| p.translate_z).unwrap_or(0.0);
     let clean = |v: f32| if v.is_finite() { v } else { 0.0 };
     let (tx, ty, tx_pct, ty_pct, tz) = (
         clean(tx),
@@ -552,11 +558,29 @@ pub(super) fn transform_row(
         clean(ty_pct),
         clean(tz),
     );
-    if tx == 0.0 && ty == 0.0 && tx_pct == 0.0 && ty_pct == 0.0 && tz == 0.0 {
+    if tx == 0.0
+        && ty == 0.0
+        && tx_pct == 0.0
+        && ty_pct == 0.0
+        && tz == 0.0
+        && scale == 1.0
+        && !policy.styled()
+    {
         return None;
     }
     Some(exact_scene::Transform::new(
-        node, tx, ty, tx_pct, ty_pct, tz,
+        node,
+        tx,
+        ty,
+        tx_pct,
+        ty_pct,
+        tz,
+        scale,
+        policy.continuous.into(),
+        policy.touch,
+        policy.transitions,
+        policy.duration,
+        policy.curve,
     ))
 }
 
@@ -660,6 +684,70 @@ pub(super) fn diff_node_sides(
     };
     exact_scene::each_side(&mut diff);
     diff.compared
+}
+
+#[cfg(all(exact_native, exact_host_appkit))]
+pub(super) fn uses_pointer(uses: &exact_core_plan::Counts) -> bool {
+    [
+        "style.cursor",
+        "handlers.event.pointerdown",
+        "handlers.event.pointermove",
+        "handlers.event.pointerup",
+    ]
+    .iter()
+    .any(|key| uses.contains_key(*key))
+}
+
+#[cfg(all(exact_native, exact_host_appkit))]
+pub(super) fn pointer_target(
+    plan: &exact_plan::Plan,
+    site: exact_core_plan::Site,
+    node: u32,
+    sides: &mut exact_scene::Sides,
+) {
+    use exact_plan::{BindingKind, EventKind, NodesId, Opcode, StrId};
+    if site.declaration == exact_core_plan::lists::VIEW {
+        return;
+    }
+    let item = plan.node(NodesId(site.declaration));
+    let (mut down, mut motion, mut up) = (0, 0, 0);
+    for id in item.handlers.iter() {
+        match plan.handler(id).event {
+            EventKind::Pointerdown => down = 1,
+            EventKind::Pointermove => motion = 1,
+            EventKind::Pointerup => up = 1,
+            _ => {}
+        }
+    }
+    let cursor = item
+        .bindings
+        .iter()
+        .find_map(|id| {
+            let b = plan.binding(id);
+            if b.kind != BindingKind::Style || b.id != exact_schema::StyleId::Cursor as u16 {
+                return None;
+            }
+            exact_core_plan::direct(plan.code(b.expr), Opcode::Str).map(|i| plan.str(StrId(i)))
+        })
+        .unwrap_or("");
+    if down | motion | up != 0 || !cursor.is_empty() {
+        crate::publication::insert(
+            sides,
+            exact_scene::PointerTarget::new(node, down, motion, up),
+            cursor.into(),
+        );
+    }
+}
+
+pub(super) fn markdown(properties: &exact_core::scene_delta::Properties) -> bool {
+    use exact_core::scene_delta::columns::Value;
+    properties
+        .carried()
+        .and_then(|set| match set.get(exact_schema::PropId::Markup as u16)? {
+            Value::Str(s) => s.try_string().ok(),
+            _ => None,
+        })
+        .is_some_and(|m| m.eq_ignore_ascii_case("markdown"))
 }
 
 /// Carried `PropId::Target` string on a link node (`LLP 1212.002` D3).

@@ -3,8 +3,14 @@ let macosHasSnap = true
 let macosHasVisualEffects = false
 final class MacRowImages {}
 final class SceneTextView: NSView {}
+struct MacPointerTarget {
+  let listens = false
+}
+func macClippedRowImage(_ view: NSView) -> Bool { false }
 final class SceneBoxView: NSView {
-  let isPressable = false, isFocusableNode = false, listensHover = false, listensKey = false
+  let isPressable = false, isFocusableNode = false, listensKey = false
+  let pointerTarget = MacPointerTarget()
+  let hitSlop = NSEdgeInsets()
 }
 let macCoreOffMain = false
 enum SceneFlag {

@@ -1,5 +1,5 @@
 {
-  "version": 50,
+  "version": 51,
   "paint_styles": [
     "BackgroundColor",
     "BorderWidthTop",
@@ -75,7 +75,10 @@
     "scrollbarHidden",
     "scrollbarThin",
     "scrollChanges",
-    "scrollCompletion"
+    "scrollCompletion",
+    "suppressFocusRing",
+    "fieldBare",
+    "keyCapture"
   ],
   "roles": [
     {
@@ -1956,6 +1959,14 @@
         [
           "family",
           "u32"
+        ],
+        [
+          "hyphens",
+          "u32",
+          [
+            0,
+            2
+          ]
         ]
       ]
     },
@@ -2033,6 +2044,84 @@
         [
           "dark",
           "u32"
+        ],
+        [
+          "symbol_ink",
+          "u32",
+          [
+            0,
+            255
+          ],
+          "One-based kernel color role for a symbol using current color. Zero uses the tint or the platform default."
+        ],
+        [
+          "symbol_rendering",
+          "u32",
+          [
+            0,
+            3
+          ],
+          "Kernel SymbolRendering for an SF Symbol."
+        ],
+        [
+          "palette_count",
+          "u32",
+          [
+            0,
+            3
+          ],
+          "Number of ordered palette colors. Transparent is a color."
+        ],
+        [
+          "palette_1_light",
+          "u32"
+        ],
+        [
+          "palette_1_dark",
+          "u32"
+        ],
+        [
+          "palette_1_role",
+          "u32",
+          [
+            0,
+            44
+          ],
+          "One plus the kernel color index, or zero for an explicit pair."
+        ],
+        [
+          "palette_2_light",
+          "u32"
+        ],
+        [
+          "palette_2_dark",
+          "u32"
+        ],
+        [
+          "palette_2_role",
+          "u32",
+          [
+            0,
+            44
+          ],
+          "One plus the kernel color index, or zero for an explicit pair."
+        ],
+        [
+          "palette_3_light",
+          "u32"
+        ],
+        [
+          "palette_3_dark",
+          "u32"
+        ],
+        [
+          "palette_3_role",
+          "u32",
+          [
+            0,
+            44
+          ],
+          "One plus the kernel color index, or zero for an explicit pair."
         ]
       ],
       "feature": "images"
@@ -2462,6 +2551,10 @@
         [
           "height",
           "f32"
+        ],
+        [
+          "target_depth",
+          "u32"
         ],
         [
           "spec",
@@ -2967,6 +3060,30 @@
         [
           "tz",
           "f32"
+        ],
+        [
+          "scale",
+          "f32"
+        ],
+        [
+          "continuous",
+          "u32"
+        ],
+        [
+          "touch_action",
+          "u32"
+        ],
+        [
+          "transitions",
+          "u32"
+        ],
+        [
+          "duration",
+          "f32"
+        ],
+        [
+          "curve",
+          "u32"
         ]
       ],
       "raises": {
@@ -3131,6 +3248,22 @@
         [
           "dark",
           "u32"
+        ],
+        [
+          "caret",
+          "u32",
+          [
+            0,
+            2
+          ]
+        ],
+        [
+          "caret_light",
+          "u32"
+        ],
+        [
+          "caret_dark",
+          "u32"
         ]
       ],
       "raises": {
@@ -3139,6 +3272,7 @@
         "android": "Nothing"
       },
       "rules": {
+        "caret": "AppKit uses the same inherit, auto and rgba tags as accent. Auto stops inheritance and restores the system insertion point colour.",
         "scheme": "An authored light or dark applies to the node and its descendants. An omitted or inherited value and a bound normal follow the surrounding scheme, ultimately that of the window.",
         "accent": "An authored colour gives the node and its descendants their tint. Auto reads the window tint. Omission and inherit follow the enclosing view's tint."
       }
@@ -3289,6 +3423,49 @@
         [
           "node",
           "u32"
+        ],
+        [
+          "text",
+          "str"
+        ]
+      ]
+    },
+    {
+      "name": "PointerTarget",
+      "rows": "pointer_targets",
+      "feature": "native",
+      "presented": true,
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "down",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ],
+        [
+          "motion",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ],
+        [
+          "up",
+          "u32",
+          [
+            0,
+            1
+          ]
         ],
         [
           "text",
@@ -3495,6 +3672,7 @@
       "font_size",
       "font_weight",
       "text_align",
+      "hyphens",
       "line_height",
       "line_clamp",
       "text_overflow",
@@ -3509,9 +3687,12 @@
     ],
     "images": [
       "object_fit",
+      "symbol_palette",
+      "symbol_rendering",
       "tint_color"
     ],
     "typography": [
+      "hyphens",
       "line_height",
       "line_clamp",
       "text_overflow",
@@ -3904,7 +4085,7 @@
     }
   ],
   "core_version": 49,
-  "typography_version": 51,
+  "typography_version": 54,
   "uikit_decoration": {
     "none": [],
     "underline": [
@@ -3918,8 +4099,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 52,
-  "admission_version": 53,
+  "native_version": 59,
+  "admission_version": 60,
   "field_traits": {
     "content": [
       [
@@ -4308,6 +4489,22 @@
     [
       "submit",
       23
+    ],
+    [
+      "transform-geometry",
+      24
+    ],
+    [
+      "pointer-down",
+      25
+    ],
+    [
+      "pointer-move",
+      26
+    ],
+    [
+      "pointer-up",
+      27
     ]
   ],
   "native_field_events": [],
@@ -4336,6 +4533,7 @@
   ],
   "native_style_groups": {
     "accent_color": "colour_scope",
+    "caret_color": "colour_scope",
     "color_scheme": "colour_scope",
     "placeholder_color": "fields",
     "opacity": "effects",
@@ -4466,9 +4664,9 @@
     ]
   },
   "vector_version": 136,
-  "typography_vector_version": 137,
-  "native_vector_version": 138,
-  "admission_vector_version": 139,
+  "typography_vector_version": 140,
+  "native_vector_version": 145,
+  "admission_vector_version": 146,
   "vector_kinds": [
     {
       "name": "Svg",

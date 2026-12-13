@@ -18,6 +18,8 @@ pub(super) struct Sites<const SELECT: u32> {
     columns: Option<&'static exact_core_plan::ColumnLink>,
     #[cfg(exact_native)]
     native: Option<&'static exact_core_plan::native_tables::NativeTables>,
+    #[cfg(exact_native)]
+    presentation: Vec<exact_core_plan::presentation::Presentation>,
     pub roots: Vec<SlotId>,
     root_font: bool,
     pub stacking: bool,
@@ -40,6 +42,10 @@ pub(super) struct Sites<const SELECT: u32> {
     pub field_policy: bool,
     #[cfg(exact_native)]
     pub hover: bool,
+    #[cfg(all(exact_native, exact_host_appkit))]
+    pub key_capture: bool,
+    #[cfg(all(exact_native, exact_host_appkit))]
+    pointer: bool,
     #[cfg(exact_native)]
     pub snap: bool,
     #[cfg(exact_native)]
@@ -136,6 +142,12 @@ impl<const SELECT: u32> Sites<SELECT> {
             columns: links.columns,
             #[cfg(exact_native)]
             native: links.native,
+            #[cfg(exact_native)]
+            presentation: links
+                .native
+                .and_then(|n| n.presentation)
+                .map(|resolve| resolve(plan))
+                .unwrap_or_default(),
             authored,
             roots,
             root_font: SELECT & exact_core_plan::ROOT_FONT != 0
@@ -165,6 +177,10 @@ impl<const SELECT: u32> Sites<SELECT> {
             .any(|key| _uses.contains_key(*key)),
             #[cfg(exact_native)]
             hover: false,
+            #[cfg(all(exact_native, exact_host_appkit))]
+            key_capture: _uses.contains_key("handlers.event.keycapture"),
+            #[cfg(all(exact_native, exact_host_appkit))]
+            pointer: crate::carried::uses_pointer(_uses),
             #[cfg(exact_native)]
             snap: links.native.is_some_and(|n| n.snap.is_some())
                 && (_uses.contains_key("style.scroll_snap_type")
@@ -265,7 +281,11 @@ impl<const SELECT: u32> Sites<SELECT> {
         if caption && tint != Some(Tint::Current) {
             (true, tint)
         } else {
-            (caption, ink.map(Tint::Pair))
+            let ink = match row.layout {
+                Some(l) if l.text.role_ink() && ink.is_some() => Some(Tint::Role(l.color as u8)),
+                _ => ink.map(Tint::Pair),
+            };
+            (caption, ink)
         }
     }
 
@@ -929,31 +949,23 @@ impl<const SELECT: u32> Sites<SELECT> {
             }
         }
         #[cfg(exact_native)]
-        if SELECT & exact_core_plan::CARRIED != 0 {
-            crate::native::record_gesture(
-                sides,
-                node,
-                row,
-                computed_style.as_deref(),
-                paint.as_ref(),
-            );
-        }
+        crate::native::present::<SELECT>(
+            sides,
+            node,
+            row,
+            computed_style.as_deref(),
+            paint.as_ref(),
+            self.presentation
+                .get(site.declaration as usize)
+                .copied()
+                .unwrap_or_default(),
+        );
         #[cfg(all(exact_native, exact_scene_admission))]
         crate::native::record_colour_scope(sides, node, paint.as_ref());
         #[cfg(exact_canvas_images)]
         let tinted = kind == Kind::Image && paint.as_ref().is_some_and(|p| p.tint.is_some());
         #[cfg(not(exact_canvas_images))]
         let tinted = false;
-        #[cfg(exact_native)]
-        if let Some((shadow, wire)) = crate::carried::box_shadow_row(node, paint.as_ref()) {
-            insert(sides, shadow, wire);
-        }
-        #[cfg(exact_native)]
-        if !sides.gestures.contains_key(&u64::from(node)) {
-            if let Some(tr) = crate::carried::transform_row(node, paint.as_ref()) {
-                side(sides, tr);
-            }
-        }
         #[cfg(exact_native)]
         let has_material = SELECT & exact_core_plan::CARRIED != 0
             && if let Some(mat) = crate::carried::material_row(
@@ -999,11 +1011,6 @@ impl<const SELECT: u32> Sites<SELECT> {
             && row.layout.is_some_and(|l| {
                 l.text.directed() && l.direction == exact_core_plan::Direction::Rtl
             });
-        let multiline = kind == Kind::Field
-            && row
-                .properties
-                .string(StringProperty::SemanticTag)
-                .is_some_and(|tag| tag == "textarea");
         let indicators = match extended.map(|e| e.scrollbar_width) {
             Some(1) => exact_scene::flag::SCROLLBARTHIN,
             Some(2) => exact_scene::flag::SCROLLBARHIDDEN,
@@ -1029,8 +1036,8 @@ impl<const SELECT: u32> Sites<SELECT> {
             | listeners
             | indicators
             | if rtl { exact_scene::flag::LAYOUTRTL } else { 0 }
-            | if multiline {
-                exact_scene::flag::FIELDMULTILINE
+            | if kind == Kind::Field {
+                crate::submit::editor_flags(row)
             } else {
                 0
             };
@@ -1174,24 +1181,22 @@ impl<const SELECT: u32> Sites<SELECT> {
                     image.source,
                 );
                 let fit = paint.as_ref().map_or(0, |p| p.object_fit);
-                let tint = tint
-                    .map(|t| crate::border::image_tint(sides, node, row, t))
-                    .transpose()?;
+                let (ink, tint) = match tint {
+                    Some(exact_core_plan::paint::Tint::Role(id)) if image.kind == 2 => {
+                        (u32::from(id), None)
+                    }
+                    Some(t) => (0, Some(crate::border::image_tint(sides, node, row, t)?)),
+                    None => (0, None),
+                };
                 let extend = crate::carried::image_edges(row).map_err(fault)?;
-                if fit != 0 || tint.is_some() || extend != 0 {
-                    let said = tint.is_some();
-                    let tint = tint.unwrap_or_default();
-                    side(
-                        sides,
-                        exact_scene::ImageStyle::new(
-                            node,
-                            fit,
-                            extend,
-                            said.into(),
-                            tint[0],
-                            tint[1],
-                        ),
-                    );
+                let (mode, colors) = paint
+                    .as_ref()
+                    .map(|p| p.symbol(image.kind))
+                    .unwrap_or_default();
+                if let Some(style) =
+                    exact_scene::ImageStyle::for_image(node, fit, extend, tint, ink, mode, colors)
+                {
+                    side(sides, style);
                 }
             }
         }
@@ -1257,6 +1262,10 @@ impl<const SELECT: u32> Sites<SELECT> {
                 exact_scene::Authored::new(node, role, state.0, state.1),
             );
         }
+        #[cfg(all(exact_native, exact_host_appkit))]
+        if self.pointer {
+            crate::carried::pointer_target(&self.plan, site, node, sides);
+        }
         if let Some(label) = fields.label {
             insert(sides, exact_scene::Label::new(node), label);
         }
@@ -1270,17 +1279,15 @@ impl<const SELECT: u32> Sites<SELECT> {
                     insert(sides, exact_scene::AdvisoryTitle::new(node), help);
                 }
             }
-            let menu_placement = match carried.get(exact_schema::PropId::MenuPlacement as u16) {
-                Some(exact_core::scene_delta::columns::Value::Str(s)) => s.try_string().ok(),
-                _ => None,
-            }
-            .unwrap_or_default();
-            let key_shortcuts =
-                match carried.get(exact_schema::PropId::AccessibilityKeyShortcuts as u16) {
+            let text = |id: PropId| {
+                match carried.get(id as u16) {
                     Some(exact_core::scene_delta::columns::Value::Str(s)) => s.try_string().ok(),
                     _ => None,
                 }
-                .unwrap_or_default();
+                .unwrap_or_default()
+            };
+            let menu_placement = text(PropId::MenuPlacement);
+            let key_shortcuts = text(PropId::AccessibilityKeyShortcuts);
             if !menu_placement.is_empty() || !key_shortcuts.is_empty() {
                 let title = sides
                     .labels
@@ -1308,15 +1315,7 @@ impl<const SELECT: u32> Sites<SELECT> {
         if let Some((level, size, weight)) = fields.heading {
             side(sides, exact_scene::Heading::new(node, level, size, weight));
         }
-        let is_markdown = kind == Kind::Text
-            && row
-                .properties
-                .carried()
-                .and_then(|set| match set.get(exact_schema::PropId::Markup as u16)? {
-                    exact_core::scene_delta::columns::Value::Str(s) => s.try_string().ok(),
-                    _ => None,
-                })
-                .is_some_and(|m| m.eq_ignore_ascii_case("markdown"));
+        let is_markdown = kind == Kind::Text && crate::carried::markdown(&row.properties);
         if let Some(text) = fields.text {
             let transform = (kind == Kind::Text)
                 .then(|| computed_style.as_deref().map_or(0, |s| s.text_transform()))
@@ -1383,6 +1382,7 @@ impl<const SELECT: u32> Sites<SELECT> {
                     TextStyle {
                         direction: text.direction,
                         clamp: typography.clamp,
+                        hyphens: crate::viewport::paragraph_hyphens(typography.hyphens) as u32,
                         overflow: typography.overflow.into(),
                         spacing: f32::from_bits(typography.spacing),
                         decoration: extended.map_or(0, |row| row.decoration.into()),

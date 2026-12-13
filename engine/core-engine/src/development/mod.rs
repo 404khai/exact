@@ -421,11 +421,15 @@ where
                     exact_scene::NativeEvent::HoverEnter | exact_scene::NativeEvent::HoverLeave => {
                         EventKind::Hover
                     }
+                    exact_scene::NativeEvent::PointerDown => EventKind::Pointerdown,
+                    exact_scene::NativeEvent::PointerMove => EventKind::Pointermove,
+                    exact_scene::NativeEvent::PointerUp => EventKind::Pointerup,
                     exact_scene::NativeEvent::SwipeRight => EventKind::Swiperight,
                     exact_scene::NativeEvent::SwipeLeft => EventKind::Swipeleft,
                     exact_scene::NativeEvent::DetentRelease => EventKind::Detentrelease,
                     exact_scene::NativeEvent::HeightRelease => EventKind::Heightrelease,
                     exact_scene::NativeEvent::TransformRelease => EventKind::Transformrelease,
+                    exact_scene::NativeEvent::TransformGeometry => EventKind::Transformgeometry,
                     exact_scene::NativeEvent::DoubleTap => EventKind::Dblclick,
                     exact_scene::NativeEvent::LongPress => EventKind::Longpress,
                     exact_scene::NativeEvent::PanRelease => EventKind::Panrelease,

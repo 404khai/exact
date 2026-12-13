@@ -107,36 +107,59 @@ pub(super) fn in_column(
 /// checking fixed literal `plan.theme` role overrides first (e.g. `AccentColor` in `app.forma`,
 /// `LLP 1258.003` D3) before falling back to `roles::role_pair(id, Column::Apple)`.
 pub(super) fn resolve_role_pair(plan: &Plan, role_id: u8) -> Option<[u32; 2]> {
-    use exact_kernel_style::{style::roles, ColorValue, StyleId, StyleProps};
-    if let Some(info) = roles::role_of(role_id) {
-        if let Some(row) = plan
-            .theme
-            .iter()
-            .find(|r| r.slices.len == 0 && plan.str(r.role).eq_ignore_ascii_case(info.name))
-        {
-            if let Some(lit) = (super::THEME.colour)(plan, plan.str(row.name)) {
-                let mut patch = StyleProps::default();
-                let b = BindingsRow {
-                    kind: exact_plan::BindingKind::Style,
-                    id: StyleId::TextColor as u16,
-                    expr: exact_plan::Code { offset: 0, len: 0 },
-                    written: true,
-                };
-                if set_binding_style(&mut patch, &b, &Value::str(lit), plan).is_ok() {
-                    match patch.text_color {
-                        ColorValue::Fixed(c) => return Some([c.0, c.0]),
-                        ColorValue::LightDark(l, d) => return Some([l.0, d.0]),
-                        _ => {}
-                    }
-                }
-            }
-        }
+    use exact_kernel_style::style::roles;
+    let info = roles::role_of(role_id)?;
+    let fixed = plan
+        .theme
+        .iter()
+        .find(|r| r.slices.len == 0 && plan.str(r.role).eq_ignore_ascii_case(info.name));
+    fixed
+        .and_then(|r| literal_role(plan, plan.str(r.name)))
+        .or_else(|| apple_pair(role_id))
+}
+
+fn literal_role(plan: &Plan, name: &str) -> Option<[u32; 2]> {
+    use exact_kernel_style::{ColorValue, StyleId, StyleProps};
+    let lit = (super::THEME.colour)(plan, name)?;
+    let mut patch = StyleProps::default();
+    let b = BindingsRow {
+        kind: exact_plan::BindingKind::Style,
+        id: StyleId::TextColor as u16,
+        expr: exact_plan::Code { offset: 0, len: 0 },
+        written: true,
+    };
+    set_binding_style(&mut patch, &b, &Value::str(lit), plan).ok()?;
+    match patch.text_color {
+        ColorValue::Fixed(c) => Some([c.0, c.0]),
+        ColorValue::LightDark(l, d) => Some([l.0, d.0]),
+        _ => None,
     }
+}
+
+fn apple_pair(role_id: u8) -> Option<[u32; 2]> {
+    use exact_kernel_style::{style::roles, ColorValue};
     match roles::role_pair(role_id, roles::Column::Apple) {
         ColorValue::Fixed(c) => Some([c.0, c.0]),
         ColorValue::LightDark(l, d) => Some([l.0, d.0]),
         _ => None,
     }
+}
+
+fn palette_role(plan: &Plan, role: u8) -> Option<[u32; 3]> {
+    let name = exact_kernel_style::style::roles::role_of(role)?.name;
+    let mut matches = plan
+        .theme
+        .iter()
+        .filter(|r| plan.str(r.role).eq_ignore_ascii_case(name));
+    if let Some(row) = matches.next() {
+        if row.slices.len != 0 || matches.next().is_some() {
+            return None;
+        }
+        let [light, dark] = literal_role(plan, plan.str(row.name))?;
+        return Some([light, dark, 0]);
+    }
+    let [light, dark] = apple_pair(role)?;
+    Some([light, dark, u32::from(role) + 1])
 }
 
 /// Pack a CSS `grid-column` / `grid-row` placement (`GridPlacement`) into two `u32` words
@@ -199,6 +222,23 @@ fn set(
         let offset = super::grid_template_id::<true>(plan, binding, word)?;
         super::grid::tracks(word)?;
         return Some(Declaration::Set(StyleValue::GridColumns(offset)));
+    }
+    if id == K::SymbolPalette {
+        let mut patch = StyleProps::default();
+        set_binding_style(&mut patch, binding, value, plan).ok()?;
+        let RowValue::SymbolPalette(palette) = patch.get(id) else {
+            return None;
+        };
+        let mut colors = Vec::new();
+        for color in &palette.0 {
+            colors.push(match *color {
+                ColorValue::Fixed(c) => [c.0, c.0, 0],
+                ColorValue::LightDark(l, d) => [l.0, d.0, 0],
+                ColorValue::Role(role) => palette_role(plan, role)?,
+                _ => return None,
+            });
+        }
+        return Some(Declaration::Palette(colors.into()));
     }
     if id == K::BoxShadow {
         use super::paint::{ShadowColour, ShadowLayer, ShadowList};
@@ -751,4 +791,43 @@ fn plan_theme_table(plan: &Plan) -> exact_kernel_style::style::theme::Table {
             .iter()
             .map(|(n, v, r, k, va)| (*n, v.as_ref(), *r, *k, *va)),
     )
+}
+
+/// A class choice can return a literal inset on one arm and compute a
+/// number on the other. The scalar fallback cannot parse the literal.
+/// Emit only strings returned directly, never operands of a predicate.
+pub(super) fn open_padding(
+    plan: &Plan,
+    binding: &BindingsRow,
+    parse: fn(&Plan, &BindingsRow, &Value) -> Option<Declaration>,
+    arm: &mut impl FnMut(String, Declaration) -> Option<()>,
+) -> Option<()> {
+    use exact_kernel_style::StyleId::{PaddingBottom, PaddingLeft, PaddingRight, PaddingTop};
+    use exact_plan::{Opcode, StrId};
+    if ![PaddingTop, PaddingRight, PaddingBottom, PaddingLeft]
+        .iter()
+        .any(|id| *id as u16 == binding.id)
+    {
+        return Some(());
+    }
+    let code = plan.code(binding.expr);
+    let mut reader = exact_plan::bytes::Reader::new(code);
+    let mut word = None;
+    while !reader.is_empty() {
+        let (op, args) = exact_core_eval::instruction(&mut reader).ok()?;
+        if let Some(id) = word.take() {
+            if op == Opcode::Return || (op == Opcode::Jump && args[0] == code.len() as u64 - 1) {
+                let value = Value::str(plan.str(id));
+                if let Some(d @ Declaration::Set(StyleValue::Math(_) | StyleValue::Inset(_))) =
+                    parse(plan, binding, &value)
+                {
+                    arm(super::style_guard_for(plan, &value)?, d)?;
+                }
+            }
+        }
+        if op == Opcode::Str {
+            word = Some(StrId(args[0] as u32));
+        }
+    }
+    Some(())
 }

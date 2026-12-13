@@ -11,6 +11,8 @@ pub mod vocab;
 use vocab::no_std_prelude::*;
 mod catalog;
 pub mod native_tables;
+#[cfg(not(exact_core_no_std))]
+pub mod presentation;
 /// The suffix of the census and ledger recorded for the selected admission catalogue.
 pub use catalog::CATALOGUE;
 /// Whether the selected scene catalogue publishes image nodes.
@@ -204,6 +206,14 @@ impl Links {
     fn target_lookup<const SELECT: u32>(self, appkit: bool) -> impl Fn(&str) -> Option<Lower> {
         move |key| {
             support::lookup(key)
+                .filter(|rule| {
+                    appkit || !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16)
+                })
+                .or_else(|| {
+                    (appkit && matches!(key,
+                        "handlers.event.pointerdown" | "handlers.event.pointermove" | "handlers.event.pointerup"))
+                        .then_some(Lower::Metadata)
+                })
                 .or_else(|| {
                     (appkit
                         && SELECT & self.property_mask & HOST_COMMANDS != 0
@@ -244,12 +254,13 @@ impl Links {
         self.admit_with_sites(p, |_, _| {})
     }
 
-    /// The build tool runs outside the target archive. Use the same command
+    /// The build tool runs outside the target archive. Use the same host
     /// admission as the AppKit session compiled with exact_host_appkit.
     pub fn admit_appkit(self, p: &Plan) -> Result<Admission, String> {
         inspect_selected::<true, { u32::MAX }>(
             p,
             self.target_lookup::<{ u32::MAX }>(true),
+            true,
             &mut code::Scan::default(),
             self,
             |_, _| {},
@@ -278,6 +289,7 @@ impl Links {
         inspect_selected::<true, { u32::MAX }>(
             p,
             self.lookup::<{ u32::MAX }>(),
+            cfg!(exact_host_appkit),
             &mut code::Scan::default(),
             self,
             site,
@@ -296,6 +308,7 @@ impl Links {
         inspect_selected::<DATA, SELECT>(
             p,
             self.lookup::<SELECT>(),
+            cfg!(exact_host_appkit),
             &mut code::Scan::default(),
             self,
             |_, _| {},
@@ -356,8 +369,8 @@ pub fn require_supported<const SELECT: u32>(admission: &Admission) -> Result<(),
 
 pub use style_selection::{
     grid_column_count, grid_guard_in_scope, grid_style_links, grid_template_id, grid_templates,
-    measures_typography, needs_paint_order, plain_text_style, style_operand, unread_rows,
-    unread_style, POSITIONED_VIEWPORT_GEOMETRY,
+    measures_typography, needs_paint_order, plain_text_style, style_operand, suppress_focus_ring,
+    unread_rows, unread_style, POSITIONED_VIEWPORT_GEOMETRY,
 };
 pub use translate::{linked_literal, names_text_style};
 mod style_selection;
@@ -370,7 +383,14 @@ fn inspect(
     scan: &mut code::Scan,
     links: Links,
 ) -> Result<Admission, String> {
-    inspect_selected::<true, { u32::MAX }>(p, lookup, scan, links, |_, _| {})
+    inspect_selected::<true, { u32::MAX }>(
+        p,
+        lookup,
+        cfg!(exact_host_appkit),
+        scan,
+        links,
+        |_, _| {},
+    )
 }
 
 /// A plan row responsible for a development admission finding.
@@ -383,6 +403,7 @@ pub enum AdmissionSite {
 fn inspect_selected<const DATA: bool, const SELECT: u32>(
     p: &Plan,
     lookup: impl Fn(&str) -> Option<Lower>,
+    appkit: bool,
     scan: &mut code::Scan,
     links: Links,
     mut site: impl FnMut(AdmissionSite, &str),
@@ -1187,9 +1208,23 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             BoxStyle::inspect(kind, direct_child, declarations, |key| mapped(key, 1));
         for id in n.bindings.iter() {
             let b = p.binding(id);
+            // A container declaration needs inherited invalidation on all its symbol descendants.
+            if name != Some("Image")
+                && b.kind == BindingKind::Style
+                && matches!(
+                    crate::vocab::StyleId::from_bit(b.id.into()),
+                    Some(
+                        crate::vocab::StyleId::SymbolRendering
+                            | crate::vocab::StyleId::SymbolPalette
+                    )
+                )
+            {
+                mapped(format!("value.{}", bindings[id.0 as usize].0), 1);
+            }
             if const { SELECT & support::PLAIN_TEXT_NONE != 0 }
                 && bindings[id.0 as usize].1.is_some()
                 && plain_text_style(p, &n, &b) == Some(false)
+                && !(appkit && style_selection::outline_none(p, &b))
             {
                 mapped(format!("value.{}", bindings[id.0 as usize].0), 1);
             }
