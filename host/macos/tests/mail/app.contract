@@ -247,7 +247,8 @@ component Mail:
           row(contextmenu=aimThread(196)):
             button(press=openHelp, testId="secondary"):
               text(`More ${aimed}`, testId="aim-result")
-      list(id="threads", virtualized=true, flex=1, min-height=0, width="100%", estimated-item-height=36, testId="rows"):
+      list(id="threads", virtualized=true, flex=1, min-height=0, width="100%", estimated-item-height=36,
+        scroll-padding-top=72, scroll-padding-bottom=72, testId="rows"):
         for t in visible key=t.id:
           row(
             height=36, box-sizing="border-box", padding="0px 10px", gap=12, align-items="center",

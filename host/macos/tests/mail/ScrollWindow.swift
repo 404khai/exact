@@ -52,19 +52,19 @@ extension ExactMacAppDelegate {
       }
     }
     press("end")
-    waitForOffset("rows", 2440)
+    waitForOffset("rows", 2468)
     expect("item-65", "Row 65")
     press("center")
-    waitForOffset("rows", 1240)
+    waitForOffset("rows", 1248)
     press("visible")
     press("missing")
     press("reveal")
-    waitForOffset("strip", 480)
-    waitForOffset("rows", 1240)
+    waitForOffset("strip", 368)
+    waitForOffset("rows", 1248)
     press("before")
-    waitForOffset("rows", 480)
+    waitForOffset("rows", 468)
     press("after")
-    waitForOffset("rows", 960)
+    waitForOffset("rows", 988)
     press("anchor")
     waitForOffset("rows", 2009)
     expect("item-50", "Row 50")
@@ -83,10 +83,10 @@ extension ExactMacAppDelegate {
     }
     repeatKey("j", 10)
     expect("selection", "60")
-    waitForOffset("rows", 2240)
+    waitForOffset("rows", 2268)
     repeatKey("k", 7)
     expect("selection", "53")
-    waitForOffset("rows", 2120)
+    waitForOffset("rows", 2108)
     print("Checked scroll callbacks, pagination, key repeat, list alignment and element reveal")
   }
 }

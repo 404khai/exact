@@ -400,7 +400,9 @@ fn set(
         {
             return None;
         }
-        return box_values::lower(p, id, &patch, value).map(Declaration::Set);
+        return box_values::lower(p, id, &patch, value)
+            .filter(|v| !p.scroll_spacing() || !matches!(v, StyleValue::Math(_)))
+            .map(Declaration::Set);
     }
     let typed = match id {
         K::TextColor => match patch.text_color {
@@ -844,6 +846,7 @@ pub(super) fn open_padding(
     plan: &Plan,
     binding: &BindingsRow,
     parse: fn(&Plan, &BindingsRow, &Value) -> Option<Declaration>,
+    guard: fn(&Plan, &Value) -> Option<String>,
     arm: &mut impl FnMut(String, Declaration) -> Option<()>,
 ) -> Option<()> {
     use exact_kernel_style::StyleId::{PaddingBottom, PaddingLeft, PaddingRight, PaddingTop};
@@ -865,7 +868,7 @@ pub(super) fn open_padding(
                 if let Some(d @ Declaration::Set(StyleValue::Math(_) | StyleValue::Inset(_))) =
                     parse(plan, binding, &value)
                 {
-                    arm(super::style_guard_for(plan, &value)?, d)?;
+                    arm(guard(plan, &value)?, d)?;
                 }
             }
         }
