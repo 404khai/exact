@@ -77,6 +77,41 @@ fn mac_reversal_keeps_the_loaded_return_rows_within_the_window_budget() {
         let closer = rows(&s);
         assert_eq!(closer.len(), 13);
         assert!(closer.iter().all(|r| near.contains(r)));
+
+        // A fast turn inside the quiet interval can look like a small
+        // step away from the last report. Reuse the outgoing rows on
+        // that first step, before the next report shows the full speed.
+        settle(&mut s, id, edge + direction * 216.);
+        settle(&mut s, id, edge + direction * 120.);
+        let inbound = rows(&s);
+        assert_eq!(inbound.len(), 14);
+        let (lo, hi) = s.window_quiet_interval(id).unwrap();
+        assert!(lo <= edge && edge <= hi);
+        settle(&mut s, id, edge + direction * 144.);
+        let outbound = rows(&s);
+        assert_eq!(outbound.len(), inbound.len(), "dropped the fast buffer");
+        assert_eq!(outbound.iter().filter(|r| inbound.contains(r)).count(), 12);
+        settle(&mut s, id, edge + direction * 216.);
+        let cruising = rows(&s);
+        assert_eq!(cruising.len(), 14);
+        assert_eq!(cruising.iter().filter(|r| outbound.contains(r)).count(), 11);
+        settle(&mut s, id, edge + direction * 240.);
+        assert_eq!(rows(&s).len(), 12, "a slow step in the middle stays small");
+
+        // A much longer inbound fling must not carry its whole lead out.
+        settle(&mut s, id, edge + direction * 288.);
+        settle(&mut s, id, edge + direction * 120.);
+        assert!(rows(&s).len() > 14);
+        settle(&mut s, id, edge + direction * 144.);
+        assert_eq!(rows(&s).len(), 14, "carry at most half an extra viewport");
+
+        // After a compact jump, the requested lead can exceed the mounted span.
+        settle(&mut s, id, edge + direction * 672.);
+        settle(&mut s, id, edge + direction * 120.);
+        settle(&mut s, id, edge + direction * 48.);
+        assert_eq!(rows(&s).len(), 10);
+        settle(&mut s, id, edge + direction * 96.);
+        assert_eq!(rows(&s).len(), 13, "only the new step may grow the window");
     }
     settle(&mut s, id, 0.);
     assert!(s.window_quiet_interval(id).is_none());

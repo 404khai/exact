@@ -926,6 +926,10 @@ chooses all mounted rows and the size of the buffer. At either end of
 a list, Core can retain rows within the space left by the clipped
 buffer (LLP 1190 C10). Reversing direction can then reuse the same
 views. AppKit reads the quiet interval from the measured rows as usual.
+If the clip turns within this interval, the distance between reports
+can be small even at high speed. Core uses the previous lead on the
+first step back within the limits of LLP 1190 C10. This lets AppKit
+recycle the rows leaving the window before the next large step.
 
 The mail test holds the quiet interval fixed near the end of the list.
 Small steps and a reversal stay quiet. Two successive movements of 0.17
