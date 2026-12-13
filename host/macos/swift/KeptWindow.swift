@@ -1,6 +1,7 @@
 // The primary window is eligible for Dock reopen until a command or the Dock restores it.
 struct MacKeptWindow {
   weak var window: ExactWindow?
+  var restores: UInt16 = 0
   @MainActor var active: Bool { window?.sessionView?.retired == false }
 }
 
@@ -8,6 +9,8 @@ struct MacKeptWindow {
   guard let app = NSApp.delegate as? ExactMacAppDelegate, app.keptWindow.window === window
   else { return }
   app.keptWindow.window = nil
+  app.keptWindow.restores &+= 1
+  if let host = window.sessionView { publishWindowPage(host) }
 }
 
 @MainActor func hideMacWindowIfKept(_ window: ExactWindow) -> Bool {
@@ -16,8 +19,12 @@ struct MacKeptWindow {
     let options = Bundle.main.object(forInfoDictionaryKey: "ExactWindow") as? [String: Any],
     options["keepRunning"] as? Bool == true || hasMacStatusItems(host)
   else { return false }
+  if delegate.keptWindow.window === window { return true }
   delegate.keptWindow.window = window
+  let wasKey = host.isWindowKey
   window.orderOut(nil)
+  // An inactive window can hide without a resignKey callback.
+  if wasKey == host.isWindowKey { publishWindowPage(host) }
   return true
 }
 
@@ -40,7 +47,7 @@ extension ExactMacAppDelegate: NSWindowDelegate {
     _ sender: NSApplication, hasVisibleWindows flag: Bool
   ) -> Bool {
     guard keptWindow.active, let window = keptWindow.window else { return true }
-    keptWindow.window = nil
+    clearMacReopen(window)
     if !ProcessInfo.processInfo.arguments.contains("--exact-background") {
       if window.isMiniaturized { window.deminiaturize(nil) }
       window.makeKeyAndOrderFront(nil)
