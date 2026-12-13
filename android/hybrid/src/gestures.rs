@@ -614,6 +614,7 @@ fn decode_reorder_sync(bytes: &[u8]) -> Option<(Vec<ReorderListDesc>, Vec<Reorde
             list_node,
             list_id,
             group,
+            document_x: vp_x,
             viewport_origin: [vp_x, vp_y],
             viewport_size: [vp_w, vp_h],
             scroll_y,

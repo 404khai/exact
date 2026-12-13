@@ -194,10 +194,9 @@ fn ibex_carrier_hooks_are_empty_stubs_until_opted_in() {
         .windows(2)
         .any(|w| w[0] == "--features" && w[1] == "gestures,ibex-carrier"));
 
-    // Gesture C header must match Rust's 5-parameter `exact_gesture_reorder_step_scroll`
-    // and visitor-based `exact_gesture_reorder_sync_snapshot`.
+    // Both snapshot installation and live sampling use the same viewport query.
     assert!(super::GESTURE_BRIDGE_C_HEADER.contains(
-        "bool exact_gesture_reorder_step_scroll(void *, uint64_t, double, double, double);"
+        "bool exact_gesture_reorder_refresh(void *, double, uint64_t, void *, ExactReorderListQuery);"
     ));
     assert!(super::GESTURE_BRIDGE_C_HEADER
         .contains("typedef void (*ExactReorderVisit)(const void *, void *, ExactReorderRowEmit);"));
