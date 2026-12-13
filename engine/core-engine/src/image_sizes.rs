@@ -282,26 +282,29 @@ where
                         {
                             let fit = paint.as_ref().map_or(0, |p| p.object_fit);
                             let mut tint_role = None;
-                            let tint = if img_kind == 2 {
-                                sym_tint
-                            } else {
-                                paint.as_ref().and_then(|p| p.tint).and_then(|t| match t {
-                                    exact_core_plan::paint::Tint::Pair(pair) => Some(pair),
-                                    exact_core_plan::paint::Tint::Role(role) => {
-                                        tint_role = Some(role);
-                                        Some([0, 0])
+                            let (_, tint) = self.view.sites.image_paint(
+                                core,
+                                &row,
+                                img_kind,
+                                sym_tint,
+                                paint.as_ref().and_then(|p| p.tint),
+                            );
+                            let tint = tint.and_then(|t| match t {
+                                exact_core_plan::paint::Tint::Pair(pair) => Some(pair),
+                                exact_core_plan::paint::Tint::Role(role) => {
+                                    tint_role = Some(role);
+                                    Some([0, 0])
+                                }
+                                exact_core_plan::paint::Tint::Current => row.layout.map(|l| {
+                                    if l.text.paired_ink() {
+                                        [l.color, l.dark]
+                                    } else if l.text.colour() {
+                                        [l.color, l.color]
+                                    } else {
+                                        [0, 0]
                                     }
-                                    exact_core_plan::paint::Tint::Current => row.layout.map(|l| {
-                                        if l.text.paired_ink() {
-                                            [l.color, l.dark]
-                                        } else if l.text.colour() {
-                                            [l.color, l.color]
-                                        } else {
-                                            [0, 0]
-                                        }
-                                    }),
-                                })
-                            };
+                                }),
+                            });
                             let lazy = crate::carried::image_is_lazy(&row.properties);
                             images.push(ImageNodeRow {
                                 node,
@@ -493,12 +496,19 @@ where
                 if size.session != scene_session {
                     return Verdict::WrongSession;
                 }
-                let dimensions = (!size.source.is_empty()).then_some((size.width, size.height));
-                if dimensions.map_or((size.width, size.height) != (0., 0.), |(w, h)| {
-                    !(w.is_finite() && h.is_finite() && w > 0. && h > 0.)
-                }) {
-                    return Verdict::AppRefused;
-                }
+                let dimensions = match (size.width, size.height) {
+                    (0., 0.) if size.source.is_empty() || self.host.native_button_sizing => None,
+                    (w, h)
+                        if !size.source.is_empty()
+                            && w.is_finite()
+                            && h.is_finite()
+                            && w > 0.
+                            && h > 0. =>
+                    {
+                        Some((w, h))
+                    }
+                    _ => return Verdict::AppRefused,
+                };
                 if scene_revision == 0 || size.revision == 0 || size.revision > scene_revision {
                     continue;
                 }
@@ -533,13 +543,20 @@ where
                 if !is_image {
                     continue;
                 }
-                let current_source = resolved_image_source(&row, portable)
+                let (kind, current_source, _) = resolved_image_source(&row, portable)
                     .ok()
                     .flatten()
-                    .map(|(_, s, _)| s)
                     .unwrap_or_default();
                 if current_source != size.source {
                     continue;
+                }
+                // A missing system glyph has a name but no intrinsic face.
+                // Only that matching native caption may clear a named size.
+                if dimensions.is_none()
+                    && !current_source.is_empty()
+                    && !(kind == 2 && self.view.sites.button_caption(core, &row))
+                {
+                    return Verdict::AppRefused;
                 }
                 any_live = true;
                 let existing = self

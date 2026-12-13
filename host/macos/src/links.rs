@@ -64,6 +64,7 @@ pub(crate) fn emit_with_updates(
         let schemes = allowed_schemes(UrlSink::Href, &[]).join(r#"", ""#);
         swift.push_str(&include_str!("../swift/Markdown.swift").replace("$schemes", &schemes));
         swift.push_str(include_str!("../swift/MarkdownImages.swift"));
+        swift.push_str(include_str!("../swift/MarkdownPaste.swift"));
         swift.push_str("typealias MacAreaView = MacMarkdownArea\n");
     } else if selected.field {
         swift.push_str("typealias MacAreaView = SceneTextAreaView\n");
@@ -202,6 +203,20 @@ func createAppSession(_ b: UnsafePointer<UInt8>?, _ n: Int, _ id: UInt64, _ w: F
         };
         if selected.worker_engine {
             header.push_str(exact_apple_tool::build::WORKER_ENGINE_C_HEADER);
+            if selected.viewport {
+                header.push_str("int32_t exact_worker_resize_with_insets(void *, float, float, float, ExactSafeAreaInsets);\n");
+                header.push_str("bool exact_worker_viewport_cover(void *);\n");
+                swift.push_str(
+                    "let exact_session_resize_with_insets = exact_worker_resize_with_insets\n",
+                );
+                swift.push_str("let exact_session_viewport_cover = exact_worker_viewport_cover\n");
+                if selected.nav_chrome {
+                    header.push_str("bool exact_worker_scroll_clearance(void *, uint64_t, uint32_t, ExactScrollClearance *);\n");
+                    swift.push_str(
+                        "let exact_session_scroll_clearance = exact_worker_scroll_clearance\n",
+                    );
+                }
+            }
         } else if selected.styled_measure {
             header.push_str(&format!(
                 "void *{prefix}create_styled{create_suffix}(const uint8_t *, size_t, uint64_t, float, float, float, ExactStyledMeasure, void *);\n"
@@ -262,8 +277,8 @@ func publishAppDialogStack(_ session: UnsafeMutableRawPointer, _ open: [UInt32])
                 inspect: false,
                 companion: false,
                 accessible: false,
-                navigation: selected.router || selected.multi_window,
-                core_in_app: selected.multi_window,
+                navigation: !selected.worker_engine && (selected.router || selected.multi_window),
+                core_in_app: !selected.worker_engine && selected.multi_window,
                 styled: selected.styled_measure,
                 worker: selected.worker_engine,
             },
@@ -466,7 +481,20 @@ func setAppScrollInteractive(_ session: UnsafeMutableRawPointer, _ active: Bool)
     swift.push_str(
         "func appLinks(_ openAtCreation: Bool = true) -> UnsafeMutableRawPointer? { openAtCreation ? nil : UnsafeMutableRawPointer(bitPattern: 1) }\n",
     );
-    if selected.worker_engine {
+    if selected.worker_engine && selected.font_families {
+        header.push_str("void *exact_worker_create_mac_fonts(const uint8_t *, size_t, uint64_t, float, float, float, void *, ExactWorkerCtxDrop, ExactWorkerStyledMeasure, void *);\n");
+        swift.push_str(include_str!("../swift/WorkerFonts.swift"));
+        let custom = if selected.custom_fonts {
+            "MacCustomFontRegistry().resolve"
+        } else {
+            "nil"
+        };
+        swift.push_str(&format!(r#"func createAppSession(_ b: UnsafePointer<UInt8>?, _ n: Int, _ id: UInt64, _ w: Float, _ h: Float, _ font: Float, _ openAtCreation: Bool = true) -> UnsafeMutableRawPointer? {{
+  let seed = MacFontSeed(custom: {custom}, weights: {weights:?})
+  return exact_worker_create_mac_fonts(b, n, id, w, h, font, Unmanaged.passRetained(seed).toOpaque(), dropMacFontSeed, measureMacFontSeed, appLinks(openAtCreation))
+}}
+"#, weights = selected.worker_font_weights));
+    } else if selected.worker_engine {
         swift.push_str(r#"func createAppSession(_ b: UnsafePointer<UInt8>?, _ n: Int, _ id: UInt64, _ w: Float, _ h: Float, _ font: Float, _ openAtCreation: Bool = true) -> UnsafeMutableRawPointer? {
   exact_worker_create_styled_ctx_inputs(b, n, id, w, h, font, createWorkerCoreTextContext, dropWorkerCoreTextContext, measureWorkerCoreText, appLinks(openAtCreation))
 }
@@ -495,24 +523,24 @@ fn emit_transport_and_clock_links(
 ) {
     if selected.transport {
         if let Some(captured) = selected.captured {
-            let prefix = captured.prefix();
-            header.push_str(&format!(
-                "void {prefix}carrier_poll(void *, void *, void (*)(void *, void *), void (*)(void *, uint64_t));\n\
-                 const uint8_t *{prefix}carrier_deliver(void *, const void *, void *, size_t *);\n\
-                 bool {prefix}carrier_open_kept(void *, const uint8_t *, size_t, const uint8_t *, size_t);\n\
-                 const uint8_t *{prefix}carrier_take_kept(void *, size_t *);\n"
-            ));
-            swift.push_str(&format!(
-                "let exact_carrier_poll = {prefix}carrier_poll\n\
-                 let exact_carrier_deliver = {prefix}carrier_deliver\n\
-                 let exact_carrier_open_kept = {prefix}carrier_open_kept\n\
-                 let exact_carrier_take_kept = {prefix}carrier_take_kept\n"
-            ));
+            let prefix = if selected.worker_engine {
+                "exact_worker_"
+            } else {
+                captured.prefix()
+            };
+            let (declarations, aliases) = exact_apple_tool::build::carrier_bindings(prefix);
+            header.push_str(&declarations);
+            swift.push_str(&aliases);
         }
         swift.push_str(
-            r#"func attachAppTransport(_ host: SessionView, _ session: UnsafeMutableRawPointer) {
-  let th = MacTransportHost()
-  th.attach(session: session, host: host, persistKept: true)
+            "func attachAppTransport(_ host: SessionView, _ session: UnsafeMutableRawPointer) {\n",
+        );
+        if selected.worker_engine {
+            swift.push_str("  WorkerSessionHost.attach(to: host, session: session)\n");
+        }
+        swift.push_str(
+            r#"  let th = MacTransportHost()
+  th.attach(session: session, host: host, persistKept: host.isPrimaryWindow)
   host.transportStorage = th
 }
 func openAppSession(_ host: SessionView, _ session: UnsafeMutableRawPointer, _ startURL: String) -> Bool {
@@ -525,7 +553,7 @@ func openAppSession(_ host: SessionView, _ session: UnsafeMutableRawPointer, _ s
   }
 }
 func pumpAppTransport(_ host: SessionView) {
-  (host.transportStorage as? MacTransportHost)?.carrier.pump()
+  (host.transportStorage as? MacTransportHost)?.pump()
 }
 func appTransportProbeMetrics(_ host: SessionView) -> [String: Any]? {
   (host.transportStorage as? MacTransportHost)?.probeMetrics()
@@ -533,9 +561,12 @@ func appTransportProbeMetrics(_ host: SessionView) -> [String: Any]? {
 func closeAppTransport(_ host: SessionView) {
   (host.transportStorage as? MacTransportHost)?.close()
   host.transportStorage = nil
-}
 "#,
         );
+        if selected.worker_engine {
+            swift.push_str("  WorkerSessionHost.detach(from: host)\n");
+        }
+        swift.push_str("}\n");
     } else if selected.worker_engine {
         swift.push_str(
             r#"func attachAppTransport(_ view: SessionView, _ raw: UnsafeMutableRawPointer) {
@@ -1293,7 +1324,9 @@ func configureMacImageView(
         ));
     } else {
         swift.push_str(
-            r#"@inline(__always) func isImageSceneKind(_ kind: UInt32) -> Bool { false }
+            r#"@inline(__always) func flushMacButtonSizes(_ host: SessionView) {}
+@inline(__always) func configureMacButtonSymbol(_ face: MacButtonFace, _ id: UInt32?, leading: Bool, _ snapshot: Snapshot, _ host: SessionView) {}
+@inline(__always) func isImageSceneKind(_ kind: UInt32) -> Bool { false }
 @inline(__always) func makeMacImageView(_ id: UInt32) -> NSView { SceneBoxView(nodeId: id, frame: .zero) }
 @inline(__always) func isMacImageView(_ view: NSView) -> Bool { false }
 @inline(__always) func macImagesPending(_ host: SessionView) -> Bool { false }
@@ -1433,28 +1466,9 @@ func stopMacControlServer(_ host: SessionView) {
 "#,
         );
     }
-    if selected.custom_fonts {
+    if !selected.custom_fonts {
         swift.push_str(
-            r#"func resolveMacCustomFont(_ host: SessionView?, _ familyIndex: UInt32, _ size: CGFloat, _ weight: UInt32, _ slant: UInt32) -> NSFont? {
-  guard familyIndex >= 8 else { return nil }
-  let reg: MacCustomFontRegistry
-  if let host {
-    if let existing = host.fontRegistryStorage as? MacCustomFontRegistry {
-      reg = existing
-    } else {
-      reg = MacCustomFontRegistry()
-      host.fontRegistryStorage = reg
-    }
-  } else {
-    reg = MacCustomFontRegistry.sharedReadOnly
-  }
-  return reg.resolve(familyIndex: familyIndex, size: size, weight: weight, slant: slant)
-}
-"#,
-        );
-    } else {
-        swift.push_str(
-            "@inline(__always) func resolveMacCustomFont(_ host: SessionView?, _ familyIndex: UInt32, _ size: CGFloat, _ weight: UInt32, _ slant: UInt32) -> NSFont? { nil }\n",
+            "@inline(__always) func resolveMacCustomFont(_ host: SessionView?, _ familyIndex: UInt32, _ size: CGFloat, _ weight: UInt32, _ slant: UInt32, _ numeric: UInt32) -> NSFont? { nil }\n",
         );
     }
 }
