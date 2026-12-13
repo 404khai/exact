@@ -12,8 +12,19 @@ fn bound_block_display_requires_a_supported_layout_in_every_branch() {
       view height=12
       view height=16
 "#;
-    let gaps = |s: &str| admit(&compile(s)).unwrap().missing;
+    let refused = |plan: &Plan, mut links: exact_core_plan::Links, case: &str| {
+        for flags in [0, exact_core_plan::CONTROLS] {
+            links.property_mask |= flags;
+            let missing = links.admit(plan).unwrap().missing;
+            assert_eq!(
+                missing.get("style-binding.computed"),
+                Some(&1),
+                "{flags} {case}: {missing:?}"
+            );
+        }
+    };
     for candidate in [
+        source.replace(r#"(hidden ? "none" : "block")"#, "mode"),
         source.replace(r#"? "none""#, "? mode"),
         source.replace(r#"? "none""#, r#"? "grid""#),
         source.replace(r#"? "none""#, r#"? "unset""#),
@@ -30,11 +41,7 @@ fn bound_block_display_requires_a_supported_layout_in_every_branch() {
         source.replace("view height=12", "if hidden:\n        view height=12"),
         source.replace("height=12", r#"position="absolute" align-self="center""#),
     ] {
-        assert_eq!(
-            gaps(&candidate).get("style-binding.computed"),
-            Some(&1),
-            "{candidate}"
-        );
+        refused(&compile(&candidate), exact_core_link::DYNAMIC, &candidate);
     }
     let plan = compile(source);
     assert_eq!(admit(&plan).unwrap().missing, Default::default());
@@ -49,13 +56,11 @@ fn bound_block_display_requires_a_supported_layout_in_every_branch() {
     };
     let mut stripped = exact_core_link::DYNAMIC;
     stripped.styles = Some(&NO_BLOCK);
-    let missing = stripped.admit(&plan).unwrap().missing;
-    assert_eq!(missing.get("style-binding.computed"), Some(&1));
+    refused(&plan, stripped, "missing block link");
     for word in ["block", "none"] {
         let mut themed = exact_plan::builder::PlanBuilder::from_plan(plan.clone());
         themed.theme_token(word, "", "flex", 1, &[]);
-        let missing = admit(&themed.finish().unwrap()).unwrap().missing;
-        assert_eq!(missing.get("style-binding.computed"), Some(&1), "{word}");
+        refused(&themed.finish().unwrap(), exact_core_link::DYNAMIC, word);
     }
 }
 
