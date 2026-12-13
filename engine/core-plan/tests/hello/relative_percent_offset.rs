@@ -47,12 +47,7 @@ fn requires_a_definite_immediate_parent_height() {
             "{candidate}: {gaps:?}"
         );
     }
-    for height in [
-        "80 : 40",
-        r#""80px" : "0px""#,
-        r#""80px" : "40.015625px""#,
-        r#""80px" : "40PX""#,
-    ] {
+    for height in ["80 : 40", r#""80px" : "0px""#, r#""80px" : "40.015625px""#] {
         let gaps = missing(&SOURCE.replace("80 : 40", height));
         assert!(gaps.is_empty(), "{height}: {gaps:?}");
     }
@@ -179,11 +174,32 @@ fn the_height_must_survive_both_style_and_layout_conversion() {
 }
 
 #[test]
-fn the_guard_cannot_start_with_a_length() {
+fn the_guard_must_start_with_a_boolean() {
     let mut plan = compile(SOURCE);
     let height = style(&plan, NodesId(1), StyleId::Height);
     plan.slots[0].init = plan.binding(height).expr;
     check_wire_refusal(&plan);
+
+    let mut plan = compile(SOURCE);
+    let at = plan.slots[0].init.offset as usize;
+    plan.code.to_mut()[at..at + 2].copy_from_slice(&[
+        exact_plan::Opcode::None as u8,
+        exact_plan::Opcode::Return as u8,
+    ]);
+    plan.slots[0].init.len = 2;
+    check_wire_refusal(&plan);
+}
+
+#[test]
+fn both_lengths_must_survive_design_refresh() {
+    for height in ["40PX", "40px ", "0"] {
+        check_wire_refusal(&compile(
+            &SOURCE.replace("80 : 40", &format!(r#""80px" : "{height}""#)),
+        ));
+    }
+    for inset in ["25% ", "-25%", "1em", "25PX", "calc(25% + 5px)", "UNSET"] {
+        check_wire_refusal(&compile(&SOURCE.replace("25%", inset)));
+    }
 }
 
 #[test]

@@ -551,9 +551,9 @@ pub(crate) fn offset_values(
             return false;
         };
         if op != other
-            || matches!(
+            || !matches!(
                 Scan::default().literal(p.code(slot.init)),
-                Ok(Value::Number(_) | Value::Str(_))
+                Ok(Value::Bool(_))
             )
         {
             return false;

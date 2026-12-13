@@ -1207,7 +1207,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     && style_selection::percent_block_offset::<SELECT>(p, &binding, styles)
                     && !offsets.is_some_and(|(proof, parse)| {
                         let terminal = links.style_column == Some(StyleColumn::Terminal);
-                        (proof.input)(p, &binding, terminal)
+                        (proof.input)(p, &binding, parse, terminal)
                             && *offset_basis.get_or_insert_with(|| {
                                 (proof.covers)(&mut offset_bases, p, &n, parse, terminal)
                             })

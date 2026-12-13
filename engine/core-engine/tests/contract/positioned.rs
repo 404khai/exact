@@ -10,7 +10,7 @@ fn relative_percent_offset_tracks_the_parent_height_and_the_inset() {
   action moveMark:
     far = !far
   view:
-    view height=(tall ? 80 : 40):
+    view height=(tall ? "80px" : "40px"):
       view position="relative" top=(far ? "50%" : "25%") height=8
       button "Grow" press=grow
       button "Move" press=moveMark
@@ -29,6 +29,12 @@ fn relative_percent_offset_tracks_the_parent_height_and_the_inset() {
         ] {
             let ack = received(&mut engine, &mut scene);
             assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
+            #[cfg(feature = "development")]
+            if next == 2 {
+                engine.replace_design_plan(&plan.encode()).unwrap();
+                let ack = received(&mut engine, &mut scene);
+                assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
+            }
             let root = scene.item(scene.tables().roots[0]).unwrap();
             assert_eq!(root.node.height, height);
             let mark = &scene.item(root.children[0]).unwrap().node;

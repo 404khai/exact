@@ -303,7 +303,7 @@ pub fn needs_offset_bases(used: &crate::Counts) -> bool {
 
 /// A product without percentage offsets omits the checks and their root count.
 pub struct OffsetLink {
-    pub(crate) input: fn(&Plan, &BindingsRow, bool) -> bool,
+    pub(crate) input: fn(&Plan, &BindingsRow, crate::StyleLink, bool) -> bool,
     pub(crate) covers:
         fn(&mut OffsetBases, &Plan, &exact_plan::NodesRow, crate::StyleLink, bool) -> bool,
     pub(crate) record: fn(OffsetBases, &mut crate::Admission),
@@ -315,8 +315,24 @@ pub const OFFSET_BASES: OffsetLink = OffsetLink {
     record: OffsetBases::record,
 };
 
-fn offset_input(p: &Plan, b: &BindingsRow, terminal: bool) -> bool {
-    crate::code::offset_values(p, b, terminal, |_| Some(()))
+fn offset_input(p: &Plan, b: &BindingsRow, parse: crate::StyleLink, terminal: bool) -> bool {
+    use crate::vocab::StyleId;
+    use exact_core::style_ir::{StylePropId as P, StyleValue};
+    let property = match StyleId::from_bit(b.id.into()) {
+        Some(StyleId::Top) => P::TOP,
+        Some(StyleId::Bottom) => P::BOTTOM,
+        Some(StyleId::Height) => P::HEIGHT,
+        _ => return false,
+    };
+    crate::code::offset_values(p, b, terminal, |v| {
+        // A design refresh reads the original scalar. The column parser can
+        // accept other spellings or round a length through f32.
+        let exact = crate::baked::scalar(property, v, None)?;
+        if property == P::HEIGHT && !matches!(exact, StyleValue::Length(_)) {
+            return None;
+        }
+        (parse(p, b, v)? == crate::Declaration::Set(exact)).then_some(())
+    })
 }
 
 /// Siblings share one proof, including the scan of all writes to a bound height.
@@ -424,28 +440,7 @@ fn definite_root_height(
             _ => {}
         }
     }
-    height.is_some_and(|b| {
-        crate::code::offset_values(p, &b, terminal, |v| {
-            use exact_core::style_ir::{
-                literal::{self, Literal},
-                StylePropId,
-            };
-            // The column parser passes through f32. Check the original length too.
-            let n = match v {
-                exact_plan::Value::Number(n) => *n,
-                other => {
-                    let s = other.as_str()?.trim();
-                    s.strip_suffix(['x', 'X'])
-                        .and_then(|n| n.strip_suffix(['p', 'P']))
-                        .unwrap_or(s)
-                        .parse()
-                        .ok()?
-                }
-            };
-            let exact = literal::value_in(StylePropId::HEIGHT, Literal::Number(n), None)?;
-            (parse(p, &b, v)? == crate::Declaration::Set(exact)).then_some(())
-        })
-    })
+    height.is_some_and(|b| offset_input(p, &b, parse, terminal))
 }
 
 pub(super) fn paint_order_key<const SELECT: u32>(links: crate::Links) -> &'static str {

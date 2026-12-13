@@ -170,7 +170,7 @@ impl exact_core::style_ir::literal::Baked for Values {
 /// The named styles' link a product's style unit holds.
 type Names = Option<exact_core::style_ir::named::NamedStyles>;
 
-fn scalar(p: StylePropId, v: &exact_plan::Value, names: Names) -> Option<StyleValue> {
+pub(crate) fn scalar(p: StylePropId, v: &exact_plan::Value, names: Names) -> Option<StyleValue> {
     let literal = match v {
         exact_plan::Value::Number(n) => Literal::Number(*n),
         v => Literal::Str(v.as_str()?),
