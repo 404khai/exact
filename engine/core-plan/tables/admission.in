@@ -374,6 +374,7 @@ admission! {
         (BackgroundColor, First),
         (BackgroundColor, Includes),
         (BackgroundColor, StartsWith),
+        (FontSize, Top),
         (FontWeight, First),
         (BorderWidthTop, First),
         (BorderWidthRight, First),

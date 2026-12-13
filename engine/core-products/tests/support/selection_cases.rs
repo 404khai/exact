@@ -23,6 +23,12 @@ component App:
         "true",
     ),
     (
+        "route-font",
+        include_str!("../../../core-plan/tests/fixtures/route-font.contract"),
+        r#"top(nav).name == "home""#,
+        "true",
+    ),
+    (
         "prefix-rows",
         include_str!("../../../core-plan/tests/fixtures/prefix-rows.contract"),
         "code.startsWith(typed)",
