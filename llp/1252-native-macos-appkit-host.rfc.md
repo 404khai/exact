@@ -148,6 +148,11 @@ Plans without viewport support and the size-only local origin archive retain the
 
 The builder takes the built-in `href` schemes from Contract (LLP 1191 D2.4). AppKit hands admitted URLs to `NSWorkspace` so the system chooses the handler. Internal links stay in the session.
 
+For an accessibility URL query, read the destination from the displayed
+snapshot and apply the same scheme check as a press. Only a mounted,
+accessible link in a live session can supply a URL. Keep no URL on the
+view between uses. An internal route has no external destination.
+
 #### Navigation scrolling
 
 Use the route’s published `navigationScroll` target as the primary scroll view. In a viewport session AppKit adjusts that view’s content insets automatically. Other scroll views keep their existing placement, including documents that pad a child explicitly. When the primary view itself pays part of an edge in document padding (LLP 1245.000 S3), use its current `safeAreaInsets` minus that part for content. Add the credited part to `scrollerInsets` so the scrollbar clears the entire band. Restore automatic adjustment when the credit disappears. Revoke the binding on reuse or a change of target.
@@ -488,9 +493,90 @@ by Ibex3, a native store or both. Set `host.macos.workerEngine` to `false`
 in `app.json` to keep Core on main. Setting it to `true` preserves the
 capability checks in `host/macos/src/select.rs`. Development builds,
 prebuilt hosts, signed update plans and plans requiring direct session
-access keep Core on main. Examples include network transport, routing,
-embedded web content, custom fonts, images, dialogs and scroll or reach
-handlers.
+access keep Core on main. Examples include network transport and routing.
+
+Lists with `scroll`, `reachstart` or `reachend` can use the worker. The
+window posts the latest position through the same observation path as
+other lists. A scroll handler needs each movement, so the window cannot
+skip reports within a quiet interval. An edge handler alone retains
+quiet intervals that exclude its armed edge. Core can append rows in
+the edge action before it reports the resulting position (LLP 1172.002).
+
+The AppKit tests `mail::scroll_actions_on_appkit` and
+`mail::scroll_actions_on_main` check both owners. They cross the same
+edge twice as the list grows, return to the start, repeat a position
+and page a horizontal strip.
+
+A list can use a bundled face, an installed family or a stack that falls
+back to a system design. The window and worker resolve the same face,
+glyph fallback order and digit spacing. Cache up to 64 resolved custom
+fonts per window. Plans without a font family omit the worker font
+adapter (LLP 1250.001 D1).
+
+The AppKit tests `mail::list_fonts_on_appkit` and `mail::list_fonts_on_main`
+compare the published width to the rounded-up CoreText advance of the
+drawn label at both ends of an 80-row list. They check the face, a
+missing family, a missing glyph, an intermediate weight, italic serif
+text and equal widths for tabular digits.
+
+A virtualized inbox can display local HTML messages in a WebKit reader.
+The worker selects the document for the displayed frame and receives
+height observations. AppKit retains the guest across unrelated list
+updates and window resizes (LLP 1253.002 D2, D3).
+
+Native checkboxes, switches, pop-up buttons and sliders use the same
+worker input path (LLP 1258.001 D1). After the timing samples the hidden
+mail window turns on selection mode, checks rows at opposite ends of
+the list and switches mailboxes. It archives a checked row distinct from
+the cursor and checks the pop-up value, switch state and slider step.
+
+External links can share the list worker. AppKit resolves them from the
+displayed frame without borrowing Core. The mail test substitutes a
+window-local opener and checks mail and web destinations by accessibility,
+mouse and Return. It switches mailboxes during a press to check that
+releasing the mouse cannot activate a replacement link.
+
+Right-click menus can share the list worker. The mail window checks
+two different rows and a repeat click on the second. It activates
+the native menu item, rejects a superseded action and scrolls the
+target out of view before trying its old menu again. It also sends
+right clicks to a plain row and a button inside a listening row
+(LLP 1258.001 D2).
+
+A hover handler can run on the same worker as a virtualized list. From
+one AppKit hit, the nearest enabled ancestor or hit view with a hover
+handler owns the transition. A button inside that row can take clicks and
+set the hand cursor without hiding the row action. Post leave and enter
+against one displayed revision, then take the next one. During live
+scrolling clear the old target before recycling and wait until settlement
+to hit-test for a new hover target. The mail test moves onto Archive,
+crosses into a sibling row and scrolls that row out of view and back.
+
+Raster images, system symbols and SVG can appear in a worker list. AppKit
+clears the old bitmap on a source change. It batches natural sizes at the
+end of the turn so a cache hit during scene application cannot reenter the
+presenter. A full queue leaves the batch pending for retry. A replacement
+measurement supersedes the previous one for that node, and Core checks the
+session, generation and source before applying dimensions (LLP 1011).
+Core commits all changed sizes in one layout turn. It records dimensions
+only after that turn succeeds, keeps one generation per image node and
+discards entries when their nodes leave the scene or change generation.
+An unchanged batch makes no layout turn.
+
+The mail fixture uses a bundled 40 by 20 bitmap at its natural size in the
+header and cropped to a circle in each row. The mailbox switch checks the
+recycled views against the displayed senders.
+
+A list can use `focus`, `blur` and `setScheme` on the worker (LLP 1258.001 D3).
+The mail test opens the palette with Command-K and search with slash.
+It waits for the new input to own the window's field editor and inserts
+the first character. It then blurs and refocuses the mounted input while
+changing the window appearance, keeping the typed query.
+
+A supported list can include dialogs. The mail test opens a glass keyboard
+shortcuts panel, vetoes the first dismissal, allows the second without an
+edit, then reopens the panel and closes it by command. Both the native
+store and Ibex3 use the same AppKit path (LLP 1258.001 D2.2).
 
 The application worker owns the VM and store. It exchanges owned batches
 through the window. Only the engine worker applies replies to Core and

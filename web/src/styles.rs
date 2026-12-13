@@ -30,6 +30,7 @@ pub(crate) fn html_css(css: &str, context: HtmlCss) -> Cow<'_, str> {
 struct LengthReads {
     percent: bool,
     local_inset: bool,
+    container: bool,
     invalid: Option<String>,
 }
 
@@ -43,6 +44,11 @@ impl LengthReads {
     fn record(&mut self, parser: &mut Parser<'_, '_>) {
         while let Ok(token) = parser.next() {
             let var = match token {
+                Token::Dimension { unit, .. } => {
+                    self.container |=
+                        exact_kernel_style::style::calc::ContainerUnit::parse(unit).is_some();
+                    continue;
+                }
                 Token::Percentage { .. } => {
                     self.percent = true;
                     continue;
@@ -131,6 +137,9 @@ fn comparison_css(
     let reads = LengthReads::of(&css);
     if let Some(reason) = reads.invalid {
         return Err(format!("{property}: {reason}"));
+    }
+    if reads.container {
+        plan.facts.container_units.set(true);
     }
     if reads.local_inset {
         plan.facts.local_insets.set(true);
@@ -545,18 +554,25 @@ pub(crate) const fn css_name(id: StyleId) -> &'static str {
         StyleId::OutlineColor => return "outline-color",
         _ => {}
     }
-    let mut at = 0;
-    while at < STYLE_NAMES.len() {
-        let (name, from, target) = &STYLE_NAMES[at];
-        let css = matches!(from.as_bytes(), [b'c', b's', b's', b' ', ..]);
-        if let AttrTarget::Styles([row]) = target {
-            if (css || matches!(name.as_bytes(), [b'-', b'-', ..])) && *row as u8 == id as u8 {
-                return name;
+    // Resolve each row once at compile time. The first
+    // matching spelling wins when the table lists aliases.
+    const NAMES: [Option<&str>; StyleId::COUNT] = {
+        let mut names = [None; StyleId::COUNT];
+        let mut at = 0;
+        while at < STYLE_NAMES.len() {
+            let (name, from, target) = &STYLE_NAMES[at];
+            let css = matches!(from.as_bytes(), [b'c', b's', b's', b' ', ..]);
+            if let AttrTarget::Styles([row]) = target {
+                let slot = *row as usize;
+                if names[slot].is_none() && (css || matches!(name.as_bytes(), [b'-', b'-', ..])) {
+                    names[slot] = Some(*name);
+                }
             }
+            at += 1;
         }
-        at += 1;
-    }
-    panic!("a printed style row needs a CSS name in STYLE_NAMES")
+        names
+    };
+    NAMES[id as usize].expect("a printed style row needs a CSS name in STYLE_NAMES")
 }
 
 /// Every printed row with its CSS property, in row order.

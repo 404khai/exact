@@ -30,6 +30,8 @@ final class SessionView: NSView {
   var menuHostStorage: AnyObject?
   var popoverHostStorage: AnyObject?
   var dialogHostStorage: AnyObject?
+  var windowUpdates = AppWindowUpdates()
+  var externalLinks = AppExternalLinks()
   var dragDropHostStorage: AnyObject?
   var workspaceStorage: AnyObject?
   var boxShadowHostStorage: AnyObject?
@@ -287,6 +289,7 @@ final class SessionView: NSView {
     // scene revision (`Wave 3b Bug #2`, matching iOS `ApplierTake.swift`): a tick whose state
     // update produces no visual delta returns `nil` from `exact_session_take`, and returning
     // before `rearmAppClock` permanently kills repeating `every(...)` timers!
+    guard windowUpdates.drain(self, session) else { return }
     pumpMacCalls(self)
     rearmAppClock(self)
     // Always drain `postMessage(cmd, "world")`, window intents (`openWindow`/`closeWindow`),

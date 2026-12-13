@@ -784,7 +784,6 @@ where
         Verdict::Accepted
     }
 
-    #[cfg(exact_native)]
     fn deliver_action_args(
         &mut self,
         id: exact_core::SlotId,
@@ -1240,6 +1239,10 @@ where
         if const { SELECT & exact_core_plan::HOST_COMMANDS == 0 } {
             return Vec::new();
         }
+        // A blocked take also returns None. Keep later commands for the next projection.
+        if self.view.status.in_flight() {
+            return Vec::new();
+        }
         self.resolve_host_commands();
         core::mem::take(&mut self.window.resolved_host_commands)
     }
@@ -1459,10 +1462,10 @@ where
                 Some(dim) => {
                     self.host
                         .image_intrinsics
-                        .insert((node, id.generation), Some(dim));
+                        .insert(node, (id.generation, dim));
                 }
                 None => {
-                    self.host.image_intrinsics.remove(&(node, id.generation));
+                    self.host.image_intrinsics.remove(&node);
                 }
             }
         }
