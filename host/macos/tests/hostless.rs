@@ -1023,19 +1023,15 @@ fn macos_1253_incremental_apply_and_o1_key_dispatch_hold() {
     assert!(session.contains("\"last_apply_placements\": lastApplyPlacementCount"));
     assert!(session.contains("\"last_apply_reorder_parents\": lastApplyReorderParentCount"));
 
-    // 2. `O(key listeners)` key dispatch: `dispatchMacKeyEvent` never scans `snapshot.all`.
-    assert!(input.contains("for id in keyListenerIds {"));
+    // 2. Focus follows scene ancestry. Layout-only listeners participate in document order.
+    let keys = read("src/links_optional.rs");
     let tier_skip = applier.find("if tier == .nothing {").unwrap();
-    assert!(
-        applier.find("keyListenerSet.insert(id)").unwrap() < tier_skip,
-        "layout-only key listeners must be registered before the view tier check"
-    );
-    assert!(!applier[tier_skip..]
-        .split_once("continue")
-        .unwrap()
-        .0
-        .contains("keyListenerSet.remove"));
-    assert!(!input.contains("for id in snapshot.all {"));
+    assert!(applier.find("syncMacKeyListeners(").unwrap() < tier_skip);
+    assert!(keys.contains("for row in revision.nodes where row.flags & SceneFlag.fieldKey"));
+    assert!(keys.contains("host.keyListeners.update("));
+    assert!(input.contains("for id in keyListeners.order {"));
+    assert!(input.contains("current = UInt32(exactly: snapshot.parent(id))"));
+    assert!(!input.contains("snapshot.all"));
 
     // 3. `ExactWindow` tracks `becomeKey` / `resignKey` onto `SessionView.isWindowKey` without blurring focus.
     assert!(input.contains("override func becomeKey()"));
@@ -1104,6 +1100,8 @@ fn macos_1253_incremental_apply_and_o1_key_dispatch_hold() {
     let (_, hello_links) = emit_links(&sel_hello);
     assert!(hello_links.contains("@inline(__always) func syncAppMenuCommands("));
     assert!(!hello_links.contains("ExactSceneMenuCommand"));
+    assert!(hello_links.contains("@inline(__always) func syncMacKeyListeners("));
+    assert!(!hello_links.contains("MacProjectionIndex"));
 }
 
 #[test]
@@ -1280,8 +1278,10 @@ fn macos_wave6_dogfood_regressions_hold() {
     assert!(links_all.contains("func macFieldNodeId(_ view: NSView) -> UInt32?"));
     assert!(links_all.contains("if disabled && field.alphaValue == 1 { field.alphaValue = 0.45 }"));
     assert!(field.contains("superview != nil ? macViewIsDark(self) : (host?.isDarkAppearance"));
-    assert!(input.contains("if isEscape {\n        requestCloseTopmostAppDialog(self)"));
-    assert!(input.contains("if let fid = macFieldNodeId(v)"));
+    assert!(input.contains("if modalOpen && (event.keyCode == 53"));
+    assert!(input.contains("requestCloseTopmostAppDialog(self)"));
+    assert!(input.contains("var current = activeFocusedMacNodeId()"));
+    assert!(session.contains("if let fid = macFieldNodeId(v)"));
     assert!(input.contains("if node.width <= 0 && node.height <= 0 && !isAppToolbarChromeNode"));
     assert!(dialogs.contains("func requestCloseTopmost()"));
     assert!(control.contains("exceeds sun_path limit"));
