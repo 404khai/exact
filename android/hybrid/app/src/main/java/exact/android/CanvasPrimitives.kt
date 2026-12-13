@@ -20,7 +20,7 @@ import kotlin.math.ceil
  */
 internal class CanvasPrimitives(
     private val density: Float,
-    private val measurer: TextMeasurer,
+    val measurer: TextMeasurer,
 ) {
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val rectFillPaint = Paint().apply { style = Paint.Style.FILL }
@@ -261,11 +261,15 @@ internal class CanvasPrimitives(
                 return
             }
         }
-        val layout = obtainLayout(node, wPx, color)
-        layout.draw(canvas)
+        obtainLayout(node, wPx, color) { node.text }.draw(canvas)
     }
 
-    private fun obtainLayout(node: SceneNode, wPx: Float, color: Int): StaticLayout {
+    internal inline fun obtainLayout(
+        node: SceneNode,
+        wPx: Float,
+        color: Int,
+        content: () -> CharSequence,
+    ): StaticLayout {
         val widthInt = ceil(wPx).toInt().coerceAtLeast(1)
         val cached = node.cachedLayout
         if (cached != null && node.cachedLayoutWidthPx == widthInt) {
@@ -284,7 +288,8 @@ internal class CanvasPrimitives(
             2 -> Layout.Alignment.ALIGN_OPPOSITE
             else -> Layout.Alignment.ALIGN_NORMAL
         }
-        val builder = StaticLayout.Builder.obtain(node.text, 0, node.text.length, drawPaint, widthInt)
+        val text = content()
+        val builder = StaticLayout.Builder.obtain(text, 0, text.length, drawPaint, widthInt)
             .setAlignment(align)
             .setIncludePad(false)
         if (node.lineHeight > 0f) {
