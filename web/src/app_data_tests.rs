@@ -262,6 +262,57 @@ fn seeded_app_data_utf16_visits_and_argument_refusal() {
 #[path = "app_data_publication_tests.rs"]
 mod publication;
 
+const STREAM_AND_PAGES: &str = r#"
+source changes() -> string:
+  url "https://requests.example/changes"
+component App:
+  state latest = ""
+  resource title = localTitle() as shape string
+  resource event = changes()
+  resource feed = changes()
+    pages cursor: string
+    next page => some(page)
+    limit 2
+  action record:
+    latest = event
+  view:
+    column:
+      text title
+      text latest
+      text feed.length.toString()
+"#;
+
+#[test]
+fn a_fixed_get_cannot_be_both_a_page_chain_and_an_event_stream() {
+    let compiled = contract::compile(STREAM_AND_PAGES).unwrap();
+    let manifest = serde_json::json!({"event_streams":{"feed":{"on_event":"record"}}});
+    let refusal = crate::live_replies::Replies::read(&manifest, &Plan::new(&compiled))
+        .err()
+        .expect("a page needs one reply per request");
+    assert!(refusal.contains("feed") && refusal.contains("paginated"));
+}
+
+#[test]
+fn rust_bake_keeps_the_event_reader_off_the_adjacent_page_chain() {
+    let compiled = contract::compile(STREAM_AND_PAGES).unwrap();
+    let manifest = serde_json::json!({"event_streams":{"event":{"on_event":"record"}}});
+    let replies = crate::live_replies::Replies::read(&manifest, &Plan::new(&compiled)).unwrap();
+    let entry = rust_plan::Entry::new(&compiled).unwrap();
+    let baked = entry.evaluate(|_| Ok(Value::str("Catalog"))).unwrap();
+    let folded = entry.fold(baked).unwrap();
+    let mut plan = Plan::new(&folded);
+    plan.facts.replies = replies;
+    assert_eq!(plan.str(plan.resources[0].name), "event");
+    assert!(plan.pagination(exact_plan::ResourcesId(1)).is_some());
+    let mut js = String::new();
+    crate::live_replies::emit(&plan, &mut crate::census::Census::default(), &mut js);
+    assert!(
+        js.starts_with("const eventStreams={0:"),
+        "{}",
+        js.lines().next().unwrap_or_default()
+    );
+}
+
 #[test]
 fn rust_bake_retains_the_runtime_page_chain_after_a_fixed_answer() {
     let source = r#"type Page = { token: string? }
