@@ -453,7 +453,7 @@ pub(crate) fn run_on_by<G: Game>(
             command.report.as_deref().map(suffix).as_deref(),
             seeded(Seed::ScreenshotFlipped),
         )?;
-        println!("capture {} {:016x}", drawn.report.tick.0, drawn.hash);
+        println!("exact-inspect {} {:016x}", drawn.report.tick.0, drawn.hash);
         frames = drawn.frames;
         // Keep the script's draws in every report. Each shot has its own final draw.
         frames.pop();

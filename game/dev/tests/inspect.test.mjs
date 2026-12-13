@@ -353,9 +353,9 @@ test('grouped inspection takes one ordered pass per input and compares shots in 
         }));
         return hash;
       };
-      const tags = earlier.map(t => 'capture ' + t + ' ' + draw(t, '.' + t));
+      const tags = earlier.map(t => 'exact-inspect ' + t + ' ' + draw(t, '.' + t));
       const hash = draw(last, '');
-      return { hash, stdout: ['game output', ...tags, hash, 'abcdabcdabcdabcd'].join('\n') };
+      return { hash, stdout: ['capture enabled', ...tags, hash, 'abcdabcdabcdabcd'].join('\n') };
     },
   };
   const flags = ['--bin', 'series', '--size', '8x6', '--scale', '2'];
@@ -395,11 +395,11 @@ test('grouped inspection discards failed captures, stale files and ambiguous has
   mkdirSync(out, { recursive: true });
   const args = ['--grouped', '--bin', 'series', '--shot', 'late:45', '--shot', 'early:1', '--report', '--out', out];
   const hash = '0123456789abcdef';
-  const tag = 'capture 1 ' + hash;
+  const tag = 'exact-inspect 1 ' + hash;
   const png = encodePng(makeRichRgba(16, 12), 16, 12);
   for (const [seed, pattern] of [
     ['missing', /hash/], ['duplicate', /hash/], ['wrong tick', /hash/], ['malformed', /hash/],
-    ['final', /hash/], ['png', /wrote no PNG/], ['json', /wrote no report/],
+    ['final', /hash/], ['damaged', /early.*PNG/], ['png', /wrote no PNG/], ['json', /wrote no report/],
     ['stale', /disagrees/], ['refused', /past the run's end/],
   ]) {
     for (const name of ['early.png', 'late.png', 'early.report.json', 'late.report.json', 'report.json']) {
@@ -414,10 +414,10 @@ test('grouped inspection discards failed captures, stale files and ambiguous has
         const json = argv[argv.indexOf('--report') + 1];
         writeFileSync(path, png);
         writeFileSync(json, makeHeldJson({ tick: 45 }));
-        if (seed !== 'png') writeFileSync(path + '.1', png);
+        if (seed !== 'png') writeFileSync(path + '.1', seed === 'damaged' ? 'partial' : png);
         if (seed !== 'json') writeFileSync(json + '.1', makeHeldJson({ hash: seed === 'stale' ? 'abcdabcdabcdabcd' : hash }));
         if (seed === 'refused') throw new Refusal("script tick 2 is past the run's end at 1", 'raise --ticks');
-        const tags = { missing: '', duplicate: tag + '\n' + tag, 'wrong tick': 'capture 2 ' + hash, malformed: 'capture 1 x' };
+        const tags = { missing: '', duplicate: tag + '\n' + tag, 'wrong tick': 'exact-inspect 2 ' + hash, malformed: 'exact-inspect 1 x' };
         return { hash: seed === 'final' ? null : hash, stdout: tags[seed] ?? tag };
       },
     }), err => err instanceof Refusal && pattern.test(err.message), seed);
