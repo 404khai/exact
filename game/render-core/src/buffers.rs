@@ -212,11 +212,10 @@ fn step(r: &mut Renderer, w: Option<&mut Writer>, view: ViewId, phase: f32) -> b
         let fresh = n.is_none();
         let payload = r.gpu.made[i].buffers[2].expect("prepared");
         let n = n.unwrap_or_else(|| {
-            let buffers = held
-                .rows
-                .iter()
-                .map(|r0| r.gpu.buffer(w, r0.1, BufferUsage::STORAGE))
-                .collect();
+            let mut buffers = Vec::with_capacity(held.rows.len());
+            for &(_, bytes, _) in &held.rows {
+                buffers.push(r.gpu.buffer(w, bytes, BufferUsage::STORAGE));
+            }
             held.views.push(ViewBuffers {
                 view: Some(key),
                 buffers,
