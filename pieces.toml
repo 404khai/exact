@@ -2143,6 +2143,9 @@ grow = [
   [49, "Keep the workspace responsive and wait for edits before reviewing drafts (LLP 1250.001 D2 and LLP 1252 section 8)."],
   [19, "Apply visibility and size to native scrollers (LLP 1252 D3)."],
   [61, "Keep native field drafts through refresh and order focus, submit and blur (LLP 1253.000 D3 and LLP 1252 D3)."],
+  [10, "Start the background window once without waiting for a login session (LLP 1252 D3)."],
+  [111, "Apply standard Mac menu settings to the active window and stamp each development bundle (LLP 1253.001 D1 and LLP 1258.002 D2)."],
+  [6, "Keep background windows offscreen and service probes without a desktop event loop (LLP 1252 D3)."],
 ]
 
 [[piece]]
