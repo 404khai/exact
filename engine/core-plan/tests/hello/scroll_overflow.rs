@@ -13,6 +13,8 @@ const PORT: &str = r#"component App:
 #[test]
 fn bound_scroll_overflow_requires_a_clipped_horizontal_port() {
     let source = PORT;
+    let mut controls = exact_core_link::DYNAMIC;
+    controls.property_mask |= exact_core_plan::CONTROLS;
     for (from, to) in [
         (r#""scroll""#, r#""visible""#),
         (r#""scroll""#, r#""clip""#),
@@ -23,12 +25,14 @@ fn bound_scroll_overflow_requires_a_clipped_horizontal_port() {
         (r#"list listStyle="none""#, "view"),
     ] {
         let plan = compile(&source.replace(from, to));
-        let missing = admit(&plan).unwrap().missing;
-        assert_eq!(
-            missing.get("style-binding.computed"),
-            Some(&1),
-            "{to}: {missing:?}"
-        );
+        for links in [&exact_core_link::DYNAMIC, &controls] {
+            let missing = links.admit(&plan).unwrap().missing;
+            assert_eq!(
+                missing.get("style-binding.computed"),
+                Some(&1),
+                "{to}: {missing:?}"
+            );
+        }
     }
     for (name, value) in [
         ("auto", "visible"),
