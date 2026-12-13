@@ -37,13 +37,13 @@ fn check_display_swap(source: &str, alternate_y: f32) {
         let root = scene.item(scene.tables().roots[0]).unwrap();
         let button = *root.children.last().unwrap();
         assert_eq!(scene.item(button).unwrap().node.y, y);
-        button
+        (root.children[0], button)
     };
-    let node = check(&mut engine, 24.);
+    let (panel, node) = check(&mut engine, 24.);
     for y in [alternate_y, 24.] {
         assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
         assert_eq!(engine.run(), Verdict::Accepted);
-        assert_eq!(check(&mut engine, y), node);
+        assert_eq!(check(&mut engine, y), (panel, node));
     }
 }
 
@@ -73,6 +73,23 @@ fn display_length_guard_reflows_siblings_when_a_query_clears_and_refills() {
   view:
     column:
       view height=24 display=(query.length > 0 ? "flex" : "none")
+      button "Toggle" press=toggle
+"#,
+        0.,
+    );
+}
+
+#[test]
+fn display_length_guard_reflows_a_retained_row_when_its_item_changes() {
+    check_display_swap(
+        r#"component App:
+  state query = "a"
+  action toggle:
+    query = (query.length == 0 ? "a" : "")
+  view:
+    column:
+      for name, i in [query] key=i:
+        view height=24 display=(name.length > 0 ? "flex" : "none")
       button "Toggle" press=toggle
 "#,
         0.,
