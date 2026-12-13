@@ -1258,7 +1258,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     if let Some(check) = block_guard.filter(|_| !block_bindings.is_empty()) {
         refused_layout += check(p, &block_bindings);
     }
-    // Host controls can supply style rows, but cannot establish the required layout.
+    // Count unproved bindings and panels even when host controls supply the style rows.
     if refused_layout != 0 {
         a.count("style-binding.computed".into(), refused_layout, false);
     }

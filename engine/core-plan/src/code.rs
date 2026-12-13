@@ -204,11 +204,12 @@ mod domain {
         let Some((steps, ret)) = decode(p.code(b.expr)) else {
             return false;
         };
-        // A caller can replace a derive's body. A component slot needs its own frame.
+        // A caller can replace a derive's body. Route enforcement writes a bool to its hold slot.
         steps.iter().all(|&(_, op, arg)| match op {
             Opcode::LoadSlot => {
-                let slot = p.slot(SlotsId(arg as u32));
-                slot.owner.is_none() && !slot.late
+                let id = SlotsId(arg as u32);
+                let slot = p.slot(id);
+                slot.owner.is_none() && !slot.late && p.route_hold_slot() != Some(id)
             }
             Opcode::LoadDerive => false,
             _ => true,

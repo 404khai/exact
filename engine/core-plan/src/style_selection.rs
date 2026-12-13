@@ -40,7 +40,15 @@ fn flow_box(p: &Plan, node: &exact_plan::NodesRow) -> bool {
         Some(NodeType::View | NodeType::Text)
     ) && node.bindings.iter().map(|id| p.binding(id)).all(|b| {
         if b.kind == BindingKind::Prop {
-            return b.id != PropId::SemanticTag as u16 && b.id != PropId::Popover as u16;
+            // Split placement can change a placeholder's display after mount.
+            return ![
+                PropId::SemanticTag,
+                PropId::Popover,
+                PropId::NavigationSplit,
+                PropId::NavigationKey,
+            ]
+            .into_iter()
+            .any(|prop| b.id == prop as u16);
         }
         match StyleId::from_bit(b.id.into()) {
             Some(StyleId::PositionType | StyleId::FlexBasis) => false,

@@ -96,12 +96,17 @@ component Panel(mode: string, custom: bool, wide: bool):
     let display = plan
         .bindings
         .iter()
-        .position(|b| b.kind == BindingKind::Style && b.id == StyleId::Display as u16)
+        .position(|b| {
+            b.kind == BindingKind::Style
+                && b.id == StyleId::Display as u16
+                && exact_core_plan::literal_value(&plan, &b)
+                    == Some(exact_plan::Value::str("block"))
+        })
         .unwrap();
     let nested = plan
         .bindings
         .iter()
-        .find(|b| b.kind == BindingKind::Prop)
+        .find(|b| b.kind == BindingKind::Prop && b.id == exact_kernel_style::PropId::Text as u16)
         .unwrap()
         .expr;
     // The caller supplies grid even when the prop's stored body says block.
@@ -218,4 +223,103 @@ fn bound_block_display_slot_must_hold_both_keywords() {
         Some(&1),
         "{missing:?}"
     );
+}
+
+#[test]
+fn bound_block_display_cannot_read_the_route_hold_slot() {
+    for (initial, guard) in [
+        ("\"block\"", "mode"),
+        ("\"block\"", "(mode == \"block\" ? \"block\" : \"none\")"),
+        (
+            "some(1)",
+            "(match mode { case some(n) => \"block\", case none => \"none\" })",
+        ),
+    ] {
+        let mut plan = compile(&format!(
+            r#"routes nav:
+  home "/" Home:
+    when allowed else redirect other
+  other "/other" Other
+  notfound NotFound
+
+component App:
+  state allowed = true
+  state mode = {initial}
+  view:
+    view:
+      view display={guard}
+      outlet
+
+component Home:
+  view:
+    text "Home"
+component Other:
+  view:
+    text "Other"
+component NotFound:
+  view:
+    text "Missing"
+"#
+        ));
+        let slot = plan
+            .slots
+            .iter()
+            .position(|s| plan.str(s.name).ends_with("mode"))
+            .unwrap();
+        let key = "style-binding.computed";
+        let missing = admit(&plan).unwrap().missing;
+        assert!(!missing.contains_key(key), "{guard}: {missing:?}");
+        plan.route_guards[0].hold_slot = Some(exact_plan::SlotsId(slot as u32));
+        let wire = Plan::decode(&plan.encode()).unwrap();
+        let missing = admit(&wire).unwrap().missing;
+        assert_eq!(missing.get(key), Some(&1), "{guard}: {missing:?}");
+    }
+}
+
+#[test]
+fn bound_block_display_excludes_split_placeholders() {
+    let source = r#"routes nav:
+  inbox "/" split Inbox width=320 minWidth=600:
+    thread "/thread" Thread
+  notfound NotFound
+
+component App:
+  view:
+    main:
+      outlet
+
+component Inbox:
+  state hidden = false
+  state marker = "placeholder"
+  view:
+    view:
+      view display=(hidden ? "none" : "block"):
+        view height=12
+
+component Thread:
+  view:
+    text "Thread"
+component NotFound:
+  view:
+    text "Missing"
+"#;
+    let key = "style-binding.computed";
+    // A decoded route can read a root slot even when its panel mounts in an arm.
+    let wire = |s: &str| {
+        let mut plan = compile(s);
+        let hidden = plan
+            .slots
+            .iter()
+            .position(|s| plan.str(s.name).starts_with("hidden"))
+            .unwrap();
+        plan.slots[hidden].owner = None;
+        Plan::decode(&plan.encode()).unwrap()
+    };
+    let missing = admit(&wire(source)).unwrap().missing;
+    assert!(!missing.contains_key(key), "{missing:?}");
+    for site in ["display=", "height="] {
+        let plan = wire(&source.replace(site, &format!("navigationSplit=marker {site}")));
+        let missing = admit(&plan).unwrap().missing;
+        assert_eq!(missing.get(key), Some(&1), "{site}: {missing:?}");
+    }
 }
