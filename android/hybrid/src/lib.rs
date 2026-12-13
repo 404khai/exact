@@ -573,7 +573,7 @@ impl Session {
         v == Verdict::Accepted
     }
 
-    /// Live visit id at the top of the selected navigation stack (when depth > 1).
+    /// Outgoing visit for the current stack pop or opted-in tab switch.
     pub fn back_top_visit(&self) -> Option<u64> {
         self.engine().back_top_visit()
     }

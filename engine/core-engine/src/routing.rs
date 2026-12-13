@@ -548,12 +548,16 @@ where
             return Verdict::Accepted;
         }
         let inspector = self.live_inspector();
+        let tab = self.tab_return().map(|(_, name)| String::from(name));
         self.navigate(
             |table, _, _, router| {
                 if let Some(i) =
                     inspector.filter(|i| exact_route::top(&router).is_some_and(|e| e.id == i.visit))
                 {
                     return exact_route::dismiss_group(table, router, i.detail).0;
+                }
+                if let Some(name) = tab {
+                    return exact_route::select(table, router, &name).0;
                 }
                 exact_route::back(table, router).0
             },
@@ -750,11 +754,24 @@ where
         (!range.is_empty()).then_some(range)
     }
 
-    /// Visit id at the top of the selected stack when its depth exceeds 1 (the exact visit
-    /// that `Event::Back` targets), or `None` at a tab root or in an unrouted session.
+    /// Select the Android system Back policy before opening the window.
+    pub fn set_back_to_first_tab(&mut self, enabled: bool) {
+        self.window.back_to_first_tab = enabled;
+    }
+
+    fn tab_return(&self) -> Option<(u64, &str)> {
+        if !ROUTES || !self.window.back_to_first_tab || self.window.rooted {
+            return None;
+        }
+        let (routes, value) = self.session.as_ref()?.route()?;
+        routes.tab_return(value)
+    }
+
+    /// The outgoing visit for a pop or an opted-in tab switch.
     pub fn back_top_visit(&self) -> Option<u64> {
         let (r, v) = ROUTES.then(|| self.session.as_ref()?.route())??;
         r.back_top_visit(v)
+            .or_else(|| self.tab_return().map(|(visit, _)| visit))
     }
 
     /// Queue an Android-fenced `Event::Back`: checked inside `run()` immediately before dispatch

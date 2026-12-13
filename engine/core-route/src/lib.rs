@@ -773,6 +773,20 @@ impl Routes {
         }
         None
     }
+    /// Only a retained secondary root can return to the first tab without a pop.
+    pub fn tab_return<'a>(&'a self, value: &Value) -> Option<(u64, &'a str)> {
+        if self.rooted {
+            return None;
+        }
+        let first = self.table.routes.iter().find(|r| r.tab)?.name.as_str();
+        let selected = self.selected(value, || {})?;
+        let [only] = selected.stack else { return None };
+        let [id, name, _, tab, ..] = fields(only)? else {
+            return None;
+        };
+        (name.as_str()? == tab.as_str()? && tab.as_str()? != first).then_some((integer(id)?, first))
+    }
+
     /// Borrowed visit id at the top of the selected stack when its depth exceeds 1,
     /// matching `exact_route::back()` without cloning the router value.
     pub fn back_top_visit(&self, value: &Value) -> Option<u64> {

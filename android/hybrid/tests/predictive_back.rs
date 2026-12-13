@@ -2,6 +2,9 @@
 //! regression tests for Android API 34+ interactive Predictive Back (`OnBackAnimationCallback` +
 //! `BackEvent`).
 
+#[cfg(exact_native)]
+#[path = "wire/tab_back.rs"]
+mod tab_back;
 mod wire;
 
 use exact_android::entries_delta::{
