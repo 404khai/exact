@@ -277,12 +277,13 @@ pub struct LayoutCounters {
     #[cfg(debug_assertions)]
     pub measured_leaf_questions: u64,
 }
-/// A committed scroll container's inner clip and furthest vertical offset in pixels.
+/// A committed scroll container's inner clip and furthest offsets in pixels.
 pub struct ScrollPort {
     pub left: f32,
     pub top: f32,
     pub width: f32,
     pub height: f32,
+    pub horizontal_maximum: f64,
     pub maximum: f64,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -350,7 +351,7 @@ impl Extended {
     pub(crate) fn wire_size(bits: u8) -> usize {
         usize::from(bits != 0)
             + usize::from(bits & 1) * 49
-            + usize::from(bits >> 1 & 1) * 20
+            + usize::from(bits >> 1 & 1) * 28
             + usize::from(bits >> 2 & 1) * 11
             + usize::from(bits >> 3 & 1)
     }
@@ -371,22 +372,26 @@ impl LayoutOutput {
     pub fn first_line(self) -> u32 {
         self.content_baseline
     }
-    /// The clip a host draws a scroll container's children in and its furthest vertical
-    /// offset, from this record and the scroll bounds beside it.
+    /// The clip a host draws a scroll container's children in and its furthest
+    /// offsets, from this record and the scroll bounds beside it.
     pub fn scroll_port(self, extended: Option<Extended>) -> ScrollPort {
         let s = extended.and_then(|e| e.scroll).unwrap_or(ScrollBounds {
             left: 0,
             top: 0,
             width: self.rect.width,
             height: self.rect.height,
+            overflow_width: self.rect.width,
+            overflow_height: self.rect.height,
             overflow_bottom: self.rect.height,
         });
+        let (horizontal_maximum, maximum) = s.travel();
         ScrollPort {
             left: points(s.left),
             top: points(s.top),
             width: points(s.width),
             height: points(s.height),
-            maximum: (f64::from(s.overflow_bottom) / 64. - f64::from(s.height) / 64.).max(0.),
+            horizontal_maximum,
+            maximum,
         }
     }
     pub(crate) fn has_presentation(self) -> bool {
