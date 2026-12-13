@@ -153,6 +153,7 @@ impl CompileSession {
             cache: Some(&mut self.cache),
             retention: None,
             verification_entry: None,
+            diagnostic_sources: None,
         };
         let result = f(&mut cx);
         self.design_overlay = cx.design_overlay;
@@ -187,6 +188,35 @@ impl CompileSession {
     ) -> Result<(Plan, SourceMap), Vec<CompileError>> {
         self.with_cx(|cx| {
             crate::map::compile_path_mapped_with_omissions_in(cx, path, development_provenance)
+        })
+    }
+
+    /// Run host preflight against the package's collection capability. A target refusal
+    /// may name an import the host-neutral check accepted without a diagnostic.
+    pub fn check_target(
+        &mut self,
+        path: &Path,
+        target: Option<&str>,
+        files: &mut BTreeMap<String, String>,
+    ) -> Result<PortCompiled, Vec<CompileError>> {
+        self.with_cx(|cx| {
+            cx.diagnostic_sources = Some(BTreeMap::new());
+            let compiled = crate::collection::compile_in(
+                cx,
+                path,
+                contract_lower::CaptureSites::Admission,
+                target != Some("android"),
+                target,
+            );
+            if let Err(errors) = &compiled {
+                let sources = cx.diagnostic_sources.take().unwrap();
+                for path in errors.iter().filter_map(|error| error.file.as_deref()) {
+                    if let Some(text) = sources.get(path) {
+                        files.insert(path.to_string_lossy().into_owned(), text.to_string());
+                    }
+                }
+            }
+            compiled
         })
     }
 

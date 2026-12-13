@@ -109,12 +109,12 @@ pub fn run(request: &Request) -> Outcome {
         Some(host @ ("ios" | "macos" | "android" | "preview")) if report.ok => {
             let mut session = contract::CompileSession::new();
             session.set_contract_overlay(&path, report.files[&report.file].as_str());
-            let compiled = if preview {
-                session.compile_path_ported(&path)
-            } else {
-                let platform = if host == "macos" { "ios" } else { host };
-                session.compile_path_ported_for_target(&path, platform)
+            let platform = match host {
+                "preview" => None,
+                "macos" => Some("ios"),
+                host => Some(host),
             };
+            let compiled = session.check_target(&path, platform, &mut report.files);
             match compiled {
                 Ok(ported) => match ported {
                     contract::PortCompiled::Ordinary(plan, map) => Some((host, plan, map, false)),
@@ -197,11 +197,7 @@ pub fn run(request: &Request) -> Outcome {
             h["end_col"] = json!(err.span.end_col);
             holes.push(h);
         }
-        if let Some(src_text) = report
-            .files
-            .get(&file_key)
-            .or_else(|| report.files.get(&report.file))
-        {
+        if let Some(src_text) = report.files.get(&file_key) {
             if let Some((start, end)) = contract::edits::span_byte_range(src_text, err.span) {
                 diag = diag.range(Range::in_text(&rel_file, src_text, start, end));
             }

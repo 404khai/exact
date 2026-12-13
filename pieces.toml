@@ -275,6 +275,7 @@ grow = [
   [-25, "Report all authored preview refusals through the shared admission and source map"],
   [19, "Resolve host fact findings to the resource declarations selected during admission"],
   [2, "Resolve a list structure refusal to its recorded declaration."],
+  [-4, "Use the selected publisher’s collection capability and source files for target checks."],
 ]
 
 [[piece]]
