@@ -205,12 +205,20 @@ impl Links {
     }
 
     fn lookup<const SELECT: u32>(self) -> impl Fn(&str) -> Option<Lower> {
-        self.target_lookup::<SELECT>(cfg!(exact_host_appkit))
+        self.target_lookup::<SELECT>(
+            cfg!(exact_host_appkit),
+            cfg!(target_os = "ios") || matches!(self.style_column, Some(StyleColumn::Ios)),
+        )
     }
 
-    fn target_lookup<const SELECT: u32>(self, appkit: bool) -> impl Fn(&str) -> Option<Lower> {
+    fn target_lookup<const SELECT: u32>(
+        self,
+        appkit: bool,
+        uikit: bool,
+    ) -> impl Fn(&str) -> Option<Lower> {
         move |key| {
             support::lookup(key)
+                .or_else(|| (uikit && key == "style.layout_transition").then_some(Lower::Metadata))
                 .filter(|rule| {
                     appkit || (!matches!(rule, Lower::Style(p) if p.scroll_spacing())
                         && !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16))
@@ -263,10 +271,15 @@ impl Links {
     /// The build tool runs outside the target archive. Use the same host
     /// admission as the AppKit session compiled with exact_host_appkit.
     pub fn admit_appkit(self, p: &Plan) -> Result<Admission, String> {
+        self.admit_apple(p, true)
+    }
+
+    /// The build tool selects the target's presenter independently of its own host.
+    pub fn admit_apple(self, p: &Plan, appkit: bool) -> Result<Admission, String> {
         inspect_selected::<true, { u32::MAX }>(
             p,
-            self.target_lookup::<{ u32::MAX }>(true),
-            true,
+            self.target_lookup::<{ u32::MAX }>(appkit, !appkit),
+            appkit,
             &mut code::Scan::default(),
             self,
             |_, _| {},
@@ -521,7 +534,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     }
     // An entry that varies by app tuple or names a value the core reads as no literal
     // changes what every node shows; fixed colour (including fixed literal role overrides
-    // such as `AccentColor` in `app.forma`, `LLP 1258.003` D3), family, length, and number
+    // such as `AccentColor` in `app.forma`, `LLP 1258.003` D3), family, length, number, and shadow
     // entries translate.
     if let (false, Some(theme)) = (p.theme.is_empty(), links.theme) {
         if !theme.contextual {
@@ -532,7 +545,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     } else {
                         (theme.colour)(p, p.str(r.name)).is_none()
                             && theme::family(p, p.str(r.name)).is_none()
-                            && theme::fixed_scalar(p, p.str(r.name)).is_none()
+                            && theme::fixed_style(p, r).is_none()
                     }
             };
             if !p.axes.is_empty() || p.theme.iter().any(contextual) {
@@ -1071,7 +1084,6 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     } else {
         Default::default()
     };
-    let mut hidden_span = None;
     for (i, n) in p.nodes.iter().enumerate() {
         if SELECT & BOUND_STYLE != 0
             && control_ancestors.contains(&(i as u32))
@@ -1325,11 +1337,8 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             }
             if SELECT & links.property_mask & HIDDEN_TEXT != 0 && visibility::declaration(&b) {
                 let node = exact_plan::NodesId(i as u32);
-                let span =
-                    hidden_span.get_or_insert_with(|| links.regions.and_then(|r| (r.interval)(p)));
                 if !visibility::hidden_label(p, &n)
                     || children[i] != 0
-                    || regions::in_forest(p, *span, n)
                     || p.regions.iter().any(|r| r.parent == Some(node))
                     || p.component_uses.iter().any(|u| u.parent == Some(node))
                     || p.component_slots.iter().any(|s| s.parent == Some(node))
