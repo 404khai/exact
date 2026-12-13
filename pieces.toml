@@ -1842,6 +1842,13 @@ grow = [
 ]
 
 [[piece]]
+path = "host/windows"
+check = "cargo test -p exact-windows"
+seeded = "cargo test -p exact-windows seeded_"
+interface = "host/windows/src/lib.rs"
+ceiling = 500
+
+[[piece]]
 path = "host/linux"
 check = "cargo test -p exact-linux"
 seeded = "cargo test -p exact-linux seeded_"
@@ -1851,13 +1858,6 @@ grow = [
   [-83, "Move the Flipper One's system interface and key table into its app, which gives the host a keypad's table and the system's keyboard and background (LLP 1231 D4, D8)"],
   [41, "Gate unshown open_modals and modal keydown on live_focus, prune unmounted typed/scroll state, fix nested reveal offsets, commit Wayland configures/pointer_leave, and fix Frame border-radius overflow/dividers."],
 ]
-
-[[piece]]
-path = "host/windows"
-check = "cargo test -p exact-windows"
-seeded = "cargo test -p exact-windows seeded_"
-interface = "host/windows/src/lib.rs"
-ceiling = 500
 
 [[piece]]
 path = "host/macos"
