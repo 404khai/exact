@@ -82,6 +82,7 @@ fn local_display<const OPTIONAL: bool>(
     column != Some(crate::StyleColumn::Terminal)
         && !crate::code::external_slot(p, slot)
         && p.route_hold_slot() != Some(slot)
+        // A decoded enum can admit the initial keyword and reject the next assignment.
         && ["block", "none"]
             .into_iter()
             .all(|word| Value::str(word).conforms(p, p.slot(slot).ty))

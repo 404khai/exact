@@ -938,7 +938,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     let mut other_display = false;
                     let closed = SELECT & BOUND_STYLE != 0
                         && code::guarded_values::<SELECT>(p, &b, |v| {
-                            if style == Some(exact_core::style_ir::StylePropId::DISPLAY) {
+                            if style == Some(P::DISPLAY) {
                                 match v.as_str() {
                                     Some("block") => block = true,
                                     Some("none") => none = true,

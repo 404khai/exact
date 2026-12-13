@@ -249,6 +249,25 @@ fn bound_block_display_requires_a_guard_available_at_mount() {
 }
 
 #[test]
+fn bound_block_display_checks_the_guard_in_the_binding_itself() {
+    let plan = compile(
+        r#"component App:
+  state hidden = false
+  derive placement = hidden ? "none" : "block"
+  view:
+    view display=placement
+"#,
+    );
+    assert!(!plan.derives[0].unsettled);
+    let missing = admit(&plan).unwrap().missing;
+    assert_eq!(
+        missing.get("style-binding.computed"),
+        Some(&1),
+        "{missing:?}"
+    );
+}
+
+#[test]
 fn bound_block_display_slot_must_hold_both_keywords() {
     let plan =
         compile(&include_str!("../fixtures/display-toggle.contract").replace("flex", "block"));

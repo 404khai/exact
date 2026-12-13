@@ -204,7 +204,7 @@ mod domain {
         let Some((steps, ret)) = decode(p.code(b.expr)) else {
             return false;
         };
-        // A caller can replace a derive's body. Route enforcement writes a bool to its hold slot.
+        // A derive can hide a slot from this scan. Route enforcement writes a bool to its hold slot.
         steps.iter().all(|&(_, op, arg)| match op {
             Opcode::LoadSlot => {
                 let id = SlotsId(arg as u32);
