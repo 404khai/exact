@@ -34,6 +34,20 @@ extension ExactMacAppDelegate {
       expected += owner
       until(expected) { text("log").count == expected.count }
     }
+    if expectsWorker {
+      if !window.isKeyWindow { window.becomeKey() }
+      precondition(host.snapshot == nil, "expected the worker to still be opening")
+      type("p", 35)
+      window.resignKey()
+      window.becomeKey()
+      type("j", 38)
+      type("k", 40)
+      type("u", 32, .command)
+      type("j", 38)
+      expected = "IKP"
+      until("input before the first scene", timeout: 20) { text("log") == expected }
+      press("show", "palette", "Open")
+    }
     until("panes") { find("own") != nil }
     guard let panel = find("panel"), host.views[panel] == nil else {
       fatalError("expected a layout-only key listener")
@@ -46,8 +60,8 @@ extension ExactMacAppDelegate {
     }
     type("j", 38)
     // AppKit can wait for its text input service on the first background responder change.
-    until("launch list key", timeout: 15) { text("log") == "I" }
-    expected = "I"
+    expected += "I"
+    until("launch list key", timeout: 15) { text("log") == expected }
     send("S", focus: "search")
     send("B", focus: "own")
     send("I")
@@ -69,10 +83,10 @@ extension ExactMacAppDelegate {
     }
     if !window.isKeyWindow { window.becomeKey() }
     precondition(window.makeFirstResponder(host))
-    func type(_ value: String, _ code: UInt16) {
+    func type(_ value: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
       window.sendEvent(
         NSEvent.keyEvent(
-          with: .keyDown, location: .zero, modifierFlags: [],
+          with: .keyDown, location: .zero, modifierFlags: flags,
           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
           context: nil, characters: value, charactersIgnoringModifiers: value, isARepeat: false,
           keyCode: code)!)

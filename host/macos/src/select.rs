@@ -55,6 +55,7 @@ pub struct SelectedPlan {
     pub dialogs: bool,
     pub dialog_commands: bool,
     pub shortcuts: bool,
+    pub opening_keys: bool,
     pub ordered_keys: bool,
     pub prepare_editor: bool,
     pub context_menus: bool,
@@ -451,10 +452,10 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
             .handlers
             .iter()
             .any(|h| h.event == exact_plan::EventKind::Key);
-    let keyboard_focus = keyboard
-        && (plan_uses_prop(plan, PropId::Autofocus)
-            || (host_commands
-                && exact_core_plan::any_command(plan, |name, argc| name == "focus" && argc != 0)));
+    let can_focus = plan_uses_prop(plan, PropId::Autofocus)
+        || (host_commands
+            && exact_core_plan::any_command(plan, |name, argc| name == "focus" && argc != 0));
+    let keyboard_focus = keyboard && can_focus;
     let prepare_editor = keyboard_focus && field && uses_shared_editor(plan);
     let ordered_keys = worker_engine
         && keyboard
@@ -542,6 +543,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         dialogs,
         dialog_commands,
         shortcuts,
+        opening_keys: worker_engine && (keyboard || can_focus),
         ordered_keys,
         prepare_editor,
         context_menus,
@@ -647,6 +649,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         dialogs: true,
         dialog_commands: true,
         shortcuts: true,
+        opening_keys: false,
         ordered_keys: false,
         prepare_editor: false,
         context_menus: true,
