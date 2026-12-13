@@ -688,6 +688,26 @@ pub(super) struct FieldEntries {
     pub shown: bool,
 }
 
+pub(super) fn add_event_sources(
+    sources: &mut Vec<PathBuf>,
+    plan: &exact_plan::Plan,
+    fields: bool,
+    all_events: bool,
+    other_native: bool,
+) {
+    use exact_plan::EventKind::{Blur, Focus};
+    let observe = fields
+        && (all_events
+            || crate::selection::field_handles(plan, Focus)
+            || crate::selection::field_handles(plan, Blur));
+    if observe {
+        sources.push(crate::root().join("apple/swift/FieldEvents.swift"));
+    }
+    if observe || other_native {
+        sources.push(crate::root().join("apple/swift/NativeInput.swift"));
+    }
+}
+
 pub(super) fn add_editor_sources(
     sources: &mut Vec<PathBuf>,
     keyboard: bool,
@@ -1092,7 +1112,7 @@ mod field_observation_selection {
     }
 
     #[test]
-    fn ordinary_uikit_fields_do_not_select_composition_or_focus_entries() {
+    fn uikit_field_listeners_use_the_shared_native_input_entry() {
         use exact_plan::EventKind::{Blur, Focus};
         let canvas_call = NATIVE_SWIFT
             .lines()
@@ -1102,8 +1122,8 @@ mod field_observation_selection {
             "bool {NATIVE}(void *, const ExactSceneTarget *, const ExactShownIdentity *"
         )));
         assert!(canvas_call.contains(&format!("{NATIVE}(")));
-        assert!(FIELD_SWIFT.contains("fieldFocus(field, .focus)"));
-        assert!(FIELD_SWIFT.contains("fieldFocus(field, .blur)"));
+        assert!(FIELD_SWIFT.contains("textInputFocus(field, SceneNativeEvent.focus)"));
+        assert!(FIELD_SWIFT.contains("textInputFocus(field, SceneNativeEvent.blur)"));
         let plan_source = r#"component App
   state text = ""
   action edit(value: string)
@@ -1141,6 +1161,15 @@ mod field_observation_selection {
                 assert_eq!(companion, image);
                 assert_eq!(crate::selection::field_handles(&plan, Focus), focus);
                 assert_eq!(crate::selection::field_handles(&plan, Blur), focus);
+                let mut sources = Vec::new();
+                add_event_sources(&mut sources, &plan, field, false, false);
+                for name in ["FieldEvents.swift", "NativeInput.swift"] {
+                    assert_eq!(
+                        sources.iter().any(|path| path.ends_with(name)),
+                        focus,
+                        "{handlers}"
+                    );
+                }
                 assert!(crate::selection::kind_refusals(&plan, false).is_empty());
                 assert!(crate::selection::style_refusals(&plan).is_empty());
                 crate::recorded_canvas::check_plan(&plan).unwrap();
@@ -1199,6 +1228,11 @@ mod field_observation_selection {
                     } else {
                         selected.prefix()
                     };
+                    if focus {
+                        assert!(
+                            swift.contains(&format!("let exact_session_native = {prefix}native"))
+                        );
+                    }
                     assert!(header.contains(&format!("{prefix}text(")));
                     assert!(swift.contains(&format!("let exact_session_text = {prefix}text")));
                     assert!(swift.contains("func postFieldText"));
@@ -1224,6 +1258,25 @@ mod field_observation_selection {
             }
         }
         assert_eq!(count, 48);
+        for field in ["input", "textarea"] {
+            for handler in ["focus=focused", "blur=blurred"] {
+                let plan = contract::compile(&format!(
+                    "{plan_source}      {field} {handler} aria-label=\"Field\"\n"
+                ))
+                .unwrap();
+                let mut sources = Vec::new();
+                add_event_sources(&mut sources, &plan, true, false, true);
+                assert!(crate::selection::field_policy(&plan));
+                assert_eq!(
+                    sources
+                        .iter()
+                        .filter(|s| s.ends_with("NativeInput.swift"))
+                        .count(),
+                    1
+                );
+                assert!(sources.iter().any(|s| s.ends_with("FieldEvents.swift")));
+            }
+        }
         let refused = Err("an ordinary field selects the Canvas focus entry");
         assert_eq!(check_ordinary(CANVAS_HEADER, ""), refused);
         assert_eq!(check_ordinary("", canvas_call), refused);
