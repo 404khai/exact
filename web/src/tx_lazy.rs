@@ -635,6 +635,7 @@ component App
         let wired = crate::tx_patch::wire_cold_patch(
             dom.to_owned(),
             true,
+            "",
             "if(node!==cursor)parent.insertBefore(node,cursor);else cursor=cursor.nextElementSibling;",
             "for(const node of old.values()){controlDrop(node);node.remove();}",
             "if(parent===r)documentHead();",

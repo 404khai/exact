@@ -1219,17 +1219,22 @@ export function scrollOwnershipTests({test, afterAll}) {
     }
     const retainedLaw = 'a retained scroller has one ownership consideration per pass and task placement reads zero ordinary rows';
     const retainedWork = {task:1,frame:1,ordinary:0};
+    const retainedOffset = 'the returning tab keeps its mounted pane at its offset';
     const checkRetained = async mutate => {
       const actual = await observe('receipt', '/', page => retainedTabWork(page, {rows, count}),
         'chromium', mode, false, mutate);
-      assert.deepEqual([actual.span,actual.task,actual.settled,actual.same], [rows,320,320,true],
-        'the returning tab keeps its mounted pane at its offset');
+      assert.deepEqual([actual.span,actual.task,actual.settled,actual.same], [rows,320,320,true], retainedOffset);
       if (count) {
         assert.deepEqual(actual.work, retainedWork, retainedLaw);
         console.info('ROUTE_RETAINED_PLACEMENT_WORK', {rows, ...actual.work, taskMs:actual.taskMs, ms:actual.elapsed});
       }
     };
     test(label('retained-work-' + rows, 'chromium', mode), () => checkRetained(), 30_000);
+    if (mode === 'release') {
+      const omitColdMount = source => once(source, 'node._k=row.key;routeScrollAdd(node);', 'node._k=row.key;');
+      test(label('seed-retained-mount-' + rows, 'chromium', mode), () => seededFailure(
+        () => checkRetained(omitColdMount), retainedOffset, [rows,0,0,true], [rows,320,320,true]), 30_000);
+    }
     if (count) {
       test(label('seed-retained-work-' + rows, 'chromium', mode), () => seededFailure(
         () => checkRetained(seedRetainedRead), retainedLaw, {task:2,frame:2,ordinary:0}, retainedWork), 30_000);
