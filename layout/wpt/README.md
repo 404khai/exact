@@ -211,6 +211,15 @@ refuse lost matches by name, and the ordinary replay names new matches.
   Anonymous flex and grid items group contiguous text across comments and elements that generate no box. A box,
   including an out-of-flow box, separates runs. Runs made entirely of document
   whitespace are suppressed.
+- **Anonymous blocks in the body.** Text directly in the body can move a
+  block-level flex or grid container without changing its internal layout.
+  The solver can leave those lines unmeasured when the root and body are
+  unstyled and every visible child element of the body is a relatively
+  positioned block-level flex or grid container. Checks may observe border-box
+  sizes below the body and offsets from ancestors within these containers.
+  Floats, out-of-flow boxes, generated boxes and scripted mutations exclude
+  this case. Both browser documents retain the text and must fit the viewport.
+  [CSS 2 §9.2.1.1](https://www.w3.org/TR/CSS22/visuren.html#anonymous-block-level)
 - **Spacing between atomic inlines.** A space can wrap an atomic inline onto a
   new line without changing its available width. When the body mixes inline
   containers, replaced inlines or empty blocks, the solver can leave such

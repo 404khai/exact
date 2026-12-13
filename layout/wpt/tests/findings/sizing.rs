@@ -316,8 +316,9 @@ fn seeded_flex_size_loop_keeps_document_order_and_bounds_work() {
         }
         checkLayout(".box");
     </script>"#;
-    let html = scraper::Html::parse_document(&format!("<!doctype html>{HARNESS}{page}{script}"));
-    let doc = Document::parse(&html, "seed.html", &fixture_files()).unwrap();
+    let source = format!("<!doctype html>{HARNESS}{page}{script}");
+    let html = scraper::Html::parse_document(&source);
+    let doc = Document::parse(&html, &source, "seed.html", &fixture_files()).unwrap();
     let (check, changes) = doc.actions.split_last().unwrap();
     assert!(matches!(check, ScriptAction::Check { done: true, .. }));
     assert_eq!(changes.len(), 8);

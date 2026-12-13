@@ -50,7 +50,7 @@ impl Build<'_, '_, '_> {
             )
     }
 
-    pub(super) fn body_atomic_gaps(&self, body: usize, children: &[Child]) -> bool {
+    pub(super) fn independent_body_text(&self, body: usize, children: &[Child]) -> bool {
         let only_inline_containers = children.iter().all(|child| match child {
             Child::Text(t) => css_whitespace(t),
             Child::Element(id) => {
@@ -65,39 +65,63 @@ impl Build<'_, '_, '_> {
                             || (s.font.ready(self.doc) && atomic(s.display))))
             }
         });
-        (only_inline_containers || self.independent_inline_spacing(body, children))
-            && !self.checks_sticky_offset
+        !self.checks_sticky_offset
+            && (only_inline_containers || self.independent_line_placement(body, children))
     }
 
-    // Replaced inlines and inline containers take their available width from
-    // the containing block. A space may move them to another line, so the
-    // checker must observe only geometry local to each box.
-    fn independent_inline_spacing(&self, body: usize, children: &[Child]) -> bool {
-        self.plain_block(0)
-            && self.plain_block(body)
-            && self.before_boxes.iter().all(Option::is_none)
-            && self
+    fn independent_line_placement(&self, body: usize, children: &[Child]) -> bool {
+        if !self.plain_block(0)
+            || !self.plain_block(body)
+            || !self.doc.actions.is_empty()
+            || self.before_boxes.iter().any(Option::is_some)
+            || self
                 .styles
                 .iter()
-                .all(|s| !s.positioned && s.float == FloatSide::None)
-            && children.iter().all(|child| match child {
-                Child::Text(t) => css_whitespace(t),
-                Child::Element(id) => match self.styles[*id].display {
-                    Display::InlineGrid | Display::InlineFlex | Display::InlineBlock => true,
-                    Display::Inline => self.leaves[*id].is_some(),
-                    Display::Block => {
-                        self.plain_block(*id) && self.doc.elements[*id].children.is_empty()
-                    }
-                    _ => false,
-                },
-            })
-            && crate::compare::only_local_geometry(
+                .any(|s| s.positioned || s.float != FloatSide::None)
+        {
+            return false;
+        }
+
+        let relative = |id: usize| self.computed[id].style.position == Position::Relative;
+        let mut boxes = children.iter().filter_map(|child| match child {
+            Child::Element(id) => Some(*id),
+            Child::Text(_) => None,
+        });
+        if children
+            .iter()
+            .any(|c| matches!(c, Child::Text(t) if !css_whitespace(t)))
+        {
+            // Each container establishes an offset parent, so even nested
+            // items move with the ancestor from which their offsets are read.
+            return boxes.all(|id| {
+                relative(id) && matches!(self.styles[id].display, Display::Flex | Display::Grid)
+            }) && crate::compare::only_local_geometry(
                 self.doc,
                 |id| id > body,
-                |id| {
-                    self.doc.elements[id].parent == Some(body)
-                        && self.computed[id].style.position == Position::Relative
-                },
-            )
+                |parent| parent > body,
+            );
+        }
+
+        // Replaced inlines and inline containers take their available width from
+        // the containing block. A space may move them to another line, so the
+        // checker must observe only geometry local to each box.
+        children.iter().all(|child| match child {
+            Child::Text(t) => css_whitespace(t),
+            Child::Element(id) => match self.styles[*id].display {
+                Display::InlineGrid | Display::InlineFlex | Display::InlineBlock => true,
+                Display::Inline => self.leaves[*id].is_some(),
+                Display::Block => {
+                    self.plain_block(*id) && self.doc.elements[*id].children.is_empty()
+                }
+                _ => false,
+            },
+        }) && crate::compare::only_local_geometry(
+            self.doc,
+            |id| id > body,
+            |id| {
+                self.doc.elements[id].parent == Some(body)
+                    && self.computed[id].style.position == Position::Relative
+            },
+        )
     }
 }

@@ -12,6 +12,8 @@ mod sizing;
 
 mod baselines;
 
+mod alignment;
+
 const AHEM: &str = r#"<link rel="stylesheet" href="/fonts/ahem.css">"#;
 const READY: &str = "<script>document.fonts.ready.then(()=>checkLayout('#t'))</script>";
 

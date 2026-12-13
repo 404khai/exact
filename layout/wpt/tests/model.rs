@@ -1156,8 +1156,6 @@ impl Build<'_, '_, '_> {
         let rendered_children = children
             .iter()
             .any(|child| matches!(child, Child::Element(_)));
-        let body_atomic_gaps =
-            node.name == "body" && !maintained_space && self.body_atomic_gaps(index, &children);
         // Hidden boxes do not separate text runs. Insert them in document
         // order so a later display change keeps the visible siblings in place.
         let mut hidden = hidden.into_iter().peekable();
@@ -1167,6 +1165,10 @@ impl Build<'_, '_, '_> {
                 .iter()
                 .any(|child| matches!(child, Child::Text(t) if !css_whitespace(t)))
             && self.independent_replaced_sizes(index);
+        let independent_text = node.name == "body"
+            && rendered_children
+            && !maintained_space
+            && self.independent_body_text(index, &children);
         for (child_index, child) in children.iter().enumerate() {
             while let Some((_, next)) = hidden.next_if(|(position, next)| match child {
                 Child::Element(id) => next < id,
@@ -1207,7 +1209,7 @@ impl Build<'_, '_, '_> {
                 Child::Text(text) => {
                     let collapsible = css_whitespace(text) && !maintained_space;
                     if independent_lines
-                        || (collapsible && body_atomic_gaps)
+                        || independent_text
                         || (atomic(style.display) && css_whitespace(text))
                         || (collapsible
                             && style.display != Display::Inline
