@@ -672,10 +672,6 @@ class SceneControlView: SceneBoxView {
     }
   }
 
-  func acceptsPointerPress(at point: NSPoint) -> Bool {
-    !isDisabled && !pointerEventsNone && expandedHitBounds.contains(convert(point, from: nil))
-  }
-
   override func keyDown(with event: NSEvent) {
     guard !isDisabled else {
       super.keyDown(with: event)

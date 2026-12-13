@@ -52,18 +52,12 @@ final class AppSceneControl: SceneControlView, NSSpringLoadingDestination {
   }
 
   private func eligible(at point: NSPoint) -> Bool {
-    guard let link, acceptsPointerPress(at: point), let host = enclosingSessionView(),
-      !host.retired,
+    guard let link, let host = enclosingSessionView(), !host.retired,
       host.views[nodeId] === self, let scene = host.snapshot, let node = scene.node(nodeId),
       scene.acceptsTarget(nodeId, generation: link.generation), !scene.inert(nodeId),
-      current(scene, node) == link, let content = window?.contentView
+      current(scene, node) == link
     else { return false }
-    var hit = content.hitTest(content.superview?.convert(point, from: nil) ?? point)
-    while let child = hit, child !== self {
-      if child is SceneControlView || child is NSControl { return false }
-      hit = child.superview
-    }
-    return hit === self
+    return acceptsPointerPress(at: point)
   }
 
   func updateSpring(_ sequence: Int, at point: NSPoint) -> NSSpringLoadingOptions {
