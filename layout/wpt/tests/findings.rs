@@ -107,17 +107,19 @@ fn sticky_offsets_respect_alignment_and_the_viewport() {
 
 #[test]
 fn a_lone_sticky_inset_can_move_the_box_past_the_scrollport() {
-    for (insets, expected) in [
-        ("top:90px", 140),
-        ("top:90px;bottom:0", 110),
-        ("top:auto", 80),
+    for (height, insets, expected) in [
+        (40, "top:90px", 140),
+        (40, "top:90px;bottom:0", 110),
+        (40, "top:auto", 80),
+        (120, "top:10px", 60),
+        (120, "top:10px;bottom:0", 30),
     ] {
         let page = format!(
             r#"<div style="overflow:hidden;width:100px;height:100px">
             <div id="t" style="display:grid;grid-template-columns:200px;grid-template-rows:100px;
                 place-items:center;position:relative;top:-50px;width:100px;height:200px;
                 writing-mode:vertical-lr;direction:rtl">
-                <div style="position:sticky;width:40px;height:40px;{insets}"
+                <div style="position:sticky;width:40px;height:{height}px;{insets}"
                     data-offset-y="{expected}"></div>
             </div></div>"#
         );
