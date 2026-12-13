@@ -35,7 +35,21 @@ component App:
         "code == typed",
     ),
     ("caption", "component App:\n  view:\n    view direction=\"rtl\":\n      button:\n        text \"Save\" text-align=\"center\"\n", " direction=\"rtl\"", ""),
-    ("bound-overflow", "component App:\n  state on = true\n  action flip:\n    on = !on\n  view:\n    column:\n      button \"Toggle\" press=flip testId=\"apply\"\n      scroll width=(on ? 100 : 120) height=40 display=\"flex\" flex-direction=\"row\" overflow-x=(on ? \"auto\" : \"scroll\") overflow-y=\"hidden\":\n        view width=240 height=20 flex-shrink=0\n", "overflow-x=(on ? \"auto\" : \"scroll\")", "overflow-x=\"auto\""),
+    (
+        "bound-overflow",
+        r#"component App:
+  state on = true
+  action flip:
+    on = !on
+  view:
+    column:
+      button "Toggle" press=flip testId="apply"
+      scroll testId="port" width=(on ? 100 : 120) height=40 display="flex" flex-direction="row" overflow-x=(on ? "auto" : "scroll") overflow-y="hidden":
+        view width=240 height=20 flex-shrink=0 margin-right=20
+"#,
+        r#"overflow-x=(on ? "auto" : "scroll")"#,
+        r#"overflow-x="auto""#,
+    ),
     ("columns", "component App\n  view\n    text \"A\" testId=\"a\" disabled=true\n", " disabled=true", ""),
     ("schedule", "component App\n  mutation answer as shape number queue\n  action ask\n    send answer = read(7)\n  view\n    button \"Ask\" press=ask testId=\"apply\"\n", " queue", ""),
     ("state", "component App\n  state a = \"A\"\n  view\n    text a\n", "  state a = \"A\"\n  view\n    text a", "  view\n    text \"A\""),

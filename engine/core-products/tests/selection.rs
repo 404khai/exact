@@ -193,6 +193,39 @@ fn only_bound_horizontal_overflow_selects_the_port_check() {
         "/bound-overflow.plan"
     )))
     .unwrap();
+    let mut engine = CoreEngine::<
+        { WITH.data.is_some() },
+        { edits(&WITH) },
+        { routes(&WITH) },
+        { WITH.selection() },
+    >::product(&plan, 7, measured(), WITH)
+    .unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    drain_scene(&mut engine, &mut scene);
+    for (toggle, maximum) in [(false, 160.), (true, 140.), (true, 160.)] {
+        if toggle {
+            let node = find(&mut engine, "apply");
+            assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+            assert_eq!(engine.run(), Verdict::Accepted);
+            drain_scene(&mut engine, &mut scene);
+        }
+        let scroll = Event::Scroll {
+            node: find(&mut engine, "port"),
+            motion: ScrollMotion::End,
+            position: None,
+        };
+        assert_eq!(engine.post(scroll), Verdict::Queued);
+        assert_eq!(engine.run(), Verdict::Accepted);
+        let Cause::Event(Event::Scroll {
+            position: Some(pos),
+            ..
+        }) = engine.turns(0).last().unwrap().cause
+        else {
+            panic!("missing scroll position");
+        };
+        assert_eq!((pos.offset, pos.maximum), (maximum, maximum));
+    }
     let stripped = Links {
         clips: WITHOUT.clips,
         ..WITH
