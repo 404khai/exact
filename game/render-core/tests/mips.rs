@@ -351,3 +351,64 @@ fn narrow_partial_chains_upload_each_row_once_and_leave_the_layer_queue_empty() 
         }
     }
 }
+
+#[test]
+fn plain_textures_do_not_displace_a_mip_chain_or_a_streamed_layer() {
+    struct Mixed([u8; 4]);
+    impl Producer for Mixed {
+        fn register(&mut self, r: &mut Registrar<'_>) {
+            r.name("mixed textures");
+            r.shader("@vertex fn vertex() -> @builtin(position) vec4f { return vec4f(0.0); }");
+            r.pipeline(Pipeline::new(Role::DepthOnly, "vertex", &[]));
+            r.texture(1, [1, 1], vec![11; 4]);
+            r.mip_texture(2, [2, 1], vec![vec![22; 8], vec![33; 4]]);
+            r.array(3, "tile", [1, 1], 1);
+            r.texture(4, [1, 1], vec![44; 4]);
+        }
+        fn sync(&mut self, _: &Changes<'_>, _: &mut Records<'_>) {}
+        fn draw(&self, _: Role, _: &mut Pass<'_>) {}
+        fn report(&self, _: &ViewMath, _: &mut Reported<'_>) {}
+        fn layer(&mut self, _: u32, _: u32) -> &mut [u8] {
+            &mut self.0
+        }
+    }
+
+    let mut renderer = Renderer::new(Capabilities::default(), 1, 1);
+    renderer.add(Mixed([0; 4]));
+    renderer.write_layer("tile", 0, [0, 0, 1, 1], &[55; 4]);
+    for generation in [1, 2] {
+        if generation == 2 {
+            renderer.rebuild(generation);
+        }
+        let frame = renderer.upload();
+        let mut writes = Vec::new();
+        for command in &frame.commands {
+            let (texture, bytes, mip) = match command {
+                Command::WriteTexture(t, _, b, _, 0) => (t, b, 0),
+                Command::WriteTextureMip(t, _, b, _, 0, level) => (t, b, *level),
+                _ => continue,
+            };
+            let data = &frame.bytes[bytes.offset as usize..][..bytes.length as usize];
+            assert!(data.iter().all(|&value| value == data[0]));
+            writes.push((data[0], mip, bytes.length, texture.index));
+        }
+        writes.sort_unstable();
+        let levels: Vec<_> = writes
+            .iter()
+            .map(|&(value, mip, len, _)| (value, mip, len))
+            .collect();
+        assert_eq!(
+            levels,
+            [(11, 0, 4), (22, 0, 8), (33, 1, 4), (44, 0, 4), (55, 0, 4)]
+        );
+        let ids: Vec<_> = writes.into_iter().map(|(_, _, _, id)| id).collect();
+        assert_eq!(ids[1], ids[2]);
+        assert_eq!(
+            ids.into_iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+            4
+        );
+        assert!(!renderer.writing());
+    }
+}
