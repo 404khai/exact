@@ -4,7 +4,7 @@ fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 3 {
         eprintln!(
-            "usage: exact-core-link <app.plan> <core-links.rs> [--images] [--tier2] | --font-stacks <app.plan> <out.json> | <query>... <app.plan>\nqueries: --has-images --has-tier2 --has-clock --has-video --has-fonts --has-font-typography --has-color-scheme --has-dialogs --tier2-text"
+            "usage: exact-core-link <app.plan> <core-links.rs> [--images] [--tier2] | --font-stacks <app.plan> <out.json> | <query>... <app.plan>\nqueries: --has-images --has-tier2 --has-clock --has-video --has-fonts --has-font-typography --has-color-scheme --has-dialogs --has-routes --tier2-text --has-paragraphs"
         );
         process::exit(2);
     }
@@ -20,6 +20,8 @@ fn main() {
                 "--has-font-typography" => exact_core_link::plan_uses_android_typography(&plan),
                 "--has-color-scheme" => exact_core_link::plan_uses_color_scheme(&plan),
                 "--has-dialogs" => exact_core_link::plan_uses_dialogs(&plan),
+                "--has-paragraphs" => exact_core_link::plan_uses_paragraphs(&plan),
+                "--has-routes" => plan.router.is_some(),
                 "--has-tier2" => exact_core_link::plan_needs_tier2_text(&plan),
                 "--tier2-text" => {
                     let promotions = exact_core_link::plan_tier2_text_promotions(&plan);

@@ -30,6 +30,7 @@ ts-imports = [
 ]
 
 [dependencies]
+cssparser = { version = "0.37.0", default-features = false }
 contract-analyze = { path = "../analyze" }
 contract-lower = { path = "../lower" }
 contract-syntax = { path = "../syntax" }
