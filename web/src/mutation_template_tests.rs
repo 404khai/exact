@@ -86,6 +86,35 @@ fn a_deferred_publication_with_a_fetch_row_keeps_delivery_helpers() {
 }
 
 #[test]
+fn seeded_resource_delivery_keeps_replies_without_a_mutation_queue() {
+    let emit = |writes| super::host::request_template(include_str!("mutation.js"), writes);
+    let resources = emit(false);
+    let mutations = emit(true);
+    for runtime in [&resources, &mutations] {
+        for shared in [
+            "function release(",
+            "function deliver(",
+            "row.value=answer.value",
+        ] {
+            assert!(runtime.contains(shared), "{shared}");
+        }
+    }
+    for queued in [
+        "function send(",
+        "function basis(",
+        "function scan(",
+        "sequence=saved.sequence",
+        "mutations:mutations.map",
+        "function conclude(",
+        "mutation.waiting",
+        "turn(m.then)",
+    ] {
+        assert!(!resources.contains(queued), "{queued}");
+        assert!(mutations.contains(queued), "{queued}");
+    }
+}
+
+#[test]
 fn seeded_local_control_selection_requires_the_declared_delivery_alternatives() {
     let source = include_str!("mutation.js");
     let local = transaction_template(source, true).unwrap();

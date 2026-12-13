@@ -1041,6 +1041,10 @@ const PLAIN_HEADING: &[(&str, &str)] = &[
     ("routeHeading()||routeHeading(r,true)", "routeHeading(r)"),
 ];
 
+pub(crate) fn activated(plan: &Plan, development: bool) -> bool {
+    plan.router.is_some() && (development || enabled(plan)) && plan.facts.cold_region.is_none()
+}
+
 pub(crate) fn session(
     plan: &Plan,
     deferred_local: bool,

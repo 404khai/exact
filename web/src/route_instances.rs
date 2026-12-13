@@ -157,7 +157,12 @@ pub(crate) fn instances(
         "patch(r,prepared);{}",
         commit_call(routed, visit_state(plan))
     );
-    *tail = kept::wire(std::mem::take(tail), &commit, own)?;
+    *tail = kept::wire(
+        std::mem::take(tail),
+        &commit,
+        own,
+        crate::resource::sources::read_only(plan),
+    )?;
     let scope = if plan.facts.binding_graph.get() {
         *tail = crate::bindings::scope_wire(plan, tail)?;
         "scopeNew()"

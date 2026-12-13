@@ -223,6 +223,8 @@ grow = [
   [9, "Register retained scrollers and their owning frames during cold adoption and fresh row creation (LLP 1172.007.000 I31)."],
   [7, "Defer only tab panel stacks and locate the tab through conditional arms (LLP 1243.001 D4)."],
   [23, "Restore stamped entries on release startup and preserve visit paths when adopting repeated rows (LLP 1172.007.000 I20)."],
+  [8, "Forward the first link to the waking route session and release dialogs after history accepts (LLP 1172.007.000 I18)."],
+  [50, "Select resource-only delivery and rollback without a mutation queue or duplicate route gates (LLP 1172.011 E10)."],
 ]
 
 [[piece]]

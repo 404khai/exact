@@ -305,7 +305,12 @@ pub(super) fn instances(
     )
 }
 
-pub(super) fn wire(tail: String, commit: &str, own: bool) -> Result<String, String> {
+pub(super) fn wire(
+    tail: String,
+    commit: &str,
+    own: bool,
+    read_only: bool,
+) -> Result<String, String> {
     let (save, undo, finish) = if own {
         (
             "kept:keptBegin(),",
@@ -315,18 +320,27 @@ pub(super) fn wire(tail: String, commit: &str, own: bool) -> Result<String, Stri
     } else {
         ("", "", "")
     };
+    let (snapshot, restore) = if read_only {
+        (
+            "resources:resources.map(r=>({...r}))",
+            "resources.splice(0,resources.length,...saved.resources);",
+        )
+    } else {
+        (
+            "waiting:[...m.waiting]})),sequence",
+            "sequence=saved.sequence;",
+        )
+    };
     super::checked_route_hooks(
         tail,
         &[
             (
-                "waiting:[...m.waiting]})),sequence};",
-                &format!(
-                    "waiting:[...m.waiting]}})),sequence,{save}instances:structuredClone(routeLocals)}};"
-                ),
+                &format!("{snapshot}}};"),
+                &format!("{snapshot},{save}instances:structuredClone(routeLocals)}};"),
             ),
             (
-                "sequence=saved.sequence;",
-                &format!("sequence=saved.sequence;routeLocals=saved.instances;{undo}"),
+                restore,
+                &format!("{restore}routeLocals=saved.instances;{undo}"),
             ),
             (
                 commit,

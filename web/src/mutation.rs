@@ -163,9 +163,7 @@ pub(crate) fn script(
         drag.script(&mut js);
     }
     let launch = !page.request_head.sources.is_empty();
-    let routed = plan.router.is_some()
-        && (development || crate::routes::enabled(plan))
-        && plan.facts.cold_region.is_none();
+    let routed = crate::routes::activated(plan, development);
     let kept_windows = if routed {
         crate::list_window::kept_ports(
             plan,
@@ -445,7 +443,11 @@ pub(crate) fn script(
     let runtime = if plan.facts.cold_region.is_some() {
         include_str!("region-turn.js").to_owned()
     } else {
-        let template = reply_recovery(include_str!("mutation.js"), reply_source, reply_cause)?;
+        let template = host::request_template(
+            include_str!("mutation.js"),
+            !crate::resource::sources::read_only(plan),
+        );
+        let template = reply_recovery(&template, reply_source, reply_cause)?;
         let template = crate::resource::request_mount(&template, plan)?;
         let template = crate::commands::turn_template(plan, &template, popovers)?;
         let template = late_checkpoint(&template, late)?;
@@ -1402,15 +1404,6 @@ pub(crate) use gates::{
     can_cycle_gates, guard_gates, guarded, keyed_gate, resource_gate, unread_router,
 };
 
-fn late_checkpoint(template: &str, late: bool) -> Checked<String> {
-    let (save, restore) = if late {
-        ("initialized,", "initialized=saved.initialized;")
-    } else {
-        ("", "")
-    };
-    crate::control_emission::parts(template, &[("late-save", save), ("late-restore", restore)])
-}
-
 fn route_turn(plan: &Plan, mut runtime: String, visit: bool, local: bool) -> Checked<String> {
     let gates = if crate::resource::sources::keyed(plan) {
         "sync();gates();"
@@ -1491,7 +1484,7 @@ mod host;
 pub(crate) use host::{full_transaction, transaction_template};
 #[cfg(test)]
 use host::{host_reply, DELIVERY_MARKERS};
-use host::{host_runtime, reply_recovery, transaction_with_requests};
+use host::{host_runtime, late_checkpoint, reply_recovery, transaction_with_requests};
 
 #[cfg(test)]
 #[path = "mutation_template_tests.rs"]
