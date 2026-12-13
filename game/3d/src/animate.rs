@@ -11,8 +11,8 @@ use exact_game_core::components;
 use exact_game_core::math::Pose;
 use exact_game_core::{Owner, Tick, ViewId};
 use exact_game_render_core::{
-    Changes, FrameAt, FrameData, Pipeline, PipelineId, Placed, Posed, Records, Registrar, Reported,
-    ViewMath,
+    Changes, FrameAt, FrameData, PayloadId, Pipeline, PipelineId, Placed, Posed, Records,
+    Registrar, Reported, ViewMath,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -111,10 +111,7 @@ struct Palettes {
     keys: Vec<((Option<ViewId>, Owner), usize)>,
     free: Vec<usize>,
     playback: Vec<((Option<ViewId>, Owner), ClockPair)>,
-    refused: std::collections::BTreeMap<
-        (Option<ViewId>, Owner),
-        (crate::ModelLook, exact_game_render_core::PayloadId),
-    >,
+    refused: std::collections::BTreeMap<(Option<ViewId>, Owner), (crate::ModelLook, PayloadId)>,
     playing: Vec<usize>,
     deadlines: Vec<(Option<ViewId>, usize)>,
     views: Vec<View>,
@@ -566,7 +563,7 @@ impl crate::producer::models::Motion for Palettes {
         scope: Option<ViewId>,
         owner: &Owner,
         look: &crate::ModelLook,
-        payload: exact_game_render_core::PayloadId,
+        payload: PayloadId,
     ) {
         if slot >= self.capacity {
             self.refused
@@ -574,16 +571,8 @@ impl crate::producer::models::Motion for Palettes {
         }
     }
     fn retry(&mut self) -> Option<Waiting> {
-        if self.free.is_empty() {
-            return None;
-        }
-        let ((scope, owner), (look, payload)) = self.refused.pop_first()?;
-        Some(Waiting {
-            scope,
-            owner,
-            look,
-            payload,
-        })
+        self.free.last()?;
+        self.refused.pop_first()
     }
     fn row(&mut self, scope: Option<ViewId>, owner: &Owner, model: Option<u64>) -> Option<u32> {
         let key = (scope, owner.clone());

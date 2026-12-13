@@ -85,7 +85,7 @@ pub(super) fn unsupported(plan: &exact_plan::Plan) -> Vec<&'static str> {
         || exact_core_plan::back_guards_required(plan);
     let hover = plan.handlers.iter().any(|h| h.event == EventKind::Hover);
     [
-        (gestures, "gesture programs, drag handles or reorder lists"),
+        (gestures, "gestures, drag handles or reorder lists"),
         (selection::native(plan, "Image"), "images"),
         (selection::native(plan, "Svg"), "vector drawings (`svg`)"),
         (dialogs, "alerts, dialogs or back guards"),

@@ -95,12 +95,7 @@ impl State {
     }
 }
 
-pub struct Waiting {
-    pub scope: Option<ViewId>,
-    pub owner: Owner,
-    pub look: ModelLook,
-    pub payload: PayloadId,
-}
+pub type Waiting = ((Option<ViewId>, Owner), (ModelLook, PayloadId));
 
 pub trait Motion {
     fn defer(

@@ -170,7 +170,6 @@ final class SessionView: UIView {
     var vectorCatalogue: VectorCatalogue?
   #endif
   func symbolImage(_ key: String, points: CGFloat = 17) -> UIImage? {
-    guard !key.isEmpty else { return nil }
     #if VECTORS && IMAGES
       if let image = vectorCatalogue?.templateImage(
         key, points: points, scale: max(1, traitCollection.displayScale))
@@ -178,7 +177,7 @@ final class SessionView: UIView {
         return image
       }
     #endif
-    return UIImage(systemName: key, compatibleWith: traitCollection)
+    return key.isEmpty ? nil : UIImage(systemName: key, compatibleWith: traitCollection)
   }
   #if IMAGES
     let imageLoader = ImageLoader()

@@ -174,9 +174,9 @@ pub(super) fn sync<M: Moving>(
     }
     drop(s);
     let mut motion = a.motion.animation().borrow_mut();
-    while let Some(waiting) = motion.retry() {
-        let row = motion.row(waiting.scope, &waiting.owner, Some(waiting.look.model.0));
-        out.update_payload(waiting.payload, &waiting.look.pack_override(row));
+    while let Some(((scope, owner), (look, payload))) = motion.retry() {
+        let row = motion.row(scope, &owner, Some(look.model.0));
+        out.update_payload(payload, &look.pack_override(row));
     }
     motion.sync(changes, out);
 }
