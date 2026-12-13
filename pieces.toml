@@ -213,6 +213,10 @@ grow = [
   [6, "Evaluate fixed Markdown with the same state and derive rules as other static bindings."],
   [6, "Locate Markdown whose value can change on hydration or after an asynchronous write."],
   [6, "Keep control colors and their Forma mode declarations together on every page."],
+  [7, "Retire surfaces and controls on the physical elements of removed viewport rows."],
+  [10, "Respect tooltip content, wrapping and the authored width when placing live hints"],
+  [21, "Resume a pending game scale when its canvas regains its size"],
+  [45, "Publish independent keyboard outlines and track the pressed cursor on opted-in world canvases"],
 ]
 
 [[piece]]
@@ -589,6 +593,8 @@ grow = [
   [88, "Post safe area changes and publish toolbar clearances on the AppKit worker (LLP 1250.001 D2 and LLP 1252 section 8)."],
   [49, "Keep HTTP and application replies until the worker can accept them (LLP 1250.001 D2 and LLP 1252 section 8)."],
   [131, "Share the app across window owners and transfer committed window requests (LLP 1250.001 D2 and LLP 1252 section 8)."],
+  [42, "Preserve newer native edits and check outstanding work before Mac close review (LLP 1250.001 D2 and LLP 1252 section 8)."],
+  [17, "Select UIKit indicator writes for scroll views with an authored width (LLP 1245.000 S3)."],
 ]
 
 [[piece]]
@@ -880,6 +886,8 @@ grow = [
   [79, "Account for the intrinsic size of a native button face (LLP 1258.003 D1)."],
   [9, "Wake idle window owners without overwriting an unread frame (LLP 1250.001 D2 and LLP 1252 section 8)."],
   [1, "Allow a native button to own its conditional caption (LLP 1190)."],
+  [22, "Stamp published frames and report pending turns without blocking the window (LLP 1250.001 D2 and LLP 1252 section 8)."],
+  [14, "Map the scrollbar width to native scene flags (LLP 1190)."],
 ]
 
 [[piece]]
@@ -1351,6 +1359,13 @@ grow = [
     [6, "Verify and display each shot's render workload alongside its freshly captured PNG in game inspect (LLP 1232.007 D2)."],
     [8, "Reject shot names that would share output files before inspection starts (LLP 1232.007 D2)."],
     [5, "Report conflicting Cargo settings together before standalone game creation or an engine move seeds the lock."],
+    [6, "Resolve the standalone checker through the engine link and validate page content directories (LLP 1183.009 O4)."],
+    [23, "Hold the linked engine to its line and exclude overlapping builds until the page consumes its content (LLP 1183.009 O2, O4)."],
+    [20, "Refuse file handles when a page has no asset source for its look rows (LLP 1183.006 B2)."],
+    [57, "Share the locked description, checker and look constants across game builds (LLP 1183.009 O4)."],
+    [25, "Compile a standalone proof with the author package’s checked rows under the page lock (LLP 1183.009 O4)."],
+    [-5, "Use the page’s checked engine pin for the content lock, description and picture cache (LLP 1183.009 O4)."],
+  [40, "Bind wheel displacement through the existing relative input axis and replay journal"],
 ]
 
 [[piece]]
@@ -1437,6 +1452,7 @@ grow = [
   [-29, "The UIKit and AppKit examples share the session clock and its suspension tests."],
   [20, "Admit bound canvas wheel travel with absolute pointer input through the existing device accumulator."],
   [3, "Let the native host ask the session which producer supplied a refused shader."],
+  [48, "Sum signed wheel lines per tick alongside directional steps when a player binds WheelTravel"],
 ]
 
 [[piece]]
@@ -1458,6 +1474,7 @@ ceiling = 6663
 grow = [
   [48, "Decode EXAR v2 animated models via AnimatedModel::read in baked_model_facts instead of reading v1 header offsets."],
   [515, "Convert layered Aseprite exports into named atlas rectangles and shared simulation clips at the game tick rate."],
+  [11, "Publish the current bake's sorted file list alongside its memo so old records stay in the cache (LLP 1183.006 B6)."],
 ]
 
 [[piece]]
@@ -1480,6 +1497,18 @@ grow = [
     [34, "Reject bridge names and payloads that the page cannot decode unambiguously or report in a packet (LLP 1183.011 B8)."],
     [290, "Run a typed game publication in an offline Canvas 2D page and replay the same inputs natively."],
   [15, "Select the canvas wheel listener and its Wasm entry point independently of pointer lock."],
+  [5, "Keep standalone example sources outside the shared web runtime budget."],
+    [3, "Check assets and looks together with the game's locked description and the linked engine's checker (LLP 1183.009 O4)."],
+    [14, "Copy only the files named by the bake and account for their bytes outside the page tier (LLP 1183 D12)."],
+    [5, "Hold the page content lock through publication (LLP 1183.009 O4)."],
+    [10, "Verify the bake list, separate asset byte rows and total against disk (LLP 1183.006 B6)."],
+    [10, "Refuse missing content, picture and development look exports before page startup (LLP 1183.009 O4)."],
+    [3, "Build with Cargo in the game directory whose configuration the engine line checks (LLP 1183.009 O2)."],
+    [3, "Refuse a pictured game with no configured asset directory before startup (LLP 1183.006 B6)."],
+    [2, "Reject development look exports without their authored rows (LLP 1183.009 O4)."],
+    [5, "Check supplied-content framing and require the same content exports from check modules (LLP 1183.006 B6)."],
+    [-36, "Move the content check and Cargo runner to the shared game build code (LLP 1183.009 O4)."],
+    [-1, "Reuse the pinned Cargo environment for the native and Wasm page builds (LLP 1183.009 O4)."],
 ]
 
 [[piece]]
@@ -1749,6 +1778,7 @@ grow = [
   [6, "Keep the measured keyboard depth with the controller allocation (LLP 1263.001 D2)."],
   [6, "Track the active owner regions and sparse child declaration (LLP 1263.001 D2)."],
   [7, "Carry fixed pane axes alongside the host allocation (LLP 1263.000 D4)."],
+  [23, "Track indicator changes without invalidating the scroll layout (LLP 1190)."],
 ]
 
 [[piece]]
@@ -2110,6 +2140,9 @@ grow = [
   [99, "Let AppKit draw and measure symbol captions in the native control (LLP 1258.003 D1)."],
   [48, "Route multi-window lists through the worker and follow the current destination (LLP 1250.001 D2 and LLP 1252 section 8)."],
   [-20, "Share view removal across AppKit scene kinds and retire list players at removal (LLP 1253.000 D1 and LLP 1252 section 8)."],
+  [49, "Keep the workspace responsive and wait for edits before reviewing drafts (LLP 1250.001 D2 and LLP 1252 section 8)."],
+  [19, "Apply visibility and size to native scrollers (LLP 1252 D3)."],
+  [61, "Keep native field drafts through refresh and order focus, submit and blur (LLP 1253.000 D3 and LLP 1252 D3)."],
 ]
 
 [[piece]]
