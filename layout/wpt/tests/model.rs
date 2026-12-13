@@ -1243,7 +1243,7 @@ impl Build<'_, '_, '_> {
                     {
                         continue;
                     }
-                    if !verified_font && self.precedes_local_grids(index) {
+                    if !verified_font && self.precedes_floats(index) {
                         continue;
                     }
                     if !verified_font {

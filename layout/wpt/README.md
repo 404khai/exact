@@ -311,6 +311,16 @@ refuse lost matches by name, and the ordinary replay names new matches.
   mutations exclude this case. Both browser documents keep the text and
   whitespace and must fit the viewport.
   [CSS Overflow 3 §3.1](https://drafts.csswg.org/css-overflow-3/#overflow-properties)
+- **Float sizes after text.** A leading text block can move a group of floats
+  down without changing the width available to them. The solver can leave
+  that text unmeasured when every check reads a border-box size on a float
+  or its descendants. The root, body, text-only block and any earlier empty
+  blocks must be unstyled and use the default writing mode. Only floats and
+  breaks that clear both sides may follow in the body. Scripted changes,
+  generated boxes and boxes with absolute or fixed positioning exclude this case.
+  Both browser documents keep the text and must fit the viewport.
+  [CSS 2 §9.5](https://www.w3.org/TR/CSS22/visuren.html#floats) ·
+  [CSS 2 §10.3.5](https://www.w3.org/TR/CSS22/visudet.html#float-width)
 
 ## Comparison
 

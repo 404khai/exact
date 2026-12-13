@@ -253,6 +253,15 @@ mod seeds {
                 "pass",
             ),
             same("static-position", static_position, "reading-differs"),
+            same(
+                "float-below-viewport",
+                simple(
+                    "",
+                    r#"<div>One line before the float</div>
+                    <div id="t" style="float:left;width:50px;height:584px" data-expected-width="50"></div>"#,
+                ),
+                "fails",
+            ),
             // The canvases fit on one line only if the space is lost. With
             // the space, the second line extends beyond the 600px viewport.
             same(

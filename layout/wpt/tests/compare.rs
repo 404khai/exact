@@ -77,6 +77,18 @@ pub fn may_check_offset(doc: &Document<'_>, include: impl Fn(usize) -> bool) -> 
     })
 }
 
+pub fn only_float_sizes(doc: &Document<'_>, body: usize, floated: impl Fn(usize) -> bool) -> bool {
+    only_local_geometry(
+        doc,
+        |index| {
+            std::iter::once(index)
+                .chain(ancestors(doc, index))
+                .any(|i| doc.elements[i].parent == Some(body) && floated(i))
+        },
+        |_| false,
+    )
+}
+
 /// Local offsets require the parent and child to move together. Client sizes
 /// can depend on the pixel-snapped origin even then.
 pub fn only_local_geometry(

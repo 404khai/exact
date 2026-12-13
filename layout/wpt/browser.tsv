@@ -388,6 +388,9 @@ css/css-grid/grid-model/grid-float-002.html	pass	1	1
 css/css-grid/implicit-grids/grid-implicit-columns-auto-resolution-001.html	pass	3	1
 css/css-grid/implicit-grids/grid-implicit-rows-auto-resolution-001.html	pass	3	1
 css/css-grid/implicit-grids/grid-item-placed-in-trailing-implicit-column-001.html	pass	4	1
+css/css-grid/layout-algorithm/flex-sizing-columns-min-max-width-001.html	pass	12	1
+css/css-grid/layout-algorithm/flex-sizing-rows-min-max-height-001.html	pass	12	1
+css/css-grid/layout-algorithm/flex-sizing-rows-min-max-height-border-box-001.html	pass	6	1
 css/css-grid/layout-algorithm/grid-auto-columns-content-resolution-001.html	pass	3	1
 css/css-grid/layout-algorithm/grid-auto-rows-content-resolution-001.html	pass	3	1
 css/css-grid/layout-algorithm/grid-container-percentage-001.html	pass	20	1

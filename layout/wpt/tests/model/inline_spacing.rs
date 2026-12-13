@@ -1,6 +1,6 @@
 use super::{
-    atomic, css_whitespace, inline, parity, BoxStyle, Build, Child, Display, Document, FloatSide,
-    LengthValue, Position, Resolved, WhiteSpace, Writing,
+    atomic, css_whitespace, inline, parity, BoxStyle, Build, Child, ClearSide, Display, Document,
+    FloatSide, LengthValue, Position, Resolved, WhiteSpace, Writing,
 };
 
 fn plain_block(s: &Resolved) -> bool {
@@ -71,7 +71,7 @@ impl Build<'_, '_, '_> {
 
     // A leading paragraph can move the floats together. With a fixed inline
     // size each grid still lays out its tracks in the same local space.
-    pub(super) fn precedes_local_grids(&self, index: usize) -> bool {
+    pub(super) fn precedes_floats(&self, index: usize) -> bool {
         let elements = &self.doc.elements;
         let Some(body) = elements[index].parent else {
             return false;
@@ -85,7 +85,10 @@ impl Build<'_, '_, '_> {
                 && style.writing == Writing::default()
                 && matches!(style.size[0], LengthValue::Px(_))
         };
-        elements[index].name == "p"
+        let floated = |i: usize| !self.styles[i].hidden && self.styles[i].float != FloatSide::None;
+        let sizes_only = crate::compare::only_float_sizes(self.doc, body, floated);
+        (sizes_only || elements[index].name == "p")
+            && !self.styles[index].font.monospace
             && elements[body].name == "body"
             && [0, body, index]
                 .into_iter()
@@ -104,13 +107,18 @@ impl Build<'_, '_, '_> {
                 Child::Element(i) if i < index => {
                     plain_block(&self.styles[i]) && elements[i].children.is_empty()
                 }
+                Child::Element(i) if sizes_only => {
+                    floated(i)
+                        || (elements[i].name == "br" && self.styles[i].clear == ClearSide::Both)
+                }
                 Child::Element(i) => grid(i),
             })
-            && crate::compare::only_local_geometry(
-                self.doc,
-                |i| grid(i) || elements[i].parent.is_some_and(grid),
-                grid,
-            )
+            && (sizes_only
+                || crate::compare::only_local_geometry(
+                    self.doc,
+                    |i| grid(i) || elements[i].parent.is_some_and(grid),
+                    grid,
+                ))
     }
 
     pub(super) fn atomic_gaps(&self, index: usize, children: &[Child]) -> bool {
