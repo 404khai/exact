@@ -358,6 +358,67 @@ extension ExactMacAppDelegate {
     until("restore padding during typing") { text("filter-value") == "in" }
     checkEditor(filter, editing, inset: 11)
     checkCaret(editing, 0xcc22_88ff)
+    func mark(_ view: NSTextView, _ value: String) {
+      let end = NSRange(location: view.string.utf16.count, length: 0)
+      let caret = NSRange(location: value.utf16.count, length: 0)
+      view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: end)
+      view.setMarkedText(value, selectedRange: caret, replacementRange: view.markedRange())
+      let range = view.markedRange()
+      host.refreshAllAppearances()
+      guard view.hasMarkedText(), view.markedRange() == range,
+        (view.string as NSString).substring(with: range) == value, !host.commitActiveFieldDraft()
+      else { fatalError("a refresh disturbed composition") }
+    }
+    guard let draft = (host.views[find("draft")!] as? SceneTextAreaScroll)?.textArea,
+      window.makeFirstResponder(draft)
+    else { fatalError("focus draft") }
+    let prior = text("events")!
+    mark(draft, "海")
+    guard text("draft-value") == "", text("events") == prior else {
+      fatalError("unconfirmed text reached the app")
+    }
+    guard window.makeFirstResponder(host) else { fatalError("blur draft") }
+    until("blur draft") { text("events")?.last == "B" }
+    guard text("events") == prior + "IB", text("draft-value") == "海", draft.string == "海",
+      !draft.hasMarkedText()
+    else {
+      fatalError(
+        "blur lost or repeated the edit, UI \(draft.string), app \(text("draft-value") ?? "-")")
+    }
+    guard window.makeFirstResponder(draft) else { fatalError("refocus draft") }
+    mark(draft, "風")
+    guard host.performKeyEquivalent(with: stroke("j", 38, .command)) else {
+      fatalError("missing review shortcut")
+    }
+    until("review draft") { text("reviewed") != "" }
+    guard text("reviewed") == "海風|in", text("events") == prior + "IBI",
+      window.firstResponder === draft, !draft.hasMarkedText()
+    else { fatalError("review read stale text \(text("reviewed") ?? "-")") }
+    guard window.makeFirstResponder(filter), let input = filter.activeEditor else {
+      fatalError("refocus filter")
+    }
+    mark(input, "語")
+    guard
+      !filter.control(
+        filter, textView: input, doCommandBy: #selector(NSResponder.insertNewline(_:))),
+      input.hasMarkedText(), text("filter-value") == "in"
+    else { fatalError("Return submitted marked text") }
+    guard host.performKeyEquivalent(with: stroke("j", 38, .command)) else {
+      fatalError("missing filter review shortcut")
+    }
+    until("review filter") { text("reviewed") != "海風|in" }
+    guard text("reviewed") == "海風|in語", !input.hasMarkedText(), filter.activeEditor === input
+    else { fatalError("review missed the single line edit") }
+    // The edit disables the command. Use a second shortcut as a barrier
+    // so a late worker press cannot make this check pass accidentally.
+    let priorStep = text("current")
+    mark(input, "止")
+    guard host.performKeyEquivalent(with: stroke("j", 38, .command)),
+      host.performKeyEquivalent(with: stroke("u", 32, .command))
+    else { fatalError("missing review or step shortcut") }
+    until("disable review") { text("filter-value") == "in語止" && text("current") != priorStep }
+    guard text("reviewed") == "海風|in語", !input.hasMarkedText()
+    else { fatalError("review ran after the edit disabled it") }
     print("Checked field transitions and Tab order, worker=\(macCoreOffMain)")
   }
 }
