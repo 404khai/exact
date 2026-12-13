@@ -47,6 +47,44 @@ extension ExactMacAppDelegate {
       else { fatalError("caption mounted a second accessible label or image") }
       return view
     }
+    func checkCaptionUpdates() {
+      let button = SceneControlView(nodeId: 0, frame: trail.bounds)
+      let owner = NSWindow(
+        contentRect: button.bounds, styleMask: [.titled], backing: .buffered, defer: false)
+      owner.contentView = button
+      defer { owner.contentView = nil }
+      let font = NSFont.systemFont(ofSize: 14)
+      let ink = ExactSceneTextColour(node: 0, light: 0xff00_00ff, dark: 0x00ff_00ff)
+      let caption = button.applyNativeButton(title: "Trail", font: font, ink: nil, drawBezel: true)
+      owner.display()
+      guard let layer = caption.layer else { fatalError("missing caption layer") }
+      func update(
+        _ title: String, _ font: NSFont, _ ink: ExactSceneTextColour?, _ bezel: Bool,
+        redraw: Bool
+      ) {
+        layer.displayIfNeeded()
+        precondition(!layer.needsDisplay(), "caption remained dirty")
+        precondition(
+          button.applyNativeButton(title: title, font: font, ink: ink, drawBezel: bezel) === caption
+        )
+        precondition(layer.needsDisplay() == redraw, "unexpected redraw for \(title)")
+      }
+      update("Trail", font, nil, true, redraw: false)
+      update("Walk", font, nil, true, redraw: true)
+      update("Walk", font, ink, true, redraw: true)
+      update("Walk", font, ink, true, redraw: false)
+      var changed = ink
+      changed.dark = 0x0000_ffff
+      update("Walk", font, changed, true, redraw: true)
+      update("Walk", font, nil, true, redraw: true)
+      button.setAccessibilitySelected(true)
+      update("Walk", font, nil, true, redraw: true)
+      precondition(caption.selectedBezel && !caption.cell.isBordered)
+      update("Walk", font, nil, false, redraw: true)
+      update("Walk", font, ink, false, redraw: true)
+      update("Walk", NSFont.boldSystemFont(ofSize: 14), ink, false, redraw: true)
+    }
+    checkCaptionUpdates()
     let required = face(auto).cell.cellSize
     guard auto.bounds.width >= required.width, auto.bounds.height >= required.height else {
       fatalError("automatic button got \(auto.bounds.size), AppKit requires \(required)")

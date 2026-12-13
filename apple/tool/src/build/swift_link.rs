@@ -2,6 +2,24 @@
 //! helpers extracted from `build.rs`.
 use super::*;
 
+pub(super) fn text_sources(sources: &mut Vec<PathBuf>, text_styles: bool, typography: bool) {
+    if text_styles {
+        sources.extend(
+            ["TextStyle", "TextMeasurement"]
+                .map(|name| root().join(format!("apple/swift/{name}.swift"))),
+        );
+        let sizing = if typography {
+            "TextMeasureTypography"
+        } else {
+            "TextMeasureLabel"
+        };
+        sources.push(root().join(format!("apple/swift/{sizing}.swift")));
+    }
+    if typography {
+        sources.push(root().join("apple/swift/Typography.swift"));
+    }
+}
+
 pub(super) struct SwiftLinkInputs<'a> {
     pub app: &'a str,
     pub app_dir: &'a Path,

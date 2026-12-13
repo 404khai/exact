@@ -69,6 +69,7 @@ Bringing up a fast, native macOS AppKit host requires solving three concrete pre
 3. **Unmask captured `scroll_quiet` under `exact_core_product`:**
    - Remove the `#[cfg(exact_core_product)] { false }` stub in `apple/inputs/captured.rs:525-529` (which exports `exact_clock_shown_scroll_quiet` on the `inputs` archive selected for scrolling/list apps, matching iOS `swift_link.rs:381-391`) and `apple/inputs/entries.rs:59-63`, forwarding directly to `e.engine.scroll_quiet_interval(node)` (`engine/core-engine/src/input.rs:984-999`). Quiet-band queries on macOS are strictly routed through captured `inputs` recipes (never expected on plain `session`/`transport` archives).
 4. **Shared UIKit-free Darwin Swift:**
+   - Reuse compilation of unchanged Swift host inputs across per-app builds and relink each generation with its selected archives (LLP 1258.002 D2, D3).
    - Reuse verbatim (declared in `loop/tables/units/macos-host.toml` `paths`): generated `Scene.h`, `Scene.swift`, `ExglWire.swift`, `apple/include/Session.h`, `apple/include/Clock.h`, `apple/swift/Clock.c`, and (in Slice 1c) `apple/transport/Carrier.h` + `apple/transport/Carrier.swift`.
    - Do **not** compile `SceneAccessibility.swift` (which hardcodes `import UIKit`, `scene/build.rs:406`) into `host/macos/`.
    - Do **not** string-slice `apple/image-pipeline/{ImageDecodeScheduler,ImageDiskCache}.swift`; in Slice 1c, extract their pure CoreGraphics/ImageIO core cleanly so both iOS and macOS share one tested implementation without breaking `apple/tests/source_contract.rs`.
@@ -189,6 +190,12 @@ the native offsets after pagination, repeated keys in both directions,
 a missing key, unequal top and bottom padding, signed restoration and
 horizontal element alignment with both a margin and padding.
 
+#### Grouped headers and pixel alignment
+
+Keep eligible grouped headers at the adjusted leading edge of their own clip view (LLP 1263.004 D1–D3). Update them synchronously on bounds changes and after inset layout, independently of scroll reports. Keep the label and its pointer and accessibility geometry in the moving view.
+
+Placement returns the absolute origin of the child, including offsets from flattened boxes. Snap the absolute leading and trailing edges. Subtract the snapped parent origin for local placement. Adjacent boxes must agree at a fractional boundary on both 1× and 2× displays.
+
 #### Scroll indicators
 
 For a scroll view or list with `scrollbar-width`, use AppKit’s own scrollers on both axes. Choose the small control size for `thin`, the regular size for `auto` and remove the scrollers for `none`. Keep the document, scroll range, automatic inset policy and scroller insets intact. Let AppKit keep auto-hiding visible scrollers. Check the clip bounds before and after each switch and scroll an offscreen rectangle into view with and without indicators. The worker list check restores thin scrollers on the same view after a button press.
@@ -216,9 +223,11 @@ view between uses. An internal route has no external destination.
 
 #### Navigation scrolling
 
-Use the route’s published `navigationScroll` target as the primary scroll view. In a viewport session AppKit adjusts that view’s content insets automatically. Other scroll views keep their existing placement, including documents that pad a child explicitly. When the primary view itself pays part of an edge in document padding (LLP 1245.000 S3), use its current `safeAreaInsets` minus that part for content. Add the credited part to `scrollerInsets` so the scrollbar clears the entire band. Restore automatic adjustment when the credit disappears. Revoke the binding on reuse or a change of target.
+Use the route’s published `navigationScroll` target as the primary scroll view. In a viewport session AppKit adjusts that view’s content insets automatically. Other scroll views keep their existing placement, including documents that pad a child explicitly. When the primary view itself pays part of an edge in document padding (LLP 1245.000 S3), use its current `safeAreaInsets` minus that part for content. Add the credited part to `scrollerInsets` so the scrollbar clears the entire band. Restore automatic adjustment when the credit disappears. Revoke the binding on reuse or a change of target. The same credit keeps a pinned section heading below the toolbar once its document padding scrolls out of view (LLP 1263.004 D2).
 
-The clip view owns the legal bounds. Its resting origin includes negative leading insets. Report and snap in distances from that origin. Translate back on scripted scrolls and snap settlement. Preserve native elastic scrolling and use the clip view’s own constraint when the document shrinks. Read the used padding and its credit together (LLP 1245.000 S3). Preserve the reading position across a document or credit change. A logical offset already includes the change in native clearance, so shift it only by the remaining movement of the rows. Clamp within the final range and keep a pinned end attached.
+A change from fixed padding to the same length read from a safe edge can change the credit without publishing a scene. On a successful take with no revision, read the clearance of each mounted primary scroll view again. Use the existing navigation binding and skip unchanged contributions. Apply the same rule on the main thread and on a worker (LLP 1250.001 D3). When a direct session accepts changed window insets without a scene, refresh the binding immediately. Skip duplicate, refused and queued samples.
+
+The clip view owns the legal bounds. Its resting origin includes negative leading insets. Report and snap in distances from that origin. Translate back on scripted scrolls and snap settlement. Preserve native elastic scrolling and use the clip view’s own constraint when the document shrinks. Read the used padding and its credit together (LLP 1245.000 S3). Preserve the reading position across a document or credit change. While the document pays for clearance, keep the same row through both AppKit layout and the settled credit update. Before resizing the document, save the clip view’s native origin and which edges it touches. AppKit can lay out a new inset before the final clearance arrives. In the middle of the document, shift the saved origin only by the change in leading padding. Resolve attached edges against the new clip range. Check both axes with full and partial credit in `appkit_navigation_scroll_keeps_native_range_and_indicator_clearance`. An indicator change alone must leave the clip position untouched. Preserve a pinned end when the document grows alongside a change in credit. Let AppKit control the position during live scrolling. Clamp within the final range.
 
 ### D4. Staged Vertical Slices (`W4`, Hardware-Measured Between Every Slice)
 
@@ -570,6 +579,58 @@ Four further pairs ran the full `mail::ibex_mail_on_appkit` exercise with `EXACT
 
 An eligible window that never edits can still pay the preparation cost. These runs exclude foreground compositing and physical input. The first-key comparison does not establish a launch speedup.
 
+### Switching inboxes during launch on the M5 MacBook Air, 2026-12-13
+
+Sixteen pairs of signed Ibex3 builds alternated order in hidden windows.
+Each fresh process sent Tab 64 times starting as soon as the window
+became key. Each switch waited for the new selection, 200 loaded messages
+and a covered selection in the viewport. The exercise checked sender
+images and subjects in the visible rows before sending the next key.
+
+| Measurement | Fixed delay | Quiet interval |
+| --- | ---: | ---: |
+| Median first switch (ms) | 20.50 | 22.93 |
+| Median of all subsequent switches (ms) | 6.85 | 6.78 |
+| Median of the slowest subsequent switch per run (ms) | 29.40 | 7.31 |
+| Subsequent switches over 16 ms | 16 / 1,008 | 1 / 1,008 |
+| Longest subsequent switch (ms) | 48.00 | 20.20 |
+
+With a fixed delay each run stalled once between switches 12 and 14.
+Waiting for quiet (LLP 1258.001 D2.1) reduced the slowest subsequent
+switch in every pair, by 8.05 to 40.76 ms. The one remaining delay
+occurred on switch 51. The first switch still exceeded 16 ms in every
+run. Its paired median increased by 0.46 ms. This exercise ends before
+idle preparation and excludes display presentation and physical input.
+
+Four separate hidden runs of the full Ibex3 exercise with the quiet
+interval left time for preparation after the opening list keys. Median
+time from ⌘K to first insertion through the next run-loop wait was
+12.99 ms (12.82 to 16.95 ms). All four runs covered the viewport
+and reported no late keys or missed movements.
+
+### Native caption drawing during inbox switches on the M5 MacBook Air, 2026-12-13
+
+This comparison allocates the window backing at launch and makes the
+hidden window key after starting the worker, before the first rows.
+The host pays for drawing when it commits the layer changes. Sixteen
+pairs of signed Ibex3 builds alternated order, with 32 switches per
+launch and the same selection and row checks as the launch experiment.
+
+| Measurement | Reapply all captions | Keep unchanged captions |
+| --- | ---: | ---: |
+| Median first switch (ms) | 22.46 | 22.07 |
+| Median subsequent switch (ms) | 18.01 | 17.10 |
+| Median subsequent main-thread CPU (ms) | 14.61 | 13.12 |
+| Median subsequent process CPU (ms) | 20.48 | 18.91 |
+| Subsequent switches over 16.67 ms (using 1/60 s) | 496 / 496 | 416 / 496 |
+
+The per-run median time after the first switch decreased in 15 pairs.
+Main-thread CPU decreased in all 16, by 0.61 to 2.14 ms per switch.
+Separate instrumentation found four native face draws per switch at
+the median, falling to one for the changed title (LLP 1258.003 D1).
+Most switches still exceeded one display period. The test counts work
+through layout and excludes screen presentation.
+
 ### Following keyboard selection on the M5 MacBook Air, 2026-12-13
 
 Four pairs of signed Ibex3 builds alternated order in background windows.
@@ -686,6 +747,11 @@ The AppKit tests `mail::list_navigation_on_appkit` and
 `mail::list_navigation_on_main` open a link inside a virtual row, change
 the top inset without resizing the window, check toolbar clearance and
 use Command-[ to return to the same list at the same position twice.
+On each visit, switch 32 points of top padding from the window inset to
+a fixed length and back. Require the same revision and scroll view,
+unchanged used padding and automatic adjustment only for the fixed length.
+At a scroll position of 120 points the document must stay within half a
+point of its original position in the window.
 
 Lists with `scroll`, `reachstart` or `reachend` can use the worker. The
 window posts the latest position through the same observation path as
@@ -702,14 +768,26 @@ and page a horizontal strip.
 A list can use a bundled face, an installed family or a stack that falls
 back to a system design. The window and worker resolve the same face,
 glyph fallback order and digit spacing. Cache up to 64 resolved custom
-fonts per window. Plans without a font family omit the worker font
-adapter (LLP 1250.001 D1).
+fonts per window. A plan that uses only standard system weights and no
+font family omits the worker font adapter. This includes a conditional
+choice between regular and bold. Intermediate or open weights alone
+select only the system design (LLP 1250.001 D1).
+
+Round a label's natural width up to a device pixel before laying out
+its siblings. At 2× a 40.25 point advance takes 40.5 points. The same
+label takes 41 points at 1×. Read the window's backing scale at startup,
+attachment and backing changes. Use it both for measurement and for
+aligning the edges of mounted views (LLP 1190 C4, LLP 1250.001 D1).
 
 The AppKit tests `mail::list_fonts_on_appkit` and `mail::list_fonts_on_main`
-compare the published width to the rounded-up CoreText advance of the
+compare the published width to the pixel-rounded CoreText advance of the
 drawn label at both ends of an 80-row list. They check the face, a
 missing family, a missing glyph, an intermediate weight, italic serif
-text and equal widths for tabular digits.
+text and equal widths for tabular digits. `mail::system_label_widths_on_appkit`
+and `mail::system_label_widths_on_main` check all 24 widths and origins
+against the drawn fonts in a wide row and a narrow wrapping row after a
+weight change. They check italic text on either side of a system face
+transition and alternate 1× and 2× without resizing the viewport.
 
 A virtualized inbox can display local HTML messages in a WebKit reader.
 The worker selects the document for the displayed frame and receives
@@ -756,8 +834,12 @@ discards entries when their nodes leave the scene or change generation.
 An unchanged batch makes no layout turn.
 
 The mail fixture uses a bundled 40 by 20 bitmap at its natural size in the
-header and cropped to a circle in each row. The mailbox switch checks the
-recycled views against the displayed senders.
+header and cropped to a circle in each row. Use the session window’s
+backing scale when requesting each decode, including before a new row
+joins that window. Otherwise detached and recycled rows can request
+different pixel sizes for the same avatar. The first mailbox switch
+checks every visible sender and bitmap before row edits can warm a
+second size in the image cache.
 
 A list can use `focus`, `blur` and `setScheme` on the worker (LLP 1258.001 D3).
 The mail test opens the palette with Command-K and search with slash.
@@ -851,20 +933,94 @@ contents and accessibility identifier.
 
 In §8 worker builds, a scroll view can reuse a short label's immutable
 image. The key includes the text, font, alignment, decoration, spacing,
-line height, clamp, ellipsis, resolved foreground color, exact point size
-and backing scale. Labels with box paint draw separately because padding
-affects glyph placement. Each scroll view keeps up to 32 images in
-insertion order. Strings over 32 UTF-8 bytes and images over 64 KiB bypass
-storage. This bounds retained pixel data to 2 MiB per scroll view. Recycling
-the scroll view releases its cache.
+line height, clamp, ellipsis, resolved foreground color, exact point size,
+backing scale and bitmap color space. Labels with box paint draw separately
+because padding affects glyph placement. Each scroll view keeps up to 32
+images. Strings over 32 UTF-8 bytes and images over 64 KiB bypass
+storage. This bounds retained pixel data to 2 MiB per scroll view.
+Recycling the scroll view releases its cache.
+
+Draw scroll-view labels without box paint or ellipsis in the window's
+RGB color space when it supports output in the standard range. This
+lets Core Text convert the ink before drawing and saves a conversion of
+the whole image during the layer commit. Use device RGB elsewhere.
+Reconsider the profile when the backing changes, even at the same scale.
+The mail test switches between sRGB and Display P3 at a fixed scale. It
+checks the image profile, the premultiplied ink and reuse after recycling.
+
+Use second-chance replacement. A cache hit marks its slot. On a miss
+with a full cache, clear and skip marked slots in circular order and
+replace the first unmarked one. If all slots are marked, one pass clears
+them and the starting slot is replaced. Repeated senders can survive a
+stream of unique subjects. Once a sender stops recurring, it can be
+evicted on the next pass.
 
 The §7 mail test checks sharing for checkboxes and repeated senders, and
 separation for weight, text, selection, appearance, fractional width and
-letter spacing. It checks both ends of the cache after eviction, the
-length and image size limits, and the removal of a recycled view's old
-image and accessibility label. An offscreen comparison on M5 Ultra
+letter spacing. It checks a recurring sender among unique subjects,
+eviction once reuse stops, a full cache with every slot marked, the length
+and image size limits, and the removal of a recycled view's old image
+and accessibility label. An offscreen comparison on M5 Ultra
 matched the labels and bitmap bytes for 1,564 samples in each of light
 and dark appearances.
+
+### Repeated inbox labels on the M5 MacBook Air, 2026-12-13
+
+Three sets of 16 pairs repeated the §7 native caption experiment with
+the same native caption updates in both builds. Each launch switched
+inboxes 32 times. Both builds went first equally often. A separate
+instrumented comparison counted 112 and 91 new text bitmaps at the
+median after the first switch. The repeated labels included sender
+names, checkboxes and unread markers.
+
+| Measurement | Insertion order | Second chance |
+| --- | ---: | ---: |
+| Median first switch (ms) | 22.23 | 21.62 |
+| Median subsequent switch (ms) | 17.13 | 16.31 |
+| Subsequent switch p95 / p99 (ms) | 18.62 / 20.59 | 18.53 / 23.81 |
+| Subsequent switches over 1/60 s | 1,279 / 1,488 | 383 / 1,488 |
+| Subsequent switches over 25 ms | 9 / 1,488 | 9 / 1,488 |
+| Median subsequent main-thread CPU (ms) | 13.16 | 12.37 |
+| Median subsequent process CPU (ms) | 18.89 | 18.10 |
+| Median peak resident memory (MiB) | 130.77 | 129.31 |
+
+The median subsequent switch took less time in 44 of 48 pairs. Paired
+changes ranged from 1.25 ms saved to 0.94 ms extra. The p95 increased
+in two sets and decreased in one. The runs show less typical work and
+still include stalls. They exclude screen presentation and physical
+input.
+
+In two further pairs, hashes of label strings, image dimensions, row
+strides and bitmap bytes matched at each switch. Each launch checked
+1,800 label positions including 1,560 nonempty bitmaps across four light
+and four dark switches.
+
+### Drawing in the window profile on the M5 MacBook Air, 2026-12-13
+
+Two sets of 16 pairs repeated the §7 native caption experiment with
+second-chance replacement in both builds. The order reversed between
+sets. Each launch switched 32 times in a hidden window with backing.
+
+| Measurement | Device RGB | Window profile |
+| --- | ---: | ---: |
+| Median first switch (ms) | 21.91 | 17.36 |
+| Median subsequent switch (ms) | 16.44 | 12.23 |
+| Subsequent switch p95 / p99 (ms) | 18.67 / 26.90 | 14.43 / 17.98 |
+| Subsequent switches over 1/60 s | 352 / 992 | 18 / 992 |
+| Subsequent switches over 25 ms | 11 / 992 | 4 / 992 |
+| Median subsequent main-thread CPU (ms) | 12.45 | 8.31 |
+| Median subsequent process CPU (ms) | 18.24 | 13.96 |
+| Median peak resident memory (MiB) | 129.46 | 113.48 |
+
+The per-run median subsequent switch improved in all 32 pairs, by
+2.77 to 5.41 ms. The longest switch after the first still took 35.38 ms.
+These runs exclude physical input and screen presentation.
+
+A separate pair compared 1,560 nonempty label images after drawing them
+into the window profile over four light and four dark switches. Strings,
+dimensions, alpha, red and green matched across all 11,545,984 pixels.
+Blue differed by one 8-bit level in 314,948 pixels. The two paths round
+at different stages of color conversion and antialiasing.
 
 ### Offscreen Ibex3 scrolling on M5 MacBook Air, 2026-12-12
 
@@ -926,6 +1082,38 @@ chooses all mounted rows and the size of the buffer. At either end of
 a list, Core can retain rows within the space left by the clipped
 buffer (LLP 1190 C10). Reversing direction can then reuse the same
 views. AppKit reads the quiet interval from the measured rows as usual.
+If the clip turns within this interval, the distance between reports
+can be small even at high speed. Core uses the previous lead on the
+first step back within the limits of LLP 1190 C10. This lets AppKit
+recycle the rows leaving the window before the next large step.
+
+The first movement can outrun the initial window. In a 758-point
+viewport with 36-point rows, the usual 43 rows end at 1,548 points.
+A first step of 805.25 points needs coverage through 1,563.25.
+At an opening edge the extra eighth of a viewport in LLP 1190 C10
+brings the count to 45. This costs two rows before the first scroll.
+Exclude this reserve from the quiet interval at the edge. With 50-point
+steps the projected position at 250 is 300, so AppKit reports 250 before
+the clip accelerates to 400. The host still posts the actual position
+without waiting for the worker.
+
+A distant jump uses a smaller buffer than continuous travel. On landing
+at or near either end, use the clipped part of that buffer for the first
+movement back into the list (LLP 1190 C10). When there are enough
+mounted rows for a jump threshold on each side, keep them available for
+a larger reversal. Keep reporting movement until the list leaves the
+compact window.
+
+After a refill, Core measures the new rows. If their measured window
+matches the placement and its subscriptions still hold, the worker
+can keep that placement (LLP 1190 C10). AppKit still receives the
+quiet interval for the committed measurements.
+
+A delayed display callback can be followed immediately by another.
+During sustained travel over a viewport per step, Core reserves space for a burst
+within the existing maximum lead (LLP 1190 C10). As the document
+ends, keeping the unused part behind the clip lets a fast return
+reuse those rows. AppKit continues to report the actual clip position.
 
 The mail test holds the quiet interval fixed near the end of the list.
 Small steps and a reversal stay quiet. Two successive movements of 0.17
@@ -988,6 +1176,14 @@ them to AppKit. Keep the selected host event handler in place. Count
 display callbacks with newly mounted or recycled views and record how
 often the document still has a pending sort at those callbacks.
 
+Single-run measurement and drawing share the whitespace rules. For
+normal and nowrap text, a carriage return or CRLF between words
+becomes one space. Pre-line keeps the break and trims the spaces
+around it. Pre and pre-wrap keep spacing and convert line endings to
+LF. Return the original string when its UTF-8 bytes need no changes.
+The font fixture compares label text and dimensions with equivalent
+spaces and line breaks in direct and worker sessions.
+
 For a plain, single-line ASCII label in a worker scroll view, Core Text
 still lays out the line at its full width. If the line starts at the
 left edge, its bitmap can end two device pixels past the rightmost
@@ -998,16 +1194,135 @@ comparing pixels. All 4,758 label samples per machine matched across
 light and dark appearances. The combined pixel area fell by about 58%
 on each machine. This counts repeated uses of the same image.
 
-When the final visible line overflows and the author requests an ellipsis,
-AppKit draws the remaining text with tail truncation. Let AppKit tighten
-spacing unless the author supplies nonzero letter spacing. Preserve the
-computed baseline, the full accessibility label and the cached image.
-Fieldbook requests ellipses for note titles, previews and tags.
+For clamped text, start with 32 points of path height per requested
+line plus one more line. Double the height until the text fits, Core Text
+returns at least one hidden line or the ordinary path limit is reached.
+Keep the same width and measure each baseline from the top of the actual
+path. This works for large fonts and explicit line heights without
+framing a whole message to draw a short preview.
 
-The Ibex3 mail fixture compares six cached bitmaps with native string
-drawing, including a fitting word, an overflowing subject, fractional
-width, centered text, emoji and a two-line clamp. All six matched byte
-for byte offscreen on the M5 Ultra and M5 MacBook Air on 2026-12-12.
+Creating a framesetter shapes the entire input, even with a short path.
+For a long clamped label, try a prefix before shaping the whole string.
+Budget 64 UTF-16 units per requested line plus two extra lines. Try this
+only for text at least twice that length. Cut before the last space in
+the second half of the budget. Keep the trial frame only if two complete
+lines beyond the clamp fit before the cut and the framed text contains a
+letter without right-to-left runs, direction controls or paragraph breaks.
+Otherwise use the full string. The mail test checks the shaped range for
+medium and long previews, wide labels, unbroken words, neutral prefixes
+and right-to-left paragraphs.
+
+The one-line fit test in both Mac measurement paths may stop at the
+same word boundary for a single run with zero spacing and a clamp of
+at least two lines. Require a positive finite offer, the same direction
+checks and a prefix advance greater than twice the offer after removing
+trailing whitespace. This leaves room for shaping near the cut. Such a
+line can only reject a fit. Measure the visible lines in the frame as
+usual. For a possible fit or an intrinsic width, measure the whole line.
+
+When the last visible line overflows and the author requests an ellipsis,
+let AppKit tighten spacing unless the author sets nonzero letter spacing.
+Give it at least two more shaped lines and two line widths of advances
+excluding trailing whitespace before cutting at a Core Text line boundary.
+Keep the full tail when there is too little context, no letter, an explicit
+direction control or a right-to-left run in the candidate. Later words can
+set the direction of a numeric prefix. Preserve the full accessibility
+label and cache key. Fieldbook uses ellipses for titles, previews and tags.
+
+The Ibex3 mail test compares twelve cached bitmaps with native string
+drawing, including long and mixed-direction subjects. It checks line
+ranges and baselines against a full frame for clamps of one to three
+lines at 13 and 93 points. A separate comparison of widths, scripts,
+alignment, spacing and line heights matched all 1,728 bitmap hashes on
+each of the M5 Ultra at 1× and the M5 MacBook Air at 2×.
+
+### Clamped previews on the M5 MacBook Air, 2026-12-13
+
+Eight pairs of signed builds alternated order in hidden windows. Each
+launch drew ten batches per length, discarding the first for timing.
+Each batch configured and updated 20 distinct labels, 280 by 34 points,
+with two lines of 13-point system text, a 16-point line height and an
+ellipsis. Hashes of all 600 bitmaps matched across all 16 launches.
+
+| UTF-16 units per label | Full layout median / p95 (ms) | Short layout median / p95 (ms) |
+| --- | ---: | ---: |
+| 52–53 | 1.08 / 1.35 | 1.03 / 1.37 |
+| 536–537 | 11.36 / 11.75 | 6.19 / 6.92 |
+| 4,408–4,409 | 119.37 / 122.86 | 24.52 / 29.37 |
+
+The median fell in every pair at the two longer lengths. One medium
+batch and all 72 long batches with shorter layout exceeded 1/60 s.
+These timings include normalization and rasterization. They exclude
+worker measurement, layer presentation and physical input.
+
+### Shaping clamped previews on the M5 MacBook Air, 2026-12-13
+
+Repeat the preceding experiment with short paths in both builds.
+A one-second main-thread sample of repeated long batches found
+framesetter creation in 392 of 467 samples inside label updates.
+Sixteen pairs alternated build order. Each length has 144 timed batches
+per build. All 32 runs produced the same digest over the 600 bitmaps.
+
+| UTF-16 units per label | Full shaping median / p95 (ms) | Prefix trial median / p95 (ms) |
+| --- | ---: | ---: |
+| 52–53 | 1.04 / 1.51 | 1.03 / 1.42 |
+| 536–537 | 6.19 / 6.97 | 5.00 / 5.49 |
+| 4,408–4,409 | 24.55 / 27.45 | 5.24 / 5.79 |
+
+The median fell in all 16 pairs for both longer lengths. Long batches
+over 1/60 s fell from 144 to one. The longest remaining batch took
+27.84 ms. The short case had mixed paired results. A separate comparison
+of longer mixed-script labels matched all 2,592 bitmap hashes on each of
+the M5 Ultra at 1× and M5 MacBook Air at 2×. These are offscreen drawing
+measurements. They do not measure input latency or frame presentation.
+
+### First mailbox switch on the M5 MacBook Air, 2026-12-13
+
+Use an offscreen Ibex3 mailbox with 200 messages per folder. Give each
+row a 280-point preview at 13 points, a 16-point line height and a
+two-line clamp. Each message contains 4,412 to 4,416 UTF-16 units.
+The first scene mounts 45 rows. In one profile, creating the single line
+accounted for 54 of 72 worker text measurement samples.
+
+Compare the full one-line fit test with the prefix test. Alternate build
+order across 32 pairs of launches. Time first rows from process start.
+After two selection keys and a 150 ms pause, switch mailboxes 12 times.
+Time each key through the new rows and layout. Check the visible senders
+and subjects, avatar contents and a bitmap of the first preview after
+each switch.
+
+| Operation | Samples per build | Full line median / p95 (ms) | Prefix median / p95 (ms) |
+| --- | ---: | ---: | ---: |
+| First rows | 32 | 180.46 / 371.27 | 135.45 / 309.13 |
+| First switch | 32 | 71.78 / 75.05 | 28.90 / 30.63 |
+| Later switches | 352 | 13.54 / 14.51 | 13.57 / 14.86 |
+
+The first switch improved in all 32 pairs. The median paired saving
+was 42.98 ms. Later switches split evenly by launch median, with two
+over 1/60 s before and six after. All 64 preview bitmap digests matched.
+On each of the 1× and 2× Macs, 480 combinations of text, width, clamp and
+spacing gave identical width, height and baseline bits before and after
+in both Mac measurement paths. These timings end before presentation.
+
+### Label whitespace on the M5 MacBook Air, 2026-12-13
+
+Repeat the offscreen switch exercise with 32 switches per launch and
+16 pairs of launches for each preview length. For the two selection
+keys before the exercise, wait for the requested cursor. A focus or
+image update can arrive first. In all 32 short-preview launches, the
+first key saw a new revision before the requested cursor arrived.
+
+| Later switches | Prior median / p95 (ms) | Shared normalization median / p95 (ms) |
+| --- | ---: | ---: |
+| Ordinary snippets | 6.87 / 7.52 | 6.87 / 8.12 |
+| Two-line previews of long messages | 13.38 / 15.71 | 12.61 / 13.22 |
+
+Each cell covers 496 switches. Long-preview medians fell in all 16
+pairs. Switches over 1/60 s fell from 16 to four. Short-preview
+medians fell in seven pairs and one switch exceeded 1/60 s with the
+shared function, up from zero. The first preview bitmap digests
+matched across all runs of each length. The runs give no consistent
+evidence of faster launch.
 
 ### Offscreen CPU comparison on the M5 MacBook Air, 2026-12-12
 
@@ -1131,6 +1446,79 @@ from 67 to 68. Mean CPU went from 9.16% in four runs to 10.14% in three.
 All 15 sweeps covered every viewport, delivered all 64 keys and posted
 no scroll reports at idle. The smaller peak during acceleration does
 not establish an improvement in power consumption or display timing.
+
+### First Ibex3 list movement on the 60 Hz M5 MacBook Air, 2026-12-13
+
+Sixteen pairs of signed builds alternated order using the same bundle
+name and a hidden window. At the first display callback with the inbox
+ready, move 805.25 points and check the mounted rows immediately, before
+the worker can reply. Both builds started with the first viewport covered.
+
+| Measurement | Usual window | Opening reserve |
+| --- | ---: | ---: |
+| Complete first movements | 0 / 16 | 16 / 16 |
+| Native views created by the first callback | 321 | 335 |
+| Native views created after five movements | 790 | 790 |
+| Median process CPU through the first sample (ms) | 94.24 | 94.33 |
+
+This measures available rows. The display can receive the worker reply
+before drawing. In two runs with the reserve, the second movement
+arrived within 3.3 ms and exceeded the mounted rows. Both recovered by
+the next callback. The reserve covers only the first movement.
+
+### Reversing a distant jump on the M5 MacBook Air, 2026-12-13
+
+Eight pairs of signed Ibex3 builds alternated order with hidden windows
+and backing allocated. Each launch repeated 16 jumps from the middle to
+either end of the list. Once the end row arrived, move the 758-point clip
+back by 320 or 450 points. Check every needed row before the worker can
+reply. Then wait for the farthest required row and run layout.
+
+| Measurement | Clipped buffer | Shifted buffer |
+| --- | ---: | ---: |
+| Reversals covered immediately | 0 / 128 | 128 / 128 |
+| Rows ready at top / bottom | 29 / 27 | 34 / 34 |
+| Median time to end row (ms) | 21.16 | 20.45 |
+| Median time through reversal (ms) | 35.22 | 20.54 |
+| Time through reversal p95 (ms) | 43.08 | 26.77 |
+
+The median time through reversal decreased in every pair by 10.69 to
+17.75 ms. Landing alone was faster in six pairs and slower in two.
+The new landing creates or recycles 238 native views instead of 203 at
+the top or 189 at the bottom. After allowing 65 ms for settlement, both
+builds had created or recycled a total of 357 views for a 320-point
+reversal and 434 for 450 points.
+
+A separate 600-point reversal at either edge still exceeded the ready
+rows by 134 points. These measurements cover row availability and layout.
+They exclude screen presentation and physical input.
+
+### Reusing rows through larger reversals on the M5 MacBook Air, 2026-12-13
+
+Repeat the preceding hidden-window comparison over 32 pairs of signed
+builds. Each launch makes 16 jumps, alternating ends. Use four reversal
+distances in increasing order for half the pairs and decreasing order
+for the rest. Both builds go first equally often in each set.
+
+| Measurement | Shifted buffer | Use available rows |
+| --- | ---: | ---: |
+| Reversals covered immediately | 256 / 512 | 512 / 512 |
+| Rows ready in middle / at edge | 34 / 34 | 42 / 41 |
+| Time to end row, median / p95 (ms) | 19.42 / 26.17 | 20.55 / 29.62 |
+| Time through reversal, median / p95 (ms) | 25.90 / 42.69 | 20.65 / 29.72 |
+| Median through 320 points (ms) | 20.37 | 22.25 |
+| Median through 450 points (ms) | 20.18 | 22.01 |
+| Median through 600 points (ms) | 35.55 | 19.78 |
+| Median through 660 points (ms) | 36.75 | 19.67 |
+| Median process CPU through settlement (ms) | 33.78 | 31.66 |
+
+Both builds covered the shorter reversals immediately. The extra rows
+cost time on those movements. On the two longer reversals they avoided
+waiting for another worker reply. Across the four distances, the per-run
+median through reversal fell in every pair. CPU fell in 28 pairs. Neither
+build created native views on landing. Through settlement the larger
+buffer saved 49 new views per trial, with the same total created or
+recycled. These runs exclude physical input and screen presentation.
 
 ### Illustrated Ibex3 rows on the 60 Hz M5 MacBook Air, 2026-12-13
 

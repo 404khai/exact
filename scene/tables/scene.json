@@ -1,5 +1,5 @@
 {
-  "version": 51,
+  "version": 62,
   "paint_styles": [
     "BackgroundColor",
     "BorderWidthTop",
@@ -78,7 +78,8 @@
     "scrollCompletion",
     "suppressFocusRing",
     "fieldBare",
-    "keyCapture"
+    "keyCapture",
+    "stickyTopHeader"
   ],
   "roles": [
     {
@@ -3351,6 +3352,11 @@
         [
           "height",
           "f32"
+        ],
+        [
+          "keyboard_dismissal",
+          "u32",
+          [0, 4]
         ]
       ]
     },
@@ -4084,8 +4090,8 @@
       ]
     }
   ],
-  "core_version": 49,
-  "typography_version": 54,
+  "core_version": 61,
+  "typography_version": 63,
   "uikit_decoration": {
     "none": [],
     "underline": [
@@ -4099,8 +4105,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 59,
-  "admission_version": 60,
+  "native_version": 64,
+  "admission_version": 65,
   "field_traits": {
     "content": [
       [
@@ -4663,10 +4669,10 @@
       }
     ]
   },
-  "vector_version": 136,
-  "typography_vector_version": 140,
-  "native_vector_version": 145,
-  "admission_vector_version": 146,
+  "vector_version": 147,
+  "typography_vector_version": 148,
+  "native_vector_version": 149,
+  "admission_vector_version": 150,
   "vector_kinds": [
     {
       "name": "Svg",

@@ -1342,7 +1342,18 @@ pub(super) fn archive_command(
     // Cargo can reuse a source with a restored timestamp, or ignore a wrapper's contents.
     let build_directory = format!("{directory}/inputs-{key}");
     force_build_directory(args, &build_directory);
-    let mut cargo = tool_command("cargo");
+    // Cargo tracks the SDK and include paths read by native dependencies.
+    // Enter the same SDK environment as a caller launched by xcrun, while
+    // keeping Cargo selected by PATH and the workspace toolchain.
+    let mut cargo = if cfg!(target_os = "macos")
+        && flag(args, "--target").is_some_and(|target| target.ends_with("-apple-darwin"))
+    {
+        let mut command = tool_command("xcrun");
+        command.args(["/usr/bin/env", "cargo"]);
+        command
+    } else {
+        tool_command("cargo")
+    };
     wrapper.configure(&mut cargo, args)?;
     Ok(cargo)
 }

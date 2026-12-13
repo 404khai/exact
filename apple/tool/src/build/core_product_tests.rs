@@ -768,6 +768,22 @@ fn registered_links(plan: &exact_plan::Plan, own: Own) -> String {
 }
 
 #[test]
+fn only_nested_text_selects_paragraph_presentation() {
+    for (source, nested) in [
+        ("    text \"Hello\"", false),
+        ("    column:\n      text \"One\"\n      text \"Two\"", false),
+        ("    text:\n      text \"One\"\n      text \"Two\"", true),
+    ] {
+        let plan = contract::compile(&format!("component App:\n  view:\n{source}\n")).unwrap();
+        assert_eq!(
+            crate::selection::inline_paragraphs(&plan),
+            nested,
+            "{source}"
+        );
+    }
+}
+
+#[test]
 fn ios_products_bake_appearance_pairs_and_preserve_transparent_ink() {
     let plan = contract::compile(
         r#"component App:

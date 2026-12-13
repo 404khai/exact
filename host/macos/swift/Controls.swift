@@ -8,6 +8,7 @@ class SceneBoxView: NSView {
   var incarnation: UInt64 = 1
   var paint: ExactScenePaint?
   var hasAuthoredPaint: Bool = false
+  var headerFace = MacHeaderFace()
   var pointerEventsNone: Bool = false
   var isDisabled: Bool = false
   var isPressable: Bool = false
@@ -65,6 +66,7 @@ class SceneBoxView: NSView {
     incarnation &+= 1
     paint = nil
     hasAuthoredPaint = false
+    headerFace = MacHeaderFace()
     pointerEventsNone = false
     isDisabled = false
     isPressable = false
@@ -155,7 +157,7 @@ class SceneBoxView: NSView {
     defer { CATransaction.commit() }
     let dark = macViewIsDark(self)
     guard hasAuthoredPaint, let p = paint else {
-      layer.backgroundColor = nil
+      layer.backgroundColor = headerFace.ground(dark)
       layer.borderWidth = 0
       layer.borderColor = nil
       layer.cornerRadius = 0
@@ -547,7 +549,7 @@ class SceneBoxView: NSView {
       }
     }
     guard !maskClipped, !pointerEventsNone, expandedHitBounds.contains(local),
-      isPressable || listensHover || pointerTarget.hits
+      isPressable || listensHover || pointerTarget.hits || headerFace.pinned
         || (listensContextMenu && appContextClick(self)), !isDisabled
     else { return nil }
     return self
@@ -560,6 +562,7 @@ final class MacButtonFace: NSView {
   let cell = NSButtonCell(textCell: "")
   var reported: (UInt32, UInt32, String, NSSize)?
   var selectedBezel = false
+  var titleInk: ExactSceneTextColour?
 
   override func draw(_ dirtyRect: NSRect) { cell.draw(withFrame: bounds, in: self) }
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -599,6 +602,14 @@ class SceneControlView: SceneBoxView {
   func applyNativeButton(
     title: String, font: NSFont, ink: ExactSceneTextColour?, drawBezel: Bool
   ) -> MacButtonFace {
+    let selected = drawBezel && isAccessibilitySelected()
+    let bordered = drawBezel && !selected
+    if let face, face.selectedBezel == selected, face.cell.isBordered == bordered,
+      face.cell.isHighlighted == pressed, face.cell.font == font, face.cell.title == title,
+      face.titleInk?.light == ink?.light, face.titleInk?.dark == ink?.dark
+    {
+      return face
+    }
     let view = face ?? MacButtonFace(frame: bounds)
     if face == nil {
       view.autoresizingMask = [.width, .height]
@@ -607,8 +618,9 @@ class SceneControlView: SceneBoxView {
     }
     let cell = view.cell
     cell.bezelStyle = .push
-    view.selectedBezel = drawBezel && isAccessibilitySelected()
-    cell.isBordered = drawBezel && !view.selectedBezel
+    view.selectedBezel = selected
+    view.titleInk = ink
+    cell.isBordered = bordered
     cell.lineBreakMode = .byTruncatingTail
     cell.font = font
     if let ink {

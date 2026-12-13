@@ -73,11 +73,27 @@ extension ExactMacAppDelegate {
     window.becomeKey()
     RunLoop.main.run(until: Date().addingTimeInterval(0.01))
     precondition(window.fieldEditor(false, for: nil) == nil, "editor prepared during first display")
+    // Repeated list keys cross the initial preparation deadline. A
+    // run-loop wait between two keys is still part of the interaction.
+    for _ in 0..<6 {
+      key()
+      events += "j"
+      RunLoop.main.run(until: Date().addingTimeInterval(0.025))
+      precondition(window.fieldEditor(false, for: nil) == nil, "editor prepared during list input")
+    }
+    until("list keys before editing") { text("events") == events }
+    let rows = find("rows")!
+    for offset in [40, 80, 120, 80, 40, 0] {
+      precondition(scriptAppScroll(host, rows, Double(offset)))
+      RunLoop.main.run(until: Date().addingTimeInterval(0.025))
+      precondition(window.fieldEditor(false, for: nil) == nil, "editor prepared during scrolling")
+    }
+    precondition(scriptAppScrollSettle(host, rows))
     until("prepare the shared editor at idle") { window.fieldEditor(false, for: nil) != nil }
     guard let prepared = window.fieldEditor(false, for: nil) as? NSTextView,
       prepared.window == nil, prepared.delegate == nil, prepared.string.isEmpty,
       prepared.selectedRange() == NSRange(location: 0, length: 0),
-      window.firstResponder === host, field.currentEditor() == nil, text("events") == ""
+      window.firstResponder === host, field.currentEditor() == nil, text("events") == events
     else { fatalError("editor preparation started editing") }
     press("start")
     expect("F")

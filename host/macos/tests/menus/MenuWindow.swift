@@ -1,7 +1,8 @@
 @MainActor
-private final class CloseTarget: NSObject {
+private final class CommandTarget: NSObject {
   var calls = 0
   @objc func performClose(_ sender: Any?) { calls += 1 }
+  @objc func pasteAsPlainText(_ sender: Any?) { calls += 1 }
 }
 
 extension ExactMacAppDelegate {
@@ -17,6 +18,12 @@ extension ExactMacAppDelegate {
     let standard = bar.items
     let app = standard.first!.submenu!
     let edit = standard.first { $0.submenu?.title == "Edit" }!.submenu!
+    guard
+      let plainPaste = edit.items.first(where: {
+        $0.action == #selector(NSTextView.pasteAsPlainText(_:))
+      }), plainPaste.target == nil, plainPaste.keyEquivalent == "V",
+      plainPaste.keyEquivalentModifierMask == [.command, .option]
+    else { fatalError("missing native Paste and Match Style shortcut") }
     let windows = NSApp.windowsMenu!
     let zoom = windows.addItem(
       withTitle: "Agrandir", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
@@ -146,7 +153,7 @@ extension ExactMacAppDelegate {
         windowNumber: window.windowNumber, context: nil, characters: value,
         charactersIgnoringModifiers: value, isARepeat: false, keyCode: code)!
     }
-    let receiver = CloseTarget()
+    let receiver = CommandTarget()
     let previous = close.target
     close.target = receiver
     guard !bar.performKeyEquivalent(with: key("w", .command, 13)),
@@ -184,9 +191,24 @@ extension ExactMacAppDelegate {
     choose(mute)
     checkMuted(false)
     precondition(selectAll.keyEquivalent.isEmpty && forwardItem.keyEquivalent == "a")
+    let preview = edit.items.first { $0.title == "Preview" }!
+    let pasteKey = key("V", [.command, .option, .shift], 9)
+    func checkPlainPaste(editing: Bool) {
+      guard plainPaste.keyEquivalent == (editing ? "V" : ""),
+        preview.keyEquivalent == (editing ? "" : "V"),
+        !editing || !handler.dispatchKeyEquivalent(pasteKey)
+      else { fatalError("Paste and Match Style shortcut did not follow focus") }
+    }
+    checkPlainPaste(editing: false)
     let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 120, height: 30))
     host.addSubview(editor)
     precondition(window.makeFirstResponder(editor))
+    checkPlainPaste(editing: true)
+    // Check the native key equivalent without reading the system pasteboard.
+    let pasteTarget = CommandTarget()
+    plainPaste.target = pasteTarget
+    precondition(bar.performKeyEquivalent(with: pasteKey) && pasteTarget.calls == 1)
+    plainPaste.target = nil
     choose(mute)
     checkMuted(true)
     choose(mute)
@@ -213,14 +235,14 @@ extension ExactMacAppDelegate {
     guard archive.keyEquivalent == "e", message.items.last?.keyEquivalent == "a" else {
       fatalError("shortcuts did not return after leaving the text view")
     }
-    let field = NSTextField(frame: editor.frame)
-    host.addSubview(field)
+    guard let field = view("search") as? NSTextField else { fatalError("missing search field") }
     guard window.makeFirstResponder(field) else { fatalError("field refused focus") }
     guard window.firstResponder is NSTextView, archive.keyEquivalent.isEmpty,
       !bar.performKeyEquivalent(with: letter)
     else { fatalError("field editor lost typed characters to a menu command") }
+    checkPlainPaste(editing: true)
     guard window.makeFirstResponder(host) else { fatalError("field retained focus") }
-    field.removeFromSuperview()
+    checkPlainPaste(editing: false)
     guard archive.keyEquivalent == "e", archive.keyEquivalentModifierMask.isEmpty else {
       fatalError("archive failed to reclaim its key after field editing")
     }
@@ -311,7 +333,7 @@ extension ExactMacAppDelegate {
     precondition(host.snapshot!.order.contains { host.snapshot!.text($0) == "Flagged" })
     choose(dock(true).items[1])
     precondition(host.snapshot!.order.contains { host.snapshot!.text($0) == "Unflagged" })
-    precondition(selectAll.keyEquivalent == "a")
+    precondition(selectAll.keyEquivalent == "a" && plainPaste.keyEquivalent == "V")
     precondition(settings().isEmpty)
     precondition(bar.items.elementsEqual(standard, by: ===))
     for (menu, original) in zip([app, edit, windows], builtIns) {

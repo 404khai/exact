@@ -82,6 +82,8 @@ extension ExactMacAppDelegate {
           // A pending focus or selection change can publish first.
           guard host.snapshot?.header.revision != previous else { return false }
           switch label {
+          case "first_j", "j": return text("cursor") == "Thread 1"
+          case "first_k", "k": return text("cursor") == "Thread 0"
           case "repeat_j_30ms", "repeat_j_60hz":
             // The worker acknowledges the clip movement after the cursor label arrives.
             return text("cursor") == "Thread \(cursor + 1)" && selectionVisible(cursor + 1)
@@ -143,7 +145,7 @@ extension ExactMacAppDelegate {
         }
       }
       // A changed cursor alone cannot prove that recycled views show the new mailbox.
-      if label == "tab_rows", let first = awaitRow {
+      if label == "tab_rows" || label == "first_tab", let first = awaitRow {
         for index in first..<(first + required) {
           let children = host.snapshot!.children(find("thread-\(index)")!)
           let avatar = host.views[children[1]] as! SceneImageView
@@ -191,6 +193,9 @@ extension ExactMacAppDelegate {
       precondition(labelImage(1, 2) !== labelImage(6, 2), "different weights shared a bitmap")
       precondition(labelImage(1, 2) !== labelImage(2, 2), "different senders shared a bitmap")
     }
+    // Switch before any row edits can warm another image size.
+    key("first_tab", "\t", 48, awaitRow: 50_000)
+    key("first_tab", "\t", 48, awaitRow: 0)
     for cycle in 0..<24 {
       key("x", "x", 7)
       expect("checked", "1 selected")
@@ -383,10 +388,17 @@ extension ExactMacAppDelegate {
           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
           context: nil, characters: "i", charactersIgnoringModifiers: "i", isARepeat: false,
           keyCode: 34)!
+        let link = NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: .command,
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, characters: "k", charactersIgnoringModifiers: "k", isARepeat: false,
+          keyCode: 40)!
         editor.setMarkedText(
           "あ", selectedRange: NSRange(location: 1, length: 0),
           replacementRange: editor.selectedRange())
         precondition(editor.hasMarkedText() && !editor.performKeyEquivalent(with: italic))
+        precondition(!dispatchAppMenuKeyEquivalent(host, link))
+        precondition(!editor.performKeyEquivalent(with: link) && editor.hasMarkedText())
         expect("body-value", "a")
         editor.insertText("海🌊", replacementRange: editor.markedRange())
         until("committed composition") { text("body-value") == "a海🌊" }
@@ -421,6 +433,29 @@ extension ExactMacAppDelegate {
           expect("body-value", "a海🌊")
           print("Send followed key changes without losing the selection")
         }
+        func checkPaletteKey(_ available: Bool) {
+          guard
+            let item = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items)
+              .first(where: { $0.title == "Commands" }),
+            item.keyEquivalent == (available ? "k" : ""), item.isEnabled
+          else { fatalError("palette key availability should be \(available)") }
+        }
+        checkPaletteKey(false)
+        guard host.performKeyEquivalent(with: link), editor.string == "a[海🌊]()",
+          editor.selectedRange() == NSRange(location: 7, length: 0)
+        else { fatalError("the app took the composer link shortcut: \(editor.string)") }
+        until("link syntax") { text("body-value") == "a[海🌊]()" }
+        expect("mode", "compose")
+        editor.undo(nil)
+        until("undo link") { text("body-value") == "a海🌊" }
+        editor.setSelectedRange(selection)
+        precondition(host.performKeyEquivalent(with: link))
+        editor.insertText("https://example.test", replacementRange: editor.selectedRange())
+        until("link destination") { text("body-value") == "a[海🌊](https://example.test)" }
+        editor.setSelectedRange(NSRange(location: 2, length: 0))
+        precondition(host.performKeyEquivalent(with: link))
+        until("remove link") { text("body-value") == "a海🌊" }
+        editor.setSelectedRange(selection)
         precondition(host.performKeyEquivalent(with: italic), "italic not routed to composer")
         let source = editor.string
         precondition(source == "a*海🌊*", "italic changed the wrong UTF-16 range")
@@ -433,10 +468,14 @@ extension ExactMacAppDelegate {
         let selected = editor.selectedRange()
         precondition(host.performAccessiblePress(find("format")!))
         until("plain text") { editor.formatting == nil && !isItalic() }
+        precondition(window.firstResponder === editor)
+        checkPaletteKey(true)
         precondition(!editor.readablePasteboardTypes.contains(MacMarkdownPaste.markdown))
         precondition(editor.selectedRange() == selected && editor.string == source)
         precondition(host.performAccessiblePress(find("format")!))
         until("restyled text") { isItalic() }
+        checkPaletteKey(false)
+        print("Composer took and released the palette shortcut without moving focus")
         precondition(editor.selectedRange() == selected && editor.string == source)
         precondition(window.makeFirstResponder(editor))
         editor.undo(nil)
@@ -523,20 +562,34 @@ extension ExactMacAppDelegate {
           until("original draft after transfer") { text("body-value") == "a海🌊" }
           richTransfer = true
         }
+        func checkInlineJPEG() {
+          guard
+            let attachment = editor.textStorage?.attribute(
+              .attachment, at: 4, effectiveRange: nil) as? NSTextAttachment,
+            let cg = attachment.image?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+            cg.width == 2, cg.height == 1
+          else { fatalError("missing inline JPEG") }
+          let pixels = NSBitmapImageRep(cgImage: cg)
+          guard let dark = pixels.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB),
+            let light = pixels.colorAt(x: 1, y: 0)?.usingColorSpace(.sRGB),
+            dark.redComponent < 0.4, light.redComponent > 0.6
+          else { fatalError("inline JPEG lost its dark and light pixels") }
+        }
         let tile = NSBitmapImageRep(
           bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 1, bitsPerSample: 8,
           samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB,
           bytesPerRow: 0, bitsPerPixel: 0)!
-        tile.setColor(
-          NSColor(deviceWhite: 0.2, alpha: 1).usingColorSpace(.deviceRGB)!, atX: 0, y: 0)
-        tile.setColor(
-          NSColor(deviceWhite: 0.8, alpha: 1).usingColorSpace(.deviceRGB)!, atX: 1, y: 0)
+        for (x, gray) in [51, 204].enumerated() {
+          var rgb = [gray, gray, gray]
+          tile.setPixel(&rgb, atX: x, y: 0)
+        }
         let jpeg = tile.representation(using: .jpeg, properties: [:])!
         let image = "![](data:image/jpeg;base64," + jpeg.base64EncodedString() + ")"
         editor.setSelectedRange(NSRange(location: 4, length: 0))
         editor.insertText(image, replacementRange: editor.selectedRange())
         precondition(editor.string == "a海🌊\u{fffc}", "inline JPEG")
         until("image source") { text("body-value") == "a海🌊" + image }
+        checkInlineJPEG()
         editor.setSelectedRange(NSRange(location: 4, length: 1))
         precondition(host.performAccessiblePress(find("format")!))
         until("plain source") { editor.formatting == nil && editor.string == "a海🌊" + image }
@@ -545,6 +598,7 @@ extension ExactMacAppDelegate {
         until("inline again") { editor.string == "a海🌊\u{fffc}" }
         precondition(editor.selectedRange() == NSRange(location: 4, length: 1))
         precondition(editor.editSource == text("body-value"))
+        checkInlineJPEG()
       }
       escape()
     }
@@ -775,6 +829,7 @@ extension ExactMacAppDelegate {
       RunLoop.main.run(until: Date().addingTimeInterval(5))
       report["idle_cpu_pct"] = cpuPercent(cpu, ProcessInfo.processInfo.systemUptime - start)
     }
+    checkClampedFrames()
     checkTruncatedSubjects(in: scroll.flippedDoc)
 
     if !visible {
@@ -1061,12 +1116,56 @@ extension ExactMacAppDelegate {
     precondition(sample.accessibilityLabel() == "Sample")
     if macCoreOffMain {
       precondition(restored === light)
+      // Keep the backing scale and text fixed while the window changes profile.
+      let original = window.colorSpace
+      func checkProfile(_ profile: NSColorSpace) {
+        window.colorSpace = profile
+        let image = bitmap()
+        precondition(image.colorSpace == profile.cgColorSpace, "stale row color profile")
+        precondition(bitmap() === image)
+        let expected = packedNSColor(0xff00_00ff).usingColorSpace(profile)!
+        let data = image.dataProvider!.data! as Data
+        let pixel = stride(from: 0, to: data.count, by: 4).max { data[$0 + 3] < data[$1 + 3] }!
+        let alpha = CGFloat(data[pixel + 3])
+        precondition(alpha > 200)
+        for (index, channel) in [
+          expected.blueComponent, expected.greenComponent, expected.redComponent,
+        ].enumerated() {
+          precondition(abs(CGFloat(data[pixel + index]) - alpha * channel) <= 2, "wrong row ink")
+        }
+        sample.resetForRecycle()
+        sample.appearance = NSAppearance(named: .aqua)
+        precondition(bitmap() === image, "missed same-profile row reuse")
+      }
+      checkProfile(.sRGB)
+      checkProfile(.displayP3)
+      checkProfile(.sRGB)
+      window.colorSpace = original
       // Fill one complete turn of the cache and check both ends after eviction.
+      scroll.rowImages = nil
       let oldest = bitmap(text: "0")
       let second = bitmap(text: "1")
       for n in 2...32 { _ = bitmap(text: String(n)) }
       precondition(bitmap(text: "1") === second)
       precondition(bitmap(text: "0") !== oldest)
+      // One-off subjects must not displace a frequently drawn sender.
+      let sender = bitmap(text: "Sender")
+      for n in 0..<96 {
+        _ = bitmap(text: "Subject \(n)")
+        if n % 5 == 4 {
+          precondition(bitmap(text: "Sender") === sender, "redrew a recurring sender")
+        }
+      }
+      // A label that stops recurring must lose its second chance.
+      for n in 0..<64 { _ = bitmap(text: "New \(n)") }
+      precondition(bitmap(text: "Sender") !== sender, "held a stale sender indefinitely")
+      // Hit every slot, then force a replacement with no cold slot left.
+      scroll.rowImages = nil
+      let full = (0..<32).map { bitmap(text: "Full \($0)") }
+      for n in full.indices { precondition(bitmap(text: "Full \(n)") === full[n]) }
+      _ = bitmap(text: "Another")
+      precondition(bitmap(text: "Full 1") === full[1])
+      precondition(bitmap(text: "Full 0") !== full[0])
       func checkBypass(_ text: String) {
         let image = bitmap(text: text)
         _ = bitmap(text: "other")
@@ -1276,6 +1375,64 @@ extension ExactMacAppDelegate {
         to: URL(fileURLWithPath: "report.json"))
   }
 
+  private func checkClampedFrames() {
+    let preview = NSAttributedString(
+      string: String(repeating: "Preview for a meeting. 🏔️ Next week at 10. ", count: 12),
+      attributes: [.font: NSFont.systemFont(ofSize: 13)])
+    let probe = macLineForFit(preview, width: 280, clamp: 2)
+    precondition(CTLineGetStringRange(probe).length <= 256, "shaped the entire line to test fit")
+    let (short, _) = macTextFrame(preview, width: 280, clamp: 2)
+    precondition(CTFrameGetStringRange(short).length <= 256, "shaped the whole preview")
+    // The first word, the available width or the direction can require the rest of the string.
+    for (content, width) in [
+      (String(repeating: "Word", count: 400), 130.0),
+      (String(repeating: "Word ", count: 400), 20_000),
+      (String(repeating: "123.456 ", count: 400) + "متابعة", 130),
+      (String(repeating: "امتداد النص ", count: 400), 130),
+    ] {
+      let text = NSAttributedString(
+        string: content, attributes: [.font: NSFont.systemFont(ofSize: 13)])
+      let probe = macLineForFit(text, width: width, clamp: 2)
+      precondition(CTLineGetStringRange(probe).length == text.length)
+      let (frame, _) = macTextFrame(text, width: width, clamp: 2)
+      precondition(CTFrameGetStringRange(frame).length == text.length, "cut off needed context")
+    }
+    for size: CGFloat in [13, 93] {
+      let text = NSAttributedString(
+        string: String(repeating: "Preview 🏔️ for the next meeting. ", count: 400),
+        attributes: [.font: NSFont.systemFont(ofSize: size)])
+      let width = size * 10 + 0.5
+      let (full, fullHeight) = macTextFrame(text, width: width, clamp: 0)
+      let reference = CTFrameGetLines(full) as! [CTLine]
+      precondition(reference.count > 100)
+      for clamp in 1...3 {
+        let (frame, height) = macTextFrame(text, width: width, clamp: clamp)
+        let lines = CTFrameGetLines(frame) as! [CTLine]
+        precondition(lines.count > clamp, "missed overflow after the last visible line")
+        precondition(lines.count <= 12, "laid out \(lines.count) lines for a \(clamp)-line preview")
+        if size == 13 {
+          let count = CTFrameGetStringRange(frame).length
+          precondition(count < 512, "shaped \(count) characters for a short preview")
+          let end = macTruncationEnd(
+            lines, from: clamp - 1, width: width, text: text.string as NSString)
+          precondition(end < 250, "sent the entire message for tail truncation")
+          let hidden = CTLineGetStringRange(lines[clamp])
+          precondition(end >= hidden.location + hidden.length, "lost the tightening context")
+        }
+        for i in 0..<clamp {
+          let range = CTLineGetStringRange(lines[i])
+          let expected = CTLineGetStringRange(reference[i])
+          precondition(range.location == expected.location && range.length == expected.length)
+          var a = CGPoint.zero
+          var b = CGPoint.zero
+          CTFrameGetLineOrigins(frame, CFRange(location: i, length: 1), &a)
+          CTFrameGetLineOrigins(full, CFRange(location: i, length: 1), &b)
+          precondition(a.x == b.x && height - a.y == fullHeight - b.y, "moved a visible line")
+        }
+      }
+    }
+  }
+
   @MainActor private func checkTruncatedSubjects(in document: NSView) {
     let label = SceneTextView(frame: NSRect(x: 0, y: 0, width: 308, height: 28))
     document.addSubview(label)
@@ -1284,10 +1441,16 @@ extension ExactMacAppDelegate {
     let cases: [(String, CGFloat, CGFloat, NSTextAlignment)] = [
       ("Inbox", 308, 13, .left),
       (subject, 308, 13, .left),
+      (String(repeating: subject, count: 100), 308, 13, .left),
+      (String(repeating: "123.456 789 :- 111 ", count: 80) + "متابعة", 129, 13, .natural),
+      (String(repeating: "عربي", count: 80), 7, 11, .left),
+      (String(repeating: "المواعيد 📆 القادمة غدًا.", count: 80), 165.5, 13, .right),
+      (String(repeating: "明日の予定について。", count: 120), 169, 12, .center),
       ("Résumé · Project milestones and follow-up dates", 169.5, 12, .right),
       ("UninterruptedStringOfLettersThatDoesNotFit", 163, 16, .center),
       ("🗓️ Planning next week's handoff and release", 164, 13, .left),
       ("Inbox\n" + subject, 308, 13, .left),
+      ("Inbox\n" + String(repeating: subject + " ", count: 99) + subject, 308, 13, .left),
     ]
     for (text, width, size, alignment) in cases {
       let twoLines = text.contains("\n")

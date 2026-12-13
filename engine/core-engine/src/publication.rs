@@ -1,3 +1,4 @@
+use super::viewport::publish_scroll_geometry;
 use super::*;
 use crate::carried::remove_rows;
 #[cfg(exact_core_no_std)]
@@ -1035,9 +1036,10 @@ impl<const SELECT: u32> Sites<SELECT> {
         let flags = kind.flags()
             | listeners
             | indicators
+            | helpers::header_flags::<SELECT>(&self.plan, site, row)
             | if rtl { exact_scene::flag::LAYOUTRTL } else { 0 }
             | if kind == Kind::Field {
-                crate::submit::editor_flags(row)
+                helpers::editor_flags(row)
             } else {
                 0
             };
@@ -1119,9 +1121,8 @@ impl<const SELECT: u32> Sites<SELECT> {
                 state.1 = scaled;
             }
         }
-        if flags & exact_scene::flag::SCROLLS != 0 && site.clips && !host.children.is_empty() {
-            let layout = row.layout.ok_or("missing scrollport layout")?;
-            super::viewport::publish_scroll_geometry(sides, node, layout, extended, width, height);
+        if flags & exact_scene::flag::SCROLLS != 0 {
+            publish_scroll_geometry::<SELECT>(sides, &host, site.clips, extended, [width, height])?;
         }
         let item = Node::new(node, generation, kind as u32, flags, x, y, width, height);
         let mut fields = row
