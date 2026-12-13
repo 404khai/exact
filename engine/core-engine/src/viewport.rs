@@ -829,13 +829,10 @@ where
             }
             return false;
         }
-        self.plan.bindings.iter().any(|b| {
-            b.kind == exact_plan::BindingKind::Prop
-                && b.id == exact_core_plan::vocab::PropId::ViewportFit as u16
-                && exact_core_plan::literal_value(&self.plan, &b)
-                    .and_then(|v| v.as_str().map(|s| s == "cover"))
-                    .unwrap_or(false)
-        })
+        self.plan
+            .bindings
+            .iter()
+            .any(|b| exact_core_plan::native_tables::literal_viewport_cover(&self.plan, &b))
     }
 
     /// Monotonic layout pass stamp for host diagnostics.
