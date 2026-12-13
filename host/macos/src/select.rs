@@ -51,6 +51,7 @@ pub struct SelectedPlan {
     pub dialog_commands: bool,
     pub shortcuts: bool,
     pub ordered_keys: bool,
+    pub prepare_editor: bool,
     pub context_menus: bool,
     pub multi_window: bool,
     pub host_commands: bool,
@@ -229,6 +230,28 @@ fn plan_uses_menu_placement(plan: &Plan, token: &str) -> bool {
     })
 }
 
+fn uses_shared_editor(plan: &Plan) -> bool {
+    plan.nodes.iter().any(|node| {
+        node.node_type == NodeType::TextInput as u8
+            && !node.bindings.iter().any(|id| {
+                let b = plan.binding(id);
+                if b.kind != exact_plan::BindingKind::Prop {
+                    return false;
+                }
+                match PropId::from_wire(b.id) {
+                    Some(PropId::SemanticTag) => {
+                        selection::literal_string(plan, b.expr) == Some("textarea")
+                    }
+                    Some(PropId::Type) => {
+                        selection::literal_string(plan, b.expr) == Some("password")
+                    }
+                    Some(PropId::Multiple) => true,
+                    _ => false,
+                }
+            })
+    })
+}
+
 fn plan_uses_prop(plan: &Plan, prop: PropId) -> bool {
     plan.bindings
         .iter()
@@ -395,13 +418,19 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         && !no_std
         && !tier2
         && (exact_core_plan::lists::uses_window(plan) || config.workspace.is_some());
-    let ordered_keys = worker_engine
-        && (shortcuts
-            || plan
-                .handlers
-                .iter()
-                .any(|h| h.event == exact_plan::EventKind::Key))
+    let keyboard = shortcuts
+        || plan
+            .handlers
+            .iter()
+            .any(|h| h.event == exact_plan::EventKind::Key);
+    let keyboard_focus = keyboard
         && (plan_uses_prop(plan, PropId::Autofocus)
+            || (host_commands
+                && exact_core_plan::any_command(plan, |name, argc| name == "focus" && argc != 0)));
+    let prepare_editor = keyboard_focus && field && uses_shared_editor(plan);
+    let ordered_keys = worker_engine
+        && keyboard
+        && (keyboard_focus
             || (host_commands
                 && exact_core_plan::any_command(plan, |name, _| matches!(name, "focus" | "blur"))));
     archive_plan.mac_reader = worker_engine && webview;
@@ -460,6 +489,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         dialog_commands,
         shortcuts,
         ordered_keys,
+        prepare_editor,
         context_menus,
         multi_window,
         host_commands,
@@ -547,6 +577,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         dialog_commands: true,
         shortcuts: true,
         ordered_keys: false,
+        prepare_editor: false,
         context_menus: true,
         multi_window: true,
         host_commands: true,
