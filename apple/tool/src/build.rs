@@ -145,7 +145,7 @@ pub mod dev_host;
 pub(crate) mod images;
 pub use images::plan_uses_image_load;
 mod origin;
-pub use origin::admit_ios_collection;
+pub use origin::{admit_ios_collection, collection_declaration_range};
 mod origin_product;
 pub use origin_product::{
     build as build_origin_product, build_probe as build_origin_probe, build_target_origin_archive,
@@ -428,7 +428,6 @@ fn build_at(
     let app = if reference { "reference" } else { app };
     let observed = simulator || own.observed();
     let archive_root = if unpublished
-        || own.is_some()
         || origin.is_some()
         || resident.is_some()
         || !standalone_drawers.is_empty()
@@ -1384,6 +1383,7 @@ fn build_at(
     publication::add_launch_sources(&mut sources, &out, options, launch_marks, audit_launch)?;
     swift_link::compile_and_link(
         &swift_link::SwiftLinkInputs {
+            manifest: &manifest,
             app,
             app_dir,
             out: &out,
@@ -1487,7 +1487,7 @@ fn build_at(
 
 #[path = "../../transport/build.rs"]
 mod transport;
-pub use transport::byte_specimens;
+pub use transport::{byte_specimens, carrier_bindings};
 
 #[cfg(test)]
 #[path = "launch_link_tests.rs"]

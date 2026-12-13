@@ -30,6 +30,7 @@ final class SessionView: NSView {
   var menuHostStorage: AnyObject?
   var popoverHostStorage: AnyObject?
   var dialogHostStorage: AnyObject?
+  let routeRoots = AppRouteRoots()
   var windowUpdates = AppWindowUpdates()
   var externalLinks = AppExternalLinks()
   var dragDropHostStorage: AnyObject?
@@ -291,6 +292,7 @@ final class SessionView: NSView {
     // before `rearmAppClock` permanently kills repeating `every(...)` timers!
     guard windowUpdates.drain(self, session) else { return }
     pumpMacCalls(self)
+    defer { if macCoreOffMain { pumpAppTransport(self) } }
     rearmAppClock(self)
     // Always drain `postMessage(cmd, "world")`, window intents (`openWindow`/`closeWindow`),
     // and command-only host commands (`setScheme`/`focus`/`blur`) BEFORE checking whether this

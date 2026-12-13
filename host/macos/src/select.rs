@@ -352,12 +352,9 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         && scroll
         && !no_std
         && exact_core_plan::lists::uses_window(plan)
-        && !transport
-        && !router
         && !multi_window
         && !tier2
         && !video
-        && !nav_chrome
         && config.workspace.is_none()
         && !archive_plan
             .mac_store_sources
