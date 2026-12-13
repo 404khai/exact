@@ -947,6 +947,9 @@ grow = [
   [22, "Cover bursts of Mac scroll movement within the fast list buffer and reuse it at both ends (LLP 1190 C10)."],
   [33, "Project open route patterns and their declared parameter types from plans with static pages."],
   [-87, "Resolve retired page redirects through the shared location table and remove the second route projection."],
+  [8, "Reserve space for the first Mac list movement at either opening edge (LLP 1190 C10)."],
+  [11, "Keep extra Mac rows ready without delaying the first refill during acceleration (LLP 1190 C10)."],
+  [18, "Reuse keyed instances when a Mac measurement confirms the mounted window (LLP 1190 C10)."],
 ]
 
 [[piece]]
