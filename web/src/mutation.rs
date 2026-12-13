@@ -998,6 +998,7 @@ pub(crate) fn script(
     let cold_patch = crate::tx_opt::cold_patch_eligible(
         plan,
         development,
+        restore_controls && !controls.ordinary,
         census.split_regions,
         focus,
         retire,
