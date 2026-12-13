@@ -141,6 +141,8 @@ impl SharedClock {
 // deadline arrives before the worker reaches an earlier image measurement.
 enum WorkerSignal {
     Deadline(ArmedDeadline, f64),
+    #[cfg(all(exact_host_appkit, exact_native))]
+    Shortcut(Target, ShownIdentity, u64),
     #[cfg(exact_canvas_images)]
     ImageSizes(Vec<exact_apple_session::ImageSize>),
     #[cfg(exact_mac_reader)]
@@ -247,6 +249,16 @@ impl WorkerCore {
             Event::Clock { by_ms: None } => {
                 let signal = self.pending_signals.lock().unwrap().pop_front();
                 match signal {
+                    #[cfg(all(exact_host_appkit, exact_native))]
+                    Some(WorkerSignal::Shortcut(target, shown, request)) => {
+                        self.requests.shortcut = Some(request);
+                        self.loaded.engine.post_shown(
+                            shown,
+                            target.revision,
+                            target.generation,
+                            Event::Press { node: target.node },
+                        )
+                    }
                     Some(WorkerSignal::Deadline(arm, now_ms)) => {
                         self.loaded.engine.post_deadline(arm, now_ms)
                     }

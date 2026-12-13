@@ -4,6 +4,19 @@ component App:
   state paused = false
   state shown = false
   state log = ""
+  state filtering = false
+  state query = ""
+  state title = ""
+  state editorLog = ""
+  action onEditorKey(k: string, e: KeyboardEvent):
+    if e.isComposing:
+      editorLog = editorLog + "M"
+    else:
+      editorLog = editorLog + e.code
+      if k == "Escape":
+        blur()
+      if k == "ArrowUp":
+        filtering = false
   action flip:
     reversed = !reversed
   action pause:
@@ -11,7 +24,10 @@ component App:
   action show:
     shown = !shown
   action inbox(k: string):
-    log = log + "I"
+    if k == "/":
+      filtering = true
+    else:
+      log = log + "I"
   action search(k: string):
     log = log + "S"
   action own(k: string):
@@ -20,6 +36,7 @@ component App:
     log = log + "P"
   view:
     column width="100%" height="100%":
+      input(bind=title, keydown=onEditorKey, aria-label="Title", testId="title", width=180, height=30)
       row height=40:
         button press=flip testId="flip":
           text (reversed ? "Restore" : "Swap") testId="order"
@@ -44,6 +61,10 @@ component App:
                 button press=flip keydown=own testId="own":
                   text "Details"
       text(log, testId="log")
+      if filtering:
+        input(autofocus=true, bind=query, keydown=onEditorKey, testId="query-field", aria-label="Filter", width=180, height=30)
+        text(query, testId="query")
+        text(editorLog, testId="editor-log")
       list virtualized=true listStyle="none" width=320 height=180 estimated-item-height=40:
         for i in rows key=`m${i}`:
           row height=40:

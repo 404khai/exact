@@ -44,7 +44,7 @@ final class AsciiGlyphTable {
 final class TextMeasurementResources {
   private struct Style: Hashable {
     let font: MeasurementFont, height: CGFloat?, alignment: UInt32, mode: NSLineBreakMode
-    let spacing: Float, direction: UInt32, useBounds: Bool
+    let spacing: Float, direction: UInt32, useBounds: Bool, hyphenate: Bool
   }
   private var attributes: [Style: [NSAttributedString.Key: Any]] = [:]
   private var ascii: [UIFont: AsciiGlyphTable] = [:]
@@ -108,8 +108,10 @@ final class TextMeasurementResources {
         }
       }
     }
+    let hyphenate = p.hyphens == SceneKernelHyphens.auto.rawValue
+    // Let the same label choose discretionary breaks in measurement and display.
     let useBounds =
-      settings.0 == 0 && settings.1 == .byWordWrapping && runs.count == 1
+      !hyphenate && settings.0 == 0 && settings.1 == .byWordWrapping && runs.count == 1
       && runs[0].style.spacing == 0 && !rtl
     func buildRun(_ run: ExactSceneMeasureRun) -> NSAttributedString {
       let font = resolveFont(run.style)
@@ -117,13 +119,14 @@ final class TextMeasurementResources {
         baseline, font.ascender + (height.map { ($0 - font.ascender + font.descender) / 2 } ?? 0))
       let style = Style(
         font: MeasurementFont(run.style, bytes), height: height, alignment: p.alignment,
-        mode: settings.1, spacing: run.style.spacing, direction: p.direction, useBounds: useBounds)
+        mode: settings.1, spacing: run.style.spacing, direction: p.direction, useBounds: useBounds,
+        hyphenate: hyphenate)
       let values =
         attributes[style]
         ?? {
           var built = lineAttributes(
             font, height, textAlignment(p.alignment), settings.1, CGFloat(run.style.spacing),
-            rtl ? .rightToLeft : .leftToRight)
+            rtl ? .rightToLeft : .leftToRight, hyphenate: hyphenate)
           // boundingRect shortens line fragments for a positive offset. The
           // baseline is measured separately. Keep UILabel's attributes intact.
           if useBounds, height != nil { built[.baselineOffset] = 0 }
