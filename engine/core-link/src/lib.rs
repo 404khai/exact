@@ -1051,6 +1051,9 @@ fn style_entries(
                         (F::TranslatePercent, V::Pair(p)) => format!("translate_percent({p:?})"),
                         (F::TranslateZ, V::Points(n)) => format!("translate_z({n})"),
                         (F::Scale, V::Points(n)) => format!("scale({n})"),
+                        (F::TransformOrigin, V::Origin(pair, axes)) => {
+                            format!("transform_origin({pair:?}, {axes})")
+                        }
                         (F::ColorScheme, V::Fit(c)) => format!("color_scheme({c})"),
                         (F::AccentColor, V::None) => {
                             "accent_color(exact_core_plan::paint::ScopeColor::Auto)".into()
