@@ -17,6 +17,9 @@ final class SceneImageView: UIImageView {
   var imageEdges: UInt32 = 0 {
     didSet { if imageEdges != oldValue { remountEdges() } }
   }
+  override var preferredSymbolConfiguration: UIImage.SymbolConfiguration? {
+    didSet { backdrop?.1.preferredSymbolConfiguration = preferredSymbolConfiguration }
+  }
   override var image: UIImage? {
     get { backdrop?.1.image ?? super.image }
     set {
@@ -35,6 +38,7 @@ final class SceneImageView: UIImageView {
     let bitmap = image
     backdrop?.0.removeFromSuperview()
     backdrop = mountImageEdges(self, imageEdges)
+    backdrop?.1.preferredSymbolConfiguration = preferredSymbolConfiguration
     if backdrop != nil { super.image = nil }
     image = bitmap
     updateMode()
@@ -91,6 +95,7 @@ final class SceneImageView: UIImageView {
   /// previous source, so the entering item asks as a new view asks. The leaving item's request
   /// and natural-size callback are dropped by identity.
   func resetRecycledImage() {
+    preferredSymbolConfiguration = nil
     imageEdges = 0
     recycledImage = true
     frame = .zero

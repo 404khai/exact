@@ -264,6 +264,7 @@ extension SessionView {
     if macosHasSceneAdmission {
       applyAppColourScopes(
         self, snapshot, revision, whole: whole, changed: touched, removed: removed)
+      syncAppCaretRevision(self, revision, focusTopologyChanged || !reorderedParents.isEmpty)
     }
     syncMacTabs(self, snapshot, placementIds)
     syncMacWorkspace(self, snapshot, whole, touched, removed, revision)
@@ -283,6 +284,7 @@ extension SessionView {
 
     if focusTopologyChanged {
       keyViewLoopDirty = true
+      if isWindowKey { restoreRootResponder() }
     }
 
     if macosHasSceneAdmission {
@@ -834,6 +836,7 @@ extension SessionView {
 
   func refreshAllAppearances() {
     refreshAppearances(in: views.keys)
+    syncAppCaret(self)
   }
 
   func refreshAppearances<IDs: Sequence>(in ids: IDs) where IDs.Element == UInt32 {

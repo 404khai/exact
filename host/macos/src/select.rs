@@ -18,6 +18,7 @@ pub struct SelectedPlan {
     pub worker_font_weights: Vec<u32>,
     pub native_hints: bool,
     pub scene_admission: bool,
+    pub caret_color: bool,
     pub appearance: bool,
     pub visual_effects: bool,
     pub snap: bool,
@@ -28,6 +29,7 @@ pub struct SelectedPlan {
     pub keep_running: bool,
     pub accessory: bool,
     pub image_edges: bool,
+    pub symbol_paint: bool,
     pub field: bool,
     pub recipient_fields: bool,
     pub markdown_editor: bool,
@@ -62,6 +64,8 @@ pub struct SelectedPlan {
     pub box_shadow: bool,
     pub hover: bool,
     pub field_keys: bool,
+    pub editor_keys: bool,
+    pub key_capture: bool,
     pub focus_ring_override: bool,
     pub video: bool,
     pub webview: bool,
@@ -302,12 +306,19 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         .handlers
         .iter()
         .any(|h| h.event == exact_plan::EventKind::Hover);
-    let field_keys = plan.handlers.iter().any(|h| {
-        matches!(
-            h.event,
-            exact_plan::EventKind::Key | exact_plan::EventKind::Focus | exact_plan::EventKind::Blur
-        )
-    });
+    let key_capture = plan
+        .handlers
+        .iter()
+        .any(|h| h.event == exact_plan::EventKind::Keycapture);
+    let field_keys = key_capture
+        || plan.handlers.iter().any(|h| {
+            matches!(
+                h.event,
+                exact_plan::EventKind::Key
+                    | exact_plan::EventKind::Focus
+                    | exact_plan::EventKind::Blur
+            )
+        });
     let text_input_has = |prop| {
         plan.nodes.iter().any(|n| {
             n.node_type == NodeType::TextInput as u8
@@ -418,7 +429,8 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         && !no_std
         && !tier2
         && (exact_core_plan::lists::uses_window(plan) || config.workspace.is_some());
-    let keyboard = shortcuts
+    let keyboard = key_capture
+        || shortcuts
         || plan
             .handlers
             .iter()
@@ -447,6 +459,11 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
             }),
         native_hints,
         scene_admission,
+        caret_color: field
+            && plan.bindings.iter().any(|b| {
+                b.kind == exact_plan::BindingKind::Style
+                    && b.id == exact_schema::StyleId::CaretColor as u16
+            }),
         appearance,
         visual_effects,
         snap,
@@ -459,6 +476,10 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
             .resources
             .iter()
             .any(|row| exact_core_plan::host_facts::reads_window(plan, row, None)),
+        symbol_paint: plan.bindings.iter().any(|b| {
+            b.kind == exact_plan::BindingKind::Style
+                && b.id == exact_schema::StyleId::SymbolRendering as u16
+        }),
         image_edges: plan_uses_prop(plan, PropId::SafeAreaExtend),
         field,
         recipient_fields: text_input_has(PropId::Multiple),
@@ -500,6 +521,15 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         box_shadow,
         hover,
         field_keys,
+        key_capture,
+        editor_keys: field && key_capture
+            || plan.nodes.iter().any(|node| {
+                node.node_type == NodeType::TextInput as u8
+                    && node
+                        .handlers
+                        .iter()
+                        .any(|h| plan.handler(h).event == exact_plan::EventKind::Key)
+            }),
         focus_ring_override,
         video,
         webview,
@@ -544,6 +574,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         worker_font_weights: Vec::new(),
         native_hints: true,
         scene_admission: true,
+        caret_color: true,
         appearance: true,
         visual_effects: true,
         snap: true,
@@ -554,6 +585,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         keep_running: true,
         accessory: true,
         image_edges: true,
+        symbol_paint: true,
         field: true,
         recipient_fields: true,
         markdown_editor: true,
@@ -588,6 +620,8 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         box_shadow: true,
         hover: true,
         field_keys: true,
+        editor_keys: true,
+        key_capture: true,
         focus_ring_override: true,
         video: true,
         webview: false,

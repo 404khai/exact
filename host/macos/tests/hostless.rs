@@ -754,9 +754,8 @@ component Detail:
     assert!(links_full.contains(
         "let dark = field.superview != nil ? macViewIsDark(field) : host.isDarkAppearance"
     ));
-    assert!(links_full.contains(
-        "let dark = imgView.superview != nil ? macViewIsDark(imgView) : host.isDarkAppearance"
-    ));
+    assert!(links_full
+        .contains("let drawing = macViewAppearance(imgView.superview == nil ? host : imgView)"));
     assert!(links_full.contains(
         "let dark = areaScroll.superview != nil ? macViewIsDark(areaScroll) : host.isDarkAppearance"
     ));
