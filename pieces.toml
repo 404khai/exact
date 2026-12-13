@@ -2215,6 +2215,7 @@ grow = [
   [71, "Restore Mac list keys at launch and deliver focused editor keys alongside native typing (LLP 1253.000 D2 and LLP 1258.001 D2.1)."],
   [28, "Select native key capture and route focused editor input through the panel that owns it (LLP 1253.000 D2)."],
   [265, "Capture Mac divider and button drags and deliver the last motion before release (LLP 1252 D3)."],
+  [7, "Keep disjoint mail rows with clipped images and hover actions in place during live scrolling (LLP 1252 §11)."],
 ]
 
 [[piece]]
