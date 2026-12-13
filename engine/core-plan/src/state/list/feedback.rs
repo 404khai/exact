@@ -529,15 +529,26 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             next.port = Some((height, width, body));
             if cfg!(exact_host_appkit)
                 && height > 0.
-                && old.port == next.port
-                && step.abs() >= 1.
-                && !old.jump_compact
-                && !next.jump_compact
                 && !handles_start
                 && !handles_end
                 && !next.options.follow_end
             {
-                next.appkit_scroll_lead(&index, height, old, step);
+                // A first clip movement can exceed a viewport before the worker
+                // replies. Borrow an eighth of the clipped buffer at an opening
+                // edge only when it can hold at least one estimated row.
+                if old.port.is_none() && next.options.estimate <= height / 8. {
+                    if next.offset == 0. {
+                        next.lead_mult[1] = 1.125;
+                    } else if next.offset + height == index.total_height() {
+                        next.lead_mult[0] = 1.125;
+                    }
+                } else if old.port == next.port
+                    && step.abs() >= 1.
+                    && !old.jump_compact
+                    && !next.jump_compact
+                {
+                    next.appkit_scroll_lead(&index, height, old, step);
+                }
             }
             next.remeasure = false;
             Ok(())
