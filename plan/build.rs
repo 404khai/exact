@@ -649,13 +649,29 @@ fn main() {
         "/// The expression VM's opcodes; the wire byte is the index."
     );
     let _ = writeln!(w, "#[repr(u8)]");
-    let _ = writeln!(w, "#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]");
+    let _ = writeln!(w, "#[derive(Clone, Copy, PartialEq, Eq, Hash)]");
     let _ = writeln!(w, "pub enum Opcode {{");
+    let mut names = String::new();
+    let mut offsets = vec![0];
     for (i, op) in schema.opcodes.iter().enumerate() {
         let _ = writeln!(w, "    /// `{}` {:?}", op.name, op.operands);
         let _ = writeln!(w, "    {} = {i},", op.name);
+        names.push_str(&op.name);
+        offsets.push(names.len());
     }
     let _ = writeln!(w, "}}");
+    // Derived Debug adds a pointer per opcode to the device's constant data.
+    let _ = writeln!(
+        w,
+        r#"impl core::fmt::Debug for Opcode {{
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {{
+        const NAMES: &str = {names:?};
+        const OFFSETS: &[u16] = &{offsets:?};
+        let i = *self as usize;
+        f.write_str(&NAMES[OFFSETS[i] as usize..OFFSETS[i + 1] as usize])
+    }}
+}}"#
+    );
     let _ = writeln!(w, "/// One operand's layout.");
     let _ = writeln!(w, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
     let _ = writeln!(
