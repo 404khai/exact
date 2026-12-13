@@ -7,6 +7,7 @@ final class NavigationChecks {
   var geometryComparisons = 0
   weak var originalEntry: UIViewController?
   weak var retiredScroll: UIScrollView?
+  weak var insetScroll: UIScrollView?
   var expandedBarHeight: CGFloat = 0
   var replyDeadline: CFTimeInterval = 0
   var firstLateScrollFrame:
@@ -259,6 +260,14 @@ final class NavigationChecks {
       insetWork(h)
       return
     }
+    if argument("--window-padding") != nil {
+      windowPadding(h)
+      return
+    }
+    if argument("--heading-inset") != nil {
+      headingInset(h)
+      return
+    }
     if argument("--scroll-inset-limit") != nil {
       insetLimit(h)
       return
@@ -328,6 +337,137 @@ final class NavigationChecks {
     stage += 1
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.next() }
   }
+  private func windowPadding(_ host: SessionView) {
+    guard let window = host.window, let root = window.rootViewController,
+      let nav = host.navigation.values.first,
+      let scroll = nav.topViewController?.contentScrollView(for: .top),
+      let marker = button("Back to map"), marker.isDescendant(of: scroll)
+    else {
+      check(false, "missing window, scroll or marker")
+      finish()
+      return
+    }
+    if stage == 0 {
+      insetScroll = scroll
+      scroll.contentOffset.y = 220
+    }
+    let safe = scroll.safeAreaInsets
+    let applied = scroll.contentInset
+    let adjusted = scroll.adjustedContentInset
+    geometry.append([
+      "revision": host.snapshot?.header.revision ?? 0,
+      "width": window.bounds.width,
+      "top": host.viewportInsets.top, "bottom": host.viewportInsets.bottom,
+      "nativeTop": min(safe.top, adjusted.top - applied.top),
+      "nativeBottom": min(safe.bottom, adjusted.bottom - applied.bottom),
+      "paidTop": -applied.top, "paidBottom": -applied.bottom,
+      "marker": marker.convert(marker.bounds, to: window).minY, "offset": scroll.contentOffset.y,
+    ])
+    check(
+      scroll === insetScroll && scroll.contentInsetAdjustmentBehavior == .automatic
+        && scroll.automaticallyAdjustsScrollIndicatorInsets, "scroll identity or adjustment")
+    let changes: [(CGFloat, CGFloat)] = [(28, 17), (12, 5), (0, 0)]
+    guard stage < changes.count else {
+      #if SCROLL && VIEWPORT
+        heldPull(host, scroll)
+      #else
+        check(false, "missing scroll viewport")
+      #endif
+      finish()
+      return
+    }
+    let (top, bottom) = changes[stage]
+    root.additionalSafeAreaInsets = UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
+    stage += 1
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.next() }
+  }
+  #if SCROLL && VIEWPORT
+    private func heldPull(_ host: SessionView, _ scroll: UIScrollView) {
+      // Supply the live pull at the UIKit boundary. Keep the real session
+      // reading and change only the previously credited bottom edge.
+      final class HeldScroll: UIScrollView {
+        override var isTracking: Bool { true }
+        // An unattached scroll view clamps its own offset when assigned
+        // an inset. Isolate writes by the host from that UIKit behavior.
+        private var supplied = UIEdgeInsets.zero
+        override var contentInset: UIEdgeInsets {
+          get { supplied }
+          set { supplied = newValue }
+        }
+        var band = UIEdgeInsets.zero
+        override var safeAreaInsets: UIEdgeInsets { band }
+        override var adjustedContentInset: UIEdgeInsets {
+          var value = contentInset
+          value.top += band.top
+          value.bottom += band.bottom
+          return value
+        }
+      }
+      guard let id = host.views.first(where: { $0.value === scroll })?.key,
+        let current = host.scrollInsets.applied[id], current.content.bottom < 0
+      else {
+        check(false, "missing applied bottom credit")
+        return
+      }
+      let pull = HeldScroll(frame: scroll.bounds)
+      pull.band = scroll.safeAreaInsets
+      pull.contentSize = scroll.contentSize
+      var previous = current
+      previous.content.bottom = 0
+      pull.contentInset = previous.content
+      pull.contentOffset.y = -pull.adjustedContentInset.top - 24
+      let y = pull.contentOffset.y
+      check(y == -pull.adjustedContentInset.top - 24, "missing top pull")
+      host.views[id] = pull
+      host.scrollInsets.applied[id] = previous
+      defer {
+        host.views[id] = scroll
+        host.scrollInsets.applied[id] = current
+      }
+      host.applyReportedInsets()
+      check(pull.contentInset == current.content, "bottom credit missing during pull")
+      check(pull.contentOffset.y == y, "bottom credit stopped top pull")
+    }
+  #endif
+  private func headingInset(_ host: SessionView) {
+    guard let window = host.window, let nav = host.navigation.values.first,
+      let scroll = nav.topViewController?.contentScrollView(for: .top),
+      let marker = button("Change padding"),
+      let label = host.views.values.compactMap({ $0 as? UILabel }).first(where: {
+        $0.text == "Peaks"
+      }),
+      let header = label.superview, header.isDescendant(of: scroll)
+    else {
+      check(false, "heading, marker or scroll missing")
+      finish()
+      return
+    }
+    if stage == 0 {
+      insetScroll = scroll
+      scroll.contentOffset.y = 200
+    }
+    let y = header.convert(header.bounds, to: window).minY
+    let edge = nav.navigationBar.convert(nav.navigationBar.bounds, to: window).maxY
+    geometry.append([
+      "width": window.bounds.width, "window": window.safeAreaInsets.top,
+      "rev": host.snapshot?.header.revision ?? 0,
+      "safe": scroll.safeAreaInsets.top,
+      "inset": scroll.adjustedContentInset.top, "offset": scroll.contentOffset.y,
+      "top": y, "bar": edge, "marker": marker.convert(marker.bounds, to: window).minY,
+    ])
+    check(
+      scroll === insetScroll && scroll.contentInsetAdjustmentBehavior == .automatic
+        && scroll.automaticallyAdjustsScrollIndicatorInsets,
+      "scroll identity or policy")
+    check(edge > 0 && abs(y - edge) <= 0.5, "heading at \(y), bar ends at \(edge)")
+    if stage == 6 {
+      finish()
+      return
+    }
+    marker.sendActions(for: .touchUpInside)
+    stage += 1
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.next() }
+  }
   private func insetLimit(_ host: SessionView) {
     if stage >= 2 {
       guard let window = host.window, let nav = host.navigation.values.first,
@@ -338,7 +478,13 @@ final class NavigationChecks {
         finish()
         return
       }
+      if stage == 2 { insetScroll = scroll }
       geometry.append([
+        "sameScroll": insetScroll === scroll,
+        "vertical": scroll.showsVerticalScrollIndicator,
+        "horizontal": scroll.showsHorizontalScrollIndicator,
+        "adjustsIndicators": scroll.automaticallyAdjustsScrollIndicatorInsets,
+        "scrollEnabled": scroll.isScrollEnabled,
         "cover": host.viewportCover,
         "barVisible": !nav.isNavigationBarHidden,
         "automatic": scroll.contentInsetAdjustmentBehavior == .automatic,

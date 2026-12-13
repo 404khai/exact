@@ -128,10 +128,13 @@ where
         let horizontal = matches!(style.overflow, [2 | 3, 0 | 1 | 4])
             || (style.display == exact_core::style_ir::Display::Flex
                 && style.flex_direction == exact_core::style_ir::FlexDirection::Row);
-        // Layout includes reachable overflow and end padding. Its receipt only
-        // carries vertical bounds, and a box without a scrollport has none.
-        let maximum = if !horizontal && extended.and_then(|e| e.scroll).is_some() {
-            port.maximum
+        // Use the same reachable overflow and end padding as the published document.
+        let maximum = if extended.and_then(|e| e.scroll).is_some() {
+            if horizontal {
+                port.horizontal_maximum
+            } else {
+                port.maximum
+            }
         } else {
             let (origin, client, side) = if horizontal {
                 (port.left, port.width, 1)
@@ -341,6 +344,39 @@ where
         Err(Verdict::AppRefused)
     }
 
+    // Both the image companion and the normal scene validate the displayed target
+    // before arriving here. The final scroll action can itself retire that target.
+    pub(crate) fn report_scroll(
+        &mut self,
+        record: Observation,
+        offset: f64,
+        writes: &mut Vec<Write>,
+    ) -> Verdict {
+        match self.scroll(record.node, ScrollMotion::Offset(offset), writes) {
+            Ok(Some(_)) => {}
+            Ok(None) => return Verdict::Accepted,
+            Err(Verdict::CommitRefused) => return Verdict::CommitRefused,
+            Err(_) => return Verdict::Dropped,
+        }
+        if const { SELECT & exact_core_plan::SCROLL_ACTIONS != 0 } {
+            if record.phase == exact_scene::Phase::Completed as u32 {
+                let kind = exact_plan::EventKind::Scrollend;
+                let target = self.session.as_ref().and_then(|session| {
+                    let id = session.shown_target(
+                        &self.view.numbers,
+                        record.node,
+                        record.node_generation,
+                    )?;
+                    session.handler(id, kind).map(|_| id)
+                });
+                if let Some(id) = target {
+                    return self.deliver_action(id, kind, None, writes);
+                }
+            }
+        }
+        Verdict::Accepted
+    }
+
     pub(super) fn observed(
         &mut self,
         record: Observation,
@@ -351,11 +387,12 @@ where
         let is_scroll = Observed::of(record.kind) == Some(Observed::Scroll);
         let shown = {
             let scene = self.view.scene.snapshot();
-            let rev_ok = if is_scroll {
-                record.revision <= scene.header.revision
-            } else {
-                record.revision == scene.header.revision
-            };
+            // While the worker prepares a new publication the host can still
+            // scroll the acknowledged one. Earlier revisions have been retired.
+            let rev_ok = record.revision == scene.header.revision
+                || (is_scroll
+                    && record.revision != 0
+                    && record.revision == self.view.status.acknowledged_revision());
             rev_ok
                 && scene
                     .item(record.node)
@@ -412,11 +449,7 @@ where
                 let Some(offset) = offset else {
                     return Verdict::Dropped;
                 };
-                match self.scroll(record.node, ScrollMotion::Offset(offset), writes) {
-                    Ok(_) => Verdict::Accepted,
-                    Err(Verdict::CommitRefused) => Verdict::CommitRefused,
-                    Err(_) => Verdict::Dropped,
-                }
+                self.report_scroll(record, offset, writes)
             }
             _ => Verdict::Dropped,
         }

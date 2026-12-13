@@ -66,8 +66,10 @@ impl<const DATA: bool, const SELECT: u32> Admitted<DATA, SELECT> {
         let admission = crate::inspect_selected::<DATA, SELECT>(
             &plan,
             links.lookup::<SELECT>(),
+            cfg!(exact_host_appkit),
             &mut Default::default(),
             links,
+            |_, _| {},
         )?;
         crate::require_supported::<SELECT>(&admission)?;
         Ok(Self {

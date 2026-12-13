@@ -25,19 +25,55 @@ pub fn format_refusal_guidance(raw: &str) -> (Option<String>, Option<String>) {
     (None, None)
 }
 
+/// The iOS archive omits the scene colour table, even when the build host has one.
+pub(crate) fn ios_links(
+    plan: &Plan,
+    images: bool,
+    tier2: bool,
+    native_hints: bool,
+    scene_admission: bool,
+) -> Result<String, String> {
+    exact_core_link::emit_native_with_colours(
+        plan,
+        images,
+        tier2,
+        native_hints,
+        scene_admission,
+        true,
+    )
+}
+
 /// Checks whether `plan` is admitted for native iOS without spawning Cargo or Swift.
 pub fn admit_ios_plan(
     plan: &Plan,
     app_dir: &Path,
     is_origin: bool,
 ) -> Result<(), Vec<IosAdmissionRefusal>> {
-    let tier2 = !is_origin && crate::selection::needs_tier2_text(plan);
+    let manifest = contract::Manifest::read(app_dir).map_err(|message| {
+        vec![IosAdmissionRefusal {
+            key: None,
+            message,
+            guidance: Some("repair app.json before checking iOS".into()),
+        }]
+    })?;
     let mut refusals = Vec::new();
+    if let Err(message) = crate::build::haptics::Patterns::for_plan(app_dir, &manifest.json, plan) {
+        refusals.push(IosAdmissionRefusal {
+            key: Some("apple.haptics".into()),
+            message,
+            guidance: Some("check the cue and bundle-relative resource paths in app.json".into()),
+        });
+    }
+    let tier2 = !is_origin && crate::selection::needs_tier2_text(plan);
     for (site, name) in crate::selection::style_refusals_for_tier(plan, tier2) {
         refusals.push(IosAdmissionRefusal {
             key: Some(format!("host.ios.node.{site}.style.{name}")),
             message: format!("UIKit cannot present {name} on plan node {site}"),
-            guidance: Some(format!("remove {name} from this node")),
+            guidance: Some(if name.ends_with("DragFor") {
+                format!("Give {name} one literal ancestor id and bind its release action on the handle. A photo also needs transformgeometry and a clipping parent.")
+            } else {
+                format!("remove {name} from this node")
+            }),
         });
     }
     if is_origin {
@@ -116,9 +152,7 @@ pub fn admit_ios_plan(
         }
     }
 
-    if let Err(err) =
-        exact_core_link::emit_native(plan, images, tier2, native_hints, scene_admission)
-    {
+    if let Err(err) = ios_links(plan, images, tier2, native_hints, scene_admission) {
         let raw = err.to_string();
         let (key, guidance) = format_refusal_guidance(&raw);
         let message = match &guidance {

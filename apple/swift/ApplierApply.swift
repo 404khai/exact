@@ -6,6 +6,11 @@ extension SessionView {
 
   @discardableResult
   func apply(_ revision: Revision) throws -> [UInt32] {
+    #if REPORTS
+      let wasApplying = reports.applying
+      reports.applying = true
+      defer { reports.applying = wasApplying }
+    #endif
     #if FIELD
       applyingFieldRevision = true
       defer { applyingFieldRevision = false }
@@ -105,7 +110,7 @@ extension SessionView {
       #endif
       let shape =
         old == nil || old!.tier != n.tier || old!.kind != n.kind || old!.generation != n.generation
-        || ((old!.flags ^ n.flags) & shapeFlags) != 0
+        || ((old!.flags ^ n.flags) & (shapeFlags | SceneFlag.stickyTopHeader)) != 0
       if shape || old!.frame != n.frame { geometry.append(n.node) }
       if old == nil || old!.flags != n.flags || old!.kind != n.kind
         || old!.generation != n.generation
@@ -321,6 +326,7 @@ extension SessionView {
       while at >= 0 && ancestors.insert(UInt32(at)).inserted {
         let aid = UInt32(at)
         if !touched.contains(aid), let v = views[aid] {
+          if paragraphOwner(self, aid) { touched.insert(aid) }
           let role = snapshot.role(aid)
           #if BUTTON || SELECT_CONTROL
             if v is UIButton { touched.insert(aid) }
@@ -474,8 +480,17 @@ extension SessionView {
       #if VIEWPORT && SCROLL
         var positions: [UInt32: ViewportScrollInsets.Position] = [:]
       #endif
+      scrolls.formUnion(revision.scroll_extents.map(\.node))
+      for removal in revision.removals where removal.table == SceneTable.scrollextent.rawValue {
+        scrolls.insert(UInt32(truncatingIfNeeded: removal.key))
+      }
       for id in scrolls {
         if let scroll = views[id] as? UIScrollView, !(scroll is UITextView) {
+          let scrollRow: ExactSceneScrollExtent? = snapshot.row(id, .scrollextent)
+          let dismissal =
+            UIScrollView.KeyboardDismissMode(
+              rawValue: Int(scrollRow?.keyboard_dismissal ?? 0)) ?? .none
+          if scroll.keyboardDismissMode != dismissal { scroll.keyboardDismissMode = dismissal }
           let size = snapshot.scrollExtent(id)
           if scroll.contentSize != size {
             #if VIEWPORT && SCROLL
@@ -550,6 +565,7 @@ extension SessionView {
         applySearchGate(view, snapshot, n)
         continue
       }
+      applyScrollIndicators(view, n)
       worked("gates", id)
       let enabled = !inputInert(id) && n.flags & SceneFlag.disabled == 0
       #if FIELD_CHANGE && (CAPTURED_SHOWN || CANVAS_FIELD_EVENTS)
@@ -622,6 +638,9 @@ extension SessionView {
           revision, mounted: created + replaced + reparented + movedRoots + entryScope)
       }
     #endif
+    #if APPEARANCE && (SCROLL || NOTES)
+      applySectionHeaders(self, snapshot, scrolls, touched)
+    #endif
     announceModal()
     #if ALERTS
       dialogues.refresh(replaced: Set(generations))
@@ -636,6 +655,9 @@ extension SessionView {
     syncTabBarHostHook(self)
     applyTransformDeltaHook(self, revision)
     finishRowRasterApply(self, snapshot)
+    #if REPORTS && SCROLL
+      recordMountedScrollOrigins(scrolls)
+    #endif
     return autofocus
   }
   func accessibleContent(_ root: UInt32?, forAutomation: Bool = false) -> [Any] {
@@ -709,6 +731,9 @@ extension SessionView {
       worked("removed", id)
     }
     let view = views.removeValue(forKey: id)
+    #if REPORTS
+      if view is UIScrollView { reports.retire(id) }
+    #endif
     #if NAVIGATION && BACK_GUARDS
       let departing = view.map { retireNavigationView($0) } ?? false
     #else
@@ -756,8 +781,10 @@ extension SessionView {
       return
     }
     accessCustom.insert(id)
-    view.accessibilityLabel =
-      (role == .none || role == .list || role == .listitem) && !hasLabel ? "" : s.name(id)
+    if hasLabel || !paragraphOwner(self, id) || role == .none {
+      view.accessibilityLabel =
+        (role == .none || role == .list || role == .listitem) && !hasLabel ? "" : s.name(id)
+    }
     view.accessibilityTraits = role.traits.union(disabled ? .notEnabled : [])
     if !(view is UIImageView) && !isVideoViewHook(self, view) && !isNativeViewHook(self, view) {
       view.isAccessibilityElement = role != .none && role != .list && role != .listitem
@@ -847,7 +874,7 @@ extension SessionView {
       #endif
       #if TYPOGRAPHY
         if n.kind == SceneKind.text.rawValue && type == PlatformLabel.self
-          && !needsTypographyDraw(id)
+          && !needsTypographyDraw(id) && !paragraphOwner(self, id)
         {
           type = PlainTypographyLabel.self
         }
@@ -1184,6 +1211,7 @@ private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView) {}
   _: T, _: UInt32, _: UIView, _: CGRect, _: Bool
 ) -> Bool { false }
 @inline(__always) private func retireTabBarAccessoryHook<T: UIView>(_: T, _: UInt32) {}
+@inline(__always) private func paragraphOwner<T: UIView>(_: T, _: UInt32) -> Bool { false }
 @inline(__always) private func retireBoxShadowHook<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func mountBoxShadowHook<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func selectViewType<T: UIView>(_: T) -> UIView.Type? { nil }

@@ -58,6 +58,7 @@ extension ExactMacAppDelegate {
     let observeEdit = ProcessInfo.processInfo.environment["EXACT_MAIL_EDIT_TURN"] == "1"
     var firstPaletteEditTurn: [String: Double] = [:]
     var cursor = 0
+    var richTransfer = false
     var samples = [String: [Double]]()
     var counts = [String: [String: Int]]()
     func measure(_ label: String, _ action: () -> Void) {
@@ -75,13 +76,15 @@ extension ExactMacAppDelegate {
       let start = DispatchTime.now().uptimeNanoseconds
       action()
       let dispatched = DispatchTime.now().uptimeNanoseconds
-      let isScroll = ["scroll", "follow", "flick", "sweep"].contains(label)
+      let isScroll = ["scroll", "flick", "sweep"].contains(label)
       if macCoreOffMain && !isScroll && label != "f13" && !label.hasSuffix("_focus") {
         until(label) {
           // A pending focus or selection change can publish first.
           guard host.snapshot?.header.revision != previous else { return false }
           switch label {
-          case "repeat_j_30ms", "repeat_j_60hz": return text("cursor") == "Thread \(cursor + 1)"
+          case "repeat_j_30ms", "repeat_j_60hz":
+            // The worker acknowledges the clip movement after the cursor label arrives.
+            return text("cursor") == "Thread \(cursor + 1)" && selectionVisible(cursor + 1)
           case "escape": return text("mode") == "list"
           case "palette", "search", "compose": return text("mode") == label
           case "palette_insert", "search_insert": return text("filter-value") == "i"
@@ -108,6 +111,15 @@ extension ExactMacAppDelegate {
         counts[label]!["last_placements", default: 0] += changed ? host.lastApplyPlacementCount : 0
       }
     }
+    func selectionVisible(_ index: Int) -> Bool {
+      guard let id = find("thread-\(index)"), let row = host.views[id] else { return false }
+      let frame = scroll.flippedDoc.convert(row.bounds, from: row)
+      let clip = scroll.contentView.documentVisibleRect
+      let room = min(72, max(0, (clip.height - frame.height) / 2))
+      let top = max(0, frame.minY - room)
+      let bottom = min(scroll.flippedDoc.bounds.height, frame.maxY + room)
+      return frame.height == 36 && top >= clip.minY && bottom <= clip.maxY
+    }
     func key(
       _ label: String, _ value: String, _ code: UInt16, command: Bool = false,
       repeated: Bool = false, awaitRow: Int? = nil
@@ -126,11 +138,12 @@ extension ExactMacAppDelegate {
         if let row = awaitRow {
           until("\(label) row \(row)") {
             text("cursor") == "Thread \(row)" && text("count") == "200 loaded"
+              && selectionVisible(row)
           }
         }
       }
       // A changed cursor alone cannot prove that recycled views show the new mailbox.
-      if label == "tab_rows", let first = awaitRow {
+      if label == "tab_rows" || label == "first_tab", let first = awaitRow {
         for index in first..<(first + required) {
           let children = host.snapshot!.children(find("thread-\(index)")!)
           let avatar = host.views[children[1]] as! SceneImageView
@@ -178,6 +191,9 @@ extension ExactMacAppDelegate {
       precondition(labelImage(1, 2) !== labelImage(6, 2), "different weights shared a bitmap")
       precondition(labelImage(1, 2) !== labelImage(2, 2), "different senders shared a bitmap")
     }
+    // Switch before any row edits can warm another image size.
+    key("first_tab", "\t", 48, awaitRow: 50_000)
+    key("first_tab", "\t", 48, awaitRow: 0)
     for cycle in 0..<24 {
       key("x", "x", 7)
       expect("checked", "1 selected")
@@ -370,10 +386,17 @@ extension ExactMacAppDelegate {
           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
           context: nil, characters: "i", charactersIgnoringModifiers: "i", isARepeat: false,
           keyCode: 34)!
+        let link = NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: .command,
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, characters: "k", charactersIgnoringModifiers: "k", isARepeat: false,
+          keyCode: 40)!
         editor.setMarkedText(
           "あ", selectedRange: NSRange(location: 1, length: 0),
           replacementRange: editor.selectedRange())
         precondition(editor.hasMarkedText() && !editor.performKeyEquivalent(with: italic))
+        precondition(!dispatchAppMenuKeyEquivalent(host, link))
+        precondition(!editor.performKeyEquivalent(with: link) && editor.hasMarkedText())
         expect("body-value", "a")
         editor.insertText("海🌊", replacementRange: editor.markedRange())
         until("committed composition") { text("body-value") == "a海🌊" }
@@ -408,6 +431,29 @@ extension ExactMacAppDelegate {
           expect("body-value", "a海🌊")
           print("Send followed key changes without losing the selection")
         }
+        func checkPaletteKey(_ available: Bool) {
+          guard
+            let item = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items)
+              .first(where: { $0.title == "Commands" }),
+            item.keyEquivalent == (available ? "k" : ""), item.isEnabled
+          else { fatalError("palette key availability should be \(available)") }
+        }
+        checkPaletteKey(false)
+        guard host.performKeyEquivalent(with: link), editor.string == "a[海🌊]()",
+          editor.selectedRange() == NSRange(location: 7, length: 0)
+        else { fatalError("the app took the composer link shortcut: \(editor.string)") }
+        until("link syntax") { text("body-value") == "a[海🌊]()" }
+        expect("mode", "compose")
+        editor.undo(nil)
+        until("undo link") { text("body-value") == "a海🌊" }
+        editor.setSelectedRange(selection)
+        precondition(host.performKeyEquivalent(with: link))
+        editor.insertText("https://example.test", replacementRange: editor.selectedRange())
+        until("link destination") { text("body-value") == "a[海🌊](https://example.test)" }
+        editor.setSelectedRange(NSRange(location: 2, length: 0))
+        precondition(host.performKeyEquivalent(with: link))
+        until("remove link") { text("body-value") == "a海🌊" }
+        editor.setSelectedRange(selection)
         precondition(host.performKeyEquivalent(with: italic), "italic not routed to composer")
         let source = editor.string
         precondition(source == "a*海🌊*", "italic changed the wrong UTF-16 range")
@@ -420,27 +466,128 @@ extension ExactMacAppDelegate {
         let selected = editor.selectedRange()
         precondition(host.performAccessiblePress(find("format")!))
         until("plain text") { editor.formatting == nil && !isItalic() }
+        precondition(window.firstResponder === editor)
+        checkPaletteKey(true)
+        precondition(!editor.readablePasteboardTypes.contains(MacMarkdownPaste.markdown))
         precondition(editor.selectedRange() == selected && editor.string == source)
         precondition(host.performAccessiblePress(find("format")!))
         until("restyled text") { isItalic() }
+        checkPaletteKey(false)
+        print("Composer took and released the palette shortcut without moving focus")
         precondition(editor.selectedRange() == selected && editor.string == source)
         precondition(window.makeFirstResponder(editor))
         editor.undo(nil)
         until("undo markup") { text("body-value") == "a海🌊" }
+        @MainActor func checkHTML(_ fragment: String, _ expected: String?) {
+          let result = MacMarkdownPaste.decode(Data(fragment.utf8), type: .html)
+          guard result == expected else { fatalError("HTML produced \(result ?? "nil")") }
+        }
+        checkHTML(
+          #"<h2>Inbox</h2><ol start="7"><li><span style="font-weight: 700">Read</span></li><li><s>Done</s></li></ol>"#,
+          "## Inbox\n\n7. **Read**\n8. ~~Done~~")
+        checkHTML(
+          #"<script>ignored</script><p style="display:none">ignored</p><a href="file:///ignored">Name</a><img src="https://example.test/pic" alt="🍊">"#,
+          "Name🍊")
+        checkHTML(
+          #"<a href="https://example.test/a(b)">[Look]</a> <code>a`b</code>"#,
+          #"[\[Look\]](https://example.test/a%28b%29) ``a`b``"#)
+        checkHTML("<div><img src='https://example.test/pic'></div>", nil)
+        checkHTML(String(repeating: "<div>", count: 65) + "deep", nil)
+        precondition(MacMarkdownPaste.decode(Data("plain".utf8), type: .rtf) == nil)
+        let types = editor.readablePasteboardTypes
+        guard let html = types.firstIndex(of: .html), let rtf = types.firstIndex(of: .rtf),
+          let plain = types.firstIndex(of: .string), html < plain, rtf < plain
+        else { fatalError("formatted clipboard text is lost to the plain alternative") }
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        if pasteboard.clearContents() > 0 {
+          let html = """
+            <p>Meet <strong>海🌊</strong> &amp; <em>review</em><br><a href="https://example.test/a">Plan</a></p>
+            """
+          precondition(pasteboard.setString("plain alternative", forType: .string))
+          precondition(pasteboard.setString(html, forType: .html))
+          editor.setSelectedRange(NSRange(location: 1, length: 3))
+          precondition(editor.readSelection(from: pasteboard))
+          let expected = "aMeet **海🌊** & *review*\n[Plan](https://example.test/a)"
+          guard editor.string == expected else {
+            fatalError("rich paste produced \(editor.string)")
+          }
+          until("HTML paste") { text("body-value") == expected }
+          editor.undo(nil)
+          until("undo HTML paste") { text("body-value") == "a海🌊" }
+          editor.redo(nil)
+          until("redo HTML paste") { text("body-value") == expected }
+          editor.undo(nil)
+          until("restore draft") { text("body-value") == "a海🌊" }
+          let source = "# Friday 🌊\n**Plan** with [link](https://example.test)\n"
+          pasteboard.clearContents()
+          let rtf = Data(#"{\rtf1\ansi Meet \b here\b0  right \i now\i0 .}"#.utf8)
+          precondition(pasteboard.setData(rtf, forType: .rtf))
+          precondition(pasteboard.setString("plain alternative", forType: .string))
+          editor.selectAll(nil)
+          precondition(editor.readSelection(from: pasteboard))
+          until("RTF paste") { text("body-value") == "Meet **here** right *now*." }
+          editor.selectAll(nil)
+          precondition(editor.readSelection(from: pasteboard, type: .string))
+          until("paste as plain text") { text("body-value") == "plain alternative" }
+          pasteboard.clearContents()
+          precondition(pasteboard.setString("<script>ignored</script>", forType: .html))
+          precondition(pasteboard.setString("readable fallback", forType: .string))
+          editor.selectAll(nil)
+          precondition(editor.readSelection(from: pasteboard))
+          until("empty rich fragment") { text("body-value") == "readable fallback" }
+          editor.selectAll(nil)
+          editor.insertText(source, replacementRange: editor.selectedRange())
+          until("source before copy") { text("body-value") == source }
+          editor.selectAll(nil)
+          pasteboard.clearContents()
+          precondition(editor.writeSelection(to: pasteboard, types: editor.writablePasteboardTypes))
+          precondition(pasteboard.string(forType: .string) == source)
+          precondition(pasteboard.string(forType: .html)?.contains("Friday") == true)
+          editor.setSelectedRange(NSRange(location: source.utf16.count, length: 0))
+          precondition(editor.readSelection(from: pasteboard))
+          until("exact Markdown round trip") { text("body-value") == source + source }
+          pasteboard.clearContents()
+          precondition(pasteboard.setString("<b>stay</b>", forType: .html))
+          editor.setMarkedText(
+            "かな", selectedRange: NSRange(location: 1, length: 0),
+            replacementRange: editor.selectedRange())
+          precondition(!editor.readSelection(from: pasteboard, type: .html))
+          precondition(editor.hasMarkedText())
+          editor.insertText("", replacementRange: editor.markedRange())
+          editor.selectAll(nil)
+          editor.insertText("a海🌊", replacementRange: editor.selectedRange())
+          until("original draft after transfer") { text("body-value") == "a海🌊" }
+          richTransfer = true
+        }
+        func checkInlineJPEG() {
+          guard
+            let attachment = editor.textStorage?.attribute(
+              .attachment, at: 4, effectiveRange: nil) as? NSTextAttachment,
+            let cg = attachment.image?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+            cg.width == 2, cg.height == 1
+          else { fatalError("missing inline JPEG") }
+          let pixels = NSBitmapImageRep(cgImage: cg)
+          guard let dark = pixels.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB),
+            let light = pixels.colorAt(x: 1, y: 0)?.usingColorSpace(.sRGB),
+            dark.redComponent < 0.4, light.redComponent > 0.6
+          else { fatalError("inline JPEG lost its dark and light pixels") }
+        }
         let tile = NSBitmapImageRep(
           bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 1, bitsPerSample: 8,
           samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB,
           bytesPerRow: 0, bitsPerPixel: 0)!
-        tile.setColor(
-          NSColor(deviceWhite: 0.2, alpha: 1).usingColorSpace(.deviceRGB)!, atX: 0, y: 0)
-        tile.setColor(
-          NSColor(deviceWhite: 0.8, alpha: 1).usingColorSpace(.deviceRGB)!, atX: 1, y: 0)
+        for (x, gray) in [51, 204].enumerated() {
+          var rgb = [gray, gray, gray]
+          tile.setPixel(&rgb, atX: x, y: 0)
+        }
         let jpeg = tile.representation(using: .jpeg, properties: [:])!
         let image = "![](data:image/jpeg;base64," + jpeg.base64EncodedString() + ")"
         editor.setSelectedRange(NSRange(location: 4, length: 0))
         editor.insertText(image, replacementRange: editor.selectedRange())
         precondition(editor.string == "a海🌊\u{fffc}", "inline JPEG")
         until("image source") { text("body-value") == "a海🌊" + image }
+        checkInlineJPEG()
         editor.setSelectedRange(NSRange(location: 4, length: 1))
         precondition(host.performAccessiblePress(find("format")!))
         until("plain source") { editor.formatting == nil && editor.string == "a海🌊" + image }
@@ -449,6 +596,7 @@ extension ExactMacAppDelegate {
         until("inline again") { editor.string == "a海🌊\u{fffc}" }
         precondition(editor.selectedRange() == NSRange(location: 4, length: 1))
         precondition(editor.editSource == text("body-value"))
+        checkInlineJPEG()
       }
       escape()
     }
@@ -487,8 +635,6 @@ extension ExactMacAppDelegate {
         until("scroll settlement") { covered() }
       }
     }
-    // Follow the selection by moving the native clip view once it would leave the viewport.
-    // Keep the follow work separate so the raw dispatch cost remains visible.
     var late = 0
     var maxLag = 0.0
     func repeatKeys(_ count: Int, period: Double, label: String) -> Double {
@@ -500,22 +646,22 @@ extension ExactMacAppDelegate {
         key(label, "j", 38, repeated: true)
         cursor += 1
         if text("cursor") != "Thread \(cursor)" { missed += 1 }
-        let offset = max(0, Double((cursor + 1) * 36) - Double(scroll.contentSize.height))
-        if offset > 0 {
-          measure("follow") { moveList(to: offset) }
-        }
-        precondition(find("thread-\(cursor)") != nil, "unmounted selection \(cursor)")
+        precondition(selectionVisible(cursor), "selection \(cursor) outside the viewport")
       }
     }
     func cpuPercent(_ start: clock_t, _ duration: Double) -> Double {
       100 * Double(clock() - start) / (Double(CLOCKS_PER_SEC) * duration)
     }
+    let postedBeforeKeys = appScrollPostedCount(host)
+    let quietBeforeKeys = appScrollQuietHits(host)
     let normalStart = clock()
     let normalSeconds = repeatKeys(40, period: 0.03, label: "repeat_j_30ms")
     let normalCPU = cpuPercent(normalStart, normalSeconds)
     let repeatStart = clock()
     let repeatSeconds = repeatKeys(120, period: 1 / 60, label: "repeat_j_60hz")
     let repeatCPU = cpuPercent(repeatStart, repeatSeconds)
+    let followPosted = appScrollPostedCount(host) - postedBeforeKeys
+    let followQuiet = appScrollQuietHits(host) - quietBeforeKeys
     moveList(to: 0)
     settle()
     let posted = appScrollPostedCount(host)
@@ -572,7 +718,9 @@ extension ExactMacAppDelegate {
           isARepeat: true, keyCode: code)!
         host.keyDown(with: event)
       }
-      until("burst " + direction) { text("cursor") == "Thread \(row)" }
+      until("burst " + direction) {
+        text("cursor") == "Thread \(row)" && selectionVisible(row)
+      }
     }
     func showHelp() -> NSPanel {
       precondition(host.performAccessiblePress(find("help")!))
@@ -583,7 +731,16 @@ extension ExactMacAppDelegate {
       return panel
     }
     let help = showHelp()
-    help.cancelOperation(nil)
+    func helpKey(_ character: String, code: UInt16) -> Bool {
+      host.dispatchMacKeyEvent(
+        NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: [],
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: help.windowNumber,
+          context: nil, characters: character, charactersIgnoringModifiers: character,
+          isARepeat: false, keyCode: code)!)
+    }
+    guard !helpKey("j", code: 38) else { fatalError("key leaked into the covered inbox") }
+    guard helpKey("\u{1B}", code: 53) else { fatalError("dialog missed Escape") }
     until("preventDefault") { text("hint") == "Press Escape to dismiss" }
     precondition(appOpenDialogsCount(host) == 1 && macInputWindow(host) === help)
     help.cancelOperation(nil)
@@ -636,12 +793,14 @@ extension ExactMacAppDelegate {
       ]
     }
     var report: [String: Any] = [
+      "rich_transfer": richTransfer,
       "worker": macCoreOffMain, "sweep_late": lateTicks, "sweep_gaps": gaps,
       "sweep_cpu_pct": sweepCPU,
       "startup_settle_ms": settleTime, "visible": visible, "launch_rows_ms": launch,
       "launch_first_key_ms": usable, "initial_mounted": rows,
       "repeat_30ms_cpu_pct": normalCPU, "repeat_60hz_cpu_pct": repeatCPU,
       "scroll_cpu_pct": scrollCPU,
+      "follow_posted": followPosted, "follow_quiet": followQuiet,
       "viewport_rows": required, "covers_viewport": coversViewport,
       "repeat_30ms_seconds": normalSeconds, "late_keys": late, "max_key_lag_ms": maxLag * 1000,
       "missed_moves": missed, "repeat_seconds": repeatSeconds, "scroll_seconds": scrollSeconds,
@@ -668,6 +827,7 @@ extension ExactMacAppDelegate {
       RunLoop.main.run(until: Date().addingTimeInterval(5))
       report["idle_cpu_pct"] = cpuPercent(cpu, ProcessInfo.processInfo.systemUptime - start)
     }
+    checkClampedFrames()
     checkTruncatedSubjects(in: scroll.flippedDoc)
 
     if !visible {
@@ -677,6 +837,10 @@ extension ExactMacAppDelegate {
         let center = NSPoint(x: view.bounds.midX, y: view.bounds.midY)
         host.updatePointerTarget(windowPoint: view.convert(center, to: nil))
       }
+      // The key bursts followed the selection away from the last row.
+      moveList(to: axis.maximum)
+      settle()
+      until("last row ready for hover") { selectionVisible(199) }
       point("thread-199")
       until("archive action on row 199") { find("archive-199") != nil }
       layout()
@@ -694,6 +858,16 @@ extension ExactMacAppDelegate {
       until("return to previously hovered row") { find("thread-198") != nil }
       precondition(find("archive-198") == nil, "recycled row kept a hover action")
       moveList(to: axis.maximum - 1)
+      if macCoreOffMain && host.rowRecycleAllowed {
+        let doc = scroll.flippedDoc
+        let rows = doc.subviews.sorted { $0.frame.minY < $1.frame.minY }
+        guard let last = rows.last as? SceneBoxView, last.listensHover, last.listensContextMenu,
+          last.subviews.contains(where: isMacImageView)
+        else { fatalError("missing illustrated hover row") }
+        guard deferAppScrollOrder(doc, rows) else {
+          fatalError("illustrated mail rows forced a live sort")
+        }
+      }
       point("thread-199")
       precondition(host.hoveredNode == nil, "moving rows should wait for scroll settlement")
       settle()
@@ -940,12 +1114,56 @@ extension ExactMacAppDelegate {
     precondition(sample.accessibilityLabel() == "Sample")
     if macCoreOffMain {
       precondition(restored === light)
+      // Keep the backing scale and text fixed while the window changes profile.
+      let original = window.colorSpace
+      func checkProfile(_ profile: NSColorSpace) {
+        window.colorSpace = profile
+        let image = bitmap()
+        precondition(image.colorSpace == profile.cgColorSpace, "stale row color profile")
+        precondition(bitmap() === image)
+        let expected = packedNSColor(0xff00_00ff).usingColorSpace(profile)!
+        let data = image.dataProvider!.data! as Data
+        let pixel = stride(from: 0, to: data.count, by: 4).max { data[$0 + 3] < data[$1 + 3] }!
+        let alpha = CGFloat(data[pixel + 3])
+        precondition(alpha > 200)
+        for (index, channel) in [
+          expected.blueComponent, expected.greenComponent, expected.redComponent,
+        ].enumerated() {
+          precondition(abs(CGFloat(data[pixel + index]) - alpha * channel) <= 2, "wrong row ink")
+        }
+        sample.resetForRecycle()
+        sample.appearance = NSAppearance(named: .aqua)
+        precondition(bitmap() === image, "missed same-profile row reuse")
+      }
+      checkProfile(.sRGB)
+      checkProfile(.displayP3)
+      checkProfile(.sRGB)
+      window.colorSpace = original
       // Fill one complete turn of the cache and check both ends after eviction.
+      scroll.rowImages = nil
       let oldest = bitmap(text: "0")
       let second = bitmap(text: "1")
       for n in 2...32 { _ = bitmap(text: String(n)) }
       precondition(bitmap(text: "1") === second)
       precondition(bitmap(text: "0") !== oldest)
+      // One-off subjects must not displace a frequently drawn sender.
+      let sender = bitmap(text: "Sender")
+      for n in 0..<96 {
+        _ = bitmap(text: "Subject \(n)")
+        if n % 5 == 4 {
+          precondition(bitmap(text: "Sender") === sender, "redrew a recurring sender")
+        }
+      }
+      // A label that stops recurring must lose its second chance.
+      for n in 0..<64 { _ = bitmap(text: "New \(n)") }
+      precondition(bitmap(text: "Sender") !== sender, "held a stale sender indefinitely")
+      // Hit every slot, then force a replacement with no cold slot left.
+      scroll.rowImages = nil
+      let full = (0..<32).map { bitmap(text: "Full \($0)") }
+      for n in full.indices { precondition(bitmap(text: "Full \(n)") === full[n]) }
+      _ = bitmap(text: "Another")
+      precondition(bitmap(text: "Full 1") === full[1])
+      precondition(bitmap(text: "Full 0") !== full[0])
       func checkBypass(_ text: String) {
         let image = bitmap(text: text)
         _ = bitmap(text: "other")
@@ -983,7 +1201,36 @@ extension ExactMacAppDelegate {
       precondition(!deferAppScrollOrder(doc, rows))
       caption.setFrameOrigin(.zero)
       if host.rowRecycleAllowed {
+        let avatar = SceneImageView(nodeId: 3, frame: NSRect(x: 1, y: 2, width: 24, height: 24))
+        top.addSubview(avatar)
+        top.listensHover = true
+        top.listensContextMenu = true
+        avatar.layer?.masksToBounds = true
+        top.hitSlop.bottom = 1
+        precondition(!deferAppScrollOrder(doc, rows))
+        top.hitSlop.bottom = 0
+        avatar.setFrameOrigin(NSPoint(x: 1, y: 7))
+        precondition(!deferAppScrollOrder(doc, rows))
+        avatar.setFrameOrigin(NSPoint(x: 1, y: 2))
+        avatar.layer?.masksToBounds = false
+        precondition(!deferAppScrollOrder(doc, rows))
+        avatar.layer?.masksToBounds = true
+        avatar.imageEdges = 1
+        avatar.layer?.masksToBounds = true
+        precondition(!deferAppScrollOrder(doc, rows))
+        avatar.imageEdges = 0
+        avatar.layer?.masksToBounds = true
+        let action = SceneControlView(nodeId: 4, frame: top.bounds)
+        top.addSubview(action)
+        precondition(!deferAppScrollOrder(doc, rows))
+        action.removeFromSuperview()
+        doc.setFrameSize(NSSize(width: 100, height: 60))
+        bottom.listensHover = true
         precondition(deferAppScrollOrder(doc, rows) && doc.subviews.first === bottom)
+        for (y, expected) in [(29.5, top), (30.0, bottom)] {
+          let point = doc.convert(NSPoint(x: 16, y: y), to: doc.superview)
+          guard doc.hitTest(point) === expected else { fatalError("wrong row at \(y)") }
+        }
         _ = doc.accessibilityChildren()
         precondition(doc.subviews.first === top)
         bottom.setFrameOrigin(.zero)
@@ -1009,7 +1256,7 @@ extension ExactMacAppDelegate {
         host.enqueueMacScroll(scroll, allowQuiet: true, interactive: true)
       }
       for step in [0.08, 0.16, 0.24, 0.32, 0.16, 0.0, 0.17] {
-        back(step)
+        back(step, within: 0...0.42)
         host.flushMacScrollReports()
       }
       precondition(appScrollPostedCount(host) == before, "ordinary travel should stay quiet")
@@ -1038,6 +1285,33 @@ extension ExactMacAppDelegate {
         }
         host.flushMacScrollReports()
       }
+      // A projected exit below the jump threshold only needs a head start
+      // when there are no rows behind the moving clip to recycle.
+      for (origin, direction) in [(end, -1.0), (0.0, 1.0), (end / 2, 1.0)] {
+        moveList(to: origin)
+        host.enqueueMacScroll(scroll, allowQuiet: false, interactive: false)
+        host.flushMacScrollReports()
+        let low = origin == 0 ? 0 : origin - 0.36 * port
+        let high = origin == end ? end : origin + 0.36 * port
+        for tick in 1...4 {
+          host.scrollReports.quiet[list] = (
+            host.snapshot!.header.revision, scroll.bounds.size, low, high
+          )
+          let y = origin + direction * Double(tick) * 0.08 * port
+          scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+          host.enqueueMacScroll(scroll, allowQuiet: true, interactive: true)
+          let queued = host.scrollReports.pending[list]?.offset
+          if tick == 4 && (origin == end || origin == 0) {
+            guard queued == scroll.mainAxis().offset else { fatalError("late edge refill at \(y)") }
+          } else {
+            precondition(queued == nil, "premature refill")
+          }
+        }
+        host.flushMacScrollReports()
+      }
+      moveList(to: end - 0.70 * port)
+      host.enqueueMacScroll(scroll, allowQuiet: false, interactive: false)
+      host.flushMacScrollReports()
       // Nothing needs refilling when the quiet interval reaches the end.
       back(0.30, within: 0...1.05)
       precondition(host.scrollReports.pending[list] == nil)
@@ -1099,6 +1373,60 @@ extension ExactMacAppDelegate {
         to: URL(fileURLWithPath: "report.json"))
   }
 
+  private func checkClampedFrames() {
+    let preview = NSAttributedString(
+      string: String(repeating: "Preview for a meeting. 🏔️ Next week at 10. ", count: 12),
+      attributes: [.font: NSFont.systemFont(ofSize: 13)])
+    let (short, _) = macTextFrame(preview, width: 280, clamp: 2)
+    precondition(CTFrameGetStringRange(short).length <= 256, "shaped the whole preview")
+    // The first word, the available width or the direction can require the rest of the string.
+    for (content, width) in [
+      (String(repeating: "Word", count: 400), 130.0),
+      (String(repeating: "Word ", count: 400), 20_000),
+      (String(repeating: "123.456 ", count: 400) + "متابعة", 130),
+      (String(repeating: "امتداد النص ", count: 400), 130),
+    ] {
+      let text = NSAttributedString(
+        string: content, attributes: [.font: NSFont.systemFont(ofSize: 13)])
+      let (frame, _) = macTextFrame(text, width: width, clamp: 2)
+      precondition(CTFrameGetStringRange(frame).length == text.length, "cut off needed context")
+    }
+    for size: CGFloat in [13, 93] {
+      let text = NSAttributedString(
+        string: String(repeating: "Preview 🏔️ for the next meeting. ", count: 400),
+        attributes: [.font: NSFont.systemFont(ofSize: size)])
+      let width = size * 10 + 0.5
+      let (full, fullHeight) = macTextFrame(text, width: width, clamp: 0)
+      let reference = CTFrameGetLines(full) as! [CTLine]
+      precondition(reference.count > 100)
+      for clamp in 1...3 {
+        let (frame, height) = macTextFrame(text, width: width, clamp: clamp)
+        let lines = CTFrameGetLines(frame) as! [CTLine]
+        precondition(lines.count > clamp, "missed overflow after the last visible line")
+        precondition(lines.count <= 12, "laid out \(lines.count) lines for a \(clamp)-line preview")
+        if size == 13 {
+          let count = CTFrameGetStringRange(frame).length
+          precondition(count < 512, "shaped \(count) characters for a short preview")
+          let end = macTruncationEnd(
+            lines, from: clamp - 1, width: width, text: text.string as NSString)
+          precondition(end < 250, "sent the entire message for tail truncation")
+          let hidden = CTLineGetStringRange(lines[clamp])
+          precondition(end >= hidden.location + hidden.length, "lost the tightening context")
+        }
+        for i in 0..<clamp {
+          let range = CTLineGetStringRange(lines[i])
+          let expected = CTLineGetStringRange(reference[i])
+          precondition(range.location == expected.location && range.length == expected.length)
+          var a = CGPoint.zero
+          var b = CGPoint.zero
+          CTFrameGetLineOrigins(frame, CFRange(location: i, length: 1), &a)
+          CTFrameGetLineOrigins(full, CFRange(location: i, length: 1), &b)
+          precondition(a.x == b.x && height - a.y == fullHeight - b.y, "moved a visible line")
+        }
+      }
+    }
+  }
+
   @MainActor private func checkTruncatedSubjects(in document: NSView) {
     let label = SceneTextView(frame: NSRect(x: 0, y: 0, width: 308, height: 28))
     document.addSubview(label)
@@ -1107,10 +1435,16 @@ extension ExactMacAppDelegate {
     let cases: [(String, CGFloat, CGFloat, NSTextAlignment)] = [
       ("Inbox", 308, 13, .left),
       (subject, 308, 13, .left),
+      (String(repeating: subject, count: 100), 308, 13, .left),
+      (String(repeating: "123.456 789 :- 111 ", count: 80) + "متابعة", 129, 13, .natural),
+      (String(repeating: "عربي", count: 80), 7, 11, .left),
+      (String(repeating: "المواعيد 📆 القادمة غدًا.", count: 80), 165.5, 13, .right),
+      (String(repeating: "明日の予定について。", count: 120), 169, 12, .center),
       ("Résumé · Project milestones and follow-up dates", 169.5, 12, .right),
       ("UninterruptedStringOfLettersThatDoesNotFit", 163, 16, .center),
       ("🗓️ Planning next week's handoff and release", 164, 13, .left),
       ("Inbox\n" + subject, 308, 13, .left),
+      ("Inbox\n" + String(repeating: subject + " ", count: 99) + subject, 308, 13, .left),
     ]
     for (text, width, size, alignment) in cases {
       let twoLines = text.contains("\n")

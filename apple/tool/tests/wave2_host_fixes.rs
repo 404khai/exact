@@ -667,6 +667,7 @@ struct ExactSceneMeasureParagraph {
 enum SceneKernelDirection: UInt32 { case ltr = 0, rtl = 1 }
 enum SceneKernelFontStyle: UInt32 { case normal = 0, italic = 1 }
 enum SceneKernelFontVariantNumeric: UInt32 { case normal = 0, tabularnums = 1 }
+enum SceneKernelHyphens: UInt32 { case none, manual, auto }
 enum SceneKernelWhiteSpace: UInt32 { case normal = 0, prewrap = 1, nowrap = 2, preline = 3, pre = 4 }
 enum SceneKernelTextOverflow: UInt32 { case clip = 0, ellipsis = 1 }
 func textAlignment(_ raw: UInt32) -> NSTextAlignment { .natural }
@@ -677,7 +678,12 @@ func clampBaseline(_ baseline: CGFloat, height: Float) -> Float {
   return min(max(0, b), height)
 }
 enum SceneTable { case textstyle }
+enum SceneKind: UInt32 { case box, text, button, field, select }
+struct ExactSceneNode { var kind: UInt32 = 0 }
 final class Snapshot {
+  func parent(_ id: UInt32) -> Int32 { -1 }
+  func parent(_ id: Int32) -> Int32 { -1 }
+  func node(_ id: Int32) -> ExactSceneNode? { nil }
   func row<T>(_ id: UInt32, _ table: SceneTable) -> T? { nil }
   func text(_ id: UInt32) -> String { "" }
 }
@@ -688,6 +694,7 @@ final class SessionView: UIView {
   func platformFont(_ id: UInt32) -> UIFont { .systemFont(ofSize: 17) }
 }
 struct ExactSceneTextStyle {
+  var hyphens: UInt32 = 1
   var weight: UInt32 = 0; var slant: UInt32 = 0; var numeric: UInt32 = 0
   var alignment: UInt32 = 0; var line_height_set: UInt32 = 0; var line_height: Float = 0
   var whitespace: UInt32 = 0; var clamp: UInt32 = 0; var overflow: UInt32 = 0
@@ -981,6 +988,7 @@ enum SceneTable { case paintorder, cliprect, slop, textcolour, paint }
 enum SceneFlag {
   static let pressable: UInt32 = 1 << 0
   static let editable: UInt32 = 1 << 1
+  static let stickyTopHeader: UInt32 = 1 << 30
 }
 struct ExactSceneNode {
   var node: UInt32

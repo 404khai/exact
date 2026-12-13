@@ -627,6 +627,26 @@ pub unsafe extern "C" fn exact_session_run(raw: *mut c_void) -> bool {
     (*raw.cast::<Session>()).run()
 }
 
+/// A synchronous receiver for indices into `exact_plan::HAPTIC_KINDS`.
+pub type HapticEmit = Option<extern "C" fn(*mut c_void, u8)>;
+
+/// # Safety
+/// The session is live and exclusive. The callback may write to its supplied
+/// context and must not reenter the session.
+#[cfg_attr(any(not(feature = "captured-archive"), exact_apple_canvas), no_mangle)]
+pub unsafe extern "C" fn exact_session_take_haptics(
+    raw: *mut Session,
+    context: *mut c_void,
+    emit: HapticEmit,
+) {
+    let (Some(session), Some(emit)) = (raw.as_mut(), emit) else {
+        return;
+    };
+    if let Some(loaded) = session.engine.as_mut() {
+        loaded.engine.take_haptics(|kind| emit(context, kind));
+    }
+}
+
 /// # Safety
 /// Session is live and exclusive. Call before the first development drive.
 #[cfg_attr(any(not(feature = "captured-archive"), exact_apple_canvas), no_mangle)]
@@ -744,15 +764,37 @@ pub use core_product::PAGE_LINKED;
 /// The caller owns the live AppKit session exclusively for this turn.
 #[cfg(exact_host_appkit)]
 #[no_mangle]
-pub unsafe extern "C" fn exact_mac_window_focus(raw: *mut c_void, focused: bool) -> i32 {
+pub unsafe extern "C" fn exact_mac_text_scale(raw: *mut c_void, scale: f32) -> i32 {
     let session = &mut *raw.cast::<SessionState<CoreEngine>>();
-    let result =
-        session
-            .engine()
-            .and_then(|loaded| match loaded.engine.set_window_focus(focused) {
-                Verdict::Accepted => Ok(()),
-                v => Err(format!("window focus refused ({v:?})")),
-            });
+    let settle = session.settler();
+    let result = session.engine().and_then(|loaded| {
+        let verdict = loaded.engine.set_text_scale(scale);
+        settle(loaded);
+        match verdict {
+            Verdict::Idle | Verdict::Accepted => Ok(()),
+            v => Err(format!("text scale refused ({v:?})")),
+        }
+    });
+    i32::from(session.record(result))
+}
+
+/// # Safety
+/// The caller owns the live AppKit session exclusively for this turn.
+#[cfg(exact_host_appkit)]
+#[no_mangle]
+pub unsafe extern "C" fn exact_mac_window_page(
+    raw: *mut c_void,
+    focused: bool,
+    kept: bool,
+    restores: u16,
+) -> i32 {
+    let session = &mut *raw.cast::<SessionState<CoreEngine>>();
+    let result = session.engine().and_then(|loaded| {
+        match loaded.engine.set_window_page(focused, kept, restores) {
+            Verdict::Accepted => Ok(()),
+            v => Err(format!("window page refused ({v:?})")),
+        }
+    });
     i32::from(session.record(result) && session.run())
 }
 #[cfg(not(target_os = "android"))]

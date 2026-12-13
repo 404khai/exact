@@ -61,6 +61,12 @@ fn event_payloads_and_attachments_follow_the_runner() {
             events::arguments(change, 1, false)
         );
     }
+    let menu = admit(E::Contextmenu).unwrap();
+    assert_eq!(menu.attachment, Attachment::Listener);
+    assert_eq!(
+        events::arguments(menu, 1, false).unwrap(),
+        ["pointerPayload(e)"]
+    );
     assert_eq!(admit(E::Key).unwrap().carried, Carried::Key);
     assert_eq!(admit(E::Scroll).unwrap().carried, Carried::Scroll);
     assert_eq!(admit(E::Scroll).unwrap().attachment, Attachment::Frame);
@@ -513,6 +519,16 @@ fn cases() -> serde_json::Value {
     assert_eq!(window_result.exit_code, 0, "{:?}", window_result.findings);
     actual.extend(
         contract::compile(window)
+            .unwrap()
+            .handlers
+            .iter()
+            .map(|h| format!("{:?}", h.event)),
+    );
+    let dialogs = include_str!("fixtures/dialog-closure.contract");
+    let (_dialog_site, result) = build_source(dialogs);
+    assert_eq!(result.exit_code, 0, "{:?}", result.findings);
+    actual.extend(
+        contract::compile(dialogs)
             .unwrap()
             .handlers
             .iter()
