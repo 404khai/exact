@@ -45,9 +45,10 @@ object AndroidHybridRegressionTest {
         testFontStackGenericBeforeBundledDoesNotInvert()
         testImageFlightCancelBeforeHandleInstallAndLateDemandHandshake()
         testWorldHostDistinguishesUnattachedFromClosed()
+        testFocusScopeAndCoverDetection()
         testQuietScrollWakeSuppression()
         testBidiUtf16SelectionPreservation()
-        println("AndroidHybridRegressionTest: all 9 suites passed")
+        println("AndroidHybridRegressionTest: all 10 suites passed")
     }
 
     private fun emptyScene(): ByteBuffer {
@@ -346,5 +347,46 @@ object AndroidHybridRegressionTest {
 
         // Unknown/empty interval (+Inf, -Inf) wakes normally.
         requireEquals(true, ExactCanvasView.shouldWakeForScroll(10f, posInf, negInf, force = false), "unknown interval wakes")
+    }
+
+    private fun testFocusScopeAndCoverDetection() {
+        val scene = SceneState()
+        val root = SceneNode(1)
+        val homeEntry = SceneNode(2).apply {
+            parentId = 1
+            flags = FLAG_COVERED
+            inert = true
+        }
+        val homeField = SceneNode(3).apply { parentId = 2 }
+        val unroutedField = SceneNode(4).apply { parentId = 1 }
+        scene.nodes[1] = root
+        scene.nodes[2] = homeEntry
+        scene.nodes[3] = homeField
+        scene.nodes[4] = unroutedField
+        val entry = SceneEntry(
+            visit = 42L,
+            nodeId = 2,
+            outlet = 1,
+            colX = 0f,
+            colW = 0f,
+            order = 0,
+            modalGroup = 0,
+            column = 0,
+            presentation = 0,
+            selected = true,
+            backGuarded = false,
+            isPlaceholder = false,
+        )
+        scene.entries.add(entry)
+        scene.entryByNode[2] = entry
+
+        requireEquals(42L, scene.enclosingEntryVisit(3), "routed field resolves enclosing visit")
+        requireEquals(0L, scene.enclosingEntryVisit(4), "unrouted field resolves root scope 0")
+        requireEquals(true, scene.hasEntryVisit(42L), "present visit reported live")
+        requireEquals(false, scene.hasEntryVisit(99L), "popped visit reported absent")
+        requireEquals(true, scene.isHiddenByCoverOrInert(3), "descendant of covered route is hidden")
+        requireEquals(false, scene.isHiddenByCoverOrInert(4), "uncovered unrouted field is visible")
+        unroutedField.inert = true
+        requireEquals(true, scene.isHiddenByCoverOrInert(4), "inert unrouted field is hidden")
     }
 }

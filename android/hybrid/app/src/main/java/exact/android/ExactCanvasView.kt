@@ -969,6 +969,10 @@ class ExactCanvasView(
 
     override fun getAccessibilityNodeProvider(): AccessibilityNodeProvider = ax
 
+    internal fun focusedAccessibilityTarget(): Long = ax.focusedTarget()
+
+    internal fun restoreAccessibilityTarget(packed: Long): Boolean = ax.restoreFocusTarget(packed)
+
     internal data class ScrollAxisLock(val nodeId: Int, val axis: Int)
     internal data class ScrollStepResult(val nextX: Float, val nextY: Float)
 
