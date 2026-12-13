@@ -540,14 +540,16 @@ fn back_guard_products_use_the_ordinary_acknowledgement() {
 
 #[test]
 fn uikit_focus_commands_bind_only_the_core_turn_and_revision_drains() {
-    for action in [
-        "focus(\"search\")",
-        "blur()",
-        "setScheme(\"dark\")",
-        "saved = \"done\"",
+    for (action, attribute) in [
+        ("focus(\"search\")", ""),
+        ("blur()", ""),
+        ("setScheme(\"dark\")", ""),
+        ("saved = \"done\"", ""),
+        ("saved = \"done\"", "autofocus=true"),
+        ("blur()", "autofocus=true"),
     ] {
         let plan = contract::compile(&format!(
-            "component App\n  state saved = \"\"\n  action edit\n    {action}\n  view\n    column\n      input id=\"search\" value=saved aria-label=\"Editor\"\n      button press=edit\n        text \"Go\"\n"
+            "component App\n  state saved = \"\"\n  action edit\n    {action}\n  view\n    column\n      input id=\"search\" value=saved aria-label=\"Editor\" {attribute}\n      button press=edit\n        text \"Go\"\n"
         )).unwrap();
         let (mut header, mut swift, mut sources) = (String::new(), String::new(), Vec::new());
         emit_field_entries(
@@ -562,12 +564,21 @@ fn uikit_focus_commands_bind_only_the_core_turn_and_revision_drains() {
                 submit: false,
                 completion: false,
                 commands: exact_core_link::plan_uses_field_commands(&plan),
+                autofocus: crate::selection::autofocus(&plan),
                 image_queue_probe: false,
                 secure: false,
                 shown: true,
             },
         );
         let expected = action.starts_with("focus") || action == "blur()";
+        assert_eq!(
+            sources.iter().any(|p| p.ends_with("FieldAutofocus.swift")),
+            !attribute.is_empty()
+        );
+        assert_eq!(
+            sources.iter().any(|p| p.ends_with("FieldFocus.swift")),
+            expected || !attribute.is_empty()
+        );
         for entry in ["take_host_commands", "acknowledge_host_commands"] {
             let symbol = format!("exact_clock_shown_{entry}");
             assert_eq!(header.contains(&symbol), expected, "{action}: {header}");
@@ -611,6 +622,7 @@ fn secure_field_text_links_follow_the_compiled_type() {
                     submit: false,
                     completion: false,
                     commands: false,
+                    autofocus: false,
                     image_queue_probe: false,
                     secure: crate::selection::secure_field_text(&plan),
                     shown: true,
@@ -643,6 +655,7 @@ fn canvas_capture_requires_the_secure_field_and_shown_text() {
                 submit: false,
                 completion: false,
                 commands: false,
+                autofocus: false,
                 image_queue_probe: false,
                 secure,
                 shown,
@@ -669,6 +682,7 @@ pub(super) struct FieldEntries {
     pub submit: bool,
     pub completion: bool,
     pub commands: bool,
+    pub autofocus: bool,
     pub image_queue_probe: bool,
     pub secure: bool,
     pub shown: bool,
@@ -703,6 +717,7 @@ pub(super) fn emit_field_entries(
         submit,
         completion,
         commands,
+        autofocus,
         image_queue_probe,
         secure,
         shown,
@@ -719,6 +734,12 @@ pub(super) fn emit_field_entries(
         "exact_canvas_"
     } else {
         let inputs = selected.expect("a UIKit field selects the shown-input session");
+        if commands || autofocus {
+            sources.push(root.join("apple/swift/FieldFocus.swift"));
+        }
+        if autofocus {
+            sources.push(root.join("apple/swift/FieldAutofocus.swift"));
+        }
         if commands {
             // The image companion shares its first member with the captured session.
             let base = inputs.prefix();
@@ -1167,6 +1188,7 @@ mod field_observation_selection {
                             submit: false,
                             completion: crate::selection::field_completion(&plan),
                             commands: false,
+                            autofocus: false,
                             image_queue_probe: false,
                             secure: crate::selection::secure_field_text(&plan),
                             shown: selected.shown,

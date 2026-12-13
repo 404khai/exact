@@ -482,6 +482,7 @@ grow = [
   [33, "Expose the shared UTF-16 Markdown style and edit wire to AppKit (LLP 1253.000 D5)."],
   [184, "Bind keyboard completion to the active window and subscribed session (LLP 1263.002 D2)."],
   [104, "Deliver ordered focus and blur to mounted UIKit fields (LLP 1263.002 D1)."],
+  [82, "Request UIKit autofocus once per editor mount and preserve an active responder (LLP 1263.002 D1)."],
 ]
 
 [[piece]]

@@ -1084,6 +1084,7 @@ fn build_at(
                     image_queue_probe: simulator
                         && matches!(action, BuildAction::LinkImageFieldProbe),
                     commands: all_fields || exact_core_link::plan_uses_field_commands(&plan),
+                    autofocus: all_fields || crate::selection::autofocus(&plan),
                     secure: canvas_product.map_or_else(
                         || resident.is_some() || crate::selection::secure_field_text(&plan),
                         |product| product.secure_field,
