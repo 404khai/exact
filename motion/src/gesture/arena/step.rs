@@ -192,6 +192,9 @@ impl GestureArena {
                     let old_centroid = self.centroid_of(&prev_bound);
                     let rec = self.recognizers.get_mut(&id).unwrap();
                     rec.bound.insert(key);
+                    if rec.photo_handle && rec.bound.len() == 2 && rec.state == RecState::Possible {
+                        newly_qualified.push(id);
+                    }
                     let bound_copy = rec.bound.clone();
                     let new_centroid = self
                         .centroid_of(&bound_copy)
@@ -249,6 +252,9 @@ impl GestureArena {
                                 *focal = f;
                                 if span >= MIN_PINCH_SPAN {
                                     *anchor_span = Some(span);
+                                    if rec.photo_handle {
+                                        newly_qualified.push(id);
+                                    }
                                 }
                             }
                             tracker.reset();
@@ -327,6 +333,7 @@ impl GestureArena {
             return Ok(out);
         };
         let key = contact.key;
+        let moved = (contact.x, contact.y) != (sample.x, sample.y);
         contact.x = sample.x;
         contact.y = sample.y;
         let candidates = contact.candidates.clone();
@@ -336,6 +343,20 @@ impl GestureArena {
                 self.handle_move(key, sample, &candidates, &mut out);
             }
             PointerPhase::Up => {
+                if moved {
+                    let held: Vec<_> = candidates
+                        .iter()
+                        .copied()
+                        .filter(|id| {
+                            self.recognizers
+                                .get(id)
+                                .is_some_and(|r| r.photo_handle && r.state.is_active())
+                        })
+                        .collect();
+                    if !held.is_empty() {
+                        self.handle_move(key, sample, &held, &mut out);
+                    }
+                }
                 self.handle_end(key, sample, &candidates, false, &mut out);
                 self.contacts.remove(&sample.pointer_id);
                 self.prune_retired_contact(key);

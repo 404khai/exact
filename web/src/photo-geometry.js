@@ -6,11 +6,11 @@ export async function mountPhotoMotion(root) {
   const edges = ['paddingTop','paddingRight','paddingBottom','paddingLeft',
     'borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth'];
   const near = (a,b) => Math.abs(a-b) <= 1/64;
-  let owner;
+  let owner, input;
 
   function targetFor(handle) {
     const name = handle.getAttribute('data-transformdragfor');
-    if (!name || handle.closest('[inert],[disabled]')) return;
+    if (!name || handle.closest('[inert],[disabled],[hidden]')) return;
     let target;
     for (let node = handle.parentElement; node && root.contains(node); node = node.parentElement) {
       if (node.id !== name) continue;
@@ -18,6 +18,17 @@ export async function mountPhotoMotion(root) {
       target = node;
     }
     return target;
+  }
+
+  function supportsInput(handle,target) {
+    for (let node = handle; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.visibility !== 'visible' || style.transform !== 'none' || style.perspective !== 'none' ||
+          !['none','0deg'].includes(style.rotate) || Number(style.zoom || 1) !== 1) return false;
+      if (node !== target && ((style.scale !== 'none' && !style.scale.split(' ').every(v => Number(v) === 1)) ||
+          (style.translate !== 'none' && !style.translate.split(' ').every(v => parseFloat(v) === 0)))) return false;
+    }
+    return true;
   }
 
   function dimensions(target) {
@@ -48,9 +59,26 @@ export async function mountPhotoMotion(root) {
     for (const {target} of bindings.values()) {
       if (!sizes.has(target)) sizes.set(target, dimensions(target));
     }
-    if (!sizes.get(owner)) owner = [...sizes].find(([,size]) => size)?.[0];
+    if (!sizes.get(owner)) {
+      const next = [...sizes].find(([,size]) => size)?.[0];
+      if (owner !== next) {
+        input?.close();
+        owner = next;
+        input = owner && photoInput(motion, owner, handle => {
+          const binding = bindings.get(handle);
+          if (binding?.target === owner && binding.clip === owner.parentElement &&
+              binding.key === handle.getAttribute('data-k') && binding.targetKey === owner.getAttribute('data-k') &&
+              binding.clipKey === binding.clip.getAttribute('data-k') && targetFor(handle) === owner) return binding;
+        }, handle => dimensions(owner) && supportsInput(handle,owner));
+      }
+    }
+    input?.validate(true);
     for (const [handle,binding] of bindings) {
-      if (binding.target !== owner) { binding.last = null; continue; }
+      if (binding.target !== owner) { releaseTouch(handle,binding); binding.last = null; continue; }
+      if (binding.touch === undefined) {
+        binding.touch = handle.style.touchAction;
+        handle.style.touchAction = 'none';
+      }
       const size = sizes.get(owner);
       if (handle.$tgeometry && root.contains(handle) && targetFor(handle) === owner &&
           !binding.last?.every((n,i) => n === size[i])) {
@@ -58,6 +86,12 @@ export async function mountPhotoMotion(root) {
         handle.$tgeometry(...size);
       }
     }
+  }
+
+  function releaseTouch(handle,binding) {
+    if (binding.touch === undefined) return;
+    if (handle.style.touchAction === 'none') handle.style.touchAction = binding.touch;
+    delete binding.touch;
   }
 
   const resized = new ResizeObserver(publish);
@@ -70,9 +104,16 @@ export async function mountPhotoMotion(root) {
       watched.add(target);
       watched.add(clip);
       const key = handle.getAttribute('data-k'), old = bindings.get(handle);
-      if (old?.target !== target || old.clip !== clip || old.key !== key) bindings.set(handle,{target,clip,key});
+      const targetKey = target.getAttribute('data-k'), clipKey = clip.getAttribute('data-k');
+      if (old?.target !== target || old.clip !== clip || old.key !== key || old.targetKey !== targetKey || old.clipKey !== clipKey) {
+        if (old) releaseTouch(handle,old);
+        bindings.set(handle,{target,clip,key,targetKey,clipKey});
+      }
     }
-    for (const handle of bindings.keys()) if (!mounted.has(handle)) bindings.delete(handle);
+    for (const [handle,binding] of bindings) if (!mounted.has(handle)) {
+      releaseTouch(handle,binding);
+      bindings.delete(handle);
+    }
     for (const node of boxes) if (!watched.has(node)) { resized.unobserve(node); boxes.delete(node); }
     for (const node of watched) if (!boxes.has(node)) { resized.observe(node,{box:'border-box'}); boxes.add(node); }
     publish();
@@ -81,7 +122,8 @@ export async function mountPhotoMotion(root) {
   const mounts = new MutationObserver(records => {
     let stylesChanged = false;
     for (const record of records) {
-      if (record.type === 'attributes' && ['style','class','hidden'].includes(record.attributeName)) {
+      if (record.attributeName === 'style' && input?.ownsStyle(record.target)) continue;
+      if (record.type === 'attributes' && ['style','class'].includes(record.attributeName)) {
         stylesChanged ||= boxes.has(record.target) || !!record.target.querySelector(selector);
       } else if (record.type === 'attributes' || [...record.addedNodes,...record.removedNodes]
           .some(node => node.nodeType === 1 && (node.matches(selector) || node.querySelector(selector)))) {
@@ -97,9 +139,100 @@ export async function mountPhotoMotion(root) {
   return {...motion, close() {
     mounts.disconnect();
     resized.disconnect();
+    input?.close();
+    for (const [handle,binding] of bindings) releaseTouch(handle,binding);
     bindings.clear();
     boxes.clear();
     owner = null;
     motion.close();
   }};
+}
+
+function photoInput(motion, target, eligible, measure) {
+  const engine = motion.engine, gestures = engine.gestureProgram;
+  const node = motion.registerView(target);
+  const program = gestures.registerPhotoDrag(node);
+  if (!program) { motion.removeView(node); throw Error('photo gesture registration refused'); }
+  const pointers = new Set(), saved = new Map(), painted = new Map();
+  let handle, binding, origin, lastPaint;
+  function restore() {
+    for (const [property, value] of painted) {
+      if (target.style.getPropertyValue(property) === value) {
+        const [authored, priority] = saved.get(property);
+        target.style.setProperty(property, authored, priority);
+      }
+    }
+    painted.clear();
+    lastPaint = null;
+  }
+  function clear() {
+    for (const id of pointers) {
+      if (target.hasPointerCapture(id)) target.releasePointerCapture(id);
+    }
+    pointers.clear();
+    handle = binding = null;
+    saved.clear();
+  }
+  function cancel() {
+    if (!handle) return;
+    for (const id of pointers) gestures.cancelPointer(id);
+    restore();
+    clear();
+  }
+  function validate(checkPath = false) {
+    if (!handle) return;
+    const box = target.parentElement?.getBoundingClientRect();
+    if (eligible(handle) !== binding || (checkPath && !measure(handle)) || !box || ['x','y','width','height'].some(p => box[p] !== origin[p]) ||
+        [...painted].some(([key, value]) => target.style.getPropertyValue(key) !== value)) cancel();
+  }
+  function sample(event, phase) {
+    validate();
+    if (phase === 0) {
+      const hit = event.target.closest?.('[data-transformdragfor]');
+      const candidate = hit && eligible(hit);
+      if (!candidate || event.button !== 0 || pointers.size >= 2 ||
+          event.target.closest('button,a,input,textarea,select,[contenteditable],[role="button"],[data-exact-gesture]') ||
+          (handle && handle !== hit) || (!handle && !event.isPrimary)) return;
+      if (!handle) {
+        if (!measure(hit)) return;
+        binding = candidate;
+        handle = hit;
+        origin = target.parentElement.getBoundingClientRect();
+        const style = getComputedStyle(target);
+        for (const p of ['translate','scale']) saved.set(p,[target.style.getPropertyValue(p),target.style.getPropertyPriority(p)]);
+        engine.observe(node,[style.translate,style.scale,0,1,null,null]);
+        engine.flush();
+      }
+      pointers.add(event.pointerId);
+    } else if (!pointers.has(event.pointerId)) return;
+    return {clientX:event.clientX-origin.x-origin.width/2, clientY:event.clientY-origin.y-origin.height/2};
+  }
+  const detach = gestures.attachProgram(target,program,{
+    handleBinding: {
+      node, sample,
+      receiver() {
+        const receiver = handle && eligible(handle) === binding ? handle : null;
+        restore();
+        return receiver;
+      },
+      afterSample(event, phase) {
+        if (phase >= 2) pointers.delete(event.pointerId);
+        if (phase >= 3) cancel();
+        else if (!pointers.size) { restore(); clear(); }
+      },
+    },
+    onPresent(event) {
+      if (event.node === node && saved.has(event.property)) {
+        painted.set(event.property,target.style.getPropertyValue(event.property));
+        lastPaint = target.style.cssText;
+      }
+    },
+    onEvent(event) {
+      if (event.node === node && event.kind === 'cancelled') restore();
+    },
+  });
+  return {validate, ownsStyle(element) {
+    return element === target && lastPaint != null && target.style.cssText === lastPaint;
+  }, close() { cancel(); detach(); motion.removeView(node); }};
+
 }

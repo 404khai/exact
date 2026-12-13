@@ -218,6 +218,7 @@ grow = [
   [21, "Resume a pending game scale when its canvas regains its size"],
   [45, "Publish independent keyboard outlines and track the pressed cursor on opted-in world canvases"],
   [120, "Publish measured target and clipping geometry for the active photo handles"],
+  [154, "Route pointer samples through the clipped photo and restore its authored pose on cancellation"],
 ]
 
 [[piece]]
