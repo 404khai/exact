@@ -524,7 +524,7 @@ fn visit_inputs(
         return version_inputs(plan, all, scope, Version::Full, false);
     };
     let item = scope
-        .item(depth, crate::routes::joined(plan))
+        .item(depth, scope.uses_route_frames(plan))
         .ok_or("Missing visit scope")?;
     let resources = version_inputs(plan, all.clone(), scope, Version::Resource, false)?.values;
     let mut deps = version_inputs(plan, all, scope, Version::Full, false)?;
@@ -737,7 +737,7 @@ fn visit_visibility(plan: &Plan, site: NodesId, scope: &Scope) -> Option<String>
         && text.args[0] == exact_plan::Stdlib::ToString as u64
         && end.op == Opcode::Return)
         .then_some(())?;
-    let item = scope.item(depth, crate::routes::joined(plan))?;
+    let item = scope.item(depth, scope.uses_route_frames(plan))?;
     Some(format!("({item}[0]===routeTop()[0])"))
 }
 
@@ -842,7 +842,7 @@ pub(crate) fn hidden(
             .ok_or("Partitioned membership needs a visit")?
             .1;
         let item = scope
-            .item(depth, crate::routes::joined(plan))
+            .item(depth, scope.uses_route_frames(plan))
             .ok_or("membership visit is outside its shell scope")?;
         let common = version_inputs(
             plan,
