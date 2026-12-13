@@ -53,6 +53,7 @@ for(const dev of [false,true])test('ordered live replies and selected Markdown d
     }});
     browser=await suiteBrowser();
     const page=await browser.newPage();
+    await page.clock.install();
     page.on('pageerror',error=>errors.push(error.message));
     page.on('console',msg=>{if(msg.type()==='warning')warnings.push(msg.text());});
     page.setDefaultTimeout(4000);
@@ -113,6 +114,18 @@ for(const dev of [false,true])test('ordered live replies and selected Markdown d
       last.send(frame('still here',true));
       await show('selected','still here');
       await show('ends','4');
+      // A background tab can delay the next task after bytes have arrived.
+      await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+100));
+      await page.evaluate(()=>{
+        const schedule=window.setTimeout.bind(window);
+        window.setTimeout=(fn,ms,...args)=>schedule(fn,ms===0?4000:ms,...args);
+      });
+      last.send(Array.from({length:40},(_,i)=>frame(String(i))).join(''));
+      await until(async()=>/^\d+$/.test(await page.getByTestId('selected').textContent()),'batch delivery');
+      await page.clock.runFor(4001);
+      await show('history','32, 33, 34, 35, 36, 37, 38, 39');
+      await show('status','ready');
+      await page.clock.resume();
       strict=true;
       await page.reload({waitUntil:'domcontentloaded'});
       await until(()=>last.aborted,'retired page');
@@ -141,22 +154,34 @@ test('a split event upgrades only the current text after the reader loads',async
     expect(built.exitCode).toBe(0);
     browser=await suiteBrowser();
     const page=await browser.newPage();
+    await page.clock.install({time:new Date(0)});
+    await page.clock.pauseAt(new Date(1000));
     await page.route('https://replies.example/',route=>route.fulfill({path:join(out,'index.html')}));
     await page.addInitScript(()=>{
       const original=WebAssembly.instantiate.bind(WebAssembly);
       const ready=new Promise(resolve=>globalThis.loadReader=resolve);
       WebAssembly.instantiate=async(...args)=>{await ready;return original(...args);};
       const bytes=new TextEncoder();
-      globalThis.fetch=async()=>new Response(new ReadableStream({start(c){
-        const bytewise=s=>{for(const n of bytes.encode(s))c.enqueue(Uint8Array.of(n));};
-        bytewise('\uFEFF: beat\revent: change\r\ndata: {"snapshot":true,\ndata: "text":"old"}\r\r');
-        bytewise('data:{"snapshot":false,"text":"**café ☕**"}\r\n\r\n');
-        globalThis.sendText=value=>c.enqueue(bytes.encode('data: '+JSON.stringify({text:value,snapshot:true})+'\n\n'));
-        globalThis.badUTF8=()=>c.enqueue(Uint8Array.of(100,97,116,97,58,255,10,10));
-      }}),{headers:{'Content-Type':'text/event-stream'}});
+      globalThis.fetch=async()=>{
+        await new Promise(resolve=>setTimeout(resolve,2000));
+        return new Response(new ReadableStream({start(c){
+          const bytewise=s=>{for(const n of bytes.encode(s))c.enqueue(Uint8Array.of(n));};
+          globalThis.firstEvents=()=>{
+            bytewise('\uFEFF: beat\revent: change\r\ndata: {"snapshot":true,\ndata: "text":"old"}\r\r');
+            bytewise('data:{"snapshot":false,"text":"**café ☕**"}\r\n\r\n');
+          };
+          globalThis.sendText=value=>c.enqueue(bytes.encode('data: '+JSON.stringify({text:value,snapshot:true})+'\n\n'));
+          globalThis.badUTF8=()=>c.enqueue(Uint8Array.of(100,97,116,97,58,255,10,10));
+        }}),{headers:{'Content-Type':'text/event-stream'}});
+      };
     });
     await page.goto('https://replies.example/');
     const shows=(id,text)=>until(async()=>await page.getByTestId(id).textContent()===text,id+' current text');
+    await page.clock.runFor(2000);
+    await shows('opens','1');
+    await page.clock.runFor(2000);
+    await page.evaluate(()=>firstEvents());
+    await page.clock.resume();
     await shows('history','old, **café ☕**');
     await shows('selected','**café ☕**');
     await page.evaluate(()=>loadReader());
