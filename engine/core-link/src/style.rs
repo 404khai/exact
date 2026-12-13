@@ -792,3 +792,42 @@ fn plan_theme_table(plan: &Plan) -> exact_kernel_style::style::theme::Table {
             .map(|(n, v, r, k, va)| (*n, v.as_ref(), *r, *k, *va)),
     )
 }
+
+/// A class choice can return a literal inset on one arm and compute a
+/// number on the other. The scalar fallback cannot parse the literal.
+/// Emit only strings returned directly, never operands of a predicate.
+pub(super) fn open_padding(
+    plan: &Plan,
+    binding: &BindingsRow,
+    parse: fn(&Plan, &BindingsRow, &Value) -> Option<Declaration>,
+    arm: &mut impl FnMut(String, Declaration) -> Option<()>,
+) -> Option<()> {
+    use exact_kernel_style::StyleId::{PaddingBottom, PaddingLeft, PaddingRight, PaddingTop};
+    use exact_plan::{Opcode, StrId};
+    if ![PaddingTop, PaddingRight, PaddingBottom, PaddingLeft]
+        .iter()
+        .any(|id| *id as u16 == binding.id)
+    {
+        return Some(());
+    }
+    let code = plan.code(binding.expr);
+    let mut reader = exact_plan::bytes::Reader::new(code);
+    let mut word = None;
+    while !reader.is_empty() {
+        let (op, args) = exact_core_eval::instruction(&mut reader).ok()?;
+        if let Some(id) = word.take() {
+            if op == Opcode::Return || (op == Opcode::Jump && args[0] == code.len() as u64 - 1) {
+                let value = Value::str(plan.str(id));
+                if let Some(d @ Declaration::Set(StyleValue::Math(_) | StyleValue::Inset(_))) =
+                    parse(plan, binding, &value)
+                {
+                    arm(super::style_guard_for(plan, &value)?, d)?;
+                }
+            }
+        }
+        if op == Opcode::Str {
+            word = Some(StrId(args[0] as u32));
+        }
+    }
+    Some(())
+}
