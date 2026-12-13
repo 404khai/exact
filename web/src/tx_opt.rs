@@ -390,8 +390,8 @@ pub(crate) fn cold_patch_eligible(
         && !development
         && !crate::resource::sources::platforms(plan)
         && !focus
-        // Cold SSR stamps repeated id/idref attributes with SsrViewId while runtime commands
-        // address idref::instance_id; coldPatch skips attribute writes on adopted cold nodes.
+        // Repeated controls need the runtime instance IDs and references before
+        // a dialog command can address them. Cold adoption skips those writes.
         && !crate::projection::nodes::scoped_ids(plan)
         && !retire
         && !list_windows
