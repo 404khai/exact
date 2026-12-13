@@ -5,7 +5,7 @@ use alloc::collections::BTreeMap;
 use exact_plan::Plan;
 
 impl crate::Links {
-    fn controls_support<const SELECT: u32>(&self, key: &str) -> bool {
+    fn controls_support<const SELECT: u32>(key: &str) -> bool {
         // An open tag can select a description whose margins the host cannot supply.
         if SELECT & crate::PROPERTY_WORDS != 0
             && matches!(
@@ -17,10 +17,9 @@ impl crate::Links {
         {
             return false;
         }
-        // Paint alone selects mounted styles but supplies no layout declarations.
-        if key == "regions.style-binding.computed" {
-            return SELECT & crate::MOUNTED_STYLE != 0
-                && self.styles.is_some_and(|unit| unit.baked.is_some());
+        // Lowering uses the same declarations. Controls cannot fill a missing alternative.
+        if matches!(key, "regions.style-binding.computed" | "style.value-unlinked") {
+            return false;
         }
         key.starts_with("style.")
             || key.starts_with("value.style.")
@@ -56,7 +55,7 @@ impl crate::Links {
                         && matches!(key, "resource.exactViewport" | "completion.exactViewport"))
                     || (routed && key == "command.openWindow")
                     || (SELECT & self.property_mask & crate::CONTROLS != 0
-                        && self.controls_support::<SELECT>(key))
+                        && Self::controls_support::<SELECT>(key))
                     || (data.is_some_and(|d| d.terminal_surface.is_some())
                         && matches!(key, "resource.exactSurface" | "completion.exactSurface"))
                     || (host_facts

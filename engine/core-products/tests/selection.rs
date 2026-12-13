@@ -201,7 +201,7 @@ fn grid_choices_only_need_the_mounted_table_in_the_keyed_forest() {
     );
 }
 
-fn check_unmounted_margin<const DATA: bool, const SELECT: u32, const HOST: u32>(
+fn check_margin_refusal<const DATA: bool, const SELECT: u32, const HOST: u32>(
     links: Links,
     plan: &Plan,
 ) {
@@ -209,13 +209,11 @@ fn check_unmounted_margin<const DATA: bool, const SELECT: u32, const HOST: u32>(
     let plain = links.admit_linked::<DATA, SELECT>(plan).unwrap();
     links.property_mask |= CONTROLS;
     let host = links.admit_linked::<DATA, HOST>(plan).unwrap();
-    for missing in [plain.missing, host.missing] {
-        assert_eq!(
-            missing.get("regions.style-binding.computed"),
-            Some(&1),
-            "{missing:?}"
-        );
-    }
+    assert_eq!(
+        plain.missing.get("regions.style-binding.computed"),
+        Some(&1)
+    );
+    assert_eq!(host.missing, plain.missing);
 }
 
 #[test]
@@ -269,7 +267,7 @@ fn descriptions_between_conditions_keep_their_margins() {
     assert_eq!(WITH.selection(), WITHOUT.selection());
     assert_ne!(WITH.selection() & MOUNTED_STYLE, 0);
     const UNMOUNTED: u32 = WITH.selection() & !MOUNTED_STYLE;
-    check_unmounted_margin::<{ WITH.data.is_some() }, UNMOUNTED, { UNMOUNTED | CONTROLS }>(
+    check_margin_refusal::<{ WITH.data.is_some() }, UNMOUNTED, { UNMOUNTED | CONTROLS }>(
         WITH, &plan,
     );
     assert!(WITH.regions.unwrap().descriptions.is_some());
@@ -326,19 +324,29 @@ fn a_computed_clear_restores_the_implied_description_margin() {
     assert_eq!(SCALAR.selection() & MOUNTED_STYLE, 0);
     assert_eq!(WITH.selection() ^ SCALAR.selection(), MOUNTED_STYLE);
     const UNMOUNTED: u32 = WITH.selection() & !MOUNTED_STYLE;
-    check_unmounted_margin::<{ WITH.data.is_some() }, UNMOUNTED, { UNMOUNTED | CONTROLS }>(
+    check_margin_refusal::<{ WITH.data.is_some() }, UNMOUNTED, { UNMOUNTED | CONTROLS }>(
         WITH, &plan,
     );
-    let mut scalar = plan;
-    let index = scalar.strings.iter().position(|s| s == "UNSET").unwrap();
-    scalar.strings.set(index, "unset");
+    let mut alternative = plan;
+    let index = alternative
+        .strings
+        .iter()
+        .position(|s| s == "UNSET")
+        .unwrap();
+    alternative.strings.set(index, "1em");
+    check_margin_refusal::<
+        { WITH.data.is_some() },
+        { WITH.selection() },
+        { WITH.selection() | CONTROLS },
+    >(WITH, &alternative);
+    alternative.strings.set(index, "unset");
     check(
         CoreEngine::<
             { SCALAR.data.is_some() },
             { edits(&SCALAR) },
             { routes(&SCALAR) },
             { SCALAR.selection() },
-        >::product(&scalar, 7, measured(), SCALAR)
+        >::product(&alternative, 7, measured(), SCALAR)
         .unwrap(),
     );
 }
