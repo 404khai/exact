@@ -559,13 +559,13 @@ private func decodeLenPrefixed3(_ raw: String) -> (String, String, String) {
       let label = title.isEmpty ? snapshot.name(id) : title
       item = MacProjectedMenuItem(
         menuTitle: destination.title, title: label.isEmpty ? "Command" : label, nodeId: id,
-        chord: chords.first, enabled: enabled,
+        generation: node.generation, chord: chords.first, enabled: enabled,
         checked: (menu.flags & 2) != 0, startsSection: destination.startsSection,
         toolTip: macAdvisoryTitle(snapshot, id), inDock: destination.dock)
     } else if (spec?.0 ?? "").isEmpty && chords.contains(.settings) {
       item = MacProjectedMenuItem(
         menuTitle: "", title: "Settings…", nodeId: id,
-        chord: .settings,
+        generation: node.generation, chord: .settings,
         enabled: enabled, checked: false, startsSection: true,
         toolTip: macAdvisoryTitle(snapshot, id), isDefaultSettings: true)
     }

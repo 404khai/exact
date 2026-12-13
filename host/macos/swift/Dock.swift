@@ -26,19 +26,17 @@ private final class MacDockCommands: NSObject {
   func dockMenu() -> NSMenu? {
     dockRequest += 1
     guard let owner = dockHost, let view = owner.host, !view.retired,
-      view.window != nil, let snapshot = view.snapshot
+      view.window != nil, view.snapshot != nil
     else { return nil }
     var menu: NSMenu?
     for command in owner.commands.values {
-      guard let entry = command.item, entry.inDock, let node = snapshot.node(entry.nodeId) else {
-        continue
-      }
+      guard let entry = command.item, entry.inDock else { continue }
       let list = menu ?? NSMenu()
       if entry.startsSection && list.numberOfItems > 0 { list.addItem(.separator()) }
       let item = NSMenuItem(
         title: entry.title, action: #selector(performDockCommand(_:)), keyEquivalent: "")
       item.target = self
-      item.representedObject = (dockRequest, entry, node.generation)
+      item.representedObject = (dockRequest, entry)
       item.isEnabled = entry.enabled
       item.state = entry.checked ? .on : .off
       item.toolTip = entry.toolTip
@@ -51,14 +49,13 @@ private final class MacDockCommands: NSObject {
 
   @objc private func performDockCommand(_ sender: NSMenuItem) {
     guard
-      let (request, entry, generation) =
-        sender.representedObject as? (UInt64, MacProjectedMenuItem, UInt32),
+      let (request, entry) = sender.representedObject as? (UInt64, MacProjectedMenuItem),
       request == dockRequest, entry.enabled, sender.isEnabled,
       let owner = dockHost, let view = owner.host, !view.retired
     else { return }
     view.flushPendingFocusOut()
     guard request == dockRequest, !view.retired, view.window != nil,
-      view.snapshot?.acceptsTarget(entry.nodeId, generation: generation) == true,
+      view.snapshot?.acceptsTarget(entry.nodeId, generation: entry.generation) == true,
       owner.commands.values.contains(where: { $0.item == entry })
     else { return }
     _ = view.performAccessiblePress(entry.nodeId)

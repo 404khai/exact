@@ -660,6 +660,7 @@ extension ExactMacAppDelegate {
     precondition(NSApp.sendAction(liveSave.action!, to: liveSave.target, from: liveSave))
     until { menuHost.shortcutIndex[chord] == nil }
     until { macDraftReady(host) && !window.isDocumentEdited }
+    precondition(saveCommands().first === liveSave && !liveSave.isEnabled, "saving rebuilt File")
     let edited = workspace.tableWork
     let column = restored.tableColumns.first { $0.identifier.rawValue == "Title" }!
     precondition(
