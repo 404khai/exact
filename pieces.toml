@@ -240,6 +240,7 @@ grow = [
   [154, "Route pointer samples through the clipped photo and restore its authored pose on cancellation"],
   [-142, "Share mounted gesture ownership and measure each photo and its clip with the browser’s resize observer."],
   [2, "Preserve native browser link behavior during drags (LLP 1263.003 D2)."],
+  [74, "Retain visit-owned component slots and retry a deferred traversal on its original entry (LLP 1172.007.000)."],
 ]
 
 [[piece]]
