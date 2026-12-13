@@ -21,3 +21,29 @@ mod account;
 
 #[path = "behavior/duo_lab.rs"]
 mod duo_lab;
+
+#[test]
+fn conditional_description_uses_the_runner_region_links() {
+    use exact_engine_api::{Engine, Viewport};
+    let plan = contract::compile(
+        r#"component App:
+  state shown = true
+  view:
+    view:
+      if shown:
+        dl:
+          dt:
+            text "Day"
+          dd:
+            text "24 h"
+"#,
+    )
+    .unwrap();
+    let viewport = Viewport {
+        width: 200.,
+        height: 100.,
+        font: 16.,
+    };
+    let mut engine = exact_runner::from_plan_viewport(plan, 1, viewport).unwrap();
+    engine.open("/").unwrap();
+}

@@ -84,7 +84,8 @@ pub fn from_plan_viewport(
                     | exact_core_plan::IMAGES
                     | exact_core_plan::CONTROLS
             },
-        >(),
+        >()
+        .with_descriptions(),
         |program, p, region, scope, kept| {
             exact_core_plan::delivered_tabs(program, p, region, scope, kept, |p, region| {
                 exact_core_plan::delivered_regions(p)
