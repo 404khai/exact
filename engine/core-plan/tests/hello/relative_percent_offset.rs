@@ -175,19 +175,49 @@ fn the_height_must_survive_both_style_and_layout_conversion() {
 
 #[test]
 fn the_guard_must_start_with_a_boolean() {
+    use exact_plan::Opcode;
     let mut plan = compile(SOURCE);
     let height = style(&plan, NodesId(1), StyleId::Height);
     plan.slots[0].init = plan.binding(height).expr;
     check_wire_refusal(&plan);
 
-    let mut plan = compile(SOURCE);
-    let at = plan.slots[0].init.offset as usize;
-    plan.code.to_mut()[at..at + 2].copy_from_slice(&[
-        exact_plan::Opcode::None as u8,
-        exact_plan::Opcode::Return as u8,
-    ]);
-    plan.slots[0].init.len = 2;
-    check_wire_refusal(&plan);
+    for init in [
+        &[Opcode::None as u8, Opcode::Return as u8][..],
+        &[
+            Opcode::Bool as u8,
+            0,
+            Opcode::Bool as u8,
+            1,
+            Opcode::Return as u8,
+        ],
+    ] {
+        plan.slots[0].init = exact_plan::Code {
+            offset: plan.code.len() as u32,
+            len: init.len() as u32,
+        };
+        plan.code.to_mut().extend_from_slice(init);
+        check_wire_refusal(&plan);
+    }
+}
+
+#[test]
+fn region_children_slot_aliases_and_mixed_length_types_stay_unproven() {
+    for source in [
+        SOURCE.replace(
+            "      view position",
+            "      if tall:\n        view position",
+        ),
+        SOURCE
+            .replace(
+                "  view:",
+                "  state value = 40\n  derive size = value\n  view:",
+            )
+            .replace("(tall ? 80 : 40)", "size"),
+        SOURCE.replace("80 : 40", r#"80 : "40px""#),
+        SOURCE.replace(r#""50%" : "25%""#, r#""50%" : 20"#),
+    ] {
+        check_wire_refusal(&compile(&source));
+    }
 }
 
 #[test]
@@ -382,7 +412,12 @@ fn theme_entries_cannot_supply_the_layout_keywords() {
 }
 
 #[test]
-fn duplicate_positions_cannot_supply_the_basis() {
+fn the_child_needs_one_written_position() {
+    let mut plan = compile(SOURCE);
+    let position = style(&plan, NodesId(1), StyleId::PositionType);
+    plan.bindings.to_mut()[position.0 as usize].written = false;
+    check_wire_refusal(&plan);
+
     let mut plan = compile(&format!("{SOURCE}      view position=\"static\"\n"));
     let position = style(&plan, NodesId(2), StyleId::PositionType);
     let start = append(&mut plan, NodesId(1), position);
