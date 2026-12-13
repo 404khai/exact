@@ -307,32 +307,9 @@ pub(super) fn instances(
 }
 
 pub(super) fn wire(tail: String, commit: &str, own: bool) -> Result<String, String> {
-    let (save, undo, finish) = if own {
-        (
-            "kept:keptBegin(),",
-            "keptFinish(saved.kept,true);",
-            "keptFinish();",
-        )
-    } else {
-        ("", "", "")
-    };
-    super::checked_route_hooks(
-        tail,
-        &[
-            (
-                "slots:read(),",
-                &format!("slots:read(),{save}instances:structuredClone(routeLocals),"),
-            ),
-            (
-                "restore(saved.slots);",
-                &format!("restore(saved.slots);routeLocals=saved.instances;{undo}"),
-            ),
-            (
-                commit,
-                &format!(
-                    "{commit}{finish}for(const key of routeLocals.keys())if(!routeSeen.has(key))routeLocals.delete(key);"
-                ),
-            ),
-        ],
-    )
+    let finish = if own { "keptFinish();" } else { "" };
+    let accepted = format!(
+        "{commit}{finish}for(const key of routeLocals.keys())if(!routeSeen.has(key))routeLocals.delete(key);"
+    );
+    super::replace_once(&tail, commit, &accepted)
 }

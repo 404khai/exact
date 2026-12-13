@@ -16,14 +16,34 @@ fn seeded_mount_admission_requires_one_template_point() {
 }
 
 #[test]
-fn seeded_late_checkpoint_requires_both_template_points_once() {
-    let template = include_str!("mutation.js");
-    for anchor in ["/*control.late-save*/", "/*control.late-restore*/"] {
-        for replacement in [String::new(), anchor.repeat(2)] {
-            let seed = template.replacen(anchor, &replacement, 1);
-            assert!(super::late_checkpoint(&seed, true)
-                .unwrap_err()
-                .contains(anchor));
+fn seeded_checkpoint_requires_each_save_and_restore_once() {
+    let source = include_str!("../tests/fixtures/covered-owned-version.contract");
+    let compiled = contract::compile(source).unwrap();
+    let plan = crate::plan::Plan::new(&compiled);
+    let kept = crate::routes::InstanceSlots::select(&plan, true, true).unwrap();
+    let slots = crate::routes::InstanceSlots::default();
+    for writes in [false, true] {
+        let template = super::host::request_template(include_str!("mutation.js"), writes);
+        let wire = |source: &str| super::checkpoint(source, true, Some(&slots));
+        let installed = wire(&template).unwrap();
+        assert!(installed.contains(",instances:structuredClone(routeLocals)};"));
+        assert!(installed.contains("routeLocals=saved.instances;}"));
+        let retained = super::checkpoint(&template, false, Some(&kept)).unwrap();
+        assert!(retained.contains("kept:keptBegin(),instances:structuredClone(routeLocals)};"));
+        assert!(retained.contains("routeLocals=saved.instances;keptFinish(saved.kept,true);}"));
+        let plain = super::checkpoint(&template, false, None).unwrap();
+        assert!(!plain.contains("routeLocals"));
+        for name in [
+            "late-save",
+            "late-restore",
+            "instance-save",
+            "instance-restore",
+        ] {
+            let anchor = format!("/*control.{name}*/");
+            for replacement in [String::new(), anchor.repeat(2)] {
+                let seed = template.replacen(&anchor, &replacement, 1);
+                assert!(wire(&seed).unwrap_err().contains(&anchor));
+            }
         }
     }
 }

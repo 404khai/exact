@@ -222,13 +222,36 @@ pub(super) fn reply_recovery(
     )
 }
 
-pub(super) fn late_checkpoint(template: &str, late: bool) -> Checked<String> {
+pub(super) fn checkpoint(
+    template: &str,
+    late: bool,
+    instances: Option<&crate::routes::InstanceSlots<'_>>,
+) -> Checked<String> {
     let (save, restore) = if late {
         ("initialized,", "initialized=saved.initialized;")
     } else {
         ("", "")
     };
-    crate::control_emission::parts(template, &[("late-save", save), ("late-restore", restore)])
+    let (locals, rollback) = match instances {
+        Some(slots) if slots.keeps() => (
+            ",kept:keptBegin(),instances:structuredClone(routeLocals)",
+            "routeLocals=saved.instances;keptFinish(saved.kept,true);",
+        ),
+        Some(_) => (
+            ",instances:structuredClone(routeLocals)",
+            "routeLocals=saved.instances;",
+        ),
+        None => ("", ""),
+    };
+    crate::control_emission::parts(
+        template,
+        &[
+            ("late-save", save),
+            ("late-restore", restore),
+            ("instance-save", locals),
+            ("instance-restore", rollback),
+        ],
+    )
 }
 
 pub(super) fn request_template(source: &str, writes: bool) -> String {

@@ -110,20 +110,15 @@ fn routed_helpers_hold_their_raw_and_brotli_ceilings() {
 }
 
 #[test]
-fn seeded_instance_rollback_requires_one_slot_snapshot_and_restore() {
+fn seeded_instance_commit_requires_one_patch() {
     let commit = "patch(r,prepared);";
-    for writes in [false, true] {
-        let runtime = select_template(include_str!("mutation.js"), "writes", writes);
-        let wire = |tail| kept::wire(tail, commit, true);
-        let wired = wire(runtime.clone()).unwrap();
-        assert!(wired.contains("instances:structuredClone(routeLocals)"));
-        assert!(wired.contains("routeLocals=saved.instances;keptFinish(saved.kept,true);"));
-        for hook in ["slots:read(),", "restore(saved.slots);", commit] {
-            for seed in [String::new(), hook.repeat(2)] {
-                let error = wire(runtime.replace(hook, &seed)).unwrap_err();
-                assert!(error.contains(hook), "{error}");
-            }
-        }
+    let wire = |tail| kept::wire(tail, commit, true);
+    let runtime = include_str!("mutation.js");
+    let wired = wire(runtime.into()).unwrap();
+    assert!(wired.contains("patch(r,prepared);keptFinish();"));
+    for seed in [String::new(), commit.repeat(2)] {
+        let error = wire(runtime.replace(commit, &seed)).unwrap_err();
+        assert!(error.contains(commit), "{error}");
     }
 }
 

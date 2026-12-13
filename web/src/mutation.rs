@@ -450,7 +450,7 @@ pub(crate) fn script(
         let template = reply_recovery(&template, reply_source, reply_cause)?;
         let template = crate::resource::request_mount(&template, plan)?;
         let template = crate::commands::turn_template(plan, &template, popovers)?;
-        let template = late_checkpoint(&template, late)?;
+        let template = checkpoint(&template, late, instances.then_some(&instance_slots))?;
         let template = plan.facts.replies.transport(template, launch)?;
         transaction_with_requests(
             &template,
@@ -1480,11 +1480,11 @@ fn local_request_rows(plan: &Plan) -> Checked<()> {
 
 #[path = "mutation_host.rs"]
 mod host;
+use host::{checkpoint, host_runtime, reply_recovery, transaction_with_requests};
 #[cfg(test)]
 pub(crate) use host::{full_transaction, transaction_template};
 #[cfg(test)]
 use host::{host_reply, DELIVERY_MARKERS};
-use host::{host_runtime, late_checkpoint, reply_recovery, transaction_with_requests};
 
 #[cfg(test)]
 #[path = "mutation_template_tests.rs"]
