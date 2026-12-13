@@ -692,3 +692,70 @@ fn ignored_navigation_shards_cover_the_harness() {
         &[],
     );
 }
+
+#[test]
+#[ignore = "checks a pinned section in a real navigation controller"]
+fn pinned_heading_tracks_native_clearance() -> Result<()> {
+    hourly::catalogue(true)?;
+    let dir = root().join("target/navigation-heading");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    fs::copy(
+        root().join("apps/apple-navigation/app.json"),
+        dir.join("app.json"),
+    )
+    .map_err(|e| e.to_string())?;
+    let path = dir.join("app.contract");
+    fs::write(&path, include_str!("navigation/heading.contract")).map_err(|e| e.to_string())?;
+    let mut device = Simulator::fresh_named(&format!("navigation-heading-{}", std::process::id()))?;
+    let result = (|| -> Result<()> {
+        for development in [false, true] {
+            let product = build::build_app_from(
+                Options {
+                    simulator: true,
+                    development,
+                    reference: false,
+                },
+                "apple-navigation",
+                &path,
+            )?;
+            device.install(&product)?;
+            let row = read_navigation(&mut device, &product, &["--heading-inset", "yes"])?;
+            eprintln!("development={development} {row}");
+            assert_eq!(row["failures"], serde_json::json!([]), "{row}");
+            let stages = row["geometry"]
+                .as_array()
+                .ok_or("missing heading readings")?;
+            assert_eq!(stages.len(), 7, "{row}");
+            let number = |i: usize, key: &str| stages[i][key].as_f64().unwrap();
+            let credit = number(0, "inset") - number(1, "inset");
+            assert!(
+                credit > 0. && (credit - number(1, "window")).abs() <= 0.5,
+                "{row}"
+            );
+            for i in [3, 4] {
+                assert_eq!(number(2, "rev"), number(i, "rev"), "{row}");
+                assert!(
+                    (number(2, "marker") - number(i, "marker")).abs() <= 0.5,
+                    "{row}"
+                );
+            }
+            for i in [3, 5] {
+                let local = number(0, "inset") - number(i, "inset");
+                assert!(
+                    local > 0. && (local - number(i, "safe")).abs() <= 0.5,
+                    "{row}"
+                );
+            }
+            for i in [2, 4, 6] {
+                assert!(
+                    (number(0, "inset") - number(i, "inset")).abs() <= 0.5,
+                    "{row}"
+                );
+            }
+        }
+        Ok(())
+    })();
+    let deleted = device.delete();
+    result?;
+    deleted
+}

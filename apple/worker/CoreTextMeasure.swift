@@ -308,8 +308,7 @@ final class WorkerCoreTextMeasurer {
         width: Float(workerTextAdvance(self, fit.width)), height: mh,
         baseline: clampBaseline(baseAscender, height: mh))
     }
-    let path = CGPath(rect: CGRect(x: 0, y: 0, width: maxW, height: 100_000.0), transform: nil)
-    let frame = CTFramesetterCreateFrame(framesetter, CFRange(location: 0, length: 0), path, nil)
+    let frame = workerTextFrame(self, framesetter, combined, maxW, clamp)
     let lines = CTFrameGetLines(frame) as! [CTLine]
     let n = min(clamp, lines.count)
     guard n > 0 else { return ExactSceneMetrics(width: 0, height: 0, baseline: 0) }
@@ -416,6 +415,13 @@ func measureWorkerCoreText(
   let arena = UnsafeBufferPointer(start: bytes, count: byteCount)
   output.pointee = measurer.measure(styles, paragraph.pointee, arena, width)
 }
+@inline(__always) private func workerTextFrame<T: AnyObject>(
+  _: T, _ setter: CTFramesetter, _: CFAttributedString, _ width: CGFloat, _: Int
+) -> CTFrame {
+  let path = CGPath(rect: CGRect(x: 0, y: 0, width: width, height: 100_000), transform: nil)
+  return CTFramesetterCreateFrame(setter, CFRange(location: 0, length: 0), path, nil)
+}
+
 // AppKit supplies a concrete overload to keep the cached advance independent of the display.
 @inline(__always) private func workerTextAdvance<T: AnyObject>(_ owner: T, _ width: CGFloat)
   -> CGFloat

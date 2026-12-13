@@ -29,7 +29,14 @@ pub(crate) fn emit_with_updates(
         header.push_str("int32_t exact_worker_text_scale(void *, float);\n");
         swift.push_str("let exact_mac_text_scale = exact_worker_text_scale\n");
         swift.push_str(
-            "func workerTextAdvance(_ owner: WorkerCoreTextMeasurer, _ width: CGFloat) -> CGFloat { width }\n",
+            r#"func workerTextAdvance(_ owner: WorkerCoreTextMeasurer, _ width: CGFloat) -> CGFloat { width }
+func workerTextFrame(
+  _: WorkerCoreTextMeasurer, _ setter: CTFramesetter, _ text: CFAttributedString,
+  _ width: CGFloat, _ clamp: Int
+) -> CTFrame {
+  macTextFrame(setter, length: CFAttributedStringGetLength(text), width: width, clamp: clamp).0
+}
+"#,
         );
     } else {
         header.push_str("int32_t exact_mac_text_scale(void *, float);\n");
