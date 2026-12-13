@@ -149,18 +149,39 @@ fn display_length_guard_needs_the_dynamic_guard_link() {
   view:
     view display=(query.length > 0 ? "flex" : "none")
 "#;
-    let masked = |source: &str| {
-        let plan = contract::compile(source).unwrap();
+    let masked = |plan: &exact_plan::Plan| {
         exact_core_engine::CoreEngine::new_with_mask(
-            &plan,
+            plan,
             1,
             host(VIEWPORT),
             !exact_core_plan::GUARD_CALLS,
         )
     };
-    masked(&source.replace("query.length > 0", "shown")).unwrap();
-    let error = masked(source)
-        .err()
-        .expect("a length guard needs GUARD_CALLS");
-    assert!(error.contains("style-binding.computed"), "{error}");
+    let shown = contract::compile(&source.replace("query.length > 0", "shown")).unwrap();
+    masked(&shown).unwrap();
+    let trimmed = source.replace("query.length > 0", "query.trim().isEmpty()");
+    for guarded in [
+        source,
+        &trimmed,
+        include_str!("../../../core-plan/tests/fixtures/display-includes.contract"),
+        include_str!("../../../core-plan/tests/fixtures/display-prefix-suffix.contract"),
+        include_str!("../../../core-plan/tests/fixtures/display-index-of.contract"),
+        include_str!("../../../core-plan/tests/fixtures/display-first.contract"),
+        r#"routes nav:
+  home "/"
+  cart "/cart"
+  notfound
+component App:
+  view:
+    view display=(top(nav).name == "home" ? "flex" : "none")
+"#,
+    ] {
+        let plan = contract::compile(guarded).unwrap();
+        exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+        let error = masked(&plan).err().expect("the guard needs GUARD_CALLS");
+        assert!(
+            error.contains("style-binding.computed"),
+            "{guarded}: {error}"
+        );
+    }
 }

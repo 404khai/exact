@@ -230,8 +230,14 @@ fn display_length_guard_needs_styles_even_with_host_controls() {
     };
     let plain = source.replace(r#"(query.length > 0 ? "flex" : "grid")"#, r#""flex""#);
     assert!(gaps(&plain).is_empty());
-    for candidate in [source.to_owned(), source.replace("grid", "none")] {
-        let missing = gaps(&candidate);
+    let grid = r#"component App:
+  state wide = false
+  view:
+    view display="grid" grid-template-columns=(wide ? "1fr 1fr" : "1fr")
+"#;
+    assert!(admit(&compile(grid)).unwrap().missing.is_empty());
+    for candidate in [source, &source.replace("grid", "none"), grid] {
+        let missing = gaps(candidate);
         assert_eq!(
             missing.get("style-binding.computed"),
             Some(&1),

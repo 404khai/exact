@@ -239,15 +239,23 @@ fn check_display_plan(plan: &Plan, initial: &[f32], alternate: &[f32]) {
     };
     let children = check(&mut engine, initial);
     #[cfg(feature = "development")]
-    {
-        engine.replace_design_plan(&plan.encode()).unwrap();
-        assert_eq!(check(&mut engine, initial), children);
-    }
+    let design = {
+        let mut edited = plan.clone();
+        if let Some(colour) = plan.theme.iter().find(|t| plan.str(t.name) == "flex") {
+            edited.strings.set(colour.value.0 as usize, "#abcdef");
+        }
+        edited.encode()
+    };
     let node = *children.last().unwrap();
     for heights in [alternate, initial] {
         assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
         assert_eq!(engine.run(), Verdict::Accepted);
         assert_eq!(check(&mut engine, heights), children);
+        #[cfg(feature = "development")]
+        {
+            engine.replace_design_plan(&design).unwrap();
+            assert_eq!(check(&mut engine, heights), children);
+        }
     }
 }
 
