@@ -206,16 +206,16 @@ fn exercise_scroll_actions(worker: bool) {
   view
     column width="100%" height="100%" keydown=step
       text `${starts}:${count}:${moves}:${position}` testId="status"
-      list id="inbox" virtualized=true listStyle="none" width=320 height=200 estimated-item-height=40 testId="rows" reach-margin="0px" reachstart=started reachend=more(10) scroll=moved("row")
+      list id="inbox" virtualized=true listStyle="none" width=320 height=200 scroll-padding-top=12 scroll-padding-bottom=28 estimated-item-height=40 testId="rows" reach-margin="0px" reachstart=started reachend=more(10) scroll=moved("row")
         for i in range(count) key=`r${i}`
           row width="100%" height=40
             text `Row ${i}` testId=`item-${i}`
       text `${selected}` testId="selection"
       text page testId="page"
-      scroll width=240 height=60 overflow-x="auto" overflow-y="hidden" scroll=paged testId="strip"
+      scroll width=240 height=60 overflow-x="auto" overflow-y="hidden" scroll=paged testId="strip" scroll-padding-right=20
         row width=720 height=40 flex-shrink=0
-          text "Pages" width=680
-          column id="page-end" width=40 height=40
+          text "Pages" width=540
+          column id="page-end" scroll-margin-right=8 width=40 height=40
       row
         button "End" press=seek("r65", 2) testId="end"
         button "Center" press=seek("r33", 1) testId="center"
