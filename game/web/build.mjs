@@ -804,8 +804,7 @@ async function buildPage(argv, game, place) {
     assert(total.brotli <= tierLimit(game.ceiling, { tierAllowance }), `the first ${recordKind} record is ${total.brotli} bytes, above its ceiling of ${game.ceiling}; fix: remove the bytes, or pass --record-allowance ${(Math.floor((total.brotli - game.ceiling) / 1024) + 1) * 1024} "what exceeds the tier", which is kept in the row and goes in the allowances of game/web/tests/bytes.test.mjs`);
   }
   const ledgers = JSON.parse(await readFile('game/web/bytes-ledger-recorded.json', 'utf8'));
-  if (recording && ledgerKind) { const { functions: _f, ...reference } = wasmLedger; ledgers[ledgerKind] = reference; await writeFile('game/web/bytes-ledger-recorded.json', JSON.stringify(ledgers, null, 2) + '\n'); }
-  const ledgerDelta = compareLedger(wasmLedger, ledgers[ledgerKind], ledgerKind, recordCommand);
+  const ledgerDelta = compareLedger(wasmLedger, recording && ledgerKind ? wasmLedger : ledgers[ledgerKind], ledgerKind, recordCommand);
   await writeFile(`${dist}/ledger.json`, JSON.stringify({ ...wasmLedger, delta: ledgerDelta }, null, 2) + '\n');
   const byteTable = { directory: Bun.hash(dist).toString(16), game: game.name, profile, toolchain: { name: toolchain.name, version: toolchain.version }, optimizer: development ? null : OPTIMIZER_VERSION, seed: seed || null, files: bytes, total, onRefusal, ...(sourceModules ? { sourceModules } : {}), ...(mixer ? { mixer } : {}), ceiling: game.ceiling, within: total.brotli <= game.ceiling, shaders: game.shaders, ledger: { file: 'ledger.json', total: wasmLedger.total, rows: wasmLedger.rows, delta: ledgerDelta }, functionBodies: kinds, codeBytes: accounting.codeBodies, dataBytes: accounting.dataBytes, compressor };
   if (assetFiles.length) byteTable.assets = { files: assetFiles, raw: assetFiles.reduce((sum, row) => sum + row.raw, 0) };
@@ -834,6 +833,7 @@ async function buildPage(argv, game, place) {
   if (recording && !records[recordKind]) await writeFile(place.record, place.appended(recordKind, { total: total.brotli, grow: [], ...(tierAllowance ? { tierAllowance } : {}) }));
   const recorded = recordKind && recordedRow(place.records(), recordKind, recordCommand, place.record);
   if (argv.includes('--check') && recorded && !seed) assertRecorded(total.brotli, recorded, recordKind, game.ceiling, 0, place.record);
+  if (recording && ledgerKind) { const { functions: _f, ...reference } = wasmLedger; ledgers[ledgerKind] = reference; await writeFile('game/web/bytes-ledger-recorded.json', JSON.stringify(ledgers, null, 2) + '\n'); }
   const result = { build: 'plain exports', game: game.name, profile, toolchain: `${toolchain.name} (${toolchain.version})`, seed: seed || null, bytes: total, ceiling: game.ceiling, recorded: recorded ? recorded.total + recorded.grow.reduce((n, g) => n + g.bytes, 0) : null, source: { rustLines, jsLines: shippedJsLines + buildJsLines, shippedJsLines, buildJsLines }, webgpu };
   if (argv.includes('--bytes')) Object.assign(result, byteTable);
   console.log(JSON.stringify(result));
