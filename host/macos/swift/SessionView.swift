@@ -384,6 +384,8 @@ final class SessionView: NSView {
         window?.appearance = nextAp
         self.appearance = nextAp
         refreshAllAppearances()
+      case 16..<48, Float.leastNormalMagnitude.bitPattern...:
+        revealMacTarget(self, arg, kind)
       case 2:
         focusMacNodeById(arg, notifyEngine: true)
       case 3:

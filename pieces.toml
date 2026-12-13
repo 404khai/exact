@@ -619,6 +619,7 @@ grow = [
   [6, "Limit scroll term queries to the reporting UIKit content view when a pane changes without a new scene (LLP 1245.000 S3)."],
   [37, "Select UIKit presentation policies and ordinary scale by use and check the Canvas product at admission."],
   [5, "Read the cursor name from a native pointer target (LLP 1172.023.000 R3)."],
+  [11, "Encode Mac scroll alignment and signed row offsets in the ordered command stream (LLP 1258.001 D3)."],
 ]
 
 [[piece]]
@@ -929,6 +930,8 @@ grow = [
   [44, "Escape transfer text and quoted attributes with bounded output in the evaluator (LLP 1263.003 D1)."],
   [60, "Dispatch captured Mac keys in one shown turn and bound native records before decode and queue admission (LLP 1190 C10)."],
   [132, "Publish Mac pointer targets and dispatch typed pointer events to live handlers (LLP 1190 C10)."],
+  [36, "Emit the returned literal inset of a mixed scalar padding choice in product styles (LLP 1245.000 S3)."],
+  [136, "Resolve Mac element and keyed row requests against the published scene and materialize distant list rows (LLP 1190 C10)."],
 ]
 
 [[piece]]
@@ -2216,6 +2219,8 @@ grow = [
   [71, "Restore Mac list keys at launch and deliver focused editor keys alongside native typing (LLP 1253.000 D2 and LLP 1258.001 D2.1)."],
   [28, "Select native key capture and route focused editor input through the panel that owns it (LLP 1253.000 D2)."],
   [265, "Capture Mac divider and button drags and deliver the last motion before release (LLP 1252 D3)."],
+  [7, "Keep disjoint mail rows with clipped images and hover actions in place during live scrolling (LLP 1252 §11)."],
+  [80, "Reveal elements and keyed list rows using the actual AppKit clip bounds (LLP 1252 D3)."],
 ]
 
 [[piece]]

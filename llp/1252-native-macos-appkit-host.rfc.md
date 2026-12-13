@@ -148,6 +148,25 @@ Deliver the latest motion at the next display callback, or on the next main queu
 
 `mail::list_pointer_on_appkit` and `mail::list_pointer_on_main` send window events through the worker and direct paths. They drag a seven-point divider beyond its bounds, check the last move before release, resign the window during a drag and distinguish a click from a drag and a replacement.
 
+#### Revealing a selection
+
+Apply `scrollIntoView` after the scene that contains the target. Walk the
+scene from the target out through each enclosing scroll view, including
+layout-only rows. Translate the rectangle by the inner scroll movement
+before aligning an outer view. Use the current clip bounds, since native
+scrolling within loaded rows can move the clip without reporting to Core.
+
+Keep a fully visible row in place for `nearest`. When the selection
+moves past an edge, show it with the smallest movement. Clamp the
+destination to the document. A signed offset restores the position
+relative to the keyed row on its list axis. Animate a requested smooth
+move only within one viewport and with reduced motion off. A distant
+jump may have no intermediate rows to display.
+
+`mail::scroll_actions_on_appkit` and `mail::scroll_actions_on_main` check
+the native offsets after pagination, repeated keys in both directions,
+a missing key, signed restoration and horizontal element alignment.
+
 #### Scroll indicators
 
 For a scroll view or list with `scrollbar-width`, use AppKit’s own scrollers on both axes. Choose the small control size for `thin`, the regular size for `auto` and remove the scrollers for `none`. Keep the document, scroll range, automatic inset policy and scroller insets intact. Let AppKit keep auto-hiding visible scrollers. Check the clip bounds before and after each switch and scroll an offscreen rectangle into view with and without indicators. The worker list check restores thin scrollers on the same view after a button press.
@@ -892,18 +911,27 @@ does not establish physical input latency.
 
 Keep the reporting cadence in §10. Sorting recycled views can rebuild
 the AppKit layer tree. During live scrolling in a worker window, defer
-that sort for vertically separated rows containing only static labels
-inside the row bounds. Controls, interactive rows, overhanging labels,
-overlap, shadows, material, visual effects and nonzero stacking ranks
-use the ordinary ordering path. A row containing a material or glass group
-has a backdrop subview and fails the static label check. Materials outside
-the list do not affect the check. The same accessibility settings that
-disable recycling also disable deferral.
+that sort for vertically separated rows whose labels and clipped images
+stay inside the row. Exclude images that extend into a safe area. A row may
+have hover actions and a context menu. Hover waits for settlement and
+a context click can reach only one row when hit areas are disjoint.
+
+Sort immediately for vertical hit slop, pressable or focusable rows,
+key or pointer handlers, controls, overhang, overlap, shadows, material,
+visual effects and nonzero row stacking ranks. A backdrop inside a row
+prevents deferral. Materials outside the list do not affect the check.
+The accessibility settings that disable recycling also disable deferral.
 
 Recheck the rows at the next revision, even on a text-only change.
 Restore the current document order before returning accessibility
 children or finishing the gesture. The mail test exercises overlap,
-overflow, pressable rows, accessibility and settlement.
+overflow, clipped avatars, expanded hit areas, controls, the exact row
+boundary, accessibility and settlement.
+
+The live mail exercise observes wheel events as the window forwards
+them to AppKit. Keep the selected host event handler in place. Count
+display callbacks with newly mounted or recycled views and record how
+often the document still has a pending sort at those callbacks.
 
 For a plain, single-line ASCII label in a worker scroll view, Core Text
 still lays out the line at its full width. If the line starts at the
@@ -1048,3 +1076,30 @@ from 67 to 68. Mean CPU went from 9.16% in four runs to 10.14% in three.
 All 15 sweeps covered every viewport, delivered all 64 keys and posted
 no scroll reports at idle. The smaller peak during acceleration does
 not establish an improvement in power consumption or display timing.
+
+### Illustrated Ibex3 rows on the 60 Hz M5 MacBook Air, 2026-12-13
+
+Signed builds alternated order within each set of paired hidden-window
+runs. The longer replay took 400 steps and the accelerated replay took
+254. Both builds used the same rows with hover, context menus and avatars.
+
+| Measurement | Immediate sort | Defer eligible rows |
+| --- | ---: | ---: |
+| Long sweep mean process CPU time, 8 pairs (ms) | 764.9 | 715.4 |
+| Accelerated mean process CPU time, 4 pairs (ms) | 407.5 | 392.1 |
+| Mount callbacks with a pending sort | 0 / 684 | 684 / 684 |
+| Display intervals over 25 ms, long sweeps | 1 / 3,200 | 3 / 3,200 |
+| Longest display interval (ms) | 46.08 | 110.42 |
+
+Five long pairs and two accelerated pairs used less CPU. The paired
+difference ranged from 169.1 ms saved to 58.9 ms extra on long sweeps
+and from 51.4 ms saved to 22.0 ms extra on accelerated sweeps. All three
+late intervals with deferral occurred in one long sweep. Only one of
+them coincided with mounting views. No accelerated sweep ran late.
+
+Both builds created or recycled 40,432 views and posted 696 scroll
+reports each. All 24 runs covered every viewport, delivered all 64 keys,
+returned to the top and posted no scroll reports in five idle seconds.
+The runs show that sorting moved out of the scrolling path. CPU varied
+between pairs and the runs exclude foreground compositing and physical
+input. They do not establish smoother scrolling or longer battery life.
