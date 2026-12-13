@@ -3,7 +3,7 @@
 
 #![allow(dead_code)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const MASK_GEOM: u8 = 1 << 0;
 const MASK_PAINT: u8 = 1 << 1;
@@ -14,6 +14,7 @@ const MASK_CHILDREN: u8 = 1 << 5;
 const MASK_TEXT_STR: u8 = 1 << 6;
 const MASK_META_STR: u8 = 1 << 7;
 const ENTRIES_MAGIC: u32 = 0x454E_5452;
+const AX_VALUE_TAIL_MAGIC: u32 = exact_android::AX_VALUE_TAIL_MAGIC;
 const GLYPH_TAIL_MAGIC: u32 = 0x4C47_5845;
 const VIDEO_TAIL_MAGIC: u32 = 0x4558_5644;
 const DIALOG_TAIL_MAGIC: u32 = 0x4558_4447;
@@ -35,6 +36,7 @@ pub struct Node {
     pub parent: u32,
     pub frame: [f32; 4],
     pub inert: bool,
+    pub ax_value: u32,
     pub clip: Option<[f32; 4]>,
     pub content_width: f32,
     pub content_height: f32,
@@ -53,6 +55,7 @@ pub struct Node {
 pub struct Entry {
     pub node: u32,
     pub modal_group: u32,
+    pub presentation: u8,
     pub selected: bool,
 }
 
@@ -134,8 +137,14 @@ impl Mirror {
         }
         let _renewed = r.ids();
         let count = r.u32() as usize;
+        let mut seen_nodes: HashSet<u32> = HashSet::with_capacity(count);
+        let mut expected_valued: HashSet<u32> = HashSet::new();
         for _ in 0..count {
             let id = r.u32();
+            assert!(
+                seen_nodes.insert(id),
+                "duplicate node record {id} in wire delta"
+            );
             let mask = r.u8();
             if !self.nodes.contains_key(&id) {
                 assert!(
@@ -149,9 +158,21 @@ impl Mirror {
                 node.kind = r.u8();
                 node.role = r.u8();
                 node.flags = r.u32();
+                assert_ne!(
+                    node.flags
+                        & (exact_android::FLAG_AX_EXPANDED | exact_android::FLAG_AX_COLLAPSED),
+                    exact_android::FLAG_AX_EXPANDED | exact_android::FLAG_AX_COLLAPSED,
+                    "contradictory FLAG_AX_EXPANDED and FLAG_AX_COLLAPSED for node {id}"
+                );
                 node.parent = r.u32();
                 node.frame = [r.f32(), r.f32(), r.f32(), r.f32()];
                 node.inert = r.u8() != 0;
+                if node.flags & exact_android::FLAG_AX_VALUED != 0 {
+                    expected_valued.insert(id);
+                } else {
+                    expected_valued.remove(&id);
+                    node.ax_value = 0;
+                }
             }
             if mask & MASK_PAINT != 0 {
                 node.background = r.u32();
@@ -224,14 +245,47 @@ impl Mirror {
                 let _col = (r.f32(), r.f32());
                 let _order = r.u32();
                 let modal_group = r.u32();
-                let (_column, _presentation, flags, _pad) = (r.u8(), r.u8(), r.u8(), r.u8());
+                let (_column, presentation, flags, _pad) = (r.u8(), r.u8(), r.u8(), r.u8());
                 self.entries.push(Entry {
                     node,
                     modal_group,
+                    presentation,
                     selected: flags & 1 != 0,
                 });
             }
         }
+        let mut seen_valued: HashSet<u32> = HashSet::new();
+        if r.at + 4 <= bytes.len()
+            && u32::from_le_bytes(bytes[r.at..r.at + 4].try_into().unwrap()) == AX_VALUE_TAIL_MAGIC
+        {
+            let _ = r.u32();
+            let n = r.u32() as usize;
+            assert!(n > 0, "empty AXVL tail must not be emitted");
+            assert_eq!(
+                n,
+                expected_valued.len(),
+                "AXVL tail count {n} does not match valued nodes {}",
+                expected_valued.len()
+            );
+            for _ in 0..n {
+                let id = r.u32();
+                let val = r.u32();
+                assert!(
+                    val <= exact_android::AX_VALUE_MAX,
+                    "ax_value {val} exceeds AX_VALUE_MAX for node {id}"
+                );
+                assert!(
+                    expected_valued.contains(&id) && seen_valued.insert(id),
+                    "unexpected or duplicate AXVL entry for node {id}"
+                );
+                self.nodes.get_mut(&id).expect("AXVL node exists").ax_value = val;
+            }
+        }
+        assert_eq!(
+            seen_valued.len(),
+            expected_valued.len(),
+            "missing AXVL tail for valued nodes"
+        );
         if r.at + 4 <= bytes.len()
             && u32::from_le_bytes(bytes[r.at..r.at + 4].try_into().unwrap()) == GLYPH_TAIL_MAGIC
         {
@@ -311,15 +365,25 @@ impl Mirror {
         out
     }
 
-    /// Every node the view reaches from its roots without crossing an inert node or dialog root.
+    /// Every node the view reaches from its roots, descending through an authored-inert ancestor
+    /// when an active modal entry escapes it while never exposing inert or dialog-root nodes.
     pub fn reachable(&self) -> Vec<u32> {
+        let has_modal = self.entries.iter().any(|e| {
+            e.modal_group != 0 || e.presentation == exact_scene::Presentation::Sheet as u8
+        });
         let mut out = Vec::new();
         let mut stack: Vec<u32> = self.roots.iter().rev().copied().collect();
         while let Some(id) = stack.pop() {
             let Some(node) = self.nodes.get(&id) else {
                 continue;
             };
-            if node.inert || node.flags & DIALOG_ROOT != 0 {
+            if node.flags & DIALOG_ROOT != 0 {
+                continue;
+            }
+            if node.inert {
+                if has_modal && node.flags & COVERED == 0 {
+                    stack.extend(node.children.iter().rev().copied());
+                }
                 continue;
             }
             out.push(id);

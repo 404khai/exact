@@ -253,7 +253,9 @@ impl StylePropId {
             ),
             Self::LINE_HEIGHT => match v {
                 Length(n) => n >= 0,
-                Factor(bits) => f32::from_bits(bits).is_finite() && f32::from_bits(bits) >= 0.,
+                Factor(bits) | Rem(bits) => {
+                    f32::from_bits(bits).is_finite() && f32::from_bits(bits) >= 0.
+                }
                 Auto => true,
                 _ => false,
             },
@@ -298,6 +300,7 @@ impl StylePropId {
             | Self::PAD_LEFT => {
                 matches!(v, Length(_) | Percent(_) | Calc(_) | Math(1..) | Rem(_))
             }
+            Self::FONT_SIZE if matches!(v, Math(1..)) => true,
             Self::BORDER | Self::FONT_SIZE => {
                 matches!(v, Length(_) | Percent(_) | Calc(_) | Rem(_))
             }

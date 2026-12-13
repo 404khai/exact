@@ -47,9 +47,6 @@ use locations::{declared_rows, location_table};
 pub(crate) use locations::{location_params, location_rows, CheckedLocations, LocationLookup};
 
 pub(crate) fn address(plan: &Plan, raw: &str) -> Result<String, String> {
-    if let Some(override_result) = crate::static_pages::closed_domain_address_override(plan, raw) {
-        return override_result;
-    }
     if plan.route_params.is_empty()
         && plan.redirects.is_empty()
         && !plan.routes.iter().any(|r| r.tab)

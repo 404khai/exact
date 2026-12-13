@@ -673,7 +673,7 @@ pub(crate) fn script(
     };
     js.push_str(&crate::app_data::esm::runtime(plan));
     js.push_str(&crate::world::runtime(plan));
-    js.push_str(&crate::modules::runtime(plan));
+    js.push_str(&crate::modules::runtime(plan, census));
     js.push_str(&crate::motion::runtime(plan));
     js.push_str(&crate::media::runtime(plan));
     // A stream callback may be the only reader of a derive.
@@ -1153,8 +1153,9 @@ pub(crate) fn script(
         let css_names: std::collections::BTreeMap<_, _> = crate::projection::STYLES
             .iter()
             .filter(|(id, ..)| match id {
-                exact_kernel_style::StyleId::BoxShadow => false,
+                id if crate::provenance::site_css(*id) => false,
                 exact_kernel_style::StyleId::Animation
+                | exact_kernel_style::StyleId::ClipPath
                 | exact_kernel_style::StyleId::Filter
                 | exact_kernel_style::StyleId::Rotate
                 | exact_kernel_style::StyleId::BackdropFilter

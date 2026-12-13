@@ -42,6 +42,8 @@ grow = [
   [361, "Add WindowPolicy and canonical_entity_key for cross-window targetContentIdentifier derivation in location/src/entity.rs (LLP 1212.000 D3)."],
   [14, "Strip URL fragment before parsing query parameters in search_param_url and add regression test."],
   [159, "Retain multi-row typed captures and backtracking in RouteIndex::find and prevent double-slash custom-scheme location_of."],
+  [32, "Share typed path overlap checks between route admission and location lookup."],
+  [126, "Validate finite route domains and match their slugs, literal neighbors and retired redirects."],
 ]
 
 [[piece]]
@@ -264,8 +266,19 @@ grow = [
   [21, "Resume a pending game scale when its canvas regains its size"],
   [45, "Publish independent keyboard outlines and track the pressed cursor on opted-in world canvases"],
   [333, "Deliver typed events in order and format a selected live reply with the shared reader (LLP 1016.000 D2 and LLP 1264.002 D4)."],
+  [7, "Publish validated CSS clip shapes and locate unresolved clip references"],
   [69, "Deliver photo geometry and release to the handle, present on its own ancestor and publish the browser platform fact (LLP 1241)."],
   [31, "Select the bounded HTML escape helper for resource expressions and scalar interactions (LLP 1263.003 D1)."],
+  [62, "Publish visual shortcut hints with authored placement and keyboard dismissal"],
+  [10, "Read and validate the optional shortcut hint settings with the tooltip presenter."],
+  [5, "Fit wrapped tooltip height inside the viewport inset and restore its limit on dismissal."],
+  [5, "Time the wait for event-stream headers and body bytes separately from delivery of buffered edits."],
+  [-3, "Bind stream callbacks to the authored root and repaint retained Markdown when the reader loads."],
+  [58, "Report every refused web style at its authored binding in document and live projections."],
+  [-33, "Use the same closed route domains for publication, address validation and route hints."],
+  [80, "Resolve a height handle within its mounted drawer and apply that drawer’s selected transition on release."],
+  [97, "Publish pointer-down vibration for controls that request it in documents and embedded mounts."],
+  [6, "Expose optional press feedback in the development inspector only at its authored site."],
 ]
 
 [[piece]]
@@ -314,6 +327,9 @@ grow = [
   [10, "Resolve computed style refusals to the attributes the host rejected."],
   [-25, "Report all authored preview refusals through the shared admission and source map"],
   [19, "Resolve host fact findings to the resource declarations selected during admission"],
+  [2, "Resolve a list structure refusal to its recorded declaration."],
+  [-4, "Use the selected publisher’s collection capability and source files for target checks."],
+  [31, "Locate each refused module operation at the calls and resources that use it."],
 ]
 
 [[piece]]
@@ -352,6 +368,7 @@ grow = [
   [2, "Initialize the selected edge mask on synthesized image rows (LLP 1263.001 D2)."],
   [3, "Generate the hyphenation enum beside the paragraph fields (LLP 1172.023.000 R4)."],
   [58, "Generate the symbol modes and named colors and share the image style constructor (LLP 1172.023.000 R15)."],
+  [13, "Read the first text baseline when the linked scene typography reports it."],
 ]
 
 [[piece]]
@@ -665,11 +682,14 @@ grow = [
   [4, "Keep the symbol palette on the inner image across safe-area extension remounts (LLP 1263.001 D2)."],
   [-1, "Share image hook selection for dynamic and resident products (LLP 1258.003 D1)."],
   [6, "Limit scroll term queries to the reporting UIKit content view when a pane changes without a new scene (LLP 1245.000 S3)."],
+  [5, "Report the compiler byte column for Apple collection refusals."],
+  [19, "Release UIKit touch ownership on focus loss and apply focus in order with Apple world input (LLP 1187.000 A7)."],
   [5, "Read the cursor name from a native pointer target (LLP 1172.023.000 R3)."],
   [11, "Encode Mac scroll alignment and signed row offsets in the ordered command stream (LLP 1258.001 D3)."],
   [77, "Report physical controller minimum margins with the existing owner geometry (LLP 1245.000 S3)."],
   [14, "Carry reveal insets in order through direct and worker Mac commands (LLP 1258.001 D3)."],
   [14, "Share the iOS archive colour policy between checking and generating product links (LLP 1252 D2.2)."],
+  [251, "Select the UIKit contact view, bridge and world archive for declared surfaces."],
   [5, "Coalesce UIKit scope repaints at layout after child views receive the new appearance (LLP 1258.003 D4)."],
   [159, "Present nested text and its accessible name on one UIKit label with the existing paragraph attributes (LLP 1186.005 D1)."],
   [9, "Keep compact search results above the painted sidebar and reset the layer position on expansion (LLP 1263.002)."],
@@ -687,7 +707,12 @@ grow = [
   [7, "Let a host reject a single-line fit without shaping a whole message (LLP 1250.001 D1)."],
   [5, "Use the host whitespace rules before the worker metric lookup (LLP 1250.001 D1)."],
   [30, "Refresh window padding on accepted UIKit samples and keep the reader in place during native adjustment (LLP 1245.000 S3)."],
+  [1, "Recognize the bracketed IPv6 loopback host for Apple launch preloads (LLP 1240.005 D3)."],
   [36, "Validate and keep the native range with the offset across Apple scroll callbacks and image sessions (LLP 1172.002 E7)."],
+  [26, "Present each timing with its delay, spring and interruption behavior (LLP 1215.003)."],
+  [27, "Share ImageIO thumbnail sizing and oriented decoding across Apple hosts (LLP 1240.003 D4)."],
+  [84, "Publish retained fonts for shaped text with each Mac worker frame (LLP 1252 section 8)."],
+  [32, "Publish logical list counts with AppKit worker frames and direct sessions (LLP 1252 D3)."],
 ]
 
 [[piece]]
@@ -727,6 +752,8 @@ grow = [
     [20, "Select the failure witness for the request that was live at release (LLP 1262)."],
     [-2, "Recognize the positive tail failure guard in a verification witness (LLP 1262)."],
     [124, "Block Op::EditHostToken in Handles::blocked during in-flight StartOpen and add near-match testId and missing-body expect request hints in session/src/test_driver.rs."],
+    [68, "Serve authored HTTP fixtures by URL prefix and method and retain the requests for test assertions."],
+    [130, "Read hostless box measurements from one settled scene and apply authored viewport sizes and comparisons."],
     [5, "Name the page resource when a state wait reads its tail status (LLP 1262)."],
 ]
 
@@ -1019,6 +1046,7 @@ grow = [
   [132, "Publish Mac pointer targets and dispatch typed pointer events to live handlers (LLP 1190 C10)."],
   [36, "Emit the returned literal inset of a mixed scalar padding choice in product styles (LLP 1245.000 S3)."],
   [136, "Resolve Mac element and keyed row requests against the published scene and materialize distant list rows (LLP 1190 C10)."],
+  [15, "Carry the rejected list declaration or row binding from list admission to the diagnostic."],
   [77, "Resolve inset card margins from the nearest reported pane in both style paths (LLP 1245.000 S3)."],
   [7, "Resolve the first headerless section at the reporting controller’s list origin (LLP 1245.000 S3)."],
   [4, "Collect timed Mac scroll requests before deciding whether to publish the list (LLP 1190 C10)."],
@@ -1026,6 +1054,8 @@ grow = [
   [39, "Retain mounted rows within the Mac list buffer at either edge and pass the padding guard into the shared parser (LLP 1190 C10)."],
   [14, "Use the measured Mac list window on a fast reversal inside the quiet interval (LLP 1190 C10)."],
   [22, "Cover bursts of Mac scroll movement within the fast list buffer and reuse it at both ends (LLP 1190 C10)."],
+  [33, "Project open route patterns and their declared parameter types from plans with static pages."],
+  [-87, "Resolve retired page redirects through the shared location table and remove the second route projection."],
   [8, "Reserve space for the first Mac list movement at either opening edge (LLP 1190 C10)."],
   [11, "Keep extra Mac rows ready without delaying the first refill during acceleration (LLP 1190 C10)."],
   [18, "Reuse keyed instances when a Mac measurement confirms the mounted window (LLP 1190 C10)."],
@@ -1036,9 +1066,14 @@ grow = [
   [25, "Identify section headers through plan regions and publish eligibility (LLP 1263.004)."],
   [12, "Expose literal numeric alternatives for Mac worker font selection using the existing branch analysis (LLP 1190 C7)."],
   [84, "Round Mac text per window and refresh measured leaves on a change of scale (LLP 1190 C4)."],
+  [29, "Identify the module operations, sends and resources responsible for admission findings."],
   [21, "Use accepted plain and windowed positions for action frames in scrolling content (LLP 1263.003 D2)."],
   [-10, "Share the UTF-8 span encoder for turn writes and native properties (LLP 1172.005 E12)."],
   [35, "Apply observed travel to scroll actions while keeping list windows inside the measured index (LLP 1172.002 E7)."],
+  [19, "Keep rem line heights relative to the host body size and reject invalid multiples (LLP 1190 C7)."],
+  [18, "Add borrowed Routes::back_top_visit, CoreEngine::back_top_visit/back_top_is_guarded/has_pending_dialog_show, out-of-band Android post_back_fenced/fence_last_queued_for_dialog dispatch fencing, and centralized apply_window_commit dialog collection (LLP 1212.003 D3)."],
+  [25, "Carry four independent transition timings and select the first tab only for eligible system Back requests (LLP 1215.003, LLP 1212.003)."],
+  [47, "Cover the live AppKit clip while measuring rows and distinguish a settled end jump (LLP 1172.002 E7)."],
 ]
 
 [[piece]]
@@ -1290,6 +1325,7 @@ grow = [
   [61, "Add read-only GraphQL POST caching/coalescing under method+body-SHA256 CanonicalKey, strip conditional headers from CanonicalKey, guard caller-conditional 304 replies, and keep mutation POST invalidation (LLP 1240.004 D1)."],
   [209, "Fix Loaded::forget_turns monotonic refusal history leak with O(1) two-offset keep-newest pruning, make WireGroup phases explicit via GroupPhase with debug/test paired invariants, and add 16-seed deterministic fault simulation (LLP 1247.001)."],
   [450, "Parse EXLS cleartext hosts strictly, prevent late GETs from overwriting forced refreshes, compute SWR deadlines from Age, preserve mutation invalidations across body limits, resolve relative Location/Content-Location URLs, and index LRU recency in O(log N)."],
+  [9, "Read static page values once when building launch and location routes."],
 ]
 
 [[piece]]
@@ -1518,6 +1554,7 @@ grow = [
     [25, "Compile a standalone proof with the author package’s checked rows under the page lock (LLP 1183.009 O4)."],
     [-5, "Use the page’s checked engine pin for the content lock, description and picture cache (LLP 1183.009 O4)."],
   [40, "Bind wheel displacement through the existing relative input axis and replay journal"],
+  [84, "Reserve delivery of each held slot’s release and encode logical contacts in replay metadata."],
 ]
 
 [[piece]]
@@ -1533,6 +1570,7 @@ grow = [
   [12, "Clip both saved values around the first change so a long common prefix cannot hide it (LLP 1183.001 A18)."],
   [20, "Report the first differing held pointer move or press anchor in saved input (LLP 1183.001 A18)."],
   [9, "Name a capability missing on either side and locate the first changed byte of saved capability state (LLP 1183.001 A18)."],
+  [252, "Keep logical contacts, their press positions and their release order across ticks, saves and checkpoints."],
 ]
 
 [[piece]]
@@ -1605,6 +1643,7 @@ grow = [
   [20, "Admit bound canvas wheel travel with absolute pointer input through the existing device accumulator."],
   [3, "Let the native host ask the session which producer supplied a refused shader."],
   [48, "Sum signed wheel lines per tick alongside directional steps when a player binds WheelTravel"],
+  [36, "Coalesce each slot independently and cancel its latest sample on focus loss or restore."],
 ]
 
 [[piece]]
@@ -1674,6 +1713,7 @@ grow = [
     [16, "LLP 1227 D1: opt-in HostedWorld audio_output handle and lifecycle pause-bit propagation"],
     [65, "LLP 1239 D3: opt-in FrameOverlay hook and continuous-frame demand on HostedWorld for compute/indirect/painter composition"],
     [15, "LLP 1244 D1: forward optional session-owned OsTextBridge from HostedWorld into FrameOverlay."],
+  [6, "Validate coordinates and view scale for primary and slotted pointer input."],
 ]
 
 [[piece]]
@@ -2103,6 +2143,8 @@ grow = [
   [5, "Report bottom clearance from native placement and content resize (LLP 1245.000 S3)."],
   [3, "Retire native gestures on a scene generation change and cancel input captured on the old handle."],
   [54, "Measure Android Tier-1 paragraphs with each inline run’s metrics and pass its decoration to the canvas (LLP 1186.005 D1)."],
+  [82, "Add visit-fenced Session::back_if_visit, open/pending-dialog Back and light-dismiss RequestClose guards, snapshot-locked is_back_top/back_guarded projection, back_guards_required boot wiring, and stack_order() fix for Android Predictive Back (LLP 1212.003 D3)."],
+  [188, "Project Wave 3 accessibility states (live-region including off, expanded/collapsed, invalid, valued), optional AXVL range-value tail, bit-20 flag isolation, and O(changed) inherited inert-subtree invalidation across modal boundaries onto the Android wire (LLP 1209.005 D1/D3)."],
 ]
 
 [[piece]]
@@ -2358,6 +2400,12 @@ grow = [
   [8, "Preserve the row through AppKit layout and accepted window inset changes (LLP 1252 D3)."],
   [10, "Capture the clip origin and attached edges before AppKit lays out a resized document (LLP 1252 D3)."],
   [12, "Validate, capture and refresh the AppKit clip range with its native offset (LLP 1172.002 E7)."],
+  [7, "Defer Mac image networking to the first remote cache miss and cancel tasks abandoned during setup (LLP 1252 section 8)."],
+  [39, "Promote and evict decoded Mac images without scanning other entries (LLP 1252 section 8)."],
+  [-37, "Replace the Mac thumbnail decoder with the shared Apple implementation (LLP 1252 section 8)."],
+  [35, "Refresh Mac raster detail for size, fit and display changes while retaining live image requests (LLP 1252 section 8)."],
+  [12, "Select the matching worker or direct font lookup for shaped Mac lists (LLP 1252 section 8)."],
+  [60, "Keep a measured list end through AppKit gesture settlement without following appended pages (LLP 1252 D3)."],
 ]
 
 [[piece]]

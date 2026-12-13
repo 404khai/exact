@@ -661,10 +661,10 @@ final class ExactGestureBridge: UIGestureRecognizer, UIGestureRecognizerDelegate
     .rotated(by: CGFloat(vals[3] * .pi / 180.0))
     .scaledBy(x: CGFloat(vals[2]), y: CGFloat(vals[2]))
     setVisual(transform, alpha: CGFloat(min(1.0, max(0.0, vals[4]))))
-    if let view, vals[5].isFinite, vals[5] > 0 {
+    if let view, vals[5].isFinite, vals[5] >= 0 {
       let h = CGFloat(vals[5])
       let dh = h - view.bounds.size.height
-      if abs(dh) > 0.05 {
+      if dh != 0 {
         hostSession.noAnim {
           view.bounds.size.height = h
           view.center.y += dh * 0.5

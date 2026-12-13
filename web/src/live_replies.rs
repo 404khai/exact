@@ -1,14 +1,14 @@
 //! Declared, opt-in web replies (LLP 1016.000 and 1264.002 D4).
 use crate::{census::Census, plan::Plan};
 use base64::Engine;
-use exact_plan::{ActionsId, Opcode, ResourcesId, StrId};
-use serde::Deserialize;
-use std::collections::{BTreeMap, BTreeSet};
+use exact_plan::{ActionsId, Code, Opcode, ResourcesId, StrId};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 #[derive(Default, Clone)]
 pub(crate) struct Replies {
     pub live: bool,
     pub sites: BTreeSet<usize>,
+    reader_inputs: HashSet<Code>,
     // Baking an earlier app resource can change the request index of a stream.
     streams: BTreeMap<StrId, Stream>,
 }
@@ -16,15 +16,6 @@ pub(crate) struct Replies {
 struct Stream {
     callbacks: [Option<ActionsId>; 3],
     idle: u64,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Subscription {
-    on_event: String,
-    on_open: Option<String>,
-    on_end: Option<String>,
-    idle_ms: Option<u64>,
 }
 
 impl Replies {
@@ -38,6 +29,15 @@ impl Replies {
         crate::active::events::replace_once(&dom,anchor,&format!("if(row.reader&&node.firstChild&&((row.text===undefined)!==!!node.firstElementChild)){{node.textContent='';node._text=null;node._rows=null;}}{anchor}"))
     }
 
+    pub fn select_reader(&mut self, site: usize, text: Code) {
+        self.sites.insert(site);
+        self.reader_inputs.insert(text);
+    }
+
+    pub fn reads_live_markdown(&self, codes: &[Code]) -> bool {
+        !self.reader_inputs.is_empty() && codes.iter().any(|code| self.reader_inputs.contains(code))
+    }
+
     pub fn enabled(&self) -> bool {
         !self.streams.is_empty() || !self.sites.is_empty()
     }
@@ -46,26 +46,22 @@ impl Replies {
             .values()
             .flat_map(|s| s.callbacks.into_iter().flatten())
     }
-    pub fn read(manifest: &serde_json::Value, plan: &Plan) -> Result<Self, String> {
+    pub fn read(
+        manifest: &serde_json::Value,
+        plan: &Plan,
+        map: &contract::SourceMap,
+    ) -> Result<Self, String> {
         let mut result = Self::default();
         if let Some(value) = manifest.get("web_live_markdown") {
             result.live = value
                 .as_bool()
                 .ok_or("web_live_markdown must be a boolean")?;
         }
-        let Some(streams) = manifest.get("event_streams") else {
-            return Ok(result);
-        };
-        let streams = streams
-            .as_object()
-            .filter(|spec| !spec.is_empty())
-            .ok_or("event_streams must name at least one root resource")?;
-        if crate::resource::sources::keyed(plan) || !plan.component_defs.is_empty() {
-            return Err("event_streams requires scalar resources and root actions".into());
+        let streams = map.event_streams()?;
+        if !streams.is_empty() && crate::resource::sources::keyed(plan) {
+            return Err("event_streams requires scalar resources".into());
         }
-        for (name, opts) in streams {
-            let spec: Subscription = serde_json::from_value(opts.clone())
-                .map_err(|e| format!("event_streams.{name}: {e}"))?;
+        for (name, spec) in streams {
             let matches = plan
                 .resources
                 .iter()
@@ -97,7 +93,7 @@ impl Replies {
                     "{name} needs a fixed GET without keep, pointer or an Accept override"
                 ));
             }
-            let callback = |name: String| -> Result<ActionsId, String> {
+            let callback = |name: &str| -> Result<ActionsId, String> {
                 let mut candidates = plan
                     .actions
                     .iter()
@@ -119,9 +115,9 @@ impl Replies {
                 return Err(format!("{name} idle_ms must be between 100 and 3600000"));
             }
             let callbacks = [
-                Some(callback(spec.on_event)?),
-                spec.on_open.map(callback).transpose()?,
-                spec.on_end.map(callback).transpose()?,
+                Some(callback(&spec.on_event)?),
+                spec.on_open.as_deref().map(callback).transpose()?,
+                spec.on_end.as_deref().map(callback).transpose()?,
             ];
             result.streams.insert(row.name, Stream { callbacks, idle });
         }

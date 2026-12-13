@@ -282,11 +282,26 @@ component App:
       text feed.length.toString()
 "#;
 
+fn stream_and_pages(
+    resource: &str,
+) -> Result<(exact_plan::Plan, crate::live_replies::Replies), String> {
+    let app = tempfile::tempdir().unwrap();
+    let manifest = serde_json::json!({
+        "name": "History",
+        "app": {"id": "dev.exact.history", "name": "History"},
+        "event_streams": {(resource): {"on_event": "record"}}
+    });
+    std::fs::write(app.path().join("app.json"), manifest.to_string()).unwrap();
+    let entry = app.path().join("app.contract");
+    std::fs::write(&entry, STREAM_AND_PAGES).unwrap();
+    let (compiled, map) = contract::compile_path_mapped_with_omissions(&entry, false).unwrap();
+    let replies = crate::live_replies::Replies::read(&manifest, &Plan::new(&compiled), &map)?;
+    Ok((compiled, replies))
+}
+
 #[test]
 fn a_fixed_get_cannot_be_both_a_page_chain_and_an_event_stream() {
-    let compiled = contract::compile(STREAM_AND_PAGES).unwrap();
-    let manifest = serde_json::json!({"event_streams":{"feed":{"on_event":"record"}}});
-    let refusal = crate::live_replies::Replies::read(&manifest, &Plan::new(&compiled))
+    let refusal = stream_and_pages("feed")
         .err()
         .expect("a page needs one reply per request");
     assert!(refusal.contains("feed") && refusal.contains("paginated"));
@@ -294,9 +309,7 @@ fn a_fixed_get_cannot_be_both_a_page_chain_and_an_event_stream() {
 
 #[test]
 fn rust_bake_keeps_the_event_reader_off_the_adjacent_page_chain() {
-    let compiled = contract::compile(STREAM_AND_PAGES).unwrap();
-    let manifest = serde_json::json!({"event_streams":{"event":{"on_event":"record"}}});
-    let replies = crate::live_replies::Replies::read(&manifest, &Plan::new(&compiled)).unwrap();
+    let (compiled, replies) = stream_and_pages("event").unwrap();
     let entry = rust_plan::Entry::new(&compiled).unwrap();
     let baked = entry.evaluate(|_| Ok(Value::str("Catalog"))).unwrap();
     let folded = entry.fold(baked).unwrap();

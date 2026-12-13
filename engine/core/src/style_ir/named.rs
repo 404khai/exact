@@ -409,6 +409,7 @@ impl FontStart {
     pub(super) fn set_leading(&mut self, v: StyleValue) -> Result<(), CoreFault> {
         (self.leading_kind, self.leading) = match v {
             StyleValue::Length(n) => (LeadingKind::Points, (n as f32 / 64.).to_bits()),
+            StyleValue::Points(n) => (LeadingKind::Points, n),
             StyleValue::Factor(n) => (LeadingKind::Number, n),
             StyleValue::Auto => (LeadingKind::Normal, 0),
             _ => return Err(MalformedStyle),

@@ -397,6 +397,24 @@ fn only_virtualized_local_lists_select_the_worker_without_a_store() {
     assert!(links.contains("exact_worker_scrolled"));
     assert!(!links.contains("exact_worker_mac_calls_pump"));
     assert!(!links.contains("exact_worker_take_window_updates"));
+    assert!(!links.contains("exact_worker_font_ref"));
+    let shaped =
+        contract::compile(&source.replace("`Row ${i}`", "`Row ${i}` text-wrap=\"balance\""))
+            .unwrap();
+    for worker in [true, false] {
+        let mut config = MacosAppConfig::defaults_for("ShapedList");
+        config.worker_engine = worker;
+        let shaped = select_for_plan(&shaped, &config, true);
+        assert!(shaped.tier2);
+        assert_eq!(shaped.worker_engine, worker);
+        let (header, swift) = emit_links(&shaped);
+        for source in [header, swift] {
+            assert!(source.contains("list_row_count"));
+            assert_eq!(source.contains("exact_worker_list_row_count"), worker);
+            assert_eq!(source.contains("exact_worker_font_ref"), worker);
+            assert_eq!(source.contains("exact_session_font_ref"), !worker);
+        }
+    }
     for action in ["reachstart", "reachend", "scroll"] {
         let params = if action == "scroll" {
             "(x: number, y: number)"
@@ -576,7 +594,9 @@ fn only_virtualized_local_lists_select_the_worker_without_a_store() {
         assert!(!links.contains("exact_clock_shown_"));
     }
     let ordinary = contract::compile(&source.replace("virtualized=true ", "")).unwrap();
-    assert!(!select_for_plan(&ordinary, &opt, true).worker_engine);
+    let ordinary = select_for_plan(&ordinary, &opt, true);
+    assert!(!ordinary.worker_engine);
+    assert!(!emit_links(&ordinary).0.contains("list_row_count"));
 }
 
 #[test]
@@ -694,6 +714,18 @@ fn video_list_keeps_the_selected_owner_and_uses_snapshot_media() {
             swift.contains("exact_worker_create_styled_ctx_inputs("),
             worker
         );
+    }
+}
+
+#[test]
+fn shop_shapes_balanced_titles_on_the_list_worker_in_release() {
+    let app = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/shop");
+    let (plan, _) = compile_app_plan(&app).unwrap();
+    let config = MacosAppConfig::load(&app).unwrap();
+    for release in [false, true] {
+        let selected = select_for_plan(&plan, &config, release);
+        assert!(selected.tier2 && selected.transport && selected.archive_plan.images);
+        assert_eq!(selected.worker_engine, release);
     }
 }
 

@@ -308,29 +308,25 @@ fn seeded_data_resource_writer_requires_one_hook() {
     assert!(data_resource_patch(&plan, &template.repeat(2)).is_err());
 }
 
+fn uses_resource(op: Opcode) -> bool {
+    op.operands()
+        .contains(&exact_plan::Operand::Idx("resources"))
+}
+
 fn is_dynamic(plan: &Plan, code: Code) -> bool {
     crate::active::walk(plan, vec![code]).iter().any(|i| {
-        matches!(
-            i.op,
-            Opcode::LoadSlot
-                | Opcode::LoadDerive
-                | Opcode::LoadResource
-                | Opcode::LoadItem
-                | Opcode::LoadIndex
-                | Opcode::LoadBound
-                | Opcode::PendingResource
-                | Opcode::FailedResource
-                | Opcode::FailureResource
-                | Opcode::CurrentResource
-                | Opcode::HasMoreResource
-                | Opcode::CappedResource
-                | Opcode::PendingMoreResource
-                | Opcode::FailedMoreResource
-                | Opcode::FailureMoreResource
-                | Opcode::PendingMutation
-                | Opcode::FailedMutation
-                | Opcode::FailureMutation
-        )
+        uses_resource(i.op)
+            || matches!(
+                i.op,
+                Opcode::LoadSlot
+                    | Opcode::LoadDerive
+                    | Opcode::LoadItem
+                    | Opcode::LoadIndex
+                    | Opcode::LoadBound
+                    | Opcode::PendingMutation
+                    | Opcode::FailedMutation
+                    | Opcode::FailureMutation
+            )
     })
 }
 
@@ -425,6 +421,9 @@ fn version_inputs(
     navigation: bool,
 ) -> Result<VersionInputs, String> {
     let mut values = BTreeSet::new();
+    if kind == Version::Full && plan.facts.replies.reads_live_markdown(&codes) {
+        values.insert("!!liveReader".to_owned());
+    }
     let mut router = navigation && plan.router.is_some();
     let mut pending = codes;
     let mut seen = BTreeSet::new();
@@ -449,24 +448,12 @@ fn version_inputs(
             }
             if kind == Version::Resource {
                 match i.op {
-                    Opcode::LoadResource
-                    | Opcode::PendingResource
-                    | Opcode::FailedResource
-                    | Opcode::FailureResource
-                    | Opcode::CurrentResource
-                    | Opcode::HasMoreResource
-                    | Opcode::CappedResource
-                    | Opcode::PendingMoreResource
-                    | Opcode::FailedMoreResource
-                    | Opcode::FailureMoreResource => {}
+                    op if uses_resource(op) => {}
                     Opcode::LoadDerive
                         if crate::derive::validates(plan, id)
                             && crate::active::walk(plan, vec![plan.derives[id as usize].body])
                                 .iter()
-                                .any(|i| {
-                                    i.op.operands()
-                                        .contains(&exact_plan::Operand::Idx("resources"))
-                                }) => {}
+                                .any(|i| uses_resource(i.op)) => {}
                     _ => continue,
                 }
             }
