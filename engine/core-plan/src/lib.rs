@@ -41,9 +41,9 @@ pub use panels::{native_bar, tabs};
 mod queries;
 #[cfg(not(exact_core_no_std))]
 pub use queries::{
-    any_command, app_source_names, app_sources, appkit_command, back_guards_required,
-    dialog_commands_required, haptic_commands_required, has_app_sources, list_seek_required,
-    needs_dialogs, never_wakes, root_font_command_required, surface_resource_reads,
+    any_command, app_source_names, app_sources, back_guards_required, dialog_commands_required,
+    haptic_commands_required, has_app_sources, list_seek_required, needs_dialogs, never_wakes,
+    root_font_command_required, surface_resource_reads,
 };
 mod regions;
 mod sites;
@@ -134,6 +134,11 @@ fn word_property(b: &exact_plan::BindingsRow) -> bool {
 }
 pub fn needs_property_words(p: &Plan) -> bool {
     p.bindings.iter().any(|b| word_property(&b))
+}
+
+/// Commands whose host is an AppKit window. Bare focus is shared with other hosts.
+pub fn appkit_command(name: &str) -> bool {
+    matches!(name, "hideWindow" | "setWindowOpacity" | "exitFullscreen")
 }
 
 pub fn sets_root_font(used: &Counts) -> bool {
