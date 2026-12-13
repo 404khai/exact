@@ -325,3 +325,41 @@ component NotFound:
         assert_eq!(missing.get(key), Some(&1), "{site}: {missing:?}");
     }
 }
+
+#[test]
+fn bound_block_display_needs_styles_even_with_host_controls() {
+    use exact_core_plan::{Links, StyleColumn, CONTROLS};
+    const HOST: Links = Links {
+        styles: None,
+        property_mask: exact_core_link::DYNAMIC.property_mask | CONTROLS,
+        ..exact_core_link::DYNAMIC
+    };
+    let source = r#"component App:
+  state hidden = false
+  view:
+    view display=(hidden ? "none" : "block")
+"#;
+    let gaps = |source: &str| {
+        let plan = compile(source);
+        assert!(admit(&plan).unwrap().missing.is_empty());
+        HOST.in_column(StyleColumn::Web)
+            .admit_linked::<true, { HOST.selection() }>(&plan)
+            .unwrap()
+            .missing
+    };
+    let literal = source.replace(r#"(hidden ? "none" : "block")"#, r#""block""#);
+    assert!(gaps(&literal).is_empty());
+    let grid = r#"component App:
+  state wide = false
+  view:
+    view display="grid" grid-template-columns=(wide ? "1fr 1fr" : "1fr")
+"#;
+    for candidate in [source, grid] {
+        let missing = gaps(candidate);
+        assert_eq!(
+            missing.get("style-binding.computed"),
+            Some(&1),
+            "{missing:?}"
+        );
+    }
+}
