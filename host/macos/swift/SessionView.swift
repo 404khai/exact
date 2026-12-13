@@ -158,7 +158,7 @@ final class SessionView: NSView {
     // Standard macOS Back shortcut `⌘[` when router is active.
     if macosHasRouter,
       event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-      event.charactersIgnoringModifiers == "["
+      event.charactersIgnoringModifiers == "[", appMenuAllowsBack(self)
     {
       if performNavigationBack() { return true }
     }
