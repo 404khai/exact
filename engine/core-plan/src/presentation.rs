@@ -299,7 +299,14 @@ pub fn scale_origin(plan: &Plan, node: &NodesRow, b: &BindingsRow) -> bool {
                 binding.kind == BindingKind::Style
                     && matches!(
                         StyleId::from_bit(binding.id.into()),
-                        Some(StyleId::Translate | StyleId::TranslatePercent | StyleId::TranslateZ)
+                        Some(
+                            StyleId::Translate
+                                | StyleId::TranslatePercent
+                                | StyleId::TranslateZ
+                                | StyleId::Rotate
+                                | StyleId::RotateAxis
+                                | StyleId::LayoutTransition
+                        )
                     )
             })
 }

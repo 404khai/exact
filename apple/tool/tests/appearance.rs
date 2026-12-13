@@ -513,6 +513,21 @@ final class SessionView: UIView {
         check(box.layer.transform.m41 == -72, "scale pivot kept the old width")
         check(box.layer.animation(forKey: "exact.transform.translation.x") == nil,
               "resizing started a second scale transition")
+
+        // A rotated layer's diagonal entries include the cosine of the angle.
+        row.transitions = 1
+        row.axis_z = 1
+        row.angle = 90
+        row.tx = 0
+        for value: Float in [1, 0.5] {
+            row.scale = value
+            s.transform = row
+            presenter.sync(id, on: self)
+        }
+        let rotated = box.layer.animation(forKey: "exact.transform.scale.x") as? CABasicAnimation
+        check((rotated?.fromValue as? NSNumber)?.doubleValue == 1 &&
+              (rotated?.toValue as? NSNumber)?.doubleValue == 0.5,
+              "rotation changed the scale endpoints")
     }
 
     private func runHitChecks() {

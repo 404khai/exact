@@ -486,6 +486,7 @@ fn uikit_scale_origin_selects_the_transform_presenter() {
 
     for replacement in [
         r#"(wide ? "left" : "right")"#,
+        r#""left" -exact-layout-transition="200ms ease-in""#,
         r#""left" rotate="45deg""#,
         r#""left" translate="8px 0px""#,
         r#""right" gesture="swipe(both, knee=28, commit=56, resistance=0.2)""#,
