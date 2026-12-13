@@ -1,6 +1,7 @@
 //! Pay-for-use native-module web package bundling and runtime wiring (`LLP 1241` D3, P9, P12).
 //! Emits zero bytes and zero files when a plan reaches no native modules, views, or events.
 use crate::{plan::Plan, resource::quote};
+use exact_pkg_clipboard::PACKAGE_ID as CLIPBOARD;
 use exact_plan::{NodesRow, ResourcesRow};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,6 +34,8 @@ pub(crate) struct Modules {
     pub(crate) grants: String,
     /// Plan module row for each imported operation, keyed by its local source name.
     ops: BTreeMap<String, usize>,
+    /// The standard clipboard adapter selected by a reachable, granted host command.
+    clipboard: Option<String>,
     /// Native view tag -> `(extension, view_name)` for both package views and app-owned `modules/web/`.
     pub(crate) views: BTreeMap<String, (String, String)>,
 }
@@ -58,15 +61,23 @@ impl Modules {
             .nodes
             .iter()
             .any(|n| n.node_type == exact_kernel_style::NodeType::NativeView as u8);
+        let copy_text = grant_lines(manifest)
+            .any(|line| line.split_whitespace().next() == Some("clipboard.write"))
+            && crate::commands::reaches_command(plan, "copyText")
+            && !plan
+                .modules
+                .iter()
+                .any(|m| plan.str(plan.sources[m.source.0 as usize].name) == "copyText");
         if plan.modules.is_empty()
             && plan.views.is_empty()
             && plan.module_events.is_empty()
             && !has_native_views
+            && !copy_text
             && app_web_entry(app).is_none()
         {
             return Ok(());
         }
-        let modules = Self::read(manifest, plan, map, app, assets).map_err(|why| {
+        let modules = Self::read(manifest, plan, map, app, assets, copy_text).map_err(|why| {
             crate::diagnostic::refusal(
                 crate::diagnostic::INPUT,
                 why,
@@ -84,6 +95,7 @@ impl Modules {
         map: &contract::SourceMap,
         app: &Path,
         assets: &mut BTreeMap<String, Vec<u8>>,
+        copy_text: bool,
     ) -> Result<Self, String> {
         let sdk_root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
@@ -112,7 +124,16 @@ impl Modules {
             views.insert(tag.into(), (ext.into(), tag.into()));
         }
 
-        for (ext, pkg) in plan.package_extensions() {
+        let mut packages = plan.package_extensions();
+        let clipboard = copy_text.then(|| {
+            let ext = packages
+                .iter()
+                .find_map(|(&ext, &pkg)| (pkg == CLIPBOARD).then_some(ext))
+                .unwrap_or(CLIPBOARD);
+            packages.insert(ext, CLIPBOARD);
+            ext.to_owned()
+        });
+        for (ext, pkg) in packages {
             let slug = pkg
                 .split_once('/')
                 .filter(|(scope, _)| *scope == "@exact")
@@ -202,23 +223,14 @@ impl Modules {
             }
         }
 
-        let grants = manifest
-            .get("grants")
-            .and_then(Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            })
-            .unwrap_or_default();
+        let grants = grant_lines(manifest).collect::<Vec<_>>().join("\n");
 
         Ok(Self {
             loaders,
             configs,
             grants,
             ops,
+            clipboard,
             views,
         })
     }
@@ -237,6 +249,26 @@ impl Modules {
 
     pub(crate) fn has_operation(&self, source: &str) -> bool {
         self.ops.contains_key(source)
+    }
+
+    pub(crate) fn has_command(&self, name: &str) -> bool {
+        self.has_operation(name) || (name == "copyText" && self.clipboard.is_some())
+    }
+
+    pub(crate) fn command(
+        &self,
+        plan: &Plan,
+        name: &str,
+        args: &[String],
+    ) -> Result<Option<String>, String> {
+        match (name, &self.clipboard, args) {
+            ("copyText", Some(ext), [text]) => Ok(Some(format!(
+                "{},\"writeText\",[{{text:{text}}}]",
+                quote(ext)
+            ))),
+            ("copyText", Some(_), _) => Err("copyText needs one text argument".into()),
+            _ => self.call(plan, name, args),
+        }
     }
 
     pub(crate) fn call(
@@ -271,6 +303,15 @@ impl Modules {
             values.join(",")
         )))
     }
+}
+
+fn grant_lines(manifest: &Value) -> impl Iterator<Item = &str> {
+    manifest
+        .get("grants")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
 }
 
 fn resolve_interface_provider(

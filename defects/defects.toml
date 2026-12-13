@@ -228,10 +228,9 @@ awaited = "Add a unit that drives a covered target and refuses an input admitted
 id = "pointer-occlusion-bypass-android"
 class = "pointer-occlusion-bypass"
 platform = "android"
-unit = ""
-seed = ""
-expect = ""
-awaited = "Add a unit that drives a covered target and refuses an input admitted through the cover on android."
+unit = "android-pointer-occlusion-defect"
+seed = "android-pointer-occlusion-bypass"
+expect = "pointer hit bypassed opaque cover and activated hidden target"
 
 [[defect]]
 id = "real-ime-composition-web-chrome"
@@ -425,8 +424,7 @@ class = "outside-process-assistive-tree"
 platform = "ios-simulator"
 unit = "apple-tool-accessibility-ignored"
 seed = "omits-released-status"
-expect = ""
-awaited = "The declared unit exited 101 (5 passed, 2 failed): Accessibility.swift failed closure type inference in reused_accessibility_and_nested_inline_modals, and status_announcements_follow_accessibility_exposure exceeded the 90s simctl bootstatus deadline."
+expect = "order refused"
 
 [[defect]]
 id = "outside-process-assistive-tree-iphone"
@@ -494,10 +492,9 @@ awaited = "Add a probe census that refuses a missing or skipped Android observat
 id = "skipped-android-probes-android"
 class = "skipped-android-probes"
 platform = "android"
-unit = ""
-seed = ""
-expect = ""
-awaited = "Add a probe census that refuses a missing or skipped Android observation on android."
+unit = "android-skipped-probes-defect"
+seed = "android-skipped-probe"
+expect = "Android probe skipped while check exited 0"
 
 [[defect]]
 id = "verifier-fail-open-and-dishonest-receipts-web-chrome"
@@ -599,10 +596,9 @@ awaited = "Add a seeded stale capability or partial commit caught on the shippin
 id = "capability-door-and-transactional-refusal-android"
 class = "capability-door-and-transactional-refusal"
 platform = "android"
-unit = ""
-seed = ""
-expect = ""
-awaited = "Add a seeded stale capability or partial commit caught on the shipping path on android."
+unit = "android-capability-door-defect"
+seed = "android-stale-completion-and-refused-turn"
+expect = "refused turn left changed state or effects"
 
 [[defect]]
 id = "store-crash-cut-and-flush-durability-web-chrome"

@@ -379,9 +379,10 @@ component App:
             .filter(|f| exact_core_eval::calls::handler(*f).is_some())
             .map(|f| format!("stdlib.{}", f.name())),
     );
-    // Only AppKit supports caret paint and scroll reveal insets.
-    for appkit in [true, false] {
-        let lookup = DYNAMIC.target_lookup::<UNREAD_ROWS>(appkit);
+    // Only AppKit supports caret paint and scroll reveal insets. Layout transitions use UIKit.
+    keys.insert("style.layout_transition".into());
+    for (appkit, uikit) in [(true, false), (false, true), (false, false)] {
+        let lookup = DYNAMIC.target_lookup::<UNREAD_ROWS>(appkit, uikit);
         let mut classified = Admission::default();
         for k in &keys {
             let supported = match k.strip_prefix("opcode.") {
@@ -391,6 +392,9 @@ component App:
             classified.count(k.clone(), 1, supported);
         }
         let mut expected = positive.clone();
+        if uikit {
+            expected.insert("style.layout_transition".into());
+        }
         if !appkit {
             assert!(expected.remove("style.caret_color"));
             for edge in ["top", "right", "bottom", "left"] {
@@ -402,7 +406,7 @@ component App:
         assert_eq!(
             classified.missing.keys().cloned().collect::<BTreeSet<_>>(),
             keys.difference(&expected).cloned().collect(),
-            "appkit={appkit}"
+            "appkit={appkit}, uikit={uikit}"
         );
     }
 }

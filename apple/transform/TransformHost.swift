@@ -297,7 +297,8 @@ private final class PresentationPolicy {
   private var layers: [CALayer] = []
   private let keys = [
     "transform.scale.x", "transform.scale.y", "opacity", "transform.translation.x",
-    "transform.translation.y", "bounds.size.height", "position.y",
+    "transform.translation.y", "bounds.size.height", "position.y", "bounds.size.width",
+    "position.x",
   ]
   init(_ row: ExactSceneTransform) { self.row = row }
 
@@ -370,7 +371,12 @@ private final class PresentationPolicy {
         update(keys[3], layer.transform.m41, row.translate_timing)
         update(keys[4], layer.transform.m42, row.translate_timing)
       }
-      if row.transitions & 8 != 0 {
+      if row.transitions & 16 != 0 {
+        update(keys[5], layer.bounds.height, row.layout_timing)
+        update(keys[6], layer.position.y, row.layout_timing)
+        update(keys[7], layer.bounds.width, row.layout_timing)
+        update(keys[8], layer.position.x, row.layout_timing)
+      } else if row.transitions & 8 != 0 {
         update(keys[5], layer.bounds.height, row.height_timing)
         update(keys[6], layer.position.y, row.height_timing)
       }
@@ -395,6 +401,7 @@ extension ExactSceneTransitionTiming {
       case 2: animation.timingFunction = CAMediaTimingFunction(name: .easeIn)
       case 3: animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
       case 4: animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+      case 6: animation.timingFunction = CAMediaTimingFunction(controlPoints: x1, y1, x2, y2)
       default: animation.timingFunction = CAMediaTimingFunction(name: .linear)
       }
     }

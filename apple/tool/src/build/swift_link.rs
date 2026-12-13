@@ -191,6 +191,9 @@ pub(super) fn compile_and_link(
     ]);
     args.push(ctx.out.join("Bridge.h").display().to_string());
     source_paths(&mut args, ctx.out, ctx.sdk);
+    if ctx.native_views {
+        native_views::link_frameworks(ctx.app_dir, ctx.sdk_name, ctx.bundle, &mut args)?;
+    }
     for directory in [ctx.out.to_path_buf(), root().join("apple/include")] {
         args.extend(["-I".into(), directory.display().to_string()]);
     }
@@ -630,7 +633,7 @@ fn link_and_finalize(
         .filter(|name| symbols.contains(name))
         .collect();
     if !ctx.transform && !transform_roots.is_empty() {
-        return Err(format!("an app without translate reaches {transform_roots:?}; select TransformHost.swift only by use").into());
+        return Err(format!("an app without box transforms reaches {transform_roots:?}; select TransformHost.swift only by use").into());
     }
     let tab_bar_roots: Vec<&str> = ["TabBarHost", "UITabAccessory"]
         .into_iter()
