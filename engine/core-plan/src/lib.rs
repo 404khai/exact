@@ -801,11 +801,12 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 site(AdmissionSite::Binding(id), "style-binding.computed");
                 refused_layout += 1;
             }
-            bindings.push((key, rule, None, false));
+            bindings.push((key, rule, None, false, false));
             continue;
         }
         let mut constant = None;
         let mut computed_style = false;
+        let mut themed_display = false;
         if let Some(rule) = rule {
             match scan.literal(p.code(b.expr)) {
                 Ok(value) => {
@@ -924,6 +925,9 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                                 .is_none());
                     let closed = SELECT & BOUND_STYLE != 0
                         && code::guarded_values::<SELECT>(p, &b, |v| {
+                            themed_display |= style == Some(P::DISPLAY)
+                                && v.as_str()
+                                    .is_some_and(|word| theme::any_token(p, word).is_some());
                             inset |= without_insets.is_some_and(|unit| {
                                 matches!(
                                     (unit.parse)(p, &b, &v),
@@ -995,7 +999,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 }
             }
         }
-        bindings.push((key, rule, constant, computed_style));
+        bindings.push((key, rule, constant, computed_style, themed_display));
     }
     if missing_typography {
         mapped("layout.typography-unlinked".into(), 1);
@@ -1055,7 +1059,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             && control_ancestors.contains(&(i as u32))
             && n.bindings.iter().any(|id| {
                 use exact_core::style_ir::StylePropId as P;
-                let (_, rule, _, computed) = &bindings[id.0 as usize];
+                let (_, rule, _, computed, _) = &bindings[id.0 as usize];
                 *computed
                     && match rule.and_then(Lower::style) {
                         Some(P::DIRECTION) => true,
@@ -1195,7 +1199,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             mapped("layout.button-frame-unlinked".into(), 1);
         }
         let declarations = n.bindings.iter().map(|id| {
-            let (key, rule, literal, computed) = &bindings[id.0 as usize];
+            let (key, rule, literal, computed, _) = &bindings[id.0 as usize];
             let binding = p.binding(id);
             let value = match literal {
                 Some(translate::Binding::Style(_, v) | translate::Binding::Linked(_, v)) => {
@@ -1244,21 +1248,12 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             {
                 mapped(format!("value.{}", bindings[id.0 as usize].0), 1);
             }
-            if SELECT & BOUND_STYLE != 0
-                && bindings[id.0 as usize].3
-                && b.kind == BindingKind::Style
-            {
+            let (_, _, _, computed, themed_display) = bindings[id.0 as usize];
+            if SELECT & BOUND_STYLE != 0 && computed && b.kind == BindingKind::Style {
                 let grid = b.id == crate::vocab::StyleId::GridTemplateColumns as u16;
                 let display = b.id == crate::vocab::StyleId::Display as u16;
                 // Only the keyed forest substitutes theme names before publishing a choice.
-                if display
-                    && !p.theme.is_empty()
-                    && in_forest(n)
-                    && code::guarded_values::<SELECT>(p, &b, |v| {
-                        theme::any_token(p, v.as_str()?).is_none().then_some(())
-                    })
-                    .is_none()
-                {
+                if themed_display && in_forest(n) {
                     site(AdmissionSite::Binding(id), "style-binding.computed");
                     refused_layout += 1;
                 }
@@ -1298,7 +1293,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     box_style.fixed_border_colours |= 1 << side;
                 }
             } else if SELECT & BOUND_STYLE != 0
-                && bindings[id.0 as usize].3
+                && computed
                 && b.kind == BindingKind::Style
                 && styles.is_some_and(|unit| {
                     crate::vocab::StyleId::from_bit(u32::from(b.id))
