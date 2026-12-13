@@ -50,7 +50,7 @@ impl ReorderSession {
             origin_height: slot.height,
             origin_rect: [
                 list.document_x,
-                list.viewport_origin[1] + slot.y - list.scroll_y,
+                list.document_y() + slot.y,
                 list.viewport_size[0],
                 slot.height,
             ],

@@ -1003,6 +1003,7 @@ pub(crate) fn style_refusals_for_product(
                     }
                     let carried = carried
                         || exact_apple_stamp::gesture::presentation_style(plan, &b, gesture)
+                        || exact_core_plan::presentation::scale_origin(plan, &n, &b)
                         || exact_scene::uikit_style(id).is_some_and(|r| r.1)
                         || exact_apple_stamp::classify::native_row_default(plan, &b, tier2)
                         || exact_core_plan::plain_text_style(plan, &n, &b) == Some(true)

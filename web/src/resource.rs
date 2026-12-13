@@ -223,7 +223,7 @@ fn nested(
             crate::active::events::reach::admit(plan, id),
             (),
         );
-        let element_result = crate::projection::nodes::plan_element(plan, &node);
+        let element_result = crate::projection::nodes::plan_element_in(plan, &node, Some(scope));
         let invalid_element = element_result.is_err();
         let (element, namespace) = census.take(
             format!("node:{id}"),
