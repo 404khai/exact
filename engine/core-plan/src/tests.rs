@@ -379,10 +379,19 @@ component App:
             .filter(|f| exact_core_eval::calls::handler(*f).is_some())
             .map(|f| format!("stdlib.{}", f.name())),
     );
-    // Only AppKit supports caret paint and scroll reveal insets. Layout transitions use UIKit.
-    keys.insert("style.layout_transition".into());
-    for (appkit, uikit) in [(true, false), (false, true), (false, false)] {
-        let lookup = DYNAMIC.target_lookup::<UNREAD_ROWS>(appkit, uikit);
+    // Only AppKit supports caret paint and scroll reveal insets.
+    let ios_styles = [
+        "style.layout_transition",
+        "style.rotate",
+        "style.rotate_axis",
+    ];
+    keys.extend(ios_styles.map(String::from));
+    for host in [
+        AdmissionHost::AppKit,
+        AdmissionHost::UIKit,
+        AdmissionHost::Portable,
+    ] {
+        let lookup = DYNAMIC.target_lookup::<UNREAD_ROWS>(host);
         let mut classified = Admission::default();
         for k in &keys {
             let supported = match k.strip_prefix("opcode.") {
@@ -392,10 +401,10 @@ component App:
             classified.count(k.clone(), 1, supported);
         }
         let mut expected = positive.clone();
-        if uikit {
-            expected.insert("style.layout_transition".into());
+        if host == AdmissionHost::UIKit {
+            expected.extend(ios_styles.map(String::from));
         }
-        if !appkit {
+        if host != AdmissionHost::AppKit {
             assert!(expected.remove("style.caret_color"));
             for edge in ["top", "right", "bottom", "left"] {
                 assert!(expected.remove(&format!("style.scroll_margin_{edge}")));
@@ -406,7 +415,9 @@ component App:
         assert_eq!(
             classified.missing.keys().cloned().collect::<BTreeSet<_>>(),
             keys.difference(&expected).cloned().collect(),
-            "appkit={appkit}, uikit={uikit}"
+            "appkit={}, uikit={}",
+            host == AdmissionHost::AppKit,
+            host == AdmissionHost::UIKit
         );
     }
 }
