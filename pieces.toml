@@ -1361,6 +1361,7 @@ grow = [
     [57, "Share the locked description, checker and look constants across game builds (LLP 1183.009 O4)."],
     [25, "Compile a standalone proof with the author package’s checked rows under the page lock (LLP 1183.009 O4)."],
     [-5, "Use the page’s checked engine pin for the content lock, description and picture cache (LLP 1183.009 O4)."],
+  [40, "Bind wheel displacement through the existing relative input axis and replay journal"],
 ]
 
 [[piece]]
@@ -1447,6 +1448,7 @@ grow = [
   [-29, "The UIKit and AppKit examples share the session clock and its suspension tests."],
   [20, "Admit bound canvas wheel travel with absolute pointer input through the existing device accumulator."],
   [3, "Let the native host ask the session which producer supplied a refused shader."],
+  [48, "Sum signed wheel lines per tick alongside directional steps when a player binds WheelTravel"],
 ]
 
 [[piece]]
