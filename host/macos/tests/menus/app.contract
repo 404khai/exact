@@ -1,5 +1,8 @@
 component Commands:
   state flag = false
+  state muted = false
+  action mute:
+    muted = !muted
   action toggle:
     flag = !flag
   view:
@@ -18,13 +21,15 @@ component Commands:
         text "Commands"
       button -exact-menu="view separator dock" aria-label="Show unread" aria-checked=flag press=toggle:
         text "Unread"
+      button -exact-menu="view" aria-label=(muted ? "Unmute" : "Mute") title=(muted ? "Resume alerts" : "") aria-checked=muted press=mute:
+        text "Alerts"
       button -exact-menu="separator menu(Message)" aria-label="Flag" aria-pressed=(flag ? "true" : "false") press=toggle:
         text "Flag"
       button -exact-menu="menu(Move To…)" aria-label="Inbox" aria-selected=flag press=toggle:
         text "Inbox"
       button -exact-menu="dock menu(Message)" aria-label="Archive" disabled=flag aria-keyshortcuts="e" press=toggle:
         text "Archive"
-      button -exact-menu="separator menu(Message)" aria-label="Forward" aria-keyshortcuts="Meta+A Meta+C Meta+V Meta+X" press=toggle:
+      button -exact-menu="separator menu(Message)" aria-label="Forward" disabled=muted aria-keyshortcuts="Meta+A Meta+C Meta+V Meta+X" press=toggle:
         text "Forward"
       row title=(flag ? "" : "Action group") testId="group":
         button title=(flag ? "Hide details" : "Show details") testId="details" press=toggle:

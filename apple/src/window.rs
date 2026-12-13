@@ -717,7 +717,7 @@ pub unsafe extern "C" fn exact_app_scheme(raw: *mut c_void) -> u8 {
 
 /// # Safety
 /// `raw` was returned by `exact_session_create*`. Drains resolved ordered host commands
-/// (`1=setScheme`, `2=focus`, `3=blur`) on command-only turns (`LLP 1258.001` D3).
+/// through host_command_wire on command-only turns (`LLP 1258.001` D3).
 #[no_mangle]
 pub unsafe extern "C" fn exact_session_take_host_commands(
     raw: *mut c_void,
@@ -1061,6 +1061,11 @@ pub fn host_command_wire(command: HostCommand) -> (u32, u32) {
         HostCommand::SetScheme(v) => (1, u32::from(v)),
         HostCommand::Focus(node) => (2, node),
         HostCommand::Blur => (3, 0),
+        // Kind 4 releases a context menu request on the worker.
+        HostCommand::FocusWindow => (5, 0),
+        HostCommand::HideWindow => (6, 0),
+        HostCommand::SetWindowOpacity(bits) => (7, bits),
+        HostCommand::ExitFullscreen => (8, 0),
     }
 }
 

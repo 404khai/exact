@@ -1005,6 +1005,7 @@ fn report_scroll(
             ack.generation,
             target,
             offset,
+            false,
         )
     }
 }
@@ -1208,7 +1209,9 @@ fn scroll_observation_uses_active_dialog_generation() {
     );
     let turns_before = session.engine().unwrap().next_turn_index();
     assert!(
-        unsafe { captured::both::scrolled(raw, header.session, header.generation, &target, 50.0) },
+        unsafe {
+            captured::both::scrolled(raw, header.session, header.generation, &target, 50.0, false)
+        },
         "scroll failed: {}",
         std::str::from_utf8(session.error_output()).unwrap()
     );
@@ -1267,6 +1270,7 @@ fn scroll_observation_uses_active_dialog_generation() {
                     header.generation,
                     &target,
                     50.0,
+                    false,
                 )
             },
             "plain scroll failed"

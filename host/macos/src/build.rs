@@ -323,13 +323,12 @@ fn build_compiled(
         .map_err(|e| format!("build macOS Origin staticlib: {e:?}"))?;
         (arc, Some(rh), Some(rs))
     } else {
-        let links_source = exact_core_link::emit_native_with_colours(
+        let links_source = exact_core_link::emit_appkit(
             &plan,
             selected.archive_plan.images,
             selected.archive_plan.tier2,
             selected.native_hints,
             selected.scene_admission,
-            true,
         )
         .map_err(|e| {
             let raw = e.to_string();
@@ -479,6 +478,7 @@ fn build_compiled(
     .collect();
     if selected.workspace
         || selected.field
+        || selected.field_keys
         || selected.dialogs
         || selected.menus
         || selected.shortcuts
