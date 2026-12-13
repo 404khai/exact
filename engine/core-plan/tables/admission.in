@@ -317,6 +317,7 @@ admission! {
         ("handlers.event.keycapture", Metadata),
         ("handlers.event.keyup", Metadata),
         ("handlers.event.scroll", Metadata),
+        ("handlers.event.scrollend", Metadata),
         ("handlers.event.hover", Metadata),
         ("handlers.event.contextmenu", Metadata),
         ("handlers.event.load", Metadata),

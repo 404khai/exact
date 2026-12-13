@@ -760,6 +760,38 @@ fn gated_device_fact_is_lifted_per_instance_and_hoisted_refreshes_rewrite() {
 }
 
 #[test]
+fn route_screens_and_their_subsections_refuse_visit_owned_pages() {
+    for screen in ["Screen", "Feed"] {
+        let file = crate::parse(&format!(
+            r#"routes nav:
+  home "/" {screen}
+component App:
+  view:
+    outlet
+component Screen:
+  view:
+    Feed()
+component Feed:
+  resource rows = fetch(cursor)
+    pages cursor: string
+    next page => some(page)
+    limit 3
+    as shape string
+  view:
+    text rows.length.toString()
+"#
+        ))
+        .unwrap();
+        let error = super::expand(&file).unwrap_err();
+        assert_eq!(error.id, "syntax-resource-pages-for", "{screen}: {error}");
+        assert_eq!(
+            error.span,
+            file.components.last().unwrap().resources[0].span
+        );
+    }
+}
+
+#[test]
 fn paginated_child_binders_cannot_capture_parent_arguments() {
     let file = crate::parse(
         r#"component App:

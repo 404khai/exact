@@ -147,6 +147,11 @@ extension SessionView {
     for (new, view, layer) in detached {
       if let view {
         (views[new], view.tag) = (view, Int(new))
+        #if REPORTS
+          if let scroll = view as? UIScrollView {
+            recordCompletionOrigin(new, scroll)
+          }
+        #endif
         adoptRecycledTestIdentifier(new, view)
         worked("recycled", new)
       }

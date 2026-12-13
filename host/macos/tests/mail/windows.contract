@@ -10,6 +10,19 @@ component App:
   state rows = range(80)
   state requests = 0
   state starred = false
+  action putAway:
+    exitFullscreen()
+    setWindowOpacity(0.375)
+    hideWindow()
+    focus("missing-field")
+  action bringBack:
+    focus()
+    setWindowOpacity(1)
+    requests = requests + 1
+  action chain:
+    hideWindow()
+    focus()
+    setWindowOpacity(0.75)
   action popOut:
     openWindow(path("note"))
   action again:
@@ -37,6 +50,12 @@ component App:
             text `Reuse ${requests}` testId="requests"
           button press=fresh testId="fresh":
             text "New window"
+          button press=putAway testId="hide":
+            text "Hide inbox"
+          button press=bringBack testId="show":
+            text "Show inbox"
+          button press=chain testId="chain":
+            text "Hide and show"
           button press=signOut testId="sign-out":
             text "Sign out"
       if top(nav).name == "note":
