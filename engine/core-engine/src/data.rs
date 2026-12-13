@@ -362,6 +362,9 @@ where
             None
         };
         let cutoff = live_start.map_or(end, |sample| end.min(sample));
+        // Every firing in this batch observes the same last published layout.
+        #[cfg(not(exact_core_no_std))]
+        self.sync_geometry_frames();
         let mut any_routed = false;
         let mut any_reset = false;
         let mut due_opened = Vec::new();
@@ -593,26 +596,17 @@ where
         firing: &ClockFiring,
         step: ClockStep,
     ) -> Verdict {
-        let cutoff = firing
-            .live
-            .as_ref()
-            .map_or(firing.now_ms, |live| live.cutoff_ms);
         let live = firing.live.is_some();
-        if let Some(live_info) = firing.live.as_ref() {
-            if live_info.samples.len() < 2 {
-                return Verdict::StaleGeneration;
+        let (cutoff, start_now, end_now) = match &firing.live {
+            Some(info) => {
+                let [start, .., end] = info.samples.as_slice() else {
+                    return Verdict::StaleGeneration;
+                };
+                (info.cutoff_ms, *start, *end)
             }
-        }
-        let start_now = firing
-            .live
-            .as_ref()
-            .and_then(|l| l.samples.first().copied())
-            .unwrap_or(firing.now_ms);
-        let end_now = firing
-            .live
-            .as_ref()
-            .and_then(|l| l.samples.last().copied())
-            .unwrap_or(start_now);
+            None => (firing.now_ms, firing.now_ms, firing.now_ms),
+        };
+        self.sync_geometry_frames();
         let session = self.session.as_mut().expect("open session");
         let scheduled = session.due().filter(|(at, _)| *at <= cutoff);
         if scheduled.map(|(at, _)| at) != step.scheduled_ms {
