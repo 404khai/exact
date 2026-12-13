@@ -36,10 +36,6 @@ impl ReorderSession {
         if !slot.height.is_finite() || slot.height <= 0.0 {
             return Vec::new();
         }
-        let prev_key = pos
-            .checked_sub(1)
-            .and_then(|i| list.slots.get(i))
-            .map(|s| s.key.clone());
         let next_key = list.slots.get(pos + 1).map(|s| s.key.clone());
         let row_node = slot.row_node;
         self.active = Some(ActiveDrag {
@@ -53,15 +49,16 @@ impl ReorderSession {
             origin_index: slot.logical_index,
             origin_height: slot.height,
             origin_rect: [
-                list.viewport_origin[0],
+                list.document_x,
                 list.viewport_origin[1] + slot.y - list.scroll_y,
                 list.viewport_size[0],
                 slot.height,
             ],
             group: list.group.clone(),
-            prev_key,
-            next_key: next_key.clone(),
+            row_x: 0.,
+            before_drop: list.neighbors(&slot.key),
             target_list_node: list.list_node,
+            gap_resolved: false,
             target_before_key: next_key,
             dx: 0.0,
             dy: 0.0,
@@ -71,7 +68,7 @@ impl ReorderSession {
             key_mode: true,
             fading_out: false,
         });
-        self.apply_preview_displacements(engine, now_s, false);
+        self.apply_preview_displacements(engine, now_s, None);
         vec![GestureProgramEvent::Haptic(HapticCue {
             node: row_node,
             kind: HapticKind::ImpactMedium,
@@ -106,11 +103,7 @@ impl ReorderSession {
                         !(target.list_node == drag.origin_list_node && s.key == drag.origin_key)
                     })
                     .collect();
-                let at_end_allowed = target.slots.is_empty() && target.total_count == 0
-                    || target
-                        .slots
-                        .last()
-                        .is_some_and(|s| s.logical_index + 1 == target.total_count);
+                let at_end_allowed = target.end_mounted();
                 let cur_idx = match &drag.target_before_key {
                     Some(k) => others
                         .iter()
@@ -133,20 +126,11 @@ impl ReorderSession {
                 next_before = others.get(new_idx).map(|s| s.key.clone());
             }
             ReorderKeyDir::PrevList | ReorderKeyDir::NextList => {
-                let Some(group) = &drag.group else {
-                    return Vec::new();
-                };
                 let peer_lists: Vec<u64> = self
                     .list_order
                     .iter()
                     .copied()
-                    .filter(|id| {
-                        self.lists.get(id).is_some_and(|l| {
-                            l.group.as_deref() == Some(group.as_str())
-                                && (*id == drag.origin_list_node
-                                    || !l.slots.iter().any(|s| s.key == drag.origin_key))
-                        })
-                    })
+                    .filter(|id| self.lists.get(id).is_some_and(|list| drag.accepts(list)))
                     .collect();
                 let Some(cur) = peer_lists
                     .iter()
@@ -171,17 +155,16 @@ impl ReorderSession {
                     .map(|s| s.key.clone());
             }
         }
-        let changed = {
-            let drag = self.active.as_mut().unwrap();
-            let c = drag.target_list_node != next_list || drag.target_before_key != next_before;
-            drag.target_list_node = next_list;
-            drag.target_before_key = next_before;
-            c
-        };
-        if !changed {
+        if (drag.target_list_node == next_list && drag.target_before_key == next_before)
+            || !self.lists[&next_list].has_gap(next_before.as_deref())
+        {
             return Vec::new();
         }
-        self.apply_preview_displacements(engine, now_s, false);
+        let drag = self.active.as_mut().unwrap();
+        drag.target_list_node = next_list;
+        drag.target_before_key = next_before;
+        drag.gap_resolved = true;
+        self.apply_preview_displacements(engine, now_s, None);
         vec![GestureProgramEvent::Haptic(HapticCue {
             node: next_list,
             kind: HapticKind::Selection,
@@ -193,9 +176,16 @@ impl ReorderSession {
         if self.phase() != ReorderPhase::KeyActive {
             return Vec::new();
         }
-        if let Some(drag) = self.active.as_mut() {
-            drag.key_mode = false;
+        let drag = self.active.as_mut().unwrap();
+        if !drag.gap_resolved
+            || !self
+                .lists
+                .get(&drag.target_list_node)
+                .is_some_and(|target| target.has_gap(drag.target_before_key.as_deref()))
+        {
+            return self.cancel(now_s, engine);
         }
+        drag.key_mode = false;
         let evs = self.commit_or_settle_drop(now_s, engine);
         if self.phase() == ReorderPhase::Settling {
             self.finish_to_idle(engine);
@@ -287,7 +277,8 @@ impl ReorderSession {
             ReorderStepAction::MoveToList(dest_node) => {
                 let group = list.group.as_deref()?;
                 let dest = self.lists.get(&dest_node)?;
-                if dest.list_node == list.list_node
+                if dest.viewport_size.contains(&0.)
+                    || dest.list_node == list.list_node
                     || dest.group.as_deref() != Some(group)
                     || dest.slots.iter().any(|s| s.key == slot.key)
                 {
