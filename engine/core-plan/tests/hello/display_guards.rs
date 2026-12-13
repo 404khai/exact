@@ -91,19 +91,20 @@ fn display_length_guard_cannot_prove_a_callers_display_keyword() {
       Panel(query="shown", mode="none")
 component Panel(query: string, mode: string):
   view:
-    view display="none":
+    view display=(query.length > 0 ? "flex" : "none"):
       text (query.length > 0 ? "flex" : mode)
       text mode
-      text (query.length > 0 ? "flex" : "none")
+      text "none"
 "#,
     );
+    assert!(admit(&plan).unwrap().missing.is_empty());
     let display = plan
         .bindings
         .iter()
         .position(|b| {
             b.kind == BindingKind::Style
                 && b.id == StyleId::Display as u16
-                && exact_core_plan::literal_value(&plan, &b) == Some(exact_plan::Value::str("none"))
+                && exact_core_plan::literal_value(&plan, &b).is_none()
         })
         .unwrap();
     let mode = plan
@@ -112,23 +113,20 @@ component Panel(query: string, mode: string):
         .position(|d| plan.str(d.name).ends_with("::mode"))
         .unwrap();
     assert!(plan.derives[mode].unsettled);
-    let expressions: Vec<_> = plan
+    let text: Vec<_> = plan
         .bindings
         .iter()
         .filter(|b| b.kind == BindingKind::Prop && b.id == PropId::Text as u16)
-        .map(|b| b.expr)
         .collect();
-    let none = plan.bindings.get(display).unwrap().expr;
-    let [choice, prop, closed] = expressions[..] else {
+    let [choice, prop, none] = text.as_slice() else {
         panic!("expected three text expressions")
     };
-    plan.bindings.to_mut()[display].expr = closed;
-    assert!(admit(&Plan::decode(&plan.encode()).unwrap())
-        .unwrap()
-        .missing
-        .is_empty());
+    let closed = plan.bindings.get(display).unwrap().expr;
     // A caller can supply grid even when the body of the prop only returns supported keywords.
-    for (expr, body) in [(prop, closed), (choice, none)] {
+    plan.derives[mode].body = none.expr;
+    let wire = Plan::decode(&plan.encode()).unwrap();
+    assert!(!exact_core_plan::closed_words(&wire, prop, |_| {}));
+    for (expr, body) in [(prop.expr, closed), (choice.expr, none.expr)] {
         plan.derives[mode].body = body;
         plan.bindings.to_mut()[display].expr = expr;
         let wire = Plan::decode(&plan.encode()).unwrap();

@@ -214,10 +214,10 @@ mod domain {
         }
     }
 
-    fn alternative_body(p: &Plan, b: &BindingsRow, id: u32) -> Option<exact_plan::Code> {
+    fn alternative_body(p: &Plan, id: u32) -> Option<exact_plan::Code> {
         let row = p.derives.get(id as usize)?;
         // The evaluator substitutes the caller's argument for a component prop.
-        if row.unsettled && display(b) && p.component_prop(id).is_some() {
+        if row.unsettled && p.component_prop(id).is_some() {
             return None;
         }
         Some(row.body)
@@ -248,7 +248,7 @@ mod domain {
             if !seen.insert((*derive_id, depth)) {
                 return Some(());
             }
-            let body = alternative_body(p, row, (*derive_id).try_into().ok()?)?;
+            let body = alternative_body(p, (*derive_id).try_into().ok()?)?;
             let (inner, ret) = decode(p.code(body))?;
             return branch::<SELECT>(p, row, &inner, ret, values, seen, depth + 1);
         }
@@ -389,7 +389,7 @@ mod domain {
             let Some(derive_id) = direct(p.code(expr), Opcode::LoadDerive) else {
                 break;
             };
-            expr = alternative_body(p, b, derive_id)?;
+            expr = alternative_body(p, derive_id)?;
         }
         let Some(slot) = direct(p.code(expr), Opcode::LoadSlot).map(SlotsId) else {
             let (steps, ret) = decode(p.code(expr))?;
