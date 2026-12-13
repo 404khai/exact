@@ -298,10 +298,9 @@ fn tabs_seed(
         .iter()
         .any(|f| f["file"].as_str().is_some_and(|n| n.ends_with(".js")));
     let mut applied = vec![0usize; changes.len()];
-    for file in list {
-        let name = file["file"].as_str().unwrap();
-        let original = std::fs::read_to_string(site.join(name)).unwrap();
-        let mut text = original.clone();
+    let names = list.iter().map(|row| row["file"].as_str().unwrap());
+    super::seed_site(site, &mutant, names, |name, original| {
+        let mut text = original.to_owned();
         if (split && name.ends_with(".js")) || (!split && name.ends_with(".html")) {
             for (i, (from, to)) in changes.iter().enumerate() {
                 let count = text.matches(from).count();
@@ -316,10 +315,8 @@ fn tabs_seed(
                 }
             }
         }
-        let to = mutant.join(name);
-        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
-        std::fs::write(to, text).unwrap();
-    }
+        text
+    });
     for (i, (from, _)) in changes.iter().enumerate() {
         assert!(applied[i] > 0, "{seed}: {from}");
     }

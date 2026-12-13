@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
 import {reference,observe,painted,lifecycle} from './routes-visible.mjs';
-import {readFileSync} from 'node:fs';
+import {existsSync,mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {siteFor} from './routes-browser.mjs';
 import {compareFrame,comparisons,at} from './comparison.mjs';
@@ -63,7 +63,14 @@ export function publication(site,select=documentFor) {
   const handler=(req,res)=>{
     if(req.url==='/__outside'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Outside</title><body>Outside');return;}
     const asset=req.url.split('?',1)[0];
-    if(asset.startsWith('/regions/')&&asset.endsWith('.js')&&!asset.includes('..')){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(readFileSync(join(site,asset.slice(1))));return;}
+    if(asset.startsWith('/regions/')){
+      const path=join(site,asset);
+      const found=/^\/regions\/[\w-]{43}\.js$/.test(asset)&&existsSync(path);
+      res.statusCode=found?200:404;
+      res.setHeader('Content-Type','text/javascript');
+      res.end(found?readFileSync(path):undefined);
+      return;
+    }
     if(req.url.startsWith('/__work/')) {
       const ticket=Number(req.url.split('/')[2]),chunks=[],issued=epoch;
       req.on('data',b=>chunks.push(b));req.on('end',()=>{received.push({ticket,method:req.method,body:Buffer.concat(chunks).toString(),headers:Object.entries(req.headers).filter(([k])=>['accept','content-type'].includes(k))});held.set(ticket,res);});
@@ -72,8 +79,8 @@ export function publication(site,select=documentFor) {
     epoch++;received.length=0;closed.length=0;held.clear();
     const row=select(table,req.url);res.statusCode=row.status??200;documents.push({url:req.url,status:res.statusCode});
     if(row.redirect){res.setHeader('Location',row.redirect);res.end();return;}
-    res.setHeader('Content-Type','text/html');let html=readFileSync(join(site,row.document),'utf8').replace(/<script type="importmap">([^<]*)<\/script>/,(_,text)=>{const map=JSON.parse(text);for(const path of Object.keys(map.integrity))map.integrity[path]='sha256-'+createHash('sha256').update(readFileSync(join(site,path))).digest('base64url');return `<script type="importmap">${JSON.stringify(map)}</script>`;});
-    res.end(html);
+    res.setHeader('Content-Type','text/html');
+    res.end(readFileSync(join(site,row.document)));
   };
   return {handler,received,closed,documents,reply(step,expected){const res=held.get(step.ticket);if(!res||res.destroyed)return;const w=expected.requests.find(w=>w.ticket===step.ticket),id=w.url.split('/').at(-1);res.statusCode=step.status??200;res.end(JSON.stringify(step.body??(id==='notes'?[{id:1,title:'One'},{id:2,title:'Two'}]:{id:/^[12]$/.test(id)?Number(id):id,title:'Answer '+step.ticket})));}};
 }
@@ -215,6 +222,28 @@ export function emittedTests({test,tab}) {
       });
     }
   },60000);
+  test('routes emitted server preserves a mismatched script digest',async()=>{
+    const dir=mkdtempSync(join(tmpdir(),'route-map-'));
+    try {
+      const script='/regions/'+'a'.repeat(43)+'.js';
+      const map=JSON.stringify({integrity:{[script]:'sha256-rejected'}});
+      const html='<script type="importmap">'+map+'</script>';
+      await Bun.write(join(dir,'routes.json'),JSON.stringify([{pattern:'/',document:'index.html'}]));
+      await Bun.write(join(dir,'index.html'),html);
+      await Bun.write(join(dir,script),'export default 1');
+      const server=publication(dir);
+      const read=url=>{
+        let body;
+        server.handler({url},{setHeader(){},end(bytes){body=bytes?.toString();}});
+        return body;
+      };
+      assert.equal(read('/'),html);
+      assert.equal(read(script),'export default 1');
+      assert.deepEqual(server.documents.map(d=>d.url),['/']);
+    } finally {
+      rmSync(dir,{recursive:true,force:true});
+    }
+  });
   if(!process.env.EXACT_ROUTES_EMITTED)return;
   test('routes emitted publication compares every generated checkpoint',async()=>{
     const start=performance.now(),input=await Bun.file(process.env.EXACT_ROUTES_EMITTED).json();let frames=0;

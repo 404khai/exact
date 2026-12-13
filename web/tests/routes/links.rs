@@ -207,16 +207,17 @@ fn routes_emitted_comparison_awaits_url_lowering_visit_state() {
 fn seed_pages(site: &Path, mutant: &Path, files: &Value, mutation: (&str, &str, &str)) {
     let (seed, from, to) = mutation;
     let mut applied = 0;
-    for row in files.as_array().unwrap() {
-        let file = row["file"].as_str().unwrap();
-        let original = std::fs::read_to_string(site.join(file)).unwrap();
+    let names = files
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["file"].as_str().unwrap());
+    super::seed_site(site, mutant, names, |file, original| {
         let count = original.matches(from).count();
         assert!(count <= 1, "{seed} repeats {from:?} in {file}");
         applied += count;
-        let target = mutant.join(file);
-        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
-        std::fs::write(target, original.replacen(from, to, 1)).unwrap();
-    }
+        original.replacen(from, to, 1)
+    });
     assert!(applied > 0, "{seed} needs {from:?} in {site:?}");
 }
 
