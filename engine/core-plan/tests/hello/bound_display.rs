@@ -462,6 +462,12 @@ fn bound_block_display_needs_styles_even_with_host_controls() {
     };
     let literal = source.replace(r#"(hidden ? "none" : "block")"#, r#""block""#);
     assert!(gaps(&literal).is_empty());
+    let without_controls = HOST
+        .in_column(StyleColumn::Web)
+        .admit_linked::<true, { HOST.selection() & !CONTROLS }>(&compile(&literal))
+        .unwrap()
+        .missing;
+    assert_eq!(without_controls.get("style.unlinked"), Some(&1));
     let grid = r#"component App:
   state wide = false
   view:

@@ -950,7 +950,7 @@ grow = [
   [11, "Keep extra Mac rows ready without delaying the first refill during acceleration (LLP 1190 C10)."],
   [18, "Reuse keyed instances when a Mac measurement confirms the mounted window (LLP 1190 C10)."],
   [-1, "Share field projection and window command recognition with the small Apple core build (LLP 1190 C8)."],
-  [144, "Select block panel checks and measure products with and without option matching (LLP 1190)."],
+  [138, "Select block panel checks and measure products with and without option matching (LLP 1190)."],
   [33, "Publish keyboard dismissal on short and overflowing scroll owners with their geometry (LLP 1263.002 D2)."],
 ]
 
