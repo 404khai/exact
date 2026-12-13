@@ -631,6 +631,8 @@ fn prepare_inner(
     }
     plan.facts.asset_dims = std::rc::Rc::new(collected.dims());
     plan.facts.asset_urls = std::rc::Rc::new(collected.urls());
+    let font_faces = projection::styles::font_faces(&plan)
+        .map_err(|why| refusal(INPUT, why, "Use a local font file in the assets directory"))?;
     let mut assets = collected.files;
     let mut external_inputs = BTreeMap::new();
     let snapshot = snapshot::Snapshot::read(manifest.get("web"), &app, &mut external_inputs)?;
@@ -1253,7 +1255,7 @@ fn prepare_inner(
         } else {
             ""
         };
-        let mut root_css = format!("{root_css}{layout_css}{covering}{}", page.split_style);
+        let mut root_css = format!("{root_css}{layout_css}{covering}{}{font_faces}", page.split_style);
         if let Some(scheme) = scheme {
             output::append_scheme(&mut root_css, scheme);
         }
