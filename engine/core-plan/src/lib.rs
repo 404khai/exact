@@ -19,7 +19,7 @@ pub use catalog::CATALOGUE;
 pub use catalog::IMAGE_NODES;
 pub mod baked;
 mod code;
-pub use code::{closed_words, display_toggles, optional_displays};
+pub use code::{closed_words, display_toggles, literal_numbers, optional_displays};
 mod computed;
 pub mod paint;
 mod paint_field;

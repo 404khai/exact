@@ -628,6 +628,7 @@ grow = [
   [8, "Fit natural UIKit text heights to display pixels across plain and attributed paragraphs (LLP 1237.001 D2 and LLP 1186.005 D1)."],
   [5, "Set the native scroll keyboard dismissal mode from the committed scroll owner (LLP 1263.002 D2)."],
   [147, "Mount and project pinned section headers on the owning UIKit scroll view (LLP 1263.004)."],
+  [-1, "Let the platform hook select the families measured by the Apple worker (LLP 1250.001 D1)."],
 ]
 
 [[piece]]
@@ -955,6 +956,7 @@ grow = [
   [-1, "Share field projection and window command recognition with the small Apple core build (LLP 1190 C8)."],
   [33, "Publish keyboard dismissal on short and overflowing scroll owners with their geometry (LLP 1263.002 D2)."],
   [25, "Identify section headers through plan regions and publish eligibility (LLP 1263.004)."],
+  [12, "Expose literal numeric alternatives for Mac worker font selection using the existing branch analysis (LLP 1190 C7)."],
 ]
 
 [[piece]]
@@ -2258,6 +2260,7 @@ grow = [
   [14, "Draw Mac list text in the window profile and match cached images to that profile (LLP 1252 section 9)."],
   [151, "Pin grouped Mac headers with their labels, hit targets and snapped section edges (LLP 1263.004 D2 and LLP 1252 D3)."],
   [19, "Keep Mac headings below credited toolbar space and bind moved sections to their receiving list (LLP 1263.004 D2)."],
+  [-7, "Share the system design with Mac font stacks and reuse the plan analysis for worker weights (LLP 1250.001 D1)."],
 ]
 
 [[piece]]

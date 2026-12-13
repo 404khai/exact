@@ -127,6 +127,8 @@ component App
             text "Incoming mail" font-family="ui-serif" font-size=21 font-weight=500 font-style="italic" testId=`book-${i}`
             text "1111111" font-family="Missing Face, system-ui" font-size=18 font-variant-numeric="tabular-nums" testId=`digits-${i}`
             text "ii0" font-family="Tiles, Menlo" font-size=18 testId=`fallback-${i}`
+            text "Reminders" font-weight=425 font-size=13 testId=`system-${i}`
+            text "Primary" font-family="Missing Face, system-ui" font-weight=550 font-style="italic" font-size=13 testId=`stack-${i}`
 "#,
     ).unwrap();
     fs::write(
@@ -376,6 +378,17 @@ fn exercise_pointer(worker: bool) {
         "Pointer",
         include_str!("pointer.contract"),
         include_str!("PointerWindow.swift"),
+    );
+}
+
+#[test]
+#[ignore = "checks the advances of an unstyled system family on an AppKit worker"]
+fn system_label_widths_on_appkit() {
+    exercise_list_fixture(
+        true,
+        "Weights",
+        include_str!("weights.contract"),
+        include_str!("WeightsWindow.swift"),
     );
 }
 

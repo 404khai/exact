@@ -760,14 +760,19 @@ and page a horizontal strip.
 A list can use a bundled face, an installed family or a stack that falls
 back to a system design. The window and worker resolve the same face,
 glyph fallback order and digit spacing. Cache up to 64 resolved custom
-fonts per window. Plans without a font family omit the worker font
-adapter (LLP 1250.001 D1).
+fonts per window. A plan that uses only standard system weights and no
+font family omits the worker font adapter. This includes a conditional
+choice between regular and bold. Intermediate or open weights alone
+select only the system design (LLP 1250.001 D1).
 
 The AppKit tests `mail::list_fonts_on_appkit` and `mail::list_fonts_on_main`
 compare the published width to the rounded-up CoreText advance of the
 drawn label at both ends of an 80-row list. They check the face, a
 missing family, a missing glyph, an intermediate weight, italic serif
-text and equal widths for tabular digits.
+text and equal widths for tabular digits. `mail::system_label_widths_on_appkit`
+checks all 24 widths and origins against the drawn fonts in a wide row
+and a narrow wrapping row after a weight change. It also checks italic
+text on either side of a system face transition.
 
 A virtualized inbox can display local HTML messages in a WebKit reader.
 The worker selects the document for the displayed frame and receives

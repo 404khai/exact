@@ -374,6 +374,11 @@ The three differing font-size literals are 11, 22 and 0.6875em (11 points in the
 | Lists, ListInset and IntoView conformance row background; Fields polyline stroke | The string field `c.color` needs a declared color domain and checked ingestion before promotion. |
 | Other applications | Static declarations and closed alternatives can be compiled. An unproved string domain at a binding is an unsupported source site for core admission. |
 
+A host can ask for all literal numeric results of a binding. Follow both
+arms of a conditional using the same guard and derive limits as the word
+analysis. A mutable result or an unproved arm leaves the choices open. The
+Mac worker uses this distinction to select system font faces (LLP 1250.001 D1).
+
 The following link cuts precede device byte qualification:
 
 - Extract the typed `taffy` adapter from `exact_kernel` into its own link unit. Isolate copied scene adapters from `exact-scene`. The core dependency closure reaches neither `exact-kernel` nor `exact-runner`.

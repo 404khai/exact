@@ -87,6 +87,12 @@ impl SelectedPlan {
         self.native_hints && (self.context_menus || (self.status_items && self.dialogs))
     }
 
+    pub(crate) fn worker_needs_faces(&self) -> bool {
+        self.font_families
+            || self.worker_font_weights.is_empty()
+            || self.worker_font_weights.iter().any(|w| w % 100 != 0)
+    }
+
     pub fn segmented_controls(&self) -> bool {
         self.tab_strips || self.radio_strips
     }
@@ -118,16 +124,10 @@ fn worker_font_weights(plan: &Plan) -> Vec<u32> {
     for b in plan.bindings.iter().filter(|b| {
         b.kind == exact_plan::BindingKind::Style && b.id == exact_schema::StyleId::FontWeight as u16
     }) {
-        let [op, operand @ .., ret] = plan.read_code(plan.code(b.expr)).0 else {
+        let Some(choices) = exact_core_plan::literal_numbers(plan, &b) else {
             return Vec::new();
         };
-        if *op != Opcode::Number as u8 || *ret != Opcode::Return as u8 {
-            return Vec::new();
-        }
-        let Ok(bytes) = operand.try_into() else {
-            return Vec::new();
-        };
-        weights.insert((f64::from_le_bytes(bytes) as u32).clamp(100, 900));
+        weights.extend(choices.into_iter().map(|n| (n as u32).clamp(100, 900)));
         if weights.len() > 9 {
             return Vec::new();
         }
