@@ -288,7 +288,7 @@ fn grouped_row_uses_native_paragraph_and_cleared_shape() {
 }
 
 #[test]
-fn a_sheet_binds_its_ancestor_and_rejects_unavailable_timing() {
+fn a_sheet_binds_its_ancestor_and_preserves_each_transition() {
     let source = r#"component App:
   state h = 200
   action release(height: number, velocity: number):
@@ -303,8 +303,31 @@ fn a_sheet_binds_its_ancestor_and_rejects_unavailable_timing() {
     assert!(exact_apple_stamp::gesture::needs_gesture_bridge(&plan));
     let rows = exact_core_plan::presentation::resolve(&plan);
     assert!(rows[0].target && rows[0].continuous);
-    assert_eq!((rows[0].transitions, rows[0].duration), (8, 0.25));
+    assert_eq!((rows[0].transitions, rows[0].timing[3].duration), (8, 0.25));
     assert_eq!((rows[2].depth, rows[2].touch), (2, 2));
-    let delayed = contract::compile(&source.replace("ease-out", "ease-out 200ms")).unwrap();
-    assert_eq!(style_refusals(&delayed), vec![(0, "transition")]);
+    let mixed = contract::compile(&source.replace(
+        "height 250ms ease-out",
+        "height -exact-spring(300, 30, 1), opacity 100ms linear 200ms, translate 350ms ease-in -50ms, scale 1s ease-out",
+    )).unwrap();
+    assert!(style_refusals(&mixed).is_empty());
+    let row = exact_core_plan::presentation::resolve(&mixed)[0];
+    assert_eq!(row.transitions, 15);
+    let [scale, opacity, translate, height] = row.timing;
+    assert_eq!((scale.duration, scale.curve), (1., 3));
+    assert_eq!(
+        (opacity.duration, opacity.delay, opacity.curve),
+        (0.1, 0.2, 0)
+    );
+    assert_eq!(
+        (translate.duration, translate.delay, translate.curve),
+        (0.35, -0.05, 2)
+    );
+    assert_eq!(
+        (height.curve, height.stiffness, height.damping, height.mass),
+        (5, 300., 30., 1.)
+    );
+    assert!(height.duration > 0. && height.duration <= 10.);
+    let unsupported =
+        contract::compile(&source.replace("height 250ms ease-out", "rotate 300ms")).unwrap();
+    assert_eq!(style_refusals(&unsupported), vec![(0, "transition")]);
 }
