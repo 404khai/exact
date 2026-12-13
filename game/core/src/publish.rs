@@ -109,41 +109,42 @@ impl Publish {
 pub struct PublicationRefusal(pub Rc<str>, pub u32, pub u32, pub u8);
 
 fn publication_limit(shape: &data::Shape, bytes: &[u8]) -> Option<PublicationRefusal> {
+    type Check = Result<(), PublicationRefusal>;
     fn refused(path: &str, actual: u32, limit: u32, unit: u8) -> PublicationRefusal {
         let path = if path.is_empty() { "<value>" } else { path };
         PublicationRefusal(path.into(), actual, limit, unit)
     }
-    fn below(
-        shape: &data::Shape,
-        r: &mut data::Reader,
-        path: &mut String,
-        field: &str,
-    ) -> Result<(), PublicationRefusal> {
+    fn fields(fields: &[data::Field], r: &mut data::Reader, path: &mut String) -> Check {
         let n = path.len();
-        if !path.is_empty() {
-            path.push('.');
+        for field in fields {
+            if n != 0 {
+                path.push('.');
+            }
+            path.push_str(field.name);
+            read(&field.shape, r, path)?;
+            path.truncate(n);
         }
-        path.push_str(field);
-        let done = read(shape, r, path);
-        path.truncate(n);
-        done
+        Ok(())
     }
-    fn read(
-        shape: &data::Shape,
-        r: &mut data::Reader,
-        path: &mut String,
-    ) -> Result<(), PublicationRefusal> {
+    fn read(shape: &data::Shape, r: &mut data::Reader, path: &mut String) -> Check {
         use data::Shape::*;
-        let take =
-            |r: &mut data::Reader, n| r.take(n).map(drop).map_err(|_| refused(path, 0, 0, 2));
+        let malformed = |_| refused(path, 0, 0, 2);
+        let mut length = |cap, default, unit| {
+            let n = r.u32().map_err(malformed)?;
+            let limit = if cap == u32::MAX { default } else { cap };
+            (n <= limit)
+                .then_some(n)
+                .ok_or_else(|| refused(path, n, limit, unit))
+        };
+        let take = |r: &mut data::Reader, n| r.take(n).map(drop).map_err(malformed);
         match shape {
-            Bool => r.bool().map(drop).map_err(|_| refused(path, 0, 0, 2)),
+            Bool => r.bool().map(drop).map_err(malformed),
             U8 | I8 => take(r, 1),
             U16 | I16 => take(r, 2),
             U32 | I32 | F32 => take(r, 4),
             F64 => take(r, 8),
             U64 | I64 => {
-                let value = r.u64().map_err(|_| refused(path, 0, 0, 2))?;
+                let value = r.u64().map_err(malformed)?;
                 let magnitude = if matches!(shape, I64) {
                     (value as i64).unsigned_abs()
                 } else {
@@ -154,39 +155,24 @@ fn publication_limit(shape: &data::Shape, bytes: &[u8]) -> Option<PublicationRef
                     .ok_or_else(|| refused(path, 0, 0, 3))
             }
             Str(cap) => {
-                let n = r.u32().map_err(|_| refused(path, 0, 0, 2))?;
-                let limit = if cap.0 == u32::MAX { 4096 } else { cap.0 };
-                (n <= limit)
-                    .then_some(())
-                    .ok_or_else(|| refused(path, n, limit, 0))?;
+                let n = length(cap.0, 4096, 0)?;
                 take(r, n as usize)
             }
-            Seq(item, cap) => {
-                let n = r.u32().map_err(|_| refused(path, 0, 0, 2))?;
-                let limit = if cap.0 == u32::MAX { 256 } else { cap.0 };
-                (n <= limit)
-                    .then_some(())
-                    .ok_or_else(|| refused(path, n, limit, 1))?;
-                (0..n).try_for_each(|_| read(item, r, path))
-            }
+            Seq(item, cap) => (0..length(cap.0, 256, 1)?).try_for_each(|_| read(item, r, path)),
             Array(item, n) => (0..*n).try_for_each(|_| read(item, r, path)),
-            Option(item) => match r.bool().map_err(|_| refused(path, 0, 0, 2))? {
+            Option(item) => match r.bool().map_err(malformed)? {
                 true => read(item, r, path),
                 false => Ok(()),
             },
-            Record(record) => record
-                .fields
-                .iter()
-                .try_for_each(|field| below(&field.shape, r, path, field.name)),
+            Record(record) => fields(&record.fields, r, path),
             Enum(e) => {
-                let tag = r.u32().map_err(|_| refused(path, 0, 0, 2))?;
-                e.variants
+                let tag = r.u32().map_err(malformed)?;
+                let variant = e
+                    .variants
                     .iter()
                     .find(|variant| variant.tag == tag)
-                    .ok_or_else(|| refused(path, 0, 0, 2))?
-                    .fields
-                    .iter()
-                    .try_for_each(|field| below(&field.shape, r, path, field.name))
+                    .ok_or_else(|| refused(path, 0, 0, 2))?;
+                fields(&variant.fields, r, path)
             }
         }
     }
@@ -483,6 +469,36 @@ mod limit_tests {
             "text",
             0,
             false,
+        );
+    }
+
+    #[test]
+    fn a_variant_reports_the_failing_field_after_its_siblings() {
+        #[derive(Clone, Data)]
+        enum Panel {
+            Empty,
+            Open { first: Payload, last: Payload },
+        }
+        let row = |n| Payload {
+            items: vec![0; n],
+            text: String::new(),
+        };
+        let panel = |n| Panel::Open {
+            first: row(256),
+            last: row(n),
+        };
+        let name = Publication::named("panel");
+        assert_eq!(Publish::new(name, &Panel::Empty).refusal(), None);
+        assert_eq!(Publish::new(name, &panel(256)).refusal(), None);
+        assert_eq!(
+            Publish::new(name, &panel(257)).refusal(),
+            Some(&PublicationRefusal("last.items".into(), 257, 256, 1))
+        );
+        let mut bytes = data::encode(&panel(0));
+        bytes.pop();
+        assert_eq!(
+            publication_limit(&Panel::shape(), &bytes),
+            Some(PublicationRefusal("last.text".into(), 0, 0, 2))
         );
     }
 
