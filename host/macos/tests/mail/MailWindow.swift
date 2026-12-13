@@ -1377,6 +1377,8 @@ extension ExactMacAppDelegate {
     let preview = NSAttributedString(
       string: String(repeating: "Preview for a meeting. 🏔️ Next week at 10. ", count: 12),
       attributes: [.font: NSFont.systemFont(ofSize: 13)])
+    let probe = macLineForFit(preview, width: 280, clamp: 2)
+    precondition(CTLineGetStringRange(probe).length <= 256, "shaped the entire line to test fit")
     let (short, _) = macTextFrame(preview, width: 280, clamp: 2)
     precondition(CTFrameGetStringRange(short).length <= 256, "shaped the whole preview")
     // The first word, the available width or the direction can require the rest of the string.
@@ -1388,6 +1390,8 @@ extension ExactMacAppDelegate {
     ] {
       let text = NSAttributedString(
         string: content, attributes: [.font: NSFont.systemFont(ofSize: 13)])
+      let probe = macLineForFit(text, width: width, clamp: 2)
+      precondition(CTLineGetStringRange(probe).length == text.length)
       let (frame, _) = macTextFrame(text, width: width, clamp: 2)
       precondition(CTFrameGetStringRange(frame).length == text.length, "cut off needed context")
     }
