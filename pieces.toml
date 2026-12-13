@@ -219,6 +219,7 @@ grow = [
   [45, "Publish independent keyboard outlines and track the pressed cursor on opted-in world canvases"],
   [333, "Deliver typed events in order and format a selected live reply with the shared reader (LLP 1016.000 D2 and LLP 1264.002 D4)."],
   [62, "Publish visual shortcut hints with authored placement and keyboard dismissal"],
+  [10, "Read and validate the optional shortcut hint settings with the tooltip presenter."],
 ]
 
 [[piece]]
