@@ -1176,6 +1176,14 @@ them to AppKit. Keep the selected host event handler in place. Count
 display callbacks with newly mounted or recycled views and record how
 often the document still has a pending sort at those callbacks.
 
+Single-run measurement and drawing share the whitespace rules. For
+normal and nowrap text, a carriage return or CRLF between words
+becomes one space. Pre-line keeps the break and trims the spaces
+around it. Pre and pre-wrap keep spacing and convert line endings to
+LF. Return the original string when its UTF-8 bytes need no changes.
+The font fixture compares label text and dimensions with equivalent
+spaces and line breaks in direct and worker sessions.
+
 For a plain, single-line ASCII label in a worker scroll view, Core Text
 still lays out the line at its full width. If the line starts at the
 left edge, its bitmap can end two device pixels past the rightmost
@@ -1295,6 +1303,26 @@ over 1/60 s before and six after. All 64 preview bitmap digests matched.
 On each of the 1× and 2× Macs, 480 combinations of text, width, clamp and
 spacing gave identical width, height and baseline bits before and after
 in both Mac measurement paths. These timings end before presentation.
+
+### Label whitespace on the M5 MacBook Air, 2026-12-13
+
+Repeat the offscreen switch exercise with 32 switches per launch and
+16 pairs of launches for each preview length. For the two selection
+keys before the exercise, wait for the requested cursor. A focus or
+image update can arrive first. In all 32 short-preview launches, the
+first key saw a new revision before the requested cursor arrived.
+
+| Later switches | Prior median / p95 (ms) | Shared normalization median / p95 (ms) |
+| --- | ---: | ---: |
+| Ordinary snippets | 6.87 / 7.52 | 6.87 / 8.12 |
+| Two-line previews of long messages | 13.38 / 15.71 | 12.61 / 13.22 |
+
+Each cell covers 496 switches. Long-preview medians fell in all 16
+pairs. Switches over 1/60 s fell from 16 to four. Short-preview
+medians fell in seven pairs and one switch exceeded 1/60 s with the
+shared function, up from zero. The first preview bitmap digests
+matched across all runs of each length. The runs give no consistent
+evidence of faster launch.
 
 ### Offscreen CPU comparison on the M5 MacBook Air, 2026-12-12
 
