@@ -396,13 +396,14 @@ fn layout_transition_keeps_its_own_curve_and_uses_the_final_matching_declaration
     assert!(exact_core_link::emit(&plan).is_err());
     assert!(exact_core_link::emit_appkit(&plan, false, false, true, true).is_err());
     let rows = exact_core_plan::presentation::resolve(&plan);
-    assert_eq!(rows[0].transitions, 2 | 16);
-    assert_eq!(rows[0].timing[1].duration, 0.12);
-    let t = rows[0].layout;
+    let [(0, row)] = rows.as_ref() else {
+        panic!("only the mounted box should carry a layout transition: {rows:?}");
+    };
+    assert_eq!(row.transitions, 2 | 16);
+    assert_eq!(row.timing[1].duration, 0.12);
+    let t = row.layout;
     assert_eq!((t.duration, t.curve, t.delay), (0.4, 6, 0.045));
     assert_eq!([t.x1, t.y1, t.x2, t.y2], [0.22, 1.0, 0.36, 1.0]);
-    assert_eq!(rows[1].transitions, 0);
-    assert_eq!(rows[2].transitions, 0);
 }
 
 #[test]
