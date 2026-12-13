@@ -669,6 +669,13 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     for (key, _, n) in rules.values() {
         mapped(key.clone(), *n);
     }
+    struct CheckedBinding<'a> {
+        name: &'a String,
+        rule: Option<Lower>,
+        literal: Option<translate::Binding>,
+        computed: bool,
+        refused_axis: Option<bool>,
+    }
     let mut bindings = Vec::with_capacity(p.bindings.len());
     let grid_guard = styles.and_then(|unit| unit.grid?.guard_in_scope);
     let mut refused_layout = 0;
@@ -742,7 +749,13 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             } else {
                 mapped(reason.into(), 1);
             }
-            bindings.push((key, rule, None, false, refused_axis));
+            bindings.push(CheckedBinding {
+                name: key,
+                rule,
+                literal: None,
+                computed: false,
+                refused_axis,
+            });
             continue;
         }
         let mut constant = None;
@@ -922,7 +935,13 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 }
             }
         }
-        bindings.push((key, rule, constant, computed_style, refused_axis));
+        bindings.push(CheckedBinding {
+            name: key,
+            rule,
+            literal: constant,
+            computed: computed_style,
+            refused_axis,
+        });
     }
     if missing_typography {
         mapped("layout.typography-unlinked".into(), 1);
@@ -967,7 +986,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             children[parent.0 as usize] += 1;
         }
     }
-    let control_ancestors = if SELECT & BOUND_STYLE != 0 && bindings.iter().any(|b| b.3) {
+    let control_ancestors = if SELECT & BOUND_STYLE != 0 && bindings.iter().any(|b| b.computed) {
         computed::control_ancestors(p)
     } else {
         Default::default()
@@ -979,9 +998,9 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             && control_ancestors.contains(&(i as u32))
             && n.bindings.iter().any(|id| {
                 use exact_core::style_ir::StylePropId as P;
-                let (_, rule, _, computed, _) = &bindings[id.0 as usize];
-                *computed
-                    && match rule.and_then(Lower::style) {
+                let b = &bindings[id.0 as usize];
+                b.computed
+                    && match b.rule.and_then(Lower::style) {
                         Some(P::DIRECTION) => true,
                         Some(P::APPEARANCE) => matches!(
                             catalog::name(catalog::NODES, n.node_type.into()),
@@ -1052,7 +1071,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                                 .any(|k| k.eq_ignore_ascii_case(word))
                     })
                 {
-                    if bindings[id.0 as usize].2.is_some() {
+                    if bindings[id.0 as usize].literal.is_some() {
                         mapped("value.prop.type".into(), 1);
                     }
                 }
@@ -1100,7 +1119,10 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         let kind = BoxKind {
             plain_text: name == Some("Text")
                 && n.bindings.iter().any(|id| {
-                    matches!(bindings[id.0 as usize].2, Some(translate::Binding::Text(_)))
+                    matches!(
+                        bindings[id.0 as usize].literal,
+                        Some(translate::Binding::Text(_))
+                    )
                 }),
             text,
             button,
@@ -1114,25 +1136,25 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             mapped("layout.button-frame-unlinked".into(), 1);
         }
         let declarations = n.bindings.iter().map(|id| {
-            let (key, rule, literal, computed, _) = &bindings[id.0 as usize];
+            let checked = &bindings[id.0 as usize];
             let binding = p.binding(id);
-            let value = match literal {
+            let value = match &checked.literal {
                 Some(translate::Binding::Style(_, v) | translate::Binding::Linked(_, v)) => {
                     Some(*v)
                 }
                 _ => None,
             };
             BindingUse {
-                name: key,
+                name: checked.name,
                 computed: matches!(
-                    rule,
+                    checked.rule,
                     Some(Lower::Style(_) | Lower::Paint(_) | Lower::PlaceholderColour)
                 )
-                .then_some(literal.is_none()),
-                computed_block_offset: *computed
+                .then_some(checked.literal.is_none()),
+                computed_block_offset: checked.computed
                     && style_selection::percent_block_offset::<SELECT>(p, &binding, styles),
-                style: rule.and_then(|r| r.style()).map(|p| (p, value)),
-                text: matches!(rule, Some(Lower::Property(support::Field::Text))),
+                style: checked.rule.and_then(|r| r.style()).map(|p| (p, value)),
+                text: matches!(checked.rule, Some(Lower::Property(support::Field::Text))),
                 written: binding.written,
             }
         });
@@ -1143,12 +1165,12 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         for id in n.bindings.iter() {
             let b = p.binding(id);
             if const { SELECT & support::PLAIN_TEXT_NONE != 0 }
-                && bindings[id.0 as usize].1.is_some()
+                && bindings[id.0 as usize].rule.is_some()
                 && plain_text_style(p, &n, &b) == Some(false)
             {
-                mapped(format!("value.{}", bindings[id.0 as usize].0), 1);
+                mapped(format!("value.{}", bindings[id.0 as usize].name), 1);
             }
-            if let Some(closed) = bindings[id.0 as usize].4.take() {
+            if let Some(closed) = bindings[id.0 as usize].refused_axis.take() {
                 if controls() {
                     binding_site(id, "style-binding.computed");
                     refused_layout += 1;
@@ -1163,7 +1185,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 }
             }
             if SELECT & BOUND_STYLE != 0
-                && bindings[id.0 as usize].3
+                && bindings[id.0 as usize].computed
                 && b.kind == BindingKind::Style
                 && b.id == crate::vocab::StyleId::OverflowX as u16
                 && ((name == Some("List") && SELECT & links.property_mask & LISTS == 0)
@@ -1177,7 +1199,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 refused_layout += 1;
             }
             if SELECT & BOUND_STYLE != 0
-                && bindings[id.0 as usize].3
+                && bindings[id.0 as usize].computed
                 && b.kind == BindingKind::Style
                 && b.id == crate::vocab::StyleId::GridTemplateColumns as u16
             {
@@ -1200,14 +1222,14 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 });
             }
             if let Some(translate::Binding::Paint(paint::PaintField::Border(side), is_current)) =
-                bindings[id.0 as usize].2
+                bindings[id.0 as usize].literal
             {
                 if is_current {
                     box_style.fixed_border_colours &= !(1 << side);
                 } else {
                     box_style.fixed_border_colours |= 1 << side;
                 }
-            } else if bindings[id.0 as usize].3
+            } else if bindings[id.0 as usize].computed
                 && b.kind == BindingKind::Style
                 && styles.is_some_and(|unit| {
                     crate::vocab::StyleId::from_bit(u32::from(b.id))
@@ -1313,7 +1335,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 && children[button] == 1
                 && children[text] == 0
                 && style_selection::centered_caption(p, button, text, |id| {
-                    bindings[id.0 as usize].2.as_ref()
+                    bindings[id.0 as usize].literal.as_ref()
                 });
             a.count("layout.button-text-direction".into(), 1, centered);
         });
