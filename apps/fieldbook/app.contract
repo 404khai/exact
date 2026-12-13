@@ -668,11 +668,11 @@ component Fieldbook:
                 ):
                   text(folderLabel(fId), font-size=11, font-weight=600, white-space="nowrap")
 
-            row(align-items="center", gap=5, flex-wrap="wrap"):
+            row(align-items="center", gap=5, flex-wrap="wrap", glassGroup="auto", testId="note-actions"):
               button(
                 press=togglePinned, disabled=editorLocked, appearance="none", flex-shrink=0,
-                height=28, padding="0px 8px", border-radius=6,
-                background-color=(currentPinned ? "light-dark(#E5EEFF, #1E3252)" : "light-dark(#F2F0EA, #23262E)"),
+                height=28, padding="0px 8px", border-radius=14, backgroundMaterial="glass",
+                background-color=(currentPinned ? "light-dark(#E5EEFF, #1E3252)" : "transparent"),
                 color=(currentPinned ? "light-dark(#1D4ED8, #79B8FF)" : "light-dark(#44413B, #C2C6D0)"),
                 display="flex", align-items="center", justify-content="center", gap=5,
                 aria-pressed=(currentPinned ? "true" : "false"),
@@ -684,8 +684,8 @@ component Fieldbook:
 
               button(
                 press=toggleDone, disabled=editorLocked, appearance="none", flex-shrink=0,
-                height=28, padding="0px 8px", border-radius=6,
-                background-color=(currentDone ? "light-dark(#DCFCE7, #1A3A28)" : "light-dark(#F2F0EA, #23262E)"),
+                height=28, padding="0px 8px", border-radius=14, backgroundMaterial="glass",
+                background-color=(currentDone ? "light-dark(#DCFCE7, #1A3A28)" : "transparent"),
                 color=(currentDone ? "light-dark(#166534, #6EE7B7)" : "light-dark(#44413B, #C2C6D0)"),
                 display="flex", align-items="center", justify-content="center", gap=5,
                 aria-pressed=(currentDone ? "true" : "false"),
@@ -697,8 +697,8 @@ component Fieldbook:
 
               button(
                 press=togglePreview, appearance="none", flex-shrink=0,
-                height=28, padding="0px 8px", border-radius=6,
-                background-color=(previewMode ? "light-dark(#24221F, #ECEBE6)" : "light-dark(#F2F0EA, #23262E)"),
+                height=28, padding="0px 8px", border-radius=14, backgroundMaterial=(previewMode ? "glass-clear" : "glass"),
+                background-color=(previewMode ? "light-dark(#24221F, #ECEBE6)" : "transparent"),
                 color=(previewMode ? "light-dark(#FFFFFF, #141619)" : "light-dark(#44413B, #C2C6D0)"),
                 display="flex", align-items="center", justify-content="center", gap=5,
                 aria-pressed=(previewMode ? "true" : "false"),
@@ -712,8 +712,7 @@ component Fieldbook:
 
               button(
                 press=duplicateCurrent, disabled=(editorLocked || busy), appearance="none", flex-shrink=0,
-                height=28, padding="0px 8px", border-radius=6,
-                background-color="light-dark(#F2F0EA, #23262E)",
+                height=28, padding="0px 8px", border-radius=14, backgroundMaterial="glass",
                 color="light-dark(#44413B, #C2C6D0)",
                 display="flex", align-items="center",
                 -exact-menu="file", aria-keyshortcuts="Meta+D", aria-label="Duplicate Note",
@@ -723,8 +722,8 @@ component Fieldbook:
 
               button(
                 press=askDelete, disabled=locked, appearance="none", flex-shrink=0,
-                width=28, height=28, border-radius=6,
-                background-color="light-dark(#FCE8E6, #3A1F22)",
+                width=28, height=28, border-radius=14, backgroundMaterial="glass",
+                -exact-glass-tint="light-dark(#FCE8E680, #5A1F2280)",
                 color="light-dark(#B42318, #F97066)",
                 display="flex", align-items="center", justify-content="center",
                 aria-label="Delete note", testId="delete-btn"
