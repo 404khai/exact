@@ -557,20 +557,34 @@ extension ExactMacAppDelegate {
           until("original draft after transfer") { text("body-value") == "a海🌊" }
           richTransfer = true
         }
+        func checkInlineJPEG() {
+          guard
+            let attachment = editor.textStorage?.attribute(
+              .attachment, at: 4, effectiveRange: nil) as? NSTextAttachment,
+            let cg = attachment.image?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+            cg.width == 2, cg.height == 1
+          else { fatalError("missing inline JPEG") }
+          let pixels = NSBitmapImageRep(cgImage: cg)
+          guard let dark = pixels.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB),
+            let light = pixels.colorAt(x: 1, y: 0)?.usingColorSpace(.sRGB),
+            dark.redComponent < 0.4, light.redComponent > 0.6
+          else { fatalError("inline JPEG lost its dark and light pixels") }
+        }
         let tile = NSBitmapImageRep(
           bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 1, bitsPerSample: 8,
           samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB,
           bytesPerRow: 0, bitsPerPixel: 0)!
-        tile.setColor(
-          NSColor(deviceWhite: 0.2, alpha: 1).usingColorSpace(.deviceRGB)!, atX: 0, y: 0)
-        tile.setColor(
-          NSColor(deviceWhite: 0.8, alpha: 1).usingColorSpace(.deviceRGB)!, atX: 1, y: 0)
+        for (x, gray) in [51, 204].enumerated() {
+          var rgb = [gray, gray, gray]
+          tile.setPixel(&rgb, atX: x, y: 0)
+        }
         let jpeg = tile.representation(using: .jpeg, properties: [:])!
         let image = "![](data:image/jpeg;base64," + jpeg.base64EncodedString() + ")"
         editor.setSelectedRange(NSRange(location: 4, length: 0))
         editor.insertText(image, replacementRange: editor.selectedRange())
         precondition(editor.string == "a海🌊\u{fffc}", "inline JPEG")
         until("image source") { text("body-value") == "a海🌊" + image }
+        checkInlineJPEG()
         editor.setSelectedRange(NSRange(location: 4, length: 1))
         precondition(host.performAccessiblePress(find("format")!))
         until("plain source") { editor.formatting == nil && editor.string == "a海🌊" + image }
@@ -579,6 +593,7 @@ extension ExactMacAppDelegate {
         until("inline again") { editor.string == "a海🌊\u{fffc}" }
         precondition(editor.selectedRange() == NSRange(location: 4, length: 1))
         precondition(editor.editSource == text("body-value"))
+        checkInlineJPEG()
       }
       escape()
     }
