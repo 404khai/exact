@@ -5,7 +5,7 @@
 Author app logic on the `Contract -> .ts -> Rust` ladder:
 
 - **Declared HTTP reads and mutations:** write `source` blocks (`url`, `method`, `body json`, `header "Authorization" "Bearer {secret:name}"`) in Contract and call them from `resource` and `mutation` (`send`).
-- **Durable local rows:** declare Contract `collection`s and write through closed `write` operations.
+- **Durable local rows** on hosts with an origin collection port use Contract `collection` and `write`. For static publication, see [Offline data on the web](#offline-data-on-the-web).
 - **TypeScript (`app.ts`)** exports one named pure function per declared Contract source. Share helpers with named relative imports such as `import { label } from "./effects/label"`. Static web checks every imported `.ts` file inside the app, up to 256 KiB per file, and publishes the group as browser ES modules. Use declared Contract sources for HTTP mutations and authenticated requests. A keyed resource can call the same export for each item. For example, `resource answers = read(id) for id in ids as shape string` calls `read(id)` and returns answers in the order of `ids`.
 
 ### Porting an Exact 2 data module
@@ -14,11 +14,30 @@ Give each Contract source a named export in `app.ts`. For example, a call to `he
 
 A mutation can also request a pure result from a named TypeScript export. For example, `send saved = formatDraft(draft)` calls `export function formatDraft(draft)` after the action commits. The reply must match the mutation’s declared shape. On success the mutation refreshes its resources and runs its `then` action.
 
-Move each authenticated write from the old `answer` dispatcher to a declared HTTP source. The source owns the method, URL, headers and body. The action sends the mutation and its `refreshes` clause names the reads to reload. Express an optimistic local change as a Contract state or collection write and handle the mutation's pending and failure states in the UI.
+Move each authenticated write from the old `answer` dispatcher to a declared HTTP source. The source owns the method, URL, headers and body. The action sends the mutation and its `refreshes` clause names the reads to reload. Express an optimistic local change on the web as a Contract state write and handle the mutation's pending and failure states in the UI.
 
-A keyed read can use a declared HTTP source or a pure TypeScript export. Members retain their identity across reordering. Removing a key releases that member, and a late answer cannot replace a value after the key returns. Keep durable rows in a declared collection. For an offline outbox, store the pending edit and its retry ID together and reuse that ID when retrying the write. File access and native operations need their own host capabilities.
+A keyed read can use a declared HTTP source or a pure TypeScript export. Members retain their identity across reordering. Removing a key releases that member, and a late answer cannot replace a value after the key returns. File access and native operations need their own host capabilities.
 
 A web action can keep `copyText(value)` when `app.json` declares the `clipboard.write` grant. See [Copy text on the web](../contract/reference/docs/recipes/native-module.md#copy-text-on-the-web).
+
+### Offline data on the web
+
+Run `exact check web app.contract --json` in the app directory before porting a collection. The unqualified check accepts both Notebook declarations. Host admission depends on where the rows live.
+
+| Target | [Notebook](../apps/notebook/app.contract) (local rows) | [Notebook Auth](../apps/notebook-auth/app.contract) (account rows) |
+| --- | --- | --- |
+| Static web | Refused | Refused |
+| Android | Refused | Refused |
+| iOS | Qualification build only | Admitted by the account build |
+| macOS | Admitted by the native host | Refused |
+
+The [web publication census](src/census_tests.rs) tracks the missing origin collection port. [LLP 1172.026.006](../llp/1172.026.006-the-first-collection-an-app-reaches.spec.md) describes the native port. Until the publisher carries it, a static build stops at the collection declaration.
+
+For a small preference or draft, declare a root slot such as `state draft = "" persist`. Its default storage key includes the plan digest and its JSON save limit is 65,536 UTF-16 code units. To carry it across publications on the same origin, list `"draft": {}` in `web_settings.slots` and keep the namespace, version and slot name stable. Each stable value must fit in 16 KiB of UTF-8 JSON. Both forms support scalars, optional scalars and scalar lists. See [Sharing browser settings across publications](../contract/reference/docs/recipes/persisted-setting.md#sharing-browser-settings-across-publications).
+
+For an offline web editor with thousands of records, store rows in IndexedDB from an app-owned view. Declare the view tag (for example, `"modules": ["diary-editor"]`) in `app.json` and mount `diary-editor` in Contract. Implement the view in `modules/web/index.js` and keep shared calculations in pure TypeScript. The [app-owned view example](src/modules.rs#L561-L601) shows the module exports, Contract props and message handler.
+
+Open a database with a stable app-specific name and create an object store with `keyPath: "id"` during its version upgrade. Read an entry with `get(id)`. Save an insert or edit with `put(record)` in a `readwrite` transaction, keeping the same ID on edits. Report success when the transaction completes, surface open or transaction failures to the editor, and close the database when the view is destroyed. The same browser profile and serving origin can reopen those rows after publication. The view owns schema upgrades. If it syncs edits, store each pending edit with its retry ID and reuse that ID on retry. Local writes work offline once the page has loaded. An offline launch also needs a cached page and assets.
 
 ### Reads and saves in a routed form
 
