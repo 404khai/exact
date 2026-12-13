@@ -704,6 +704,7 @@ grow = [
   [60, "Apply scale pivot offsets on the scale clock and verify resizing and conflicts (LLP 1172.012 E1)."],
   [19, "Measure the visible reorder rectangle separately from native scroll travel and row positions (LLP 1215.004)."],
   [56, "Present authored alerts and announce grouped error text at the requested priority (LLP 1209.005)."],
+  [36, "Retain the applied padding deductions for UIKit reorder edges only when the plan needs both (LLP 1245.000 S3)."],
 ]
 
 [[piece]]
@@ -2439,6 +2440,7 @@ grow = [
   [20, "Keep dropped text in the AppKit draft until the field commits and recheck the destination through pasteboard delivery (LLP 1253.000 D3, LLP 1263.003 D2)."],
   [24, "Open a worker window with the declared cover style before sending the first AppKit measurement (LLP 1252 D3)."],
   [18, "Use the live AppKit window hit across toolbar changes for pointer and drag input (LLP 1252 D3, LLP 1263.003 D2)."],
+  [77, "Keep keystrokes in their Mac window until the first worker scene establishes focus (LLP 1258.001 D2.1)."],
 ]
 
 [[piece]]
