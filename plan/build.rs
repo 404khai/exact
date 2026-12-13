@@ -275,15 +275,21 @@ fn validate(schema: &Schema) {
         .iter()
         .position(|t| t.format_extension)
         .unwrap();
+    assert_eq!(schema.tables[base_len].name, "list_maxima");
     for (i, t) in schema.tables.iter().enumerate() {
         assert_eq!(
             t.format_extension,
             i >= base_len,
             "format: trailing extensions"
         );
+        // Optional tables append in wire order. Their admission groups can interleave.
+        assert_eq!(
+            t.component_extension || t.paginated_extension,
+            i > base_len,
+            "list_maxima is the only extension in the base decoder"
+        );
+        assert!(!t.component_extension || !t.paginated_extension);
         assert!(!t.component_frames_extension || t.component_extension);
-        assert!(!t.component_extension || t.format_extension);
-        assert!(!t.paginated_extension || (t.format_extension && !t.component_extension));
         assert!(
             !t.omit_empty_tail || i + 1 == base_len,
             "format: omit_empty_tail"

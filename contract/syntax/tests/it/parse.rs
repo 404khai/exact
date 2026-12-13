@@ -1107,10 +1107,17 @@ fn paginated_resources_round_trip_and_actions_are_contextual() {
     let source = r#"component App:
   resource feed = fetch(cursor ?? 0, kind)
     pages cursor: number
-    next (page, prev) => page.hasMore ? some((prev ?? 0) + page.items.length) : none
+    next (
+      page,
+      prev
+    ) => page.hasMore
+      ? some((prev ?? 0) + page.items.length)
+      : none
     limit 13
     as shape Page
-  resource cards = fetchCards(Args(after=token))
+  resource cards = fetchCards(
+      Args(after=token)
+    )
     pages token: string
     next page => page.more
       ? page.endCursor
@@ -1127,6 +1134,10 @@ fn paginated_resources_round_trip_and_actions_are_contextual() {
     text "ready"
 "#;
     let formatted = contract_syntax::fmt_slate::format_slate(source).unwrap();
+    assert_eq!(
+        contract_syntax::fmt_slate::format_slate(&formatted).unwrap(),
+        formatted
+    );
     let file = parse(&formatted).unwrap();
     let component = &file.components[0];
     let pages = component.resources[0].pages.as_ref().unwrap();
