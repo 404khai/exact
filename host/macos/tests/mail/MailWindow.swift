@@ -793,6 +793,43 @@ extension ExactMacAppDelegate {
         probe.button.performClick(nil)
         precondition(probe.button.state == .on)
       }
+      var opened: [String] = []
+      host.externalLinks.open = { url in
+        opened.append(url.absoluteString)
+        return true
+      }
+      func link(_ name: String) -> SceneControlView {
+        guard let id = find(name), let view = host.views[id] as? SceneControlView,
+          view.nodeId == id, view.accessibilityRole() == .link,
+          view.accessibilityIdentifier() == name
+        else { fatalError("missing or stale link \(name)") }
+        return view
+      }
+      func mouse(_ view: NSView, _ type: NSEvent.EventType) -> NSEvent {
+        let point = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+        if type == .leftMouseDown {
+          guard host.hitTest(host.superview!.convert(point, from: nil)) === view else {
+            fatalError("missed link at \(point)")
+          }
+        }
+        return NSEvent.mouseEvent(
+          with: type, location: point, modifierFlags: [], timestamp: 0,
+          windowNumber: window.windowNumber, context: nil, eventNumber: 3, clickCount: 1,
+          pressure: 1)!
+      }
+      layout()
+      let contact = link("contact")
+      precondition(contact.accessibilityURL()?.absoluteString == "mailto:team@example.test")
+      precondition(contact.accessibilityPerformPress())
+      precondition(opened == ["mailto:team@example.test"])
+      moveList(to: scroll.mainAxis().maximum)
+      settle()
+      layout()
+      let lastLink = link("open-199")
+      precondition(lastLink.accessibilityURL()?.absoluteString == "https://example.test/thread/199")
+      lastLink.mouseDown(with: mouse(lastLink, .leftMouseDown))
+      lastLink.mouseUp(with: mouse(lastLink, .leftMouseUp))
+      precondition(opened.last == "https://example.test/thread/199")
       let last = checkbox(199)
       precondition(last.button.state == .off)
       last.button.performClick(nil)
@@ -813,9 +850,28 @@ extension ExactMacAppDelegate {
       top.button.performClick(nil)
       until("deselect first thread") { text("checked") == "1 selected" }
       precondition(top.button.state == .off)
+      layout()
+      let previousLinks = host.views.values.compactMap { $0 as? SceneLinkTextView }
+      let down = link("open-1")
+      down.mouseDown(with: mouse(down, .leftMouseDown))
       let previousBoxes = host.views.values.compactMap { $0 as? SceneCheckboxView }
       key("switch_selection", "\t", 48, awaitRow: 50_000)
       until("new selection") { find("check-50000") != nil }
+      let newLink = link("open-50001")
+      if host.rowRecycleAllowed {
+        precondition(previousLinks.contains { $0 === newLink }, "expected link reuse")
+      }
+      precondition(
+        newLink.accessibilityURL()?.absoluteString == "https://example.test/thread/50001")
+      down.mouseUp(with: mouse(down, .leftMouseUp))
+      precondition(opened.count == 2, "mouse release opened a recycled link")
+      let enter = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, characters: "\r",
+        charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
+      newLink.keyDown(with: enter)
+      precondition(opened.count == 3 && opened.last == "https://example.test/thread/50001")
+      print("Checked external mail and thread links by accessibility, click and Return after reuse")
       let replacement = checkbox(50_001)
       if host.rowRecycleAllowed {
         precondition(previousBoxes.contains { $0 === replacement }, "expected checkbox reuse")
@@ -845,6 +901,7 @@ extension ExactMacAppDelegate {
         slider.doubleValue == 25 && folder.indexOfSelectedItem == 1 && include.state == .on)
       key("leave_selection", "s", 1)
       until("remove controls") { find("folder") == nil && find("check-50000") == nil }
+      precondition(contact.accessibilityURL() == nil && newLink.accessibilityURL() == nil)
       key("return_inbox", "\t", 48, awaitRow: 0)
       until("original inbox") { find("thread-0") != nil && text("checked") == "0 selected" }
       moveList(to: scroll.mainAxis().maximum)

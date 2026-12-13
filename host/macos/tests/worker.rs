@@ -15,7 +15,9 @@ fn worker_mail_links_have_one_owner_and_no_direct_session_borrows() {
     )
     .unwrap();
     let selected = select_for_plan(&plan, &opt, true);
-    assert!(selected.worker_engine && selected.form_controls);
+    assert!(selected.hrefs && selected.worker_engine);
+    assert!(!selected.router && !selected.multi_window);
+    assert!(selected.form_controls);
     assert!(selected.context_menus && selected.dialogs);
     let (_, swift) = emit_links(&selected);
     for kind in [
@@ -175,6 +177,23 @@ fn only_virtualized_local_lists_select_the_worker_without_a_store() {
     assert!(links.contains("exact_worker_native"));
     assert!(!links.contains("exact_worker_take_window_updates"));
     assert!(!links.contains("exact_session_native_decision"));
+    assert!(!links.contains("NSWorkspace.shared.open("));
+    for href in [
+        r#"href="https://example.test/help" target="_blank""#,
+        r#"href="mailto:help@example.test""#,
+        r#"href=`https://example.test/item/${i}`"#,
+    ] {
+        let link = source.replace("text `Row ${i}`", &format!("text `Row ${{i}}` {href}"));
+        let plan = contract::compile(&link).unwrap();
+        let selected = select_for_plan(&plan, &opt, true);
+        assert!(
+            selected.hrefs && !selected.multi_window && selected.worker_engine,
+            "{href}"
+        );
+        let (_, links) = emit_links(&selected);
+        assert!(links.contains("NSWorkspace.shared.open("));
+        assert!(!links.contains("exact_clock_shown_"));
+    }
     let ordinary = contract::compile(&source.replace("virtualized=true ", "")).unwrap();
     assert!(!select_for_plan(&ordinary, &opt, true).worker_engine);
 }
