@@ -1376,7 +1376,9 @@ fn build_window_fixture(
         "Input",
     ] {
         if live && source == "Input" {
-            compile.arg(mail::live_input(&root));
+            compile.arg(mail::window_input(&root, "MailWheelWindow"));
+        } else if name == "ListWeights" && source == "Input" {
+            compile.arg(mail::window_input(&root, "LabelScaleWindow"));
         } else {
             compile.arg(host.join(format!("{source}.swift")));
         }

@@ -223,6 +223,7 @@ final class SessionView: NSView {
       return
     }
     session = raw
+    updateWindowTextScale()
     guard startMacCalls(self, planData) else { return }
     applyAppFixturesIfRequested(raw)
     if !installAppInputs(raw) {
@@ -259,6 +260,7 @@ final class SessionView: NSView {
 
   func mountPreparedOriginSession(_ raw: UnsafeMutableRawPointer) {
     session = raw
+    updateWindowTextScale()
     viewport.start(self, raw)
     installAppClock(self, raw)
     let urlBytes = Array(startURL.utf8)
@@ -294,8 +296,31 @@ final class SessionView: NSView {
     refreshAllAppearances()
   }
 
+  private(set) var textScale: CGFloat = 1
+
+  private func updateWindowTextScale() {
+    guard let window else { return }
+    let scale = window.backingScaleFactor
+    guard let session, !retired, scale.isFinite, scale > 0, scale != textScale else { return }
+    switch exact_mac_text_scale(session, Float(scale)) {
+    case 1:
+      textScale = scale
+      if snapshot != nil { take() }
+    case -1:
+      DispatchQueue.main.async { [weak self] in self?.updateWindowTextScale() }
+    default:
+      presentRefusal(sessionError())
+    }
+  }
+
+  override func viewDidChangeBackingProperties() {
+    super.viewDidChangeBackingProperties()
+    updateWindowTextScale()
+  }
+
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
+    updateWindowTextScale()
     if session != nil {
       rearmAppClock(self)
     }

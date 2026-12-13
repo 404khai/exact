@@ -1390,6 +1390,11 @@ impl LayoutDriver for CoreLayoutDriver {
         self.apply_covered(id, covered)
     }
 
+    #[cfg(exact_host_appkit)]
+    fn remeasure_text(&mut self) {
+        self.refresh_text_leaves();
+    }
+
     fn set_native_button_sizing(&mut self, enabled: bool) {
         self.native_button_sizing = enabled;
     }

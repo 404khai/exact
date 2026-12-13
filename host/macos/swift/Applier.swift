@@ -174,8 +174,7 @@ extension SessionView {
     // A layout-only node can own keydown without mounting an AppKit view.
     syncMacKeyListeners(self, snapshot, revision, touched, removed, !reorderedParents.isEmpty)
     var newlyMountedIds: [UInt32] = []
-    let grid = PixelGrid(
-      scale: window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2)
+    let grid = PixelGrid(scale: textScale)
 
     for id in updates {
       guard let node = snapshot.node(id) else { continue }

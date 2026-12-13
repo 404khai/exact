@@ -764,6 +764,24 @@ pub use core_product::PAGE_LINKED;
 /// The caller owns the live AppKit session exclusively for this turn.
 #[cfg(exact_host_appkit)]
 #[no_mangle]
+pub unsafe extern "C" fn exact_mac_text_scale(raw: *mut c_void, scale: f32) -> i32 {
+    let session = &mut *raw.cast::<SessionState<CoreEngine>>();
+    let settle = session.settler();
+    let result = session.engine().and_then(|loaded| {
+        let verdict = loaded.engine.set_text_scale(scale);
+        settle(loaded);
+        match verdict {
+            Verdict::Idle | Verdict::Accepted => Ok(()),
+            v => Err(format!("text scale refused ({v:?})")),
+        }
+    });
+    i32::from(session.record(result))
+}
+
+/// # Safety
+/// The caller owns the live AppKit session exclusively for this turn.
+#[cfg(exact_host_appkit)]
+#[no_mangle]
 pub unsafe extern "C" fn exact_mac_window_page(
     raw: *mut c_void,
     focused: bool,

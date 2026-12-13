@@ -629,6 +629,7 @@ grow = [
   [5, "Set the native scroll keyboard dismissal mode from the committed scroll owner (LLP 1263.002 D2)."],
   [147, "Mount and project pinned section headers on the owning UIKit scroll view (LLP 1263.004)."],
   [-1, "Let the platform hook select the families measured by the Apple worker (LLP 1250.001 D1)."],
+  [48, "Preserve fractional Mac label advances and deliver backing scale to both session types (LLP 1250.001 D1)."],
 ]
 
 [[piece]]
@@ -957,6 +958,7 @@ grow = [
   [33, "Publish keyboard dismissal on short and overflowing scroll owners with their geometry (LLP 1263.002 D2)."],
   [25, "Identify section headers through plan regions and publish eligibility (LLP 1263.004)."],
   [12, "Expose literal numeric alternatives for Mac worker font selection using the existing branch analysis (LLP 1190 C7)."],
+  [84, "Round Mac text per window and refresh measured leaves on a change of scale (LLP 1190 C4)."],
 ]
 
 [[piece]]
@@ -1854,6 +1856,7 @@ grow = [
   [6, "Represent a controller minimum margin and its fallback (LLP 1245.000 S3)."],
   [4, "Admit the controller margin operand for the default first-section top (LLP 1245.000 S3)."],
   [9, "Resolve the vertical zero-top sticky constraint beside the existing position bit (LLP 1263.004)."],
+  [14, "Remeasure mounted text within a layout turn when the backing scale changes (LLP 1190 C4)."],
 ]
 
 [[piece]]
@@ -2261,6 +2264,7 @@ grow = [
   [151, "Pin grouped Mac headers with their labels, hit targets and snapped section edges (LLP 1263.004 D2 and LLP 1252 D3)."],
   [19, "Keep Mac headings below credited toolbar space and bind moved sections to their receiving list (LLP 1263.004 D2)."],
   [-7, "Share the system design with Mac font stacks and reuse the plan analysis for worker weights (LLP 1250.001 D1)."],
+  [33, "Use the window backing scale for text widths and view alignment from startup through screen moves (LLP 1252)."],
 ]
 
 [[piece]]
