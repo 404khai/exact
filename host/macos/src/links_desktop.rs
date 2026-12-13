@@ -440,7 +440,23 @@ func appContextClick(_ box: SceneBoxView) -> Bool {
   NSApp.currentEvent?.type == .rightMouseDown
     || (box.enclosingSessionView()?.menuHostStorage as? MacMenuHost)?.locatingOwner == true
 }
-func collectAppContextMenuItems(
+func requestAppContextMenu(_ host: SessionView, _ id: UInt32, _ point: NSPoint) -> Bool {
+  (host.menuHostStorage as? MacMenuHost)?.requestMenu(for: id, at: point) ?? false
+}
+"#,
+        );
+    } else {
+        swift.push_str(
+            "@inline(__always) func snapshotContextMenuTarget(_ snapshot: Snapshot, _ id: UInt32) -> UInt32? { nil }\n\
+             @inline(__always) func appContextTarget(_ snapshot: Snapshot, _ node: ExactSceneNode) -> Bool { false }\n\
+             @inline(__always) func appContextHit(_ host: SessionView, _ point: NSPoint) -> NSView? { nil }\n\
+             @inline(__always) func appContextClick(_ box: SceneBoxView) -> Bool { false }\n\
+             @inline(__always) func requestAppContextMenu(_ host: SessionView, _ id: UInt32, _ point: NSPoint) -> Bool { false }\n",
+        );
+    }
+    if selected.collects_menu_rows() {
+        swift.push_str(
+            r#"func collectAppContextMenuItems(
   _ snapshot: Snapshot, _ menuId: UInt32
 ) -> [(title: String, nodeId: UInt32, enabled: Bool, destructive: Bool, checked: Bool)] {
   var items: [(title: String, nodeId: UInt32, enabled: Bool, destructive: Bool, checked: Bool)] = []
@@ -469,19 +485,11 @@ func collectAppContextMenuItems(
   }
   return items
 }
-func requestAppContextMenu(_ host: SessionView, _ id: UInt32, _ point: NSPoint) -> Bool {
-  (host.menuHostStorage as? MacMenuHost)?.requestMenu(for: id, at: point) ?? false
-}
 "#,
         );
     } else {
         swift.push_str(
-            "@inline(__always) func snapshotContextMenuTarget(_ snapshot: Snapshot, _ id: UInt32) -> UInt32? { nil }\n\
-             @inline(__always) func appContextTarget(_ snapshot: Snapshot, _ node: ExactSceneNode) -> Bool { false }\n\
-             @inline(__always) func appContextHit(_ host: SessionView, _ point: NSPoint) -> NSView? { nil }\n\
-             @inline(__always) func appContextClick(_ box: SceneBoxView) -> Bool { false }\n\
-             @inline(__always) func collectAppContextMenuItems(_ snapshot: Snapshot, _ menuId: UInt32) -> [(title: String, nodeId: UInt32, enabled: Bool, destructive: Bool, checked: Bool)] { [] }\n\
-             @inline(__always) func requestAppContextMenu(_ host: SessionView, _ id: UInt32, _ point: NSPoint) -> Bool { false }\n",
+            "@inline(__always) func collectAppContextMenuItems(_ snapshot: Snapshot, _ menuId: UInt32) -> [(title: String, nodeId: UInt32, enabled: Bool, destructive: Bool, checked: Bool)] { [] }\n",
         );
     }
 }
@@ -491,12 +499,20 @@ fn emit_multi_window_and_host_command_links(
     header: &mut String,
     swift: &mut String,
 ) {
-    if selected.keep_running {
+    if selected.window_commands {
+        swift.push_str(include_str!("../swift/WindowCommands.swift"));
+    } else {
+        swift.push_str(
+            "@inline(__always) func applyMacWindowCommand(_ host: SessionView, _ kind: UInt32, _ arg: UInt32) {}\n",
+        );
+    }
+    if selected.keep_running || selected.status_items {
         swift.push_str(include_str!("../swift/KeptWindow.swift"));
     } else {
         swift.push_str(
             r#"struct MacKeptWindow { var active: Bool { false } }
-@inline(__always) func hideMacWindowOnClose(_ window: ExactWindow) -> Bool { false }
+@inline(__always) func hideMacWindowIfKept(_ window: ExactWindow) -> Bool { false }
+@inline(__always) func clearMacReopen(_ window: ExactWindow) {}
 "#,
         );
     }
@@ -524,7 +540,7 @@ func appLiveWindowCount(_ app: ExactMacAppDelegate?) -> Int {
 "#,
         );
     } else {
-        let install = if selected.keep_running {
+        let install = if selected.keep_running || selected.status_items {
             "win.delegate = app"
         } else {
             ""
