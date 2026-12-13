@@ -36,6 +36,17 @@ pub struct Site {
     pub press: bool,
 }
 impl Site {
+    /// Follow the enclosing declarations through conditional and keyed regions.
+    pub fn section_header(p: &Plan, id: NodesId) -> bool {
+        let tag = |n| literal_prop(p, &p.node(n), PropId::SemanticTag).map(|s| p.str(s));
+        tag(id) == Some("header")
+            && enclosing(p, id).is_some_and(|section| {
+                tag(section) == Some("section")
+                    && enclosing(p, section)
+                        .is_some_and(|list| p.node(list).node_type == NodeType::List as u8)
+            })
+    }
+
     /// The site with the product's style and clip links; admission through the same
     /// links has refused a plan that needs one the product lacks.
     pub fn with_styles(

@@ -170,6 +170,8 @@ fn harness(capacity: usize, slow: bool, seed: Seed) -> Harness {
                 kept,
                 restores,
             } => probe.record(format!("page {focused} {kept} {restores}")),
+            #[cfg(exact_host_appkit)]
+            WindowEvent::TextScale(scale) => probe.record(format!("scale {scale}")),
             WindowEvent::ResizeWithInsets(v, safe) => {
                 probe.record(format!("insets {} {}", v.width, safe.top))
             }

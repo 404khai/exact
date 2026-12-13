@@ -120,6 +120,7 @@ final class SceneScrollView: NSScrollView {
   weak var host: SessionView?
   let flippedDoc = FlippedDocumentView(frame: .zero)
   var rowImages: MacRowImages?
+  var sectionHeaders = MacSectionHeaders()
   fileprivate var lastClipOffset = CGPoint.zero
   fileprivate var movedGeneration: UInt32?
   fileprivate var adjustingGeometry = false
@@ -361,6 +362,7 @@ final class SceneScrollView: NSScrollView {
     defer { adjustingGeometry = adjusting }
     super.layout()
     if primary && !automaticallyAdjustsContentInsets { applyNavigationInsets() }
+    sectionHeaders.position(self)
   }
 
   private func applyNavigationInsets() {
@@ -381,6 +383,7 @@ final class SceneScrollView: NSScrollView {
     // AppKit adds scrollerInsets to contentInsets. The indicator always
     // clears the full band, including the part paid by the document.
     if !NSEdgeInsetsEqual(scrollerInsets, credit) { scrollerInsets = credit }
+    sectionHeaders.position(self)
   }
 
   private func installScrollObservers() {
@@ -447,6 +450,7 @@ final class SceneScrollView: NSScrollView {
   }
 
   private func handleBoundsDidChange() {
+    sectionHeaders.position(self)
     // Guard against AppKit's scrollbar thumb mouse-up offset jump when virtualized height shifts (`Trap 6`).
     if isKnobDragging {
       if NSApp.currentEvent?.type == .leftMouseUp {
@@ -613,6 +617,7 @@ final class SceneScrollView: NSScrollView {
     revealTimer?.invalidate()
     host?.clearMacScrollReports(for: oldId)
     rowImages = nil
+    sectionHeaders = MacSectionHeaders()
     movedGeneration = nil
     lastClipOffset = .zero
     lastReportedOffset = 0
