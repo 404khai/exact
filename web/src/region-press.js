@@ -11,7 +11,8 @@ const door=e=>{
   if(!name||need.some(/*redirect{*/p=>held.has(p)/*}else{*/([,p])=>held.has(p)/*}redirect*/))return;
   regionCapture(e);
   e.intercept({focusReset:'manual',async handler(){
-    regionState.depart.pending=navigation.currentEntry;
+    const depart=regionState.depart;
+    depart.pending=navigation.currentEntry;
     let loaded=false;
     try{
     const hold=(path,load)=>(held.add(path),load.finally(()=>held.delete(path)));
@@ -41,7 +42,7 @@ const door=e=>{
     /*}redirect*/
     const refusal=activate();
     if(refusal){loaded=false;throw refusal;}
-    }catch(error){if(loaded)regionFallback(e,error);if(!e.signal.aborted&&regionState.entry){const entry=regionState.entry,st=regionState.depart?.state??null,dk=regionState.depart?.key,pushed=e.navigationType==='push';navigation.addEventListener('navigateerror',()=>{if(location.pathname+location.search!==entry){regionState.native=true;try{if(pushed&&dk&&navigation.entries().some(x=>x.key===dk))navigation.traverseTo(dk).finished?.catch?.(()=>{});else history.replaceState(st,'',entry);}finally{regionState.native=false;}}},{once:true});}throw error;}
+    }catch(error){if(loaded)regionFallback(e,error);if(!e.signal.aborted&&regionState.entry){const entry=regionState.entry,st=depart.state??null,dk=depart.key,pushed=e.navigationType==='push';navigation.addEventListener('navigateerror',()=>{if(navigation.currentEntry===depart.pending&&location.pathname+location.search!==entry){regionState.native=true;try{if(pushed&&dk&&navigation.entries().some(x=>x.key===dk))navigation.traverseTo(dk).finished?.catch?.(()=>{});else history.replaceState(st,'',entry);}finally{regionState.native=false;}}},{once:true});}throw error;}
   }});};
 const warm=e=>{if(!e.isTrusted||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.key!='Enter'&&e.button!=0||navigator.connection?.saveData)return;try{const a=e.target.closest('a');if(a?.origin!==location.origin||a.matches('[target],[download]')||a.closest('[hidden]')||!a.checkVisibility())return;const name=target(a.pathname);/*redirect{*/const path=name?.[1];if(!path)return;const w=rows[path]=read(path);w.catch(()=>rows[path]=0)/*}else{*/if(!name)return;const w=name[2]=read(name[1]);w.catch(()=>name[2]=0)/*}redirect*/}catch{}};
 const press=m=>{if(typeof navigation!=='undefined')navigation[m]('navigate',door);r[m]('keydown',warm);r[m]('pointerdown',warm)};press('addEventListener');

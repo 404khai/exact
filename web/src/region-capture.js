@@ -27,7 +27,7 @@ function regionFragment(event){
       regionState.native=true;
       try{
         history.replaceState(history.state,'',regionState.entry+new URL(event.destination.url).hash);
-        navigation.updateCurrentEntry({state:depart.state});
+        if(depart.state!==undefined)navigation.updateCurrentEntry({state:depart.state});
       }finally{regionState.native=false;}
     },{once:true,signal:event.signal});
   }

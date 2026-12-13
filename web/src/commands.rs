@@ -11,34 +11,16 @@ const ROWS: &[(&str, &str)] = &[("showModal", "dialog"), ("close", "dialog")];
 /// an open popover (`popovers`) ships it.
 const HELPER: [(bool, &str); 11] = [
     (false, "let dialogCommands=[],dialogBusy=0;"),
-    (
-        true,
-        "const pStack=new Map();document.addEventListener('beforetoggle',e=>{const t=e.target;if(t?.popover&&t.popover!=='manual'){pStack.delete(t);if(e.newState==='open'){pStack.set(t,e.source??null);queueMicrotask(()=>{if(!t.isConnected||!t.matches(':popover-open'))pStack.delete(t);});}}},true);",
-    ),
+    (true, "const pStack=new Map();document.addEventListener('beforetoggle',e=>{const t=e.target;if(t?.popover&&t.popover!=='manual'){pStack.delete(t);if(e.newState==='open'){pStack.set(t,e.source??null);queueMicrotask(()=>{if(!t.isConnected||!t.matches(':popover-open'))pStack.delete(t);});}}},true);"),
     (false, "function prepareDialogs(o"),
     (true, ",p"),
-    (
-        false,
-        "){const list=dialogCommands.splice(0).map(id=>{const e=[...r.querySelectorAll('[id]')].find(e=>e.id===id);if(!e||typeof e.showModal!=='function')throw Error('showModal target '+id+' needs a live dialog');return e;});for(const e of list)if(!e.matches(':modal')){",
-    ),
-    (
-        true,
-        "if(!o.length&&globalThis.CSS?.supports?.('selector(:popover-open)')){const seen=new Set();for(const [q,s]of [...pStack])if(!q.isConnected||!q.matches(':popover-open'))pStack.delete(q);else if(q.popover!=='manual'){seen.add(q);p.push([q,s]);}for(const q of document.querySelectorAll('[popover]:popover-open'))if(q.popover!=='manual'&&!seen.has(q))p.push([q,undefined]);}",
-    ),
-    (
-        false,
-        "const w=e.open;if(!w)o.push(e);e.showModal();}}function reconcileDialogs(o){const e=[...o].reverse().find(d=>d?.open);if(!e)return;if(e.hasAttribute('autofocus')){if(document.activeElement!==e)try{e.focus({preventScroll:true});}catch{}if(document.activeElement===e)return;}const ok=c=>{const x=c.closest('[inert]');return !x||!e.contains(x);};const seq=[...e.querySelectorAll(':is(input:not([type=hidden]),button,select,textarea,a[href],area[href],iframe,audio[controls],video[controls],summary,[contenteditable]:not([contenteditable=\"false\"]),[tabindex]):not(:disabled)')].filter(c=>{const ti=c.getAttribute('tabindex');return ti===null||!(parseInt(ti,10)<0);});for(const c of [...e.querySelectorAll('[autofocus]:not(:disabled)'),...seq]){if(!ok(c))continue;if(document.activeElement===c)return;try{c.focus({preventScroll:true});}catch{}if(document.activeElement===c)return;}if(document.activeElement!==e)try{e.focus({preventScroll:true});}catch{}}function closeDialogs(o){for(let i=o.length;i--;)if(o[i].open)try{o[i].close();}catch{}}function restoreDialogs(f",
-    ),
+    (false, "){const list=dialogCommands.splice(0).map(id=>{const e=[...r.querySelectorAll('[id]')].find(e=>e.id===id);if(!e||typeof e.showModal!=='function')throw Error('showModal target '+id+' needs a live dialog');return e;});for(const e of list)if(!e.matches(':modal')){"),
+    (true, "if(!o.length&&globalThis.CSS?.supports?.('selector(:popover-open)')){const seen=new Set();for(const [q,s]of [...pStack])if(!q.isConnected||!q.matches(':popover-open'))pStack.delete(q);else if(q.popover!=='manual'){seen.add(q);p.push([q,s]);}for(const q of document.querySelectorAll('[popover]:popover-open'))if(q.popover!=='manual'&&!seen.has(q))p.push([q,undefined]);}"),
+    (false, "const w=e.open;if(!w)o.push(e);e.showModal();}}function reconcileDialogs(o){const e=[...o].reverse().find(d=>d?.open);if(!e)return;if(e.hasAttribute('autofocus')){if(document.activeElement!==e)try{e.focus({preventScroll:true});}catch{}if(document.activeElement===e)return;}const ok=c=>{const x=c.closest('[inert]');return !x||!e.contains(x);};const seq=[...e.querySelectorAll(':is(input:not([type=hidden]),button,select,textarea,a[href],area[href],iframe,audio[controls],video[controls],summary,[contenteditable]:not([contenteditable=\"false\"]),[tabindex]):not(:disabled)')].filter(c=>{const ti=c.getAttribute('tabindex');return ti===null||!(parseInt(ti,10)<0);});for(const c of [...e.querySelectorAll('[autofocus]:not(:disabled)'),...seq]){if(!ok(c))continue;if(document.activeElement===c)return;try{c.focus({preventScroll:true});}catch{}if(document.activeElement===c)return;}if(document.activeElement!==e)try{e.focus({preventScroll:true});}catch{}}function closeDialogs(o){for(let i=o.length;i--;)if(o[i].open)try{o[i].close();}catch{}}function restoreDialogs(f"),
     (true, ",p"),
     (false, "){"),
-    (
-        true,
-        "p.sort((a,b)=>(a[0].popover==='hint')-(b[0].popover==='hint'));let prev=null;for(const [q,s]of p)try{if(q.isConnected&&!q.matches(':popover-open')){if(s===null)q.showPopover();else if(s?.isConnected)q.showPopover({source:s});else if(prev?.isConnected)q.showPopover({source:prev});else q.showPopover();}if(q.isConnected&&q.matches(':popover-open')&&q.popover!=='hint')prev=q;}catch{}",
-    ),
-    (
-        false,
-        "if(f?.isConnected&&document.activeElement!==f)try{f.focus({preventScroll:true});}catch{}}",
-    ),
+    (true, "p.sort((a,b)=>(a[0].popover==='hint')-(b[0].popover==='hint'));let prev=null;for(const [q,s]of p)try{if(q.isConnected&&!q.matches(':popover-open')){if(s===null)q.showPopover();else if(s?.isConnected)q.showPopover({source:s});else if(prev?.isConnected)q.showPopover({source:prev});else q.showPopover();}if(q.isConnected&&q.matches(':popover-open')&&q.popover!=='hint')prev=q;}catch{}"),
+    (false, "if(f?.isConnected&&document.activeElement!==f)try{f.focus({preventScroll:true});}catch{}}"),
 ];
 
 #[derive(Default)]
@@ -357,7 +339,7 @@ pub(crate) fn lower(
     }
     match (name, args) {
         ("copyText", _) => {
-            return Err("`copyText(value)` needs the `clipboard.write` grant in app.json.".into());
+            return Err("`copyText(value)` needs the `clipboard.write` grant in app.json.".into())
         }
         ("preventDefault" | "stopPropagation", [])
             if handler.is_some_and(|site| {
@@ -397,15 +379,13 @@ pub(crate) fn lower(
         ("blur", []) => return Ok("browserCommands.push([blurActive]);".into()),
         ("blur", [id]) => return Ok(format!("browserCommands.push([blurActive,{id}]);")),
         ("focus" | "selectText", _) => {
-            return Err(format!("browser Command {name} needs one element id"));
+            return Err(format!("browser Command {name} needs one element id"))
         }
         ("blur", _) => return Err("browser Command blur takes at most one element id".into()),
         _ => {}
     }
     let Some((_, tag)) = ROWS.iter().find(|(command, _)| *command == name) else {
-        return Err(format!(
-            "browser Command {name} needs its declared web lowering; use a supported browser command"
-        ));
+        return Err(format!("browser Command {name} needs its declared web lowering; use a supported browser command"));
     };
     let [argument] = args else {
         return Err(format!("browser Command {name} needs one target id"));
@@ -428,9 +408,7 @@ pub(crate) fn lower(
             } else {
                 "opening"
             };
-            return Err(format!(
-                "browser Command {name} target {target:?} may be removed by this handler. Keep its arm and row unchanged while {operation} it."
-            ));
+            return Err(format!("browser Command {name} target {target:?} may be removed by this handler. Keep its arm and row unchanged while {operation} it."));
         }
         plan.facts.scoped_dialog.set(true);
         let id = if idref::repeated_site(plan, dialog.site) {
@@ -506,10 +484,7 @@ const TRANSACTION: [&[(bool, &str)]; 7] = [
         (false, ";dialogCommands=[];let _df;"),
     ],
     &[
-        (
-            false,
-            "if(dialogCommands.length){const _dp=prepared;_df=document.activeElement;dialogBusy=[];try{prepareDialogs(_d",
-        ),
+        (false, "if(dialogCommands.length){const _dp=prepared;_df=document.activeElement;dialogBusy=[];try{prepareDialogs(_d"),
         (true, ",_po"),
         (false, ");}finally{prepared=_dp;}}"),
     ],
@@ -517,15 +492,9 @@ const TRANSACTION: [&[(bool, &str)]; 7] = [
     &[
         (false, "_d.length=0;"),
         (true, "_po.length=0;"),
-        (
-            false,
-            "_df=null;dialogCommands=_dc;const due=dialogBusy;dialogBusy=0;if(due)for(const body of due)queueMicrotask(()=>turn(body));",
-        ),
+        (false, "_df=null;dialogCommands=_dc;const due=dialogBusy;dialogBusy=0;if(due)for(const body of due)queueMicrotask(()=>turn(body));"),
     ],
-    &[(
-        false,
-        "try{if(_d.length){dialogBusy=[];try{closeDialogs(_d);}catch{}}",
-    )],
+    &[(false, "try{if(_d.length){dialogBusy=[];try{closeDialogs(_d);}catch{}}")],
     &[
         (false, "}finally{if(_d.length){try{restoreDialogs(_df"),
         (true, ",_po"),
@@ -803,11 +772,9 @@ mod tests {
                 runtime.replace(from, ""),
                 runtime.replace(from, &from.repeat(2)),
             ] {
-                assert!(
-                    turn_template(&plan, &changed, true)
-                        .unwrap_err()
-                        .contains(from)
-                );
+                assert!(turn_template(&plan, &changed, true)
+                    .unwrap_err()
+                    .contains(from));
             }
         }
     }
