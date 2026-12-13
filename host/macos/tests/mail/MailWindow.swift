@@ -1111,11 +1111,30 @@ extension ExactMacAppDelegate {
     if macCoreOffMain {
       precondition(restored === light)
       // Fill one complete turn of the cache and check both ends after eviction.
+      scroll.rowImages = nil
       let oldest = bitmap(text: "0")
       let second = bitmap(text: "1")
       for n in 2...32 { _ = bitmap(text: String(n)) }
       precondition(bitmap(text: "1") === second)
       precondition(bitmap(text: "0") !== oldest)
+      // One-off subjects must not displace a frequently drawn sender.
+      let sender = bitmap(text: "Sender")
+      for n in 0..<96 {
+        _ = bitmap(text: "Subject \(n)")
+        if n % 5 == 4 {
+          precondition(bitmap(text: "Sender") === sender, "redrew a recurring sender")
+        }
+      }
+      // A label that stops recurring must lose its second chance.
+      for n in 0..<64 { _ = bitmap(text: "New \(n)") }
+      precondition(bitmap(text: "Sender") !== sender, "held a stale sender indefinitely")
+      // Hit every slot, then force a replacement with no cold slot left.
+      scroll.rowImages = nil
+      let full = (0..<32).map { bitmap(text: "Full \($0)") }
+      for n in full.indices { precondition(bitmap(text: "Full \(n)") === full[n]) }
+      _ = bitmap(text: "Another")
+      precondition(bitmap(text: "Full 1") === full[1])
+      precondition(bitmap(text: "Full 0") !== full[0])
       func checkBypass(_ text: String) {
         let image = bitmap(text: text)
         _ = bitmap(text: "other")
