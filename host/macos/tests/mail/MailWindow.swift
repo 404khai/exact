@@ -58,6 +58,7 @@ extension ExactMacAppDelegate {
     let observeEdit = ProcessInfo.processInfo.environment["EXACT_MAIL_EDIT_TURN"] == "1"
     var firstPaletteEditTurn: [String: Double] = [:]
     var cursor = 0
+    var richTransfer = false
     var samples = [String: [Double]]()
     var counts = [String: [String: Int]]()
     func measure(_ label: String, _ action: () -> Void) {
@@ -420,6 +421,7 @@ extension ExactMacAppDelegate {
         let selected = editor.selectedRange()
         precondition(host.performAccessiblePress(find("format")!))
         until("plain text") { editor.formatting == nil && !isItalic() }
+        precondition(!editor.readablePasteboardTypes.contains(MacMarkdownPaste.markdown))
         precondition(editor.selectedRange() == selected && editor.string == source)
         precondition(host.performAccessiblePress(find("format")!))
         until("restyled text") { isItalic() }
@@ -427,6 +429,88 @@ extension ExactMacAppDelegate {
         precondition(window.makeFirstResponder(editor))
         editor.undo(nil)
         until("undo markup") { text("body-value") == "a海🌊" }
+        @MainActor func checkHTML(_ fragment: String, _ expected: String?) {
+          let result = MacMarkdownPaste.decode(Data(fragment.utf8), type: .html)
+          guard result == expected else { fatalError("HTML produced \(result ?? "nil")") }
+        }
+        checkHTML(
+          #"<h2>Inbox</h2><ol start="7"><li><span style="font-weight: 700">Read</span></li><li><s>Done</s></li></ol>"#,
+          "## Inbox\n\n7. **Read**\n8. ~~Done~~")
+        checkHTML(
+          #"<script>ignored</script><p style="display:none">ignored</p><a href="file:///ignored">Name</a><img src="https://example.test/pic" alt="🍊">"#,
+          "Name🍊")
+        checkHTML(
+          #"<a href="https://example.test/a(b)">[Look]</a> <code>a`b</code>"#,
+          #"[\[Look\]](https://example.test/a%28b%29) ``a`b``"#)
+        checkHTML("<div><img src='https://example.test/pic'></div>", nil)
+        checkHTML(String(repeating: "<div>", count: 65) + "deep", nil)
+        precondition(MacMarkdownPaste.decode(Data("plain".utf8), type: .rtf) == nil)
+        let types = editor.readablePasteboardTypes
+        guard let html = types.firstIndex(of: .html), let rtf = types.firstIndex(of: .rtf),
+          let plain = types.firstIndex(of: .string), html < plain, rtf < plain
+        else { fatalError("formatted clipboard text is lost to the plain alternative") }
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        if pasteboard.clearContents() > 0 {
+          let html = """
+            <p>Meet <strong>海🌊</strong> &amp; <em>review</em><br><a href="https://example.test/a">Plan</a></p>
+            """
+          precondition(pasteboard.setString("plain alternative", forType: .string))
+          precondition(pasteboard.setString(html, forType: .html))
+          editor.setSelectedRange(NSRange(location: 1, length: 3))
+          precondition(editor.readSelection(from: pasteboard))
+          let expected = "aMeet **海🌊** & *review*\n[Plan](https://example.test/a)"
+          guard editor.string == expected else {
+            fatalError("rich paste produced \(editor.string)")
+          }
+          until("HTML paste") { text("body-value") == expected }
+          editor.undo(nil)
+          until("undo HTML paste") { text("body-value") == "a海🌊" }
+          editor.redo(nil)
+          until("redo HTML paste") { text("body-value") == expected }
+          editor.undo(nil)
+          until("restore draft") { text("body-value") == "a海🌊" }
+          let source = "# Friday 🌊\n**Plan** with [link](https://example.test)\n"
+          pasteboard.clearContents()
+          let rtf = Data(#"{\rtf1\ansi Meet \b here\b0  right \i now\i0 .}"#.utf8)
+          precondition(pasteboard.setData(rtf, forType: .rtf))
+          precondition(pasteboard.setString("plain alternative", forType: .string))
+          editor.selectAll(nil)
+          precondition(editor.readSelection(from: pasteboard))
+          until("RTF paste") { text("body-value") == "Meet **here** right *now*." }
+          editor.selectAll(nil)
+          precondition(editor.readSelection(from: pasteboard, type: .string))
+          until("paste as plain text") { text("body-value") == "plain alternative" }
+          pasteboard.clearContents()
+          precondition(pasteboard.setString("<script>ignored</script>", forType: .html))
+          precondition(pasteboard.setString("readable fallback", forType: .string))
+          editor.selectAll(nil)
+          precondition(editor.readSelection(from: pasteboard))
+          until("empty rich fragment") { text("body-value") == "readable fallback" }
+          editor.selectAll(nil)
+          editor.insertText(source, replacementRange: editor.selectedRange())
+          until("source before copy") { text("body-value") == source }
+          editor.selectAll(nil)
+          pasteboard.clearContents()
+          precondition(editor.writeSelection(to: pasteboard, types: editor.writablePasteboardTypes))
+          precondition(pasteboard.string(forType: .string) == source)
+          precondition(pasteboard.string(forType: .html)?.contains("Friday") == true)
+          editor.setSelectedRange(NSRange(location: source.utf16.count, length: 0))
+          precondition(editor.readSelection(from: pasteboard))
+          until("exact Markdown round trip") { text("body-value") == source + source }
+          pasteboard.clearContents()
+          precondition(pasteboard.setString("<b>stay</b>", forType: .html))
+          editor.setMarkedText(
+            "かな", selectedRange: NSRange(location: 1, length: 0),
+            replacementRange: editor.selectedRange())
+          precondition(!editor.readSelection(from: pasteboard, type: .html))
+          precondition(editor.hasMarkedText())
+          editor.insertText("", replacementRange: editor.markedRange())
+          editor.selectAll(nil)
+          editor.insertText("a海🌊", replacementRange: editor.selectedRange())
+          until("original draft after transfer") { text("body-value") == "a海🌊" }
+          richTransfer = true
+        }
         let tile = NSBitmapImageRep(
           bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 1, bitsPerSample: 8,
           samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB,
@@ -636,6 +720,7 @@ extension ExactMacAppDelegate {
       ]
     }
     var report: [String: Any] = [
+      "rich_transfer": richTransfer,
       "worker": macCoreOffMain, "sweep_late": lateTicks, "sweep_gaps": gaps,
       "sweep_cpu_pct": sweepCPU,
       "startup_settle_ms": settleTime, "visible": visible, "launch_rows_ms": launch,
@@ -793,6 +878,43 @@ extension ExactMacAppDelegate {
         probe.button.performClick(nil)
         precondition(probe.button.state == .on)
       }
+      var opened: [String] = []
+      host.externalLinks.open = { url in
+        opened.append(url.absoluteString)
+        return true
+      }
+      func link(_ name: String) -> SceneControlView {
+        guard let id = find(name), let view = host.views[id] as? SceneControlView,
+          view.nodeId == id, view.accessibilityRole() == .link,
+          view.accessibilityIdentifier() == name
+        else { fatalError("missing or stale link \(name)") }
+        return view
+      }
+      func mouse(_ view: NSView, _ type: NSEvent.EventType) -> NSEvent {
+        let point = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+        if type == .leftMouseDown {
+          guard host.hitTest(host.superview!.convert(point, from: nil)) === view else {
+            fatalError("missed link at \(point)")
+          }
+        }
+        return NSEvent.mouseEvent(
+          with: type, location: point, modifierFlags: [], timestamp: 0,
+          windowNumber: window.windowNumber, context: nil, eventNumber: 3, clickCount: 1,
+          pressure: 1)!
+      }
+      layout()
+      let contact = link("contact")
+      precondition(contact.accessibilityURL()?.absoluteString == "mailto:team@example.test")
+      precondition(contact.accessibilityPerformPress())
+      precondition(opened == ["mailto:team@example.test"])
+      moveList(to: scroll.mainAxis().maximum)
+      settle()
+      layout()
+      let lastLink = link("open-199")
+      precondition(lastLink.accessibilityURL()?.absoluteString == "https://example.test/thread/199")
+      lastLink.mouseDown(with: mouse(lastLink, .leftMouseDown))
+      lastLink.mouseUp(with: mouse(lastLink, .leftMouseUp))
+      precondition(opened.last == "https://example.test/thread/199")
       let last = checkbox(199)
       precondition(last.button.state == .off)
       last.button.performClick(nil)
@@ -813,9 +935,28 @@ extension ExactMacAppDelegate {
       top.button.performClick(nil)
       until("deselect first thread") { text("checked") == "1 selected" }
       precondition(top.button.state == .off)
+      layout()
+      let previousLinks = host.views.values.compactMap { $0 as? SceneLinkTextView }
+      let down = link("open-1")
+      down.mouseDown(with: mouse(down, .leftMouseDown))
       let previousBoxes = host.views.values.compactMap { $0 as? SceneCheckboxView }
       key("switch_selection", "\t", 48, awaitRow: 50_000)
       until("new selection") { find("check-50000") != nil }
+      let newLink = link("open-50001")
+      if host.rowRecycleAllowed {
+        precondition(previousLinks.contains { $0 === newLink }, "expected link reuse")
+      }
+      precondition(
+        newLink.accessibilityURL()?.absoluteString == "https://example.test/thread/50001")
+      down.mouseUp(with: mouse(down, .leftMouseUp))
+      precondition(opened.count == 2, "mouse release opened a recycled link")
+      let enter = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, characters: "\r",
+        charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
+      newLink.keyDown(with: enter)
+      precondition(opened.count == 3 && opened.last == "https://example.test/thread/50001")
+      print("Checked external mail and thread links by accessibility, click and Return after reuse")
       let replacement = checkbox(50_001)
       if host.rowRecycleAllowed {
         precondition(previousBoxes.contains { $0 === replacement }, "expected checkbox reuse")
@@ -845,6 +986,7 @@ extension ExactMacAppDelegate {
         slider.doubleValue == 25 && folder.indexOfSelectedItem == 1 && include.state == .on)
       key("leave_selection", "s", 1)
       until("remove controls") { find("folder") == nil && find("check-50000") == nil }
+      precondition(contact.accessibilityURL() == nil && newLink.accessibilityURL() == nil)
       key("return_inbox", "\t", 48, awaitRow: 0)
       until("original inbox") { find("thread-0") != nil && text("checked") == "0 selected" }
       moveList(to: scroll.mainAxis().maximum)
