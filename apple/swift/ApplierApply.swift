@@ -486,6 +486,11 @@ extension SessionView {
       }
       for id in scrolls {
         if let scroll = views[id] as? UIScrollView, !(scroll is UITextView) {
+          let scrollRow: ExactSceneScrollExtent? = snapshot.row(id, .scrollextent)
+          let dismissal =
+            UIScrollView.KeyboardDismissMode(
+              rawValue: Int(scrollRow?.keyboard_dismissal ?? 0)) ?? .none
+          if scroll.keyboardDismissMode != dismissal { scroll.keyboardDismissMode = dismissal }
           let size = snapshot.scrollExtent(id)
           if scroll.contentSize != size {
             #if VIEWPORT && SCROLL

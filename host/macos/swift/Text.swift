@@ -421,8 +421,8 @@ final class SceneTextView: NSView {
     let scale = window?.backingScaleFactor ?? 2.0
     if scale != cachedScale {
       layer?.contentsScale = scale
-      invalidateImage()
     }
+    if macCoreOffMain || scale != cachedScale { invalidateImage() }
   }
 
   override func hitTest(_ point: NSPoint) -> NSView? {
@@ -463,8 +463,19 @@ final class SceneTextView: NSView {
       return
     }
     let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+    // Let Core Text convert the ink once, before rasterization. Otherwise
+    // the layer commit converts every pixel of every new list label.
+    let space: CGColorSpace
+    if macCoreOffMain, boxPaint == nil, !label.ellipsis, enclosingScrollView != nil,
+      let rgb = window?.colorSpace?.cgColorSpace, rgb.model == .rgb, rgb.supportsOutput,
+      !CGColorSpaceUsesExtendedRange(rgb)
+    {
+      space = rgb
+    } else {
+      space = CGColorSpaceCreateDeviceRGB()
+    }
     if cachedSize == bounds.size && cachedScale == scale && cachedDark == dark,
-      let img = cachedImage
+      let img = cachedImage, !macCoreOffMain || img.colorSpace == space
     {
       if layer.contents == nil {
         layer.contentsScale = scale
@@ -487,8 +498,8 @@ final class SceneTextView: NSView {
       guard let color else { return }
       ink = color
     }
-    let draw = { self.drawText(label, ink, scale) }
-    let image = boxPaint == nil ? appRowImage(self, label, ink, scale, draw) : draw()
+    let draw = { self.drawText(label, ink, scale, space) }
+    let image = boxPaint == nil ? appRowImage(self, label, ink, scale, space, draw) : draw()
     guard let img = image else {
       layer.contents = nil
       cachedImage = nil
@@ -505,7 +516,9 @@ final class SceneTextView: NSView {
     layer.contents = img
   }
 
-  private func drawText(_ label: MacLabel, _ ink: CGColor, _ scale: CGFloat) -> CGImage? {
+  private func drawText(
+    _ label: MacLabel, _ ink: CGColor, _ scale: CGFloat, _ colorSpace: CGColorSpace
+  ) -> CGImage? {
     let resolvedAttr = makeAttributed(label, ink)
     let lineHeight = label.lineHeight
     let clamp = label.clamp
@@ -537,7 +550,6 @@ final class SceneTextView: NSView {
         pw = min(pw, Int(ceil(edge * scale)) + 2)
       }
     }
-    let colorSpace = CGColorSpaceCreateDeviceRGB()
     guard
       let ctx = CGContext(
         data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0, space: colorSpace,

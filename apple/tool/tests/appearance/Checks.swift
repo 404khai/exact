@@ -98,6 +98,10 @@ final class AppearanceChecks {
         if let scroll=host.views.values.compactMap({$0 as? UIScrollView}).first {
             check(scroll.delegate === host,"snap delegate attached");check(!scroll.isPagingEnabled,"variable positions use the delegate")
             check(abs(scroll.contentSize.width-900)<0.5,"scroll extent")
+        let dismissal: [UIScrollView.KeyboardDismissMode] = [
+          .onDrag, .interactiveWithAccessory, .none,
+        ]
+        check(scroll.keyboardDismissMode == dismissal[stage], "scroll keyboard dismissal")
             snap.mode=stage
             for x:CGFloat in [0,90,150,240,280,350,450,550,600] {
                 var actual=CGPoint(x:x,y:0),expected=actual

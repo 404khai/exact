@@ -557,20 +557,34 @@ extension ExactMacAppDelegate {
           until("original draft after transfer") { text("body-value") == "a海🌊" }
           richTransfer = true
         }
+        func checkInlineJPEG() {
+          guard
+            let attachment = editor.textStorage?.attribute(
+              .attachment, at: 4, effectiveRange: nil) as? NSTextAttachment,
+            let cg = attachment.image?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+            cg.width == 2, cg.height == 1
+          else { fatalError("missing inline JPEG") }
+          let pixels = NSBitmapImageRep(cgImage: cg)
+          guard let dark = pixels.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB),
+            let light = pixels.colorAt(x: 1, y: 0)?.usingColorSpace(.sRGB),
+            dark.redComponent < 0.4, light.redComponent > 0.6
+          else { fatalError("inline JPEG lost its dark and light pixels") }
+        }
         let tile = NSBitmapImageRep(
           bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 1, bitsPerSample: 8,
           samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB,
           bytesPerRow: 0, bitsPerPixel: 0)!
-        tile.setColor(
-          NSColor(deviceWhite: 0.2, alpha: 1).usingColorSpace(.deviceRGB)!, atX: 0, y: 0)
-        tile.setColor(
-          NSColor(deviceWhite: 0.8, alpha: 1).usingColorSpace(.deviceRGB)!, atX: 1, y: 0)
+        for (x, gray) in [51, 204].enumerated() {
+          var rgb = [gray, gray, gray]
+          tile.setPixel(&rgb, atX: x, y: 0)
+        }
         let jpeg = tile.representation(using: .jpeg, properties: [:])!
         let image = "![](data:image/jpeg;base64," + jpeg.base64EncodedString() + ")"
         editor.setSelectedRange(NSRange(location: 4, length: 0))
         editor.insertText(image, replacementRange: editor.selectedRange())
         precondition(editor.string == "a海🌊\u{fffc}", "inline JPEG")
         until("image source") { text("body-value") == "a海🌊" + image }
+        checkInlineJPEG()
         editor.setSelectedRange(NSRange(location: 4, length: 1))
         precondition(host.performAccessiblePress(find("format")!))
         until("plain source") { editor.formatting == nil && editor.string == "a海🌊" + image }
@@ -579,6 +593,7 @@ extension ExactMacAppDelegate {
         until("inline again") { editor.string == "a海🌊\u{fffc}" }
         precondition(editor.selectedRange() == NSRange(location: 4, length: 1))
         precondition(editor.editSource == text("body-value"))
+        checkInlineJPEG()
       }
       escape()
     }
@@ -1095,12 +1110,56 @@ extension ExactMacAppDelegate {
     precondition(sample.accessibilityLabel() == "Sample")
     if macCoreOffMain {
       precondition(restored === light)
+      // Keep the backing scale and text fixed while the window changes profile.
+      let original = window.colorSpace
+      func checkProfile(_ profile: NSColorSpace) {
+        window.colorSpace = profile
+        let image = bitmap()
+        precondition(image.colorSpace == profile.cgColorSpace, "stale row color profile")
+        precondition(bitmap() === image)
+        let expected = packedNSColor(0xff00_00ff).usingColorSpace(profile)!
+        let data = image.dataProvider!.data! as Data
+        let pixel = stride(from: 0, to: data.count, by: 4).max { data[$0 + 3] < data[$1 + 3] }!
+        let alpha = CGFloat(data[pixel + 3])
+        precondition(alpha > 200)
+        for (index, channel) in [
+          expected.blueComponent, expected.greenComponent, expected.redComponent,
+        ].enumerated() {
+          precondition(abs(CGFloat(data[pixel + index]) - alpha * channel) <= 2, "wrong row ink")
+        }
+        sample.resetForRecycle()
+        sample.appearance = NSAppearance(named: .aqua)
+        precondition(bitmap() === image, "missed same-profile row reuse")
+      }
+      checkProfile(.sRGB)
+      checkProfile(.displayP3)
+      checkProfile(.sRGB)
+      window.colorSpace = original
       // Fill one complete turn of the cache and check both ends after eviction.
+      scroll.rowImages = nil
       let oldest = bitmap(text: "0")
       let second = bitmap(text: "1")
       for n in 2...32 { _ = bitmap(text: String(n)) }
       precondition(bitmap(text: "1") === second)
       precondition(bitmap(text: "0") !== oldest)
+      // One-off subjects must not displace a frequently drawn sender.
+      let sender = bitmap(text: "Sender")
+      for n in 0..<96 {
+        _ = bitmap(text: "Subject \(n)")
+        if n % 5 == 4 {
+          precondition(bitmap(text: "Sender") === sender, "redrew a recurring sender")
+        }
+      }
+      // A label that stops recurring must lose its second chance.
+      for n in 0..<64 { _ = bitmap(text: "New \(n)") }
+      precondition(bitmap(text: "Sender") !== sender, "held a stale sender indefinitely")
+      // Hit every slot, then force a replacement with no cold slot left.
+      scroll.rowImages = nil
+      let full = (0..<32).map { bitmap(text: "Full \($0)") }
+      for n in full.indices { precondition(bitmap(text: "Full \(n)") === full[n]) }
+      _ = bitmap(text: "Another")
+      precondition(bitmap(text: "Full 1") === full[1])
+      precondition(bitmap(text: "Full 0") !== full[0])
       func checkBypass(_ text: String) {
         let image = bitmap(text: text)
         _ = bitmap(text: "other")

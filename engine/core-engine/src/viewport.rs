@@ -1305,16 +1305,47 @@ mod tests {
 
 /// On each overflowing axis the document fills the owner. Only travel beyond the inner
 /// clip adds travel. The host adjusts its own safe area separately.
-pub(super) fn publish_scroll_geometry(
+pub(super) fn publish_scroll_geometry<const SELECT: u32>(
     sides: &mut exact_scene::Sides,
-    node: u32,
-    layout: exact_core::layout_seam::LayoutOutput,
+    host: &exact_core::scene_names::HostRow,
+    clips: bool,
     extended: Option<exact_core::layout_seam::Extended>,
-    width: f32,
-    height: f32,
-) {
+    [width, height]: [f32; 2],
+) -> Result<(), &'static str> {
     use super::publication::side;
-    let p = layout.scroll_port(extended);
+    use exact_core::scene_delta::columns::Value;
+    let (node, row) = (host.node, &host.row);
+    let dismissal = if const { SELECT & exact_core_plan::CARRIED != 0 } {
+        let props = row.properties.carried();
+        match props
+            .as_ref()
+            .and_then(|props| props.get(exact_core_plan::vocab::PropId::KeyboardDismissMode as u16))
+        {
+            Some(Value::Str(mode)) => mode.with_str(|name| match name {
+                "on-drag" => 1,
+                "interactive" => 2,
+                "on-drag-with-accessory" => 3,
+                "interactive-with-accessory" => 4,
+                _ => 0,
+            }),
+            _ => 0,
+        }
+    } else {
+        0
+    };
+    if !clips || host.children.is_empty() {
+        if dismissal != 0 {
+            side(
+                sides,
+                exact_scene::ScrollExtent::new(node, 0., 0., dismissal),
+            );
+        }
+        return Ok(());
+    }
+    let p = row
+        .layout
+        .ok_or("missing scrollport layout")?
+        .scroll_port(extended);
     side(
         sides,
         exact_scene::ClipRect::new(node, p.left, p.top, p.width, p.height),
@@ -1328,14 +1359,16 @@ pub(super) fn publish_scroll_geometry(
             0.
         }
     };
-    if p.horizontal_maximum > 0. || p.maximum > 0. {
+    if dismissal != 0 || p.horizontal_maximum > 0. || p.maximum > 0. {
         side(
             sides,
             exact_scene::ScrollExtent::new(
                 node,
                 span(width, p.horizontal_maximum),
                 span(height, p.maximum),
+                dismissal,
             ),
         );
     }
+    Ok(())
 }
