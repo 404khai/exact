@@ -1381,7 +1381,7 @@ fn build_window_fixture(
         || selected.workspace;
     for (enabled, file) in [
         (
-            selected.workspace || selected.field || menus || chrome,
+            selected.workspace || selected.field || selected.field_keys || menus || chrome,
             "WorkspaceRules",
         ),
         (config.store || app.join("app.ts").is_file(), "Calls"),

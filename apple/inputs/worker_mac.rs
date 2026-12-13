@@ -316,7 +316,7 @@ impl WorkerCore {
 /// # Safety
 /// Main owns the worker session. The receiver only copies updates during the call.
 /// Kind zero carries a dialog command (request zero) or a close decision.
-/// Kinds 1 to 3 are host commands. Kind 4 releases a context menu request.
+/// Kinds 1 to 3 and 5 to 8 are host commands. Kind 4 releases a context menu request.
 #[cfg(exact_native)]
 #[no_mangle]
 pub unsafe extern "C" fn exact_worker_take_window_updates(
