@@ -225,6 +225,12 @@ pub(crate) fn eval_route_pages(
     }
 
     if errors.is_empty() {
+        let mut table = contract_types::routes::table(routes);
+        for route in &mut table.routes {
+            route.allowed_values = out.get(&route.name).cloned();
+        }
+        contract_types::routes::check_table(routes, &table)
+            .map_err(|e| vec![CompileError::from(e)])?;
         Ok(Some(out))
     } else {
         Err(errors)

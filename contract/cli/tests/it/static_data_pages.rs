@@ -547,18 +547,37 @@ component App:
 
 #[test]
 fn seeded_pure_pages_non_empty_closed_domain_parity_in_runner_and_core_route() {
-    let plan = contract::compile(
-        r#"routes nav:
+    let article = r#"  article "/articles/:slug" render=build pages=["intro", "guide"]"#;
+    let edit = r#"  edit "/articles/edit" render=build"#;
+    let app = |first, second| {
+        format!(
+            r#"routes nav:
   home "/" render=build
-  article "/articles/:slug" render=build pages=["intro", "guide"]
+{first}
+{second}
   notfound render=build
 component App:
   view:
-    text(`${top(nav).name}:${top(nav).params.slug}`, testId="out")"#,
-    )
-    .expect("compile static pages");
-
+    text(`${{top(nav).name}}:${{top(nav).params.slug}}`, testId="out")"#
+        )
+    };
+    let plan = contract::compile(&app(article, edit)).expect("static route before literal");
+    let reversed = contract::compile(&app(edit, article)).expect("literal before static route");
+    exact_core_route::canonical_url(&reversed, None).expect("disjoint route domains");
+    for invalid in ["/articles/%2F", "/articles/.", "/articles/.."] {
+        assert_eq!(
+            exact_core_route::canonical_url(&plan, Some(invalid))
+                .unwrap_err()
+                .reason,
+            exact_route::loc::Reason::Type
+        );
+    }
     let core_routes = exact_core_eval::routes::Routes::new(&plan).expect("core routes");
+    exact_core_route::canonical_url(&plan, None).expect("disjoint literal and static page");
+    assert_eq!(
+        core_routes.canonical_url("/articles/edit").unwrap(),
+        "/articles/edit"
+    );
     assert_eq!(
         core_routes.table.matches("/articles/intro").unwrap().name,
         "article"
@@ -571,6 +590,7 @@ component App:
     for (url, expected) in [
         ("/articles/intro", "article:intro"),
         ("/articles/guide", "article:guide"),
+        ("/articles/edit", "edit:"),
         ("/articles/missing", "notfound:"),
     ] {
         let runner = Runner::boot(

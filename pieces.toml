@@ -43,6 +43,7 @@ grow = [
   [14, "Strip URL fragment before parsing query parameters in search_param_url and add regression test."],
   [159, "Retain multi-row typed captures and backtracking in RouteIndex::find and prevent double-slash custom-scheme location_of."],
   [32, "Share typed path overlap checks between route admission and location lookup."],
+  [126, "Validate finite route domains and match their slugs, literal neighbors and retired redirects."],
 ]
 
 [[piece]]
@@ -221,6 +222,7 @@ grow = [
   [333, "Deliver typed events in order and format a selected live reply with the shared reader (LLP 1016.000 D2 and LLP 1264.002 D4)."],
   [69, "Deliver photo geometry and release to the handle, present on its own ancestor and publish the browser platform fact (LLP 1241)."],
   [31, "Select the bounded HTML escape helper for resource expressions and scalar interactions (LLP 1263.003 D1)."],
+  [-33, "Use the same closed route domains for publication, address validation and route hints."],
 ]
 
 [[piece]]
@@ -944,6 +946,7 @@ grow = [
   [14, "Use the measured Mac list window on a fast reversal inside the quiet interval (LLP 1190 C10)."],
   [22, "Cover bursts of Mac scroll movement within the fast list buffer and reuse it at both ends (LLP 1190 C10)."],
   [33, "Project open route patterns and their declared parameter types from plans with static pages."],
+  [-87, "Resolve retired page redirects through the shared location table and remove the second route projection."],
 ]
 
 [[piece]]
@@ -1194,6 +1197,7 @@ grow = [
   [61, "Add read-only GraphQL POST caching/coalescing under method+body-SHA256 CanonicalKey, strip conditional headers from CanonicalKey, guard caller-conditional 304 replies, and keep mutation POST invalidation (LLP 1240.004 D1)."],
   [209, "Fix Loaded::forget_turns monotonic refusal history leak with O(1) two-offset keep-newest pruning, make WireGroup phases explicit via GroupPhase with debug/test paired invariants, and add 16-seed deterministic fault simulation (LLP 1247.001)."],
   [450, "Parse EXLS cleartext hosts strictly, prevent late GETs from overwriting forced refreshes, compute SWR deadlines from Age, preserve mutation invalidations across body limits, resolve relative Location/Content-Location URLs, and index LRU recency in O(log N)."],
+  [9, "Read static page values once when building launch and location routes."],
 ]
 
 [[piece]]
