@@ -49,6 +49,19 @@ fn display_includes_requires_supported_values_on_both_branches() {
     );
 }
 
+fn reject_display(plan: &exact_plan::Plan) {
+    for flags in [0, exact_core_plan::CONTROLS] {
+        let mut links = exact_core_link::dynamic(exact_core_plan::StyleColumn::Web);
+        links.property_mask |= flags;
+        let gaps = links.admit(plan).unwrap().missing;
+        assert_eq!(
+            gaps.get("style-binding.computed"),
+            Some(&1),
+            "{flags}: {gaps:?}"
+        );
+    }
+}
+
 #[test]
 fn display_length_guard_requires_closed_supported_alternatives() {
     let page = |fallback: &str| {
@@ -69,13 +82,14 @@ fn display_length_guard_requires_closed_supported_alternatives() {
         exact_core_plan::guard_calls(&plan),
         exact_core_plan::GUARD_CALLS
     );
+    let mut host = exact_core_link::dynamic(exact_core_plan::StyleColumn::Web);
+    host.property_mask |= exact_core_plan::CONTROLS;
+    assert!(host.admit(&plan).unwrap().missing.is_empty());
+    host.property_mask &= !exact_core_plan::GUARD_CALLS;
+    let gaps = host.admit(&plan).unwrap().missing;
+    assert_eq!(gaps.get("style-binding.computed"), Some(&1), "{gaps:?}");
     for alternative in ["mode", "\"grid\""] {
-        let missing = admit(&page(alternative)).unwrap().missing;
-        assert_eq!(
-            missing.get("style-binding.computed"),
-            Some(&1),
-            "{alternative}"
-        );
+        reject_display(&page(alternative));
     }
 }
 
@@ -130,7 +144,6 @@ component Panel(query: string, mode: string):
         plan.derives[mode].body = body;
         plan.bindings.to_mut()[display].expr = expr;
         let wire = Plan::decode(&plan.encode()).unwrap();
-        let gaps = admit(&wire).unwrap().missing;
-        assert_eq!(gaps.get("style-binding.computed"), Some(&1), "{gaps:?}");
+        reject_display(&wire);
     }
 }

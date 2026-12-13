@@ -673,7 +673,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     }
     let mut bindings = Vec::with_capacity(p.bindings.len());
     let grid_guard = styles.and_then(|unit| unit.grid?.guard_in_scope);
-    let mut refused_grids = 0;
+    let mut refused_layout = 0;
     let mut duplicate_grid = false;
     let mut need_typography = styles.and_then(|unit| unit.typography).is_none();
     let mut need_stacking = SELECT & links.property_mask & PAINT_ORDER == 0;
@@ -863,11 +863,17 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         && SELECT & PROPERTY_WORDS != 0
                         && links.selected_columns::<SELECT>().is_some()
                         && theme::dynamic_text_input_type(p, &b);
-                    if !computed_style
-                        && style == Some(exact_core::style_ir::StylePropId::GRID_COLUMNS)
-                        && links.property_mask & CONTROLS != 0
+                    use exact_core::style_ir::StylePropId as P;
+                    // A dynamic host can mask a guard that its compiled entry contains.
+                    let masked = SELECT & GUARD_CALLS != 0
+                        && links.property_mask & GUARD_CALLS == 0
+                        && computed::needs_guard_calls(p, &b);
+                    if masked
+                        || (!computed_style
+                            && matches!(style, Some(P::GRID_COLUMNS | P::DISPLAY))
+                            && links.property_mask & CONTROLS != 0)
                     {
-                        refused_grids += 1;
+                        refused_layout += 1;
                     } else if !computed_style
                         && !dynamic_field_type
                         && !matches!(rule, Lower::Property(_) | Lower::Column(..))
@@ -1151,7 +1157,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         if owner
                             .is_some_and(|id| !grid_guard.is_some_and(|check| check(p, n.arm, id)))
                         {
-                            refused_grids += 1;
+                            refused_layout += 1;
                         }
                     }
                 });
@@ -1241,9 +1247,9 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             a.missing.insert(key.clone(), n);
         }
     }
-    // Host controls can supply style rows, but cannot prove a grid's placement or scope.
-    if refused_grids != 0 {
-        a.count("style-binding.computed".into(), refused_grids, false);
+    // Host controls cannot supply missing guard calls or prove display and grid choices.
+    if refused_layout != 0 {
+        a.count("style-binding.computed".into(), refused_layout, false);
     }
     // Only unproved children count as missing. The generator also needs the proved uses.
     if zero_minima != 0 {

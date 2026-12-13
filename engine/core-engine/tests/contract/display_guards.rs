@@ -78,3 +78,27 @@ fn display_length_guard_reflows_siblings_when_a_query_clears_and_refills() {
         0.,
     );
 }
+
+#[test]
+fn display_length_guard_needs_the_dynamic_guard_link() {
+    let source = r#"component App:
+  state query = "a"
+  state shown = true
+  view:
+    view display=(query.length > 0 ? "flex" : "none")
+"#;
+    let masked = |source: &str| {
+        let plan = contract::compile(source).unwrap();
+        exact_core_engine::CoreEngine::new_with_mask(
+            &plan,
+            1,
+            host(VIEWPORT),
+            !exact_core_plan::GUARD_CALLS,
+        )
+    };
+    masked(&source.replace("query.length > 0", "shown")).unwrap();
+    let error = masked(source)
+        .err()
+        .expect("a length guard needs GUARD_CALLS");
+    assert!(error.contains("style-binding.computed"), "{error}");
+}
