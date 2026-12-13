@@ -431,9 +431,9 @@ fn uikit_carries_literal_rotation_and_rejects_unresolved_angles() {
     )
     .unwrap();
     let rows = presentation::resolve(&plan);
-    assert_eq!(rows[1].rotation, Some(([0., 0., 1.], -45.)));
-    assert_eq!(rows[2].rotation, Some(([1., 2., 3.], 90.)));
-    assert!(!rows[3].styled());
+    assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(rows[0].1.rotation, Some(([0., 0., 1.], -45.)));
+    assert_eq!(rows[1].1.rotation, Some(([1., 2., 3.], 90.)));
     assert!(style_refusals(&plan).is_empty());
     let links = exact_core_link::DYNAMIC;
     assert!(exact_core_link::admit_ios(&plan, false).is_ok());
@@ -451,7 +451,7 @@ fn uikit_carries_literal_rotation_and_rejects_unresolved_angles() {
     let planar = gesture("0 0 -1 30deg");
     assert!(style_refusals(&planar).is_empty());
     assert_eq!(
-        presentation::resolve(&planar)[0].planar_rotation(),
+        presentation::resolve(&planar)[0].1.planar_rotation(),
         Some(-30.)
     );
     assert_eq!(

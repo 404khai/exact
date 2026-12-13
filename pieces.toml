@@ -233,17 +233,17 @@ grow = [
   [80, "Resolve a height handle within its mounted drawer and apply that drawer’s selected transition on release."],
   [97, "Publish pointer-down vibration for controls that request it in documents and embedded mounts."],
   [6, "Expose optional press feedback in the development inspector only at its authored site."],
-  [1, "Resolve finite background-color names with the shared string-choice projection."],
   [6, "Select live web regions from writable subjects and keys while keeping fixed root state static"],
   [19, "Distinguish scalar list items and decoded source values from unprojected reply payloads in web text"],
   [49, "Route reachable web copyText commands through the granted clipboard package writer."],
   [120, "Publish measured target and clipping geometry for the active photo handles"],
   [154, "Route pointer samples through the clipped photo and restore its authored pose on cancellation"],
   [-142, "Share mounted gesture ownership and measure each photo and its clip with the browser’s resize observer."],
+  [1, "Resolve finite background-color names with the shared string-choice projection."],
   [35, "Keep live symbol images in SVG and project their reachable artwork through the scoped binding."],
   [2, "Preserve native browser link behavior during drags (LLP 1263.003 D2)."],
-  [20, "Preserve the authored unit of a checked live length and select the document basis for percentage heights."],
   [60, "Publish local font faces and admit explicit browser navigation defaults in static pages."],
+  [20, "Preserve the authored unit of a checked live length and select the document basis for percentage heights."],
 ]
 
 [[piece]]
@@ -295,8 +295,8 @@ grow = [
   [2, "Resolve a list structure refusal to its recorded declaration."],
   [-4, "Use the selected publisher’s collection capability and source files for target checks."],
   [31, "Locate each refused module operation at the calls and resources that use it."],
-  [5, "Use UIKit admission when checking a Contract for iOS (LLP 1172.012)."],
   [-1, "Resolve UIKit refusals through the authored property or style binding"],
+  [5, "Use UIKit admission when checking a Contract for iOS (LLP 1172.012)."],
 ]
 
 [[piece]]
@@ -361,8 +361,8 @@ grow = [
   [55, "Write spoken app names and pronunciation hints into iOS bundle metadata."],
   [117, "Check compiled gesture keys and reorder plans before selecting a prebuilt host (LLP 1242 D4)."],
   [22, "Check grouped defaults against the native paragraph and column settings (LLP 1258.003 D4)."],
-  [14, "Check rotation against the gesture presenter’s affine transform (LLP 1172.012)."],
   [35, "Bake SVG-only Forma icons into the optional UIKit vector catalogue (LLP 1177.019)."],
+  [14, "Check rotation against the gesture presenter’s affine transform (LLP 1172.012)."],
 ]
 
 [[piece]]
@@ -694,10 +694,10 @@ grow = [
   [178, "Read the adjusted UIKit list viewport at lift, during movement and on release through one gesture query (LLP 1215.004)."],
   [42, "Decode, tint and cache Forma templates for UIKit images, buttons, bars and tabs (LLP 1177.019)."],
   [92, "Bind UIKit spring loading to the mounted destination (LLP 1263.003 D2)."],
-  [32, "Select native transform presentation and preserve authored rotation with scale (LLP 1172.012)."],
-  [18, "Coordinate UIKit sheet drags with scrollable content insets and the window-space pan (LLP 1215.003)."],
-  [17, "Preserve the layout edge and layer anchor during a UIKit height drag (LLP 1215.003)."],
   [143, "Link SDK-specific frameworks for app views and present menu indicators and viewport insets in UIKit."],
+  [18, "Coordinate UIKit sheet drags with scrollable content insets and the window-space pan (LLP 1215.003)."],
+  [32, "Select native transform presentation and preserve authored rotation with scale (LLP 1172.012)."],
+  [17, "Preserve the layout edge and layer anchor during a UIKit height drag (LLP 1215.003)."],
 ]
 
 [[piece]]
@@ -1044,13 +1044,14 @@ grow = [
   [18, "Add borrowed Routes::back_top_visit, CoreEngine::back_top_visit/back_top_is_guarded/has_pending_dialog_show, out-of-band Android post_back_fenced/fence_last_queued_for_dialog dispatch fencing, and centralized apply_window_commit dialog collection (LLP 1212.003 D3)."],
   [25, "Carry four independent transition timings and select the first tab only for eligible system Back requests (LLP 1215.003, LLP 1212.003)."],
   [47, "Cover the live AppKit clip while measuring rows and distinguish a settled end jump (LLP 1172.002 E7)."],
-  [52, "Carry the declared rotation axis and angle to the UIKit presenter and gesture row (LLP 1172.012)."],
   [10, "Project independently measured hidden labels in conditional and keyed regions."],
   [7, "Publish internal spring navigation with the destination (LLP 1263.003 D2)."],
-  [10, "Publish the computed bottom anchor on a named drag target (LLP 1215.003)."],
   [47, "Select UIKit layout transitions and carry independent frame timing and cubic curves (LLP 1215.003)."],
   [60, "Anchor a visible row across vertical padding changes, lay out opposing insets and report native display mode."],
+  [52, "Carry the declared rotation axis and angle to the UIKit presenter and gesture row (LLP 1172.012)."],
+  [10, "Publish the computed bottom anchor on a named drag target (LLP 1215.003)."],
   [4, "Share the literal viewport cover check with the AppKit builder (LLP 1252 D3)."],
+  [19, "Scan UTF-8 prefixes in blocks for turn writes and native properties (LLP 1172.005 E12)."],
 ]
 
 [[piece]]
@@ -1332,6 +1333,10 @@ grow = [[64, "Enroll a distributor root through the bootstrap, preserve trust fl
   [238, "Extract PreparedOriginTrust::install into toolchain/src/trust_publish_install.rs (bringing trust_publish_origin.rs under 1,500 lines) with a test-only durable-operation observer and two-axis crash-image/error-return cut matrix (LLP 1247.003)."],
   [75, "Harden origin URL host, port, and literal loopback validation in toolchain/src/http.rs."],
   [42, "Reject multiple PT_DYNAMIC headers in ELF64 verification, enforce ENROLLMENT_APP_LIMIT in read_app_at, write component tarballs atomically, and slice VerifiedCatalog fields char-safely."],
+  [71, "Use target-specific toolchain entry points and executable flags, normalize staged names for payload checks, and refuse Windows path aliases."],
+  [82, "Open Windows origin files relative to retained directories, compare directory identities, and share required and optional read limits."],
+  [35, "Distinguish operator working paths from confined record names and test relative roots and invalid ancestors."],
+  [11, "Reject ambiguous verbatim file names and exercise drive-relative and rooted Windows refusals."],
 ]
 
 [[piece]]
@@ -1902,6 +1907,8 @@ grow = [
   [7, "Resolve explicit stretch between opposing insets before aspect ratio transfer (LLP 1186.000 S8.2)."],
   [6, "Use the positioned child’s own stretch alignment inside a grid area (LLP 1186.000 S8.2)."],
   [-21, "Share intrinsic limit resolution across replaced axes and clamp positioned stretch after measurement (LLP 1186.000 S8.2)."],
+  [1, "Resolve opposing sticky insets in the containing block’s writing mode (LLP 1186.000 S8.3)."],
+  [-1, "Read the sticky margin basis directly from the accepted layout’s arena (LLP 1186.000 S8.3)."],
   [10, "Reconcile layout ceiling after 9b2f365c2 relocated layout/parity fixtures and world_gen.rs onto exact-layout."],
   [161, "Replace append-only inline_cache recency queue with bounded O(1) doubly-linked LRU and single-pass CSS grid area validation with unit tests."],
   [16, "Add disjoint FontInstance::custom_stack sentinel range covering all u16 plan stack ordinals and italic flag in layout/api/src/shaper.rs (LLP 1019)."],
@@ -2419,6 +2426,7 @@ grow = [
   [155, "Recheck AppKit spring destinations through control reuse (LLP 1263.003 D2)."],
   [20, "Keep dropped text in the AppKit draft until the field commits and recheck the destination through pasteboard delivery (LLP 1253.000 D3, LLP 1263.003 D2)."],
   [24, "Open a worker window with the declared cover style before sending the first AppKit measurement (LLP 1252 D3)."],
+  [18, "Use the live AppKit window hit across toolbar changes for pointer and drag input (LLP 1252 D3, LLP 1263.003 D2)."],
 ]
 
 [[piece]]

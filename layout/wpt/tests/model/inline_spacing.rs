@@ -34,6 +34,7 @@ impl Build<'_, '_, '_> {
                 .all(|c| matches!(c, Child::Text(_)))
             && self.before_boxes.iter().all(Option::is_none)
             && self.styles.iter().all(|s| !s.positioned)
+            && !self.checks_sticky_offset
             && elements[body].children.iter().all(|child| match *child {
                 Child::Text(ref text) => css_whitespace(text),
                 Child::Element(i) if i == index || self.styles[i].hidden => true,
@@ -64,7 +65,8 @@ impl Build<'_, '_, '_> {
                             || (s.font.ready(self.doc) && atomic(s.display))))
             }
         });
-        only_inline_containers || self.independent_inline_spacing(body, children)
+        (only_inline_containers || self.independent_inline_spacing(body, children))
+            && !self.checks_sticky_offset
     }
 
     // Replaced inlines and inline containers take their available width from

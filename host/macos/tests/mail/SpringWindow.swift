@@ -155,6 +155,26 @@ extension ExactMacAppDelegate {
       until("commit \(name)") { result() == "1/\(i + 2)/\(name)" }
     }
 
+    // Hold the window point still while the provider restores the toolbar.
+    // AppKit can own the hit before the field has moved.
+    guard let toolbar = window.toolbar else { fatalError("missing navigation toolbar") }
+    window.toolbar = nil
+    waitForSafeEdge(field)
+    let held = field.convert(NSPoint(x: field.bounds.midX, y: 4), to: nil)
+    var restored = false
+    let obscured = drops.insert(in: host, location: { held }) {
+      window.toolbar = toolbar
+      restored = true
+      return "covered"
+    }
+    guard restored, !window.contentLayoutRect.contains(held), !obscured,
+      drops.dropCount == 3, result() == "1/3/notes"
+    else { fatalError("drop passed through the toolbar") }
+    _ = drops.insert(in: host, location: { held }) {
+      fatalError("read a drop through the toolbar")
+    }
+    waitForSafeEdge(field)
+
     // The provider can run the event loop and move the target out from under the pointer.
     let edge = field.convert(NSPoint(x: 12, y: 8), to: nil)
     var supplied = false
