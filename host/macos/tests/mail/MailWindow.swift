@@ -667,7 +667,16 @@ extension ExactMacAppDelegate {
       return panel
     }
     let help = showHelp()
-    help.cancelOperation(nil)
+    func helpKey(_ character: String, code: UInt16) -> Bool {
+      host.dispatchMacKeyEvent(
+        NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: [],
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: help.windowNumber,
+          context: nil, characters: character, charactersIgnoringModifiers: character,
+          isARepeat: false, keyCode: code)!)
+    }
+    guard !helpKey("j", code: 38) else { fatalError("key leaked into the covered inbox") }
+    guard helpKey("\u{1B}", code: 53) else { fatalError("dialog missed Escape") }
     until("preventDefault") { text("hint") == "Press Escape to dismiss" }
     precondition(appOpenDialogsCount(host) == 1 && macInputWindow(host) === help)
     help.cancelOperation(nil)
