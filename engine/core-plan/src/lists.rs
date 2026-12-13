@@ -590,7 +590,7 @@ fn full_strip_height(
                     return false;
                 }
             }
-            positive_layout_length(v)
+            layout_length(v).is_some_and(|n| n > 0.)
                 || matches!(
                     styles.and_then(|s| (s.parse)(p, &b, v)),
                     Some(crate::Declaration::Set(

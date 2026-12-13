@@ -46,7 +46,7 @@ pub(crate) const DYNAMIC: Links = Links {
     }),
     routes: Some(ROUTES),
     regions: Some(KEYED_REGIONS.with_descriptions()),
-    clips: Some(CLIPS),
+    clips: Some(bound_clips::<true>()),
     data: Some(
         &SOURCES
             .with_members()

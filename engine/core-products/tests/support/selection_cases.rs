@@ -159,6 +159,22 @@ component App:
         "dl margin-top=\"unset\" margin-bottom=\"\":\n              dt:\n                text \"Day\"\n              dd ",
         "view margin-top=\"unset\" margin-bottom=\"\":\n              text \"Day\"\n              view ",
     ),
+    (
+        "bound-overflow",
+        r#"component App:
+  state on = true
+  action flip:
+    on = !on
+  view:
+    column:
+      button "Toggle" press=flip testId="apply"
+      scroll testId="port" width=(on ? 100 : 120) height=40 flex-shrink=0 display="flex" flex-direction="row" overflow-x=(on ? "auto" : "scroll") overflow-y="hidden":
+        view width=240 height=20 flex-shrink=0
+        view width=20 height=20 flex-shrink=0
+"#,
+        r#"overflow-x=(on ? "auto" : "scroll")"#,
+        r#"overflow-x="auto""#,
+    ),
     ("columns", "component App\n  view\n    text \"A\" testId=\"a\" disabled=true\n", " disabled=true", ""),
     ("schedule", "component App\n  mutation answer as shape number queue\n  action ask\n    send answer = read(7)\n  view\n    button \"Ask\" press=ask testId=\"apply\"\n", " queue", ""),
     ("state", "component App\n  state a = \"A\"\n  view\n    text a\n", "  state a = \"A\"\n  view\n    text a", "  view\n    text \"A\""),

@@ -356,6 +356,66 @@ fn responsive_font_inherits_and_follows_viewport_and_reader_settings() {
 }
 
 #[test]
+fn only_bound_horizontal_overflow_selects_the_port_check() {
+    const WITH: Links = include!(concat!(env!("OUT_DIR"), "/bound-overflow.with.rs"));
+    const WITHOUT: Links = include!(concat!(env!("OUT_DIR"), "/bound-overflow.without.rs"));
+    assert!(WITH.clips.unwrap().horizontal_ports.is_some());
+    assert!(WITHOUT.clips.unwrap().horizontal_ports.is_none());
+    let plan = Plan::decode(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/bound-overflow.plan"
+    )))
+    .unwrap();
+    let mut engine = CoreEngine::<
+        { WITH.data.is_some() },
+        { edits(&WITH) },
+        { routes(&WITH) },
+        { WITH.selection() },
+    >::product(&plan, 7, measured(), WITH)
+    .unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    drain_scene(&mut engine, &mut scene);
+    for (toggle, maximum) in [(false, 160.), (true, 140.), (true, 160.)] {
+        if toggle {
+            let node = find(&mut engine, "apply");
+            assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+            assert_eq!(engine.run(), Verdict::Accepted);
+            drain_scene(&mut engine, &mut scene);
+        }
+        let scroll = Event::Scroll {
+            node: find(&mut engine, "port"),
+            motion: ScrollMotion::End,
+            position: None,
+        };
+        assert_eq!(engine.post(scroll), Verdict::Queued);
+        assert_eq!(engine.run(), Verdict::Accepted);
+        let Cause::Event(Event::Scroll {
+            position: Some(pos),
+            ..
+        }) = engine.turns(0).last().unwrap().cause
+        else {
+            panic!("missing scroll position");
+        };
+        assert_eq!((pos.offset, pos.maximum), (maximum, maximum));
+    }
+    let stripped = Links {
+        clips: WITHOUT.clips,
+        ..WITH
+    };
+    let missing = stripped
+        .in_column(StyleColumn::Web)
+        .admit_linked::<{ WITH.data.is_some() }, { WITH.selection() }>(&plan)
+        .unwrap()
+        .missing;
+    assert_eq!(
+        missing.get("style-binding.computed"),
+        Some(&1),
+        "{missing:?}"
+    );
+}
+
+#[test]
 fn grid_choices_only_need_the_mounted_table_in_the_keyed_forest() {
     const LINKS: Links = include!(concat!(env!("OUT_DIR"), "/grid-choice-only.with.rs"));
     const LITERAL: Links = include!(concat!(env!("OUT_DIR"), "/grid-lines.with.rs"));
@@ -734,6 +794,7 @@ fn each_selected_entry_agrees_and_its_absence_refuses_at_admission() {
         "value.prop.semanticTag.dl",
         "value.prop.semanticTag.dd"
     );
+    pair!("bound-overflow", 0, "style.value-unlinked");
     pair!("button-frame", 0, "layout.button-frame-unlinked");
     pair!("flex", 0, "layout.solver.flex");
     pair!("grid", 0, "layout.solver.grid");

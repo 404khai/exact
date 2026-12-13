@@ -6,7 +6,7 @@
 use exact_core::layout_seam::Constraints;
 use exact_core_plan::{
     Admission, Declaration, Direction, GridLink, Links, Session, StyleColumn, StyleUnit,
-    StyleValue, CLIPS, ROUTES,
+    StyleValue, ROUTES,
 };
 use exact_plan::{Plan, Value};
 use std::{collections::BTreeSet, fmt::Write};
@@ -145,7 +145,7 @@ pub const DYNAMIC: Links = Links {
             })
         },
     )),
-    clips: Some(CLIPS),
+    clips: Some(exact_core_plan::bound_clips::<true>()),
     data: Some(&development::DATA),
     fetches: Some(exact_core_fetch::listing(
         exact_core_fetch::with_pages(exact_core_fetch::FAILURE_RECORDS),
@@ -529,7 +529,14 @@ fn emit_for(
     } else {
         "None"
     };
-    let clips = if p.nodes.iter().any(|n| exact_core_plan::needs_clips(p, &n)) {
+    let (used_overflows, list_port) = exact_core_plan::bound_overflows(p);
+    let clips = if !used_overflows.is_empty() {
+        if list_port {
+            "Some(exact_core_plan::bound_clips::<true>())"
+        } else {
+            "Some(exact_core_plan::bound_clips::<false>())"
+        }
+    } else if p.nodes.iter().any(|n| exact_core_plan::needs_clips(p, &n)) {
         "Some(exact_core_plan::CLIPS)"
     } else {
         "None"
@@ -607,6 +614,7 @@ fn emit_for(
     let mut edges = BTreeSet::new();
     let styles = style_entries(
         p,
+        &used_overflows,
         &mut edges,
         unread,
         choices,
@@ -798,6 +806,7 @@ fn style_choices(p: &Plan) -> u32 {
 pub fn linked_styles(p: &Plan) -> Option<String> {
     style_entries(
         p,
+        &exact_core_plan::bound_overflows(p).0,
         &mut BTreeSet::new(),
         exact_core_plan::unread_rows(p),
         style_choices(p),
@@ -808,6 +817,7 @@ pub fn linked_styles(p: &Plan) -> Option<String> {
 
 fn style_entries(
     p: &Plan,
+    used_overflows: &[bool],
     painted_edges: &mut BTreeSet<u16>,
     unread: u32,
     choices: u32,
@@ -862,6 +872,11 @@ fn style_entries(
     // bakes them, by the links that admit the call.
     let guarded = choices & exact_core_plan::GUARD_CALLS != 0;
     for (index, b) in p.bindings.iter().enumerate() {
+        if exact_core_plan::bound_overflow(p, &b)
+            && !used_overflows.get(index).copied().unwrap_or(false)
+        {
+            continue;
+        }
         named |= exact_core_plan::names_text_style(p, &b, base_links);
         if b.kind != exact_plan::BindingKind::Style {
             styled |= b.kind == exact_plan::BindingKind::Prop

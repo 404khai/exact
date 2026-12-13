@@ -900,6 +900,9 @@ fn layout_depth_boundary_is_admitted_before_boot() {
     assert_eq!(gaps.get("layout.depth"), Some(&1));
 }
 
+#[path = "hello/scroll_overflow.rs"]
+mod scroll_overflow;
+
 #[test]
 fn written_bit_belongs_to_the_winning_color_binding() {
     use exact_core::style_ir::StylePropId;

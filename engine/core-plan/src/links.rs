@@ -273,15 +273,26 @@ impl RouteLinks {
     }
 }
 
-/// The scroll view's clip lowering: the kernel's overflow names and its rule for two
-/// axes. A product whose plan has neither a scroll view nor an overflow names none.
+/// Scroll ports and overflow declarations select the kernel's two-axis clip rule.
+/// Only a bound horizontal axis also selects the port check.
 #[derive(Clone, Copy)]
 pub struct ClipUnit {
+    pub horizontal_ports: Option<fn(&Plan, &[usize]) -> Vec<bool>>,
     pub axes: fn(&Plan, &exact_plan::NodesRow) -> [bool; 2],
 }
-pub const CLIPS: ClipUnit = ClipUnit {
+pub const CLIPS: &ClipUnit = &ClipUnit {
     axes: sites::clip_axes,
+    horizontal_ports: None,
 };
+
+pub const fn bound_clips<const LISTS: bool>() -> &'static ClipUnit {
+    const {
+        &ClipUnit {
+            horizontal_ports: Some(sites::horizontal_ports::<LISTS>),
+            ..*CLIPS
+        }
+    }
+}
 
 pub type BodyLink = fn(&[u8]) -> Result<Vec<exact_core_eval::Step>, String>;
 /// The evaluator entry; a product whose plan needs no session names none.
