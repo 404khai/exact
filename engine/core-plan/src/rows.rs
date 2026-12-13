@@ -29,7 +29,8 @@ impl crate::Links {
                             || key.starts_with("node.")
                             || key.starts_with("nodes.")
                             || key.starts_with("prop.")
-                            // An open tag can select a description, whose layout the host cannot supply.
+                            // Only products with property words need these checks. Controls cannot
+                            // supply margins for an open tag or an unsupported description.
                             || (key.starts_with("value.prop.")
                                 && (SELECT & crate::PROPERTY_WORDS == 0
                                     || !matches!(

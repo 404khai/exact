@@ -41,7 +41,7 @@ pub(super) fn conditional_scope(p: &Plan, n: &NodesRow, word: &str) -> bool {
     {
         return false;
     }
-    // A shared body can inherit a different font or direction at each use.
+    // A shared body can inherit a different direction at each use.
     let mut arm = n.arm;
     while let Some(a) = arm {
         let id = p.arm(a).region;
