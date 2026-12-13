@@ -653,10 +653,14 @@ fn has_indented_clauses(code: &str) -> bool {
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
         .next()
         .unwrap_or("");
-    matches!(
-        first,
-        "mutation" | "resource" | "tool" | "query" | "state" | "derive" | "atom"
-    ) || (first == "next" && code.contains("=>"))
+    let rest = code[first.len()..].trim_start();
+    match first {
+        "mutation" | "resource" | "tool" | "query" | "state" | "derive" | "atom" => {
+            rest.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        }
+        "next" => !rest.starts_with('"') && rest.contains("=>"),
+        _ => false,
+    }
 }
 
 /// Returns true if the immediately following indented line is a continued `attr=value` line
