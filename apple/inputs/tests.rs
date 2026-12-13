@@ -94,6 +94,11 @@ extern "C" {
         queued: *mut bool,
     ) -> bool;
     fn exact_clock_shown_run_shown(raw: *mut c_void, ran: *mut bool) -> bool;
+    fn exact_clock_shown_take_haptics(
+        raw: *mut c_void,
+        context: *mut c_void,
+        emit: extern "C" fn(*mut c_void, u8),
+    );
 }
 
 #[derive(Debug, PartialEq)]
@@ -122,8 +127,10 @@ fn captured_order(dispatch: Dispatch, presses: usize) -> (Vec<RecordedInput>, Op
   state count = 0
   state divisor = 1
   action add
+    haptic("selection")
     count = count + 1
   action press
+    haptic("warning")
     count = count + 1
 {fault}  task first mount
     after(5, add)
@@ -232,6 +239,20 @@ fn captured_order(dispatch: Dispatch, presses: usize) -> (Vec<RecordedInput>, Op
             .collect::<Vec<_>>()
     };
     let first = recorded(session.engine().unwrap().turns(0));
+    extern "C" fn record(context: *mut c_void, code: u8) {
+        unsafe { (*context.cast::<Vec<u8>>()).push(code) }
+    }
+    let mut cues = Vec::<u8>::new();
+    unsafe { exact_clock_shown_take_haptics(raw, std::ptr::from_mut(&mut cues).cast(), record) }
+    let kinds: Vec<_> = cues
+        .into_iter()
+        .map(|code| exact_plan::HAPTIC_KINDS[usize::from(code)])
+        .collect();
+    let mut expected = vec!["selection"];
+    if !abort {
+        expected.extend(std::iter::repeat_n("warning", presses));
+    }
+    assert_eq!(kinds, expected, "only committed timer and press cues play");
     let next = deadline(raw, clock.get()).map(|(arm, _)| arm);
     if !matches!(dispatch, Dispatch::Wake) {
         return (first, next.map(|arm| arm.time.at_ms));
@@ -984,6 +1005,7 @@ fn report_scroll(
             ack.generation,
             target,
             offset,
+            false,
         )
     }
 }
@@ -1187,7 +1209,9 @@ fn scroll_observation_uses_active_dialog_generation() {
     );
     let turns_before = session.engine().unwrap().next_turn_index();
     assert!(
-        unsafe { captured::both::scrolled(raw, header.session, header.generation, &target, 50.0) },
+        unsafe {
+            captured::both::scrolled(raw, header.session, header.generation, &target, 50.0, false)
+        },
         "scroll failed: {}",
         std::str::from_utf8(session.error_output()).unwrap()
     );
@@ -1246,6 +1270,7 @@ fn scroll_observation_uses_active_dialog_generation() {
                     header.generation,
                     &target,
                     50.0,
+                    false,
                 )
             },
             "plain scroll failed"

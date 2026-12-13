@@ -6,6 +6,11 @@ extension SessionView {
 
   @discardableResult
   func apply(_ revision: Revision) throws -> [UInt32] {
+    #if REPORTS
+      let wasApplying = reports.applying
+      reports.applying = true
+      defer { reports.applying = wasApplying }
+    #endif
     #if FIELD
       applyingFieldRevision = true
       defer { applyingFieldRevision = false }
@@ -550,6 +555,7 @@ extension SessionView {
         applySearchGate(view, snapshot, n)
         continue
       }
+      applyScrollIndicators(view, n)
       worked("gates", id)
       let enabled = !inputInert(id) && n.flags & SceneFlag.disabled == 0
       #if FIELD_CHANGE && (CAPTURED_SHOWN || CANVAS_FIELD_EVENTS)
@@ -636,6 +642,9 @@ extension SessionView {
     syncTabBarHostHook(self)
     applyTransformDeltaHook(self, revision)
     finishRowRasterApply(self, snapshot)
+    #if REPORTS && SCROLL
+      recordMountedScrollOrigins(scrolls)
+    #endif
     return autofocus
   }
   func accessibleContent(_ root: UInt32?, forAutomation: Bool = false) -> [Any] {
@@ -709,6 +718,9 @@ extension SessionView {
       worked("removed", id)
     }
     let view = views.removeValue(forKey: id)
+    #if REPORTS
+      if view is UIScrollView { reports.retire(id) }
+    #endif
     #if NAVIGATION && BACK_GUARDS
       let departing = view.map { retireNavigationView($0) } ?? false
     #else
@@ -934,6 +946,7 @@ extension SessionView {
         (parent, frame.origin.x) = (c.view, frame.origin.x + rect.minX)
         frame.origin.y += rect.minY
       }
+      if parent == nil { parent = resultParent(self, id) }
       if parent == nil { entryPlacement(id) }
     #endif
     while parent == nil && at >= 0 {
@@ -945,7 +958,8 @@ extension SessionView {
             x: frame.origin.x + CGFloat(node.x), y: frame.origin.y + CGFloat(node.y))
         }
         #if NAVIGATION
-          entryPlacement(UInt32(at))
+          parent = resultParent(self, UInt32(at))
+          if parent == nil { entryPlacement(UInt32(at)) }
         #endif
       }
       at = snapshot.parent(at)

@@ -8,6 +8,37 @@ use crate::build::SelectedPlan;
 use contract_types::url::{allowed_schemes, UrlSink};
 
 pub(crate) fn emit_optional_host_links(selected: &SelectedPlan, swift: &mut String) {
+    if selected.field_keys {
+        swift.push_str(
+            r#"typealias MacKeyListeners = MacProjectionIndex<UInt32>
+@MainActor func syncMacKeyListeners(
+  _ host: SessionView, _ snapshot: Snapshot, _ revision: Revision,
+  _ changed: Set<UInt32>, _ removed: [UInt32], _ reordered: Bool
+) {
+  var candidates = Set<UInt32>()
+  for row in revision.nodes where row.flags & SceneFlag.fieldKey != 0 {
+    candidates.insert(row.node)
+  }
+  if candidates.isEmpty && host.keyListeners.order.isEmpty { return }
+  // Inherited availability is checked at dispatch. Only membership and order are cached.
+  _ = host.keyListeners.update(
+    whole: revision.header.whole != 0, candidates: candidates, changed: changed, removed: removed,
+    reordered: reordered, refreshAll: false, roots: Array(revision.children.prefix(Int(revision.header.roots))),
+    inherits: false, parent: { snapshot.parent($0) }, children: snapshot.children
+  ) { id in
+    guard let node = snapshot.node(id), node.flags & SceneFlag.fieldKey != 0 else { return nil }
+    return id
+  }
+}
+"#,
+        );
+    } else {
+        swift.push_str(
+            r#"struct MacKeyListeners { var order: [UInt32] { [] } }
+@inline(__always) func syncMacKeyListeners(_ host: SessionView, _ snapshot: Snapshot, _ revision: Revision, _ changed: Set<UInt32>, _ removed: [UInt32], _ reordered: Bool) {}
+"#,
+        );
+    }
     if selected.viewport && !selected.origin {
         swift.push_str(include_str!("../swift/Viewport.swift"));
     } else {
@@ -35,7 +66,7 @@ pub(crate) fn emit_optional_host_links(selected: &SelectedPlan, swift: &mut Stri
         );
     }
     emit_host_init_and_window_links(selected, swift);
-    if selected.choice_states || (selected.context_menus && selected.native_hints) {
+    if selected.choice_states || selected.collects_menu_rows() {
         swift.push_str(&format!(
             "let macChoiceMask: UInt32 = {}\n",
             exact_scene::state::CHECKED
@@ -112,6 +143,31 @@ func macTabContainer(_ snapshot: Snapshot, _ id: UInt32) -> Bool {{
 "#);
     }
     emit_scroll_and_recycle_links(selected, swift);
+    if selected.hover {
+        let scrolling = if selected.scroll {
+            "if let scroll = view as? SceneScrollView, scroll.isLiveScrolling { return nil }"
+        } else {
+            ""
+        };
+        swift.push_str(&format!(
+            r#"func appHoverTarget(_ hit: NSView?, _ host: SessionView) -> UInt32? {{
+  var candidate = hit
+  var target: UInt32?
+  while let view = candidate, view !== host {{
+    {scrolling}
+    if target == nil, let box = view as? SceneBoxView, box.listensHover,
+      !box.isDisabled, !box.pointerEventsNone {{
+      target = box.nodeId
+    }}
+    candidate = view.superview
+  }}
+  return target
+}}
+"#
+        ));
+    } else {
+        swift.push_str("@inline(__always) func appHoverTarget(_ hit: NSView?, _ host: SessionView) -> UInt32? { nil }\n");
+    }
     emit_router_and_href_links(selected, swift);
     emit_dialog_and_menu_links(selected, swift);
     emit_chrome_material_and_scope_links(selected, swift);
@@ -250,6 +306,11 @@ func updateAppScrollExtent(_ view: NSView, _ extent: CGSize) {
 func configureMacScrollView(_ view: NSView, _ id: UInt32, _ snapshot: Snapshot, _ host: SessionView, _ testId: String?) -> Bool {
   guard let scroll = view as? SceneScrollView else { return false }
   scroll.host = host
+  if macosHasScrollIndicators, let node = snapshot.node(id) {
+    scroll.setIndicators(
+      hidden: node.flags & SceneFlag.scrollbarHidden != 0,
+      thin: node.flags & SceneFlag.scrollbarThin != 0)
+  }
   if macosHasSnap, let snap = snapshotSnapPortRow(snapshot, id) {
     scroll.snapAxis = snap.axes
   } else {
@@ -359,7 +420,11 @@ func adoptAppRecycledViews(_ host: SessionView, _ detached: MacRecycledViews) {
 fn emit_router_and_href_links(selected: &SelectedPlan, swift: &mut String) {
     if !selected.router {
         swift.push_str(
-            r#"extension SessionView {
+            r#"struct AppRouteRoots {
+  @inline(__always) func contains(_ node: UInt32) -> Bool { false }
+  @inline(__always) func update(_ host: SessionView, _ snapshot: Snapshot, _ revision: Revision) -> Set<UInt32> { [] }
+}
+extension SessionView {
   @inline(__always) func syncEntryVisibility(in snapshot: Snapshot) {}
   @inline(__always) func performNavigationBack() -> Bool { false }
 }
@@ -369,50 +434,95 @@ fn emit_router_and_href_links(selected: &SelectedPlan, swift: &mut String) {
 
     if selected.hrefs && selected.native_hints {
         swift.push_str(
-            &r#"func followAppHref(_ host: SessionView, _ id: UInt32, _ snapshot: Snapshot) -> Bool {
+            &r#"struct AppExternalLinks {
+  var open: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+}
+private func appHrefValue(_ snapshot: Snapshot, _ id: UInt32) -> String {
+  stringBytes { exact_snapshot_side_text(snapshot.raw, SceneTable.href.rawValue, UInt64(id), $0) }
+}
+private func appExternalURL(_ snapshot: Snapshot, _ id: UInt32) -> URL? {
+  guard let url = URL(string: appHrefValue(snapshot, id)), let scheme = url.scheme?.lowercased(),
+    ["$schemes"].contains(scheme)
+  else { return nil }
+  return url
+}
+extension SceneControlView {
+  override func accessibilityURL() -> URL? {
+    guard axRole == .link, !axHidden, let host = enclosingSessionView(), !host.retired,
+      host.views[nodeId] === self, let snapshot = host.snapshot,
+      let row: ExactSceneHref = snapshot.row(nodeId, .href), row.external != 0
+    else { return nil }
+    return appExternalURL(snapshot, nodeId)
+  }
+}
+func followAppHref(_ host: SessionView, _ id: UInt32, _ snapshot: Snapshot) -> Bool {
   guard let row: ExactSceneHref = snapshot.row(id, .href), let session = host.session,
     let node = snapshot.node(id)
   else { return false }
-  let dest = stringBytes {
-    exact_snapshot_side_text(snapshot.raw, SceneTable.href.rawValue, UInt64(id), $0)
-  }
   if row.external == 0 {
     let target = ExactSceneTarget(
       revision: snapshot.header.revision, node: id, generation: node.generation)
     // Native event wire: navigate = 3.
-    if postAppNativeEvent(session, target, 3, dest, snapshot) {
+    if postAppNativeEvent(session, target, 3, appHrefValue(snapshot, id), snapshot) {
       host.take()
     }
     return true
   }
-  if let url = URL(string: dest), let scheme = url.scheme?.lowercased(),
-    ["$schemes"].contains(scheme) {
-    NSWorkspace.shared.open(url)
+  if let url = appExternalURL(snapshot, id) {
+    _ = host.externalLinks.open(url)
   }
   return true
 }
-"#.replace("$schemes", &allowed_schemes(UrlSink::Href, &[]).join(r#"", ""#)),
+"#
+            .replace(
+                "$schemes",
+                &allowed_schemes(UrlSink::Href, &[]).join(r#"", ""#),
+            ),
         );
     } else {
         swift.push_str(
-            "@inline(__always) func followAppHref(_ host: SessionView, _ id: UInt32, _ snapshot: Snapshot) -> Bool { false }\n",
+            "struct AppExternalLinks {}\n\
+             @inline(__always) func followAppHref(_ host: SessionView, _ id: UInt32, _ snapshot: Snapshot) -> Bool { false }\n",
         );
     }
 }
 
 pub(crate) fn emit_worker_dialogs(header: &mut String, swift: &mut String) {
     header.push_str(
-        r#"void exact_worker_take_dialogs(void *, void *, void (*)(void *, uint32_t, bool, uint64_t, uint32_t));
-int32_t exact_worker_set_presented_dialogs(void *, const uint32_t *, size_t);
+        r#"int32_t exact_worker_set_presented_dialogs(void *, const uint32_t *, size_t);
 "#,
     );
     swift.push_str(include_str!("../swift/WorkerDialogs.swift"));
 }
 
 fn emit_dialog_and_menu_links(selected: &SelectedPlan, swift: &mut String) {
+    if selected.status_items {
+        swift.push_str(include_str!("../swift/StatusItems.swift"));
+        if selected.archive_plan.images {
+            swift.push_str(include_str!("../swift/StatusImages.swift"));
+        } else {
+            swift.push_str(
+                "@inline(__always) func macStatusImage(_ host: SessionView, _ snapshot: Snapshot, _ id: UInt32) -> NSImage? { nil }\n",
+            );
+        }
+    } else {
+        swift.push_str(
+            r#"@inline(__always) func hasMacStatusItems(_ host: SessionView) -> Bool { false }
+@inline(__always) func retireMacStatusItems(_ host: SessionView) {}
+"#,
+        );
+    }
     if (selected.dialogs || selected.menus || selected.shortcuts || selected.context_menus)
         && selected.native_hints
     {
+        if selected.dock {
+            swift.push_str(include_str!("../swift/Dock.swift"));
+        } else {
+            swift.push_str(
+                r#"@inline(__always) func activateMacDock(_ controller: MacMainMenuController, _ owner: MacMenuHost) {}
+"#,
+            );
+        }
         swift.push_str(
             r#"@MainActor func activateAppWindowMenus(_ host: SessionView) {
   guard let menuHost = host.menuHostStorage as? MacMenuHost,
@@ -496,22 +606,27 @@ private func decodeLenPrefixed3(_ raw: String) -> (String, String, String) {
       let label = title.isEmpty ? snapshot.name(id) : title
       item = MacProjectedMenuItem(
         menuTitle: destination.title, title: label.isEmpty ? "Command" : label, nodeId: id,
-        chord: chords.first, enabled: enabled,
+        generation: node.generation, chord: chords.first, enabled: enabled,
         checked: (menu.flags & 2) != 0, startsSection: destination.startsSection,
-        toolTip: macAdvisoryTitle(snapshot, id))
+        toolTip: macAdvisoryTitle(snapshot, id), inDock: destination.dock)
     } else if (spec?.0 ?? "").isEmpty && chords.contains(.settings) {
       item = MacProjectedMenuItem(
         menuTitle: "", title: "Settings…", nodeId: id,
-        chord: .settings,
+        generation: node.generation, chord: .settings,
         enabled: enabled, checked: false, startsSection: true,
         toolTip: macAdvisoryTitle(snapshot, id), isDefaultSettings: true)
     }
     return MacMenuHost.Command(nodeId: id, item: item, chords: enabled ? chords : [])
   }
   if updated { menuHost.publishCommands() }
-}
 "#,
         );
+        if selected.status_items {
+            swift.push_str(
+                "  syncMacStatusItems(menuHost, host, snapshot, updated || whole || reordered || refresh, changed, removed)\n",
+            );
+        }
+        swift.push_str("}\n");
     } else {
         swift.push_str(
             r#"@inline(__always) func activateAppWindowMenus(_ host: SessionView) {}
@@ -520,9 +635,6 @@ private func decodeLenPrefixed3(_ raw: String) -> (String, String, String) {
 @inline(__always) func syncAppMenuCommands(_ host: SessionView, _ snapshot: Snapshot, _ revision: Revision, whole: Bool, changed: Set<UInt32>, removed: [UInt32], reordered: Bool) {}
 "#,
         );
-    }
-    if !selected.worker_engine || !selected.dialogs {
-        swift.push_str("@inline(__always) func drainWorkerDialogs(_ host: SessionView) {}\n");
     }
     if selected.dialogs && selected.native_hints {
         if selected.material {

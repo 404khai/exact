@@ -555,8 +555,8 @@
         "accepts-wrong-base"
       ],
       "infrastructure": false,
-      "find": "    #endif\n    #if DEVELOPMENT && COLOUR_SCOPES\n      if appliesScopes {\n        try snapshot.applyMeasuring(revision, &scopeTraversals)\n      } else {\n        try snapshot.apply(revision)\n      }\n    #else\n      try snapshot.apply(revision)\n    #endif\n",
-      "replace": "    #endif\n    if seeded(\"accepts-wrong-base\") && revision.header.whole == 0 {\n      _ = exact_snapshot_seed_base(snapshot.raw, revision.raw)\n    } else {\n      #if DEVELOPMENT && COLOUR_SCOPES\n        if appliesScopes {\n          try snapshot.applyMeasuring(revision, &scopeTraversals)\n        } else {\n          try snapshot.apply(revision)\n        }\n      #else\n        try snapshot.apply(revision)\n      #endif\n    }\n"
+      "find": "    #endif\n    #if DEVELOPMENT && COLOUR_SCOPES\n      if appliesScopes {\n        try snapshot.applyMeasuring(revision, &scopeTraversals)\n      } else {\n        try snapshot.apply(revision)\n      }\n    #else\n      try snapshot.apply(revision)\n    #endif\n    if applyTransformOnlyHook(self, revision, revision.header.tables, whole) { return [] }\n    mountedRoots = newRoots\n",
+      "replace": "    #endif\n    if seeded(\"accepts-wrong-base\") && revision.header.whole == 0 {\n      _ = exact_snapshot_seed_base(snapshot.raw, revision.raw)\n    } else {\n      #if DEVELOPMENT && COLOUR_SCOPES\n        if appliesScopes {\n          try snapshot.applyMeasuring(revision, &scopeTraversals)\n        } else {\n          try snapshot.apply(revision)\n        }\n      #else\n        try snapshot.apply(revision)\n      #endif\n    }\n    if applyTransformOnlyHook(self, revision, revision.header.tables, whole) { return [] }\n    mountedRoots = newRoots\n"
     },
     {
       "file": "ApplierApply.swift",
@@ -767,8 +767,8 @@
         "presents-dialog-before-apply"
       ],
       "infrastructure": false,
-      "find": "    seedCanvasRevision(&revision)\n",
-      "replace": "    #if DEVELOPMENT\n      if revision.header.whole == 0\n        && [\"wrong-base\", \"drops-refusal\", \"accepts-wrong-base\", \"keeps-failure\"].contains(seed)\n      {\n        revision = Revision(exact_revision_wrong_base(revision.raw)!)\n      }\n    #endif\n    seedCanvasRevision(&revision)\n    #if DIALOG_COMMANDS && DEVELOPMENT\n      let earlyDialogAck =\n        seeded(\"presents-dialog-before-apply\") && revision.header.whole == 0\n        && {\n          let h = revision.header\n          var ack = ExactSceneAcknowledgement(\n            session: h.session, revision: h.revision, generation: h.generation)\n          return dialogues.acknowledge(session, &ack)\n        }()\n    #endif\n"
+      "find": "    #endif\n    seedCanvasRevision(&revision)\n    #if !CANVAS\n      let autofocus: [UInt32]\n    #endif\n    do {\n",
+      "replace": "    #endif\n    #if DEVELOPMENT\n      if revision.header.whole == 0\n        && [\"wrong-base\", \"drops-refusal\", \"accepts-wrong-base\", \"keeps-failure\"].contains(seed)\n      {\n        revision = Revision(exact_revision_wrong_base(revision.raw)!)\n      }\n    #endif\n    seedCanvasRevision(&revision)\n    #if DIALOG_COMMANDS && DEVELOPMENT\n      let earlyDialogAck =\n        seeded(\"presents-dialog-before-apply\") && revision.header.whole == 0\n        && {\n          let h = revision.header\n          var ack = ExactSceneAcknowledgement(\n            session: h.session, revision: h.revision, generation: h.generation)\n          return dialogues.acknowledge(session, &ack)\n        }()\n    #endif\n    #if !CANVAS\n      let autofocus: [UInt32]\n    #endif\n    do {\n"
     },
     {
       "file": "ApplierTake.swift",
@@ -1776,8 +1776,15 @@
         "image-fit-swapped"
       ],
       "infrastructure": false,
-      "find": "  private func updateMode() {\n    let mode: UIView.ContentMode\n",
-      "replace": "  private func updateMode() {\n    var fit = self.fit\n    if seeded(\"image-fit-swapped\") { fit = fit == 2 ? 3 : fit == 3 ? 2 : fit }\n    let mode: UIView.ContentMode\n"
+      "find": "  private func updateMode() {\n    let mode: UIView.ContentMode\n    switch fit {\n    case 2: mode = .scaleAspectFit\n",
+      "replace": "  private func updateMode() {\n    let chosen = seeded(\"image-fit-swapped\") ? (fit == 2 ? 3 : fit == 3 ? 2 : fit) : fit\n    let mode: UIView.ContentMode\n    switch chosen {\n    case 2: mode = .scaleAspectFit\n"
+    },
+    {
+      "file": "ImageView.swift",
+      "seeds": [],
+      "infrastructure": true,
+      "find": "    let clip = ((fit == 3 || fit == 4) && backdrop == nil) || hasCornerClip\n    if clipsToBounds != clip { clipsToBounds = clip }\n",
+      "replace": "    let clip = ((chosen == 3 || chosen == 4) && backdrop == nil) || hasCornerClip\n    if clipsToBounds != clip { clipsToBounds = clip }\n"
     },
     {
       "file": "ImageView.swift",
@@ -1903,8 +1910,8 @@
       "file": "Navigation.swift",
       "seeds": [],
       "infrastructure": true,
-      "find": "func modalEntryController(_ entry: ExactSceneEntry) -> UIViewController {\n    #if NATIVE_HINTS\n",
-      "replace": "func modalEntryController(_ entry: ExactSceneEntry, forcesBackTitle: Bool = false)\n    -> UIViewController\n  {\n    #if NATIVE_HINTS\n"
+      "find": "  }\n  func modalEntryController(_ entry: ExactSceneEntry) -> UIViewController {\n    #if NATIVE_HINTS\n",
+      "replace": "  }\n  func modalEntryController(_ entry: ExactSceneEntry, forcesBackTitle: Bool = false)\n    -> UIViewController\n  {\n    #if NATIVE_HINTS\n"
     },
     {
       "file": "Navigation.swift",
@@ -2012,8 +2019,8 @@
         "measure-caltrain-home-hidden-bar"
       ],
       "infrastructure": false,
-      "find": "          let chrome =\n            cover || usesOwnerViewport(self)\n",
-      "replace": "          let chrome =\n            (cover || usesOwnerViewport(self)) && !seeded(\"measure-caltrain-home-hidden-bar\")\n"
+      "find": "          let chrome =\n            cover || usesOwnerViewport(self)\n            ? 0 : nav.navigationBar.frame.maxY + nav.view.safeAreaInsets.bottom\n",
+      "replace": "          let chrome =\n            (cover || usesOwnerViewport(self)) && !seeded(\"measure-caltrain-home-hidden-bar\")\n            ? 0 : nav.navigationBar.frame.maxY + nav.view.safeAreaInsets.bottom\n"
     },
     {
       "file": "Navigation.swift",
@@ -2137,8 +2144,8 @@
         "scroll-restamps-target"
       ],
       "infrastructure": false,
-      "find": "    for (_, id, report) in placed.sorted(by: { $0.0 < $1.0 }) {\n      guard let scroll = report.view, views[id] === scroll else { continue }\n      var target = report.target\n      sent = true\n",
-      "replace": "    for (_, id, report) in placed.sorted(by: { $0.0 < $1.0 }) {\n      guard let scroll = report.view,\n        views[id] === scroll || seeded(\"scroll-ignores-replaced-view\")\n      else { continue }\n      var target = report.target\n      #if DEVELOPMENT\n        if seeded(\"scroll-restamps-target\"), let snapshot = snapshot {\n          target.revision = snapshot.header.revision\n        }\n        if seeded(\"reports-only-at-end\"), report.offset < mainAxis(scroll).maximum - 0.5 {\n          continue\n        }\n        if seeded(\"reports-reset-offset\") {\n          _ = postScroll(session, report.session, report.publicationGeneration, &target, 0)\n        }\n      #endif\n      sent = true\n"
+      "find": "    for (_, id, report) in placed.sorted(by: { $0.0 < $1.0 }) {\n      guard let scroll = report.view, views[id] === scroll else { continue }\n      var target = report.target\n      var offset = report.offset\n",
+      "replace": "    for (_, id, report) in placed.sorted(by: { $0.0 < $1.0 }) {\n      guard let scroll = report.view,\n        views[id] === scroll || seeded(\"scroll-ignores-replaced-view\")\n      else { continue }\n      var target = report.target\n      #if DEVELOPMENT\n        if seeded(\"scroll-restamps-target\"), let snapshot = snapshot {\n          target.revision = snapshot.header.revision\n        }\n        if seeded(\"reports-only-at-end\"), report.offset < mainAxis(scroll).maximum - 0.5 {\n          continue\n        }\n        if seeded(\"reports-reset-offset\") {\n          _ = postScroll(session, report.session, report.publicationGeneration, &target, 0, false)\n        }\n      #endif\n      var offset = report.offset\n"
     },
     {
       "file": "Reports.swift",
@@ -2146,8 +2153,8 @@
         "uses-core-scroll-target"
       ],
       "infrastructure": false,
-      "find": "    #if RESIDENT\n      return exact_host_scrolled(session, identity, publicationGeneration, &target, offset)\n    #elseif IMAGE_REPORTS\n      return exact_images_scrolled(session, identity, &target, offset)\n    #else\n      return exact_session_scrolled(session, identity, publicationGeneration, &target, offset)\n    #endif\n  }\n",
-      "replace": "    #if RESIDENT\n      if argument(\"--host-seed\") != \"uses-core-scroll-target\" {\n        return exact_host_scrolled(session, identity, publicationGeneration, &target, offset)\n      }\n    #elseif IMAGE_REPORTS\n      if !seeded(\"uses-core-scroll-target\") {\n        return exact_images_scrolled(session, identity, &target, offset)\n      }\n    #endif\n    return exact_session_scrolled(session, identity, publicationGeneration, &target, offset)\n  }\n"
+      "find": "    #if RESIDENT\n      return exact_host_scrolled(\n        session, identity, publicationGeneration, &target, offset, completed)\n    #elseif IMAGE_REPORTS\n      return exact_images_scrolled(session, identity, &target, offset, completed)\n    #else\n      return exact_session_scrolled(\n        session, identity, publicationGeneration, &target, offset, completed)\n    #endif\n  }\n",
+      "replace": "    #if RESIDENT\n      if argument(\"--host-seed\") != \"uses-core-scroll-target\" {\n        return exact_host_scrolled(\n        session, identity, publicationGeneration, &target, offset, completed)\n      }\n    #elseif IMAGE_REPORTS\n      if !seeded(\"uses-core-scroll-target\") {\n        return exact_images_scrolled(session, identity, &target, offset, completed)\n      }\n    #endif\n    return exact_session_scrolled(\n        session, identity, publicationGeneration, &target, offset, completed)\n  }\n"
     },
     {
       "file": "Snap.swift",

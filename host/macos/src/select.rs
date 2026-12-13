@@ -14,14 +14,18 @@ pub struct SelectedPlan {
     pub archive_plan: CoreArchivePlan,
     pub typography: bool,
     pub custom_fonts: bool,
+    pub font_families: bool,
+    pub worker_font_weights: Vec<u32>,
     pub native_hints: bool,
     pub scene_admission: bool,
     pub appearance: bool,
     pub visual_effects: bool,
     pub snap: bool,
+    pub scroll_indicators: bool,
     pub scroll: bool,
     pub viewport: bool,
     pub window_focus: bool,
+    pub keep_running: bool,
     pub image_edges: bool,
     pub field: bool,
     pub recipient_fields: bool,
@@ -39,6 +43,8 @@ pub struct SelectedPlan {
     pub test_identifiers: bool,
     pub router: bool,
     pub menus: bool,
+    pub dock: bool,
+    pub status_items: bool,
     pub tooltips: bool,
     pub dialogs: bool,
     pub dialog_commands: bool,
@@ -65,6 +71,10 @@ pub struct SelectedPlan {
 }
 
 impl SelectedPlan {
+    pub(crate) fn collects_menu_rows(&self) -> bool {
+        self.native_hints && (self.context_menus || (self.status_items && self.dialogs))
+    }
+
     pub fn segmented_controls(&self) -> bool {
         self.tab_strips || self.radio_strips
     }
@@ -87,6 +97,30 @@ pub fn swift_target_triple(minimum_os: &str) -> String {
         "arm64"
     };
     format!("{arch}-apple-macos{minimum_os}")
+}
+
+// An empty set requests the full range for computed weights. For literals
+// include body and heading defaults, and bound the amount of work at launch.
+fn worker_font_weights(plan: &Plan) -> Vec<u32> {
+    let mut weights = std::collections::BTreeSet::from([400, 700]);
+    for b in plan.bindings.iter().filter(|b| {
+        b.kind == exact_plan::BindingKind::Style && b.id == exact_schema::StyleId::FontWeight as u16
+    }) {
+        let [op, operand @ .., ret] = plan.read_code(plan.code(b.expr)).0 else {
+            return Vec::new();
+        };
+        if *op != Opcode::Number as u8 || *ret != Opcode::Return as u8 {
+            return Vec::new();
+        }
+        let Ok(bytes) = operand.try_into() else {
+            return Vec::new();
+        };
+        weights.insert((f64::from_le_bytes(bytes) as u32).clamp(100, 900));
+        if weights.len() > 9 {
+            return Vec::new();
+        }
+    }
+    weights.into_iter().collect()
 }
 
 fn plan_uses_form_controls(plan: &Plan) -> bool {
@@ -169,6 +203,28 @@ fn plan_uses_window_links(plan: &Plan) -> bool {
     })
 }
 
+fn plan_uses_menu_placement(plan: &Plan, token: &str) -> bool {
+    plan.bindings.iter().any(|binding| {
+        if binding.kind != exact_plan::BindingKind::Prop
+            || binding.id != PropId::MenuPlacement as u16
+        {
+            return false;
+        }
+        let Some(value) = selection::literal_string(plan, binding.expr) else {
+            return true;
+        };
+        // A custom title can itself contain a placement token.
+        let (before, after) = match value.split_once("menu(") {
+            Some((head, title)) => (head, title.split_once(')').map_or("", |(_, tail)| tail)),
+            None => (value, ""),
+        };
+        before
+            .split_whitespace()
+            .chain(after.split_whitespace())
+            .any(|id| id == token)
+    })
+}
+
 fn plan_uses_prop(plan: &Plan, prop: PropId) -> bool {
     plan.bindings
         .iter()
@@ -202,6 +258,8 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
             .any(|h| h.event == exact_plan::EventKind::Contextmenu);
     let tooltips = plan_uses_prop(plan, PropId::Title);
     let menus = plan_uses_prop(plan, PropId::MenuPlacement)
+        || plan_uses_prop(plan, PropId::MenuRemove)
+        || plan_uses_prop(plan, PropId::MenuKeys)
         || plan_uses_prop(plan, PropId::AccessibilityKeyShortcuts);
     let shortcuts = plan_uses_prop(plan, PropId::AccessibilityKeyShortcuts);
     let dialogs = selection::alerts(plan) || dialog_commands || context_popover;
@@ -289,7 +347,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
     let development = !release;
     let ibex_carrier = (!config.store || !config.store_sources.is_empty())
         && exact_core_plan::has_app_sources(plan);
-    let archive_plan = CoreArchivePlan {
+    let mut archive_plan = CoreArchivePlan {
         target: macos_target_triple().to_owned(),
         deployment_target: Some(config.minimum_os.clone()),
         development,
@@ -303,6 +361,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         literal_colours: true,
         debug_info: release,
         appkit_host: true,
+        mac_reader: false,
         host_requires_std: webview
             || markdown_editor
             || custom_fonts
@@ -310,6 +369,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
             || host_commands
             || test_identifiers,
         ibex_carrier,
+        worker_haptics: false,
         mac_store: config.store.then(|| "store.rs".into()),
         mac_store_sources: if config.store && config.store_sources.is_empty() {
             exact_core_plan::app_sources(plan)
@@ -324,46 +384,29 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         && release
         && scroll
         && !no_std
-        && exact_core_plan::lists::uses_window(plan)
-        && !plan.handlers.iter().any(|handler| {
-            matches!(
-                handler.event,
-                exact_plan::EventKind::Reachstart
-                    | exact_plan::EventKind::Reachend
-                    | exact_plan::EventKind::Scroll
-            )
-        })
-        && !transport
-        && !router
-        && !multi_window
-        && !host_commands
-        && !images
-        && !custom_fonts
         && !tier2
-        && !video
-        && !webview
-        && !context_menus
-        && !hover
-        && !form_controls
-        && !hrefs
-        && !nav_chrome
-        && config.workspace.is_none()
-        && !archive_plan
-            .mac_store_sources
-            .iter()
-            .any(|n| n == "discardDraft");
+        && (exact_core_plan::lists::uses_window(plan) || config.workspace.is_some());
+    archive_plan.mac_reader = worker_engine && webview;
     SelectedPlan {
         worker_engine,
         archive_plan,
         typography,
         custom_fonts,
+        worker_font_weights: worker_font_weights(plan),
+        font_families: custom_fonts
+            || plan.bindings.iter().any(|b| {
+                b.kind == exact_plan::BindingKind::Style
+                    && b.id == exact_schema::StyleId::FontFamily as u16
+            }),
         native_hints,
         scene_admission,
         appearance,
         visual_effects,
         snap,
+        scroll_indicators: selection::scroll_indicators(plan),
         scroll,
         viewport,
+        keep_running: config.window.keep_running,
         window_focus: plan
             .resources
             .iter()
@@ -391,6 +434,8 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         test_identifiers,
         router,
         menus,
+        dock: menus && plan_uses_menu_placement(plan, "dock"),
+        status_items: menus && plan_uses_menu_placement(plan, "status"),
         tooltips,
         dialogs,
         dialog_commands,
@@ -434,21 +479,27 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
             literal_colours: true,
             debug_info: false,
             appkit_host: true,
+            mac_reader: false,
             host_requires_std: true,
             ibex_carrier: false,
+            worker_haptics: false,
             mac_store: None,
             mac_store_sources: Vec::new(),
         },
         typography: true,
         custom_fonts: true,
+        font_families: true,
+        worker_font_weights: Vec::new(),
         native_hints: true,
         scene_admission: true,
         appearance: true,
         visual_effects: true,
         snap: true,
+        scroll_indicators: true,
         scroll: true,
         viewport: true,
         window_focus: true,
+        keep_running: true,
         image_edges: true,
         field: true,
         recipient_fields: true,
@@ -466,6 +517,8 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         test_identifiers: true,
         router: true,
         menus: true,
+        dock: true,
+        status_items: true,
         tooltips: true,
         dialogs: true,
         dialog_commands: true,
