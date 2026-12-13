@@ -70,7 +70,12 @@ impl Canvas {
             assert_eq!(source.matches(from).count(), 1, "{name} hit-test seed");
             let staged = canvas.directory.join(format!("{name}.kt"));
             let body = source.strip_prefix("package exact.android\n").unwrap();
-            let mutated = body.replacen(from, to, 1);
+            let mut mutated = body.replacen(from, to, 1);
+            if name == "exposed" {
+                // A covered route is also inert, including during parent hit assignment.
+                assert_eq!(mutated.matches("node.inert").count(), 3);
+                mutated = mutated.replace("node.inert", "false");
+            }
             let package = format!("package exact.android.{name}\nimport exact.android.*");
             fs::write(&staged, format!("{package}\n{mutated}")).unwrap();
             compile.arg(staged);

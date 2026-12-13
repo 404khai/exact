@@ -1514,6 +1514,7 @@ grow = [
     [10, "Account for the eight AAudio FFI items individually in their owning game crate."],
   [26, "Inventory Vector Swarm's WebAssembly exports and the native glyph bridge functions"],
     [17, "Release held input slots when an opted-in world hides or suspends and reopen them when it can receive touches."],
+  [14, "Use the lines saved by reusing the waiting model record to preserve the cause and fix in a failed inspect shot."],
   [36, "Serialize producer capacities and refusal counts in held frames and explain them in inspect."],
 ]
 
@@ -1578,7 +1579,7 @@ grow = [
   [137, "Opt-in diffuse bounce patches and directional timber (LLP 1183.007 L2)."],
   [45, "Reusable finishes and per-solid surface parameters (LLP 1183.007 L7)."],
   [-2, "Plan solid batches from occupied sort keys and drop the registered material class mask (LLP 1183.007 L6)."],
-  [38, "Retry waiting models after a slot is freed and report a waiting socket only once."],
+  [24, "Retry waiting models after a slot is freed and report a waiting socket only once."],
 ]
 
 [[piece]]
