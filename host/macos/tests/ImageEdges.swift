@@ -12,6 +12,75 @@ extension MacImageLoader {
     precondition(flight.task == nil)
   }
 
+  static func checkRasterFit() throws {
+    let png = try Data(contentsOf: URL(fileURLWithPath: "tests/mail/assets/sender.png"))
+    func check(_ fit: UInt32, _ w: Int, _ h: Int, _ expectedWidth: Int) throws {
+      let image = try decodeCGImage(png, pixels: CGSize(width: w, height: h), fit: fit, scale: 2)
+      precondition(image.natural == CGSize(width: 40, height: 20))
+      precondition(
+        image.cgImage.width == expectedWidth && image.cgImage.height == expectedWidth / 2,
+        "Fit \(fit) in \(w) by \(h) decoded \(image.cgImage.width) by \(image.cgImage.height)")
+    }
+    try check(3, 10, 10, 20)
+    try check(0, 10, 10, 20)
+    try check(1, 10, 10, 20)
+    try check(2, 40, 10, 20)
+    try check(5, 40, 10, 20)
+    try check(4, 10, 10, 40)
+    try check(3, 80, 80, 40)
+  }
+
+  @MainActor static func checkRasterChanges() {
+    let loader = MacImageLoader()
+    let source = "assets/photo.png"
+    let url = URL(fileURLWithPath: "tests/mail/assets/sender.png").absoluteString
+    let view = SceneImageView(nodeId: 2, frame: NSMakeRect(0, 0, 64, 64))
+    let natural = CGSize(width: 512, height: 256)
+    func stage(_ edge: Int, _ fit: UInt32, _ width: Int) {
+      let pixels = CGSize(width: edge, height: edge)
+      let context = CGContext(
+        data: nil, width: width, height: width / 2, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+      let bitmap = MacLoadedImage(cgImage: context.makeImage()!, natural: natural)
+      for key in ["asset:\(source)", url] {
+        loader.remember(bitmap, loader.cacheKey(key, pixels, fit))
+      }
+    }
+    stage(64, 2, 64)
+    stage(64, 3, 128)
+    stage(128, 3, 256)
+    stage(192, 3, 384)
+    stage(64, 4, 512)
+    for kind: UInt32 in [1, 0] {
+      view.resetForRecycle(newId: 3 + kind)
+      view.frame.size = CGSize(width: 96, height: 96)
+      func configure(_ fit: UInt32, _ scale: CGFloat = 1) {
+        view.configure(
+          source: kind == 1 ? source : url, kind: kind, fit: fit, tint: nil, label: "Photo",
+          hintSize: CGSize(width: 64, height: 64), scale: scale, loader: loader, onNatural: nil)
+      }
+      configure(2)
+      precondition(view.currentImage?.width == 64, "Use the incoming size before placement")
+      view.frame.size = CGSize(width: 64, height: 64)
+      configure(3)
+      precondition(view.currentImage?.width == 128, "Cover needs more detail than contain")
+      configure(3, 2)
+      precondition(view.currentImage?.width == 256, "Decode for the new display scale")
+      view.frame.size = CGSize(width: 96, height: 96)
+      view.layout()
+      precondition(view.currentImage?.width == 384, "Frame-only growth needs more pixels")
+      view.frame.size = CGSize(width: 64, height: 64)
+      view.layout()
+      configure(2)
+      precondition(view.currentImage?.width == 384, "Keep a sufficient bitmap on shrink")
+      configure(4)
+      precondition(view.currentImage?.width == 512, "Center the full original")
+      precondition(!loader.hasPendingLoads)
+    }
+    loader.expectNoNetwork()
+  }
+
   static func checkDecodedEviction() throws {
     let source = URL(fileURLWithPath: "tests/mail/assets/sender.png")
     let size = CGSize(width: 40, height: 20)
@@ -54,10 +123,19 @@ extension MacImageLoader {
       try Self.encodeExic(meta: meta, body: png).write(to: diskFile(for: source))
     }
     var received = false
-    loadRemote(source, pixels: CGSize(width: 40, height: 20), fit: 0, scale: 1) { result in
+    let natural = CGSize(width: 40, height: 20)
+    loadRemote(source, pixels: CGSize(width: 10, height: 10), fit: 2, scale: 1) { result in
       let image = try! result.get()
-      precondition(!image.decodedOnMain && image.natural == CGSize(width: 40, height: 20))
-      received = true
+      precondition(!image.decodedOnMain && image.natural == natural && image.cgImage.width == 10)
+      // A resize can request a second decode before the first callback returns.
+      DispatchQueue.main.async {
+        precondition(received || self.hasPendingLoads, "Lost the second image request")
+      }
+      self.loadRemote(source, pixels: natural, fit: 2, scale: 1) { next in
+        let larger = try! next.get()
+        precondition(!larger.decodedOnMain && larger.cgImage.width == 40)
+        received = true
+      }
     }
     let deadline = Date().addingTimeInterval(5)
     while !received && Date() < deadline {
@@ -75,9 +153,11 @@ extension MacImageLoader {
 }
 
 MainActor.assumeIsolated {
+  try! MacImageLoader.checkRasterFit()
   try! MacImageLoader.checkDecodedEviction()
   MacImageLoader.checkCancelledStart()
   try! MacImageLoader().checkFreshDiskHit()
+  MacImageLoader.checkRasterChanges()
   guard #available(macOS 26, *) else { return }
   NSApplication.shared.setActivationPolicy(.accessory)
   let frame = NSMakeRect(100, 100, 600, 400)

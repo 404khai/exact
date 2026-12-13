@@ -25,7 +25,7 @@ function contract({ bounds = false, count = 8, cold = null, scroller = false,
   const sizing = invalidated ? '(shown ? "border-box" : "content-box")' : '"border-box"';
   const paths = routes > 1 ? '  tab other "/other" render=build\n' : '';
   const header = routes ? `routes nav\n  tab start "/" render=build\n${paths}\n` : '';
-  const stop = bound ? 'fn snapStop(projected: number): number = projected < 270 ? 220 : 320\n\n' : '';
+  const stop = bound ? 'fn snapStop(projected: number) -> number = projected < 270 ? 220 : 320\n\n' : '';
   return `${header}${stop}component App
   state sheetPx = ${bound && settled ? 220 : 320}
   state settled = ${settled}
@@ -609,7 +609,7 @@ function transitionSource(declaration, {drag = false, done = false, count = 8, u
   const routing = routed ? 'routes nav\n  tab home "/" render=build\n    detail "/detail" render=build\n  tab other "/other" render=build\n  notfound render=build\n\n' : '';
   const binding = drag ? 'sheetPx' : `(done ? 200 : ${200 + travel})`;
   const destination = routed ? 'stop(height + velocity * 0.15)' : 'stop(0)';
-  const scripts = drag ? `fn stop(projected: number): number = projected < 300 ? 200 : ${routed ? 400 : 200 + travel}\nfn changeStop(projected: number): number = projected < 300 ? ${later ? 240 : 200} : ${200 + travel}\n\n` : '';
+  const scripts = drag ? `fn stop(projected: number) -> number = projected < 300 ? 200 : ${routed ? 400 : 200 + travel}\nfn changeStop(projected: number) -> number = projected < 300 ? ${later ? 240 : 200} : ${200 + travel}\n\n` : '';
   const countRelease = refused ? 'released / (height - height)' : 'released + 1';
   const pane = routed ? '      for t in nav.tabs key=t.name\n        for entry in t.stack key=entry.id\n          column navigationKey=`\${entry.id}`\n            if entry.name == "detail"\n' : '';
   const indent = routed ? '              ' : '      ';
@@ -1173,3 +1173,88 @@ for (const dev of [false, true]) {
     }, 20000);
   }
 }
+
+test('height handles bind to their named ancestor in each mounted row', async () => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'exact-height-rows-'));
+  let browser, server, page, html;
+  const app = `component App
+  state rows = [1, 2]
+  state spring = true
+  state outerPx = 180
+  state innerPx = 100
+  state innerTiming = "opacity 75ms linear"
+  state received = ""
+  action outerRelease(height: number, velocity: number)
+    received = "outer"
+  action innerRelease(height: number, velocity: number)
+    received = "inner"
+  action toggle
+    spring = !spring
+  action remove
+    rows = [2]
+  view
+    column
+      button "Remove" press=remove testId="remove"
+      button "Toggle spring" press=toggle testId="toggle"
+      text received testId="receipt"
+      for item in rows key=item
+        column id="outer" testId="outer" height=outerPx transition=(spring ? "height -exact-spring(180, 20, 1)" : received == "outer" ? "none" : "opacity 120ms ease")
+          column id="inner" testId="inner" height=innerPx box-sizing="border-box" transition=innerTiming
+            column heightDragFor="outer" heightrelease=outerRelease testId="outer-handle" height=35
+            column heightDragFor="inner" heightrelease=innerRelease testId="inner-handle" height=35
+`;
+  try {
+    server = Bun.serve({hostname: '127.0.0.1', port: 0, fetch: () => new Response(html, {headers: {'content-type': 'text/html'}})});
+    browser = await cdpBrowser();
+    for (const dev of [false, true]) {
+      html = await publish(dir, dev ? 'dev' : 'release', app, dev);
+      page = await browserPage(browser, server.url.href, `document.querySelectorAll('[data-testid="outer-handle"]').length === 2`);
+      const nodes = id => `Array.from(document.querySelectorAll('[data-testid="${id}"]'))`;
+      const heights = id => page.evaluate(`${nodes(id)}.map(n => n.getBoundingClientRect().height)`);
+      const drag = async (id, index) => {
+        const [x, y] = await page.evaluate(`((b) => [b.x+10,b.y+10])(${nodes(id)}[${index}].getBoundingClientRect())`);
+        const send = input(page, false, x, y);
+        await send('down', 0, 0);
+        await send('move', -8, 20);
+        await send('move', -28, 40);
+        return send;
+      };
+      const outer = await drag('outer-handle', 1);
+      expect(await heights('outer')).toEqual([180, 200]);
+      expect(await heights('inner')).toEqual([100, 100]);
+      await outer('up', -28, 60);
+      expect(await page.evaluate(`${byId('receipt')}.textContent`)).toBe('outer');
+      expect(await page.evaluate(`${nodes('outer')}[1].getAnimations().length`)).toBe(1);
+      const inner = await drag('inner-handle', 1);
+      expect(await page.evaluate(`getComputedStyle(${nodes('inner')}[1]).transitionProperty`)).toBe('opacity, height');
+      expect(await heights('inner')).toEqual([100, 120]);
+      await inner('up', -28, 60);
+      expect(await page.evaluate(`${byId('receipt')}.textContent`)).toBe('inner');
+      expect(await heights('inner')).toEqual([100, 100]);
+      await page.evaluate(`${byId('toggle')}.click()`);
+      const plain = await drag('outer-handle', 0);
+      expect(await page.evaluate(`getComputedStyle(${nodes('outer')}[0]).transitionProperty`)).toBe('opacity, height');
+      await plain('up', -28, 60);
+      expect(await heights('outer')).toEqual([180, 180]);
+      expect(await page.evaluate(`getComputedStyle(${nodes('outer')}[0]).transitionDuration`)).toBe('0s');
+      expect(await page.evaluate(`${nodes('outer')}[0].getAnimations().length`)).toBe(0);
+      const retired = await drag('outer-handle', 0);
+      await page.evaluate(`${byId('remove')}.click()`);
+      await page.evaluate(`${afterFrame}`);
+      await retired('up', -28, 60);
+      expect(await page.evaluate(`${byId('receipt')}.textContent`)).toBe('outer');
+      expect(await heights('inner')).toEqual([100]);
+      const survivor = await drag('inner-handle', 0);
+      expect(await heights('inner')).toEqual([120]);
+      await survivor('up', -28, 60);
+      expect(page.errors).toEqual([]);
+      await page.close();
+      page = undefined;
+    }
+  } finally {
+    await page?.close();
+    await browser?.close();
+    server?.stop();
+    rmSync(dir, {recursive: true, force: true});
+  }
+}, 30000);

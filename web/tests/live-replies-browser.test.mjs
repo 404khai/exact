@@ -18,7 +18,12 @@ async function until(predicate,description){
   throw Error('No '+description);
 }
 
-test('a target without an event reader refuses the declared stream',()=>{
+test('stream admission follows the selected target',()=>{
+  for(const args of [[],['web']]){
+    const checked=Bun.spawnSync([cli,'check',...args,'--json'],{cwd:fixture});
+    expect(JSON.parse(checked.stdout).result.ok).toBe(true);
+    expect(checked.exitCode).toBe(0);
+  }
   for(const target of ['--strict','ios','android','macos']){
     const checked=Bun.spawnSync([cli,'check',target,'--json'],{cwd:fixture});
     expect(checked.exitCode).toBe(1);
@@ -53,6 +58,7 @@ for(const dev of [false,true])test('ordered live replies and selected Markdown d
     }});
     browser=await suiteBrowser();
     const page=await browser.newPage();
+    await page.clock.install();
     page.on('pageerror',error=>errors.push(error.message));
     page.on('console',msg=>{if(msg.type()==='warning')warnings.push(msg.text());});
     page.setDefaultTimeout(4000);
@@ -113,6 +119,18 @@ for(const dev of [false,true])test('ordered live replies and selected Markdown d
       last.send(frame('still here',true));
       await show('selected','still here');
       await show('ends','4');
+      // A background tab can delay the next task after bytes have arrived.
+      await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+100));
+      await page.evaluate(()=>{
+        const schedule=window.setTimeout.bind(window);
+        window.setTimeout=(fn,ms,...args)=>schedule(fn,ms===0?4000:ms,...args);
+      });
+      last.send(Array.from({length:40},(_,i)=>frame(String(i))).join(''));
+      await until(async()=>/^\d+$/.test(await page.getByTestId('selected').textContent()),'batch delivery');
+      await page.clock.runFor(4001);
+      await show('history','32, 33, 34, 35, 36, 37, 38, 39');
+      await show('status','ready');
+      await page.clock.resume();
       strict=true;
       await page.reload({waitUntil:'domcontentloaded'});
       await until(()=>last.aborted,'retired page');
@@ -141,22 +159,34 @@ test('a split event upgrades only the current text after the reader loads',async
     expect(built.exitCode).toBe(0);
     browser=await suiteBrowser();
     const page=await browser.newPage();
+    await page.clock.install({time:new Date(0)});
+    await page.clock.pauseAt(new Date(1000));
     await page.route('https://replies.example/',route=>route.fulfill({path:join(out,'index.html')}));
     await page.addInitScript(()=>{
       const original=WebAssembly.instantiate.bind(WebAssembly);
       const ready=new Promise(resolve=>globalThis.loadReader=resolve);
       WebAssembly.instantiate=async(...args)=>{await ready;return original(...args);};
       const bytes=new TextEncoder();
-      globalThis.fetch=async()=>new Response(new ReadableStream({start(c){
-        const bytewise=s=>{for(const n of bytes.encode(s))c.enqueue(Uint8Array.of(n));};
-        bytewise('\uFEFF: beat\revent: change\r\ndata: {"snapshot":true,\ndata: "text":"old"}\r\r');
-        bytewise('data:{"snapshot":false,"text":"**café ☕**"}\r\n\r\n');
-        globalThis.sendText=value=>c.enqueue(bytes.encode('data: '+JSON.stringify({text:value,snapshot:true})+'\n\n'));
-        globalThis.badUTF8=()=>c.enqueue(Uint8Array.of(100,97,116,97,58,255,10,10));
-      }}),{headers:{'Content-Type':'text/event-stream'}});
+      globalThis.fetch=async()=>{
+        await new Promise(resolve=>setTimeout(resolve,2000));
+        return new Response(new ReadableStream({start(c){
+          const bytewise=s=>{for(const n of bytes.encode(s))c.enqueue(Uint8Array.of(n));};
+          globalThis.firstEvents=()=>{
+            bytewise('\uFEFF: beat\revent: change\r\ndata: {"snapshot":true,\ndata: "text":"old"}\r\r');
+            bytewise('data:{"snapshot":false,"text":"**café ☕**"}\r\n\r\n');
+          };
+          globalThis.sendText=value=>c.enqueue(bytes.encode('data: '+JSON.stringify({text:value,snapshot:true})+'\n\n'));
+          globalThis.badUTF8=()=>c.enqueue(Uint8Array.of(100,97,116,97,58,255,10,10));
+        }}),{headers:{'Content-Type':'text/event-stream'}});
+      };
     });
     await page.goto('https://replies.example/');
     const shows=(id,text)=>until(async()=>await page.getByTestId(id).textContent()===text,id+' current text');
+    await page.clock.runFor(2000);
+    await shows('opens','1');
+    await page.clock.runFor(2000);
+    await page.evaluate(()=>firstEvents());
+    await page.clock.resume();
     await shows('history','old, **café ☕**');
     await shows('selected','**café ☕**');
     await page.evaluate(()=>loadReader());
@@ -190,7 +220,26 @@ test('publication checks callbacks and ships no unused reader',()=>{
     options.event_streams.event.on_end='reconnect';
     expect(build().result.stdout.toString()).toContain('never refresh');
     options.event_streams.event.on_end='absent';
-    expect(build().result.stdout.toString()).toContain('Missing stream action');
+    const missing=build();
+    const checked=Bun.spawnSync([cli,'check','web','--json'],{cwd:app});
+    expect(checked.exitCode).toBe(1);
+    expect(missing.json.findings[0].message).toContain('Missing stream action');
+    const errors=JSON.parse(checked.stdout).findings.filter(f=>f.severity==='error');
+    expect(errors.map(f=>f.message)).toEqual([missing.json.findings[0].message]);
+    // Only the editor buffer moves the callback into a child component.
+    const source=readFileSync(join(app,'app.contract'),'utf8');
+    const editor=source.replace('  action closed:\n    ends = ends + 1\n','')
+      .replace('component StreamCount(value: number):',
+        'component StreamCount(value: number):\n  state ends = 0\n  action closed:\n    ends = ends + 1');
+    for(const callback of ['closed','StreamCount::closed']){
+      options.event_streams.event.on_end=callback;
+      writeFileSync(join(app,'app.json'),JSON.stringify(options));
+      const unsaved=Bun.spawnSync([cli,'check','web','--stdin','--stdin-as','app.contract','--json'],
+        {cwd:app,stdin:Buffer.from(editor)});
+      expect(unsaved.exitCode).toBe(1);
+      const errors=JSON.parse(unsaved.stdout).findings.filter(f=>f.severity==='error');
+      expect(errors.map(f=>f.message)).toEqual(['Missing stream action '+callback+' on the root component']);
+    }
     delete options.event_streams;
     writeFileSync(join(app,'app.contract'),'component App:\n  view:\n    text "**ready**" markup="markdown"\n');
     const unused=build();

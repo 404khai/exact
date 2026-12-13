@@ -61,6 +61,7 @@ fn independent_turns(plan: &Plan) -> bool {
             && crate::active::writable(plan)
                 .iter()
                 .any(|&id| crate::list_maximum::contains(plan, plan.slots[id as usize].ty))
+        || active::changing_regions(plan)
 }
 fn turns(plan: &Plan) -> bool {
     independent_turns(plan) || extended_events(plan)
@@ -265,9 +266,9 @@ fn nested(
         census.editable_button_layout |= editable_button;
         let (mut attrs, mut text, mut press, mut inert) =
             (vec![], None, "null".to_string(), String::new());
-        if crate::height_drag::target(plan, node_id) {
-            attrs.push("'data-exact-height-target':''".into());
-        }
+        crate::projection::nodes::input_attributes(plan, node_id, tag, |name, value| {
+            attrs.push(format!("'{name}':'{value}'"));
+        });
         let mut style_parts = crate::bindings::styles::Parts::default();
         let mut split_key = None;
         let mut always_shown = false;

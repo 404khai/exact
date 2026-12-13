@@ -2,7 +2,6 @@ import AppKit
 import CoreGraphics
 import CryptoKit
 import Foundation
-import ImageIO
 import QuartzCore
 
 /// Multi-session-safe persistent encoded image disk cache (`EXIC` v1, RFC 9111) + bounded
@@ -398,48 +397,7 @@ final class MacImageLoader {
   static func decodeCGImage(_ data: Data, pixels: CGSize, fit: UInt32, scale: CGFloat) throws
     -> MacLoadedImage
   {
-    guard let src = CGImageSourceCreateWithData(data as CFData, nil) else {
-      throw NSError(domain: "image bytes cannot be parsed", code: 1)
-    }
-    let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
-    let rawW = (props?[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue ?? 0
-    let rawH = (props?[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue ?? 0
-    let orient = (props?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
-    let swapped = orient >= 5 && orient <= 8
-    let natW = swapped ? rawH : rawW
-    let natH = swapped ? rawW : rawH
-    guard natW > 0, natH > 0 else {
-      throw NSError(domain: "image has zero natural dimensions", code: 2)
-    }
-    let natural = CGSize(width: natW, height: natH)
-    let cg: CGImage?
-    if fit == 4 {
-      // `object-fit: none` renders 1:1 unscaled CSS pixels; never thumbnail-downsample before
-      // `.center` cropping (`Wave 6b Bug #3`).
-      let fullOpts: [CFString: Any] = [
-        kCGImageSourceShouldCacheImmediately: true,
-        kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceCreateThumbnailFromImageAlways: true,
-        kCGImageSourceThumbnailMaxPixelSize: max(1, Int(ceil(max(natW, natH)))),
-      ]
-      cg =
-        CGImageSourceCreateThumbnailAtIndex(src, 0, fullOpts as CFDictionary)
-        ?? CGImageSourceCreateImageAtIndex(src, 0, nil)
-    } else {
-      let longest = max(1, Int(ceil(max(pixels.width, pixels.height))))
-      let thumbOpts: [CFString: Any] = [
-        kCGImageSourceCreateThumbnailFromImageAlways: true,
-        kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceShouldCacheImmediately: true,
-        kCGImageSourceThumbnailMaxPixelSize: min(longest, Int(max(natW, natH))),
-      ]
-      cg =
-        CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary)
-        ?? CGImageSourceCreateImageAtIndex(src, 0, nil)
-    }
-    guard let cg else {
-      throw NSError(domain: "image pixels cannot be decoded", code: 3)
-    }
+    let (cg, natural) = try ImagePixels.decode(data, pixels: pixels, fit: fit, allowFullImage: true)
     return MacLoadedImage(
       cgImage: cg, natural: natural, isTemplate: false, decodedOnMain: Thread.isMainThread)
   }
@@ -530,6 +488,8 @@ final class MacImageLoader {
     }
   }
 
+  // Recheck the live waiters after delivery. A callback can request
+  // another size using the same bytes before it returns.
   private func decodeNextWaiterGroup(url: URL, flight: Flight) {
     guard flights[url] === flight else { return }
     flight.lock.lock()
@@ -556,14 +516,9 @@ final class MacImageLoader {
         self.cacheKey(url.absoluteString, w.pixels, w.fit) == targetKey ? id : nil
       }
       let callbacks = matchedIds.compactMap { flight.waiters.removeValue(forKey: $0) }
-      let remaining = !flight.waiters.isEmpty
       flight.lock.unlock()
       for w in callbacks { w.done(.success(cached)) }
-      if remaining {
-        decodeNextWaiterGroup(url: url, flight: flight)
-      } else if flights[url] === flight {
-        flights.removeValue(forKey: url)
-      }
+      decodeNextWaiterGroup(url: url, flight: flight)
       return
     }
     decodeQueue.async { [weak self, weak flight] in
@@ -603,17 +558,12 @@ final class MacImageLoader {
           self.cacheKey(url.absoluteString, w.pixels, w.fit) == targetKey ? id : nil
         }
         let callbacks = matchedIds.compactMap { flight.waiters.removeValue(forKey: $0) }
-        let remaining = !flight.waiters.isEmpty
         flight.lock.unlock()
         if !callbacks.isEmpty, case .success(let loaded) = result {
           self.remember(loaded, targetKey)
         }
         for w in callbacks { w.done(result) }
-        if remaining {
-          self.decodeNextWaiterGroup(url: url, flight: flight)
-        } else if self.flights[url] === flight {
-          self.flights.removeValue(forKey: url)
-        }
+        self.decodeNextWaiterGroup(url: url, flight: flight)
       }
     }
   }
@@ -678,6 +628,13 @@ final class SceneImageView: NSView {
   var incarnation: UInt64 = 1
   private weak var loader: MacImageLoader?
   private var interest: (URL, UUID)?
+  private struct RasterTarget: Equatable {
+    let pixels: CGSize
+    let fit: UInt32
+  }
+  private var rasterTarget: RasterTarget?
+  private var rasterScale: CGFloat = 1
+  private var loadingRaster = false
   private var source: String = ""
   private var kind: UInt32 = 0
   private var fit: UInt32 = 0
@@ -749,17 +706,24 @@ final class SceneImageView: NSView {
     nil
   }
 
-  func resetForRecycle(newId: UInt32) {
-    imageEdges = 0
-    nodeId = newId
+  private func clearImage() {
     incarnation &+= 1
     if let (url, ticket) = interest { loader?.cancel(url, ticket) }
     interest = nil
+    rasterTarget = nil
+    loadingRaster = false
+    currentImage = nil
+    natural = .zero
+    imageLayer.contents = nil
+  }
+
+  func resetForRecycle(newId: UInt32) {
+    imageEdges = 0
+    nodeId = newId
+    clearImage()
     source = ""
     kind = 0
     fit = 0
-    natural = .zero
-    currentImage = nil
     tintColor = nil
     symbolPaintConfiguration = nil
     symbolAppearance = nil
@@ -774,7 +738,6 @@ final class SceneImageView: NSView {
     setAccessibilityIdentifier("")
     appearance = nil
     onNatural = nil
-    imageLayer.contents = nil
     layer?.backgroundColor = nil
     layer?.cornerRadius = 0
     layer?.borderWidth = 0
@@ -788,7 +751,6 @@ final class SceneImageView: NSView {
     hintSize: CGSize = .zero, scale: CGFloat, loader: MacImageLoader,
     onNatural: ((CGSize?) -> Void)?
   ) {
-    self.loader = loader
     self.onNatural = onNatural
     self.tintColor = tint
     symbolAppearance = kind == 2 ? drawing : nil
@@ -801,63 +763,93 @@ final class SceneImageView: NSView {
       setAccessibilityLabel(label.isEmpty ? nil : label)
       setAccessibilityRole(.image)
     }
-    let changed = self.source != source || self.kind != kind
-    let fitChanged = self.fit != fit
+    let changed = self.source != source || self.kind != kind || self.loader !== loader
     self.fit = fit
-    if changed || (fitChanged && kind == 0 && fit == 4) {
-      if let (url, ticket) = interest { loader.cancel(url, ticket) }
-      interest = nil
+    if changed {
+      clearImage()
+      self.loader = loader
       self.source = source
       self.kind = kind
-      self.incarnation &+= 1
-      let expectedInc = self.incarnation
-      if changed {
-        currentImage = nil
-        natural = .zero
-        imageLayer.contents = nil
-      }
-      if source.isEmpty {
-        onNatural?(nil)
-        return
-      }
-      if kind == 2 {
-        renderSymbol(source, tint: tint, hintSize: hintSize)
-        return
-      }
-      let refW = bounds.width > 0 ? bounds.width : (hintSize.width > 0 ? hintSize.width : 256)
-      let refH = bounds.height > 0 ? bounds.height : (hintSize.height > 0 ? hintSize.height : 256)
-      let w = max(64, refW) * scale
-      let h = max(64, refH) * scale
-      let pixels = CGSize(width: w, height: h)
-      let finish: (Result<MacLoadedImage, Error>) -> Void = { [weak self] result in
-        guard let self, self.incarnation == expectedInc else { return }
-        self.interest = nil
-        switch result {
-        case .success(let loaded):
-          self.currentImage = loaded.cgImage
-          self.natural = loaded.natural
-          self.applyImageLayer()
-          self.onNatural?(loaded.natural)
-        case .failure:
-          // Clear stale bitmap when repointed to a broken/404 URL (`Wave 6b Bug #4`).
-          self.currentImage = nil
-          self.natural = .zero
-          self.imageLayer.contents = nil
-          self.onNatural?(nil)
-        }
-      }
-      if kind == 0, let url = URL(string: source) {
-        interest = (
-          url, loader.loadRemote(url, pixels: pixels, fit: fit, scale: scale, done: finish)
-        )
-      } else if kind == 1 {
-        loader.loadBundledAsset(source, pixels: pixels, fit: fit, scale: scale, done: finish)
-      }
-    } else if kind == 2 {
-      renderSymbol(source, tint: tint, hintSize: hintSize)
-    } else {
-      applyImageLayer()
     }
+    if source.isEmpty {
+      if changed { onNatural?(nil) }
+      return
+    }
+    if kind == 2 {
+      renderSymbol(source, tint: tint, hintSize: hintSize)
+      return
+    }
+    rasterScale = scale
+    if !changed { applyImageLayer() }
+    // The scene configures a recycled view before placing its new frame.
+    let size = CGSize(
+      width: hintSize.width > 0 ? hintSize.width : bounds.width,
+      height: hintSize.height > 0 ? hintSize.height : bounds.height)
+    sizeRaster(size)
+  }
+
+  private func sizeRaster(_ size: CGSize) {
+    let pixels = CGSize(
+      width: ceil(max(64, size.width > 0 ? size.width : 256) * rasterScale),
+      height: ceil(max(64, size.height > 0 ? size.height : 256) * rasterScale))
+    let target = RasterTarget(pixels: pixels, fit: fit)
+    guard target != rasterTarget else { return }
+    rasterTarget = target
+    loadRaster()
+  }
+
+  private func loadRaster() {
+    guard !loadingRaster, let target = rasterTarget, let loader else { return }
+    if let currentImage {
+      let edge = ImagePixels.longestEdge(natural, pixels: target.pixels, fit: target.fit)
+      guard !inLiveResize, CGFloat(max(currentImage.width, currentImage.height)) < edge else {
+        return
+      }
+    }
+    let expected = incarnation
+    loadingRaster = true
+    let finish: (Result<MacLoadedImage, Error>) -> Void = { [weak self] result in
+      guard let self, self.incarnation == expected else { return }
+      self.interest = nil
+      self.loadingRaster = false
+      switch result {
+      case .success(let loaded):
+        let resized = self.natural != loaded.natural
+        self.currentImage = loaded.cgImage
+        self.natural = loaded.natural
+        self.applyImageLayer()
+        if resized { self.onNatural?(loaded.natural) }
+        // Collapse intervening resizes into at most one follow-up request.
+        if self.incarnation == expected && self.rasterTarget != target { self.loadRaster() }
+      case .failure:
+        // A source change already cleared the layer. Keep a usable smaller image.
+        if self.currentImage == nil { self.onNatural?(nil) }
+      }
+    }
+    if kind == 0, let url = URL(string: source) {
+      let ticket = loader.loadRemote(
+        url, pixels: target.pixels, fit: target.fit, scale: rasterScale, done: finish)
+      if incarnation == expected && loadingRaster && rasterTarget == target {
+        interest = (url, ticket)
+      }
+    } else if kind == 1 {
+      loader.loadBundledAsset(
+        source, pixels: target.pixels, fit: target.fit, scale: rasterScale, done: finish)
+    } else {
+      loadingRaster = false
+    }
+  }
+
+  override func viewDidChangeBackingProperties() {
+    super.viewDidChangeBackingProperties()
+    guard let window, rasterTarget != nil, rasterScale != window.backingScaleFactor else { return }
+    rasterScale = window.backingScaleFactor
+    needsLayout = true
+  }
+
+  override func viewDidEndLiveResize() {
+    super.viewDidEndLiveResize()
+    loadRaster()
   }
 
   private func renderSymbol(_ name: String, tint: NSColor?, hintSize: CGSize) {
@@ -920,6 +912,7 @@ final class SceneImageView: NSView {
       renderSymbol(source, tint: tintColor, hintSize: bounds.size)
       return
     }
+    if rasterTarget != nil && bounds.width > 0 && bounds.height > 0 { sizeRaster(bounds.size) }
     applyImageLayer()
   }
 

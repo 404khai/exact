@@ -1229,6 +1229,9 @@ func resetRecycledMacGlyphText(_ view: NSView) {
     }
 }
 
+pub(crate) const IMAGE_PIXELS: &str =
+    include_str!("../../../apple/image-pipeline/ImagePixels.swift");
+
 fn emit_media_and_vector_links(selected: &SelectedPlan, header: &mut String, swift: &mut String) {
     if selected.archive_plan.images {
         if selected.image_edges {
@@ -1236,6 +1239,7 @@ fn emit_media_and_vector_links(selected: &SelectedPlan, header: &mut String, swi
                 "../../../apple/image-pipeline/ImageEdges.swift"
             ));
         }
+        swift.push_str(IMAGE_PIXELS);
         swift.push_str(include_str!("../swift/ImageReports.swift"));
         let status_image = if selected.status_items {
             "if let host { refreshMacStatusImage(host, id) }"

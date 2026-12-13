@@ -165,10 +165,23 @@ component App:
     const mouse=(type,buttons)=>browser.cdp.send('Input.dispatchMouseEvent',{type,x,y,button:'left',buttons,clickCount:1},sessionId);
     const cursor=()=>evaluate('getComputedStyle(backing).cursor');
     expect(await cursor()).toBe('grab');
+    expect(await evaluate("id('post').focus(); document.activeElement===id('post')")).toBe(true);
     await mouse('mousePressed',1);
+    expect(await evaluate('document.activeElement===backing')).toBe(true);
     expect(await cursor()).toBe('grabbing');
     await mouse('mouseReleased',0);
     expect(await cursor()).toBe('grab');
+    if(kind==='plain'){
+      await mouse('mousePressed',1);
+      expect(await cursor()).toBe('grabbing');
+      expect(await evaluate(`const cover=document.body.appendChild(document.createElement('iframe'));
+        let windowBlur=false;
+        window.addEventListener('blur',e=>{windowBlur=e.isTrusted && e.target===window},{once:true});
+        cover.contentDocument.body.tabIndex=0;cover.contentDocument.body.focus();windowBlur`)).toBe(true);
+      expect(await cursor()).toBe('grab');
+      await evaluate('cover.remove()');
+      await mouse('mouseReleased',0);
+    }
     await browser.cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true},sessionId);
     const touch=(type,touchPoints)=>browser.cdp.send('Input.dispatchTouchEvent',{type,touchPoints},sessionId);
     await touch('touchStart',[{x,y}]);

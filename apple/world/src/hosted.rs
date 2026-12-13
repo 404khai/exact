@@ -35,10 +35,30 @@ const ENVELOPE_VERSION: u8 = 1;
 /// Device-originated events routed through `exact-game-mount::Handle` into [`HostedWorld`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum AppleDeviceEvent {
-    Pointer { phase: PointerPhase, at: [f64; 2] },
-    Action { name: String, down: bool },
-    PadButton { pad: u32, button: u8, down: bool },
-    PadAxis { pad: u32, axis: u8, value: f32 },
+    Pointer {
+        phase: PointerPhase,
+        at: [f64; 2],
+    },
+    #[cfg(exact_game_two_contacts)]
+    Contact {
+        slot: exact_game_core::ContactSlot,
+        phase: PointerPhase,
+        at: [f64; 2],
+    },
+    Action {
+        name: String,
+        down: bool,
+    },
+    PadButton {
+        pad: u32,
+        button: u8,
+        down: bool,
+    },
+    PadAxis {
+        pad: u32,
+        axis: u8,
+        value: f32,
+    },
     Step(u64),
 }
 
@@ -458,6 +478,10 @@ impl<S: WorldSurface> HostedWorld<S> {
         for name in std::mem::take(&mut self.held) {
             self.give(InputKind::Released(name));
         }
+        #[cfg(exact_game_two_contacts)]
+        for event in self.sim.contact_cancellations() {
+            self.give(event.kind);
+        }
         if let Some(at) = self.contact.take() {
             let cancel = self.pointer(PointerPhase::Cancel, at);
             self.give(InputKind::Pointer(cancel));
@@ -485,7 +509,18 @@ impl<S: WorldSurface> HostedWorld<S> {
         let mut extra_steps = 0u64;
         for (_, msg) in batch {
             match msg {
+                Message::Device { event, .. }
+                    if !self.focused && !matches!(event, AppleDeviceEvent::Step(_)) =>
+                {
+                    continue
+                }
                 Message::Device { event, released } => match event {
+                    #[cfg(exact_game_two_contacts)]
+                    AppleDeviceEvent::Contact { slot, phase, at } => {
+                        if !released || matches!(phase, PointerPhase::Up | PointerPhase::Cancel) {
+                            self.give(InputKind::Contact(*slot, self.pointer(*phase, *at)));
+                        }
+                    }
                     AppleDeviceEvent::Pointer { phase, at } => {
                         let pressing = matches!(phase, PointerPhase::Down | PointerPhase::Move);
                         if *released && pressing {
@@ -732,7 +767,7 @@ impl<S: WorldSurface> World<AppleDeviceEvent> for HostedWorld<S> {
     }
 
     fn admit(&mut self, input: Input<'_, AppleDeviceEvent>) -> Result<(), Refusal> {
-        if !self.visible || !self.active || !self.focused {
+        if !self.visible || !self.active {
             if let Input::Device { at, event } = input {
                 return self.queue.admit_released(at, event);
             }

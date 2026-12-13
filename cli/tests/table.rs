@@ -567,6 +567,46 @@ fn apple_collection_preflight_selects_the_standalone_product() {
 }
 
 #[test]
+fn list_admission_locates_only_refused_styles_and_lists() {
+    let source = r#"component App:
+  view:
+    row:
+      list listStyle="none" height=80:
+        for i in range(2) key=i:
+          view min-width=120 height=20
+      list listStyle="none" height=80:
+        for i in range(2) key=i:
+          column height="50%":
+            text "Refused" min-height="25%"
+"#;
+    for host in ["--strict", "ios", "macos", "android"] {
+        let (out, _) = run(
+            &format!("exact check {host}"),
+            &[("app.contract", source.as_bytes())],
+        );
+        let locations = |key: &str| {
+            let finding = out
+                .findings
+                .iter()
+                .find(|d| d.actual.as_deref() == Some(key))
+                .unwrap();
+            finding
+                .range
+                .iter()
+                .chain(finding.related.iter().map(|r| &r.range))
+                .map(|range| (range.line, &source[range.start..range.end]))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            locations("list.row-percentage-height"),
+            [(9, "height"), (10, "min-height")],
+            "{host}"
+        );
+        assert_eq!(locations("list.eager-cross-size"), [(7, "list")], "{host}");
+    }
+}
+
+#[test]
 fn native_computed_style_refusals_skip_admitted_bindings() {
     let src = br##"component App:
   state active = false
@@ -630,7 +670,7 @@ component App:
                 .map(move |(at, name)| (file, at, at + name.len()))
         })
         .collect();
-    for host in ["ios", "macos", "android"] {
+    for host in ["--strict", "ios", "macos", "android"] {
         let (out, _scratch) = run(&format!("exact check {host} app.contract"), &files);
         let d = out
             .findings
@@ -644,6 +684,75 @@ component App:
             .map(|r| (r.file.as_str(), r.start, r.end))
             .collect();
         assert_eq!(ranges, expected, "{host}");
+    }
+}
+
+#[test]
+fn module_refusals_locate_only_the_calls_that_contribute_to_each_key() {
+    let entry = r#"// A clipboard action for café notes.
+use readText, writeText as copy, writeHtml, ClipboardText from "@exact/clipboard"
+use status, Availability from "instrument"
+use DismissButton from "./dismiss.contract"
+component App:
+  resource availability = status() as shape Availability
+  mutation pasted as shape ClipboardText
+  action paste:
+    send pasted = readText()
+  action save:
+    copy(text="entry")
+  view:
+    column:
+      button "Paste" press=paste
+      button "Copy" press=save
+      DismissButton()
+      DismissButton()
+"#;
+    let child = r#"use readText from "@exact/clipboard"
+use dismiss from "@exact/keyboard"
+component DismissButton:
+  action hide:
+    dismiss()
+  view:
+    button "Hide" press=hide
+"#;
+    let files = [
+        ("app.contract", entry.as_bytes()),
+        ("dismiss.contract", child.as_bytes()),
+        ("package.json", br#"{"dependencies":{"instrument":"1.0.0"}}"#),
+        ("node_modules/instrument/package.json", br#"{"name":"instrument","version":"1.0.0","exports":"./exact.json"}"#),
+        ("node_modules/instrument/exact.json", br#"{"kind":"interface","name":"instrument","version":"1.0.0","shapes":{"Availability":{"label":"string"}},"names":[{"source":"status","answers":"Availability"}]}"#),
+        ("app.json", br#"{"app":{"id":"org.example.notes","name":"Notes"},"packages":["@exact/clipboard","@exact/keyboard","instrument"],"grants":["clipboard.write","clipboard.read"]}"#.as_slice()),
+    ];
+    let call = |file, source: &str, name: &str| {
+        let start = source.find(&format!("{name}(")).unwrap();
+        (file, start, start + name.len())
+    };
+    let read = call("app.contract", entry, "readText");
+    let write = call("app.contract", entry, "copy");
+    let dismiss = call("dismiss.contract", child, "dismiss");
+    let at = entry.find("resource availability").unwrap();
+    let resource = ("app.contract", at, at + "resource".len());
+    for host in ["--strict", "ios", "macos", "android"] {
+        let (out, _) = run(&format!("exact check {host} app.contract"), &files);
+        for (key, expected) in [
+            ("modules.send", &[read, write, dismiss][..]),
+            ("send.modules", &[read][..]),
+            ("resource.modules", &[resource][..]),
+            ("completion.modules", &[resource, read][..]),
+        ] {
+            let d = out
+                .findings
+                .iter()
+                .find(|d| d.actual.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("{host} {key}: {:?}", out.findings));
+            let ranges: Vec<_> = d
+                .range
+                .iter()
+                .chain(d.related.iter().map(|r| &r.range))
+                .map(|r| (r.file.as_str(), r.start, r.end))
+                .collect();
+            assert_eq!(ranges, expected, "{host} {key}");
+        }
     }
 }
 
