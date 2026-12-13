@@ -215,6 +215,7 @@ grow = [
   [6, "Keep control colors and their Forma mode declarations together on every page."],
   [7, "Retire surfaces and controls on the physical elements of removed viewport rows."],
   [10, "Respect tooltip content, wrapping and the authored width when placing live hints"],
+  [21, "Resume a pending game scale when its canvas regains its size"],
 ]
 
 [[piece]]
