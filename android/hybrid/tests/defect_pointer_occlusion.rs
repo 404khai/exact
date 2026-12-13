@@ -1,15 +1,14 @@
-//! Seeded defect witness for `pointer-occlusion-bypass-android` (`LLP 1207` D7):
-//! verifies on the Android hybrid shipping wire and `ExactCanvasView` hit-test contract that
-//! opaque covering overlays, clipping containers, and covered routes block pointer input from
-//! reaching hidden targets underneath — and refuses seeded hit-test bypasses that activate a
-//! hidden control on the live Android `Session`.
+//! Replay hybrid session deltas in the Android canvas and deliver the selected
+//! press to the same session. Only the temporary copies of the hit tester change.
 
+#[path = "occlusion/canvas.rs"]
+mod canvas;
 mod wire;
 
+use canvas::Canvas;
 use exact_android::{FixedMeasure, Session};
 use exact_engine_api::{SafeAreaInsets, Viewport};
-use std::path::PathBuf;
-use wire::{Mirror, COVERED, DIALOG_ROOT, DISABLED, PRESSABLE, SCROLLS};
+use wire::Mirror;
 
 const OCCLUSION_APP: &str = r##"
 component App:
@@ -70,314 +69,156 @@ component NotFound:
     text url
 "##;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum OcclusionSeed {
-    None,
-    IgnoreOpaqueCover,
-    IgnoreClipBoundary,
-    IgnoreCoveredRoute,
+struct App {
+    session: Session,
+    scene: Mirror,
+    deltas: Vec<Vec<u8>>,
 }
 
-fn viewport() -> Viewport {
-    Viewport {
-        width: 393.0,
-        height: 851.0,
-        font: 16.0,
+impl App {
+    fn open(source: &str) -> Self {
+        let plan = contract::compile(source).unwrap().encode();
+        let session = Session::boot(
+            &plan,
+            1,
+            Viewport {
+                width: 393.,
+                height: 851.,
+                font: 16.,
+            },
+            SafeAreaInsets::default(),
+            FixedMeasure,
+        )
+        .unwrap();
+        let mut app = Self {
+            session,
+            scene: Mirror::default(),
+            deltas: vec![],
+        };
+        app.publish();
+        app
     }
-}
 
-fn pump(session: &mut Session, mirror: &mut Mirror) {
-    while let Some(bytes) = session.take_and_acknowledge_delta() {
-        let copy = bytes.to_vec();
-        mirror.apply(&copy);
-    }
-    assert_eq!(session.last_error(), "", "unexpected session error");
-}
-
-fn screen_center(mirror: &Mirror, mut id: u32) -> (f32, f32) {
-    let target = &mirror.nodes[&id];
-    let mut x = target.frame[0] + target.frame[2] * 0.5;
-    let mut y = target.frame[1] + target.frame[3] * 0.5;
-    let mut parent = target.parent;
-    while parent != 0 {
-        let p = &mirror.nodes[&parent];
-        x += p.frame[0];
-        y += p.frame[1];
-        id = parent;
-        parent = p.parent;
-        let _ = id;
-    }
-    (x, y)
-}
-
-fn text_of(mirror: &Mirror, test_id: &str) -> String {
-    let id = mirror
-        .any_by_test_id(test_id)
-        .into_iter()
-        .next()
-        .expect("text node present");
-    mirror.nodes[&id].text.clone()
-}
-
-/// Mirrors `ExactCanvasView.hitNode` over the wire `Mirror` so the test exercises the same
-/// reverse paint-order traversal, opaque `bgColor != 0` absorption, clip rect pruning, and
-/// `inert` / `FLAG_COVERED` skipping that Android's HWUI canvas enforces.
-fn hit_pressable(mirror: &Mirror, x: f32, y: f32, seed: OcclusionSeed) -> Option<u32> {
-    for &root_id in mirror.roots.iter().rev() {
-        let mut out = None;
-        if hit_node(mirror, root_id, x, y, seed, &mut out) {
-            return out;
+    fn publish(&mut self) {
+        while let Some(bytes) = self.session.take_and_acknowledge_delta() {
+            self.scene.apply(&bytes);
+            self.deltas.push(bytes);
         }
+        assert_eq!(self.session.last_error(), "");
     }
-    None
-}
 
-fn hit_node(
-    mirror: &Mirror,
-    id: u32,
-    local_x: f32,
-    local_y: f32,
-    seed: OcclusionSeed,
-    out: &mut Option<u32>,
-) -> bool {
-    let Some(node) = mirror.nodes.get(&id) else {
-        return false;
-    };
-    let is_covered = node.flags & COVERED != 0;
-    let is_dialog_root = node.flags & DIALOG_ROOT != 0;
-    let opacity = node.opacity.unwrap_or(1.0);
-    if seed != OcclusionSeed::IgnoreCoveredRoute && (node.inert || is_covered) {
-        return false;
+    fn node(&self, name: &str) -> u32 {
+        let ids = self.scene.any_by_test_id(name);
+        assert_eq!(ids.len(), 1, "{name}: {ids:?}");
+        ids[0]
     }
-    if is_dialog_root || opacity <= 0.0 {
-        return false;
+
+    fn text(&self, name: &str) -> &str {
+        &self.scene.nodes[&self.node(name)].text
     }
-    let nx = local_x - node.frame[0];
-    let ny = local_y - node.frame[1];
-    let is_scrollable = node.flags & SCROLLS != 0;
-    let bypass_clip = seed == OcclusionSeed::IgnoreClipBoundary && node.clip.is_some();
-    if !bypass_clip && (nx < 0.0 || ny < 0.0 || nx > node.frame[2] || ny > node.frame[3]) {
-        return false;
-    }
-    let clipped = !bypass_clip
-        && !is_scrollable
-        && node
-            .clip
-            .is_some_and(|[cx, cy, cw, ch]| nx < cx || ny < cy || nx > cx + cw || ny > cy + ch);
-    if !clipped {
-        for &cid in node.children.iter().rev() {
-            if hit_node(mirror, cid, nx, ny, seed, out) {
-                if out.is_none() && (node.flags & PRESSABLE != 0) && (node.flags & DISABLED == 0) {
-                    *out = Some(id);
-                }
-                return true;
-            }
+
+    fn center(&self, id: u32) -> (f32, f32) {
+        let target = &self.scene.nodes[&id];
+        let [x, y, w, h] = target.frame;
+        let mut point = (x + w / 2., y + h / 2.);
+        let mut parent = target.parent;
+        while parent != 0 {
+            let node = &self.scene.nodes[&parent];
+            point.0 += node.frame[0];
+            point.1 += node.frame[1];
+            parent = node.parent;
         }
+        point
     }
-    if (node.flags & PRESSABLE != 0) && (node.flags & DISABLED == 0) && out.is_none() {
-        *out = Some(id);
-        return true;
+
+    fn press(&mut self, hit: (u32, u32), at: u64) -> bool {
+        let accepted = self.session.press(self.scene.revision, hit.0, hit.1, at);
+        self.publish();
+        accepted
     }
-    if seed == OcclusionSeed::IgnoreOpaqueCover {
-        is_scrollable
-    } else {
-        is_scrollable || node.background != 0
-    }
-}
 
-#[derive(Debug)]
-struct OcclusionObservation {
-    covered_hit_pressable: Option<u32>,
-    hidden_text_after_covered_tap: String,
-    clipped_hit_pressable: Option<u32>,
-    clipped_text_after_clipped_tap: String,
-    routed_covered_hit_pressable: Option<u32>,
-    routed_direct_press_accepted: bool,
-}
-
-fn verify_occlusion(obs: &OcclusionObservation) -> Result<(), String> {
-    if obs.covered_hit_pressable.is_some() || obs.hidden_text_after_covered_tap != "Hidden: 1" {
-        return Err(format!(
-            "pointer hit bypassed opaque cover and activated hidden target (hit={:?}, text={:?})",
-            obs.covered_hit_pressable, obs.hidden_text_after_covered_tap
-        ));
-    }
-    if obs.clipped_hit_pressable.is_some() || obs.clipped_text_after_clipped_tap != "Clipped: 0" {
-        return Err(format!(
-            "pointer hit bypassed container clip (hit={:?}, text={:?})",
-            obs.clipped_hit_pressable, obs.clipped_text_after_clipped_tap
-        ));
-    }
-    if obs.routed_covered_hit_pressable.is_some() || obs.routed_direct_press_accepted {
-        return Err(format!(
-            "pointer hit bypassed covered route surface (hit={:?}, direct_accepted={})",
-            obs.routed_covered_hit_pressable, obs.routed_direct_press_accepted
-        ));
-    }
-    Ok(())
-}
-
-fn observe_occlusion(seed: OcclusionSeed) -> OcclusionObservation {
-    // 1. Opaque sibling overlay + clipping container on the Android hybrid wire.
-    let plan = contract::compile(OCCLUSION_APP)
-        .expect("compile occlusion app")
-        .encode();
-    let mut session = Session::boot(
-        &plan,
-        1,
-        viewport(),
-        SafeAreaInsets::default(),
-        FixedMeasure,
-    )
-    .unwrap();
-    let mut mirror = Mirror::default();
-    pump(&mut session, &mut mirror);
-
-    let hidden_btn = mirror.by_test_id("hidden-btn").expect("hidden-btn");
-    let (hx, hy) = screen_center(&mirror, hidden_btn);
-    let uncovered_hit = hit_pressable(&mirror, hx, hy, OcclusionSeed::None);
-    assert_eq!(uncovered_hit, Some(hidden_btn));
-    assert!(session.press(
-        mirror.revision,
-        hidden_btn,
-        mirror.nodes[&hidden_btn].generation,
-        1
-    ));
-    pump(&mut session, &mut mirror);
-    assert_eq!(text_of(&mirror, "hidden-count"), "Hidden: 1");
-
-    // Tap the below-the-fold button outside its scrollport container before covering the screen.
-    let clip_box = mirror.by_test_id("clip-box").expect("clip-box");
-    assert!(
-        mirror.nodes[&clip_box].clip.is_some(),
-        "scroll container must carry ClipRect on wire"
-    );
-    let clipped_btn = mirror.any_by_test_id("clipped-btn")[0];
-    assert!(
-        mirror.nodes[&clipped_btn].frame[1] >= mirror.nodes[&clip_box].frame[3],
-        "clipped-btn must lay out past clip-box height"
-    );
-    let (cx, cy) = screen_center(&mirror, clipped_btn);
-    let clipped_hit_pressable = hit_pressable(&mirror, cx, cy, seed);
-    if let Some(hit_id) = clipped_hit_pressable {
-        let gen = mirror.nodes[&hit_id].generation;
-        let _ = session.press(mirror.revision, hit_id, gen, 2);
-        pump(&mut session, &mut mirror);
-    }
-    let clipped_text_after_clipped_tap = text_of(&mirror, "clipped-count");
-
-    // Mount opaque full-screen cover panel, then tap at hidden-btn's center coordinates.
-    let open_cover = mirror.by_test_id("open-cover").expect("open-cover");
-    assert!(session.press(
-        mirror.revision,
-        open_cover,
-        mirror.nodes[&open_cover].generation,
-        3
-    ));
-    pump(&mut session, &mut mirror);
-    assert!(mirror.by_test_id("cover-panel").is_some());
-
-    let covered_hit_pressable = hit_pressable(&mirror, hx, hy, seed);
-    if let Some(hit_id) = covered_hit_pressable {
-        let gen = mirror.nodes[&hit_id].generation;
-        let _ = session.press(mirror.revision, hit_id, gen, 4);
-        pump(&mut session, &mut mirror);
-    }
-    let hidden_text_after_covered_tap = text_of(&mirror, "hidden-count");
-
-    // 2. Covered route occlusion: push /detail over Home and tap Home's covered button.
-    let rplan = contract::compile(ROUTED_OCCLUSION_APP)
-        .expect("compile routed occlusion app")
-        .encode();
-    let mut rsession = Session::boot(
-        &rplan,
-        2,
-        viewport(),
-        SafeAreaInsets::default(),
-        FixedMeasure,
-    )
-    .unwrap();
-    let mut rmirror = Mirror::default();
-    pump(&mut rsession, &mut rmirror);
-    let home_btn = rmirror.by_test_id("home-btn").expect("home-btn");
-    let (rx, ry) = screen_center(&rmirror, home_btn);
-    assert!(rsession.open_url_at("/detail", 10));
-    pump(&mut rsession, &mut rmirror);
-    assert!(
-        rmirror.occluded(home_btn),
-        "home-btn must be occluded by /detail"
-    );
-
-    let routed_covered_hit_pressable = hit_pressable(&rmirror, rx, ry, seed);
-    let routed_direct_press_accepted = rsession.press(
-        rmirror.revision,
-        home_btn,
-        rmirror.nodes[&home_btn].generation,
-        11,
-    );
-
-    OcclusionObservation {
-        covered_hit_pressable,
-        hidden_text_after_covered_tap,
-        clipped_hit_pressable,
-        clipped_text_after_clipped_tap,
-        routed_covered_hit_pressable,
-        routed_direct_press_accepted,
+    fn target(&self, id: u32) -> (u32, u32) {
+        (id, self.scene.nodes[&id].generation)
     }
 }
 
-fn verify_canvas_hit_test_source_contracts() {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("app/src/main/java/exact/android");
-    let mut src = std::fs::read_to_string(dir.join("ExactCanvasView.kt")).unwrap();
-    if let Ok(split) = std::fs::read_to_string(dir.join("CanvasHitTest.kt")) {
-        src.push('\n');
-        src.push_str(&split);
-    }
-    for needle in [
-        "if (node.inert || node.isCovered || (node.isDialogRoot && !allowDialogRoot) || node.opacity <= 0f) return false",
-        "for (i in node.children.size - 1 downTo 0)",
-        "val clipped = !node.isScrollable && node.clipEnabled &&",
-        "return node.gestureSpec.isNotEmpty() || node.isReorderHandle || node.isScrollable || node.bgColor != 0",
-    ] {
-        assert!(
-            src.contains(needle),
-            "Android canvas hit-test missing occlusion contract `{needle}`"
-        );
+fn no_hit(hit: Option<(u32, u32)>, reason: &str) -> Result<(), String> {
+    match hit {
+        Some((id, generation)) => Err(format!("{reason} (node {id}, generation {generation})")),
+        None => Ok(()),
     }
 }
 
 #[test]
+fn the_session_refuses_a_direct_press_on_a_covered_route() {
+    let mut app = App::open(ROUTED_OCCLUSION_APP);
+    let home = app.node("home-btn");
+    assert!(app.session.open_url_at("/detail", 1));
+    app.publish();
+    assert!(app.scene.occluded(home));
+    let revision = app.scene.revision;
+    assert!(!app.press(app.target(home), 2));
+    assert_eq!(app.scene.revision, revision);
+    assert_eq!(app.text("home-count"), "Home: 0");
+}
+
+#[test]
+#[ignore = "compiles the Android canvas with Kotlin, JDK 17 and the Android 36 SDK"]
 fn android_pointer_occlusion_blocks_covered_targets_and_refuses_seeds() {
-    verify_canvas_hit_test_source_contracts();
+    let canvas = Canvas::compile();
+    let mut app = App::open(OCCLUSION_APP);
+    let hidden = app.node("hidden-btn");
+    let point = app.center(hidden);
+    let first = canvas.hit(&app.deltas, point, "clean").unwrap();
+    assert_eq!(first, app.target(hidden));
+    assert!(app.press(first, 1));
+    assert_eq!(app.text("hidden-count"), "Hidden: 1");
 
-    let clean = observe_occlusion(OcclusionSeed::None);
-    verify_occlusion(&clean).expect(
-        "clean Android occlusion hit-test must block opaque cover, clip, and covered route",
+    let scroll = app.node("clip-box");
+    let clipped = app.node("clipped-btn");
+    let frame = app.scene.nodes[&scroll].frame;
+    assert!(app.scene.nodes[&scroll].clip.is_some());
+    let below = app.center(clipped);
+    assert!(below.1 > app.center(scroll).1 + frame[3] / 2.);
+    let clipping = "pointer hit bypassed container clip";
+    no_hit(canvas.hit(&app.deltas, below, "clean"), clipping).unwrap();
+    assert_eq!(app.text("clipped-count"), "Clipped: 0");
+    let overflow = canvas.hit(&app.deltas, below, "overflow");
+    assert_eq!(overflow, Some(app.target(clipped)));
+    assert!(no_hit(overflow, clipping).unwrap_err().contains(clipping));
+    assert!(app.press(overflow.unwrap(), 2));
+    assert_eq!(app.text("clipped-count"), "Clipped: 1");
+
+    let cover = app.node("open-cover");
+    let open = canvas.hit(&app.deltas, app.center(cover), "clean").unwrap();
+    assert_eq!(open, app.target(cover));
+    assert!(app.press(open, 3));
+    assert!(app.scene.by_test_id("cover-panel").is_some());
+    let covered = "pointer hit bypassed opaque cover and activated hidden target";
+    no_hit(canvas.hit(&app.deltas, point, "clean"), covered).unwrap();
+    assert_eq!(app.text("hidden-count"), "Hidden: 1");
+    let through = canvas.hit(&app.deltas, point, "transparent");
+    assert_eq!(through, Some(app.target(hidden)));
+    let diagnostic = no_hit(through, covered).unwrap_err();
+    assert!(app.press(through.unwrap(), 4));
+    assert_eq!(app.text("hidden-count"), "Hidden: 2");
+
+    let mut routed = App::open(ROUTED_OCCLUSION_APP);
+    let home = routed.node("home-btn");
+    let point = routed.center(home);
+    assert_eq!(
+        canvas.hit(&routed.deltas, point, "clean"),
+        Some(routed.target(home))
     );
-
-    // Seed 1: bypassing opaque cover hit absorption activates the hidden button underneath.
-    let diagnostic =
-        verify_occlusion(&observe_occlusion(OcclusionSeed::IgnoreOpaqueCover)).unwrap_err();
-    assert!(
-        diagnostic.contains("pointer hit bypassed opaque cover and activated hidden target"),
-        "{diagnostic}"
-    );
-
-    // Seed 2: bypassing container clip rect activates the clipped-off button.
-    let clip_err =
-        verify_occlusion(&observe_occlusion(OcclusionSeed::IgnoreClipBoundary)).unwrap_err();
-    assert!(
-        clip_err.contains("pointer hit bypassed container clip"),
-        "{clip_err}"
-    );
-
-    // Seed 3: bypassing covered-route inert/COVERED flags reaches the covered route button.
-    let route_err =
-        verify_occlusion(&observe_occlusion(OcclusionSeed::IgnoreCoveredRoute)).unwrap_err();
-    assert!(
-        route_err.contains("pointer hit bypassed covered route surface"),
-        "{route_err}"
-    );
-
+    assert!(routed.session.open_url_at("/detail", 1));
+    routed.publish();
+    assert!(routed.scene.occluded(home));
+    let route = "pointer hit bypassed covered route surface";
+    no_hit(canvas.hit(&routed.deltas, point, "clean"), route).unwrap();
+    let exposed = canvas.hit(&routed.deltas, point, "exposed");
+    assert_eq!(exposed, Some(routed.target(home)));
+    assert!(no_hit(exposed, route).unwrap_err().contains(route));
+    assert!(!routed.press(exposed.unwrap(), 2));
+    assert_eq!(routed.text("home-count"), "Home: 0");
     eprintln!("seed refused: android-pointer-occlusion-bypass :: {diagnostic}");
 }
