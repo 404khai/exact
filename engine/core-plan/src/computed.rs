@@ -40,6 +40,7 @@ pub struct StyleUnit {
     /// Check flow and slot scope only for bindings that can select block layout.
     pub block: Option<BlockGuard>,
     pub grid: Option<GridLink>,
+    pub offsets: Option<&'static crate::OffsetLink>,
     pub math: Option<TypographyLink>,
     pub font_math: Option<exact_core::layout_seam::FontResolver>,
     pub typography: Option<TypographyLink>,
@@ -76,6 +77,7 @@ pub const SCALAR_STYLES: StyleUnit = StyleUnit {
     borders: None,
     block: None,
     grid: None,
+    offsets: None,
     math: None,
     font_math: None,
     typography: None,

@@ -789,6 +789,9 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         regions::in_forest(p, *span, n)
     };
     let mut horizontal_ports = None;
+    let mut offsets = styles
+        .filter(|_| SELECT & BOUND_STYLE != 0)
+        .and_then(|s| Some((s.offsets?, s.parse, Default::default())));
     for (i, n) in p.nodes.iter().enumerate() {
         if SELECT & BOUND_STYLE != 0
             && control_ancestors.contains(&(i as u32))
@@ -936,6 +939,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         if kind.button_box && links.product.is_some_and(|g| !g.buttons) {
             mapped("layout.button-frame-unlinked".into(), 1);
         }
+        let mut offset_basis = None;
         let declarations = n.bindings.iter().map(|id| {
             let checked = &bindings[id.0 as usize];
             let binding = p.binding(id);
@@ -954,7 +958,13 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 .then_some(checked.literal.is_none()),
                 computed_block_offset: SELECT & BOUND_STYLE != 0
                     && checked.computed
-                    && style_selection::percent_block_offset::<SELECT>(p, &binding, styles),
+                    && style_selection::percent_block_offset::<SELECT>(p, &binding, styles)
+                    && !offsets.as_mut().is_some_and(|(proof, parse, bases)| {
+                        *offset_basis.get_or_insert_with(|| {
+                            let terminal = links.style_column == Some(StyleColumn::Terminal);
+                            (proof.covers)(bases, p, &n, *parse, terminal)
+                        })
+                    }),
                 style: checked.rule.and_then(|r| r.style()).map(|p| (p, value)),
                 text: matches!(checked.rule, Some(Lower::Property(support::Field::Text))),
                 written: binding.written,
@@ -1207,6 +1217,9 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 });
             a.count("layout.button-text-direction".into(), 1, centered);
         });
+    }
+    if let Some((proof, _, bases)) = offsets {
+        (proof.record)(bases, &mut a);
     }
     if let Some(columns) = links.selected_columns::<SELECT>() {
         (columns.admit)(p, &mut a);

@@ -848,8 +848,15 @@ fn plan_theme_table(plan: &Plan) -> exact_kernel_style::style::theme::Table {
     )
 }
 
-pub(super) fn guard(p: &Plan, id: exact_kernel_style::StyleId, v: &Value) -> Option<String> {
-    Some(match v {
+// A token can resolve to another binding's literal. Sort aliases after all
+// authored values so the literal keeps its own declaration.
+pub(super) fn guards(
+    p: &Plan,
+    id: exact_kernel_style::StyleId,
+    v: &Value,
+) -> Option<impl Iterator<Item = (bool, String)>> {
+    let mut alias = None;
+    let guard = match v {
         Value::Option(None) => "matches!(v, exact_plan::Value::Option(None))".into(),
         Value::Number(n) => format!(
             "matches!(v, exact_plan::Value::Number(n) if n.to_bits() == {})",
@@ -858,14 +865,13 @@ pub(super) fn guard(p: &Plan, id: exact_kernel_style::StyleId, v: &Value) -> Opt
         s => {
             let raw = s.as_str()?;
             // Display consumes the keyword itself. A token's colour is never a display value.
-            match super::theme_fixed_literal(p, raw) {
-                Some(resolved) if id != exact_kernel_style::StyleId::Display && resolved != raw => {
-                    format!("matches!(v.as_str(), Some({raw:?} | {resolved:?}))")
-                }
-                _ => format!("v.as_str() == Some({raw:?})"),
-            }
+            alias = super::theme_fixed_literal(p, raw)
+                .filter(|&resolved| id != exact_kernel_style::StyleId::Display && resolved != raw)
+                .map(|resolved| (true, format!("v.as_str() == Some({resolved:?})")));
+            format!("v.as_str() == Some({raw:?})")
         }
-    })
+    };
+    Some(std::iter::once((false, guard)).chain(alias))
 }
 
 /// A class choice can return a literal inset on one arm and compute a

@@ -103,6 +103,7 @@ const DYNAMIC_STYLES: StyleUnit = StyleUnit {
     paint: Some(&BOUND_PAINT),
     parse: style::parse,
     bind: Some(exact_core_plan::bind_painted_style),
+    offsets: Some(&exact_core_plan::OFFSET_BASES),
 };
 
 /// Every link, each answering at run time: the dynamic loader's. Its style parser is given
@@ -618,6 +619,7 @@ fn emit_for(
         &mut edges,
         unread,
         choices,
+        exact_core_plan::needs_offset_bases(&admission.used),
         terminal_surface,
         literal_colours,
     )
@@ -810,6 +812,7 @@ pub fn linked_styles(p: &Plan) -> Option<String> {
         &mut BTreeSet::new(),
         exact_core_plan::unread_rows(p),
         style_choices(p),
+        exact_core_plan::needs_offset_bases(&DYNAMIC.admit(p).ok()?.used),
         false,
         false,
     )
@@ -821,6 +824,7 @@ fn style_entries(
     painted_edges: &mut BTreeSet<u16>,
     unread: u32,
     choices: u32,
+    offsets: bool,
     terminal_surface: bool,
     literal_colours: bool,
 ) -> Option<String> {
@@ -887,7 +891,7 @@ fn style_entries(
             for (_, word) in exact_core_plan::grid_templates::<true>(p, &b) {
                 let tracks = grid::tracks(word)?;
                 templates.insert(format!("{word:?} => Some(&{tracks:?}),"));
-                arms.insert(format!("{} if b.written == {} && v.as_str() == Some({word:?}) => exact_core_plan::grid_template_id::<{grid_choices}>(p, b, {word:?}).map(|id| Set(GridColumns(id))),", b.id, b.written));
+                arms.insert((false, format!("{} if b.written == {} && v.as_str() == Some({word:?}) => exact_core_plan::grid_template_id::<{grid_choices}>(p, b, {word:?}).map(|id| Set(GridColumns(id))),", b.id, b.written)));
             }
             styled = true;
             continue;
@@ -1041,12 +1045,16 @@ fn style_entries(
                     lengths |= matches!(decl, Declaration::Set(StyleValue::LengthRamp(_)));
                     paints |= paint && matches!(decl, Declaration::Paint(_));
                     let expr = render_decl(decl)?;
-                    let guard = style::guard(p, id, &v)?;
                     let not = if b.written { "" } else { "!" };
-                    metrics.insert(format!(
-                        "({}, {col:?}) if {not}b.written && {guard} => Some({expr}),",
-                        b.id
-                    ));
+                    for (alias, guard) in style::guards(p, id, &v)? {
+                        metrics.insert((
+                            alias,
+                            format!(
+                                "({}, {col:?}) if {not}b.written && {guard} => Some({expr}),",
+                                b.id
+                            ),
+                        ));
+                    }
                     decided = true;
                 }
             }
@@ -1056,12 +1064,16 @@ fn style_entries(
             }
         }
         let mut arm = |v: &Value, d: Declaration| -> Option<()> {
-            let guard = style::guard(p, id, v)?;
             let expr = render_decl(d)?;
-            arms.insert(format!(
-                "{} if b.written == {} && {guard} => Some({expr}),",
-                b.id, b.written
-            ));
+            for (alias, guard) in style::guards(p, id, v)? {
+                arms.insert((
+                    alias,
+                    format!(
+                        "{} if b.written == {} && {guard} => Some({expr}),",
+                        b.id, b.written
+                    ),
+                ));
+            }
             Some(())
         };
         if let Some(declaration) = exact_core_plan::linked_declaration(p, &b, base_links) {
@@ -1184,7 +1196,7 @@ fn style_entries(
         "p"
     };
     write!(out, "parse: |{plan}, b, {value}| {{ #[allow(unused_imports)] use exact_core_plan::{{Declaration::*, StyleValue::*, Direction as Dir, paint::{{ShadowLayer, ShadowColour::*}}}}; match b.id {{\n").unwrap();
-    for arm in arms {
+    for (_, arm) in arms {
         writeln!(out, "        {arm}").unwrap();
     }
     if open_scalar {
@@ -1235,7 +1247,7 @@ fn style_entries(
         out.push_str(", metric: None");
     } else {
         out.push_str(", metric: Some(|_, b, v, column| { #[allow(unused_imports)] use exact_core_plan::{Declaration::*, StyleColumn::*, StyleValue::*, Direction as Dir}; match (b.id, column) {\n");
-        for arm in metrics {
+        for (_, arm) in metrics {
             writeln!(out, "        {arm}").unwrap();
         }
         out.push_str("        _ => None, } })");
@@ -1274,7 +1286,12 @@ fn style_entries(
             }
         }
     };
-    write!(out, ", paint: {paint}, grid: ").unwrap();
+    let offsets = if offsets {
+        "Some(&exact_core_plan::OFFSET_BASES)"
+    } else {
+        "None"
+    };
+    write!(out, ", paint: {paint}, offsets: {offsets}, grid: ").unwrap();
     if templates.is_empty() {
         out.push_str("None");
     } else {

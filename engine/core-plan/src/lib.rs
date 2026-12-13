@@ -382,8 +382,9 @@ pub use exact_core::vm::{Admission, Counts};
 
 pub use style_selection::{
     grid_column_count, grid_guard_in_scope, grid_style_links, grid_template_id, grid_templates,
-    measures_typography, needs_paint_order, plain_text_style, style_operand, suppress_focus_ring,
-    unread_rows, unread_style, unsupported_blocks, POSITIONED_VIEWPORT_GEOMETRY,
+    measures_typography, needs_offset_bases, needs_paint_order, plain_text_style, style_operand,
+    suppress_focus_ring, unread_rows, unread_style, unsupported_blocks, OffsetLink, OFFSET_BASES,
+    POSITIONED_VIEWPORT_GEOMETRY,
 };
 pub use translate::{linked_declaration, linked_literal, names_text_style};
 mod style_selection;

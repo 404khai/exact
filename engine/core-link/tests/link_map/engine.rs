@@ -35,6 +35,15 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
     let option = &["exact_core_plan", "code", "domain", "optional_display"][..];
     let token = &["exact_core_plan", "theme", "any_token"][..];
     let seed = product_in("exact-core-products", "seed_adapter_hello_styles", &[]);
+    assert_ne!(offset_bytes(&seed), 0, "missing seeded offset proof");
+    for item in ["covers", "record"] {
+        assert!(
+            seed.sections
+                .iter()
+                .any(|s| s.names_item("OffsetBases") && s.names_item(item)),
+            "missing seeded OffsetBases::{item}"
+        );
+    }
     // A boolean block panel shares the string choice with grid templates.
     for path in style_fields
         .iter()
@@ -62,6 +71,11 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
     ] {
         let map = product_in("exact-core-products", name, &[]);
         assert_eq!(map.family(&["exact_core_plan", "visibility"]), 0, "{name}");
+        assert_eq!(
+            offset_bytes(&map),
+            0,
+            "{name} holds the relative offset proof"
+        );
         for path in [block, option, grid_guard, choice, words] {
             assert_eq!(map.family(path), 0, "{name} retains {path:?}");
         }
@@ -117,6 +131,19 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
     for item in ["conditional_scope", "mount"] {
         assert_eq!(seed.family(&["exact_core_plan", "tags", item]), 0, "{item}");
     }
+}
+
+fn offset_bytes(map: &Map) -> u64 {
+    map.sections
+        .iter()
+        .filter(|s| {
+            s.names_item("OffsetBases")
+                || s.names_item("offset_input")
+                || s.names_item("offset_values")
+                || s.names_item("definite_root_height")
+        })
+        .map(|s| s.size)
+        .sum()
 }
 
 /// The work of a named text style, by an item each part is known by: the name lookup,
