@@ -34,6 +34,11 @@ final class Snapshot {
 
   var header: ExactSceneHeader { exact_snapshot_header(raw).pointee }
 
+  func place(_ id: UInt32) -> Int? {
+    let place = exact_snapshot_place(raw, id)
+    return place < 0 ? nil : Int(place)
+  }
+
   var order: [UInt32] {
     var count = 0
     guard let ptr = exact_snapshot_order(raw, &count), count > 0 else { return [] }

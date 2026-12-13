@@ -6,13 +6,15 @@ From an [Exact checkout](README.md), run `exact --static-web build APP --out dis
 
 ## Package a game and its Contract HUD
 
+Run the shared builder from a checkout with the [game toolchain](../game/GUIDE.md) installed.
+
 ```sh
 bun install --frozen-lockfile
 bun web/game/build.mjs apps/plant-life --toolchain stable --out target/garden
 bun web/game/build.mjs apps/vector-swarm --toolchain stable --out target/swarm
 ```
 
-The shared builder uses the checkout’s [game toolchain](../game/GUIDE.md). An app declares one surface in `app.json`, for example `"worlds": {"arena": "exact-game-example"}`. Use the same surface in `canvas surface=arena()`, `exactSurface("arena")` and `postMessage(text, "arena")`. Give the game workspace one embedded page whose package is `exact-game-example-contract-web`. Its `page.mjs` supplies the page name, `embed.command`, key bindings and any asset bake. The game accepts text on the command topic and publishes the HUD as a `hud_json` string. The app needs no packaging script.
+An app declares one surface in `app.json`, for example `"worlds": {"arena": "exact-game-example"}`. Use the same surface in `canvas surface=arena()`, `exactSurface("arena")` and `postMessage(text, "arena")`. Give the game workspace one embedded page whose package is `exact-game-example-contract-web`. Its `page.mjs` supplies the page name, `embed.command`, key bindings and any asset bake. The game accepts text on the command topic and publishes the HUD as a `hud_json` string. The app needs no packaging script.
 
 The command builds a release by default. Add `--check` to enforce the page's recorded size and tier, `--development` for a debug build, or `--serve --port 8088` to play locally. Choose a new directory or the previous game publication. A failed build leaves the publication in place.
 
@@ -65,7 +67,9 @@ component App:
 
 ## Publish gestures
 
-Bind `dblclick` on a control with `gesture="tap(taps=2)"`. Each mounted control owns its pending taps, including inside `if` branches and keyed rows. A gesture build includes `exact-motion.mjs` and `motion.wasm`. From a checkout, install the `wasm32-unknown-unknown` Rust target so the publisher can build a missing runtime. With a standalone publisher, set `EXACT_WEB_MOTION_WASM` to the `exact_web_motion.wasm` built from the matching checkout.
+For a control with `gesture="tap(taps=2)"`, bind `dblclick` to the action that accepts the second tap. Each mounted control owns its pending taps, including inside `if` branches and keyed rows.
+
+A gesture build includes `exact-motion.mjs` and `motion.wasm`. From a checkout, install the `wasm32-unknown-unknown` Rust target so the publisher can build a missing runtime. With a standalone publisher, set `EXACT_WEB_MOTION_WASM` to the `exact_web_motion.wasm` built from the matching checkout.
 
 ## Mount a built game
 
@@ -144,23 +148,11 @@ For build-time data, declare a finite list of URLs in `web.url_states` and map r
 
 ## Data layers and `app.ts`
 
-Author app logic on the `Contract -> .ts -> Rust` ladder:
+The [web data guide](DATA.md) covers declared sources, porting TypeScript logic, routed saves and recovery.
 
-- **Declared HTTP reads and mutations:** write `source` blocks (`url`, `method`, `body json`, `header "Authorization" "Bearer {secret:name}"`) in Contract and call them from `resource` and `mutation` (`send`).
-- **Durable local rows:** declare Contract `collection`s and write through closed `write` operations.
-- **TypeScript (`app.ts`)** exports one named pure function per declared Contract source. Share helpers with named relative imports such as `import { label } from "./effects/label"`. Static web checks every imported `.ts` file inside the app, up to 256 KiB per file, and publishes the group as browser ES modules. Use declared Contract sources for HTTP mutations and authenticated requests. A keyed resource can call the same export for each item. For example, `resource answers = read(id) for id in ids as shape string` calls `read(id)` and returns answers in the order of `ids`.
+### Formatted replies and ordered history
 
-### Porting an Exact 2 data module
-
-Give each Contract source a named export in `app.ts`. For example, a call to `hello(n)` selects `export function hello(n: number)`. Move shared computation into local TypeScript modules. On the web those modules become ESM. The mobile TypeScript toolchain compiles app logic to `.ibc` for ibex3.
-
-A mutation can also request a pure result from a named TypeScript export. For example, `send saved = formatDraft(draft)` calls `export function formatDraft(draft)` after the action commits. The reply must match the mutation’s declared shape. On success the mutation refreshes its resources and runs its `then` action.
-
-Move each authenticated write from the old `answer` dispatcher to a declared HTTP source. The source owns the method, URL, headers and body. The action sends the mutation and its `refreshes` clause names the reads to reload. Express an optimistic local change as a Contract state or collection write and handle the mutation's pending and failure states in the UI.
-
-A keyed read can use a declared HTTP source or a pure TypeScript export. Members retain their identity across reordering. Removing a key releases that member, and a late answer cannot replace a value after the key returns. Keep durable rows in a declared collection. For an offline outbox, store the pending edit and its retry ID together and reuse that ID when retrying the write. File access and native operations need their own host capabilities.
-
-To port `copyText(value)`, use the clipboard package’s typed write operation and declare its write grant in `app.json`. See [Copy text on the web](../contract/reference/docs/recipes/native-module.md#copy-text-on-the-web).
+Use [typed runs for a feed](DATA.md#formatted-replies-and-ordered-history) or [live Markdown for a selected document](DATA.md#preview-a-selected-markdown-document). The [streaming example](DATA.md#follow-a-declared-stream) receives ordered events on one connection.
 
 ## Read the browser clock and color scheme
 
@@ -176,24 +168,22 @@ A region can display a value in text or a field and update it in response to a p
 
 Routes with parameters, live URL bindings and actions that handle navigation use a browser session that tracks the route. Supported visit state, live resources and controls can also use that session. The app's bindings and actions determine which code Exact ships. Build errors point to the source when available.
 
-A person can type, tick or press before a page's script has run. On an admitted page Exact records those acts as early input and delivers them in order once the script runs: each action receives the values its controls showed when it was pressed, and each change reaches its reader once.
-
-A page is admitted only when every control and every button on it is plain. A control is plain when: (1) its `value` or `checked` reads one state directly, that state is the page's own (a state of the root component, or of a component placed once and not inside a `for`), and no other control reads it; (2) its `input` or `change` action only stores its argument in that state, with no branch, call or second assignment, nothing else assigns that state, and a text field has an `input` action, not `change` alone; (3) nothing else about it reads a state that a control or a press changes: not `disabled` or any other attribute or style, not an option or child, not an `if`, `match` or `for` around it, not an element around it, and not the route when a press navigates; (4) it is not inside a `for`. A `button`, and a checkbox, range or `select` with a `press`, is plain by (3), and its action reads controls' states directly, not through a `derive`. A `press` on a text field or another element is not plain, nor is a checkbox, range or `select` with a reader on a page with no `press` or `submit`.
-
-A page outside these conditions still builds and works, without the recorder: a press made before the script runs is not replayed and no control is repaired early. The build says so in a `note:` line after `pass: Built N files`, naming the row `early-control-interference`, each page, the condition that failed and the original Contract file, line and column to edit. The `--json` result includes that range in `control_needs` as `early_input_source`. This note is informational and expected for forms that clear inputs after submit, presets sharing a slider slot, tab strips styled by selection, or master-detail editors. To earn the early-input recorder on a simple form page, bind each control's `value` or `checked` to its own state, make its reader only store its argument there, read a text field with `input`, let nothing else about a control or a button read state a control or a press changes, and read state directly in a button's action.
-
-## Declare editor shortcuts
-
-Add `"web_shortcuts": {}` to the manifest and give each action button an `aria-keyshortcuts` chord such as `"Space"`. The document dispatches a matching chord to the first visible, enabled button in the active modal or app. A button reached by Tab keeps its native Space and Enter activation. A pointer-focused toolbar button lets the app claim Space. A game receives unclaimed keys.
-
-To allow a chord while editing text or on repeated keydown, list its exact authored spelling in the manifest, for example `"web_shortcuts": {"in_editors":["Control+k","Meta+k"],"repeat":["ArrowRight"]}`. Composition and keys already claimed by another handler pass through.
-
-## Dismiss a dialog
-
-Bind `close=dismissed` on the `dialog` to handle Escape, light dismissal with `closedby="any"`, and a native `command="close"` button. To keep the modal open, bind `cancel` and call `preventDefault()` in that action. After a successful save, call `close("dialog-id")` from the mutation’s completion action. If two dialogs share a selection slot, clear it in the close handler only when it still identifies that dialog.
-
-For a delayed hint, give its element `id="hint" role="tooltip" popover="manual"` and reference it from the control with `aria-describedby="hint"`. Inside a dialog, put both elements in that dialog. In a keyed list, give each row its own pair. The browser shows the hint near the pointer after 380 ms or centered on a keyboard-focused control after 180 ms. Escape dismisses the hint and keeps focus on the control.
+See [browser interactions](INTERACTIONS.md) for early input, editor shortcuts, dialog dismissal and tooltips.
 
 ## Elements and styles
+
+Use a Contract `keyframes` declaration and the `animation` shorthand on a standalone page. For example, `animation="appear 200ms ease-out both"` plays the rule named `appear`. A state binding can switch between that shorthand and `"none"`. The browser runs the animation, so a page with only a constant animation can ship zero JavaScript. See the [two-animation example](../contract/corpus/keyframes.contract).
+
+- For a static list, use `column role="list"` and give each row `role="listitem"`.
+- To fill a compact cell with a native color well, set the color input’s `appearance="none" padding=0 border-width=0`, give it the cell’s width and height, and set `border-width=0` inside its `::color-swatch` block.
+- Use `::selection` with `color` and `background-color` on the editor that owns a selection theme. For a scrolling panel, `scrollbar-color="rail.ink transparent"` sets the thumb and track. These colors accept Forma color tokens, inherit through the subtree and yield to forced colors.
+- A native range input accepts `height` and `background-color` in `::slider-track`, `background-color` in `::slider-fill`, and `width`, `background-color` and `box-shadow` in `::slider-thumb`. Use `:hover::slider-thumb` and `:active::slider-thumb` to change the shadow while the range is hovered or dragged. The thumb is round. Its width sets the diameter. The fill follows the current value and bounds, including updates from another control.
+- For a field label, use adjacent `text` with an `id` and set `aria-labelledby` on the field.
+- Use `input type="text"` for a single line and `textarea` for multiple lines.
+- For a heading with a related link, place the `link` beside the heading.
+- To change a hover color with selection, declare a Forma token such as `tool-hover` with values for `selection=idle` and `selection=selected`. Set `-exact-mode=(on ? "selection=selected" : "selection=idle")` on the button and use `background-color="var(--tool-hover)"` in its `:hover` block.
+- For light and dark colours, write a `light-dark(light, dark)` pair and leave `color-scheme` unset to inherit the scheme. Use a single `light` or `dark` to fix a subtree's scheme, or call `setScheme("system" | "light" | "dark")` inside an action to build a theme toggle. Form controls inherit browser defaults unless you set `background-color`/`color`, and `disabled` buttons with an explicit `background-color` need authored `opacity`.
+- Show times as formatted `text`. Use `markup="markdown"` on constant text (or baked static `data` fields). Write numeric `line-height` without quotes. Local `assets/*` `image` tags emit intrinsic `width`/`height` (PNG/JPEG/WebP/GIF) with responsive `auto` CSS when one axis is set; pass `loading="eager"` for above-the-fold hero images. Omit unsupported CSS such as `text-underline-offset`. Reserved type name: `routes` declares `Entry`; common helpers include `parseNumber`, `toFixed`, `sum`, `first`, `round`, `min`, `max`, `slice`, `split`, `filter`, `map`, `concat`, `includes`, `trim`, `toLowerCase`.
+- `content-visibility` (`visible` or `auto`) and `contain-intrinsic-height` (`none` or `auto <n>px`) are written to the web as authored and read by no other host: a native list is the platform's and lays out only what it shows. While a browser skips a row, the row is clipped to its box and sized by the declared length, so a row that paints outside itself, or whose real height differs from the declaration, differs between the web and a native host; the author who writes them answers for that.
 
 The [element and style reference](ELEMENTS-AND-STYLES.md) lists the HTML and CSS emitted for each Contract spelling. Some properties, values and interactions have further limits. For build errors, see the [refusal codes](README.md#refusals).

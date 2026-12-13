@@ -41,9 +41,9 @@ pub use panels::{native_bar, tabs};
 mod queries;
 #[cfg(not(exact_core_no_std))]
 pub use queries::{
-    app_source_names, app_sources, back_guards_required, dialog_commands_required,
-    haptic_commands_required, has_app_sources, list_seek_required, needs_dialogs, never_wakes,
-    root_font_command_required, surface_resource_reads,
+    any_command, app_source_names, app_sources, appkit_command, back_guards_required,
+    dialog_commands_required, haptic_commands_required, has_app_sources, list_seek_required,
+    needs_dialogs, never_wakes, root_font_command_required, surface_resource_reads,
 };
 mod regions;
 mod sites;
@@ -198,8 +198,18 @@ impl Links {
     }
 
     fn lookup<const SELECT: u32>(self) -> impl Fn(&str) -> Option<Lower> {
+        self.target_lookup::<SELECT>(cfg!(exact_host_appkit))
+    }
+
+    fn target_lookup<const SELECT: u32>(self, appkit: bool) -> impl Fn(&str) -> Option<Lower> {
         move |key| {
             support::lookup(key)
+                .or_else(|| {
+                    (appkit
+                        && SELECT & self.property_mask & HOST_COMMANDS != 0
+                        && key.strip_prefix("command.").is_some_and(appkit_command))
+                    .then_some(Lower::Metadata)
+                })
                 .or_else(|| {
                     (SELECT & self.property_mask & ROOT_FONT != 0 && key == support::ROOT_FONT_KEY)
                         .then_some(Lower::Metadata)
@@ -231,14 +241,39 @@ impl Links {
     }
 
     pub fn admit(self, p: &Plan) -> Result<Admission, String> {
-        self.admit_with_binding_sites(p, |_, _| {})
+        self.admit_with_sites(p, |_, _| {})
+    }
+
+    /// The build tool runs outside the target archive. Use the same command
+    /// admission as the AppKit session compiled with exact_host_appkit.
+    pub fn admit_appkit(self, p: &Plan) -> Result<Admission, String> {
+        inspect_selected::<true, { u32::MAX }>(
+            p,
+            self.target_lookup::<{ u32::MAX }>(true),
+            &mut code::Scan::default(),
+            self,
+            |_, _| {},
+        )
     }
 
     /// Inspect the dynamic product and identify bindings behind value and scope refusals.
     pub fn admit_with_binding_sites(
         self,
         p: &Plan,
-        site: impl FnMut(exact_plan::BindingsId, &str),
+        mut site: impl FnMut(exact_plan::BindingsId, &str),
+    ) -> Result<Admission, String> {
+        self.admit_with_sites(p, |row, key| {
+            if let AdmissionSite::Binding(id) = row {
+                site(id, key);
+            }
+        })
+    }
+
+    /// Report individual plan rows while checking the session's selected links.
+    pub fn admit_with_sites(
+        self,
+        p: &Plan,
+        site: impl FnMut(AdmissionSite, &str),
     ) -> Result<Admission, String> {
         inspect_selected::<true, { u32::MAX }>(
             p,
@@ -338,12 +373,19 @@ fn inspect(
     inspect_selected::<true, { u32::MAX }>(p, lookup, scan, links, |_, _| {})
 }
 
+/// A plan row responsible for a development admission finding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AdmissionSite {
+    Binding(exact_plan::BindingsId),
+    Resource(exact_plan::ResourcesId),
+}
+
 fn inspect_selected<const DATA: bool, const SELECT: u32>(
     p: &Plan,
     lookup: impl Fn(&str) -> Option<Lower>,
     scan: &mut code::Scan,
     links: Links,
-    mut binding_site: impl FnMut(exact_plan::BindingsId, &str),
+    mut site: impl FnMut(AdmissionSite, &str),
 ) -> Result<Admission, String> {
     #[cfg(exact_native)]
     let native_tables = links.native.map_or(0, |unit| unit.mask());
@@ -379,10 +421,17 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         }
         // A reply settles its destination's type: a resource declared unlike its
         // source, or a type too deep or too large for its stand-in, is refused here.
-        for r in &p.resources {
+        for (index, r) in p.resources.iter().enumerate() {
+            let mut missing_resource = |key: &str| {
+                site(
+                    AdmissionSite::Resource(exact_plan::ResourcesId(index as u32)),
+                    key,
+                );
+                mapped(key.into(), 1);
+            };
             let signature = p.sources.iter().find(|s| s.name == r.source);
             if r.each.len != 0 && !links.data.is_some_and(|link| link.members) {
-                mapped("resources.members-unlinked".into(), 1);
+                missing_resource("resources.members-unlinked");
             }
             // A member settles the element type. The aggregate itself asks nothing.
             let answer = if r.each.len == 0 {
@@ -405,10 +454,10 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         })
                         .is_none())
             {
-                mapped("resources.viewport-fields".into(), 1);
+                missing_resource("resources.viewport-fields");
             }
             if sampled_surface && !terminal::surface_fields_ok(p, r, terminal_surface) {
-                mapped("resources.terminal-surface-fields".into(), 1);
+                missing_resource("resources.terminal-surface-fields");
             }
             if sampled_host
                 && host_facts
@@ -417,13 +466,13 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     })
                     .is_none()
             {
-                mapped("resources.host-fact-fields".into(), 1);
+                missing_resource("resources.host-fact-fields");
             }
             if signature.is_some_and(|s| {
                 (!sampled && !answer.is_some_and(|a| exact_core_data::same_type(p, s.ty, a)))
                     || s.params.len != r.args.len
             }) {
-                mapped("resources.signature".into(), 1);
+                missing_resource("resources.signature");
             }
             if !exact_core_data::stand_in_fits(p, r.ty) {
                 mapped("resources.stand-in".into(), 1);
@@ -682,7 +731,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     for (index, b) in p.bindings.iter().enumerate() {
         let id = exact_plan::BindingsId(index as u32);
         let mut mapped = |key: String, count| {
-            binding_site(id, &key);
+            site(AdmissionSite::Binding(id), &key);
             mapped(key, count);
         };
         if need_typography && style_selection::typography_style(&b) {
@@ -747,6 +796,10 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         && word.is_some_and(|s| p.theme.iter().any(|t| p.str(t.name) == s))
                     {
                         // The token takes its colour or family from the missing theme.
+                    } else if matches!(constant, Some(Linked(_, StyleValue::LengthRamp(id)))
+                        if !styles.and_then(|s| s.named).is_some_and(|n| n.has_length(id)))
+                    {
+                        mapped("style.named-unlinked".into(), 1);
                     } else if styles.and_then(|s| s.named).is_none()
                         && (matches!(constant, Some(Linked(_, v)) if v.named_font().is_some())
                             || constant.is_none()
@@ -871,7 +924,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         && style == Some(exact_core::style_ir::StylePropId::GRID_COLUMNS)
                         && links.property_mask & CONTROLS != 0
                     {
-                        binding_site(id, "style-binding.computed");
+                        site(AdmissionSite::Binding(id), "style-binding.computed");
                         refused_grids += 1;
                     } else if !computed_style
                         && !dynamic_field_type
@@ -1157,7 +1210,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         if owner
                             .is_some_and(|id| !grid_guard.is_some_and(|check| check(p, n.arm, id)))
                         {
-                            binding_site(id, "style-binding.computed");
+                            site(AdmissionSite::Binding(id), "style-binding.computed");
                             refused_grids += 1;
                         }
                     }

@@ -82,7 +82,7 @@ impl Host {
     }
 
     fn scroll(&self, session: u64, list: Target) -> bool {
-        unsafe { scroll(self.0, session, &list, 10_000.) }
+        unsafe { scroll(self.0, session, &list, 10_000., false) }
     }
 
     fn state(&mut self, image: u32) -> (Option<(f32, f32)>, Vec<String>, u64) {

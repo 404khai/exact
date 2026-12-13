@@ -1,5 +1,5 @@
 {
-  "version": 21,
+  "version": 50,
   "paint_styles": [
     "BackgroundColor",
     "BorderWidthTop",
@@ -73,7 +73,9 @@
     "autofocus",
     "nativeContextMenu",
     "scrollbarHidden",
-    "scrollbarThin"
+    "scrollbarThin",
+    "scrollChanges",
+    "scrollCompletion"
   ],
   "roles": [
     {
@@ -3197,6 +3199,28 @@
       "feature": "vectors"
     },
     {
+      "name": "ScrollExtent",
+      "rows": "scroll_extents",
+      "presented": true,
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "width",
+          "f32"
+        ],
+        [
+          "height",
+          "f32"
+        ]
+      ]
+    },
+    {
       "name": "GlyphLines",
       "rows": "glyph_lines",
       "feature": "tier2_text",
@@ -3879,8 +3903,8 @@
       ]
     }
   ],
-  "core_version": 20,
-  "typography_version": 23,
+  "core_version": 49,
+  "typography_version": 51,
   "uikit_decoration": {
     "none": [],
     "underline": [
@@ -3894,8 +3918,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 47,
-  "admission_version": 48,
+  "native_version": 52,
+  "admission_version": 53,
   "field_traits": {
     "content": [
       [
@@ -4441,10 +4465,10 @@
       }
     ]
   },
-  "vector_version": 107,
-  "typography_vector_version": 109,
-  "native_vector_version": 133,
-  "admission_vector_version": 134,
+  "vector_version": 136,
+  "typography_vector_version": 137,
+  "native_vector_version": 138,
+  "admission_vector_version": 139,
   "vector_kinds": [
     {
       "name": "Svg",

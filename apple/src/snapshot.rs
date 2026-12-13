@@ -251,8 +251,19 @@ pub unsafe extern "C" fn exact_snapshot_scroll_extent(
     }
     let scene = &(*raw.cast::<Held>()).scene;
     let (w, h) = scene.item(scroll).map_or((0.0, 0.0), |item| {
-        let (min_x, min_y, max_x, max_y) = walk(scene, &item.children, 0.0, 0.0);
-        ((max_x - min_x).max(0.0), (max_y - min_y).max(0.0))
+        let (w, h) = scene
+            .row::<exact_scene::ScrollExtent>(scroll)
+            .map_or((0., 0.), |(e, _)| (e.width, e.height));
+        if w > 0. && h > 0. {
+            return (w, h);
+        }
+        // The solver unions overflow with the port. A nonoverflowing
+        // axis still needs its actual span under adjusted insets.
+        let (x0, y0, x1, y1) = walk(scene, &item.children, 0.0, 0.0);
+        (
+            if w > 0. { w } else { x1 - x0 },
+            if h > 0. { h } else { y1 - y0 },
+        )
     });
     *width = w;
     *height = h;

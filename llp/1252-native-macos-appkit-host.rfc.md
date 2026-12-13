@@ -107,7 +107,8 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
 
 1. **Lazy `nextKeyView` Tab-loop rebuild (hooked at AppKit's actual traversal entry points):**
    - Set `window.autorecalculatesKeyViewLoop = false` and set `window.initialFirstResponder = sessionView` at attach time so AppKit never builds an implicit loop on first key.
-   - Mark `keyViewLoopDirty = true` **only** when a focusable node is added/removed/reordered or its `inert`/`disabled`/`focusable`/`modal` state changes (never on text, colour, or highlight edits).
+   - Invalidate the cached order when controls move, appear, disappear or change focus eligibility. Compare focus and editing flags and crossings between empty and positive sizes on changed nodes. When an ancestor gains or loses `inert`, refresh its descendants even through layout-only groups. The scene publishes the flag on the ancestor and each native control holds its own enabled state. Text, colour and highlight edits alone keep the cached order.
+   - `list_fields_on_appkit` and `list_fields_on_main` check the links in both directions and the editor AppKit selects. Each eligibility change defers a single rebuild until traversal. An ordinary letter key leaves the order intact.
    - Rebuild the closed `nextKeyView` cycle only for sequential focus traversal. Prepare it when an editor receives `insertTab:` or `insertBacktab:` because AppKit checks the next valid view before calling the window. The window also prepares the cycle for `selectKeyView(following:)`, `selectKeyView(preceding:)`, `selectNextKeyView(_:)` and `selectPreviousKeyView(_:)`, covering Full Keyboard Access and VoiceOver traversal. Fieldbook checks the first Tab from title to tags. The mail composer checks both directions between To and Cc.
    - Walk the snapshot's modal-aware reading order (`exact_snapshot_order`, `scene/src/read.rs:316` — which already handles open modal sheets escaping inert ancestors!) once top-down, carrying `inert`/`hidden` in O(N) with zero ancestor re-walks.
    - **Work law (`W10`):** Non-Tab key turns (`j`, `k`, `x`, `F13`, typing) execute **`0`** key-view-loop visits (`keyLoopRebuilds == 0`), verified by a counted test at 100 and 1,000 rows.
@@ -521,6 +522,35 @@ The AppKit tests `mail::list_video_on_appkit` and
 scroll to another clip and remove the list. They retain each departed
 view to check its player directly, including at shutdown.
 
+`host.macos.window.keepRunning` is a boolean that defaults to false.
+In a regular app with this setting enabled or a status item placed, Close
+and `hideWindow()` hide the primary window and keep its session. Refuse
+`hideWindow()` otherwise.
+A bare `focus()` restores the issuing window and clears its pending Dock
+reopen. A launch action can hide the window before its first presentation.
+On a Dock reopen request, bring the hidden primary window forward once,
+even if another window is visible. Leave later requests to AppKit. Closing
+an auxiliary window still retires its session. Quit still reviews unsaved
+work. Stamp the setting in the bundle so a reused development host uses
+the current manifest. Release builds omit the reopen callback by default.
+
+`host.macos.activationPolicy` defaults to `regular`. An `accessory` app
+sets `LSUIElement` and starts without a Dock tile or a main menu. Refuse
+`navigate-new` as the selected launch mode because document windows need
+a Dock tile. Read the bundle setting in the reusable development host on
+each launch. Offscreen runs of regular apps keep the regular menu policy.
+
+An accessory waits for its primary session to place status items in the
+first accepted frame. With an enabled item, keep the window hidden until
+a command shows it. Otherwise show it immediately. Show it again if its
+last enabled item goes away while hidden. Without a way back, Close ends
+the session and `hideWindow()` is refused even with `keepRunning`. The
+accessory window tests exercise both initial states and both engines.
+
+`choosing_a_pickup_location` checks two close and reopen cycles and Quit.
+The list window tests check that the scrolled inbox and a second window
+keep their state when the primary is hidden and a third window closes.
+
 A multi-window list has one worker per window and one shared application
 (LLP 1212.003 D1). AppKit can open or reuse a destination even when the
 source window has no new frame. Until its first frame, a window reserves
@@ -659,6 +689,14 @@ leave it unset to exercise default selection. Each test verifies the
 selected engine, coverage of the first viewport and the visible rows over
 400 scroll steps, and the final selection after two bursts of 16 keys.
 Use `EXACT_MAIL_VISIBLE=replay` for two round trips in a foreground window.
+Use `EXACT_MAIL_VISIBLE=acceleration` for the §11 accelerated round trip
+with the window hidden. Both require a connected display. In a staged
+mail test, `--exact-background` selects the hidden run. Add `--replay`
+for the 400-step control. Record the interval between callback entries
+separately from display timestamps. At the first callback with the
+largest batch, record the clip position and how many views were new.
+Before starting the five idle seconds, check both AppKit scroll reports
+and the worker. A worker publication can outlive the last clip movement.
 The display link paces the clip movement and checks the preceding frame's
 mounted rows. Dispatch measures time spent in the input handler. A run-loop
 wait after a scroll can precede worker completion. Neither measurement
@@ -772,6 +810,14 @@ projection reaches the jump threshold. Do this even inside a widened
 quiet interval. Waiting for its boundary can make small steps add up
 to another jump. Skip the early report if the quiet interval reaches
 the end of the document in that direction.
+
+When the interval still covers the trailing document edge, a refill
+can require a whole batch of new views. Report before the projected
+movement leaves the interval in the other direction, even below the
+jump threshold. In the middle of the document, the usual rule lets
+the list reuse rows leaving the opposite edge. The mail test pins an
+interval of 0.36 viewports ahead. Four steps of 0.08 trigger a report
+at either end and stay quiet in the middle.
 
 Later movement in the same turn replaces any queued offset, including
 on reversal. Record the reported offset only when the engine accepts
@@ -958,3 +1004,18 @@ A separate hidden control used four half-cosine sweeps over the list,
 alternating direction over 144, 94, 68 and 114 movements. Each of two
 runs per build sent 72 reports, peaked at 60 new or recycled views per
 callback and covered every viewport.
+
+### Leaving a list edge on the 60 Hz M5 MacBook Air, 2026-12-13
+
+Four pairs of signed Ibex3 replays alternated order with the window
+hidden. Each accelerated sweep visited 254 positions. The largest batch
+fell from 98 views at 400 points, all new, to 63 views at 1,800 points,
+seven new. Each sweep sent 38 reports instead of 37. Mean process CPU
+during movement went from 8.69% to 8.28% of one core.
+
+The 400-step control peaked at 63 views in both builds. The first
+such batch went from 63 new views to all recycled views. Reports rose
+from 67 to 68. Mean CPU went from 9.16% in four runs to 10.14% in three.
+All 15 sweeps covered every viewport, delivered all 64 keys and posted
+no scroll reports at idle. The smaller peak during acceleration does
+not establish an improvement in power consumption or display timing.

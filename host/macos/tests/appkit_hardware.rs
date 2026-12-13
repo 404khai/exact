@@ -1357,7 +1357,11 @@ fn build_window_fixture(
             "-dead_strip",
             "-import-objc-header",
         ])
-        .arg(work.join("Bridge.h"))
+        .arg(if live {
+            mail::live_bridge(&root, selected.worker_engine)
+        } else {
+            work.join("Bridge.h")
+        })
         .arg("-I")
         .arg(&work)
         .arg("-I")
@@ -1381,7 +1385,7 @@ fn build_window_fixture(
         || selected.workspace;
     for (enabled, file) in [
         (
-            selected.workspace || selected.field || menus || chrome,
+            selected.workspace || selected.field || selected.field_keys || menus || chrome,
             "WorkspaceRules",
         ),
         (config.store || app.join("app.ts").is_file(), "Calls"),
