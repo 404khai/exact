@@ -79,7 +79,8 @@ pub struct Measurement {
     pub height: i32,
     pub baseline: i32,
 }
-pub(crate) fn point_units(v: f32) -> Result<i32, CoreFault> {
+/// Round a nonnegative point length to the signed layout grid, checking its range.
+pub fn point_units(v: f32) -> Result<i32, CoreFault> {
     let scaled = f64::from(v) * 64. + 0.5;
     (v >= 0. && scaled < f64::from(i32::MAX) + 1.)
         .then_some(scaled as i32)
