@@ -15,6 +15,9 @@ pub(crate) type RegionTemplate = fn(
     Option<&'static crate::ColumnLink>,
 ) -> Result<Template, &'static str>;
 
+pub(crate) type DescriptionMargins =
+    fn(&Plan, &mut Turn<'_>, SlotId, Option<&Value>) -> Result<(), CoreFault>;
+
 /// The keyed region operations; a product without a region names none.
 #[derive(Clone, Copy)]
 pub struct RegionLinks {
@@ -38,6 +41,8 @@ pub struct RegionLinks {
         &crate::Repeated<'_>,
     ) -> Result<(), CoreFault>,
     pub render: crate::RegionRender,
+    /// Implied margins for fixed description tags mounted by this region renderer.
+    pub descriptions: Option<DescriptionMargins>,
     /// A plan whose regions are all conditional links no kept rows.
     pub kept: Option<crate::KeptLinks>,
 }
@@ -181,6 +186,11 @@ pub(super) fn lower<const ROWS: u32>(
 }
 
 impl crate::RegionLinks {
+    pub const fn with_descriptions(mut self) -> Self {
+        self.descriptions = Some(crate::tags::mount);
+        self
+    }
+
     /// This link for a plan that declares the rows with no unit `ROWS` names. Not the
     /// panel link's, whose lowering wraps this one ([`crate::tab_regions_with`]).
     pub(crate) const fn with_rows<const ROWS: u32>(self) -> Self {

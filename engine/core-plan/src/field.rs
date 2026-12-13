@@ -123,16 +123,13 @@ pub(super) fn repeated<'a, const SELECT: u32>(
     plan: &'a exact_plan::Plan,
     columns: Option<&'static crate::ColumnLink>,
     paint: Option<&'a crate::paint::PaintRows>,
+    descriptions: Option<crate::regions::DescriptionMargins>,
 ) -> impl Fn(Field, &mut Turn<'_>, SlotId, Option<&Value>) -> Result<(), CoreFault> + Copy + 'a {
     move |field, turn, node, value| {
-        if SELECT & crate::CONDITIONAL_DESCRIPTIONS != 0
-            && matches!(
-                field,
-                Field::String(exact_core::scene_delta::StringProperty::SemanticTag)
-            )
-            && matches!(value.and_then(Value::as_str), Some("dl" | "dd"))
+        if let (Field::String(exact_core::scene_delta::StringProperty::SemanticTag), Some(mount)) =
+            (field, descriptions)
         {
-            crate::tags::mount(plan, turn, node)?;
+            mount(plan, turn, node, value)?;
         }
         if let Field::HostStyle(style_id) = field {
             let none = Value::Option(None);

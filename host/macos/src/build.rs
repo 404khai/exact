@@ -9,8 +9,9 @@ pub use crate::links::emit_links;
 use crate::package::{self, MacosPackage, ReleaseOptions};
 pub use crate::select::{macos_target_triple, select_for_plan, swift_target_triple, SelectedPlan};
 use crate::{
-    admit::format_refusal_guidance, plist::render_info_plist_with_fonts, select, MacosAppConfig,
-    MacosBuildOptions, MacosProduct,
+    admit::format_refusal_guidance,
+    plist::{render_info_plist_with_fonts, render_plan_plist},
+    select, MacosAppConfig, MacosBuildOptions, MacosProduct,
 };
 use exact_apple_tool::build::delivery;
 use exact_apple_tool::{
@@ -22,6 +23,7 @@ use exact_apple_tool::{
     root, run_swift, sdk_tool, selection, strings,
 };
 use exact_plan::Plan;
+use sha2::{Digest, Sha256};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -46,14 +48,10 @@ pub fn compile_app_or_origin(app_dir: &Path) -> Result<(Plan, Vec<u8>, Option<Ve
             Ok((plan, bytes, None))
         }
         contract::PortCompiled::Collection(coll) => {
-            let envelope = exact_plan::collection::CollectionPlan::encode(
-                coll.plan.plan(),
-                std::slice::from_ref(coll.plan.declaration()),
-            )
-            .map_err(|e| format!("encode origin envelope: {e}"))?;
+            crate::admit::admit_collection(&coll)?;
             let plan = coll.plan.into_plan();
             let bytes = plan.encode();
-            Ok((plan, bytes, Some(envelope)))
+            Ok((plan, bytes, Some(coll.envelope)))
         }
     }
 }
@@ -65,77 +63,7 @@ pub fn compile_app_plan(app_dir: &Path) -> Result<(Plan, Vec<u8>), String> {
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    sha256(bytes).iter().map(|b| format!("{b:02x}")).collect()
-}
-
-fn sha256(data: &[u8]) -> [u8; 32] {
-    const K: [u32; 64] = [
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
-        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
-        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
-        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
-        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
-        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
-        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
-        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
-        0xc67178f2,
-    ];
-    let mut h: [u32; 8] = [
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
-        0x5be0cd19,
-    ];
-    let bit_len = (data.len() as u64).wrapping_mul(8);
-    let mut msg = Vec::with_capacity((data.len() + 9 + 63) & !63);
-    msg.extend_from_slice(data);
-    msg.push(0x80);
-    while (msg.len() % 64) != 56 {
-        msg.push(0);
-    }
-    msg.extend_from_slice(&bit_len.to_be_bytes());
-    for chunk in msg.chunks_exact(64) {
-        let mut w = [0u32; 64];
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes(chunk[i * 4..i * 4 + 4].try_into().unwrap());
-        }
-        for i in 16..64 {
-            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16]
-                .wrapping_add(s0)
-                .wrapping_add(w[i - 7])
-                .wrapping_add(s1);
-        }
-        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
-        for i in 0..64 {
-            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let ch = (e & f) ^ ((!e) & g);
-            let t1 = hh
-                .wrapping_add(s1)
-                .wrapping_add(ch)
-                .wrapping_add(K[i])
-                .wrapping_add(w[i]);
-            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let maj = (a & b) ^ (a & c) ^ (b & c);
-            let t2 = s0.wrapping_add(maj);
-            hh = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(t1);
-            d = c;
-            c = b;
-            b = a;
-            a = t1.wrapping_add(t2);
-        }
-        for (slot, delta) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
-            *slot = slot.wrapping_add(delta);
-        }
-    }
-    let mut out = [0u8; 32];
-    for (i, word) in h.iter().enumerate() {
-        out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
-    }
-    out
+    format!("{:x}", Sha256::digest(bytes))
 }
 
 fn directory_bytes(path: &Path) -> std::io::Result<u64> {
@@ -174,6 +102,24 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
     }
     Ok(())
 }
+
+// Clang records module paths in its cache. An alias of the same directory
+// can otherwise import a module twice when rebuilding the bridging header.
+fn compiler_work_dir(output: &Path) -> Result<PathBuf, String> {
+    let work = output.join("work");
+    fs::create_dir_all(&work).map_err(|e| format!("create {}: {e}", work.display()))?;
+    let path = work
+        .canonicalize()
+        .map_err(|e| format!("resolve {}: {e}", work.display()))?;
+    if path.to_str().is_none() {
+        return Err("choose a build directory with a UTF-8 path".into());
+    }
+    Ok(path)
+}
+
+#[cfg(all(test, unix))]
+#[path = "build_tests.rs"]
+mod tests;
 
 /// Build an atomic native macOS `.app` bundle for the Contract app at `app_dir`.
 pub fn build_app(app_dir: &Path, options: &MacosBuildOptions) -> Result<MacosProduct, String> {
@@ -304,12 +250,11 @@ fn build_compiled(
         .clone()
         .unwrap_or_else(|| app_dir.join(".exact/build/macos"));
     // Keep build caches outside the disposable generation.
-    let work_dir = out_dir.join("work");
+    let work_dir = compiler_work_dir(&out_dir)?;
     if let Some(id) = generation {
         out_dir = out_dir.join(format!("app-gen-{id}"));
         fs::create_dir_all(&out_dir).map_err(|e| format!("create {}: {e}", out_dir.display()))?;
     }
-    fs::create_dir_all(&work_dir).map_err(|e| format!("create {}: {e}", work_dir.display()))?;
 
     let lock = fs::File::create(work_dir.join(".mac-build.lock")).map_err(|e| e.to_string())?;
     lock.try_lock().map_err(|e| {
@@ -534,6 +479,7 @@ fn build_compiled(
     .collect();
     if selected.workspace
         || selected.field
+        || selected.field_keys
         || selected.dialogs
         || selected.menus
         || selected.shortcuts
@@ -566,7 +512,7 @@ fn build_compiled(
     if selected.dialogs || selected.menus || selected.shortcuts || selected.context_menus {
         swift_sources.push(swift_dir.join("Menus.swift"));
     }
-    if selected.tab_strips {
+    if selected.segmented_controls() {
         swift_sources.push(swift_dir.join("TabStrip.swift"));
     }
     if selected.form_controls && selected.native_hints {
@@ -576,7 +522,12 @@ fn build_compiled(
         swift_sources.push(swift_dir.join("BoxShadow.swift"));
         swift_sources.push(work_dir.join("ShadowWire.swift"));
     }
-    if selected.nav_chrome || selected.material || selected.router || selected.multi_window {
+    if selected.nav_chrome
+        || selected.material
+        || selected.router
+        || selected.multi_window
+        || selected.workspace
+    {
         swift_sources.push(swift_dir.join("Chrome.swift"));
     }
     if selected.field {
@@ -894,7 +845,7 @@ fn build_compiled(
         copy_dir_recursive(&assets_src, &resources_dir.join("assets"))?;
     }
     let has_bundled_fonts = selected.custom_fonts && resources_dir.join("assets/fonts").is_dir();
-    let plist_xml = render_info_plist_with_fonts(&config, has_bundled_fonts)?;
+    let plist_xml = render_plan_plist(&config, has_bundled_fonts, &plan)?;
     fs::write(contents_dir.join("Info.plist"), plist_xml).map_err(|e| e.to_string())?;
 
     let mut hardened_runtime = false;
@@ -1008,17 +959,16 @@ pub fn app_has_worlds(app_dir: &Path) -> Result<bool, String> {
 
 /// Compute the cache invalidation key for `ExactDevHost.app` (`LLP 1258.002` D2).
 pub fn dev_host_cache_key(minimum_os: &str, swift_dir: &Path) -> Result<String, String> {
-    let mut material = Vec::new();
-    material.extend_from_slice(env!("CARGO_PKG_VERSION").as_bytes());
-    material.push(0);
-    if let Some(rev) = option_env!("EXACT_SOURCE_REVISION") {
-        material.extend_from_slice(rev.as_bytes());
+    let mut hash = Sha256::new();
+    for field in [
+        env!("CARGO_PKG_VERSION"),
+        option_env!("EXACT_SOURCE_REVISION").unwrap_or_default(),
+        minimum_os,
+        macos_target_triple(),
+    ] {
+        hash.update(field);
+        hash.update([0]);
     }
-    material.push(0);
-    material.extend_from_slice(minimum_os.as_bytes());
-    material.push(0);
-    material.extend_from_slice(macos_target_triple().as_bytes());
-    material.push(0);
     if swift_dir.is_dir() {
         let mut entries: Vec<PathBuf> = fs::read_dir(swift_dir)
             .map_err(|e| format!("read {}: {e}", swift_dir.display()))?
@@ -1028,15 +978,14 @@ pub fn dev_host_cache_key(minimum_os: &str, swift_dir: &Path) -> Result<String, 
         entries.sort();
         for path in entries {
             if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                material.extend_from_slice(name.as_bytes());
-                material.push(0);
+                hash.update(name);
+                hash.update([0]);
             }
-            let bytes = fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
-            material.extend_from_slice(&bytes);
-            material.push(0);
+            hash.update(fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?);
+            hash.update([0]);
         }
     }
-    Ok(sha256_hex(&material))
+    Ok(format!("{:x}", hash.finalize()))
 }
 
 /// Stage a fresh stamped candidate `.app` bundle (without clobbering any running generation)
@@ -1107,8 +1056,7 @@ pub fn build_or_stamp_dev_host_generation(
 
     // Compile the cached dynamic-core host template once per cache key.
     if !cache_fresh {
-        let work_dir = cache_dir.join("work");
-        fs::create_dir_all(&work_dir).map_err(|e| e.to_string())?;
+        let work_dir = compiler_work_dir(cache_dir)?;
         let archive = build_target_dynamic_core_archive(
             &work_dir,
             macos_target_triple(),
@@ -1347,7 +1295,7 @@ pub fn build_or_stamp_dev_host_generation(
         stamped_cfg.name = "ExactDevHost".to_owned();
         let has_bundled_fonts =
             exact_core_link::plan_uses_custom_fonts(&plan) && assets_dst.join("fonts").is_dir();
-        let stamped_plist = render_info_plist_with_fonts(&stamped_cfg, has_bundled_fonts)?;
+        let stamped_plist = render_plan_plist(&stamped_cfg, has_bundled_fonts, &plan)?;
         fs::write(candidate_bundle.join("Contents/Info.plist"), stamped_plist)
             .map_err(|e| e.to_string())?;
         let sign = Command::new("/usr/bin/codesign")

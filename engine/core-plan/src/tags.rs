@@ -76,10 +76,10 @@ fn inline_start(p: &Plan, n: &NodesRow) -> Option<P> {
     }
 }
 
-pub(super) fn inspect<const SELECT: u32>(
+pub(super) fn inspect(
     p: &Plan,
     n: &NodesRow,
-    mask: u32,
+    descriptions: bool,
     in_region: &mut impl FnMut(NodesRow) -> bool,
     missing: &mut impl FnMut(String, usize),
 ) {
@@ -102,9 +102,7 @@ pub(super) fn inspect<const SELECT: u32>(
                 }
                 "dl" | "dd" => {
                     fixed.is_none()
-                        || in_region(*n)
-                            && (SELECT & mask & crate::CONDITIONAL_DESCRIPTIONS == 0
-                                || !conditional_scope(p, n))
+                        || in_region(*n) && (!descriptions || !conditional_scope(p, n))
                         || word == "dd" && inline_start(p, n).is_none()
                 }
                 _ => false,
@@ -121,7 +119,15 @@ pub(super) fn inspect<const SELECT: u32>(
     }
 }
 
-pub(super) fn mount(p: &Plan, turn: &mut Turn<'_>, node: SlotId) -> Result<(), CoreFault> {
+pub(super) fn mount(
+    p: &Plan,
+    turn: &mut Turn<'_>,
+    node: SlotId,
+    value: Option<&exact_plan::Value>,
+) -> Result<(), CoreFault> {
+    if !matches!(value.and_then(exact_plan::Value::as_str), Some("dl" | "dd")) {
+        return Ok(());
+    }
     let id = turn.declaration(node).ok_or(CoreFault::InvalidPlan)?;
     let row = p.node(NodesId(id));
     if row.node_type != NodeType::View as u8 {

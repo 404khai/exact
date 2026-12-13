@@ -177,13 +177,23 @@ where
         let Some(row) = reader.get(slot) else {
             return Verdict::AppRefused;
         };
-        if row.layout.and_then(|l| l.parent).is_none()
-            || !matches!(
-                row.properties
-                    .owned(exact_core::scene_delta::StringProperty::NavigationKey),
-                Ok(Some(_))
-            )
-        {
+        let mounted = matches!(
+            row.properties
+                .owned(exact_core::scene_delta::StringProperty::NavigationKey),
+            Ok(Some(_))
+        );
+        #[cfg(exact_native)]
+        let mounted = mounted
+            || (next.is_none() && session.has_content_owner(slot))
+            || (owner.node != 0
+                && self
+                    .view
+                    .scene
+                    .snapshot()
+                    .rows::<exact_scene::ChromeItem>()
+                    .values()
+                    .any(|(item, _)| item.results == owner.node));
+        if !mounted || row.layout.and_then(|l| l.parent).is_none() {
             return Verdict::AppRefused;
         }
         let epoch = reader.epoch();
@@ -676,6 +686,11 @@ where
             || self.window.env.is_some()
         {
             self.window.env = Some(Box::new(state::BoxedEnv {
+                announced_keyboard: self
+                    .window
+                    .env
+                    .as_ref()
+                    .map_or(0., |v| v.announced_keyboard),
                 env: core_env,
                 font: sample_in.font,
             }));
@@ -685,6 +700,41 @@ where
         } else {
             Verdict::Idle
         }
+    }
+
+    /// LLP 1263.002 D2. Movement changes layout. Only a matching host completion
+    /// may report the committed overlap, including the part cleared by placement.
+    pub fn keyboard_settled(&mut self, height: f32) -> Verdict {
+        if !height.is_finite() || height < 0. {
+            return Verdict::AppRefused;
+        }
+        let Some(env) = self.window.env.as_ref() else {
+            return Verdict::Idle;
+        };
+        if env.env.keyboard_height != height || env.announced_keyboard == height {
+            return Verdict::Idle;
+        }
+        let kind = exact_plan::EventKind::Keyboardgeometrychange;
+        let Some(&root) = self.view.sites.roots.first() else {
+            return Verdict::Idle;
+        };
+        if self
+            .session
+            .as_ref()
+            .and_then(|s| s.handler(root, kind))
+            .is_none()
+        {
+            return Verdict::Idle;
+        }
+        use exact_plan::Value;
+        let payload = Value::record(vec![Value::Number(f64::from(height))]);
+        let result = self.deliver_action(root, kind, Some(payload), &mut Vec::new());
+        if result == Verdict::Accepted {
+            if let Some(env) = self.window.env.as_mut() {
+                env.announced_keyboard = height;
+            }
+        }
+        result
     }
 
     /// Return the current committed [`ViewportSample`] held by this engine (`LLP 1245.000` S1).
@@ -698,13 +748,34 @@ where
         from_core_fold(self.window.fold())
     }
 
+    /// Project only the primary scroll views referenced by the published route bars.
+    #[cfg(exact_native)]
+    pub fn navigation_scroll_clearances(&self) -> Vec<(u32, exact_engine_api::ScrollClearance)> {
+        let snapshot = self.view.scene.snapshot();
+        if snapshot.rows::<exact_scene::ViewportFit>().is_empty() {
+            return Vec::new();
+        }
+        snapshot
+            .rows::<exact_scene::Chrome>()
+            .values()
+            .filter_map(|(row, _)| {
+                let node = row.scroll;
+                if node == 0 {
+                    return None;
+                }
+                Some((node, self.scroll_clearance(snapshot.header.revision, node)?))
+            })
+            .collect()
+    }
+
     /// Whether the plan declares `viewport-fit="cover"`.
     #[cfg(exact_native)]
     pub fn viewport_cover(&self) -> bool {
         if self.view.scene.snapshot().header.revision > 0 {
             let snapshot = self.view.scene.snapshot();
-            if snapshot.rows::<exact_scene::ViewportFit>().is_empty() {
-                return false;
+            let fits = snapshot.rows::<exact_scene::ViewportFit>();
+            if fits.len() <= 1 {
+                return fits.values().next().is_some_and(|(row, _)| row.cover != 0);
             }
             for node in snapshot.all_reading_order() {
                 if let Some((row, _)) = snapshot.row::<exact_scene::ViewportFit>(node) {

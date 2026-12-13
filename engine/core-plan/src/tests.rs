@@ -14,7 +14,6 @@ pub(crate) const DYNAMIC: Links = Links {
     property_mask: PAINT_ORDER
         | VIEWPORT_MINIMA
         | PROPERTY_WORDS
-        | CONDITIONAL_DESCRIPTIONS
         | LISTS
         | UNREAD_ROWS
         | GUARD_CALLS
@@ -24,6 +23,7 @@ pub(crate) const DYNAMIC: Links = Links {
         | CENTERED_CAPTION
         | TABS
         | WINDOWS
+        | SCROLL_ACTIONS
         | TIMERS,
     style_column: Some(StyleColumn::Web),
     layout: Some(exact_core_layout::driver_all_without_inline),
@@ -43,9 +43,15 @@ pub(crate) const DYNAMIC: Links = Links {
         bind: Some(bind_painted_style),
     }),
     routes: Some(ROUTES),
-    regions: Some(KEYED_REGIONS),
+    regions: Some(KEYED_REGIONS.with_descriptions()),
     clips: Some(CLIPS),
-    data: Some(&SOURCES.with_members().with_viewport().with_host_facts()),
+    data: Some(
+        &SOURCES
+            .with_members()
+            .with_viewport()
+            .with_host_facts()
+            .with_page(),
+    ),
     fetches: None,
     theme: Some(THEME),
     columns: Some(&COLUMNS),

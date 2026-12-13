@@ -645,6 +645,7 @@ fn stateful_inner<const DATA: bool, const SELECT: u32, const CARRY: bool>(
         p,
         links.selected_columns::<SELECT>(),
         session.styles.as_ref().and_then(|s| s.paint()),
+        links.regions.and_then(|r| r.descriptions),
     );
     let mut region = if let Some((parent, cut)) = marker {
         let link = links
