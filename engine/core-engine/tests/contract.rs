@@ -190,7 +190,8 @@ fn host_refusal_after_a_later_turn_keeps_the_latest_committed_reader() {
 fn display_prefix_suffix_distinguishes_both_ends_of_the_same_string() {
     check_display_swap(
         include_str!("../../core-plan/tests/fixtures/display-prefix-suffix.contract"),
-        36.,
+        &[24., 0.],
+        &[0., 36.],
     );
 }
 
@@ -198,7 +199,8 @@ fn display_prefix_suffix_distinguishes_both_ends_of_the_same_string() {
 fn display_includes_distinguishes_substrings_from_list_members() {
     check_display_swap(
         include_str!("../../core-plan/tests/fixtures/display-includes.contract"),
-        36.,
+        &[24., 0.],
+        &[0., 36.],
     );
 }
 
@@ -206,28 +208,37 @@ fn display_includes_distinguishes_substrings_from_list_members() {
 fn display_index_of_uses_the_first_utf16_offset_or_list_position() {
     check_display_swap(
         include_str!("../../core-plan/tests/fixtures/display-index-of.contract"),
-        36.,
+        &[24., 0.],
+        &[0., 36.],
     );
 }
 
-fn check_display_swap(source: &str, alternate_y: f32) {
+fn check_display_swap(source: &str, initial: &[f32], alternate: &[f32]) {
     let plan = contract::compile(source).unwrap();
     let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
     engine.open("/").unwrap();
     let mut scene = Snapshot::default();
-    let mut check = |engine: &mut exact_core_engine::CoreEngine, y| {
+    let mut check = |engine: &mut exact_core_engine::CoreEngine, heights: &[f32]| {
         let ack = received(engine, &mut scene);
         assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
         let root = scene.item(scene.tables().roots[0]).unwrap();
-        let button = *root.children.last().unwrap();
-        assert_eq!(scene.item(button).unwrap().node.y, y);
-        (root.children[0], button)
+        let (&button, panels) = root.children.split_last().unwrap();
+        assert_eq!(panels.len(), heights.len());
+        for (&panel, &height) in panels.iter().zip(heights) {
+            assert_eq!(scene.item(panel).unwrap().node.height, height);
+        }
+        assert_eq!(
+            scene.item(button).unwrap().node.y,
+            heights.iter().sum::<f32>()
+        );
+        root.children.clone()
     };
-    let (panel, node) = check(&mut engine, 24.);
-    for y in [alternate_y, 24.] {
+    let children = check(&mut engine, initial);
+    let node = *children.last().unwrap();
+    for heights in [alternate, initial] {
         assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
         assert_eq!(engine.run(), Verdict::Accepted);
-        assert_eq!(check(&mut engine, y), (panel, node));
+        assert_eq!(check(&mut engine, heights), children);
     }
 }
 

@@ -42,7 +42,8 @@ fn display_empty_guards_reflow_search_and_results_independently() {
 fn display_first_swaps_panels_when_the_list_empties_and_refills() {
     super::check_display_swap(
         include_str!("../../../core-plan/tests/fixtures/display-first.contract"),
-        36.,
+        &[24., 0.],
+        &[0., 36.],
     );
 }
 
@@ -58,7 +59,8 @@ fn display_length_guard_reflows_siblings_when_a_list_empties_and_refills() {
       view height=24 display=(items.length > 0 ? "flex" : "none")
       button "Toggle" press=toggle
 "#,
-        0.,
+        &[24.],
+        &[0.],
     );
 }
 
@@ -74,7 +76,8 @@ fn display_length_guard_reflows_siblings_when_a_query_clears_and_refills() {
       view height=24 display=(query.length > 0 ? "flex" : "none")
       button "Toggle" press=toggle
 "#,
-        0.,
+        &[24.],
+        &[0.],
     );
 }
 
@@ -94,7 +97,8 @@ component Panel(query: string):
   view:
     view height=24 display=(query.length > 0 ? "flex" : "none")
 "#,
-        0.,
+        &[0., 24.],
+        &[0., 0.],
     );
 }
 
@@ -111,7 +115,8 @@ fn display_length_guard_reflows_a_retained_row_when_its_item_changes() {
         view height=24 display=(name.length > 0 ? "flex" : "none")
       button "Toggle" press=toggle
 "#,
-        0.,
+        &[24.],
+        &[0.],
     );
 }
 
