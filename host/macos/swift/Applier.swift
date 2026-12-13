@@ -434,10 +434,10 @@ extension SessionView {
     case .progress:
       wantedType = SceneProgressView.self
     case .pressable, .button:
-      wantedType = SceneControlView.self
+      wantedType = AppSceneControl.self
     default:
       wantedType =
-        (node.flags & SceneFlag.pressable != 0) ? SceneControlView.self : SceneBoxView.self
+        (node.flags & SceneFlag.pressable != 0) ? AppSceneControl.self : SceneBoxView.self
     }
 
     if let existing = views[id], type(of: existing) == wantedType {
@@ -455,11 +455,11 @@ extension SessionView {
     case .progress:
       created = SceneProgressView(nodeId: id, frame: .zero)
     case .pressable, .button:
-      created = SceneControlView(nodeId: id, frame: .zero)
+      created = AppSceneControl(nodeId: id, frame: .zero)
     default:
       created =
         (node.flags & SceneFlag.pressable != 0)
-        ? SceneControlView(nodeId: id, frame: .zero)
+        ? AppSceneControl(nodeId: id, frame: .zero)
         : SceneBoxView(nodeId: id, frame: .zero)
     }
     views[id] = created
@@ -701,6 +701,7 @@ extension SessionView {
         enabled: !disabled && !inert, hidden: axHidden)
 
       if let control = box as? SceneControlView {
+        bindSpringLink(control, node, snapshot)
         syncMacChoice(control, snapshot)
         control.onPress = { [weak self] in
           _ = self?.performAccessiblePress(id)

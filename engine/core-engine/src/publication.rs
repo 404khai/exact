@@ -1049,7 +1049,14 @@ impl<const SELECT: u32> Sites<SELECT> {
                 }
                 insert(
                     sides,
-                    exact_scene::Href::new(node, u32::from(external)),
+                    exact_scene::Href::new(
+                        node,
+                        u32::from(external),
+                        u32::from(
+                            !external
+                                && row.properties.flag(PropId::Springload as u16) == Some(true),
+                        ),
+                    ),
                     href,
                 );
                 (

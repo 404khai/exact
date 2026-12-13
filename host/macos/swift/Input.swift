@@ -232,7 +232,9 @@ extension SessionView {
     return node
   }
 
-  func performAccessiblePress(_ id: UInt32, shortcut: Bool = false) -> Bool {
+  func performAccessiblePress(
+    _ id: UInt32, shortcut: Bool = false, stillEligible: () -> Bool = { true }
+  ) -> Bool {
     flushPendingFocusOut()
     guard let session, let snapshot, let node = pressTarget(id, in: snapshot) else { return false }
     if finishAppFieldComposition(self) {
@@ -241,6 +243,7 @@ extension SessionView {
         pressTarget(id, in: snapshot)?.generation == node.generation
       else { return shortcut }
     }
+    guard stillEligible() else { return false }
     // 1. Check dialog invoker or dialog action part first (`apps/apple-alerts`).
     if macosHasDialogs && handleAppDialogPress(self, id, snapshot) {
       return true
