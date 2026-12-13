@@ -362,6 +362,7 @@ const DATA_MARKERS: &[&str] = &[
     "route-window",
     "selection",
     "submit",
+    "tooltip-shortcut",
     "window-item",
     "world-cursor",
     "world-options",

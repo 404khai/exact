@@ -5,6 +5,8 @@ gate = false
 package = "exact-android"
 paths = [
     "android/hybrid",
+    "apps/hello",
+    "apps/navigation-forms",
     "apps/notes",
     "apps/plant-life",
     "apps/shop",

@@ -446,21 +446,59 @@ fn shadow_non_numeric_lengths_are_refused() {
 }
 
 #[test]
-fn backdrop_filter_publishes_in_both_profiles() {
-    let source = constant(FIRST)
-        .replace("box-shadow", "backdrop-filter")
-        .replace(FIRST, "blur(2px)");
-    for development in [false, true] {
-        let (_, result) = publish("backdrop", &source, development);
-        assert_eq!(result.exit_code, 0, "{:?}", result.findings);
+fn filters_publish_in_both_profiles() {
+    for attribute in ["filter", "backdrop-filter"] {
+        let source = constant(FIRST)
+            .replace("box-shadow", attribute)
+            .replace(FIRST, "blur(2px)");
+        for development in [false, true] {
+            let (_, result) = publish(attribute, &source, development);
+            assert_eq!(result.exit_code, 0, "{:?}", result.findings);
+        }
     }
 }
 
 #[test]
-fn shadow_does_not_admit_other_paint_shapes() {
-    for (attribute, value, row) in [
-        ("filter", "blur(2px)", "filter"),
-        ("clip-path", "path('M 0 0 L 10 0 L 10 10 Z')", "clip_path"),
+fn live_clip_validates_each_shape_before_publication() {
+    let source = r#"component App:
+  state clipped = true
+  action toggle:
+    clipped = !clipped
+  view:
+    column:
+      button "Toggle" press=toggle testId="toggle"
+      button testId="entry" width=100 height=60 clip-path=(clipped ? "inset(50%)" : "none"):
+        text "Diary entry"
+"#;
+    for development in [false, true] {
+        let (_, result) = publish("live-clip", source, development);
+        assert_eq!(result.exit_code, 0, "{:?}", result.findings);
+        let unresolved = source.replace("\"none\"", "\"url(#missing)\"");
+        let (_, result) = publish("unresolved-clip", &unresolved, development);
+        assert_ne!(result.exit_code, 0);
+        assert!(
+            result.findings.iter().any(
+                |d| d.message.contains("clip") && d.range.as_ref().is_some_and(|r| r.line == 8)
+            ),
+            "{:?}",
+            result.findings
+        );
+    }
+}
+
+#[test]
+fn unsupported_paint_shapes_are_located_in_both_profiles() {
+    for (attribute, value, reason) in [
+        (
+            "shape-outside",
+            "circle(25%)",
+            "style shape_outside projection",
+        ),
+        (
+            "clip-path",
+            "url(#shape)",
+            "use a basic shape or `path()` on a box",
+        ),
     ] {
         for development in [false, true] {
             let source = constant(FIRST)
@@ -469,7 +507,8 @@ fn shadow_does_not_admit_other_paint_shapes() {
             let (_, result) = publish("paint-refusal", &source, development);
             assert_ne!(result.exit_code, 0);
             assert!(
-                format!("{:?}", result.findings).contains(&format!("style {row} projection")),
+                result.findings.iter().any(|d| d.message.contains(reason)
+                    && d.range.as_ref().is_some_and(|range| range.line == 3)),
                 "{:?}",
                 result.findings
             );

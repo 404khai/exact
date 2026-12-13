@@ -108,7 +108,7 @@ unsafe fn delete_global_ref(env: JNIEnv, obj: JObject) {
     f(env, obj);
 }
 
-unsafe fn delete_local_ref(env: JNIEnv, obj: JObject) {
+pub(super) unsafe fn delete_local_ref(env: JNIEnv, obj: JObject) {
     if !obj.is_null() {
         let f: extern "C" fn(JNIEnv, JObject) =
             std::mem::transmute(env_fn(env, FN_DELETE_LOCAL_REF));
@@ -286,9 +286,7 @@ struct JniMeasure {
 }
 
 impl JniMeasure {
-    /// Hold `measurer`'s `measure(String, float, int, int, boolean, float, boolean, float, float[])`
-    /// and a reused result array as global references; `None` when the VM, the object or the
-    /// method is missing.
+    /// Hold the measurer and a reused result array as global references.
     unsafe fn new(env: JNIEnv, measurer: JObject) -> Option<Self> {
         let mut vm: JavaVM = ptr::null();
         let get_vm: extern "C" fn(JNIEnv, *mut JavaVM) -> JInt =
@@ -297,7 +295,16 @@ impl JniMeasure {
             return None;
         }
         let cls = get_object_class(env, measurer);
-        let method = get_method_id(env, cls, b"measure\0", b"(Ljava/lang/String;FIIZFZF[F)V\0");
+        let method = if cfg!(feature = "inline-text") {
+            get_method_id(
+                env,
+                cls,
+                b"measureRuns\0",
+                b"(Ljava/lang/String;FIIZFZF[F[B)V\0",
+            )
+        } else {
+            get_method_id(env, cls, b"measure\0", b"(Ljava/lang/String;FIIZFZF[F)V\0")
+        };
         delete_local_ref(env, cls);
         if method.is_null() {
             return None;
@@ -330,32 +337,32 @@ impl AndroidMeasure for JniMeasure {
         tabular_nums: bool,
         max_width: f32,
     ) -> Metrics {
-        self.measure_styled(
+        self.measure_paragraph(
             text,
-            font_size,
-            font_weight,
-            0,
-            false,
-            line_height,
-            tabular_nums,
+            exact_scene::text::ResolvedStyle {
+                font_size,
+                font_weight,
+                line_height: Some(line_height),
+                font_variant_numeric: u8::from(tabular_nums),
+                ..exact_scene::text::ResolvedStyle::initial()
+            },
+            &[],
             max_width,
         )
     }
 
-    fn measure_styled(
+    fn measure_paragraph(
         &self,
         text: &str,
-        font_size: f32,
-        font_weight: u16,
-        font_family: u16,
-        italic: bool,
-        line_height: f32,
-        tabular_nums: bool,
+        style: exact_scene::text::ResolvedStyle,
+        runs: &[u8],
         max_width: f32,
     ) -> Metrics {
         struct LiveJniMeasureOps<'a> {
             env: JNIEnv,
             owner: &'a JniMeasure,
+            #[cfg(feature = "inline-text")]
+            runs: JByteArray,
         }
         impl crate::jni_measure::MeasureOps for LiveJniMeasureOps<'_> {
             type JString = JString;
@@ -398,6 +405,8 @@ impl AndroidMeasure for JniMeasure {
                     JValue {
                         l: self.owner.out_arr,
                     },
+                    #[cfg(feature = "inline-text")]
+                    JValue { l: self.runs },
                 ];
                 unsafe {
                     call_void_method_a(
@@ -427,23 +436,39 @@ impl AndroidMeasure for JniMeasure {
         }
         unsafe {
             let Some(guard) = ScopedEnv::attach(self.vm) else {
-                return crate::jni_measure::fallback_metrics(font_size);
+                return crate::jni_measure::fallback_metrics(style.font_size);
+            };
+            let env = guard.raw();
+            let runs = if !cfg!(feature = "inline-text") || runs.is_empty() {
+                ptr::null_mut()
+            } else {
+                let array = new_byte_array(env, runs);
+                if raw::exception_pending(env) {
+                    clear_exception(env);
+                    delete_local_ref(env, array);
+                    return crate::jni_measure::fallback_metrics(style.font_size);
+                }
+                array
             };
             let mut ops = LiveJniMeasureOps {
-                env: guard.raw(),
+                env,
                 owner: self,
+                #[cfg(feature = "inline-text")]
+                runs,
             };
-            crate::jni_measure::guarded_measure(
+            let metrics = crate::jni_measure::guarded_measure(
                 &mut ops,
                 text,
-                font_size,
-                font_weight,
-                font_family,
-                italic,
-                line_height,
-                tabular_nums,
+                style.font_size,
+                style.font_weight,
+                style.font_family,
+                style.font_style as u8 != 0,
+                style.line_height.unwrap_or(0.0),
+                style.font_variant_numeric & 1 != 0,
                 max_width,
-            )
+            );
+            delete_local_ref(env, runs);
+            metrics
         }
     }
 }
@@ -978,12 +1003,22 @@ pub unsafe extern "C" fn Java_exact_android_Native_back(
     _class: JClass,
     handle: JLong,
     now_ms: JLong,
+    expected_visit: JLong,
 ) -> JBoolean {
     if handle == 0 {
         return 0;
     }
     let session = &mut *(handle as *mut Session);
-    u8::from(session.back(now_ms.max(0) as u64))
+    let now = now_ms.max(0) as u64;
+    // Valid visit IDs start at 0 (`0 .. 2^53 - 1`); negative values denote unqualified direct Back.
+    // Both `back` and `back_if_visit` enforce `no_open_dialogs()` so Activity Back never pops
+    // underlying routes while a native dialog is open or opening.
+    let ok = if expected_visit < 0 {
+        session.back(now)
+    } else {
+        session.back_if_visit(expected_visit as u64, now)
+    };
+    u8::from(ok)
 }
 
 #[no_mangle]

@@ -68,29 +68,43 @@ pub(crate) fn boot_with_plan(
         .map_err(|e| e.to_string())?;
     #[cfg(not(exact_core_product))]
     let plan = exact_plan::Plan::decode(bytes).map_err(|e| e.to_string())?;
+    let engine = from_plan(&plan, session_id, platform, viewport)?;
+    Ok((engine, plan))
+}
+
+fn from_plan(
+    plan: &exact_plan::Plan,
+    session_id: u64,
+    platform: Box<dyn StyledPlatform>,
+    viewport: Viewport,
+) -> Result<CoreEngine, String> {
     #[cfg(all(not(exact_core_product), not(exact_canvas_images)))]
-    refuse_unlinked_images(&plan)?;
+    refuse_unlinked_images(plan)?;
     #[cfg(all(not(exact_core_product), not(exact_video)))]
-    refuse_unlinked_video(&plan)?;
+    refuse_unlinked_video(plan)?;
     #[cfg(all(not(exact_core_product), not(exact_dialogs)))]
-    refuse_unlinked_dialogs(&plan)?;
-    let retained_plan = plan.clone();
+    refuse_unlinked_dialogs(plan)?;
     let host = HostInputs {
         viewport,
         platform,
         column: StyleColumn::Web,
     };
     #[cfg(exact_core_product)]
-    let mut engine = CoreEngine::product(plan, session_id, host, LINKS)?;
+    let mut engine = CoreEngine::product(plan.clone(), session_id, host, LINKS)?;
     #[cfg(not(exact_core_product))]
-    let mut engine = CoreEngine::new(plan, session_id, host)?;
+    let mut engine = CoreEngine::new(plan.clone(), session_id, host)?;
+    engine.set_native_button_sizing(true);
     engine.set_portable_symbols(true);
+    engine.set_back_to_first_tab(cfg!(feature = "back-to-first-tab"));
+    if exact_core_plan::back_guards_required(plan) {
+        engine.select_back_guards()?;
+    }
     #[cfg(exact_native)]
     {
         engine.install_field_policy();
         engine.install_field_submit();
     }
-    Ok((engine, retained_plan))
+    Ok(engine)
 }
 
 pub(crate) fn boot(
@@ -112,27 +126,7 @@ pub(crate) fn boot_in_app(
     viewport: Viewport,
     wake: impl Fn() + Send + Sync + 'static,
 ) -> Result<CoreEngine, String> {
-    #[cfg(all(not(exact_core_product), not(exact_canvas_images)))]
-    refuse_unlinked_images(app.plan())?;
-    #[cfg(all(not(exact_core_product), not(exact_video)))]
-    refuse_unlinked_video(app.plan())?;
-    #[cfg(all(not(exact_core_product), not(exact_dialogs)))]
-    refuse_unlinked_dialogs(app.plan())?;
-    let host = HostInputs {
-        viewport,
-        platform,
-        column: StyleColumn::Web,
-    };
-    #[cfg(exact_core_product)]
-    let mut engine = CoreEngine::product(app.plan().clone(), session_id, host, LINKS)?;
-    #[cfg(not(exact_core_product))]
-    let mut engine = CoreEngine::new(app.plan().clone(), session_id, host)?;
-    engine.set_portable_symbols(true);
-    #[cfg(exact_native)]
-    {
-        engine.install_field_policy();
-        engine.install_field_submit();
-    }
+    let mut engine = from_plan(app.plan(), session_id, platform, viewport)?;
     engine.set_rooted(rooted);
     engine.attach_app(app, is_primary, wake);
     Ok(engine)

@@ -45,12 +45,19 @@ impl<C> Default for Published<C> {
 }
 /// Window changes share the input queue so later events see the reported state.
 pub enum WindowEvent {
-    Focus(bool),
+    Page {
+        focused: bool,
+        kept: bool,
+        restores: u16,
+    },
     ResizeWithInsets(Viewport, SafeAreaInsets),
+    #[cfg(exact_host_appkit)]
+    TextScale(f32),
     PresentedDialogs(Vec<Node>),
 }
 enum Call<C> {
     Post(Event, Option<Arrival>),
+    ReservedScrollEnd(Event, Option<Arrival>),
     Deliver(C, Reply),
     Resize(Viewport),
     Window(WindowEvent),
@@ -63,6 +70,7 @@ enum Call<C> {
 struct State<C> {
     queue: VecDeque<(Sequence, Call<C>)>,
     capacity: usize,
+    reserved_ends: usize,
     next: Sequence,
     active: Option<Sequence>,
     in_turn: bool,
@@ -78,7 +86,7 @@ struct State<C> {
 impl<C> State<C> {
     fn full(&self, reserve: bool) -> bool {
         let reserved = usize::from(reserve) + usize::from(reserve && self.active.is_some());
-        let full = self.queue.len() + reserved >= self.capacity;
+        let full = self.queue.len() - self.reserved_ends + reserved >= self.capacity;
         #[cfg(test)]
         let full = full && self.seed != tests::Seed::Unbounded;
         full
@@ -270,6 +278,7 @@ where
             state: Mutex::new(State {
                 queue: VecDeque::new(),
                 capacity,
+                reserved_ends: 0,
                 next: 0,
                 active: None,
                 in_turn: true,
@@ -309,6 +318,9 @@ where
                             }
                             s.in_turn = true;
                             if let Some(item) = s.queue.pop_front() {
+                                if matches!(item.1, Call::ReservedScrollEnd(..)) {
+                                    s.reserved_ends -= 1;
+                                }
                                 s.active = (item.0 != 0).then_some(item.0);
                                 thread.ready.notify_all();
                                 Some(item)
@@ -322,7 +334,8 @@ where
                             continue;
                         };
                         let verdict = match call {
-                            Call::Post(event, arrival) => {
+                            Call::Post(event, arrival)
+                            | Call::ReservedScrollEnd(event, arrival) => {
                                 let v =
                                     e.post_worker(event, arrival).unwrap_or_else(|event| {
                                         match (arrival, post_at) {
@@ -414,15 +427,31 @@ where
             return Err(Verdict::Ended);
         }
         if !synchronous && s.full(reserve) {
-            return Err(Verdict::QueueFull);
+            // A resting offset cannot be superseded. Keep its sequence here so
+            // later presses and acknowledgements cannot pass it during a drain.
+            // The reserve is bounded to one queue's worth of completions.
+            call = match call {
+                Call::Post(event @ Event::Observed { record, .. }, arrival)
+                    if reserve
+                        && s.reserved_ends < s.capacity
+                        && record.kind == Observed::Scroll as u32
+                        && record.phase == Phase::Completed as u32 =>
+                {
+                    Call::ReservedScrollEnd(event, arrival)
+                }
+                _ => return Err(Verdict::QueueFull),
+            };
         }
-        if let Call::Post(_, arrival) = &mut call {
+        if let Call::Post(_, arrival) | Call::ReservedScrollEnd(_, arrival) = &mut call {
             if let Some(sample) = &self.sample {
                 *arrival = Some(Arrival::try_from(sample()).map_err(|_| Verdict::AppRefused)?);
             }
         }
         #[cfg(test)]
         let seed = s.seed;
+        if matches!(call, Call::ReservedScrollEnd(..)) {
+            s.reserved_ends += 1;
+        }
         let sequence = s.push(call, synchronous);
         self.mailbox.shared.ready.notify_one();
         drop(s);
@@ -519,8 +548,21 @@ where
         }
         Ok(())
     }
-    pub fn set_window_focus(&self, focused: bool) -> Result<Sequence, Verdict> {
-        self.enqueue(Call::Window(WindowEvent::Focus(focused)), false, false)
+    pub fn set_window_page(
+        &self,
+        focused: bool,
+        kept: bool,
+        restores: u16,
+    ) -> Result<Sequence, Verdict> {
+        self.enqueue(
+            Call::Window(WindowEvent::Page {
+                focused,
+                kept,
+                restores,
+            }),
+            false,
+            false,
+        )
     }
     pub fn set_presented_dialogs(&self, open: Vec<Node>) -> Result<Sequence, Verdict> {
         self.enqueue(
@@ -529,6 +571,11 @@ where
             true,
         )
     }
+    #[cfg(exact_host_appkit)]
+    pub fn set_text_scale(&self, scale: f32) -> Result<Sequence, Verdict> {
+        self.enqueue(Call::Window(WindowEvent::TextScale(scale)), false, true)
+    }
+
     pub fn resize_with_insets(
         &self,
         viewport: Viewport,

@@ -33,7 +33,8 @@ fn extended_events(plan: &Plan) -> bool {
     )
 }
 fn independent_turns(plan: &Plan) -> bool {
-    crate::list_window::enabled(plan)
+    plan.facts.replies.enabled()
+        || crate::list_window::enabled(plan)
         || crate::web_persist::has_persisted_slots(plan)
         || crate::app_data::esm::enabled(plan)
         || !plan.component_defs.is_empty()
@@ -264,9 +265,9 @@ fn nested(
         census.editable_button_layout |= editable_button;
         let (mut attrs, mut text, mut press, mut inert) =
             (vec![], None, "null".to_string(), String::new());
-        if crate::height_drag::target(plan, node_id) {
-            attrs.push("'data-exact-height-target':''".into());
-        }
+        crate::projection::nodes::input_attributes(plan, node_id, tag, |name, value| {
+            attrs.push(format!("'{name}':'{value}'"));
+        });
         let mut style_parts = crate::bindings::styles::Parts::default();
         let mut split_key = None;
         let mut always_shown = false;
@@ -842,7 +843,7 @@ fn nested(
         } else if let Some(markup) = crate::static_pages::live_node_markup(plan, id, census)? {
             format!("children:{}", markup.rows(id))
         } else if let Some(t) = text {
-            format!("text:{t}")
+            crate::live_replies::content(plan, id, t)
         } else {
             let children = {
                 let children = nested(

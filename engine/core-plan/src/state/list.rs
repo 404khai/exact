@@ -82,10 +82,8 @@ pub(crate) struct List {
     mounts: generations::Mounts,
     /// Pending native reorder drop for scroll-anchor preservation (`LLP 1215.004`).
     pending_reorder_drop: Option<(String, Option<String>)>,
-    /// Compact overscan flag for discontinuous jumps: mounts compact overscan
-    /// on the first landing turn so jump latency stays < 12 ms, then restores velocity-adaptive
-    /// overscan on continuous scroll (`LLP 1250.001` D4).
-    jump_compact: bool,
+    /// Discontinuous jumps use a smaller buffer until movement resumes (LLP 1250.001 D4).
+    jump_buffer: Option<feedback::JumpBuffer>,
     /// Directional scroll lead multiplier (`[above_mult, below_mult]` in viewport units)
     /// driven by recent scroll delta so steady high-speed flings (48k–96k pt/s) stay ahead
     /// of the leading edge without enlarging trailing overscan (`LLP 1250.001`).
@@ -565,7 +563,7 @@ impl List {
             remeasure: false,
             mounts: Default::default(),
             pending_reorder_drop: None,
-            jump_compact: false,
+            jump_buffer: None,
             lead_mult: [1.0, 1.0],
             #[cfg(test)]
             whole_invalidations: 0,
@@ -1124,17 +1122,7 @@ impl List {
         }
         let ranges = match self.port {
             None => vec![0..self.options.initial.min(index.len())],
-            Some((port, ..)) => {
-                let lead = if self.jump_compact {
-                    [port * 0.25, port * 0.35]
-                } else {
-                    [port * self.lead_mult[0], port * self.lead_mult[1]]
-                };
-                index
-                    .window_led(self.offset, port, lead, [None, None])
-                    .map_err(corrupt)?
-                    .segments
-            }
+            Some((port, ..)) => self.row_window(&index, port).map_err(corrupt)?.segments,
         };
         let mut children = vec![];
         let mut cursor = 0;
