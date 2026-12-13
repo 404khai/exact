@@ -169,6 +169,10 @@ export function activateLoaded(page) {
   return page.evaluate(()=>new Promise((done,fail)=>{
     const script=document.createElement('script');
     script.src='/activation.js';script.onload=done;script.onerror=fail;
-    document.getElementById('activation').replaceWith(script);
+    const placeholder=document.getElementById('activation');
+    // In the original stream the parser reaches this map only after adoption counts the rows.
+    const map=placeholder.nextElementSibling;
+    if(map?.matches('script[type="importmap"]'))document.head.append(map);
+    placeholder.replaceWith(script);
   }));
 }
