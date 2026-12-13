@@ -22,14 +22,26 @@ spec.loader.exec_module(pack)
 class PackHost(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Windows byte-range lock")
     def test_windows_origin_lock_excludes_another_writer_until_close(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        import msvcrt
+        with tempfile.TemporaryDirectory() as tmp, patch.object(Path, "home", return_value=Path(tmp)), \
+                patch.object(sys, "argv", ["pack.py", tmp]), patch.object(pack, "pack", return_value={}) as build, \
+                patch.object(pack, "retain") as retain, patch("builtins.print"):
             path = Path(tmp) / ".pack.lock"
-            with path.open("a+b") as second:
-                with path.open("a+b") as first:
-                    pack.lock_origin(first)
-                    with self.assertRaises(PermissionError):
-                        pack.lock_origin(second)
-                pack.lock_origin(second)
+            path.write_bytes(b"lock")
+            with path.open("r+b") as first:
+                msvcrt.locking(first.fileno(), msvcrt.LK_NBLCK, 1)
+                with self.assertRaisesRegex(SystemExit, "toolchain.origin-lock"):
+                    pack.main()
+                build.assert_not_called()
+                retain.assert_not_called()
+
+            def competing_writer(origin, keep):
+                with path.open("r+b") as second, self.assertRaises(PermissionError):
+                    msvcrt.locking(second.fileno(), msvcrt.LK_NBLCK, 1)
+
+            retain.side_effect = competing_writer
+            pack.main()
+            retain.assert_called_once()
 
     def test_seeded_unsupported_host_is_named(self):
         with patch.object(pack.platform, "system", return_value="Darwin"), patch.object(
@@ -93,7 +105,7 @@ class PackHost(unittest.TestCase):
                         patch.object(pack.platform, "machine", return_value=machine), \
                         patch.object(pack, "ROOT", root), patch.object(pack, "clean"), \
                         patch.object(pack, "command", side_effect=fake_command), patch.object(pack, "copy_browser"), \
-                        patch.object(pack.shutil, "which", return_value=bun), \
+                        patch.object(pack.shutil, "which", return_value=bun) as lookup, \
                         patch.object(pack.subprocess, "run", side_effect=fake_run) as run, \
                         patch.object(pack.subprocess, "check_output", side_effect=StopAfterCopies), \
                         patch.object(pack.shutil, "copyfile", wraps=pack.shutil.copyfile) as copy:
@@ -120,6 +132,7 @@ class PackHost(unittest.TestCase):
                 self.assertTrue(stage.name.startswith("toolchain-stage-"), stage)
                 self.assertFalse(stage.exists(), "the private stage outlived its pack")
                 suffix = ".exe" if system == "Windows" else ""
+                lookup.assert_called_once_with("bun" + suffix)
                 self.assertEqual(executable.name, "exact" + suffix)
                 self.assertEqual(launcher.name, "exact-bootstrap" + suffix)
                 self.assertEqual(staged.name, launcher.name)

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Pack a clean local commit into a core and hash-pinned optional parts."""
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -17,14 +18,24 @@ BUILD_DIRECTORY = "target"
 BUILD_PROFILE = "release"
 WINDOWS_X64 = "x86_64-pc-windows-msvc"
 
-def lock_origin(lock):
-    if os.name == "nt":
-        import msvcrt
-        lock.seek(0)
-        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-    else:
-        import fcntl
-        fcntl.flock(lock, fcntl.LOCK_EX)
+@contextmanager
+def locked_origin(origin):
+    acquired = False
+    try:
+        with (origin / ".pack.lock").open("a+b") as lock:
+            if os.name == "nt":
+                import msvcrt
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            acquired = True
+            yield
+    except OSError as error:
+        if acquired:
+            raise
+        raise SystemExit(f"toolchain.origin-lock: check origin access and retry after other packs finish: {error}")
 
 def command(*args):
     return subprocess.check_output(args, cwd=ROOT, text=True).strip()
@@ -45,8 +56,9 @@ def build_targets():
 
 def build_products(root, core_target, bootstrap_target):
     directory = root / BUILD_DIRECTORY
-    return (directory / core_target / BUILD_PROFILE / ("exact.exe" if core_target == WINDOWS_X64 else "exact"),
-            directory / bootstrap_target / BUILD_PROFILE / ("exact-bootstrap.exe" if bootstrap_target == WINDOWS_X64 else "exact-bootstrap"))
+    def product(target, name):
+        return directory / target / BUILD_PROFILE / (name + ".exe" if target == WINDOWS_X64 else name)
+    return product(core_target, "exact"), product(bootstrap_target, "exact-bootstrap")
 
 def has_arm64_slice(path):
     arm64 = 0x0100000C
@@ -169,7 +181,7 @@ def copy_browser(root, browser, tracked):
         destination = browser / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, destination)
-        for spec in re.findall(r'''(?:from\s*|import\s*\(\s*|import\s*)['"]([^'"]+)['"]''', path.read_text()):
+        for spec in re.findall(r'''(?:from\s*|import\s*\(\s*|import\s*)['"]([^'"]+)['"]''', path.read_text(encoding="utf-8")):
             if spec.startswith("."):
                 dependency = (path.parent / spec).resolve()
                 if not dependency.is_file():
@@ -195,7 +207,7 @@ def load_external_parts(external_dir, origin, core_dir):
     manifest_dir = core_dir / "share" / "host-manifests"
     for descriptor_path in sorted(root.glob("*.json")):
         try:
-            desc = json.loads(descriptor_path.read_text())
+            desc = json.loads(descriptor_path.read_text(encoding="utf-8"))
             name = desc["name"]
             digest = desc["hash"]
             archive_bytes = desc["archive_bytes"]
@@ -246,7 +258,7 @@ def load_external_parts(external_dir, origin, core_dir):
                 )
             manifest_dir.mkdir(parents=True, exist_ok=True)
             (manifest_dir / f"{name}.json").write_text(
-                json.dumps(manifest, sort_keys=True, indent=2) + "\n"
+                json.dumps(manifest, sort_keys=True, indent=2) + "\n", encoding="utf-8", newline="\n"
             )
     return parts, pins
 
@@ -296,7 +308,7 @@ def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap,
     try:
         targets = [row["target"] for _, row in old]
         if current.exists():
-            targets.append(json.loads(current.read_text())["target"])
+            targets.append(json.loads(current.read_text(encoding="utf-8"))["target"])
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise SystemExit(f"toolchain.record-invalid: repair the origin's pack records: {error}")
     for existing in targets:
@@ -310,11 +322,12 @@ def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap,
     shutil.copyfile(executable, packed_exact)
     packed_exact.chmod(0o755)
     # Only the browser session driver runs JavaScript; static builds measure Brotli in process.
-    bun = shutil.which("bun")
+    bun_name = "bun.exe" if core_target == WINDOWS_X64 else "bun"
+    bun = shutil.which(bun_name)
     if not bun:
         raise SystemExit("toolchain.bun-missing: install Bun before packing")
     (javascript / "bin").mkdir()
-    packed_bun = javascript / "bin" / ("bun.exe" if core_target == WINDOWS_X64 else "bun")
+    packed_bun = javascript / "bin" / bun_name
     shutil.copyfile(bun, packed_bun)
     packed_bun.chmod(0o755)
     if core_target == "aarch64-apple-darwin":
@@ -333,6 +346,9 @@ def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap,
     (core / "docs").mkdir()
     shutil.copyfile(ROOT / "cli/REFERENCE.md", core / "docs/REFERENCE.md")
     installed_bootstrap = origin / bootstrap.name
+    if core_target == WINDOWS_X64:
+        for name, root in (("core", core), ("javascript", javascript)):
+            command(str(bootstrap), "verify-payload", name, target, str(root))
     shutil.copyfile(bootstrap, installed_bootstrap)
     installed_bootstrap.chmod(0o755)
     bootstrap_sha256 = hashlib.sha256(installed_bootstrap.read_bytes()).hexdigest()
@@ -362,10 +378,11 @@ def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap,
     (origin / "commits").mkdir(exist_ok=True)
     record = origin / "commits" / f"{commit}.json"
     temporary = record.with_suffix(".new")
-    temporary.write_text(json.dumps(packed, indent=2) + "\n")
+    record_bytes = (json.dumps(packed, indent=2) + "\n").encode("utf-8")
+    temporary.write_bytes(record_bytes)
     temporary.replace(record)
     temporary = origin / ".pack.json"
-    temporary.write_text(json.dumps(packed, indent=2) + "\n")
+    temporary.write_bytes(record_bytes)
     temporary.replace(origin / "pack.json")
     return packed
 
@@ -373,7 +390,7 @@ def records(origin):
     rows, errors = [], []
     for path in (origin / "commits").glob("*.json"):
         try:
-            row = json.loads(path.read_text())
+            row = json.loads(path.read_text(encoding="utf-8"))
             hashes = [row["hash"], *(p["hash"] for p in row["parts"].values())]
             if row["commit"] != path.stem or not re.fullmatch("[0-9a-f]{40}", row["commit"]) or type(row["packed_sequence"]) is not int or row["packed_sequence"] < 1:
                 raise ValueError("invalid commit or packing sequence")
@@ -449,11 +466,7 @@ def main():
     except ValueError:
         raise SystemExit("toolchain.retention-invalid: set EXACT_TOOLCHAIN_KEEP to a positive integer")
     origin.mkdir(parents=True, exist_ok=True)
-    with (origin / ".pack.lock").open("a+b") as lock:
-        try:
-            lock_origin(lock)
-        except OSError as error:
-            raise SystemExit(f"toolchain.origin-lock: check origin access and retry after other packs finish: {error}")
+    with locked_origin(origin):
         packed = pack(origin, hourly, external_parts=external_parts, version=version)
         retain(origin, keep)
     print(json.dumps(packed, indent=2))
