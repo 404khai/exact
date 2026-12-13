@@ -299,7 +299,8 @@ fn effect_pipelines(r: &mut Registrar<'_>, number: usize, depth: bool) -> [Pipel
         let pipeline = Pipeline::new(Role::Color, "post_vertex", &[VertexFormat::Float32])
             .fragment(numbered("post_fragment_", number, ""))
             .depth_write(false)
-            .samples(0, SOURCES[n / 2], Sampled::Color);
+            .samples(0, SOURCES[n / 2], Sampled::Color)
+            .lazy();
         let pipeline = if depth {
             pipeline.samples(1, "post.depth", Sampled::Depth)
         } else {
