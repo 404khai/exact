@@ -133,11 +133,12 @@ for (const [, options] of fragmentOpens) fixture(options.routes, 'expanded', opt
 
 // ---- A fixture for a table. The expanded form selects tabs and Back; the scalar form has neither.
 export function contract(rows, form, schema, scroll) {
-  const lines = ['routes nav'];
+  const lines = ['routes nav:'];
   const under = (parent, depth) => {
     for (const [name, pattern, p = null] of rows) {
       if (p !== parent) continue;
-      lines.push(`${'  '.repeat(depth)}${parent === null ? 'tab ' : ''}${name} "${pattern}"`);
+      const hasChildren = rows.some(([, , parent]) => parent === name);
+      lines.push(`${'  '.repeat(depth)}${parent === null ? 'tab ' : ''}${name} "${pattern}"${hasChildren ? ':' : ''}`);
       under(name, depth + 1);
     }
   };
@@ -157,67 +158,67 @@ export function contract(rows, form, schema, scroll) {
   for (const [name, [, path]] of Object.entries(moves))
     if (!rows.some(([, url]) => url === path)) delete moves[name];
   const excluded = (schema.exclusions ?? []).map(i => schema.roots[i][0]);
-  return [...lines, '', 'component Fixture',
+  return [...lines, '', 'component Fixture:',
     ...schema.roots.map(([name,type]) => `  state ${name} = ${initialize[type]}`),
     ...(savedJourney ? ['  state savedRoot = nav', '  state savedA = nav'] : []),
-    ...savedActions.flatMap(([name,body]) => [`  action ${name}`, `    ${body}`]),
-    ...(actions.length ? ['  state secret = ""', '  action editSecret(value: string)', '    secret = value'] : []),
-    ...actions.flatMap((body, i) => [`  action witness${i}`, '    ' + body]),
-    ...excluded.flatMap(name => [`  action edit_${name}(value: string)`, `    ${name} = value`]),
-    ...(expanded ? ['  action pick(name: string)', '    nav = select(nav, name)'] : []),
-    ...(oneAddress ? ['  action sameAddress', '    nav = push(nav, "/")'] : []),
-    '  action bump', '    count = count + 1', '  action idle', '    count = count',
+    ...savedActions.flatMap(([name,body]) => [`  action ${name}:`, `    ${body}`]),
+    ...(actions.length ? ['  state secret = ""', '  action editSecret(value: string):', '    secret = value'] : []),
+    ...actions.flatMap((body, i) => [`  action witness${i}:`, '    ' + body]),
+    ...excluded.flatMap(name => [`  action edit_${name}(value: string):`, `    ${name} = value`]),
+    ...(expanded ? ['  action pick(name: string):', '    nav = select(nav, name)'] : []),
+    ...(oneAddress ? ['  action sameAddress:', '    nav = push(nav, "/")'] : []),
+    '  action bump:', '    count = count + 1', '  action idle:', '    count = count',
     ...(journey ? Object.entries(moves).flatMap(([name, [op, url]]) =>
-      [`  action ${name}`, `    nav = ${op}(nav, "${url}")`]) : []),
-    ...(journey === 'scalar' ? ['  action set17', '    count = 17', '  action set42', '    count = 42',
-      '  action follow(url: string)', '    nav = go(nav, url)'] : []),
+      [`  action ${name}:`, `    nav = ${op}(nav, "${url}")`]) : []),
+    ...(journey === 'scalar' ? ['  action set17:', '    count = 17', '  action set42:', '    count = 42',
+      '  action follow(url: string):', '    nav = go(nav, url)'] : []),
     ...(trip ? [...tripMoves].flatMap(([event, name]) => {
       const [op, arg] = JSON.parse(event);
-      return [`  action ${name}`, `    nav = ${op}(nav${arg === undefined ? '' : ', ' + JSON.stringify(arg)})`];
+      return [`  action ${name}:`, `    nav = ${op}(nav${arg === undefined ? '' : ', ' + JSON.stringify(arg)})`];
     }) : []),
-    '  view', (actions.length || oneAddress) ? '    main' : journey === 'scalar' ? '    column navigationKey=`${top(nav).id}` navigate=follow' : '    main navigationKey=`${top(nav).id}`',
+    '  view:', (actions.length || oneAddress) ? '    main:' : journey === 'scalar' ? '    column navigationKey=`${top(nav).id}` navigate=follow:' : '    main navigationKey=`${top(nav).id}`:',
     ...(trip ? [
       `      text ${trip === 'wrong-tab' ? '"other"' : 'nav.tab'} testId="trip-selected"`,
-      '      for visit in stack(nav) key=visit.id',
+      '      for visit in stack(nav) key=visit.id:',
       '        text visit.url testId="trip-visit"',
-      ...[...tripMoves.values()].flatMap(name => [`      button press=${name} testId="${name}"`, `        text "${name}"`]),
+      ...[...tripMoves.values()].flatMap(name => [`      button press=${name} testId="${name}":`, `        text "${name}"`]),
     ] : []),
     ...(journey ? ['      text top(nav).url testId="route"', ...[
       ...Object.keys(moves), ...(journey === 'scalar' ? ['set17', 'set42'] : []),
-    ].flatMap(name => [`      button press=${name} testId="${name}"`, `        text "${name}"`])] : []),
-    ...savedActions.flatMap(([name]) => [`      button press=${name} testId="${name}"`, `        text "${name}"`]),
-    ...(journey === 'scalar' ? ['      link href="/a" testId="linkA"', '        text "Open A"'] : []),
-    ...(expanded ? ['      button appearance="none" press=pick("home") testId="tab-home"', '        text "Home"'] : []),
+    ].flatMap(name => [`      button press=${name} testId="${name}":`, `        text "${name}"`])] : []),
+    ...savedActions.flatMap(([name]) => [`      button press=${name} testId="${name}":`, `        text "${name}"`]),
+    ...(journey === 'scalar' ? ['      link href="/a" testId="linkA":', '        text "Open A"'] : []),
+    ...(expanded ? ['      button appearance="none" press=pick("home") testId="tab-home":', '        text "Home"'] : []),
     ...(journey === 'draft' && rows.some(([name, , parent]) => name === 'other' && parent === undefined)
-      ? ['      button press=pick("other") testId="tab-other"', '        text "Other"'] : []),
-    '      button appearance="none" press=bump testId="bump"', '        text `${count}`', '      button press=idle testId="idle"', '        text "Idle"', '      h1 "Route"',
+      ? ['      button press=pick("other") testId="tab-other":', '        text "Other"'] : []),
+    '      button appearance="none" press=bump testId="bump":', '        text `${count}`', '      button press=idle testId="idle":', '        text "Idle"', '      h1 "Route"',
     ...(schema.query ?? []).map(key => `      text searchParam(top(nav), ${JSON.stringify(key)})`),
     ...(schema.sensitiveField ? ['      input type="password" aria-label="Password" testId="publication-password"'] : []),
     ...(actions.length ? ['      text secret testId="private-model"', '      text top(nav).url testId="route"',
       '      input type="password" value=secret input=editSecret aria-label="Password"'] : []),
-    ...actions.flatMap((_, i) => [`      button press=witness${i} testId="witness${i}"`, '        text "Apply"']),
+    ...actions.flatMap((_, i) => [`      button press=witness${i} testId="witness${i}":`, '        text "Apply"']),
     ...schema.roots.slice(1).map(([name]) => `      text \`${'${'}${name}}\``),
     ...excluded.map(name => `      input type="password" value=${name} input=edit_${name} aria-label="Private draft"`),
-    ...(scroll ? ['      column height=40 overflow-y="auto"', '        text "Scroll" height=80'] : []),
-    ...(oneAddress ? ['      button press=sameAddress testId="same-address"', '        text "Same address"'] : []),
-    '      link href="/" testId="link-home"', '        text "Home"',
-    ...(expanded ? ['      for t in nav.tabs key=t.name', '        for e in t.stack key=e.id', '          column navigationKey=`${e.id}`', '            text e.name'] : ['      text top(nav).name']),
+    ...(scroll ? ['      column height=40 overflow-y="auto":', '        text "Scroll" height=80'] : []),
+    ...(oneAddress ? ['      button press=sameAddress testId="same-address":', '        text "Same address"'] : []),
+    '      link href="/" testId="link-home":', '        text "Home"',
+    ...(expanded ? ['      for t in nav.tabs key=t.name:', '        for e in t.stack key=e.id:', '          column navigationKey=`${e.id}`:', '            text e.name'] : ['      text top(nav).name']),
     ...(journey === 'draft' ? [
       '            Draft()',
-      'component Draft',
+      'component Draft:',
       ...schema.own.map(([name]) => `  state ${name} = ${JSON.stringify(schema.ownInitial[name])}`),
-      '  action edit(value: string)',
+      '  action edit(value: string):',
       '    draft = value',
       ...(schema.privateDraft ? [
         '  state secret = ""', '  state derived = ""',
-        '  action editSecret(value: string)', '    secret = value',
-        '  action deriveSecret', '    derived = `copied ${secret}`',
+        '  action editSecret(value: string):', '    secret = value',
+        '  action deriveSecret:', '    derived = `copied ${secret}`',
       ] : []),
-      '  view',
+      '  view:',
       '    input value=draft input=edit aria-label="Draft" testId="draft"',
       ...(schema.privateDraft ? [
         '    input type="password" value=secret input=editSecret aria-label="Private" testId="own-password"',
-        '    button press=deriveSecret testId="own-copy"', '      text derived',
+        '    button press=deriveSecret testId="own-copy":', '      text derived',
       ] : []),
     ] : []), ''].join('\n');
 }

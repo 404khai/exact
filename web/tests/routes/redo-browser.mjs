@@ -159,12 +159,12 @@ const draftMount = '            Draft()';
 const withAutocomplete = expression => draftSource +
   `    input autocomplete=${expression} aria-label="Another field" testId="autocomplete-field"\n`;
 const loopSource = once(once(draftSource,
-  '  action bump\n', '  action stepBack\n    nav = back(nav)\n  action bump\n'),
-  '      h1 "Route"\n', '      button press=stepBack testId="back"\n        text "Back"\n      h1 "Route"\n');
+  '  action bump:\n', '  action stepBack:\n    nav = back(nav)\n  action bump:\n'),
+  '      h1 "Route"\n', '      button press=stepBack testId="back":\n        text "Back"\n      h1 "Route"\n');
 const inAutocompleteLoop = (items, expression) => once(loopSource,
   '    input value=draft input=edit aria-label="Draft" testId="draft"\n',
-  '    column\n      input value=draft input=edit aria-label="Draft" testId="draft"\n' +
-  `      for token in ${items} key=token\n        input autocomplete=${expression} aria-label="Another field" testId="autocomplete-field"\n`);
+  '    column:\n      input value=draft input=edit aria-label="Draft" testId="draft"\n' +
+  `      for token in ${items} key=token:\n        input autocomplete=${expression} aria-label="Another field" testId="autocomplete-field"\n`);
 const autocompleteLoops = [
   ['choice', '["email", "name"]', '(token == "email" ? "email" : "name")'],
   ['item', '["email", "name"]', 'token'],
@@ -177,7 +177,7 @@ const autocompleteCases = [
 ];
 const selectCases = ['off', 'name'];
 const withSelect = token => draftSource +
-  `    select autocomplete="${token}" aria-label="Choice" testId="autocomplete-select"\n      option "Option"\n`;
+  `    select autocomplete="${token}" aria-label="Choice" testId="autocomplete-select":\n      option "Option"\n`;
 const fieldSelection = (id, before, after, keeps) => async page => {
   const field = control(page, id).last();
   assert.equal(await field.getAttribute('autocomplete'), before, 'the browser shows the declared field');
@@ -194,16 +194,16 @@ const fieldSelection = (id, before, after, keeps) => async page => {
   return {keeps, before, after};
 };
 const visitMount = [
-  '      for t in nav.tabs key=t.name',
-  '        for e in t.stack key=e.id',
-  '          column navigationKey=`${e.id}`',
+  '      for t in nav.tabs key=t.name:',
+  '        for e in t.stack key=e.id:',
+  '          column navigationKey=`${e.id}`:',
   '            text e.name',
   draftMount,
 ].join('\n');
 const sensitiveTabs = contract(TABS, 'expanded', passwordDraft);
 const sensitiveSelectedTab = once(sensitiveTabs, visitMount, [
-  '      for e in stack(nav) key=e.id',
-  '        column navigationKey=`${e.id}`',
+  '      for e in stack(nav) key=e.id:',
+  '        column navigationKey=`${e.id}`:',
   '          text e.name',
   '          Draft()',
 ].join('\n'));
@@ -512,9 +512,9 @@ async function visitAcrossDocument(page, outside, evicted, requiresCache) {
 }
 
 const positional = once(once(contract(SHOP, 'expanded', redoDraft), '  state draft = ""',
-  '  state draft = ""\n  state annotation = ""\n  action annotate(value: string)\n    annotation = value'),
+  '  state draft = ""\n  state annotation = ""\n  action annotate(value: string):\n    annotation = value'),
   '    input value=draft input=edit aria-label="Draft" testId="draft"',
-  '    column\n      input value=draft input=edit aria-label="Draft" testId="draft"\n      input value=annotation input=annotate aria-label="Annotation" testId="annotation"');
+  '    column:\n      input value=draft input=edit aria-label="Draft" testId="draft"\n      input value=annotation input=annotate aria-label="Annotation" testId="annotation"');
 
 async function positionalSlots(page) {
   await press(page, 'pushA');
@@ -913,12 +913,12 @@ export function redoBrowserTests({test, afterAll}) {
       'https://turn.example/products', data.url.origin + '/products');
     const cost = once(once(once(tabs,
       '    b "/b"\n', '    b "/b"\n    a "/a"\n'),
-      '  action pushDraft\n', '  action replaceOther\n    nav = replace(nav, "/other")\n  action pushDraft\n'),
-      '      for tab in nav.tabs key=tab.name', `      button press=replaceOther testId="replaceOther"
+      '  action pushDraft:\n', '  action replaceOther:\n    nav = replace(nav, "/other")\n  action pushDraft:\n'),
+      '      for tab in nav.tabs key=tab.name:', `      button press=replaceOther testId="replaceOther":
         text "Replace"
-      link href="/a" testId="linkA"
+      link href="/a" testId="linkA":
         text "Open A"
-      for tab in nav.tabs key=tab.name`);
+      for tab in nav.tabs key=tab.name:`);
     await runner(root, [
       {id:'shop', source:shop, entries:['/', '/other', '/products/0']},
       {id:'known-cost', source:cost, entries:['/', '/a', '/other', '/draft']},
