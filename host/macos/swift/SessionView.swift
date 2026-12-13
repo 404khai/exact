@@ -48,6 +48,7 @@ final class SessionView: NSView {
   var isWindowKey = false {
     didSet {
       if !isWindowKey { shortcutInput.cancel() }
+      if isWindowKey && !oldValue { prepareMacShortcutEditor(self) }
       if oldValue != isWindowKey { publishWindowPage(self) }
     }
   }
@@ -336,6 +337,7 @@ final class SessionView: NSView {
       if firstFrameTime == nil {
         if isPrimaryWindow { macDeliveryFirstFrame() }
         firstFrameTime = CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970
+        prepareMacShortcutEditor(self)
         // Let take() unwind before delivering any probe events.
         let delay = max(0, probeArgument("--exact-probe-wait-ms").flatMap(Int.init) ?? 0)
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) { [weak self] in

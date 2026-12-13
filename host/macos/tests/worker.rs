@@ -5,6 +5,78 @@ use exact_macos::{
 use std::path::Path;
 
 #[test]
+fn idle_editor_preparation_requires_keyboard_focus_and_a_shared_editor() {
+    let config = MacosAppConfig::defaults_for("Keys");
+    for (tag, extra, command, shortcut, expect) in [
+        ("input", "", "focus(\"query\")", true, true),
+        ("input", "", "focus(\"query\")", false, false),
+        ("textarea", "", "focus(\"query\")", true, false),
+        (
+            "input",
+            "type=\"password\"",
+            "focus(\"query\")",
+            true,
+            false,
+        ),
+        ("input", "", "blur()", true, false),
+    ] {
+        let attr = if shortcut {
+            r#"aria-keyshortcuts="Meta+K""#
+        } else {
+            ""
+        };
+        let source = format!(
+            r#"component App:
+  state query = ""
+  action show:
+    {command}
+  view:
+    column:
+      button press=show {attr}:
+        text "Find"
+      {tag} id="query" bind=query aria-label="Find" {extra}
+"#
+        );
+        let plan = contract::compile(&source).unwrap();
+        let selected = select_for_plan(&plan, &config, true);
+        let (_, swift) = emit_links(&selected);
+        assert_eq!(
+            swift.contains("fieldEditor(true, for: nil)"),
+            expect,
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn only_authored_mac_focus_rings_select_the_override() {
+    let config = MacosAppConfig::defaults_for("Focus");
+    for (node, expected) in [
+        (r#"text "Hello""#, false),
+        (r#"text "Hello" outline="none""#, false),
+        (r#"input aria-label="Query""#, false),
+        (r#"input aria-label="Query" outline="none""#, true),
+        (
+            r#"button outline-style="none":
+      text "Search""#,
+            true,
+        ),
+    ] {
+        let plan = contract::compile(&format!("component App:\n  view:\n    {node}\n")).unwrap();
+        let selected = select_for_plan(&plan, &config, true);
+        assert_eq!(selected.focus_ring_override, expected, "{node}");
+        let (_, swift) = emit_links(&selected);
+        assert_eq!(
+            swift.contains("SceneFlag.suppressFocusRing"),
+            expected,
+            "{node}"
+        );
+        exact_core_link::emit_appkit(&plan, false, false, selected.native_hints, false)
+            .unwrap_or_else(|error| panic!("{node}: {error}"));
+    }
+}
+
+#[test]
 fn window_commands_link_without_a_field_or_a_sibling() {
     for (action, window) in [
         ("focus()", true),

@@ -125,6 +125,24 @@ fn is_literal(plan: &Plan, code: &[u8]) -> bool {
     true
 }
 
+pub(super) fn editor_flags(row: &exact_core::scene_delta::TextNode) -> u32 {
+    use exact_core::scene_delta::StringProperty;
+    let mut flags = 0;
+    if row
+        .properties
+        .string(StringProperty::SemanticTag)
+        .is_some_and(|tag| tag == "textarea")
+    {
+        flags |= exact_scene::flag::FIELDMULTILINE;
+    }
+    // The low two bits hold the computed appearance, including an implied
+    // none when an authored background or border resolves to transparent.
+    if cfg!(exact_host_appkit) && row.layout.is_some_and(|layout| layout.appearance & 3 == 2) {
+        flags |= exact_scene::flag::FIELDBARE;
+    }
+    flags
+}
+
 #[cfg(exact_native)]
 pub(super) fn native_flags<const SELECT: u32>(
     sites: &publication::Sites<SELECT>,
@@ -136,7 +154,12 @@ pub(super) fn native_flags<const SELECT: u32>(
         flags |= field_flags(&sites.plan, site, props, sites.submit);
     }
     if site.declaration != exact_core_plan::lists::VIEW {
-        let handlers = &sites.plan.node(NodesId(site.declaration)).handlers;
+        let node = sites.plan.node(NodesId(site.declaration));
+        #[cfg(exact_host_appkit)]
+        if exact_core_plan::suppress_focus_ring::<SELECT>(&sites.plan, &node) {
+            flags |= flag::SUPPRESSFOCUSRING;
+        }
+        let handlers = &node.handlers;
         if sites.hover
             && handlers
                 .iter()
@@ -429,6 +452,7 @@ where
                         | exact_scene::NativeEvent::DetentRelease
                         | exact_scene::NativeEvent::HeightRelease
                         | exact_scene::NativeEvent::TransformRelease
+                        | exact_scene::NativeEvent::TransformGeometry
                         | exact_scene::NativeEvent::DoubleTap
                         | exact_scene::NativeEvent::LongPress
                         | exact_scene::NativeEvent::PanRelease
