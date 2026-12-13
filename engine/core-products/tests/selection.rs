@@ -249,9 +249,11 @@ fn descriptions_between_conditions_keep_their_margins() {
     assert_eq!(WITH.selection(), WITHOUT.selection());
     assert!(WITH.regions.unwrap().descriptions.is_some());
     assert!(WITHOUT.regions.unwrap().descriptions.is_none());
-    let missing = WITHOUT
+    let mut stripped = WITH;
+    stripped.regions.as_mut().unwrap().descriptions = None;
+    let missing = stripped
         .in_column(StyleColumn::Web)
-        .admit_linked::<{ WITHOUT.data.is_some() }, { WITH.selection() }>(&plan)
+        .admit_linked::<{ WITH.data.is_some() }, { WITH.selection() }>(&plan)
         .unwrap()
         .missing;
     for tag in ["dl", "dd"] {
