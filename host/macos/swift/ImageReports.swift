@@ -2,6 +2,8 @@ func configureMacButtonSymbol(
   _ view: MacButtonFace, _ id: UInt32?, leading: Bool, _ snapshot: Snapshot, _ host: SessionView
 ) {
   let cell = view.cell
+  // A symbol can change or disappear independently of the title and bezel.
+  if id != nil || cell.image != nil { view.needsDisplay = true }
   guard let id, let node = snapshot.node(id) else {
     cell.image = nil
     cell.imagePosition = .noImage

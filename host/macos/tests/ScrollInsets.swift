@@ -22,8 +22,16 @@ struct ExactSceneTarget {
 final class Snapshot {
   var header = (revision: UInt64(1), session: UInt64(1), generation: UInt32(1))
   var generation: UInt32 = 1
-  func node(_ id: UInt32) -> (flags: UInt32, generation: UInt32)? {
-    (id == 5 ? 0 : SceneFlag.scrollCompletion, generation)
+  var frames: [UInt32: CGRect] = [:]
+  var parents: [UInt32: Int] = [:]
+  func parent(_ id: UInt32) -> Int { parents[id] ?? -1 }
+  func node(_ id: UInt32) -> (
+    flags: UInt32, generation: UInt32, frame: CGRect, x: CGFloat, y: CGFloat
+  )? {
+    let rect = frames[id] ?? .zero
+    return (
+      id == 5 || id == 8 ? 0 : SceneFlag.scrollCompletion, generation, rect, rect.minX, rect.minY
+    )
   }
   func place(_ id: UInt32) -> Int? { Int(id) }
   func inert(_ id: UInt32) -> Bool { false }
@@ -46,11 +54,16 @@ func postAppScrolled(
   _ target: inout ExactSceneTarget, _ offset: Double, _ completed: Bool
 ) -> Bool {
   let host = Unmanaged<SessionView>.fromOpaque(raw).takeUnretainedValue()
-  if target.node == 5 { host.changes.append(offset) }
+  if target.node == 5 || target.node == 8 { host.changes.append(offset) }
   if completed { host.ends.append(offset) }
   return true
 }
+struct AppEditorIdle {
+  var inputs = 0
+  mutating func activity() { inputs += 1 }
+}
 final class SessionView {
+  var editorIdle = AppEditorIdle()
   let rowRecycleAllowed = false
   var scrollReportsStorage: AnyObject?
   var hoveredNode: UInt32?
@@ -64,6 +77,8 @@ final class SessionView {
   func take() {}
   func updatePointerTarget(windowPoint: CGPoint) {}
 }
+
+func macInputWindow(_ host: SessionView) -> NSWindow? { host.window }
 
 func snapMacScrollTarget(_ host: SessionView, _ id: UInt32, _ view: NSView, _ point: CGPoint)
   -> CGPoint
@@ -101,6 +116,31 @@ MainActor.assumeIsolated {
   scroll.updateExtent(CGSize(width: 600, height: 1200))
   scroll.setNavigationInsets(primary: true, creditLimit: NSEdgeInsets())
   precondition(scroll.contentView.bounds.minY == -bar)
+  host.window = window
+  let snapshot = host.snapshot!
+  snapshot.parents[11] = 3
+  var reveal = MacReveal()
+  @MainActor func revealRow(
+    _ y: CGFloat, _ align: UInt32, file: StaticString = #file, line: UInt = #line
+  ) {
+    let row = CGRect(x: 0, y: 700, width: 70, height: 32)
+    snapshot.frames[11] = row
+    reveal.apply(host, 11, 48)
+    reveal.apply(host, 5 * 64, 49)
+    reveal.apply(host, 7 * 64, 51)
+    reveal.apply(host, 3, 48)
+    reveal.apply(host, 9 * 64, 49)
+    reveal.apply(host, 11 * 64, 51)
+    reveal.apply(host, 11, 12 | align)
+    let top = row.minY - scroll.contentView.bounds.minY
+    precondition(abs(top - y) < 0.01, "row top \(top), expected \(y)", file: file, line: line)
+  }
+  let bottomAligned = scroll.contentView.bounds.height - 32 - 7 - 11
+  revealRow(bottomAligned, 3)
+  revealRow(bottomAligned, 2)
+  revealRow(bar + 5 + 9, 0)
+  revealRow((bar + 5 + 9 + bottomAligned) / 2, 1)
+  revealRow((bar + 5 + 9 + bottomAligned) / 2, 3)
   scroll.contentView.scroll(to: CGPoint(x: 0, y: 180 - bar))
   precondition(scroll.mainAxis().offset == 180)
   func checkIndicators(hidden: Bool, thin: Bool) {
@@ -132,6 +172,7 @@ MainActor.assumeIsolated {
   window.toolbar = nil
   root.layoutSubtreeIfNeeded()
   precondition(scroll.mainAxis().offset == 180)
+  revealRow((title + 5 + 9 + bottomAligned) / 2, 1)
   scroll.snapAxis = 2
   scroll.finishScrollSettle()
   precondition(scroll.contentView.bounds.minY == 100 - title)
@@ -144,6 +185,35 @@ MainActor.assumeIsolated {
   window.toolbar = NSToolbar(identifier: "again")
   root.layoutSubtreeIfNeeded()
   precondition(scroll.contentInsets.top == bar - 12)
+  revealRow(bar + 5 + 9, 0)
+  revealRow(bottomAligned, 2)
+
+  // The outer clip must see the row where AppKit actually placed it in the inner one.
+  let inner = SceneScrollView(nodeId: 12, frame: CGRect(x: 32, y: 650, width: 320, height: 200))
+  scroll.flippedDoc.addSubview(inner)
+  host.views[12] = inner
+  inner.contentInsets = NSEdgeInsets(top: 26, left: 18, bottom: 14, right: 22)
+  inner.updateExtent(CGSize(width: 960, height: 800))
+  root.layoutSubtreeIfNeeded()
+  snapshot.frames[12] = inner.frame
+  snapshot.parents[12] = 3
+  let cell = CGRect(x: 510, y: 350, width: 80, height: 32)
+  snapshot.frames[13] = cell
+  snapshot.parents[13] = 12
+  reveal.apply(host, 13, 10)
+  let clip = inner.contentView
+  precondition(cell.maxX - clip.bounds.minX == clip.bounds.width - 22)
+  precondition(cell.maxY - clip.bounds.minY == clip.bounds.height - 14)
+  let visible = scroll.contentView.convert(cell, from: inner.flippedDoc)
+  precondition(visible.maxY == scroll.contentView.bounds.maxY, "inner inset lost on outer reveal")
+  reveal.apply(host, 13, 0)
+  precondition(cell.minX - clip.bounds.minX == 18)
+  precondition(cell.minY - clip.bounds.minY == 26)
+  let leading = scroll.contentView.convert(cell, from: inner.flippedDoc)
+  precondition(leading.minY - scroll.contentView.bounds.minY == bar)
+  inner.removeFromSuperview()
+  host.views.removeValue(forKey: 12)
+
   scroll.setNavigationInsets(primary: true, creditLimit: NSEdgeInsets())
   scroll.setNavigationInsets(
     primary: true, creditLimit: NSEdgeInsets(),
@@ -312,14 +382,17 @@ MainActor.assumeIsolated {
   rotating.contentView.scrollToPosition(CGPoint(x: 0, y: rotating.mainAxis().maximum))
   host.flushMacScrollReports()
   let bottom = host.ends.count
+  let inputs = host.editorIdle.inputs
   rotating.contentView.bounds.size.height += 12
   host.enqueueMacScroll(rotating, allowQuiet: false, interactive: false)
   host.flushMacScrollReports()
+  precondition(host.editorIdle.inputs == inputs, "layout postponed editor preparation")
   let atRest = host.ends.count == bottom
   rotating.snapAxis = 2
   nc.post(name: start, object: rotating)
   rotating.contentView.bounds.size.height += 12
   host.enqueueMacScroll(rotating, allowQuiet: true, interactive: true)
+  precondition(host.editorIdle.inputs > inputs, "live scroll missed editor preparation")
   nc.post(name: end, object: rotating)
   precondition(
     atRest && host.ends.count == bottom
@@ -329,6 +402,37 @@ MainActor.assumeIsolated {
   rotating.contentView.scrollToPosition(CGPoint(x: 0, y: 50))
   host.flushMacScrollReports()
   precondition(host.ends.count == bottom + 1 && abs((host.ends.last ?? 0) - 50) < 1e-7)
+  rotating.revealPosition(CGPoint(x: 0, y: 30))
+  host.flushMacScrollReports()
+  precondition(
+    abs((host.ends.last ?? -1) - 30) < 1e-7, "an immediate reveal must deliver scrollend")
+  host.changes.removeAll()
+  other.revealPosition(CGPoint(x: 0, y: 90))
+  host.flushMacScrollReports()
+  precondition(host.changes == [90], "a scroll listener must see the reveal")
+  let following = SceneScrollView(nodeId: 8, frame: root.bounds)
+  following.host = host
+  host.views[8] = following
+  root.addSubview(following)
+  following.updateExtent(CGSize(width: 600, height: 1200))
+  root.layoutSubtreeIfNeeded()
+  host.flushMacScrollReports()
+  host.changes.removeAll()
+  for y in [36.0, 72.0, 108.0] {
+    following.revealPosition(CGPoint(x: 0, y: y))
+    host.flushMacScrollReports()
+    precondition(following.mainAxis().offset == y && host.changes.isEmpty)
+  }
+  RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+  precondition(host.changes == [108], "only the resting offset is due")
+  following.revealPosition(CGPoint(x: 0, y: 144))
+  following.resetForRecycle(oldId: 8, newId: 9, host: host)
+  host.views.removeValue(forKey: 8)
+  host.views[9] = following
+  host.flushMacScrollReports()
+  let afterReuse = host.scrollReports.postedCount
+  RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+  precondition(host.scrollReports.postedCount == afterReuse && host.changes == [108])
   scroll.resetForRecycle(oldId: 3, newId: 4, host: host)
   precondition(
     !scroll.automaticallyAdjustsContentInsets && scroll.contentView.bounds.origin == .zero)

@@ -700,32 +700,63 @@ func createAppSessionInApp(
 
     if selected.prepare_editor {
         swift.push_str(
-            r#"@MainActor func prepareMacShortcutEditor(_ host: SessionView) {
+            r#"struct AppEditorIdle {
+  var pending: MacEditorWait?
+  func activity() { pending?.postpone() }
+}
+
+@MainActor func prepareMacShortcutEditor(_ host: SessionView) {
   guard host.isWindowKey, host.firstFrameTime != nil, let window = host.window,
     window.fieldEditor(false, for: nil) == nil
   else { return }
-  // The first idle turn can precede the opening rows and their images.
-  DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(100)) { [weak host, weak window] in
-    let idle = CFRunLoopObserverCreateWithHandler(
-      nil, CFRunLoopActivity.beforeWaiting.rawValue, false, CFIndex.max
-    ) { [weak host, weak window] _, _ in
-      guard let host, let window, !host.retired, host.isWindowKey, host.window === window,
-        window.firstResponder === host || window.firstResponder === window,
-        window.fieldEditor(false, for: nil) == nil,
-        let editor = window.fieldEditor(true, for: nil) as? NSTextView,
-        editor.delegate == nil, editor.window == nil, editor.string.isEmpty
-      else { return }
-      // AppKit initializes cursor services on the first selection. Leave the
-      // unattached editor empty and the window's first responder untouched.
-      editor.setSelectedRange(NSRange(location: 0, length: 0))
+  let wait = MacEditorWait()
+  host.editorIdle.pending = wait
+  wait.schedule(host, window)
+}
+
+final class MacEditorWait {
+  private var deadline = DispatchTime.now() + .milliseconds(100)
+
+  func postpone() { deadline = .now() + .milliseconds(100) }
+
+  @MainActor func schedule(_ host: SessionView, _ window: NSWindow) {
+    DispatchQueue.main.asyncAfter(deadline: deadline) { [weak self, weak host, weak window] in
+      guard self != nil else { return }
+      let idle = CFRunLoopObserverCreateWithHandler(
+        nil, CFRunLoopActivity.beforeWaiting.rawValue, false, CFIndex.max
+      ) { [weak self, weak host, weak window] _, _ in
+        guard let self, let host, let window, !host.retired, host.isWindowKey,
+          host.window === window
+        else { return }
+        // The run loop can wait between keys or scroll events. Move the
+        // deadline on input, but keep only one wake pending for the window.
+        if self.deadline > .now() {
+          self.schedule(host, window)
+          return
+        }
+        host.editorIdle.pending = nil
+        guard window.firstResponder === host || window.firstResponder === window,
+          window.fieldEditor(false, for: nil) == nil,
+          let editor = window.fieldEditor(true, for: nil) as? NSTextView,
+          editor.delegate == nil, editor.window == nil, editor.string.isEmpty
+        else { return }
+        // Initialize cursor services without attaching the editor or moving focus.
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
+      }
+      CFRunLoopAddObserver(CFRunLoopGetMain(), idle, .defaultMode)
     }
-    CFRunLoopAddObserver(CFRunLoopGetMain(), idle, .defaultMode)
   }
 }
 "#,
         );
     } else {
-        swift.push_str("@inline(__always) func prepareMacShortcutEditor(_ host: SessionView) {}\n");
+        swift.push_str(
+            r#"struct AppEditorIdle {
+  @inline(__always) func activity() {}
+}
+@inline(__always) func prepareMacShortcutEditor(_ host: SessionView) {}
+"#,
+        );
     }
     if selected.ordered_keys {
         header.push_str("bool exact_worker_key_needs_wake(void *, uint64_t);\n");
@@ -866,11 +897,11 @@ struct MacPointerInput {
             ""
         };
         let apply = if selected.host_commands {
-            "host.applyMacHostCommands([(update.kind, update.arg)])"
+            "host.applyMacHostCommand(update.kind, update.arg, &reveal)"
         } else {
             ""
         };
-        swift.push_str(&format!("@MainActor func applyWorkerHostCommand(_ host: SessionView, _ update: AppWindowUpdates.Update) {{\n{shortcut}{menu}  {apply}\n}}\n"));
+        swift.push_str(&format!("@MainActor func applyWorkerHostCommand(_ host: SessionView, _ update: AppWindowUpdates.Update, _ reveal: inout MacReveal) {{\n{shortcut}{menu}  {apply}\n}}\n"));
     } else {
         swift.push_str("struct AppWindowUpdates { @inline(__always) func drain(_ host: SessionView, _ session: UnsafeMutableRawPointer) -> Bool { true } }\n");
     }

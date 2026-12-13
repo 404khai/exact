@@ -288,7 +288,9 @@ impl WorkerCore {
             }
         } else {
             let dialogs = commands.into_iter().map(WindowUpdate::Dialog);
-            let effects = host.into_iter().map(exact_apple_session::host_command_wire);
+            let effects = host
+                .into_iter()
+                .flat_map(exact_apple_session::host_command_wire);
             self.publish_updates(
                 dialogs
                     .chain(effects.map(WindowUpdate::Host))
@@ -314,7 +316,9 @@ impl WorkerCore {
         }
         let host = self.loaded.engine.take_host_commands();
         if !host.is_empty() {
-            let effects = host.into_iter().map(exact_apple_session::host_command_wire);
+            let effects = host
+                .into_iter()
+                .flat_map(exact_apple_session::host_command_wire);
             self.publish_updates(effects.map(WindowUpdate::Host));
         }
         if let Some(request) = self.requests.menu.take() {

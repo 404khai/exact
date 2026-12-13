@@ -158,6 +158,7 @@ fn idle_editor_preparation_requires_keyboard_focus_and_a_shared_editor() {
         let plan = contract::compile(&source).unwrap();
         let selected = select_for_plan(&plan, &config, true);
         let (_, swift) = emit_links(&selected);
+        assert_eq!(swift.contains("class MacEditorWait"), expect, "{source}");
         assert_eq!(
             swift.contains("fieldEditor(true, for: nil)"),
             expect,
@@ -191,6 +192,38 @@ fn only_authored_mac_focus_rings_select_the_override() {
         );
         exact_core_link::emit_appkit(&plan, false, false, selected.native_hints, false)
             .unwrap_or_else(|error| panic!("{node}: {error}"));
+    }
+}
+
+#[test]
+fn element_reveal_only_links_with_a_scroll_command() {
+    for enabled in [false, true] {
+        let action = if enabled {
+            r#"scrollIntoView("end")"#
+        } else {
+            "n = n + 1"
+        };
+        let plan = contract::compile(&format!(
+            r#"component App
+  state n = 0
+  action run
+    {action}
+  view
+    scroll height=80 scroll-padding-top=12
+      column
+        button "Run" press=run
+        text "End" id="end" scroll-margin-bottom=4
+"#
+        ))
+        .unwrap();
+        let selected = select_for_plan(&plan, &MacosAppConfig::defaults_for("Reveal"), true);
+        assert!(selected.scroll);
+        assert_eq!(selected.host_commands, enabled);
+        assert_eq!(selected.reveal, enabled);
+        let (_, swift) = emit_links(&selected);
+        assert_eq!(swift.contains("macRevealOrigin("), enabled);
+        exact_core_link::emit_appkit(&plan, false, false, true, selected.scene_admission).unwrap();
+        assert!(exact_core_link::admit_ios(&plan, false).is_err());
     }
 }
 

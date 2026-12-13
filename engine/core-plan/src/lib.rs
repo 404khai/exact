@@ -39,13 +39,18 @@ mod field;
 pub mod live_time;
 mod panels;
 pub use panels::{native_bar, tabs};
+/// Commands whose host is an AppKit window. Bare focus is shared with other hosts.
+pub fn appkit_command(name: &str) -> bool {
+    matches!(name, "hideWindow" | "setWindowOpacity" | "exitFullscreen")
+}
+
 #[cfg(not(exact_core_no_std))]
 mod queries;
 #[cfg(not(exact_core_no_std))]
 pub use queries::{
-    any_command, app_source_names, app_sources, appkit_command, back_guards_required,
-    dialog_commands_required, haptic_commands_required, has_app_sources, list_seek_required,
-    needs_dialogs, never_wakes, root_font_command_required, surface_resource_reads,
+    any_command, app_source_names, app_sources, back_guards_required, dialog_commands_required,
+    haptic_commands_required, has_app_sources, list_seek_required, needs_dialogs, never_wakes,
+    root_font_command_required, surface_resource_reads,
 };
 mod regions;
 mod sites;
@@ -207,7 +212,8 @@ impl Links {
         move |key| {
             support::lookup(key)
                 .filter(|rule| {
-                    appkit || !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16)
+                    appkit || (!matches!(rule, Lower::Style(p) if p.scroll_spacing())
+                        && !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16))
                 })
                 .or_else(|| {
                     (appkit && matches!(key,
@@ -217,7 +223,7 @@ impl Links {
                 .or_else(|| {
                     (appkit
                         && SELECT & self.property_mask & HOST_COMMANDS != 0
-                        && key.strip_prefix("command.").is_some_and(appkit_command))
+                        && (key == "command.scrollIntoView" || key.strip_prefix("command.").is_some_and(appkit_command)))
                     .then_some(Lower::Metadata)
                 })
                 .or_else(|| {

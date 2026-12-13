@@ -47,9 +47,11 @@ final class SessionView: NSView {
   let rootedWindow: Bool
   var keyListeners = MacKeyListeners()
   var editorKeys = MacEditorKeys()
+  var editorIdle = AppEditorIdle()
   var isWindowKey = false {
     didSet {
       if !isWindowKey {
+        editorIdle = AppEditorIdle()
         shortcutInput.cancel()
         pointerInput.end(self)
       }
@@ -137,6 +139,7 @@ final class SessionView: NSView {
       matching: [.keyDown, .leftMouseDown, .rightMouseDown]
     ) { [weak self] event in
       guard let self else { return event }
+      if event.window === window { editorIdle.activity() }
       flushPendingFocusOut()
       // Popovers and sheets can use a window supplied by AppKit.
       if let owner = event.window, owner !== window, routeAppEditorKey(self, owner, event) {
@@ -169,6 +172,7 @@ final class SessionView: NSView {
   }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    editorIdle.activity()
     flushPendingFocusOut()
     if dispatchAppMenuKeyEquivalent(self, event) { return true }
     // Standard macOS Back shortcut `⌘[` when router is active.
@@ -367,33 +371,40 @@ final class SessionView: NSView {
 
   /// Apply host commands in action order after their scene is accepted (LLP 1258.001 D3).
   func applyMacHostCommands(_ commands: [(UInt32, UInt32)]) {
+    var reveal = MacReveal()
     for (kind, arg) in commands {
-      guard !retired else { return }
-      switch kind {
-      case 1:
-        let scheme = UInt8(truncatingIfNeeded: arg)
-        if let appDel = NSApp.delegate as? ExactMacAppDelegate,
-          applyAppSchemeToRegistry(appDel, scheme)
-        {
-          break
-        }
-        let nextAp: NSAppearance? =
-          scheme == 2
-          ? NSAppearance(named: .darkAqua)
-          : (scheme == 1 ? NSAppearance(named: .aqua) : nil)
-        window?.appearance = nextAp
-        self.appearance = nextAp
-        refreshAllAppearances()
-      case 2:
-        focusMacNodeById(arg, notifyEngine: true)
-      case 3:
-        let prevId = activeFocusedMacNodeId()
-        let owner = macInputWindow(self)
-        _ = owner?.makeFirstResponder(owner === window ? self : nil)
-        if let prevId { deliverMacNodeFocus(prevId, focused: false) }
-      default:
-        applyMacWindowCommand(self, kind, arg)
+      applyMacHostCommand(kind, arg, &reveal)
+    }
+  }
+
+  func applyMacHostCommand(_ kind: UInt32, _ arg: UInt32, _ reveal: inout MacReveal) {
+    guard !retired else { return }
+    switch kind {
+    case 1:
+      let scheme = UInt8(truncatingIfNeeded: arg)
+      if let appDel = NSApp.delegate as? ExactMacAppDelegate,
+        applyAppSchemeToRegistry(appDel, scheme)
+      {
+        break
       }
+      let nextAp: NSAppearance? =
+        scheme == 2
+        ? NSAppearance(named: .darkAqua)
+        : (scheme == 1 ? NSAppearance(named: .aqua) : nil)
+      window?.appearance = nextAp
+      self.appearance = nextAp
+      refreshAllAppearances()
+    case 16...52, Float.leastNormalMagnitude.bitPattern...:
+      reveal.apply(self, arg, kind)
+    case 2:
+      focusMacNodeById(arg, notifyEngine: true)
+    case 3:
+      let prevId = activeFocusedMacNodeId()
+      let owner = macInputWindow(self)
+      _ = owner?.makeFirstResponder(owner === window ? self : nil)
+      if let prevId { deliverMacNodeFocus(prevId, focused: false) }
+    default:
+      applyMacWindowCommand(self, kind, arg)
     }
   }
 

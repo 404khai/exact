@@ -2227,8 +2227,8 @@
         "ignores-ink-row"
       ],
       "infrastructure": false,
-      "find": "      }\n      if let label = view as? UILabel {\n        let color: UIColor =\n",
-      "replace": "      }\n      if let label = view as? UILabel, !seeded(\"ignores-ink-row\") {\n        let color: UIColor =\n"
+      "find": "  func labelInk(_ ink: ExactSceneTextColour?) -> UIColor {\n    guard let ink else { return .label }\n",
+      "replace": "  func labelInk(_ ink: ExactSceneTextColour?) -> UIColor {\n    guard let ink, !seeded(\"ignores-ink-row\") else { return .label }\n"
     },
     {
       "file": "Style.swift",

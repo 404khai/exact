@@ -154,6 +154,7 @@ pub(crate) struct Alternatives {
 pub fn open_style_supported(p: exact_core::style_ir::StylePropId) -> bool {
     use exact_core::style_ir::StylePropId as P;
     p.limit().is_some()
+        || p.scroll_spacing()
         || p.padding_side().is_some()
         || p.margin_side().is_some()
         || p.border_style_side().is_some()

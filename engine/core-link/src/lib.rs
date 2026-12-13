@@ -204,10 +204,7 @@ fn parse_in<const COLUMN: usize>(
     binding: &exact_plan::BindingsRow,
     value: &Value,
 ) -> Option<Declaration> {
-    match style::in_column(plan, binding, value, METRIC_COLUMNS[COLUMN]) {
-        Some(written) => style::parse(plan, binding, &written),
-        None => style::parse(plan, binding, value),
-    }
+    style::parse_in_column(plan, binding, value, METRIC_COLUMNS[COLUMN])
 }
 
 /// The dynamic loader's links for a session in `column`: every value a metric column
@@ -961,7 +958,10 @@ fn emit_for(
     if has_components {
         property_mask |= exact_core_plan::COMPONENTS;
     }
-    if plan_uses_host_commands(p) {
+    if plan_uses_host_commands(p)
+        || (native_target.is_some_and(|t| t.appkit)
+            && admission.used.contains_key("command.scrollIntoView"))
+    {
         property_mask |= exact_core_plan::HOST_COMMANDS;
     }
     if exact_core_plan::sets_root_font(&admission.used) {
@@ -1253,7 +1253,7 @@ fn style_entries(
                 {
                     computed = true;
                     open_scalar = true;
-                    style::open_padding(p, &b, parse_fn, &mut arm)?;
+                    style::open_padding(p, &b, parse_fn, style_guard_for, &mut arm)?;
                     if style_operand(id).is_some_and(|p| {
                         p.border_width_side().is_some() || p.border_style_side().is_some()
                     }) {

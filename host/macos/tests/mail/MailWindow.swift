@@ -76,13 +76,15 @@ extension ExactMacAppDelegate {
       let start = DispatchTime.now().uptimeNanoseconds
       action()
       let dispatched = DispatchTime.now().uptimeNanoseconds
-      let isScroll = ["scroll", "follow", "flick", "sweep"].contains(label)
+      let isScroll = ["scroll", "flick", "sweep"].contains(label)
       if macCoreOffMain && !isScroll && label != "f13" && !label.hasSuffix("_focus") {
         until(label) {
           // A pending focus or selection change can publish first.
           guard host.snapshot?.header.revision != previous else { return false }
           switch label {
-          case "repeat_j_30ms", "repeat_j_60hz": return text("cursor") == "Thread \(cursor + 1)"
+          case "repeat_j_30ms", "repeat_j_60hz":
+            // The worker acknowledges the clip movement after the cursor label arrives.
+            return text("cursor") == "Thread \(cursor + 1)" && selectionVisible(cursor + 1)
           case "escape": return text("mode") == "list"
           case "palette", "search", "compose": return text("mode") == label
           case "palette_insert", "search_insert": return text("filter-value") == "i"
@@ -109,6 +111,15 @@ extension ExactMacAppDelegate {
         counts[label]!["last_placements", default: 0] += changed ? host.lastApplyPlacementCount : 0
       }
     }
+    func selectionVisible(_ index: Int) -> Bool {
+      guard let id = find("thread-\(index)"), let row = host.views[id] else { return false }
+      let frame = scroll.flippedDoc.convert(row.bounds, from: row)
+      let clip = scroll.contentView.documentVisibleRect
+      let room = min(72, max(0, (clip.height - frame.height) / 2))
+      let top = max(0, frame.minY - room)
+      let bottom = min(scroll.flippedDoc.bounds.height, frame.maxY + room)
+      return frame.height == 36 && top >= clip.minY && bottom <= clip.maxY
+    }
     func key(
       _ label: String, _ value: String, _ code: UInt16, command: Bool = false,
       repeated: Bool = false, awaitRow: Int? = nil
@@ -127,6 +138,7 @@ extension ExactMacAppDelegate {
         if let row = awaitRow {
           until("\(label) row \(row)") {
             text("cursor") == "Thread \(row)" && text("count") == "200 loaded"
+              && selectionVisible(row)
           }
         }
       }
@@ -371,10 +383,17 @@ extension ExactMacAppDelegate {
           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
           context: nil, characters: "i", charactersIgnoringModifiers: "i", isARepeat: false,
           keyCode: 34)!
+        let link = NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: .command,
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, characters: "k", charactersIgnoringModifiers: "k", isARepeat: false,
+          keyCode: 40)!
         editor.setMarkedText(
           "あ", selectedRange: NSRange(location: 1, length: 0),
           replacementRange: editor.selectedRange())
         precondition(editor.hasMarkedText() && !editor.performKeyEquivalent(with: italic))
+        precondition(!dispatchAppMenuKeyEquivalent(host, link))
+        precondition(!editor.performKeyEquivalent(with: link) && editor.hasMarkedText())
         expect("body-value", "a")
         editor.insertText("海🌊", replacementRange: editor.markedRange())
         until("committed composition") { text("body-value") == "a海🌊" }
@@ -409,6 +428,29 @@ extension ExactMacAppDelegate {
           expect("body-value", "a海🌊")
           print("Send followed key changes without losing the selection")
         }
+        func checkPaletteKey(_ available: Bool) {
+          guard
+            let item = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items)
+              .first(where: { $0.title == "Commands" }),
+            item.keyEquivalent == (available ? "k" : ""), item.isEnabled
+          else { fatalError("palette key availability should be \(available)") }
+        }
+        checkPaletteKey(false)
+        guard host.performKeyEquivalent(with: link), editor.string == "a[海🌊]()",
+          editor.selectedRange() == NSRange(location: 7, length: 0)
+        else { fatalError("the app took the composer link shortcut: \(editor.string)") }
+        until("link syntax") { text("body-value") == "a[海🌊]()" }
+        expect("mode", "compose")
+        editor.undo(nil)
+        until("undo link") { text("body-value") == "a海🌊" }
+        editor.setSelectedRange(selection)
+        precondition(host.performKeyEquivalent(with: link))
+        editor.insertText("https://example.test", replacementRange: editor.selectedRange())
+        until("link destination") { text("body-value") == "a[海🌊](https://example.test)" }
+        editor.setSelectedRange(NSRange(location: 2, length: 0))
+        precondition(host.performKeyEquivalent(with: link))
+        until("remove link") { text("body-value") == "a海🌊" }
+        editor.setSelectedRange(selection)
         precondition(host.performKeyEquivalent(with: italic), "italic not routed to composer")
         let source = editor.string
         precondition(source == "a*海🌊*", "italic changed the wrong UTF-16 range")
@@ -421,10 +463,14 @@ extension ExactMacAppDelegate {
         let selected = editor.selectedRange()
         precondition(host.performAccessiblePress(find("format")!))
         until("plain text") { editor.formatting == nil && !isItalic() }
+        precondition(window.firstResponder === editor)
+        checkPaletteKey(true)
         precondition(!editor.readablePasteboardTypes.contains(MacMarkdownPaste.markdown))
         precondition(editor.selectedRange() == selected && editor.string == source)
         precondition(host.performAccessiblePress(find("format")!))
         until("restyled text") { isItalic() }
+        checkPaletteKey(false)
+        print("Composer took and released the palette shortcut without moving focus")
         precondition(editor.selectedRange() == selected && editor.string == source)
         precondition(window.makeFirstResponder(editor))
         editor.undo(nil)
@@ -511,20 +557,34 @@ extension ExactMacAppDelegate {
           until("original draft after transfer") { text("body-value") == "a海🌊" }
           richTransfer = true
         }
+        func checkInlineJPEG() {
+          guard
+            let attachment = editor.textStorage?.attribute(
+              .attachment, at: 4, effectiveRange: nil) as? NSTextAttachment,
+            let cg = attachment.image?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+            cg.width == 2, cg.height == 1
+          else { fatalError("missing inline JPEG") }
+          let pixels = NSBitmapImageRep(cgImage: cg)
+          guard let dark = pixels.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB),
+            let light = pixels.colorAt(x: 1, y: 0)?.usingColorSpace(.sRGB),
+            dark.redComponent < 0.4, light.redComponent > 0.6
+          else { fatalError("inline JPEG lost its dark and light pixels") }
+        }
         let tile = NSBitmapImageRep(
           bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 1, bitsPerSample: 8,
           samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB,
           bytesPerRow: 0, bitsPerPixel: 0)!
-        tile.setColor(
-          NSColor(deviceWhite: 0.2, alpha: 1).usingColorSpace(.deviceRGB)!, atX: 0, y: 0)
-        tile.setColor(
-          NSColor(deviceWhite: 0.8, alpha: 1).usingColorSpace(.deviceRGB)!, atX: 1, y: 0)
+        for (x, gray) in [51, 204].enumerated() {
+          var rgb = [gray, gray, gray]
+          tile.setPixel(&rgb, atX: x, y: 0)
+        }
         let jpeg = tile.representation(using: .jpeg, properties: [:])!
         let image = "![](data:image/jpeg;base64," + jpeg.base64EncodedString() + ")"
         editor.setSelectedRange(NSRange(location: 4, length: 0))
         editor.insertText(image, replacementRange: editor.selectedRange())
         precondition(editor.string == "a海🌊\u{fffc}", "inline JPEG")
         until("image source") { text("body-value") == "a海🌊" + image }
+        checkInlineJPEG()
         editor.setSelectedRange(NSRange(location: 4, length: 1))
         precondition(host.performAccessiblePress(find("format")!))
         until("plain source") { editor.formatting == nil && editor.string == "a海🌊" + image }
@@ -533,6 +593,7 @@ extension ExactMacAppDelegate {
         until("inline again") { editor.string == "a海🌊\u{fffc}" }
         precondition(editor.selectedRange() == NSRange(location: 4, length: 1))
         precondition(editor.editSource == text("body-value"))
+        checkInlineJPEG()
       }
       escape()
     }
@@ -571,8 +632,6 @@ extension ExactMacAppDelegate {
         until("scroll settlement") { covered() }
       }
     }
-    // Follow the selection by moving the native clip view once it would leave the viewport.
-    // Keep the follow work separate so the raw dispatch cost remains visible.
     var late = 0
     var maxLag = 0.0
     func repeatKeys(_ count: Int, period: Double, label: String) -> Double {
@@ -584,22 +643,22 @@ extension ExactMacAppDelegate {
         key(label, "j", 38, repeated: true)
         cursor += 1
         if text("cursor") != "Thread \(cursor)" { missed += 1 }
-        let offset = max(0, Double((cursor + 1) * 36) - Double(scroll.contentSize.height))
-        if offset > 0 {
-          measure("follow") { moveList(to: offset) }
-        }
-        precondition(find("thread-\(cursor)") != nil, "unmounted selection \(cursor)")
+        precondition(selectionVisible(cursor), "selection \(cursor) outside the viewport")
       }
     }
     func cpuPercent(_ start: clock_t, _ duration: Double) -> Double {
       100 * Double(clock() - start) / (Double(CLOCKS_PER_SEC) * duration)
     }
+    let postedBeforeKeys = appScrollPostedCount(host)
+    let quietBeforeKeys = appScrollQuietHits(host)
     let normalStart = clock()
     let normalSeconds = repeatKeys(40, period: 0.03, label: "repeat_j_30ms")
     let normalCPU = cpuPercent(normalStart, normalSeconds)
     let repeatStart = clock()
     let repeatSeconds = repeatKeys(120, period: 1 / 60, label: "repeat_j_60hz")
     let repeatCPU = cpuPercent(repeatStart, repeatSeconds)
+    let followPosted = appScrollPostedCount(host) - postedBeforeKeys
+    let followQuiet = appScrollQuietHits(host) - quietBeforeKeys
     moveList(to: 0)
     settle()
     let posted = appScrollPostedCount(host)
@@ -656,7 +715,9 @@ extension ExactMacAppDelegate {
           isARepeat: true, keyCode: code)!
         host.keyDown(with: event)
       }
-      until("burst " + direction) { text("cursor") == "Thread \(row)" }
+      until("burst " + direction) {
+        text("cursor") == "Thread \(row)" && selectionVisible(row)
+      }
     }
     func showHelp() -> NSPanel {
       precondition(host.performAccessiblePress(find("help")!))
@@ -736,6 +797,7 @@ extension ExactMacAppDelegate {
       "launch_first_key_ms": usable, "initial_mounted": rows,
       "repeat_30ms_cpu_pct": normalCPU, "repeat_60hz_cpu_pct": repeatCPU,
       "scroll_cpu_pct": scrollCPU,
+      "follow_posted": followPosted, "follow_quiet": followQuiet,
       "viewport_rows": required, "covers_viewport": coversViewport,
       "repeat_30ms_seconds": normalSeconds, "late_keys": late, "max_key_lag_ms": maxLag * 1000,
       "missed_moves": missed, "repeat_seconds": repeatSeconds, "scroll_seconds": scrollSeconds,
@@ -771,6 +833,10 @@ extension ExactMacAppDelegate {
         let center = NSPoint(x: view.bounds.midX, y: view.bounds.midY)
         host.updatePointerTarget(windowPoint: view.convert(center, to: nil))
       }
+      // The key bursts followed the selection away from the last row.
+      moveList(to: axis.maximum)
+      settle()
+      until("last row ready for hover") { selectionVisible(199) }
       point("thread-199")
       until("archive action on row 199") { find("archive-199") != nil }
       layout()
