@@ -69,6 +69,16 @@ pub(crate) fn emit_with_updates(
     } else if selected.field {
         swift.push_str("typealias MacAreaView = SceneTextAreaView\n");
     }
+    if selected.field && selected.worker_engine {
+        header.push_str("bool exact_worker_field_settled(void *, uint32_t, uint32_t);\n");
+        swift.push_str(r#"@MainActor func macFieldSettled(_ host: SessionView, _ node: ExactSceneNode) -> Bool {
+  guard let session = host.session else { return false }
+  return exact_worker_field_settled(session, node.node, node.generation)
+}
+"#);
+    } else if selected.field {
+        swift.push_str("@inline(__always) func macFieldSettled(_ host: SessionView, _ node: ExactSceneNode) -> Bool { true }\n");
+    }
     emit_field_and_tier2_links(selected, &mut swift);
     emit_media_and_vector_links(selected, &mut header, &mut swift);
     crate::reader::emit(selected, &mut header, &mut swift);
@@ -676,6 +686,7 @@ fn emit_feature_flags_and_rows(selected: &SelectedPlan, swift: &mut String) {
          let macosHasSceneAdmission: Bool = {}\n\
          let macosHasAppearance: Bool = {}\n\
          let macosHasVisualEffects: Bool = {}\n\
+         let macosHasScrollIndicators: Bool = {}\n\
          let macosHasSnap: Bool = {}\n\
          let macosHasScroll: Bool = {}\n\
          let macosHasTestIdentifiers: Bool = {}\n\
@@ -692,6 +703,7 @@ fn emit_feature_flags_and_rows(selected: &SelectedPlan, swift: &mut String) {
         selected.scene_admission,
         selected.appearance,
         selected.visual_effects,
+        selected.scroll_indicators,
         selected.snap,
         selected.scroll,
         selected.test_identifiers,
@@ -1046,7 +1058,7 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
     } else {
       field.textColor = .labelColor
     }
-    field.applyControlledValue(snapshot.text(id))
+    if macFieldSettled(host, node) { field.applyControlledValue(snapshot.text(id)) }
     field.fieldHints = snapshotFieldHints(snapshot, id)
     if let hints = field.fieldHints {
       let phColor: NSColor? =
@@ -1076,7 +1088,7 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
     } else {
       field.textColor = .labelColor
     }
-    field.applyControlledValue(snapshot.text(id))
+    if macFieldSettled(host, node) { field.applyControlledValue(snapshot.text(id)) }
     if let hints = snapshotFieldHints(snapshot, id) {
       let phColor: NSColor? =
         hints.coloured != 0 ? packedNSColor(dark ? hints.dark : hints.light) : nil
@@ -1142,7 +1154,7 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
       areaScroll.layer?.borderWidth = 0
       areaScroll.layer?.borderColor = nil
     }
-    area.applyControlledValue(snapshot.text(id))
+    if macFieldSettled(host, node) { area.applyControlledValue(snapshot.text(id)) }
     let hints = snapshotFieldHints(snapshot, id)
     area.applySubstitutionHints(hints)
     if let hints {
