@@ -3143,6 +3143,7 @@ dependencies = [
  "exact-markdown",
  "exact-motion",
  "exact-op",
+ "exact-pkg-clipboard",
  "exact-plan",
  "exact-plan-analysis",
  "exact-plan-kernel-helpers",
