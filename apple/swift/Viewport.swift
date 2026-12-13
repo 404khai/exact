@@ -70,9 +70,10 @@ import UIKit
   }
   extension SessionView {
     func retireScrollInset(_ id: UInt32, _ view: UIView?, keepingDisplay: Bool) {
-      if let old = scrollInsets.remove(id), !keepingDisplay, let scroll = view as? UIScrollView {
-        ViewportScrollInsets.Contribution().replace(old, on: scroll)
-      }
+      let old = scrollInsets.remove(id)
+      guard !keepingDisplay, let scroll = view as? UIScrollView else { return }
+      if let old { ViewportScrollInsets.Contribution().replace(old, on: scroll) }
+      setHeaderCredit(scroll, 0)
     }
     func locateScrollInset(_ id: UInt32, under parent: UIView) {
       if views[id] is UITextView { return }
@@ -97,10 +98,14 @@ import UIKit
     }
     // Apply the change in our contribution, retaining the scroll view's own
     // content and indicator insets. Keep a scrolled reader on the same row.
-    func applyReportedInsets(_ positions: [UInt32: ViewportScrollInsets.Position] = [:]) {
+    func applyReportedInsets(
+      _ positions: [UInt32: ViewportScrollInsets.Position] = [:], within owner: UIView? = nil
+    ) {
       guard let revision = snapshot?.header.revision, revision != 0 else { return }
       for id in scrollInsets.routes.keys {
         guard let scroll = views[id] as? UIScrollView, !(scroll is UITextView) else { continue }
+        // A pane can move a mounted group without remounting its scroll views.
+        if let owner, !scroll.isDescendant(of: owner) { continue }
         let reported = scrollTermsHook(self, revision, id)
         if usesScrollTerms(self) && reported == nil { continue }
         let terms = reported ?? ExactScrollTerms()
@@ -126,6 +131,7 @@ import UIKit
           right: min(safe.right, before.right - own.right))
         var content = remainder(native.top, native.left, native.bottom, native.right)
         var padding = UIEdgeInsets.zero
+        var topCredit: CGFloat = 0
         if usesScrollPadding(self) {
           guard let measured = scrollPaddingHook(self, revision, id) else { continue }
           let paid = measured.credit
@@ -137,7 +143,8 @@ import UIKit
           func credit(_ value: Float, _ overlap: Float, _ native: CGFloat) -> CGFloat {
             min(CGFloat(value), max(CGFloat(overlap), native))
           }
-          content.top -= credit(paid.top, overlap.top, native.top)
+          topCredit = credit(paid.top, overlap.top, native.top)
+          content.top -= topCredit
           content.left -= credit(paid.left, overlap.left, native.left)
           content.bottom -= credit(paid.bottom, bottom, native.bottom)
           content.right -= credit(paid.right, overlap.right, native.right)
@@ -148,6 +155,9 @@ import UIKit
           : remainder(0, 0, 0, 0)
         let next = ViewportScrollInsets.Contribution(
           content: content, indicators: indicators, padding: padding)
+        // Padding can trade places with native clearance without changing
+        // the applied contribution. The pin still needs the credited amount.
+        defer { setHeaderCredit(scroll, topCredit) }
         let old = scrollInsets.applied[id] ?? .init()
         guard old != next else { continue }
         let position = positions[id] ?? .init(scroll)
@@ -174,7 +184,7 @@ import UIKit
             -after.top, scroll.contentSize.height + after.bottom - scroll.bounds.height))
         if restored != scroll.contentOffset { scroll.contentOffset = restored }
       }
-      scrollInsets.mounted.removeAll(keepingCapacity: true)
+      if owner == nil { scrollInsets.mounted.removeAll(keepingCapacity: true) }
     }
     func applyScrollInsets(
       cover: Bool, barChanges: [UInt32], positions: [UInt32: ViewportScrollInsets.Position] = [:]
@@ -353,11 +363,12 @@ private func sendViewportSample<T: UIView>(
   exact_session_resize_with_insets(session, Float(size.width), Float(size.height), font, insets)
 }
 
-@inline(__always) func refreshScrollTerms<T: UIView>(_: T) {}
+@inline(__always) func refreshScrollTerms<T: UIView>(_: T, within: UIView? = nil) {}
 @inline(__always) private func usesScrollTerms<T: UIView>(_: T) -> Bool { false }
 @inline(__always) private func scrollTermsHook<T: UIView>(
   _: T, _: UInt64, _: UInt32
 ) -> ExactScrollTerms? { nil }
+@inline(__always) private func setHeaderCredit<T: UIScrollView>(_: T, _: CGFloat) {}
 @inline(__always) func usesScrollPadding<T: UIView>(_: T) -> Bool { false }
 @inline(__always) private func scrollPaddingHook<T: UIView>(
   _: T, _: UInt64, _: UInt32

@@ -627,7 +627,11 @@ fn build_at(
         if box_shadow {
             sources.push(root().join("apple/shadow/BoxShadowHost.swift"));
         }
-        let uses_transform = exact_core_link::plan_uses_translate(&plan);
+        let uses_transform = exact_core_link::plan_uses_translate(&plan)
+            || plan
+                .bindings
+                .iter()
+                .any(|b| exact_core_plan::presentation::selects(&b));
         transform = !canvas && (resident.is_some() || uses_transform);
         if transform {
             sources.push(root().join("apple/transform/TransformHost.swift"));
@@ -653,8 +657,7 @@ fn build_at(
         }
         image_control_hit =
             images && (resident.is_some() || crate::selection::image_control_hit(&plan));
-        let image_edges =
-            images && (resident.is_some() || dynamic_core || images::uses_edges(&plan));
+        let universal_images = resident.is_some() || dynamic_core;
         image_load =
             images && ((resident.is_some() && !canvas) || images::plan_uses_image_load(&plan));
         accessibility =
@@ -794,8 +797,12 @@ fn build_at(
         if (development || simulator) && app == "apple-alerts" {
             sources.push(root().join("apple/tool/tests/alerts/Checks.swift"));
         }
-        typography |=
-            crate::selection::typography(&plan) || native_hints || (own.is_core() && images);
+        let paragraphs =
+            resident.is_some() || dynamic_core || crate::selection::inline_paragraphs(&plan);
+        typography |= paragraphs
+            || crate::selection::typography(&plan)
+            || native_hints
+            || (own.is_core() && images);
         let every_row = resident.is_some() || (canvas && alerts && authored_inert);
         let ((mut header, mut registry), router) = if let Some(origin) = &origin {
             crate::selection::swift_origin_registry(&origin.envelope)?
@@ -835,20 +842,9 @@ fn build_at(
             || crate::selection::text_styles(&plan)
             || typography;
         typography |= canvas;
-        if text_styles {
-            sources.extend(
-                ["TextStyle", "TextMeasurement"]
-                    .map(|name| root().join(format!("apple/swift/{name}.swift"))),
-            );
-            let sizing = if typography {
-                "TextMeasureTypography"
-            } else {
-                "TextMeasureLabel"
-            };
-            sources.push(root().join(format!("apple/swift/{sizing}.swift")));
-        }
-        if typography {
-            sources.push(root().join("apple/swift/Typography.swift"));
+        swift_link::text_sources(&mut sources, text_styles, typography);
+        if paragraphs {
+            registry += include_str!("../../swift/InlineParagraph.swift");
         }
         request_catalogue = resident.is_some() || {
             let links = crate::selection::required_links(&bytes)?;
@@ -916,6 +912,7 @@ fn build_at(
             && !nav_chrome
             && !field_policy
             && !crate::selection::native_hints(&plan)
+            && !crate::selection::requires_label_breaks(&plan)
             && !scene_admission
             && dialogs.is_none()
             && selected_inputs.is_some();
@@ -1163,7 +1160,8 @@ fn build_at(
             vectors,
             hrefs,
             images,
-            image_edges,
+            image_edges: images && (universal_images || images::uses_edges(&plan)),
+            symbol_paint: images && (universal_images || images::uses_symbol_paint(&plan)),
             image_load,
             video,
             native_views,
@@ -1250,6 +1248,11 @@ fn build_at(
         );
         has_acceptance = hooks.has_acceptance();
         hooks.select_header_search(search && origin.is_none(), &mut sources);
+        hooks.pinned_headers = appearance
+            && (dynamic_core || ordinary_resident || crate::selection::pinned_headers(&plan));
+        if hooks.pinned_headers {
+            sources.push(root().join("apple/swift/SectionHeaders.swift"));
+        }
         hooks.emit(&mut registry);
         let haptic_commands = own.select_haptic_commands(&plan, &hooks);
         let prefix = haptics::action_prefix(origin.as_ref(), selected_inputs, worker_engine);

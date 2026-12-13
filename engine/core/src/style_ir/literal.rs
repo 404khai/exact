@@ -78,6 +78,13 @@ pub fn value_in(
     value: Literal<'_>,
     names: Option<super::named::NamedStyles>,
 ) -> Option<V> {
+    let property = if property.scroll_margin() {
+        P::MARGIN_TOP
+    } else if property.scroll_spacing() {
+        P::PAD_TOP
+    } else {
+        property
+    };
     if property.border_style_side().is_some() {
         let Literal::Str(s) = value else {
             return None;
@@ -376,7 +383,7 @@ pub fn value_in(
         (P::SCROLL_SNAP_TYPE, Literal::Str(s)) => scroll_snap_type(s).map(V::Keyword),
         (P::SCROLL_SNAP_ALIGN, Literal::Str(s)) => scroll_snap_align(s).map(V::Keyword),
         (P::ASPECT_RATIO, Literal::Number(n)) if n.is_finite() && n >= 0. => {
-            Some(V::Ratio([(n as f32).to_bits(), 1.0f32.to_bits()]))
+            Some(V::Ratio(ratio_bits(n, 1.)))
         }
         (P::ASPECT_RATIO, Literal::Str(s)) => aspect_ratio(s),
         (P::OVERFLOW_WRAP, Literal::Str(s)) => ["normal", "break-word", "anywhere"]
@@ -492,6 +499,31 @@ pub fn scroll_snap_align(s: &str) -> Option<u16> {
     })
 }
 
+// Keep a decimal ratio such as 1.4 as 14 / 10 when both scaled
+// components fit exactly. Rounding it down to f32 before the layout
+// quotient can lose a layout unit on every card in a row.
+fn ratio_bits(w: f64, h: f64) -> [u32; 2] {
+    let original = [w as f32, h as f32];
+    if f64::from(original[0]) != w || f64::from(original[1]) != h {
+        let mut scale = 10.;
+        while w.max(h) * scale <= f64::from(f32::MAX) {
+            let pair = [(w * scale) as f32, (h * scale) as f32];
+            // Large finite floats are already integral. Dividing back
+            // rejects rounded integers as well as overflow.
+            if pair
+                .into_iter()
+                .all(|n| n >= 16_777_216. || n == (n as u32) as f32)
+                && f64::from(pair[0]) / scale == w
+                && f64::from(pair[1]) / scale == h
+            {
+                return pair.map(f32::to_bits);
+            }
+            scale *= 10.;
+        }
+    }
+    original.map(f32::to_bits)
+}
+
 /// CSS Box Sizing 4 `aspect-ratio`: `auto || <ratio>`.
 fn aspect_ratio(css: &str) -> Option<super::StyleValue> {
     let mut tokens = css.split_ascii_whitespace().peekable();
@@ -540,20 +572,20 @@ fn aspect_ratio(css: &str) -> Option<super::StyleValue> {
             return None;
         }
         let w = token
-            .parse::<f32>()
+            .parse::<f64>()
             .ok()
-            .filter(|n| n.is_finite() && *n >= 0.0)?;
+            .filter(|n| (*n as f32).is_finite() && *n >= 0.0)?;
         let h = if i < len && parts[i] == Some("/") {
             i += 1;
             let next = parts.get(i).copied().flatten()?;
             i += 1;
-            next.parse::<f32>()
+            next.parse::<f64>()
                 .ok()
-                .filter(|n| n.is_finite() && *n >= 0.0)?
+                .filter(|n| (*n as f32).is_finite() && *n >= 0.0)?
         } else {
             1.0
         };
-        ratio = Some([w.to_bits(), h.to_bits()]);
+        ratio = Some(ratio_bits(w, h));
     }
     match (auto, ratio) {
         (true, None) => Some(super::StyleValue::Auto),

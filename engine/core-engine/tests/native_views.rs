@@ -273,11 +273,14 @@ fn captured_shown_image_load_event_dispatches_action_and_rejects_stale_generatio
 #[test]
 fn field_insets_follow_the_content_box_through_restyle() {
     let manifest = r#"{"name":"Fields","app":{"id":"org.example.fields","name":"Fields"}}"#;
-    let plan = compile_app(
-        manifest,
-        include_str!("../../../apps/apple-fields/app.contract"),
-    )
-    .unwrap();
+    let fields = include_str!("../../../apps/apple-fields/app.contract");
+    check_field_insets(compile_app(manifest, fields).unwrap());
+    let area = fields.replacen("input value=", "textarea value=", 1);
+    assert_ne!(fields, area);
+    check_field_insets(compile_app(manifest, &area).unwrap());
+}
+
+fn check_field_insets(plan: Plan) {
     let host = HostInputs {
         viewport: Viewport {
             width: 390.,

@@ -850,6 +850,27 @@ fn secure_key_payload_is_absent_from_session_recorder_json() {
 }
 
 #[test]
+#[cfg(all(exact_native, exact_host_appkit))]
+fn secure_key_captured_by_parent_is_absent_from_the_recorder() {
+    let source = r#"component App:
+  state saved = ""
+  action save(value: string):
+    saved = value
+  view:
+    column keycapture=save:
+      input type="password" testId="field" aria-label="Field"
+"#;
+    let (mut session, shown, target, _) = field_reader_plan(source, Some(true));
+    let key = "private-capture";
+    assert_eq!(
+        post_key(&mut session, &shown, &target, key.as_bytes()),
+        (true, true)
+    );
+    let turn = assert_private_turn(&mut session, key);
+    assert_eq!(turn["cause"]["Event"]["Native"]["value"], "");
+}
+
+#[test]
 #[cfg(exact_native)]
 fn secure_text_payload_is_absent_from_session_recorder_json() {
     let (mut session, shown, target) = secure_field_session();
@@ -1005,6 +1026,7 @@ fn report_scroll(
             ack.generation,
             target,
             offset,
+            false,
         )
     }
 }
@@ -1208,7 +1230,9 @@ fn scroll_observation_uses_active_dialog_generation() {
     );
     let turns_before = session.engine().unwrap().next_turn_index();
     assert!(
-        unsafe { captured::both::scrolled(raw, header.session, header.generation, &target, 50.0) },
+        unsafe {
+            captured::both::scrolled(raw, header.session, header.generation, &target, 50.0, false)
+        },
         "scroll failed: {}",
         std::str::from_utf8(session.error_output()).unwrap()
     );
@@ -1267,6 +1291,7 @@ fn scroll_observation_uses_active_dialog_generation() {
                     header.generation,
                     &target,
                     50.0,
+                    false,
                 )
             },
             "plain scroll failed"

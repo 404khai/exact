@@ -11,13 +11,15 @@ pub mod vocab;
 use vocab::no_std_prelude::*;
 mod catalog;
 pub mod native_tables;
+#[cfg(not(exact_core_no_std))]
+pub mod presentation;
 /// The suffix of the census and ledger recorded for the selected admission catalogue.
 pub use catalog::CATALOGUE;
 /// Whether the selected scene catalogue publishes image nodes.
 pub use catalog::IMAGE_NODES;
 pub mod baked;
 mod code;
-pub use code::{closed_words, display_toggles, optional_displays};
+pub use code::{closed_words, display_toggles, literal_numbers, optional_displays};
 mod computed;
 pub mod paint;
 mod paint_field;
@@ -37,11 +39,16 @@ mod field;
 pub mod live_time;
 mod panels;
 pub use panels::{native_bar, tabs};
+/// Commands whose host is an AppKit window. Bare focus is shared with other hosts.
+pub fn appkit_command(name: &str) -> bool {
+    matches!(name, "hideWindow" | "setWindowOpacity" | "exitFullscreen")
+}
+
 #[cfg(not(exact_core_no_std))]
 mod queries;
 #[cfg(not(exact_core_no_std))]
 pub use queries::{
-    app_source_names, app_sources, back_guards_required, dialog_commands_required,
+    any_command, app_source_names, app_sources, back_guards_required, dialog_commands_required,
     haptic_commands_required, has_app_sources, list_seek_required, needs_dialogs, never_wakes,
     root_font_command_required, surface_resource_reads,
 };
@@ -198,8 +205,27 @@ impl Links {
     }
 
     fn lookup<const SELECT: u32>(self) -> impl Fn(&str) -> Option<Lower> {
+        self.target_lookup::<SELECT>(cfg!(exact_host_appkit))
+    }
+
+    fn target_lookup<const SELECT: u32>(self, appkit: bool) -> impl Fn(&str) -> Option<Lower> {
         move |key| {
             support::lookup(key)
+                .filter(|rule| {
+                    appkit || (!matches!(rule, Lower::Style(p) if p.scroll_spacing())
+                        && !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16))
+                })
+                .or_else(|| {
+                    (appkit && matches!(key,
+                        "handlers.event.pointerdown" | "handlers.event.pointermove" | "handlers.event.pointerup"))
+                        .then_some(Lower::Metadata)
+                })
+                .or_else(|| {
+                    (appkit
+                        && SELECT & self.property_mask & HOST_COMMANDS != 0
+                        && (key == "command.scrollIntoView" || key.strip_prefix("command.").is_some_and(appkit_command)))
+                    .then_some(Lower::Metadata)
+                })
                 .or_else(|| {
                     (SELECT & self.property_mask & ROOT_FONT != 0 && key == support::ROOT_FONT_KEY)
                         .then_some(Lower::Metadata)
@@ -231,18 +257,45 @@ impl Links {
     }
 
     pub fn admit(self, p: &Plan) -> Result<Admission, String> {
-        self.admit_with_binding_sites(p, |_, _| {})
+        self.admit_with_sites(p, |_, _| {})
+    }
+
+    /// The build tool runs outside the target archive. Use the same host
+    /// admission as the AppKit session compiled with exact_host_appkit.
+    pub fn admit_appkit(self, p: &Plan) -> Result<Admission, String> {
+        inspect_selected::<true, { u32::MAX }>(
+            p,
+            self.target_lookup::<{ u32::MAX }>(true),
+            true,
+            &mut code::Scan::default(),
+            self,
+            |_, _| {},
+        )
     }
 
     /// Inspect the dynamic product and identify bindings behind value and scope refusals.
     pub fn admit_with_binding_sites(
         self,
         p: &Plan,
-        site: impl FnMut(exact_plan::BindingsId, &str),
+        mut site: impl FnMut(exact_plan::BindingsId, &str),
+    ) -> Result<Admission, String> {
+        self.admit_with_sites(p, |row, key| {
+            if let AdmissionSite::Binding(id) = row {
+                site(id, key);
+            }
+        })
+    }
+
+    /// Report individual plan rows while checking the session's selected links.
+    pub fn admit_with_sites(
+        self,
+        p: &Plan,
+        site: impl FnMut(AdmissionSite, &str),
     ) -> Result<Admission, String> {
         inspect_selected::<true, { u32::MAX }>(
             p,
             self.lookup::<{ u32::MAX }>(),
+            cfg!(exact_host_appkit),
             &mut code::Scan::default(),
             self,
             site,
@@ -261,6 +314,7 @@ impl Links {
         inspect_selected::<DATA, SELECT>(
             p,
             self.lookup::<SELECT>(),
+            cfg!(exact_host_appkit),
             &mut code::Scan::default(),
             self,
             |_, _| {},
@@ -321,8 +375,8 @@ pub fn require_supported<const SELECT: u32>(admission: &Admission) -> Result<(),
 
 pub use style_selection::{
     grid_column_count, grid_guard_in_scope, grid_style_links, grid_template_id, grid_templates,
-    measures_typography, needs_paint_order, plain_text_style, style_operand, unread_rows,
-    unread_style, POSITIONED_VIEWPORT_GEOMETRY,
+    measures_typography, needs_paint_order, plain_text_style, style_operand, suppress_focus_ring,
+    unread_rows, unread_style, POSITIONED_VIEWPORT_GEOMETRY,
 };
 pub use translate::{linked_literal, names_text_style};
 mod style_selection;
@@ -335,15 +389,30 @@ fn inspect(
     scan: &mut code::Scan,
     links: Links,
 ) -> Result<Admission, String> {
-    inspect_selected::<true, { u32::MAX }>(p, lookup, scan, links, |_, _| {})
+    inspect_selected::<true, { u32::MAX }>(
+        p,
+        lookup,
+        cfg!(exact_host_appkit),
+        scan,
+        links,
+        |_, _| {},
+    )
+}
+
+/// A plan row responsible for a development admission finding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AdmissionSite {
+    Binding(exact_plan::BindingsId),
+    Resource(exact_plan::ResourcesId),
 }
 
 fn inspect_selected<const DATA: bool, const SELECT: u32>(
     p: &Plan,
     lookup: impl Fn(&str) -> Option<Lower>,
+    appkit: bool,
     scan: &mut code::Scan,
     links: Links,
-    mut binding_site: impl FnMut(exact_plan::BindingsId, &str),
+    mut site: impl FnMut(AdmissionSite, &str),
 ) -> Result<Admission, String> {
     #[cfg(exact_native)]
     let native_tables = links.native.map_or(0, |unit| unit.mask());
@@ -379,10 +448,17 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         }
         // A reply settles its destination's type: a resource declared unlike its
         // source, or a type too deep or too large for its stand-in, is refused here.
-        for r in &p.resources {
+        for (index, r) in p.resources.iter().enumerate() {
+            let mut missing_resource = |key: &str| {
+                site(
+                    AdmissionSite::Resource(exact_plan::ResourcesId(index as u32)),
+                    key,
+                );
+                mapped(key.into(), 1);
+            };
             let signature = p.sources.iter().find(|s| s.name == r.source);
             if r.each.len != 0 && !links.data.is_some_and(|link| link.members) {
-                mapped("resources.members-unlinked".into(), 1);
+                missing_resource("resources.members-unlinked");
             }
             // A member settles the element type. The aggregate itself asks nothing.
             let answer = if r.each.len == 0 {
@@ -405,10 +481,10 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         })
                         .is_none())
             {
-                mapped("resources.viewport-fields".into(), 1);
+                missing_resource("resources.viewport-fields");
             }
             if sampled_surface && !terminal::surface_fields_ok(p, r, terminal_surface) {
-                mapped("resources.terminal-surface-fields".into(), 1);
+                missing_resource("resources.terminal-surface-fields");
             }
             if sampled_host
                 && host_facts
@@ -417,13 +493,13 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     })
                     .is_none()
             {
-                mapped("resources.host-fact-fields".into(), 1);
+                missing_resource("resources.host-fact-fields");
             }
             if signature.is_some_and(|s| {
                 (!sampled && !answer.is_some_and(|a| exact_core_data::same_type(p, s.ty, a)))
                     || s.params.len != r.args.len
             }) {
-                mapped("resources.signature".into(), 1);
+                missing_resource("resources.signature");
             }
             if !exact_core_data::stand_in_fits(p, r.ty) {
                 mapped("resources.stand-in".into(), 1);
@@ -682,7 +758,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     for (index, b) in p.bindings.iter().enumerate() {
         let id = exact_plan::BindingsId(index as u32);
         let mut mapped = |key: String, count| {
-            binding_site(id, &key);
+            site(AdmissionSite::Binding(id), &key);
             mapped(key, count);
         };
         if need_typography && style_selection::typography_style(&b) {
@@ -747,6 +823,10 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         && word.is_some_and(|s| p.theme.iter().any(|t| p.str(t.name) == s))
                     {
                         // The token takes its colour or family from the missing theme.
+                    } else if matches!(constant, Some(Linked(_, StyleValue::LengthRamp(id)))
+                        if !styles.and_then(|s| s.named).is_some_and(|n| n.has_length(id)))
+                    {
+                        mapped("style.named-unlinked".into(), 1);
                     } else if styles.and_then(|s| s.named).is_none()
                         && (matches!(constant, Some(Linked(_, v)) if v.named_font().is_some())
                             || constant.is_none()
@@ -871,7 +951,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         && style == Some(exact_core::style_ir::StylePropId::GRID_COLUMNS)
                         && links.property_mask & CONTROLS != 0
                     {
-                        binding_site(id, "style-binding.computed");
+                        site(AdmissionSite::Binding(id), "style-binding.computed");
                         refused_grids += 1;
                     } else if !computed_style
                         && !dynamic_field_type
@@ -1134,9 +1214,23 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             BoxStyle::inspect(kind, direct_child, declarations, |key| mapped(key, 1));
         for id in n.bindings.iter() {
             let b = p.binding(id);
+            // A container declaration needs inherited invalidation on all its symbol descendants.
+            if name != Some("Image")
+                && b.kind == BindingKind::Style
+                && matches!(
+                    crate::vocab::StyleId::from_bit(b.id.into()),
+                    Some(
+                        crate::vocab::StyleId::SymbolRendering
+                            | crate::vocab::StyleId::SymbolPalette
+                    )
+                )
+            {
+                mapped(format!("value.{}", bindings[id.0 as usize].0), 1);
+            }
             if const { SELECT & support::PLAIN_TEXT_NONE != 0 }
                 && bindings[id.0 as usize].1.is_some()
                 && plain_text_style(p, &n, &b) == Some(false)
+                && !(appkit && style_selection::outline_none(p, &b))
             {
                 mapped(format!("value.{}", bindings[id.0 as usize].0), 1);
             }
@@ -1157,7 +1251,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         if owner
                             .is_some_and(|id| !grid_guard.is_some_and(|check| check(p, n.arm, id)))
                         {
-                            binding_site(id, "style-binding.computed");
+                            site(AdmissionSite::Binding(id), "style-binding.computed");
                             refused_grids += 1;
                         }
                     }

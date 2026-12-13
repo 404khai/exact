@@ -8,6 +8,15 @@ use super::*;
 #[allow(unused_imports)]
 use crate::vocab::no_std_prelude::*;
 
+const APPKIT_OPENING_RESERVE: f64 = 0.125;
+const JUMP_THRESHOLD: f64 = 0.45;
+
+#[derive(Clone, Copy)]
+pub(super) enum JumpBuffer {
+    Fixed,
+    ShiftAtEdges,
+}
+
 pub struct WindowFeedback {
     pub offset: f64,
     pub maximum: f64,
@@ -96,21 +105,55 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
     /// When multiple sibling or nested windows share `list_id`, resolves `(list_id, key)` together
     /// before moving any window so an unrelated sibling is never scrolled or misrouted.
     pub fn seek_window_by_id(&mut self, list_id: &str, key: &Value) -> Result<bool, ActionError> {
+        Ok(self.seek_row(list_id, key, "start", None, true)?.is_some())
+    }
+
+    /// Return the mounted wrapper, materializing a distant list window when needed.
+    pub fn reveal_row(
+        &mut self,
+        list_id: &str,
+        key: &Value,
+        block: &str,
+        outer: Option<&Value>,
+    ) -> Result<Option<SlotId>, ActionError> {
+        self.seek_row(list_id, key, block, outer, false)
+    }
+
+    fn seek_row(
+        &mut self,
+        list_id: &str,
+        key: &Value,
+        block: &str,
+        outer: Option<&Value>,
+        force: bool,
+    ) -> Result<Option<SlotId>, ActionError> {
         if const { SELECT & crate::WINDOWS == 0 } {
-            return Ok(false);
+            return Ok(None);
         }
-        let ident = match key {
-            Value::Number(n) if n.is_finite() => {
-                let n = if *n == 0. { 0. } else { *n };
-                format!("n:{}", exact_num::Shortest(n))
-            }
-            Value::Bool(b) => format!("b:{b}"),
-            v if v.is_str() => format!("s:{}", v.text()),
-            _ => return Ok(false),
+        let identity = |key: &Value| {
+            Some(match key {
+                Value::Number(n) if n.is_finite() => {
+                    let n = if *n == 0. { 0. } else { *n };
+                    format!("n:{}", exact_num::Shortest(n))
+                }
+                Value::Bool(b) => format!("b:{b}"),
+                v if v.is_str() => format!("s:{}", v.text()),
+                _ => return None,
+            })
+        };
+        let Some(ident) = identity(key) else {
+            return Ok(None);
+        };
+        let owner = match outer {
+            Some(value) => match identity(value) {
+                Some(key) => Some(key),
+                None => return Ok(None),
+            },
+            None => None,
         };
         let resolved = {
             let Some(region) = self.state.as_ref().and_then(|s| s.region.as_ref()) else {
-                return Ok(false);
+                return Ok(None);
             };
             let reader = self.core.reader();
             let matches_id = |slot: SlotId| {
@@ -123,11 +166,21 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                         == Some(list_id)
                 })
             };
-            let resolve_slot = |slot: SlotId| -> Option<(SlotId, f64)> {
+            let resolve_slot = |slot: SlotId| -> Option<(SlotId, usize, f64)> {
                 if !matches_id(slot) {
                     return None;
                 }
                 let (list, _) = window(self.state.as_ref(), slot)?;
+                if let Some(key) = &owner {
+                    let enclosing = exact_core_regions::template::occurrences(&list.site.node)
+                        .filter(|s| {
+                            s.starts_with("n:") || s.starts_with("s:") || s.starts_with("b:")
+                        })
+                        .last();
+                    if enclosing != Some(key.as_str()) {
+                        return None;
+                    }
+                }
                 let index = list.index.borrow();
                 let pos = index.position(&ident)?;
                 let top = index.prefix(pos)?;
@@ -139,7 +192,14 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                 if !top.is_finite() || !max_offset.is_finite() {
                     return None;
                 }
-                Some((slot, top.clamp(0.0, max_offset)))
+                let extent = index.height(pos)?;
+                let target = match block {
+                    "center" => top - (height - extent) / 2.,
+                    "end" => top + extent - height,
+                    "nearest" if top >= list.offset => top + extent - height,
+                    _ => top,
+                };
+                Some((slot, pos, target.clamp(0.0, max_offset)))
             };
             if let Some(windows) = region.windows() {
                 windows.slots().find_map(resolve_slot)
@@ -147,11 +207,26 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                 resolve_slot(region.position.parent)
             }
         };
-        let Some((slot, target_offset)) = resolved else {
-            return Ok(false);
+        let Some((slot, pos, target_offset)) = resolved else {
+            return Ok(None);
         };
-        let _ = self.report_window(slot, target_offset)?;
-        Ok(true)
+        let mounted = |session: &Self| {
+            session
+                .list(slot)?
+                .mounted
+                .iter()
+                .find(|m| m.child == Child::Row(pos))?
+                .slot
+        };
+        // The clip may have moved within a quiet interval. Let the presenter
+        // align an existing row using the actual, possibly unreported position.
+        if !force {
+            if let Some(row) = mounted(self) {
+                return Ok(Some(row));
+            }
+        }
+        self.report_window(slot, target_offset)?;
+        Ok(mounted(self))
     }
 
     fn window_mut(&mut self, id: SlotId) -> Option<(&mut List, &mut Instances<Value>)> {
@@ -248,7 +323,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
     /// and crosses no active end-edge threshold.
     pub fn window_quiet_interval(&self, id: SlotId) -> Option<(f64, f64)> {
         let list = self.list(id)?;
-        if list.jump_compact {
+        if list.jump_buffer.is_some() {
             return None;
         }
         let port = self.core.scroll_port(id)?;
@@ -300,11 +375,19 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         }
         let top_first = index.prefix(first)?;
         let bottom_last = index.prefix(last + 1)?;
-        // Keep ~0.65× viewport of overscan guard on each side so the quiet band
-        // triggers a small (~0.35× viewport) incremental refill well before fast
-        // flings can exhaust the 1× viewport overscan, eliminating bursty 15ms frames
-        // and any high-speed blank edges.
-        let guard = height * 0.65;
+        // Keep the opening reserve available for a large first movement.
+        // Counting it as quiet space delays the refill during acceleration.
+        let mut guard = height * 0.65;
+        if cfg!(exact_host_appkit) {
+            let ahead = if list.offset == 0. {
+                list.lead_mult[1]
+            } else if list.offset + height == index.total_height() {
+                list.lead_mult[0]
+            } else {
+                1.
+            };
+            guard += height * (ahead - 1.).clamp(0., APPKIT_OPENING_RESERVE);
+        }
         if self.handler(id, EventKind::Scroll).is_some() {
             return None;
         }
@@ -379,12 +462,18 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         // offset. A small new step is still travel and needs the normal buffer.
         let step = offset - old.observed_offset;
         let is_teleport = old.port.is_some() && step.abs() > height * 3.0;
-        let same_landing = old.jump_compact && step == 0.;
-        next.jump_compact = is_teleport || same_landing;
+        let same_landing = old.jump_buffer.is_some() && step == 0.;
+        let shift_at_edges =
+            cfg!(exact_host_appkit) && !handles_start && !handles_end && !next.options.follow_end;
+        next.jump_buffer = (is_teleport || same_landing).then_some(if shift_at_edges {
+            JumpBuffer::ShiftAtEdges
+        } else {
+            JumpBuffer::Fixed
+        });
         // A coalesced report can just cross the jump threshold. Grow the
         // forward buffer continuously from one viewport to one and a half
         // before switching to the fast-fling lead.
-        let threshold = height * 0.45;
+        let threshold = height * JUMP_THRESHOLD;
         next.lead_mult = if old.port.is_none() || is_teleport || height <= 0.0 {
             [1.0, 1.0]
         } else if step.abs() >= threshold {
@@ -402,7 +491,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                 // Anchors and the quiet interval always use the actual port.
                 Some((h, w, font))
                     if step == 0.
-                        && !next.jump_compact
+                        && next.jump_buffer.is_none()
                         && !handles_start
                         && !handles_end
                         && !old.options.follow_end
@@ -461,6 +550,24 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             }
             next.offset = index.restore_anchor(&anchor, height, Some)?;
             next.port = Some((height, width, body));
+            if shift_at_edges && height > 0. {
+                // A first clip movement can exceed a viewport before the worker
+                // replies. Borrow an eighth of the clipped buffer at an opening
+                // edge only when it can hold at least one estimated row.
+                if old.port.is_none() && next.options.estimate <= height * APPKIT_OPENING_RESERVE {
+                    if next.offset == 0. {
+                        next.lead_mult[1] += APPKIT_OPENING_RESERVE;
+                    } else if next.offset + height == index.total_height() {
+                        next.lead_mult[0] += APPKIT_OPENING_RESERVE;
+                    }
+                } else if old.port == next.port
+                    && step.abs() >= 1.
+                    && old.jump_buffer.is_none()
+                    && next.jump_buffer.is_none()
+                {
+                    next.appkit_scroll_lead(&index, height, old, step);
+                }
+            }
             next.remeasure = false;
             Ok(())
         };
@@ -493,6 +600,17 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let mut image = Image::<DATA>::new(state, &changes);
         let baked = self.styles.as_ref().and_then(|s| s.values());
         let windows = region.windows();
+        // Measuring the new wrappers often confirms the entire window. No
+        // keys, panel facts or subscriptions change when the same rows and
+        // spacers stand. The core turn still owns refusal and rollback.
+        let confirmed = cfg!(exact_host_appkit)
+            && step == 0.
+            && old.port == next.port
+            && !next.measured_reads.reset
+            && next.measured_reads.toggled.is_empty()
+            && next
+                .children()
+                .is_ok_and(|children| children.into_iter().eq(old.mounted.iter().map(|m| m.child)));
         let mut diagnostic = None;
         let result = self.core.turn(|turn| {
             turn.with_baked_styles(baked, |turn| {
@@ -500,7 +618,17 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                     let mut outer = None;
                     let writes = LocalWrites::new();
                     let changed = BTreeSet::new();
-                    let (change, feedback) = if let Some(windows) = windows {
+                    let (change, feedback) = if confirmed {
+                        let feedback = next.feedback(height, before, handles_start, handles_end)?;
+                        let patch = Patch {
+                            index_turn: Some(armed),
+                            #[cfg(test)]
+                            rendered: 0,
+                            list: next,
+                            live: live.clone(),
+                        };
+                        (FeedbackChange::Window(patch), feedback)
+                    } else if let Some(windows) = windows {
                         let kept = region.rows.as_ref().map(|(_, kept)| kept.as_ref());
                         let mut sites = windows.sites(program, &changed, &writes, kept);
                         sites.scroll(id, next, armed, &self.plan, &mut image)?;
@@ -597,6 +725,114 @@ fn feedback_fault(failure: rows::Failure, diagnostic: &mut Option<Trap>) -> Core
 }
 
 impl List {
+    pub(super) fn row_window(
+        &self,
+        index: &SizeIndex,
+        height: f64,
+    ) -> Result<crate::lists::index::Window, IndexError> {
+        let window = |lead| index.window_led(self.offset, height, lead, [None, None]);
+        let Some(jump) = self.jump_buffer else {
+            return window(self.lead_mult.map(|multiple| height * multiple));
+        };
+        let compact = [height * 0.25, height * 0.35];
+        if matches!(jump, JumpBuffer::Fixed) {
+            return window(compact);
+        }
+        // A keyed replacement can move the anchor before the next clip report.
+        let head = self.offset.max(0.);
+        let tail = (index.total_height() - self.offset - height).max(0.);
+        let shifted = |[above, below]: [f64; 2]| {
+            let shift = (above - head).max(0.) - (below - tail).max(0.);
+            [above - shift, below + shift]
+        };
+        // Keep a jump threshold on each side when both extensions can fit
+        // a row and the outgoing rows can cover the entire landing.
+        let side = height * JUMP_THRESHOLD;
+        if side - compact[1] >= self.options.estimate {
+            let wider = window(shifted([side; 2]))?;
+            let slots = self
+                .mounted
+                .iter()
+                .filter(|m| matches!(m.child, Child::Row(_)))
+                .count();
+            if wider.segments.iter().map(|r| r.len()).sum::<usize>() <= slots {
+                return Ok(wider);
+            }
+        }
+        window(shifted(compact))
+    }
+
+    fn appkit_scroll_lead(&mut self, index: &SizeIndex, height: f64, old: &List, step: f64) {
+        let row = |m: &Mounted| match m.child {
+            Child::Row(i) => Some(i),
+            Child::Space(..) => None,
+        };
+        let total = index.total_height();
+        let end = self.offset + height;
+        if self.offset < 0. || end > total {
+            return;
+        }
+        // Grow in stages. A cold window still needs its first ordinary refill.
+        if step.abs() > height && old.lead_mult.iter().any(|&lead| lead >= 1.5) {
+            // Several clip movements can arrive before the next worker reply.
+            // Leave the last viewport to the usual edge refill so reaching the
+            // end of the quiet interval still records the approach.
+            let forward = usize::from(step > 0.);
+            let remaining = if step > 0. { total - end } else { self.offset } / height;
+            let lead = (3. * step.abs() / height).min(3.2);
+            let ahead = self.lead_mult[forward].max(lead.min(remaining - 1.));
+            self.lead_mult[forward] = ahead;
+            let clipped = lead - ahead.min(remaining);
+            if clipped > 0. {
+                let mut rows = self.mounted.iter().filter_map(row);
+                let behind = if step > 0. {
+                    rows.next()
+                        .map(|first| self.offset - index.prefix(first).unwrap())
+                } else {
+                    rows.next_back()
+                        .map(|last| index.prefix(last + 1).unwrap() - end)
+                };
+                if let Some(loaded) = behind {
+                    self.lead_mult[1 - forward] = (loaded / height).clamp(1., 1. + clipped);
+                }
+            }
+            return;
+        }
+        let [above, below] = self.lead_mult.map(|lead| lead * height);
+        let top = self.offset - above;
+        let bottom = end + below;
+        // Keep mounted rows within the clipped part of the forward buffer.
+        if top < 0. && bottom < total {
+            if let Some(last) = self.mounted.iter().rev().find_map(row) {
+                let keep = (index.prefix(last + 1).unwrap() - bottom).clamp(0., height.min(-top));
+                self.lead_mult[1] = (below + keep) / height;
+            }
+        } else if bottom > total && top > 0. {
+            if let Some(first) = self.mounted.iter().find_map(row) {
+                let keep =
+                    (top - index.prefix(first).unwrap()).clamp(0., height.min(bottom - total));
+                self.lead_mult[0] = (above + keep) / height;
+            }
+        } else if top >= 0. && bottom <= total {
+            // AppKit can turn around inside the quiet interval. The first
+            // report back may be close to the last one despite a fast fling.
+            // Transfer the previous lead once, within the measured row span.
+            let forward = usize::from(step > 0.);
+            let lead = old.lead_mult[1 - forward].min(1.5);
+            if lead <= self.lead_mult[forward] {
+                return;
+            }
+            let mut rows = self.mounted.iter().filter_map(row);
+            if let (Some(first), Some(last)) = (rows.next(), rows.next_back()) {
+                if (step > 0. && first == 0) || (step < 0. && last + 1 == index.len()) {
+                    let span = index.prefix(last + 1).unwrap() - index.prefix(first).unwrap();
+                    let spare = span / height - 2.;
+                    self.lead_mult[forward] = self.lead_mult[forward].max(lead.min(spare));
+                }
+            }
+        }
+    }
+
     fn feedback(
         &mut self,
         height: f64,
@@ -605,13 +841,8 @@ impl List {
         handles_end: bool,
     ) -> Result<WindowFeedback, CoreFault> {
         let index = self.index.borrow();
-        let lead = if self.jump_compact {
-            [height * 0.25, height * 0.35]
-        } else {
-            [height * self.lead_mult[0], height * self.lead_mult[1]]
-        };
-        let window = index
-            .window_led(self.offset, height, lead, [None, None])
+        let window = self
+            .row_window(&index, height)
             .map_err(|_| CoreFault::InvalidPlan)?;
         let measured = window.overscan.is_empty() || index.range_measured(window.overscan);
         let range = index
