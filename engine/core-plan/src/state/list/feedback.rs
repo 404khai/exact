@@ -9,6 +9,7 @@ use super::*;
 use crate::vocab::no_std_prelude::*;
 
 const APPKIT_OPENING_RESERVE: f64 = 0.125;
+const JUMP_THRESHOLD: f64 = 0.45;
 
 #[derive(Clone, Copy)]
 pub(super) enum JumpBuffer {
@@ -472,7 +473,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         // A coalesced report can just cross the jump threshold. Grow the
         // forward buffer continuously from one viewport to one and a half
         // before switching to the fast-fling lead.
-        let threshold = height * 0.45;
+        let threshold = height * JUMP_THRESHOLD;
         next.lead_mult = if old.port.is_none() || is_teleport || height <= 0.0 {
             [1.0, 1.0]
         } else if step.abs() >= threshold {
@@ -724,21 +725,41 @@ fn feedback_fault(failure: rows::Failure, diagnostic: &mut Option<Trap>) -> Core
 }
 
 impl List {
-    pub(super) fn window_lead(&self, index: &SizeIndex, height: f64) -> [f64; 2] {
+    pub(super) fn row_window(
+        &self,
+        index: &SizeIndex,
+        height: f64,
+    ) -> Result<crate::lists::index::Window, IndexError> {
+        let window = |lead| index.window_led(self.offset, height, lead, [None, None]);
         let Some(jump) = self.jump_buffer else {
-            return self.lead_mult.map(|multiple| height * multiple);
+            return window(self.lead_mult.map(|multiple| height * multiple));
         };
-        let above = height * 0.25;
-        let below = height * 0.35;
+        let compact = [height * 0.25, height * 0.35];
         if matches!(jump, JumpBuffer::Fixed) {
-            return [above, below];
+            return window(compact);
         }
-        // A keyed replacement can change the anchor without a new clip report.
-        // Transfer only the part clipped at the current document edge.
+        // A keyed replacement can move the anchor before the next clip report.
         let head = self.offset.max(0.);
         let tail = (index.total_height() - self.offset - height).max(0.);
-        let shift = (above - head).max(0.) - (below - tail).max(0.);
-        [above - shift, below + shift]
+        let shifted = |[above, below]: [f64; 2]| {
+            let shift = (above - head).max(0.) - (below - tail).max(0.);
+            [above - shift, below + shift]
+        };
+        // Keep a jump threshold on each side when both extensions can fit
+        // a row and the outgoing rows can cover the entire landing.
+        let side = height * JUMP_THRESHOLD;
+        if side - compact[1] >= self.options.estimate {
+            let wider = window(shifted([side; 2]))?;
+            let slots = self
+                .mounted
+                .iter()
+                .filter(|m| matches!(m.child, Child::Row(_)))
+                .count();
+            if wider.segments.iter().map(|r| r.len()).sum::<usize>() <= slots {
+                return Ok(wider);
+            }
+        }
+        window(shifted(compact))
     }
 
     fn appkit_scroll_lead(&mut self, index: &SizeIndex, height: f64, old: &List, step: f64) {
@@ -820,9 +841,8 @@ impl List {
         handles_end: bool,
     ) -> Result<WindowFeedback, CoreFault> {
         let index = self.index.borrow();
-        let lead = self.window_lead(&index, height);
-        let window = index
-            .window_led(self.offset, height, lead, [None, None])
+        let window = self
+            .row_window(&index, height)
             .map_err(|_| CoreFault::InvalidPlan)?;
         let measured = window.overscan.is_empty() || index.range_measured(window.overscan);
         let range = index

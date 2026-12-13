@@ -1122,13 +1122,7 @@ impl List {
         }
         let ranges = match self.port {
             None => vec![0..self.options.initial.min(index.len())],
-            Some((port, ..)) => {
-                let lead = self.window_lead(&index, port);
-                index
-                    .window_led(self.offset, port, lead, [None, None])
-                    .map_err(corrupt)?
-                    .segments
-            }
+            Some((port, ..)) => self.row_window(&index, port).map_err(corrupt)?.segments,
         };
         let mut children = vec![];
         let mut cursor = 0;

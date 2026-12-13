@@ -1069,8 +1069,10 @@ without waiting for the worker.
 
 A distant jump uses a smaller buffer than continuous travel. On landing
 at or near either end, use the clipped part of that buffer for the first
-movement back into the list (LLP 1190 C10). Keep reporting movement
-until the list leaves the compact window.
+movement back into the list (LLP 1190 C10). When there are enough
+mounted rows for a jump threshold on each side, keep them available for
+a larger reversal. Keep reporting movement until the list leaves the
+compact window.
 
 After a refill, Core measures the new rows. If their measured window
 matches the placement and its subscriptions still hold, the worker
@@ -1333,6 +1335,33 @@ reversal and 434 for 450 points.
 A separate 600-point reversal at either edge still exceeded the ready
 rows by 134 points. These measurements cover row availability and layout.
 They exclude screen presentation and physical input.
+
+### Reusing rows through larger reversals on the M5 MacBook Air, 2026-12-13
+
+Repeat the preceding hidden-window comparison over 32 pairs of signed
+builds. Each launch makes 16 jumps, alternating ends. Use four reversal
+distances in increasing order for half the pairs and decreasing order
+for the rest. Both builds go first equally often in each set.
+
+| Measurement | Shifted buffer | Use available rows |
+| --- | ---: | ---: |
+| Reversals covered immediately | 256 / 512 | 512 / 512 |
+| Rows ready in middle / at edge | 34 / 34 | 42 / 41 |
+| Time to end row, median / p95 (ms) | 19.42 / 26.17 | 20.55 / 29.62 |
+| Time through reversal, median / p95 (ms) | 25.90 / 42.69 | 20.65 / 29.72 |
+| Median through 320 points (ms) | 20.37 | 22.25 |
+| Median through 450 points (ms) | 20.18 | 22.01 |
+| Median through 600 points (ms) | 35.55 | 19.78 |
+| Median through 660 points (ms) | 36.75 | 19.67 |
+| Median process CPU through settlement (ms) | 33.78 | 31.66 |
+
+Both builds covered the shorter reversals immediately. The extra rows
+cost time on those movements. On the two longer reversals they avoided
+waiting for another worker reply. Across the four distances, the per-run
+median through reversal fell in every pair. CPU fell in 28 pairs. Neither
+build created native views on landing. Through settlement the larger
+buffer saved 49 new views per trial, with the same total created or
+recycled. These runs exclude physical input and screen presentation.
 
 ### Illustrated Ibex3 rows on the 60 Hz M5 MacBook Air, 2026-12-13
 
