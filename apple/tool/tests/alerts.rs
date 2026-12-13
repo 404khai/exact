@@ -1,4 +1,6 @@
 //! Native alert and sheet presentation, authored actions, and the resident session's input.
+#[path = "alerts/action_duplicates.rs"]
+mod action_duplicates;
 #[path = "../../../tools/browser/cargo.rs"]
 mod tools;
 use exact_apple_tool::{

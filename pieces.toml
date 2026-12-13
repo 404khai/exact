@@ -547,6 +547,7 @@ grow = [
   [41, "Retire a recycled native gesture node’s motion state and undelivered feedback."],
   [88, "Post safe area changes and publish toolbar clearances on the AppKit worker (LLP 1250.001 D2 and LLP 1252 section 8)."],
   [49, "Keep HTTP and application replies until the worker can accept them (LLP 1250.001 D2 and LLP 1252 section 8)."],
+  [57, "Deduplicate nested UIAlertController action automation views on iOS 27 while preserving VoiceOver."],
 ]
 
 [[piece]]
