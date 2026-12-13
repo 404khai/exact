@@ -441,7 +441,7 @@ func appContextHit(_ host: SessionView, _ point: NSPoint) -> NSView? {
   guard let menus = host.menuHostStorage as? MacMenuHost else { return nil }
   menus.locatingOwner = true
   defer { menus.locatingOwner = false }
-  return host.hitTest(point)
+  return host.contentHit(at: point)
 }
 func appContextClick(_ box: SceneBoxView) -> Bool {
   NSApp.currentEvent?.type == .rightMouseDown

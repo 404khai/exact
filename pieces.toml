@@ -2419,6 +2419,7 @@ grow = [
   [155, "Recheck AppKit spring destinations through control reuse (LLP 1263.003 D2)."],
   [20, "Keep dropped text in the AppKit draft until the field commits and recheck the destination through pasteboard delivery (LLP 1253.000 D3, LLP 1263.003 D2)."],
   [24, "Open a worker window with the declared cover style before sending the first AppKit measurement (LLP 1252 D3)."],
+  [18, "Use the live AppKit window hit across toolbar changes for pointer and drag input (LLP 1252 D3, LLP 1263.003 D2)."],
 ]
 
 [[piece]]
