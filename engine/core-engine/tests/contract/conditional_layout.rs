@@ -31,6 +31,16 @@ fn conditional_description_margins_match_static_layout_after_remount() {
         ("ltr", 16, "", "", 16., 16., 40., 0.),
         ("rtl", 20, "", "", 20., 20., 0., 40.),
         (
+            "ltr",
+            16,
+            r#" margin-top="unset" margin-bottom="""#,
+            r#" margin-left="unset""#,
+            16.,
+            16.,
+            40.,
+            0.,
+        ),
+        (
             "rtl",
             16,
             " margin-top=4 margin-bottom=6",
@@ -92,6 +102,66 @@ fn conditional_description_margins_match_static_layout_after_remount() {
                     assert_eq!(engine.run(), Verdict::Accepted);
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn conditional_description_tracks_font_changes_and_replaced_rows() {
+    let plan = contract::compile(
+        r#"component App:
+  state large = false
+  state both = true
+  action resize:
+    large = !large
+  action toggle:
+    both = !both
+  view:
+    view:
+      view width=200 font-size=(large ? 20 : 16):
+        for day in [1, 2] key=day:
+          view:
+            view height=8
+            if both || day == 1:
+              dl:
+                dt:
+                  text "Day" height=16
+                dd:
+                  text "24 h" height=16
+            else:
+              view height=32
+            view height=8
+      button "Size" press=resize
+      button "Details" press=toggle
+"#,
+    )
+    .unwrap();
+    let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    for (press, margins) in [
+        (None, [16., 16.]),
+        (Some(1), [20., 20.]),
+        (Some(2), [20., 0.]),
+        (Some(1), [16., 0.]),
+        (Some(2), [16., 16.]),
+    ] {
+        if let Some(index) = press {
+            let node = scene.item(scene.tables().roots[0]).unwrap().children[index];
+            assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+            assert_eq!(engine.run(), Verdict::Accepted);
+        }
+        let ack = received(&mut engine, &mut scene);
+        assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
+        let root = scene.item(scene.tables().roots[0]).unwrap();
+        let days = scene.item(root.children[0]).unwrap();
+        assert_eq!(days.children.len(), 2);
+        for (&id, margin) in days.children.iter().zip(margins) {
+            let row = scene.item(id).unwrap();
+            let body = scene.item(row.children[1]).unwrap();
+            assert_eq!(body.node.y, 8. + margin);
+            assert_eq!(row.node.height, 48. + 2. * margin);
+            assert_eq!(body.children.is_empty(), margin == 0.);
         }
     }
 }
