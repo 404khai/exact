@@ -243,8 +243,8 @@ mod tests {
             "visits and lookups follow changed publications"
         );
         let (core_lookups, reader_lookups, shifts) = match operation {
-            Operation::Update => (3 * n, n, 0),
-            Operation::Insert => (4, 2, n),
+            Operation::Update => (2 * n, n, 0),
+            Operation::Insert => (3, 2, n),
             Operation::Withdraw => (3, 3, n),
         };
         let logarithmic = depth(names);

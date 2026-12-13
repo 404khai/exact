@@ -344,13 +344,11 @@ struct Rows {
 impl Rows {
     pub fn record(&mut self, serial: u64, mut change: PublicationChange) {
         if let Some(value) = &mut change.value {
-            value.born = self
-                .names
-                .get(change.name)
-                .map_or(serial, |at| self.values[at].born);
             if let Some(at) = self.names.get(change.name) {
+                value.born = self.values[at].born;
                 self.values[at] = value.clone();
             } else {
+                value.born = serial;
                 self.names.insert(change.name, self.values.len());
                 self.values.push(value.clone());
             }
