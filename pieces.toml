@@ -273,6 +273,7 @@ grow = [
   [10, "Resolve computed style refusals to the attributes the host rejected."],
   [-25, "Report all authored preview refusals through the shared admission and source map"],
   [19, "Resolve host fact findings to the resource declarations selected during admission"],
+  [2, "Resolve a list structure refusal to its recorded declaration."],
 ]
 
 [[piece]]
@@ -944,6 +945,7 @@ grow = [
   [132, "Publish Mac pointer targets and dispatch typed pointer events to live handlers (LLP 1190 C10)."],
   [36, "Emit the returned literal inset of a mixed scalar padding choice in product styles (LLP 1245.000 S3)."],
   [136, "Resolve Mac element and keyed row requests against the published scene and materialize distant list rows (LLP 1190 C10)."],
+  [15, "Carry the rejected list declaration or row binding from list admission to the diagnostic."],
   [77, "Resolve inset card margins from the nearest reported pane in both style paths (LLP 1245.000 S3)."],
   [7, "Resolve the first headerless section at the reporting controller’s list origin (LLP 1245.000 S3)."],
   [4, "Collect timed Mac scroll requests before deciding whether to publish the list (LLP 1190 C10)."],
