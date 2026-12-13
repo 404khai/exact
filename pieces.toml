@@ -2150,6 +2150,8 @@ grow = [
   [102, "Project Dock commands from the most recent key window and reject stale menu actions (LLP 1253.001 D1 and D2)."],
   [31, "Update live menu items in place and transfer editor shortcuts as commands become disabled (LLP 1253.001 D2)."],
   [25, "Refresh controls under inert groups and invalidate Tab order on eligibility changes (LLP 1252 D3)."],
+  [-3, "Share Mac document ordering across commands and key listeners (LLP 1253.000 D2)."],
+  [77, "Keep the primary Mac session on Close and restore its window on Dock reopen when requested (LLP 1252 §8)."],
 ]
 
 [[piece]]

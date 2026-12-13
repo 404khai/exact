@@ -307,6 +307,27 @@ fn exercise_fields(worker: bool) {
     );
 }
 
+#[test]
+#[ignore = "routes keys through the focused pane and live document order on the worker"]
+fn list_keys_on_appkit() {
+    exercise_keys(true);
+}
+
+#[test]
+#[ignore = "routes keys through the focused pane and live document order on main"]
+fn list_keys_on_main() {
+    exercise_keys(false);
+}
+
+fn exercise_keys(worker: bool) {
+    exercise_list_fixture(
+        worker,
+        "Keys",
+        include_str!("keys.contract"),
+        include_str!("KeysWindow.swift"),
+    );
+}
+
 fn exercise_list_fixture(worker: bool, case: &str, contract: &str, fixture: &str) {
     let name = format!("List{case}");
     let app = tempfile::tempdir().unwrap();
@@ -320,7 +341,7 @@ fn exercise_list_fixture(worker: bool, case: &str, contract: &str, fixture: &str
         dir.join("app.json"),
         serde_json::json!({
             "app":{"name":name,"id":format!("org.example.{}",name.to_lowercase())},
-            "host":{"macos":{"workerEngine":worker}}
+            "host":{"macos":{"workerEngine":worker,"window":{"keepRunning":case == "Windows"}}}
         })
         .to_string(),
     )
