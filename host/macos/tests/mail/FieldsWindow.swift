@@ -166,6 +166,48 @@ extension ExactMacAppDelegate {
       order(phase)
       precondition(host.keyLoopRebuildCount == before + 1)
     }
+    if !window.isKeyWindow { window.becomeKey() }
+    precondition(window.makeFirstResponder(host))
+    func stroke(_ name: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: flags,
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+        context: nil, characters: name, charactersIgnoringModifiers: name, isARepeat: false,
+        keyCode: code)!
+    }
+    precondition(host.performKeyEquivalent(with: stroke("k", 40, .command)))
+    window.sendEvent(stroke("i", 34))
+    window.sendEvent(stroke("n", 45))
+    until("typing immediately after the shortcut") { field.activeEditor?.string == "in" }
+    precondition(window.makeFirstResponder(host))
+    until("committed subject") { text("saved-subject") == "in" }
+    // A shortcut without a focus command must return input to the list exactly once.
+    precondition(host.performKeyEquivalent(with: stroke("u", 32, .command)))
+    window.sendEvent(stroke("a", 0))
+    window.sendEvent(stroke("b", 11))
+    until("list keys after shortcut") {
+      text("current") == "Step 1" && text("events")?.hasSuffix("ab") == true
+    }
+    if macCoreOffMain {
+      precondition(host.performKeyEquivalent(with: stroke("u", 32, .command)))
+      window.sendEvent(stroke("x", 7))
+      window.resignKey()
+      window.becomeKey()
+      until("canceled shortcut") { text("current") == "Step 2" }
+      window.sendEvent(stroke("j", 38))
+      until("discard keys on window change") { text("events")?.hasSuffix("abj") == true }
+    }
+    // The destination does not exist when AppKit receives the first key.
+    precondition(find("filter") == nil)
+    let beforeShortcuts = text("events")!
+    precondition(host.performKeyEquivalent(with: stroke("u", 32, .command)))
+    window.sendEvent(stroke("j", 38))
+    precondition(host.performKeyEquivalent(with: stroke("l", 37, .command)))
+    window.sendEvent(stroke("i", 34))
+    window.sendEvent(stroke("n", 45))
+    until("newly mounted filter") {
+      text("filter-value") == "in" && text("events") == beforeShortcuts + "j"
+    }
     print("Checked field transitions and Tab order, worker=\(macCoreOffMain)")
   }
 }
