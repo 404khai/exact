@@ -46,7 +46,13 @@ struct MacReveal {
       let clip = scroll.contentView
       let range = clip.scrollRange
       let current = clip.scrollPosition
-      let port = clip.bounds.size
+      // Logical zero already includes the clip's leading inset. The
+      // remaining obstruction is the part paid by document padding.
+      let inset = clip.contentInsets
+      let credit = scroll.scrollerInsets
+      let port = CGSize(
+        width: max(0, clip.bounds.width - inset.left - inset.right - credit.left - credit.right),
+        height: max(0, clip.bounds.height - inset.top - inset.bottom - credit.top - credit.bottom))
       var next = current
       if intraRow {
         let offset = CGFloat(Float(bitPattern: kind ^ Float.infinity.bitPattern))
@@ -58,10 +64,12 @@ struct MacReveal {
         }
       } else {
         let padding = edges[key] ?? NSEdgeInsets()
+        let target = rect.offsetBy(dx: -credit.left, dy: -credit.top)
         next.x = macRevealOrigin(
-          current.x, port.width, padding.left, padding.right, rect.minX, rect.maxX, (kind >> 2) & 3)
+          current.x, port.width, padding.left, padding.right, target.minX, target.maxX,
+          (kind >> 2) & 3)
         next.y = macRevealOrigin(
-          current.y, port.height, padding.top, padding.bottom, rect.minY, rect.maxY, kind & 3)
+          current.y, port.height, padding.top, padding.bottom, target.minY, target.maxY, kind & 3)
       }
       next.x = min(range.width, max(0, next.x))
       next.y = min(range.height, max(0, next.y))
@@ -74,8 +82,9 @@ struct MacReveal {
           scroll.revealPosition(next)
         }
       }
-      rect = rect.offsetBy(dx: -next.x, dy: -next.y)
       if intraRow { return }
+      // The outer view sees the row at its physical position in this clip.
+      rect = rect.offsetBy(dx: inset.left - next.x, dy: inset.top - next.y)
     }
     rect = rect.offsetBy(dx: CGFloat(ancestor.x), dy: CGFloat(ancestor.y))
     parent = snapshot.parent(key)
