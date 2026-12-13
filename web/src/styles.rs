@@ -841,8 +841,50 @@ fn bits_text(id: StyleId, bits: f64) -> Option<String> {
         .map(|n| n.join(" "))
 }
 
-/// The CSS family list of the plan's stack `handle`. A family whose faces the
-/// plan carries needs its font delivered, which the page does not yet do.
+fn quoted_css(value: &str) -> String {
+    format!(
+        "\"{}\"",
+        value
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('<', "\\3c ")
+    )
+}
+
+pub(crate) fn font_faces(plan: &crate::plan::Plan) -> Result<String, String> {
+    use std::fmt::Write as _;
+    let mut css = String::new();
+    for family in &plan.families {
+        let name = quoted_css(plan.str(family.name));
+        for face in family.faces.iter().map(|id| plan.face(id)) {
+            let authored = plan.str(face.source);
+            let path = authored.strip_prefix('/').unwrap_or(authored);
+            if !plan.facts.asset_urls.contains_key(path) {
+                return Err(format!("Place the local font {authored} under assets/"));
+            }
+            let source = quoted_css(&crate::assets::url_for(plan, authored));
+            let weight = if face.weight == face.weight_max {
+                face.weight.to_string()
+            } else {
+                format!("{} {}", face.weight, face.weight_max)
+            };
+            let stretch = if face.stretch_min == face.stretch_max {
+                format!("{}%", f64::from(face.stretch_min) / 10.0)
+            } else {
+                format!(
+                    "{}% {}%",
+                    f64::from(face.stretch_min) / 10.0,
+                    f64::from(face.stretch_max) / 10.0
+                )
+            };
+            let style = if face.italic { "italic" } else { "normal" };
+            write!(css, "@font-face{{font-family:{name};src:url({source});font-weight:{weight};font-stretch:{stretch};font-style:{style};font-display:swap}}").unwrap();
+        }
+    }
+    Ok(css)
+}
+
+/// The CSS family list of the plan's stack `handle`.
 fn stack(plan: &crate::plan::Plan, handle: usize) -> Option<String> {
     use exact_plan::StackMemberKind as K;
     let row = plan.stacks.get(handle)?;
@@ -851,15 +893,7 @@ fn stack(plan: &crate::plan::Plan, handle: usize) -> Option<String> {
         match (member.kind, member.family) {
             (K::Family, Some(family)) => {
                 let family = &plan.families[family.0 as usize];
-                family.faces.is_empty().then(|| {
-                    let name = plan.str(family.name);
-                    format!(
-                        "\"{}\"",
-                        name.replace('\\', "\\\\")
-                            .replace('"', "\\\"")
-                            .replace('<', "\\3c ")
-                    )
-                })
+                Some(quoted_css(plan.str(family.name)))
             }
             (K::Family, None) => None,
             (kind, _) => Some(kind.name().to_string()),

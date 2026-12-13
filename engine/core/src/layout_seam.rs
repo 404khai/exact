@@ -288,6 +288,8 @@ pub struct ScrollPort {
     pub height: f32,
     pub horizontal_maximum: f64,
     pub maximum: f64,
+    /// Resolved physical padding in top, right, bottom, left order.
+    pub padding: [f32; 4],
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LayoutOutput {
@@ -394,6 +396,7 @@ impl LayoutOutput {
             overflow_width: self.rect.width,
             overflow_height: self.rect.height,
             overflow_bottom: self.rect.height,
+            padding: [0; 4],
         });
         let (horizontal_maximum, maximum) = s.travel();
         ScrollPort {
@@ -403,6 +406,7 @@ impl LayoutOutput {
             height: points(s.height),
             horizontal_maximum,
             maximum,
+            padding: s.padding.map(points),
         }
     }
     pub(crate) fn has_presentation(self) -> bool {

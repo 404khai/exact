@@ -233,7 +233,14 @@ grow = [
   [80, "Resolve a height handle within its mounted drawer and apply that drawer’s selected transition on release."],
   [97, "Publish pointer-down vibration for controls that request it in documents and embedded mounts."],
   [6, "Expose optional press feedback in the development inspector only at its authored site."],
+  [6, "Select live web regions from writable subjects and keys while keeping fixed root state static"],
+  [19, "Distinguish scalar list items and decoded source values from unprojected reply payloads in web text"],
+  [49, "Route reachable web copyText commands through the granted clipboard package writer."],
+  [120, "Publish measured target and clipping geometry for the active photo handles"],
+  [154, "Route pointer samples through the clipped photo and restore its authored pose on cancellation"],
+  [-142, "Share mounted gesture ownership and measure each photo and its clip with the browser’s resize observer."],
   [2, "Preserve native browser link behavior during drags (LLP 1263.003 D2)."],
+  [60, "Publish local font faces and admit explicit browser navigation defaults in static pages."],
 ]
 
 [[piece]]
@@ -285,6 +292,7 @@ grow = [
   [2, "Resolve a list structure refusal to its recorded declaration."],
   [-4, "Use the selected publisher’s collection capability and source files for target checks."],
   [31, "Locate each refused module operation at the calls and resources that use it."],
+  [-1, "Resolve UIKit refusals through the authored property or style binding"],
 ]
 
 [[piece]]
@@ -327,6 +335,11 @@ grow = [
 ]
 
 [[piece]]
+path = "trials"
+exception = "trial"
+reason = "The tvOS scorekeeper exercises native focus and Select. No shipping code depends on the trial (LLP 1177.010 section 3)."
+
+[[piece]]
 path = "apple/stamp"
 check = "cargo test -p exact-apple-stamp"
 seeded = "cargo test -p exact-apple-stamp seeded_"
@@ -344,6 +357,7 @@ grow = [
   [55, "Write spoken app names and pronunciation hints into iOS bundle metadata."],
   [117, "Check compiled gesture keys and reorder plans before selecting a prebuilt host (LLP 1242 D4)."],
   [22, "Check grouped defaults against the native paragraph and column settings (LLP 1258.003 D4)."],
+  [35, "Bake SVG-only Forma icons into the optional UIKit vector catalogue (LLP 1177.019)."],
 ]
 
 [[piece]]
@@ -638,8 +652,10 @@ grow = [
   [6, "Limit scroll term queries to the reporting UIKit content view when a pane changes without a new scene (LLP 1245.000 S3)."],
   [5, "Report the compiler byte column for Apple collection refusals."],
   [19, "Release UIKit touch ownership on focus loss and apply focus in order with Apple world input (LLP 1187.000 A7)."],
+  [37, "Select UIKit presentation policies and ordinary scale by use and check the Canvas product at admission."],
   [5, "Read the cursor name from a native pointer target (LLP 1172.023.000 R3)."],
   [11, "Encode Mac scroll alignment and signed row offsets in the ordered command stream (LLP 1258.001 D3)."],
+  [-3, "Select the scale compositor separately from the native policy reader."],
   [77, "Report physical controller minimum margins with the existing owner geometry (LLP 1245.000 S3)."],
   [14, "Carry reveal insets in order through direct and worker Mac commands (LLP 1258.001 D3)."],
   [14, "Share the iOS archive colour policy between checking and generating product links (LLP 1252 D2.2)."],
@@ -671,9 +687,11 @@ grow = [
   [4, "Let the Mac worker select a text frame for every retained line break (LLP 1250.001 D1)."],
   [23, "Reuse the Core Text frame that established Mac label overflow (LLP 1250.001 D1)."],
   [178, "Read the adjusted UIKit list viewport at lift, during movement and on release through one gesture query (LLP 1215.004)."],
+  [42, "Decode, tint and cache Forma templates for UIKit images, buttons, bars and tabs (LLP 1177.019)."],
   [92, "Bind UIKit spring loading to the mounted destination (LLP 1263.003 D2)."],
   [18, "Coordinate UIKit sheet drags with scrollable content insets and the window-space pan (LLP 1215.003)."],
   [17, "Preserve the layout edge and layer anchor during a UIKit height drag (LLP 1215.003)."],
+  [143, "Link SDK-specific frameworks for app views and present menu indicators and viewport insets in UIKit."],
 ]
 
 [[piece]]
@@ -990,6 +1008,7 @@ grow = [
   [136, "Resolve Mac element and keyed row requests against the published scene and materialize distant list rows (LLP 1190 C10)."],
   [15, "Carry the rejected list declaration or row binding from list admission to the diagnostic."],
   [77, "Resolve inset card margins from the nearest reported pane in both style paths (LLP 1245.000 S3)."],
+  [3, "Store native presentation policies by declaration for the sites that use them."],
   [7, "Resolve the first headerless section at the reporting controller’s list origin (LLP 1245.000 S3)."],
   [4, "Collect timed Mac scroll requests before deciding whether to publish the list (LLP 1190 C10)."],
   [79, "Resolve scroll padding and margin on the projected target and enclosing Mac scrollers (LLP 1190 C10)."],
@@ -1019,8 +1038,11 @@ grow = [
   [18, "Add borrowed Routes::back_top_visit, CoreEngine::back_top_visit/back_top_is_guarded/has_pending_dialog_show, out-of-band Android post_back_fenced/fence_last_queued_for_dialog dispatch fencing, and centralized apply_window_commit dialog collection (LLP 1212.003 D3)."],
   [25, "Carry four independent transition timings and select the first tab only for eligible system Back requests (LLP 1215.003, LLP 1212.003)."],
   [47, "Cover the live AppKit clip while measuring rows and distinguish a settled end jump (LLP 1172.002 E7)."],
+  [10, "Project independently measured hidden labels in conditional and keyed regions."],
   [7, "Publish internal spring navigation with the destination (LLP 1263.003 D2)."],
   [10, "Publish the computed bottom anchor on a named drag target (LLP 1215.003)."],
+  [47, "Select UIKit layout transitions and carry independent frame timing and cubic curves (LLP 1215.003)."],
+  [60, "Anchor a visible row across vertical padding changes, lay out opposing insets and report native display mode."],
   [4, "Share the literal viewport cover check with the AppKit builder (LLP 1252 D3)."],
 ]
 
@@ -1502,6 +1524,11 @@ grow = [
     [-5, "Use the page’s checked engine pin for the content lock, description and picture cache (LLP 1183.009 O4)."],
   [40, "Bind wheel displacement through the existing relative input axis and replay journal"],
   [84, "Reserve delivery of each held slot’s release and encode logical contacts in replay metadata."],
+    [10, "Account for the eight AAudio FFI items individually in their owning game crate."],
+  [26, "Inventory Vector Swarm's WebAssembly exports and the native glyph bridge functions"],
+    [17, "Release held input slots when an opted-in world hides or suspends and reopen them when it can receive touches."],
+  [14, "Use the lines saved by reusing the waiting model record to preserve the cause and fix in a failed inspect shot."],
+  [36, "Serialize producer capacities and refusal counts in held frames and explain them in inspect."],
 ]
 
 [[piece]]
@@ -1518,6 +1545,7 @@ grow = [
   [20, "Report the first differing held pointer move or press anchor in saved input (LLP 1183.001 A18)."],
   [9, "Name a capability missing on either side and locate the first changed byte of saved capability state (LLP 1183.001 A18)."],
   [252, "Keep logical contacts, their press positions and their release order across ticks, saves and checkpoints."],
+  [38, "Check publication shapes on reads and declaration changes while preserving debug output."],
 ]
 
 [[piece]]
@@ -1540,6 +1568,7 @@ grow = [
   [17, "Share the chunk and entry searches between batch spans and occupied sort key prefixes (LLP 1183 D7)."],
   [3, "Release a pass's pane order when it no longer has a deferred batch (LLP 1183.007 L7)."],
   [13, "Resolve a refused WGSL source to its producer and count its generated lines, including the optional time field."],
+  [29, "Report each producer’s resource pool use, lifetime peak and refusals independently."],
 ]
 
 [[piece]]
@@ -1563,6 +1592,7 @@ grow = [
   [137, "Opt-in diffuse bounce patches and directional timber (LLP 1183.007 L2)."],
   [45, "Reusable finishes and per-solid surface parameters (LLP 1183.007 L7)."],
   [-2, "Plan solid batches from occupied sort keys and drop the registered material class mask (LLP 1183.007 L6)."],
+  [24, "Retry waiting models after a slot is freed and report a waiting socket only once."],
 ]
 
 [[piece]]
@@ -1748,6 +1778,11 @@ grow = [
     [1, "Show the changed event alongside a saved input difference when both fit (LLP 1226.003 D1)."],
     [23, "Share immutable input history across playtest checkpoints and append new batches without copying recorded payloads (LLP 1183.027)."],
 ]
+
+[[piece]]
+path = "host/trials/watchos"
+exception = "trial"
+reason = "Test native SwiftUI buttons against the Apple session on a watch-sized surface before selecting a watchOS host."
 
 [[piece]]
 path = "game/trials/compare"
@@ -2203,6 +2238,13 @@ grow = [
 ]
 
 [[piece]]
+path = "host/windows"
+check = "cargo test -p exact-windows"
+seeded = "cargo test -p exact-windows seeded_"
+interface = "host/windows/src/lib.rs"
+ceiling = 500
+
+[[piece]]
 path = "host/linux"
 check = "cargo test -p exact-linux"
 seeded = "cargo test -p exact-linux seeded_"
@@ -2211,7 +2253,13 @@ ceiling = 2890
 grow = [
   [-83, "Move the Flipper One's system interface and key table into its app, which gives the host a keypad's table and the system's keyboard and background (LLP 1231 D4, D8)"],
   [41, "Gate unshown open_modals and modal keydown on live_focus, prune unmounted typed/scroll state, fix nested reveal offsets, commit Wayland configures/pointer_leave, and fix Frame border-radius overflow/dividers."],
+  [30, "Let the toolkit draw selected faces during the existing paint walk and read the same pending field value (LLP 1231)."],
 ]
+
+[[piece]]
+path = "host/linux/trials/gtk"
+exception = "trial"
+reason = "Measure native editing and accessibility over the shared Linux painter before choosing a desktop renderer (LLP 1172.023 step 9, LLP 1231)."
 
 [[piece]]
 path = "host/macos"
@@ -2454,6 +2502,7 @@ check = "cargo test --manifest-path game/Cargo.toml -p exact-game-os-text"
 seeded = "cargo test --manifest-path game/Cargo.toml -p exact-game-os-text seeded_"
 interface = "game/os-text/src/lib.rs"
 ceiling = 1500
+grow = [[23, "Confine glyph FFI to individual functions and isolate overlapping WebAssembly packets"]]
 
 [[piece]]
 path = "game/fixtures/chronobounce"

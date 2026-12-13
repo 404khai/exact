@@ -128,7 +128,6 @@ pub(crate) fn diagnostic(
         (_, Some((line, column))) => format!("module {index}:{line}:{column}"),
         _ => format!("module {index}"),
     };
-    // Native inspection displays only the last stderr line.
     let message = error.message.trim();
     let message = message
         .strip_prefix("Shader '' parsing ")

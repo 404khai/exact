@@ -682,7 +682,15 @@ pub(super) fn inspect<const SELECT: u32>(
     }
     if !crate::theme::contextual(links) {
         for (site, b) in binding_sites(p, id) {
-            if unsupported_window_inset(p, &b) {
+            // UIKit's window geometry carries vertical padding through the
+            // size index and corrects the scroll anchor as insets change.
+            let vertical = links.style_column == Some(crate::StyleColumn::Ios)
+                && b.kind == BindingKind::Style
+                && matches!(
+                    StyleId::from_bit(u32::from(b.id)),
+                    Some(StyleId::PaddingTop | StyleId::PaddingBottom)
+                );
+            if !vertical && unsupported_window_inset(p, &b) {
                 count("list.window-insets".into(), site);
             }
             if let Some(reason) = window_policy_gap(p, &b) {

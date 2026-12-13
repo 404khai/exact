@@ -650,7 +650,7 @@ impl Parser<'_> {
         }
         self.expect_punct("{")?;
         self.skip_newlines();
-        if self.is_enum_match_ahead() {
+        if self.at_ident("else") || self.is_enum_match_ahead() {
             return self.enum_match_expr(subject, below, span);
         }
         self.expect_word("case")?;
