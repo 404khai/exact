@@ -148,6 +148,46 @@ Deliver the latest motion at the next display callback, or on the next main queu
 
 `mail::list_pointer_on_appkit` and `mail::list_pointer_on_main` send window events through the worker and direct paths. They drag a seven-point divider beyond its bounds, check the last move before release, resign the window during a drag and distinguish a click from a drag and a replacement.
 
+#### Revealing a selection
+
+Apply `scrollIntoView` after the scene that contains the target. Walk the
+scene from the target out through each enclosing scroll view, including
+layout-only rows. Translate the rectangle by the inner scroll movement
+before aligning an outer view. Use the current clip bounds, since native
+scrolling within loaded rows can move the clip without reporting to Core.
+
+For each clip, exclude the current content insets and the share of the
+safe area credited to document padding. The logical scroll position
+already includes the leading content insets. Shift the target by just
+the leading credit when aligning it. Translate the result into the
+outer document using the inner clip’s native origin. A toolbar can
+change these distances without changing the window size.
+`appkit_navigation_scroll_keeps_native_range_and_indicator_clearance`
+checks all four alignments under a toolbar and compares a nested reveal
+with AppKit’s conversion of the row rectangle.
+
+Expand the target once by its `scroll-margin`. Leave each scroll view's
+`scroll-padding` between this rectangle and the unobscured edges. If the
+clearance cannot fit, reduce the two padding values on that axis in
+proportion. Keep a row inside that area in place for `nearest`. Otherwise
+move it the shortest distance and clamp to the document. A signed offset
+restores the exact position relative to the keyed row on its list axis,
+independent of margins and padding. Animate a requested smooth
+move only within one viewport and with reduced motion off. A distant
+jump may have no intermediate rows to display.
+
+An immediate reveal can move within the measured list window without
+posting each intermediate offset. Use the same quiet interval as a drag.
+A scroll listener, a completed movement with a scrollend listener, or a
+position outside that interval requires a report. Without a live gesture
+to signal the end, report the last skipped position after 100 ms at rest.
+A gesture takes over settlement. Recycling a scroll view cancels the wait.
+
+`mail::scroll_actions_on_appkit` and `mail::scroll_actions_on_main` check
+the native offsets after pagination, repeated keys in both directions,
+a missing key, unequal top and bottom padding, signed restoration and
+horizontal element alignment with both a margin and padding.
+
 #### Scroll indicators
 
 For a scroll view or list with `scrollbar-width`, use AppKit’s own scrollers on both axes. Choose the small control size for `thin`, the regular size for `auto` and remove the scrollers for `none`. Keep the document, scroll range, automatic inset policy and scroller insets intact. Let AppKit keep auto-hiding visible scrollers. Check the clip bounds before and after each switch and scroll an offscreen rectangle into view with and without indicators. The worker list check restores thin scrollers on the same view after a button press.
@@ -380,7 +420,7 @@ They do not measure time on screen. The trial took 13.66 seconds at 15.09%
 process CPU, with 52 scroll reports and 597 quiet hits. Idle CPU fell to
 0.15% over 5.33 seconds with 37 main-loop wakes and no revision or report.
 
-The concurrent inbox test (`mail::load::incoming_mail_during_key_repeat`) sends 120 repeated keys on a 60 Hz schedule to a deferred window. The baseline follows selection through 200 threads. Three more cases insert 24 new unread threads while dropping the tail. One keeps a worker touching 48 MiB and one changes the window size at every step. Each move must show the expected selected ID and unread count and mount the selected row. The report separates start lag, work before the key, dispatch, application through layout and total time through the follow scroll. The window is offscreen, so these samples exclude display presentation.
+The concurrent inbox test (`mail::load::incoming_mail_during_key_repeat`) sends 120 repeated keys on a 60 Hz schedule to a deferred window. The baseline follows selection through 200 threads. Three more cases insert 24 new unread threads while dropping the tail. One keeps a worker touching 48 MiB and one changes the window size at every step. Each move must show the expected selected ID and unread count and bring the whole selected row inside the native viewport. The report separates start lag, work before the key, dispatch, application through layout and total time through the follow scroll. The window is offscreen, so these samples exclude display presentation.
 
 The app-owned worker creates 100,000 deterministic in-memory threads in two
 splits and returns 200 summaries per call. The release app and exercise use
@@ -402,8 +442,14 @@ preview and local triage state. It omits disk queries, mail sync, avatar
 decoding and rich message rendering.
 
 The 40 repeats at 30 ms intervals and 120 repeats at 60 Hz check every cursor
-advance. The driver scrolls to keep the selected row visible and times that
-work separately. The scroll traces move the native clip view by 12 points
+advance. The app calls `scrollIntoView` on the selected thread with nearest
+alignment. A mailbox switch waits for the first ID of the requested page
+before centering the selected thread. End and Home check the last and first
+threads of the split. The timer includes the worker acknowledgement and
+stops only when the label matches and the whole native row is visible.
+The inbox checks for 72 points on either side of that row where the
+document and viewport allow two more rows.
+The separate scroll traces move the native clip view by 12 points
 at 120 Hz and by 54 points in bursts of eight. A posted report can include a
 settle. Percent CPU includes the worker and main thread during each paced
 phase, where one saturated core is 100%. Timings report nearest-rank p50 and
@@ -522,6 +568,30 @@ The following comparison starts the idle preparation after 100 ms (LLP 1258.001 
 Four further pairs ran the full `mail::ibex_mail_on_appkit` exercise with `EXACT_MAIL_EDIT_TURN=1` and a deferred window, alternating order. Median first edit fell from 34.89 to 13.40 ms. Median subsequent palette focus was 0.84 and 0.83 ms. All 1,280 repeated keys arrived without a full-period delay and every sampled viewport was covered. Median time to rows was 117 and 160 ms, ranging from 108 to 425 ms across both builds. The exercise first makes the window key after timing the rows. Median peak resident memory across the full exercise was 138.0 and 139.9 MiB.
 
 An eligible window that never edits can still pay the preparation cost. These runs exclude foreground compositing and physical input. The first-key comparison does not establish a launch speedup.
+
+### Following keyboard selection on the M5 MacBook Air, 2026-12-13
+
+Four pairs of signed Ibex3 builds alternated order in background windows.
+Both builds ran the same plan, Rust archive and key sequence. One sent
+each clip movement to Core. The other used the measured quiet interval
+and settled after the last movement. Each run sent 40 keys at 30 ms
+intervals and 120 at 60 Hz. The first 20 moves fit in the viewport.
+
+| Measurement | Report each movement | Settle quiet movements |
+| --- | ---: | ---: |
+| Reports during 160 keys per run | 140 | 16 |
+| Mean process CPU at 30 ms (% of one core) | 18.57 | 13.74 |
+| Mean process CPU at 60 Hz (% of one core) | 45.79 | 32.59 |
+| Median of four 60 Hz run p95 times (ms) | 5.26 | 5.82 |
+| Longest 60 Hz key through visible selection (ms) | 23.10 | 7.22 |
+| 60 Hz keys over 8.33 ms | 10 / 480 | 0 / 480 |
+
+All 1,280 moves reached the expected thread with its entire row inside
+the clip. Neither build started a key a full period late. All four pairs
+used less CPU at both rates. At 60 Hz the saving ranged from 9.76 to
+17.66 percentage points of one core. The extra report after a quiet
+sequence can fall outside the measured interval. The runs exclude
+foreground compositing and physical input. The p95 results vary by pair.
 
 ## 8. Off-main Core for lists and workspaces
 
@@ -851,7 +921,10 @@ at either end and stay quiet in the middle.
 Later movement in the same turn replaces any queued offset, including
 on reversal. Record the reported offset only when the engine accepts
 the post. Recycling the scroll view clears both offsets. Core still
-chooses all mounted rows and the size of the buffer.
+chooses all mounted rows and the size of the buffer. At either end of
+a list, Core can retain rows within the space left by the clipped
+buffer (LLP 1190 C10). Reversing direction can then reuse the same
+views. AppKit reads the quiet interval from the measured rows as usual.
 
 The mail test holds the quiet interval fixed near the end of the list.
 Small steps and a reversal stay quiet. Two successive movements of 0.17
@@ -892,18 +965,27 @@ does not establish physical input latency.
 
 Keep the reporting cadence in §10. Sorting recycled views can rebuild
 the AppKit layer tree. During live scrolling in a worker window, defer
-that sort for vertically separated rows containing only static labels
-inside the row bounds. Controls, interactive rows, overhanging labels,
-overlap, shadows, material, visual effects and nonzero stacking ranks
-use the ordinary ordering path. A row containing a material or glass group
-has a backdrop subview and fails the static label check. Materials outside
-the list do not affect the check. The same accessibility settings that
-disable recycling also disable deferral.
+that sort for vertically separated rows whose labels and clipped images
+stay inside the row. Exclude images that extend into a safe area. A row may
+have hover actions and a context menu. Hover waits for settlement and
+a context click can reach only one row when hit areas are disjoint.
+
+Sort immediately for vertical hit slop, pressable or focusable rows,
+key or pointer handlers, controls, overhang, overlap, shadows, material,
+visual effects and nonzero row stacking ranks. A backdrop inside a row
+prevents deferral. Materials outside the list do not affect the check.
+The accessibility settings that disable recycling also disable deferral.
 
 Recheck the rows at the next revision, even on a text-only change.
 Restore the current document order before returning accessibility
 children or finishing the gesture. The mail test exercises overlap,
-overflow, pressable rows, accessibility and settlement.
+overflow, clipped avatars, expanded hit areas, controls, the exact row
+boundary, accessibility and settlement.
+
+The live mail exercise observes wheel events as the window forwards
+them to AppKit. Keep the selected host event handler in place. Count
+display callbacks with newly mounted or recycled views and record how
+often the document still has a pending sort at those callbacks.
 
 For a plain, single-line ASCII label in a worker scroll view, Core Text
 still lays out the line at its full width. If the line starts at the
@@ -1048,3 +1130,30 @@ from 67 to 68. Mean CPU went from 9.16% in four runs to 10.14% in three.
 All 15 sweeps covered every viewport, delivered all 64 keys and posted
 no scroll reports at idle. The smaller peak during acceleration does
 not establish an improvement in power consumption or display timing.
+
+### Illustrated Ibex3 rows on the 60 Hz M5 MacBook Air, 2026-12-13
+
+Signed builds alternated order within each set of paired hidden-window
+runs. The longer replay took 400 steps and the accelerated replay took
+254. Both builds used the same rows with hover, context menus and avatars.
+
+| Measurement | Immediate sort | Defer eligible rows |
+| --- | ---: | ---: |
+| Long sweep mean process CPU time, 8 pairs (ms) | 764.9 | 715.4 |
+| Accelerated mean process CPU time, 4 pairs (ms) | 407.5 | 392.1 |
+| Mount callbacks with a pending sort | 0 / 684 | 684 / 684 |
+| Display intervals over 25 ms, long sweeps | 1 / 3,200 | 3 / 3,200 |
+| Longest display interval (ms) | 46.08 | 110.42 |
+
+Five long pairs and two accelerated pairs used less CPU. The paired
+difference ranged from 169.1 ms saved to 58.9 ms extra on long sweeps
+and from 51.4 ms saved to 22.0 ms extra on accelerated sweeps. All three
+late intervals with deferral occurred in one long sweep. Only one of
+them coincided with mounting views. No accelerated sweep ran late.
+
+Both builds created or recycled 40,432 views and posted 696 scroll
+reports each. All 24 runs covered every viewport, delivered all 64 keys,
+returned to the top and posted no scroll reports in five idle seconds.
+The runs show that sorting moved out of the scrolling path. CPU varied
+between pairs and the runs exclude foreground compositing and physical
+input. They do not establish smoother scrolling or longer battery life.

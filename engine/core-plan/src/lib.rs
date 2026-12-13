@@ -207,7 +207,8 @@ impl Links {
         move |key| {
             support::lookup(key)
                 .filter(|rule| {
-                    appkit || !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16)
+                    appkit || (!matches!(rule, Lower::Style(p) if p.scroll_spacing())
+                        && !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16))
                 })
                 .or_else(|| {
                     (appkit && matches!(key,
@@ -217,7 +218,7 @@ impl Links {
                 .or_else(|| {
                     (appkit
                         && SELECT & self.property_mask & HOST_COMMANDS != 0
-                        && key.strip_prefix("command.").is_some_and(appkit_command))
+                        && (key == "command.scrollIntoView" || key.strip_prefix("command.").is_some_and(appkit_command)))
                     .then_some(Lower::Metadata)
                 })
                 .or_else(|| {
