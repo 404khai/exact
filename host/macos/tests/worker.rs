@@ -267,3 +267,159 @@ fn only_virtualized_local_lists_select_the_worker_without_a_store() {
     let ordinary = contract::compile(&source.replace("virtualized=true ", "")).unwrap();
     assert!(!select_for_plan(&ordinary, &opt, true).worker_engine);
 }
+
+#[test]
+fn routed_lists_post_navigation_and_read_only_the_shown_viewport() {
+    let plan = contract::compile(include_str!("mail/navigation.contract")).unwrap();
+    let mut config = MacosAppConfig::defaults_for("Inbox");
+    for worker in [true, false] {
+        config.worker_engine = worker;
+        let selected = select_for_plan(&plan, &config, true);
+        assert!(selected.router && selected.nav_chrome && selected.hrefs && selected.viewport);
+        assert_eq!(selected.worker_engine, worker);
+        let (header, swift) = emit_links(&selected);
+        for entry in [
+            "back",
+            "native",
+            "resize_with_insets",
+            "scroll_clearance",
+            "viewport_cover",
+        ] {
+            let symbol = format!("exact_worker_{entry}");
+            assert_eq!(header.contains(&format!("{symbol}(")), worker, "{entry}");
+            assert_eq!(
+                swift.contains(&format!("let exact_session_{entry} = {symbol}")),
+                worker,
+                "{entry}"
+            );
+        }
+        assert!(!swift.contains("exact_worker_update_owner"));
+    }
+}
+
+#[test]
+fn network_list_uses_the_same_owner_for_requests_replies_and_kept_answers() {
+    let plan = contract::compile(include_str!("mail/network.contract")).unwrap();
+    let mut config = MacosAppConfig::defaults_for("Inbox");
+    for worker in [true, false] {
+        config.worker_engine = worker;
+        let selected = select_for_plan(&plan, &config, true);
+        assert!(selected.transport);
+        assert_eq!(selected.worker_engine, worker);
+        let (header, swift) = emit_links(&selected);
+        for entry in [
+            "poll",
+            "release",
+            "ticket",
+            "url",
+            "method",
+            "request_body",
+            "header_count",
+            "header_name",
+            "header_value",
+            "request_debug",
+            "deliver",
+            "open_kept",
+            "take_kept",
+        ] {
+            let symbol = format!("exact_worker_carrier_{entry}");
+            assert_eq!(header.contains(&format!("{symbol}(")), worker, "{entry}");
+            assert_eq!(
+                swift.contains(&format!("let exact_carrier_{entry} = {symbol}")),
+                worker,
+                "{entry}"
+            );
+        }
+        assert!(swift.contains("MacTransportHost()"));
+        assert!(swift.contains("persistKept: host.isPrimaryWindow"));
+        assert_eq!(swift.contains("WorkerSessionHost.attach"), worker);
+        assert_eq!(swift.contains("WorkerSessionHost.detach"), worker);
+    }
+    config.worker_engine = true;
+    assert!(!select_for_plan(&plan, &config, false).worker_engine);
+}
+
+#[test]
+fn multi_window_lists_share_the_app_but_each_window_owns_its_engine() {
+    let plan = contract::compile(include_str!("mail/windows.contract")).unwrap();
+    let mut config = MacosAppConfig::defaults_for("Inbox");
+    for worker in [true, false] {
+        config.worker_engine = worker;
+        let selected = select_for_plan(&plan, &config, true);
+        assert!(selected.multi_window);
+        assert_eq!(selected.worker_engine, worker);
+        let (header, swift) = emit_links(&selected);
+        for entry in [
+            "exact_worker_create_mac_window",
+            "exact_worker_take_window_intent",
+        ] {
+            assert_eq!(
+                header.contains(entry) && swift.contains(entry),
+                worker,
+                "{entry}"
+            );
+        }
+        assert_eq!(
+            swift.contains("exact_session_create_styled_in_app("),
+            !worker
+        );
+        assert_eq!(swift.contains("exact_session_take_window_intent("), !worker);
+    }
+}
+
+#[test]
+fn video_list_keeps_the_selected_owner_and_uses_snapshot_media() {
+    let plan = contract::compile(include_str!("mail/video.contract")).unwrap();
+    let mut config = MacosAppConfig::defaults_for("Clips");
+    for worker in [true, false] {
+        config.worker_engine = worker;
+        let selected = select_for_plan(&plan, &config, true);
+        assert!(selected.video && selected.scroll);
+        assert_eq!(selected.worker_engine, worker);
+        let (_, swift) = emit_links(&selected);
+        assert!(swift.contains("snapshot.row(id, .videomedia)"));
+        assert!(swift.contains("exact_snapshot_side_text(snapshot.raw, SceneTable.videomedia"));
+        assert_eq!(
+            swift.contains("exact_worker_create_styled_ctx_inputs("),
+            worker
+        );
+    }
+}
+
+#[test]
+fn fieldbook_workspace_waits_for_engine_and_store_before_discard() {
+    let app = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/fieldbook");
+    let (plan, _) = compile_app_plan(&app).unwrap();
+    let mut config = MacosAppConfig::load(&app).unwrap();
+    assert!(config.worker_engine);
+    for (release, worker) in [(true, true), (true, false), (false, true)] {
+        config.worker_engine = worker;
+        let selected = select_for_plan(&plan, &config, release);
+        assert!(selected.workspace && selected.scroll && selected.multi_window);
+        assert!(!selected.tier2 && !selected.no_std);
+        assert_eq!(selected.worker_engine, release && worker);
+        let (header, swift) = emit_links(&selected);
+        assert_eq!(
+            header.contains("exact_worker_field_settled"),
+            release && worker
+        );
+        assert!(header.contains("exact_mac_calls_idle"));
+        assert!(swift.contains("exact_mac_calls_idle(worker.raw)"));
+        assert_eq!(
+            swift.contains("exact_worker_mac_calls_pump"),
+            release && worker
+        );
+        assert_eq!(
+            swift.contains("exact_worker_draft_ready"),
+            release && worker
+        );
+        let mut single = selected;
+        single.router = false;
+        single.multi_window = false;
+        single.material = false;
+        single.nav_chrome = false;
+        let (_, swift) = emit_links(&single);
+        assert!(swift.contains("reg.register(win, sessionId:"));
+        assert!(swift.contains("MacWorkspace.review(windows:"));
+    }
+}

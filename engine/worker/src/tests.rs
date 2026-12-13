@@ -56,7 +56,7 @@ struct Probe {
     slow: bool,
     retry_due: bool,
     queued: Option<Event>,
-    revision: Option<Revision>,
+    revisions: Receiver<Revision>,
     // An engine need not be Send.
     _local: std::rc::Rc<()>,
 }
@@ -112,7 +112,7 @@ impl Engine for Probe {
         Ok(u.into())
     }
     fn take_revision(&mut self) -> Result<Option<Revision>, String> {
-        Ok(self.revision.take())
+        Ok(self.revisions.try_recv().ok())
     }
     fn take_work(&mut self) -> Vec<Work<u64>> {
         vec![]
@@ -134,12 +134,20 @@ struct Harness {
     entered: Receiver<()>,
     release: mpsc::Sender<()>,
     previous: Revision,
+    sibling: mpsc::Sender<Revision>,
 }
 fn harness(capacity: usize, slow: bool, seed: Seed) -> Harness {
     let (wake, wakes) = channel();
     let (log_tx, log) = channel();
     let (enter, entered) = channel();
     let (release, released) = channel();
+    let (sibling, revisions) = channel();
+    sibling
+        .send(Revision {
+            utf8: b"previous".to_vec(),
+            ..Revision::default()
+        })
+        .unwrap();
     let worker = Worker::start_with_window_events(
         capacity,
         move || Probe {
@@ -150,10 +158,7 @@ fn harness(capacity: usize, slow: bool, seed: Seed) -> Harness {
             slow,
             retry_due: true,
             queued: None,
-            revision: Some(Revision {
-                utf8: b"previous".to_vec(),
-                ..Revision::default()
-            }),
+            revisions,
             _local: std::rc::Rc::new(()),
         },
         move || {
@@ -161,6 +166,9 @@ fn harness(capacity: usize, slow: bool, seed: Seed) -> Harness {
         },
         Some(|probe: &mut Probe, event| match event {
             WindowEvent::Focus(key) => probe.record(format!("focus {key}")),
+            WindowEvent::ResizeWithInsets(v, safe) => {
+                probe.record(format!("insets {} {}", v.width, safe.top))
+            }
             WindowEvent::PresentedDialogs(stack) => probe.record(format!("dialogs {stack:?}")),
         }),
     )
@@ -176,8 +184,53 @@ fn harness(capacity: usize, slow: bool, seed: Seed) -> Harness {
         entered,
         release,
         previous,
+        sibling,
     }
 }
+
+#[test]
+fn pending_input_and_unread_revisions_hold_close_review() {
+    let h = harness(4, true, Seed::None);
+    barrier(&h.worker);
+    assert!(h.worker.is_settled());
+    h.sibling.send(Revision::default()).unwrap();
+    let first = h.worker.post(Event::Press { node: 1 }).unwrap();
+    h.entered.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(!h.worker.is_settled());
+    h.release.send(()).unwrap();
+    h.wakes.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(!h.worker.is_settled());
+    h.sibling.send(Revision::default()).unwrap();
+    let second = h.worker.post(Event::Press { node: 2 }).unwrap();
+    barrier(&h.worker);
+    assert_eq!(h.worker.drain().revision_through, first);
+    assert!(!h.worker.is_settled());
+    h.wakes.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(h.worker.drain().revision_through, second);
+    assert!(h.worker.is_settled());
+}
+
+#[test]
+fn sibling_wakes_an_idle_owner_without_overwriting_an_unread_frame() {
+    let h = harness(1, false, Seed::None);
+    for value in [1, 2] {
+        h.sibling
+            .send(Revision {
+                utf8: vec![value],
+                ..Revision::default()
+            })
+            .unwrap();
+        h.worker.mailbox().request_revision();
+        if value == 1 {
+            h.wakes.recv_timeout(Duration::from_secs(2)).unwrap();
+        }
+    }
+    assert_eq!(h.worker.drain().revision.unwrap().unwrap().utf8, [1]);
+    h.wakes.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(h.worker.drain().revision.unwrap().unwrap().utf8, [2]);
+    assert!(h.log.try_recv().is_err());
+}
+
 fn barrier(w: &Worker<Probe>) {
     w.turns(0).unwrap();
 }
@@ -285,18 +338,26 @@ fn bounded(seed: Seed) -> bool {
     h.worker.post(Event::Back).unwrap();
     h.entered.recv_timeout(Duration::from_secs(2)).unwrap();
     let first = h.worker.post(Event::Press { node: 1 }).unwrap();
+    let reserved = h
+        .worker
+        .resize_with_insets(viewport(2), SafeAreaInsets::default());
     let second = h.worker.post(Event::Press { node: 2 }).unwrap();
     let start = Instant::now();
     let full = h.worker.post(Event::Press { node: 3 });
     let focus = h.worker.set_window_focus(false);
     let dialogs = h.worker.set_presented_dialogs(vec![1]);
+    let insets = h
+        .worker
+        .resize_with_insets(viewport(3), SafeAreaInsets::default());
     let elapsed = start.elapsed();
     h.release.send(()).unwrap();
     barrier(&h.worker);
     let notifications = h.worker.drain().notifications;
     let log: Vec<_> = h.log.try_iter().collect();
-    full == Err(Verdict::QueueFull)
+    reserved == Err(Verdict::QueueFull)
+        && full == Err(Verdict::QueueFull)
         && focus == Err(Verdict::QueueFull)
+        && insets == Err(Verdict::QueueFull)
         && dialogs == Err(Verdict::QueueFull)
         && elapsed < Duration::from_millis(5)
         && log == ["Back", "Press { node: 1 }", "Press { node: 2 }"]
@@ -380,6 +441,17 @@ fn ordered(seed: Seed) -> bool {
                 _ => {
                     h.worker.resize(viewport(i)).unwrap();
                     expected.push(format!("resize {i}"));
+                    let top = i + 1;
+                    h.worker
+                        .resize_with_insets(
+                            viewport(i),
+                            SafeAreaInsets {
+                                top: top as f32,
+                                ..Default::default()
+                            },
+                        )
+                        .unwrap();
+                    expected.push(format!("insets {i} {top}"));
                 }
             }
         }
@@ -548,7 +620,7 @@ fn drain_race(seed: Seed) -> bool {
                 slow: false,
                 retry_due: true,
                 queued: None,
-                revision: None,
+                revisions: channel().1,
                 _local: std::rc::Rc::new(()),
             }
         },
@@ -830,4 +902,38 @@ fn scroll_coalesce_merges_only_contiguous_tail_and_reserves_settlement() {
         got[3]
     );
     assert_eq!(got[4], "ack 1");
+}
+
+#[test]
+fn reply_backpressure_preserves_order_and_wakes_without_a_revision() {
+    let h = harness(4, true, Seed::None);
+    h.worker.post(Event::Back).unwrap();
+    h.entered.recv_timeout(Duration::from_secs(2)).unwrap();
+    let mut pending = (1..=4)
+        .map(|i| (i, Reply::Called(Ok(vec![i as u8]))))
+        .collect();
+    let result = h.worker.deliver_pending(&mut pending);
+    let settlement = h.worker.acknowledge(ack(7));
+    h.release.send(()).unwrap();
+    assert_eq!(result, Ok(()));
+    assert!(settlement.is_ok());
+    assert_eq!(pending.len(), 2);
+    assert_eq!(pending.front(), Some(&(3, Reply::Called(Ok(vec![3])))));
+    h.wakes.recv_timeout(Duration::from_secs(2)).unwrap();
+    barrier(&h.worker);
+    assert!(h.worker.drain().revision.unwrap().is_none());
+    h.worker.deliver_pending(&mut pending).unwrap();
+    assert!(pending.is_empty());
+    barrier(&h.worker);
+    assert_eq!(
+        h.log.try_iter().collect::<Vec<_>>(),
+        [
+            "Back",
+            "deliver 1",
+            "deliver 2",
+            "ack 7",
+            "deliver 3",
+            "deliver 4"
+        ]
+    );
 }
