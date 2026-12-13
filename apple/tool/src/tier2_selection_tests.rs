@@ -64,7 +64,7 @@ fn ordinary_scale_selects_the_box_presenter_only_when_it_can_change_the_view() {
         ("", false),
         ("scale=1", false),
         ("scale=0", true),
-        (r#"scale=1 corner-shape="continuous""#, true),
+        (r#"scale=1 corner-shape="-exact-continuous""#, true),
         ("scale=zoom", true),
         (r#"gesture="detents(translate, 0, 200)" scale=zoom"#, false),
     ] {
