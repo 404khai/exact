@@ -207,14 +207,11 @@ impl crate::Looks {
     pub fn has_publication(&self, name: &str) -> bool {
         self.publication(name).is_some()
     }
-    pub fn read_publication<T: Data>(
-        &self,
-        publication: Publication<T>,
-    ) -> Result<Option<T>, String> {
-        let (name, requested) = publication.shape();
-        let Some(value) = self.publication(name) else {
+    pub fn read_publication<T: Data>(&self, key: Publication<T>) -> Result<Option<T>, String> {
+        let Some(value) = self.publication(key.name) else {
             return Ok(None);
         };
+        let (name, requested) = key.shape();
         let published = (value.shape)();
         if published != requested {
             return Err(format!(
@@ -285,12 +282,10 @@ enum Pending {
 /// a type's declared `&'static str`, so a game has few; a sorted list links no
 /// hash table into a page.
 #[derive(Clone, Default)]
-#[cfg(not(debug_assertions))]
-pub struct Names(Vec<(&'static str, usize)>);
-
-#[derive(Clone, Default)]
-#[cfg(debug_assertions)]
-pub struct Names(Vec<(&'static str, usize)>, name_work::Work);
+pub struct Names(
+    Vec<(&'static str, usize)>,
+    #[cfg(debug_assertions)] name_work::Work,
+);
 
 #[cfg(not(debug_assertions))]
 impl Names {
@@ -376,14 +371,10 @@ impl crate::looks::Projection for Rows {
     fn publish(&mut self, looks: &crate::Looks, serial: u64) {
         for i in 0..self.pending.len() {
             let change = match self.pending[i] {
-                Pending::Set(slot) => PublicationChange::stated(
-                    looks
-                        .projected_value(slot)
-                        .downcast_ref::<Published>()
-                        .unwrap()
-                        .0
-                        .clone(),
-                ),
+                Pending::Set(slot) => {
+                    let value = looks.projected_value(slot);
+                    PublicationChange::stated(value.downcast_ref::<Published>().unwrap().0.clone())
+                }
                 Pending::Remove(name) => PublicationChange::withdrawn(name),
             };
             self.record(serial, change);
