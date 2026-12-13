@@ -174,6 +174,8 @@ pub(super) fn native_flags<const SELECT: u32>(
             match sites.plan.handler(id).event {
                 #[cfg(exact_host_appkit)]
                 EventKind::Contextmenu => flags |= flag::NATIVECONTEXTMENU,
+                #[cfg(exact_host_appkit)]
+                EventKind::Keycapture => flags |= flag::FIELDKEY | flag::KEYCAPTURE,
                 EventKind::Key => flags |= flag::FIELDKEY,
                 EventKind::Focus => flags |= flag::FIELDFOCUS,
                 EventKind::Blur => flags |= flag::FIELDBLUR,
@@ -269,6 +271,60 @@ where
             return None;
         }
         Some(id)
+    }
+
+    // A single shown event keeps password masking and worker completion tied to
+    // the focused field, even when only its parent listens.
+    #[cfg(all(exact_native, exact_host_appkit))]
+    pub(super) fn dispatch_captured_key(
+        &mut self,
+        target: Target,
+        id: exact_core::SlotId,
+        event: (String, Value),
+        writes: &mut Vec<Write>,
+    ) -> Verdict {
+        let session = self.session.as_ref().expect("mounted key target");
+        let reader = session.reader();
+        let mut path = Vec::new();
+        reader.ancestor(id, |slot| {
+            if session.handler(slot, EventKind::Keycapture).is_some()
+                && !self.view.slot_disabled(&reader, slot)
+            {
+                path.push(slot);
+            }
+            #[cfg(not(exact_core_no_std))]
+            if self
+                .view
+                .numbers
+                .held(slot)
+                .is_some_and(|n| self.view.dialogs.presented.contains(&n))
+            {
+                return true;
+            }
+            self.view.is_active_modal_slot(Some(&reader), slot)
+        });
+        if path.is_empty() {
+            return self.deliver_key(id, EventKind::Key, event, writes);
+        }
+        for slot in path.into_iter().rev() {
+            let verdict = self.deliver_key(slot, EventKind::Keycapture, event.clone(), writes);
+            if verdict != Verdict::Accepted {
+                return verdict;
+            }
+            // Closing a palette can retire or disable the original field.
+            if self.live_native_slot(target, true) != Some(id) {
+                return Verdict::Accepted;
+            }
+        }
+        if self
+            .session
+            .as_ref()
+            .is_some_and(|s| s.handler(id, EventKind::Key).is_some())
+        {
+            self.deliver_key(id, EventKind::Key, event, writes)
+        } else {
+            Verdict::Accepted
+        }
     }
 
     /// Dispatch an input already checked against a companion scene publisher.
@@ -373,7 +429,7 @@ where
                 kind: exact_scene::NativeEvent::Key,
                 ref value,
                 ..
-            } if self.view.key_receiver_installed && value.len() > MAX_NATIVE_KEY_BYTES => {
+            } if value.len() > MAX_NATIVE_KEY_BYTES => {
                 return Verdict::AppRefused;
             }
             Event::Observed { record, .. } => {

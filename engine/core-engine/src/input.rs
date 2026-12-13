@@ -7,7 +7,7 @@ use exact_plan::Value;
 /// What a secure field's typed value is recorded as.
 const MASKED: &str = "•••";
 
-/// Check key payload length when the native key receiver is installed.
+/// Bound the key before decoding it, even in a session without a key receiver.
 #[cfg(exact_native)]
 fn check_key_bytes(kind: exact_scene::NativeEvent, len: usize) -> Result<(), &'static str> {
     if kind == exact_scene::NativeEvent::Key && len > MAX_NATIVE_KEY_BYTES {
@@ -50,10 +50,10 @@ where
                 value,
                 ..
             } => {
-                if !self.view.key_receiver_installed {
-                    Some(Verdict::WrongSession)
-                } else if value.len() > MAX_NATIVE_KEY_BYTES {
+                if value.len() > MAX_NATIVE_KEY_BYTES {
                     Some(Verdict::AppRefused)
+                } else if !self.view.key_receiver_installed {
+                    Some(Verdict::WrongSession)
                 } else {
                     None
                 }
@@ -608,36 +608,15 @@ where
                 let Some(id) = self.live_native_slot(*target, true) else {
                     return Verdict::Dropped;
                 };
-                let handler = self
-                    .session
-                    .as_ref()
-                    .and_then(|s| s.handler(id, exact_plan::EventKind::Key));
-                let Some(handler_id) = handler else {
-                    return Verdict::Dropped;
-                };
-                let Some((key, record)) = crate::carried::parse_keyboard_event(value) else {
+                let Some(event) = crate::carried::parse_keyboard_event(value) else {
                     return Verdict::AppRefused;
                 };
                 value.clear();
-                let params = &self.plan.action(handler_id).params;
-                let mut param_iter = params.iter();
-                let first_record = param_iter.next().is_some_and(|p| {
-                    self.plan.type_(self.plan.param(p).ty).kind == exact_plan::TypeKind::Record
-                });
-                let second_record = param_iter.next().is_some_and(|p| {
-                    self.plan.type_(self.plan.param(p).ty).kind == exact_plan::TypeKind::Record
-                });
-                if !first_record && second_record {
-                    let args = [Value::str(&key), record];
-                    self.deliver_action_args(id, exact_plan::EventKind::Key, &args, writes)
-                } else {
-                    let payload = if first_record {
-                        record
-                    } else {
-                        Value::str(&key)
-                    };
-                    self.deliver_action(id, exact_plan::EventKind::Key, Some(payload), writes)
+                #[cfg(exact_host_appkit)]
+                if self.view.sites.key_capture {
+                    return self.dispatch_captured_key(*target, id, event, writes);
                 }
+                self.deliver_key(id, exact_plan::EventKind::Key, event, writes)
             }
             #[cfg(exact_native)]
             Event::Native {
@@ -783,6 +762,32 @@ where
         self.apply_window_commit(did_route_change, did_reset, opened_windows);
         self.window.surface_messages.extend(surface_messages);
         Verdict::Accepted
+    }
+
+    #[cfg(exact_native)]
+    pub(super) fn deliver_key(
+        &mut self,
+        id: exact_core::SlotId,
+        kind: exact_plan::EventKind,
+        (key, record): (String, Value),
+        writes: &mut Vec<Write>,
+    ) -> Verdict {
+        let Some(handler) = self.session.as_ref().and_then(|s| s.handler(id, kind)) else {
+            return Verdict::Dropped;
+        };
+        let mut params = self.plan.action(handler).params.iter();
+        let mut record_arg = || {
+            params.next().is_some_and(|p| {
+                self.plan.type_(self.plan.param(p).ty).kind == exact_plan::TypeKind::Record
+            })
+        };
+        if record_arg() {
+            self.deliver_action(id, kind, Some(record), writes)
+        } else if record_arg() {
+            self.deliver_action_args(id, kind, &[Value::str(&key), record], writes)
+        } else {
+            self.deliver_action(id, kind, Some(Value::str(&key)), writes)
+        }
     }
 
     fn deliver_action_args(
@@ -1404,7 +1409,7 @@ where
     pub fn key_payload_bound(
         &self,
     ) -> Option<fn(exact_scene::NativeEvent, usize) -> Result<(), &'static str>> {
-        self.view.key_receiver_installed.then_some(check_key_bytes)
+        Some(check_key_bytes)
     }
 
     #[cfg(exact_native)]

@@ -5,6 +5,50 @@ use exact_macos::{
 use std::path::Path;
 
 #[test]
+fn mac_capture_links_for_a_panel_without_field_keydown() {
+    let config = MacosAppConfig::defaults_for("Palette");
+    for (tag, editor) in [
+        (r#"input aria-label="Search""#, true),
+        (r#"textarea aria-label="Notes""#, true),
+        (r#"text "Palette""#, false),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App:\n  state log = \"\"\n  action capture(k: string):\n    log = k\n  view:\n    column keycapture=capture:\n      {tag}\n"
+        )).unwrap();
+        let selected = select_for_plan(&plan, &config, true);
+        assert!(
+            selected.key_capture
+                && selected.field_keys
+                && selected.captured.is_some_and(|c| c.shown)
+        );
+        assert_eq!(selected.editor_keys, editor, "{tag}");
+        let (_, swift) = emit_links(&selected);
+        assert_eq!(swift.contains("SceneFlag.keyCapture"), editor);
+    }
+}
+
+#[test]
+fn editor_keys_link_only_for_fields_with_key_handlers() {
+    let config = MacosAppConfig::defaults_for("Keys");
+    for tag in ["input", "textarea"] {
+        for (handler, expected) in [("", false), ("keydown=onKey", true)] {
+            let plan = contract::compile(&format!(
+                "component App:\n  state log = \"\"\n  action onKey(k: string):\n    log = k\n  view:\n    column keydown=onKey:\n      {tag} aria-label=\"Title\" {handler}\n"
+            )).unwrap();
+            let selected = select_for_plan(&plan, &config, true);
+            let (_, swift) = emit_links(&selected);
+            assert!(selected.field_keys);
+            assert!(!selected.key_capture && !swift.contains("SceneFlag.keyCapture"));
+            assert_eq!(selected.editor_keys, expected, "{tag} {handler}");
+            assert_eq!(
+                swift.contains("host.editorKeys.delivered = event"),
+                expected
+            );
+        }
+    }
+}
+
+#[test]
 fn caret_paint_links_only_for_mac_fields_with_a_scope() {
     let config = MacosAppConfig::defaults_for("Caret");
     for (node, expected) in [

@@ -284,6 +284,7 @@ extension SessionView {
 
     if focusTopologyChanged {
       keyViewLoopDirty = true
+      if isWindowKey { restoreRootResponder() }
     }
 
     if macosHasSceneAdmission {

@@ -257,7 +257,9 @@ fn emit_host_init_and_window_links(selected: &SelectedPlan, swift: &mut String) 
     }
     if !selected.field {
         swift.push_str(
-            "@inline(__always) func macWorkspaceComposing(_ host: SessionView) -> Bool { false }\n",
+            r#"@inline(__always) func macWorkspaceComposing(_ host: SessionView) -> Bool { false }
+@inline(__always) func finishAppFieldComposition(_ host: SessionView) -> Bool { false }
+"#,
         );
     }
     if selected.field {
