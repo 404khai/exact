@@ -17,6 +17,7 @@ use exact_layout::*;
 use std::{collections::BTreeMap, rc::Rc};
 
 mod grid_tracks;
+mod flow;
 mod inline_spacing;
 
 #[derive(Clone, Copy)]
@@ -897,6 +898,11 @@ pub fn convert_with_overrides(
         checks_sticky_offset: crate::compare::may_check_offset(doc, |i| {
             !styles[i].hidden && computed[i].style.position == Position::Sticky
         }),
+        independent_text: flow::independent_leading_text(
+            doc,
+            &styles,
+            before_boxes.iter().any(Option::is_some),
+        ),
         styles: &styles,
         computed: &computed,
         before_boxes: &before_boxes,
@@ -948,6 +954,7 @@ pub fn convert_with_overrides(
 struct Build<'a, 'doc, 'font> {
     doc: &'a Document<'doc>,
     checks_sticky_offset: bool,
+    independent_text: Option<usize>,
     styles: &'a [Resolved],
     computed: &'a [parity::Computed],
     before_boxes: &'a [Option<(parity::Computed, String)>],
@@ -1128,6 +1135,9 @@ impl Build<'_, '_, '_> {
         let key = self.tree.insert(parent, computed.style.clone());
         self.nodes[index] = key;
         self.tree.set_text_style(key, computed.text.clone());
+        if self.independent_text == Some(index) {
+            return Ok(());
+        }
         if let Some(leaf) = self.leaves[index] {
             let epoch = self.tree.epoch(key);
             let source: Rc<dyn MeasureLeaf> = Rc::new(leaf);
