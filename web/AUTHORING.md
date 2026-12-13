@@ -198,6 +198,14 @@ Bind `close=dismissed` on the `dialog` to handle Escape, light dismissal with `c
 
 For a delayed hint, give its element `id="hint" role="tooltip" popover="manual"` and reference it from the control with `aria-describedby="hint"`. Inside a dialog, put both elements in that dialog. In a keyed list, give each row its own pair. The browser shows the hint near the pointer after 380 ms or centered on a keyboard-focused control after 180 ms. Escape dismisses the hint and keeps focus on the control.
 
+Use `aria-controls="hint"` when the hint repeats the button's accessible name. Use `aria-describedby` for additional help. To show the current platform's shortcut, give the button its actual chords, for example `aria-keyshortcuts="Control+Z Meta+Z"`, and set `show_shortcuts` in the manifest. A visual hint will display ⌘Z on Apple platforms and Ctrl+Z elsewhere.
+
+```json
+{"web_tooltips":{"dismiss_on_keydown":true,"placement":"below","viewport_inset":12,"show_shortcuts":true}}
+```
+
+With these settings, any key dismisses a pending or open hint and continues to its usual handler. Escape closes the active dialog, and shortcuts can still activate their buttons. A below-first hint flips above when space runs out. The inset is measured in CSS pixels.
+
 ## Elements and styles
 
 Use a Contract `keyframes` declaration and the `animation` shorthand on a standalone page. For example, `animation="appear 200ms ease-out both"` plays the rule named `appear`. A state binding can switch between that shorthand and `"none"`. The browser runs the animation, so a page with only a constant animation can ship zero JavaScript. See the [two-animation example](../contract/corpus/keyframes.contract).

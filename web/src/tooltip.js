@@ -4,32 +4,47 @@
   const observer = new MutationObserver(() => {
     if (current && !valid(current)) dismiss();
   });
-  function description(anchor) {
-    for (const id of anchor?.getAttribute('aria-describedby')?.split(/\s+/) ?? []) {
-      const tip = document.getElementById(id);
-      if (tip?.matches('[role=tooltip][popover=manual]') && root.contains(tip)) return tip;
+  function tooltipFor(anchor) {
+    for (const attribute of ['aria-controls', 'aria-describedby']) {
+      for (const id of anchor.getAttribute(attribute)?.split(/\s+/) ?? []) {
+        const tip = document.getElementById(id);
+        if (tip?.matches('[role=tooltip][popover=manual]') && root.contains(tip)) return tip;
+      }
     }
   }
+  /*chord{*/function shortcutLabel(anchor) {
+    const chords = anchor.getAttribute('aria-keyshortcuts')?.trim().split(/\s+/);
+    if (!chords?.length) return '';
+    const apple = /Mac|iPad|iPhone|iPod/i.test(navigator.platform);
+    const modifier = apple ? 'Meta' : 'Control';
+    const chord = chords.find(c => c.split('+').includes(modifier)) ?? chords[0];
+    const names = new Map(apple ? [['Meta','⌘'],['Control','⌃'],['Shift','⇧'],['Alt','⌥']] : [['Control','Ctrl']]);
+    const plus = chord === '+' || chord.endsWith('++');
+    const parts = (plus ? chord.slice(0,-1).replace(/\+$/, '') : chord).split('+').filter(Boolean);
+    if (plus) parts.push('Plus');
+    return parts.map(key => names.get(key) ?? (key === 'Plus' ? '+' : key)).join(apple ? '' : '+');
+  }/*}else{*//*}chord*/
   function hasContent(tip) {
     return tip.textContent.trim() || tip.querySelector('img,svg,math,canvas,video,audio[controls],[role=img]');
   }
   function valid({anchor, tip, dialog}) {
-    return root.contains(anchor) && description(anchor) === tip && anchor.getClientRects().length &&
+    return root.contains(anchor) && tooltipFor(anchor) === tip && anchor.getClientRects().length &&
       anchor.closest('dialog') === dialog && (!dialog || dialog.open && dialog.contains(tip)) && hasContent(tip);
   }
   function dismiss() {
     clearTimeout(timer);
     observer.disconnect();
     if (current?.tip.matches(':popover-open')) current.tip.hidePopover();
+    /*chord{*/current?.tip.removeAttribute('data-tooltip-shortcut');/*}else{*//*}chord*/
     current?.restoreWidth?.();
     current = undefined;
   }
   function arm(event, keyboard) {
-    const anchor = event.target.closest?.('[aria-describedby]');
+    const anchor = event.target.closest?.('[aria-controls],[aria-describedby]');
     if (!anchor || keyboard && !anchor.matches(':focus-visible')) return;
     if (current?.anchor === anchor && current.keyboard === keyboard) return;
     dismiss();
-    const tip = description(anchor);
+    const tip = tooltipFor(anchor);
     if (!tip || typeof tip.showPopover !== 'function') return;
     const rect = anchor.getBoundingClientRect();
     const fraction = keyboard || !rect.width ? 0.5 : Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
@@ -38,11 +53,17 @@
     timer = setTimeout(() => {
       if (!valid(entry)) return dismiss();
       const rect = anchor.getBoundingClientRect();
+      /*chord{*/if (anchor.getAttribute('aria-controls')?.split(/\s+/).includes(tip.id)) {
+        const label = shortcutLabel(anchor);
+        if (label) tip.setAttribute('data-tooltip-shortcut',label);
+      }/*}else{*//*}chord*/
       tip.showPopover();
       const viewport = window.visualViewport;
-      const left = viewport?.offsetLeft ?? 0, top = viewport?.offsetTop ?? 0;
-      const right = left + (viewport?.width ?? document.documentElement.clientWidth);
-      const bottom = top + (viewport?.height ?? document.documentElement.clientHeight);
+      const width = viewport?.width ?? document.documentElement.clientWidth;
+      const height = viewport?.height ?? document.documentElement.clientHeight;
+      const inset = Math.min(/*inset*/0, width / 2, height / 2);
+      const left = (viewport?.offsetLeft ?? 0) + inset, top = (viewport?.offsetTop ?? 0) + inset;
+      const right = left + width - 2 * inset, bottom = top + height - 2 * inset;
       let size = tip.getBoundingClientRect();
       if (size.width > right - left) {
         const original = tip.style.maxWidth, limit = (right - left) + 'px';
@@ -50,10 +71,11 @@
         entry.restoreWidth = () => { if (tip.style.maxWidth === limit) tip.style.maxWidth = original; };
         size = tip.getBoundingClientRect();
       }
-      const above = rect.top - size.height - 6;
+      const above = rect.top - size.height - 6, below = rect.bottom + 6;
+      const y = /*below{*/below + size.height <= bottom ? below : above/*}else{*/above >= top ? above : below/*}below*/;
       tip.style.left = Math.max(left, Math.min(right - size.width, rect.left + fraction * rect.width - size.width / 2)) + 'px';
-      tip.style.top = Math.max(top, Math.min(bottom - size.height, above >= top ? above : rect.bottom + 6)) + 'px';
-      observer.observe(root, {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-describedby','id','open','popover','role','hidden']});
+      tip.style.top = Math.max(top, Math.min(bottom - size.height, y)) + 'px';
+      observer.observe(root, {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-controls','aria-describedby','id','open','popover','role','hidden']});
     }, keyboard ? 180 : 380);
   }
   function leave(event, keyboard) {
@@ -67,9 +89,9 @@
   for (const type of ['pointerdown', 'pointercancel', 'scroll', 'close'])
     root.addEventListener(type, dismiss, true);
   root.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || !current) return;
+    /*keydown{*/if (current) dismiss();/*}else{*/if (event.key !== 'Escape' || !current) return;
     if (current.tip.matches(':popover-open')) event.preventDefault();
-    dismiss();
+    dismiss();/*}keydown*/
   }, true);
   for (const type of ['blur', 'resize', 'pagehide']) window.addEventListener(type, dismiss);
   window.addEventListener('scroll', dismiss);
