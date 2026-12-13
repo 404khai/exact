@@ -338,3 +338,50 @@ fn network_list_uses_the_same_owner_for_requests_replies_and_kept_answers() {
     config.worker_engine = true;
     assert!(!select_for_plan(&plan, &config, false).worker_engine);
 }
+
+#[test]
+fn multi_window_lists_share_the_app_but_each_window_owns_its_engine() {
+    let plan = contract::compile(include_str!("mail/windows.contract")).unwrap();
+    let mut config = MacosAppConfig::defaults_for("Inbox");
+    for worker in [true, false] {
+        config.worker_engine = worker;
+        let selected = select_for_plan(&plan, &config, true);
+        assert!(selected.multi_window);
+        assert_eq!(selected.worker_engine, worker);
+        let (header, swift) = emit_links(&selected);
+        for entry in [
+            "exact_worker_create_mac_window",
+            "exact_worker_take_window_intent",
+        ] {
+            assert_eq!(
+                header.contains(entry) && swift.contains(entry),
+                worker,
+                "{entry}"
+            );
+        }
+        assert_eq!(
+            swift.contains("exact_session_create_styled_in_app("),
+            !worker
+        );
+        assert_eq!(swift.contains("exact_session_take_window_intent("), !worker);
+    }
+}
+
+#[test]
+fn video_list_keeps_the_selected_owner_and_uses_snapshot_media() {
+    let plan = contract::compile(include_str!("mail/video.contract")).unwrap();
+    let mut config = MacosAppConfig::defaults_for("Clips");
+    for worker in [true, false] {
+        config.worker_engine = worker;
+        let selected = select_for_plan(&plan, &config, true);
+        assert!(selected.video && selected.scroll);
+        assert_eq!(selected.worker_engine, worker);
+        let (_, swift) = emit_links(&selected);
+        assert!(swift.contains("snapshot.row(id, .videomedia)"));
+        assert!(swift.contains("exact_snapshot_side_text(snapshot.raw, SceneTable.videomedia"));
+        assert_eq!(
+            swift.contains("exact_worker_create_styled_ctx_inputs("),
+            worker
+        );
+    }
+}
