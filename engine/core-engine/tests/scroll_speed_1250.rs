@@ -669,3 +669,145 @@ fn stationary_pointer_reads_the_mounted_row_after_a_window_jump() {
         "{writes:?}"
     );
 }
+
+#[test]
+fn native_scroll_range_keeps_adjusted_end_and_rejects_bad_reports() {
+    use exact_scene::Phase::{Changed, Completed};
+    let (mut engine, strip) = boot_report(
+        r#"component App
+  state mark = ""
+  state end = ""
+  action moved(x: number, y: number, e: ScrollEvent)
+    mark = `${x}:${y}:${e.scrollLeft}:${e.scrollWidth}:${e.clientWidth}`
+  action settled
+    end = `at:${mark}`
+  view
+    column width="100%" height="100%"
+      scroll width=240 height=100 overflow-x="auto" overflow-y="hidden" testId="list" scroll=moved scrollend=settled
+        row width=720 height=40 flex-shrink=0
+          text "Cards"
+"#,
+    );
+    for bad in ["4/NaN", "2/inf", "NaN/564", "3/-1", "1/3/4", "7/"] {
+        assert_eq!(report(&mut engine, strip, bad, Completed), Verdict::Dropped);
+    }
+    for (value, phase, want) in [
+        ("480/564", Changed, "480:0:480:804:240"),
+        ("556.5/564", Changed, "556.5:0:556.5:804:240"),
+        ("580/564", Completed, "at:564:0:564:804:240"),
+        ("500/430", Changed, "430:0:430:670:240"),
+        ("-24/430", Changed, "0:0:0:670:240"),
+        ("700", Changed, "480:0:480:720:240"),
+    ] {
+        assert_eq!(report(&mut engine, strip, value, phase), Verdict::Accepted);
+        let writes = engine.turns(0).pop().unwrap().writes;
+        assert!(
+            writes.iter().any(|w| w.value == format!("\"{want}\"")),
+            "{writes:?}"
+        );
+    }
+}
+
+#[test]
+fn native_scroll_range_keeps_list_window_bounded_while_reporting_the_real_end() {
+    use exact_scene::Phase::{Changed, Completed};
+    let source = VIRTUAL_LIST
+        .replace("row width=", "row testId=`item-${i}` width=")
+        .replace(
+            "  view",
+            r#"  state position = ""
+  action moved(x: number, y: number, e: ScrollEvent)
+    position = `${y}:${e.scrollHeight}:${e.clientHeight}`
+  view"#,
+        )
+        .replace("list id=", "list scroll=moved id=");
+    let (mut engine, list) = boot_report(&source);
+    assert_eq!(
+        report(&mut engine, list, "0/3084", Changed),
+        Verdict::Accepted
+    );
+    let mut landing = None;
+    for (phase, expected) in [
+        (Changed, Some("\"3084:3284:200\"")),
+        (Changed, None),
+        (Completed, None),
+    ] {
+        assert_eq!(
+            report(&mut engine, list, "3084/3084", phase),
+            Verdict::Accepted
+        );
+        let writes = engine.turns(0).pop().unwrap().writes;
+        assert_eq!(writes.first().map(|w| w.value.as_str()), expected);
+        let mounted: Vec<_> = (0..80)
+            .filter_map(|i| {
+                let test_id = format!("item-{i}");
+                let Answered::Node(node) = engine.sync(Question::Find { test_id }).unwrap() else {
+                    panic!("expected a row lookup");
+                };
+                node.map(|node| (i, node))
+            })
+            .collect();
+        assert_eq!(mounted.last().unwrap().0, 79);
+        assert_eq!(landing.get_or_insert_with(|| mounted.clone()), &mounted);
+        #[cfg(debug_assertions)]
+        {
+            let window = engine.probe_window_position(list.node).unwrap();
+            assert_eq!((window.offset, window.maximum), (3084., 3000.));
+        }
+    }
+}
+
+#[test]
+fn native_scroll_range_remeasures_a_grown_row_before_a_single_final_jump() {
+    use exact_scene::Phase::{Changed, Completed};
+    let source = VIRTUAL_LIST
+        .replace(
+            "  view",
+            r#"  state grown = false
+  state position = 0
+  action moved(x: number, y: number)
+    position = y
+  action grow
+    grown = true
+  view"#,
+        )
+        .replace("list id=", "list scroll=moved id=")
+        .replace(
+            "row width=\"100%\" height=40",
+            r#"row testId=`item-${i}` width="100%" height=(grown && i == 75 ? 2040 : 40)"#,
+        )
+        + "      button \"Grow\" testId=\"grow\" height=0 press=grow\n";
+    let (mut engine, mut list) = boot_report(&source);
+    let find = |engine: &mut CoreEngine, name: &str| {
+        let Answered::Node(node) = engine
+            .sync(Question::Find {
+                test_id: name.into(),
+            })
+            .unwrap()
+        else {
+            panic!("expected node");
+        };
+        node
+    };
+    assert_eq!(
+        report(&mut engine, list, "3000/3000", Changed),
+        Verdict::Accepted
+    );
+    let grow = find(&mut engine, "grow").unwrap();
+    assert_eq!(engine.post(Event::Press { node: grow }), Verdict::Queued);
+    assert_eq!(engine.run(), Verdict::Accepted);
+    let h = engine.take_revision().unwrap().unwrap().header;
+    assert_eq!(
+        engine.acknowledge(Acknowledgement::new(h.session, h.revision, h.generation)),
+        Verdict::Accepted
+    );
+    list.revision = h.revision;
+    list.generation = h.generation;
+    assert_eq!(
+        report(&mut engine, list, "5000/5000", Completed),
+        Verdict::Accepted
+    );
+    let writes = engine.turns(0).pop().unwrap().writes;
+    assert!(writes.iter().any(|w| w.value == "5000"), "{writes:?}");
+    assert!(find(&mut engine, "item-79").is_some(), "missing last row");
+}

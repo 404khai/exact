@@ -3,7 +3,7 @@
 //! Automated iOS Simulator regression and P9 tests for `<image load=...>`.
 //!
 //! Compiles the real production Swift sources (`ImageHost.swift`, `ImageView.swift`,
-//! `ImageLoader.swift`, `ImageLoad.swift`, `ImageDecodeScheduler.swift`, `ImageDiskCache.swift`)
+//! `ImageLoader.swift`, `ImageLoad.swift`, `ImageDecodeScheduler.swift`, `ImageDiskCache.swift`, `ImagePixels.swift`)
 //! for `iphonesimulator` and executes them on an iOS Simulator via `xcrun simctl spawn` to verify:
 //! 1. Successful image loads dispatch `SceneNativeEvent.load` asynchronously after `imageFace`
 //!    and `reportImageSizes` (no re-entrancy inside `apply()`).
@@ -637,6 +637,7 @@ fn image_load_host_dispatches_once_with_stale_fences_and_zero_bytes_when_unused(
     let image_loader = root.join("apple/swift/ImageLoader.swift");
     let decode_sched = root.join("apple/image-pipeline/ImageDecodeScheduler.swift");
     let disk_cache = root.join("apple/image-pipeline/ImageDiskCache.swift");
+    let image_pixels = root.join("apple/image-pipeline/ImagePixels.swift");
 
     let tmp = tempfile::tempdir().unwrap();
     let stubs_path = tmp.path().join("Stubs.swift");
@@ -668,6 +669,7 @@ fn image_load_host_dispatches_once_with_stale_fences_and_zero_bytes_when_unused(
             image_loader.to_str().unwrap(),
             decode_sched.to_str().unwrap(),
             disk_cache.to_str().unwrap(),
+            image_pixels.to_str().unwrap(),
         ])
         .output()
         .expect("compile P9 image object");
@@ -736,6 +738,7 @@ fn image_load_host_dispatches_once_with_stale_fences_and_zero_bytes_when_unused(
                 image_loader.to_str().unwrap(),
                 decode_sched.to_str().unwrap(),
                 disk_cache.to_str().unwrap(),
+                image_pixels.to_str().unwrap(),
                 root.join("apple/image-pipeline/ImageEdges.swift")
                     .to_str()
                     .unwrap(),

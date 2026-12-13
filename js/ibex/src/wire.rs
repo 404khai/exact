@@ -7,6 +7,8 @@
 //!   prototype chains, and `LLP 1198.001` D2 declared-order reads without enumerating `ownKeys`
 //!   in release builds.
 
+mod strings;
+
 use exact_js_api::RuntimeFault;
 use exact_js_value::Shape;
 use exact_plan::bytes::MAX_COUNT;
@@ -791,16 +793,16 @@ fn write_reply_string(
     let (_, _, units, _) = unsafe { ibex_vm::string::string_parts(&vm.heap, ptr) };
     out.charge(vm, u64::from(units))?;
     out.check_additional(5usize.saturating_add(units as usize))?;
-    let s = unsafe { heap_string_to_rust(&vm.heap, ptr) };
-    if s.len() > MAX_COUNT {
-        return Err(ReplyDecodeErr::Fault(RuntimeFault::MemoryLimitExceeded {
-            limit_bytes: out.limit_bytes,
-        }));
+    // Borrow only after charging the VM. Growing the reply cannot move the VM heap.
+    let (raw, wide, _, _) = unsafe { ibex_vm::string::string_parts(&vm.heap, ptr) };
+    if !wide && raw.is_ascii() {
+        return out.write_utf8(raw);
     }
-    out.check_additional(5usize.saturating_add(s.len()))?;
-    out.push(2)?;
-    out.extend(&(s.len() as u32).to_le_bytes())?;
-    out.extend(s.as_bytes())
+    if wide && out.try_utf16(raw) {
+        return Ok(());
+    }
+    let text = unsafe { heap_string_to_rust(&vm.heap, ptr) };
+    out.write_utf8(text.as_bytes())
 }
 
 fn write_js_value(
@@ -1294,6 +1296,9 @@ mod tests {
         assert!(!vm.heap.is_poisoned());
     }
 }
+
+#[cfg(test)]
+mod string_tests;
 
 #[cfg(test)]
 mod reply_tests {

@@ -1259,7 +1259,8 @@ fn macos_wave6_dogfood_regressions_hold() {
     // 4. `Images.swift`: post-decode EXIC persistence, `object-fit: none` full-res decode,
     //    broken-URL clear on failure, raster tinting, and SF Symbol layout crispness (`Wave 6b`).
     assert!(images.contains("var pendingMeta: DiskMeta?"));
-    assert!(images.contains("if fit == 4 {"));
+    assert!(images.contains("try ImagePixels.decode("));
+    assert!(include_str!("../../../apple/image-pipeline/ImagePixels.swift").contains("fit == 4"));
     assert!(images.contains("case .failure:\n          // Clear stale bitmap"));
     assert!(images.contains("private func tintedRasterImage("));
     assert!(images.contains("imageLayer.contentsScale = usesCenter && kind != 2 ? 1.0 : scale"));

@@ -62,6 +62,9 @@ fn navigation_scroll_insets_link_only_for_native_viewport_sessions() {
 #[test]
 fn image_extension_follows_the_local_title_bar_with_one_bitmap() {
     let cfg = MacosAppConfig::defaults_for("apple-images");
+    let plain = contract::compile("component App\n  view\n    text \"Plain\"\n").unwrap();
+    let (_, links) = emit_links(&select_for_plan(&plain, &cfg, true));
+    assert!(!links.contains("enum ImagePixels"));
     for edges in ["", " -exact-safe-area-extend=\"top start\""] {
         let plan = contract::compile(&format!(
             "component App\n  view\n    image \"symbol:star\"{edges}\n"
@@ -69,6 +72,7 @@ fn image_extension_follows_the_local_title_bar_with_one_bitmap() {
         .unwrap();
         let selected = select_for_plan(&plan, &cfg, true);
         let (_, swift) = emit_links(&selected);
+        assert!(swift.contains("enum ImagePixels"));
         assert_eq!(
             swift.contains("NSBackgroundExtensionView()"),
             !edges.is_empty()
@@ -79,6 +83,7 @@ fn image_extension_follows_the_local_title_bar_with_one_bitmap() {
     std::fs::write(
         &source,
         concat!(
+            include_str!("../../../apple/image-pipeline/ImagePixels.swift"),
             include_str!("../swift/Images.swift"),
             include_str!("../../../apple/image-pipeline/ImageEdges.swift"),
             include_str!("ImageEdges.swift"),
