@@ -160,7 +160,6 @@ ruling, and then those that wait for a device or for a Windows or Android sessio
 - **Grouped rows with a grid or `align-items`** (#3245, LLP 1084 D4). iOS can still draw these as standard cells, and the sheet can box a column title and its value into one grid item.
 - **Authored symbol font in a standard iOS grouped cell** (#3245). Pass an authored size to the cell's image configuration and keep its tint and Dynamic Type.
 - **Grouped rows supplied through a component slot** (#3245). Resolve the row's place from its slot before applying the sheet.
-- **A grouped row made vertical by its class gets the horizontal sheet** (`contract/lower/src/grouped/inputs.rs`). Read the resolved direction before styling the row's parts.
 - **A standard iOS grouped cell can speak its `aria-hidden` text** (`GroupedAccessoriesIOS.swift`). Use the filtered spoken parts when their count differs from the cell's string count.
 - **A trailing hidden sibling can hide a grouped switch's row-derived label on iOS** (`ControlsIOS.swift`). Use the last shown part for the label lookup.
 - **SwiftPM `--disable-sandbox` deduplication under `EXACT_EXTERNAL_SANDBOX=1` scans the whole argv** (#3530, 2026-12-05; `host/apple/toolchain.mjs`). No caller in this repository passes `--disable-sandbox` or invokes `swift run` or a SwiftPM command plugin; if one later passes `--disable-sandbox` to a `swift run` target, after `--`, or to a `swift package` plugin, scope duplicate detection to SwiftPM's own flags without keeping a hand-maintained option table.

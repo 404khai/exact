@@ -9,15 +9,22 @@ use exact_kernel::{Kernel, Offer, StyleMask, TextAlign};
 use exact_runner::Runner;
 
 fn boot(body: &str) -> Runner<Source> {
+    boot_with_styles("", body)
+}
+
+fn source(styles: &str, body: &str) -> String {
     let body = body
         .lines()
         .map(|l| format!("      {l}\n"))
         .collect::<String>();
-    let source = format!(
-        "component App\n  action go\n  action flip(v: bool)\n  view\n    column testId=\"root\" width=402 height=874\n{body}"
-    );
+    format!(
+        "{styles}component App\n  action go\n  action flip(v: bool)\n  view\n    column testId=\"root\" width=402 height=874\n{body}"
+    )
+}
+
+fn boot_with_styles(styles: &str, body: &str) -> Runner<Source> {
     let plan = contract::bake(
-        contract::compile(&source).unwrap_or_else(|e| panic!("{e}")),
+        contract::compile(&source(styles, body)).unwrap_or_else(|e| panic!("{e}")),
         boxed(NoData),
     )
     .unwrap();
@@ -39,6 +46,105 @@ fn boot(body: &str) -> Runner<Source> {
 fn id(r: &Runner<Source>, test_id: &str) -> u32 {
     let k = r.kernel();
     k.node_by_key(k.find_by_test_id(test_id)[0]).unwrap().id
+}
+
+const VERTICAL: &str = "style Vertical\n  flex-direction=\"column\"\n";
+
+#[test]
+fn a_grouped_row_uses_the_sheet_for_its_class_direction() {
+    let r = boot_with_styles(
+        VERTICAL,
+        r#"list appearance="auto" flex=1
+  section
+    row class=Vertical
+      text "Name" testId="vertical"
+      text "Detail"
+    row class=Vertical flex-direction="row"
+      text "Name" testId="override"
+      text "Detail"
+    row
+      text "Name" testId="default"
+      text "Detail""#,
+    );
+    let k = r.kernel();
+    let grow = |t| k.node(id(&r, t)).unwrap().style.flex_grow;
+    assert_eq!(grow("vertical"), 0.0);
+    assert_eq!(grow("override"), 1.0);
+    assert_eq!(grow("default"), 1.0);
+
+    let invalid = source(
+        "",
+        "list appearance=\"auto\"\n  section\n    row class=Missing\n      text \"Name\"",
+    );
+    assert_eq!(
+        contract::compile(&invalid).unwrap_err().id,
+        "lower-unknown-class"
+    );
+}
+
+#[test]
+fn a_class_column_of_one_line_is_the_rows_title() {
+    let r = boot_with_styles(
+        VERTICAL,
+        r#"list appearance="auto" flex=1
+  section
+    row
+      row class=Vertical testId="title"
+        text "Name"
+      text "Value" testId="value""#,
+    );
+    let k = r.kernel();
+    let grow = |t| k.node(id(&r, t)).unwrap().style.flex_grow;
+    assert_eq!(grow("title"), 1.0);
+    assert_eq!(grow("value"), 0.0);
+}
+
+#[test]
+fn a_class_column_of_two_lines_is_the_rows_title() {
+    let r = boot_with_styles(
+        VERTICAL,
+        r#"list appearance="auto" flex=1
+  section
+    row
+      row class=Vertical testId="title"
+        text "Name"
+        text "Detail"
+      text "Value" testId="value""#,
+    );
+    let k = r.kernel();
+    let grow = |t| k.node(id(&r, t)).unwrap().style.flex_grow;
+    assert_eq!(grow("title"), 1.0);
+    assert_eq!(grow("value"), 0.0);
+}
+
+#[test]
+fn a_button_made_vertical_by_its_class_keeps_its_face_alignment() {
+    let r = boot_with_styles(
+        VERTICAL,
+        r#"list appearance="auto" flex=1
+  section
+    row
+      button press=go class=Vertical testId="class"
+        text "Name"
+      text "Value"
+    row
+      button press=go flex-direction="column" testId="inline"
+        text "Name"
+      text "Value"
+    row
+      button press=go class=Vertical flex-direction="row" testId="override"
+        text "Name"
+      text "Value""#,
+    );
+    let k = r.kernel();
+    let align = |t| {
+        k.node(id(&r, t))
+            .unwrap()
+            .computed_style(StyleMask::ALL)
+            .text_align
+    };
+    assert_eq!(align("class"), align("inline"));
+    assert_ne!(align("override"), align("inline"));
 }
 
 const ROWS: &str = r#"list appearance="auto" testId="list" flex=1

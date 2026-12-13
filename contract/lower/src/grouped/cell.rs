@@ -463,17 +463,17 @@ pub(super) fn text_lines<'a>(nodes: impl IntoIterator<Item = &'a Node>) -> Optio
 }
 
 /// Whether a row's part is a column of one shown text.
-pub(super) fn one_line(node: &Node) -> bool {
+pub(super) fn one_line(node: &Node, class: super::ClassRows<'_>) -> bool {
     matches!(node, Node::Element { tag, attrs, children, .. }
-        if !hidden(node) && column_row(tag, attrs) && text_lines(children) == Some((1, 1)))
+        if !hidden(node) && column_row(tag, attrs, class) && text_lines(children) == Some((1, 1)))
 }
 
 /// Whether a row's part is lines stacked in the row: a shown element that
 /// lays out as a column around two parts or more (a column with nothing in
 /// it is a box, as a cover's placeholder is). `part` reads an `if` through.
-pub(super) fn stacks(node: &Node) -> bool {
+pub(super) fn stacks(node: &Node, class: super::ClassRows<'_>) -> bool {
     matches!(node, Node::Element { tag, attrs, children, .. }
-        if !hidden(node) && column_row(tag, attrs) && children.iter().filter(|c| !hidden(c)).count() >= 2)
+        if !hidden(node) && column_row(tag, attrs, class) && children.iter().filter(|c| !hidden(c)).count() >= 2)
 }
 
 /// Omit the sheet only where the box value is known to be present.

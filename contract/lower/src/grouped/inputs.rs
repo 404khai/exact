@@ -3,11 +3,23 @@
 
 use contract_syntax::{Attr, Expr, Node};
 
+use super::ClassRows;
+
 /// Whether a row lays out as a column: a `column`, or a row whose authored
-/// `flex-direction` is a literal column; a `button`'s parts stay a row.
-pub(super) fn column_row(tag: &str, attrs: &[Attr]) -> bool {
-    match attrs.iter().rev().find(|a| a.name == "flex-direction") {
-        Some(a) => matches!(&a.value, Expr::Str(v, _) if v.starts_with("column")),
+/// `flex-direction` is a literal column.
+pub(super) fn column_row(tag: &str, attrs: &[Attr], class: ClassRows<'_>) -> bool {
+    let classed = class(attrs)
+        .ok()
+        .flatten()
+        .map(|(_, rows)| rows)
+        .unwrap_or_default();
+    match classed
+        .iter()
+        .chain(attrs)
+        .rev()
+        .find(|a| a.name == "flex-direction")
+    {
+        Some(a) => matches!(&a.value, Expr::Str(v, _) if v.trim().starts_with("column")),
         None => tag == "column",
     }
 }

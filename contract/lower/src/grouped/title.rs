@@ -13,7 +13,7 @@
 //! Where the platform's form shows the button at its own size (the Mac's
 //! push button) it neither grows nor moves its face: the metrics say so.
 
-use super::{column_row, hidden, m, mv, n, s, symbol, with};
+use super::{column_row, hidden, m, mv, n, s, symbol, with, ClassRows};
 use contract_syntax::Node;
 
 /// Where among `children` the row's title button stands, if it has one: the
@@ -21,7 +21,7 @@ use contract_syntax::Node;
 /// whose shown face is texts and symbols, one text at least, and with a
 /// shown text after it among the row's parts. An `if` counts by its arms, as
 /// `leading` has it: each arm passes, and the face has a text if one arm does.
-pub(super) fn title_button(children: &[Node]) -> Option<usize> {
+pub(super) fn title_button(children: &[Node], class: ClassRows<'_>) -> Option<usize> {
     let text = |n: &Node| matches!(n, Node::Element { tag, .. } if tag == "text") && !hidden(n);
     let at = children.iter().position(|c| {
         !hidden(c) && matches!(c, Node::Element { tag, .. } if tag == "button" || tag == "link")
@@ -40,7 +40,7 @@ pub(super) fn title_button(children: &[Node]) -> Option<usize> {
     };
     let face_ok = any_shown(face, &text)
         && every_shown(face, &|c| text(c) || symbol(c).is_some())
-        && !column_row(tag, attrs)
+        && !column_row(tag, attrs, class)
         // A styled button (bordered, filled) beside a value is a control.
         && !attrs.iter().any(|a| a.name == "buttonStyle" || a.name == "appearance");
     let value = any_shown(&children[at + 1..], &text);

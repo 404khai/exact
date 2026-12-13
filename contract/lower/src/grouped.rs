@@ -874,7 +874,7 @@ fn styled(
     // a subtitle cell's space above and below (on iOS 15, 52 high for one
     // line). One or two texts are the subtitle cell's lines, which the kernel
     // reads as one; anything else is the author's own layout.
-    let column = column_row(tag, attrs);
+    let column = column_row(tag, attrs, class);
     // A row that is a tab panel is no subtitle cell: its padding would be
     // read from its child, which is in the panel's arm (`panels`).
     let subtitle = panel.is_none() && cell::has_subtitle(attrs, children, column, class);
@@ -1059,7 +1059,7 @@ fn styled(
     let shown: Vec<&Node> = children.iter().filter(|c| !hidden(c)).collect();
     let last = shown.len().saturating_sub(1);
     let mut at_shown = 0;
-    let titled = title_button(children);
+    let titled = title_button(children, class);
     let mut parts = Vec::with_capacity(children.len());
     let mut counts = Vec::with_capacity(children.len());
     for (k, child) in children.iter().enumerate() {
@@ -1380,7 +1380,7 @@ fn part(child: &Node, at: Place<'_>, texts: &mut Count) -> Node {
         // lines is: a text after it is the value at the far edge, not a
         // second title sharing the row's room (grocery-list's quantity
         // mid-row, and over the name at the accessibility sizes, round 24).
-        _ if !stack && matches!(texts, Count::Known(0)) && one_line(child) => {
+        _ if !stack && matches!(texts, Count::Known(0)) && one_line(child, class) => {
             *texts = Count::Known(1);
             if sized(child) {
                 child.clone()
@@ -1391,7 +1391,7 @@ fn part(child: &Node, at: Place<'_>, texts: &mut Count) -> Node {
                 )
             }
         }
-        _ if !stack && stacks(child) => {
+        _ if !stack && stacks(child, class) => {
             let mut margins = if lines {
                 vec![
                     m("margin-top", "lines-padding-block", at),
