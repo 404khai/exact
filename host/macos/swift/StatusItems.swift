@@ -2,7 +2,7 @@
 func hasMacStatusItems(_ host: SessionView) -> Bool {
   guard let status = (host.menuHostStorage as? MacMenuHost)?.statusStorage as? MacStatusItems
   else { return false }
-  return !status.items.isEmpty
+  return macAccessory ? status.reachable : !status.items.isEmpty
 }
 
 func retireMacStatusItems(_ host: SessionView) {
@@ -35,6 +35,17 @@ func syncMacStatusItems(
 
 final class MacStatusItems: NSObject {
   private weak var host: SessionView?
+  private(set) var reachable = false
+  private let quitTitle: String? = {
+    guard macAccessory else { return nil }
+    let info = Bundle.main
+    let removed = info.object(forInfoDictionaryKey: "ExactMenuRemove") as? String ?? ""
+    guard !removed.split(whereSeparator: \.isWhitespace).contains("status-quit") else { return nil }
+    let name =
+      info.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+      ?? ProcessInfo.processInfo.processName
+    return "Quit \(name)"
+  }()
   private(set) var items: [UInt32: NSStatusItem] = [:]
   private(set) var observed = Set<UInt32>()
   private var sources: [UInt32: NSView] = [:]
@@ -57,6 +68,7 @@ final class MacStatusItems: NSObject {
 
   func sync(_ host: SessionView, _ snapshot: Snapshot, _ commands: [MacProjectedMenuItem]) {
     self.host = host
+    reachable = false
     observed.removeAll(keepingCapacity: true)
     var keep = Set<UInt32>()
     for command in commands {
@@ -88,6 +100,7 @@ final class MacStatusItems: NSObject {
       let menu = command.enabled ? makeMenu(snapshot, id) : nil
       item.menu = menu
       button.isEnabled = command.enabled
+      if command.enabled { reachable = true }
       if menu == nil {
         button.target = self
         button.action = #selector(press(_:))
@@ -102,7 +115,7 @@ final class MacStatusItems: NSObject {
     else { return nil }
     observed.formUnion(snapshot.subtree([inv.target]))
     let rows = collectAppContextMenuItems(snapshot, inv.target)
-    guard !rows.isEmpty else { return nil }
+    guard quitTitle != nil || !rows.isEmpty else { return nil }
     let menu = NSMenu()
     menu.autoenablesItems = false
     for row in rows {
@@ -117,6 +130,13 @@ final class MacStatusItems: NSObject {
       item.representedObject = (id, row.nodeId, node.generation)
       item.state = row.checked ? .on : .off
       item.isEnabled = row.enabled
+    }
+    if let quitTitle {
+      if menu.items.last?.isSeparatorItem == false { menu.addItem(.separator()) }
+      let item = menu.addItem(
+        withTitle: quitTitle, action: #selector(NSApplication.terminate(_:)),
+        keyEquivalent: "q")
+      item.target = NSApp
     }
     return menu
   }
