@@ -142,15 +142,16 @@ component App:
     // Select both solvers so the missing guard is the only reason for refusal.
     (
         "display-length",
-        r#"component App:
+        r##"component App:
   state query = "a"
   action toggle:
     query = (query.length == 0 ? "a" : "")
   view:
     view display="grid":
       view height=24 display=(query.length > 0 ? "flex" : "none")
-      button "Toggle" press=toggle testId="apply"
-"#,
+      button "Toggle" display="block" press=toggle testId="apply"
+      text (query.length > 0 ? "#123456" : "none")
+"##,
         "query.length > 0",
         r#"query != """#,
     ),

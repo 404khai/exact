@@ -1200,7 +1200,8 @@ fn style_entries(
                     lengths |= matches!(decl, Declaration::Set(StyleValue::LengthRamp(_)));
                     paints |= paint && matches!(decl, Declaration::Paint(_));
                     let expr = render_decl(decl)?;
-                    let (guard, not) = (style_guard_for(p, &v)?, if b.written { "" } else { "!" });
+                    let guard = style::guard(p, id, &v)?;
+                    let not = if b.written { "" } else { "!" };
                     metrics.insert(format!(
                         "({}, {col:?}) if {not}b.written && {guard} => Some({expr}),",
                         b.id
@@ -1213,7 +1214,8 @@ fn style_entries(
                 continue;
             }
         }
-        let mut arm = |guard: String, d: Declaration| -> Option<()> {
+        let mut arm = |v: &Value, d: Declaration| -> Option<()> {
+            let guard = style::guard(p, id, v)?;
             let expr = render_decl(d)?;
             arms.insert(format!(
                 "{} if b.written == {} && {guard} => Some({expr}),",
@@ -1223,7 +1225,7 @@ fn style_entries(
         };
         if let Some(value) = exact_core_plan::linked_literal(p, &b, base_links) {
             let v = exact_core_plan::literal_value(p, &b)?;
-            arm(style_guard_for(p, &v)?, Declaration::Set(value))?;
+            arm(&v, Declaration::Set(value))?;
             baked = true;
             continue;
         }
@@ -1231,7 +1233,7 @@ fn style_entries(
             if let Some(v) = exact_core_plan::literal_value(p, &b) {
                 let declaration = parse_fn(p, &b, &v)?;
                 paints |= paint && !matches!(declaration, Declaration::EmptyShadow);
-                arm(style_guard_for(p, &v)?, declaration)?;
+                arm(&v, declaration)?;
                 continue;
             }
             if !paint {
@@ -1253,7 +1255,7 @@ fn style_entries(
                 {
                     computed = true;
                     open_scalar = true;
-                    style::open_padding(p, &b, parse_fn, style_guard_for, &mut arm)?;
+                    style::open_padding(p, &b, parse_fn, &mut arm)?;
                     if style_operand(id).is_some_and(|p| {
                         p.border_width_side().is_some() || p.border_style_side().is_some()
                     }) {
@@ -1278,8 +1280,7 @@ fn style_entries(
             {
                 baked = true;
             }
-            let guard = style_guard_for(p, &v)?;
-            arm(guard, d)?;
+            arm(&v, d)?;
         }
     }
     if !styled {
@@ -1477,21 +1478,4 @@ fn style_entries(
     )
     .unwrap();
     Some(out)
-}
-
-fn style_guard_for(p: &Plan, v: &Value) -> Option<String> {
-    Some(match v {
-        Value::Option(None) => "matches!(v, exact_plan::Value::Option(None))".into(),
-        Value::Number(n) => format!(
-            "matches!(v, exact_plan::Value::Number(n) if n.to_bits() == {})",
-            n.to_bits()
-        ),
-        s => {
-            let raw = s.as_str()?;
-            match theme_fixed_literal(p, raw).filter(|&resolved| resolved != raw) {
-                Some(resolved) => format!("matches!(v.as_str(), Some({raw:?} | {resolved:?}))"),
-                None => format!("v.as_str() == Some({raw:?})"),
-            }
-        }
-    })
 }

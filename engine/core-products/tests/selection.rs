@@ -121,6 +121,41 @@ fn route_text_colour_tracks_the_selected_tab() {
 }
 
 #[test]
+fn display_guards_accept_only_the_keyword_in_the_generated_plan() {
+    use exact_kernel_style::{PropId, StyleId};
+    use exact_plan::BindingKind;
+
+    const WITH: Links = include!(concat!(env!("OUT_DIR"), "/display-length.with.rs"));
+    let mut plan = Plan::decode(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/display-length.plan"
+    )))
+    .unwrap();
+    let computed = |kind, id| {
+        plan.bindings
+            .iter()
+            .enumerate()
+            .find(|(_, b)| {
+                b.kind == kind && b.id == id && exact_core_plan::literal_value(&plan, b).is_none()
+            })
+            .unwrap()
+    };
+    let (panel, _) = computed(BindingKind::Style, StyleId::Display as u16);
+    let (_, text) = computed(BindingKind::Prop, PropId::Text as u16);
+    // Both expressions use the same guard, but the text returns the colour named flex.
+    plan.bindings.to_mut()[panel].expr = text.expr;
+    let plan = Plan::decode(&plan.encode()).unwrap();
+    let reason = CoreEngine::new(&plan, 7, measured()).err().unwrap();
+    assert!(reason.contains("style-binding.computed"), "{reason}");
+    let missing = WITH
+        .in_column(StyleColumn::Web)
+        .admit_linked::<{ WITH.data.is_some() }, { WITH.selection() }>(&plan)
+        .unwrap()
+        .missing;
+    assert_eq!(missing.get("style.value-unlinked"), Some(&1), "{missing:?}");
+}
+
+#[test]
 fn route_font_size_tracks_the_selected_tab_and_the_host_body() {
     const WITH: Links = include!(concat!(env!("OUT_DIR"), "/route-font.with.rs"));
     const WITHOUT: Links = include!(concat!(env!("OUT_DIR"), "/route-font.without.rs"));

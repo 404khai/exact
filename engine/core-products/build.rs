@@ -47,6 +47,11 @@ fn main() {
                 contract::compile(source)
             }
             .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            if name == "display-length" {
+                let mut builder = exact_plan::builder::PlanBuilder::from_plan(plan);
+                builder.theme_entry("flex", "", "#123456");
+                plan = builder.finish().unwrap();
+            }
             if name == "metric" {
                 if variant == "with" {
                     let at = plan
