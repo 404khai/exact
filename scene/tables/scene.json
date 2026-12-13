@@ -3431,6 +3431,49 @@
       ]
     },
     {
+      "name": "PointerTarget",
+      "rows": "pointer_targets",
+      "feature": "native",
+      "presented": true,
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "down",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ],
+        [
+          "motion",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ],
+        [
+          "up",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ],
+        [
+          "text",
+          "str"
+        ]
+      ]
+    },
+    {
       "name": "ColourRoles",
       "rows": "colour_roles",
       "sparse_extension": true,
@@ -4056,8 +4099,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 57,
-  "admission_version": 58,
+  "native_version": 59,
+  "admission_version": 60,
   "field_traits": {
     "content": [
       [
@@ -4450,6 +4493,18 @@
     [
       "transform-geometry",
       24
+    ],
+    [
+      "pointer-down",
+      25
+    ],
+    [
+      "pointer-move",
+      26
+    ],
+    [
+      "pointer-up",
+      27
     ]
   ],
   "native_field_events": [],
@@ -4610,8 +4665,8 @@
   },
   "vector_version": 136,
   "typography_vector_version": 140,
-  "native_vector_version": 143,
-  "admission_vector_version": 144,
+  "native_vector_version": 145,
+  "admission_vector_version": 146,
   "vector_kinds": [
     {
       "name": "Svg",

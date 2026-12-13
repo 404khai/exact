@@ -747,12 +747,33 @@ func createAppSessionInApp(
         );
     }
 
-    if selected.ordered_keys || selected.editor_keys {
+    if selected.pointer {
+        swift.push_str(include_str!("../swift/Pointer.swift"));
+    } else {
+        swift.push_str(
+            r#"struct MacPointerTarget {
+  var hits: Bool { false }
+  var listens: Bool { false }
+}
+struct MacPointerInput {
+  @inline(__always) func route(_ host: SessionView, _ event: NSEvent) -> Bool { false }
+  @inline(__always) func end(_ host: SessionView) {}
+  @inline(__always) func cancel() {}
+  @inline(__always) func moved(_ host: SessionView, _ event: NSEvent, _ hit: NSView?) {}
+  @inline(__always) func cursor(_ hit: NSView?) -> NSCursor? { nil }
+}
+@inline(__always) func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool { false }
+@inline(__always) func applyMacPointerTarget(_ view: NSView, _ snapshot: Snapshot, _ id: UInt32) {}
+"#,
+        );
+    }
+    if selected.ordered_keys || selected.editor_keys || selected.pointer {
         swift.push_str(
             r#"extension ExactWindow {
   override func sendEvent(_ event: NSEvent) {
     if let host = sessionView, let session = host.session {
       if host.shortcutInput.hold(event, session) { return }
+      if host.pointerInput.route(host, event) { return }
       if routeAppEditorKey(host, self, event) { return }
     }
     super.sendEvent(event)
@@ -845,11 +866,11 @@ func createAppSessionInApp(
             ""
         };
         let apply = if selected.host_commands {
-            "host.applyMacHostCommands([(update.kind, update.arg)])"
+            "host.applyMacHostCommand(update.kind, update.arg, &reveal)"
         } else {
             ""
         };
-        swift.push_str(&format!("@MainActor func applyWorkerHostCommand(_ host: SessionView, _ update: AppWindowUpdates.Update) {{\n{shortcut}{menu}  {apply}\n}}\n"));
+        swift.push_str(&format!("@MainActor func applyWorkerHostCommand(_ host: SessionView, _ update: AppWindowUpdates.Update, _ reveal: inout MacReveal) {{\n{shortcut}{menu}  {apply}\n}}\n"));
     } else {
         swift.push_str("struct AppWindowUpdates { @inline(__always) func drain(_ host: SessionView, _ session: UnsafeMutableRawPointer) -> Bool { true } }\n");
     }
