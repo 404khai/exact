@@ -586,3 +586,86 @@ fn scrollend_horizontal_favorites_read_the_last_position_for_the_bound_visit() {
         .iter()
         .any(|w| w.value.contains("17:271")));
 }
+
+#[test]
+fn stationary_pointer_tracks_a_card_through_two_scrollports() {
+    use exact_scene::Phase::{Changed, Completed};
+    let (mut engine, mut strip) = boot_report(
+        r#"component App
+  state aim = ""
+  state end = ""
+  action moved(left: number, top: number)
+    let card = frame("card")
+    let strip = frame("strip")
+    let before = card.x + card.width / 2 > 147
+    aim = `${strip.x}:${strip.y}:${card.x}:${card.y}:${before}`
+  action settled
+    end = `end:${measure("card").x}:${frame("card").y}`
+  view
+    column width="100%" height="100%"
+      scroll width=320 height=180 testId="page"
+        column width=320 height=500 flex-shrink=0 padding-left="env(safe-area-inset-left)" padding-top="env(safe-area-inset-top)"
+          scroll id="strip" testId="list" width=200 height=80 overflow-x="auto" overflow-y="hidden" scroll=moved scrollend=settled
+            row width=600 height=80 flex-shrink=0
+              view width=60 height=80
+              view id="card" width=80 height=80
+"#,
+    );
+    let mut sample = engine.viewport_sample();
+    sample.safe_area.left = 84.;
+    sample.safe_area.top = 60.;
+    assert_eq!(engine.resize_with_sample(sample), Verdict::Accepted);
+    let h = engine.take_revision().unwrap().unwrap().header;
+    assert_eq!(
+        engine.acknowledge(Acknowledgement::new(h.session, h.revision, h.generation)),
+        Verdict::Accepted
+    );
+    strip.revision = h.revision;
+    strip.generation = h.generation;
+    let Ok(Answered::Node(Some(page))) = engine.sync(Question::Find {
+        test_id: "page".into(),
+    }) else {
+        panic!("missing page");
+    };
+    assert!(scroll_and_take(&mut engine, page, ScrollMotion::Offset(22.)).is_none());
+    for (offset, phase, expected) in [
+        ("12.5", Changed, "84:38:131.5:38:true"),
+        ("52", Completed, "84:38:92:38:false"),
+        ("0", Changed, "84:38:144:38:true"),
+    ] {
+        assert_eq!(report(&mut engine, strip, offset, phase), Verdict::Accepted);
+        let writes = engine.turns(0).pop().unwrap().writes;
+        assert!(
+            writes.iter().any(|w| w.value.contains(expected)),
+            "{writes:?}"
+        );
+        if phase == Completed {
+            assert!(
+                writes.iter().any(|w| w.value.contains("end:92:38")),
+                "{writes:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn stationary_pointer_reads_the_mounted_row_after_a_window_jump() {
+    let source = VIRTUAL_LIST
+        .replace(
+            "  view",
+            r#"  state aim = ""
+  action moved(left: number, top: number)
+    aim = `${frame("messages").y}:${frame("row62").y}`
+  view"#,
+        )
+        .replace("list id=", "list scroll=moved id=")
+        .replace("row width=", "row id=`row${i}` width=");
+    let (mut engine, node) = boot(&source);
+    scroll_and_take(&mut engine, node, ScrollMotion::Offset(2480.));
+    scroll_and_take(&mut engine, node, ScrollMotion::By(5.));
+    let writes = engine.turns(0).pop().unwrap().writes;
+    assert!(
+        writes.iter().any(|w| w.value.contains("0:-5")),
+        "{writes:?}"
+    );
+}
