@@ -237,6 +237,8 @@ int32_t exact_session_resize_placed(void *s, const ExactViewportSample *sample, 
 
 static ExactOwnerSample g_owner;
 static int g_owner_calls;
+static int g_second_calls;
+int probe_second_calls(void) { return g_second_calls; }
 static float g_owner_keyboard = -1;
 float probe_owner_keyboard(void) { return g_owner_keyboard; }
 static bool g_cover = true;
@@ -245,7 +247,12 @@ void probe_cover(void) { g_cover = true; }
 int probe_owner_calls(void) { return g_owner_calls; }
 ExactOwnerSample probe_owner(void) { return g_owner; }
 int32_t exact_session_update_owner(void *s, ExactContentOwnerId id, const ExactOwnerSample *sample) {
-    if (!sample || id.node != 7 || id.generation != 2) return -1;
+    if (!sample || id.generation != 2) return -1;
+    if (id.node == 8 && sample->width == 220) {
+        g_second_calls++;
+        return 1;
+    }
+    if (id.node != 7) return -1;
     g_owner = *sample;
     g_owner_calls++;
     return sample->cover ? 0 : 1;
@@ -314,6 +321,7 @@ int probe_sample_calls(void);
 void probe_contain(void);
 void probe_cover(void);
 int probe_owner_calls(void);
+int probe_second_calls(void);
 float probe_owner_keyboard(void);
 ExactOwnerSample probe_owner(void);
 int probe_insets_calls(void);
@@ -426,8 +434,8 @@ final class ProbeScroll: UICollectionView {
 }
 
 struct ProbeEntry {
-  let route: UInt32 = 1
-  let visit: UInt64 = 42
+  var route: UInt32 = 1
+  var visit: UInt64 = 42
 }
 struct ProbeSnapshot {
   var header = ExactSceneHeader()
@@ -446,7 +454,10 @@ struct ProbeSnapshot {
 @MainActor func sceneContentDidLayoutHook(_ view: SessionView, _ content: UIView) {
   if let c = content as? SceneContent { view.scheduleOwnerReport(c) }
 }
-@MainActor func refreshScrollTerms(_ view: SessionView) { view.applyReportedInsets() }
+@MainActor func refreshScrollTerms(_ view: SessionView) {
+  view.refreshes += 1
+  view.applyReportedInsets()
+}
 @MainActor func usesScrollPadding(_ view: SessionView) -> Bool { true }
 @MainActor func scrollPaddingHook(_ view: SessionView, _ revision: UInt64, _ node: UInt32) -> ExactScrollClearance? {
   guard revision == 9 && node == 11 else { return nil }
@@ -479,6 +490,7 @@ final class SessionView: UIView {
   var viewportInsets = UIEdgeInsets.zero
   var viewportUpdatePending = false
   var contentRect: CGRect { bounds }
+  var refreshes = 0
   var takes = 0
   var refusals: [String] = []
 
@@ -497,7 +509,13 @@ final class SessionView: UIView {
   func restoreWindowActivity(_ activity: NSUserActivity) -> Bool { false }
   func syncWindowAuthFence() {}
   func isWindowAtURL(_ url: String) -> Bool { false }
-  func take() { takes += 1 }
+  var nextTake: (() -> Void)?
+  func take() {
+    takes += 1
+    let callback = nextTake
+    nextTake = nil
+    callback?()
+  }
   func sessionError() -> String { "session-error" }
   func refuse(_ msg: String) { refusals.append(msg) }
 }
@@ -768,9 +786,23 @@ struct FoldHostProbeMain {
     let owner = probe_owner()
     check(owner.cover == 0 && owner.width == 390 && owner.height == 844, "owner allocation")
     check(owner.safe_area.top == 106 && owner.safe_area.bottom == 34 && owner.safe_area.left == 20 && owner.safe_area.right == 10, "owner edges")
+    let beforeBurst = probe_owner_calls()
+    let beforeTakes = view.takes
+    for i in 0..<8 {
+      view.top = 106 - CGFloat(i)
+      content.layoutSubviews()
+      content.safeAreaInsetsDidChange()
+      view.scheduleOwnerReport(content)
+    }
+    // One final sample after acknowledgement, including changes after the last callback.
+    view.top = 68
     view.observed = content.convert(CGRect(x:0, y:824, width:390, height:328), to:hostWindow)
-    content.layoutSubviews()
+    check(probe_owner_calls() == beforeBurst, "owner reentered during layout")
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    let burst = probe_owner_calls() - beforeBurst
+    print("owner reports for 24 notifications: \(burst)")
+    check(burst == 1 && view.takes == beforeTakes + 1, "duplicate owner reports: \(burst)")
+    check(probe_owner().safe_area.top == 68, "owner used intermediate geometry")
     check(probe_owner_keyboard() == 20, "keyboard inside the controller band was lost")
     view.observed = .zero
     view.top = 47
@@ -778,11 +810,66 @@ struct FoldHostProbeMain {
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
     check(probe_owner_keyboard() == 0, "stale overlap after dismissal")
     check(probe_owner().safe_area.top == 47, "collapse at fixed bounds")
+    let beforeNext = probe_owner_calls()
+    view.nextTake = {
+      view.top = 106
+      content.safeAreaInsetsDidChange()
+    }
+    content.layoutSubviews()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    check(probe_owner_calls() == beforeNext + 2 && probe_owner().safe_area.top == 106,
+      "applying the first report suppressed the next layout")
+
+    let other = SceneContent(frame: CGRect(x:0,y:0,width:220,height:500))
+    other.tag = 8
+    let secondary = UIViewController()
+    secondary.view = other
+    view.controllers[43] = secondary
+    view.entryByNode[8] = ProbeEntry(visit: 43)
+    view.addSubview(other)
+    other.layoutIfNeeded()
+    other.host = view
+    let paired = probe_owner_calls()
+    content.layoutSubviews()
+    other.layoutSubviews()
+    content.safeAreaInsetsDidChange()
+    other.safeAreaInsetsDidChange()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    check(probe_owner_calls() == paired + 1 && probe_second_calls() == 1,
+      "one pane displaced another pane's report")
+    other.host = nil
+    other.removeFromSuperview()
+    view.controllers[43] = nil
+    view.entryByNode[8] = nil
+
+    let remount = probe_owner_calls()
+    view.snapshot?.generation = 1
+    content.layoutSubviews()
+    view.snapshot?.generation = 2
+    content.safeAreaInsetsDidChange()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    check(probe_owner_calls() == remount + 1, "retired generation masked the new mount")
+
     let calls = probe_owner_calls()
     content.layoutSubviews()
-    view.snapshot?.generation = 3
+    view.entryByNode[7]?.route = 0
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    check(probe_owner_calls() == calls, "disabled route reported an owner")
+    view.entryByNode[7]?.route = 1
+    content.layoutSubviews()
     content.host = nil
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    check(probe_owner_calls() == calls, "detached host reported an owner")
+    content.host = view
+    content.layoutSubviews()
+    view.entryByNode[7]?.visit = 44
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    check(probe_owner_calls() == calls, "retired visit reported an owner")
+    view.entryByNode[7]?.visit = 42
+    content.layoutSubviews()
+    view.snapshot?.generation = 3
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    content.host = nil
     check(probe_owner_calls() == calls && view.refusals.isEmpty, "retired owner callback escaped")
 
     // A scrolling child of a controller receives the moving band directly from UIKit.
@@ -954,9 +1041,12 @@ struct FoldHostProbeMain {
     view.snapshot?.generation = 2
     let beforeOwner = view.takes
     for top: Float in [106, 47, 0] {
+      let beforeRefresh = view.refreshes
       view.terms.overlap.top = top
+      content.layoutSubviews()
       content.safeAreaInsetsDidChange()
       RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+      check(view.refreshes == beforeRefresh + 1, "idle owner repeated the scroll pass")
       check(view.takes == beforeOwner && probe_owner().cover == 1, "unexpected cover revision")
       check(port.contentInset.top == CGFloat(top), "idle owner left stale content")
       check(port.verticalScrollIndicatorInsets.top == CGFloat(top), "idle owner left stale indicators")

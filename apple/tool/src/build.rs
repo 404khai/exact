@@ -916,6 +916,7 @@ fn build_at(
             && !nav_chrome
             && !field_policy
             && !crate::selection::native_hints(&plan)
+            && !crate::selection::requires_label_breaks(&plan)
             && !scene_admission
             && dialogs.is_none()
             && selected_inputs.is_some();

@@ -872,11 +872,36 @@ pub fn uikit_style_refusals(plan: &Plan) -> Vec<(u32, &'static str)> {
                 .filter_map(move |b| {
                     let (name, carried, heading_only, _) =
                         exact_scene_images::uikit_style(b.id.into()).expect("plan style row");
-                    let carried =
-                        carried || exact_scene::uikit_style(b.id.into()).is_some_and(|r| r.1);
+                    let carried = carried
+                        || exact_scene::uikit_style(b.id.into()).is_some_and(|r| r.1)
+                        || native_row_default(plan, &b, false);
                     (!carried && !(heading_only && has_heading(plan, &n)))
                         .then_some((i as u32, name))
                 })
         })
         .collect()
+}
+
+/// A grouped card can clear its shape in the shared Apple column. Standard
+/// rows use UILabel word wrapping and the platform's automatic hyphenation.
+pub fn native_row_default(plan: &Plan, b: &exact_plan::BindingsRow, tier2: bool) -> bool {
+    use exact_schema::{metrics, MetricValue, StyleId};
+    if b.written || b.kind != BindingKind::Style {
+        return false;
+    }
+    let Some(id) = exact_core_plan::direct(plan.code(b.expr), exact_plan::Opcode::Str) else {
+        return false;
+    };
+    let value = plan.str(exact_plan::StrId(id));
+    match StyleId::from_bit(u32::from(b.id)) {
+        Some(StyleId::CornerShape) => metrics::named(value).is_some_and(|metric| {
+            matches!(
+                metrics::value(metric, metrics::Column::Web),
+                MetricValue::Text("unset")
+            )
+        }),
+        Some(StyleId::OverflowWrap) => value == "break-word",
+        Some(StyleId::Hyphens) => !tier2 && value == "auto",
+        _ => false,
+    }
 }
