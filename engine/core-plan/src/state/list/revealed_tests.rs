@@ -29,6 +29,70 @@ fn settle(s: &mut Session, id: SlotId, mut at: f64) {
 
 #[cfg(exact_host_appkit)]
 #[test]
+fn mac_fast_turn_covers_three_clip_steps_before_the_worker_catches_up() {
+    let mut s = boot(
+        r#"component App
+  view
+    list listStyle="none" virtualized=true estimated-item-height=5 height=96 width=120 testId="window"
+      for i in range(200) key=i
+        view height=5 testId=`row-${i}`
+"#,
+    );
+    let id = s.target("window").unwrap();
+    settle(&mut s, id, 0.);
+    // The clip moved 805 points per callback in a 758 point viewport.
+    // AppKit skipped the turn at the edge while it was already covered.
+    let row_count = |s: &Session| {
+        s.list(id)
+            .unwrap()
+            .mounted
+            .iter()
+            .filter(|m| matches!(m.child, Child::Row(_)))
+            .count()
+    };
+    let step = 102.;
+    assert_eq!(row_count(&s), 39);
+    settle(&mut s, id, step);
+    assert!(
+        row_count(&s) <= 69,
+        "the first step must not mount the entire fast buffer"
+    );
+    for (edge, direction) in [(0., 1.), (904., -1.)] {
+        let offset = |n: f64| edge + direction * step * n;
+        settle(&mut s, id, offset(2.));
+        settle(&mut s, id, offset(1.));
+        settle(&mut s, id, offset(2.));
+        let mounted = &s.list(id).unwrap().mounted;
+        for n in [3., 4., 5.] {
+            let start = offset(n) as usize;
+            let end = start + 96;
+            for i in start / 5..end.div_ceil(5) {
+                assert!(
+                    mounted.iter().any(|m| m.child == Child::Row(i)),
+                    "row {i} missing at {start}"
+                );
+            }
+        }
+        // One viewport behind, the visible rows and three steps ahead
+        // span 498 points, including up to two partial rows.
+        assert!((100..=101).contains(&row_count(&s)));
+        // Keep the rows already paid for when approaching the other end.
+        // The first step of the return can then reuse them immediately.
+        for n in [3., 4., 5., 6., 7., 8., 7., 6.] {
+            settle(&mut s, id, offset(n));
+            let count = row_count(&s);
+            assert!(
+                (100..=101).contains(&count),
+                "fast window of {count} at {n}"
+            );
+        }
+        settle(&mut s, id, offset(6.) + direction * 10.);
+        assert!(row_count(&s) <= 59, "release the fast lead on a slow step");
+    }
+}
+
+#[cfg(exact_host_appkit)]
+#[test]
 fn mac_reversal_keeps_the_loaded_return_rows_within_the_window_budget() {
     let mut s = boot(
         r#"component App

@@ -931,6 +931,12 @@ can be small even at high speed. Core uses the previous lead on the
 first step back within the limits of LLP 1190 C10. This lets AppKit
 recycle the rows leaving the window before the next large step.
 
+A delayed display callback can be followed immediately by another.
+During sustained travel over a viewport per step, Core reserves space for a burst
+within the existing maximum lead (LLP 1190 C10). As the document
+ends, keeping the unused part behind the clip lets a fast return
+reuse those rows. AppKit continues to report the actual clip position.
+
 The mail test holds the quiet interval fixed near the end of the list.
 Small steps and a reversal stay quiet. Two successive movements of 0.17
 viewports queue the second position. Reversing again before the flush
