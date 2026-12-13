@@ -909,7 +909,11 @@ component App
     let (temp, result) = publish("select-classes", source, false, false);
     assert_eq!(result.exit_code, 0, "{:?}", result.findings);
     let html = std::fs::read_to_string(temp.path().join("select-classes/index.html")).unwrap();
-    for declaration in ["min-height:46px;", "padding-left:12px;", "text-align:start;"] {
+    for declaration in [
+        "min-height:46px;",
+        "padding-left:12px;",
+        "text-align:start;",
+    ] {
         assert!(html.contains(declaration), "missing {declaration}");
     }
     assert!(!html.contains("min-height:unset;"));
