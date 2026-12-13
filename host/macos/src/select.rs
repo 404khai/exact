@@ -61,6 +61,7 @@ pub struct SelectedPlan {
     pub box_shadow: bool,
     pub hover: bool,
     pub field_keys: bool,
+    pub focus_ring_override: bool,
     pub video: bool,
     pub webview: bool,
     pub worlds: bool,
@@ -300,7 +301,12 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         })
     };
     let markdown_editor = text_input_has(PropId::Markup);
-    let native_hints = config.store
+    let focus_ring_override = config.store
+        || plan
+            .nodes
+            .iter()
+            .any(|node| exact_core_plan::suppress_focus_ring::<{ u32::MAX }>(plan, &node));
+    let native_hints = focus_ring_override
         || markdown_editor
         || selection::native_hints(plan)
         || text_input_has(PropId::Type)
@@ -464,6 +470,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         box_shadow,
         hover,
         field_keys,
+        focus_ring_override,
         video,
         webview,
         worlds: false,
@@ -550,6 +557,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         box_shadow: true,
         hover: true,
         field_keys: true,
+        focus_ring_override: true,
         video: true,
         webview: false,
         worlds: false,

@@ -40,6 +40,9 @@ extension ExactMacAppDelegate {
     press("start")
     expect("F")
     guard let editor = field.activeEditor else { fatalError("missing field editor") }
+    guard field.focusRingType == .none, field.cell?.focusRingType == NSFocusRingType.none,
+      secure.focusRingType == .default
+    else { fatalError("outline must suppress only the authored control's focus ring") }
     // Mirror a change made through the native editor's Substitutions menu.
     precondition(editor.isAutomaticQuoteSubstitutionEnabled)
     editor.isAutomaticQuoteSubstitutionEnabled = false
@@ -67,6 +70,10 @@ extension ExactMacAppDelegate {
     precondition(text("saved-subject") == "x")
     guard window.makeFirstResponder(area) else { fatalError("focus note") }
     expect("F")
+    guard area.focusRingType == .none,
+      area.enclosingScrollView?.focusRingType == NSFocusRingType.none,
+      field.focusRingType == .none
+    else { fatalError("focus or refresh restored a suppressed ring") }
     precondition(area.isAutomaticTextReplacementEnabled)
     area.isAutomaticTextReplacementEnabled = false
     area.insertText("海🌊", replacementRange: NSRange(location: 0, length: 0))
@@ -147,6 +154,13 @@ extension ExactMacAppDelegate {
       let query = host.views[find("query")!] as? SceneTextField,
       let size = host.views[find("size")!]
     else { fatalError("missing Tab controls") }
+    guard option.focusRingType == .exterior, inner.focusRingType == .none,
+      query.focusRingType == .default
+    else { fatalError("outline leaked between controls") }
+    syncMacFocusRing(inner, 0)
+    precondition(inner.focusRingType == .exterior, "recycled button lost its ring")
+    syncMacFocusRing(inner, host.snapshot!.node(inner.nodeId)!.flags)
+    precondition(inner.focusRingType == .none)
     func order(_ phase: Int) {
       host.rebuildKeyViewLoopIfNeeded()
       var expected = [step]

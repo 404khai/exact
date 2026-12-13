@@ -8,6 +8,28 @@ use crate::build::SelectedPlan;
 use contract_types::url::{allowed_schemes, UrlSink};
 
 pub(crate) fn emit_optional_host_links(selected: &SelectedPlan, swift: &mut String) {
+    if selected.focus_ring_override {
+        swift.push_str(
+            r#"@MainActor func syncMacFocusRing(_ view: NSView, _ flags: UInt32) {
+  let suppress = flags & SceneFlag.suppressFocusRing != 0
+  guard suppress || view.focusRingType == .none else { return }
+  // A recycled control can move between declarations with different outlines.
+  func apply(_ owner: NSView) {
+    let normal: NSFocusRingType = owner is SceneControlView ? .exterior : .default
+    let ring: NSFocusRingType = suppress ? .none : normal
+    if owner.focusRingType != ring { owner.focusRingType = ring }
+  }
+  apply(view)
+  let target = macFocusTargetView(view)
+  if target !== view { apply(target) }
+}
+"#,
+        );
+    } else {
+        swift.push_str(
+            "@inline(__always) func syncMacFocusRing(_ view: NSView, _ flags: UInt32) {}\n",
+        );
+    }
     if selected.field_keys {
         swift.push_str(
             r#"typealias MacKeyListeners = MacProjectionIndex<UInt32>
