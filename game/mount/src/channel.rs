@@ -50,6 +50,15 @@ pub enum UnsentKind {
     Invalid,
 }
 
+/// A contact reserves its terminal transition when its opening sample is accepted.
+#[cfg(exact_game_two_contacts)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContactEdge {
+    Begin,
+    Sample,
+    End,
+}
+
 /// The caller still owns a value whose post was refused.
 #[derive(Debug)]
 pub struct Unsent<T> {
@@ -104,6 +113,8 @@ pub struct Handle<E, W> {
     windows: Arc<Mutex<Windows<W>>>,
     // A window callback remembers how many ordinary notices preceded it.
     published: u64,
+    #[cfg(exact_game_two_contacts)]
+    holds: u8,
     focused: bool,
     front: usize,
 }
@@ -141,6 +152,8 @@ fn endpoints<E, W>(shared: Shared) -> (Handle<E, W>, Notices<E, W>) {
             size: None,
             windows: windows.clone(),
             published: 0,
+            #[cfg(exact_game_two_contacts)]
+            holds: 0,
             focused: true,
             front: 1,
         },
@@ -201,7 +214,7 @@ impl<E, W> Handle<E, W> {
                 "mount ended; open another mount",
             ));
         };
-        if !reserved && self.shared.pending.load(SeqCst) >= NORMAL {
+        if !reserved && self.shared.pending.load(SeqCst) >= NORMAL - self.release_slots() {
             return Err(refused(
                 n,
                 UnsentKind::Capacity,
@@ -230,6 +243,58 @@ impl<E, W> Handle<E, W> {
             }
         }
     }
+    #[inline]
+    fn release_slots(&self) -> usize {
+        #[cfg(exact_game_two_contacts)]
+        {
+            self.holds.count_ones() as usize
+        }
+        #[cfg(not(exact_game_two_contacts))]
+        {
+            0
+        }
+    }
+
+    /// Reserve a terminal event at down, across device samples and other producers.
+    /// The caller retains ownership of any transition that fails to enter the queue.
+    #[cfg(exact_game_two_contacts)]
+    pub fn contact_input(
+        &mut self,
+        at: HostTime,
+        event: E,
+        slot: u8,
+        edge: ContactEdge,
+    ) -> Result<(), Unsent<Posted<E>>> {
+        let value = Posted::Device { at, event };
+        if slot > 1 || !self.focused {
+            return Err(Unsent {
+                value,
+                kind: UnsentKind::Invalid,
+                why: Refusal("send a contact in slot 0 or 1 while focused".into()),
+            });
+        }
+        let bit = 1u8 << slot;
+        let held = self.holds & bit != 0;
+        if held == (edge == ContactEdge::Begin) {
+            return Err(Unsent {
+                value,
+                kind: UnsentKind::Invalid,
+                why: Refusal("a held input starts once and ends in its own slot".into()),
+            });
+        }
+        let before = self.holds;
+        match edge {
+            ContactEdge::Begin => self.holds |= bit,
+            ContactEdge::End => self.holds &= !bit,
+            ContactEdge::Sample => {}
+        }
+        let result = self.input(value);
+        if result.is_err() {
+            self.holds = before;
+        }
+        result
+    }
+
     /// Reserve world occupancy and marked text bytes. Focus loss also has a crossing slot.
     pub fn input(&mut self, value: Posted<E>) -> Result<(), Unsent<Posted<E>>> {
         let (_, bytes) = value.charge();
@@ -246,7 +311,13 @@ impl<E, W> Handle<E, W> {
                 UnsentKind::NotReady,
                 "wait for a ready mount before posting input",
             ))
-        } else if s.entries.load(SeqCst) >= MAX_INPUTS + usize::from(loss) {
+        } else if s.entries.load(SeqCst)
+            >= if loss {
+                MAX_INPUTS + 1
+            } else {
+                MAX_INPUTS - self.release_slots()
+            }
+        {
             Some((UnsentKind::Capacity, "input queue full; retry after a tick"))
         } else if bytes > MAX_POST_BYTES.saturating_sub(s.bytes.load(SeqCst)) {
             Some((
@@ -282,6 +353,10 @@ impl<E, W> Handle<E, W> {
         })?;
         if let Some(focus) = focus {
             self.focused = focus;
+            #[cfg(exact_game_two_contacts)]
+            if !focus {
+                self.holds = 0;
+            }
         }
         Ok(())
     }
@@ -311,7 +386,12 @@ impl<E, W> Handle<E, W> {
     }
     pub fn stop(&mut self, at: WallTime) -> Result<(), Refusal> {
         self.send(Notice::Active(false, at), false)
-            .map_err(|e| e.why)
+            .map_err(|e| e.why)?;
+        #[cfg(exact_game_two_contacts)]
+        {
+            self.holds = 0;
+        }
+        Ok(())
     }
     pub fn start(&mut self, at: WallTime) -> Result<(), Refusal> {
         self.send(Notice::Active(true, at), false)

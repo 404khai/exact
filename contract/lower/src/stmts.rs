@@ -68,6 +68,16 @@ impl Lowerer<'_> {
         Ok(())
     }
 
+    fn record_host_call(&mut self, action: ActionsId, asm: &Asm, span: Span) {
+        if let Some(commands) = self
+            .sites
+            .as_mut()
+            .and_then(|sites| sites.commands.as_mut())
+        {
+            commands.insert((action, asm.position() as usize), span);
+        }
+    }
+
     fn emit_command(
         &mut self,
         asm: &mut Asm,
@@ -77,13 +87,8 @@ impl Lowerer<'_> {
         span: Span,
     ) -> Result<(), LowerError> {
         let argc = arguments(argc, span)?;
-        if let Some(commands) = self
-            .sites
-            .as_mut()
-            .and_then(|sites| sites.commands.as_mut())
-        {
-            commands.insert((action, asm.position() as usize), span);
-        }
+        self.record_host_call(action, asm, span);
+        self.sets_locale |= name == "setLocale";
         asm.command(self.b.str(name), argc);
         Ok(())
     }
@@ -142,6 +147,7 @@ impl Lowerer<'_> {
                 let m = self.mutations[self.mutation_names[target.as_str()]];
                 let source = self.b.str(source);
                 let count = args.len() + usize::from(activity);
+                self.record_host_call(action, asm, *span);
                 asm.send(m, source, arguments(count, *span)?);
             }
             Stmt::Refresh { target, .. } => {

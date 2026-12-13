@@ -84,6 +84,21 @@ pub use style::math::resolve as resolve_math;
 /// The current engine's style parser for one declaration.
 pub use style::parse as parse_style;
 
+const DYNAMIC_STYLES: StyleUnit = StyleUnit {
+    borders: Some(exact_core_plan::read_border),
+    grid: Some(grid::LINK),
+    math: Some(style::math::attach),
+    font_math: Some(style::math::resolve_font),
+    typography: Some(exact_core_layout::with_typography),
+    insets: Some(exact_core::layout_seam::enable_insets),
+    named: Some(exact_core::style_ir::named::WITH_LENGTHS),
+    metric: Some(style::metric),
+    baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
+    paint: Some(&BOUND_PAINT),
+    parse: style::parse,
+    bind: Some(exact_core_plan::bind_painted_style),
+};
+
 /// Every link, each answering at run time: the dynamic loader's. Its style parser is given
 /// no metric column and refuses a value one decides; [`dynamic`] is these links for a
 /// session in a column.
@@ -113,28 +128,10 @@ pub const DYNAMIC: Links = Links {
     layout: Some(exact_core_layout::driver_all_without_inline),
     body: exact_core_eval::lower,
     run: Some(exact_core_eval::run),
-    styles: Some(&StyleUnit {
-        borders: Some(exact_core_plan::read_border),
-        grid: Some(grid::LINK),
-        math: Some(style::math::attach),
-        typography: Some(exact_core_layout::with_typography),
-        insets: Some(exact_core::layout_seam::enable_insets),
-        named: Some(exact_core::style_ir::named::WITH_LENGTHS),
-        metric: Some(style::metric),
-        baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
-        paint: Some(&BOUND_PAINT),
-        parse: style::parse,
-        bind: Some(exact_core_plan::bind_painted_style),
-    }),
+    styles: Some(&DYNAMIC_STYLES),
     routes: Some(ROUTES),
     regions: Some(exact_core_plan::delivering(
-        exact_core_plan::tab_regions_with::<
-            {
-                exact_core_plan::UNREAD_ROWS
-                    | exact_core_plan::GUARD_CALLS
-                    | exact_core_plan::IMAGES
-            },
-        >(),
+        exact_core_plan::tab_regions_with::<IMAGE_ROWS>(),
         |program, p, region, scope, kept| {
             exact_core_plan::delivered_tabs(program, p, region, scope, kept, |p, region| {
                 Some(delivered(p).find(|fed| fed.0 == region)?.1)
@@ -161,17 +158,9 @@ pub const DYNAMIC: Links = Links {
 const DYNAMIC_LITERAL_COLOURS: Links = Links {
     property_mask: DYNAMIC.property_mask | exact_core_plan::LITERAL_COLOURS,
     styles: Some(&StyleUnit {
-        borders: Some(exact_core_plan::read_border),
-        grid: Some(grid::LINK),
-        math: Some(style::math::attach),
-        typography: Some(exact_core_layout::with_typography),
-        insets: Some(exact_core::layout_seam::enable_insets),
-        named: Some(exact_core::style_ir::named::WITH_LENGTHS),
         metric: Some(style::metric_literal_colours),
-        baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
-        paint: Some(&BOUND_PAINT),
         parse: style::parse_literal_colours,
-        bind: Some(exact_core_plan::bind_painted_style),
+        ..DYNAMIC_STYLES
     }),
     ..DYNAMIC
 };
@@ -184,8 +173,9 @@ fn delivered(p: &Plan) -> impl Iterator<Item = (u32, u32)> {
 
 /// The paint unit of a session that can load any plan: its walk passes by every row of
 /// the admission table with no unit.
-const BOUND_PAINT: paint::PaintUnit =
-    paint::dynamic_bound_with::<{ exact_core_plan::UNREAD_ROWS | exact_core_plan::GUARD_CALLS }>();
+const BOUND_PAINT: paint::PaintUnit = paint::dynamic_bound_with::<BOUND_ROWS>();
+const BOUND_ROWS: u32 = exact_core_plan::UNREAD_ROWS | exact_core_plan::GUARD_CALLS;
+const IMAGE_ROWS: u32 = BOUND_ROWS | exact_core_plan::IMAGES;
 
 /// The columns a session may be given.
 const METRIC_COLUMNS: [StyleColumn; 6] = [
@@ -211,93 +201,43 @@ fn parse_in<const COLUMN: usize>(
 /// decides is read in that one, at boot and at each later mount, and nothing reads the
 /// process's switch (`exact_kernel_style::style::metrics::set_column`).
 pub const fn dynamic(column: StyleColumn) -> Links {
-    const fn unit<const COLUMN: usize>() -> StyleUnit {
-        StyleUnit {
-            borders: Some(exact_core_plan::read_border),
-            grid: Some(grid::LINK),
-            math: Some(style::math::attach),
-            typography: Some(exact_core_layout::with_typography),
-            insets: Some(exact_core::layout_seam::enable_insets),
-            named: Some(exact_core::style_ir::named::WITH_LENGTHS),
-            metric: Some(style::metric),
-            baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
-            paint: Some(&BOUND_PAINT),
-            parse: parse_in::<COLUMN>,
-            bind: Some(exact_core_plan::bind_painted_style),
-        }
-    }
-    let styles: &'static StyleUnit = match column {
-        StyleColumn::Web => &const { unit::<0>() },
-        StyleColumn::Ios => &const { unit::<1>() },
-        StyleColumn::Mac => &const { unit::<2>() },
-        StyleColumn::Neutral => &const { unit::<3>() },
-        StyleColumn::Material => &const { unit::<4>() },
-        StyleColumn::Terminal => &const { unit::<5>() },
-    };
-    Links {
-        style_column: Some(column),
-        styles: Some(styles),
-        ..DYNAMIC
-    }
+    dynamic_for::<BOUND_ROWS>(column)
 }
 
 /// Dynamic links for hosts whose scene catalogue admits image nodes even without
 /// `--cfg exact_canvas_images` (such as Apple companion image archives).
 pub const fn dynamic_images(column: StyleColumn) -> Links {
-    const ROWS: u32 =
-        exact_core_plan::UNREAD_ROWS | exact_core_plan::GUARD_CALLS | exact_core_plan::IMAGES;
-    const IMAGE_PAINT: paint::PaintUnit = paint::dynamic_bound_with::<ROWS>();
-    const fn unit<const COLUMN: usize>() -> StyleUnit {
+    dynamic_for::<IMAGE_ROWS>(column)
+}
+
+const fn dynamic_for<const ROWS: u32>(column: StyleColumn) -> Links {
+    const fn unit<const COLUMN: usize, const ROWS: u32>() -> StyleUnit {
         StyleUnit {
-            borders: Some(exact_core_plan::read_border),
-            grid: Some(grid::LINK),
-            math: Some(style::math::attach),
-            typography: Some(exact_core_layout::with_typography),
-            insets: Some(exact_core::layout_seam::enable_insets),
-            named: Some(exact_core::style_ir::named::WITH_LENGTHS),
-            metric: Some(style::metric),
-            baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
-            paint: Some(&IMAGE_PAINT),
             parse: parse_in::<COLUMN>,
-            bind: Some(exact_core_plan::bind_painted_style),
+            paint: Some(&const { paint::dynamic_bound_with::<ROWS>() }),
+            ..DYNAMIC_STYLES
         }
     }
     let styles: &'static StyleUnit = match column {
-        StyleColumn::Web => &const { unit::<0>() },
-        StyleColumn::Ios => &const { unit::<1>() },
-        StyleColumn::Mac => &const { unit::<2>() },
-        StyleColumn::Neutral => &const { unit::<3>() },
-        StyleColumn::Material => &const { unit::<4>() },
-        StyleColumn::Terminal => &const { unit::<5>() },
+        StyleColumn::Web => &const { unit::<0, ROWS>() },
+        StyleColumn::Ios => &const { unit::<1, ROWS>() },
+        StyleColumn::Mac => &const { unit::<2, ROWS>() },
+        StyleColumn::Neutral => &const { unit::<3, ROWS>() },
+        StyleColumn::Material => &const { unit::<4, ROWS>() },
+        StyleColumn::Terminal => &const { unit::<5, ROWS>() },
     };
     Links {
-        property_mask: DYNAMIC.property_mask | exact_core_plan::IMAGES,
         style_column: Some(column),
         styles: Some(styles),
-        regions: Some(exact_core_plan::delivering(
-            exact_core_plan::tab_regions_with::<ROWS>(),
-            |program, p, region, scope, kept| {
-                exact_core_plan::delivered_tabs(program, p, region, scope, kept, |p, region| {
-                    Some(delivered(p).find(|fed| fed.0 == region)?.1)
-                })
-            },
-        )),
         ..DYNAMIC
     }
 }
 
 const TERMINAL_STYLES: StyleUnit = StyleUnit {
-    borders: Some(exact_core_plan::read_border),
     grid: Some(grid::TERMINAL_LINK),
-    math: Some(style::math::attach),
     typography: Some(exact_core_layout::terminal::with_typography),
-    insets: Some(exact_core::layout_seam::enable_insets),
-    named: Some(exact_core::style_ir::named::WITH_LENGTHS),
-    metric: Some(style::metric),
-    baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
-    paint: Some(&BOUND_PAINT),
     parse: parse_in::<5>,
-    bind: Some(exact_core_plan::bind_painted_style),
+    ..DYNAMIC_STYLES
 };
 
 const TERMINAL_DATA: exact_core_plan::SourceLinks = exact_core_plan::SOURCES
@@ -1026,6 +966,8 @@ fn style_entries(
     let mut arms = std::collections::BTreeSet::new();
     let mut templates = BTreeSet::new();
     let mut insets = false;
+    let mut font_math = false;
+    let mut box_math = false;
     let mut math_ids: Vec<u32> = Vec::new();
     let mut math_roots: Vec<u16> = Vec::new();
     let mut math_ops: Vec<exact_core_layout::math::MathOp> = Vec::new();
@@ -1080,6 +1022,12 @@ fn style_entries(
                     format!("Set(Inset(exact_core::style_ir::{v:?}))")
                 }
                 Declaration::Set(StyleValue::Math(orig_id)) => {
+                    if b.id == exact_kernel_style::StyleId::FontSize as u16 {
+                        font_math = true;
+                        insets = true;
+                    } else {
+                        box_math = true;
+                    }
                     let local_id = if let Some(pos) = math_ids.iter().position(|&id| id == orig_id)
                     {
                         (pos + 1) as u32
@@ -1299,15 +1247,11 @@ fn style_entries(
     } else {
         ""
     };
-    let typography_fn = if exact_core_plan::measures_typography(p) {
-        if terminal_surface {
-            Some("exact_core_layout::terminal::with_typography")
-        } else {
-            Some("exact_core_layout::with_typography")
-        }
+    let typography_fn = exact_core_plan::measures_typography(p).then_some(if terminal_surface {
+        "exact_core_layout::terminal::with_typography"
     } else {
-        None
-    };
+        "exact_core_layout::with_typography"
+    });
     if arms.is_empty() && metrics.is_empty() && !open_scalar {
         let typo = match typography_fn {
             Some(f) => format!("typography: Some({f}), "),
@@ -1449,18 +1393,24 @@ fn style_entries(
         )
         .unwrap();
     }
-    let math = if math_roots.is_empty() {
-        "None".to_owned()
-    } else {
-        let ops_src = math_ops
+    if !math_roots.is_empty() {
+        let ops = math_ops
             .iter()
             .copied()
             .map(style::math::format_op)
             .collect::<Vec<_>>()
             .join(", ");
-        format!(
-            "Some(|d| {{ const MATH_TABLE: &exact_core_layout::math::MathTable = &{{ use exact_core_layout::math::{{MathOp as Op, ViewportAxis as Axis}}; exact_core_layout::math::MathTable {{ roots: &{math_roots:?}, ops: &[{ops_src}] }} }}; exact_core_layout::with_math(d, |id, env, signed, intern| exact_core_layout::math::eval_table(MATH_TABLE, id, env, signed, intern)) }})"
-        )
+        out.insert_str(0, &format!("{{ const MATH_TABLE: &exact_core_layout::math::MathTable = &{{ use exact_core_layout::math::{{MathOp as Op, ViewportAxis as Axis}}; exact_core_layout::math::MathTable {{ roots: &{math_roots:?}, ops: &[{ops}] }} }}; "));
+    }
+    let math = if box_math {
+        "Some(|d| exact_core_layout::with_math(d, |id, env, signed, intern| exact_core_layout::math::eval_table(MATH_TABLE, id, env, signed, intern)))"
+    } else {
+        "None"
+    };
+    let font_math = if font_math {
+        "Some(|id, vp, body, parent| MATH_TABLE.font(id, vp, body, parent))"
+    } else {
+        "None"
     };
     let insets = if insets {
         "Some(exact_core::layout_seam::enable_insets)"
@@ -1473,9 +1423,12 @@ fn style_entries(
     };
     write!(
         out,
-        ", math: {math}, insets: {insets}, typography: {typography} }})"
+        ", math: {math}, font_math: {font_math}, insets: {insets}, typography: {typography} }})"
     )
     .unwrap();
+    if !math_roots.is_empty() {
+        out.push('}');
+    }
     Some(out)
 }
 
