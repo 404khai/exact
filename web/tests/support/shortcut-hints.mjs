@@ -11,6 +11,8 @@ const source = `component App:
   view:
     column:
       button "Open" press=open
+      button "Read help" aria-controls="instructions"
+      text "${'Use the preview controls to zoom in or out. '.repeat(12)}" id="instructions" role="tooltip" popover="manual" max-width=160
       dialog id="settings":
         button "Zoom out" testId="zoom" aria-controls="visual" aria-keyshortcuts="Control+Z Meta+Z" press=zoom
         text "Zoom out" id="visual" role="tooltip" popover="manual"
@@ -77,4 +79,23 @@ export async function shortcutHints(build, visit) {
       expect(box.x).toBe(12);
     });
   }
+
+  await visit(readFileSync(join(out,'index.html'),'utf8'), async (page, url) => {
+    await page.setViewportSize({width: 320, height: 150});
+    await page.goto(url.href);
+    await page.clock.install();
+    const anchor = page.getByRole('button', {name:'Read help'});
+    const tip = page.locator('[role=tooltip]:popover-open');
+    await anchor.hover();
+    await page.clock.runFor(380);
+    const small = await tip.boundingBox();
+    expect(small.y).toBeGreaterThanOrEqual(12);
+    expect(small.y + small.height).toBeLessThanOrEqual(138);
+    expect(small.width).toBeLessThanOrEqual(160);
+    await page.mouse.move(319,149);
+    await page.setViewportSize({width:320, height:800});
+    await anchor.hover();
+    await page.clock.runFor(380);
+    expect((await tip.boundingBox()).height).toBeGreaterThan(small.height);
+  });
 }

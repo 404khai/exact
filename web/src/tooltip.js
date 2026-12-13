@@ -36,7 +36,9 @@
     observer.disconnect();
     if (current?.tip.matches(':popover-open')) current.tip.hidePopover();
     /*chord{*/current?.tip.removeAttribute('data-tooltip-shortcut');/*}else{*//*}chord*/
-    current?.restoreWidth?.();
+    for (const [property, previous, limit] of current?.limits ?? []) {
+      if (current.tip.style[property] === limit) current.tip.style[property] = previous;
+    }
     current = undefined;
   }
   function arm(event, keyboard) {
@@ -65,10 +67,13 @@
       const left = (viewport?.offsetLeft ?? 0) + inset, top = (viewport?.offsetTop ?? 0) + inset;
       const right = left + width - 2 * inset, bottom = top + height - 2 * inset;
       let size = tip.getBoundingClientRect();
-      if (size.width > right - left) {
-        const original = tip.style.maxWidth, limit = (right - left) + 'px';
-        tip.style.maxWidth = limit;
-        entry.restoreWidth = () => { if (tip.style.maxWidth === limit) tip.style.maxWidth = original; };
+      for (const [dimension, property, available] of [
+        ['width', 'maxWidth', right - left], ['height', 'maxHeight', bottom - top],
+      ]) {
+        if (size[dimension] <= available) continue;
+        const limit = available + 'px';
+        (entry.limits ??= []).push([property, tip.style[property], limit]);
+        tip.style[property] = limit;
         size = tip.getBoundingClientRect();
       }
       const above = rect.top - size.height - 6, below = rect.bottom + 6;

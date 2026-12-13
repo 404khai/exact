@@ -221,6 +221,7 @@ grow = [
   [69, "Deliver photo geometry and release to the handle, present on its own ancestor and publish the browser platform fact (LLP 1241)."],
   [62, "Publish visual shortcut hints with authored placement and keyboard dismissal"],
   [10, "Read and validate the optional shortcut hint settings with the tooltip presenter."],
+  [5, "Fit wrapped tooltip height inside the viewport inset and restore its limit on dismissal."],
 ]
 
 [[piece]]
