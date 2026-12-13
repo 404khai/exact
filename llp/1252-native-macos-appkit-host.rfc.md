@@ -773,6 +773,23 @@ font family omits the worker font adapter. This includes a conditional
 choice between regular and bold. Intermediate or open weights alone
 select only the system design (LLP 1250.001 D1).
 
+A balanced title or other Tier-2 text keeps the same engine owner as
+the rest of the list. For each changed glyph row, the worker resolves
+new face and size pairs in the session catalogue (LLP 1186.003 D4).
+The published frame retains the immutable Core Text fonts. Reuse
+previous bindings for unchanged rows. AppKit borrows a font from the
+displayed frame until it takes another frame or closes the window.
+The shaper and mutable catalogue stay on the worker.
+
+`mail::list_shaped_text_on_appkit` compares rendered pixels with the
+worker on and off at both ends of an 80-row list and after returning
+to the start. The far end introduces a new font size and script.
+In two hidden window runs per mode at 2×, 80 warm jumps per mode
+took a median of 0.26 ms on the worker path and 2.82 ms on the
+direct path to return from the scroll and settle calls. The median
+through layout was 2.92 ms and 2.93 ms respectively. This excludes
+display presentation and the first jump in each direction.
+
 Round a label's natural width up to a device pixel before laying out
 its siblings. At 2× a 40.25 point advance takes 40.5 points. The same
 label takes 41 points at 1×. Read the window's backing scale at startup,

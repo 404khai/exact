@@ -746,6 +746,8 @@ pub(super) struct Projection {
 
 #[derive(Clone, Default)]
 pub(super) struct Frame {
+    #[cfg(all(exact_core_product, exact_tier2_text))]
+    fonts: exact_apple_session::tier2_text::appkit::DrawFonts,
     pub(super) quiet: BTreeMap<u32, (f64, f64)>,
     #[cfg(exact_native)]
     revision: u64,
@@ -758,6 +760,24 @@ pub(super) struct Frame {
     readers: Readers,
     stamp: Option<(u64, u64)>,
     rows: Vec<(u32, u32, Box<str>)>,
+}
+
+/// # Safety
+/// The AppKit thread supplies its live worker handle and uses the returned
+/// CTFont only until it takes the next frame or closes this window.
+#[cfg(all(exact_core_product, exact_tier2_text))]
+#[no_mangle]
+pub unsafe extern "C" fn exact_worker_font_ref(
+    raw: *mut c_void,
+    face: u32,
+    size_bits: u32,
+) -> *const c_void {
+    let s = &*raw.cast::<WorkerSession>();
+    let meta = s.meta.0.lock().unwrap();
+    meta.appkit
+        .visible
+        .as_ref()
+        .map_or(ptr::null(), |frame| frame.fonts.get(face, size_bits))
 }
 
 impl Projection {
@@ -786,6 +806,13 @@ impl WorkerCore {
             clearance: self.loaded.engine.navigation_scroll_clearances(),
             ..Frame::default()
         };
+        #[cfg(all(exact_core_product, exact_tier2_text))]
+        {
+            if let Some(frame) = &self.meta.0.lock().unwrap().appkit.visible {
+                names.fonts = frame.fonts.clone();
+            }
+            names.fonts.project(&self.loaded.engine, revision);
+        }
         #[cfg(exact_mac_reader)]
         {
             let visible = self.meta.0.lock().unwrap().appkit.visible.clone();
