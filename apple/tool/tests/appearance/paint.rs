@@ -192,6 +192,21 @@ fn window_appearance_repaints_inherited_layers_and_respects_a_pinned_scope() -> 
     })
 }
 
+#[test]
+#[ignore = "reads one mounted UIKit paragraph across style-only and text changes"]
+fn inline_runs_keep_spacing_weight_and_ink_on_the_owning_label() -> Result<()> {
+    fn check(row: &Value) {
+        assert_eq!(row["failures"], serde_json::json!([]), "{row}");
+        assert_eq!(row["comparisons"], 75, "{row}");
+    }
+    let source = include_str!("inline.contract");
+    check_paint_colours(source, "--paint-runs", check)?;
+    // Without the hidden run the product uses the flat accessibility traversal.
+    let flat = source.replace("        text \"decoration\" aria-hidden=true\n", "");
+    assert_ne!(flat, source);
+    check_paint_colours(&flat, "--paint-runs", check)
+}
+
 fn check_paint_colours(fixture: &str, mode: &str, check: impl Fn(&Value)) -> Result<()> {
     let _lease = super::appearance_lease()?;
     super::hourly::catalogue(true)?;

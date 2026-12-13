@@ -158,6 +158,7 @@ fn idle_editor_preparation_requires_keyboard_focus_and_a_shared_editor() {
         let plan = contract::compile(&source).unwrap();
         let selected = select_for_plan(&plan, &config, true);
         let (_, swift) = emit_links(&selected);
+        assert_eq!(swift.contains("class MacEditorWait"), expect, "{source}");
         assert_eq!(
             swift.contains("fieldEditor(true, for: nil)"),
             expect,

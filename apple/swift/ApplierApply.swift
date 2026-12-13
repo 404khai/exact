@@ -326,6 +326,7 @@ extension SessionView {
       while at >= 0 && ancestors.insert(UInt32(at)).inserted {
         let aid = UInt32(at)
         if !touched.contains(aid), let v = views[aid] {
+          if paragraphOwner(self, aid) { touched.insert(aid) }
           let role = snapshot.role(aid)
           #if BUTTON || SELECT_CONTROL
             if v is UIButton { touched.insert(aid) }
@@ -772,8 +773,10 @@ extension SessionView {
       return
     }
     accessCustom.insert(id)
-    view.accessibilityLabel =
-      (role == .none || role == .list || role == .listitem) && !hasLabel ? "" : s.name(id)
+    if hasLabel || !paragraphOwner(self, id) || role == .none {
+      view.accessibilityLabel =
+        (role == .none || role == .list || role == .listitem) && !hasLabel ? "" : s.name(id)
+    }
     view.accessibilityTraits = role.traits.union(disabled ? .notEnabled : [])
     if !(view is UIImageView) && !isVideoViewHook(self, view) && !isNativeViewHook(self, view) {
       view.isAccessibilityElement = role != .none && role != .list && role != .listitem
@@ -863,7 +866,7 @@ extension SessionView {
       #endif
       #if TYPOGRAPHY
         if n.kind == SceneKind.text.rawValue && type == PlatformLabel.self
-          && !needsTypographyDraw(id)
+          && !needsTypographyDraw(id) && !paragraphOwner(self, id)
         {
           type = PlainTypographyLabel.self
         }
@@ -1200,6 +1203,7 @@ private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView) {}
   _: T, _: UInt32, _: UIView, _: CGRect, _: Bool
 ) -> Bool { false }
 @inline(__always) private func retireTabBarAccessoryHook<T: UIView>(_: T, _: UInt32) {}
+@inline(__always) private func paragraphOwner<T: UIView>(_: T, _: UInt32) -> Bool { false }
 @inline(__always) private func retireBoxShadowHook<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func mountBoxShadowHook<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func selectViewType<T: UIView>(_: T) -> UIView.Type? { nil }

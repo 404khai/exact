@@ -262,6 +262,19 @@ extension SessionView {
     }
     clip(id, view)
   }
+  func labelInk(_ ink: ExactSceneTextColour?) -> UIColor {
+    guard let ink else { return .label }
+    let k = (UInt64(ink.light) << 32) | UInt64(ink.dark)
+    if let held = inkCache[k] { return held }
+    #if COLOUR_SCOPES
+      let c = packedControlColour(ink.light, ink.dark)
+    #else
+      let c = packedColour(ink.light, ink.dark)
+    #endif
+    if inkCache.count == 64 { inkCache.removeAll(keepingCapacity: true) }
+    inkCache[k] = c
+    return c
+  }
   func style(_ id: UInt32) {
     guard let snapshot = snapshot, let n = snapshot.node(id) else { return }
     let z = CGFloat((snapshot.row(id, .paintorder) as ExactScenePaintOrder?)?.rank ?? 0)
@@ -281,20 +294,9 @@ extension SessionView {
               right: -CGFloat($0.right))
           } ?? .zero
       }
-      if let label = view as? UILabel {
-        let color: UIColor =
-          snapshot.row(id, .textcolour).map { (ink: ExactSceneTextColour) in
-            let k = (UInt64(ink.light) << 32) | UInt64(ink.dark)
-            if let held = inkCache[k] { return held }
-            #if COLOUR_SCOPES
-              let c = packedControlColour(ink.light, ink.dark)
-            #else
-              let c = packedColour(ink.light, ink.dark)
-            #endif
-            if inkCache.count == 64 { inkCache.removeAll(keepingCapacity: true) }
-            inkCache[k] = c
-            return c
-          } ?? .label
+      if let label = view as? UILabel, !paragraphOwner(self, id) {
+        let ink: ExactSceneTextColour? = snapshot.row(id, .textcolour)
+        let color = labelInk(ink)
         if label.textColor != color { label.textColor = color }
       }
     }
@@ -632,3 +634,4 @@ private func boxShadowFaceHook<T: UIView>(_: T, _: UInt32) {}
 private func refreshBoxShadowAppearanceHook<T: UIView>(_: T) {}
 @inline(__always)
 private func notifyScrollRebalanceImages<T: UIView>(_: T) {}
+@inline(__always) private func paragraphOwner<T: UIView>(_: T, _: UInt32) -> Bool { false }
