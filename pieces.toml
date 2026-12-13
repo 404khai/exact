@@ -326,7 +326,7 @@ grow = [
 ]
 
 [[piece]]
-path = "trials"
+path = "trials/tvos"
 exception = "trial"
 reason = "Isolated experiments under LLP 1177.010 section 3. No shipping code depends on a trial."
 
