@@ -4,7 +4,7 @@ css/css-align	107	62	0	45	0	0	6252cd2f93979dc9e256223a2c805e25449a23b48f9d931bf5
 css/css-box	8	8	0	0	0	0	29ee2e2d1c95a7bd161c8574e92f4e9275ac41e4fbafb335b16f3d9c4f33ffff
 css/css-display	0	0	0	0	0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 css/css-flexbox	235	99	0	136	0	0	57f4bc06aa0489526f580f325a53e79a2b05d4073d6c591a4aebc76d5c8eb151
-css/css-grid	574	218	0	356	0	0	5c4276219c038043e087afaf93180a14ab327ef9785017fe7988b2d4ae0ec0ae
+css/css-grid	574	221	0	353	0	0	5d87ee82dc16de8fc99a84c211c118e0a4a2f6da9f01d35ae7f360cf3fbeccc5
 css/css-position	4	0	0	4	0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 css/css-sizing	100	32	0	68	0	0	0a595bf62693c5ef20abdd6b28959ef839ffeb1a0f6db0725965c250c9dbfee9
 css/css-values	10	0	0	10	0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
@@ -408,6 +408,9 @@ css/css-grid/layout-algorithm/grid-percentage-of-indefinite-track-size-001.html
 css/css-grid/layout-algorithm/grid-percentage-tracks-intrinsic-container-001.html
 css/css-grid/placement/grid-container-change-grid-tracks-recompute-child-positions-001.html
 css/css-grid/placement/grid-container-change-named-grid-recompute-child-positions-001.html
+css/css-grid/placement/grid-implicit-columns-for-items-locked-to-row-001.html
+css/css-grid/placement/grid-implicit-track-placement-001.html
+css/css-grid/placement/grid-negative-line-placement-001.html
 css/css-grid/placement/grid-placement-negative-integer-explicit-grid-001.html
 css/css-sizing/aspect-ratio/fractional-aspect-ratio.html
 css/css-sizing/aspect-ratio/replaced-element-042.html

@@ -56,6 +56,19 @@ pub(super) fn group_sizes_only(
 }
 
 impl Build<'_, '_, '_> {
+    pub(super) fn local_geometry_only(&self, body: usize) -> bool {
+        independent_flow(self.doc, self.styles, body)
+            && self.before_boxes.iter().all(Option::is_none)
+            && crate::compare::only_local_geometry(
+                self.doc,
+                |id| id > body,
+                |id| {
+                    self.doc.elements[id].parent == Some(body)
+                        && self.computed[id].style.position == Position::Relative
+                },
+            )
+    }
+
     // A leading paragraph can move the floats together. With a fixed inline
     // size each grid still lays out its tracks in the same local space.
     pub(super) fn precedes_local_grids(&self, index: usize) -> bool {

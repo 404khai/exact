@@ -404,6 +404,9 @@ css/css-grid/layout-algorithm/grid-percentage-of-indefinite-track-size-001.html	
 css/css-grid/layout-algorithm/grid-percentage-tracks-intrinsic-container-001.html	pass	1	1
 css/css-grid/placement/grid-container-change-grid-tracks-recompute-child-positions-001.html	pass	6	6
 css/css-grid/placement/grid-container-change-named-grid-recompute-child-positions-001.html	pass	4	4
+css/css-grid/placement/grid-implicit-columns-for-items-locked-to-row-001.html	pass	8	1
+css/css-grid/placement/grid-implicit-track-placement-001.html	pass	8	1
+css/css-grid/placement/grid-negative-line-placement-001.html	pass	7	1
 css/css-grid/placement/grid-placement-negative-integer-explicit-grid-001.html	pass	4	1
 css/css-sizing/aspect-ratio/fractional-aspect-ratio.html	pass	2	1
 css/css-sizing/aspect-ratio/replaced-element-042.html	pass	4	1
