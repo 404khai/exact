@@ -15,6 +15,55 @@ extension ExactMacAppDelegate {
       guard let id = find(name) else { preconditionFailure("missing \(name)") }
       precondition(host.performAccessiblePress(id))
     }
+    func descendant<T: NSView>(_ type: T.Type, _ view: NSView) -> T? {
+      if let child = view as? T { return child }
+      for sub in view.subviews {
+        if let found = descendant(type, sub) { return found }
+      }
+      return nil
+    }
+    @discardableResult func checkGlass(_ clear: Bool) -> NSView {
+      window.layoutIfNeeded()
+      let toolbar = host.views[find("note-actions")!]!
+      let preview = host.views[find("preview-btn")!]!
+      if #available(macOS 26.0, *) {
+        guard let group = descendant(NSGlassEffectContainerView.self, toolbar),
+          group.spacing == 5, let content = group.contentView,
+          preview.isDescendant(of: content),
+          let glass = descendant(NSGlassEffectView.self, preview)
+        else { fatalError("Missing native glass group or preview") }
+        precondition(glass.frame.size == preview.bounds.size && glass.frame.height == 28)
+        precondition(glass.style == (clear ? .clear : .regular))
+        precondition(glass.cornerRadius == 14 && glass.tintColor == nil)
+        #if compiler(>=6.4)
+          if #available(macOS 27.0, *) { precondition(glass.effectIsInteractive) }
+        #endif
+        let delete = host.views[find("delete-btn")!]!
+        let tint = descendant(NSGlassEffectView.self, delete)?.tintColor
+        let expected: UInt32 = macViewIsDark(delete) ? 0x5A1F_2280 : 0xFCE8_E680
+        precondition(tint == packedNSColor(expected), "wrong glass tint")
+        return glass
+      }
+      return descendant(NSVisualEffectView.self, preview)!
+    }
+
+    func clickPreview() {
+      guard let button = host.views[find("preview-btn")!] as? SceneControlView else {
+        fatalError("missing preview button")
+      }
+      let pt = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+      guard let target = host.hitTest(host.superview?.convert(pt, from: nil) ?? pt),
+        target === button
+      else { fatalError("glass blocked the preview button") }
+      func mouse(_ type: NSEvent.EventType) -> NSEvent {
+        NSEvent.mouseEvent(
+          with: type, location: pt, modifierFlags: [],
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+      }
+      target.mouseDown(with: mouse(.leftMouseDown))
+      target.mouseUp(with: mouse(.leftMouseUp))
+    }
     func capture(_ name: String) {
       window.layoutIfNeeded()
       let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
@@ -48,6 +97,7 @@ extension ExactMacAppDelegate {
       RunLoop.main.run(until: Date().addingTimeInterval(0.5))
     }
     capture("note")
+    checkGlass(false)
     for name in ["sidebar-size", "list-size"] {
       let range = host.views[find(name)!] as! SceneRangeView
       precondition(range.isHidden, "binding-only slider visible")
@@ -424,6 +474,7 @@ extension ExactMacAppDelegate {
     host.appearance = window.appearance
     host.refreshAllAppearances()
     capture("dark")
+    checkGlass(false)
     checkPicture(editor)
     let ink =
       editor.textStorage!.attribute(.foregroundColor, at: 2, effectiveRange: nil) as! NSColor
@@ -482,15 +533,19 @@ extension ExactMacAppDelegate {
     precondition(
       after.reloads == before.reloads && after.pageReads == before.pageReads
         && after.rowReads == before.rowReads, "selection rebuilt the note list")
-    press("preview-btn")
+    let regular = checkGlass(false)
+    clickPreview()
     until { find("markdown-preview") != nil }
     let preview = (host.views[find("markdown-preview")!] as! SceneTextAreaScroll).textArea
     precondition(
       !preview.isEditable && preview.editSource == annotated && attachment(preview) != nil)
     RunLoop.main.run(until: Date().addingTimeInterval(0.05))
     checkPicture(preview)
-    press("preview-btn")
+    precondition(checkGlass(true) === regular)
+    clickPreview()
     until { find("editor-body") != nil }
+    precondition(checkGlass(false) === regular)
+    print("Native toolbar glass passed")
     // Exercise the destructive acknowledgement with an isolated, real recovery file.
     until { macDraftReady(host) }
     host.deliverFieldText(nodeId: find("editor-body")!, value: "A draft to discard")
