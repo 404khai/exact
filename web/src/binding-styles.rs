@@ -14,7 +14,7 @@ pub(crate) fn live_choice(plan: &Plan, b: &BindingsRow) -> bool {
     b.kind == exact_plan::BindingKind::Style
         && matches!(
             StyleId::from_bit(b.id.into()),
-            Some(StyleId::BoxShadow | StyleId::Animation)
+            Some(StyleId::BoxShadow | StyleId::Animation | StyleId::ClipPath)
         )
         && crate::active::reads_state(plan, b.expr)
 }

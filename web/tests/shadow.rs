@@ -459,6 +459,34 @@ fn filters_publish_in_both_profiles() {
 }
 
 #[test]
+fn live_clip_validates_each_shape_before_publication() {
+    let source = r#"component App:
+  state clipped = true
+  action toggle:
+    clipped = !clipped
+  view:
+    column:
+      button "Toggle" press=toggle testId="toggle"
+      button testId="entry" width=100 height=60 clip-path=(clipped ? "inset(50%)" : "none"):
+        text "Diary entry"
+"#;
+    for development in [false, true] {
+        let (_, result) = publish("live-clip", source, development);
+        assert_eq!(result.exit_code, 0, "{:?}", result.findings);
+        let unresolved = source.replace("\"none\"", "\"url(#missing)\"");
+        let (_, result) = publish("unresolved-clip", &unresolved, development);
+        assert_ne!(result.exit_code, 0);
+        assert!(
+            result.findings.iter().any(
+                |d| d.message.contains("clip") && d.range.as_ref().is_some_and(|r| r.line == 8)
+            ),
+            "{:?}",
+            result.findings
+        );
+    }
+}
+
+#[test]
 fn unsupported_paint_shapes_are_located_in_both_profiles() {
     for (attribute, value, reason) in [
         (
