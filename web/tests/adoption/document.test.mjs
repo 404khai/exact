@@ -47,7 +47,7 @@ async function drive(page, act, next) {
   if (['type-clear','press','policy'].includes(act)) await get('press').click();
   if (act==='toggle') {
     if (next==='check') await get('discrete').check();
-    else await get('discrete').press('End');
+    else await get('discrete').press('s');
   }
   if (act==='invoke' || act==='escape') {
     await get('invoker').click();
