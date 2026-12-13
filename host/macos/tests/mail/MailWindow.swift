@@ -1110,6 +1110,31 @@ extension ExactMacAppDelegate {
     precondition(sample.accessibilityLabel() == "Sample")
     if macCoreOffMain {
       precondition(restored === light)
+      // Keep the backing scale and text fixed while the window changes profile.
+      let original = window.colorSpace
+      func checkProfile(_ profile: NSColorSpace) {
+        window.colorSpace = profile
+        let image = bitmap()
+        precondition(image.colorSpace == profile.cgColorSpace, "stale row color profile")
+        precondition(bitmap() === image)
+        let expected = packedNSColor(0xff00_00ff).usingColorSpace(profile)!
+        let data = image.dataProvider!.data! as Data
+        let pixel = stride(from: 0, to: data.count, by: 4).max { data[$0 + 3] < data[$1 + 3] }!
+        let alpha = CGFloat(data[pixel + 3])
+        precondition(alpha > 200)
+        for (index, channel) in [
+          expected.blueComponent, expected.greenComponent, expected.redComponent,
+        ].enumerated() {
+          precondition(abs(CGFloat(data[pixel + index]) - alpha * channel) <= 2, "wrong row ink")
+        }
+        sample.resetForRecycle()
+        sample.appearance = NSAppearance(named: .aqua)
+        precondition(bitmap() === image, "missed same-profile row reuse")
+      }
+      checkProfile(.sRGB)
+      checkProfile(.displayP3)
+      checkProfile(.sRGB)
+      window.colorSpace = original
       // Fill one complete turn of the cache and check both ends after eviction.
       scroll.rowImages = nil
       let oldest = bitmap(text: "0")
