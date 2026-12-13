@@ -369,6 +369,7 @@ mod domain {
         assert!(visit(31).is_none());
     }
 
+    #[inline]
     pub(crate) fn value_expr(p: &Plan, b: &BindingsRow) -> Option<exact_plan::Code> {
         let mut expr = b.expr;
         for _ in 0..8 {
