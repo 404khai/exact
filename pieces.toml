@@ -223,6 +223,8 @@ grow = [
   [62, "Publish visual shortcut hints with authored placement and keyboard dismissal"],
   [10, "Read and validate the optional shortcut hint settings with the tooltip presenter."],
   [5, "Fit wrapped tooltip height inside the viewport inset and restore its limit on dismissal."],
+  [5, "Time the wait for event-stream headers and body bytes separately from delivery of buffered edits."],
+  [-3, "Bind stream callbacks to the authored root and repaint retained Markdown when the reader loads."],
 ]
 
 [[piece]]

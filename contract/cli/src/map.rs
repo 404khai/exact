@@ -35,6 +35,7 @@ pub struct SourceMap {
     sources: std::sync::Arc<Sources>,
     snapshot_input: Option<std::sync::Arc<(std::path::PathBuf, contract_syntax::File)>>,
     graph_base: std::sync::Arc<crate::sources::GraphBase>,
+    event_streams: Result<Vec<(String, crate::EventStream)>, String>,
     wrote_notfound: bool,
     collection: Option<Span>,
 }
@@ -186,6 +187,10 @@ impl SourceMap {
         let graph_base = crate::sources::graph_base_from_compiled(&sources, root, &file);
         Self {
             sites: sites.into(),
+            event_streams: sources.manifest.as_ref().map_or_else(
+                || Ok(Vec::new()),
+                |manifest| manifest.event_streams(file.components.first()),
+            ),
             sources: sources.into(),
             wrote_notfound: contract_syntax::implicit_notfound(&file),
             collection: file
@@ -244,6 +249,11 @@ impl SourceMap {
             replay: retain,
             widget_sources: widget_plan,
         }))
+    }
+
+    /// Subscriptions resolved against the authored root before lowering introduces component-local names.
+    pub fn event_streams(&self) -> Result<&[(String, crate::EventStream)], &str> {
+        self.event_streams.as_deref().map_err(String::as_str)
     }
 
     /// The manifest selected for this compilation and its input bytes.
