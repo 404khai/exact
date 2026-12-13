@@ -876,7 +876,9 @@ class SceneState {
 
     fun descendantText(node: SceneNode, sb: StringBuilder) = collectText(node, sb, null)
 
-    private fun collectText(node: SceneNode, sb: StringBuilder, caption: ButtonCaption?) {
+    private fun collectText(
+        node: SceneNode, sb: StringBuilder, caption: ButtonCaption?, paragraphStart: Int = sb.length,
+    ) {
         if (node.kind == KIND_FIELD || node.isEditable) return
         if (caption != null && caption.symbol == null && node.kind == KIND_IMAGE &&
             node.imageUrl.startsWith("exact-vec:")) {
@@ -886,16 +888,18 @@ class SceneState {
         val text = if (caption == null) node.text else node.text.trim()
         if (text.isNotEmpty()) {
             if (caption != null && caption.face == null) caption.face = node
-            if (sb.isNotEmpty()) sb.append(' ')
+            if (sb.isNotEmpty() && sb.length == paragraphStart) sb.append(' ')
             sb.append(text)
         }
+        // Only the first visible run can separate a paragraph from earlier text.
+        val inline = caption == null && node.kind == KIND_TEXT
         for (cid in node.children) {
             val child = nodes[cid] ?: continue
             if (child.isCovered || child.isDialogRoot) continue
             if (caption != null) {
                 if (child.width != 0f || child.height != 0f || child.opacity <= 0f) continue
             } else if (child.inert || child.isAxHidden) continue
-            collectText(child, sb, caption)
+            collectText(child, sb, caption, if (inline) paragraphStart else sb.length)
         }
     }
 

@@ -106,9 +106,15 @@ object AndroidHybridRegressionTest {
         val paragraph = scene.nodes.getValue(4)
         paragraph.text = ""
         paragraph.children = intArrayOf(2, 3)
-        scene.nodes.getValue(3).flags = 0
+        first.text = "Re"
+        scene.nodes.getValue(3).apply { flags = 0; text = "try\n" }
         scene.descendantText(button, name.clear())
-        requireEquals("Save draft\n", name.toString(), "keep the line break for accessibility")
+        requireEquals("Retry\n", name.toString(), "inline styles keep words and line breaks intact")
+        first.text = "Please "
+        scene.nodes[8] = SceneNode(8).apply { kind = KIND_TEXT; text = "Error." }
+        button.children = intArrayOf(8, 4)
+        scene.descendantText(button, name.clear())
+        requireEquals("Error. Please try\n", name.toString(), "separate labels and keep authored spaces")
     }
 
     private fun testRecycledNodeDropsText() {
