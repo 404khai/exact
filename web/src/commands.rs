@@ -28,7 +28,7 @@ pub(crate) struct Selection {
     browser: bool,
     dialog: bool,
     close_dialog: bool,
-    observes_close: bool,
+    defer_dialog: bool,
     pub(crate) focus: bool,
     select_text: bool,
     reveal: bool,
@@ -107,9 +107,11 @@ pub(crate) fn handler_body(
 pub(crate) fn selected<'a>(plan: &'a Plan) -> &'a Selection {
     plan.facts.commands.get_or_init(|| {
         let mut seen = Selection {
-            observes_close: plan
-                .view_handlers()
-                .any(|h| h.event == exact_plan::EventKind::Close),
+            // A history write can refuse the turn after dialog validation.
+            defer_dialog: plan.router.is_some()
+                || plan
+                    .view_handlers()
+                    .any(|h| h.event == exact_plan::EventKind::Close),
             ..Default::default()
         };
         let codes = if plan.facts.cold_region.is_some() {
@@ -418,7 +420,7 @@ impl Selection {
             || self.module_command
             || self.root_font
             || self.close_dialog
-            || self.dialog && self.observes_close
+            || self.dialog && self.defer_dialog
     }
 }
 
