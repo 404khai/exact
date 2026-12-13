@@ -283,7 +283,8 @@ pub fn prepare_with<const SELECT: u32>(
             else {
                 continue;
             };
-            if let Some(typed) = translate::linked_literal(p, &b, links) {
+            let declaration = translate::linked_declaration(p, &b, links);
+            if let Some(crate::Declaration::Set(typed)) = declaration {
                 let raw = crate::literal_value(p, &b)?;
                 if let Some(theme) = links.theme {
                     let themed = (theme.themed)(
@@ -296,7 +297,7 @@ pub fn prepare_with<const SELECT: u32>(
                     }
                 }
                 table.insert(prop, b.written, raw, typed)?;
-            } else if translate::clears_literal(p, &b, links) {
+            } else if matches!(declaration, Some(crate::Declaration::Clear)) {
                 if let Some(raw) = crate::literal_value(p, &b) {
                     if let Some(s) = raw.as_str() {
                         table

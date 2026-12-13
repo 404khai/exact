@@ -227,6 +227,18 @@ pub fn linked_literal(
     b: &exact_plan::BindingsRow,
     links: crate::Links,
 ) -> Option<StyleValue> {
+    match linked_declaration(p, b, links)? {
+        crate::Declaration::Set(value) => Some(value),
+        _ => None,
+    }
+}
+
+/// A mounted literal can clear a property as well as set it. Both need a product entry.
+pub fn linked_declaration(
+    p: &Plan,
+    b: &exact_plan::BindingsRow,
+    links: crate::Links,
+) -> Option<crate::Declaration> {
     if b.kind != exact_plan::BindingKind::Style {
         return None;
     }
@@ -238,30 +250,10 @@ pub fn linked_literal(
     };
     let v = code::Scan::default().literal(p.code(b.expr)).ok()?;
     match binding::<{ crate::STYLED }>(p, b, rule, v, links)? {
-        Binding::Linked(_, v) => Some(v),
+        Binding::Linked(_, v) => Some(crate::Declaration::Set(v)),
+        Binding::Clear(_) => Some(crate::Declaration::Clear),
         _ => None,
     }
-}
-
-/// Whether a style literal resolves to clearing the property in `links`' column (e.g. a
-/// platform metric whose value is `unset`).
-pub(crate) fn clears_literal(p: &Plan, b: &exact_plan::BindingsRow, links: crate::Links) -> bool {
-    if b.kind != exact_plan::BindingKind::Style {
-        return false;
-    }
-    let key = binding_name(b);
-    let Some(rule @ Lower::Style(_)) =
-        crate::support::lookup(&key).or_else(|| crate::terminal_style(&key))
-    else {
-        return false;
-    };
-    let Ok(v) = code::Scan::default().literal(p.code(b.expr)) else {
-        return false;
-    };
-    matches!(
-        binding::<{ crate::STYLED }>(p, b, rule, v, links),
-        Some(Binding::Clear(_))
-    )
 }
 
 /// Whether a style declaration can name a text style: a literal that is one, as a mount

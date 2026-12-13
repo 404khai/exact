@@ -56,15 +56,15 @@ component App:
       for day in entries key=day:
         view role="tabpanel" aria-busy=false width=200:
           if shown:
-            dl:
+            dl margin-top="unset" margin-bottom="":
               dt:
                 text "Day"
-              dd testId=`detail-${day}`:
+              dd margin-left="unset" testId=`detail-${day}`:
                 text "24 h"
       button "Toggle" press=toggle testId="apply"
 "#,
-        "dl:\n              dt:\n                text \"Day\"\n              dd ",
-        "view:\n              text \"Day\"\n              view ",
+        "dl margin-top=\"unset\" margin-bottom=\"\":\n              dt:\n                text \"Day\"\n              dd ",
+        "view margin-top=\"unset\" margin-bottom=\"\":\n              text \"Day\"\n              view ",
     ),
     ("columns", "component App\n  view\n    text \"A\" testId=\"a\" disabled=true\n", " disabled=true", ""),
     ("schedule", "component App\n  mutation answer as shape number queue\n  action ask\n    send answer = read(7)\n  view\n    button \"Ask\" press=ask testId=\"apply\"\n", " queue", ""),

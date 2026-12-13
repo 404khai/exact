@@ -1224,9 +1224,9 @@ fn style_entries(
             ));
             Some(())
         };
-        if let Some(value) = exact_core_plan::linked_literal(p, &b, base_links) {
+        if let Some(declaration) = exact_core_plan::linked_declaration(p, &b, base_links) {
             let v = exact_core_plan::literal_value(p, &b)?;
-            arm(style_guard_for(p, &v)?, Declaration::Set(value))?;
+            arm(style_guard_for(p, &v)?, declaration)?;
             baked = true;
             continue;
         }

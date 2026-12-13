@@ -360,7 +360,7 @@ pub use style_selection::{
     measures_typography, needs_paint_order, plain_text_style, style_operand, unread_rows,
     unread_style, POSITIONED_VIEWPORT_GEOMETRY,
 };
-pub use translate::{linked_literal, names_text_style};
+pub use translate::{linked_declaration, linked_literal, names_text_style};
 mod style_selection;
 use style_selection::{binding_name, ordinal};
 pub(crate) use terminal::style as terminal_style;
