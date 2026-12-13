@@ -1149,6 +1149,26 @@ where
     }
 }
 
+impl<const EDITS: bool, const ROUTES: bool, const SELECT: u32> Calls
+    for CoreEngine<true, EDITS, ROUTES, SELECT>
+{
+    fn take_calls(&mut self) -> Vec<Call<Self::Capability>> {
+        let calls = self
+            .session
+            .as_mut()
+            .map_or_else(Vec::new, |s| s.take_calls());
+        calls
+            .into_iter()
+            .map(|issued| Call {
+                capability: self.capability(issued.capability),
+                target: issued.call.target,
+                source: issued.call.source,
+                args: issued.call.args,
+            })
+            .collect()
+    }
+}
+
 impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32> Deadlines
     for CoreEngine<DATA, EDITS, ROUTES, SELECT>
 where

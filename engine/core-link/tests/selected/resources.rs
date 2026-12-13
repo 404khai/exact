@@ -34,19 +34,26 @@ fn assert_failure_reader(source: &str) {
     let paginated = !plan.resource_pages.is_empty();
     assert_eq!(emitted.contains("exact_core_fetch::with_pages("), paginated);
     links.fetches = Some(exact_core_fetch::FETCHES);
+    let mut pages = Vec::new();
+    let admission = links
+        .admit_with_sites(&plan, |site, key| {
+            if key == "fetches.page-unlinked" {
+                pages.push(site);
+            }
+        })
+        .unwrap();
     assert_eq!(
-        links
-            .admit(&plan)
-            .unwrap()
-            .missing
-            .contains_key("fetches.page-unlinked"),
+        admission.missing.contains_key("fetches.page-unlinked"),
         paginated
     );
-    assert!(links
-        .admit(&plan)
-        .unwrap()
-        .missing
-        .contains_key("fetches.failure-unlinked"));
+    assert_eq!(
+        pages,
+        plan.resource_pages
+            .iter()
+            .map(|p| exact_core_plan::AdmissionSite::Resource(p.resource))
+            .collect::<Vec<_>>()
+    );
+    assert!(admission.missing.contains_key("fetches.failure-unlinked"));
 }
 
 #[test]
@@ -94,12 +101,18 @@ fn page_resources_and_scroll_actions_select_independent_links() {
     let feed =
         "  resource rows = read(c) pages c: string next p => some(p) limit 2 as shape string\n";
     for (pages, resource) in [(false, ""), (true, feed)] {
-        for (scroll, callback) in [(false, ""), (true, " scroll=moved")] {
+        for (scroll, callback) in [
+            (false, ""),
+            (true, " scroll=moved"),
+            (true, " scrollend=settled"),
+        ] {
             let source = format!(
                 r#"component App:
   state y = 0
 {resource}  action moved(x: number, v: number, e: ScrollEvent):
     y = v
+  action settled:
+    y = 1
   view:
     scroll height=100{callback}:
       text "Label" height=200

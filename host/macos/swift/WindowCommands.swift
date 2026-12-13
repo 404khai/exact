@@ -4,19 +4,13 @@
   guard let window = host.window as? ExactWindow, window.sessionView === host else { return }
   switch kind {
   case 5:
-    clearMacReopen(window)
-    guard !ProcessInfo.processInfo.arguments.contains("--exact-background") else { return }
-    if window.isMiniaturized { window.deminiaturize(nil) }
-    window.makeKeyAndOrderFront(nil)
-    if #available(macOS 14, *) {
-      NSApp.activate()
-    } else {
-      NSApp.activate(ignoringOtherApps: true)
-    }
+    showMacWindow(window)
   case 6:
     if !hideMacWindowIfKept(window) {
       host.presentRefusal(
-        "hideWindow() requires a primary window with keepRunning or a status item")
+        macAccessory
+          ? "hideWindow() requires a primary window with an enabled status item in accessory mode"
+          : "hideWindow() requires a primary window with keepRunning or a status item")
     }
   case 7:
     let opacity = Float(bitPattern: arg)
