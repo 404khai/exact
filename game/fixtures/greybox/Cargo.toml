@@ -17,6 +17,11 @@ required-features = ["native-window"]
 [lib]
 crate-type = ["rlib", "cdylib"]
 
+[[example]]
+name = "virtual_controls"
+crate-type = ["cdylib"]
+test = false
+
 [features]
 default = ["native-window"]
 native-window = ["dep:exact-game-native", "dep:exact-game-native-sound"]
@@ -65,12 +70,14 @@ exact-apple-world.workspace = true
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dev-dependencies]
 exact-game-bake.workspace = true
 
-[dev-dependencies]
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 exact-game-id-pass.workspace = true
 exact-gpu-wgpu.workspace = true
 pollster.workspace = true
 exact-game-mesh-gen.workspace = true
 exact-game-playtest = { path = "../../playtest" }
+
+[dev-dependencies]
 exact-game-replay = { workspace = true }
 exact-gpu-device = { workspace = true }
 

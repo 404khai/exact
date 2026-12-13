@@ -1586,6 +1586,7 @@ grow = [
     [-18, "Refresh the spatial index from one list of marked rows in the query buffer (LLP 1183.000 C5)."],
     [5, "Expose the per-player gamepad binding query for Apple worlds (LLP 1226.002 D3)."],
     [64, "Make Grey Box mountable through the Apple world table with its baked shaders and controller bindings (LLP 1226.002 D3)."],
+    [4, "Build the Grey Box virtual controls example with the production device exports (LLP 1183.008 F5)."],
 ]
 
 [[piece]]
@@ -1684,6 +1685,7 @@ grow = [
   [14, "Keep releases after a refused physical press on load (LLP 1226.002 D3)."],
   [2, "Resume controls from the supplied vector and reuse the session output buffer for each sample (LLP 1226.002 D3)."],
   [11, "Collect saved and held inputs in one buffer and share release handling on disconnect and rebind (LLP 1226.002 D3)."],
+  [10, "Admit virtual motion into the tick sum without granting mouse capture (LLP 1183.008 F5)."],
 ]
 
 [[piece]]
@@ -1751,6 +1753,9 @@ grow = [
     [-3, "Share the timestamp-ordered input iterator and clear pending input only after a successful load (LLP 1226.002 D3)."],
     [-7, "Queue each device operation with its captured controls without storing a second function pointer (LLP 1226.002 D3)."],
     [5, "Append keys and actions to the same held-control buffer as mouse and gamepad buttons (LLP 1226.002 D3)."],
+    [89, "Generate per-contact actions, relative motion and focus ordering only for pages that export virtual controls (LLP 1183.008 F5)."],
+    [1, "Share the timestamp-ordered input iterator and clear pending releases only after a successful load (LLP 1183.008 F5)."],
+    [-6, "Queue the device callback with its captured input so delivery needs no payload downcast (LLP 1183.008 F5)."],
 ]
 
 [[piece]]
