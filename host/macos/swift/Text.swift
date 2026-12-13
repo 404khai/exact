@@ -234,19 +234,62 @@ func clampBaseline(_ value: CGFloat, height: Float) -> Float {
 // Read through the first hidden line so truncation can distinguish a fit from overflow.
 // Grow the path for large fonts and line heights until Core Text has answered that question.
 func macTextFrame(
-  _ setter: CTFramesetter, length: Int, width: CGFloat, clamp: Int, maximum: CGFloat = 100_000
+  _ text: NSAttributedString, width: CGFloat, clamp: Int, maximum: CGFloat = 100_000
 ) -> (CTFrame, CGFloat) {
-  var height = clamp > 0 ? min(maximum, 32 * (CGFloat(clamp) + 1)) : maximum
-  while true {
-    let path = CGPath(rect: CGRect(x: 0, y: 0, width: width, height: height), transform: nil)
-    let frame = CTFramesetterCreateFrame(setter, CFRange(location: 0, length: 0), path, nil)
-    if height == maximum || CFArrayGetCount(CTFrameGetLines(frame)) > clamp
-      || CTFrameGetVisibleStringRange(frame).length == length
-    {
-      return (frame, height)
+  func layout(_ part: NSAttributedString) -> (CTFrame, CGFloat) {
+    let setter = CTFramesetterCreateWithAttributedString(part)
+    var height = clamp > 0 ? min(maximum, 32 * (CGFloat(clamp) + 1)) : maximum
+    while true {
+      let path = CGPath(rect: CGRect(x: 0, y: 0, width: width, height: height), transform: nil)
+      let frame = CTFramesetterCreateFrame(setter, CFRange(location: 0, length: 0), path, nil)
+      if height == maximum || CFArrayGetCount(CTFrameGetLines(frame)) > clamp
+        || CTFrameGetVisibleStringRange(frame).length == part.length
+      {
+        return (frame, height)
+      }
+      height = min(maximum, height * 2)
     }
-    height = min(maximum, height * 2)
   }
+
+  // A framesetter shapes its entire input before seeing the path. Try a whole-word
+  // prefix for long previews. Keep the full string if the cut approaches a visible line.
+  let budget = 64 * (clamp + 2)
+  if clamp > 0, text.length >= 2 * budget {
+    let string = text.string as NSString
+    let cut = string.range(
+      of: " ", options: .backwards, range: NSRange(location: budget / 2, length: budget / 2))
+    if cut.location != NSNotFound {
+      let part = text.attributedSubstring(from: NSRange(location: 0, length: cut.location))
+      let trial = layout(part)
+      let lines = CTFrameGetLines(trial.0) as! [CTLine]
+      if lines.count >= clamp + 2,
+        lines.count > clamp + 2 || CTFrameGetVisibleStringRange(trial.0).length < part.length,
+        macStableDirection(lines[...], text: string)
+      {
+        return trial
+      }
+    }
+  }
+  return layout(text)
+}
+
+// A later word can determine the direction of a neutral prefix. Keep the full text
+// for unresolved directions, paragraph boundaries, explicit changes and RTL runs.
+private func macStableDirection(_ lines: ArraySlice<CTLine>, text: NSString) -> Bool {
+  guard let first = lines.first, let last = lines.last else { return false }
+  let start = CTLineGetStringRange(first).location
+  let range = CTLineGetStringRange(last)
+  let prefix = text.substring(
+    with: NSRange(location: start, length: range.location + range.length - start))
+  guard prefix.rangeOfCharacter(from: .letters) != nil,
+    prefix.rangeOfCharacter(from: .newlines) == nil,
+    !prefix.unicodeScalars.contains(where: { $0.properties.isBidiControl })
+  else { return false }
+  for line in lines {
+    let runs = CTLineGetGlyphRuns(line) as! [CTRun]
+    if runs.contains(where: { CTRunGetStatus($0).contains(.rightToLeft) }) { return false }
+  }
+  return true
 }
 
 // Leave enough shaped text for AppKit to tighten the line and choose its own break.
@@ -264,18 +307,7 @@ func macTruncationEnd(_ lines: [CTLine], from first: Int, width: CGFloat, text: 
       let range = CTLineGetStringRange(line)
       let end = range.location + range.length
       guard end < length else { return length }
-      // AppKit can take its base direction from a later word. Keep the full tail
-      // for neutral prefixes, explicit direction changes and right-to-left runs.
-      let start = CTLineGetStringRange(lines[first]).location
-      let prefix = text.substring(with: NSRange(location: start, length: end - start))
-      guard prefix.rangeOfCharacter(from: .letters) != nil,
-        !prefix.unicodeScalars.contains(where: { $0.properties.isBidiControl })
-      else { return length }
-      for line in lines[first...i] {
-        let runs = CTLineGetGlyphRuns(line) as! [CTRun]
-        if runs.contains(where: { CTRunGetStatus($0).contains(.rightToLeft) }) { return length }
-      }
-      return end
+      return macStableDirection(lines[first...i], text: text) ? end : length
     }
   }
   return length
@@ -290,9 +322,7 @@ private func measureAttributedMac(
       width: 0, height: h, baseline: clampBaseline(font.ascender, height: h))
   }
   let maxW: CGFloat = width.isFinite ? CGFloat(max(1, width)) : 1_000_000
-  let framesetter = CTFramesetterCreateWithAttributedString(attributed)
-  let (frame, _) = macTextFrame(
-    framesetter, length: attributed.length, width: maxW, clamp: clamp, maximum: 1_000_000)
+  let (frame, _) = macTextFrame(attributed, width: maxW, clamp: clamp, maximum: 1_000_000)
   let lines = CTFrameGetLines(frame) as! [CTLine]
   if lines.isEmpty {
     let h = Float(ceil(lineHeight ?? (font.ascender - font.descender + font.leading)))
@@ -574,9 +604,7 @@ final class SceneTextView: NSView {
     let clamp = label.clamp
     let alignment = label.alignment
     let ellipsis = label.ellipsis
-    let framesetter = CTFramesetterCreateWithAttributedString(resolvedAttr)
-    let (frame, pathHeight) = macTextFrame(
-      framesetter, length: resolvedAttr.length, width: max(1, bounds.width), clamp: clamp)
+    let (frame, pathHeight) = macTextFrame(resolvedAttr, width: max(1, bounds.width), clamp: clamp)
     let lines = CTFrameGetLines(frame) as! [CTLine]
     let limit = clamp > 0 ? min(clamp, lines.count) : lines.count
     var origins = [CGPoint](repeating: .zero, count: lines.count)

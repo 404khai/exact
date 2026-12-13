@@ -31,10 +31,9 @@ pub(crate) fn emit_with_updates(
         swift.push_str(
             r#"func workerTextAdvance(_ owner: WorkerCoreTextMeasurer, _ width: CGFloat) -> CGFloat { width }
 func workerTextFrame(
-  _: WorkerCoreTextMeasurer, _ setter: CTFramesetter, _ text: CFAttributedString,
-  _ width: CGFloat, _ clamp: Int
+  _: WorkerCoreTextMeasurer, _ text: CFAttributedString, _ width: CGFloat, _ clamp: Int
 ) -> CTFrame {
-  macTextFrame(setter, length: CFAttributedStringGetLength(text), width: width, clamp: clamp).0
+  macTextFrame(text as NSAttributedString, width: width, clamp: clamp).0
 }
 "#,
         );
