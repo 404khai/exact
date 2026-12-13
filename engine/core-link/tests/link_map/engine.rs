@@ -13,6 +13,7 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
         &["exact_core", "layout_seam", "read_border"],
         &["exact_core_plan", "computed", "control_ancestors"],
         &["exact_core_plan", "baked", "mount_operands"],
+        &["exact_core_plan", "code", "domain"],
     ];
     let words = &["exact_core_plan", "translate", "first_word"][..];
     let grid_guard = &["exact_core_plan", "style_selection", "grid_guard_in_scope"][..];
@@ -46,13 +47,6 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
             "{name}"
         );
         assert_eq!(column_types(&map), 0, "{name}");
-        if styled == Some(false) {
-            assert_eq!(
-                map.family(&["exact_core_plan", "code", "domain"]),
-                0,
-                "{name} has no binding alternatives"
-            );
-        }
         assert_eq!(
             map.family(&["exact_core_plan", "lists", "fallback_eager"]),
             0,
