@@ -347,6 +347,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
 ) -> Result<Admission, String> {
     #[cfg(exact_native)]
     let native_tables = links.native.map_or(0, |unit| unit.mask());
+    let controls = SELECT & links.property_mask & CONTROLS != 0;
     let (shape, styles, clips) = (
         links.selected_regions::<SELECT>(p).map(|r| r.shape),
         links.styles,
@@ -490,9 +491,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             }
             if i.op == exact_plan::Opcode::Command {
                 let name = p.str(i.string.unwrap());
-                if SELECT & links.property_mask & CONTROLS == 0
-                    || name == support::ROOT_FONT_COMMAND
-                {
+                if !controls || name == support::ROOT_FONT_COMMAND {
                     mapped(format!("command.{name}"), 1);
                 }
             }
@@ -564,7 +563,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             let kind = sources.kind(p.str(r.source));
             mapped(format!("resource.{kind}"), 1);
             mapped(format!("completion.{kind}"), 1);
-            if p.str(p.type_(r.ty).name) == "Entry" && (links.property_mask & CONTROLS == 0) {
+            if p.str(p.type_(r.ty).name) == "Entry" && !controls {
                 mapped("resources.entry".into(), 1);
             }
         }
@@ -724,7 +723,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         };
         if let Some(reason) = unlinked {
             mapped(reason.into(), 1);
-            if links.property_mask & CONTROLS != 0 && bound_overflow(p, &b) {
+            if controls && bound_overflow(p, &b) {
                 binding_site(id, "style-binding.computed");
                 refused_layout += 1;
             }
@@ -892,7 +891,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                                     | exact_core::style_ir::StylePropId::OVERFLOW_X
                             )
                         )
-                        && links.property_mask & CONTROLS != 0
+                        && controls
                     {
                         binding_site(id, "style-binding.computed");
                         refused_layout += 1;
@@ -1090,12 +1089,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         let form_control = sites::form_control(p, &n).is_some();
         sites::timed_progress(p, &n, &mut mapped);
         let button_box = sites::button_box(p, &n);
-        if name == Some("Control")
-            && !button
-            && !progress
-            && !form_control
-            && (links.property_mask & CONTROLS == 0)
-        {
+        if name == Some("Control") && !button && !progress && !form_control && !controls {
             mapped("layout.control-metrics".into(), 1);
         }
         for h in n.handlers.iter().map(|id| p.handler(id)) {
@@ -1292,7 +1286,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     );
     for (key, &n) in &a.used {
         if (duplicate_grid && key == "style-binding.duplicate-computed")
-            || !links.supports::<DATA>(key, &lookup, p.router.is_some())
+            || !links.supports::<DATA>(key, &lookup, p.router.is_some(), controls)
         {
             a.missing.insert(key.clone(), n);
         }

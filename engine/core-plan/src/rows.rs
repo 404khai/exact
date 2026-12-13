@@ -10,6 +10,7 @@ impl crate::Links {
         key: &str,
         lookup: &impl Fn(&str) -> Option<Lower>,
         routed: bool,
+        controls: bool,
     ) -> bool {
         let data = self.data.filter(|_| DATA);
         let host_facts = data.is_some_and(|d| d.host_facts.is_some());
@@ -21,7 +22,7 @@ impl crate::Links {
                     || (data.is_some_and(|d| d.viewport.is_some())
                         && matches!(key, "resource.exactViewport" | "completion.exactViewport"))
                     || (routed && key == "command.openWindow")
-                    || (self.property_mask & crate::CONTROLS != 0
+                    || (controls
                         && (key.starts_with("style.")
                             || key.starts_with("value.style.")
                             || key.starts_with("style-binding.")

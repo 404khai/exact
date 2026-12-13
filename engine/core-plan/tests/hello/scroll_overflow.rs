@@ -322,6 +322,14 @@ fn bound_scroll_overflow_needs_styles_even_with_host_controls() {
     };
     let literal = PORT.replace(r#"(automatic ? "auto" : "scroll")"#, r#""auto""#);
     assert!(gaps(&literal).is_empty());
+    for source in [literal.as_str(), PORT] {
+        let missing = HOST
+            .in_column(StyleColumn::Web)
+            .admit_linked::<true, { HOST.selection() & !CONTROLS }>(&compile(source))
+            .unwrap()
+            .missing;
+        assert!(missing.contains_key("style.unlinked"), "{missing:?}");
+    }
     for candidate in [PORT.to_owned(), PORT.replace(r#""scroll""#, r#""visible""#)] {
         let missing = gaps(&candidate);
         assert_eq!(
