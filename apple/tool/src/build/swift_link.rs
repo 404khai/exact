@@ -191,6 +191,9 @@ pub(super) fn compile_and_link(
     ]);
     args.push(ctx.out.join("Bridge.h").display().to_string());
     source_paths(&mut args, ctx.out, ctx.sdk);
+    if ctx.native_views {
+        native_views::link_frameworks(ctx.app_dir, ctx.sdk_name, ctx.bundle, &mut args)?;
+    }
     for directory in [ctx.out.to_path_buf(), root().join("apple/include")] {
         args.extend(["-I".into(), directory.display().to_string()]);
     }
