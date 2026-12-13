@@ -2109,6 +2109,7 @@ grow = [
   [10, "Connect network lists to the worker and save kept answers on publication (LLP 1250.001 D2 and LLP 1252 section 8)."],
   [99, "Let AppKit draw and measure symbol captions in the native control (LLP 1258.003 D1)."],
   [48, "Route multi-window lists through the worker and follow the current destination (LLP 1250.001 D2 and LLP 1252 section 8)."],
+  [-20, "Share view removal across AppKit scene kinds and retire list players at removal (LLP 1253.000 D1 and LLP 1252 section 8)."],
 ]
 
 [[piece]]
