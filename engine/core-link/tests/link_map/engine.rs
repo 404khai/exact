@@ -38,6 +38,17 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
     ] {
         let map = product_in("exact-core-products", name, &[]);
         assert_eq!(map.family(&["exact_core_plan", "visibility"]), 0, "{name}");
+        let offsets = map
+            .sections
+            .iter()
+            .filter(|s| {
+                s.names_item("OffsetBases")
+                    || s.names_item("offset_input")
+                    || s.names_item("definite_root_height")
+            })
+            .map(|s| s.size)
+            .sum::<u64>();
+        assert_eq!(offsets, 0, "{name} holds the relative offset proof");
         let failed = styled.map_or(vec![], |styled| mismatches(&map, styled));
         assert!(failed.is_empty(), "{name}: {failed:?}");
         assert_eq!(

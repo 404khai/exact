@@ -1379,8 +1379,8 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             a.count("layout.button-text-direction".into(), 1, centered);
         });
     }
-    if offsets.is_some() {
-        offset_bases.record(&mut a);
+    if let Some((proof, _)) = offsets {
+        (proof.record)(offset_bases, &mut a);
     }
     if let Some(columns) = links.selected_columns::<SELECT>() {
         (columns.admit)(p, &mut a);

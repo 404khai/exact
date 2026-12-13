@@ -305,11 +305,13 @@ pub fn needs_offset_bases(used: &crate::Counts) -> bool {
 pub struct OffsetLink {
     pub(crate) input: fn(&Plan, &BindingsRow) -> bool,
     pub(crate) covers: fn(&mut OffsetBases, &Plan, &exact_plan::NodesRow, crate::StyleLink) -> bool,
+    pub(crate) record: fn(OffsetBases, &mut crate::Admission),
 }
 
 pub const OFFSET_BASES: OffsetLink = OffsetLink {
     input: crate::code::offset_input,
     covers: OffsetBases::covers,
+    record: OffsetBases::record,
 };
 
 /// Siblings share one proof, including the scan of all writes to a bound height.
@@ -354,7 +356,7 @@ impl OffsetBases {
                 .or_insert_with(|| definite_root_height(p, parent, parse))
     }
 
-    pub fn record(&self, admission: &mut crate::Admission) {
+    fn record(self, admission: &mut crate::Admission) {
         let roots = self.0.values().filter(|&&fixed| fixed).count();
         if roots != 0 {
             admission.count(OFFSET_BASIS_KEY.into(), roots, true);
