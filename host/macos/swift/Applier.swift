@@ -72,14 +72,14 @@ extension SessionView {
       keyListenerSet.removeAll(keepingCapacity: true)
       for id in views.keys where snapshot.node(id) == nil {
         if hoveredNode == id { hoveredNode = nil }
-        if pendingFocusOutNode == id { pendingFocusOutNode = nil }
+        if fieldFocus?.node == id { fieldFocus = nil }
         retireAppBoxShadow(self, id)
         retireView(id)
       }
     } else {
       for id in removed {
         if hoveredNode == id { hoveredNode = nil }
-        if pendingFocusOutNode == id { pendingFocusOutNode = nil }
+        if fieldFocus?.node == id { fieldFocus = nil }
         retireAppBoxShadow(self, id)
         if keyListenerSet.remove(id) != nil {
           keyListenerIds.removeAll { $0 == id }
