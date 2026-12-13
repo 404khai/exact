@@ -317,6 +317,7 @@ grow = [
   [2, "Initialize the selected edge mask on synthesized image rows (LLP 1263.001 D2)."],
   [3, "Generate the hyphenation enum beside the paragraph fields (LLP 1172.023.000 R4)."],
   [58, "Generate the symbol modes and named colors and share the image style constructor (LLP 1172.023.000 R15)."],
+  [13, "Read the first text baseline when the linked scene typography reports it."],
 ]
 
 [[piece]]
@@ -677,6 +678,8 @@ grow = [
     [211, "Add Step::Type, Step::ExpectRequest, Step::ExpectNoRequests, missing-testId wording, and shared zero-dep decimal-preserving JSON request matching across session/src/{request_json,test_driver}.rs and session/verify/src/authored.rs."],
     [47, "Surface Op::Open refusal detail in Step::At failures and launch an inline ibex3 carrier for app.ts modules in hostless test sessions (LLP 1208)."],
     [124, "Block Op::EditHostToken in Handles::blocked during in-flight StartOpen and add near-match testId and missing-body expect request hints in session/src/test_driver.rs."],
+    [68, "Serve authored HTTP fixtures by URL prefix and method and retain the requests for test assertions."],
+    [130, "Read hostless box measurements from one settled scene and apply authored viewport sizes and comparisons."],
 ]
 
 [[piece]]
