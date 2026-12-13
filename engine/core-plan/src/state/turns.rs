@@ -140,6 +140,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let body = self.state.effective(host)?;
         let edit = move |turn: &mut exact_core::Turn<'_>| {
             change(turn)?;
+            turn.set_font_viewport(points)?;
             turn.set_body_font(roots, body)?;
             roots
                 .iter()
@@ -252,6 +253,8 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let edit = move |turn: &mut exact_core::Turn<'_>| {
             if let Some(env) = env {
                 turn.set_layout_env(env)?;
+            } else {
+                turn.set_font_viewport(viewport_sample.points)?;
             }
             turn.set_body_font(roots, body)?;
             roots

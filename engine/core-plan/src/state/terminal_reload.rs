@@ -357,6 +357,9 @@ impl<const DATA: bool, const SELECT: u32> Admitted<DATA, SELECT> {
         if let Some(enable) = links.styles.and_then(|unit| unit.insets) {
             enable(core, insets);
         }
+        if let Some(resolve) = links.styles.and_then(|s| s.font_math) {
+            core.link_font_calculations(resolve, points);
+        }
         let driver = selection::build_layout_driver(
             p,
             links,

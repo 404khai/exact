@@ -907,9 +907,12 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                             }) && !product.bound_edges.contains(&b.id)
                         });
                     // The entry's own selection reads the guard, whatever binder its links name.
-                    let without_insets =
-                        styles.filter(|unit| rule.style().is_some() && unit.insets.is_none());
-                    let mut inset = false;
+                    let unchecked_environment = rule.style().zip(styles).filter(|(prop, unit)| {
+                        unit.insets.is_none()
+                            || (*prop == exact_core::style_ir::StylePropId::FONT_SIZE
+                                && unit.font_math.is_none())
+                    });
+                    let mut environment_gap = None;
                     // Explicit lines and spans can leave holes in an automatic row.
                     let placed = |id| rules.contains_key(&(BindingKind::Style, id as u16));
                     let grid_missing = SELECT & BOUND_STYLE != 0
@@ -922,19 +925,17 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                                 .is_none());
                     let closed = SELECT & BOUND_STYLE != 0
                         && code::guarded_values::<SELECT>(p, &b, |v| {
-                            inset |= without_insets.is_some_and(|unit| {
-                                matches!(
-                                    (unit.parse)(p, &b, &v),
-                                    Some(Declaration::Set(
-                                        exact_core::style_ir::StyleValue::Inset(_)
-                                    ))
-                                )
-                            });
+                            if let Some((prop, unit)) = unchecked_environment {
+                                if let Some(Declaration::Set(value)) = (unit.parse)(p, &b, &v) {
+                                    environment_gap =
+                                        environment_gap.or(unit.missing_environment(prop, value));
+                                }
+                            }
                             Some(())
                         })
                         .is_some();
-                    if closed && inset {
-                        mapped("style.inset-unlinked".into(), 1);
+                    if let Some(gap) = environment_gap.filter(|_| closed) {
+                        mapped(gap.into(), 1);
                     }
                     computed_style = !edge_missing
                         && !grid_missing

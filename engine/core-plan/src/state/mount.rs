@@ -67,6 +67,9 @@ pub(super) fn boot_admitted<const DATA: bool, const SELECT: u32>(
             enable(core, insets);
         }
     }
+    if let Some(resolve) = links.styles.and_then(|s| s.font_math) {
+        core.link_font_calculations(resolve, viewport_sample.points);
+    }
     let driver = selection::build_layout_driver(
         p,
         links,
