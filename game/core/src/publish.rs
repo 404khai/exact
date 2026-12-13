@@ -137,23 +137,19 @@ fn publication_limit(shape: &data::Shape, bytes: &[u8]) -> Option<PublicationRef
                 .ok_or_else(|| refused(path, n, limit, unit))
         };
         let take = |r: &mut data::Reader, n| r.take(n).map(drop).map_err(malformed);
+        let integer = |magnitude: u64| {
+            (magnitude <= 9_007_199_254_740_991)
+                .then_some(())
+                .ok_or_else(|| refused(path, 0, 0, 3))
+        };
         match shape {
             Bool => r.bool().map(drop).map_err(malformed),
             U8 | I8 => take(r, 1),
             U16 | I16 => take(r, 2),
             U32 | I32 | F32 => take(r, 4),
             F64 => take(r, 8),
-            U64 | I64 => {
-                let value = r.u64().map_err(malformed)?;
-                let magnitude = if matches!(shape, I64) {
-                    (value as i64).unsigned_abs()
-                } else {
-                    value
-                };
-                (magnitude <= 9_007_199_254_740_991)
-                    .then_some(())
-                    .ok_or_else(|| refused(path, 0, 0, 3))
-            }
+            U64 => integer(r.u64().map_err(malformed)?),
+            I64 => integer(r.i64().map_err(malformed)?.unsigned_abs()),
             Str(cap) => {
                 let n = length(cap.0, 4096, 0)?;
                 take(r, n as usize)
@@ -428,9 +424,17 @@ mod limit_tests {
             let p = Publish::new(Publication::named("wallet"), &Wallet { coins: value });
             assert_eq!(p.refusal().map(|r| (&*r.0, r.3)), Some(("coins", 3)));
         }
-        assert!(Publish::new(Publication::named("unsigned"), &u64::MAX)
-            .refusal()
-            .is_some());
+        let unsigned = Publication::named("unsigned");
+        assert_eq!(
+            Publish::new(unsigned, &9_007_199_254_740_991u64).refusal(),
+            None
+        );
+        for n in [9_007_199_254_740_992, u64::MAX] {
+            assert_eq!(
+                Publish::new(unsigned, &n).refusal(),
+                Some(&PublicationRefusal("<value>".into(), 0, 0, 3))
+            );
+        }
     }
 
     #[test]
