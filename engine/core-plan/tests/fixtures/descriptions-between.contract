@@ -10,7 +10,7 @@ component App:
       dl:
         dt:
           text "Day" height=16
-        dd:
+        dd margin-left=(shown ? "unset" : "1em"):
           text "24 h" height=16
       if shown:
         view height=12

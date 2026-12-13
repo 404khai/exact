@@ -201,6 +201,19 @@ fn grid_choices_only_need_the_mounted_table_in_the_keyed_forest() {
     );
 }
 
+fn check_unmounted_margin<const DATA: bool, const SELECT: u32>(links: Links, plan: &Plan) {
+    let mut links = links.in_column(StyleColumn::Web);
+    for controls in [0, exact_core_plan::CONTROLS] {
+        links.property_mask |= controls;
+        let missing = links.admit_linked::<DATA, SELECT>(plan).unwrap().missing;
+        assert_eq!(
+            missing.get("regions.style-binding.computed"),
+            Some(&1),
+            "controls={controls}, {missing:?}"
+        );
+    }
+}
+
 #[test]
 fn descriptions_between_conditions_keep_their_margins() {
     const WITH: Links = include!(concat!(env!("OUT_DIR"), "/descriptions-between.with.rs"));
@@ -221,7 +234,10 @@ fn descriptions_between_conditions_keep_their_margins() {
     product.open("/").unwrap();
     full.open("/").unwrap();
     let (mut actual, mut expected) = (Snapshot::default(), Snapshot::default());
-    for (turn, (index, y)) in [(2, 36.), (1, 24.), (2, 36.)].into_iter().enumerate() {
+    for (turn, (index, y, x)) in [(2, 36., 40.), (1, 24., 16.), (2, 36., 40.)]
+        .into_iter()
+        .enumerate()
+    {
         drain_scene(&mut product, &mut actual);
         drain_scene(&mut full, &mut expected);
         let frames = |s: &Snapshot| {
@@ -229,7 +245,7 @@ fn descriptions_between_conditions_keep_their_margins() {
             let dl = s.item(root.children[index]).unwrap();
             (dl.node.y, s.item(dl.children[1]).unwrap().node.x)
         };
-        assert_eq!(frames(&expected), (y, 40.));
+        assert_eq!(frames(&expected), (y, x));
         assert_eq!(frames(&actual), frames(&expected));
         assert_eq!(actual.tables(), expected.tables());
         if turn == 2 {
@@ -247,6 +263,10 @@ fn descriptions_between_conditions_keep_their_margins() {
         assert_eq!(full.run(), Verdict::Accepted);
     }
     assert_eq!(WITH.selection(), WITHOUT.selection());
+    assert_ne!(WITH.selection() & MOUNTED_STYLE, 0);
+    check_unmounted_margin::<{ WITH.data.is_some() }, { WITH.selection() & !MOUNTED_STYLE }>(
+        WITH, &plan,
+    );
     assert!(WITH.regions.unwrap().descriptions.is_some());
     assert!(WITHOUT.regions.unwrap().descriptions.is_none());
     let mut stripped = WITH;
@@ -299,6 +319,10 @@ fn a_computed_clear_restores_the_implied_description_margin() {
         .unwrap(),
     );
     assert_eq!(SCALAR.selection() & MOUNTED_STYLE, 0);
+    assert_eq!(WITH.selection() ^ SCALAR.selection(), MOUNTED_STYLE);
+    check_unmounted_margin::<{ WITH.data.is_some() }, { WITH.selection() & !MOUNTED_STYLE }>(
+        WITH, &plan,
+    );
 }
 
 #[test]

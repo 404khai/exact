@@ -39,7 +39,9 @@ impl crate::Links {
                                             | "value.prop.semanticTag.dl"
                                             | "value.prop.semanticTag.dd"
                                     )))
-                            || key.starts_with("regions.")
+                            || (key.starts_with("regions.")
+                                && (SELECT & crate::MOUNTED_STYLE != 0
+                                    || key != "regions.style-binding.computed"))
                             || key.starts_with("timers.")
                             || key.starts_with("completion.timers.")
                             || key.starts_with("list.")

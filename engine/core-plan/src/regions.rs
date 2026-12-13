@@ -21,7 +21,7 @@ pub struct DescriptionMargins {
     pub(crate) mount: fn(&Plan, &mut Turn<'_>, SlotId, Option<&Value>) -> Result<(), CoreFault>,
 }
 
-/// Sharing these operations keeps the margin link within the mounted region's size budget.
+/// The renderer shares these operations so each region needs only one pointer to them.
 pub struct RegionTree {
     pub attach: fn(&mut Turn<'_>, SlotId) -> Result<(), CoreFault>,
     pub reconcile: fn(
@@ -79,7 +79,7 @@ pub(crate) fn in_forest(
 /// the bits of [`crate::UNREAD_ROWS`] its product selects.
 pub(crate) fn shape<const LISTS: bool, const ROWS: u32>(
     p: &Plan,
-    unit: Option<&'static crate::StyleUnit>,
+    unit: Option<&crate::StyleUnit>,
     columns: Option<&'static crate::ColumnLink>,
 ) -> Result<Template, &'static str> {
     Template::declared(
@@ -176,7 +176,7 @@ pub(crate) fn shape<const LISTS: bool, const ROWS: u32>(
 
 pub(super) fn check<const LISTS: bool, const ROWS: u32>(
     p: &Plan,
-    styles: Option<&'static crate::StyleUnit>,
+    styles: Option<&crate::StyleUnit>,
     columns: Option<&'static crate::ColumnLink>,
 ) -> Result<(), &'static str> {
     shape::<LISTS, ROWS>(p, styles, columns).map(drop)

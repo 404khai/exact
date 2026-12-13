@@ -218,7 +218,7 @@ pub(crate) fn region_value(
     b: &exact_plan::BindingsRow,
     prop: StylePropId,
     v: &exact_plan::Value,
-    unit: Option<&'static crate::StyleUnit>,
+    unit: Option<&crate::StyleUnit>,
 ) -> Option<()> {
     let names = unit.and_then(|unit| unit.named);
     if scalar(prop, v, names).is_some() {

@@ -698,10 +698,14 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         {
             mapped("regions.kept-unlinked".into(), 1);
         }
-        if let Err(reason) = shape
-            .ok_or("regions.unlinked")
-            .and_then(|check| check(p, styles, links.selected_columns::<SELECT>()))
-        {
+        let columns = links.selected_columns::<SELECT>();
+        if let Err(reason) = shape.ok_or("regions.unlinked").and_then(|check| {
+            if SELECT & MOUNTED_STYLE != 0 || styles.is_none_or(|s| s.baked.is_none()) {
+                return check(p, styles, columns);
+            }
+            let unmounted = styles.map(|s| StyleUnit { baked: None, ..*s });
+            check(p, unmounted.as_ref(), columns)
+        }) {
             mapped(reason.into(), 1);
         }
     }

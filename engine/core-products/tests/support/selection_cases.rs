@@ -38,8 +38,8 @@ component App:
     (
         "descriptions-between",
         include_str!("../../../core-plan/tests/fixtures/descriptions-between.contract"),
-        "dl:\n        dt:\n          text \"Day\" height=16\n        dd:",
-        "view role=\"status\":\n        text \"Day\" height=16\n        view:",
+        "dl:\n        dt:\n          text \"Day\" height=16\n        dd ",
+        "view role=\"status\":\n        text \"Day\" height=16\n        view ",
     ),
     (
         "description-clear",
