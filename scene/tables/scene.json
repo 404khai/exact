@@ -77,7 +77,8 @@
     "scrollChanges",
     "scrollCompletion",
     "suppressFocusRing",
-    "fieldBare"
+    "fieldBare",
+    "keyCapture"
   ],
   "roles": [
     {
@@ -3247,6 +3248,22 @@
         [
           "dark",
           "u32"
+        ],
+        [
+          "caret",
+          "u32",
+          [
+            0,
+            2
+          ]
+        ],
+        [
+          "caret_light",
+          "u32"
+        ],
+        [
+          "caret_dark",
+          "u32"
         ]
       ],
       "raises": {
@@ -3255,6 +3272,7 @@
         "android": "Nothing"
       },
       "rules": {
+        "caret": "AppKit uses the same inherit, auto and rgba tags as accent. Auto stops inheritance and restores the system insertion point colour.",
         "scheme": "An authored light or dark applies to the node and its descendants. An omitted or inherited value and a bound normal follow the surrounding scheme, ultimately that of the window.",
         "accent": "An authored colour gives the node and its descendants their tint. Auto reads the window tint. Omission and inherit follow the enclosing view's tint."
       }
@@ -4460,6 +4478,7 @@
   ],
   "native_style_groups": {
     "accent_color": "colour_scope",
+    "caret_color": "colour_scope",
     "color_scheme": "colour_scope",
     "placeholder_color": "fields",
     "opacity": "effects",
