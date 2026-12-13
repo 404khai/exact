@@ -2172,6 +2172,7 @@ grow = [
   [48, "Hide, restore, fade and leave full screen on the issuing Mac window (LLP 1258.001 D3)."],
   [16, "Report a kept Mac window and count each restore once on focus or Dock reopen (LLP 1253.000 D3)."],
   [96, "Launch Mac accessory apps, keep a window reachable and supply the status menu Quit action (LLP 1252 §8)."],
+  [4, "Refill a worker list before the projected clip leaves a quiet interval spanning the trailing edge (LLP 1252 §10)."],
 ]
 
 [[piece]]

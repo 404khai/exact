@@ -689,6 +689,14 @@ leave it unset to exercise default selection. Each test verifies the
 selected engine, coverage of the first viewport and the visible rows over
 400 scroll steps, and the final selection after two bursts of 16 keys.
 Use `EXACT_MAIL_VISIBLE=replay` for two round trips in a foreground window.
+Use `EXACT_MAIL_VISIBLE=acceleration` for the §11 accelerated round trip
+with the window hidden. Both require a connected display. In a staged
+mail test, `--exact-background` selects the hidden run. Add `--replay`
+for the 400-step control. Record the interval between callback entries
+separately from display timestamps. At the first callback with the
+largest batch, record the clip position and how many views were new.
+Before starting the five idle seconds, check both AppKit scroll reports
+and the worker. A worker publication can outlive the last clip movement.
 The display link paces the clip movement and checks the preceding frame's
 mounted rows. Dispatch measures time spent in the input handler. A run-loop
 wait after a scroll can precede worker completion. Neither measurement
@@ -802,6 +810,14 @@ projection reaches the jump threshold. Do this even inside a widened
 quiet interval. Waiting for its boundary can make small steps add up
 to another jump. Skip the early report if the quiet interval reaches
 the end of the document in that direction.
+
+When the interval still covers the trailing document edge, a refill
+can require a whole batch of new views. Report before the projected
+movement leaves the interval in the other direction, even below the
+jump threshold. In the middle of the document, the usual rule lets
+the list reuse rows leaving the opposite edge. The mail test pins an
+interval of 0.36 viewports ahead. Four steps of 0.08 trigger a report
+at either end and stay quiet in the middle.
 
 Later movement in the same turn replaces any queued offset, including
 on reversal. Record the reported offset only when the engine accepts
@@ -988,3 +1004,18 @@ A separate hidden control used four half-cosine sweeps over the list,
 alternating direction over 144, 94, 68 and 114 movements. Each of two
 runs per build sent 72 reports, peaked at 60 new or recycled views per
 callback and covered every viewport.
+
+### Leaving a list edge on the 60 Hz M5 MacBook Air, 2026-12-13
+
+Four pairs of signed Ibex3 replays alternated order with the window
+hidden. Each accelerated sweep visited 254 positions. The largest batch
+fell from 98 views at 400 points, all new, to 63 views at 1,800 points,
+seven new. Each sweep sent 38 reports instead of 37. Mean process CPU
+during movement went from 8.69% to 8.28% of one core.
+
+The 400-step control peaked at 63 views in both builds. The first
+such batch went from 63 new views to all recycled views. Reports rose
+from 67 to 68. Mean CPU went from 9.16% in four runs to 10.14% in three.
+All 15 sweeps covered every viewport, delivered all 64 keys and posted
+no scroll reports at idle. The smaller peak during acceleration does
+not establish an improvement in power consumption or display timing.
