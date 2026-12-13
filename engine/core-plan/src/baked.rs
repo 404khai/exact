@@ -178,9 +178,16 @@ fn scalar(p: StylePropId, v: &exact_plan::Value, names: Names) -> Option<StyleVa
     exact_core::style_ir::literal::value_in(p, literal, names)
 }
 
-fn clear_needs_table(v: &exact_plan::Value) -> bool {
+fn table_clear(v: &exact_plan::Value) -> Option<&str> {
     v.as_str()
-        .is_some_and(|s| !exact_core::style_ir::literal::clears(s))
+        .filter(|s| !exact_core::style_ir::literal::clears(s))
+}
+
+/// A theme can replace even a clear keyword before the row sees it.
+pub fn scalar_clear(p: &Plan, word: Option<&str>) -> bool {
+    word.is_some_and(|s| {
+        exact_core::style_ir::literal::clears(s) && crate::theme::any_token(p, s).is_none()
+    })
 }
 
 /// Only the keyed forest publishes raw computed values. Static boxes select their
@@ -204,7 +211,7 @@ pub fn needs_table(
 ) -> bool {
     let names = Some(exact_core::style_ir::named::NAMED_STYLES);
     match declaration {
-        crate::Declaration::Clear => clear_needs_table(v),
+        crate::Declaration::Clear => table_clear(v).is_some(),
         _ => selected_in(p, v, declaration, names).is_some(),
     }
 }
@@ -239,7 +246,7 @@ pub(crate) fn region_value(
     }
     let unit = unit?;
     match (unit.parse)(p, b, v)? {
-        crate::Declaration::Clear if !clear_needs_table(v) => Some(()),
+        crate::Declaration::Clear if table_clear(v).is_none() => Some(()),
         crate::Declaration::Clear | crate::Declaration::Set(_) => unit.baked.map(drop),
         _ => None,
     }
@@ -318,6 +325,9 @@ pub fn prepare_with<const SELECT: u32>(
                 table.insert(prop, b.written, raw, typed)?;
             } else if matches!(declaration, Some(crate::Declaration::Clear)) {
                 if let Some(raw) = crate::literal_value(p, &b) {
+                    if scalar_clear(p, raw.as_str()) {
+                        continue;
+                    }
                     if let Some(s) = raw.as_str() {
                         table
                             .clears
@@ -347,7 +357,7 @@ pub fn prepare_with<const SELECT: u32>(
                 if let Some(forms) = crate::guarded_forms::<SELECT>(p, &b, unit.parse) {
                     for (v, d) in forms {
                         if matches!(d, crate::Declaration::Clear) {
-                            if let Some(s) = v.as_str() {
+                            if let Some(s) = table_clear(&v) {
                                 table
                                     .clears
                                     .entry((prop, b.written))

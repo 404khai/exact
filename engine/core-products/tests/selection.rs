@@ -366,10 +366,7 @@ fn delivered_tab_descriptions_keep_their_indent() {
         .admit_linked::<{ LINKS.data.is_some() }, { LINKS.selection() }>(&plan)
         .unwrap();
     assert!(admission.missing.is_empty(), "{:?}", admission.missing);
-    let stripped = links
-        .admit_linked::<{ LINKS.data.is_some() }, { LINKS.selection() & !MOUNTED_STYLE }>(&plan)
-        .unwrap();
-    assert_eq!(stripped.missing.get("style-literal.unlinked"), Some(&3));
+    assert_eq!(LINKS.selection() & MOUNTED_STYLE, 0);
     fn check(mut engine: impl Engine) {
         engine.open("/").unwrap();
         let mut scene = Snapshot::default();

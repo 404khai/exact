@@ -912,7 +912,7 @@ grow = [
   [23, "Select and admit the grouped row length reader for compiler metrics (LLP 1258.003 D4)."],
   [3, "Send the resolved hyphenation value to both the measurer and the scene (LLP 1172.023.000 R4)."],
   [33, "Admit literal outline suppression for AppKit and publish it on the declaring site (LLP 1190 C7 and LLP 1172.023.000 R3)."],
-  [170, "Select and apply implied description margins when a region mounts a fixed tag (LLP 1190)."],
+  [181, "Select and apply implied description margins when a region mounts a fixed tag (LLP 1190)."],
 ]
 
 [[piece]]

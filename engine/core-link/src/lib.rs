@@ -1206,8 +1206,9 @@ fn style_entries(
         };
         if let Some(declaration) = exact_core_plan::linked_declaration(p, &b, base_links) {
             let v = exact_core_plan::literal_value(p, &b)?;
+            baked |= !matches!(declaration, Declaration::Clear)
+                || !exact_core_plan::baked::scalar_clear(p, v.as_str());
             arm(style_guard_for(p, &v)?, declaration)?;
-            baked = true;
             continue;
         }
         if paint || id == exact_kernel_style::StyleId::BoxShadow {

@@ -233,7 +233,7 @@ pub fn linked_literal(
     }
 }
 
-/// A mounted literal can clear a property as well as set it. Both need a product entry.
+/// The generator needs a parse arm for a clear even when the row reads it directly.
 pub fn linked_declaration(
     p: &Plan,
     b: &exact_plan::BindingsRow,

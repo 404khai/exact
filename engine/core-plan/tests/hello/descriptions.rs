@@ -471,3 +471,23 @@ fn a_static_sibling_only_needs_the_table_between_conditions() {
         );
     }
 }
+
+#[test]
+fn literal_clears_need_only_their_scalar_or_mounted_decoder() {
+    for (clear, mounted) in [("", false), ("unset", false), ("UNSET", true)] {
+        for paint in ["", " background-color=\"red\""] {
+            let p = compile(&format!(
+                r#"component App:
+  view:
+    view margin-left="{clear}"{paint}
+"#
+            ));
+            let product = exact_core_link::emit(&p).unwrap();
+            assert_eq!(
+                product.contains("baked: Some("),
+                mounted,
+                "{clear:?} {paint}"
+            );
+        }
+    }
+}

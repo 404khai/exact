@@ -843,6 +843,8 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         mapped("style.metric-unlinked".into(), 1);
                     } else if matches!(rule, Lower::Style(_))
                         && !matches!(constant, Some(translate::Binding::Style(..)))
+                        && !matches!(constant, Some(translate::Binding::Clear(_))
+                            if baked::scalar_clear(p, word))
                         && (SELECT & MOUNTED_STYLE == 0
                             || (constant.is_some() || links.product.is_some())
                                 && styles.and_then(|s| s.baked).is_none())
