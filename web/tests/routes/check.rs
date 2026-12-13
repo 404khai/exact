@@ -842,12 +842,12 @@ fn emitted_seeds(site: &std::path::Path, root: &std::path::Path, subject: &str) 
         ("late-reply-applied", "if(entry.status!=='Pending')return entry.status;", "if(entry.status==='Consumed')return entry.status;"),
         ("back-does-not-cancel", "row.failure=null;row.active=null;", "row.failure=null;"),
         ("raw-url-entry", "nav=routeMove('open',nav,d.url,d);", "nav=routeMove('open',nav,d.url,d);nav.stack.at(-1)[2]=location.pathname+location.search;"),
-        ("refused-address", "d??=routeURL(raw);const stack=out.stack,found=", "history.replaceState(history.state,'',raw);d??=routeURL(raw);const stack=out.stack,found="),
+        ("refused-address", "d??=routeURL(raw);if(op==='reset'){out.stack=[];}const stack=out.stack,found=", "history.replaceState(history.state,'',raw);d??=routeURL(raw);if(op==='reset'){out.stack=[];}const stack=out.stack,found="),
         ("double-back", "out.stack=stack.slice(0,index+1);", "out.stack=stack.slice(0,Math.max(1,index));"),
     ]
     };
     rows.extend([
-        ("entry-on-load", "function routeCommit(){", "function routeCommit(){if(!published)history.pushState(null,'','/');"),
+        ("entry-on-load", "function routeCommit(){", "function routeCommit(){if(!published)queueMicrotask(()=>{const s=current();history.pushState(null,'',location.pathname+location.search+location.hash);navigation.updateCurrentEntry({state:s});});"),
         ("body-on-back", "node?.focus({preventScroll:true});", "void node;"),
         if subject==generate::NOTES {("painted-inactive","[data-route-pane][inert]{visibility:hidden}","[data-route-pane][inert]{visibility:visible}")}else{("painted-inactive","function routeCommit(){","function routeCommit(){r.insertAdjacentHTML('beforeend','<div inert>Inactive route</div>');")},
     ]);
@@ -872,26 +872,74 @@ fn write_seeds<'a>(
         .map(|r| r["document"].as_str().unwrap().to_owned())
         .collect::<std::collections::BTreeSet<_>>();
     files.extend(["404.html".into(), "routes.json".into()]);
+    let regions = site.join("regions");
+    if regions.is_dir() {
+        for entry in std::fs::read_dir(regions).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            files.insert(format!("regions/{name}"));
+        }
+    }
     let mut seeds = serde_json::Map::new();
     for (name, from, to) in rows {
         let out = root.join(name);
         std::fs::create_dir(&out).unwrap();
         let mut changed = false;
-        for file in &files {
-            let text = std::fs::read_to_string(site.join(file)).unwrap();
-            let count = text.matches(from).count();
-            assert!(count <= 1, "{name} seed: {file} repeats {from:?}");
-            let mutant = text.replacen(from, to, 1);
-            changed |= text != mutant;
-            let path = out.join(file);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, mutant).unwrap();
-        }
+        seed_site(
+            site,
+            &out,
+            files.iter().map(String::as_str),
+            |file, text| {
+                let count = text.matches(from).count();
+                assert!(count <= 1, "{name} seed: {file} repeats {from:?}");
+                let mutant = text.replacen(from, to, 1);
+                changed |= text != mutant;
+                mutant
+            },
+        );
         assert!(changed, "{name} seed needs published anchor {from:?}");
         seeds.insert(name.into(), json!(out));
     }
     Value::Object(seeds)
 }
+
+// A seed replaces a script at its original URL. Change only the corresponding
+// integrity value in the temporary documents. The server sends controls verbatim.
+fn seed_site<'a>(
+    site: &std::path::Path,
+    out: &std::path::Path,
+    files: impl IntoIterator<Item = &'a str>,
+    mut edit: impl FnMut(&str, &str) -> String,
+) {
+    use exact_static_web::chunk_api::{digest, inline_digest};
+    let mut documents = Vec::new();
+    let mut hashes = Vec::new();
+    for file in files {
+        let original = std::fs::read_to_string(site.join(file)).unwrap();
+        let text = edit(file, &original);
+        let path = out.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        if file.ends_with(".html") {
+            documents.push((path, text));
+            continue;
+        }
+        if file.starts_with("regions/") && file.ends_with(".js") && original != text {
+            for encode in [digest, inline_digest] {
+                hashes.push((
+                    format!("sha256-{}", encode(original.as_bytes())),
+                    format!("sha256-{}", encode(text.as_bytes())),
+                ));
+            }
+        }
+        std::fs::write(path, text).unwrap();
+    }
+    for (path, mut html) in documents {
+        for (old, new) in &hashes {
+            html = html.replace(old, new);
+        }
+        std::fs::write(path, html).unwrap();
+    }
+}
+
 /// Every word through length two (all 529 pairs of operations, so every shortest history of two steps),
 /// and 32 length-four words drawn from seed 1172011: 561 histories in about 1.5 processor seconds,
 /// so the route unit stays under its budget.

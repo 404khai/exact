@@ -37,10 +37,11 @@ const door=e=>{
       if(slots.every((value,i)=>Object.is(value,regionState.slots[i])))break;
     }
     press('removeEventListener');rows=[];
-    activate();
     /*}else{*/const activate=kernel.default({r,regionState,destination:url.pathname+url.search,regionInitial:initial,signal:e.signal,regionFallback});
     press('removeEventListener');rows.length=0;
-    activate();/*}redirect*/
+    /*}redirect*/
+    const refusal=activate();
+    if(refusal){loaded=false;throw refusal;}
     }catch(error){if(loaded)regionFallback(e,error);if(!e.signal.aborted&&regionState.entry){const entry=regionState.entry,st=regionState.depart?.state??null,dk=regionState.depart?.key,pushed=e.navigationType==='push';navigation.addEventListener('navigateerror',()=>{if(location.pathname+location.search!==entry){regionState.native=true;try{if(pushed&&dk&&navigation.entries().some(x=>x.key===dk))navigation.traverseTo(dk).finished?.catch?.(()=>{});else history.replaceState(st,'',entry);}finally{regionState.native=false;}}},{once:true});}throw error;}
   }});};
 const warm=e=>{if(!e.isTrusted||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.key!='Enter'&&e.button!=0||navigator.connection?.saveData)return;try{const a=e.target.closest('a');if(a?.origin!==location.origin||a.matches('[target],[download]')||a.closest('[hidden]')||!a.checkVisibility())return;const name=target(a.pathname);/*redirect{*/const path=name?.[1];if(!path)return;const w=rows[path]=read(path);w.catch(()=>rows[path]=0)/*}else{*/if(!name)return;const w=name[2]=read(name[1]);w.catch(()=>name[2]=0)/*}redirect*/}catch{}};

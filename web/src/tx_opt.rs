@@ -373,6 +373,7 @@ pub(crate) fn has_virtualized_list(plan: &Plan) -> bool {
 pub(crate) fn cold_patch_eligible(
     plan: &Plan,
     development: bool,
+    restore_readers: bool,
     split_regions: bool,
     focus: bool,
     retire: bool,
@@ -388,8 +389,13 @@ pub(crate) fn cold_patch_eligible(
         || (!split_regions && !crate::routes::visit_state(plan) && plan.nodes.len() >= 48);
     scope_ok
         && !development
+        // Restored readers and queued gestures bind to the original nodes during adoption.
+        && !restore_readers
         && !crate::resource::sources::platforms(plan)
         && !focus
+        // Repeated controls need the runtime instance IDs and references before
+        // a dialog command can address them. Cold adoption skips those writes.
+        && !crate::projection::nodes::scoped_ids(plan)
         && !retire
         && !list_windows
         && !has_virtualized_list(plan)

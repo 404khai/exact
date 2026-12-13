@@ -40,7 +40,7 @@ fn publish_at(
         None,
         cold,
         drawing::Transport::Worker,
-        crate::Measure::ExactBrotli,
+        crate::Measure::RawOnly,
         &mut census,
     );
     assert_eq!(result.exit_code, 0, "{app}: {:?}", result.findings);
@@ -911,7 +911,8 @@ fn shop_splits_into_authenticated_modules_and_stays_compact() {
             .unwrap()
             .trim_start_matches('/'),
     );
-    let cold_bytes = std::fs::metadata(out.join("index.html")).unwrap().len()
+    let html = std::fs::read_to_string(out.join("index.html")).unwrap();
+    let cold_bytes = html.len() as u64
         + std::fs::metadata(&runtime).unwrap().len()
         + std::fs::metadata(&home).unwrap().len();
     assert!(
@@ -919,7 +920,7 @@ fn shop_splits_into_authenticated_modules_and_stays_compact() {
         "apps/shop cold / exceeded 350 KB: {cold_bytes} B"
     );
     // Also verify `apps/shop` emits compiled-once `_cN` factories and passes chunk ratchets.
-    let mut all_js = String::new();
+    let mut modules = Vec::new();
     for entry in std::fs::read_dir(out.join("regions")).unwrap().flatten() {
         let p = entry.path();
         if matches!(p.extension().and_then(|e| e.to_str()), Some("mjs" | "js")) {
@@ -927,16 +928,34 @@ fn shop_splits_into_authenticated_modules_and_stays_compact() {
             let spans = crate::component_factories::tests::collect_function_spans(&text);
             crate::chunk_api::check_chunk_ratchets(text.len(), &spans)
                 .unwrap_or_else(|e| panic!("ratchet failed on {}: {e:?}", p.display()));
-            all_js.push_str(&text);
+            modules.push((p, text));
         }
     }
-    let factory_count = (0..10)
-        .filter(|i| all_js.contains(&format!("function _c{i}(")))
-        .count();
     assert!(
-        factory_count >= 1,
+        (0..10).any(|i| {
+            let name = format!("function _c{i}(");
+            modules.iter().any(|(_, text)| text.contains(&name))
+        }),
         "expected compiled-once component factories (_cN) in apps/shop modules"
     );
+    let in_script = |marker: &str| {
+        modules.iter().any(|(path, text)| {
+            path.extension().is_some_and(|ext| ext == "js") && text.contains(marker)
+        })
+    };
+    assert!(
+        !html.contains("exact:kept:v1:"),
+        "the inline document must omit the repeat-visit storage key"
+    );
+    for marker in ["exact:kept:v1:", "keptPersist(", "keptHydrate("] {
+        assert!(in_script(marker), "Shop modules omitted {marker}");
+    }
+    for hint in ["fetchpriority:\"high\"", "loading:\"eager\""] {
+        assert!(
+            html.contains(hint) || in_script(hint),
+            "Shop’s featured hero banner omitted {hint}"
+        );
+    }
 }
 
 /// Interactive `pages="@static"` apps share a single content-addressed module across all

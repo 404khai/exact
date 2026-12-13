@@ -73,7 +73,13 @@ function routeMove(op,live,raw,d,arrival){
 /*tabs{*/let nav=routeShape({tabs:[],tab:'',next:0});/*}else{*/let nav={stack:[],next:0};/*}tabs*/
 let published,traversing,publishing=0/*native-pop{*/,entry,pending;const requests=new Map()/*}else{*//*}native-pop*/;
 let record,writing/*route-scroll{*/,foreign/*}else{*//*}route-scroll*//*continuation{*//*}else{*//*route-scroll{*/,fresh={}/*}else{*//*}route-scroll*//*}continuation*/;
-/*continuation{*/const regionDepart=new Map();/*}else{*//*}continuation*/const navigation=/*embed{*/routeNavApi/*}else{*/globalThis.navigation||{currentEntry:{key:'0',index:0,getState:()=>history.state},entries(){return[this.currentEntry]},updateCurrentEntry(o){history.replaceState(o.state,'')},addEventListener(t,f){t=='currententrychange'&&addEventListener('popstate',()=>f({navigationType:'traverse'}))},removeEventListener(){},traverseTo(){}}/*}embed*/;const historyEntry=()=>navigation.currentEntry,current=()=>record??=readRecord();
+/*continuation{*/const regionDepart=new Map();
+function regionCheckpoint({key,focus,window}){
+  const visit=routeTop()[0];
+  regionDepart.set(key,{scope:routeScope,router:nav,focus,focusVisit:visit,focusFrame:null,
+    /*route-scroll{*/scroll:{visit,window,nodes:Array.from(routeScrollers(),n=>[routePath(n),n.scrollLeft,n.scrollTop,typeof routeOwner==='function'?routeOwner(n):null])}/*}else{*//*}route-scroll*/});
+}
+/*}else{*//*}continuation*/const navigation=/*embed{*/routeNavApi/*}else{*/globalThis.navigation||{currentEntry:{key:'0',index:0,getState:()=>history.state},entries(){return[this.currentEntry]},updateCurrentEntry(o){history.replaceState(o.state,'')},addEventListener(t,f){t=='currententrychange'&&addEventListener('popstate',()=>f({navigationType:'traverse'}))},removeEventListener(){},traverseTo(){}}/*}embed*/;const historyEntry=()=>navigation.currentEntry,current=()=>record??=readRecord();
 function readRecord(){
   const state=/*continuation{*/!published&&regionState.depart?regionState.depart.state:(historyEntry().getState()||regionDepart.get(historyEntry().key))/*}else{*/historyEntry().getState()/*}continuation*/;
   if(!state)return /*continuation{*/{}/*}else{*//*route-scroll{*/state===void 0&&fresh||{}/*}else{*/{}/*}route-scroll*//*}continuation*/;
@@ -118,8 +124,8 @@ function stamp(url,push){
 /*startup{*/function routeOpen(){const start=current();routeScope=start.scope||scopeKey+crypto.randomUUID();/*}else{*//*}startup*/try{
   const d=routeURL(/*continuation{*/regionState.entry||location.pathname+location.search/*}else{*/routeAddress()/*}continuation*/,true),router=start.router;
   /*development{*/routeEntry={status:d.row.notfound?404:200,url:d.url};/*}else{*//*}development*/
-  const I=Number.isSafeInteger,Q=new Set();
-  if(router&&I(router.next)&&router.next>=0&&router.next<9007199254740991&&(/*tabs{*/router.tabs instanceof Array&&router.tabs.map(t=>t?.[1])/*}else{*/router.stack instanceof Array&&[router.stack]/*}tabs*/||[]).every(s=>s instanceof Array&&s.length&&s.every(e=>e instanceof Array&&I(e[0])&&e[0]>=0&&e[0]<router.next&&!Q.has(e[0])&&Q.add(e[0])))&&Q.size&&/*tabs{*/routeTab(router.tabs,router.tab)?.[1]?.at(-1)?.[2]===d.url/*}else{*/router.stack.at(-1)?.[2]===d.url/*}tabs*//*auth-fence{*/&&typeof start.authGen==='string'&&start.authGen===routeAuthGen/*}else{*//*}auth-fence*/)nav=/*tabs{*/routeShape(router)/*}else{*/router/*}tabs*/;
+  const I=Number.isSafeInteger,A=Array.isArray,Q=new Set();
+  if(router&&I(router.next)&&router.next>=0&&router.next<9007199254740991&&(/*tabs{*/A(router.tabs)&&router.tabs.map(t=>t?.[1])/*}else{*/A(router.stack)&&[router.stack]/*}tabs*/||[]).every(s=>A(s)&&s.length&&s.every(e=>A(e)&&I(e[0])&&e[0]>=0&&e[0]<router.next&&!Q.has(e[0])&&Q.add(e[0])))&&Q.size&&/*tabs{*/routeTab(router.tabs,router.tab)?.[1]?.at(-1)?.[2]===d.url/*}else{*/router.stack.at(-1)?.[2]===d.url/*}tabs*//*auth-fence{*/&&typeof start.authGen==='string'&&start.authGen===routeAuthGen/*}else{*//*}auth-fence*/)nav=/*tabs{*/routeShape(router)/*}else{*/router/*}tabs*/;
   /*redo{*/if(start.scope){
     const at=historyEntry().index;
     for(const entry of navigation.entries()){

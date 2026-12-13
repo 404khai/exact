@@ -245,6 +245,13 @@ grow = [
   [60, "Publish local font faces and admit explicit browser navigation defaults in static pages."],
   [20, "Preserve the authored unit of a checked live length and select the document basis for percentage heights."],
   [-8, "Use the same lexical row bindings throughout each emitted component factory."],
+  [74, "Retain visit-owned component slots and retry a deferred traversal on its original entry (LLP 1172.007.000)."],
+  [1, "Stamp instance IDs and references when adopting repeated controls."],
+  [3, "Keep style attributes stable when a split template remounts a row."],
+  [4, "Adopt restored controls before replaying recorded input on large request pages."],
+  [19, "Keep the source pane mounted until a cold link accepts its route stamp and retain declared scroll positions for recovery."],
+  [1, "Return a refused literal route stamp to the cold navigation handler for recovery."],
+  [5, "Distinguish rejection while preparing the destination from a failed history stamp (LLP 1172.007)."],
 ]
 
 [[piece]]
@@ -1058,6 +1065,7 @@ grow = [
   [10, "Publish the computed bottom anchor on a named drag target (LLP 1215.003)."],
   [4, "Share the literal viewport cover check with the AppKit builder (LLP 1252 D3)."],
   [19, "Scan UTF-8 prefixes in blocks for turn writes and native properties (LLP 1172.005 E12)."],
+  [28, "Initialize state slots in the enclosing arm of each repeated or conditional view during static publication."],
 ]
 
 [[piece]]

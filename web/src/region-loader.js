@@ -34,10 +34,11 @@ const regionDoor=event=>{
       if(slots.every((value,i)=>Object.is(value,regionState.slots[i])))break;
     }
     navigation.removeEventListener('navigate',regionDoor);
-    activate();
     /*}else{*/const activate=kernel.default({r,regionState,destination:url.pathname+url.search,regionInitial:initial,signal:event.signal,regionFallback});
     navigation.removeEventListener('navigate',regionDoor);
-    activate();/*}redirect*/
+    /*}redirect*/
+    const refusal=activate();
+    if(refusal){loaded=false;throw refusal;}
     }catch(error){if(loaded)regionFallback(event,error);if(!event.signal.aborted&&regionState.entry){const entry=regionState.entry,st=regionState.depart?.state??null,dk=regionState.depart?.key,pushed=event.navigationType==='push';navigation.addEventListener('navigateerror',()=>{if(location.pathname+location.search!==entry){regionState.native=true;try{if(pushed&&dk&&navigation.entries().some(e=>e.key===dk))navigation.traverseTo(dk).finished?.catch?.(()=>{});else history.replaceState(st,'',entry);}finally{regionState.native=false;}}},{once:true});}throw error;}
   }});};
 if(typeof navigation!=='undefined')navigation.addEventListener('navigate',regionDoor);
