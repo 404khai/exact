@@ -216,6 +216,15 @@ pub(crate) fn compile_publication_in(
     let mut own = Vec::new();
     let collect = warned.is_some().then_some(&mut own);
     let compiled = loaded.and_then(|(file, mut sources)| {
+        if let Some(snapshot) = &mut cx.diagnostic_sources {
+            snapshot.extend(
+                sources
+                    .paths()
+                    .iter()
+                    .cloned()
+                    .zip(sources.texts.iter().cloned()),
+            );
+        }
         sources.web_publication = target == Some("web");
         // All shipping targets (`CoreEngine` on Apple/Android/Desktop and `exact-static-web`)
         // execute Format-6 `FRAMES_FORMAT_DIGEST` framed components natively (`LLP 1243.002` D2/D3).

@@ -268,6 +268,7 @@ grow = [
   [10, "Resolve computed style refusals to the attributes the host rejected."],
   [-25, "Report all authored preview refusals through the shared admission and source map"],
   [19, "Resolve host fact findings to the resource declarations selected during admission"],
+  [-4, "Use the selected publisher’s collection capability and source files for target checks."],
 ]
 
 [[piece]]

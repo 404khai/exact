@@ -45,7 +45,7 @@ const COLLECTION: &str = "an origin collection: the web build carries no collect
 
 /// Whether `d` is the web build's refusal for want of the collection port.
 fn port(d: &exact_diag::Diagnostic) -> bool {
-    let port = "no target carries the collection port yet";
+    let port = "this target cannot open the origin collection";
     d.id == "web.input-invalid" && d.message.starts_with(port)
 }
 
