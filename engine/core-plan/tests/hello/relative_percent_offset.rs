@@ -47,7 +47,12 @@ fn requires_a_definite_immediate_parent_height() {
             "{candidate}: {gaps:?}"
         );
     }
-    for height in ["80 : 40", r#""80px" : "0px""#, r#""80px" : "40.015625px""#] {
+    for height in [
+        "80 : 40",
+        r#""80px" : "0px""#,
+        r#""80px" : "40.015625px""#,
+        r#""80px" : "40PX""#,
+    ] {
         let gaps = missing(&SOURCE.replace("80 : 40", height));
         assert!(gaps.is_empty(), "{height}: {gaps:?}");
     }
@@ -124,6 +129,71 @@ fn the_offset_and_parent_must_share_the_root_layout_space() {
             check_wire_refusal(&compile(&source));
         }
     }
+}
+
+#[test]
+fn themed_insets_cannot_fix_the_childs_position() {
+    use exact_plan::builder::PlanBuilder;
+    for edge in ["top", "bottom"] {
+        for (word, token) in [
+            ("25%", "25%"),
+            ("box.shift", "box.shift"),
+            ("calc(box.shift)", "box.shift"),
+        ] {
+            let mut plan = compile(&SOURCE.replace("top=", &format!("{edge}=")));
+            let index = plan.strings.iter().position(|s| s == "25%").unwrap();
+            plan.strings.set(index, word);
+            let mut builder = PlanBuilder::from_plan(plan);
+            builder.theme_token(token, "", "50%", 1, &[]);
+            let p = builder.finish().unwrap();
+            check_wire_refusal(&p);
+            assert!(exact_core_link::emit(&p)
+                .unwrap_err()
+                .contains("layout.positioned-percent-block-offset"));
+        }
+    }
+}
+
+#[test]
+fn the_height_must_survive_both_style_and_layout_conversion() {
+    for values in [
+        "80 : 40.000001",
+        r#""80px" : "40.000001px""#,
+        r#""80px" : "262144.015625px""#,
+    ] {
+        check_wire_refusal(&compile(&SOURCE.replace("80 : 40", values)));
+    }
+}
+
+#[test]
+fn the_guard_cannot_start_with_a_length() {
+    let mut plan = compile(SOURCE);
+    let height = style(&plan, NodesId(1), StyleId::Height);
+    plan.slots[0].init = plan.binding(height).expr;
+    check_wire_refusal(&plan);
+}
+
+#[test]
+fn terminal_siblings_share_one_height_but_cannot_rely_on_carried_lengths() {
+    let mut p = compile(&format!(
+        "{SOURCE}      view position=\"relative\" bottom=(tall ? \"50%\" : \"25%\") height=8\n"
+    ));
+    p.surface = "terminal".into();
+    let a = exact_core_link::terminal().admit(&p).unwrap();
+    assert!(a.missing.is_empty(), "{:?}", a.missing);
+    assert_eq!(a.used.get("layout.computed-offset-basis"), Some(&1));
+
+    let mut direct = compile(
+        &SOURCE
+            .replace("  view:", "  state h = 40\n  view:")
+            .replace("(tall ? 80 : 40)", "h"),
+    );
+    direct.surface = "terminal".into();
+    let a = exact_core_link::terminal().admit(&direct).unwrap();
+    assert_eq!(
+        a.missing.get("layout.positioned-percent-block-offset"),
+        Some(&1)
+    );
 }
 
 #[test]

@@ -301,7 +301,7 @@ pub fn needs_offset_bases(used: &crate::Counts) -> bool {
     used.contains_key(OFFSET_BASIS_KEY)
 }
 
-/// A product selects the state and geometry checks together.
+/// A product without percentage offsets omits the checks and their root count.
 pub struct OffsetLink {
     pub(crate) input: fn(&Plan, &BindingsRow) -> bool,
     pub(crate) covers: fn(&mut OffsetBases, &Plan, &exact_plan::NodesRow, crate::StyleLink) -> bool,
@@ -309,10 +309,14 @@ pub struct OffsetLink {
 }
 
 pub const OFFSET_BASES: OffsetLink = OffsetLink {
-    input: crate::code::offset_input,
+    input: offset_input,
     covers: OffsetBases::covers,
     record: OffsetBases::record,
 };
+
+fn offset_input(p: &Plan, b: &BindingsRow) -> bool {
+    crate::code::offset_values(p, b, |_| Some(()))
+}
 
 /// Siblings share one proof, including the scan of all writes to a bound height.
 #[derive(Default)]
@@ -408,26 +412,28 @@ fn definite_root_height(p: &Plan, parent: exact_plan::NodesId, parse: crate::Sty
             _ => {}
         }
     }
-    height
-        .filter(|b| crate::code::offset_input(p, b))
-        .is_some_and(|b| {
-            crate::code::closed_values(p, &b, |v| {
-                // The style parser can fold a token inside a function using just the first slice.
-                if !p.theme.is_empty()
-                    && v.as_str().is_some_and(|s| {
-                        s.contains('(') || crate::theme::any_token(p, s.trim()).is_some()
-                    })
-                {
-                    return None;
+    height.is_some_and(|b| {
+        crate::code::offset_values(p, &b, |v| {
+            use exact_core::style_ir::{
+                literal::{self, Literal},
+                StylePropId,
+            };
+            // The column parser passes through f32. Check the original length too.
+            let n = match v {
+                exact_plan::Value::Number(n) => *n,
+                other => {
+                    let s = other.as_str()?.trim();
+                    s.strip_suffix(['x', 'X'])
+                        .and_then(|n| n.strip_suffix(['p', 'P']))
+                        .unwrap_or(s)
+                        .parse()
+                        .ok()?
                 }
-                matches!(
-                    parse(p, &b, &v),
-                    Some(crate::Declaration::Set(crate::StyleValue::Length(n))) if n >= 0
-                )
-                .then_some(())
-            })
-            .is_some()
+            };
+            let exact = literal::value_in(StylePropId::HEIGHT, Literal::Number(n), None)?;
+            (parse(p, &b, v)? == crate::Declaration::Set(exact)).then_some(())
         })
+    })
 }
 
 pub(super) fn paint_order_key<const SELECT: u32>(links: crate::Links) -> &'static str {

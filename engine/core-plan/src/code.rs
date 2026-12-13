@@ -135,7 +135,7 @@ mod domain {
     use crate::vocab::no_std_prelude::*;
     use alloc::collections::BTreeSet;
     use exact_plan::{BindingsRow, Opcode, Plan, SlotsId, Value};
-    pub(super) fn literal(p: &Plan, op: Opcode, arg: u64) -> Option<Value> {
+    fn literal(p: &Plan, op: Opcode, arg: u64) -> Option<Value> {
         match op {
             Opcode::Number => Some(Value::Number(f64::from_bits(arg))),
             Opcode::None => Some(Value::Option(None)),
@@ -502,9 +502,13 @@ mod domain {
 pub use domain::{display_toggles, optional_displays};
 pub(crate) use domain::{external_slot, values as binding_values};
 
-/// The offset proof accepts one root slot, either the value itself or the
-/// guard of two literals. `closed_values` checks the Boolean type and both jumps.
-pub(crate) fn offset_input(p: &exact_plan::Plan, b: &exact_plan::BindingsRow) -> bool {
+/// A length can read one root slot or choose literals with a root Boolean.
+/// The closed value scan checks the guard type and both jump targets.
+pub(crate) fn offset_values(
+    p: &exact_plan::Plan,
+    b: &exact_plan::BindingsRow,
+    accept: impl Fn(&exact_plan::Value) -> Option<()>,
+) -> bool {
     use exact_plan::{SlotsId, TypeKind};
     use Opcode::{Jump, JumpIfFalse, LoadDerive, LoadSlot, Number, Str};
     let (expr, ty) = match crate::direct(p.code(b.expr), LoadDerive) {
@@ -530,24 +534,44 @@ pub(crate) fn offset_input(p: &exact_plan::Plan, b: &exact_plan::BindingsRow) ->
     if slot.owner.is_some() || slot.late || p.route_hold_slot() == Some(id) {
         return false;
     }
-    if rest.is_empty() {
+    let value_type = if rest.is_empty() {
         // Host inputs and restored state can differ from every authored write.
-        return ty.is_none()
-            && !external_slot(p, id)
-            && matches!(p.type_(slot.ty).kind, TypeKind::String | TypeKind::Number)
-            && closed_values(p, b, |value| value.conforms(p, slot.ty).then_some(())).is_some();
-    }
-    let [(_, JumpIfFalse, _), (_, op @ (Number | Str), left), (_, Jump, _), (_, other, right)] =
-        rest
-    else {
-        return false;
+        if ty.is_some()
+            || external_slot(p, id)
+            || !matches!(p.type_(slot.ty).kind, TypeKind::String | TypeKind::Number)
+        {
+            return false;
+        }
+        Some(slot.ty)
+    } else {
+        let [(_, JumpIfFalse, _), (_, op @ (Number | Str), _), (_, Jump, _), (_, other, _)] = rest
+        else {
+            return false;
+        };
+        if op != other
+            || matches!(
+                Scan::default().literal(p.code(slot.init)),
+                Ok(Value::Number(_) | Value::Str(_))
+            )
+        {
+            return false;
+        }
+        ty
     };
-    op == other
-        && ty.is_none_or(|ty| {
-            [*left, *right]
-                .into_iter()
-                .all(|arg| domain::literal(p, *op, arg).is_some_and(|value| value.conforms(p, ty)))
-        })
+    closed_values(p, b, |v| {
+        if value_type.is_some_and(|ty| !v.conforms(p, ty)) {
+            return None;
+        }
+        // A token inside a function can resolve differently after a theme edit.
+        if !p.theme.is_empty()
+            && v.as_str()
+                .is_some_and(|s| s.contains('(') || crate::theme::any_token(p, s.trim()).is_some())
+        {
+            return None;
+        }
+        accept(&v)
+    })
+    .is_some()
 }
 
 /// Both literal arms of a slot test in the binding or its settled derive,
