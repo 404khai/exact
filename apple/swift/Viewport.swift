@@ -243,7 +243,9 @@ import UIKit
       }
       scrollInsets.mounted.removeAll(keepingCapacity: true)
       scrollInsets.cover = cover
-      if usesScrollTerms(self) || (usesScrollPadding(self) && (cover || !scrollInsets.applied.isEmpty)) {
+      if usesScrollTerms(self)
+        || (usesScrollPadding(self) && (cover || !scrollInsets.applied.isEmpty))
+      {
         applyReportedInsets(positions)
       }
     }
