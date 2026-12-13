@@ -10,6 +10,80 @@ fn only_demand_advances_the_live_chain() {
 }
 
 #[test]
+fn window_focus_restarts_only_the_feed_that_reads_it() {
+    let plan = contract::compile(
+        r#"
+type Window = { hasFocus: bool }
+source load(group: string, after: string) -> string:
+  url "https://requests.example/{group}/{after}"
+component App:
+  resource window = exactPage() as shape Window
+  resource stable = load("all", cursor ?? "first")
+    pages cursor: string
+    next p => some(p)
+    limit 3
+  resource local = load(window.hasFocus ? "active" : "inactive", cursor ?? "first")
+    pages cursor: string
+    next p => some(p)
+    limit 3
+  action advance:
+    more stable
+    more local
+  view:
+    column:
+      text `${stable.length} ${local.length}`
+      button "More" press=advance testId="more"
+"#,
+    )
+    .unwrap();
+    let links = exact_core_link::emit(&plan).unwrap();
+    assert!(links.contains(".with_page()") && links.contains(".with_pages()"));
+    let mut engine = exact_core_engine::CoreEngine::new(plan, 1, pages::host()).unwrap();
+    engine.open("/").unwrap();
+    present(&mut engine);
+    let reply = |cursor: &str| Reply::Response {
+        status: 200,
+        headers: vec![],
+        body: serde_json::to_vec(cursor).unwrap(),
+    };
+    let heads = engine.take_work();
+    assert_eq!(heads.len(), 2);
+    for head in heads {
+        assert_eq!(
+            engine.deliver(&head.capability, reply("next")),
+            Verdict::Accepted
+        );
+        present(&mut engine);
+    }
+    press(&mut engine, "more");
+    let tails = engine.take_work();
+    assert_eq!(tails.len(), 2);
+    let stable = tails.iter().find(|w| w.url.ends_with("/all/next")).unwrap();
+    let local = tails
+        .iter()
+        .find(|w| w.url.ends_with("/active/next"))
+        .unwrap();
+    assert_eq!(engine.set_window_focus(false), Verdict::Accepted);
+    assert_eq!(engine.take_cancelled(), [local.capability.ticket()]);
+    let restarted = engine.take_work();
+    assert_eq!(restarted.len(), 1);
+    assert!(restarted[0].url.ends_with("/inactive/first"));
+    assert_eq!(
+        engine.deliver(&local.capability, reply("late")),
+        Verdict::Cancelled
+    );
+    assert_eq!(
+        engine.deliver(&stable.capability, reply("last")),
+        Verdict::Accepted
+    );
+    present(&mut engine);
+    press(&mut engine, "more");
+    let next = engine.take_work();
+    assert_eq!(next.len(), 1);
+    assert!(next[0].url.ends_with("/all/last"));
+}
+
+#[test]
 fn a_signed_zero_input_can_change_the_request() {
     let mut engine = boot(pages::SIGNED_ZERO);
     let first = engine.take_work().pop().unwrap();
