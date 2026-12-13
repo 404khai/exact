@@ -183,7 +183,7 @@ impl Devices {
 
     fn connect(&mut self, id: ConnectionId, device: Device, player: Player, at: Tick) {
         let joined = self.hub.join(id, device, Some(player), at);
-        joined.expect("each connection is joined once, in tick order");
+        joined.unwrap_or_else(|error| panic!("join each connection once in tick order: {error}"));
     }
 
     /// Keeps what a raw event of connection `id` leaves held, and gives the hub it.

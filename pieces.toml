@@ -1369,6 +1369,7 @@ grow = [
   [40, "Bind wheel displacement through the existing relative input axis and replay journal"],
     [3, "Enable the four optional page exports and polling for Grey box (LLP 1226.002 D3)."],
     [4, "Emit the gamepad snapshot descriptor from its Rust record in the Grey box page schema (LLP 1226.002 D3)."],
+    [-4, "Use one fallible binding table and the unit axis default for Grey Box controls (LLP 1226.002 D3)."],
 ]
 
 [[piece]]

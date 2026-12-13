@@ -29,7 +29,10 @@ impl Composite {
 }
 impl Default for AxisConfig {
     fn default() -> Self {
-        Self::new(0.0, 1.0).expect("default axis config is valid")
+        Self {
+            dead_zone: 0.0,
+            scale: 1.0,
+        }
     }
 }
 impl AxisConfig {
