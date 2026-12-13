@@ -1,14 +1,12 @@
 package exact.android
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RenderNode
 import exact.android.images.ImageStore
 import android.os.Build
 import android.os.SystemClock
-import android.text.TextUtils
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
@@ -618,43 +616,8 @@ class ExactCanvasView(
         }
     }
 
-    /**
-     * The colour a press ripples in: the pressed node's content colour, the colour of the first
-     * visible text or symbol inside it, as Material's ripple takes `LocalContentColor`. A child
-     * with its own background is another surface and is not searched. Where the node holds no
-     * text or symbol, the scheme's ink.
-     */
-    private fun contentColour(node: SceneNode, depth: Int = 0): Int {
-        if (node.kind == KIND_TEXT && node.text.isNotEmpty() && node.width > 0f && node.height > 0f) {
-            if (node.textColor == 0) return ink()
-            if ((node.textColor ushr 24) != 0) return node.textColor
-        }
-        if (node.kind == KIND_IMAGE && node.imageUrl.startsWith("exact-vec:") && node.width > 0f && node.height > 0f) {
-            if ((node.textColor ushr 24) != 0) return node.textColor
-            if (node.textColor == 0) return ink()
-        }
-        if (depth < MAX_SCENE_DEPTH) {
-            for (id in node.children) {
-                val child = scene.nodes[id] ?: continue
-                if (child.isCovered || child.isDialogRoot || child.opacity <= 0f || (child.bgColor ushr 24) != 0) continue
-                val colour = contentColour(child, depth + 1)
-                if (colour != 0) return colour
-            }
-        }
-        return if (depth == 0) ink() else 0
-    }
-
     /** The scheme's colour for text that names none. */
     private fun ink(): Int = if (isDarkMode) 0xFFF8FAFC.toInt() else 0xFF0F172A.toInt()
-
-    private fun isInvisibleLeaf(node: SceneNode): Boolean =
-        node.kind == KIND_BOX &&
-            node.children.isEmpty() &&
-            node.bgColor == 0 &&
-            node.borderTop == 0f &&
-            node.borderRight == 0f &&
-            node.borderBottom == 0f &&
-            node.borderLeft == 0f
 
     private fun isOccludedByOpaqueChild(node: SceneNode, parentHasRadius: Boolean): Boolean {
         if (parentHasRadius || node.isScrollable || node.children.isEmpty()) return false
@@ -696,8 +659,8 @@ class ExactCanvasView(
         val allowCovered = ExactPredictiveBack.ENABLED && isIncomingPreview && pb.phase != ExactPredictiveBack.Phase.SETTLING_COMMIT
         val isOutgoingPreview = ExactPredictiveBack.ENABLED && pb != null && node.id == pb.outgoingNodeId
         if (!allowCovered) {
-            if (node.isCovered || (node.isDialogRoot && !allowDialogRoot) || node.opacity <= 0f || node.id == gestures.hiddenReorderRowId || isInvisibleLeaf(node)) return
-        } else if ((node.isDialogRoot && !allowDialogRoot) || node.opacity <= 0f || node.id == gestures.hiddenReorderRowId || isInvisibleLeaf(node)) {
+            if (node.isCovered || (node.isDialogRoot && !allowDialogRoot) || node.opacity <= 0f || node.id == gestures.hiddenReorderRowId || primitives.isInvisibleLeaf(node)) return
+        } else if ((node.isDialogRoot && !allowDialogRoot) || node.opacity <= 0f || node.id == gestures.hiddenReorderRowId || primitives.isInvisibleLeaf(node)) {
             return
         }
         val gt = gestures.transformFor(node.id)
@@ -899,19 +862,19 @@ class ExactCanvasView(
             } else {
                 val bmp = images.getOrFetch(node.imageUrl, ceil(wPx).toInt(), ceil(hPx).toInt(), node.objectFit)
                 if (bmp != null) {
-                    drawFittedBitmap(canvas, bmp, node, wPx, hPx, hasRadius)
+                    primitives.drawFittedBitmap(canvas, bmp, node, wPx, hPx, hasRadius)
                 }
             }
         }
 
         if (node.kind == KIND_BUTTON && wPx > 0f && hPx > 0f) {
-            drawButtonCaption(canvas, node, wPx, hPx)
+            primitives.drawButtonCaption(canvas, scene, node, wPx, hPx, symbols, ink())
         }
         if (node.kind == KIND_TEXT && wPx > 0f) {
             if (!scene.tier2.draw(canvas, node, density, isDarkMode)) {
                 when {
                     INLINE_PARAGRAPHS && node.children.isNotEmpty() -> primitives.drawParagraph(canvas, scene, node, wPx, ink())
-                    node.text.isNotEmpty() -> drawTextFast(canvas, node, wPx)
+                    node.text.isNotEmpty() -> primitives.drawTextFast(canvas, node, wPx, ink())
                 }
             }
         }
@@ -1024,57 +987,6 @@ class ExactCanvasView(
         if (alphaSave >= 0) canvas.restoreToCount(alphaSave)
     }
 
-    private fun drawFittedBitmap(
-        canvas: Canvas,
-        bmp: Bitmap,
-        node: SceneNode,
-        wPx: Float,
-        hPx: Float,
-        hasRadius: Boolean,
-    ) {
-        primitives.drawFittedBitmap(canvas, bmp, node, wPx, hPx, hasRadius)
-    }
-
-    private fun drawButtonCaption(canvas: Canvas, node: SceneNode, wPx: Float, hPx: Float) {
-        val caption = scene.buttonCaption(node)
-        val symbol = caption.symbol
-        val face = caption.face ?: symbol ?: return
-        fun tint(part: SceneNode): Int {
-            val color = if (part.textColor != 0) part.textColor else ink()
-            val alpha = (color ushr 24) * (if (node.isDisabled) 0.38f else 1f)
-            return (alpha.roundToInt() shl 24) or (color and 0xffffff)
-        }
-        val paint = measurer.drawPaintFor(
-            face.fontSize, face.fontWeight, face.fontFamily, face.italic, face.tabularNums, tint(face),
-        )
-        val size = if (symbol == null) 0f else {
-            val points = if (symbol.fontSize > 0f) symbol.fontSize else 18f
-            minOf(wPx, hPx, points * density)
-        }
-        val gap = if (symbol == null || caption.title.isEmpty()) 0f else 4f * density
-        val room = (wPx - size - gap).coerceAtLeast(0f)
-        val label = TextUtils.ellipsize(caption.title, paint, room, TextUtils.TruncateAt.END).toString()
-        val textWidth = paint.measureText(label)
-        val spacing = if (label.isEmpty()) 0f else gap
-        val left = (wPx - textWidth - spacing - size) / 2
-        val save = canvas.save()
-        canvas.clipRect(0f, 0f, wPx, hPx)
-        if (label.isNotEmpty()) {
-            val x = if (caption.leading) left + size + spacing else left
-            canvas.drawText(label, x, (hPx - paint.ascent() - paint.descent()) / 2, paint)
-        }
-        if (symbol != null) {
-            val x = if (caption.leading) left else left + textWidth + spacing
-            canvas.translate(x, (hPx - size) / 2)
-            symbols.draw(canvas, symbol.imageUrl, tint(symbol), size, size)
-        }
-        canvas.restoreToCount(save)
-    }
-
-    private fun drawTextFast(canvas: Canvas, node: SceneNode, wPx: Float) {
-        primitives.drawTextFast(canvas, node, wPx, ink())
-    }
-
     override fun dispatchHoverEvent(event: MotionEvent): Boolean {
         if (ax.dispatchHoverEvent(event)) return true
         return super.dispatchHoverEvent(event)
@@ -1158,7 +1070,7 @@ class ExactCanvasView(
                         hits.pressableW * density,
                         hits.pressableH * density,
                         rippleCorners,
-                        contentColour(pressed),
+                        primitives.contentColour(scene, pressed, ink()),
                         inScroller = activeScrollId != 0,
                     )
                 }
