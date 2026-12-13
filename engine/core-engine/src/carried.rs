@@ -56,6 +56,24 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
     }
 }
 
+pub(super) fn editor_flags(row: &exact_core::scene_delta::TextNode) -> u32 {
+    use exact_core::scene_delta::StringProperty;
+    let mut flags = 0;
+    if row
+        .properties
+        .string(StringProperty::SemanticTag)
+        .is_some_and(|tag| tag == "textarea")
+    {
+        flags |= exact_scene::flag::FIELDMULTILINE;
+    }
+    // The low two bits hold the computed appearance, including an implied
+    // none when an authored background or border resolves to transparent.
+    if cfg!(exact_host_appkit) && row.layout.is_some_and(|layout| layout.appearance & 3 == 2) {
+        flags |= exact_scene::flag::FIELDBARE;
+    }
+    flags
+}
+
 /// The native button's stacking policy is read only in a product with carried columns.
 pub(super) fn button_policy(properties: &exact_core::scene_delta::Properties) -> bool {
     use exact_core::scene_delta::columns::Value;
