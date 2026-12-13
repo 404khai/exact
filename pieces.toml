@@ -624,6 +624,7 @@ grow = [
   [14, "Carry reveal insets in order through direct and worker Mac commands (LLP 1258.001 D3)."],
   [14, "Share the iOS archive colour policy between checking and generating product links (LLP 1252 D2.2)."],
   [251, "Select the UIKit contact view, bridge and world archive for declared surfaces."],
+  [5, "Coalesce UIKit scope repaints at layout after child views receive the new appearance (LLP 1258.003 D4)."],
 ]
 
 [[piece]]
@@ -2239,6 +2240,8 @@ grow = [
   [28, "Settle immediate keyboard reveals after quiet movement without delaying scroll callbacks (LLP 1252 D3)."],
   [44, "Align the target with its requested clearance in each native clip (LLP 1252 D3)."],
   [9, "Reveal within each AppKit clip’s unobscured area and carry its native origin to the enclosing clip (LLP 1252 D3)."],
+  [21, "Limit Mac descendant placement to changes of origin, parent and native container (LLP 1253.000 D1)."],
+  [38, "Give Mac composers the shared Markdown link action and reserve formatting shortcuts while editing (LLP 1253.000 D5)."],
 ]
 
 [[piece]]

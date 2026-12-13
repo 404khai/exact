@@ -164,7 +164,8 @@ component Mail:
         button(press=switchBox):
           text(box == 0 ? "Inbox" : "Updates")
         button(
-          press=openPalette, aria-keyshortcuts="Meta+K", aria-label="Commands", testId="commands",
+          press=openPalette, -exact-menu="view", aria-keyshortcuts="Meta+K",
+          aria-label="Commands", testId="commands",
           buttonStyle=(mode == "palette" ? "prominent-clear-glass" : "bordered")
         ):
           text("Commands")
