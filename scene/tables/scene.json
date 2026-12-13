@@ -2473,6 +2473,10 @@
           "f32"
         ],
         [
+          "target_depth",
+          "u32"
+        ],
+        [
           "spec",
           "str"
         ]
@@ -2976,6 +2980,30 @@
         [
           "tz",
           "f32"
+        ],
+        [
+          "scale",
+          "f32"
+        ],
+        [
+          "continuous",
+          "u32"
+        ],
+        [
+          "touch_action",
+          "u32"
+        ],
+        [
+          "transitions",
+          "u32"
+        ],
+        [
+          "duration",
+          "f32"
+        ],
+        [
+          "curve",
+          "u32"
         ]
       ],
       "raises": {
@@ -3929,8 +3957,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 55,
-  "admission_version": 56,
+  "native_version": 57,
+  "admission_version": 58,
   "field_traits": {
     "content": [
       [
@@ -4319,6 +4347,10 @@
     [
       "submit",
       23
+    ],
+    [
+      "transform-geometry",
+      24
     ]
   ],
   "native_field_events": [],
@@ -4478,8 +4510,8 @@
   },
   "vector_version": 136,
   "typography_vector_version": 140,
-  "native_vector_version": 141,
-  "admission_vector_version": 142,
+  "native_vector_version": 143,
+  "admission_vector_version": 144,
   "vector_kinds": [
     {
       "name": "Svg",
