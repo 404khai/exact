@@ -8,7 +8,7 @@ use exact_core::scene_names::{HostRow, NodeNumbers};
 use exact_core::SlotId;
 use exact_core_plan::vocab::{NodeType, PropId};
 use exact_core_plan::Site;
-use exact_scene::{ClipRect, Font, Item, Kind, Node, Tables, Text, TextColour, TextStyle};
+use exact_scene::{Font, Item, Kind, Node, Tables, Text, TextColour, TextStyle};
 
 mod structure;
 
@@ -1009,7 +1009,24 @@ impl<const SELECT: u32> Sites<SELECT> {
             Some(2) => exact_scene::flag::SCROLLBARHIDDEN,
             _ => 0,
         };
+        let mut listeners = 0;
+        if SELECT & exact_core_plan::SCROLL_ACTIONS != 0
+            && kind == Kind::Scroll
+            && site.declaration != exact_core_plan::lists::VIEW
+        {
+            let declaration = self.plan.node(exact_plan::NodesId(site.declaration));
+            for id in declaration.handlers.iter() {
+                match self.plan.handler(id).event {
+                    exact_plan::EventKind::Scroll => listeners |= exact_scene::flag::SCROLLCHANGES,
+                    exact_plan::EventKind::Scrollend => {
+                        listeners |= exact_scene::flag::SCROLLCOMPLETION
+                    }
+                    _ => {}
+                }
+            }
+        }
         let flags = kind.flags()
+            | listeners
             | indicators
             | if rtl { exact_scene::flag::LAYOUTRTL } else { 0 }
             | if multiline {
@@ -1020,7 +1037,7 @@ impl<const SELECT: u32> Sites<SELECT> {
         #[cfg(exact_native)]
         let flags = crate::submit::native_flags(self, site, &row.properties, flags);
         #[cfg(exact_native)]
-        let (flags, link_role) = match row
+        let (flags, implicit_role) = match row
             .properties
             .owned(StringProperty::Href)
             .map_err(fault)?
@@ -1051,7 +1068,7 @@ impl<const SELECT: u32> Sites<SELECT> {
                     Some(exact_scene::Role::Link as u32),
                 )
             }
-            None => (flags, None),
+            None => (flags, crate::carried::separator_role(kind, &row.properties)),
         };
         // A carried `focusable` or `disabled` is the node's flag, as the current engine's
         // walk reads the property, and a carried accessibility state is a bit of its
@@ -1097,8 +1114,7 @@ impl<const SELECT: u32> Sites<SELECT> {
         }
         if flags & exact_scene::flag::SCROLLS != 0 && site.clips && !host.children.is_empty() {
             let layout = row.layout.ok_or("missing scrollport layout")?;
-            let p = layout.scroll_port(extended);
-            side(sides, ClipRect::new(node, p.left, p.top, p.width, p.height));
+            super::viewport::publish_scroll_geometry(sides, node, layout, extended, width, height);
         }
         let item = Node::new(node, generation, kind as u32, flags, x, y, width, height);
         let mut fields = row
@@ -1225,7 +1241,7 @@ impl<const SELECT: u32> Sites<SELECT> {
         #[cfg(exact_native)]
         let fields = {
             let mut fields = fields;
-            fields.role = fields.role.or(link_role);
+            fields.role = fields.role.or(implicit_role);
             fields
         };
         let role = fields.authored_role(

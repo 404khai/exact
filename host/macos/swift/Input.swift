@@ -5,6 +5,12 @@ import Foundation
 /// key-view-loop reconstruction, synchronous owed-`focusout` flushing, and canonical W3C
 /// keyboard payload delivery (`LLP 1252` D3, `Exact2 Traps 11, 16, 17, 19, 31`).
 extension SessionView {
+  func sequentialKeyView(_ id: UInt32, kind: UInt32) -> NSView? {
+    guard let view = workspaceKeyView(self, id) ?? macTabKeyView(views[id]) ?? views[id]
+    else { return nil }
+    return isFormControlSceneKind(kind) ? macFocusTargetView(view) : view
+  }
+
   /// Rebuilds the closed `nextKeyView` cycle strictly when AppKit requests sequential focus
   /// traversal (`selectKeyView(following:/preceding:)`, `selectNextKeyView`, `selectPreviousKeyView`).
   /// Never runs during ordinary non-Tab key turns (`W10`: 0 visits on non-Tab keys).
@@ -13,14 +19,12 @@ extension SessionView {
     keyViewLoopDirty = false
     keyLoopRebuildCount += 1
     var focusables: [NSView] = []
+    // The scene's reading order already excludes inert and covered subtrees.
     for id in snapshot.order {
-      guard let mounted = workspaceKeyView(self, id) ?? macTabKeyView(views[id]) ?? views[id],
-        let node = snapshot.node(id), node.width > 0, node.height > 0,
-        node.flags & SceneFlag.disabled == 0
-      else { continue }
-      let view = isFormControlSceneKind(node.kind) ? macFocusTargetView(mounted) : mounted
-      guard view.window === owner, !view.isHiddenOrHasHiddenAncestor,
-        view.acceptsFirstResponder, !snapshot.inert(id)
+      guard let node = snapshot.node(id), node.width > 0, node.height > 0,
+        node.flags & SceneFlag.disabled == 0,
+        let view = sequentialKeyView(id, kind: node.kind), view.acceptsFirstResponder,
+        view.window === owner, !view.isHiddenOrHasHiddenAncestor
       else { continue }
       focusables.append(view)
     }
@@ -159,68 +163,46 @@ extension SessionView {
     super.keyUp(with: event)
   }
 
+  private func keyListener(in snapshot: Snapshot, modalOpen: Bool) -> ExactSceneNode? {
+    guard !keyListeners.order.isEmpty else { return nil }
+    func eligible(_ id: UInt32) -> ExactSceneNode? {
+      guard let node = snapshot.node(id),
+        node.flags & (SceneFlag.fieldKey | SceneFlag.disabled) == SceneFlag.fieldKey,
+        !snapshot.inert(id), !modalOpen || isInsideOpenAppDialog(self, id, snapshot)
+      else { return nil }
+      return node
+    }
+    // Native superviews skip unpainted groups. Resolve focus once, then follow the scene.
+    var current = activeFocusedMacNodeId()
+    while let id = current {
+      if let listener = eligible(id) { return listener }
+      current = UInt32(exactly: snapshot.parent(id))
+    }
+    for id in keyListeners.order {
+      if let listener = eligible(id) { return listener }
+    }
+    return nil
+  }
+
   @discardableResult
   func dispatchMacKeyEvent(_ event: NSEvent) -> Bool {
     flushPendingFocusOut()
     guard let session, let snapshot else { return false }
-    // Intercept Escape (`keyCode == 53`) when a modal dialog is open: trigger `request-close`
-    // on the topmost dialog and never leak Escape into background workspace `keydown=` handlers
-    // (`Wave 6f P0-4`).
-    let isEscape = event.keyCode == 53 || event.charactersIgnoringModifiers == "\u{1B}"
-    if macosHasDialogs && appOpenDialogsCount(self) > 0 {
-      if isEscape {
-        requestCloseTopmostAppDialog(self)
-        return true
-      }
-      // Do not leak non-Escape keys to inert background listeners when a modal dialog is open;
-      // only consider listeners inside open dialogs.
+    let modalOpen = macosHasDialogs && appOpenDialogsCount(self) > 0
+    if modalOpen && (event.keyCode == 53 || event.charactersIgnoringModifiers == "\u{1B}") {
+      requestCloseTopmostAppDialog(self)
+      return true
     }
-    // 1. Check the focused responder (including `SceneTextField`/`SceneSecureTextField`/
-    //    `SceneTextAreaView` and `SceneBoxView`) before falling back to document order so
-    //    field `keydown=` handlers are never shadowed by listening ancestors (`Wave 6a B3`).
-    var targetId: UInt32?
-    if let responder = macInputWindow(self)?.firstResponder as? NSView {
-      var cur: NSView? = responder
-      while let v = cur {
-        if let fid = macFieldNodeId(v), let fNode = snapshot.node(fid),
-          (fNode.flags & SceneFlag.fieldKey) != 0, (fNode.flags & SceneFlag.disabled) == 0,
-          !snapshot.inert(fid)
-        {
-          targetId = fid
-          break
-        }
-        if let box = v as? SceneBoxView, box.listensKey, !box.isDisabled,
-          !snapshot.inert(box.nodeId)
-        {
-          targetId = box.nodeId
-          break
-        }
-        cur = v.superview
-      }
-    }
-    if targetId == nil {
-      let modalOpen = macosHasDialogs && appOpenDialogsCount(self) > 0
-      // `O(key listeners)` lookup — zero `snapshot.all` scan on plain or unhandled keys (`LLP 1253.000` D2).
-      for id in keyListenerIds {
-        if let node = snapshot.node(id), (node.flags & SceneFlag.fieldKey) != 0,
-          (node.flags & SceneFlag.disabled) == 0, !snapshot.inert(id)
-        {
-          if modalOpen && !isInsideOpenAppDialog(self, id, snapshot) { continue }
-          targetId = id
-          break
-        }
-      }
-    }
-    if let id = targetId, let node = snapshot.node(id) {
+    if let node = keyListener(in: snapshot, modalOpen: modalOpen) {
       let payload = macKeyboardPayload(event, composing: false)
       let target = ExactSceneTarget(
-        revision: snapshot.header.revision, node: id, generation: node.generation)
+        revision: snapshot.header.revision, node: node.node, generation: node.generation)
       if postAppNativeEvent(session, target, 6, payload, snapshot) {
         take()
         return true
       }
     }
-    // 2. If no Contract key listener handled the event, forward to an active Metal `MacWorldView`
+    // If no Contract key listener handled the event, forward to an active Metal `MacWorldView`
     //    so WASD/Space/Arrows work immediately on launch without clicking the canvas (`Wave 6d B3`).
     if forwardMacWorldKey(self, event: event, down: true) {
       return true
@@ -228,7 +210,7 @@ extension SessionView {
     return false
   }
 
-  func performAccessiblePress(_ id: UInt32) -> Bool {
+  func performAccessiblePress(_ id: UInt32, shortcut: Bool = false) -> Bool {
     flushPendingFocusOut()
     guard let session, let snapshot, let node = snapshot.node(id),
       snapshot.acceptsTarget(id, generation: node.generation),
@@ -249,7 +231,11 @@ extension SessionView {
     }
     let target = ExactSceneTarget(
       revision: snapshot.header.revision, node: id, generation: node.generation)
-    guard postAppPress(session, target, snapshot) else { return false }
+    if shortcut {
+      guard shortcutInput.post(session, target, snapshot) else { return false }
+    } else if !postAppPress(session, target, snapshot) {
+      return false
+    }
     take()
     return true
   }

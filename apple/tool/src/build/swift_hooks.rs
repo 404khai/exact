@@ -424,6 +424,19 @@ impl SwiftHooks {
     }
 
     pub(super) fn emit(&self, out: &mut String) {
+        let base = if self.scroll_touch {
+            "SceneTapScroll"
+        } else {
+            "UIScrollView"
+        };
+        let _ = writeln!(out, "typealias ReportingScrollBase = {base}");
+        let scroll = if self.row_recycle
+            && (self.owner.scroll_completion || self.development || self.resident)
+        {
+            "CompletionScroll"
+        } else {
+            base
+        };
         let _ = writeln!(
             out,
             "typealias PlatformControl = {}\ntypealias PlatformScroll = {}\ntypealias PlatformBox = {}\ntypealias PlatformLabel = {}",
@@ -434,13 +447,7 @@ impl SwiftHooks {
             } else {
                 "UIControl"
             },
-            if self.appearance {
-                "SceneScroll"
-            } else if self.scroll_touch {
-                "SceneTapScroll"
-            } else {
-                "UIScrollView"
-            },
+            if self.appearance { "SceneScroll" } else { scroll },
             if self.appearance {
                 "SceneBox"
             } else {
@@ -455,12 +462,7 @@ impl SwiftHooks {
             }
         );
         if self.appearance {
-            let base = if self.scroll_touch {
-                "SceneTapScroll"
-            } else {
-                "UIScrollView"
-            };
-            let _ = writeln!(out, "typealias SceneScrollBase = {base}");
+            let _ = writeln!(out, "typealias SceneScrollBase = {scroll}");
         }
         if self.scroll_touch {
             if self.appearance {

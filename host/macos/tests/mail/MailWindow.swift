@@ -667,7 +667,16 @@ extension ExactMacAppDelegate {
       return panel
     }
     let help = showHelp()
-    help.cancelOperation(nil)
+    func helpKey(_ character: String, code: UInt16) -> Bool {
+      host.dispatchMacKeyEvent(
+        NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: [],
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: help.windowNumber,
+          context: nil, characters: character, charactersIgnoringModifiers: character,
+          isARepeat: false, keyCode: code)!)
+    }
+    guard !helpKey("j", code: 38) else { fatalError("key leaked into the covered inbox") }
+    guard helpKey("\u{1B}", code: 53) else { fatalError("dialog missed Escape") }
     until("preventDefault") { text("hint") == "Press Escape to dismiss" }
     precondition(appOpenDialogsCount(host) == 1 && macInputWindow(host) === help)
     help.cancelOperation(nil)
@@ -1094,7 +1103,7 @@ extension ExactMacAppDelegate {
         host.enqueueMacScroll(scroll, allowQuiet: true, interactive: true)
       }
       for step in [0.08, 0.16, 0.24, 0.32, 0.16, 0.0, 0.17] {
-        back(step)
+        back(step, within: 0...0.42)
         host.flushMacScrollReports()
       }
       precondition(appScrollPostedCount(host) == before, "ordinary travel should stay quiet")
@@ -1123,6 +1132,33 @@ extension ExactMacAppDelegate {
         }
         host.flushMacScrollReports()
       }
+      // A projected exit below the jump threshold only needs a head start
+      // when there are no rows behind the moving clip to recycle.
+      for (origin, direction) in [(end, -1.0), (0.0, 1.0), (end / 2, 1.0)] {
+        moveList(to: origin)
+        host.enqueueMacScroll(scroll, allowQuiet: false, interactive: false)
+        host.flushMacScrollReports()
+        let low = origin == 0 ? 0 : origin - 0.36 * port
+        let high = origin == end ? end : origin + 0.36 * port
+        for tick in 1...4 {
+          host.scrollReports.quiet[list] = (
+            host.snapshot!.header.revision, scroll.bounds.size, low, high
+          )
+          let y = origin + direction * Double(tick) * 0.08 * port
+          scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+          host.enqueueMacScroll(scroll, allowQuiet: true, interactive: true)
+          let queued = host.scrollReports.pending[list]?.offset
+          if tick == 4 && (origin == end || origin == 0) {
+            guard queued == scroll.mainAxis().offset else { fatalError("late edge refill at \(y)") }
+          } else {
+            precondition(queued == nil, "premature refill")
+          }
+        }
+        host.flushMacScrollReports()
+      }
+      moveList(to: end - 0.70 * port)
+      host.enqueueMacScroll(scroll, allowQuiet: false, interactive: false)
+      host.flushMacScrollReports()
       // Nothing needs refilling when the quiet interval reaches the end.
       back(0.30, within: 0...1.05)
       precondition(host.scrollReports.pending[list] == nil)

@@ -9,8 +9,9 @@ pub use crate::links::emit_links;
 use crate::package::{self, MacosPackage, ReleaseOptions};
 pub use crate::select::{macos_target_triple, select_for_plan, swift_target_triple, SelectedPlan};
 use crate::{
-    admit::format_refusal_guidance, plist::render_info_plist_with_fonts, select, MacosAppConfig,
-    MacosBuildOptions, MacosProduct,
+    admit::format_refusal_guidance,
+    plist::{render_info_plist_with_fonts, render_plan_plist},
+    select, MacosAppConfig, MacosBuildOptions, MacosProduct,
 };
 use exact_apple_tool::build::delivery;
 use exact_apple_tool::{
@@ -322,13 +323,12 @@ fn build_compiled(
         .map_err(|e| format!("build macOS Origin staticlib: {e:?}"))?;
         (arc, Some(rh), Some(rs))
     } else {
-        let links_source = exact_core_link::emit_native_with_colours(
+        let links_source = exact_core_link::emit_appkit(
             &plan,
             selected.archive_plan.images,
             selected.archive_plan.tier2,
             selected.native_hints,
             selected.scene_admission,
-            true,
         )
         .map_err(|e| {
             let raw = e.to_string();
@@ -478,6 +478,7 @@ fn build_compiled(
     .collect();
     if selected.workspace
         || selected.field
+        || selected.field_keys
         || selected.dialogs
         || selected.menus
         || selected.shortcuts
@@ -843,7 +844,7 @@ fn build_compiled(
         copy_dir_recursive(&assets_src, &resources_dir.join("assets"))?;
     }
     let has_bundled_fonts = selected.custom_fonts && resources_dir.join("assets/fonts").is_dir();
-    let plist_xml = render_info_plist_with_fonts(&config, has_bundled_fonts)?;
+    let plist_xml = render_plan_plist(&config, has_bundled_fonts, &plan)?;
     fs::write(contents_dir.join("Info.plist"), plist_xml).map_err(|e| e.to_string())?;
 
     let mut hardened_runtime = false;
@@ -1293,7 +1294,7 @@ pub fn build_or_stamp_dev_host_generation(
         stamped_cfg.name = "ExactDevHost".to_owned();
         let has_bundled_fonts =
             exact_core_link::plan_uses_custom_fonts(&plan) && assets_dst.join("fonts").is_dir();
-        let stamped_plist = render_info_plist_with_fonts(&stamped_cfg, has_bundled_fonts)?;
+        let stamped_plist = render_plan_plist(&stamped_cfg, has_bundled_fonts, &plan)?;
         fs::write(candidate_bundle.join("Contents/Info.plist"), stamped_plist)
             .map_err(|e| e.to_string())?;
         let sign = Command::new("/usr/bin/codesign")
