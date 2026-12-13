@@ -1051,6 +1051,7 @@ fn style_entries(
                         (F::TranslatePercent, V::Pair(p)) => format!("translate_percent({p:?})"),
                         (F::TranslateZ, V::Points(n)) => format!("translate_z({n})"),
                         (F::Scale, V::Points(n)) => format!("scale({n})"),
+                        (F::Transition, V::Fit(i)) => format!("skip_transition({})", i != 0),
                         (F::TransformOrigin, V::Origin(pair, axes)) => {
                             format!("transform_origin({pair:?}, {axes})")
                         }

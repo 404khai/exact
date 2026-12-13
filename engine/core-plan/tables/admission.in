@@ -249,7 +249,6 @@ admission! {
         ("style.corner_shape", Metadata),
         ("style.position_area", Metadata),
         ("style.touch_action", Metadata),
-        ("style.transition", Metadata),
         ("style.grid_template_columns", Style(P::GRID_COLUMNS)),
         ("style.grid_column", Style(P::GRID_COLUMN)),
         ("style.grid_row", Style(P::GRID_ROW)),

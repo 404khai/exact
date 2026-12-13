@@ -190,6 +190,14 @@ fn set(
         style::relative::Unit, ColorValue, RowValue, StyleId as K, StyleProps,
     };
     let id = K::from_bit(u32::from(binding.id))?;
+    if matches!(id, K::Transition | K::LayoutTransition) {
+        if value.as_str()?.trim() != "none" {
+            return Some(Declaration::Clear);
+        }
+        return Some(Declaration::Paint(super::paint::PaintOp::skip_transition(
+            id == K::LayoutTransition,
+        )));
+    }
     if id == K::SafeArea {
         let policy = exact_kernel_style::safe_area::Ignore::from_plan(value.as_str()?)?;
         return Some(Declaration::Set(StyleValue::Keyword(policy.bits())));
