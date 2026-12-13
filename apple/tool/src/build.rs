@@ -731,12 +731,11 @@ fn build_at(
             dialogs.map_or((false, false), |dialog| (dialog.commands, dialog.guards));
         alerts |= dialog_commands || crate::selection::alerts(&plan);
         accessibility |= alerts;
-        field = resident.is_some() || dynamic_core || crate::selection::native(&plan, "Field");
+        let all_fields = resident.is_some() || dynamic_core;
+        field = all_fields || crate::selection::native(&plan, "Field");
         keyboard_host = field || fold_env || native_views;
-        let padded_fields =
-            field && (resident.is_some() || dynamic_core || crate::selection::field_insets(&plan));
-        let textarea =
-            field && (resident.is_some() || dynamic_core || crate::selection::textarea(&plan));
+        let padded_fields = field && (all_fields || crate::selection::field_insets(&plan));
+        let textarea = field && (all_fields || crate::selection::textarea(&plan));
         captured_inputs::add_editor_sources(&mut sources, keyboard_host, padded_fields, textarea);
         field_policy = resident.is_some() || crate::selection::field_policy(&plan);
         let resident_submit = resident.is_some() && !canvas;
@@ -1084,7 +1083,8 @@ fn build_at(
                     completion: crate::selection::field_completion(&plan),
                     image_queue_probe: simulator
                         && matches!(action, BuildAction::LinkImageFieldProbe),
-                    // The shared resident can mount a secure plan after linking.
+                    commands: all_fields || exact_core_link::plan_uses_field_commands(&plan),
+                    autofocus: all_fields || crate::selection::autofocus(&plan),
                     secure: canvas_product.map_or_else(
                         || resident.is_some() || crate::selection::secure_field_text(&plan),
                         |product| product.secure_field,
