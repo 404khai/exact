@@ -355,7 +355,7 @@ impl CoreLayoutDriver {
 
 fn box_interior(geometry: &Geometry, _kind: LayoutKind) -> Option<LayoutInterior> {
     #[cfg(exact_native)]
-    if _kind == LayoutKind::Field {
+    if matches!(_kind, LayoutKind::Field | LayoutKind::TextArea) {
         let p = geometry.padding;
         let b = geometry.border;
         let edges = [
@@ -376,6 +376,8 @@ pub(crate) fn scroll_bounds(scroll: Option<ScrollGeometry>) -> Option<ScrollBoun
         top: s.port.y.raw(),
         width: s.port.width.raw(),
         height: s.port.height.raw(),
+        overflow_width: s.overflow.width.raw(),
+        overflow_height: s.overflow.height.raw(),
         overflow_bottom: s.overflow.y.raw().saturating_add(s.overflow.height.raw()),
     })
 }
@@ -403,4 +405,23 @@ pub(crate) fn refused(refusal: LayoutRefusal) -> CoreFault {
         LayoutRefusal::Leaf(_) => Key::Leaf,
         LayoutRefusal::UnknownNode => Key::Node,
     })
+}
+
+#[test]
+fn reversed_vertical_travel_is_independent_of_horizontal_overflow() {
+    let px = |n| LayoutUnit::from_raw(n * 64);
+    let port = LayoutRect {
+        width: px(200),
+        height: px(100),
+        ..Default::default()
+    };
+    let overflow = LayoutRect {
+        y: px(-80),
+        width: px(300),
+        height: px(180),
+        ..Default::default()
+    };
+    let bounds = scroll_bounds(Some(ScrollGeometry { port, overflow })).unwrap();
+    assert_eq!(bounds.overflow_bottom, px(100).raw());
+    assert_eq!(bounds.travel(), (100., 80.));
 }

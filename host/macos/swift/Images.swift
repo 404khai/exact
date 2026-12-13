@@ -638,7 +638,9 @@ final class SceneImageView: NSView {
   private var natural: CGSize = .zero
   private(set) var currentImage: CGImage?
   private var tintColor: NSColor?
-  private var lastSymbolDark: Bool = false
+  var symbolPaintConfiguration: NSImage.SymbolConfiguration?
+  private var symbolAppearance: NSAppearance?
+  private var symbolGeneration: UInt32 = 0
   private var lastSymbolBounds: CGSize = .zero
   private var cornerRadius: CGFloat = 0
   private var bgColor: CGColor?
@@ -713,7 +715,8 @@ final class SceneImageView: NSView {
     natural = .zero
     currentImage = nil
     tintColor = nil
-    lastSymbolDark = false
+    symbolPaintConfiguration = nil
+    symbolAppearance = nil
     lastSymbolBounds = .zero
     cornerRadius = 0
     bgColor = nil
@@ -734,13 +737,18 @@ final class SceneImageView: NSView {
   }
 
   func configure(
-    source: String, kind: UInt32, fit: UInt32, tint: NSColor?, dark: Bool = false, label: String,
+    source: String, kind: UInt32, fit: UInt32, tint: NSColor?, drawing: NSAppearance? = nil,
+    generation: UInt32 = 0, label: String,
     hintSize: CGSize = .zero, loader: MacImageLoader, onNatural: ((CGSize?) -> Void)?
   ) {
     self.loader = loader
     self.onNatural = onNatural
     self.tintColor = tint
-    self.lastSymbolDark = dark
+    symbolAppearance = kind == 2 ? drawing : nil
+    if kind == 2 && symbolGeneration != generation {
+      natural = .zero
+      symbolGeneration = generation
+    }
     if axLabel != label {
       axLabel = label
       setAccessibilityLabel(label.isEmpty ? nil : label)
@@ -766,7 +774,7 @@ final class SceneImageView: NSView {
         return
       }
       if kind == 2 {
-        renderSymbol(source, tint: tint, dark: dark, hintSize: hintSize)
+        renderSymbol(source, tint: tint, hintSize: hintSize)
         return
       }
       let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
@@ -800,13 +808,22 @@ final class SceneImageView: NSView {
         loader.loadBundledAsset(source, pixels: pixels, fit: fit, scale: scale, done: finish)
       }
     } else if kind == 2 {
-      renderSymbol(source, tint: tint, dark: dark, hintSize: hintSize)
+      renderSymbol(source, tint: tint, hintSize: hintSize)
     } else {
       applyImageLayer()
     }
   }
 
-  private func renderSymbol(_ name: String, tint: NSColor?, dark: Bool, hintSize: CGSize = .zero) {
+  private func renderSymbol(_ name: String, tint: NSColor?, hintSize: CGSize) {
+    let drawing = symbolAppearance ?? effectiveAppearance
+    drawing.performAsCurrentDrawingAppearance {
+      drawSymbol(
+        name, tint: tint, dark: drawing.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua,
+        hintSize: hintSize)
+    }
+  }
+
+  private func drawSymbol(_ name: String, tint: NSColor?, dark: Bool, hintSize: CGSize) {
     let symbolName = name.hasPrefix("sf/") ? String(name.dropFirst(3)) : name
     let refSize =
       bounds.width > 1 && bounds.height > 1
@@ -815,7 +832,9 @@ final class SceneImageView: NSView {
     let ptSize =
       refSize.width > 1 && refSize.height > 1
       ? max(12, min(refSize.width, refSize.height) * 0.85) : 16
-    let cfg = NSImage.SymbolConfiguration(pointSize: ptSize, weight: .regular)
+    var cfg = NSImage.SymbolConfiguration(pointSize: ptSize, weight: .regular)
+    let paint = symbolPaintConfiguration
+    if let paint { cfg = cfg.applying(paint) }
     guard
       let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: axLabel)?
         .withSymbolConfiguration(cfg)
@@ -830,16 +849,19 @@ final class SceneImageView: NSView {
         : NSColor(srgbRed: 0.12, green: 0.13, blue: 0.16, alpha: 1))
     let tinted = NSImage(size: targetSize, flipped: false) { rect in
       img.draw(in: rect)
-      effectiveTint.set()
-      rect.fill(using: .sourceAtop)
+      if paint == nil {
+        effectiveTint.set()
+        rect.fill(using: .sourceAtop)
+      }
       return true
     }
     var rect = NSRect(origin: .zero, size: targetSize)
     if let cg = tinted.cgImage(forProposedRect: &rect, context: nil, hints: nil) {
       currentImage = cg
+      let resized = natural != img.size
       natural = img.size
       applyImageLayer()
-      if natural.width > 0 && natural.height > 0 { onNatural?(natural) }
+      if resized && natural.width > 0 && natural.height > 0 { onNatural?(natural) }
     }
   }
 
@@ -849,7 +871,7 @@ final class SceneImageView: NSView {
     if kind == 2 && !source.isEmpty && bounds.width > 1 && bounds.height > 1
       && bounds.size != lastSymbolBounds
     {
-      renderSymbol(source, tint: tintColor, dark: lastSymbolDark, hintSize: bounds.size)
+      renderSymbol(source, tint: tintColor, hintSize: bounds.size)
       return
     }
     applyImageLayer()

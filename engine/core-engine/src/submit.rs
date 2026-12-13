@@ -125,6 +125,24 @@ fn is_literal(plan: &Plan, code: &[u8]) -> bool {
     true
 }
 
+pub(super) fn editor_flags(row: &exact_core::scene_delta::TextNode) -> u32 {
+    use exact_core::scene_delta::StringProperty;
+    let mut flags = 0;
+    if row
+        .properties
+        .string(StringProperty::SemanticTag)
+        .is_some_and(|tag| tag == "textarea")
+    {
+        flags |= exact_scene::flag::FIELDMULTILINE;
+    }
+    // The low two bits hold the computed appearance, including an implied
+    // none when an authored background or border resolves to transparent.
+    if cfg!(exact_host_appkit) && row.layout.is_some_and(|layout| layout.appearance & 3 == 2) {
+        flags |= exact_scene::flag::FIELDBARE;
+    }
+    flags
+}
+
 #[cfg(exact_native)]
 pub(super) fn native_flags<const SELECT: u32>(
     sites: &publication::Sites<SELECT>,
@@ -136,7 +154,12 @@ pub(super) fn native_flags<const SELECT: u32>(
         flags |= field_flags(&sites.plan, site, props, sites.submit);
     }
     if site.declaration != exact_core_plan::lists::VIEW {
-        let handlers = &sites.plan.node(NodesId(site.declaration)).handlers;
+        let node = sites.plan.node(NodesId(site.declaration));
+        #[cfg(exact_host_appkit)]
+        if exact_core_plan::suppress_focus_ring::<SELECT>(&sites.plan, &node) {
+            flags |= flag::SUPPRESSFOCUSRING;
+        }
+        let handlers = &node.handlers;
         if sites.hover
             && handlers
                 .iter()
@@ -151,6 +174,8 @@ pub(super) fn native_flags<const SELECT: u32>(
             match sites.plan.handler(id).event {
                 #[cfg(exact_host_appkit)]
                 EventKind::Contextmenu => flags |= flag::NATIVECONTEXTMENU,
+                #[cfg(exact_host_appkit)]
+                EventKind::Keycapture => flags |= flag::FIELDKEY | flag::KEYCAPTURE,
                 EventKind::Key => flags |= flag::FIELDKEY,
                 EventKind::Focus => flags |= flag::FIELDFOCUS,
                 EventKind::Blur => flags |= flag::FIELDBLUR,
@@ -246,6 +271,60 @@ where
             return None;
         }
         Some(id)
+    }
+
+    // A single shown event keeps password masking and worker completion tied to
+    // the focused field, even when only its parent listens.
+    #[cfg(all(exact_native, exact_host_appkit))]
+    pub(super) fn dispatch_captured_key(
+        &mut self,
+        target: Target,
+        id: exact_core::SlotId,
+        event: (String, Value),
+        writes: &mut Vec<Write>,
+    ) -> Verdict {
+        let session = self.session.as_ref().expect("mounted key target");
+        let reader = session.reader();
+        let mut path = Vec::new();
+        reader.ancestor(id, |slot| {
+            if session.handler(slot, EventKind::Keycapture).is_some()
+                && !self.view.slot_disabled(&reader, slot)
+            {
+                path.push(slot);
+            }
+            #[cfg(not(exact_core_no_std))]
+            if self
+                .view
+                .numbers
+                .held(slot)
+                .is_some_and(|n| self.view.dialogs.presented.contains(&n))
+            {
+                return true;
+            }
+            self.view.is_active_modal_slot(Some(&reader), slot)
+        });
+        if path.is_empty() {
+            return self.deliver_key(id, EventKind::Key, event, writes);
+        }
+        for slot in path.into_iter().rev() {
+            let verdict = self.deliver_key(slot, EventKind::Keycapture, event.clone(), writes);
+            if verdict != Verdict::Accepted {
+                return verdict;
+            }
+            // Closing a palette can retire or disable the original field.
+            if self.live_native_slot(target, true) != Some(id) {
+                return Verdict::Accepted;
+            }
+        }
+        if self
+            .session
+            .as_ref()
+            .is_some_and(|s| s.handler(id, EventKind::Key).is_some())
+        {
+            self.deliver_key(id, EventKind::Key, event, writes)
+        } else {
+            Verdict::Accepted
+        }
     }
 
     /// Dispatch an input already checked against a companion scene publisher.
@@ -350,7 +429,7 @@ where
                 kind: exact_scene::NativeEvent::Key,
                 ref value,
                 ..
-            } if self.view.key_receiver_installed && value.len() > MAX_NATIVE_KEY_BYTES => {
+            } if value.len() > MAX_NATIVE_KEY_BYTES => {
                 return Verdict::AppRefused;
             }
             Event::Observed { record, .. } => {
@@ -429,6 +508,7 @@ where
                         | exact_scene::NativeEvent::DetentRelease
                         | exact_scene::NativeEvent::HeightRelease
                         | exact_scene::NativeEvent::TransformRelease
+                        | exact_scene::NativeEvent::TransformGeometry
                         | exact_scene::NativeEvent::DoubleTap
                         | exact_scene::NativeEvent::LongPress
                         | exact_scene::NativeEvent::PanRelease
