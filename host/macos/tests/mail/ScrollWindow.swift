@@ -38,8 +38,11 @@ extension ExactMacAppDelegate {
     expect("status", "1:80:2:row:0:120:r3:0")
     move("rows", 3000)
     expect("status", "1:90:3:row:0:3000:r75:0")
+    let inbox = host.views[find("rows")!] as! SceneScrollView
+    precondition(inbox.mainAxis().offset == 3000, "followed an appended page")
     move("rows", 3400)
     expect("status", "1:100:4:row:0:3400:r85:0")
+    precondition(inbox.mainAxis().offset == 3400, "followed the next page")
     expect("item-89", "Row 89")
     move("rows", 0)
     expect("status", "2:100:5:row:0:0:r0:0")

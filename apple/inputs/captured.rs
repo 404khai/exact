@@ -526,6 +526,14 @@ macro_rules! host_entries {
             true
         }
         /// # Safety
+        /// Supply the live, exclusive session for this constructor family.
+        #[cfg(exact_host_appkit)]
+        #[export_name = concat!($prefix, "list_row_count")]
+        pub unsafe extern "C" fn list_row_count(raw: *mut c_void, node: u32) -> usize {
+            let s = &mut *raw.cast::<Session<$e>>();
+            s.engine().ok().and_then(|e| e.engine.list_row_count(node)).unwrap_or(0)
+        }
+        /// # Safety
         /// Session is live and exclusive.
         #[export_name = concat!($prefix, "scroll_interactive")]
         pub unsafe extern "C" fn scroll_interactive(raw: *mut c_void, active: bool) {

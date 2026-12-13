@@ -5,6 +5,12 @@ use super::*;
 #[allow(unused_imports)]
 use crate::no_std_prelude::*;
 
+enum WindowTarget {
+    Anchor,
+    End,
+    NativeClip,
+}
+
 impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
     CoreEngine<DATA, EDITS, ROUTES, SELECT>
 where
@@ -30,9 +36,20 @@ where
             else {
                 continue;
             };
-            self.scroll_window(id, ScrollMotion::Offset(offset), offset, &mut Vec::new())?;
+            self.scroll_window(id, WindowTarget::Anchor, offset, &mut Vec::new())?;
         }
         Ok(())
+    }
+
+    /// Count logical items, including rows outside the mounted window.
+    #[cfg(exact_host_appkit)]
+    pub fn list_row_count(&self, node: u32) -> Option<usize> {
+        if const { SELECT & exact_core_plan::WINDOWS == 0 } {
+            return None;
+        }
+        let session = self.session.as_ref()?;
+        let id = self.view.numbers.resolve(&session.reader(), node)?;
+        session.list_total_count(id)
     }
 
     pub(crate) fn horizontal_scroll(style: &exact_core::style_ir::ComputedStyle) -> bool {
@@ -47,10 +64,11 @@ where
         &mut self,
         node: u32,
         motion: ScrollMotion,
-        native_maximum: Option<f64>,
+        native_range: Option<(f64, bool)>,
         writes: &mut Vec<Write>,
     ) -> Result<Option<ScrollPosition>, Verdict> {
         let session = self.session.as_ref().ok_or(Verdict::Ended)?;
+        let native_maximum = native_range.map(|(maximum, _)| maximum);
         let reader = session.reader();
         let id = self
             .view
@@ -122,11 +140,34 @@ where
                     at = position.offset;
                 }
                 let reaches = at > maximum && !matches!(motion, ScrollMotion::End);
+                // AppKit owns the clip while a gesture runs. A settled jump to
+                // the end can instead follow the final measurement, provided
+                // the landing cannot request another page.
+                let target = match native_range {
+                    Some((limit, completed)) if cfg!(exact_host_appkit) => {
+                        if completed
+                            && limit > 0.
+                            && at == limit
+                            && session
+                                .handler(id, exact_plan::EventKind::Reachend)
+                                .is_none()
+                            && session
+                                .handler(id, exact_plan::EventKind::Reachstart)
+                                .is_none()
+                        {
+                            WindowTarget::End
+                        } else {
+                            WindowTarget::NativeClip
+                        }
+                    }
+                    _ if matches!(motion, ScrollMotion::End) => WindowTarget::End,
+                    _ => WindowTarget::Anchor,
+                };
                 let mut maximum = maximum;
                 if remeasures && reaches {
                     // Measure the current rows before clamping a jump to a stale extent.
                     let (window, _) = session.window_position(id).ok_or(Verdict::AppRefused)?;
-                    self.scroll_window(id, ScrollMotion::Offset(window), window, writes)?;
+                    self.scroll_window(id, WindowTarget::Anchor, window, writes)?;
                     let session = self.session.as_ref().ok_or(Verdict::Ended)?;
                     let (offset, measured) = session
                         .observed_window_position(id)
@@ -137,7 +178,7 @@ where
                         return Err(Verdict::AppRefused);
                     }
                 }
-                let position = self.scroll_window(id, motion, at.clamp(0., maximum), writes)?;
+                let position = self.scroll_window(id, target, at.clamp(0., maximum), writes)?;
                 if let Some(current) = position {
                     // The index settles a window of real rows. The host can travel
                     // farther when it reserves space below the last one.
@@ -273,7 +314,7 @@ where
     fn scroll_window(
         &mut self,
         id: exact_core::SlotId,
-        motion: ScrollMotion,
+        mut target: WindowTarget,
         mut offset: f64,
         writes: &mut Vec<Write>,
     ) -> Result<Option<ScrollPosition>, Verdict> {
@@ -312,6 +353,9 @@ where
                 None
             };
             if let Some(kind) = reached_kind {
+                if matches!(target, WindowTarget::NativeClip) {
+                    target = WindowTarget::Anchor;
+                }
                 let repeated = initial.is_some();
                 let before = initial.get_or_insert_with(|| {
                     let session = self.session.as_ref().unwrap();
@@ -354,10 +398,11 @@ where
             else {
                 return Ok(None);
             };
-            let next = if matches!(motion, ScrollMotion::End) {
-                maximum
-            } else {
-                corrected.clamp(0., maximum)
+            let next = match target {
+                WindowTarget::End => maximum,
+                // Once measured, accept the anchor's subpixel end adjustment.
+                WindowTarget::NativeClip if !frame.measured => offset.min(maximum),
+                WindowTarget::NativeClip | WindowTarget::Anchor => corrected.clamp(0., maximum),
             };
             if reached_kind.is_none()
                 && frame.measured
@@ -399,14 +444,16 @@ where
         let Some(offset) = finite(offset) else {
             return Verdict::Dropped;
         };
-        match self.scroll(record.node, ScrollMotion::Offset(offset), maximum, writes) {
+        let completed = record.phase == exact_scene::Phase::Completed as u32;
+        let range = maximum.map(|limit| (limit, completed));
+        match self.scroll(record.node, ScrollMotion::Offset(offset), range, writes) {
             Ok(Some(_)) => {}
             Ok(None) => return Verdict::Accepted,
             Err(Verdict::CommitRefused) => return Verdict::CommitRefused,
             Err(_) => return Verdict::Dropped,
         }
         if const { SELECT & exact_core_plan::SCROLL_ACTIONS != 0 } {
-            if record.phase == exact_scene::Phase::Completed as u32 {
+            if completed {
                 let kind = exact_plan::EventKind::Scrollend;
                 let target = self.session.as_ref().and_then(|session| {
                     let id = session.shown_target(
