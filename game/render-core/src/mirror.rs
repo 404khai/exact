@@ -4,19 +4,22 @@
 
 /// Runs of elements written and not yet uploaded.
 #[derive(Clone, Default)]
-struct Dirty {
+pub(crate) struct Dirty {
     runs: Vec<(u32, u32)>,
     sort: exact_game_core::data::SortScratch,
 }
 
 impl Dirty {
     /// Marks the elements `start..end`.
-    fn mark(&mut self, start: u32, end: u32) {
+    pub fn mark(&mut self, start: u32, end: u32) {
         if start >= end {
             return;
         }
         match self.runs.last_mut() {
-            Some(last) if last.1 == start => last.1 = end,
+            Some(last) if last.0 <= end && start <= last.1 => {
+                last.0 = last.0.min(start);
+                last.1 = last.1.max(end);
+            }
             _ => self.runs.push((start, end)),
         }
         // A renderer that syncs and draws no frame keeps merging, so the list is
@@ -39,14 +42,6 @@ impl Dirty {
             previous.1 = previous.1.max(next.1);
             true
         });
-    }
-
-    /// The runs marked, in order, none overlapping. Nothing is marked afterwards.
-    fn take(&mut self) -> Vec<(u32, u32)> {
-        self.merge();
-        let runs = self.runs.clone();
-        self.runs.clear();
-        runs
     }
 }
 
@@ -73,12 +68,13 @@ impl Mirror {
         }
     }
 
-    /// A buffer that holds `bytes`, elements of `stride` bytes, all marked.
+    /// Fixed geometry. The device allocation marks what has arrived for upload.
     pub fn of(stride: usize, bytes: Vec<u8>) -> Mirror {
-        let mut mirror = Mirror::new(&vec![0; stride]);
-        mirror.bytes = bytes;
-        mirror.mark_all();
-        mirror
+        Mirror {
+            bytes,
+            fill: vec![0; stride],
+            dirty: Dirty::default(),
+        }
     }
 
     /// Makes the buffer at least `len` elements long. The new ones hold the fill
@@ -146,23 +142,31 @@ impl Mirror {
         self.bytes.truncate(len as usize * self.stride());
     }
 
-    /// The runs to upload, in order, none overlapping and none past the last
-    /// element. Nothing is marked afterwards.
-    pub fn take(&mut self) -> Vec<(u32, u32)> {
-        let len = self.len();
-        let runs = self.dirty.take().into_iter();
-        let runs = runs.map(|(start, end)| (start, end.min(len)));
-        runs.filter(|(start, end)| start < end).collect()
+    /// Drain in order, clipping runs that outlived a shrink. Keep the scratch
+    /// and borrow the bytes so that uploading a buffer needs no copy of its runs.
+    pub fn take(&mut self) -> impl Iterator<Item = (u32, &[u8])> {
+        let (stride, len, bytes) = (self.stride(), self.len(), &self.bytes);
+        self.dirty.merge();
+        self.dirty.runs.drain(..).filter_map(move |(start, end)| {
+            let end = end.min(len);
+            (start < end).then(|| {
+                let range = start as usize * stride..end as usize * stride;
+                (start, &bytes[range])
+            })
+        })
     }
 
     /// Marks every element, for a buffer that was made again.
     pub fn mark_all(&mut self) {
-        self.dirty = Dirty::default();
+        self.dirty.runs.clear();
         self.dirty.mark(0, self.len());
     }
 
-    pub fn mark_range(&mut self, start: u32, end: u32) {
-        self.dirty.mark(start, end);
+    pub fn replay(&mut self, arrived: Option<&Dirty>) {
+        match arrived {
+            Some(ranges) => self.dirty.runs.extend_from_slice(&ranges.runs),
+            None => self.mark_all(),
+        }
     }
 }
 

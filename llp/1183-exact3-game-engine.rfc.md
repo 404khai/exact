@@ -172,7 +172,7 @@ A column's page is reference-counted. A capture copies the table of page pointer
 - **Merging that needs a pass to read its own depth** (soft particles: 179 MB of reloaded attachments on an iPad Pro, LLP 1172.022.002 F6) is framebuffer fetch on Metal, a qualified native path behind a measured workload, in P3. exact2 already draws translucency in the opaque pass when nothing reads the scene; that is kept.
 - **Reverse depth from the first commit,** with a floating-point depth format, where it buys precision.
 - **Half precision where it is safe:** shading intermediates on devices that qualify; positions, depth and camera matrices stay at full precision.
-- **Geometry in paged arenas by vertex format,** with stable ranges and reuse; never a whole repack.
+- **Geometry in paged arenas by vertex format,** with stable ranges and reuse. A new device receives registered geometry in full. For reserved geometry it receives only the ranges written so far.
 - **GPU-driven draws as a tier.** exact2's GPU culling, depth-sorted chunks and indirect draws are kept. Level-of-detail selection moves into the cull pass. Occlusion culling stays per scene. Translucent draws are sorted into indirect runs.
 
 ### D7. Capability crates, behind one registration interface

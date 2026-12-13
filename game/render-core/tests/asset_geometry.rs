@@ -63,7 +63,10 @@ fn a_rebuild_during_arrival_replays_only_the_ranges_that_arrived() {
     r.add(Reserved(ids.clone()));
     let (g, _) = ids.borrow().unwrap();
     r.write_vertices(g, 1, &[0; 12]);
+    r.write_indices(g, 1, &[1]);
     r.upload();
+    r.write_indices(g, 1, &[2]);
+    r.write_indices(g, 2, &[0]);
     r.rebuild(2);
     let frame = r.upload();
     let vertex = frame
@@ -87,4 +90,28 @@ fn a_rebuild_during_arrival_replays_only_the_ranges_that_arrived() {
         })
         .collect();
     assert_eq!(writes, [(12, 12)]);
+    let index = frame
+        .commands
+        .iter()
+        .find_map(|c| match c {
+            Command::CreateBuffer(h, d) if d.usage.contains(BufferUsage::INDEX) => Some(*h),
+            _ => None,
+        })
+        .unwrap();
+    let runs: Vec<_> = frame
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            Command::WriteBuffer {
+                buffer,
+                offset,
+                bytes,
+            } if *buffer == index => {
+                let start = bytes.offset as usize;
+                Some((*offset, &frame.bytes[start..start + bytes.length as usize]))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(runs, [(4, &[2, 0, 0, 0, 0, 0, 0, 0][..])]);
 }

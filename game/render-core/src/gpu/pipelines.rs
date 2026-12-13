@@ -93,22 +93,14 @@ impl Gpu {
         }
         let mut geometry = Vec::new();
         for registered in &mut registered.geometry {
-            // A buffer made again is written whole.
-            if let Some(arrival) = &registered.arrival {
-                arrival.replay(&mut registered.vertices, registered.indices.as_mut());
-            } else {
-                registered.vertices.mark_all();
-                if let Some(indices) = &mut registered.indices {
-                    indices.mark_all();
-                }
-            }
-            let mut buffer = |mirror: &mut Mirror, usage| {
+            let mut buffer = |mirror: &mut Mirror, usage, which: usize| {
+                mirror.replay(registered.arrival.as_ref().map(|a| &a[which]));
                 let size = mirror.len() as u64 * mirror.stride() as u64;
                 (self.buffer(w, size, usage), size)
             };
-            let vertices = buffer(&mut registered.vertices, BufferUsage::VERTEX);
+            let vertices = buffer(&mut registered.vertices, BufferUsage::VERTEX, 0);
             let indices = registered.indices.as_mut();
-            geometry.push((vertices, indices.map(|i| buffer(i, BufferUsage::INDEX))));
+            geometry.push((vertices, indices.map(|i| buffer(i, BufferUsage::INDEX, 1))));
         }
         let extra = registered
             .buffers

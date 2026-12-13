@@ -320,7 +320,7 @@ pub(crate) struct Geometry {
     pub layout: Vec<VertexFormat>,
     pub vertices: Mirror,
     pub indices: Option<Mirror>,
-    pub arrival: Option<Box<dyn crate::arrival::GeometryArrival>>,
+    pub arrival: Option<Box<[crate::mirror::Dirty; 2]>>,
     /// The lowest and the highest index of each range of indices a batch has
     /// drawn: indices do not change, so a range is read once.
     pub(crate) reaches: RefCell<KeyMap<(u32, u32), (u32, u32)>>,
@@ -360,7 +360,7 @@ impl Geometry {
 
     pub fn remember(&mut self, which: usize, first: u32, count: u32) {
         if let Some(arrival) = &mut self.arrival {
-            arrival.remember(which, first, count);
+            arrival[which].mark(first, first + count);
         }
     }
 

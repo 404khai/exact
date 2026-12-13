@@ -446,7 +446,7 @@ impl Gpu {
                     mirror.mark_all();
                 }
                 if b == 2 && have.is_some() && self.fault(RenderFault::PayloadNotUploaded) {
-                    mirror.take();
+                    drop(mirror.take());
                 }
                 w.upload(buffer, 0, mirror);
             }
@@ -502,13 +502,10 @@ impl Gpu {
         for (generation, buffer) in pose.into_iter().enumerate() {
             let [entities, instances] = poses.mirrors(generation);
             if self.fault(RenderFault::PoseUploadPerRow) {
-                for (start, end) in entities.take() {
-                    for row in start..end {
-                        w.write(
-                            buffer,
-                            row as u64 * poses::POSE_BYTES as u64,
-                            entities.bytes(row, row + 1),
-                        );
+                for (start, bytes) in entities.take() {
+                    for (i, pose) in bytes.chunks_exact(poses::POSE_BYTES).enumerate() {
+                        let offset = (start as usize + i) * poses::POSE_BYTES;
+                        w.write(buffer, offset as u64, pose);
                     }
                 }
             } else {

@@ -8,48 +8,6 @@ use exact_game_core::data::KeyMap;
 use std::any::Any;
 use std::rc::Rc;
 
-pub(crate) trait GeometryArrival {
-    fn replay(
-        &self,
-        vertices: &mut crate::mirror::Mirror,
-        indices: Option<&mut crate::mirror::Mirror>,
-    );
-    fn remember(&mut self, which: usize, first: u32, count: u32);
-}
-#[derive(Default)]
-struct Ranges([Vec<(u32, u32)>; 2]);
-impl GeometryArrival for Ranges {
-    fn replay(
-        &self,
-        vertices: &mut crate::mirror::Mirror,
-        indices: Option<&mut crate::mirror::Mirror>,
-    ) {
-        for &(start, end) in &self.0[0] {
-            vertices.mark_range(start, end);
-        }
-        if let Some(indices) = indices {
-            for &(start, end) in &self.0[1] {
-                indices.mark_range(start, end);
-            }
-        }
-    }
-    fn remember(&mut self, which: usize, first: u32, count: u32) {
-        if count == 0 {
-            return;
-        }
-        let ranges = &mut self.0[which];
-        let mut end = first + count;
-        let mut first = first;
-        let at = ranges.partition_point(|r| r.1 < first);
-        while at < ranges.len() && ranges[at].0 <= end {
-            let old = ranges.remove(at);
-            first = first.min(old.0);
-            end = end.max(old.1);
-        }
-        ranges.insert(at, (first, end));
-    }
-}
-
 impl Registrar<'_> {
     /// Reserves a shared payload before synchronization. Its index is stable
     /// across instances and device rebuilds; arrival may fill it later.
@@ -87,9 +45,7 @@ impl Registrar<'_> {
         );
         let g = &mut self.registered.geometry[id.0 as usize];
         self.registered.arrival = true;
-        g.arrival = Some(Box::<Ranges>::default());
-        g.vertices.take();
-        g.indices.as_mut().expect("indexed capacity").take();
+        g.arrival = Some(Box::default());
         id
     }
 }
