@@ -34,20 +34,40 @@ bool exact_gesture_reorder_step_action(void *, uint64_t, uint32_t, uint64_t, dou
 
 /// Commit handlers need native input even when no other control uses it (LLP 1215.003 D1, LLP 1215.004).
 pub fn plan_uses_gesture_commits(plan: &exact_plan::Plan) -> bool {
+    plan.handlers.iter().any(|h| is_gesture_commit(h.event))
+}
+
+pub fn is_gesture_commit(event: exact_plan::EventKind) -> bool {
     use exact_plan::EventKind;
-    plan.handlers.iter().any(|h| {
-        matches!(
-            h.event,
-            EventKind::Swiperight
-                | EventKind::Swipeleft
-                | EventKind::Detentrelease
-                | EventKind::Heightrelease
-                | EventKind::Transformrelease
-                | EventKind::Transformgeometry
-                | EventKind::Longpress
-                | EventKind::Dblclick
-                | EventKind::Panrelease
-                | EventKind::Reorderdrop
-        )
-    })
+    matches!(
+        event,
+        EventKind::Pan
+            | EventKind::Swiperight
+            | EventKind::Swipeleft
+            | EventKind::Detentrelease
+            | EventKind::Heightrelease
+            | EventKind::Transformrelease
+            | EventKind::Transformgeometry
+            | EventKind::Longpress
+            | EventKind::Dblclick
+            | EventKind::Panrelease
+            | EventKind::Reorderdrop
+    )
+}
+
+pub(super) fn emit_pan(out: &mut String, commits: bool) {
+    out.push_str("@MainActor func connectPan(_ pan: ScrollPolicyPan, to host: SessionView, node: UInt32) {\n");
+    if commits {
+        out.push_str(
+            r#"  guard let generation = host.snapshot?.node(node)?.generation else { return }
+  pan.deliver = { [weak host] release, point in
+    guard let host, let target = host.snapshot?.nativeTarget(node),
+          target.target.generation == generation else { return }
+    host.nativeInput(target, release ? .panrelease : .pan,
+                     value: "\(point.x),\(point.y)", reportError: false)
+  }
+"#,
+        );
+    }
+    out.push_str("}\n");
 }

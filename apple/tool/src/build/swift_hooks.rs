@@ -74,7 +74,9 @@ const uint8_t *exact_session_stress_reflow(void *, float, float, float, uint32_t
 #[path = "gesture_hooks.rs"]
 mod gesture_hooks;
 pub(super) use exact_apple_stamp::gesture::needs_gesture_bridge;
-pub(super) use gesture_hooks::{plan_uses_gesture_commits, GESTURE_BRIDGE_C_HEADER};
+pub(super) use gesture_hooks::{
+    is_gesture_commit, plan_uses_gesture_commits, GESTURE_BRIDGE_C_HEADER,
+};
 
 impl SwiftHooks {
     pub(super) fn configure_window_hosts(
@@ -1072,6 +1074,7 @@ impl SwiftHooks {
             );
         }
         if self.transform {
+            gesture_hooks::emit_pan(out, self.gesture_commits);
             out.push_str(
                 "@MainActor @inline(__always) func applyTransformOnlyHook(_ view: SessionView, _ revision: SceneRevision, _ tables: UInt64, _ whole: Bool) -> Bool { view.tryApplyTransformOnly(revision, tables: tables, whole: whole) }\n\
                  @MainActor @inline(__always) func applyTransformDeltaHook(_ view: SessionView, _ revision: SceneRevision) { view.applyTransformDelta(revision) }\n\

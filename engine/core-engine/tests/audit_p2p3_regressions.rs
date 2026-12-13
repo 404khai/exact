@@ -1037,3 +1037,86 @@ fn replace_design_plan_refusal_and_resize_refusal_preserve_live_state() {
         assert!(engine.replace_design_plan(&same).is_ok());
     }
 }
+
+#[cfg(exact_native)]
+#[test]
+fn pan_deltas_preserve_the_scroll_axis_and_release_velocity() {
+    use exact_scene::{NativeEvent, Target, Transform};
+    let plan = contract::compile(
+        r#"component App:
+  state dx = 0
+  state dy = 0
+  state speed = 0
+  action move(x: number, y: number):
+    dx = dx + x
+    dy = dy + y
+  action lift(x: number, y: number):
+    speed = x - y
+  view:
+    column:
+      view testId="drag" pan=move panrelease=lift touch-action="pan-y" height=50
+      view testId="free" pan=move height=50
+      view testId="blocked" pan=move inert=true height=50
+      view testId="scroll" touch-action="pan-x" height=50
+"#,
+    )
+    .unwrap();
+    let mut engine = CoreEngine::new(
+        &plan,
+        1,
+        HostInputs {
+            column: exact_core_plan::StyleColumn::Ios,
+            ..host(VIEWPORT)
+        },
+    )
+    .unwrap();
+    engine.open("/").unwrap();
+    let revision = engine.take_revision().unwrap().unwrap();
+    let mut snap = Snapshot::default();
+    snap.apply(&revision).unwrap();
+    ack(&mut engine, &revision);
+    let [drag, free, blocked, scroll] =
+        ["drag", "free", "blocked", "scroll"].map(|id| find_node(&mut engine, id));
+    let policy = |id| snap.row::<Transform>(id).unwrap().0.touch_action;
+    assert_eq!(
+        [policy(drag), policy(free), policy(scroll)],
+        [3 | 4 | 8, 4, 2]
+    );
+    let pan = NativeEvent::named("pan").unwrap();
+    let mut send = |node, kind, value: &str| {
+        let target = Target::new(
+            snap.header.revision,
+            node,
+            snap.item(node).unwrap().node.generation,
+        );
+        let posted = engine.post(Event::Native {
+            target,
+            kind,
+            request: 0,
+            value: value.into(),
+        });
+        if posted == Verdict::Queued {
+            engine.run()
+        } else {
+            posted
+        }
+    };
+    assert_eq!(send(drag, pan, "-11.25,3"), Verdict::Accepted);
+    assert_eq!(send(drag, pan, "3.5,-1"), Verdict::Accepted);
+    assert_eq!(
+        send(drag, NativeEvent::PanRelease, "678.5,-11"),
+        Verdict::Accepted
+    );
+    assert_eq!(send(free, NativeEvent::PanRelease, "1,2"), Verdict::Dropped);
+    assert_eq!(send(scroll, pan, "1,2"), Verdict::Dropped);
+    assert_eq!(send(blocked, pan, "1,2"), Verdict::Dropped);
+    for invalid in ["1", "1,2,3", "NaN,0", "0,inf", "1e40,0", "0,-1e40"] {
+        assert_eq!(send(drag, pan, invalid), Verdict::AppRefused, "{invalid}");
+    }
+    for (slot, expected) in [("dx", -7.75), ("dy", 2.), ("speed", 689.5)] {
+        assert_eq!(
+            engine.slot_by_name(slot),
+            Some(&exact_plan::Value::Number(expected))
+        );
+    }
+}

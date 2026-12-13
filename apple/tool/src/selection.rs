@@ -912,7 +912,8 @@ fn has_reorder_handle(plan: &exact_plan::Plan, node: &exact_plan::NodesRow) -> b
     })
 }
 pub(crate) fn uses_box_transforms(plan: &exact_plan::Plan) -> bool {
-    if exact_core_link::plan_uses_translate(plan) {
+    if exact_core_link::plan_uses_translate(plan) || exact_core_plan::presentation::hears_pan(plan)
+    {
         return true;
     }
     let vectors = vector_sites(plan);
@@ -989,6 +990,24 @@ pub(crate) fn style_refusals_for_product(
         .flat_map(|(i, n)| {
             let gesture = exact_apple_stamp::gesture::has_gesture(plan, &n);
             let reorder_handle = has_reorder_handle(plan, &n);
+            let competing_pan = n
+                .handlers
+                .iter()
+                .any(|h| plan.handler(h).event == exact_plan::EventKind::Pan)
+                && (canvas
+                    || gesture
+                    || reorder_handle
+                    || n.bindings.iter().any(|id| {
+                        let b = plan.binding(id);
+                        b.kind == exact_plan::BindingKind::Prop
+                            && matches!(
+                                exact_schema::PropId::from_wire(b.id),
+                                Some(
+                                    exact_schema::PropId::HeightDragFor
+                                        | exact_schema::PropId::TransformDragFor
+                                )
+                            )
+                    }));
             let is_input = n.node_type == NodeType::TextInput as u8;
             n.bindings
                 .iter()
@@ -1015,6 +1034,7 @@ pub(crate) fn style_refusals_for_product(
                     (!carried && !(heading_only && has_heading(plan, &n)))
                         .then_some((i as u32, name))
                 })
+                .chain(competing_pan.then_some((i as u32, "pan")))
         })
         .chain(exact_core_plan::presentation::invalid_handles(plan))
         .collect()
