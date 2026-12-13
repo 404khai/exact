@@ -66,8 +66,14 @@ pub(crate) fn emit_with_updates(
         swift.push_str(include_str!("../swift/MarkdownImages.swift"));
         swift.push_str(include_str!("../swift/MarkdownPaste.swift"));
         swift.push_str("typealias MacAreaView = MacMarkdownArea\n");
-    } else if selected.field {
-        swift.push_str("typealias MacAreaView = SceneTextAreaView\n");
+    } else {
+        if selected.field {
+            swift.push_str("typealias MacAreaView = SceneTextAreaView\n");
+        }
+        swift.push_str(
+            "@inline(__always) func macMarkdownCommand(_ key: String) -> String? { nil }\n\
+             @inline(__always) func macEditsMarkdown(_ editor: NSTextView?) -> Bool { false }\n",
+        );
     }
     if selected.field && selected.worker_engine {
         header.push_str("bool exact_worker_field_settled(void *, uint32_t, uint32_t);\n");
@@ -1232,6 +1238,10 @@ fn emit_media_and_vector_links(selected: &SelectedPlan, header: &mut String, swi
             r#"@inline(__always) func isImageSceneKind(_ kind: UInt32) -> Bool {{ kind == SceneKind.image.rawValue }}
 func makeMacImageView(_ id: UInt32) -> NSView {{ SceneImageView(nodeId: id, frame: .zero) }}
 func isMacImageView(_ view: NSView) -> Bool {{ view is SceneImageView }}
+func macClippedRowImage(_ view: NSView) -> Bool {{
+  guard let image = view as? SceneImageView else {{ return false }}
+  return image.imageEdges == 0 && image.layer?.masksToBounds == true
+}}
 func resetRecycledMacImage(_ view: NSView, newId: UInt32) {{
   (view as? SceneImageView)?.resetForRecycle(newId: newId)
 }}
@@ -1298,6 +1308,7 @@ func configureMacImageView(
 @inline(__always) func isImageSceneKind(_ kind: UInt32) -> Bool { false }
 @inline(__always) func makeMacImageView(_ id: UInt32) -> NSView { SceneBoxView(nodeId: id, frame: .zero) }
 @inline(__always) func isMacImageView(_ view: NSView) -> Bool { false }
+@inline(__always) func macClippedRowImage(_ view: NSView) -> Bool { false }
 @inline(__always) func macImagesPending(_ host: SessionView) -> Bool { false }
 @inline(__always) func resetRecycledMacImage(_ view: NSView, newId: UInt32) {}
 @inline(__always) func configureMacImageView(

@@ -128,6 +128,7 @@ impl StyleSite {
                             .checked_add(inset.adjustment)
                             .ok_or(CoreFault::IntegerOverflow)?;
                         let signed = prop.margin_side().is_some()
+                            || prop.scroll_margin()
                             || matches!(
                                 prop,
                                 StylePropId::TOP

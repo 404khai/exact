@@ -11,9 +11,10 @@ fn appkit_navigation_scroll_keeps_native_range_and_indicator_clearance() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("main.swift");
     let scroll = include_str!("../swift/Scroll.swift");
+    let reveal = include_str!("../swift/Reveal.swift");
     fs::write(
         &source,
-        format!("{scroll}\n{}", include_str!("ScrollInsets.swift")),
+        format!("{scroll}\n{reveal}\n{}", include_str!("ScrollInsets.swift")),
     )
     .unwrap();
     let output = Command::new("xcrun")

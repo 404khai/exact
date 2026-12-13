@@ -310,6 +310,12 @@ fn emit_scroll_and_recycle_links(selected: &SelectedPlan, swift: &mut String) {
             "@inline(__always) func appRowImage(_ view: NSView, _ label: MacLabel, _ ink: CGColor, _ scale: CGFloat, _ draw: () -> CGImage?) -> CGImage? { draw() }\n",
         );
     }
+    if selected.scroll && selected.reveal {
+        swift.push_str(include_str!("../swift/Reveal.swift"));
+    } else {
+        swift.push_str("struct MacReveal { @inline(__always) func apply(_ host: SessionView, _ id: UInt32, _ kind: UInt32) {} }
+");
+    }
     if selected.scroll {
         swift.push_str(
             r#"func isMacScrollView(_ view: NSView) -> Bool { view is SceneScrollView }

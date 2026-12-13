@@ -8,6 +8,24 @@ component App:
   state query = ""
   state title = ""
   state editorLog = ""
+  state choosing = false
+  state command = ""
+  state secondary = ""
+  state ran = ""
+  state captureLog = ""
+  action outerKey(k: string):
+    captureLog = captureLog + "O"
+  action commandKey(k: string, e: KeyboardEvent):
+    captureLog = captureLog + e.code
+    if k == "Enter":
+      ran = command
+      choosing = false
+      blur()
+    if k == "Escape":
+      choosing = false
+      blur()
+  action targetKey(k: string):
+    captureLog = captureLog + "T"
   action onEditorKey(k: string, e: KeyboardEvent):
     if e.isComposing:
       editorLog = editorLog + "M"
@@ -27,7 +45,11 @@ component App:
     if k == "/":
       filtering = true
     else:
-      log = log + "I"
+      if k == "p":
+        command = ""
+        choosing = true
+      else:
+        log = log + "I"
   action search(k: string):
     log = log + "S"
   action own(k: string):
@@ -65,6 +87,15 @@ component App:
         input(autofocus=true, bind=query, keydown=onEditorKey, testId="query-field", aria-label="Filter", width=180, height=30)
         text(query, testId="query")
         text(editorLog, testId="editor-log")
+      if choosing:
+        column keycapture=outerKey:
+          column keycapture=commandKey testId="capture-panel":
+            input(autofocus=true, bind=command, testId="command-field", aria-label="Command", width=180, height=30)
+            input(bind=secondary, keydown=targetKey, testId="secondary-field", aria-label="Secondary", width=180, height=30)
+      text(secondary, testId="secondary")
+      text(ran, testId="ran")
+      text(command, testId="command")
+      text(captureLog, testId="capture-log")
       list virtualized=true listStyle="none" width=320 height=180 estimated-item-height=40:
         for i in rows key=`m${i}`:
           row height=40:
