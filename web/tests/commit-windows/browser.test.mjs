@@ -8,6 +8,7 @@ import awaited from './awaited.json';
 import {dialogStaging} from './dialog-staging.mjs';
 import {popoverStack, stack} from './popover-stack.mjs';
 import {interceptPublication} from '../caltrain-home/support.mjs';
+import {handoff} from './handoff.mjs';
 
 const root = resolve(import.meta.dir, '../../..');
 const modes = ['release', 'development'];
@@ -1219,51 +1220,7 @@ for (const [name, fixture, writes, model] of [
   return {before, after:observed.after};
 });
 
-add('handoff install stamp', 'handoff', async (page, url, mode) => {
-  await ready(page, url);
-  const before = await draft(page);
-  await page.evaluate(`(${rejectHistory})('updateCurrentEntry', options => !!options.state.router)`);
-  const result = await page.evaluate(() => navigation.navigate('/detail').finished.then(
-    () => 'finished', error => error.name));
-  expect(await page.evaluate(() => probe.faults)).toEqual(['DataCloneError']);
-  if (mode === 'release') expect(result).toBe('DataCloneError');
-  await settled(page);
-  const after = await page.evaluate(() => probe.snapshot());
-  const recovery = await recover(page, before);
-  return {before, after, extra: {recovery: recovery.fromSavedCount}, detail: {result, recovery}};
-});
-
-add('handoff aborted fetch control', 'handoff', async (page, url) => {
-  let begin, resume;
-  const started = new Promise(resolve => begin = resolve);
-  const held = new Promise(resolve => resume = resolve);
-  await page.route('**/regions/*.js', async route => {
-    begin();
-    await held;
-    try { await route.continue(); } catch (error) {
-      if (!/closed|abort|handled/i.test(error.message)) throw error;
-    }
-  });
-  try {
-    await ready(page, url);
-    const before = await draft(page);
-    await page.evaluate(() => {
-      navigation.addEventListener('navigate', event => {
-        if (new URL(event.destination.url).pathname === '/detail') {
-          event.signal.addEventListener('abort', () => { probe.aborted = true; }, {once: true});
-        }
-      }, {once: true});
-      probe.finished = navigation.navigate('/detail').finished.then(() => 'finished', error => error.name);
-    });
-    await started;
-    await page.evaluate(() => window.stop());
-    expect(await page.evaluate(() => probe.finished)).toBe('AbortError');
-    expect(await page.evaluate(() => probe.aborted)).toBe(true);
-    const after = await page.evaluate(() => probe.snapshot());
-    const recovery = await recover(page, before);
-    return {before, after, extra: {recovery: recovery.fromSavedCount}, detail: {recovery}};
-  } finally { resume(); }
-}, ['release']);
+handoff(add, {draft, recover, rejectHistory, settled});
 
 function failureProbe(html, fixture, mode, seed) {
   const once = (from, to) => {
