@@ -537,7 +537,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                 && !handles_end
                 && !next.options.follow_end
             {
-                next.keep_return_rows(&index, height);
+                next.keep_return_rows(&index, height, old, step);
             }
             next.remeasure = false;
             Ok(())
@@ -677,7 +677,7 @@ fn feedback_fault(failure: rows::Failure, diagnostic: &mut Option<Trap>) -> Core
 impl List {
     // At a document edge, use the clipped part of the forward buffer
     // to keep rows already mounted on the way in. A reversal can reuse them.
-    fn keep_return_rows(&mut self, index: &SizeIndex, height: f64) {
+    fn keep_return_rows(&mut self, index: &SizeIndex, height: f64, old: &List, step: f64) {
         let row = |m: &Mounted| match m.child {
             Child::Row(i) => Some(i),
             Child::Space(..) => None,
@@ -700,6 +700,23 @@ impl List {
                 let keep =
                     (top - index.prefix(first).unwrap()).clamp(0., height.min(bottom - total));
                 self.lead_mult[0] = (above + keep) / height;
+            }
+        } else if top >= 0. && bottom <= total {
+            // AppKit can turn around inside the quiet interval. The first
+            // report back may be close to the last one despite a fast fling.
+            // Transfer the previous lead once, within the measured row span.
+            let forward = usize::from(step > 0.);
+            let lead = old.lead_mult[1 - forward].min(1.5);
+            if lead <= self.lead_mult[forward] {
+                return;
+            }
+            let mut rows = self.mounted.iter().filter_map(row);
+            if let (Some(first), Some(last)) = (rows.next(), rows.next_back()) {
+                if (step > 0. && first == 0) || (step < 0. && last + 1 == index.len()) {
+                    let span = index.prefix(last + 1).unwrap() - index.prefix(first).unwrap();
+                    let spare = span / height - 2.;
+                    self.lead_mult[forward] = self.lead_mult[forward].max(lead.min(spare));
+                }
             }
         }
     }

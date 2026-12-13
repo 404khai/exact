@@ -383,10 +383,17 @@ extension ExactMacAppDelegate {
           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
           context: nil, characters: "i", charactersIgnoringModifiers: "i", isARepeat: false,
           keyCode: 34)!
+        let link = NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: .command,
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, characters: "k", charactersIgnoringModifiers: "k", isARepeat: false,
+          keyCode: 40)!
         editor.setMarkedText(
           "あ", selectedRange: NSRange(location: 1, length: 0),
           replacementRange: editor.selectedRange())
         precondition(editor.hasMarkedText() && !editor.performKeyEquivalent(with: italic))
+        precondition(!dispatchAppMenuKeyEquivalent(host, link))
+        precondition(!editor.performKeyEquivalent(with: link) && editor.hasMarkedText())
         expect("body-value", "a")
         editor.insertText("海🌊", replacementRange: editor.markedRange())
         until("committed composition") { text("body-value") == "a海🌊" }
@@ -421,6 +428,29 @@ extension ExactMacAppDelegate {
           expect("body-value", "a海🌊")
           print("Send followed key changes without losing the selection")
         }
+        func checkPaletteKey(_ available: Bool) {
+          guard
+            let item = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items)
+              .first(where: { $0.title == "Commands" }),
+            item.keyEquivalent == (available ? "k" : ""), item.isEnabled
+          else { fatalError("palette key availability should be \(available)") }
+        }
+        checkPaletteKey(false)
+        guard host.performKeyEquivalent(with: link), editor.string == "a[海🌊]()",
+          editor.selectedRange() == NSRange(location: 7, length: 0)
+        else { fatalError("the app took the composer link shortcut: \(editor.string)") }
+        until("link syntax") { text("body-value") == "a[海🌊]()" }
+        expect("mode", "compose")
+        editor.undo(nil)
+        until("undo link") { text("body-value") == "a海🌊" }
+        editor.setSelectedRange(selection)
+        precondition(host.performKeyEquivalent(with: link))
+        editor.insertText("https://example.test", replacementRange: editor.selectedRange())
+        until("link destination") { text("body-value") == "a[海🌊](https://example.test)" }
+        editor.setSelectedRange(NSRange(location: 2, length: 0))
+        precondition(host.performKeyEquivalent(with: link))
+        until("remove link") { text("body-value") == "a海🌊" }
+        editor.setSelectedRange(selection)
         precondition(host.performKeyEquivalent(with: italic), "italic not routed to composer")
         let source = editor.string
         precondition(source == "a*海🌊*", "italic changed the wrong UTF-16 range")
@@ -433,10 +463,14 @@ extension ExactMacAppDelegate {
         let selected = editor.selectedRange()
         precondition(host.performAccessiblePress(find("format")!))
         until("plain text") { editor.formatting == nil && !isItalic() }
+        precondition(window.firstResponder === editor)
+        checkPaletteKey(true)
         precondition(!editor.readablePasteboardTypes.contains(MacMarkdownPaste.markdown))
         precondition(editor.selectedRange() == selected && editor.string == source)
         precondition(host.performAccessiblePress(find("format")!))
         until("restyled text") { isItalic() }
+        checkPaletteKey(false)
+        print("Composer took and released the palette shortcut without moving focus")
         precondition(editor.selectedRange() == selected && editor.string == source)
         precondition(window.makeFirstResponder(editor))
         editor.undo(nil)
