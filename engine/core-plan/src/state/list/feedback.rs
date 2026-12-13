@@ -537,7 +537,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                 && !handles_end
                 && !next.options.follow_end
             {
-                next.keep_return_rows(&index, height, old, step);
+                next.appkit_scroll_lead(&index, height, old, step);
             }
             next.remeasure = false;
             Ok(())
@@ -675,9 +675,7 @@ fn feedback_fault(failure: rows::Failure, diagnostic: &mut Option<Trap>) -> Core
 }
 
 impl List {
-    // At a document edge, use the clipped part of the forward buffer
-    // to keep rows already mounted on the way in. A reversal can reuse them.
-    fn keep_return_rows(&mut self, index: &SizeIndex, height: f64, old: &List, step: f64) {
+    fn appkit_scroll_lead(&mut self, index: &SizeIndex, height: f64, old: &List, step: f64) {
         let row = |m: &Mounted| match m.child {
             Child::Row(i) => Some(i),
             Child::Space(..) => None,
@@ -687,9 +685,36 @@ impl List {
         if self.offset < 0. || end > total {
             return;
         }
+        // Grow in stages. A cold window still needs its first ordinary refill.
+        if step.abs() > height && old.lead_mult.iter().any(|&lead| lead >= 1.5) {
+            // Several clip movements can arrive before the next worker reply.
+            // Leave the last viewport to the usual edge refill so reaching the
+            // end of the quiet interval still records the approach.
+            let forward = usize::from(step > 0.);
+            let remaining = if step > 0. { total - end } else { self.offset } / height;
+            let lead = (3. * step.abs() / height).min(3.2);
+            let ahead = self.lead_mult[forward].max(lead.min(remaining - 1.));
+            self.lead_mult[forward] = ahead;
+            let clipped = lead - ahead.min(remaining);
+            if clipped > 0. {
+                let mut rows = self.mounted.iter().filter_map(row);
+                let behind = if step > 0. {
+                    rows.next()
+                        .map(|first| self.offset - index.prefix(first).unwrap())
+                } else {
+                    rows.next_back()
+                        .map(|last| index.prefix(last + 1).unwrap() - end)
+                };
+                if let Some(loaded) = behind {
+                    self.lead_mult[1 - forward] = (loaded / height).clamp(1., 1. + clipped);
+                }
+            }
+            return;
+        }
         let [above, below] = self.lead_mult.map(|lead| lead * height);
         let top = self.offset - above;
         let bottom = end + below;
+        // Keep mounted rows within the clipped part of the forward buffer.
         if top < 0. && bottom < total {
             if let Some(last) = self.mounted.iter().rev().find_map(row) {
                 let keep = (index.prefix(last + 1).unwrap() - bottom).clamp(0., height.min(-top));
