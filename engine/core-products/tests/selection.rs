@@ -2,7 +2,7 @@
 //! admission when omitted.
 use exact_core_engine::{edits, routes, CoreEngine, HostInputs};
 use exact_core_plan::{
-    Links, StyleColumn, BORDERS, BOUND_STYLE, CARRIED, HIDDEN_TEXT, LISTS, MOUNTED_STYLE,
+    Links, StyleColumn, BORDERS, BOUND_STYLE, CARRIED, CONTROLS, HIDDEN_TEXT, LISTS, MOUNTED_STYLE,
     PROPERTY_WORDS, ROOT_FONT, SCHEDULED, STATEFUL, STYLED, TABS,
 };
 use exact_engine_api::*;
@@ -201,15 +201,19 @@ fn grid_choices_only_need_the_mounted_table_in_the_keyed_forest() {
     );
 }
 
-fn check_unmounted_margin<const DATA: bool, const SELECT: u32>(links: Links, plan: &Plan) {
+fn check_unmounted_margin<const DATA: bool, const SELECT: u32, const HOST: u32>(
+    links: Links,
+    plan: &Plan,
+) {
     let mut links = links.in_column(StyleColumn::Web);
-    for controls in [0, exact_core_plan::CONTROLS] {
-        links.property_mask |= controls;
-        let missing = links.admit_linked::<DATA, SELECT>(plan).unwrap().missing;
+    let plain = links.admit_linked::<DATA, SELECT>(plan).unwrap();
+    links.property_mask |= CONTROLS;
+    let host = links.admit_linked::<DATA, HOST>(plan).unwrap();
+    for missing in [plain.missing, host.missing] {
         assert_eq!(
             missing.get("regions.style-binding.computed"),
             Some(&1),
-            "controls={controls}, {missing:?}"
+            "{missing:?}"
         );
     }
 }
@@ -264,7 +268,8 @@ fn descriptions_between_conditions_keep_their_margins() {
     }
     assert_eq!(WITH.selection(), WITHOUT.selection());
     assert_ne!(WITH.selection() & MOUNTED_STYLE, 0);
-    check_unmounted_margin::<{ WITH.data.is_some() }, { WITH.selection() & !MOUNTED_STYLE }>(
+    const UNMOUNTED: u32 = WITH.selection() & !MOUNTED_STYLE;
+    check_unmounted_margin::<{ WITH.data.is_some() }, UNMOUNTED, { UNMOUNTED | CONTROLS }>(
         WITH, &plan,
     );
     assert!(WITH.regions.unwrap().descriptions.is_some());
@@ -320,7 +325,8 @@ fn a_computed_clear_restores_the_implied_description_margin() {
     );
     assert_eq!(SCALAR.selection() & MOUNTED_STYLE, 0);
     assert_eq!(WITH.selection() ^ SCALAR.selection(), MOUNTED_STYLE);
-    check_unmounted_margin::<{ WITH.data.is_some() }, { WITH.selection() & !MOUNTED_STYLE }>(
+    const UNMOUNTED: u32 = WITH.selection() & !MOUNTED_STYLE;
+    check_unmounted_margin::<{ WITH.data.is_some() }, UNMOUNTED, { UNMOUNTED | CONTROLS }>(
         WITH, &plan,
     );
 }

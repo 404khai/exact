@@ -5,6 +5,40 @@ use alloc::collections::BTreeMap;
 use exact_plan::Plan;
 
 impl crate::Links {
+    fn controls_support<const SELECT: u32>(&self, key: &str) -> bool {
+        // An open tag can select a description whose margins the host cannot supply.
+        if SELECT & crate::PROPERTY_WORDS != 0
+            && matches!(
+                key,
+                "value.prop.semanticTag"
+                    | "value.prop.semanticTag.dl"
+                    | "value.prop.semanticTag.dd"
+            )
+        {
+            return false;
+        }
+        // Paint alone selects mounted styles but supplies no layout declarations.
+        if key == "regions.style-binding.computed" {
+            return SELECT & crate::MOUNTED_STYLE != 0
+                && self.styles.is_some_and(|unit| unit.baked.is_some());
+        }
+        key.starts_with("style.")
+            || key.starts_with("value.style.")
+            || key.starts_with("style-binding.")
+            || key.starts_with("handlers.event.")
+            || key.starts_with("node.")
+            || key.starts_with("nodes.")
+            || key.starts_with("prop.")
+            || key.starts_with("value.prop.")
+            || key.starts_with("regions.")
+            || key.starts_with("timers.")
+            || key.starts_with("completion.timers.")
+            || key.starts_with("list.")
+            || key.starts_with("resources.")
+            || key.starts_with("table.")
+            || key.starts_with("theme.")
+    }
+
     pub(super) fn supports<const DATA: bool, const SELECT: u32>(
         &self,
         key: &str,
@@ -21,33 +55,8 @@ impl crate::Links {
                     || (data.is_some_and(|d| d.viewport.is_some())
                         && matches!(key, "resource.exactViewport" | "completion.exactViewport"))
                     || (routed && key == "command.openWindow")
-                    || (self.property_mask & crate::CONTROLS != 0
-                        && (key.starts_with("style.")
-                            || key.starts_with("value.style.")
-                            || key.starts_with("style-binding.")
-                            || key.starts_with("handlers.event.")
-                            || key.starts_with("node.")
-                            || key.starts_with("nodes.")
-                            || key.starts_with("prop.")
-                            // Only products with property words need these checks. Controls cannot
-                            // supply margins for an open tag or an unsupported description.
-                            || (key.starts_with("value.prop.")
-                                && (SELECT & crate::PROPERTY_WORDS == 0
-                                    || !matches!(
-                                        key,
-                                        "value.prop.semanticTag"
-                                            | "value.prop.semanticTag.dl"
-                                            | "value.prop.semanticTag.dd"
-                                    )))
-                            || (key.starts_with("regions.")
-                                && (SELECT & crate::MOUNTED_STYLE != 0
-                                    || key != "regions.style-binding.computed"))
-                            || key.starts_with("timers.")
-                            || key.starts_with("completion.timers.")
-                            || key.starts_with("list.")
-                            || key.starts_with("resources.")
-                            || key.starts_with("table.")
-                            || key.starts_with("theme.")))
+                    || (SELECT & self.property_mask & crate::CONTROLS != 0
+                        && self.controls_support::<SELECT>(key))
                     || (data.is_some_and(|d| d.terminal_surface.is_some())
                         && matches!(key, "resource.exactSurface" | "completion.exactSurface"))
                     || (host_facts

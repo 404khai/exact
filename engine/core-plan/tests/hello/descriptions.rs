@@ -382,3 +382,59 @@ fn conditional_descriptions_need_proven_margin_values() {
     derived.slots[0].persist = true;
     refuse(&derived, "dd");
 }
+
+#[test]
+fn paint_cannot_supply_a_missing_regional_style_table() {
+    use exact_core_link::DYNAMIC;
+    use exact_core_plan::{Links, StyleColumn, StyleUnit, CONTROLS, MOUNTED_STYLE};
+    const NO_TABLE: Links = Links {
+        styles: Some(&StyleUnit {
+            baked: None,
+            ..*DYNAMIC.styles.unwrap()
+        }),
+        ..DYNAMIC
+    };
+    const HOST: Links = Links {
+        property_mask: NO_TABLE.property_mask | CONTROLS,
+        ..NO_TABLE
+    };
+    assert_ne!(NO_TABLE.selection() & MOUNTED_STYLE, 0);
+    for (value, key) in [
+        (r#""UNSET""#, "style-literal.unlinked"),
+        (
+            r#"(shown ? "1em" : "unset")"#,
+            "regions.style-binding.computed",
+        ),
+    ] {
+        let p = compile(&format!(
+            r#"component App:
+  state shown = true
+  view:
+    view:
+      if shown:
+        dl:
+          dt:
+            text "Day"
+          dd margin-left={value}:
+            text "24 h"
+"#
+        ));
+        assert!(admit(&p).unwrap().missing.is_empty());
+        let plain = NO_TABLE
+            .in_column(StyleColumn::Web)
+            .admit_linked::<true, { NO_TABLE.selection() }>(&p)
+            .unwrap();
+        let host = HOST
+            .in_column(StyleColumn::Web)
+            .admit_linked::<true, { HOST.selection() }>(&p)
+            .unwrap();
+        for result in [plain, host] {
+            assert_eq!(
+                result.missing.get(key),
+                Some(&1),
+                "{value}: {:?}",
+                result.missing
+            );
+        }
+    }
+}

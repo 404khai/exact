@@ -34,7 +34,7 @@ pub struct RegionTree {
     ) -> Result<(), CoreFault>,
 }
 
-/// Products without regions omit all of these operations.
+/// Keyed renderer operations selected by products with regions.
 #[derive(Clone, Copy)]
 pub struct RegionLinks {
     pub shape: crate::RegionShape,

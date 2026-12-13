@@ -700,6 +700,10 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         }
         let columns = links.selected_columns::<SELECT>();
         if let Err(reason) = shape.ok_or("regions.unlinked").and_then(|check| {
+            // Region admission can use only the declarations this entry will mount.
+            if SELECT & STYLED == 0 {
+                return check(p, None, columns);
+            }
             if SELECT & MOUNTED_STYLE != 0 || styles.is_none_or(|s| s.baked.is_none()) {
                 return check(p, styles, columns);
             }
@@ -827,11 +831,10 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     {
                         mapped("style.metric-unlinked".into(), 1);
                     } else if matches!(rule, Lower::Style(_))
-                        && ((matches!(constant, Some(translate::Binding::Linked(..)))
-                            || links.product.is_some() && constant.is_none())
-                            && styles.and_then(|s| s.baked).is_none()
-                            || SELECT & MOUNTED_STYLE == 0
-                                && !matches!(constant, Some(translate::Binding::Style(..))))
+                        && !matches!(constant, Some(translate::Binding::Style(..)))
+                        && (SELECT & MOUNTED_STYLE == 0
+                            || (constant.is_some() || links.product.is_some())
+                                && styles.and_then(|s| s.baked).is_none())
                     {
                         mapped("style-literal.unlinked".into(), 1);
                     } else if (matches!(rule, Lower::Paint(_))
