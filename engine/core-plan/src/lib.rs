@@ -206,6 +206,9 @@ impl Links {
     fn target_lookup<const SELECT: u32>(self, appkit: bool) -> impl Fn(&str) -> Option<Lower> {
         move |key| {
             support::lookup(key)
+                .filter(|rule| {
+                    appkit || !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16)
+                })
                 .or_else(|| {
                     (appkit
                         && SELECT & self.property_mask & HOST_COMMANDS != 0
