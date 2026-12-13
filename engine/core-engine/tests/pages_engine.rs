@@ -30,12 +30,11 @@ component App:
     more stable
     more local
   view:
-    column:
-      text `${stable.length} ${local.length}`
-      button "More" press=advance testId="more"
+    button "More" press=advance testId="more"
 "#,
     )
     .unwrap();
+    let plan = exact_plan::Plan::decode(&plan.encode()).unwrap();
     let links = exact_core_link::emit(&plan).unwrap();
     assert!(links.contains(".with_page()") && links.contains(".with_pages()"));
     let mut engine = exact_core_engine::CoreEngine::new(plan, 1, pages::host()).unwrap();
