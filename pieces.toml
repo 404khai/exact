@@ -969,6 +969,7 @@ grow = [
   [12, "Expose literal numeric alternatives for Mac worker font selection using the existing branch analysis (LLP 1190 C7)."],
   [84, "Round Mac text per window and refresh measured leaves on a change of scale (LLP 1190 C4)."],
   [21, "Use accepted plain and windowed positions for action frames in scrolling content (LLP 1263.003 D2)."],
+  [-10, "Share the UTF-8 span encoder for turn writes and native properties (LLP 1172.005 E12)."],
 ]
 
 [[piece]]
