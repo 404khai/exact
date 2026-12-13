@@ -260,6 +260,7 @@ fn set(
                 | K::Direction
                 | K::PlaceholderColor
                 | K::PointerEvents
+                | K::ScrollbarWidth
                 | K::ScrollSnapType
                 | K::ScrollSnapAlign
                 | K::AspectRatio
@@ -387,6 +388,12 @@ fn set(
         K::PointerEvents => match patch.get(id) {
             RowValue::Enum(word @ ("auto" | "none")) => {
                 StyleValue::Keyword(u16::from(word == "auto"))
+            }
+            _ => return None,
+        },
+        K::ScrollbarWidth => match patch.get(id) {
+            RowValue::Enum(word) => {
+                StyleValue::Keyword(exact_core::style_ir::literal::scrollbar_width(word)?)
             }
             _ => return None,
         },
