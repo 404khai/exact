@@ -533,9 +533,12 @@ for path in [recipe / "build.sh", recipe / "app/proguard-rules.pro", java, modul
              kotlin, *sorted(libs.glob("*.jar")), *map(Path, inputs)]:
     key.update(os.fsencode(path) + b"\0")
     digest = sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            digest.update(chunk)
+    try:
+        with path.open("rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                digest.update(chunk)
+    except FileNotFoundError:
+        sys.exit(1)
     key.update(digest.digest())
 
 dex = stage / "dex/classes.dex"
@@ -553,10 +556,13 @@ if mode == "load":
 elif before.read_bytes() == key.digest() and list(dex.parent.glob("*.dex")) == [dex]:
     content = dex.read_bytes()
     key.update(content)
-    with tempfile.NamedTemporaryFile(dir=cache.parent, delete=False) as fresh:
-        fresh.write(key.digest())
-        fresh.write(content)
-    os.replace(fresh.name, cache)
+    try:
+        with tempfile.TemporaryDirectory(dir=cache.parent) as tmp:
+            fresh = Path(tmp) / cache.name
+            fresh.write_bytes(key.digest() + content)
+            fresh.replace(cache)
+    except OSError as error:
+        sys.exit(str(error))
 PYEOF
 }
 
@@ -718,8 +724,8 @@ fi
 cargo run --quiet --offline --manifest-path "$root/Cargo.toml" --profile host-dev \
     -p exact-android-tool --bin exact-android-tool -- "$@"
 
-if [ -f "$stage/dex-key" ]; then
-    host_dex save
-fi
 mv "$stage/signed.apk" "$out_apk"
+if [ -f "$stage/dex-key" ] && ! host_dex save; then
+    echo "Published $out_apk without updating the host DEX cache." >&2
+fi
 ls -lh "$out_apk" "$stage/lib/arm64-v8a/"*.so "$stage/dex/classes.dex"
