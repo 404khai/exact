@@ -174,6 +174,13 @@ The source mutations for order refusal and copying, projection lifetime, child p
 
 ### C4. Direct scene deltas and layout
 
+An AppKit window can change backing scale without a viewport resize.
+Round measured text widths up to the window's device pixel after reading
+the cached advance. When the scale changes, refresh the mounted measured
+text, field and control leaves in one layout turn. Publish a whole scene
+so unchanged box edges also snap to the new grid (LLP 1252). Repeating
+the same scale does no work.
+
 First touch appends a slot to a turn-local list for its column. Settlement compares the final node, text, style, geometry or membership with its committed value and emits only net changes. A geometry receipt can add a record without an authored-field write. The producer takes these records directly through `exact-scene`. There is one revision in flight. An O(1) pending flag distinguishes publishable output, an empty take and a take blocked on acknowledgement. An empty or blocked take visits zero rows post-ingestion (streaming body comparisons remain accounted inside C9's ingestion subphase), publishes zero bytes and issues zero wakes. Presenter refusal after publication requests a whole snapshot under the existing host contract.
 
 A format-6 mounted node keeps its authored role, test identifier, semantic tag, navigation key, back action, bar mode, named scroll target, element identifier, accessibility label, heading level and input value with its committed text. A bound property subscribes to the cells read by its expression. The node delta carries the settled properties with the node. A property-bearing edit sets the high bit of the node tag and appends a 16-bit little-endian field mask and the present fields in mask order after layout and before the splice. Role and level are unsigned 32-bit integers. Strings are length-prefixed UTF-8. The role also retains its authored token list for host selection and exact heading semantics. A subsequent edit replaces the property set on that node.

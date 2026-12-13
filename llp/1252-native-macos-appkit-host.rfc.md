@@ -765,14 +765,21 @@ font family omits the worker font adapter. This includes a conditional
 choice between regular and bold. Intermediate or open weights alone
 select only the system design (LLP 1250.001 D1).
 
+Round a label's natural width up to a device pixel before laying out
+its siblings. At 2× a 40.25 point advance takes 40.5 points. The same
+label takes 41 points at 1×. Read the window's backing scale at startup,
+attachment and backing changes. Use it both for measurement and for
+aligning the edges of mounted views (LLP 1190 C4, LLP 1250.001 D1).
+
 The AppKit tests `mail::list_fonts_on_appkit` and `mail::list_fonts_on_main`
-compare the published width to the rounded-up CoreText advance of the
+compare the published width to the pixel-rounded CoreText advance of the
 drawn label at both ends of an 80-row list. They check the face, a
 missing family, a missing glyph, an intermediate weight, italic serif
 text and equal widths for tabular digits. `mail::system_label_widths_on_appkit`
-checks all 24 widths and origins against the drawn fonts in a wide row
-and a narrow wrapping row after a weight change. It also checks italic
-text on either side of a system face transition.
+and `mail::system_label_widths_on_main` check all 24 widths and origins
+against the drawn fonts in a wide row and a narrow wrapping row after a
+weight change. They check italic text on either side of a system face
+transition and alternate 1× and 2× without resizing the viewport.
 
 A virtualized inbox can display local HTML messages in a WebKit reader.
 The worker selects the document for the displayed frame and receives

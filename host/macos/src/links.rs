@@ -25,6 +25,15 @@ pub(crate) fn emit_with_updates(
         selected.worker_engine,
         exact_scene::state::VALUED
     ));
+    if selected.worker_engine {
+        header.push_str("int32_t exact_worker_text_scale(void *, float);\n");
+        swift.push_str("let exact_mac_text_scale = exact_worker_text_scale\n");
+        swift.push_str(
+            "func workerTextAdvance(_ owner: WorkerCoreTextMeasurer, _ width: CGFloat) -> CGFloat { width }\n",
+        );
+    } else {
+        header.push_str("int32_t exact_mac_text_scale(void *, float);\n");
+    }
     swift.push_str(&updates::hooks(delivery, ibex));
     if selected.origin {
         header.push_str("#include \"Origin.h\"\n");
