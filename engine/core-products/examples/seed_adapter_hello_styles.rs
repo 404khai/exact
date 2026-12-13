@@ -1,4 +1,4 @@
-//! Hello with unused border, named-style, computed-style and paint-table entries.
+//! Hello with unused border, named-style, computed-style, block and paint-table entries.
 mod product;
 
 fn main() {
@@ -7,6 +7,7 @@ fn main() {
         property_mask: 128,
         styles: Some(&exact_core_plan::StyleUnit {
             borders: Some(exact_core_plan::read_border),
+            block: Some(exact_core_plan::unsupported_blocks),
             grid: None,
             typography: None,
             insets: None,

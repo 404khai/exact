@@ -28,6 +28,9 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
             })
             .collect::<Vec<_>>()
     };
+    let block = &["exact_core_plan", "style_selection", "unsupported_blocks"];
+    let seed = product_in("exact-core-products", "seed_adapter_hello_styles", &[]);
+    assert_ne!(seed.family(block), 0, "missing seeded block checks");
     // The product that names a text style has scalar styles: it is held to the named
     // family, and not to the fields a styled product selects.
     for (name, styled, routed, named) in [
@@ -37,6 +40,7 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
         ("adapter_named", None, false, true),
     ] {
         let map = product_in("exact-core-products", name, &[]);
+        assert_eq!(map.family(block), 0, "{name} retains the block checks");
         assert_eq!(map.family(&["exact_core_plan", "visibility"]), 0, "{name}");
         let failed = styled.map_or(vec![], |styled| mismatches(&map, styled));
         assert!(failed.is_empty(), "{name}: {failed:?}");
@@ -64,7 +68,6 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
             assert!(lacks.is_empty(), "{name} lacks {lacks:?}");
         }
     }
-    let seed = product_in("exact-core-products", "seed_adapter_hello_styles", &[]);
     let failed = mismatches(&seed, false);
     assert_eq!(failed.len(), style_fields.len() + 1, "Hello: {failed:?}");
     assert_ne!(named_styles(&seed), 0, "Hello: the named text styles");
