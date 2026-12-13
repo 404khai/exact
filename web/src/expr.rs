@@ -177,6 +177,7 @@ pub(crate) struct Scope {
     pub alternatives: bool,
     pub(crate) lazy_conditions: bool,
     pub(crate) dimension_strings: bool,
+    pub(crate) optional_style: bool,
     pub(crate) finite_items: bool,
     credential_alternatives: Option<fn(&str) -> bool>,
     pub(crate) command_site: Option<crate::commands::HandlerSite>,
@@ -998,8 +999,10 @@ fn lower_checked(
                 Opcode::None => Some(Entry {
                     option: true,
                     option_tag: Some(false),
-                    value: (scope.finite_items || scope.authored_data.enabled())
-                        .then_some(Value::NONE),
+                    value: (scope.finite_items
+                        || scope.optional_style
+                        || scope.authored_data.enabled())
+                    .then_some(Value::NONE),
                     ..entry("null".into(), false)
                 }),
                 Opcode::Some => {
