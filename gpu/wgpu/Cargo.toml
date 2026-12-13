@@ -11,7 +11,7 @@ exact-gpu-device = { path = "../device" }
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "metal", "vulkan", "dx12"] }
 
 # MTLSimDevice aborts during the wgpu 31.0.1 indirect command buffer probe.
-# Rejoin the native dependency once it includes gfx-rs/wgpu#11209.
+# Rejoin the native dependency once it includes wgpu commit 041e89aec1b9.
 [target.'cfg(all(target_os = "ios", target_env = "sim"))'.dependencies]
 wgpu = { version = "=30.0.2", default-features = false, features = ["std", "wgsl", "metal"] }
 
