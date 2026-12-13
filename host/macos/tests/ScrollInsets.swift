@@ -61,6 +61,9 @@ func queryAppScrollQuiet(
   hi = .infinity
   return true
 }
+func appListRowCount(_ raw: UnsafeMutableRawPointer, _ id: UInt32) -> Int {
+  Unmanaged<SessionView>.fromOpaque(raw).takeUnretainedValue().rowCount
+}
 func setAppScrollInteractive(_ raw: UnsafeMutableRawPointer, _ active: Bool) {}
 func postAppNativeEvent(
   _ raw: UnsafeMutableRawPointer, _ target: ExactSceneTarget,
@@ -80,6 +83,7 @@ struct AppEditorIdle {
   mutating func activity() { inputs += 1 }
 }
 final class SessionView {
+  var rowCount = 0
   var editorIdle = AppEditorIdle()
   let rowRecycleAllowed = false
   var scrollReportsStorage: AnyObject?
@@ -142,8 +146,53 @@ func snapMacScrollTarget(_ host: SessionView, _ id: UInt32, _ view: NSView, _ po
     "transfer failed at \(heading.frame.minY)")
 }
 
+@MainActor func checkMeasuredListEnd() {
+  let host = SessionView()
+  let list = SceneScrollView(nodeId: 8, frame: NSMakeRect(0, 0, 320, 200))
+  list.host = host
+  host.views[8] = list
+  func grow(_ height: CGFloat) { list.updateExtent(CGSize(width: 320, height: height)) }
+  func move(_ offset: CGFloat) { list.contentView.scrollToPosition(CGPoint(x: 0, y: offset)) }
+  host.rowCount = 80
+  grow(800)
+  move(600)
+  grow(950)
+  precondition(list.mainAxis().offset == 750, "jump stopped at the estimated end")
+  host.rowCount += 10
+  grow(1100)
+  precondition(list.mainAxis().offset == 750, "appending rows moved the reader")
+  grow(1200)
+  precondition(list.mainAxis().offset == 750, "late measurement overrode a reversal")
+  enum Change { case none, reverse, append, replace }
+  for change in [Change.none, .reverse, .append, .replace] {
+    let start = list.mainAxis().maximum
+    list.isLiveScrolling = true
+    move(start)
+    grow(start + 400)
+    precondition(list.mainAxis().offset == start, "measurement moved a live clip")
+    let expected: CGFloat
+    switch change {
+    case .none:
+      expected = start + 200
+    case .reverse:
+      move(start - 10)
+      expected = start - 10
+    case .append:
+      host.rowCount += 10
+      grow(start + 600)
+      expected = start
+    case .replace:
+      host.snapshot?.generation += 1
+      expected = start
+    }
+    list.finishScrollSettle()
+    precondition(list.mainAxis().offset == expected, "wrong position after \(change)")
+  }
+}
+
 MainActor.assumeIsolated {
   NSApplication.shared.setActivationPolicy(.accessory)
+  checkMeasuredListEnd()
   let frame = NSMakeRect(100, 100, 600, 400)
   let window = NSWindow(
     contentRect: frame, styleMask: [.titled, .resizable, .fullSizeContentView],

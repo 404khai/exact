@@ -7,7 +7,29 @@
 use crate::build::SelectedPlan;
 use contract_types::url::{allowed_schemes, UrlSink};
 
-pub(crate) fn emit_optional_host_links(selected: &SelectedPlan, swift: &mut String) {
+pub(crate) fn emit_optional_host_links(
+    selected: &SelectedPlan,
+    header: &mut String,
+    swift: &mut String,
+) {
+    if selected.scroll {
+        if let Some(captured) = selected
+            .captured
+            .filter(|_| selected.virtual_lists && !selected.origin)
+        {
+            let prefix = if selected.worker_engine {
+                "exact_worker_"
+            } else {
+                captured.prefix()
+            };
+            header.push_str(&format!(
+                "size_t {prefix}list_row_count(void *, uint32_t);\n"
+            ));
+            swift.push_str(&format!("let appListRowCount = {prefix}list_row_count\n"));
+        } else {
+            swift.push_str("func appListRowCount(_ session: UnsafeMutableRawPointer, _ node: UInt32) -> Int { 0 }\n");
+        }
+    }
     if selected.archive_plan.images && selected.symbol_paint {
         swift.push_str(exact_scene_images::SYMBOL_INK_SWIFT);
         swift.push_str(include_str!(

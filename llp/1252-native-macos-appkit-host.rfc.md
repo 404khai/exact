@@ -190,6 +190,25 @@ the native offsets after pagination, repeated keys in both directions,
 a missing key, unequal top and bottom padding, signed restoration and
 horizontal element alignment with both a margin and padding.
 
+#### Jumping to the end of a list
+
+An estimated row can be shorter than the first layout of that row.
+Report the end of a list gesture even when there is no scrollend
+listener, so the engine can distinguish a held position from a
+released jump (LLP 1172.002 E7).
+
+When the document grows under a clip at its old end, compare the
+logical row count with the previous extent. Read the count from the
+displayed worker frame or the direct session. Keep the end for the
+same positive count. A new page leaves the reader at the previous
+position. During a live gesture, defer the correction until release.
+A movement away, a different count, replacement or recycling cancels it.
+
+`mail::list_shaped_text_on_appkit` jumps across 80 rows without a height
+hint. It checks coverage on the first measured update while held and
+the final row after both immediate and delayed release. The scroll
+action tests check the native position after each appended page.
+
 #### Grouped headers and pixel alignment
 
 Keep eligible grouped headers at the adjusted leading edge of their own clip view (LLP 1263.004 D1–D3). Update them synchronously on bounds changes and after inset layout, independently of scroll reports. Keep the label and its pointer and accessibility geometry in the moving view.

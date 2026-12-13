@@ -10,7 +10,7 @@ extension ExactMacAppDelegate {
       let deadline = Date().addingTimeInterval(15)
       while find("folder-\(index)") == nil {
         precondition(Date() < deadline, "missing shaped row \(index)")
-        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        _ = RunLoop.main.run(mode: .default, before: deadline)
       }
       window.layoutIfNeeded()
       var pixels = Data()
@@ -49,8 +49,32 @@ extension ExactMacAppDelegate {
       precondition(scriptAppScroll(host, list, offset))
       precondition(scriptAppScrollSettle(host, list))
     }
-    jump(scroll.mainAxis().maximum)
+    let estimated = scroll.mainAxis().maximum
+    if FileManager.default.fileExists(atPath: "hold") {
+      precondition(scriptAppScroll(host, list, estimated))
+      let deadline = Date().addingTimeInterval(10)
+      while scroll.mainAxis().maximum == estimated {
+        precondition(Date() < deadline, "missing measurement")
+        _ = RunLoop.main.run(mode: .default, before: deadline)
+      }
+      let clip = scroll.contentView.bounds
+      precondition(scroll.mainAxis().offset == estimated, "live position changed")
+      let tops = host.testIds.compactMap { id, name -> CGFloat? in
+        guard name.hasPrefix("folder-"), let label = host.views[id] else { return nil }
+        return label.convert(label.bounds, to: scroll.flippedDoc).minY
+      }.sorted()
+      var covered = clip.minY
+      for top in tops where top <= covered {
+        covered = max(covered, top + 70)
+      }
+      precondition(covered >= clip.maxY, "first measured rows missed the live clip")
+      precondition(scriptAppScrollSettle(host, list))
+    } else {
+      jump(estimated)
+    }
     let last = render(79)
+    let measured = scroll.mainAxis()
+    precondition(measured.maximum > estimated && measured.offset == measured.maximum)
     precondition(find("mail-0") == nil && last != first)
     jump(0)
     precondition(render(0) == first)
