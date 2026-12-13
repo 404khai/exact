@@ -68,6 +68,10 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
     let failed = mismatches(&seed, false);
     assert_eq!(failed.len(), style_fields.len() + 1, "Hello: {failed:?}");
     assert_ne!(named_styles(&seed), 0, "Hello: the named text styles");
+    // The seeded product selects property words but has no regional descriptions.
+    for item in ["conditional_scope", "mount"] {
+        assert_eq!(seed.family(&["exact_core_plan", "tags", item]), 0, "{item}");
+    }
 }
 
 /// The work of a named text style, by an item each part is known by: the name lookup,

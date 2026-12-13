@@ -186,11 +186,11 @@ The property comparison (`engine/core-engine/tests/properties.tsv`) draws each o
 
 Of the 72 properties used by the plans, 68 agree in every case that runs. Both hosts observe 12 of these and neither observes the other 56. Of the 68, 52 agree without a property refusal and 16 also have named refusals. Two properties, `text` and `semanticTag`, differ in these 592 column cases. Both hosts observe both properties. LLP 1186 E1 requires the core to add the placed 1/64-unit child heights. The current engine adds binary32 measurements. The awaited row `layout.difference.intrinsic-column-sum` names the height and sibling-origin pins. Two have only named refusals in the default catalogue. `popover` requires shown state and `imageSource` needs the image catalogue, where both hosts receive its row. Of 95 plans including fixtures, 49 are admitted whole in the default catalogue. Each used property with no agreeing case must have its own admission key. A recorded difference counts as a difference on the used property.
 
-Region renderers share a single pair of tree operations so the optional margin function fits in the existing mounted region. Only products that mount regional descriptions link the function.
-
 The region renderer gives a fixed `dl` or `dd` the same implied margins as a static mount. This covers conditional content, fixed siblings between regions and their descendants. A list takes 1em above and below from its own font. A description takes 40px on the side set by the nearest fixed direction. Authored lengths override the defaults. Clearing an inline margin exposes the implied value.
 
 A regional description needs a single literal tag binding. Two bindings for the same style cannot compete if either is computed. Only changed fields publish on a retained row, so an earlier writer could override the last declaration. The nearest direction must be a single literal without theme substitution, or default to left-to-right. The innermost arm must be a condition, so repeated rows and option matches need a nested `if`. Regions inside list containers or component frames remain unsupported. Hosts that enable controls also refuse open tag bindings because they can select a description at runtime.
+
+Only products that mount regional descriptions link the scope check and the margin function. All renderers share the same pair of tree operations so the optional link fits in the existing mounted region.
 
 The test `conditional_description_margins_match_static_layout_after_remount` checks both directions after hiding and restoring a list. The test `descriptions_between_conditions_keep_their_margins` compares the generated and dynamic scenes for a fixed list between two conditions.
 

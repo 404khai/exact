@@ -1058,7 +1058,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             && tags::inspect(
                 p,
                 &n,
-                links.regions.is_some_and(|r| r.descriptions.is_some()),
+                links.regions.and_then(|r| r.descriptions),
                 &mut in_region,
                 &mut mapped,
             );
@@ -1318,7 +1318,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     );
     for (key, &n) in &a.used {
         if (refuse_duplicates && key == "style-binding.duplicate-computed")
-            || !links.supports::<DATA>(key, &lookup, p.router.is_some())
+            || !links.supports::<DATA, SELECT>(key, &lookup, p.router.is_some())
         {
             a.missing.insert(key.clone(), n);
         }

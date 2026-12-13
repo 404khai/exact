@@ -5,7 +5,7 @@ use alloc::collections::BTreeMap;
 use exact_plan::Plan;
 
 impl crate::Links {
-    pub(super) fn supports<const DATA: bool>(
+    pub(super) fn supports<const DATA: bool, const SELECT: u32>(
         &self,
         key: &str,
         lookup: &impl Fn(&str) -> Option<Lower>,
@@ -31,12 +31,13 @@ impl crate::Links {
                             || key.starts_with("prop.")
                             // An open tag can select a description, whose layout the host cannot supply.
                             || (key.starts_with("value.prop.")
-                                && !matches!(
-                                    key,
-                                    "value.prop.semanticTag"
-                                        | "value.prop.semanticTag.dl"
-                                        | "value.prop.semanticTag.dd"
-                                ))
+                                && (SELECT & crate::PROPERTY_WORDS == 0
+                                    || !matches!(
+                                        key,
+                                        "value.prop.semanticTag"
+                                            | "value.prop.semanticTag.dl"
+                                            | "value.prop.semanticTag.dd"
+                                    )))
                             || key.starts_with("regions.")
                             || key.starts_with("timers.")
                             || key.starts_with("completion.timers.")

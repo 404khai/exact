@@ -31,9 +31,9 @@ pub fn needs_conditional_descriptions(p: &Plan) -> bool {
     })
 }
 
-fn conditional_scope(p: &Plan, n: &NodesRow) -> bool {
+pub(super) fn conditional_scope(p: &Plan, n: &NodesRow, word: &str) -> bool {
     // A retained row republishes only changed fields. A second tag could leave stale margins.
-    if tags(p, n).nth(1).is_some() {
+    if tags(p, n).nth(1).is_some() || word == "dd" && inline_start::<true>(p, n).is_none() {
         return false;
     }
     if n.arm
@@ -57,7 +57,7 @@ fn conditional_scope(p: &Plan, n: &NodesRow) -> bool {
 }
 
 /// The inline start side of a description whose inherited direction is fixed.
-fn inline_start(p: &Plan, n: &NodesRow, regional: bool) -> Option<P> {
+fn inline_start<const REGIONAL: bool>(p: &Plan, n: &NodesRow) -> Option<P> {
     let mut node = *n;
     loop {
         let mut directions = node
@@ -69,7 +69,7 @@ fn inline_start(p: &Plan, n: &NodesRow, regional: bool) -> Option<P> {
             let last = directions.last();
             let word = literal(p, &last.unwrap_or(first))?;
             // A theme token or a second writer can change direction after the region fixes the side.
-            if regional && (last.is_some() || crate::theme::any_token(p, word).is_some()) {
+            if REGIONAL && (last.is_some() || crate::theme::any_token(p, word).is_some()) {
                 return None;
             }
             return match word {
@@ -78,7 +78,12 @@ fn inline_start(p: &Plan, n: &NodesRow, regional: bool) -> Option<P> {
                 _ => None,
             };
         }
-        let Some(parent) = crate::sites::enclosing_row(p, &node) else {
+        let parent = if REGIONAL {
+            crate::sites::enclosing_row(p, &node)
+        } else {
+            node.parent
+        };
+        let Some(parent) = parent else {
             return Some(P::MARGIN_LEFT);
         };
         node = p.node(parent);
@@ -89,7 +94,7 @@ fn inline_start(p: &Plan, n: &NodesRow, regional: bool) -> Option<P> {
 pub(super) fn inspect(
     p: &Plan,
     n: &NodesRow,
-    descriptions: bool,
+    descriptions: Option<&crate::regions::DescriptionMargins>,
     in_region: &mut impl FnMut(NodesRow) -> bool,
     missing: &mut impl FnMut(String, usize),
 ) -> bool {
@@ -115,8 +120,11 @@ pub(super) fn inspect(
                     let regional = in_region(*n);
                     regional_description |= regional;
                     fixed.is_none()
-                        || regional && (!descriptions || !conditional_scope(p, n))
-                        || word == "dd" && inline_start(p, n, regional).is_none()
+                        || if regional {
+                            !descriptions.is_some_and(|link| (link.accepts)(p, n, word))
+                        } else {
+                            word == "dd" && inline_start::<false>(p, n).is_none()
+                        }
                 }
                 _ => false,
             };
@@ -148,11 +156,11 @@ pub(super) fn mount(
         return Ok(());
     }
     let mut rules = vec![StyleRule::initial_content_box()];
-    defaults(p, &row, &mut rules);
+    defaults::<true>(p, &row, &mut rules);
     turn.set_layout_style(node, StyleSite::new(StyleIr::compile(&rules)?))
 }
 
-pub(super) fn defaults(p: &Plan, n: &NodesRow, rules: &mut Vec<StyleRule>) {
+pub(super) fn defaults<const REGIONAL: bool>(p: &Plan, n: &NodesRow, rules: &mut Vec<StyleRule>) {
     if n.node_type != NodeType::View as u8 {
         return;
     }
@@ -175,7 +183,7 @@ pub(super) fn defaults(p: &Plan, n: &NodesRow, rules: &mut Vec<StyleRule>) {
             }
         }
         Some("dd") => {
-            if let Some(side) = inline_start(p, n, false) {
+            if let Some(side) = inline_start::<REGIONAL>(p, n) {
                 implied(side, V::Length(40 * 64));
             }
         }

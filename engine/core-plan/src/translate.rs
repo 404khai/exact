@@ -377,7 +377,7 @@ pub(super) fn scene<const SELECT: u32>(
         let mut text = None;
         let mut rules = vec![StyleRule::initial_content_box()];
         if SELECT & crate::PROPERTY_WORDS != 0 {
-            crate::tags::defaults(p, &n, &mut rules);
+            crate::tags::defaults::<false>(p, &n, &mut rules);
         }
         for binding_id in n.bindings.iter() {
             let b = p.binding(binding_id);

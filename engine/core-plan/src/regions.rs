@@ -15,10 +15,13 @@ pub(crate) type RegionTemplate = fn(
     Option<&'static crate::ColumnLink>,
 ) -> Result<Template, &'static str>;
 
-pub(crate) type DescriptionMargins =
-    fn(&Plan, &mut Turn<'_>, SlotId, Option<&Value>) -> Result<(), CoreFault>;
+/// The admission and mount operations are selected together for regional descriptions.
+pub struct DescriptionMargins {
+    pub(crate) accepts: fn(&Plan, &exact_plan::NodesRow, &str) -> bool,
+    pub(crate) mount: fn(&Plan, &mut Turn<'_>, SlotId, Option<&Value>) -> Result<(), CoreFault>,
+}
 
-/// All region renderers share one pair of tree operations per product.
+/// Sharing these operations keeps the margin link within the mounted region's size budget.
 pub struct RegionTree {
     pub attach: fn(&mut Turn<'_>, SlotId) -> Result<(), CoreFault>,
     pub reconcile: fn(
@@ -47,7 +50,7 @@ pub struct RegionLinks {
     pub tree: &'static RegionTree,
     pub render: crate::RegionRender,
     /// Implied margins for fixed description tags mounted by this region renderer.
-    pub descriptions: Option<DescriptionMargins>,
+    pub descriptions: Option<&'static DescriptionMargins>,
     /// A plan whose regions are all conditional links no kept rows.
     pub kept: Option<crate::KeptLinks>,
 }
@@ -193,7 +196,10 @@ pub(super) fn lower<const ROWS: u32>(
 impl crate::RegionLinks {
     /// Install the implied margins of fixed description tags on each region mount.
     pub const fn with_descriptions(mut self) -> Self {
-        self.descriptions = Some(crate::tags::mount);
+        self.descriptions = Some(&DescriptionMargins {
+            accepts: crate::tags::conditional_scope,
+            mount: crate::tags::mount,
+        });
         self
     }
 
