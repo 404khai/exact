@@ -366,6 +366,12 @@ pub(crate) fn check_style_value(
     scope: &Scope,
     shapes: &Shapes,
 ) -> Result<(), LowerError> {
+    if a.name == "-exact-safe-area-ignore" {
+        return match &a.value {
+            Expr::Str(s, _) if exact_kernel_style::safe_area::Ignore::parse(s).is_some() => Ok(()),
+            _ => err("lower-attr-value", "`-exact-safe-area-ignore` takes distinct literal regions (container, keyboard) and edges (top, right, bottom, left), with `align bottom` only after a bottom-only request", a.span),
+        };
+    }
     // A pin names the design's axes, which the runner resolves (LLP 1121 D5).
     let syntax = row_syntax(rows);
     if syntax == StyleSyntax::ModePins {
@@ -486,7 +492,10 @@ fn style_value(
             // but for the safe area an author reads (LLP 1123 D9).
             let read = ["top", "right", "bottom", "left"]
                 .map(|edge| format!("{}{edge}", exact_kernel_style::style::env::LOCAL_PREFIX));
-            let others = read.iter().fold(v.clone(), |v, name| v.replace(name, ""));
+            let others = read.iter().fold(
+                v.replace(exact_kernel_style::style::env::KEYBOARD_BOTTOM, ""),
+                |v, name| v.replace(name, ""),
+            );
             if others.to_ascii_lowercase().contains("--exact-") {
                 return err(
                     "lower-attr-value",
@@ -1029,6 +1038,11 @@ pub(crate) fn check_prop_value(
     let syntax = prop_syntax(name, prop);
     if let PropSyntax::Media(kind) = syntax {
         media::check(kind, name, value, span)?;
+    }
+    if prop == PropId::SafeAreaExtend
+        && !matches!(value, Expr::Str(s, _) if exact_kernel_style::Direction::Ltr.image_edges(s).is_some())
+    {
+        return err("lower-attr-value", "`-exact-safe-area-extend` takes a literal list of distinct edges (top, end, bottom, start) or none", span);
     }
     if let PropSyntax::ImageHint(allowed) = syntax {
         crate::images::check_value(prop, allowed, value, span)?;

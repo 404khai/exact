@@ -336,6 +336,7 @@ typealias LaunchAppDelegate = UIResponder
 typealias LaunchScreen = UIViewController
 func prepareAppTransport(_ screen: ScreenController) {}
 func installAppTransport(_ screen: ScreenController, _ view: SessionView) {}
+func observeLaunchForeground(_ screen: ScreenController) {}
 
 final class FakeKeyboardGuide: UIKeyboardLayoutGuide {
   var overrideFrame: CGRect = .zero
@@ -549,7 +550,7 @@ fn viewport_cover_applies_keyboard_avoidance_and_refuses_bypass_seed() {
     let tmp = tempfile::tempdir().unwrap();
     let bin = compile(tmp.path(), &app_src, "viewport_kb");
     let seeded_src = app_src.replacen(
-        "let area = keyboardAdjustedArea(raw)",
+        "let area = keepsViewportHeight(session) ? raw : keyboardAdjustedArea(raw)",
         "let area = cover ? raw : keyboardAdjustedArea(raw)",
         1,
     );

@@ -712,10 +712,14 @@ macro_rules! input_constructors {
 }
 input_constructors!(exact_session_create, false);
 
+#[cfg(all(exact_host_appkit, not(exact_core_no_std)))]
+mod mac_markdown;
 #[cfg(exact_native)]
 mod native;
 mod viewport;
-pub use exact_engine_api::ViewportSample;
+pub use exact_engine_api::{
+    ContentOwnerId, OwnerSample, ScrollClearance, ScrollTerms, ViewportSample,
+};
 pub use viewport::*;
 
 #[path = "core_product.rs"]
@@ -856,6 +860,11 @@ pub mod captured_session;
 pub mod gestures;
 #[cfg(feature = "ibex-carrier")]
 pub mod ibex_carrier;
+#[cfg(all(
+    not(exact_apple_canvas),
+    any(exact_mac_store, all(target_os = "macos", feature = "ibex-carrier"))
+))]
+pub mod mac_calls;
 #[cfg(all(feature = "tier2-text", exact_core_product, exact_tier2_text))]
 pub mod tier2_text;
 

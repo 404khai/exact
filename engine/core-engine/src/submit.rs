@@ -1,9 +1,9 @@
 //! Captured Return and shown inputs address the published field and its live mount.
 use super::*;
 #[cfg(exact_native)]
-use exact_plan::{BindingKind, EventKind, NodesId, Opcode, Operand};
+use exact_plan::{BindingKind, EventKind, NodesId, Opcode, Operand, Value};
 #[cfg(exact_native)]
-use exact_scene::flag;
+use exact_scene::{flag, Text};
 #[cfg(exact_native)]
 use exact_schema::{NodeType, PropId};
 
@@ -15,7 +15,9 @@ pub(super) struct Receiver {
     #[cfg(all(test, debug_assertions, exact_native))]
     pub held_visits: usize,
     #[cfg(exact_native)]
-    composing: std::collections::BTreeMap<u32, (u32, u32, String)>,
+    held_text: bool,
+    #[cfg(exact_native)]
+    composing: std::collections::BTreeMap<u32, (u32, u32, Option<String>)>,
 }
 impl Receiver {
     pub fn new(epoch: reply_authority::ReplyEpoch) -> Self {
@@ -27,12 +29,15 @@ impl Receiver {
             #[cfg(all(test, debug_assertions, exact_native))]
             held_visits: 0,
             #[cfg(exact_native)]
+            held_text: false,
+            #[cfg(exact_native)]
             composing: Default::default(),
         }
     }
     #[cfg(exact_native)]
-    pub fn has_composing(&self) -> bool {
-        !self.composing.is_empty()
+    /// Compare tables while text is held and once more to release the last overlay.
+    pub fn needs_text_comparison(&self) -> bool {
+        self.held_text || !self.composing.is_empty()
     }
     /// Prepare the displayed strings and identify retired mounts. Retire them only
     /// after the publisher accepts these tables.
@@ -44,9 +49,6 @@ impl Receiver {
         session: &Session<DATA, SELECT>,
     ) -> Vec<u32> {
         let mut retired = Vec::new();
-        if self.composing.is_empty() {
-            return retired;
-        }
         for (&node, (generation, _, text)) in &self.composing {
             #[cfg(all(test, debug_assertions))]
             {
@@ -54,8 +56,10 @@ impl Receiver {
             }
             if session.shown_target(numbers, node, *generation).is_none() {
                 retired.push(node);
-            } else if let Some((_, value)) = tables.sides.texts.get_mut(&u64::from(node)) {
-                value.clone_from(text);
+            } else if let Some(text) = text {
+                publication::insert(&mut tables.sides, Text::new(node), text.clone());
+            } else {
+                tables.sides.texts.remove(&u64::from(node));
             }
         }
         retired
@@ -65,6 +69,7 @@ impl Receiver {
         for node in retired {
             self.composing.remove(&node);
         }
+        self.held_text = !self.composing.is_empty();
     }
 }
 
@@ -429,6 +434,9 @@ where
                         | exact_scene::NativeEvent::Contextmenu
                         | exact_scene::NativeEvent::ControlInput
                         | exact_scene::NativeEvent::ControlChange
+                        | exact_scene::NativeEvent::Load
+                        | exact_scene::NativeEvent::Message
+                        | exact_scene::NativeEvent::Submit
                 ) || field_event(kind);
                 if revision != target.revision
                     || generation != target.generation
@@ -452,6 +460,7 @@ where
         record: Observation,
         phase: exact_scene::Phase,
         text: &str,
+        value: &[u8],
         writes: &mut Vec<Write>,
     ) -> Verdict {
         use exact_scene::{Observed, Phase};
@@ -463,10 +472,7 @@ where
             .composing
             .get(&record.node)
             .map(|(g, i, _)| (*g, *i) == (target.generation, record.interaction));
-        if self
-            .displayed(target, exact_scene::Snapshot::accepts_target)
-            .is_none()
-        {
+        let Some(id) = self.displayed(target, exact_scene::Snapshot::accepts_target) else {
             if composition
                 && terminal
                 && same == Some(true)
@@ -476,7 +482,7 @@ where
                 self.view.status.changed(true);
             }
             return Verdict::Dropped;
-        }
+        };
         if same == Some(false) {
             return Verdict::Dropped;
         }
@@ -485,13 +491,9 @@ where
                 .composing
                 .entry(record.node)
                 .or_insert_with(|| {
-                    let held = self
-                        .view
-                        .scene
-                        .snapshot()
-                        .row::<exact_scene::Text>(record.node)
-                        .map_or("", |(_, t)| t.as_str());
-                    (target.generation, record.interaction, held.into())
+                    let row = self.view.scene.snapshot().row::<Text>(record.node);
+                    let held = row.map(|(_, value)| value.clone());
+                    (target.generation, record.interaction, held)
                 });
             return Verdict::Accepted;
         }
@@ -500,6 +502,30 @@ where
         }
         if phase == Phase::Cancelled {
             return Verdict::Accepted;
+        }
+        // LLP 1172.015, completed values. The editor sends the original
+        // bytes followed by the settled text. A completion is not another edit.
+        if !composition
+            && phase == Phase::Completed
+            && self
+                .view
+                .scene
+                .snapshot()
+                .item(record.node)
+                .is_some_and(|item| {
+                    item.node.kind == exact_scene::Kind::Field as u32
+                        && item.node.flags & flag::FIELDCHANGE != 0
+                })
+        {
+            // observation_text has already checked the offset and settled UTF-8.
+            let (start, settled) = value.split_at(record.value_offset as usize);
+            if settled.len() != text.len() || core::str::from_utf8(start).is_err() {
+                return Verdict::Dropped;
+            }
+            if start == settled {
+                return Verdict::Accepted;
+            }
+            return self.deliver_action(id, EventKind::Change, Some(Value::str(text)), writes);
         }
         self.dispatch(
             &mut Event::Text {

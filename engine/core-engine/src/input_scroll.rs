@@ -10,6 +10,31 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
 where
     Self: DataPath,
 {
+    /// Settle an initial or resized virtualized viewport on its engine owner,
+    /// before freezing the revision. No additional host input or action fires.
+    pub fn prepare_list_viewports(&mut self) -> Result<(), Verdict> {
+        if const { SELECT & exact_core_plan::WINDOWS == 0 } {
+            return Ok(());
+        }
+        let Some(session) = self.session.as_ref() else {
+            return Ok(());
+        };
+        if !self.view.status.ready(session.core()) {
+            return Ok(());
+        }
+        for id in session.virtualized_list_slots() {
+            let Some(offset) = self
+                .session
+                .as_ref()
+                .and_then(|s| s.unmeasured_window_offset(id))
+            else {
+                continue;
+            };
+            self.scroll_window(id, ScrollMotion::Offset(offset), offset, &mut Vec::new())?;
+        }
+        Ok(())
+    }
+
     pub(super) fn scroll(
         &mut self,
         node: u32,
@@ -90,38 +115,38 @@ where
             }
         }
         let core = session.core();
-        let port = core.scroll_port(id).ok_or(Verdict::AppRefused)?;
-        let style = core.computed_style(id);
-        let horizontal = style.as_ref().is_some_and(|s| {
-            matches!(s.display, exact_core::style_ir::Display::Flex)
-                && matches!(s.flex_direction, exact_core::style_ir::FlexDirection::Row)
-        });
-        let padding_end =
-            style
-                .as_ref()
-                .map_or(0.0, |s| match s.padding[if horizontal { 1 } else { 2 }] {
-                    exact_core::style_ir::StyleValue::Length(units) => f64::from(units) / 64.0,
-                    _ => 0.0,
-                });
-        let reader = session.reader();
-        let order = reader.child_order(id);
-        let mut extent = 0.0f64;
-        for i in 0..order.len() {
-            if let Some(child) = order.get(i).and_then(|c| core.layout_output(c)) {
-                let edge = if horizontal {
-                    f64::from(child.rect.x + child.rect.width) / 64.0 - f64::from(port.left)
-                } else {
-                    f64::from(child.rect.y + child.rect.height) / 64.0 - f64::from(port.top)
-                };
-                extent = extent.max(edge);
-            }
-        }
-        let client = f64::from(if horizontal { port.width } else { port.height });
-        let computed_max = (extent + padding_end - client).max(0.0);
-        let maximum = if horizontal {
-            computed_max
+        let layout = core.layout_output(id).ok_or(Verdict::AppRefused)?;
+        let extended = core.layout_extended(id);
+        let port = layout.scroll_port(extended);
+        let style = core.computed_style(id).ok_or(Verdict::AppRefused)?;
+        let horizontal = style.display == exact_core::style_ir::Display::Flex
+            && style.flex_direction == exact_core::style_ir::FlexDirection::Row;
+        // Layout includes reachable overflow and end padding. Its receipt only
+        // carries vertical bounds, and a box without a scrollport has none.
+        let maximum = if !horizontal && extended.and_then(|e| e.scroll).is_some() {
+            port.maximum
         } else {
-            computed_max.max(port.maximum)
+            let (origin, client, side) = if horizontal {
+                (port.left, port.width, 1)
+            } else {
+                (port.top, port.height, 2)
+            };
+            let padding = match style.padding[side] {
+                exact_core::style_ir::StyleValue::Length(units) => f64::from(units) / 64.,
+                _ => 0.,
+            };
+            let order = session.reader().child_order(id);
+            let mut extent = 0.0_f64;
+            for child in (0..order.len()).filter_map(|i| core.layout_output(order.get(i)?)) {
+                let r = child.rect;
+                let edge = if horizontal {
+                    r.x + r.width
+                } else {
+                    r.y + r.height
+                };
+                extent = extent.max(f64::from(edge) / 64. - f64::from(origin));
+            }
+            (extent + padding - f64::from(client)).max(0.)
         };
         let next = apply(self.view.numbers.scroll_offset(id), maximum);
         if !next.is_finite() {
@@ -272,7 +297,7 @@ where
             (Some(Observed::Composition | Observed::Value), Some(phase))
                 if self.receiver.captured || self.view.sites.field_policy =>
             {
-                self.field_observation(record, phase, text, writes)
+                self.field_observation(record, phase, text, value, writes)
             }
             (Some(Observed::Composition | Observed::Value), Some(phase)) => {
                 if !self

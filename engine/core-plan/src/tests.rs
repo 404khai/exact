@@ -12,12 +12,15 @@ pub(crate) const DYNAMIC: Links = Links {
     product: None,
     opcodes: exact_core_eval::supports,
     property_mask: PAINT_ORDER
-        | BOUND_BLOCK
+        | VIEWPORT_MINIMA
         | PROPERTY_WORDS
         | LISTS
         | UNREAD_ROWS
         | GUARD_CALLS
+        | DISPLAY_TOGGLE
+        | OPTIONAL_DISPLAY
         | NATIVE_BAR
+        | CENTERED_CAPTION
         | TABS
         | WINDOWS
         | TIMERS,
@@ -27,13 +30,14 @@ pub(crate) const DYNAMIC: Links = Links {
     run: Some(exact_core_eval::run),
     styles: Some(&StyleUnit {
         borders: Some(exact_core::layout_seam::read_border),
+        block: Some(unsupported_blocks),
         grid: Some(grid::LINK),
         math: Some(dynamic_style::math::attach),
         typography: Some(exact_core_layout::with_typography),
         insets: Some(exact_core::layout_seam::enable_insets),
         named: Some(NAMED_STYLES),
         metric: Some(dynamic_style::metric),
-        baked: Some(baked::prepare_guarded),
+        baked: Some(baked::prepare_with::<{ GUARD_CALLS | DISPLAY_TOGGLE | OPTIONAL_DISPLAY }>),
         paint: Some(const { &paint::dynamic_bound_with::<{ UNREAD_ROWS | GUARD_CALLS }>() }),
         parse: dynamic_style::parse,
         bind: Some(bind_painted_style),
@@ -367,26 +371,32 @@ fn census_and_lowering_counts_charge_each_reference_to_a_shared_body() {
         // rows, the census and literal check decode I+B after Plan::validate.
         // Translation adds the N instructions attached to emitted nodes.
         let mut scan = code::Scan::default();
-        let start = std::time::Instant::now();
-        let usage = inspect(&p, support::lookup, &mut scan, DYNAMIC)
-            .unwrap()
-            .used;
-        assert_eq!(usage["opcode.Str"] + usage["opcode.Return"], 2 * n);
+        let probes = std::cell::Cell::new(0);
+        let lookup = |key: &str| {
+            if key == "prop.text" {
+                probes.set(probes.get() + 1);
+            }
+            support::lookup(key)
+        };
+        let usage = inspect(&p, lookup, &mut scan, DYNAMIC).unwrap().used;
+        assert_eq!(usage["opcode.Str"], n);
+        assert_eq!(usage["opcode.Return"], n);
+        assert_eq!(usage["prop.text"], n);
+        // One support check and one lowering lookup for the shared property.
+        assert!(
+            probes.get() <= 2,
+            "{} probes for {n} bindings",
+            probes.get()
+        );
         let within_admission = |scan: &code::Scan| scan.instructions <= 4 * n;
         assert!(within_admission(&scan));
         assert_eq!(scan.instructions, 4 * n);
-        println!(
-            "{n} shared bindings, {} census and literal decodes after validation, {:?}",
-            scan.instructions,
-            start.elapsed()
-        );
         p.each_code(&mut |c| scan.walk(p.code(c), |_| {}));
         assert!(
             !within_admission(&scan),
             "a second census of every body exceeds I+B"
         );
         let mut scan = code::Scan::default();
-        let start = std::time::Instant::now();
         translate::with_support(
             &p,
             Constraints::new(640, 640),
@@ -396,11 +406,6 @@ fn census_and_lowering_counts_charge_each_reference_to_a_shared_body() {
         )
         .unwrap();
         assert_eq!(scan.instructions, 6 * n);
-        println!(
-            "{n} shared bindings, {} census and lowering decodes after validation, {:?}",
-            scan.instructions,
-            start.elapsed()
-        );
     }
 }
 
@@ -736,4 +741,20 @@ fn catalog_roles_match_scene_role_ordinals() {
             .iter()
             .all(|(n, _)| *n != "image" && *n != "img"));
     }
+}
+
+#[test]
+fn spellcheck_selects_the_native_field_reader() {
+    let readers = |attr| {
+        let plan = contract::compile(&format!(
+            "component App:\n  state draft = \"\"\n  view:\n    input bind=draft aria-label=\"Draft\" {attr}\n"
+        ))
+        .unwrap();
+        native_tables::selection_for_native(&plan, false)
+    };
+    let default = readers("");
+    let field = readers(r#"autocorrect="off""#);
+    assert_ne!(default, field);
+    assert_eq!(readers("spellcheck=false"), field);
+    assert_eq!(readers(r#"spellcheck="true""#), field);
 }
