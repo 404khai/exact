@@ -184,10 +184,10 @@ fn table_clear(v: &exact_plan::Value) -> Option<&str> {
 }
 
 /// A theme can replace even a clear keyword before the row sees it.
+#[inline]
 pub fn scalar_clear(p: &Plan, word: Option<&str>) -> bool {
-    word.is_some_and(|s| {
-        exact_core::style_ir::literal::clears(s) && crate::theme::any_token(p, s).is_none()
-    })
+    let Some(s) = word else { return false };
+    exact_core::style_ir::literal::clears(s) && crate::theme::any_token(p, s).is_none()
 }
 
 /// Only the keyed forest publishes raw computed values. Static boxes select their
