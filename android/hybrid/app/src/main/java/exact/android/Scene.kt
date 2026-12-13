@@ -97,6 +97,7 @@ data class SceneEntry(
     val selected: Boolean,
     val backGuarded: Boolean,
     val isPlaceholder: Boolean,
+    val isBackTop: Boolean = false,
 )
 
 class SceneNode(var id: Int) {
@@ -796,6 +797,7 @@ class SceneState {
                         selected = (flags and 1) != 0,
                         backGuarded = (flags and 2) != 0,
                         isPlaceholder = (flags and 4) != 0,
+                        isBackTop = (flags and 8) != 0,
                     )
                     entries.add(entry)
                     if (nodeId != 0) entryByNode[nodeId] = entry
@@ -829,21 +831,26 @@ class SceneState {
     }
 
     /**
-     * Selected-tab root-aware API 33+ Predictive Back predicate (`LLP 1212.003` D3):
-     * enables interception only when the selected tab has depth > 1 real visits or an active
-     * modal, excluding inactive tabs (`!selected`) and `empty=` placeholder sentinels.
+     * Resolve the unique engine-authoritative poppable stack-top visit (`isBackTop`, from
+     * `CoreEngine::back_top_visit`, `P12`), excluding depth-1 roots/rooted modals, inactive tabs,
+     * `empty=` split placeholders, and `FLAG_DIALOG_ROOT` nodes. Returns `-1L` when none exists.
      */
-    fun predictiveBackEnabled(): Boolean {
-        var selectedReal = 0
+    fun backTopVisit(): Long {
+        var top: SceneEntry? = null
         for (i in 0 until entries.size) {
             val e = entries[i]
-            if (!e.selected || e.isPlaceholder) continue
-            if (e.modalGroup != 0) return true
-            selectedReal++
-            if (selectedReal > 1) return true
+            if (!e.isBackTop) continue
+            if (top != null) return -1L
+            top = e
         }
-        return false
+        val entry = top ?: return -1L
+        if (!entry.selected || entry.isPlaceholder) return -1L
+        if (entry.nodeId != 0 && nodes[entry.nodeId]?.isDialogRoot == true) return -1L
+        return entry.visit
     }
+
+    /** Engine-authoritative API 33+ Predictive Back registration predicate (`LLP 1212.003` D3). */
+    fun predictiveBackEnabled(): Boolean = backTopVisit() >= 0L
 
     fun markEnclosingRowDirty(startId: Int) {
         var cur = nodes[startId] ?: return

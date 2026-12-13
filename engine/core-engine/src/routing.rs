@@ -750,6 +750,44 @@ where
         (!range.is_empty()).then_some(range)
     }
 
+    /// Visit id at the top of the selected stack when its depth exceeds 1 (the exact visit
+    /// that `Event::Back` targets), or `None` at a tab root or in an unrouted session.
+    pub fn back_top_visit(&self) -> Option<u64> {
+        let (r, v) = ROUTES.then(|| self.session.as_ref()?.route())??;
+        r.back_top_visit(v)
+    }
+
+    /// Queue an Android-fenced `Event::Back`: checked inside `run()` immediately before dispatch
+    /// (after auth-fence sync and due timer work) against pending `showModal` commands and, when
+    /// `expected_visit` is `Some`, against the live top visit. Plain `post(Event::Back)` (used by
+    /// hosts whose native stack pops before notifying the engine) is unaffected.
+    #[cfg(not(exact_core_no_std))]
+    pub fn post_back_fenced(&mut self, expected_visit: Option<u64>) -> Verdict {
+        let v = ROUTES
+            .then(|| self.post(Event::Back))
+            .unwrap_or(Verdict::Dropped);
+        if v == Verdict::Queued {
+            self.push_queue_fence(expected_visit);
+        }
+        v
+    }
+
+    /// Fence the most recently queued input against pending `showModal` commands at dispatch time
+    /// (used by Android light-dismiss `RequestClose` so a due timer opening a stacked dialog drops
+    /// the dismissal before invoking `cancel`).
+    #[cfg(all(exact_native, not(exact_core_no_std)))]
+    pub fn fence_last_queued_for_dialog(&mut self) {
+        self.push_queue_fence(None);
+    }
+
+    #[cfg(not(exact_core_no_std))]
+    fn push_queue_fence(&mut self, expected_visit: Option<u64>) {
+        if let Some(len) = self.queue.len().checked_sub(1) {
+            let seq = self.back_fences.0.wrapping_add(len as u64);
+            self.back_fences.1.push((seq, expected_visit));
+        }
+    }
+
     #[cfg(exact_core_no_std)]
     pub(crate) fn sync_window_target(&self) {}
 

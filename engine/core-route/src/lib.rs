@@ -773,6 +773,21 @@ impl Routes {
         }
         None
     }
+    /// Borrowed visit id at the top of the selected stack when its depth exceeds 1,
+    /// matching `exact_route::back()` without cloning the router value.
+    pub fn back_top_visit(&self, value: &Value) -> Option<u64> {
+        let [tab, Value::List(tabs), _] = fields(value)? else {
+            return None;
+        };
+        let tab = tab.as_str()?;
+        tabs.iter().find_map(|held| {
+            let [name, Value::List(stack)] = fields(held)? else {
+                return None;
+            };
+            (name.as_str()? == tab && stack.len() > 1)
+                .then(|| fields(stack.last()?)?.first().and_then(integer))?
+        })
+    }
     /// The spelling `spell` gives a router value's reading, `None` for a value that reads
     /// as no router. `spell` is a function of the router alone, so the value last read
     /// keeps what it gave.

@@ -973,6 +973,7 @@ grow = [
   [-10, "Share the UTF-8 span encoder for turn writes and native properties (LLP 1172.005 E12)."],
   [35, "Apply observed travel to scroll actions while keeping list windows inside the measured index (LLP 1172.002 E7)."],
   [19, "Keep rem line heights relative to the host body size and reject invalid multiples (LLP 1190 C7)."],
+  [18, "Add borrowed Routes::back_top_visit, CoreEngine::back_top_visit/back_top_is_guarded/has_pending_dialog_show, out-of-band Android post_back_fenced/fence_last_queued_for_dialog dispatch fencing, and centralized apply_window_commit dialog collection (LLP 1212.003 D3)."],
 ]
 
 [[piece]]
@@ -2036,6 +2037,7 @@ grow = [
   [5, "Report bottom clearance from native placement and content resize (LLP 1245.000 S3)."],
   [3, "Retire native gestures on a scene generation change and cancel input captured on the old handle."],
   [54, "Measure Android Tier-1 paragraphs with each inline run’s metrics and pass its decoration to the canvas (LLP 1186.005 D1)."],
+  [82, "Add visit-fenced Session::back_if_visit, open/pending-dialog Back and light-dismiss RequestClose guards, snapshot-locked is_back_top/back_guarded projection, back_guards_required boot wiring, and stack_order() fix for Android Predictive Back (LLP 1212.003 D3)."],
 ]
 
 [[piece]]
