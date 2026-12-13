@@ -924,6 +924,13 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                                 .is_none());
                     let closed = SELECT & BOUND_STYLE != 0
                         && code::guarded_values::<SELECT>(p, &b, |v| {
+                            // A retained row resolves theme names before publishing its display.
+                            if style == Some(P::DISPLAY)
+                                && v.as_str()
+                                    .is_some_and(|word| theme::any_token(p, word).is_some())
+                            {
+                                return None;
+                            }
                             inset |= without_insets.is_some_and(|unit| {
                                 matches!(
                                     (unit.parse)(p, &b, &v),

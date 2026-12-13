@@ -117,6 +117,36 @@ fn display_length_guard_requires_closed_supported_alternatives() {
 }
 
 #[test]
+fn display_length_guard_checks_inactive_keywords_against_the_theme() {
+    use exact_core_plan::StyleColumn;
+    for (query, inactive) in [("", "flex"), ("shown", "none")] {
+        let plan = compile(&format!(
+            r#"component App:
+  state query = "{query}"
+  view:
+    view display="block":
+      for name, i in [query] key=i:
+        view height=24 display=(name.length > 0 ? "flex" : "none")
+"#
+        ));
+        let themed = |name| {
+            let mut builder = exact_plan::builder::PlanBuilder::from_plan(plan.clone());
+            builder.theme_entry(name, "", "#123456");
+            builder.finish().unwrap()
+        };
+        let unrelated = themed("accent");
+        assert!(admit(&unrelated).unwrap().missing.is_empty());
+        exact_core_link::emit(&unrelated).unwrap();
+        let conflict = themed(inactive);
+        reject_display(&conflict);
+        let development = exact_core_link::development(&conflict, StyleColumn::Web, false);
+        let missing = development.admit(&conflict).unwrap().missing;
+        assert_eq!(missing.get("style-binding.computed"), Some(&1));
+        assert!(exact_core_link::emit(&conflict).is_err());
+    }
+}
+
+#[test]
 fn display_length_guard_needs_styles_even_with_host_controls() {
     use exact_core_plan::{Links, CONTROLS, GUARD_CALLS};
 

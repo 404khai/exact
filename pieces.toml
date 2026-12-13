@@ -939,7 +939,7 @@ grow = [
   [4, "Collect timed Mac scroll requests before deciding whether to publish the list (LLP 1190 C10)."],
   [79, "Resolve scroll padding and margin on the projected target and enclosing Mac scrollers (LLP 1190 C10)."],
   [39, "Retain mounted rows within the Mac list buffer at either edge and pass the padding guard into the shared parser (LLP 1190 C10)."],
-  [16, "Check caller arguments and active display guard links, and select offset and border checks only with bound styles (LLP 1190)."],
+  [22, "Check display alternatives against component arguments, active guard links and theme names. Skip offset and border proofs without bound styles (LLP 1190)."],
 ]
 
 [[piece]]
