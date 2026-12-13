@@ -11,7 +11,8 @@ final class WorkerCoreTextMeasurer {
     let size: UInt32, weight: UInt32, slant: UInt32, family: UInt32, numeric: UInt32
   }
   private struct CacheKey: Hashable {
-    let text: String
+    // Core Text can use different glyphs and advances for canonically equivalent strings.
+    let text: Data
     let font: FontKey
     let widthBits: UInt32
     let lineHeightBits: UInt32
@@ -189,7 +190,7 @@ final class WorkerCoreTextMeasurer {
         size: run.style.size.bitPattern, weight: run.style.weight, slant: run.style.slant,
         family: run.style.family, numeric: run.style.numeric)
       let cacheKey = CacheKey(
-        text: text, font: fontKey, widthBits: width.bitPattern,
+        text: Data(text.utf8), font: fontKey, widthBits: width.bitPattern,
         lineHeightBits: Float(fixedLH ?? -1).bitPattern, clamp: UInt32(clamp),
         spacingBits: run.style.spacing.bitPattern, whitespace: paragraph.whitespace,
         alignment: paragraph.alignment, direction: paragraph.direction)

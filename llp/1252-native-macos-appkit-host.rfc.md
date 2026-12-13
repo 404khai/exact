@@ -1260,6 +1260,15 @@ LF. Return the original string when its UTF-8 bytes need no changes.
 The font fixture compares label text and dimensions with equivalent
 spaces and line breaks in direct and worker sessions.
 
+After whitespace handling, compare and hash the exact UTF-8 bytes
+for label updates, row bitmaps and measured text (LLP 1250.001 D1).
+Canonically equivalent strings can draw differently. For example,
+Georgia can give U+01F0 a different advance from U+006A U+030C.
+Updating the same view must also replace its accessibility text. The
+list font exercises check the widths on original and recycled rows,
+change the spelling in place and return to the original. The worker
+must reuse its original bitmap only on that return.
+
 For a plain, single-line ASCII label in a worker scroll view, Core Text
 still lays out the line at its full width. If the line starts at the
 left edge, its bitmap can end two device pixels past the rightmost
@@ -1472,6 +1481,29 @@ interval. In the wide case all 16 first switches exceeded 100 ms before
 and one after, at 105.97 ms. The first returns over 100 ms fell from
 16 to zero. The preview bitmap digest matched across launches at each
 width. These results show little change for repeated switches.
+
+### Cache keys for Mac labels on the M5 MacBook Air, 2026-12-13
+
+Repeat the hidden Ibex3 mailbox switches with exact UTF-8 equality
+for text metrics and row images. Alternate build order within pairs
+and reverse the starting order in the second 280-point comparison.
+Each launch makes 32 switches. Time through layout and compare a
+preview bitmap on each switch.
+
+| Preview | Pairs | Median first switch before / after (ms) | Median paired saving on first switch (ms) | Median later switch before / after (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Short snippet | 16 | 10.16 / 10.29 | −0.11 | 7.79 / 7.91 |
+| 280 pt | 32 | 19.97 / 17.92 | 2.83 | 10.36 / 9.82 |
+| 280 pt repeat | 32 | 28.50 / 20.29 | 2.26 | 14.95 / 11.47 |
+| 778 pt | 16 | 41.06 / 30.12 | 3.82 | 19.39 / 18.82 |
+
+Both 280-point comparisons used the same binaries. The first switch
+improved in 31 and 28 pairs respectively. The later switches exceeding
+one 60 Hz interval rose from 6 to 17 of 992 in the first comparison
+and fell from 431 to 249 of 992 in the repeat. Timing varied between
+runs. The results do not establish fewer stalls. The preview bitmap
+digest matched for each workload. The two font exercises also passed
+on the 1× desktop and the 2× Air, including both spellings of U+01F0.
 
 ### Offscreen CPU comparison on the M5 MacBook Air, 2026-12-12
 
