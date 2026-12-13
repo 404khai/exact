@@ -1035,6 +1035,7 @@ grow = [
   [47, "Cover the live AppKit clip while measuring rows and distinguish a settled end jump (LLP 1172.002 E7)."],
   [10, "Project independently measured hidden labels in conditional and keyed regions."],
   [7, "Publish internal spring navigation with the destination (LLP 1263.003 D2)."],
+  [47, "Select UIKit layout transitions and carry independent frame timing and cubic curves (LLP 1215.003)."],
 ]
 
 [[piece]]
