@@ -2205,6 +2205,7 @@ grow = [
   [27, "Apply the native symbol configuration to AppKit cells and images (LLP 1258.003 D1)."],
   [19, "Rasterize in the mounted appearance and coalesce unchanged symbol measurements (LLP 1258.003 D1)."],
   [51, "Apply scoped insertion point colours to the active Mac editor and reset the shared editor on focus (LLP 1253.000 D3)."],
+  [28, "Finish marked text before a Mac command and deliver the final multiline edit before blur (LLP 1252 D3 and LLP 1253.000 D3)."],
 ]
 
 [[piece]]

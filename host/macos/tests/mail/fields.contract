@@ -9,6 +9,13 @@ component App:
   state query = ""
   state showFilter = false
   state filterText = ""
+  state draft = ""
+  state reviewed = ""
+  action editDraft(value: string):
+    draft = value
+    events = events + "I"
+  action review:
+    reviewed = draft + "|" + filterText
   action openFilter:
     showFilter = true
     focus("filter")
@@ -93,6 +100,11 @@ component App:
           aria-label="Filter", testId="filter", width=320, height=30
         )
         text(filterText, testId="filter-value")
+        textarea(value=draft, input=editDraft, blur=exited, aria-label="Draft", testId="draft", width=320, height=60)
+        text(draft, testId="draft-value")
+        button press=review aria-keyshortcuts="Meta+J" testId="review" disabled=(filterText == "in語止"):
+          text "Review"
+        text(reviewed, testId="reviewed")
       text(copies, testId="saved-copies")
       text(events, testId="events")
       text(submitted, testId="submitted")
