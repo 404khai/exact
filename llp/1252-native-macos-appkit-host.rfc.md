@@ -1608,6 +1608,32 @@ Short snippets were slightly slower at the median in both runs. Their
 The benefit is clearest for long Japanese previews. These timings vary
 between runs and exclude physical input and display presentation.
 
+### Recording mailbox replies on the M5 MacBook Air, 2026-12-13
+
+Use the preceding mailbox comparison with the direct Ibex3 writer in
+both builds. Compare the byte scan with the eight-byte prefix scan
+in LLP 1172.005 E12. Each row covers 32 alternating pairs of hidden
+launches and 992 later switches per build. Reverse the starting order
+in the repeats. The paired saving compares each launch’s median after
+the first switch with its partner. The bitmap digests matched.
+
+| Text | Median later switch before / after (ms) | Median paired saving (ms) | Pairs faster | Later switches over 1/60 s before / after |
+| --- | ---: | ---: | ---: | ---: |
+| Japanese | 37.47 / 34.35 | 1.46 | 20 | 983 / 985 |
+| Japanese repeat | 12.71 / 11.98 | 0.70 | 31 | 7 / 5 |
+| English with emoji | 19.00 / 18.95 | 0.28 | 19 | 530 / 533 |
+| English repeat | 10.02 / 9.74 | 0.31 | 25 | 4 / 7 |
+| Short | 8.13 / 8.12 | −0.03 | 16 | 19 / 68 |
+| Short repeat | 7.17 / 7.27 | −0.04 | 13 | 5 / 4 |
+
+The machine ran more slowly in the first comparisons. In the Japanese
+repeat the 95th percentile fell from 14.11 to 13.27 ms. Total process
+CPU time, including launch and bitmap checks, fell in 27 pairs with a
+median paired saving of 28.70 ms per launch. Short snippets show no
+reliable gain. Their 95th percentile rose from 13.71 to 18.30 ms in
+the first run and from 9.32 to 9.47 ms in the repeat. These runs
+exclude foreground presentation and physical input.
+
 ### Offscreen CPU comparison on the M5 MacBook Air, 2026-12-12
 
 Eight paired runs alternated build order. The display link drove each
