@@ -61,19 +61,27 @@ fn zero_list_padding_preserves_row_width_and_scroll_extent_in_a_flex_row() {
 
 #[test]
 fn bound_scroll_overflow_keeps_the_clip_and_horizontal_position() {
+    for port in [r#"list listStyle="none""#, "scroll"] {
+        check_scroll_row(port, "", 140.);
+        check_scroll_row(port, " margin-right=20", 160.);
+        check_scroll_row(port, ":\n          view width=300 height=10", 200.);
+    }
+}
+
+fn check_scroll_row(port: &str, extra: &str, maximum: f64) {
     use exact_engine_api::{Cause, ScrollMotion};
-    let plan = contract::compile(
+    let plan = contract::compile(&format!(
         r#"component App:
   state automatic = true
   state report = ""
   action moved(x: number, y: number, event: ScrollEvent):
-    report = `${x}:${y}:${event.scrollLeft}:${event.scrollWidth}:${event.clientWidth}`
+    report = `${{x}}:${{y}}:${{event.scrollLeft}}:${{event.scrollWidth}}:${{event.clientWidth}}`
   action toggle:
     automatic = !automatic
   view:
     column:
-      list listStyle="none" display="flex" flex-direction="row" width=100 height=40 class=(automatic ? A : B) scroll=moved:
-        view width=240 height=20 flex-shrink=0
+      {port} display="flex" flex-direction="row" width=100 height=40 class=(automatic ? A : B) scroll=moved:
+        view width=240 height=20 flex-shrink=0{extra}
       button "Toggle" press=toggle
       text (automatic ? "Auto" : "Scroll")
       text report
@@ -85,17 +93,17 @@ style A:
 style B:
   overflow-x="scroll"
   overflow-y="hidden"
-"#,
-    )
+"#
+    ))
     .unwrap();
     let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
     engine.open("/").unwrap();
     let mut scene = Snapshot::default();
     let mut toggle = None;
     for (label, motion, offset) in [
-        ("Auto", ScrollMotion::End, 140.),
-        ("Scroll", ScrollMotion::By(-25.), 115.),
-        ("Auto", ScrollMotion::By(10.), 125.),
+        ("Auto", ScrollMotion::End, maximum),
+        ("Scroll", ScrollMotion::By(-25.), maximum - 25.),
+        ("Auto", ScrollMotion::By(10.), maximum - 15.),
     ] {
         if let Some(node) = toggle {
             assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
@@ -131,12 +139,12 @@ style B:
         else {
             panic!("missing scroll position");
         };
-        assert_eq!((pos.offset, pos.maximum), (offset, 140.));
+        assert_eq!((pos.offset, pos.maximum), (offset, maximum), "{extra}");
         let ack = received(&mut engine, &mut scene);
         assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
         assert_eq!(
             scene.row::<Text>(report).unwrap().1,
-            format!("{offset}:0:{offset}:240:100")
+            format!("{offset}:0:{offset}:{}:100", maximum + 100.)
         );
     }
 }

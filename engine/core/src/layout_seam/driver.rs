@@ -255,6 +255,10 @@ pub trait LayoutDriver: core::any::Any {
     fn scroll_padding(&self, _id: SlotId) -> ([i32; 4], [i32; 4]) {
         ([0; 4], [0; 4])
     }
+    /// Furthest reachable offset to the right in 1/64 px, for a settled scrollport.
+    fn scroll_max_x(&self, _id: SlotId) -> Option<i32> {
+        None
+    }
     /// Update the viewport safe-area insets in 1/64 px (`[top, right, bottom, left]`).
     fn set_insets(&mut self, _values: [i32; 4]) -> Result<(), CoreFault> {
         Ok(())

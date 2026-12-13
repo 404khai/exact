@@ -255,7 +255,7 @@ pub(super) fn axes(
     clips.map_or([false; 2], |unit| (unit.axes)(p, n))
 }
 
-// Horizontal scroll input measures right edges. RTL flex rows can overflow to the left.
+// Horizontal input can only move right from the start of the scrollport.
 fn scrolls_right(p: &Plan, mut id: NodesId) -> bool {
     let direction = |b: &exact_plan::BindingsRow| {
         b.kind == BindingKind::Style && b.id == crate::vocab::StyleId::Direction as u16

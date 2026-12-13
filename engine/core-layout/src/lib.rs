@@ -1352,6 +1352,16 @@ impl LayoutDriver for CoreLayoutDriver {
         self.settled_padding(id).unwrap_or_default()
     }
 
+    fn scroll_max_x(&self, id: SlotId) -> Option<i32> {
+        let key = self.nodes.find(&slot_key(id))?.key?;
+        let fragment = self.job.accepted_fragment(key)?;
+        self.job.arena().with(fragment, |f| {
+            let s = f.scroll.as_ref()?;
+            let right = s.overflow.x + s.overflow.width;
+            Some((right - s.port.width).raw().max(0))
+        })
+    }
+
     fn set_owner(
         &mut self,
         id: SlotId,
