@@ -350,7 +350,9 @@ fn a_sheet_binds_its_ancestor_and_preserves_each_transition() {
     assert_eq!((target.transitions, target.timing[3].duration), (8, 0.25));
     assert_eq!((handle.depth, handle.touch), (2, 2));
     let delayed = contract::compile(&source.replace("ease-out", "ease-out 200ms")).unwrap();
-    assert_eq!(style_refusals(&delayed), vec![(0, "transition")]);
+    assert!(style_refusals(&delayed).is_empty());
+    let delayed = exact_core_plan::presentation::resolve(&delayed);
+    assert_eq!(delayed[0].1.timing[3].delay, 0.2);
     let mixed = contract::compile(&source.replace(
         "height 250ms ease-out",
         "height -exact-spring(300, 30, 1), opacity 100ms linear 200ms, translate 350ms ease-in -50ms, scale 1s ease-out",

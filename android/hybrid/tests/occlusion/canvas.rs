@@ -59,13 +59,13 @@ impl Canvas {
         }
         let source = fs::read_to_string(host.join("CanvasHitTest.kt")).unwrap();
         for (name, from, to) in [
-            ("transparent", " || node.bgColor != 0", ""),
+            ("transparent", "node.bgColor == 0 && ", ""),
             (
                 "overflow",
-                "if (nx < 0f || ny < 0f || nx > node.width || ny > effH) return false",
-                "if (!node.isScrollable && (nx < 0f || ny < 0f || nx > node.width || ny > effH)) return false",
+                "if (!inside && (node.isScrollable || node.clipEnabled || node.id !in scene.gestureAncestors)) return false",
+                "if (!inside && !node.isScrollable && (node.clipEnabled || node.id !in scene.gestureAncestors)) return false",
             ),
-            ("exposed", "node.inert || node.isCovered || ", ""),
+            ("exposed", "node.isCovered || ", ""),
         ] {
             assert_eq!(source.matches(from).count(), 1, "{name} hit-test seed");
             let staged = canvas.directory.join(format!("{name}.kt"));
