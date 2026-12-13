@@ -70,6 +70,11 @@ fn render(config: &MacosAppConfig, has_bundled_fonts: bool, menus: &str) -> Resu
     let build = xml_escape(&config.build_number);
     let min_os = xml_escape(&config.minimum_os);
     let start_url = xml_escape(&config.start_url);
+    let accessory = if config.accessory {
+        "  <key>LSUIElement</key>\n  <true/>\n"
+    } else {
+        ""
+    };
     let keep_running = if config.window.keep_running {
         "    <key>keepRunning</key>\n    <true/>\n"
     } else {
@@ -155,7 +160,7 @@ fn render(config: &MacosAppConfig, has_bundled_fonts: bool, menus: &str) -> Resu
   <true/>
   <key>NSPrincipalClass</key>
   <string>NSApplication</string>
-{otp}{fonts}{workspace}{url_types}{menus}  <key>ExactStartURL</key>
+{accessory}{otp}{fonts}{workspace}{url_types}{menus}  <key>ExactStartURL</key>
   <string>{start_url}</string>
   <key>ExactWindow</key>
   <dict>

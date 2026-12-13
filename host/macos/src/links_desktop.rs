@@ -513,7 +513,13 @@ fn emit_multi_window_and_host_command_links(
             "@inline(__always) func applyMacWindowCommand(_ host: SessionView, _ kind: UInt32, _ arg: UInt32) {}\n",
         );
     }
-    if selected.keep_running || selected.status_items {
+    let retains_window = selected.keep_running || selected.status_items || selected.accessory;
+    swift.push_str(if selected.accessory {
+        "let macAccessory = Bundle.main.object(forInfoDictionaryKey: \"LSUIElement\") as? Bool == true\n"
+    } else {
+        "let macAccessory = false\n"
+    });
+    if retains_window {
         swift.push_str(include_str!("../swift/KeptWindow.swift"));
     } else {
         swift.push_str(
@@ -521,6 +527,7 @@ fn emit_multi_window_and_host_command_links(
   var active: Bool { false }
   var restores: UInt16 { 0 }
 }
+@inline(__always) func settleMacAccessory(_ host: SessionView) {}
 @inline(__always) func hideMacWindowIfKept(_ window: ExactWindow) -> Bool { false }
 @inline(__always) func clearMacReopen(_ window: ExactWindow) {}
 "#,
@@ -550,7 +557,7 @@ func appLiveWindowCount(_ app: ExactMacAppDelegate?) -> Int {
 "#,
         );
     } else {
-        let install = if selected.keep_running || selected.status_items {
+        let install = if retains_window {
             "win.delegate = app"
         } else {
             ""
