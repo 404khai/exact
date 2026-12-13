@@ -520,29 +520,15 @@ component App:
     );
 }
 
+const DIALOG_COPIES: &str = include_str!("../tests/fixtures/dialog-copy.contract");
+
 #[test]
 fn cold_patch_skips_plans_with_scoped_ids() {
-    let dialog_copy = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/dialog-copy.contract"),
-    )
-    .unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let out = dir.path().join("dist");
-    std::fs::write(
-        dir.path().join("app.json"),
-        r#"{"name":"DialogCopy","app":{"id":"com.example.dialogcopy","name":"DialogCopy"}}"#,
-    )
-    .unwrap();
-    std::fs::write(dir.path().join("app.contract"), &dialog_copy).unwrap();
-    let built = crate::build(&crate::Build {
-        app: dir.path().into(),
-        out: out.clone(),
-        development: false,
-        fragment: None,
-    });
+    let manifest =
+        r#"{"name":"DialogCopy","app":{"id":"com.example.dialogcopy","name":"DialogCopy"}}"#;
+    let (dir, built) = build_app(manifest, DIALOG_COPIES, false);
     assert_eq!(built.exit_code, 0, "{:?}", built.findings);
-    let html = std::fs::read_to_string(out.join("index.html")).unwrap();
+    let (html, _) = doc_script(dir.path(), "index.html");
     assert!(
         !html.contains("coldPatch=true"),
         "scoped_ids plans must not enable coldPatch attribute skipping"
@@ -551,4 +537,34 @@ fn cold_patch_skips_plans_with_scoped_ids() {
         html.contains("adopt(r,view())"),
         "scoped_ids plans must adopt and stamp runtime instance_id attributes at boot"
     );
+}
+
+#[test]
+fn cold_dialog_copies_read_their_own_enclosing_frame() {
+    let source = DIALOG_COPIES
+        .replace(
+            "state cleared = false",
+            r#"state cleared = prefix == "panes-workspace""#,
+        )
+        .replace(
+            "state count = 0",
+            r#"state count = prefix == "panes-workspace" ? 3 : 0"#,
+        );
+    let plan = contract::compile(&source).unwrap();
+    let snapshot = crate::projection::boot(plan, "/").unwrap();
+    for (id, expected) in [
+        ("panes-workspace-count", "3"),
+        ("panes-workspace-draft", "cleared"),
+        ("panes-activity-count", "0"),
+        ("panes-activity-draft", "draft"),
+    ] {
+        let views = snapshot.find_views_by_test_id(id);
+        assert_eq!(views.len(), 1, "{id}");
+        let view = snapshot.view_node(views[0]).unwrap();
+        assert_eq!(
+            view.props.str(exact_kernel_style::PropId::Text),
+            Some(expected),
+            "{id}"
+        );
+    }
 }
