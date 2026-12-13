@@ -239,12 +239,12 @@ fn check_display_plan(plan: &Plan, initial: &[f32], alternate: &[f32]) {
     };
     let children = check(&mut engine, initial);
     #[cfg(feature = "development")]
-    let design = {
+    let mut designs = {
         let mut edited = plan.clone();
         if let Some(colour) = plan.theme.iter().find(|t| plan.str(t.name) == "flex") {
             edited.strings.set(colour.value.0 as usize, "#abcdef");
         }
-        edited.encode()
+        [edited.encode(), plan.encode()].into_iter()
     };
     let node = *children.last().unwrap();
     for heights in [alternate, initial] {
@@ -253,7 +253,9 @@ fn check_display_plan(plan: &Plan, initial: &[f32], alternate: &[f32]) {
         assert_eq!(check(&mut engine, heights), children);
         #[cfg(feature = "development")]
         {
-            engine.replace_design_plan(&design).unwrap();
+            engine
+                .replace_design_plan(&designs.next().unwrap())
+                .unwrap();
             assert_eq!(check(&mut engine, heights), children);
         }
     }
