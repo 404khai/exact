@@ -144,6 +144,21 @@ feedback generator, which can be silent. The host stops patterns when the scene 
 Apple’s [file playback guide](https://developer.apple.com/documentation/corehaptics/playing-a-custom-haptic-pattern-from-a-file)
 includes more examples.
 
+## Two-finger game input
+
+To steer with one thumb and jump with the other in the same UIKit view, list the world
+surface in `app.json`. For a surface named `arena`, set
+`"apple": { "twoFingerWorlds": ["arena"] }`. Each entry must also appear in `worlds`.
+
+In the game tick, iterate over `input.player(player).contacts()` to read
+`(ContactSlot, &Pointer)` pairs. Choose a control by position on `Down` and keep that
+assignment until the same slot reports `Up` or `Cancel`. Focus loss cancels each held
+slot. Other surfaces keep their primary pointer, available through `pointers()`.
+
+The publisher includes the contact codec in the selected world archive. To read
+these fixed-tick recordings in a hostless build, pass
+`RUSTFLAGS=--cfg=exact_game_two_contacts` to Cargo.
+
 ## Build and checks
 
 ```sh

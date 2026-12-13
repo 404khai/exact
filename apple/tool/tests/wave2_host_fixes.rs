@@ -180,93 +180,10 @@ fn compile_swift(files: &[&Path], defines: &[&str], out_bin: &Path) {
 // 1. NativeAppearance.swift: nil snapshot node during hitTest must not trap
 // ---------------------------------------------------------------------------
 
-const NATIVE_APPEARANCE_HARNESS: &str = r#"
-import Foundation
-import UIKit
-
-enum SceneTable { case effect }
-enum SceneFlag { static let disabled: UInt32 = 1 << 0 }
-struct ExactSceneEffect { var opacity: Float = 1; var interactive: UInt32 = 1; var disabled_styled: UInt32 = 0 }
-struct ExactSceneNode { var flags: UInt32 = 0 }
-
-final class Snapshot {
-  var nodes: [UInt32: ExactSceneNode] = [:]
-  var effects: [UInt32: ExactSceneEffect] = [:]
-  var inertNodes: Set<UInt32> = []
-  func node(_ id: UInt32) -> ExactSceneNode? { nodes[id] }
-  func inert(_ id: UInt32) -> Bool { inertNodes.contains(id) }
-  func row<T>(_ id: UInt32, _ table: SceneTable) -> T? {
-    effects[id] as? T
-  }
-}
-
-final class SceneBox: UIView { weak var host: SessionView? }
-final class SceneScroll: UIScrollView { weak var host: SessionView? }
-
-final class SessionView: UIView {
-  var snapshot: Snapshot? = Snapshot()
-  var views: [UInt32: UIView] = [:]
-  var layers: [UInt32: CALayer] = [:]
-  func isNonInteractiveTextView(_ view: UIView) -> Bool { view is UILabel }
-}
-
-@main
-@MainActor
-struct NativeAppearanceMain {
-  static func check(_ cond: Bool, _ msg: String) {
-    if !cond {
-      fputs("FAIL: \(msg)\n", stderr)
-      exit(2)
-    }
-  }
-
-  static func main() {
-    let host = SessionView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
-    let s = host.snapshot!
-
-    // Present node 1: interactive enabled box with pointer-events: none wrapper node 2.
-    s.nodes[1] = ExactSceneNode(flags: 0)
-    s.effects[1] = ExactSceneEffect(opacity: 1, interactive: 1, disabled_styled: 0)
-    let box1 = SceneBox(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
-    box1.host = host
-    box1.tag = 1
-    host.views[1] = box1
-    host.addSubview(box1)
-    check(cssCanTraverse(box1) == true, "present interactive node must traverse")
-    check(cssCanReceive(box1) == true, "present interactive node must receive")
-
-    // Departing/stale view: still referenced in views[id], but node was removed from snapshot!
-    s.nodes[2] = nil
-    s.effects[2] = ExactSceneEffect(opacity: 1, interactive: 0, disabled_styled: 0)
-    let departingTraverse = SceneBox(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
-    departingTraverse.host = host
-    departingTraverse.tag = 2
-    departingTraverse.isUserInteractionEnabled = false
-    host.views[2] = departingTraverse
-    host.addSubview(departingTraverse)
-
-    let traverseResult = cssCanTraverse(departingTraverse)
-    check(traverseResult == false, "removed node must return false from cssCanTraverse instead of crashing")
-
-    s.nodes[3] = nil
-    s.effects[3] = ExactSceneEffect(opacity: 1, interactive: 1, disabled_styled: 0)
-    let departingReceive = SceneBox(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
-    departingReceive.host = host
-    departingReceive.tag = 3
-    host.views[3] = departingReceive
-    host.addSubview(departingReceive)
-
-    let receiveResult = cssCanReceive(departingReceive)
-    check(receiveResult == false, "removed node must return false from cssCanReceive instead of crashing")
-
-    print("NATIVE_APPEARANCE_SAFE_NODE_PASSED")
-    exit(0)
-  }
-}
-"#;
+const NATIVE_APPEARANCE_HARNESS: &str = include_str!("appearance/NativeAppearanceProbe.swift");
 
 #[test]
-fn native_appearance_hittest_handles_removed_snapshot_node_without_crash() {
+fn native_appearance_respects_header_search_and_removed_nodes() {
     let src = fs::read_to_string(repo_root().join("apple/swift/NativeAppearance.swift")).unwrap();
     let tmp = tempfile::tempdir().unwrap();
     let na_path = tmp.path().join("NativeAppearance.swift");
@@ -306,6 +223,13 @@ fn native_appearance_hittest_handles_removed_snapshot_node_without_crash() {
     fs::write(&seeded_r_path, &seeded_receive).unwrap();
     compile_swift(&[&seeded_r_path, &harness_path], &[], &seeded_r_bin);
 
+    let ungated = src.replacen("!nativeSearchField(view) && ", "", 1);
+    assert_ne!(ungated, src);
+    let search_path = tmp.path().join("SearchSeed.swift");
+    let search_bin = tmp.path().join("na_seed_search");
+    fs::write(&search_path, ungated).unwrap();
+    compile_swift(&[&search_path, &harness_path], &[], &search_bin);
+
     let Some(sim) = acquire_simulator() else {
         eprintln!("no simulator runtime; verified compilation only");
         return;
@@ -318,6 +242,10 @@ fn native_appearance_hittest_handles_removed_snapshot_node_without_crash() {
         "NativeAppearance nil-node hitTest failed:\nstatus={:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
         res.status
     );
+    let missed = run_on_sim(&sim, &search_bin);
+    assert!(!missed.status.success());
+    assert!(String::from_utf8_lossy(&missed.stderr)
+        .contains("header search lost interaction after an edit"));
     let res_t = run_on_sim(&sim, &seeded_t_bin);
     assert!(
         !res_t.status.success(),

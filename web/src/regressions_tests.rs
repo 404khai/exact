@@ -75,6 +75,55 @@ fn refused_commands_point_to_each_authored_call_in_shared_and_inlined_bodies() {
 }
 
 #[test]
+fn refused_web_styles_point_to_each_attribute_across_components() {
+    let entry = r#"use Other from "./other.contract"
+component App:
+  view:
+    column:
+      text "Café" testId="first" -exact-press-opacity=0.5 -exact-layout-transition="500ms ease-in-out"
+      Other()
+"#;
+    let other = r#"component Other:
+  view:
+    text "Imported" -exact-press-opacity=0.5
+"#;
+    let (_temp, mut request) = fixture(entry);
+    std::fs::write(request.app.join("other.contract"), other).unwrap();
+    for development in [false, true] {
+        request.development = development;
+        let result = build(&request);
+        assert_eq!(result.verdict, Verdict::Findings, "{:?}", result.findings);
+        let mut actual = Vec::new();
+        for finding in &result.findings {
+            assert_eq!(finding.id, "web.static-required", "{finding:?}");
+            let range = finding.range.as_ref().unwrap();
+            let file = range.file.strip_prefix("app/").unwrap();
+            let source = match file {
+                "app.contract" => entry,
+                "other.contract" => other,
+                _ => panic!("unexpected refusal source {file}"),
+            };
+            let name = &source[range.start..range.end];
+            assert!(
+                finding.actual.as_ref().unwrap().contains(name),
+                "{finding:?}"
+            );
+            actual.push((file, name));
+        }
+        actual.sort_unstable();
+        assert_eq!(
+            actual,
+            [
+                ("app.contract", "-exact-layout-transition"),
+                ("app.contract", "-exact-press-opacity"),
+                ("other.contract", "-exact-press-opacity"),
+            ]
+        );
+        assert!(!request.out.exists());
+    }
+}
+
+#[test]
 fn timer_without_handlers_does_not_borrow_a_text_range() {
     let source = "component App\n  action tick\n    let done = true\n  task clock mount\n    after(1000, tick, wait=frame)\n  view\n    text \"Static\"\n";
     let (_temp, request) = fixture(source);
@@ -170,7 +219,8 @@ fn authored_notfound_with_unsupported_view_is_refused() {
     request.development = false;
     let d = refused(&request, "press_scale");
     assert!(d.message.contains("notfound"), "{d:?}");
-    assert_eq!(d.range.unwrap().line, 8);
+    let range = d.range.unwrap();
+    assert_eq!(&source[range.start..range.end], "scale");
 }
 
 #[test]

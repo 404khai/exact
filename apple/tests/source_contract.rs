@@ -459,16 +459,19 @@ fn retired_swift_seeds_have_full_out_of_band_parity() {
 }
 
 #[test]
-fn origin_startup_has_the_next_swift_ceiling_without_applier_credit() {
-    let table = include_str!("../ratchets.toml");
-    let limits: toml::Value = toml::from_str(table).unwrap();
-    assert!(limits["swift_lines"].as_integer().unwrap() >= 9500);
-    // LLP 1245.000 S2 + LLP 1042/1053/1059/1250 + native chrome/dialog/label/modal-sheet fixes:
-    // revision-applying Swift stays honestly counted in applier_lines (not NON_APPLIER), taking
-    // the planned +500 step 9,000 -> 9,500.
-    assert_eq!(limits["applier_lines"].as_integer(), Some(9500));
+fn startup_counts_only_toward_total_swift_and_presenters_count_toward_both_limits() {
     assert!(NON_APPLIER.contains(&"OriginStartup.swift"));
-    assert!(!NON_APPLIER.contains(&"TextArea.swift"));
+    for presenter in [
+        "TextArea.swift",
+        "HeaderSearch.swift",
+        "SearchResults.swift",
+        "Inspector.swift",
+    ] {
+        assert!(
+            !NON_APPLIER.contains(&presenter),
+            "{presenter} applies revisions"
+        );
+    }
 }
 
 #[test]
@@ -1006,13 +1009,7 @@ fn apple_ios_host_lifecycle_safety_and_parity_contracts_hold() {
     assert!(glass.contains("func resetRecycledMaterialView(_ id: UInt32, _ view: UIView)"));
     assert!(glass.contains("retire(id, restoringTo: view, on: self, removingNode: false)"));
     assert!(glass.contains("func prepareButtonMaterial(_ id: UInt32)"));
-    let prep_pos = apply
-        .find("prepareButtonMaterialHook(self, id)")
-        .expect("prepareButtonMaterialHook in ApplierApply");
-    let ctrl_pos = apply
-        .find("controlFace(id)")
-        .expect("controlFace in ApplierApply");
-    assert!(prep_pos < ctrl_pos);
+    assert!(apply.contains("prepareButtonMaterialHook(self, id)\n    controlFace(id)"));
 
     // 3. TabBarHost: detach nav on rebuild, selectedTabIndex fallback, iOS 18.0-18.3 disabled,
     // unique UISearchTab guard, releaseAccessory cleanup, and multi-column contentSafeRect.

@@ -138,3 +138,14 @@ pub fn plan_uses_native_views(p: &Plan) -> bool {
     let native_view = exact_kernel_style::generated::NodeType::NativeView as u8;
     p.nodes.iter().any(|n| n.node_type == native_view)
 }
+
+/// A text node can own inline runs directly or through a dynamic child site.
+pub fn plan_uses_paragraphs(p: &Plan) -> bool {
+    p.nodes
+        .iter()
+        .filter_map(|node| node.parent)
+        .chain(p.regions.iter().filter_map(|region| region.parent))
+        .chain(p.component_uses.iter().filter_map(|u| u.parent))
+        .chain(p.component_slots.iter().filter_map(|slot| slot.parent))
+        .any(|id| p.node(id).node_type == exact_kernel_style::generated::NodeType::Text as u8)
+}

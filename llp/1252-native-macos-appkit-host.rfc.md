@@ -833,6 +833,44 @@ only after that turn succeeds, keeps one generation per image node and
 discards entries when their nodes leave the scene or change generation.
 An unchanged batch makes no layout turn.
 
+The Mac loader shares ImageIO decoding with the Apple remote image
+loader (LLP 1240.003 D4). Choose the thumbnail limit after accounting
+for orientation. A 40 by 20 source covering 10 by 10 pixels needs a
+20 by 10 bitmap. The same source contained in 40 by 10 pixels also
+needs 20 by 10. Keep the original pixels for unscaled images. AppKit
+can fall back to the original frame if ImageIO cannot make a thumbnail.
+Only hosts with images include this code.
+
+Configure a recycled image with the incoming frame before AppKit places
+the view. Recheck the required pixels on placement, fit changes and
+display scale changes. Keep the current bitmap when it supplies enough
+detail. During live window resizing, defer upgrades until the resize
+ends. While a decode runs, keep the latest target and check it when
+the result arrives. Recheck remote waiters after calling completions
+so a second size can use the same response. Report natural dimensions
+only when they change. A failed upgrade preserves the displayed pixels.
+Changing the source or recycling the view clears them immediately.
+
+The image test changes a 64-point square from contain to cover, doubles
+the scale and grows the square to 96 points. For a 512 by 256 source,
+the decoded widths are 64, 128, 256 and 384. Shrinking reuses the last
+bitmap. Switching to unscaled needs all 512 pixels.
+
+Each window keeps up to 48 MiB of decoded raster pixels. A hit for a
+bundled or remote image moves that size and fit to the most recently
+used end of the list. Evict from the opposite end until the next bitmap
+fits (LLP 1240.003 D2). Each hit and each eviction takes constant work
+in the number of images. The image test fills a two-image cache, reuses
+one image and checks which survives a third insertion on both paths.
+
+Bundled images and system symbols need no network session or disk cache.
+For a remote image, the window's serial disk queue resolves the cache
+path, hashes the URL and checks the stored bytes. Only a miss creates
+the window's shared network session. Create the cache directory on the
+first write. Register the completion handler before making a task
+available for cancellation. If the last waiter has already left, cancel
+the suspended task (LLP 1240.005 D1).
+
 The mail fixture uses a bundled 40 by 20 bitmap at its natural size in the
 header and cropped to a circle in each row. Use the session window’s
 backing scale when requesting each decode, including before a new row
