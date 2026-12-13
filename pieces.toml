@@ -499,6 +499,7 @@ grow = [
   [41, "Release accepted menu requests once AppKit acknowledges the updated frame (LLP 1258.001 D2 and LLP 1252 section 8)."],
   [89, "Visit Table::Reorder rows through exact_snapshot_visit_reorders and its generated exact_images_snapshot_visit_reorders export so exact_gesture_reorder_sync_snapshot never casts opaque snapshot pointers across crate boundaries (LLP 1215.004, P9, P11, P12)."],
   [23, "Transfer the window font environment to the Apple worker (LLP 1250.001 D1 and LLP 1252 section 8)."],
+  [51, "Preserve embedded accessibility and bind native button symbols with the current caption (LLP 1245.000 S3)."],
 ]
 
 [[piece]]
@@ -772,6 +773,7 @@ grow = [
   [157, "Keep the measured attachment of the active inspector and dismiss it with its detail (LLP 1263.001 D1)."],
   [2, "Identify Mac context listeners on layout boxes (LLP 1258.001 D2 and LLP 1252 section 8)."],
   [161, "Evaluate CSS container dimensions from the fixed pane axes before layout (LLP 1263.000 D4)."],
+  [23, "Preserve separate size and weight for native symbol captions (LLP 1245.000 S3)."],
 ]
 
 [[piece]]
