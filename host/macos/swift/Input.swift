@@ -194,10 +194,9 @@ extension SessionView {
       return true
     }
     if let node = keyListener(in: snapshot, modalOpen: modalOpen) {
-      let payload = macKeyboardPayload(event, composing: false)
       let target = ExactSceneTarget(
         revision: snapshot.header.revision, node: node.node, generation: node.generation)
-      if postAppNativeEvent(session, target, 6, payload, snapshot) {
+      if shortcutInput.postKey(self, session, target, snapshot, event) {
         take()
         return true
       }
@@ -210,16 +209,25 @@ extension SessionView {
     return false
   }
 
-  func performAccessiblePress(_ id: UInt32) -> Bool {
-    flushPendingFocusOut()
-    guard let session, let snapshot, let node = snapshot.node(id),
-      snapshot.acceptsTarget(id, generation: node.generation),
+  private func pressTarget(_ id: UInt32, in snapshot: Snapshot) -> ExactSceneNode? {
+    guard let node = snapshot.node(id), snapshot.acceptsTarget(id, generation: node.generation),
       node.flags & (SceneFlag.pressable | SceneFlag.disabled) == SceneFlag.pressable
-    else { return false }
-    // Refuse presses on `display: none` (zero-sized) controls unless they are native toolbar
-    // chrome items projected into `NSToolbar` (`Wave 6h Bug #4`).
+    else { return nil }
+    // The native toolbar owns the size of its projected controls.
     if node.width <= 0 && node.height <= 0 && !isAppToolbarChromeNode(snapshot, id) {
-      return false
+      return nil
+    }
+    return node
+  }
+
+  func performAccessiblePress(_ id: UInt32, shortcut: Bool = false) -> Bool {
+    flushPendingFocusOut()
+    guard let session, let snapshot, let node = pressTarget(id, in: snapshot) else { return false }
+    if finishAppFieldComposition(self) {
+      // The edit can remove or disable the command before the press is posted.
+      guard !macWorkspaceComposing(self), self.session == session, self.snapshot === snapshot,
+        pressTarget(id, in: snapshot)?.generation == node.generation
+      else { return shortcut }
     }
     // 1. Check dialog invoker or dialog action part first (`apps/apple-alerts`).
     if macosHasDialogs && handleAppDialogPress(self, id, snapshot) {
@@ -231,7 +239,11 @@ extension SessionView {
     }
     let target = ExactSceneTarget(
       revision: snapshot.header.revision, node: id, generation: node.generation)
-    guard postAppPress(session, target, snapshot) else { return false }
+    if shortcut {
+      guard shortcutInput.post(session, target, snapshot) else { return false }
+    } else if !postAppPress(session, target, snapshot) {
+      return false
+    }
     take()
     return true
   }

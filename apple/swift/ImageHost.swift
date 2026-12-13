@@ -86,7 +86,14 @@ extension SessionView {
         let symbol = UIImage(
           systemName: currentImageSource(snapshot, id), compatibleWith: traitCollection)
       else { return nil }
-      if let tint = imageTint(snapshot.row(id, .imagestyle)) {
+      let style: ExactSceneImageStyle? = snapshot.row(id, .imagestyle)
+      let tint = imageTint(style)
+      if let paint = symbolPaint(style, tint),
+        let configured = symbol.applyingSymbolConfiguration(paint)
+      {
+        return (id, configured)
+      }
+      if let tint {
         return (id, symbol.withTintColor(tint, renderingMode: .alwaysOriginal))
       }
       return (id, symbol)
@@ -95,6 +102,7 @@ extension SessionView {
   }
 
   private func imageTint(_ style: ExactSceneImageStyle?) -> UIColor? {
+    if let ink = symbolForeground(style) { return ink }
     #if COLOUR_SCOPES
       let tint: UIColor? = style.flatMap { style in
         guard style.tint == 1 else { return nil }
@@ -139,6 +147,7 @@ extension SessionView {
     view.setImagePriority(
       lazy ? mountPriority : (mountPriority == .visible ? .visible : .lookahead))
     syncImageLoadSourceHook(self, id, n.generation, row?.kind ?? 0, source)
+    view.preferredSymbolConfiguration = row?.kind == 2 ? symbolPaint(style, tint) : nil
     view.imageEdges = style?.extend ?? 0
     view.configure(
       source: source, kind: row?.kind ?? 0, fit: style?.fit ?? 0, tint: tint,
@@ -229,3 +238,8 @@ private func notifyImageLoadedHook<T: UIView>(
 ) {}
 @MainActor @inline(__always)
 private func resetImageLoadHook<T: UIView>(_: T, _: UInt32) {}
+
+@inline(__always) private func symbolPaint<T>(_ style: T?, _ tint: UIColor?) -> UIImage
+  .SymbolConfiguration?
+{ nil }
+@inline(__always) private func symbolForeground<T>(_ style: T?) -> UIColor? { nil }

@@ -1198,7 +1198,7 @@ test('height handles bind to their named ancestor in each mounted row', async ()
       button "Toggle spring" press=toggle testId="toggle"
       text received testId="receipt"
       for item in rows key=item
-        column id="outer" testId="outer" height=outerPx box-sizing="border-box" transition=(spring ? "height -exact-spring(180, 20, 1)" : received == "outer" ? "none" : "opacity 120ms ease")
+        column id="outer" testId="outer" height=outerPx transition=(spring ? "height -exact-spring(180, 20, 1)" : received == "outer" ? "none" : "opacity 120ms ease")
           column id="inner" testId="inner" height=innerPx box-sizing="border-box" transition=innerTiming
             column heightDragFor="outer" heightrelease=outerRelease testId="outer-handle" height=35
             column heightDragFor="inner" heightrelease=innerRelease testId="inner-handle" height=35

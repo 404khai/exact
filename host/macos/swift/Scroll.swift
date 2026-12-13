@@ -715,9 +715,13 @@ extension SessionView {
         // small steps into another jump. Stop looking ahead at document ends.
         let last = scroll.lastReportedOffset
         let next = min(axis.maximum, max(0, offset + delta))
+        // When the trailing edge is still mounted, the next batch needs new
+        // views. Start it before the projected step leaves the quiet band.
+        let leavingEdge =
+          (q.lo <= 0 && next > q.hi) || (q.hi >= axis.maximum && next < q.lo)
         let refill =
           macCoreOffMain && interactive && !axis.across
-          && abs(next - last) >= 0.45 * scroll.contentView.bounds.height
+          && (leavingEdge || abs(next - last) >= 0.45 * scroll.contentView.bounds.height)
           && ((delta > 0 && offset >= last && q.hi < axis.maximum)
             || (delta < 0 && offset <= last && q.lo > 0))
         if !refill && scrollReports.pending[id] == nil {

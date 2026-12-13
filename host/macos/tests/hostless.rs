@@ -754,9 +754,8 @@ component Detail:
     assert!(links_full.contains(
         "let dark = field.superview != nil ? macViewIsDark(field) : host.isDarkAppearance"
     ));
-    assert!(links_full.contains(
-        "let dark = imgView.superview != nil ? macViewIsDark(imgView) : host.isDarkAppearance"
-    ));
+    assert!(links_full
+        .contains("let drawing = macViewAppearance(imgView.superview == nil ? host : imgView)"));
     assert!(links_full.contains(
         "let dark = areaScroll.superview != nil ? macViewIsDark(areaScroll) : host.isDarkAppearance"
     ));
@@ -1039,8 +1038,8 @@ fn macos_1253_incremental_apply_and_o1_key_dispatch_hold() {
     assert!(input.contains("sessionView?.isWindowKey = false"));
 
     // 4. Both editors take their writing settings from the field row.
-    assert!(field.contains("view.applySubstitutionHints(field.fieldHints)"));
-    assert!(links.contains("area.applySubstitutionHints(hints)"));
+    assert!(field.contains("MacWritingSettings(field.fieldHints).apply(to: view)"));
+    assert!(links.contains("areaScroll.writingSettings = MacWritingSettings(hints)"));
     assert!(links.contains("substitutionsOff: row.substitutions_off"));
     assert!(links.contains("correctionOff: row.correction_off, spellingOff: row.spelling_off"));
 

@@ -234,7 +234,7 @@ impl HeightDrags {
     }
 
     pub(crate) fn style(&self) -> Result<String, String> {
-        let mut css = String::from(":where([data-exact-height-handle]){touch-action:pan-x pinch-zoom}[data-exact-hold-height]{transition:height 0s!important}");
+        let mut css = String::from(":where([data-exact-height-target]){box-sizing:border-box}:where([data-exact-height-handle]){touch-action:pan-x pinch-zoom}[data-exact-hold-height]{transition:height 0s!important}");
         for (target, choices) in &self.targets {
             let held = match choices.as_slice() {
                 [only] => held_transition(only)?,

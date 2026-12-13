@@ -698,12 +698,71 @@ func createAppSessionInApp(
         );
     }
 
-    if selected.worker_engine && (selected.host_commands || selected.dialogs) {
+    if selected.prepare_editor {
+        swift.push_str(
+            r#"@MainActor func prepareMacShortcutEditor(_ host: SessionView) {
+  guard host.isWindowKey, host.firstFrameTime != nil, let window = host.window,
+    window.fieldEditor(false, for: nil) == nil
+  else { return }
+  // The first idle turn can precede the opening rows and their images.
+  DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(100)) { [weak host, weak window] in
+    let idle = CFRunLoopObserverCreateWithHandler(
+      nil, CFRunLoopActivity.beforeWaiting.rawValue, false, CFIndex.max
+    ) { [weak host, weak window] _, _ in
+      guard let host, let window, !host.retired, host.isWindowKey, host.window === window,
+        window.firstResponder === host || window.firstResponder === window,
+        window.fieldEditor(false, for: nil) == nil,
+        let editor = window.fieldEditor(true, for: nil) as? NSTextView,
+        editor.delegate == nil, editor.window == nil, editor.string.isEmpty
+      else { return }
+      // AppKit initializes cursor services on the first selection. Leave the
+      // unattached editor empty and the window's first responder untouched.
+      editor.setSelectedRange(NSRange(location: 0, length: 0))
+    }
+    CFRunLoopAddObserver(CFRunLoopGetMain(), idle, .defaultMode)
+  }
+}
+"#,
+        );
+    } else {
+        swift.push_str("@inline(__always) func prepareMacShortcutEditor(_ host: SessionView) {}\n");
+    }
+    if selected.ordered_keys {
+        header.push_str("bool exact_worker_key_needs_wake(void *, uint64_t);\n");
+        header.push_str("bool exact_worker_shortcut(void *, const ExactSceneTarget *, const ExactShownIdentity *, uint64_t);\n");
+        swift.push_str(include_str!("../swift/WorkerShortcut.swift"));
+    } else {
+        swift.push_str(
+            r#"struct AppShortcutInput {
+  @inline(__always) func cancel() {}
+  @inline(__always) func postKey(_ host: SessionView, _ session: UnsafeMutableRawPointer, _ target: ExactSceneTarget, _ snapshot: Snapshot, _ event: NSEvent) -> Bool {
+    postAppNativeEvent(session, target, 6, macKeyboardPayload(event, composing: false), snapshot)
+  }
+  @inline(__always) func post(_ session: UnsafeMutableRawPointer, _ target: ExactSceneTarget, _ snapshot: Snapshot) -> Bool {
+    postAppPress(session, target, snapshot)
+  }
+}
+"#,
+        );
+    }
+
+    if selected.worker_engine
+        && (selected.host_commands || selected.dialogs || selected.ordered_keys)
+    {
         header.push_str("void exact_worker_take_window_updates(void *, void *, void (*)(void *, uint32_t, uint32_t, bool, uint64_t, uint32_t));\n");
         swift.push_str(include_str!("../swift/WorkerWindowUpdates.swift"));
         if !selected.dialogs {
             swift.push_str("@inline(__always) func applyWorkerDialog(_ host: SessionView, _ update: AppWindowUpdates.Update) {}\n");
         }
+        let shortcut = if selected.ordered_keys {
+            r#"  if update.kind == 9 {
+    host.shortcutInput.finish(host, update.request)
+    return
+  }
+"#
+        } else {
+            ""
+        };
         let menu = if selected.context_menus && selected.dialogs {
             r#"  if update.kind == 4 {
     (host.menuHostStorage as? MacMenuHost)?.resolveMenu(update.request)
@@ -718,7 +777,7 @@ func createAppSessionInApp(
         } else {
             ""
         };
-        swift.push_str(&format!("func applyWorkerHostCommand(_ host: SessionView, _ update: AppWindowUpdates.Update) {{\n{menu}  {apply}\n}}\n"));
+        swift.push_str(&format!("@MainActor func applyWorkerHostCommand(_ host: SessionView, _ update: AppWindowUpdates.Update) {{\n{shortcut}{menu}  {apply}\n}}\n"));
     } else {
         swift.push_str("struct AppWindowUpdates { @inline(__always) func drain(_ host: SessionView, _ session: UnsafeMutableRawPointer) -> Bool { true } }\n");
     }
