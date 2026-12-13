@@ -1017,6 +1017,7 @@ pub(crate) fn script(
         dom = crate::tx_patch::wire_cold_patch(
             dom,
             crate::head::enabled(authored.unwrap_or(plan)),
+            routed && !omit_dead_each,
             row_hooks.mount,
             row_hooks.placement(),
             &row_hooks.remove(),

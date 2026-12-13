@@ -106,7 +106,7 @@ pub(crate) fn maybe_wrap_documents(
         let param_nav = external && cand.nav_span.is_some();
         let key = (cand.raw_hash, cand.is_startup, external);
         let entry = built.entry(key).or_insert_with(|| {
-            if let (true, Some(span)) = (param_nav, &cand.nav_span) {
+            let body = if let (true, Some(span)) = (param_nav, &cand.nav_span) {
                 let mut norm = String::with_capacity(raw_body.len());
                 norm.push_str(&raw_body[..span.expr_start]);
                 norm.push_str(if span.wrapped_shape {
@@ -115,10 +115,17 @@ pub(crate) fn maybe_wrap_documents(
                     "r._ir(initUrl)"
                 });
                 norm.push_str(&raw_body[span.expr_end..]);
-                build_wrap_payload(&norm, cand.is_startup, true, kept_prefix.as_deref())
+                std::borrow::Cow::Owned(norm)
             } else {
-                build_wrap_payload(raw_body, cand.is_startup, external, kept_prefix.as_deref())
-            }
+                std::borrow::Cow::Borrowed(raw_body)
+            };
+            build_wrap_payload(
+                &body,
+                cand.is_startup,
+                external,
+                kept_prefix.as_deref(),
+                plan.router.is_some(),
+            )
         });
         let Some(payload) = entry.as_ref() else {
             continue;
@@ -287,6 +294,7 @@ fn build_wrap_payload(
     is_startup: bool,
     external: bool,
     kept_prefix: Option<&str>,
+    routed: bool,
 ) -> Option<BuiltWrap> {
     let mut boot_body = raw_body
         .replacen("const r=document.currentScript.parentElement;", "", 1)
@@ -322,6 +330,13 @@ fn build_wrap_payload(
     };
     boot_body.push_str(ret_tail);
 
+    // A reload or a return after eviction must restore the entry before a
+    // traversal can move the browser to another record.
+    let resume = if routed {
+        "if(!aw&&(nv?nv.currentEntry?.getState()?.router:history.state?.router))wake();"
+    } else {
+        ""
+    };
     if external {
         let kept_wake = match kept_prefix {
             Some(prefix) if is_startup => format!(
@@ -353,7 +368,7 @@ for(const it of eq)q.push(it);if(eq.length||dirty.size)wake();"
         let ext_body = build_lazy_door_body(
             "const r=document.body,iu=location.pathname+location.search;",
             &boot_body,
-            &settle_hook,
+            &format!("{settle_hook}{resume}"),
         );
         let ext_src = format!("(()=>{{{ext_body}}})();");
         let boot_path = format!(
@@ -371,7 +386,7 @@ for(const it of eq)q.push(it);if(eq.length||dirty.size)wake();"
     let door_body = build_lazy_door_body(
         "const s=document.currentScript,r=s.parentElement,iu=location.pathname+location.search;s.remove();",
         &boot_body,
-        "",
+        resume,
     );
     Some(BuiltWrap::Inline { door_body })
 }
@@ -435,6 +450,7 @@ pub(crate) fn wrap_document(
         cand.is_startup,
         cand.is_startup,
         None,
+        plan.router.is_some(),
     )?;
     match payload {
         BuiltWrap::External {
@@ -635,6 +651,7 @@ component App
         let wired = crate::tx_patch::wire_cold_patch(
             dom.to_owned(),
             true,
+            false,
             "",
             "if(node!==cursor)parent.insertBefore(node,cursor);else cursor=cursor.nextElementSibling;",
             "for(const node of old.values()){controlDrop(node);node.remove();}",

@@ -349,6 +349,25 @@ export function historyTests({test,tab,afterAll}){
  }
  acceptance('global-focus',globalFocus);
  acceptance('global-focus release',globalFocus,'release');
+ test('routed history rejects lost cold keys and a dormant restored entry',async()=>{
+  const opener=cases['browser entry keeps the opener across reload'];
+  for(const fault of [
+   "if(row.key.includes('['))node.dataset.k=row.key;",
+   "if(!aw&&(nv?nv.currentEntry?.getState()?.router:history.state?.router))wake();",
+  ]){
+   await assert.rejects(()=>run(opener,s=>once(s,fault,''),'release'),
+    e=>e.code==='ERR_ASSERTION'&&e.message.startsWith('Back after reload restores the opener'));
+  }
+  async function frame(p){
+   await click(p,'push-product');
+   const owner=await p.evaluate('navigation.entries().at(-2).getState().focusFrame');
+   assert.ok(Number.isInteger(owner),'the adopted opener carries its visit frame');
+  }
+  await run(frame,undefined,'release');
+  await assert.rejects(()=>run(frame,s=>once(s,
+   "if(row.attrs?.['data-route-frame']!==undefined)node.setAttribute('data-route-frame',row.attrs['data-route-frame']);",''),'release'),
+   e=>e.code==='ERR_ASSERTION'&&e.message.startsWith('the adopted opener carries its visit frame'));
+ },120000);
  test('routed history focus refuses missing restoration and hidden targets',async()=>{
   await assert.rejects(()=>run(focus,s=>once(s,'node?.focus({preventScroll:true});','void node;')),
    e=>e.code==='ERR_ASSERTION'&&e.message.includes('restore opener by node key'));

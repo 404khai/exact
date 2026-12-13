@@ -178,6 +178,7 @@ grow = [
   [1, "Refuse keyboard subscriptions without a settled source (LLP 1263.002 D2)."],
   [9, "Register retained scrollers and their owning frames during cold adoption and fresh row creation (LLP 1172.007.000 I31)."],
   [7, "Defer only tab panel stacks and locate the tab through conditional arms (LLP 1243.001 D4)."],
+  [23, "Restore stamped entries on release startup and preserve visit paths when adopting repeated rows (LLP 1172.007.000 I20)."],
 ]
 
 [[piece]]
