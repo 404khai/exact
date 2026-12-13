@@ -1340,6 +1340,7 @@ grow = [
     [479, "Show live sprite-sheet replacement, cached layers and window resize on the direct Metal executor."],
     [-27, "Use the native schema builder for the counter HUD and its two message directions (LLP 1183.011 B8)."],
     [25, "Identify failed WGSL modules on native draws and uploads and keep shader errors out of device recovery."],
+    [42, "Frame both stops of the 2D starter in portrait and landscape and show the marker's path with a track, arrows and rings."],
 ]
 
 [[piece]]
