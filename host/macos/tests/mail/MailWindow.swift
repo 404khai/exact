@@ -788,6 +788,16 @@ extension ExactMacAppDelegate {
       until("return to previously hovered row") { find("thread-198") != nil }
       precondition(find("archive-198") == nil, "recycled row kept a hover action")
       moveList(to: axis.maximum - 1)
+      if macCoreOffMain && host.rowRecycleAllowed {
+        let doc = scroll.flippedDoc
+        let rows = doc.subviews.sorted { $0.frame.minY < $1.frame.minY }
+        guard let last = rows.last as? SceneBoxView, last.listensHover, last.listensContextMenu,
+          last.subviews.contains(where: isMacImageView)
+        else { fatalError("missing illustrated hover row") }
+        guard deferAppScrollOrder(doc, rows) else {
+          fatalError("illustrated mail rows forced a live sort")
+        }
+      }
       point("thread-199")
       precondition(host.hoveredNode == nil, "moving rows should wait for scroll settlement")
       settle()
@@ -1077,7 +1087,36 @@ extension ExactMacAppDelegate {
       precondition(!deferAppScrollOrder(doc, rows))
       caption.setFrameOrigin(.zero)
       if host.rowRecycleAllowed {
+        let avatar = SceneImageView(nodeId: 3, frame: NSRect(x: 1, y: 2, width: 24, height: 24))
+        top.addSubview(avatar)
+        top.listensHover = true
+        top.listensContextMenu = true
+        avatar.layer?.masksToBounds = true
+        top.hitSlop.bottom = 1
+        precondition(!deferAppScrollOrder(doc, rows))
+        top.hitSlop.bottom = 0
+        avatar.setFrameOrigin(NSPoint(x: 1, y: 7))
+        precondition(!deferAppScrollOrder(doc, rows))
+        avatar.setFrameOrigin(NSPoint(x: 1, y: 2))
+        avatar.layer?.masksToBounds = false
+        precondition(!deferAppScrollOrder(doc, rows))
+        avatar.layer?.masksToBounds = true
+        avatar.imageEdges = 1
+        avatar.layer?.masksToBounds = true
+        precondition(!deferAppScrollOrder(doc, rows))
+        avatar.imageEdges = 0
+        avatar.layer?.masksToBounds = true
+        let action = SceneControlView(nodeId: 4, frame: top.bounds)
+        top.addSubview(action)
+        precondition(!deferAppScrollOrder(doc, rows))
+        action.removeFromSuperview()
+        doc.setFrameSize(NSSize(width: 100, height: 60))
+        bottom.listensHover = true
         precondition(deferAppScrollOrder(doc, rows) && doc.subviews.first === bottom)
+        for (y, expected) in [(29.5, top), (30.0, bottom)] {
+          let point = doc.convert(NSPoint(x: 16, y: y), to: doc.superview)
+          guard doc.hitTest(point) === expected else { fatalError("wrong row at \(y)") }
+        }
         _ = doc.accessibilityChildren()
         precondition(doc.subviews.first === top)
         bottom.setFrameOrigin(.zero)

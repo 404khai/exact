@@ -500,6 +500,20 @@ static inline bool mailSessionSettled(void *session) {
     bridge
 }
 
+// Keep the selected window event override in the path for live input.
+pub(super) fn live_input(root: &Path) -> PathBuf {
+    let input = root.join("Input.swift");
+    let source = include_str!("../../swift/Input.swift");
+    let base = "class ExactWindow: NSWindow";
+    assert_eq!(source.matches(base).count(), 1);
+    fs::write(
+        &input,
+        source.replace(base, "class ExactWindow: MailWheelWindow"),
+    )
+    .unwrap();
+    input
+}
+
 // The opt-in replay and trackpad tests use a foreground NSWindow.
 pub(super) fn live_entry(source: String) -> String {
     let policy = "app.setActivationPolicy(";
