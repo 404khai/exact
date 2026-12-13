@@ -523,8 +523,11 @@ scroll to another clip and remove the list. They retain each departed
 view to check its player directly, including at shutdown.
 
 `host.macos.window.keepRunning` is a boolean that defaults to false.
-When enabled, Close on the primary window hides it and leaves its session
-running. On a Dock reopen request, bring that same window forward once,
+With this setting enabled or a status item placed, Close and `hideWindow()`
+hide the primary window and keep its session. Refuse `hideWindow()` otherwise.
+A bare `focus()` restores the issuing window and clears its pending Dock
+reopen. A launch action can hide the window before its first presentation.
+On a Dock reopen request, bring the hidden primary window forward once,
 even if another window is visible. Leave later requests to AppKit. Closing
 an auxiliary window still retires its session. Quit still reviews unsaved
 work. Stamp the setting in the bundle so a reused development host uses

@@ -60,6 +60,21 @@ extension ExactMacAppDelegate {
       host.views[rows] === list, abs(list.mainAxis().offset - 1200) < 1
     else { fatalError("fresh window changed another window") }
     let original = host.session
+    press("hide", in: host)
+    until("command-only hide") { keptWindow.active && window.alphaValue == 0.375 }
+    guard !host.retired, host.session == original, detail.window?.alphaValue == 1,
+      copy.window?.alphaValue == 1, windows.liveCount == 3
+    else { fatalError("hide changed another window or lost a session") }
+    press("show", in: host)
+    until("window focus after revision") {
+      !keptWindow.active && window.alphaValue == 1 && label("requests", in: host) == "Reuse 2"
+    }
+    guard NSApp.delegate?.applicationShouldHandleReopen?(NSApp, hasVisibleWindows: true) == true,
+      host.views[rows] === list, abs(list.mainAxis().offset - 1200) < 1
+    else { fatalError("window focus left a stale reopen or lost the scrolled inbox") }
+    press("chain", in: host)
+    until("ordered commands") { window.alphaValue == 0.75 }
+    guard !keptWindow.active else { fatalError("hide overtook focus") }
     window.performClose(nil)
     guard !applicationShouldTerminateAfterLastWindowClosed(NSApp), windows.liveCount == 3,
       !host.retired, host.session == original
