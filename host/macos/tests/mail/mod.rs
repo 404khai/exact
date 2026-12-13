@@ -123,6 +123,12 @@ component App
         text "One \u{d}\n  Two" white-space="pre-line" testId="lines"
         text "One\u{d}\nTwo" white-space="pre-wrap" testId="wrap"
         text "One\nTwo" white-space="pre" testId="break"
+        text "One\u{b}Two" testId="vertical"
+        text "One\u{c}Two" testId="collapsed"
+        text "One\u{c}Two" white-space="pre-wrap" testId="page"
+        text "One\u{85}Two" testId="next"
+        text "One\u{2028}Two" testId="line"
+        text "One\u{2029}Two" testId="paragraph"
       list virtualized=true width="100%" height=200 testId="rows"
         for i in rows key=`r${i}`
           row width="100%" height=40 gap=8
