@@ -118,7 +118,7 @@ fragmentOpenTests({test, afterAll});
 deliveryOrderTests(test);
 historyCommitTests({test,tab,afterAll});
 publicationScopeTests({test,tab,afterAll});
-historyTests({test,tab});linksTests({test,tab});emittedTests({test,tab});keyboardTests({test,tab});
+historyTests({test,tab,afterAll});linksTests({test,tab});emittedTests({test,tab});keyboardTests({test,tab});
 coldStackTests({test,tab,afterAll});
 coveringTests({test,tab,afterAll});
 declaredSplitTests({test,afterAll});
