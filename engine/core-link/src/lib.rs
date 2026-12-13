@@ -960,7 +960,7 @@ pub fn linked_styles(p: &Plan) -> Option<String> {
         &mut BTreeSet::new(),
         exact_core_plan::unread_rows(p),
         style_choices(p),
-        exact_core_plan::needs_offset_bases(&admit(p).ok()?.used),
+        exact_core_plan::needs_offset_bases(&DYNAMIC.admit(p).ok()?.used),
         false,
         false,
     )

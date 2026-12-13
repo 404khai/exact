@@ -44,6 +44,7 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
             .filter(|s| {
                 s.names_item("OffsetBases")
                     || s.names_item("offset_input")
+                    || s.names_item("offset_values")
                     || s.names_item("definite_root_height")
             })
             .map(|s| s.size)

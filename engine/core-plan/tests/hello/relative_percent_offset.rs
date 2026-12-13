@@ -155,6 +155,19 @@ fn themed_insets_cannot_fix_the_childs_position() {
 }
 
 #[test]
+fn standalone_style_links_cannot_assume_a_host_spacing_scale() {
+    for (inset, selected) in [("25%", true), ("space.xl", false)] {
+        let plan = compile(&SOURCE.replace("25%", inset));
+        let styles = exact_core_link::linked_styles(&plan).unwrap();
+        assert_eq!(
+            styles.contains("Some(&exact_core_plan::OFFSET_BASES)"),
+            selected
+        );
+        assert_eq!(exact_core_link::emit(&plan).is_ok(), selected);
+    }
+}
+
+#[test]
 fn the_height_must_survive_both_style_and_layout_conversion() {
     for values in [
         "80 : 40.000001",
