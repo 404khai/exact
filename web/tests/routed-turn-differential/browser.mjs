@@ -55,7 +55,8 @@ export function site(root) {
           const edit = page.instrument
             ? source => countExceptions(page.mutate ? page.mutate(source) : source)
             : page.mutate;
-          documents.set(variant, scripts.edit(dir, readFileSync(path,'utf8'), edit));
+          const html = readFileSync(path,'utf8');
+          documents.set(variant, scripts.edit(dir, page.editDocument ? page.editDocument(html) : html, edit));
         }
         const headers = {'content-type':'text/html','cache-control':'no-store'};
         if (page.cold) headers['content-security-policy'] = "script-src 'none'";
@@ -74,7 +75,7 @@ export function site(root) {
       const name = `case-${serial++}`;
       const work = [];
       // Two seeds can share a function name but require different script digests.
-      const documents = job.mutate ? new Map() : shared;
+      const documents = job.mutate || job.editDocument ? new Map() : shared;
       pages.set(name, {...job,work,documents});
       return {
         url:`http://${name}.turn.localhost:${server.port}${job.entry}`,
