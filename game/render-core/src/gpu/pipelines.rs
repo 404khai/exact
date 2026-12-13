@@ -99,8 +99,15 @@ impl Gpu {
                 (self.buffer(w, size, usage), size)
             };
             let vertices = buffer(&mut registered.vertices, BufferUsage::VERTEX, 0);
-            let indices = registered.indices.as_mut();
-            geometry.push((vertices, indices.map(|i| buffer(i, BufferUsage::INDEX, 1))));
+            let indices = registered.indices.as_mut().map(|m| {
+                let (handle, _) = buffer(m, BufferUsage::INDEX, 1);
+                let elements = u64::from(registered.elements);
+                match m.stride() {
+                    2 => (handle, IndexFormat::Uint16, elements * 2),
+                    _ => (handle, IndexFormat::Uint32, elements * 4),
+                }
+            });
+            geometry.push((vertices, indices));
         }
         let extra = registered
             .buffers

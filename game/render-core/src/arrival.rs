@@ -25,8 +25,9 @@ impl Registrar<'_> {
         payloads.take(bytes, r.owner, r.renderer).0
     }
 
-    /// Places geometry from catalogue counts. It is allocated but uploaded
-    /// only when written. Refuses empty geometry and lengths outside u32 bytes.
+    /// Reserves geometry from catalogue counts. Indices stay 32 bits wide so
+    /// arrivals keep their offsets. Only written ranges upload or replay.
+    /// Refuses empty geometry and lengths outside u32 bytes.
     pub fn geometry_capacity(
         &mut self,
         layout: &[VertexFormat],
@@ -38,14 +39,12 @@ impl Registrar<'_> {
         if size > u64::from(u32::MAX) || indices > u32::MAX / 4 || indices == 0 {
             crate::refusal::geometry_empty_indices(self.registered.name);
         }
-        let id = self.geometry(
-            layout,
-            vec![0; size as usize],
-            Some(vec![0; indices as usize]),
-        );
+        let id = self.geometry(layout, vec![0; size as usize], None);
         let g = &mut self.registered.geometry[id.0 as usize];
         self.registered.arrival = true;
         g.arrival = Some(Box::default());
+        g.elements = indices;
+        g.indices = Some(crate::mirror::Mirror::of(4, vec![0; indices as usize * 4]));
         id
     }
 }
@@ -328,27 +327,12 @@ impl Renderer {
         self.epoch += 1;
     }
 
-    /// Writes indices into their fixed capacity. A rewritten range invalidates
-    /// cached vertex bounds before any subsequent draw is checked.
+    /// Writes indices into their fixed capacity and invalidates cached bounds.
+    /// The first index above 65,535 widens a compact list and uploads it in full.
     pub fn write_indices(&mut self, id: GeometryId, first: u32, values: &[u32]) {
         let g = self.asset_geometry(id);
-        let count = g.vertices.len();
-        if let Some(highest) = values.iter().copied().find(|i| *i >= count) {
-            crate::refusal::geometry_index("asset", highest, count);
-        }
-        let Some(m) = &mut g.indices else {
-            crate::refusal::geometry_empty_indices("asset")
-        };
-        if u64::from(first) + values.len() as u64 > u64::from(m.len()) {
-            crate::refusal::vertices_range("asset indices", values.len() * 4, first, m.len());
-        }
-        let marked = m.write_run(first, values.len() as u32, |out| {
-            for (to, value) in out.chunks_exact_mut(4).zip(values) {
-                to.copy_from_slice(&value.to_le_bytes());
-            }
-        });
+        let marked = g.write_indices(first, values);
         g.remember(1, first, values.len() as u32);
-        g.reaches.borrow_mut().clear();
         self.counters.bytes_uploaded += marked;
         self.gpu.external = true;
         self.epoch += 1;

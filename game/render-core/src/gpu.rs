@@ -82,7 +82,7 @@ struct Made {
     input_sampler: Option<Handle<Sampler>>,
     /// Each geometry's vertex buffer, and its index buffer when it has one, with
     /// their sizes in bytes.
-    geometry: Vec<(Sized, Option<Sized>)>,
+    geometry: Vec<(Sized, Option<IndexBuffer>)>,
     /// Records, the draw order and payloads: each buffer, and its capacity in
     /// elements.
     buffers: [Option<(Handle<Buffer>, u32)>; 3],
@@ -99,6 +99,7 @@ type PendingPipeline = (Handle<PipelineLayout>, Handle<ShaderModule>, bool);
 
 /// A buffer, and its size in bytes.
 type Sized = (Handle<Buffer>, u64);
+type IndexBuffer = (Handle<Buffer>, IndexFormat, u64);
 
 /// What a frame presents to: a surface keeps its place across the textures it is
 /// given; a texture presented without one is known by its index.
@@ -478,15 +479,17 @@ impl Gpu {
                 }
                 self.made[i].groups = Some((core, own));
             }
-            for (geometry, (vertices, indices)) in slot
-                .registered
-                .geometry
-                .iter_mut()
-                .zip(&self.made[i].geometry)
-            {
-                w.upload(vertices.0, 0, &mut geometry.vertices);
-                if let (Some(mirror), Some(buffer)) = (&mut geometry.indices, indices) {
-                    w.upload(buffer.0, 0, mirror);
+            for (n, g) in slot.registered.geometry.iter_mut().enumerate() {
+                let ((vertex, _), index) = self.made[i].geometry[n];
+                w.upload(vertex, 0, &mut g.vertices);
+                if let (Some(m), Some((mut buffer, format, _))) = (&mut g.indices, index) {
+                    if format == IndexFormat::Uint16 && m.stride() == 4 {
+                        w.destroy(Kind::Buffer, buffer);
+                        let size = u64::from(g.elements) * 4;
+                        buffer = self.buffer(w, size, BufferUsage::INDEX);
+                        self.made[i].geometry[n].1 = Some((buffer, IndexFormat::Uint32, size));
+                    }
+                    w.upload(buffer, 0, m);
                 }
             }
         }
