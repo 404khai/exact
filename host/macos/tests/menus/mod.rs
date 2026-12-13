@@ -37,6 +37,50 @@ fn status_items_follow_the_primary_window() {
 }
 
 #[test]
+#[ignore = "launches an accessory with its first window kept by an off-main status menu"]
+fn accessory_status_window_on_worker() {
+    accessory_window(true);
+}
+
+#[test]
+#[ignore = "launches an accessory with no item and later removes the last way back"]
+fn accessory_status_window_on_main() {
+    accessory_window(false);
+}
+
+fn accessory_window(worker: bool) {
+    let app = tempfile::tempdir().unwrap();
+    let name = if worker { "Agenda" } else { "Notes" };
+    let mut source = include_str!("accessory.contract").to_owned();
+    if !worker {
+        source = source
+            .replace("state show = true", "state show = false")
+            .replace(
+                "column width=",
+                "column -exact-menu-remove=\"minimize status-quit\" width=",
+            );
+    }
+    std::fs::write(app.path().join("app.contract"), source).unwrap();
+    std::fs::write(
+        app.path().join("app.json"),
+        serde_json::json!({
+            "app":{"name":name,"id":"org.example.accessory"},
+            "host":{"macos":{"activationPolicy":"accessory", "workerEngine":worker,
+                "window":{"keepRunning":true}}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    exercise_window(
+        app.path(),
+        &workspace_root().join(format!("target/macos-accessory-{worker}")),
+        name,
+        &include_str!("AccessoryWindow.swift").replace("expectsWorker", &worker.to_string()),
+        false,
+    );
+}
+
+#[test]
 #[ignore = "loads a bundled image and a vector into native status items without a dialog"]
 fn status_icons_follow_the_source_image() {
     let app = tempfile::tempdir().unwrap();
@@ -186,13 +230,15 @@ fn cached_window_menus_follow_the_current_plan() {
             app.path().join("app.json"),
             serde_json::json!({
                 "app":{"name":"Window","id":"org.example.window"},
-                "host":{"macos":{"window":window}}
+                "host":{"macos":{"window":window,
+                    "activationPolicy": if removed { "accessory" } else { "regular" }}}
             })
             .to_string(),
         )
         .unwrap();
         let host = exact_macos::build::build_or_stamp_dev_host(app.path(), &cache).unwrap();
         let plist = std::fs::read_to_string(host.bundle.join("Contents/Info.plist")).unwrap();
+        assert_eq!(plist.contains("<key>LSUIElement</key>"), removed);
         assert_eq!(plist.contains("<key>keepRunning</key>"), keys);
         assert_eq!(plist.contains("<key>ExactMenuKeys</key>"), keys);
         assert_eq!(plist.contains("close-window=Control+Meta+&amp;"), keys);
