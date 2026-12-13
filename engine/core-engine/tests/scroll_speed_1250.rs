@@ -11,6 +11,11 @@ impl StyledPlatform for Fixed {
 }
 
 fn boot(source: &str) -> (CoreEngine, u32) {
+    let (engine, scroll) = boot_report(source);
+    (engine, scroll.node)
+}
+
+fn boot_report(source: &str) -> (CoreEngine, exact_scene::Observation) {
     let plan = contract::compile(source).unwrap();
     let host = HostInputs {
         viewport: Viewport {
@@ -39,7 +44,23 @@ fn boot(source: &str) -> (CoreEngine, u32) {
     }) else {
         panic!("list node not found");
     };
-    (engine, list_node)
+    let node = rev.nodes.iter().find(|n| n.node == list_node).unwrap();
+    for (event, flag) in [
+        (" scroll=", exact_scene::flag::SCROLLCHANGES),
+        (" scrollend=", exact_scene::flag::SCROLLCOMPLETION),
+    ] {
+        assert_eq!(node.flags & flag != 0, source.contains(event), "{event}");
+    }
+    let record = exact_scene::Observation {
+        session: h.session,
+        revision: h.revision,
+        generation: h.generation,
+        node: list_node,
+        node_generation: node.generation,
+        kind: exact_scene::Observed::Scroll as u32,
+        ..Default::default()
+    };
+    (engine, record)
 }
 
 fn scroll_and_take(engine: &mut CoreEngine, node: u32, motion: ScrollMotion) -> Option<Revision> {
@@ -150,15 +171,15 @@ fn scroll_quiet_returns_bounded_interval_for_settled_list_and_respects_follow_en
 #[test]
 fn directional_refills_grow_gradually_and_keep_fast_fling_coverage() {
     let (mut engine, list) = boot(VIRTUAL_LIST);
-    let _ = scroll_and_take(&mut engine, list, 0.);
-    let _ = scroll_and_take(&mut engine, list, 400.);
+    let _ = scroll_and_take(&mut engine, list, ScrollMotion::Offset(0.));
+    let _ = scroll_and_take(&mut engine, list, ScrollMotion::Offset(400.));
     // A 200-point viewport retains a 130-point guard. Rows round the
     // requested buffer out by less than one 40-point row at each edge.
     for (step, ahead) in [(92., 204.), (120., 267.), (160., 300.), (300., 405.)] {
         for direction in [1., -1.] {
-            let _ = scroll_and_take(&mut engine, list, 800.);
+            let _ = scroll_and_take(&mut engine, list, ScrollMotion::Offset(800.));
             let at = 800. + step * direction;
-            let _ = scroll_and_take(&mut engine, list, at);
+            let _ = scroll_and_take(&mut engine, list, ScrollMotion::Offset(at));
             let (lo, hi) = engine.scroll_quiet_interval(list).unwrap();
             let (front, back) = if direction > 0. {
                 (hi - at, at - lo)
@@ -181,7 +202,7 @@ fn a_stationary_pane_keeps_measured_rows_through_a_small_height_change() {
         .replace("height=200", "height=\"100%\"")
         .replace("row width=", "row testId=`row-${i}` width=");
     let (mut engine, list) = boot(&source);
-    let _ = scroll_and_take(&mut engine, list, 0.);
+    let _ = scroll_and_take(&mut engine, list, ScrollMotion::Offset(0.));
     let row = |engine: &mut CoreEngine, index: usize| {
         let Ok(Answered::Node(id)) = engine.sync(Question::Find {
             test_id: format!("row-{index}"),
@@ -207,9 +228,9 @@ fn a_stationary_pane_keeps_measured_rows_through_a_small_height_change() {
                 Verdict::Accepted
             );
         }
-        scroll_and_take(engine, list, 0.)
+        scroll_and_take(engine, list, ScrollMotion::Offset(0.))
     };
-    for h in [180., 160., 200., 160.] {
+    for h in [180., 160., 150., 200., 155., 150.] {
         let delta = resize(&mut engine, h);
         assert_eq!(row(&mut engine, 9), Some(last), "remounted tail at {h}");
         assert_eq!(row(&mut engine, 10), None, "overscan grew at {h}");
@@ -226,6 +247,12 @@ fn a_stationary_pane_keeps_measured_rows_through_a_small_height_change() {
                 .any(|r| r.table == Table::Node as u32));
         }
     }
+    let _ = resize(&mut engine, 149.);
+    assert!(row(&mut engine, 7).is_some());
+    assert!(
+        row(&mut engine, 8).is_none(),
+        "retained more than four live heights"
+    );
     let _ = resize(&mut engine, 80.);
     assert!(row(&mut engine, 9).is_none(), "unbounded retained tail");
     assert!(row(&mut engine, 3).is_some());
@@ -233,7 +260,7 @@ fn a_stationary_pane_keeps_measured_rows_through_a_small_height_change() {
     let _ = resize(&mut engine, 200.);
     let _ = resize(&mut engine, 160.);
     assert!(row(&mut engine, 9).is_some());
-    let _ = scroll_and_take(&mut engine, list, 40.);
+    let _ = scroll_and_take(&mut engine, list, ScrollMotion::Offset(40.));
     assert!(row(&mut engine, 8).is_some());
     assert!(row(&mut engine, 9).is_none(), "motion kept the larger band");
 }
@@ -307,4 +334,255 @@ fn derived_row_estimate_sets_the_extent_of_unmeasured_rows() {
             assert!(!mounted(&mut engine, absent));
         }
     }
+}
+
+#[test]
+fn scroll_actions_follow_movement_and_keep_bound_arguments() {
+    let src = VIRTUAL_LIST
+        .replace("  view", r#"  state calls = 0
+  state position = ""
+  action moved(label: string, x: number, y: number, e: ScrollEvent)
+    calls = calls + 1
+    position = `${label}:${x}:${y}:${e.scrollTop}:${e.scrollHeight}:${e.clientHeight}:${e.firstVisibleKey ?? "-"}:${e.firstVisibleOffset}`
+  view"#)
+        .replace("list id=", r#"list scroll=moved("row") id="#);
+    let (mut engine, node) = boot(&src);
+    assert!(engine.scroll_quiet_interval(node).is_none());
+    for (offset, expected) in [
+        (0., None),
+        (83., Some("row:0:83:83:3200:200:r2:3")),
+        (83., None),
+        (120., Some("row:0:120:120:3200:200:r3:0")),
+        (5010., Some("row:0:3000:3000:3200:200:r75:0")),
+        (5011., None),
+    ] {
+        scroll_and_take(&mut engine, node, ScrollMotion::Offset(offset));
+        let turn = engine.turns(0).pop().unwrap();
+        match expected {
+            Some(value) => assert!(
+                turn.writes.iter().any(|w| w.value.contains(value)),
+                "{offset} {:?}",
+                turn.writes
+            ),
+            None => assert!(turn.writes.is_empty(), "{offset} {:?}", turn.writes),
+        }
+    }
+}
+
+#[test]
+fn scroll_actions_report_plain_horizontal_pages_and_vertical_offsets() {
+    let src = r#"component App
+  state position = ""
+  action moved(x: number, y: number, e: ScrollEvent)
+    position = `${x}:${y}:${e.scrollLeft}:${e.scrollWidth}:${e.clientWidth}:${e.firstVisibleKey ?? "-"}:${e.firstVisibleOffset}`
+  view
+    column width="100%" height="100%"
+      scroll width=240 height=100 overflow-x="auto" overflow-y="hidden" testId="list" scroll=moved
+        row width=720 height=40 flex-shrink=0
+          text "Pages"
+"#;
+    let (mut engine, node) = boot(src);
+    for (motion, expected) in [
+        (ScrollMotion::Offset(240.), "240:0:240:720:240:-:0"),
+        (ScrollMotion::End, "480:0:480:720:240:-:0"),
+    ] {
+        scroll_and_take(&mut engine, node, motion);
+        let turn = engine.turns(0).pop().unwrap();
+        assert!(
+            turn.writes.iter().any(|w| w.value.contains(expected)),
+            "{:?}",
+            turn.writes
+        );
+    }
+    let src = r#"component App
+  state position = ""
+  action moved(x: number, y: number)
+    position = `${x}:${y}`
+  view
+    column width="100%" height="100%"
+      scroll width=240 height=100 testId="list" scroll=moved
+        column width=120 height=400 flex-shrink=0
+          text "Body"
+"#;
+    let (mut engine, node) = boot(src);
+    scroll_and_take(&mut engine, node, ScrollMotion::By(63.));
+    let turn = engine.turns(0).pop().unwrap();
+    assert!(
+        turn.writes.iter().any(|w| w.value.contains("0:63")),
+        "{:?}",
+        turn.writes
+    );
+}
+
+#[test]
+fn scroll_actions_use_logical_numeric_keys_when_recycling_rows() {
+    let src = VIRTUAL_LIST
+        .replace(
+            "  view",
+            r#"  state position = ""
+  action moved(x: number, y: number, e: ScrollEvent)
+    position = `${e.firstVisibleKey ?? "-"}:${e.firstVisibleOffset}`
+  view"#,
+        )
+        .replace("list id=", "list scroll=moved id=")
+        .replace("key=`r${i}`", "key=i + 100");
+    let (mut engine, node) = boot(&src);
+    for (offset, expected) in [(2485., "162:5"), (0., "100:0")] {
+        scroll_and_take(&mut engine, node, ScrollMotion::Offset(offset));
+        let turn = engine.turns(0).pop().unwrap();
+        assert!(
+            turn.writes.iter().any(|w| w.value.contains(expected)),
+            "{:?}",
+            turn.writes
+        );
+    }
+}
+
+fn report(
+    engine: &mut CoreEngine,
+    mut record: exact_scene::Observation,
+    offset: &str,
+    phase: exact_scene::Phase,
+) -> Verdict {
+    let value = offset.as_bytes().to_vec();
+    record.value_count = value.len() as u32;
+    record.phase = phase as u32;
+    assert_eq!(
+        engine.post(Event::Observed { record, value }),
+        Verdict::Queued
+    );
+    engine.run()
+}
+
+#[test]
+fn scrollend_observes_the_final_scroll_before_resolving_bound_arguments() {
+    use exact_scene::Phase::{Cancelled, Changed, Completed};
+    let src = VIRTUAL_LIST
+        .replace(
+            "  view",
+            r#"  state seen = 0
+  state result = ""
+  state ends = 0
+  action moved(x: number, y: number)
+    seen = y
+  action settled(visit: number)
+    result = `${visit}:${seen}:${ends + 1}`
+    ends = ends + 1
+  view"#,
+        )
+        .replace("list id=", "list scroll=moved scrollend=settled(7) id=");
+    let (mut engine, scroll) = boot_report(&src);
+    assert_eq!(
+        report(&mut engine, scroll, "40", Changed),
+        Verdict::Accepted
+    );
+    let writes = engine.turns(0).pop().unwrap().writes;
+    assert_eq!(writes.len(), 1);
+    assert_eq!(
+        report(&mut engine, scroll, "42", Cancelled),
+        Verdict::Accepted
+    );
+    assert!(engine.turns(0).pop().unwrap().writes.is_empty());
+    let mut retired = scroll;
+    retired.node_generation += 1;
+    assert_eq!(
+        report(&mut engine, retired, "44", Completed),
+        Verdict::Dropped
+    );
+    assert_eq!(
+        report(&mut engine, scroll, "NaN", Completed),
+        Verdict::Dropped
+    );
+    for (phase, offset, expected) in [
+        (Completed, "82", "7:82:1"),
+        (Changed, "90", ""),
+        (Completed, "90", "7:90:2"),
+    ] {
+        assert_eq!(
+            report(&mut engine, scroll, offset, phase),
+            Verdict::Accepted
+        );
+        let writes = engine.turns(0).pop().unwrap().writes;
+        if expected.is_empty() {
+            assert_eq!(writes.len(), 1);
+        } else {
+            assert!(
+                writes.iter().any(|w| w.value.contains(expected)),
+                "{writes:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn scrollend_without_scroll_keeps_plain_scrolling_quiet() {
+    let (mut engine, scroll) = boot_report(
+        r#"component App
+  state ends = 0
+  action settled
+    ends = ends + 1
+  view
+    scroll height=100 testId="list" scrollend=settled
+      column height=400 flex-shrink=0
+        text `Ends ${ends}`
+"#,
+    );
+    assert_eq!(
+        engine.scroll_quiet_interval(scroll.node),
+        Some((f64::NEG_INFINITY, f64::INFINITY))
+    );
+    // The host can coalesce a complete excursion back to its starting point.
+    assert_eq!(
+        report(&mut engine, scroll, "0", exact_scene::Phase::Completed),
+        Verdict::Accepted
+    );
+    assert_eq!(engine.turns(0).pop().unwrap().writes.len(), 1);
+    let h = engine.take_revision().unwrap().unwrap().header;
+    // A new publication can be in flight while the same scroller is still displayed.
+    assert_eq!(
+        report(&mut engine, scroll, "1", exact_scene::Phase::Completed),
+        Verdict::Accepted
+    );
+    assert_eq!(
+        engine.acknowledge(Acknowledgement::new(h.session, h.revision, h.generation)),
+        Verdict::Accepted
+    );
+    assert_eq!(
+        report(&mut engine, scroll, "2", exact_scene::Phase::Completed),
+        Verdict::Dropped
+    );
+}
+
+#[test]
+fn scrollend_horizontal_favorites_read_the_last_position_for_the_bound_visit() {
+    let (mut engine, scroll) = boot_report(
+        r#"component App
+  state left = 0
+  state landing = ""
+  action moved(visit: number, x: number, y: number)
+    left = x
+  action settled(visit: number)
+    landing = `${visit}:${left}`
+  view
+    column width="100%" height="100%"
+      scroll width=240 height=100 overflow-x="auto" overflow-y="hidden" testId="list" scroll=moved(17) scrollend=settled(17)
+        row width=720 height=40 flex-shrink=0
+          text "Favorites"
+"#,
+    );
+    assert_eq!(
+        report(&mut engine, scroll, "53", exact_scene::Phase::Changed),
+        Verdict::Accepted
+    );
+    assert_eq!(
+        report(&mut engine, scroll, "271", exact_scene::Phase::Completed),
+        Verdict::Accepted
+    );
+    assert!(engine
+        .turns(0)
+        .pop()
+        .unwrap()
+        .writes
+        .iter()
+        .any(|w| w.value.contains("17:271")));
 }

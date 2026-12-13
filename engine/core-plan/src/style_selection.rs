@@ -42,8 +42,7 @@ pub fn plain_text_style(p: &Plan, node: &exact_plan::NodesRow, b: &BindingsRow) 
     Some(
         node.node_type == NodeType::Text as u8
             && node.handlers.len == 0
-            && crate::direct(p.code(b.expr), exact_plan::Opcode::Str)
-                .is_some_and(|id| p.str(exact_plan::StrId(id)) == "none")
+            && literal_none(p, b)
             && !node.bindings.iter().any(|id| {
                 let prop = p.binding(id);
                 prop.kind == BindingKind::Prop
@@ -57,11 +56,31 @@ pub fn plain_text_style(p: &Plan, node: &exact_plan::NodesRow, b: &BindingsRow) 
     )
 }
 
+fn literal_none(p: &Plan, b: &BindingsRow) -> bool {
+    crate::direct(p.code(b.expr), exact_plan::Opcode::Str)
+        .is_some_and(|id| p.str(exact_plan::StrId(id)) == "none")
+}
+
+pub(super) fn outline_none(p: &Plan, b: &BindingsRow) -> bool {
+    b.kind == BindingKind::Style
+        && b.id == crate::vocab::StyleId::OutlineStyle as u16
+        && literal_none(p, b)
+}
+
+/// AppKit needs a scene flag only when a plain label cannot already honour the declaration.
+pub fn suppress_focus_ring<const SELECT: u32>(p: &Plan, node: &exact_plan::NodesRow) -> bool {
+    support::unread_style::<SELECT>(crate::vocab::StyleId::OutlineStyle as u16)
+        && node.bindings.iter().any(|id| {
+            let b = p.binding(id);
+            outline_none(p, &b) && plain_text_style(p, node, &b) != Some(true)
+        })
+}
+
 fn grid_binding(b: &BindingsRow) -> bool {
     b.kind == BindingKind::Style && b.id == crate::vocab::StyleId::GridTemplateColumns as u16
 }
 
-/// Whether the node's arm can read the frame that owns its grid guard.
+/// Whether a grid or list binding can read the frame that owns its guard.
 pub fn grid_guard_in_scope(
     p: &Plan,
     mut arm: Option<exact_plan::ArmsId>,
@@ -282,17 +301,26 @@ pub fn needs_offset_bases(used: &crate::Counts) -> bool {
     used.contains_key(OFFSET_BASIS_KEY)
 }
 
+/// A product selects the state and geometry checks together.
+pub struct OffsetLink {
+    pub(crate) input: fn(&Plan, &BindingsRow) -> bool,
+    pub(crate) covers: fn(&mut OffsetBases, &Plan, &exact_plan::NodesRow, crate::StyleLink) -> bool,
+}
+
+pub const OFFSET_BASES: OffsetLink = OffsetLink {
+    input: crate::code::offset_input,
+    covers: OffsetBases::covers,
+};
+
 /// Siblings share one proof, including the scan of all writes to a bound height.
 #[derive(Default)]
 pub(super) struct OffsetBases(alloc::collections::BTreeMap<exact_plan::NodesId, bool>);
 
 impl OffsetBases {
-    pub fn covers<const SELECT: u32>(
-        &mut self,
-        p: &Plan,
-        node: &exact_plan::NodesRow,
-        style: Option<&crate::StyleUnit>,
-    ) -> bool {
+    fn covers(&mut self, p: &Plan, node: &exact_plan::NodesRow, parse: crate::StyleLink) -> bool {
+        if node.surface.is_some() || node.arm.is_some() {
+            return false;
+        }
         let Some(parent) = node.parent else {
             return false;
         };
@@ -323,7 +351,7 @@ impl OffsetBases {
             && *self
                 .0
                 .entry(parent)
-                .or_insert_with(|| definite_root_height::<SELECT>(p, parent, style))
+                .or_insert_with(|| definite_root_height(p, parent, parse))
     }
 
     pub fn record(&self, admission: &mut crate::Admission) {
@@ -335,23 +363,31 @@ impl OffsetBases {
 }
 
 fn changes_layout_kind(b: &BindingsRow) -> bool {
-    use crate::vocab::PropId;
+    use crate::vocab::{PropId, StyleId};
+    if b.kind == BindingKind::Style {
+        return b.id == StyleId::SafeArea as u16;
+    }
     b.kind == BindingKind::Prop
         && matches!(
             PropId::from_wire(b.id),
-            Some(PropId::SemanticTag | PropId::Popover)
+            Some(
+                PropId::SemanticTag
+                    | PropId::Popover
+                    | PropId::NavigationKey
+                    | PropId::NavigationSplit
+            )
         )
 }
 
 /// Only block flow is proven here. A grid item resolves against its grid area.
-fn definite_root_height<const SELECT: u32>(
-    p: &Plan,
-    parent: exact_plan::NodesId,
-    style: Option<&crate::StyleUnit>,
-) -> bool {
+fn definite_root_height(p: &Plan, parent: exact_plan::NodesId, parse: crate::StyleLink) -> bool {
     use crate::vocab::{NodeType, StyleId};
     let root = p.node(parent);
-    if root.parent.is_some() || root.arm.is_some() || root.node_type != NodeType::View as u8 {
+    if root.parent.is_some()
+        || root.arm.is_some()
+        || root.surface.is_some()
+        || root.node_type != NodeType::View as u8
+    {
         return false;
     }
     let mut height = None;
@@ -373,7 +409,7 @@ fn definite_root_height<const SELECT: u32>(
     height
         .filter(|b| crate::code::offset_input(p, b))
         .is_some_and(|b| {
-            crate::code::guarded_values::<SELECT>(p, &b, |v| {
+            crate::code::closed_values(p, &b, |v| {
                 // The style parser can fold a token inside a function using just the first slice.
                 if !p.theme.is_empty()
                     && v.as_str().is_some_and(|s| {
@@ -383,7 +419,7 @@ fn definite_root_height<const SELECT: u32>(
                     return None;
                 }
                 matches!(
-                    (style?.parse)(p, &b, &v),
+                    parse(p, &b, &v),
                     Some(crate::Declaration::Set(crate::StyleValue::Length(n))) if n >= 0
                 )
                 .then_some(())

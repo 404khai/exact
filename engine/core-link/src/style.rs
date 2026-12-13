@@ -107,36 +107,59 @@ pub(super) fn in_column(
 /// checking fixed literal `plan.theme` role overrides first (e.g. `AccentColor` in `app.forma`,
 /// `LLP 1258.003` D3) before falling back to `roles::role_pair(id, Column::Apple)`.
 pub(super) fn resolve_role_pair(plan: &Plan, role_id: u8) -> Option<[u32; 2]> {
-    use exact_kernel_style::{style::roles, ColorValue, StyleId, StyleProps};
-    if let Some(info) = roles::role_of(role_id) {
-        if let Some(row) = plan
-            .theme
-            .iter()
-            .find(|r| r.slices.len == 0 && plan.str(r.role).eq_ignore_ascii_case(info.name))
-        {
-            if let Some(lit) = (super::THEME.colour)(plan, plan.str(row.name)) {
-                let mut patch = StyleProps::default();
-                let b = BindingsRow {
-                    kind: exact_plan::BindingKind::Style,
-                    id: StyleId::TextColor as u16,
-                    expr: exact_plan::Code { offset: 0, len: 0 },
-                    written: true,
-                };
-                if set_binding_style(&mut patch, &b, &Value::str(lit), plan).is_ok() {
-                    match patch.text_color {
-                        ColorValue::Fixed(c) => return Some([c.0, c.0]),
-                        ColorValue::LightDark(l, d) => return Some([l.0, d.0]),
-                        _ => {}
-                    }
-                }
-            }
-        }
+    use exact_kernel_style::style::roles;
+    let info = roles::role_of(role_id)?;
+    let fixed = plan
+        .theme
+        .iter()
+        .find(|r| r.slices.len == 0 && plan.str(r.role).eq_ignore_ascii_case(info.name));
+    fixed
+        .and_then(|r| literal_role(plan, plan.str(r.name)))
+        .or_else(|| apple_pair(role_id))
+}
+
+fn literal_role(plan: &Plan, name: &str) -> Option<[u32; 2]> {
+    use exact_kernel_style::{ColorValue, StyleId, StyleProps};
+    let lit = (super::THEME.colour)(plan, name)?;
+    let mut patch = StyleProps::default();
+    let b = BindingsRow {
+        kind: exact_plan::BindingKind::Style,
+        id: StyleId::TextColor as u16,
+        expr: exact_plan::Code { offset: 0, len: 0 },
+        written: true,
+    };
+    set_binding_style(&mut patch, &b, &Value::str(lit), plan).ok()?;
+    match patch.text_color {
+        ColorValue::Fixed(c) => Some([c.0, c.0]),
+        ColorValue::LightDark(l, d) => Some([l.0, d.0]),
+        _ => None,
     }
+}
+
+fn apple_pair(role_id: u8) -> Option<[u32; 2]> {
+    use exact_kernel_style::{style::roles, ColorValue};
     match roles::role_pair(role_id, roles::Column::Apple) {
         ColorValue::Fixed(c) => Some([c.0, c.0]),
         ColorValue::LightDark(l, d) => Some([l.0, d.0]),
         _ => None,
     }
+}
+
+fn palette_role(plan: &Plan, role: u8) -> Option<[u32; 3]> {
+    let name = exact_kernel_style::style::roles::role_of(role)?.name;
+    let mut matches = plan
+        .theme
+        .iter()
+        .filter(|r| plan.str(r.role).eq_ignore_ascii_case(name));
+    if let Some(row) = matches.next() {
+        if row.slices.len != 0 || matches.next().is_some() {
+            return None;
+        }
+        let [light, dark] = literal_role(plan, plan.str(row.name))?;
+        return Some([light, dark, 0]);
+    }
+    let [light, dark] = apple_pair(role)?;
+    Some([light, dark, u32::from(role) + 1])
 }
 
 /// Pack a CSS `grid-column` / `grid-row` placement (`GridPlacement`) into two `u32` words
@@ -167,6 +190,10 @@ fn set(
         style::relative::Unit, ColorValue, RowValue, StyleId as K, StyleProps,
     };
     let id = K::from_bit(u32::from(binding.id))?;
+    if id == K::SafeArea {
+        let policy = exact_kernel_style::safe_area::Ignore::from_plan(value.as_str()?)?;
+        return Some(Declaration::Set(StyleValue::Keyword(policy.bits())));
+    }
     if matches!(id, K::GridColumn | K::GridRow) {
         if matches!(value, Value::Option(None)) || unsets(binding.id, value) {
             return Some(Declaration::Clear);
@@ -195,6 +222,23 @@ fn set(
         let offset = super::grid_template_id::<true>(plan, binding, word)?;
         super::grid::tracks(word)?;
         return Some(Declaration::Set(StyleValue::GridColumns(offset)));
+    }
+    if id == K::SymbolPalette {
+        let mut patch = StyleProps::default();
+        set_binding_style(&mut patch, binding, value, plan).ok()?;
+        let RowValue::SymbolPalette(palette) = patch.get(id) else {
+            return None;
+        };
+        let mut colors = Vec::new();
+        for color in &palette.0 {
+            colors.push(match *color {
+                ColorValue::Fixed(c) => [c.0, c.0, 0],
+                ColorValue::LightDark(l, d) => [l.0, d.0, 0],
+                ColorValue::Role(role) => palette_role(plan, role)?,
+                _ => return None,
+            });
+        }
+        return Some(Declaration::Palette(colors.into()));
     }
     if id == K::BoxShadow {
         use super::paint::{ShadowColour, ShadowLayer, ShadowList};
@@ -256,6 +300,7 @@ fn set(
                 | K::Direction
                 | K::PlaceholderColor
                 | K::PointerEvents
+                | K::ScrollbarWidth
                 | K::ScrollSnapType
                 | K::ScrollSnapAlign
                 | K::AspectRatio
@@ -383,6 +428,12 @@ fn set(
             }
             _ => return None,
         },
+        K::ScrollbarWidth => match patch.get(id) {
+            RowValue::Enum(word) => {
+                StyleValue::Keyword(exact_core::style_ir::literal::scrollbar_width(word)?)
+            }
+            _ => return None,
+        },
         K::ScrollSnapType => match patch.get(id) {
             RowValue::Enum(word) => {
                 StyleValue::Keyword(exact_core::style_ir::literal::scroll_snap_type(word)?)
@@ -395,15 +446,28 @@ fn set(
             }
             _ => return None,
         },
-        K::AspectRatio => match patch.get(id) {
-            RowValue::AspectRatio(r) => match (r.auto, r.ratio) {
-                (true, None) => StyleValue::Auto,
-                (false, Some([w, h])) => StyleValue::Ratio([w.to_bits(), h.to_bits()]),
-                (true, Some([w, h])) => StyleValue::AutoRatio([w.to_bits(), h.to_bits()]),
-                (false, None) => return None,
-            },
-            _ => return None,
-        },
+        K::AspectRatio => {
+            use exact_core::style_ir::{
+                literal::{value_in, Literal},
+                StylePropId,
+            };
+            let raw = match value {
+                Value::Number(n) => Some(Literal::Number(*n)),
+                _ => value.as_str().map(Literal::Str),
+            };
+            if let Some(ratio) = raw.and_then(|v| value_in(StylePropId::ASPECT_RATIO, v, None)) {
+                return Some(Declaration::Set(ratio));
+            }
+            match patch.get(id) {
+                RowValue::AspectRatio(r) => match (r.auto, r.ratio) {
+                    (true, None) => StyleValue::Auto,
+                    (false, Some([w, h])) => StyleValue::Ratio([w.to_bits(), h.to_bits()]),
+                    (true, Some([w, h])) => StyleValue::AutoRatio([w.to_bits(), h.to_bits()]),
+                    (false, None) => return None,
+                },
+                _ => return None,
+            }
+        }
         K::LetterSpacing => match patch.relative.get(id) {
             Some((Unit::Em, n)) => StyleValue::Em(n.to_bits()),
             Some(_) => return None,
@@ -491,9 +555,23 @@ pub(super) fn metric_with_roles(
         super::style_operand(id)?;
     }
     let written = in_column(plan, b, value, column)?;
+    // Keep authored scale tokens separate from compiler-selected row metrics.
+    let row_length = !b.written
+        && value
+            .as_str()
+            .and_then(exact_kernel_style::style::metrics::named)
+            .is_some()
+        && super::style_operand(id).is_some_and(|p| p.font_relative_length());
+    if row_length {
+        use exact_kernel_style::style::relative::{named_length, Unit};
+        if let Some(Unit::Ramp(index)) = written.as_str().and_then(named_length) {
+            return Some(Declaration::Set(StyleValue::LengthRamp(index)));
+        }
+    }
     match parse_with_roles(plan, b, &written, allow_roles)? {
         d @ Declaration::Clear => Some(d),
         d @ Declaration::Paint(_) if is_paint => Some(d),
+        d @ Declaration::Set(StyleValue::Em(_)) if row_length => Some(d),
         Declaration::Set(
             v @ (StyleValue::Length(_)
             | StyleValue::Points(_)

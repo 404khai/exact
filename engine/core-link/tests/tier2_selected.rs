@@ -8,6 +8,23 @@ fn emit_tier2_selects_per_plan_solver_driver_and_shared_predicate_matches() {
     )
     .unwrap();
     assert!(exact_core_link::needs_tier2_text(&block_tier2));
+    // Android asks several questions of the same plan. Keep their order and the promotion reason.
+    let dir = std::env::temp_dir().join(format!("exact-core-tier2-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("app.plan");
+    std::fs::write(&path, block_tier2.encode()).unwrap();
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_exact-core-link"))
+        .args(["--has-images", "--tier2-text", "--has-video"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(result.stdout, b"0 1 0\n");
+    assert!(String::from_utf8(result.stderr)
+        .unwrap()
+        .contains("balance"));
+
     let block_links = exact_core_link::emit_tier2(&block_tier2).unwrap();
     assert!(
         block_links.contains("exact_core_layout::driver_block_tier2"),
@@ -406,4 +423,68 @@ component App
         assert!(emitted.contains(&format!("Op::LocalInset({edge})")));
     }
     assert!(emitted.contains("Op::KeyboardBottom"));
+}
+
+#[test]
+fn container_units_stay_distinct_from_window_and_insets() {
+    let plan = contract::compile(
+        r#"
+component App
+  view
+    column width="calc(10cqw + 5vw)" height="calc(50cqh - env(safe-area-inset-top) / 2)"
+      column height="clamp(10cqmin, 20cqb, 50cqmax)"
+"#,
+    )
+    .unwrap();
+    let emitted = exact_core_link::emit(&plan).unwrap();
+    for term in [
+        "Op::Container(Axis::Height",
+        "Op::Container(Axis::Width",
+        "Op::Container(Axis::Min",
+        "Op::Container(Axis::Max",
+        "Op::ViewportF64(Axis::Width",
+        "Op::EnvInset(0)",
+    ] {
+        assert!(emitted.contains(term), "{term}");
+    }
+}
+
+#[test]
+fn symbol_palette_requires_a_resolved_role_override() {
+    use exact_core_plan::Declaration;
+    use exact_kernel_style::{style::roles, StyleId};
+    use exact_plan::{builder::PlanBuilder, BindingKind, BindingsRow, Code, Value};
+    let role = roles::role("-exact-system-indigo").unwrap();
+    let color = |override_value: Option<(&str, &[&str])>| {
+        let mut b = PlanBuilder::new(0, 0);
+        if let Some((value, slices)) = override_value {
+            b.theme_token(
+                "brand.ink",
+                roles::role_of(role).unwrap().name,
+                value,
+                0,
+                slices,
+            );
+        }
+        let plan = b.finish().unwrap();
+        let binding = BindingsRow {
+            kind: BindingKind::Style,
+            id: StyleId::SymbolPalette as u16,
+            expr: Code { offset: 0, len: 0 },
+            written: true,
+        };
+        let value = Value::str("white -exact-system-indigo");
+        exact_core_link::parse_style(&plan, &binding, &value).map(|decl| {
+            let Declaration::Palette(colors) = decl else {
+                panic!("expected palette")
+            };
+            colors[1]
+        })
+    };
+    assert_eq!(color(None).unwrap()[2], u32::from(role) + 1);
+    assert_eq!(
+        color(Some(("#112233", &[]))),
+        Some([0x112233ff, 0x112233ff, 0])
+    );
+    assert_eq!(color(Some(("#112233", &["#112233", "#445566"]))), None);
 }

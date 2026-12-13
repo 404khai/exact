@@ -10,6 +10,10 @@ pub struct OwnerBlock {
     pub size: Constraints,
     pub band: [i32; 4],
     pub cover: bool,
+    /// Owner-local docked overlap, or None to inherit the document measurement.
+    pub keyboard: Option<i32>,
+    /// Container edges and keyboard actually reserved during route placement.
+    pub reserved: u8,
 }
 
 impl OwnerBlock {
@@ -40,7 +44,13 @@ impl OwnerBlock {
         if band[0] >= size.height - band[2] || band[3] >= size.width - band[1] {
             return None;
         }
-        Some(Self { size, band, cover })
+        Some(Self {
+            size,
+            band,
+            cover,
+            keyboard: None,
+            reserved: 0,
+        })
     }
 }
 
@@ -121,7 +131,21 @@ pub struct ScrollBounds {
     pub top: i32,
     pub width: i32,
     pub height: i32,
+    pub overflow_width: i32,
+    pub overflow_height: i32,
+    /// Physical bottom for readers that position content relative to the origin.
     pub overflow_bottom: i32,
+}
+
+impl ScrollBounds {
+    /// The main-axis offset is a magnitude, even when overflow starts before the port.
+    pub fn travel(self) -> (f64, f64) {
+        let span = |extent: i32, port: i32| (f64::from(extent) - f64::from(port)).max(0.) / 64.;
+        (
+            span(self.overflow_width, self.width),
+            span(self.overflow_height, self.height),
+        )
+    }
 }
 
 /// Additional geometry for a scroll container or a measured single-line editor.
@@ -241,6 +265,10 @@ pub trait LayoutDriver: core::any::Any {
     ) -> Result<(), CoreFault> {
         Ok(())
     }
+    /// Settled padding and the matching math inset limits, in 1/64 px.
+    fn scroll_padding(&self, _id: SlotId) -> ([i32; 4], [i32; 4]) {
+        ([0; 4], [0; 4])
+    }
     /// Update the viewport safe-area insets in 1/64 px (`[top, right, bottom, left]`).
     fn set_insets(&mut self, _values: [i32; 4]) -> Result<(), CoreFault> {
         Ok(())
@@ -254,8 +282,15 @@ pub trait LayoutDriver: core::any::Any {
             Ok(())
         }
     }
-    /// Associate local inset readers with the closest reported allocation.
-    fn set_owner(&mut self, _id: SlotId, _owner: Option<OwnerBlock>) {}
+    /// The physical allocation supplies insets. The pane's fixed content axes
+    /// after clearance supply container lengths, including before a host report.
+    fn set_owner(
+        &mut self,
+        _id: SlotId,
+        _owner: Option<OwnerBlock>,
+        _container: Option<(i32, Option<i32>)>,
+    ) {
+    }
     /// Cover (`covered == true`, solver `display: none`) or uncover a box in layout without
     /// changing its authored `ComputedStyle`.
     fn set_covered(&mut self, _id: SlotId, _covered: bool) -> Result<(), CoreFault> {

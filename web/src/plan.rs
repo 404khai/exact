@@ -95,9 +95,11 @@ type ChildrenIndex = BTreeMap<(Option<u32>, Option<u32>), Children>;
 
 #[derive(Default)]
 pub(crate) struct Facts {
+    pub(crate) replies: crate::live_replies::Replies,
     pub(crate) early_input: OnceCell<std::rc::Rc<crate::control::admission::Admission>>,
     pub(crate) drawings: crate::drawing::Drawings,
     pub(crate) worlds: crate::world::Worlds,
+    pub(crate) shortcuts: Option<crate::shortcuts::Policy>,
     pub(crate) modules: crate::modules::Modules,
     pub(crate) app_module: crate::app_data::esm::AppModule,
     pub(crate) motion: crate::motion::Motion,
@@ -112,6 +114,8 @@ pub(crate) struct Facts {
     pub(crate) scoped_dialog: Cell<bool>,
     pub(crate) unscoped_dialog: Cell<bool>,
     pub(crate) authored_tab_keys: BTreeSet<u32>,
+    pub(crate) action_clock: OnceCell<bool>,
+    pub(crate) wall_fields: OnceCell<BTreeSet<String>>,
     pub(crate) viewport_bake: BTreeMap<u32, (exact_plan::Value, bool)>,
     pub(crate) derive_cache: Cell<bool>,
     pub(crate) derive_facts: OnceCell<crate::expr::DeriveFacts>,
@@ -177,13 +181,15 @@ pub(crate) struct Facts {
     pub(crate) window_pins: OnceCell<bool>,
     pub(crate) list_windows: OnceCell<BTreeMap<usize, crate::list_window::Window>>,
     pub(crate) ink_boundaries: OnceCell<Result<Vec<crate::mode::Ink>, String>>,
-    pub(crate) live_shadow: bool,
+    pub(crate) live_style_choice: bool,
     pub(crate) live_length: bool,
     pub(crate) dead_length_arms: Rc<OnceCell<BTreeSet<exact_plan::ArmsId>>>,
     pub(crate) height_drag: OnceCell<Option<crate::height_drag::Shape>>,
     pub(crate) transition_css: Cell<bool>,
     pub(crate) local_insets: Cell<bool>,
+    pub(crate) container_units: Cell<bool>,
     pub(crate) transactional: OnceCell<bool>,
+    pub(crate) keyed_resources: OnceCell<bool>,
     pub(crate) joined: OnceCell<bool>,
     pub(crate) scroll_retention: OnceCell<bool>,
     pub(crate) indexed: OnceCell<bool>,
@@ -241,13 +247,14 @@ impl Deref for ConstantDerives {
 impl Facts {
     pub(crate) fn copy_to_selection(&self, target: &mut Self, development: bool) {
         target.development = development;
+        target.replies.clone_from(&self.replies);
         target.embed_non_doc.set(self.embed_non_doc.get());
         target.drawings = self.drawings.clone();
         target.worlds = self.worlds.clone();
         target.modules = self.modules.clone();
         target.app_module = self.app_module.clone();
         target.motion = self.motion.clone();
-        target.live_shadow = self.live_shadow;
+        target.live_style_choice = self.live_style_choice;
         target.viewport_bake = self.viewport_bake.clone();
         target.route_arms = self.route_arms.clone();
         target.authored_tab_keys = self.authored_tab_keys.clone();
@@ -260,7 +267,7 @@ impl Facts {
     }
 
     pub(crate) fn local_style_turn(&self) -> bool {
-        self.live_shadow || self.live_length
+        self.live_style_choice || self.live_length
     }
 }
 
@@ -289,6 +296,7 @@ impl<'p> Plan<'p> {
 
     pub(crate) fn selection(&self) -> Plan<'p> {
         let mut plan = Plan::new(self.plan);
+        plan.facts.replies.clone_from(&self.facts.replies);
         plan.router_cache = self.router_cache;
         plan.timers = self.timers;
         plan.locations = self.locations;
@@ -312,6 +320,7 @@ impl<'p> Plan<'p> {
 
     pub(crate) fn for_projection<'a>(source: &Plan<'a>, booted: &'a exact_plan::Plan) -> Plan<'a> {
         let mut out = Plan::new(booted);
+        out.facts.replies.clone_from(&source.facts.replies);
         out.facts.asset_dims.clone_from(&source.facts.asset_dims);
         out.facts.asset_urls.clone_from(&source.facts.asset_urls);
         out.facts.app_module.clone_from(&source.facts.app_module);

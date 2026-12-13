@@ -1,5 +1,6 @@
 //! Bounded mail workload for the production AppKit presenter (LLP 1252).
 mod load;
+mod network;
 mod store;
 
 use super::*;
@@ -86,6 +87,276 @@ fn ibex_mail_on_appkit() {
     exercise_mail(true);
 }
 
+#[test]
+#[ignore = "checks native text dimensions and face selection on macOS"]
+fn list_fonts_on_appkit() {
+    exercise_list_fonts(true);
+}
+
+#[test]
+#[ignore = "checks native font layout with the worker disabled"]
+fn list_fonts_on_main() {
+    exercise_list_fonts(false);
+}
+
+fn exercise_list_fonts(worker: bool) {
+    let ws = workspace_root();
+    let app = tempfile::tempdir().unwrap();
+    let dir = app.path();
+    fs::create_dir_all(dir.join("assets/fonts")).unwrap();
+    fs::copy(
+        ws.join("layout/corpus/data/flow-square.ttf"),
+        dir.join("assets/fonts/square.ttf"),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("app.contract"),
+        r#"font "Tiles" = "assets/fonts/square.ttf"
+component App
+  state rows = range(80)
+  view
+    column width="100%" height="100%"
+      list virtualized=true width="100%" height=200 testId="rows"
+        for i in rows key=`r${i}`
+          row width="100%" height=40 gap=8
+            text "iiiii" font-family="Tiles" font-size=18 testId=`square-${i}`
+            text "iiiii" font-family="Missing Face, Georgia, serif" font-size=18 font-weight=700 font-style="italic" testId=`serif-${i}`
+            text "iiiii" font-family="Menlo" font-size=18 testId=`mono-${i}`
+            text "iiiii" font-family="Missing Face, ui-monospace" font-size=18 testId=`fixed-${i}`
+            text "Reminder" font-family="ui-rounded" font-size=18 font-weight=425 testId=`round-${i}`
+            text "Incoming mail" font-family="ui-serif" font-size=21 font-weight=500 font-style="italic" testId=`book-${i}`
+            text "1111111" font-family="Missing Face, system-ui" font-size=18 font-variant-numeric="tabular-nums" testId=`digits-${i}`
+            text "ii0" font-family="Tiles, Menlo" font-size=18 testId=`fallback-${i}`
+"#,
+    ).unwrap();
+    fs::write(
+        dir.join("app.json"),
+        serde_json::json!({
+            "app":{"name":"ListFonts","id":"org.example.listfonts"},
+            "host":{"macos":{"workerEngine":worker}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let out = if worker {
+        "target/macos-list-fonts"
+    } else {
+        "target/macos-list-fonts-direct"
+    };
+    let fixture = include_str!("FontsWindow.swift");
+    let _home = exercise_window(
+        dir,
+        &ws.join(out),
+        "ListFonts",
+        &format!("private let expectsWorker = {worker}\n{fixture}"),
+        false,
+    );
+}
+
+#[test]
+#[ignore = "exercises scroll callbacks and pagination on the AppKit worker"]
+fn scroll_actions_on_appkit() {
+    exercise_scroll_actions(true);
+}
+
+#[test]
+#[ignore = "checks the same callbacks with the worker disabled"]
+fn scroll_actions_on_main() {
+    exercise_scroll_actions(false);
+}
+
+fn exercise_scroll_actions(worker: bool) {
+    let app = tempfile::tempdir().unwrap();
+    let dir = app.path();
+    fs::write(
+        dir.join("app.contract"),
+        r#"component App
+  state count = 80
+  state starts = 0
+  state moves = 0
+  state position = "-"
+  state page = "-"
+  action started
+    starts = starts + 1
+  action more(batch: number)
+    count = count + batch
+  action moved(label: string, x: number, y: number, e: ScrollEvent)
+    moves = moves + 1
+    position = `${label}:${x}:${y}:${e.firstVisibleKey ?? "-"}:${e.firstVisibleOffset}`
+  action paged(x: number, y: number, e: ScrollEvent)
+    page = `${x}:${y}:${e.scrollLeft}:${e.scrollWidth}:${e.clientWidth}`
+  view
+    column width="100%" height="100%"
+      text `${starts}:${count}:${moves}:${position}` testId="status"
+      list virtualized=true listStyle="none" width=320 height=200 estimated-item-height=40 testId="rows" reach-margin="0px" reachstart=started reachend=more(10) scroll=moved("row")
+        for i in range(count) key=`r${i}`
+          row width="100%" height=40
+            text `Row ${i}` testId=`item-${i}`
+      text page testId="page"
+      scroll width=240 height=60 overflow-x="auto" overflow-y="hidden" scroll=paged testId="strip"
+        row width=720 height=40 flex-shrink=0
+          text "Pages"
+"#,
+    ).unwrap();
+    fs::write(
+        dir.join("app.json"),
+        serde_json::json!({
+            "app":{"name":"ScrollActions","id":"org.example.scrollactions"},
+            "host":{"macos":{"workerEngine":worker}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let out = if worker {
+        "target/macos-scroll-actions"
+    } else {
+        "target/macos-scroll-actions-direct"
+    };
+    let fixture = include_str!("ScrollWindow.swift");
+    let _home = exercise_window(
+        dir,
+        &workspace_root().join(out),
+        "ScrollActions",
+        &format!("private let expectsWorker = {worker}\n{fixture}"),
+        false,
+    );
+}
+
+#[test]
+#[ignore = "exercises AppKit route changes, Back and toolbar insets on the worker"]
+fn list_navigation_on_appkit() {
+    exercise_list_navigation(true);
+}
+
+#[test]
+#[ignore = "checks list navigation with the worker disabled"]
+fn list_navigation_on_main() {
+    exercise_list_navigation(false);
+}
+
+#[test]
+#[ignore = "exercises AppKit list windows and sibling wakeups on the worker"]
+fn list_windows_on_appkit() {
+    exercise_list_fixture(
+        true,
+        "Windows",
+        include_str!("windows.contract"),
+        include_str!("WindowsWindow.swift"),
+    );
+}
+
+#[test]
+#[ignore = "checks list windows with the worker disabled"]
+fn list_windows_on_main() {
+    exercise_list_fixture(
+        false,
+        "Windows",
+        include_str!("windows.contract"),
+        include_str!("WindowsWindow.swift"),
+    );
+}
+
+fn exercise_list_navigation(worker: bool) {
+    exercise_list_fixture(
+        worker,
+        "Navigation",
+        include_str!("navigation.contract"),
+        include_str!("NavigationWindow.swift"),
+    );
+}
+
+#[test]
+#[ignore = "plays and retires bundled video in a worker list"]
+fn list_video_on_appkit() {
+    exercise_list_video(true);
+}
+
+#[test]
+#[ignore = "plays and retires bundled video with the worker disabled"]
+fn list_video_on_main() {
+    exercise_list_video(false);
+}
+
+fn exercise_list_video(worker: bool) {
+    exercise_list_fixture(
+        worker,
+        "Video",
+        include_str!("video.contract"),
+        include_str!("VideoWindow.swift"),
+    );
+}
+
+#[test]
+#[ignore = "exercises focus, blur and native field editing on the worker"]
+fn list_fields_on_appkit() {
+    exercise_fields(true);
+}
+
+#[test]
+#[ignore = "checks the same AppKit editors with the worker disabled"]
+fn list_fields_on_main() {
+    exercise_fields(false);
+}
+
+fn exercise_fields(worker: bool) {
+    exercise_list_fixture(
+        worker,
+        "Fields",
+        include_str!("fields.contract"),
+        include_str!("FieldsWindow.swift"),
+    );
+}
+
+#[test]
+#[ignore = "routes keys through the focused pane and live document order on the worker"]
+fn list_keys_on_appkit() {
+    exercise_keys(true);
+}
+
+#[test]
+#[ignore = "routes keys through the focused pane and live document order on main"]
+fn list_keys_on_main() {
+    exercise_keys(false);
+}
+
+fn exercise_keys(worker: bool) {
+    exercise_list_fixture(
+        worker,
+        "Keys",
+        include_str!("keys.contract"),
+        include_str!("KeysWindow.swift"),
+    );
+}
+
+fn exercise_list_fixture(worker: bool, case: &str, contract: &str, fixture: &str) {
+    let name = format!("List{case}");
+    let app = tempfile::tempdir().unwrap();
+    let dir = app.path();
+    fs::write(dir.join("app.contract"), contract).unwrap();
+    if case == "Video" {
+        fs::create_dir(dir.join("assets")).unwrap();
+        fs::write(dir.join("assets/clip.mp4"), include_bytes!("clip.mp4")).unwrap();
+    }
+    fs::write(
+        dir.join("app.json"),
+        serde_json::json!({
+            "app":{"name":name,"id":format!("org.example.{}",name.to_lowercase())},
+            "host":{"macos":{"workerEngine":worker,"window":{"keepRunning":case == "Windows"}}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let suffix = if worker { "" } else { "-direct" };
+    let out = format!("target/macos-{}{suffix}", case.to_lowercase());
+    let _home = exercise_window(
+        dir,
+        &workspace_root().join(out),
+        &name,
+        &format!("private let expectsWorker = {worker}\n{fixture}"),
+        false,
+    );
+}
+
 fn exercise_mail(ibex: bool) {
     let ws = workspace_root();
     let out = std::env::var_os("EXACT_MAIL_OUT")
@@ -99,6 +370,12 @@ fn exercise_mail(ibex: bool) {
     let app = if requested.is_some() || ibex {
         fs::create_dir_all(&copy).unwrap();
         fs::copy(app.join("app.contract"), copy.join("app.contract")).unwrap();
+        fs::create_dir_all(copy.join("assets")).unwrap();
+        fs::copy(
+            app.join("assets/sender.png"),
+            copy.join("assets/sender.png"),
+        )
+        .unwrap();
         if ibex {
             fs::copy(app.join("ibex.ts"), copy.join("app.ts")).unwrap();
         } else {
@@ -116,7 +393,10 @@ fn exercise_mail(ibex: bool) {
         app
     };
     let mode = std::env::var("EXACT_MAIL_VISIBLE").unwrap_or_default();
-    if matches!(mode.as_str(), "live" | "physical" | "stage" | "replay") {
+    if matches!(
+        mode.as_str(),
+        "live" | "physical" | "stage" | "replay" | "acceleration"
+    ) {
         return live_mail(&app, &out, &mode, worker);
     }
     let visible = mode == "1";
@@ -168,11 +448,45 @@ fn exercise_mail(ibex: bool) {
     }
 }
 
+#[test]
+fn mail_replay_attaches_to_the_shipping_entry() {
+    let source = include_str!("../../swift/App.swift");
+    let fixture = live_entry(source.to_owned());
+    assert_eq!(fixture.matches("var mailLive: MailLive?").count(), 1);
+    assert_eq!(fixture.matches("mailLive!.start()").count(), 1);
+    for required in [
+        "view.bootIfNeeded()",
+        "win.makeKeyAndOrderFront(nil)",
+        "app.run()",
+    ] {
+        assert_eq!(fixture.matches(required).count(), 1, "{required}");
+    }
+}
+
+// An empty AppKit scroll queue does not tell us whether the engine has
+// finished publishing the last scroll. Use the existing worker barrier.
+pub(super) fn live_bridge(root: &Path, worker: bool) -> PathBuf {
+    let bridge = root.join("MailBridge.h");
+    let query = if worker {
+        r#"bool exact_worker_draft_ready(void *);
+static inline bool mailSessionSettled(void *session) {
+  return exact_worker_draft_ready(session);
+}"#
+    } else {
+        "static inline bool mailSessionSettled(void *session) { return true; }"
+    };
+    fs::write(&bridge, format!("#include \"Bridge.h\"\n{query}\n")).unwrap();
+    bridge
+}
+
 // The opt-in replay and trackpad tests use a foreground NSWindow.
 pub(super) fn live_entry(source: String) -> String {
+    let policy = "app.setActivationPolicy(";
     let activate = "win.makeKeyAndOrderFront(nil)\n      NSApp.activate(ignoringOtherApps: true)";
-    let policy = "headless ? .accessory : .regular";
-    assert!(source.contains(activate) && source.contains(policy));
+    let boot = "    view.bootIfNeeded()";
+    for anchor in [policy, activate, boot, "  private var window: ExactWindow?"] {
+        assert_eq!(source.matches(anchor).count(), 1, "{anchor}");
+    }
     source
         .replace(
             "  private var window: ExactWindow?",
@@ -180,16 +494,15 @@ pub(super) fn live_entry(source: String) -> String {
         )
         .replace(
             policy,
-            r#"headless || !(CommandLine.arguments.contains("--trackpad") || CommandLine.arguments.contains("--replay")) ? .accessory : .regular"#,
+            "app.setActivationPolicy(!MailLive.foreground ? .accessory : ",
+        )
+        .replace(
+            boot,
+            &format!("{boot}\n    defer {{\n      mailLive = MailLive(win, view)\n      mailLive!.start()\n    }}"),
         )
         .replace(
             activate,
-            r#"if CommandLine.arguments.contains("--trackpad") || CommandLine.arguments.contains("--replay") {
-        win.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-      } else { win.orderFront(nil) }
-      mailLive = MailLive(win, view)
-      mailLive!.start()"#,
+            &format!("if MailLive.foreground {{\n        {activate}\n      }} else {{ win.orderFront(nil) }}"),
         )
 }
 
@@ -210,6 +523,7 @@ fn live_mail(app: &Path, out: &Path, mode: &str, worker: bool) {
     let arg = match mode {
         "physical" => Some("--trackpad"),
         "replay" => Some("--replay"),
+        "acceleration" => Some("--exact-background"),
         _ => None,
     };
     run_window(&home, "MailBench", arg);
@@ -220,8 +534,13 @@ fn live_mail(app: &Path, out: &Path, mode: &str, worker: bool) {
     assert_eq!(report["worker"], worker);
     assert_eq!(report["repeat"]["dispatch"]["n"], 64);
     assert_eq!(report["repeat"]["to_next_target"]["n"], 64);
-    if mode == "replay" {
-        assert_eq!(report["sweep"]["dispatch"]["n"], 400);
+    assert_eq!(report["hidden"], mode == "acceleration");
+    if matches!(mode, "replay" | "acceleration") {
+        let count = if mode == "replay" { 400 } else { 254 };
+        assert_eq!(report["sweep"]["dispatch"]["n"], count);
+        assert!(report["callback_intervals"]["n"].as_u64().unwrap() >= count);
+        assert!(report["offset"].as_f64().unwrap().abs() <= 1.0);
+        assert_eq!(report["idle_scroll_posts"], 0);
         assert!(report["peak_offset"].as_f64().unwrap() > 6_000.);
         assert_eq!(report["occluded_frames"], 0);
         assert_eq!(report["settled"], true);
@@ -238,4 +557,37 @@ fn live_mail(app: &Path, out: &Path, mode: &str, worker: bool) {
     }
     assert_eq!(report["missed_moves"], 0);
     assert_eq!(report["uncovered_frames"], 0);
+}
+
+#[test]
+fn multiple_email_links_only_the_address_editor() {
+    let config = exact_macos::MacosAppConfig::defaults_for("Addresses");
+    for (attrs, tokens) in [
+        (r#"type="email" multiple"#, true),
+        (r#"type="EMAIL" multiple=true"#, true),
+        (r#"type="email""#, false),
+        (r#"type="email" multiple=false"#, false),
+        (r#"type="text""#, false),
+    ] {
+        let src = format!("component App:\n  state to = \"\"\n  view:\n    input {attrs} bind=to aria-label=\"To\"\n");
+        let plan = contract::compile(&src).unwrap();
+        let selected = exact_macos::select::select_for_plan(&plan, &config, true);
+        let (_, links) = exact_macos::links::emit_links(&selected);
+        assert_eq!(links.contains("SceneRecipientField"), tokens, "{attrs}");
+    }
+    let file = contract::compile(
+        "component App:\n  view:\n    input type=\"file\" multiple aria-label=\"Attachments\"\n",
+    )
+    .unwrap();
+    let selected = exact_macos::select::select_for_plan(&file, &config, true);
+    assert!(!selected.recipient_fields);
+    for attrs in [
+        r#"type="text" multiple"#,
+        r#"type="password" multiple=true"#,
+        r#"type="email" accept="image/*""#,
+        r#"type="email" capture="user""#,
+    ] {
+        let src = format!("component App:\n  view:\n    input {attrs} aria-label=\"To\"\n");
+        assert!(contract::compile(&src).is_err(), "{attrs}");
+    }
 }

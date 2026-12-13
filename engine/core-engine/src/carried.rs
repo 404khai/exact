@@ -70,6 +70,21 @@ pub(super) fn button_policy(properties: &exact_core::scene_delta::Properties) ->
     style.with_str(|word| exact_schema::paint_order::button_policy(word, disabled))
 }
 
+/// An HTML rule is a native separator in an AppKit menu (LLP 1253.001 D1).
+#[cfg(exact_native)]
+pub(super) fn separator_role(
+    kind: exact_scene::Kind,
+    properties: &exact_core::scene_delta::Properties,
+) -> Option<u32> {
+    use exact_core::scene_delta::StringProperty;
+    (cfg!(exact_host_appkit)
+        && kind == exact_scene::Kind::Box
+        && properties
+            .string(StringProperty::SemanticTag)
+            .is_some_and(|tag| tag == "hr"))
+    .then_some(exact_scene::Role::Separator as u32)
+}
+
 /// Carried video media state for `<video>` nodes (`LLP 1042`).
 #[cfg(exact_native)]
 pub(super) struct VideoRow {
@@ -524,11 +539,17 @@ pub(super) fn shortcut_prop(properties: &exact_core::scene_delta::Properties) ->
 pub(super) fn transform_row(
     node: u32,
     paint: Option<&exact_core_plan::paint::PaintInputs<'_>>,
+    policy: exact_core_plan::presentation::Presentation,
 ) -> Option<exact_scene::Transform> {
-    let paint = paint?;
-    let [tx, ty] = paint.translate.unwrap_or([0.0, 0.0]);
-    let [tx_pct, ty_pct] = paint.translate_percent.unwrap_or([0.0, 0.0]);
-    let tz = paint.translate_z.unwrap_or(0.0);
+    let scale = paint
+        .and_then(|p| p.scale)
+        .filter(|n| n.is_finite())
+        .unwrap_or(1.0);
+    let [tx, ty] = paint.and_then(|p| p.translate).unwrap_or([0.0, 0.0]);
+    let [tx_pct, ty_pct] = paint
+        .and_then(|p| p.translate_percent)
+        .unwrap_or([0.0, 0.0]);
+    let tz = paint.and_then(|p| p.translate_z).unwrap_or(0.0);
     let clean = |v: f32| if v.is_finite() { v } else { 0.0 };
     let (tx, ty, tx_pct, ty_pct, tz) = (
         clean(tx),
@@ -537,11 +558,29 @@ pub(super) fn transform_row(
         clean(ty_pct),
         clean(tz),
     );
-    if tx == 0.0 && ty == 0.0 && tx_pct == 0.0 && ty_pct == 0.0 && tz == 0.0 {
+    if tx == 0.0
+        && ty == 0.0
+        && tx_pct == 0.0
+        && ty_pct == 0.0
+        && tz == 0.0
+        && scale == 1.0
+        && !policy.styled()
+    {
         return None;
     }
     Some(exact_scene::Transform::new(
-        node, tx, ty, tx_pct, ty_pct, tz,
+        node,
+        tx,
+        ty,
+        tx_pct,
+        ty_pct,
+        tz,
+        scale,
+        policy.continuous.into(),
+        policy.touch,
+        policy.transitions,
+        policy.duration,
+        policy.curve,
     ))
 }
 
@@ -791,6 +830,31 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
             })
             .collect()
     }
+}
+
+#[cfg(any(exact_canvas_images, not(exact_core_no_std)))]
+pub(crate) fn image_edges(
+    row: &exact_core::scene_delta::TextNode,
+) -> Result<u32, exact_core::CoreFault> {
+    use exact_core::scene_delta::columns::Value;
+    let Some(set) = row.properties.carried() else {
+        return Ok(0);
+    };
+    let Some(Value::Str(text)) = set.get(exact_core_plan::vocab::PropId::SafeAreaExtend as u16)
+    else {
+        return Ok(0);
+    };
+    let direction = if row
+        .layout
+        .is_some_and(|l| l.direction == exact_core_plan::Direction::Rtl)
+    {
+        exact_schema::Direction::Rtl
+    } else {
+        exact_schema::Direction::Ltr
+    };
+    Ok(direction
+        .image_edges(&text.try_string()?)
+        .unwrap_or_default())
 }
 
 /// Returns `true` when carried `PropId::Loading` is `"lazy"` (case-insensitive).

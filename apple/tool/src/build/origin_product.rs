@@ -374,6 +374,9 @@ func createAppSession(_ b: UnsafePointer<UInt8>?, _ n: Int, _ id: UInt64, _ w: F
         "acknowledge",
         "refuse",
         "scrolled",
+        "scroll_quiet",
+        "scroll_interactive",
+        "take_renewed",
         "press",
         "text",
     ] {

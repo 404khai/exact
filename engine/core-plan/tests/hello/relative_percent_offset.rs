@@ -67,12 +67,15 @@ fn requires_a_definite_immediate_parent_height() {
             "{control}"
         );
     }
-    let without = exact_core_plan::Links {
-        property_mask: exact_core_link::DYNAMIC.property_mask & !exact_core_plan::OFFSET_BASES,
+    const WITHOUT: exact_core_plan::Links = exact_core_plan::Links {
+        styles: Some(&exact_core_plan::StyleUnit {
+            offsets: None,
+            ..*exact_core_link::DYNAMIC.styles.unwrap()
+        }),
         ..exact_core_link::DYNAMIC
     };
     assert_eq!(
-        without
+        WITHOUT
             .admit(&compile(SOURCE))
             .unwrap()
             .missing
@@ -97,6 +100,29 @@ fn top_layer_children_cannot_use_the_root_height() {
             a.missing
         );
         assert!(!exact_core_plan::needs_offset_bases(&a.used));
+    }
+}
+
+#[test]
+fn the_offset_and_parent_must_share_the_root_layout_space() {
+    use exact_plan::builder::PlanBuilder;
+    for index in [0, 1] {
+        let mut plan = compile(SOURCE);
+        plan.nodes.to_mut()[index].surface = Some(exact_plan::SurfacesId(0));
+        let mut builder = PlanBuilder::from_plan(plan);
+        builder.surface("canvas", &[]);
+        check_wire_refusal(&builder.finish().unwrap());
+    }
+
+    for prop in [
+        r#"navigationKey="a""#,
+        "navigationSplit=120",
+        r#"-exact-safe-area-ignore="top""#,
+    ] {
+        for attr in ["height", "position"] {
+            let source = SOURCE.replace(&format!("view {attr}="), &format!("view {prop} {attr}="));
+            check_wire_refusal(&compile(&source));
+        }
     }
 }
 
@@ -296,13 +322,17 @@ fn a_theme_slice_cannot_change_the_height_basis() {
 fn check_wire_refusal(plan: &Plan) {
     let plan = Plan::decode(&plan.encode()).unwrap();
     let mut links = exact_core_link::dynamic(exact_core_plan::StyleColumn::Web);
-    links.property_mask |= exact_core_plan::CONTROLS;
-    let a = links.admit(&plan).unwrap();
-    assert_eq!(
-        a.missing.get("layout.positioned-percent-block-offset"),
-        Some(&1)
-    );
-    assert!(!exact_core_plan::needs_offset_bases(&a.used));
+    for controls in [0, exact_core_plan::CONTROLS] {
+        links.property_mask |= controls;
+        let a = links.admit(&plan).unwrap();
+        assert_eq!(
+            a.missing.get("layout.positioned-percent-block-offset"),
+            Some(&1),
+            "{:?}",
+            a.missing
+        );
+        assert!(!exact_core_plan::needs_offset_bases(&a.used));
+    }
 }
 
 #[test]

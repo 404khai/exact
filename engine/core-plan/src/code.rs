@@ -369,7 +369,7 @@ mod domain {
         assert!(visit(31).is_none());
     }
 
-    pub(super) fn values<const SELECT: u32>(
+    pub(crate) fn values<const SELECT: u32>(
         p: &Plan,
         b: &BindingsRow,
         allow_identical_arms: bool,
@@ -454,18 +454,20 @@ mod domain {
         }
     }
 
-    fn display_toggle(p: &Plan, slot: SlotsId, code: &[u8]) -> Option<[Value; 2]> {
-        use Opcode::{Eq, Jump, JumpIfFalse, LoadSlot, StoreSlot, Str};
+    // Persisted or host-supplied state can start outside the authored choices.
+    pub(crate) fn external_slot(p: &Plan, slot: SlotsId) -> bool {
         let row = p.slot(slot);
-        // Persisted or host-supplied state can start outside the authored choices.
-        if row.persist
+        row.persist
             || row.late
             || p.surface == "terminal"
             || p.locale == Some(slot)
             || p.format == Some(slot)
-            || p.type_(row.ty).kind != exact_plan::TypeKind::String
             || p.mutations.iter().any(|m| m.slot == slot)
-        {
+    }
+
+    fn display_toggle(p: &Plan, slot: SlotsId, code: &[u8]) -> Option<[Value; 2]> {
+        use Opcode::{Eq, Jump, JumpIfFalse, LoadSlot, StoreSlot, Str};
+        if external_slot(p, slot) || p.type_(p.slot(slot).ty).kind != exact_plan::TypeKind::String {
             return None;
         }
         // Region arms use a separate table of baked style alternatives.
@@ -498,15 +500,18 @@ mod domain {
 }
 
 pub use domain::{display_toggles, optional_displays};
+pub(crate) use domain::{external_slot, values as binding_values};
 
 /// The offset proof accepts one root slot, either the value itself or the
-/// guard of two literals. `guarded_values` checks the Boolean type and both jumps.
+/// guard of two literals. `closed_values` checks the Boolean type and both jumps.
 pub(crate) fn offset_input(p: &exact_plan::Plan, b: &exact_plan::BindingsRow) -> bool {
     use exact_plan::{SlotsId, TypeKind};
     use Opcode::{Jump, JumpIfFalse, LoadDerive, LoadSlot, Number, Str};
     let (expr, ty) = match crate::direct(p.code(b.expr), LoadDerive) {
         Some(id) => {
-            let row = &p.derives[id as usize];
+            let Some(row) = p.derives.get(id as usize) else {
+                return false;
+            };
             if row.unsettled || row.owner.is_some() {
                 return false;
             }
@@ -522,17 +527,13 @@ pub(crate) fn offset_input(p: &exact_plan::Plan, b: &exact_plan::BindingsRow) ->
     };
     let id = SlotsId(*id as u32);
     let slot = p.slot(id);
-    if slot.owner.is_some() || slot.late {
+    if slot.owner.is_some() || slot.late || p.route_hold_slot() == Some(id) {
         return false;
     }
     if rest.is_empty() {
         // Host inputs and restored state can differ from every authored write.
         return ty.is_none()
-            && !slot.persist
-            && p.surface != "terminal"
-            && p.locale != Some(id)
-            && p.format != Some(id)
-            && p.route_hold_slot() != Some(id)
+            && !external_slot(p, id)
             && matches!(p.type_(slot.ty).kind, TypeKind::String | TypeKind::Number)
             && closed_values(p, b, |value| value.conforms(p, slot.ty).then_some(())).is_some();
     }

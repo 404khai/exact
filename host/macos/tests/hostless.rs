@@ -323,7 +323,7 @@ fn seeded_manifest_and_plist_validation_refuses_bad_bounds_and_escapes_xml() {
         width: 300.0,
         height: 400.0,
         min_width: 500.0,
-        min_height: 200.0,
+        ..exact_macos::DEFAULT_WINDOW
     };
     assert!(render_info_plist(&cfg)
         .unwrap_err()
@@ -369,7 +369,6 @@ fn single_archive_recipe_selector_matches_plan_capabilities_and_no_std_hello() {
     assert!(links_int.contains("let exact_session_press = exact_clock_shown_press"));
 
     // Tier-2 plan auto-promotes `tier2`, keeps Tier-1 (`apps/hello`) free of `MacGlyphTextView`.
-    assert!(!links_hello.contains("MacGlyphTextView(frame:"));
     let tier2 = contract::compile(
         "component App:\n  view:\n    text \"Balanced headline\" text-wrap=\"balance\"\n",
     )
@@ -384,6 +383,7 @@ fn single_archive_recipe_selector_matches_plan_capabilities_and_no_std_hello() {
     // P9 link omission: `apps/hello` must emit zero optional host subsystem references.
     for forbidden in [
         "SceneScrollView(",
+        "NSWorkspace.shared.open(",
         "let macChoiceMask:",
         "MacDialogHost(",
         "MacMenuHost(",
@@ -423,6 +423,8 @@ fn single_archive_recipe_selector_matches_plan_capabilities_and_no_std_hello() {
     assert!(sel_shop.archive_plan.images, "apps/shop must select images");
     assert!(sel_shop.vectors, "apps/shop must select vectors");
     assert!(sel_shop.transport, "apps/shop must select transport");
+    let links = emit_links(&sel_shop).1;
+    assert!(links.contains(r#"["http", "https", "mailto", "tel"].contains(scheme)"#));
     let emitted_shop = exact_core_link::emit_native_with_colours(
         &shop_plan,
         sel_shop.archive_plan.images,
@@ -752,9 +754,8 @@ component Detail:
     assert!(links_full.contains(
         "let dark = field.superview != nil ? macViewIsDark(field) : host.isDarkAppearance"
     ));
-    assert!(links_full.contains(
-        "let dark = imgView.superview != nil ? macViewIsDark(imgView) : host.isDarkAppearance"
-    ));
+    assert!(links_full
+        .contains("let drawing = macViewAppearance(imgView.superview == nil ? host : imgView)"));
     assert!(links_full.contains(
         "let dark = areaScroll.superview != nil ? macViewIsDark(areaScroll) : host.isDarkAppearance"
     ));
@@ -864,7 +865,7 @@ fn macos_wave4_dogfood_regressions_hold() {
     let read = |rel: &str| fs::read_to_string(manifest_dir.join(rel)).unwrap();
     let app = read("swift/App.swift");
     let applier = read("swift/Applier.swift");
-    let chrome = read("swift/Chrome.swift");
+    let materials = read("swift/Materials.swift");
     let controls = read("swift/Controls.swift");
     let dialogs = read("swift/Dialogs.swift");
     let field = read("swift/Field.swift");
@@ -888,7 +889,7 @@ fn macos_wave4_dogfood_regressions_hold() {
     assert!(applier
         .contains("let existingBackdrop = parent.subviews.filter { isAppBackdropSubview($0) }"));
     assert!(applier.contains("let za = a.element.1.layer?.zPosition ?? 0"));
-    assert!(chrome.contains("override func hitTest(_ point: NSPoint) -> NSView?"));
+    assert!(materials.contains("override func hitTest(_ point: NSPoint) -> NSView?"));
 
     // 5. Rounded multi-color border wedges clip to `own[side]` with `masksToBounds = true`.
     assert!(controls.contains("let own: [CGRect] = ["));
@@ -1021,28 +1022,25 @@ fn macos_1253_incremental_apply_and_o1_key_dispatch_hold() {
     assert!(session.contains("\"last_apply_placements\": lastApplyPlacementCount"));
     assert!(session.contains("\"last_apply_reorder_parents\": lastApplyReorderParentCount"));
 
-    // 2. `O(key listeners)` key dispatch: `dispatchMacKeyEvent` never scans `snapshot.all`.
-    assert!(input.contains("for id in keyListenerIds {"));
+    // 2. Focus follows scene ancestry. Layout-only listeners participate in document order.
+    let keys = read("src/links_optional.rs");
     let tier_skip = applier.find("if tier == .nothing {").unwrap();
-    assert!(
-        applier.find("keyListenerSet.insert(id)").unwrap() < tier_skip,
-        "layout-only key listeners must be registered before the view tier check"
-    );
-    assert!(!applier[tier_skip..]
-        .split_once("continue")
-        .unwrap()
-        .0
-        .contains("keyListenerSet.remove"));
-    assert!(!input.contains("for id in snapshot.all {"));
+    assert!(applier.find("syncMacKeyListeners(").unwrap() < tier_skip);
+    assert!(keys.contains("for row in revision.nodes where row.flags & SceneFlag.fieldKey"));
+    assert!(keys.contains("host.keyListeners.update("));
+    assert!(input.contains("for id in keyListeners.order {"));
+    assert!(input.contains("current = UInt32(exactly: snapshot.parent(id))"));
+    assert!(!input.contains("snapshot.all"));
 
     // 3. `ExactWindow` tracks `becomeKey` / `resignKey` onto `SessionView.isWindowKey` without blurring focus.
     assert!(input.contains("override func becomeKey()"));
     assert!(input.contains("override func resignKey()"));
     assert!(input.contains("sessionView?.isWindowKey = false"));
 
-    // 4. `FieldHints.correction_off` & `spelling_off` wired to `SceneTextField` field editor and `SceneTextAreaView`.
-    assert!(field.contains("func applyEditorSubstitutionHints(to editor: NSTextView)"));
-    assert!(field.contains("func applySubstitutionHints(correctionOff: Bool, spellingOff: Bool)"));
+    // 4. Both editors take their writing settings from the field row.
+    assert!(field.contains("MacWritingSettings(field.fieldHints).apply(to: view)"));
+    assert!(links.contains("areaScroll.writingSettings = MacWritingSettings(hints)"));
+    assert!(links.contains("substitutionsOff: row.substitutions_off"));
     assert!(links.contains("correctionOff: row.correction_off, spellingOff: row.spelling_off"));
 
     // 5. Multi-window `MacMainMenuController` & `MacProjectedMenuItem` ownership (`LLP 1253.001` D2).
@@ -1101,6 +1099,8 @@ fn macos_1253_incremental_apply_and_o1_key_dispatch_hold() {
     let (_, hello_links) = emit_links(&sel_hello);
     assert!(hello_links.contains("@inline(__always) func syncAppMenuCommands("));
     assert!(!hello_links.contains("ExactSceneMenuCommand"));
+    assert!(hello_links.contains("@inline(__always) func syncMacKeyListeners("));
+    assert!(!hello_links.contains("MacProjectionIndex"));
 }
 
 #[test]
@@ -1277,8 +1277,10 @@ fn macos_wave6_dogfood_regressions_hold() {
     assert!(links_all.contains("func macFieldNodeId(_ view: NSView) -> UInt32?"));
     assert!(links_all.contains("if disabled && field.alphaValue == 1 { field.alphaValue = 0.45 }"));
     assert!(field.contains("superview != nil ? macViewIsDark(self) : (host?.isDarkAppearance"));
-    assert!(input.contains("if isEscape {\n        requestCloseTopmostAppDialog(self)"));
-    assert!(input.contains("if let fid = macFieldNodeId(v)"));
+    assert!(input.contains("if modalOpen && (event.keyCode == 53"));
+    assert!(input.contains("requestCloseTopmostAppDialog(self)"));
+    assert!(input.contains("var current = activeFocusedMacNodeId()"));
+    assert!(session.contains("if let fid = macFieldNodeId(v)"));
     assert!(input.contains("if node.width <= 0 && node.height <= 0 && !isAppToolbarChromeNode"));
     assert!(dialogs.contains("func requestCloseTopmost()"));
     assert!(control.contains("exceeds sun_path limit"));

@@ -1,3 +1,6 @@
+// The scene projects this style after measuring the label.
+const HIDDEN_TEXT_STYLE: StyleId = StyleId::Visibility;
+
 // Each format-6 property has one disposition. A property with a row here is lowered as
 // the row says or refused; every other property of the kernel schema is carried as a
 // column of the schema's kind for it. `native_tables` are refused where a native scene
@@ -40,7 +43,7 @@ admission! {
         NavigationHistory,
     }
     native_readers {
-        (1, [Autocapitalize, Autocomplete, Autocorrect, EnterKeyHint, InputMode]),
+        (1, [Autocapitalize, Autocomplete, Autocorrect, EnterKeyHint, InputMode, Markup, Multiple, Spellcheck, SmartQuotes, SmartDashes, TextReplacement]),
         (2, [ViewportFit]),
         (8, [DisabledStyled]),
         (16, [Closedby]),
@@ -204,9 +207,11 @@ admission! {
         ("style.direction", Style(P::DIRECTION)),
         ("style.display", Style(P::DISPLAY)),
         ("style.pointer_events", Style(P::POINTER_EVENTS)),
+        ("style.scrollbar_width", Style(P::SCROLLBAR_WIDTH)),
         ("style.scroll_snap_type", Style(P::SCROLL_SNAP_TYPE)),
         ("style.scroll_snap_align", Style(P::SCROLL_SNAP_ALIGN)),
         ("style.aspect_ratio", Style(P::ASPECT_RATIO)),
+        ("style.safe_area", Style(P::SAFE_AREA)),
         ("style.stroke_width", Metadata),
         ("style.stroke_linecap", Metadata),
         ("style.stroke_linejoin", Metadata),
@@ -283,6 +288,7 @@ admission! {
         ("table.route_guards", Metadata),
         ("table.route_splits", Metadata),
         ("table.route_windows", Metadata),
+        ("table.route_inspectors", Metadata),
         ("command.openWindow", Metadata),
         ("route_params.kind.text", Metadata),
         ("route_params.kind.safe-uint", Metadata),
@@ -310,6 +316,7 @@ admission! {
         ("handlers.event.keycapture", Metadata),
         ("handlers.event.keyup", Metadata),
         ("handlers.event.scroll", Metadata),
+        ("handlers.event.scrollend", Metadata),
         ("handlers.event.hover", Metadata),
         ("handlers.event.contextmenu", Metadata),
         ("handlers.event.load", Metadata),
@@ -319,8 +326,10 @@ admission! {
         ("handlers.event.swipeleft", Metadata),
         ("handlers.event.swiperight", Metadata),
         ("handlers.event.transformrelease", Metadata),
+        ("handlers.event.transformgeometry", Metadata),
         ("handlers.event.dblclick", Metadata),
         ("handlers.event.longpress", Metadata),
+        ("handlers.event.keyboardgeometrychange", Metadata),
         ("handlers.event.panrelease", Metadata),
         ("command.showModal", Metadata),
         ("command.close", Metadata),
@@ -355,17 +364,20 @@ admission! {
     // loader holds it.
     guards {
         (Display, Includes),
+        (Display, IndexOf),
         (Display, StartsWith),
         (Display, EndsWith),
         (Display, Trim),
         (Display, IsEmpty),
         (Display, Top),
+        (Display, First),
         (TextColor, First),
         (TextColor, Includes),
         (TextColor, Top),
         (BackgroundColor, First),
         (BackgroundColor, Includes),
         (BackgroundColor, StartsWith),
+        (FontSize, Top),
         (FontWeight, First),
         (BorderWidthTop, First),
         (BorderWidthRight, First),

@@ -1,5 +1,28 @@
 use super::*;
 
+pub(super) const IMAGE_EDGES: &str = include_str!("../../../image-pipeline/ImageEdges.swift");
+
+pub(super) fn uses_symbol_paint(plan: &exact_plan::Plan) -> bool {
+    plan.bindings.iter().any(|b| {
+        b.kind == exact_plan::BindingKind::Style
+            && matches!(
+                exact_schema::StyleId::from_bit(b.id.into()),
+                Some(
+                    exact_schema::StyleId::SymbolRendering
+                        | exact_schema::StyleId::TextColor
+                        | exact_schema::StyleId::TintColor
+                )
+            )
+    })
+}
+
+pub(super) fn uses_edges(plan: &exact_plan::Plan) -> bool {
+    plan.bindings.iter().any(|b| {
+        b.kind == exact_plan::BindingKind::Prop
+            && b.id == exact_schema::PropId::SafeAreaExtend as u16
+    })
+}
+
 pub(super) fn attach_sources(sources: &mut Vec<PathBuf>, image_load: bool) {
     sources.extend(
         ["ImageLoader", "ImageView", "ImageHost"]

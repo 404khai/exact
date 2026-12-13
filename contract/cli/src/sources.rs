@@ -51,6 +51,7 @@ thread_local! {
 
 #[derive(Clone)]
 pub(crate) struct Sources {
+    pub(crate) web_publication: bool,
     paths: Vec<PathBuf>,
     /// Where each source came from, by source id (LLP 1091 D10).
     pub(crate) origins: Vec<Origin>,
@@ -694,6 +695,7 @@ impl<'a, 'b> Loader<'a, 'b> {
             app_root,
             root_given: path.to_path_buf(),
             sources: Sources {
+                web_publication: false,
                 paths: vec![first],
                 origins: vec![Origin::App],
                 digests: vec![digest(src)],
@@ -939,8 +941,9 @@ impl Loader<'_, '_> {
                 self.sources.packages.push(package);
             }
         }
-        if let Some(to) = self.sources.paths.iter().position(|p| *p == resolved.key) {
-            if self.active.contains(&resolved.key) && self.declaration_shapes(index, to, u) {
+        if self.active.contains(&resolved.key) {
+            let to = self.sources.paths.iter().position(|p| *p == resolved.key);
+            if let Some(to) = to.filter(|&to| self.declaration_shapes(index, to, u)) {
                 self.units[index].targets.push(to);
                 return Ok(());
             }

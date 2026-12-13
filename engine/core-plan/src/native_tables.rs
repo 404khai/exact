@@ -14,6 +14,8 @@ const DIALOG: u8 = 16;
 #[cfg(exact_native)]
 const DIALOG_PART: u8 = 32;
 const SNAP: u8 = 64;
+#[cfg(not(exact_core_no_std))]
+const PRESENTATION: u8 = 128;
 
 pub fn selection(plan: &Plan) -> u8 {
     #[cfg(exact_native)]
@@ -35,6 +37,10 @@ pub fn selection_for_native(plan: &Plan, scene_admission: bool) -> u8 {
 }
 
 fn binding_for(b: &exact_plan::BindingsRow, scene_admission: bool) -> u8 {
+    #[cfg(not(exact_core_no_std))]
+    if crate::presentation::selects(b) {
+        return PRESENTATION;
+    }
     use exact_schema::StyleId;
     match b.kind {
         BindingKind::Prop => crate::support::native_reader_for(b.id, scene_admission),
@@ -55,6 +61,10 @@ fn binding_for(b: &exact_plan::BindingsRow, scene_admission: bool) -> u8 {
 
 #[cfg(exact_native)]
 pub(crate) fn binding(b: &exact_plan::BindingsRow) -> u8 {
+    #[cfg(not(exact_core_no_std))]
+    if crate::presentation::selects(b) {
+        return PRESENTATION;
+    }
     use exact_schema::StyleId;
     match b.kind {
         BindingKind::Prop => crate::support::native_reader(b.id),
@@ -92,12 +102,20 @@ pub struct NativeTables {
     pub dialog_part: Option<rows::Part>,
     #[cfg(exact_native)]
     pub snap: Option<rows::Snap>,
+    #[cfg(exact_native)]
+    pub presentation: Option<fn(&Plan) -> Vec<crate::presentation::Presentation>>,
 }
 
 impl NativeTables {
     pub const fn select<const MASK: u8>() -> Self {
         Self {
             mask: MASK,
+            #[cfg(exact_native)]
+            presentation: if MASK & PRESENTATION != 0 {
+                Some(crate::presentation::resolve)
+            } else {
+                None
+            },
             #[cfg(exact_native)]
             check: if MASK & (FIELD | VIEWPORT | DIALOG | DIALOG_PART) != 0 {
                 Some(rows::check::<MASK>)
@@ -375,6 +393,9 @@ mod rows {
     }
 
     pub(super) fn field(props: &Properties, ty: &str, row: &mut FieldHints) -> Result<(), String> {
+        row.markdown = u32::from(word(props, PropId::Markup)?.as_deref() == Some("markdown"));
+        row.multiple =
+            u32::from(ty == "email" && props.flag(PropId::Multiple as u16) == Some(true));
         let special = matches!(ty, "email" | "url" | "password");
         if !special {
             if let Some(cap) = word(props, PropId::Autocapitalize)? {
@@ -397,6 +418,11 @@ mod rows {
         }
         row.correction_off |=
             u32::from(word(props, PropId::Autocorrect)?.as_deref() == Some("off"));
+        row.spelling_off |= u32::from(word(props, PropId::Spellcheck)?.as_deref() == Some("false"));
+        let off = |prop: PropId| u32::from(props.flag(prop as u16) == Some(false));
+        row.substitutions_off = off(PropId::SmartQuotes)
+            | off(PropId::SmartDashes) << 1
+            | off(PropId::TextReplacement) << 2;
         Ok(())
     }
 

@@ -82,7 +82,16 @@ pub unsafe extern "C" fn exact_session_resize_placed(
     s.record_resize_with_insets(result)
 }
 
-/// Both scroll queries borrow the same current publication. Leave the caller's
+/// # Safety
+/// The session is live and exclusive.
+#[cfg_attr(any(not(feature = "captured-archive"), exact_apple_canvas), no_mangle)]
+pub unsafe extern "C" fn exact_session_keyboard_settled(raw: *mut c_void, height: f32) -> i32 {
+    let s = &mut *raw.cast::<Session>();
+    let result = s.engine().map(|e| e.engine.keyboard_settled(height));
+    s.record_resize_with_insets(result)
+}
+
+/// The scroll queries borrow the same current publication. Leave the caller's
 /// output untouched when the node or the revision has expired.
 #[macro_export]
 #[doc(hidden)]
@@ -140,6 +149,16 @@ apple_scroll_query!(
     Session,
     scroll_padding,
     SafeAreaInsets
+);
+apple_scroll_query!(
+    cfg_attr(
+        any(not(feature = "captured-archive"), exact_apple_canvas),
+        no_mangle
+    ),
+    exact_session_scroll_clearance,
+    Session,
+    scroll_clearance,
+    ScrollClearance
 );
 
 /// Copy up to `cap` settled split column rectangles into `out` and return the number written
@@ -257,6 +276,18 @@ macro_rules! viewport_entries {
             s.record_resize_with_insets(result)
         }
 
+        /// # Safety
+        /// The session is live and exclusive.
+        #[export_name = concat!($prefix, "keyboard_settled")]
+        pub unsafe extern "C" fn exact_session_keyboard_settled(
+            raw: *mut c_void,
+            height: f32,
+        ) -> i32 {
+            let s = &mut *raw.cast::<$crate::captured_session::Session<$engine>>();
+            let result = s.engine().map(|e| e.engine.keyboard_settled(height));
+            s.record_resize_with_insets(result)
+        }
+
         $crate::apple_scroll_query!(
             export_name = concat!($prefix, "scroll_terms"),
             exact_session_scroll_terms,
@@ -270,6 +301,13 @@ macro_rules! viewport_entries {
             $crate::captured_session::Session<$engine>,
             scroll_padding,
             SafeAreaInsets
+        );
+        $crate::apple_scroll_query!(
+            export_name = concat!($prefix, "scroll_clearance"),
+            exact_session_scroll_clearance,
+            $crate::captured_session::Session<$engine>,
+            scroll_clearance,
+            $crate::ScrollClearance
         );
 
         /// # Safety

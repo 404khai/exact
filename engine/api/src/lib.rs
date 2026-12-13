@@ -25,6 +25,34 @@ pub use exact_scene::text::{Measurement, StyledPlatform};
 pub use exact_scene::{Acknowledgement, Metrics, Observation, Observed, Phase, Revision};
 use serde::{Deserialize, Serialize};
 
+/// A completed report carries the actual resting offset. Only intermediate
+/// changes may be coalesced across frames by the engine worker.
+pub fn scroll_observation(
+    session: u64,
+    generation: u32,
+    target: exact_scene::Target,
+    offset: f64,
+    completed: bool,
+) -> (Observation, Vec<u8>) {
+    let value = offset.to_string().into_bytes();
+    let record = Observation {
+        session,
+        generation,
+        revision: target.revision,
+        node: target.node,
+        node_generation: target.generation,
+        kind: Observed::Scroll as u32,
+        phase: if completed {
+            Phase::Completed
+        } else {
+            Phase::Changed
+        } as u32,
+        value_count: value.len() as u32,
+        ..Observation::default()
+    };
+    (record, value)
+}
+
 /// Slice and validate the UTF-8 text payload addressed by a scene [`Observation`].
 #[inline(always)]
 pub fn observation_text(record: Observation, value: &[u8]) -> Result<&str, Verdict> {
@@ -791,8 +819,8 @@ mod drawing;
 pub use drawing::*;
 mod viewport;
 pub use viewport::{
-    ContentOwnerId, EnvViewport, LayoutEnv, LayoutRegions, OwnerSample, ScrollTerms, SegmentRect,
-    ViewportFold, ViewportSample,
+    ContentOwnerId, EnvViewport, LayoutEnv, LayoutRegions, OwnerSample, ScrollClearance,
+    ScrollTerms, SegmentRect, ViewportFold, ViewportSample,
 };
 
 /// The host's safe area, in points. The default is zero on all four edges.

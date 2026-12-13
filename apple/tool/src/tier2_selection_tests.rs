@@ -234,3 +234,77 @@ fn select_is_admitted_and_unpresented_form_controls_are_refused_at_build_time() 
         "unpresented Checkbox must fail closed at build time (P13): {refusals:?}"
     );
 }
+
+#[test]
+fn grouped_row_uses_native_paragraph_and_cleared_shape() {
+    let plan = contract::compile(
+        r#"component App:
+  view:
+    column width="100%" height="100%":
+      list listStyle="inset-grouped" flex=1 min-height=0:
+        section:
+          link href="/landmarks" display="flex" align-items="center" gap=12 min-height=52:
+            image "symbol:sf/building.columns"
+            text "Landmarks"
+            image "symbol:forward-chevron"
+"#,
+    )
+    .unwrap();
+    assert_eq!(style_refusals(&plan), vec![]);
+    assert_eq!(
+        exact_apple_stamp::classify::uikit_style_refusals(&plan),
+        vec![]
+    );
+    assert!(crate::selection::typography(&plan));
+    assert!(crate::selection::requires_label_breaks(&plan));
+    assert!(!needs_tier2_text(&plan));
+    assert_eq!(style_refusals_for_tier(&plan, true), vec![(4, "hyphens")]);
+    let plain = contract::compile("component App:\n  view:\n    text \"Landmarks\"\n").unwrap();
+    assert!(!crate::selection::requires_label_breaks(&plain));
+    assert!(!crate::selection::typography(&plain));
+
+    for (style, missing) in [
+        ("corner-shape=\"bevel\"", "corner_shape"),
+        ("overflow-wrap=\"anywhere\"", "overflow_wrap"),
+        ("hyphens=\"none\"", "hyphens"),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App:\n  view:\n    text \"Long word\" {style}\n"
+        ))
+        .unwrap();
+        assert!(
+            style_refusals(&plan)
+                .iter()
+                .any(|(_, name)| *name == missing),
+            "{style}"
+        );
+        assert!(
+            exact_apple_stamp::classify::uikit_style_refusals(&plan)
+                .iter()
+                .any(|(_, name)| *name == missing),
+            "{style}"
+        );
+    }
+}
+
+#[test]
+fn a_sheet_binds_its_ancestor_and_rejects_unavailable_timing() {
+    let source = r#"component App:
+  state h = 200
+  action release(height: number, velocity: number):
+    h = height
+  view:
+    column id="sheet" height=h transition="height 250ms ease-out" corner-shape="-exact-continuous":
+      column:
+        column heightDragFor="sheet" heightrelease=release touch-action="pan-x"
+"#;
+    let plan = contract::compile(source).unwrap();
+    assert!(style_refusals(&plan).is_empty());
+    assert!(exact_apple_stamp::gesture::needs_gesture_bridge(&plan));
+    let rows = exact_core_plan::presentation::resolve(&plan);
+    assert!(rows[0].target && rows[0].continuous);
+    assert_eq!((rows[0].transitions, rows[0].duration), (8, 0.25));
+    assert_eq!((rows[2].depth, rows[2].touch), (2, 2));
+    let delayed = contract::compile(&source.replace("ease-out", "ease-out 200ms")).unwrap();
+    assert_eq!(style_refusals(&delayed), vec![(0, "transition")]);
+}

@@ -3,6 +3,8 @@
 #![cfg_attr(exact_core_no_std, no_std)]
 #![forbid(unsafe_code)]
 extern crate alloc;
+#[cfg(exact_canvas_images)]
+mod symbol;
 #[cfg(exact_core_no_std)]
 #[allow(unused_imports)]
 pub(crate) mod no_std_prelude {
@@ -91,9 +93,7 @@ pub(crate) fn populate_images(sides: &mut Sides, node: u32) {
         key,
         (ImageSource { node, kind: 0, ..ImageSource::default() }, format!("img-{node}")),
     );
-    sides
-        .imagery
-        .insert(key, (ImageStyle { node, fit: 1, tint: 0, light: 0, dark: 0 }, String::new()));
+    sides.imagery.insert(key, (ImageStyle { node, fit: 1, ..Default::default() }, String::new()));
 }
 
 #[cfg(all(test, not(exact_canvas_images)))]

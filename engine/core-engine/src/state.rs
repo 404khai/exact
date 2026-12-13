@@ -10,27 +10,27 @@ use super::*;
 /// Allocated lazily on non-default regions/fold/keyboard so `apps/hello` pays `+0 B`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct BoxedEnv {
+    pub(super) announced_keyboard: f32,
     pub(super) env: exact_core::layout_seam::LayoutEnv,
     pub(super) font: f32,
 }
 
 /// Ordered host command delivered after revision apply (`LLP 1258.001` D3).
-/// Wire kind: `1 = setScheme(arg = 0|1|2)`, `2 = focus(node)`, `3 = blur(0)`.
+/// A field name becomes a node only after the turn has projected its scene.
 #[cfg(not(exact_core_no_std))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HostCommand {
+pub enum HostCommand<Id = u32> {
     SetScheme(u8),
-    Focus(u32),
+    Focus(Id),
     Blur,
+    FocusWindow,
+    HideWindow,
+    SetWindowOpacity(u32),
+    ExitFullscreen,
 }
 
 #[cfg(not(exact_core_no_std))]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum PendingHostCommand {
-    SetScheme(u8),
-    FocusId(String),
-    Blur,
-}
+pub(super) type PendingHostCommand = HostCommand<String>;
 
 /// Viewport constraints, split geometry, window identity, and outbound window/surface queues.
 pub(super) struct WindowState {
@@ -50,7 +50,7 @@ pub(super) struct WindowState {
     /// attached to a shared `ExactApp` (`LLP 1258.001` D3).
     #[cfg(not(exact_core_no_std))]
     pub(super) local_app_scheme: u8,
-    /// Ordered unresolved host commands (`setScheme`, `focus`, `blur`) drained in authored action order.
+    /// Host commands in action order, before field names resolve.
     #[cfg(not(exact_core_no_std))]
     pub(super) pending_host_commands: Vec<PendingHostCommand>,
     /// Ordered resolved host commands waiting to be delivered on revision acknowledgement or command-only drain.
@@ -181,7 +181,7 @@ pub(super) struct HostConfig {
     /// The kernel text-style table column the host selected.
     pub(super) column: usize,
     #[cfg(not(exact_core_no_std))]
-    pub(super) image_intrinsics: alloc::collections::BTreeMap<(u32, u32), Option<(f32, f32)>>,
+    pub(super) image_intrinsics: alloc::collections::BTreeMap<u32, (u32, (f32, f32))>,
     #[cfg(not(exact_core_no_std))]
     pub(super) platform_dark: bool,
     pub(super) native_button_sizing: bool,

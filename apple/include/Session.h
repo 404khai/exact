@@ -67,7 +67,7 @@ const uint32_t *exact_snapshot_all(const void *, size_t *);
 int64_t exact_snapshot_place(const void *, uint32_t);
 
 bool exact_session_development_sites(void *, const uint8_t *, size_t);
-bool exact_session_scrolled(void *, uint64_t, uint32_t, const ExactSceneTarget *, double);
+bool exact_session_scrolled(void *, uint64_t, uint32_t, const ExactSceneTarget *, double, bool);
 bool exact_session_scroll_quiet(void *, uint32_t, double *, double *);
 void exact_session_scroll_interactive(void *, bool);
 void exact_session_take_renewed(void *, void *, void (*)(void *, uint32_t));
@@ -104,8 +104,16 @@ ExactIdentifierCursor *exact_session_identifiers(void *, ExactIdentifierCursor *
 void exact_identifier_cursor_free(ExactIdentifierCursor *);
 const uint8_t *exact_snapshot_side_text(const void *, uint32_t, uint64_t, size_t *);
 
+typedef struct {
+    uint32_t node, role, parent_list, row_node, flags, index, id_len;
+    float row_y, row_height;
+} ExactReorderRow;
+typedef void (*ExactReorderRowEmit)(void *, const ExactReorderRow *, const uint8_t *, size_t);
+void exact_snapshot_visit_reorders(const void *, void *, ExactReorderRowEmit);
+
 typedef struct { float top, right, bottom, left; } ExactSafeAreaInsets;
 typedef struct { uint32_t node, generation; } ExactContentOwnerId;
+int32_t exact_session_attach_inspector(void *, uint64_t, ExactContentOwnerId, bool);
 typedef struct {
     float width, height;
     ExactSafeAreaInsets safe_area;
@@ -115,15 +123,21 @@ typedef struct {
 // to observe the band without clearing it, 0 to clear once. NULL withdraws.
 // Returns 1 for a new layout, 0 when idle and -1 on refusal.
 int32_t exact_session_update_owner(void *, ExactContentOwnerId, const ExactOwnerSample *);
+// Docked overlap in controller points, including the bottom band. Zero means hidden.
+int32_t exact_session_update_owner_with_keyboard(void *, ExactContentOwnerId, const ExactOwnerSample *, float);
 
 typedef struct {
     ExactSafeAreaInsets reach, overlap, keyboard;
 } ExactScrollTerms;
 // Returns false without writing for an obsolete revision or a non-scroll node.
 bool exact_session_scroll_terms(void *, uint64_t, uint32_t, ExactScrollTerms *);
-// Portion of each scroll padding supplied by that edge's window inset.
+// Scroll padding supplied by a matching window, owner or keyboard inset.
 // Same publication and output validity rules as exact_session_scroll_terms.
 bool exact_session_scroll_padding(void *, uint64_t, uint32_t, ExactSafeAreaInsets *);
+typedef struct {
+  ExactSafeAreaInsets padding, credit;
+} ExactScrollClearance;
+bool exact_session_scroll_clearance(void *, uint64_t, uint32_t, ExactScrollClearance *);
 
 #ifdef NATIVE_HINTS
 typedef struct { float x, y, width, height; } ExactSegmentRect;
@@ -160,6 +174,7 @@ typedef struct {
 } ExactColumnRect;
 int32_t exact_session_resize_with_insets(void *, float, float, float, ExactSafeAreaInsets);
 int32_t exact_session_resize_with_sample(void *, const ExactViewportSample *);
+int32_t exact_session_keyboard_settled(void *, float);
 int32_t exact_session_resize_placed(void *, const ExactViewportSample *, float);
 size_t exact_session_column_rects(void *, ExactColumnRect *, size_t);
 bool exact_session_viewport_cover(void *);
