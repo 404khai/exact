@@ -16,8 +16,8 @@ use crate::{
 use exact_layout::*;
 use std::{collections::BTreeMap, rc::Rc};
 
-mod grid_tracks;
 mod flow;
+mod grid_tracks;
 mod inline_spacing;
 mod replaced_flow;
 
@@ -1206,7 +1206,8 @@ impl Build<'_, '_, '_> {
                 }
                 Child::Text(text) => {
                     let collapsible = css_whitespace(text) && !maintained_space;
-                    if independent_lines || (collapsible && body_atomic_gaps)
+                    if independent_lines
+                        || (collapsible && body_atomic_gaps)
                         || (atomic(style.display) && css_whitespace(text))
                         || (collapsible
                             && style.display != Display::Inline

@@ -29,7 +29,10 @@ impl Build<'_, '_, '_> {
                 container.display,
                 Display::Block | Display::Flex | Display::Grid | Display::FlowRoot
             ) || container.replaced.is_some()
-                || container.inner_auto_overflow.contains(&true)
+                || self.computed[i]
+                    .style
+                    .overflow
+                    .contains(&exact_layout::Overflow::Auto)
             {
                 return false;
             }

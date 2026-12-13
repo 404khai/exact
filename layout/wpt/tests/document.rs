@@ -650,14 +650,11 @@ impl<'a> Document<'a> {
             if !calls.is_empty() || !load_calls.is_empty() || raw_inline_scripts.len() != 1 {
                 return Err("script".into());
             }
+            result.push(html.root_element(), None);
             let (script_index, in_body, source) = raw_inline_scripts.pop().unwrap();
             let (when, parsed) = if let Some((ref fn_name, waits_fonts)) = onload_fn {
-                let parsed = mutations::parse_script(
-                    &source,
-                    Some(fn_name),
-                    style_change_loaded,
-                    &result.rules,
-                )?;
+                let parsed =
+                    mutations::parse_script(&source, Some(fn_name), style_change_loaded, &result)?;
                 let when = if waits_fonts {
                     When::LoadAndFonts
                 } else {
@@ -667,8 +664,7 @@ impl<'a> Document<'a> {
             } else {
                 // Check for inline `window.onload = function() { ... }` or `document.fonts.ready.then(() => { ... })` or straight-line body script.
                 let (when, body_str) = unwrap_mutation_script(&source)?;
-                let parsed =
-                    mutations::parse_script(body_str, None, style_change_loaded, &result.rules)?;
+                let parsed = mutations::parse_script(body_str, None, style_change_loaded, &result)?;
                 if !when.installs_load_handler()
                     && (!in_body || last_layout_input.is_some_and(|last| last > script_index))
                 {
@@ -710,7 +706,6 @@ impl<'a> Document<'a> {
             if scripts != HARNESS.len() {
                 return Err("script harness order".into());
             }
-            result.push(html.root_element(), None);
             result.calls = check_count;
             result.actions = parsed.actions;
             return Ok(result);

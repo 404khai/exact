@@ -1,8 +1,5 @@
-//! Incremental style-mutation execution via real `LayoutJob::txn_set_style`.
-//!
-//! Executes WPT documents with `support/style-change.js` or straight-line
-//! `.style.<prop> = "..."` mutations by re-resolving CSS declarations and
-//! revalidating and committing the changed styles on the original job.
+//! Replay literal style writes in a persistent layout job. Offset reads and
+//! checker calls flush pending edits through transactional revalidation.
 
 use crate::{
     ahem::Font,
@@ -68,17 +65,28 @@ pub fn evaluate_scripted(
     }
 
     let resolve_target = |t: &ElementRef| -> Result<usize, String> {
-        doc.elements
-            .iter()
-            .position(|el| match t {
-                ElementRef::Body => el.name == "body",
-                ElementRef::Id(id) => el.attrs.get("id") == Some(id),
-                ElementRef::FirstClass(class) => el
-                    .attrs
-                    .get("class")
-                    .is_some_and(|names| names.split(crate::css::space).any(|name| name == class)),
-            })
-            .ok_or_else(|| "script".to_owned())
+        match t {
+            ElementRef::Index(index) => Ok(*index),
+            ElementRef::FirstClass(class) => doc
+                .elements
+                .iter()
+                .position(|el| {
+                    el.attrs.get("class").is_some_and(|names| {
+                        names.split(crate::css::space).any(|name| name == class)
+                    })
+                })
+                .ok_or_else(|| "script".to_owned()),
+            ElementRef::Body => doc
+                .elements
+                .iter()
+                .position(|el| el.name == "body")
+                .ok_or_else(|| "script".to_owned()),
+            ElementRef::Id(id) => doc
+                .elements
+                .iter()
+                .position(|el| el.attrs.get("id").map(String::as_str) == Some(id.as_str()))
+                .ok_or_else(|| "script".to_owned()),
+        }
     };
 
     let mut dirty = false;

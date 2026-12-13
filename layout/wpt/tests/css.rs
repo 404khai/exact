@@ -16,6 +16,7 @@ type Specificity = (usize, usize, usize);
 
 #[derive(Clone)]
 pub struct Selectors {
+    reads_style: bool,
     normal: Vec<(Selector, Specificity)>,
     before: Vec<(Selector, Specificity)>,
     reads_attributes: bool,
@@ -86,9 +87,11 @@ impl Selectors {
                 normal.push((parsed, specificity));
             }
         }
+        static STYLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\[\s*style\b").unwrap());
         Ok(Self {
             normal,
             before,
+            reads_style: STYLE.is_match(source),
             reads_attributes: source.contains('['),
         })
     }
@@ -203,6 +206,10 @@ pub struct Rule(Selectors, Result<Vec<RawDeclaration>, String>);
 impl Rule {
     pub fn reads_attributes(&self) -> bool {
         self.0.reads_attributes()
+    }
+
+    pub fn reads_style(&self) -> bool {
+        self.0.reads_style
     }
 }
 
