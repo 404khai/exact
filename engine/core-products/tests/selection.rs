@@ -228,6 +228,37 @@ fn responsive_font_inherits_and_follows_viewport_and_reader_settings() {
         );
         check_sizes(&mut engine, &mut scene, 12.);
     }
+    let admitted =
+        exact_core_plan::Admitted::<{ LINKS.data.is_some() }, { LINKS.selection() }>::new(
+            plan.clone(),
+            LINKS.in_column(StyleColumn::Terminal),
+        )
+        .unwrap();
+    let env = exact_core::layout_seam::LayoutEnv {
+        viewport: [500., 700.],
+        safe_area: [12., 3., 4., 5.],
+        ..Default::default()
+    };
+    let inputs = |id| exact_core::layout_seam::SessionInputs {
+        layout_env: Some(env),
+        ..exact_core::layout_seam::SessionInputs::from(id)
+    };
+    let space = exact_core::layout_seam::Constraints::from_points(320., 700.).unwrap();
+    let first = admitted.boot(inputs(1), space, "/", 0.).unwrap();
+    let carry = first.extract_terminal_carry(&first.snapshot_root_slot_inits(), Default::default());
+    let (restored, _, _) = admitted
+        .boot_terminal_with_carry(inputs(2), space, "/", 0., &carry)
+        .unwrap();
+    for session in [&first, &restored] {
+        assert_eq!(session.core().layout_env(), Some(&env));
+        for (name, units) in [("label", 15 * 64), ("entry", 8 * 64 + 32)] {
+            let node = session.target(name).unwrap();
+            assert_eq!(
+                session.core().computed_style(node).unwrap().font_size,
+                units
+            );
+        }
+    }
     const MISSING: Links = Links {
         styles: Some(&exact_core_plan::StyleUnit {
             font_math: None,
