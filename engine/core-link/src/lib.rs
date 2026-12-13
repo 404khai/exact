@@ -29,8 +29,8 @@ pub use fonts::{
 };
 pub use predicates::{
     plan_uses_color_scheme, plan_uses_dialogs, plan_uses_field_commands, plan_uses_host_commands,
-    plan_uses_images, plan_uses_material, plan_uses_native_views, plan_uses_open_window,
-    plan_uses_set_scheme, plan_uses_video, plan_uses_window_commands,
+    plan_uses_images, plan_uses_material, plan_uses_native_tab_bar, plan_uses_native_views,
+    plan_uses_open_window, plan_uses_set_scheme, plan_uses_video, plan_uses_window_commands,
 };
 pub use style::paint_values::{plan_uses_box_shadow, plan_uses_translate};
 
@@ -448,84 +448,6 @@ fn driver(p: &Plan, flex: bool, grid: bool, buttons: bool, tier2: bool) -> &'sta
         (true, false, false, true) => "Some(exact_core_layout::driver_block_buttons_tier2)",
         (true, false, false, false) => "Some(exact_core_layout::driver_block_tier2)",
     }
-}
-
-/// Whether `p` declares >= 2 `tab` routes and may mount a native root `role="tablist"`
-/// without `appearance="none"` whose `role="tab"` children carry `symbol:` images
-/// (`LLP 1059` / `LLP 1212` native `UITabBarController` projection).
-///
-/// Conservative for dynamic roles/sources and repeated `for`-generated tab templates so a
-/// build never omits `TabBarHost.swift` when the engine projects `Table::TabBar`.
-pub fn plan_uses_native_tab_bar(p: &Plan) -> bool {
-    use exact_kernel_style::generated::{NodeType, PropId, StyleId};
-    use exact_plan::BindingKind;
-    if p.routes.iter().filter(|r| r.tab).nth(1).is_none() {
-        return false;
-    }
-    let may_have_role = |n: &exact_plan::NodesRow, expected: &str| {
-        n.bindings.iter().any(|id| {
-            let b = p.binding(id);
-            b.kind == BindingKind::Prop
-                && b.id == PropId::AccessibilityRole as u16
-                && match exact_core_plan::direct(p.code(b.expr), exact_plan::Opcode::Str) {
-                    Some(s) => p.str(exact_plan::StrId(s)) == expected,
-                    None => true,
-                }
-        })
-    };
-    let is_literal_appearance_none = |n: &exact_plan::NodesRow| {
-        n.bindings.iter().any(|id| {
-            let b = p.binding(id);
-            b.kind == BindingKind::Style
-                && b.id == StyleId::Appearance as u16
-                && exact_core_plan::direct(p.code(b.expr), exact_plan::Opcode::Str)
-                    .is_some_and(|s| p.str(exact_plan::StrId(s)) == "none")
-        })
-    };
-    let may_have_symbol_image = |tab_idx: usize| {
-        p.nodes.iter().any(|child| {
-            let in_tab = child.parent.is_some_and(|pid| pid.0 as usize == tab_idx)
-                || child.arm.is_some_and(|arm_id| {
-                    let region = p.region(p.arm(arm_id).region);
-                    region.parent.is_some_and(|pid| pid.0 as usize == tab_idx)
-                });
-            in_tab
-                && child.node_type == NodeType::Image as u8
-                && child.bindings.iter().any(|id| {
-                    let b = p.binding(id);
-                    b.kind == BindingKind::Prop
-                        && b.id == PropId::ImageSource as u16
-                        && match exact_core_plan::direct(p.code(b.expr), exact_plan::Opcode::Str) {
-                            Some(s) => p.str(exact_plan::StrId(s)).starts_with("symbol:"),
-                            None => true,
-                        }
-                })
-        })
-    };
-    p.nodes.iter().enumerate().any(|(bar_idx, n)| {
-        if !may_have_role(&n, "tablist") || is_literal_appearance_none(&n) {
-            return false;
-        }
-        let mut sym_tabs = 0usize;
-        let mut has_repeated_tab = false;
-        for (idx, child) in p.nodes.iter().enumerate() {
-            let direct_child = child.parent.is_some_and(|pid| pid.0 as usize == bar_idx);
-            let region_child = child.arm.is_some_and(|arm_id| {
-                let region = p.region(p.arm(arm_id).region);
-                region.parent.is_some_and(|pid| pid.0 as usize == bar_idx)
-            });
-            if (direct_child || region_child)
-                && may_have_role(&child, "tab")
-                && may_have_symbol_image(idx)
-            {
-                sym_tabs += 1;
-                if region_child {
-                    has_repeated_tab = true;
-                }
-            }
-        }
-        sym_tabs >= 2 || (has_repeated_tab && sym_tabs >= 1)
-    })
 }
 
 pub(crate) use exact_core_plan::literal_value;
