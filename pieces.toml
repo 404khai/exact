@@ -1850,7 +1850,13 @@ ceiling = 2890
 grow = [
   [-83, "Move the Flipper One's system interface and key table into its app, which gives the host a keypad's table and the system's keyboard and background (LLP 1231 D4, D8)"],
   [41, "Gate unshown open_modals and modal keydown on live_focus, prune unmounted typed/scroll state, fix nested reveal offsets, commit Wayland configures/pointer_leave, and fix Frame border-radius overflow/dividers."],
+  [30, "Let the toolkit draw selected faces during the existing paint walk and read the same pending field value (LLP 1231)."],
 ]
+
+[[piece]]
+path = "host/linux/trials/gtk"
+exception = "trial"
+reason = "Measure native editing and accessibility over the shared Linux painter before choosing a desktop renderer (LLP 1172.023 step 9, LLP 1231)."
 
 [[piece]]
 path = "host/macos"
