@@ -72,6 +72,17 @@ extension ExactMacAppDelegate {
     until("slash followed by immediate typing") {
       text("query") == "in" && text("log") == expected + "I"
     }
+    // A fast user can already be composing when the window reaches its first idle editor pass.
+    guard let editor = window.firstResponder as? NSTextView else { fatalError("missing editor") }
+    editor.setMarkedText(
+      "あ", selectedRange: NSRange(location: 1, length: 0),
+      replacementRange: NSRange(location: 2, length: 0))
+    let marked = editor.markedRange()
+    let selection = editor.selectedRange()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+    guard window.firstResponder === editor, editor.hasMarkedText(), editor.markedRange() == marked,
+      editor.selectedRange() == selection, editor.string == "inあ", text("query") == "in"
+    else { fatalError("idle preparation disturbed the active composition") }
     print("Checked key owners \(expected), worker=\(macCoreOffMain)")
   }
 }
