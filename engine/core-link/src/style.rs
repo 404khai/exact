@@ -515,9 +515,23 @@ pub(super) fn metric_with_roles(
         super::style_operand(id)?;
     }
     let written = in_column(plan, b, value, column)?;
+    // Keep authored scale tokens separate from compiler-selected row metrics.
+    let row_length = !b.written
+        && value
+            .as_str()
+            .and_then(exact_kernel_style::style::metrics::named)
+            .is_some()
+        && super::style_operand(id).is_some_and(|p| p.font_relative_length());
+    if row_length {
+        use exact_kernel_style::style::relative::{named_length, Unit};
+        if let Some(Unit::Ramp(index)) = written.as_str().and_then(named_length) {
+            return Some(Declaration::Set(StyleValue::LengthRamp(index)));
+        }
+    }
     match parse_with_roles(plan, b, &written, allow_roles)? {
         d @ Declaration::Clear => Some(d),
         d @ Declaration::Paint(_) if is_paint => Some(d),
+        d @ Declaration::Set(StyleValue::Em(_)) if row_length => Some(d),
         Declaration::Set(
             v @ (StyleValue::Length(_)
             | StyleValue::Points(_)
