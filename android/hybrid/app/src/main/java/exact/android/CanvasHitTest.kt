@@ -145,7 +145,7 @@ private fun hitTestNode(
     val childSx = if (node.isScrollable) sx - node.scrollX else sx
     val childSy = if (node.isScrollable) sy - node.scrollY else sy
     // Children outside a clipping container's rect are not drawn, so they are not hit.
-    val clipped = !node.isScrollable && node.clipEnabled &&
+    val clipped = node.kind == KIND_SVG || !node.isScrollable && node.clipEnabled &&
         (nx < node.clipX || ny < node.clipY || nx > node.clipX + node.clipW || ny > node.clipY + node.clipH)
     for (i in node.children.size - 1 downTo 0) {
         if (clipped) break

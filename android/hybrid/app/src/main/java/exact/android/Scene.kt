@@ -19,6 +19,8 @@ const val KIND_FIELD = 4
 const val KIND_SCROLL = 5
 const val KIND_IMAGE = 6
 const val KIND_VIDEO = 7
+const val KIND_SVG = 8
+const val VECTOR_TAIL_MAGIC = 0x45585643
 
 const val FLAG_PRESSABLE = 1 shl 0
 const val FLAG_EDITABLE = 1 shl 1
@@ -350,6 +352,9 @@ class SceneState {
     var videoClearHook: ((Boolean) -> Unit)? = null
     var dialogTailHook: ((ByteBuffer) -> Unit)? = null
     var dialogClearHook: (() -> Unit)? = null
+    var vectorTailHook: ((ByteBuffer, (Int) -> Unit) -> Unit)? = null
+    var vectorClearHook: (() -> Unit)? = null
+    var vectorRemoveHook: ((Int) -> Unit)? = null
 
     private val dirtyVisual = ArrayList<Int>(64)
     private val dirtyPos = ArrayList<Int>(64)
@@ -408,6 +413,7 @@ class SceneState {
         tier2.clear()
         videoClearHook?.invoke(hardReset)
         dialogClearHook?.invoke()
+        vectorClearHook?.invoke()
     }
 
     fun applyDelta(bytes: ByteArray) {
@@ -452,6 +458,7 @@ class SceneState {
         } else {
             for (id in removedIds) {
                 val old = nodes.remove(id)
+                vectorRemoveHook?.invoke(id)
                 tier2.removeNode(id)
                 if (editableIds.remove(id)) editableChanged = true
                 if (trackAx) _liveRegionIds?.remove(id)
@@ -1078,6 +1085,7 @@ class SceneState {
         }
         tier2.applyTail(buf, this) { nid -> markEnclosingRowDirty(nid) }
         videoTailHook?.invoke(buf)
+        vectorTailHook?.invoke(buf) { nid -> markEnclosingRowDirty(nid) }
         dialogTailHook?.invoke(buf)
         check(buf.remaining() == 0) { "trailing ${buf.remaining()} unconsumed delta bytes" }
     }

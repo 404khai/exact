@@ -28,6 +28,7 @@ class ExactCanvasView(
     private val scene: SceneState,
     private val measurer: TextMeasurer,
     private val images: ImageStore,
+    private val vectors: ExactVectorRenderer,
     private val onPress: (Long, Int, Int) -> Unit,
     private val onScrollReport: (Int, Float) -> Unit,
     private val onGestureCommit: (Long, Int, Int, Int, String) -> Unit,
@@ -68,7 +69,7 @@ class ExactCanvasView(
         onScrollAction = ::performAccessibilityScroll,
     )
 
-    private val primitives = CanvasPrimitives(density, measurer)
+    private val primitives = CanvasPrimitives(density, measurer, vectors)
 
     private val scroller = OverScroller(context)
     private val topEdge = EdgeEffect(context)
@@ -622,7 +623,7 @@ class ExactCanvasView(
     }
 
     /** The scheme's colour for text that names none. */
-    private fun ink(): Int = if (isDarkMode) 0xFFF8FAFC.toInt() else 0xFF0F172A.toInt()
+    private fun ink(dark: Boolean = isDarkMode): Int = if (dark) 0xFFF8FAFC.toInt() else 0xFF0F172A.toInt()
 
     private fun isOccludedByOpaqueChild(node: SceneNode, parentHasRadius: Boolean): Boolean {
         if (parentHasRadius || node.isScrollable || node.children.isEmpty()) return false
@@ -687,6 +688,7 @@ class ExactCanvasView(
             !scene.gestureAncestors.contains(node.id) &&
             (pb == null || !pb.isBypassCacheNode(node.id)) &&
             node.kind != KIND_VIDEO &&
+            node.kind != KIND_SVG &&
             !hasVideoDescendant &&
             node.children.isNotEmpty() &&
             wPx >= 1f &&
@@ -872,6 +874,7 @@ class ExactCanvasView(
             }
         }
 
+        if (node.kind == KIND_SVG && wPx > 0f && hPx > 0f) vectors.draw(canvas, node.id, wPx, hPx, density, ink(false), ink(true))
         if (node.kind == KIND_BUTTON && wPx > 0f && hPx > 0f) {
             primitives.drawButtonCaption(canvas, scene, node, wPx, hPx, symbols, ink())
         }
@@ -949,7 +952,7 @@ class ExactCanvasView(
                     canvas.restoreToCount(es)
                 }
             }
-        } else if (node.children.isNotEmpty()) {
+        } else if (node.children.isNotEmpty() && node.kind != KIND_SVG) {
             val clipSave = if (node.clipEnabled) {
                 canvas.save().also {
                     canvas.clipRect(

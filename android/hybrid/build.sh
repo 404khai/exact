@@ -216,11 +216,16 @@ echo "[2/6] Building libexact_android.so (aarch64-linux-android, profile=$profil
 # Decode the plan once. The answers follow the query order.
 cargo run --quiet --manifest-path "$root/Cargo.toml" --profile host-dev \
     -p exact-core-link --bin exact-core-link -- \
-    --has-images --has-clock --has-video --has-fonts \
+    --has-images --has-clock --has-video --has-vectors --has-fonts \
     --has-font-typography --has-color-scheme --has-dialogs --has-routes --tier2-text --has-paragraphs \
     "$stage/assets/app.plan" > "$stage/plan-flags"
-read -r has_images has_clock has_video has_fonts \
+read -r has_images has_clock has_video has_vectors has_fonts \
     has_font_typography has_color_scheme has_dialogs has_routes has_tier2 has_paragraphs < "$stage/plan-flags"
+if [ "$has_vectors" = "1" ]; then
+    cargo run --quiet --offline --manifest-path "$root/Cargo.toml" --profile host-dev \
+        -p exact-android-tool --bin exact-android-tool -- \
+        bake-vectors "$stage/assets/app.plan" "$stage/assets/vectors.bin" >/dev/null
+fi
 has_predictive_back="0"
 if [ "$has_routes" = "1" ]; then
     has_predictive_back="1"
@@ -256,6 +261,14 @@ if [ "$has_video" = "1" ]; then
 fi
 if [ "$has_dialogs" = "1" ]; then
     rustflags="--cfg exact_dialogs $rustflags"
+fi
+vector_cfg=""
+if [ "$has_vectors" = "1" ]; then
+    vector_cfg="--cfg exact_vectors"
+    if [ "$has_images" = "1" ]; then
+        vector_cfg="$vector_cfg --cfg exact_vector_images"
+    fi
+    rustflags="$vector_cfg $rustflags"
 fi
 cargo_feature_flags=""
 if [ "$back_to_first_tab" = "1" ]; then
@@ -307,6 +320,7 @@ fi
 # links no native table and the product refuses every plan with a native property at
 # boot. Each selection builds in its own directory, apart from the other host builds' flags.
 link_cfg="--cfg exact_native"
+if [ -n "$vector_cfg" ]; then link_cfg="$link_cfg $vector_cfg"; fi
 if [ "$has_images" = "1" ]; then
     link_cfg="$link_cfg --cfg exact_typography --cfg exact_canvas_images"
 fi
@@ -320,7 +334,7 @@ if [ "$has_tier2" = "1" ]; then
     link_cfg="$link_cfg --cfg exact_tier2_text --cfg exact_typography"
 fi
 # shellcheck disable=SC2086
-CARGO_TARGET_DIR="$root/target/android/core-link-${has_images}-${has_tier2}-${has_fonts}-${has_font_typography}-${has_color_scheme}" RUSTFLAGS="$link_cfg" \
+CARGO_TARGET_DIR="$root/target/android/core-link-${has_images}-${has_vectors}-${has_tier2}-${has_fonts}-${has_font_typography}-${has_color_scheme}" RUSTFLAGS="$link_cfg" \
 cargo run --quiet --manifest-path "$root/Cargo.toml" --profile host-dev \
     -p exact-core-link --bin exact-core-link -- \
     "$stage/assets/app.plan" "$stage/core-links.rs" $link_extra_flags
@@ -458,6 +472,9 @@ for f in "$root"/android/hybrid/app/src/main/java/exact/android/*.kt; do
     if [ "$has_clock" = "1" ] && [ "$base" = "DeadlineWakeStub.kt" ]; then
         continue
     fi
+    if [ "$has_vectors" = "1" ] && [ "$base" = "ExactVectorRendererStub.kt" ]; then
+        continue
+    fi
     if [ "$has_video" = "1" ] && [ "$base" = "ExactVideoHostStub.kt" ]; then
         continue
     fi
@@ -477,6 +494,9 @@ if [ "$has_clock" = "1" ]; then
 fi
 if [ "$has_video" = "1" ]; then
     kt_sources="$kt_sources $root/android/hybrid/app/src/main/java/exact/android/video/ExactVideoHost.kt"
+fi
+if [ "$has_vectors" = "1" ]; then
+    kt_sources="$kt_sources $root/android/hybrid/app/src/main/java/exact/android/vectors/ExactVectorRenderer.kt"
 fi
 if [ "$has_dialogs" = "1" ]; then
     kt_sources="$kt_sources $root/android/hybrid/app/src/main/java/exact/android/dialogs/ExactDialogHost.kt $root/android/hybrid/app/src/main/java/exact/android/dialogs/SheetPredictiveBackState.kt"
@@ -670,6 +690,7 @@ fi
     --manifest "$stage/AndroidManifest.xml" \
     -A "$stage/assets" \
     -0 .plan \
+    -0 .bin \
     -0 .shaders \
     -0 .assets \
     -0 .name \

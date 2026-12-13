@@ -84,6 +84,10 @@ fn from_plan(
     refuse_unlinked_video(plan)?;
     #[cfg(all(not(exact_core_product), not(exact_dialogs)))]
     refuse_unlinked_dialogs(plan)?;
+    #[cfg(all(not(exact_core_product), not(exact_vectors)))]
+    if exact_core_link::plan_uses_vectors(plan) {
+        return Err("inline SVG requires --cfg exact_vectors on Android".into());
+    }
     let host = HostInputs {
         viewport,
         platform,

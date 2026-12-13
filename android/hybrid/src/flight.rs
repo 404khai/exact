@@ -80,6 +80,8 @@ impl Session {
         }
         #[cfg(all(exact_native, exact_video))]
         self.live_videos.clear();
+        #[cfg(exact_vectors)]
+        self.live_vectors.clear();
         #[cfg(all(exact_native, exact_dialogs))]
         self.dialogs.clear_cache();
     }

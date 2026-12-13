@@ -36,6 +36,8 @@ mod measure;
 pub mod symbols;
 #[cfg(all(feature = "tier2-text", exact_tier2_text))]
 pub mod tier2_text;
+#[cfg(exact_vectors)]
+pub mod vectors;
 #[cfg(all(exact_native, exact_video))]
 pub mod video;
 pub mod window;
@@ -152,6 +154,8 @@ pub struct Session {
     pub(crate) tier2_delta: tier2_text::Tier2DeltaState,
     #[cfg(all(exact_native, exact_video))]
     pub(crate) live_videos: BTreeSet<u32>,
+    #[cfg(exact_vectors)]
+    pub(crate) live_vectors: BTreeSet<u32>,
     #[cfg(all(exact_native, exact_dialogs))]
     pub(crate) dialogs: dialogs::DialogHostState,
     #[cfg(test)]
@@ -303,6 +307,8 @@ impl Session {
             tier2_delta: tier2_text::Tier2DeltaState::default(),
             #[cfg(all(exact_native, exact_video))]
             live_videos: BTreeSet::new(),
+            #[cfg(exact_vectors)]
+            live_vectors: BTreeSet::new(),
             #[cfg(all(exact_native, exact_dialogs))]
             dialogs: dialogs::DialogHostState {
                 dialog_commands_enabled,

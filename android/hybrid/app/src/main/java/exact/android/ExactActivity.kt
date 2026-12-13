@@ -306,13 +306,14 @@ class ExactActivity : Activity() {
         images = ImageStore(this, assets, httpTransport, preloadCache::rewriteOrigin) {
             canvasView.postOnAnimation(flushImagesRunnable)
         }
+        val vectors = ExactVectorRenderer(assets).also { it.attach(scene) }
 
         rootLayout = FrameLayout(this)
         canvasView = ExactCanvasView(
             context = this,
             scene = scene,
             measurer = measurer,
-            images = images,
+            images = images, vectors = vectors,
             onPress = ::dispatchPressOnOwner,
             onScrollReport = { nodeId, offsetY -> dispatchScrollReportOnOwner(canvasView, nodeId, offsetY) },
             onGestureCommit = { rev, node, gen, wireKind, payload ->
@@ -375,7 +376,7 @@ class ExactActivity : Activity() {
             activity = this,
             scene = scene,
             measurer = measurer,
-            images = images,
+            images = images, vectors = vectors,
             owner = owner,
             handleProvider = { sessionHandle },
             nowMsProvider = ::nowMs,
