@@ -259,7 +259,7 @@ impl CapturedInputs {
             reports,
             "scrolled",
             "bool",
-            "void *, uint64_t, uint32_t, const ExactSceneTarget *, double",
+            "void *, uint64_t, uint32_t, const ExactSceneTarget *, double, bool",
         );
         emit(
             reports,
@@ -375,7 +375,7 @@ impl CapturedInputs {
             let prefix = self.image_prefix();
             if reports {
                 *header += &format!(
-                    "bool {prefix}scrolled(void *, uint64_t, const ExactSceneTarget *, double);\n"
+                    "bool {prefix}scrolled(void *, uint64_t, const ExactSceneTarget *, double, bool);\n"
                 );
                 *swift += &format!("let exact_images_scrolled = {prefix}scrolled\n");
             }

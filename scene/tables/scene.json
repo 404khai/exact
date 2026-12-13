@@ -73,7 +73,9 @@
     "autofocus",
     "nativeContextMenu",
     "scrollbarHidden",
-    "scrollbarThin"
+    "scrollbarThin",
+    "scrollChanges",
+    "scrollCompletion"
   ],
   "roles": [
     {

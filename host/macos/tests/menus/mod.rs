@@ -108,8 +108,25 @@ fn cached_window_menus_follow_the_current_plan() {
             format!("component App:\n  view:\n    column {attr}:\n      text \"Window\"\n"),
         )
         .unwrap();
+        let window = if keys {
+            serde_json::json!({"keepRunning": true})
+        } else if removed {
+            serde_json::json!({"keepRunning": false})
+        } else {
+            serde_json::json!({})
+        };
+        std::fs::write(
+            app.path().join("app.json"),
+            serde_json::json!({
+                "app":{"name":"Window","id":"org.example.window"},
+                "host":{"macos":{"window":window}}
+            })
+            .to_string(),
+        )
+        .unwrap();
         let host = exact_macos::build::build_or_stamp_dev_host(app.path(), &cache).unwrap();
         let plist = std::fs::read_to_string(host.bundle.join("Contents/Info.plist")).unwrap();
+        assert_eq!(plist.contains("<key>keepRunning</key>"), keys);
         assert_eq!(plist.contains("<key>ExactMenuKeys</key>"), keys);
         assert_eq!(plist.contains("close-window=Control+Meta+&amp;"), keys);
         assert_eq!(plist.contains("<key>ExactMenuRemove</key>"), removed);
