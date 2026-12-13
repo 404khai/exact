@@ -578,6 +578,8 @@ fn bound_scroll_overflow_requires_frame_bounds_on_every_host() {
         };
         for style in [
             r#"id="results""#,
+            r#"role="group""#,
+            r#"position="relative""#,
             "padding-right=20",
             "padding-left=20",
             r#"border-style="solid""#,
@@ -708,6 +710,8 @@ fn bound_scroll_overflow_keeps_the_content_within_the_port_height() {
             }
         };
         for size in [
+            "height=0",
+            "height=20.3",
             "height=80",
             "height=(automatic ? 20 : 80)",
             "height=20 min-height=80",
@@ -719,6 +723,9 @@ fn bound_scroll_overflow_keeps_the_content_within_the_port_height() {
             reject(&source.replace("height=20", size));
         }
         for size in [
+            "height=40.01",
+            // One layout unit above 2^18 px lies on the grid but rounds in f32.
+            "height=262144.015625",
             "height=40 max-height=10",
             "height=(automatic ? 40 : 10)",
             "height=40 flex-basis=12",
@@ -744,7 +751,9 @@ fn bound_scroll_overflow_keeps_the_content_within_the_port_height() {
             admit(&compile(&locked)).unwrap().missing.is_empty(),
             "{locked}"
         );
-        let equal = source.replace("height=20", "height=40");
+        let equal = source
+            .replace("height=40", "height=40.015625")
+            .replace("height=20", "height=40.015625");
         assert!(
             admit(&compile(&equal)).unwrap().missing.is_empty(),
             "{equal}"
