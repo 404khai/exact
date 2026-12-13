@@ -139,18 +139,31 @@ export function assertHeard(game, names, exports) {
   assert(!registered || exports.includes('sound_new'), `${game} registers sound (exact_game_audio::list()) and its wasm exports no sound hook, so it would play nothing; fix: add exact_game_web_sound::export!(<the game's sounds>); beside exact_game_web::export!`);
   return registered;
 }
-export function assertKindCeilings(kinds, allow = {}, wasm) {
-  const orderedLimit = allow.ordered ?? 12_000, ordered = kinds['ordered map']?.bytes ?? 0;
-  assert(ordered <= orderedLimit, `ordered map function bodies are ${ordered} bytes; the ceiling is ${orderedLimit}`);
-  const sortLimit = allow.sort ?? 9_000, sorts = kinds['slice sort']?.bytes ?? 0;
-  assert(sorts <= sortLimit, `slice sort function bodies are ${sorts} bytes; the ceiling is ${sortLimit}`);
-  const floatLimit = allow.float ?? 0, floats = kinds['float formatting']?.bytes ?? 0;
-  if (floats <= floatLimit) return;
+function floatFormattingHint(wasm, functions) {
   const panic = 'min > max, or either was NaN';
-  const hint = wasm?.includes(Buffer.from(panic))
-    ? `Found Rust clamp panic text "${panic}". fix: check f32::clamp or f64::clamp with runtime bounds. Use assert!(min <= max, "invalid bounds") and compare the value to each bound as in game/web/README.md`
-    : 'fix: check format!, assert!, assert_eq! and panic! for float arguments. Use static messages in release Wasm or format the values on the host';
-  assert.fail(`float formatting function bodies are ${floats} bytes; the ceiling is ${floatLimit}. ${hint}`);
+  const clamp = functions.find(f => /^(?:core::)?(?:<f32>|<f64>|f32|f64|f32::<impl f32>|f64::<impl f64>)::clamp(?:$|::h[0-9a-f]+$)/.test(f.name));
+  const clues = [];
+  if (wasm?.includes(Buffer.from(panic))) clues.push(`Found Rust clamp panic text "${panic}".`);
+  if (clamp) clues.push(`Linked ${clamp.name} (${clamp.bytes} bytes).`);
+  const format = 'check format!, assert!, assert_eq! and panic! for float arguments. Use static messages in release Wasm or format the values on the host';
+  if (!clues.length) return `fix: ${format}`;
+  return `${clues.join(' ')} fix: check f32::clamp or f64::clamp with runtime bounds. Use assert!(min <= max, "invalid bounds") and compare the value to each bound as in game/web/README.md. Also ${format}`;
+}
+export function assertKindCeilings(kinds, allow = {}, wasm, functions = []) {
+  const errors = [];
+  for (const [kind, limit, hint] of [
+    ['ordered map', allow.ordered ?? 12_000, 'fix: replace the standard ordered map with the shared engine index'],
+    ['slice sort', allow.sort ?? 9_000, 'fix: check sort_unstable_by_key and sort_by_key. For small bounded lists, try ordered insertion or reuse a sorted index. Preserve tie order where required'],
+    ['float formatting', allow.float ?? 0],
+  ]) {
+    const bytes = kinds[kind]?.bytes ?? 0;
+    if (bytes <= limit) continue;
+    errors.push(`${kind} function bodies are ${bytes} bytes; the ceiling is ${limit}. ${hint ?? floatFormattingHint(wasm, functions)}`);
+    const largest = functions.filter(f => functionKind(f.name) === kind)
+      .sort((a, b) => b.bytes - a.bytes).slice(0, 3);
+    for (const f of largest) errors.push(`  ${f.bytes} bytes  ${f.name}`);
+  }
+  if (errors.length) assert.fail(errors.join('\n'));
 }
 export const refusalSources = game => [
   ['game/data/src/refusal.rs', 8], ['game/session/src/refusal.rs', 77], ['game/2d/src/refusal.rs', 38],

@@ -40,9 +40,17 @@ label before changing a type. Use `data::shown` for diagnostic names that
 belong in the sidecar. A substring still counts, and an obsolete entry in
 the page's `namesHeld` also fails the build.
 
-If the float formatting check finds Rust's `min > max, or either was NaN`
-panic text, look for `.clamp(min, max)` with runtime bounds. Even valid
-inputs can link code that formats both bounds on failure. For example,
+When a Wasm module exceeds several function size limits, the build reports
+them together. Under each total it lists up to three of the largest matching
+function bodies in bytes. A generic sort's name can include the game function
+that supplied its key. For small bounded lists, consider ordered insertion
+or reusing a sorted index. Check the order of equal keys before changing it.
+
+For float formatting, check `format!`, assertions and panic messages that
+print floats. If the build finds a float `clamp` symbol or Rust's panic text
+`min > max, or either was NaN`, check `.clamp(min, max)` with runtime bounds.
+Neither clue identifies the caller. Even valid inputs can link code that
+formats both bounds on failure. For example,
 this version checks the bounds without printing them. It returns `x`
 unchanged for NaN and for values in range, including signed zero.
 
