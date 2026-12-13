@@ -941,7 +941,7 @@ grow = [
   [79, "Resolve scroll padding and margin on the projected target and enclosing Mac scrollers (LLP 1190 C10)."],
   [39, "Retain mounted rows within the Mac list buffer at either edge and pass the padding guard into the shared parser (LLP 1190 C10)."],
   [14, "Use the measured Mac list window on a fast reversal inside the quiet interval (LLP 1190 C10)."],
-  [32, "Prove a single display writer, check caller arguments, theme names and active guards, and omit unused style readers (LLP 1190)."],
+  [41, "Prove a single display writer, check caller arguments, theme names and active guards, and omit unused style readers (LLP 1190)."],
 ]
 
 [[piece]]

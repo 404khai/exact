@@ -924,13 +924,6 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                                 .is_none());
                     let closed = SELECT & BOUND_STYLE != 0
                         && code::guarded_values::<SELECT>(p, &b, |v| {
-                            // A retained row resolves theme names before publishing its display.
-                            if style == Some(P::DISPLAY)
-                                && v.as_str()
-                                    .is_some_and(|word| theme::any_token(p, word).is_some())
-                            {
-                                return None;
-                            }
                             inset |= without_insets.is_some_and(|unit| {
                                 matches!(
                                     (unit.parse)(p, &b, &v),
@@ -945,7 +938,13 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     if closed && inset {
                         mapped("style.inset-unlinked".into(), 1);
                     }
-                    computed_style = !edge_missing
+                    // Display needs a closed choice even when the host masks a compiled guard.
+                    let masked = SELECT & GUARD_CALLS != 0
+                        && links.property_mask & GUARD_CALLS == 0
+                        && style == Some(P::DISPLAY)
+                        && computed::needs_guard_calls(p, &b);
+                    computed_style = !masked
+                        && !edge_missing
                         && !grid_missing
                         && SELECT & BOUND_STYLE != 0
                         && (rule.style().is_some_and(|prop| {
@@ -956,12 +955,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         && SELECT & PROPERTY_WORDS != 0
                         && links.selected_columns::<SELECT>().is_some()
                         && theme::dynamic_text_input_type(p, &b);
-                    // Display needs a closed choice even when the host masks a compiled guard.
-                    let masked = SELECT & GUARD_CALLS != 0
-                        && links.property_mask & GUARD_CALLS == 0
-                        && style == Some(P::DISPLAY)
-                        && computed::needs_guard_calls(p, &b);
-                    if masked || (!computed_style && controls_need_style) {
+                    if !computed_style && (masked || controls_need_style) {
                         site(AdmissionSite::Binding(id), "style-binding.computed");
                         refused_layout += 1;
                     } else if !computed_style
@@ -1051,7 +1045,11 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     } else {
         Default::default()
     };
-    let mut hidden_span = None;
+    let mut span = None;
+    let mut in_forest = |n| {
+        let span = span.get_or_insert_with(|| links.regions.and_then(|r| (r.interval)(p)));
+        regions::in_forest(p, *span, n)
+    };
     for (i, n) in p.nodes.iter().enumerate() {
         if SELECT & BOUND_STYLE != 0
             && control_ancestors.contains(&(i as u32))
@@ -1251,7 +1249,20 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 && b.kind == BindingKind::Style
             {
                 let grid = b.id == crate::vocab::StyleId::GridTemplateColumns as u16;
-                if (grid || b.id == crate::vocab::StyleId::Display as u16)
+                let display = b.id == crate::vocab::StyleId::Display as u16;
+                // Only the keyed forest substitutes theme names before publishing a choice.
+                if display
+                    && !p.theme.is_empty()
+                    && in_forest(n)
+                    && code::guarded_values::<SELECT>(p, &b, |v| {
+                        theme::any_token(p, v.as_str()?).is_none().then_some(())
+                    })
+                    .is_none()
+                {
+                    site(AdmissionSite::Binding(id), "style-binding.computed");
+                    refused_layout += 1;
+                }
+                if (grid || display)
                     && n.bindings.iter().any(|other| {
                         let row = p.binding(other);
                         other != id && row.kind == b.kind && row.id == b.id
@@ -1316,11 +1327,9 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             }
             if SELECT & links.property_mask & HIDDEN_TEXT != 0 && visibility::declaration(&b) {
                 let node = exact_plan::NodesId(i as u32);
-                let span =
-                    hidden_span.get_or_insert_with(|| links.regions.and_then(|r| (r.interval)(p)));
                 if !visibility::hidden_label(p, &n)
                     || children[i] != 0
-                    || regions::in_forest(p, *span, n)
+                    || in_forest(n)
                     || p.regions.iter().any(|r| r.parent == Some(node))
                     || p.component_uses.iter().any(|u| u.parent == Some(node))
                     || p.component_slots.iter().any(|s| s.parent == Some(node))

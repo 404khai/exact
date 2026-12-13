@@ -181,6 +181,34 @@ fn display_length_guard_checks_inactive_keywords_against_the_theme() {
 }
 
 #[test]
+fn display_theme_collisions_follow_the_retained_interval() {
+    for before in ["", "      if shown:\n        view display=\"block\"\n"] {
+        let plan = compile(&format!(
+            r#"component App:
+  state shown = true
+  view:
+    view display="block":
+{before}      view display="block":
+        view display=(shown ? "flex" : "none")
+      if shown:
+        view display="block"
+"#
+        ));
+        let mut builder = exact_plan::builder::PlanBuilder::from_plan(plan);
+        builder.theme_entry("flex", "", "#123456");
+        let plan = builder.finish().unwrap();
+        if before.is_empty() {
+            let missing = admit(&plan).unwrap().missing;
+            assert!(missing.is_empty(), "{missing:?}");
+            exact_core_link::emit(&plan).unwrap();
+        } else {
+            reject_display(&plan);
+            assert!(exact_core_link::emit(&plan).is_err());
+        }
+    }
+}
+
+#[test]
 fn display_length_guard_needs_styles_even_with_host_controls() {
     use exact_core_plan::{Links, CONTROLS, GUARD_CALLS};
 
