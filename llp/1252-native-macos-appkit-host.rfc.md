@@ -1067,6 +1067,11 @@ steps the projected position at 250 is 300, so AppKit reports 250 before
 the clip accelerates to 400. The host still posts the actual position
 without waiting for the worker.
 
+A distant jump uses a smaller buffer than continuous travel. On landing
+at or near either end, use the clipped part of that buffer for the first
+movement back into the list (LLP 1190 C10). Keep reporting movement
+until the list leaves the compact window.
+
 After a refill, Core measures the new rows. If their measured window
 matches the placement and its subscriptions still hold, the worker
 can keep that placement (LLP 1190 C10). AppKit still receives the
@@ -1301,6 +1306,33 @@ This measures available rows. The display can receive the worker reply
 before drawing. In two runs with the reserve, the second movement
 arrived within 3.3 ms and exceeded the mounted rows. Both recovered by
 the next callback. The reserve covers only the first movement.
+
+### Reversing a distant jump on the M5 MacBook Air, 2026-12-13
+
+Eight pairs of signed Ibex3 builds alternated order with hidden windows
+and backing allocated. Each launch repeated 16 jumps from the middle to
+either end of the list. Once the end row arrived, move the 758-point clip
+back by 320 or 450 points. Check every needed row before the worker can
+reply. Then wait for the farthest required row and run layout.
+
+| Measurement | Clipped buffer | Shifted buffer |
+| --- | ---: | ---: |
+| Reversals covered immediately | 0 / 128 | 128 / 128 |
+| Rows ready at top / bottom | 29 / 27 | 34 / 34 |
+| Median time to end row (ms) | 21.16 | 20.45 |
+| Median time through reversal (ms) | 35.22 | 20.54 |
+| Time through reversal p95 (ms) | 43.08 | 26.77 |
+
+The median time through reversal decreased in every pair by 10.69 to
+17.75 ms. Landing alone was faster in six pairs and slower in two.
+The new landing creates or recycles 238 native views instead of 203 at
+the top or 189 at the bottom. After allowing 65 ms for settlement, both
+builds had created or recycled a total of 357 views for a 320-point
+reversal and 434 for 450 points.
+
+A separate 600-point reversal at either edge still exceeded the ready
+rows by 134 points. These measurements cover row availability and layout.
+They exclude screen presentation and physical input.
 
 ### Illustrated Ibex3 rows on the 60 Hz M5 MacBook Air, 2026-12-13
 

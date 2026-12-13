@@ -84,6 +84,80 @@ fn first_clip_step_has_a_bounded_reserve_at_either_mac_list_edge() {
     }
 }
 
+#[test]
+fn compact_jumps_spend_clipped_mac_buffer_on_the_return_side() {
+    let source = r#"component App
+  state seen = false
+  state page = 0
+  action replace
+    page = 1
+  action reached
+    seen = true
+  view
+    list listStyle="none" virtualized=true estimated-item-height=5 height=100 width=120 testId="window"
+      for i in range(200) key=`${page}-${i}`
+        view height=5 testId=`row-${i}`
+"#;
+    for option in [
+        "",
+        "reachstart=reached",
+        "reachend=reached",
+        "scrollFollowEnd=true",
+    ] {
+        let mut s = boot(&source.replace("listStyle", &format!("{option} listStyle")));
+        let id = s.target("window").unwrap();
+        settle(&mut s, id, 0.);
+        let rows = |s: &Session| {
+            s.list(id)
+                .unwrap()
+                .mounted
+                .iter()
+                .filter_map(|m| match m.child {
+                    Child::Row(i) => Some(i),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        for (at, ordinary, shifted) in [
+            (0., 0..27, 0..32),
+            (10., 0..29, 0..32),
+            (900., 175..200, 168..200),
+            (885., 172..200, 168..200),
+        ] {
+            settle(&mut s, id, 450.);
+            assert_eq!(rows(&s), (85..117).collect::<Vec<_>>());
+            settle(&mut s, id, at);
+            let expected = if cfg!(exact_host_appkit) && option.is_empty() {
+                shifted
+            } else {
+                ordinary
+            };
+            assert_eq!(rows(&s), expected.collect::<Vec<_>>(), "{option} at {at}");
+            assert!(s.window_quiet_interval(id).is_none());
+            let live = rows(&s);
+            settle(&mut s, id, at);
+            assert_eq!(rows(&s), live);
+            // Even a subpixel step ends a discontinuous jump.
+            settle(&mut s, id, if at < 450. { at + 0.5 } else { at - 0.5 });
+            assert!(s.list(id).unwrap().jump_buffer.is_none());
+            if option.is_empty() {
+                assert!(s.window_quiet_interval(id).is_some());
+            }
+            assert!(rows(&s).len() >= 40, "{option} at {at}");
+        }
+        if option.is_empty() {
+            // A replacement can move the anchor before the next clip report.
+            settle(&mut s, id, 450.);
+            settle(&mut s, id, 900.);
+            s.action(exact_plan::ActionsId(0), &[]).unwrap();
+            drain(&mut s);
+            assert_eq!(s.window_position(id), Some((0., 900.)));
+            let end = if cfg!(exact_host_appkit) { 32 } else { 27 };
+            assert_eq!(rows(&s), (0..end).collect::<Vec<_>>());
+        }
+    }
+}
+
 #[cfg(exact_host_appkit)]
 #[test]
 fn mac_matching_measurements_leave_mounted_keys_alone() {
