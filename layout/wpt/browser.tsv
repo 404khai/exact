@@ -276,6 +276,7 @@ css/css-grid/alignment/grid-inline-axis-alignment-auto-margins-004.html	pass	2	2
 css/css-grid/alignment/grid-inline-axis-alignment-auto-margins-005.html	pass	2	2
 css/css-grid/alignment/grid-inline-axis-alignment-auto-margins-006.html	pass	2	2
 css/css-grid/alignment/grid-inline-axis-alignment-auto-margins-007.html	pass	2	2
+css/css-grid/alignment/grid-item-aspect-ratio-justify-self-001.html	pass	20	1
 css/css-grid/alignment/grid-justify-baseline-003.html	pass	3	1
 css/css-grid/alignment/grid-justify-baseline-004.html	pass	3	1
 css/css-grid/alignment/grid-row-axis-alignment-positioned-items-001.html	pass	4	1
@@ -359,6 +360,7 @@ css/css-grid/alignment/grid-self-alignment-stretch-vertical-rl-013.html	pass	1	1
 css/css-grid/alignment/grid-self-alignment-stretch-vertical-rl-014.html	pass	1	1
 css/css-grid/alignment/grid-self-alignment-stretch-vertical-rl-015.html	pass	1	1
 css/css-grid/alignment/grid-self-alignment-stretch-vertical-rl-016.html	pass	1	1
+css/css-grid/alignment/grid-self-alignment.html	pass	72	1
 css/css-grid/grid-definition/explicit-grid-size-001.html	pass	11	1
 css/css-grid/grid-definition/flex-content-resolution-columns-001.html	pass	15	1
 css/css-grid/grid-definition/flex-content-resolution-columns-002.html	pass	11	1
@@ -376,6 +378,7 @@ css/css-grid/grid-items/grid-item-fixed-max-height-001.html	pass	1	1
 css/css-grid/grid-items/grid-item-fixed-max-width-001.html	pass	1	1
 css/css-grid/grid-items/grid-item-min-contribution-behaves-as-auto-001.html	pass	2	1
 css/css-grid/grid-items/grid-item-min-contribution-fit-content-001.html	fails	1	1
+css/css-grid/grid-items/grid-item-min-max-width-contribution-001.html	pass	2	1
 css/css-grid/grid-items/grid-item-minimum-size-single-axis-scroll-container.html	reading-differs	4	1
 css/css-grid/grid-model/grid-float-002.html	pass	1	1
 css/css-grid/implicit-grids/grid-implicit-columns-auto-resolution-001.html	pass	3	1
@@ -423,6 +426,10 @@ css/css-sizing/stretch/indefinite-1.html	pass	2	1
 css/css-sizing/stretch/indefinite-5.html	pass	2	1
 css/css-sizing/stretch/indefinite-6.html	pass	2	1
 css/css-sizing/stretch/replaced-stretch-height-001.html	pass	1	1
+css/css-sizing/stretch/stretch-block-size-002.html	pass	36	2
+css/css-sizing/stretch/stretch-block-size-003.html	pass	36	2
+css/css-sizing/stretch/stretch-inline-size-002.html	pass	36	2
+css/css-sizing/stretch/stretch-inline-size-003.html	pass	36	2
 css/css-sizing/svg-intrinsic-size-001.html	pass	5	1
 css/css-sizing/svg-intrinsic-size-002.html	pass	5	1
 css/css-sizing/svg-intrinsic-size-003.html	pass	5	1

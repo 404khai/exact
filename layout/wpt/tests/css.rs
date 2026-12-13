@@ -331,6 +331,9 @@ impl Cascade {
             if prop == "grid-template-areas" && value.is_empty() && self.get(prop).is_none() {
                 continue;
             }
+            if prop == "box-sizing" && self.winners.get(prop).is_some_and(|(p, _)| p.important) {
+                return Err("script".into());
+            }
             let expanded = values::expand(prop, value)?;
             for (name, new) in &expanded {
                 // The browser reading stores the winning declaration inline,

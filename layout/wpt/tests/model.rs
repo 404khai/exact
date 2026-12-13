@@ -60,6 +60,7 @@ struct Resolved {
     float: FloatSide,
     clear: ClearSide,
     text_align: TextAlign,
+    vertical_align: VerticalAlign,
     bidi: UnicodeBidi,
     hidden: bool,
     positioned: bool,
@@ -121,6 +122,7 @@ fn compute(
                 float: FloatSide::None,
                 clear: ClearSide::None,
                 text_align: TextAlign::Start,
+                vertical_align: VerticalAlign::Baseline,
                 bidi: UnicodeBidi::Normal,
                 hidden: true,
                 positioned: false,
@@ -399,6 +401,7 @@ fn compute(
         let mut abspos_align_self: Option<String> = None;
         let mut abspos_justify_self: Option<String> = None;
         let mut reading_extras = String::new();
+        let mut vertical_align = VerticalAlign::Baseline;
         if display == Display::FlowRoot {
             reading_extras.push_str("display:flow-root;");
         }
@@ -427,6 +430,19 @@ fn compute(
                 "margin-trim" => {
                     margin_trim = values::margin_trim(value)?;
                     reading_extras.push_str(&format!("margin-trim:{value};"));
+                    continue;
+                }
+                "vertical-align" => {
+                    if !inline(display) || display == Display::Inline {
+                        return Err("vertical-align context".into());
+                    }
+                    vertical_align = match value.as_str() {
+                        "top" => VerticalAlign::Top,
+                        "bottom" => VerticalAlign::Bottom,
+                        "baseline" => VerticalAlign::Baseline,
+                        _ => return Err("value vertical-align".into()),
+                    };
+                    reading_extras.push_str(&format!("vertical-align:{value};"));
                     continue;
                 }
                 "scrollbar-gutter" => {
@@ -737,6 +753,7 @@ fn compute(
             float,
             clear,
             text_align,
+            vertical_align,
             bidi,
             hidden,
             positioned,
@@ -844,6 +861,7 @@ pub fn convert_with_overrides(
         style.text.font.weight = styles[index].font.weight;
         style.text.font.font = FontId(index.try_into().unwrap());
         style.text.text_align = styles[index].text_align;
+        style.text.vertical_align = styles[index].vertical_align;
         style.text.unicode_bidi = styles[index].bidi;
 
         let parent_display = parent_id.map(|id| styles[id].display);
@@ -918,6 +936,8 @@ pub fn convert_with_overrides(
         styles: &styles,
         computed: &computed,
         before_boxes: &before_boxes,
+        group_sizes_only: before_boxes.iter().all(Option::is_none)
+            && inline_spacing::group_sizes_only(doc, &styles, &computed),
         leaves: &leaves,
         font,
         glyphs: &mut glyphs,
@@ -971,6 +991,7 @@ struct Build<'a, 'doc, 'font> {
     styles: &'a [Resolved],
     computed: &'a [parity::Computed],
     before_boxes: &'a [Option<(parity::Computed, String)>],
+    group_sizes_only: bool,
     leaves: &'a [Option<LeafMetrics>],
     font: &'a Font<'font>,
     glyphs: &'a mut BTreeMap<char, GlyphMetric>,
@@ -1165,10 +1186,7 @@ impl Build<'_, '_, '_> {
                 .iter()
                 .any(|child| matches!(child, Child::Text(t) if !css_whitespace(t)))
             && self.independent_replaced_sizes(index);
-        let independent_text = node.name == "body"
-            && rendered_children
-            && !maintained_space
-            && self.independent_body_text(index, &children);
+        let atomic_gaps = !maintained_space && self.atomic_gaps(index, &children);
         for (child_index, child) in children.iter().enumerate() {
             while let Some((_, next)) = hidden.next_if(|(position, next)| match child {
                 Child::Element(id) => next < id,
@@ -1209,7 +1227,7 @@ impl Build<'_, '_, '_> {
                 Child::Text(text) => {
                     let collapsible = css_whitespace(text) && !maintained_space;
                     if independent_lines
-                        || independent_text
+                        || atomic_gaps
                         || (atomic(style.display) && css_whitespace(text))
                         || (collapsible
                             && style.display != Display::Inline
@@ -1247,7 +1265,9 @@ impl Build<'_, '_, '_> {
                                 ..Default::default()
                             },
                         );
-                        self.tree.set_text_style(anon, computed.text.clone());
+                        let mut text = computed.text.clone();
+                        text.vertical_align = VerticalAlign::Baseline;
+                        self.tree.set_text_style(anon, text);
                         anon
                     } else {
                         key

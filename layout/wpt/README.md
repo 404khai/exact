@@ -156,8 +156,9 @@ refuse lost matches by name, and the ordinary replay names new matches.
   function or arrow block containing the same checks. The optional
   `setup({explicit_done:true})` must be inline after `testharness.js` and before checks.
   No line terminator may stand between an arrow function's parameters and its
-  arrow. Exactly the last call completes the harness. Linked scripts, imports and handlers
-  discovered outside these forms can enter the census and receive a refusal.
+  arrow. Exactly the last call in a static sequence completes the harness.
+  Linked scripts, imports and handlers discovered outside these forms can
+  enter the census and receive a refusal.
   [HTML §13.2.7](https://html.spec.whatwg.org/multipage/parsing.html#the-end)
 - **Grid template changes.** A load handler or a script after the grids may
   call helpers with literal templates, sizes, item placements and records of
@@ -182,6 +183,13 @@ refuse lost matches by name, and the ordinary replay names new matches.
   attribute and inline priorities on edited elements exclude this form.
   [CSS Flexbox §9.9](https://www.w3.org/TR/css-flexbox-1/#intrinsic-sizes) ·
   [DOM §4.2.6](https://dom.spec.whatwg.org/#dom-parentnode-queryselectorall)
+- **Box sizing.** A synchronous named body load handler can check one class, set
+  `style.boxSizing` to a literal `border-box` or `content-box` on every member
+  with `for…of`, then check that class again. The pinned harness registers
+  both checks before its deferred load completion. The two checks and all
+  writes together must fit in 256 actions. The query must match at least
+  one element. Selectors that read `style` and important declarations on the
+  target property exclude this replay.
 - **Fonts.** Only the pinned regular Ahem face supplies glyphs or line metrics.
   Text that needs shaping and line-box struts require the Ahem sheet and a checker called after
   `document.fonts.ready`. Once ready, `ch` uses the pinned face’s zero advance
@@ -220,13 +228,25 @@ refuse lost matches by name, and the ordinary replay names new matches.
   Floats, out-of-flow boxes, generated boxes and scripted mutations exclude
   this case. Both browser documents retain the text and must fit the viewport.
   [CSS 2 §9.2.1.1](https://www.w3.org/TR/CSS22/visuren.html#anonymous-block-level)
-- **Spacing between atomic inlines.** A space can wrap an atomic inline onto a
+- **Vertical alignment.** Inline blocks, inline grids and inline flex containers
+  accept `vertical-align: baseline`, `top` and `bottom`. The line solver aligns
+  each box independently. Children start at the initial baseline alignment.
+  [CSS 2 §10.8.1](https://www.w3.org/TR/CSS22/visudet.html#propdef-vertical-align)
+- **Spacing between atomic inlines.** Measure spaces with the verified font
+  whenever it is available. A space can wrap an atomic inline onto a
   new line without changing its available width. When the body mixes inline
   containers, replaced inlines or empty blocks, the solver can leave such
   spaces unmeasured if the checker observes only border-box sizes below the
   body and child offsets relative to a positioned atom. The root, body and
   empty blocks must be unstyled and use the default writing mode. Floats,
   out-of-flow boxes, generated boxes and scripted mutations exclude this case.
+  For body rows of inline containers alone, a script must leave expectation
+  attributes unchanged and all possible check targets must satisfy the
+  same geometry limits.
+  A normal block directly inside the body can also group text-free inline
+  containers with fixed widths and heights. In that case every check must
+  measure the border-box size of a container or its direct child. This
+  excludes the block's own height, which depends on wrapping.
   Both browser documents retain the spaces and must fit the viewport.
   [CSS 2 §9.4.2](https://www.w3.org/TR/CSS22/visuren.html#inline-formatting) ·
   [CSS 2 §10.3.9–10](https://www.w3.org/TR/CSS22/visudet.html#inlineblock-width)

@@ -4,9 +4,9 @@ css/css-align	107	62	0	45	0	0	6252cd2f93979dc9e256223a2c805e25449a23b48f9d931bf5
 css/css-box	8	8	0	0	0	0	29ee2e2d1c95a7bd161c8574e92f4e9275ac41e4fbafb335b16f3d9c4f33ffff
 css/css-display	0	0	0	0	0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 css/css-flexbox	235	99	0	136	0	0	57f4bc06aa0489526f580f325a53e79a2b05d4073d6c591a4aebc76d5c8eb151
-css/css-grid	574	215	0	359	0	0	278294a0e104ba392e78019d0ecdebd8e71ba2c3f331b257cbc10c74afc7ae49
+css/css-grid	574	218	0	356	0	0	5c4276219c038043e087afaf93180a14ab327ef9785017fe7988b2d4ae0ec0ae
 css/css-position	4	0	0	4	0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
-css/css-sizing	100	28	0	72	0	0	58138a32ef8f0a4035d9907fc2cd998ef130e5852e21c8781a526e66044cd81f
+css/css-sizing	100	32	0	68	0	0	0a595bf62693c5ef20abdd6b28959ef839ffeb1a0f6db0725965c250c9dbfee9
 css/css-values	10	0	0	10	0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 # matched files
 css/CSS2/floats/zero-space-between-floats-001.html
@@ -283,6 +283,7 @@ css/css-grid/alignment/grid-inline-axis-alignment-auto-margins-004.html
 css/css-grid/alignment/grid-inline-axis-alignment-auto-margins-005.html
 css/css-grid/alignment/grid-inline-axis-alignment-auto-margins-006.html
 css/css-grid/alignment/grid-inline-axis-alignment-auto-margins-007.html
+css/css-grid/alignment/grid-item-aspect-ratio-justify-self-001.html
 css/css-grid/alignment/grid-justify-baseline-003.html
 css/css-grid/alignment/grid-justify-baseline-004.html
 css/css-grid/alignment/grid-row-axis-alignment-positioned-items-001.html
@@ -366,6 +367,7 @@ css/css-grid/alignment/grid-self-alignment-stretch-vertical-rl-013.html
 css/css-grid/alignment/grid-self-alignment-stretch-vertical-rl-014.html
 css/css-grid/alignment/grid-self-alignment-stretch-vertical-rl-015.html
 css/css-grid/alignment/grid-self-alignment-stretch-vertical-rl-016.html
+css/css-grid/alignment/grid-self-alignment.html
 css/css-grid/grid-definition/explicit-grid-size-001.html
 css/css-grid/grid-definition/flex-content-resolution-columns-001.html
 css/css-grid/grid-definition/flex-content-resolution-columns-002.html
@@ -382,6 +384,7 @@ css/css-grid/grid-items/grid-item-fixed-margin-001.html
 css/css-grid/grid-items/grid-item-fixed-max-height-001.html
 css/css-grid/grid-items/grid-item-fixed-max-width-001.html
 css/css-grid/grid-items/grid-item-min-contribution-behaves-as-auto-001.html
+css/css-grid/grid-items/grid-item-min-max-width-contribution-001.html
 css/css-grid/grid-model/grid-float-002.html
 css/css-grid/implicit-grids/grid-implicit-columns-auto-resolution-001.html
 css/css-grid/implicit-grids/grid-implicit-rows-auto-resolution-001.html
@@ -427,6 +430,10 @@ css/css-sizing/stretch/indefinite-1.html
 css/css-sizing/stretch/indefinite-5.html
 css/css-sizing/stretch/indefinite-6.html
 css/css-sizing/stretch/replaced-stretch-height-001.html
+css/css-sizing/stretch/stretch-block-size-002.html
+css/css-sizing/stretch/stretch-block-size-003.html
+css/css-sizing/stretch/stretch-inline-size-002.html
+css/css-sizing/stretch/stretch-inline-size-003.html
 css/css-sizing/svg-intrinsic-size-001.html
 css/css-sizing/svg-intrinsic-size-002.html
 css/css-sizing/svg-intrinsic-size-003.html

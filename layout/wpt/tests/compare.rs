@@ -81,21 +81,30 @@ pub fn may_check_offset(doc: &Document<'_>, include: impl Fn(usize) -> bool) -> 
 /// can depend on the pixel-snapped origin even then.
 pub fn only_local_geometry(
     doc: &Document<'_>,
-    size: impl Fn(usize) -> bool,
-    offset_parent: impl Fn(usize) -> bool,
+    local_size: impl Fn(usize) -> bool,
+    local_parent: impl Fn(usize) -> bool,
 ) -> bool {
-    doc.actions.is_empty()
-        && doc.checked.iter().flatten().all(|&i| {
-            let node = &doc.elements[i];
-            ATTRIBUTES.iter().all(|&(name, metric)| {
-                !node.attrs.contains_key(name)
-                    || match metric {
-                        Metric::OffsetSize(_) | Metric::Bounds(_) => size(i),
-                        Metric::Offset(_) => node.parent.is_some_and(&offset_parent),
-                        _ => false,
-                    }
-            })
+    let local = |i: usize| {
+        let node = &doc.elements[i];
+        ATTRIBUTES.iter().all(|&(name, metric)| {
+            !node.attrs.contains_key(name)
+                || match metric {
+                    Metric::OffsetSize(_) | Metric::Bounds(_) => local_size(i),
+                    Metric::Offset(_) => node.parent.is_some_and(&local_parent),
+                    _ => false,
+                }
         })
+    };
+    if doc.actions.is_empty() {
+        doc.checked.iter().flatten().copied().all(local)
+    } else {
+        // Scripted visits are collected during replay. Check every possible
+        // target up front and require the expectations to stay unchanged.
+        !doc.actions
+            .iter()
+            .any(|action| matches!(action, crate::mutations::ScriptAction::SetDataAttr { .. }))
+            && (0..doc.elements.len()).all(local)
+    }
 }
 
 /// The DOM is in preorder and `leaf` has no element children. A client

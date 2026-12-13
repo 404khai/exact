@@ -218,12 +218,21 @@ fn parse_multi_object(s: &str) -> Option<(MultiObj, &str)> {
 pub fn parse_script(
     source: &str,
     entry: Option<&str>,
+    load_recheck: bool,
     allow_style_change: bool,
     doc: &Document<'_>,
 ) -> Result<ParsedScript, String> {
     if let Some(name) = entry {
         if let Some(body) = extract_named_function(source, name)? {
-            return parse_mutation_body(body, allow_style_change, doc);
+            return parse_mutation_body(body, allow_style_change, doc).or_else(|error| {
+                if !load_recheck
+                    || allow_style_change
+                    || !source.trim_start().starts_with("function")
+                {
+                    return Err(error);
+                }
+                box_sizing_recheck(body, name, doc).ok_or(error)
+            });
         }
     } else if !grid::starts_with_helper(source) {
         return parse_mutation_body(source, allow_style_change, doc);
@@ -327,6 +336,93 @@ fn extract_named_function<'a>(source: &'a str, fn_name: &str) -> Result<Option<&
         return Err("script".into());
     }
     Ok(Some(&body[..end]))
+}
+
+// The pinned harness finishes loading on a later task. Both synchronous
+// checks in a load handler register their tests before that task runs.
+fn box_sizing_recheck(
+    source: &str,
+    function: &str,
+    doc: &crate::document::Document<'_>,
+) -> Option<ParsedScript> {
+    fn check(source: &str) -> Option<(&str, &str)> {
+        let args = skip_comments(source).ok()?.strip_prefix("checkLayout(")?;
+        let (selector, rest) = parse_string_lit(args)?;
+        Some((
+            selector,
+            rest.trim_start_matches(js_space).strip_prefix(");")?,
+        ))
+    }
+    let (selector, rest) = check(source)?;
+    let class = selector.strip_prefix('.')?;
+    if !class
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        || doc.rules.iter().any(crate::css::Rule::reads_style)
+    {
+        return None;
+    }
+    static HEADER: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^(?-u:for\s*\(\s*(?:let|const)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s+of\s+document\.querySelectorAll\s*\()").unwrap()
+    });
+    let rest = skip_comments(rest).ok()?;
+    let header = HEADER.captures(rest)?;
+    let binding = &header[1];
+    const RESERVED: &str =
+        "document arguments eval await break case catch class const continue debugger \
+        default delete do else enum export extends false finally for function if implements import \
+        in instanceof interface let new null package private protected public return static super \
+        switch this throw true try typeof var void while with yield";
+    if RESERVED
+        .split_ascii_whitespace()
+        .any(|word| word == binding || word == function)
+    {
+        return None;
+    }
+    let (query, rest) = parse_string_lit(&rest[header[0].len()..])?;
+    let body = rest
+        .trim_start_matches(js_space)
+        .strip_prefix("))")?
+        .trim_start_matches(js_space)
+        .strip_prefix('{')?;
+    let assignment = skip_comments(body)
+        .ok()?
+        .strip_prefix(binding)?
+        .strip_prefix(".style.boxSizing")?
+        .trim_start_matches(js_space)
+        .strip_prefix('=')?;
+    let (value, rest) = parse_string_lit(assignment)?;
+    let end = rest.trim_start_matches(js_space).strip_prefix(';')?;
+    let (again, tail) = check(skip_comments(end).ok()?.strip_prefix('}')?)?;
+    if selector != query
+        || selector != again
+        || !skip_comments(tail).ok()?.is_empty()
+        || !matches!(value, "border-box" | "content-box")
+    {
+        return None;
+    }
+    let selectors = Selectors::parse(selector).ok()?;
+    let targets = doc.select_indices(&selectors);
+    if targets.is_empty() || targets.len() + 2 > MAX_ACTIONS {
+        return None;
+    }
+    let mut actions = vec![ScriptAction::Check {
+        selectors,
+        done: true,
+    }];
+    actions.extend(targets.into_iter().map(|index| ScriptAction::SetStyle {
+        target: ElementRef::Index(index),
+        prop: "box-sizing".into(),
+        value: value.into(),
+    }));
+    actions.push(ScriptAction::Check {
+        selectors: Selectors::parse(again).ok()?,
+        done: true,
+    });
+    Some(ParsedScript {
+        actions,
+        has_done_call: false,
+    })
 }
 
 enum SizeStep<'a> {
