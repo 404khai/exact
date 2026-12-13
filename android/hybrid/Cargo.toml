@@ -10,6 +10,7 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 inline-text = []
+back-to-first-tab = []
 tier2-text = ["dep:exact-text-android", "dep:exact-layout"]
 
 [dependencies]

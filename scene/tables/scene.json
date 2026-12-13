@@ -830,6 +830,25 @@
       "word": "true",
       "uikit": "",
       "source": "aria-invalid=\"true\": Wave 3 scene delta (LLP 1209.005 D3) for form-field validation state"
+    },
+    {
+      "name": "displayNone",
+      "uikit": "",
+      "source": "A subtree with display: none contributes neither paint nor a name. A visible inline run or button caption can also have no box."
+    },
+    {
+      "name": "liveOff",
+      "prop": "accessibilityLive",
+      "word": "off",
+      "uikit": "",
+      "source": "aria-live=\"off\": explicit Wave 3 live-region disable overriding implicit status/alert/log politeness (LLP 1209.005 D1/D3)"
+    },
+    {
+      "name": "collapsed",
+      "prop": "accessibilityExpanded",
+      "word": "false",
+      "uikit": "",
+      "source": "aria-expanded=\"false\": explicit Wave 3 collapsed state distinct from omitted aria-expanded (LLP 1209.005 D1/D3)"
     }
   ],
   "relations": [
@@ -3079,12 +3098,20 @@
           "u32"
         ],
         [
-          "duration",
-          "f32"
+          "scale_timing",
+          "TransitionTiming"
         ],
         [
-          "curve",
-          "u32"
+          "opacity_timing",
+          "TransitionTiming"
+        ],
+        [
+          "translate_timing",
+          "TransitionTiming"
+        ],
+        [
+          "height_timing",
+          "TransitionTiming"
         ]
       ],
       "raises": {
@@ -3748,6 +3775,35 @@
   ],
   "records": [
     {
+      "name": "TransitionTiming",
+      "fields": [
+        [
+          "curve",
+          "u32"
+        ],
+        [
+          "duration",
+          "f32"
+        ],
+        [
+          "delay",
+          "f32"
+        ],
+        [
+          "stiffness",
+          "f32"
+        ],
+        [
+          "damping",
+          "f32"
+        ],
+        [
+          "mass",
+          "f32"
+        ]
+      ]
+    },
+    {
       "name": "Header",
       "fields": [
         [
@@ -4105,8 +4161,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 64,
-  "admission_version": 65,
+  "native_version": 66,
+  "admission_version": 67,
   "field_traits": {
     "content": [
       [
@@ -4671,8 +4727,8 @@
   },
   "vector_version": 147,
   "typography_vector_version": 148,
-  "native_vector_version": 149,
-  "admission_vector_version": 150,
+  "native_vector_version": 151,
+  "admission_vector_version": 152,
   "vector_kinds": [
     {
       "name": "Svg",

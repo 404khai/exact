@@ -190,6 +190,25 @@ the native offsets after pagination, repeated keys in both directions,
 a missing key, unequal top and bottom padding, signed restoration and
 horizontal element alignment with both a margin and padding.
 
+#### Jumping to the end of a list
+
+An estimated row can be shorter than the first layout of that row.
+Report the end of a list gesture even when there is no scrollend
+listener, so the engine can distinguish a held position from a
+released jump (LLP 1172.002 E7).
+
+When the document grows under a clip at its old end, compare the
+logical row count with the previous extent. Read the count from the
+displayed worker frame or the direct session. Keep the end for the
+same positive count. A new page leaves the reader at the previous
+position. During a live gesture, defer the correction until release.
+A movement away, a different count, replacement or recycling cancels it.
+
+`mail::list_shaped_text_on_appkit` jumps across 80 rows without a height
+hint. It checks coverage on the first measured update while held and
+the final row after both immediate and delayed release. The scroll
+action tests check the native position after each appended page.
+
 #### Grouped headers and pixel alignment
 
 Keep eligible grouped headers at the adjusted leading edge of their own clip view (LLP 1263.004 D1–D3). Update them synchronously on bounds changes and after inset layout, independently of scroll reports. Keep the label and its pointer and accessibility geometry in the moving view.
@@ -773,6 +792,23 @@ font family omits the worker font adapter. This includes a conditional
 choice between regular and bold. Intermediate or open weights alone
 select only the system design (LLP 1250.001 D1).
 
+A balanced title or other Tier-2 text keeps the same engine owner as
+the rest of the list. For each changed glyph row, the worker resolves
+new face and size pairs in the session catalogue (LLP 1186.003 D4).
+The published frame retains the immutable Core Text fonts. Reuse
+previous bindings for unchanged rows. AppKit borrows a font from the
+displayed frame until it takes another frame or closes the window.
+The shaper and mutable catalogue stay on the worker.
+
+`mail::list_shaped_text_on_appkit` compares rendered pixels with the
+worker on and off at both ends of an 80-row list and after returning
+to the start. The far end introduces a new font size and script.
+In two hidden window runs per mode at 2×, 80 warm jumps per mode
+took a median of 0.26 ms on the worker path and 2.82 ms on the
+direct path to return from the scroll and settle calls. The median
+through layout was 2.92 ms and 2.93 ms respectively. This excludes
+display presentation and the first jump in each direction.
+
 Round a label's natural width up to a device pixel before laying out
 its siblings. At 2× a 40.25 point advance takes 40.5 points. The same
 label takes 41 points at 1×. Read the window's backing scale at startup,
@@ -832,6 +868,44 @@ Core commits all changed sizes in one layout turn. It records dimensions
 only after that turn succeeds, keeps one generation per image node and
 discards entries when their nodes leave the scene or change generation.
 An unchanged batch makes no layout turn.
+
+The Mac loader shares ImageIO decoding with the Apple remote image
+loader (LLP 1240.003 D4). Choose the thumbnail limit after accounting
+for orientation. A 40 by 20 source covering 10 by 10 pixels needs a
+20 by 10 bitmap. The same source contained in 40 by 10 pixels also
+needs 20 by 10. Keep the original pixels for unscaled images. AppKit
+can fall back to the original frame if ImageIO cannot make a thumbnail.
+Only hosts with images include this code.
+
+Configure a recycled image with the incoming frame before AppKit places
+the view. Recheck the required pixels on placement, fit changes and
+display scale changes. Keep the current bitmap when it supplies enough
+detail. During live window resizing, defer upgrades until the resize
+ends. While a decode runs, keep the latest target and check it when
+the result arrives. Recheck remote waiters after calling completions
+so a second size can use the same response. Report natural dimensions
+only when they change. A failed upgrade preserves the displayed pixels.
+Changing the source or recycling the view clears them immediately.
+
+The image test changes a 64-point square from contain to cover, doubles
+the scale and grows the square to 96 points. For a 512 by 256 source,
+the decoded widths are 64, 128, 256 and 384. Shrinking reuses the last
+bitmap. Switching to unscaled needs all 512 pixels.
+
+Each window keeps up to 48 MiB of decoded raster pixels. A hit for a
+bundled or remote image moves that size and fit to the most recently
+used end of the list. Evict from the opposite end until the next bitmap
+fits (LLP 1240.003 D2). Each hit and each eviction takes constant work
+in the number of images. The image test fills a two-image cache, reuses
+one image and checks which survives a third insertion on both paths.
+
+Bundled images and system symbols need no network session or disk cache.
+For a remote image, the window's serial disk queue resolves the cache
+path, hashes the URL and checks the stored bytes. Only a miss creates
+the window's shared network session. Create the cache directory on the
+first write. Register the completion handler before making a task
+available for cancellation. If the last waiter has already left, cancel
+the suspended task (LLP 1240.005 D1).
 
 The mail fixture uses a bundled 40 by 20 bitmap at its natural size in the
 header and cropped to a circle in each row. Use the session window’s

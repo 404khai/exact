@@ -754,13 +754,19 @@ impl World<DeviceEvent> for HostedWorld {
             } => {
                 return Err(refusal("send focus as stamped Input::Focus"));
             }
-            Input::Device {
-                event: DeviceEvent::Pointer(at),
-                ..
-            } if at.view != VIEW
-                || at.ratio <= 0.
-                || !at.ratio.is_finite()
-                || at.at.iter().chain(&at.origin).any(|p| !p.is_finite()) =>
+            Input::Device { event, .. }
+                if match event {
+                    DeviceEvent::Pointer(at) => Some(at),
+                    #[cfg(exact_game_two_contacts)]
+                    DeviceEvent::Contact(_, at) => Some(at),
+                    _ => None,
+                }
+                .is_some_and(|at| {
+                    at.view != VIEW
+                        || at.ratio <= 0.
+                        || !at.ratio.is_finite()
+                        || at.at.iter().chain(&at.origin).any(|p| !p.is_finite())
+                }) =>
             {
                 return Err(refusal(
                     "supply finite pointer coordinates and scale for the mounted view",

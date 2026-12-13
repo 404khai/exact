@@ -286,6 +286,42 @@ fn check_admits_the_editor_buffer_for_the_selected_host_or_preview() {
 }
 
 #[test]
+fn android_check_uses_the_packagers_collection_port() {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("app.contract");
+    let collection = include_str!("../../contract/corpus/origin-collection.contract");
+    std::fs::write(dir.path().join("notes.contract"), collection).unwrap();
+    let check = |target: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_exact"))
+            .args(["check", "--json"])
+            .args(target)
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    std::fs::write(&entry, "component App:\n  view:\n    text \"Ready\"\n").unwrap();
+    assert_eq!(check(&["android"])["verdict"], "pass");
+    std::fs::write(
+        &entry,
+        "use Notes from \"./notes.contract\"\ncomponent App:\n  view:\n    Notes()\n",
+    )
+    .unwrap();
+    assert_eq!(check(&[])["verdict"], "pass");
+    let report = check(&["android"]);
+    assert_eq!(report["verdict"], "findings", "{report}");
+    let finding = &report["findings"][0];
+    assert_eq!(finding["actual"], "[lower-collection-port]");
+    let range = &finding["range"];
+    assert_eq!(range["file"], "notes.contract");
+    assert_eq!(
+        &collection
+            [range["start"].as_u64().unwrap() as usize..range["end"].as_u64().unwrap() as usize],
+        "collection"
+    );
+}
+
+#[test]
 fn strict_check_reports_preview_refusals_at_each_use() {
     let dir = tempfile::tempdir().unwrap();
     let entry = dir.path().join("app.contract");

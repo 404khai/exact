@@ -2,6 +2,8 @@ use exact_android::{launch_urls, FixedMeasure, Session};
 use exact_engine_api::{SafeAreaInsets, Viewport};
 use exact_scene::flag;
 
+mod wire;
+
 const LIST_APP: &str = r##"
 type Row = {
   id: string,
@@ -195,6 +197,99 @@ fn find_text_node(session: &Session, needle: &str) -> Option<u32> {
         .iter()
         .copied()
         .find_map(|root| find_text_in(session.snapshot(), root, needle))
+}
+
+#[cfg(exact_native)]
+#[test]
+fn a_box_with_a_press_handler_accepts_input_until_disabled() {
+    let plan = compile_plan(
+        r#"
+component App
+  state saved = false
+  action save
+    saved = true
+  view
+    column
+      box role="button" press=save disabled=saved
+        text "Save"
+      box role="button"
+        text "Label"
+      text (saved ? "Done" : "Pending")
+"#,
+    );
+    let viewport = Viewport {
+        width: 390.0,
+        height: 844.0,
+        font: 16.0,
+    };
+    let mut session =
+        Session::boot(&plan, 1, viewport, SafeAreaInsets::default(), FixedMeasure).unwrap();
+    session.take_and_acknowledge_delta().unwrap();
+    let parent = |label| {
+        let text = find_text_node(&session, label).unwrap();
+        session.snapshot().parent(text).unwrap()
+    };
+    let save = parent("Save");
+    let label = parent("Label");
+    assert_eq!(
+        session.snapshot().tier(save, exact_scene::Host::Uikit),
+        Some(exact_scene::Tier::View)
+    );
+    let press = |session: &mut Session, id, now| {
+        let snapshot = session.snapshot();
+        session.press(
+            snapshot.header.revision,
+            id,
+            snapshot.item(id).unwrap().node.generation,
+            now,
+        )
+    };
+    assert!(!press(&mut session, label, 1));
+    assert!(press(&mut session, save, 2));
+    session.take_and_acknowledge_delta().unwrap();
+    assert!(find_text_node(&session, "Done").is_some());
+    assert!(!press(&mut session, save, 3));
+}
+
+#[test]
+fn a_native_button_measures_its_title_again_when_pressed() {
+    let plan = compile_plan(
+        r#"component App:
+  state saved = false
+  action save:
+    saved = true
+  view:
+    row:
+      button press=save:
+        text (saved ? "OK" : "Save changes to workspace")
+      button press=save aria-label="Archive":
+        text "Hidden" display="none"
+"#,
+    );
+    let viewport = Viewport {
+        width: 390.0,
+        height: 844.0,
+        font: 16.0,
+    };
+    let mut session =
+        Session::boot(&plan, 1, viewport, SafeAreaInsets::default(), FixedMeasure).unwrap();
+    let mut mirror = wire::Mirror::default();
+    mirror.apply(&session.take_and_acknowledge_delta().unwrap());
+    let extra = find_text_node(&session, "Hidden").unwrap();
+    assert_ne!(mirror.nodes[&extra].flags & wire::COVERED, 0);
+    let rev = session.snapshot().header.revision;
+    let caption = find_text_node(&session, "Save changes to workspace").unwrap();
+    assert_eq!(mirror.nodes[&caption].flags & wire::COVERED, 0);
+    let button = session.snapshot().parent(caption).unwrap();
+    let owner = session.snapshot().item(button).unwrap().node;
+    assert!(owner.width > 160.0);
+    assert_eq!(session.snapshot().item(caption).unwrap().node.width, 0.0);
+    assert!(session.press(rev, button, owner.generation, 1));
+    mirror.apply(&session.take_and_acknowledge_delta().unwrap());
+    assert_ne!(mirror.nodes[&extra].flags & wire::COVERED, 0);
+    assert_eq!(mirror.nodes[&extra].frame[2], 0.0);
+    assert_eq!(find_text_node(&session, "OK"), Some(caption));
+    assert!(session.snapshot().item(button).unwrap().node.width < owner.width);
 }
 
 #[test]

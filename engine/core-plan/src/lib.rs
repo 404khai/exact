@@ -418,6 +418,9 @@ fn inspect(
 /// A plan row responsible for a development admission finding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AdmissionSite {
+    Node(exact_plan::NodesId),
+    ModuleSource(exact_plan::StrId),
+    Send(exact_plan::StrId),
     Binding(exact_plan::BindingsId),
     Resource(exact_plan::ResourcesId),
 }
@@ -580,6 +583,16 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             mapped(catalog::qualified(prefix, value), 1);
         }
     });
+    for row in &p.modules {
+        catalog::module_features(p, row, &mut |prefix, value| {
+            let key = catalog::qualified(prefix, value);
+            site(
+                AdmissionSite::ModuleSource(p.sources[row.source.0 as usize].name),
+                &key,
+            );
+            mapped(key, 1);
+        });
+    }
     let mutation_slots: alloc::collections::BTreeSet<_> = if DATA {
         p.mutations.iter().map(|m| m.slot).collect()
     } else {
@@ -617,7 +630,8 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 if i.operand >= 1 << 24 || i.string.unwrap().0 >= 1 << 24 {
                     mapped("send.operand-range".into(), 1);
                 }
-                let kind = sources.kind(p.str(i.string.unwrap()));
+                let name = i.string.unwrap();
+                let kind = sources.kind(p.str(name));
                 let mutation = p.mutations.get(i.operand as usize);
                 if matches!(kind, "sources" | "fetches") {
                     let signature = p.sources.iter().find(|s| Some(s.name) == i.string);
@@ -642,7 +656,11 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     mapped("send.schedule-unlinked".into(), 1);
                 }
                 for prefix in ["send", "completion"] {
-                    mapped(format!("{prefix}.{kind}"), 1);
+                    let key = format!("{prefix}.{kind}");
+                    if matches!(kind, "modules" | "modules.live") {
+                        site(AdmissionSite::Send(name), &key);
+                    }
+                    mapped(key, 1);
                 }
             }
         });
@@ -667,10 +685,18 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     // Custom font stacks and members (`plan.stacks`, `plan.stack_members`, `plan.families`,
     // `plan.faces`) are carried directly to hosts by stack ordinal (`LLP 1019`).
     if let (true, Some(sources)) = (DATA, sources.as_ref()) {
-        for r in &p.resources {
+        for (index, r) in p.resources.iter().enumerate() {
             let kind = sources.kind(p.str(r.source));
-            mapped(format!("resource.{kind}"), 1);
-            mapped(format!("completion.{kind}"), 1);
+            for prefix in ["resource", "completion"] {
+                let key = format!("{prefix}.{kind}");
+                if matches!(kind, "modules" | "modules.live") {
+                    site(
+                        AdmissionSite::Resource(exact_plan::ResourcesId(index as u32)),
+                        &key,
+                    );
+                }
+                mapped(key, 1);
+            }
             if p.str(p.type_(r.ty).name) == "Entry" && (links.property_mask & CONTROLS == 0) {
                 mapped("resources.entry".into(), 1);
             }
@@ -938,9 +964,12 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                             }) && !product.bound_edges.contains(&b.id)
                         });
                     // The entry's own selection reads the guard, whatever binder its links name.
-                    let without_insets =
-                        styles.filter(|unit| rule.style().is_some() && unit.insets.is_none());
-                    let mut inset = false;
+                    let unchecked_environment = rule.style().zip(styles).filter(|(prop, unit)| {
+                        unit.insets.is_none()
+                            || (*prop == exact_core::style_ir::StylePropId::FONT_SIZE
+                                && unit.font_math.is_none())
+                    });
+                    let mut environment_gap = None;
                     // Explicit lines and spans can leave holes in an automatic row.
                     let placed = |id| rules.contains_key(&(BindingKind::Style, id as u16));
                     let grid_missing = SELECT & BOUND_STYLE != 0
@@ -953,19 +982,17 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                                 .is_none());
                     let closed = SELECT & BOUND_STYLE != 0
                         && code::guarded_values::<SELECT>(p, &b, |v| {
-                            inset |= without_insets.is_some_and(|unit| {
-                                matches!(
-                                    (unit.parse)(p, &b, &v),
-                                    Some(Declaration::Set(
-                                        exact_core::style_ir::StyleValue::Inset(_)
-                                    ))
-                                )
-                            });
+                            if let Some((prop, unit)) = unchecked_environment {
+                                if let Some(Declaration::Set(value)) = (unit.parse)(p, &b, &v) {
+                                    environment_gap =
+                                        environment_gap.or(unit.missing_environment(prop, value));
+                                }
+                            }
                             Some(())
                         })
                         .is_some();
-                    if closed && inset {
-                        mapped("style.inset-unlinked".into(), 1);
+                    if let Some(gap) = environment_gap.filter(|_| closed) {
+                        mapped(gap.into(), 1);
                     }
                     computed_style = !edge_missing
                         && !grid_missing
@@ -1060,7 +1087,11 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     let mut children = vec![0usize; p.nodes.len()];
     for (index, n) in p.nodes.iter().enumerate() {
         if SELECT & LISTS != 0 && links.property_mask & LISTS != 0 {
-            lists::inspect::<SELECT>(p, exact_plan::NodesId(index as u32), links, &mut mapped);
+            let id = exact_plan::NodesId(index as u32);
+            lists::inspect::<SELECT>(p, id, links, &mut |key, row| {
+                site(row, &key);
+                mapped(key, 1);
+            });
         }
         if let Some(parent) = n.parent {
             children[parent.0 as usize] += 1;

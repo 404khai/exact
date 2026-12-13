@@ -29,7 +29,7 @@ pub(super) fn attach_sources(sources: &mut Vec<PathBuf>, image_load: bool) {
             .map(|n| root().join(format!("apple/swift/{n}.swift"))),
     );
     sources.extend(
-        ["ImageDecodeScheduler", "ImageDiskCache"]
+        ["ImageDecodeScheduler", "ImageDiskCache", "ImagePixels"]
             .map(|n| root().join(format!("apple/image-pipeline/{n}.swift"))),
     );
     if image_load {

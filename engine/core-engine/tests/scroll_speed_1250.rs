@@ -709,6 +709,19 @@ fn native_scroll_range_keeps_adjusted_end_and_rejects_bad_reports() {
 }
 
 #[test]
+fn native_scroll_range_accepts_a_fractional_position_in_the_follow_end_margin() {
+    let source = VIRTUAL_LIST.replace("virtualized=true", "virtualized=true scrollFollowEnd=true");
+    let (mut engine, list) = boot_report(&source);
+    for offset in ["0/3000", "2999.5/3000", "3000/3000"] {
+        assert_eq!(
+            report(&mut engine, list, offset, exact_scene::Phase::Changed),
+            Verdict::Accepted,
+            "{offset}"
+        );
+    }
+}
+
+#[test]
 fn native_scroll_range_keeps_list_window_bounded_while_reporting_the_real_end() {
     use exact_scene::Phase::{Changed, Completed};
     let source = VIRTUAL_LIST

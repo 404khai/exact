@@ -5,7 +5,7 @@ use super::*;
 use crate::vocab::no_std_prelude::*;
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn boot_admitted<const DATA: bool, const SELECT: u32>(
+pub(super) fn boot_admitted<const DATA: bool, const SELECT: u32, const CARRY: bool>(
     plan: &crate::PlanRef,
     links: crate::Links,
     used: &crate::Counts,
@@ -17,6 +17,7 @@ pub(super) fn boot_admitted<const DATA: bool, const SELECT: u32>(
     split_geom: exact_core_eval::routes::ViewportGeometry,
     host_facts: Option<exact_core_data::host_facts::HostFacts>,
     kept_seed: Option<&exact_core_data::kept::KeptImage>,
+    carry: Option<&mut terminal_reload::CarrySeed<'_>>,
 ) -> Result<Session<DATA, SELECT>, String> {
     let p = &**plan;
     launchable(now_ms, links)?;
@@ -67,6 +68,9 @@ pub(super) fn boot_admitted<const DATA: bool, const SELECT: u32>(
             enable(core, insets);
         }
     }
+    if let Some(resolve) = links.styles.and_then(|s| s.font_math) {
+        core.link_font_calculations(resolve, viewport_sample.points);
+    }
     let driver = selection::build_layout_driver(
         p,
         links,
@@ -100,7 +104,7 @@ pub(super) fn boot_admitted<const DATA: bool, const SELECT: u32>(
             .map_err(crate::boot_refused)?;
         return Ok(session);
     }
-    stateful(
+    stateful::<DATA, SELECT, CARRY>(
         session,
         used,
         &order,
@@ -112,76 +116,14 @@ pub(super) fn boot_admitted<const DATA: bool, const SELECT: u32>(
         launch_rooted,
         split_geom,
         host_facts,
+        carry,
         kept_seed,
     )
 }
 
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
-pub(super) fn stateful<const DATA: bool, const SELECT: u32>(
-    session: Session<DATA, SELECT>,
-    used: &crate::Counts,
-    order: &[exact_plan::NodesId],
-    marker: Option<(exact_plan::NodesId, usize)>,
-    layout: &[u8],
-    location: &str,
-    viewport_sample: exact_core_data::viewport::Sample,
-    links: crate::Links,
-    launch_rooted: Option<crate::LaunchRoute>,
-    split_geom: exact_core_eval::routes::ViewportGeometry,
-    host_facts: Option<exact_core_data::host_facts::HostFacts>,
-    kept_seed: Option<&exact_core_data::kept::KeptImage>,
-) -> Result<Session<DATA, SELECT>, String> {
-    stateful_inner::<DATA, SELECT, false>(
-        session,
-        used,
-        order,
-        marker,
-        layout,
-        location,
-        viewport_sample,
-        links,
-        launch_rooted,
-        split_geom,
-        host_facts,
-        None,
-        kept_seed,
-    )
-}
-
-#[inline(never)]
-#[allow(clippy::too_many_arguments)]
-pub(super) fn stateful_with_carry<const DATA: bool, const SELECT: u32>(
-    session: Session<DATA, SELECT>,
-    used: &crate::Counts,
-    order: &[exact_plan::NodesId],
-    marker: Option<(exact_plan::NodesId, usize)>,
-    layout: &[u8],
-    location: &str,
-    viewport_sample: exact_core_data::viewport::Sample,
-    links: crate::Links,
-    carry: &mut terminal_reload::CarrySeed<'_>,
-) -> Result<Session<DATA, SELECT>, String> {
-    stateful_inner::<DATA, SELECT, true>(
-        session,
-        used,
-        order,
-        marker,
-        layout,
-        location,
-        viewport_sample,
-        links,
-        None,
-        exact_core_eval::routes::ViewportGeometry::default(),
-        None,
-        Some(carry),
-        None,
-    )
-}
-
-#[inline(never)]
-#[allow(clippy::too_many_arguments)]
-fn stateful_inner<const DATA: bool, const SELECT: u32, const CARRY: bool>(
+fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
     mut session: Session<DATA, SELECT>,
     used: &crate::Counts,
     order: &[exact_plan::NodesId],
@@ -291,7 +233,8 @@ fn stateful_inner<const DATA: bool, const SELECT: u32, const CARRY: bool>(
         data.replace_host_facts(facts);
     }
     if CARRY {
-        if let Some(seed) = carry.as_deref() {
+        if let Some(seed) = carry.as_deref_mut() {
+            seed.boot_inits.reserve(p.slots.len());
             state.open_modals = terminal_reload::filter_open_modals(p, &seed.carry.open_modals);
             if DATA {
                 if let Some(book) = state.data.as_deref_mut() {

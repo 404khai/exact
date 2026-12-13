@@ -176,7 +176,8 @@ fn main() {
     }
     out.push_str("];\n");
     // The scene's accessibility states a property authors: the property's ordinal, the
-    // state's bit, and the word a string property holds for it (a boolean holds true).
+    // state's bit, and the word a string property holds for it (a boolean property holds
+    // the state when it is true and the word is empty, or when it is false and the word is "false").
     out.push_str("pub const STATES: &[(u16, u32, &str)] = &[\n");
     for (bit, state) in rows(&table["states"]).enumerate() {
         let Some(prop) = state["prop"].as_str() else {
@@ -246,6 +247,7 @@ fn main() {
         writeln!(out, "if {active} {{visit(\"header.{key}\");}}").unwrap();
     }
     out.push_str("}\n");
+    let mut module_features = String::new();
     out.push_str("pub fn features(p: &Plan, visit: &mut dyn FnMut(&str, &str)) {\n");
     for row in rows(&format["tables"]) {
         let table = row["name"].as_str().unwrap();
@@ -284,11 +286,14 @@ fn main() {
                 writeln!(body, "if {condition} {{visit({label:?}, \"\");}}").unwrap();
             }
         }
-        if !body.is_empty() {
+        if table == "modules" {
+            module_features = body;
+        } else if !body.is_empty() {
             writeln!(out, "for r in p.{table}.iter() {{ {body} }}").unwrap();
         }
     }
     out.push_str("}\n");
+    writeln!(out, "pub fn module_features(p: &Plan, r: &exact_plan::ModulesRow, visit: &mut dyn FnMut(&str, &str)) {{ {module_features} }}").unwrap();
     fs::write(output.join("catalog.rs"), out).unwrap();
 }
 

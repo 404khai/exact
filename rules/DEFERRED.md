@@ -111,6 +111,13 @@ Without one of the two, a reviewer refuses the change.
 
 ## Recorded beta waivers (2026-12-04, amended 2026-12-13)
 
+- **Opt-in two-finger input for games in a UIKit world** (owner waiver 2026-12-13,
+  LLP 1225.004). A player can steer with one thumb and press or release a game
+  action with the other on the same surface. The waiver covers the stock UIKit
+  host, the fixed-tick input stream, recording and replay, and cancellation when
+  the scene loses focus. Games select this per world. The default is one primary
+  pointer. UIKit object identities stay on the device.
+
 - **Declared web SSE and selected Markdown replies** (2026-12-13, LLP 1016.000 and
   LLP 1264.002 D4). The project owner pulled declared streaming HTTP into beta.
   Keep ordinary app output unchanged. General actor streaming, WebSocket, CRDTs

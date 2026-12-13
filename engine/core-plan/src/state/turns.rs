@@ -7,6 +7,13 @@ use crate::vocab::no_std_prelude::*;
 use exact_core::layout_seam::Constraints;
 use exact_core::{CoreSession, SlotId};
 
+fn refresh_rows(rows: &[usize]) -> super::ActionIntents {
+    super::ActionIntents {
+        demands: rows.iter().map(|&i| (i, Demand::Refresh)).collect(),
+        ..Default::default()
+    }
+}
+
 impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
     /// Take the layout release queue at shutdown, leaving the session ready to drop.
     pub fn take_layout_retirement(&mut self) -> Option<exact_core::layout_seam::LayoutRetirement> {
@@ -144,6 +151,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let body = self.state.effective(host)?;
         let edit = move |turn: &mut exact_core::Turn<'_>| {
             change(turn)?;
+            turn.set_font_viewport(points)?;
             turn.set_body_font(roots, body)?;
             roots
                 .iter()
@@ -211,17 +219,8 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let result = self.settle(
             &Default::default(),
             |_, state| {
-                Ok(super::ActionIntents {
-                    demands: state
-                        .data
-                        .as_ref()
-                        .expect("viewport source")
-                        .sampled_rows()
-                        .iter()
-                        .map(|&i| (i, Demand::Refresh))
-                        .collect(),
-                    ..Default::default()
-                })
+                let data = state.data.as_ref().expect("viewport source");
+                Ok(refresh_rows(data.sampled_rows()))
             },
             |turn, _| edit(turn),
         );
@@ -256,6 +255,8 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let edit = move |turn: &mut exact_core::Turn<'_>| {
             if let Some(env) = env {
                 turn.set_layout_env(env)?;
+            } else {
+                turn.set_font_viewport(viewport_sample.points)?;
             }
             turn.set_body_font(roots, body)?;
             roots
@@ -310,17 +311,8 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let result = self.settle(
             &Default::default(),
             |_, state| {
-                Ok(super::ActionIntents {
-                    demands: state
-                        .data
-                        .as_ref()
-                        .expect("viewport source")
-                        .sampled_rows()
-                        .iter()
-                        .map(|&i| (i, Demand::Refresh))
-                        .collect(),
-                    ..Default::default()
-                })
+                let data = state.data.as_ref().expect("viewport source");
+                Ok(refresh_rows(data.sampled_rows()))
             },
             |turn, _| edit(turn),
         );
@@ -358,17 +350,8 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let result = self.settle(
             &Default::default(),
             |_, state| {
-                Ok(super::ActionIntents {
-                    demands: state
-                        .data
-                        .as_ref()
-                        .expect("terminal surface source")
-                        .surface_rows()
-                        .iter()
-                        .map(|&i| (i, Demand::Refresh))
-                        .collect(),
-                    ..Default::default()
-                })
+                let data = state.data.as_ref().expect("terminal surface source");
+                Ok(refresh_rows(data.surface_rows()))
             },
             |_, _| Ok(()),
         );
@@ -512,17 +495,8 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let result = self.settle(
             &Default::default(),
             |_, state| {
-                Ok(super::ActionIntents {
-                    demands: state
-                        .data
-                        .as_ref()
-                        .expect("host facts source")
-                        .host_fact_rows()
-                        .iter()
-                        .map(|&i| (i, Demand::Refresh))
-                        .collect(),
-                    ..Default::default()
-                })
+                let data = state.data.as_ref().expect("host facts source");
+                Ok(refresh_rows(data.host_fact_rows()))
             },
             |_, _| Ok(()),
         );

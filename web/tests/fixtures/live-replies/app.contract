@@ -23,8 +23,14 @@ component App:
     column:
       text lines.join(", ") testId="history"
       text event.text markup="markdown" testId="selected"
-      text opens testId="opens"
-      text ends testId="ends"
+      column testId="opens":
+        StreamCount(value=opens)
+      column testId="ends":
+        StreamCount(value=ends)
       text (failed(event) ? "failed" : pending(event) ? "waiting" : "ready") testId="status"
       button "Reconnect" press=reconnect
       button "Follow" press=toggle
+
+component StreamCount(value: number):
+  view:
+    text value

@@ -430,7 +430,48 @@ fn exercise_headers(worker: bool) {
     );
 }
 
-fn exercise_list_fixture(worker: bool, case: &str, contract: &str, fixture: &str) {
+#[test]
+#[ignore = "compares shaped text pixels on the AppKit worker and direct session"]
+fn list_shaped_text_on_appkit() {
+    let render = |worker| {
+        let home = exercise_list_fixture(
+            worker,
+            "Shaped",
+            r#"component App
+  state rows = range(80)
+  view
+    list virtualized=true listStyle="none" width="100%" height=210 testId="rows"
+      for i in rows key=`r${i}`
+        row height=70 width="100%" gap=8
+          text `Mail ${i}: 日本語 العربية` text-wrap="balance" font-size=17 width=190 testId=`mail-${i}`
+          text (i < 40 ? "Inbox" : "शुभ दिन") text-wrap="balance" font-size=(i < 40 ? 14 : 21) font-weight=700 width=140 testId=`folder-${i}`
+"#,
+            include_str!("ShapedWindow.swift"),
+        );
+        let pixels = home.path().join("pixels");
+        let released = fs::read(&pixels).unwrap();
+        fs::rename(&pixels, home.path().join("hold")).unwrap();
+        run_window(&home, "ListShaped", Some("--exact-background"));
+        assert!(
+            fs::read(&pixels).unwrap() == released,
+            "held jump drew different rows"
+        );
+        released
+    };
+    let worker = render(true);
+    let direct = render(false);
+    assert!(
+        !worker.is_empty() && worker == direct,
+        "shaped list pixels differ"
+    );
+}
+
+fn exercise_list_fixture(
+    worker: bool,
+    case: &str,
+    contract: &str,
+    fixture: &str,
+) -> tempfile::TempDir {
     let name = format!("List{case}");
     let app = tempfile::tempdir().unwrap();
     let dir = app.path();
@@ -450,13 +491,13 @@ fn exercise_list_fixture(worker: bool, case: &str, contract: &str, fixture: &str
     .unwrap();
     let suffix = if worker { "" } else { "-direct" };
     let out = format!("target/macos-{}{suffix}", case.to_lowercase());
-    let _home = exercise_window(
+    exercise_window(
         dir,
         &workspace_root().join(out),
         &name,
         &format!("private let expectsWorker = {worker}\n{fixture}"),
         false,
-    );
+    )
 }
 
 fn exercise_mail(ibex: bool) {

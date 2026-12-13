@@ -17,7 +17,9 @@ async function startEvents(entry,spec){
     headers.set('Accept','text/event-stream');
     const response=await fetch(request.url,{method:'GET',headers,signal:controller.signal,
       cache:'no-store',credentials:'omit',redirect:'error'});
+    clearTimeout(timeout);
     if(!current())return;
+    controller.signal.throwIfAborted();
     if(response.status!==200||!response.body||
         response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='text/event-stream'){
       throw Error('Expected HTTP 200 text/event-stream');
@@ -26,17 +28,19 @@ async function startEvents(entry,spec){
     if(spec.open)publish(spec.open);
     const line=new Uint8Array(65536),decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
     let data=[],size=0,total=0,skipLF=false,first=true,events=0,bytes=0;
+    arm();
     while(current()){
       const chunk=await reader.read();
       if(!current())return;
+      controller.signal.throwIfAborted();
       if(chunk.done)break;
-      if(chunk.value.length)arm();
+      if(!chunk.value.length)continue;
+      clearTimeout(timeout);
       for(const byte of chunk.value){
         if(events>=32||bytes>=65536){
           events=bytes=0;
           await new Promise(resolve=>setTimeout(resolve,0));
           if(!current())return;
-          if(expired)throw Error('Stream idle');
         }
         bytes++;
         if(skipLF){
@@ -65,6 +69,7 @@ async function startEvents(entry,spec){
         }else if(text==='data')data.push('');
         else if(text.startsWith('data:'))data.push(text.slice(text[5]===' '?6:5));
       }
+      arm();
     }
   }catch(error){
     failure=expired?['timeout','Stream idle','']:['error',error.message,''];
