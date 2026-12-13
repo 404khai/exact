@@ -92,6 +92,13 @@ function installProbe() {
     }
     return () => windowWrites.length + paneWrites;
   }
+  function countRowReads(caller, record) {
+    const children = Object.getOwnPropertyDescriptor(Element.prototype, 'children');
+    Object.defineProperty(Element.prototype, 'children', {...children, get() {
+      if (this.dataset.testid?.startsWith('ordinary-') && new Error().stack.includes(caller)) record();
+      return children.get.call(this);
+    }});
+  }
   function countRootRefusals() {
     const errors = [], native = window.Error;
     window.Error = new Proxy(native, {apply(target, receiver, args) {
@@ -101,7 +108,7 @@ function installProbe() {
     return errors;
   }
   window.scrollProbe = {node, click, read, set, settle, finished, hold, release,
-    countWindowWrites, countPositionWrites, countRootRefusals,
+    countWindowWrites, countPositionWrites, countRootRefusals, countRowReads,
     placementFrames: () => placementFrames,
     browserFrame: () => new Promise(resolve => request(resolve))};
 }
@@ -632,14 +639,7 @@ async function placementWork(page, {rows, count}) {
     const present = document.querySelectorAll('[data-testid^="ordinary-"]').length;
     const work = {task:0, frame:0, quiet:0};
     let phase = 'task';
-    if (count) {
-      const children = Object.getOwnPropertyDescriptor(Element.prototype, 'children');
-      Object.defineProperty(Element.prototype, 'children', {...children, get() {
-        if (this.dataset.testid?.startsWith('ordinary-') &&
-            new Error().stack.includes('routeScrollers')) work[phase]++;
-        return children.get.call(this);
-      }});
-    }
+    if (count) scrollProbe.countRowReads('routeScrollers', () => work[phase]++);
     set(600);
     node('scroller').scrollTop = 320;
     hold();
@@ -912,12 +912,9 @@ async function retainedTabWork(page, {rows, count}) {
         if (this === pane && new Error().stack.includes('routeScrollReset')) work[phase]++;
         return parent.get.call(this);
       }});
-      const children = Object.getOwnPropertyDescriptor(Element.prototype, 'children');
-      Object.defineProperty(Element.prototype, 'children', {...children, get() {
-        if (phase === 'task' && this.dataset.testid?.startsWith('ordinary-') &&
-            new Error().stack.includes('routeScrollRestore')) work.ordinary++;
-        return children.get.call(this);
-      }});
+      scrollProbe.countRowReads('routeScrollRestore', () => {
+        if (phase === 'task') work.ordinary++;
+      });
     }
     hold();
     const start = performance.now();
@@ -994,7 +991,8 @@ export function scrollOwnershipAwaited(rows) {
 }
 
 export function scrollOwnershipTests({test, afterAll}) {
-  let root, host;
+  let root, host, publicationError;
+  const literalFixtures = ['apple-appearance', 'literal-store', 'literal-link'];
   const browsers = new Map();
   const deliveries = new Map();
   afterAll(async () => {
@@ -1003,18 +1001,24 @@ export function scrollOwnershipTests({test, afterAll}) {
     if (root) rmSync(root, {recursive:true, force:true});
   });
 
+  function ensurePublished() {
+    if (host) return;
+    if (publicationError) throw publicationError;
+    try { publish(); } catch (error) {
+      publicationError = error;
+      throw error;
+    }
+  }
+
   function publish() {
     const repo = resolve(import.meta.dir, '../../..');
     const exact = tool(repo, 'exact', ['-p', 'exact-cli', '--bin', 'exact']);
     root = mkdtempSync(join(tmpdir(), 'exact-scroll-ownership-'));
-    const fixtures = new Set([...asserted, ...taskPlacement, ...placementChecks].map(([, fixture]) => fixture));
-    fixtures.add('receipt');
-    fixtures.add('receipt-window-only');
-    fixtures.add('deferred-refusal');
-    fixtures.add('fallback-back');
-    fixtures.add('split-handler');
-    for (const rows of [8,64]) fixtures.add('cold-link-placement-'+rows);
-    for (const fixture of ['apple-appearance', 'literal-store', 'literal-link']) fixtures.add(fixture);
+    const fixtures = new Set([
+      ...[...asserted, ...taskPlacement, ...placementChecks].map(([, fixture]) => fixture),
+      'receipt', 'receipt-window-only', 'deferred-refusal', 'fallback-back', 'split-handler',
+      'cold-link-placement-8', 'cold-link-placement-64', ...literalFixtures,
+    ]);
     for (const fixture of fixtures) {
       const coldLink = fixture.startsWith('cold-link-placement');
       const coldRows = coldLink ? Number(fixture.slice('cold-link-placement'.length + 1)) : 0;
@@ -1079,7 +1083,7 @@ export function scrollOwnershipTests({test, afterAll}) {
   }
 
   async function observe(fixture, entry, journey, engine, mode, seed, change) {
-    if (!host) publish();
+    ensurePublished();
     if (!browsers.has(engine)) browsers.set(engine, suiteBrowser(engine));
     const context = await (await browsers.get(engine)).newContext({viewport:{width:1100, height:850}});
     const chunk = change?.seal && change;
@@ -1223,13 +1227,13 @@ export function scrollOwnershipTests({test, afterAll}) {
       () => check(seedSplitIdentity), assertion, [true,500], [true,0]), 30_000);
   }
   const checkDeferred = async seed => {
-    if (!host) publish();
+    ensurePublished();
     const trace = await deferredRefusal(observe, deliveries.get('deferred-refusal'), seed, earlyReset);
     assert.deepEqual(trace, {task:[600,320], settled:[600,320]}, deferredCheck);
   };
   test(label('deferred-refusal', 'chromium', 'release'), () => checkDeferred(), 30_000);
   coldEntryTests({test, label, observe, prepare() {
-    if (!host) publish();
+    ensurePublished();
     return {root, publication:deliveries.get('cold-link-placement'), work:deliveries};
   }});
   test(label('seed-deferred-refusal', 'chromium', 'release'), () => seededFailure(
@@ -1238,7 +1242,7 @@ export function scrollOwnershipTests({test, afterAll}) {
     () => checkDeferred('failure'), deferredCheck, {task:[600,320], settled:[0,0]}, {task:[600,320], settled:[600,320]}), 30_000);
 
   for (const engine of engines) for (const mode of modes) {
-    for (const fixture of ['apple-appearance', 'literal-store', 'literal-link']) {
+    for (const fixture of literalFixtures) {
       const name = 'route-selection-' + fixture;
       const selected = fixture !== 'apple-appearance';
       const assertion = 'the publication selects task placement only for plans with route input or writes';
