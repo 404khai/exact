@@ -3,6 +3,7 @@
 use crate::sites::{enclosing, literal_prop};
 use exact_motion::{Easing, Property, TimingFunction, TransitionProperty, Transitions};
 use exact_plan::{BindingKind, BindingsRow, EventKind, NodesId, Opcode, Plan, StrId};
+use exact_scene::TransitionTiming;
 use exact_schema::{PropId, StyleId};
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -12,8 +13,7 @@ pub struct Presentation {
     pub touch: u32,
     /// Bits 0..3 select scale, opacity, translate and height respectively.
     pub transitions: u32,
-    pub duration: f32,
-    pub curve: u32,
+    pub timing: [TransitionTiming; 4],
     /// A handle carries the distance to its ancestor, never a global id.
     pub depth: u32,
     pub photo: bool,
@@ -42,34 +42,52 @@ impl Presentation {
 
     fn transition(&mut self, text: &str) -> Option<()> {
         let rows = Transitions::parse(text).ok()?;
+        let mut timing = [TransitionTiming::default(); 4];
         let mut mask = 0;
         for row in rows.0 {
-            let property = match row.property {
-                TransitionProperty::Property(Property::Scale) => 1,
-                TransitionProperty::Property(Property::Opacity) => 2,
-                TransitionProperty::Property(Property::Translate) => 4,
-                TransitionProperty::Property(Property::Height) => 8,
+            let slot = match row.property {
+                TransitionProperty::Property(Property::Scale) => 0,
+                TransitionProperty::Property(Property::Opacity) => 1,
+                TransitionProperty::Property(Property::Translate) => 2,
+                TransitionProperty::Property(Property::Height) => 3,
                 _ => return None,
             };
-            let curve = match row.timing {
+            let mut t = TransitionTiming {
+                duration: row.duration as f32,
+                delay: row.delay as f32,
+                ..Default::default()
+            };
+            if !t.delay.is_finite() || !t.duration.is_finite() {
+                return None;
+            }
+            t.curve = match row.timing {
                 TimingFunction::Easing(Easing::Linear) => 0,
                 TimingFunction::Easing(Easing::Ease) => 1,
                 TimingFunction::Easing(Easing::EaseIn) => 2,
                 TimingFunction::Easing(Easing::EaseOut) => 3,
                 TimingFunction::Easing(Easing::EaseInOut) => 4,
+                TimingFunction::Spring(spring) => {
+                    t.stiffness = spring.stiffness as f32;
+                    t.damping = spring.damping as f32;
+                    t.mass = spring.mass as f32;
+                    if !t.stiffness.is_finite()
+                        || t.stiffness <= 0.0
+                        || !t.damping.is_finite()
+                        || !t.mass.is_finite()
+                        || t.mass <= 0.0
+                    {
+                        return None;
+                    }
+                    t.duration = spring.settle_time(1., 0.) as f32;
+                    5
+                }
                 _ => return None,
             };
-            let duration = row.duration as f32;
-            if row.delay != 0.0
-                || !duration.is_finite()
-                || (mask != 0 && (duration != self.duration || curve != self.curve))
-            {
-                return None;
-            }
-            self.curve = curve;
-            self.duration = duration;
-            mask |= property;
+            // As in Transitions::matching, the last declaration for a property wins.
+            timing[slot] = t;
+            mask |= 1 << slot;
         }
+        self.timing = timing;
         self.transitions = mask;
         Some(())
     }

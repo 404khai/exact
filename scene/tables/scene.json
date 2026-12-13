@@ -3079,12 +3079,20 @@
           "u32"
         ],
         [
-          "duration",
-          "f32"
+          "scale_timing",
+          "TransitionTiming"
         ],
         [
-          "curve",
-          "u32"
+          "opacity_timing",
+          "TransitionTiming"
+        ],
+        [
+          "translate_timing",
+          "TransitionTiming"
+        ],
+        [
+          "height_timing",
+          "TransitionTiming"
         ]
       ],
       "raises": {
@@ -3748,6 +3756,35 @@
   ],
   "records": [
     {
+      "name": "TransitionTiming",
+      "fields": [
+        [
+          "curve",
+          "u32"
+        ],
+        [
+          "duration",
+          "f32"
+        ],
+        [
+          "delay",
+          "f32"
+        ],
+        [
+          "stiffness",
+          "f32"
+        ],
+        [
+          "damping",
+          "f32"
+        ],
+        [
+          "mass",
+          "f32"
+        ]
+      ]
+    },
+    {
       "name": "Header",
       "fields": [
         [
@@ -4105,8 +4142,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 64,
-  "admission_version": 65,
+  "native_version": 66,
+  "admission_version": 67,
   "field_traits": {
     "content": [
       [
@@ -4671,8 +4708,8 @@
   },
   "vector_version": 147,
   "typography_vector_version": 148,
-  "native_vector_version": 149,
-  "admission_vector_version": 150,
+  "native_vector_version": 151,
+  "admission_vector_version": 152,
   "vector_kinds": [
     {
       "name": "Svg",
