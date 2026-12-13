@@ -72,20 +72,42 @@ object AndroidHybridRegressionTest {
         scene.nodes[3] = SceneNode(3).apply { kind = KIND_TEXT; text = "draft" }
         scene.nodes[4] = SceneNode(4).apply { kind = KIND_TEXT; text = "laid out"; width = 60f }
         scene.nodes[5] = SceneNode(5).apply { kind = KIND_FIELD; text = "private" }
-        val title = StringBuilder()
-        requireEquals(first, scene.descendantText(button, title, captionsOnly = true), "title font")
-        requireEquals("Save draft", title.toString(), "native title")
+        val icon = SceneNode(6).apply { kind = KIND_IMAGE; imageUrl = "exact-vec:0,0,24,24,1:M0,0Z" }
+        scene.nodes[6] = icon
+        button.children = intArrayOf(6) + button.children
+        val caption = scene.buttonCaption(button)
+        requireEquals(first, caption.face, "title font")
+        requireEquals("Save draft", caption.title.toString(), "native title")
+        requireEquals(icon, caption.symbol, "native symbol")
+        requireEquals(true, caption.leading, "leading symbol")
         val name = StringBuilder()
         scene.descendantText(button, name)
         requireEquals("Save draft laid out", name.toString(), "accessible name")
         first.flags = FLAG_AX_HIDDEN
         scene.descendantText(button, name.clear())
         requireEquals("draft laid out", name.toString(), "hidden from accessibility")
-        scene.descendantText(button, title.clear(), captionsOnly = true)
-        requireEquals("Save draft", title.toString(), "still visible")
-        button.kind = KIND_PRESSABLE
+        button.children = intArrayOf(2, 3, 4, 5, 6)
+        requireEquals("Save draft", scene.buttonCaption(button).title.toString(), "still visible")
+        requireEquals(false, scene.buttonCaption(button).leading, "trailing symbol")
+        icon.width = 18f
+        requireEquals(null, scene.buttonCaption(button).symbol, "image with its own box")
+        icon.width = 0f
+        icon.imageUrl = ""
+        requireEquals(null, scene.buttonCaption(button).symbol, "unavailable symbol")
+        scene.nodes.getValue(3).flags = FLAG_COVERED
+        requireEquals("Save", scene.buttonCaption(button).title.toString(), "display none")
         scene.descendantText(button, name.clear())
-        requireEquals("laid out", name.toString(), "pressable excludes text without a box")
+        requireEquals("laid out", name.toString(), "hidden subtree contributes no name")
+
+        button.kind = KIND_PRESSABLE
+        button.children = intArrayOf(4)
+        first.flags = 0
+        val paragraph = scene.nodes.getValue(4)
+        paragraph.text = ""
+        paragraph.children = intArrayOf(2, 3)
+        scene.nodes.getValue(3).flags = 0
+        scene.descendantText(button, name.clear())
+        requireEquals("Save draft", name.toString(), "inline runs name the control")
     }
 
     private fun testRecycledNodeDropsText() {

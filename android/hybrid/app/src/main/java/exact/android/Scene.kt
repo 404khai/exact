@@ -862,29 +862,40 @@ class SceneState {
         }
     }
 
-    /** Native controls own captions without layout boxes. Return the first run for its font. */
-    fun descendantText(node: SceneNode, sb: StringBuilder, captionsOnly: Boolean = false): SceneNode? {
-        if (node.kind == KIND_FIELD || node.isEditable) return null
-        var first: SceneNode? = null
+    /** Native buttons own text and a symbol without separate layout boxes. */
+    class ButtonCaption {
+        val title = StringBuilder()
+        var face: SceneNode? = null
+        var symbol: SceneNode? = null
+        var leading = false
+    }
+
+    fun buttonCaption(node: SceneNode) = ButtonCaption().also {
+        collectText(node, it.title, it)
+    }
+
+    fun descendantText(node: SceneNode, sb: StringBuilder) = collectText(node, sb, null)
+
+    private fun collectText(node: SceneNode, sb: StringBuilder, caption: ButtonCaption?) {
+        if (node.kind == KIND_FIELD || node.isEditable) return
+        if (caption != null && caption.symbol == null && node.kind == KIND_IMAGE &&
+            node.imageUrl.startsWith("exact-vec:")) {
+            caption.symbol = node
+            caption.leading = sb.isEmpty()
+        }
         if (node.text.isNotEmpty()) {
+            if (caption != null && caption.face == null) caption.face = node
             if (sb.isNotEmpty()) sb.append(' ')
             sb.append(node.text)
-            first = node
         }
         for (cid in node.children) {
             val child = nodes[cid] ?: continue
             if (child.isCovered || child.isDialogRoot) continue
-            val hasBox = child.width != 0f || child.height != 0f
-            if (captionsOnly) {
-                if (hasBox || child.opacity <= 0f) continue
-            } else {
-                if (child.inert || child.isAxHidden) continue
-                if (!hasBox && child.kind == KIND_TEXT && node.kind != KIND_BUTTON) continue
-            }
-            val run = descendantText(child, sb, captionsOnly)
-            if (first == null) first = run
+            if (caption != null) {
+                if (child.width != 0f || child.height != 0f || child.opacity <= 0f) continue
+            } else if (child.inert || child.isAxHidden) continue
+            collectText(child, sb, caption)
         }
-        return first
     }
 
     /** The split column `id`'s entry is drawn in (its offset and width), or null. */

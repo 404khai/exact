@@ -2,6 +2,8 @@ use exact_android::{launch_urls, FixedMeasure, Session};
 use exact_engine_api::{SafeAreaInsets, Viewport};
 use exact_scene::flag;
 
+mod wire;
+
 const LIST_APP: &str = r##"
 type Row = {
   id: string,
@@ -208,6 +210,8 @@ fn a_native_button_measures_its_title_again_when_pressed() {
     row:
       button press=save:
         text (saved ? "OK" : "Save changes to workspace")
+      button press=save aria-label="Archive":
+        text "Hidden" display="none"
 "#,
     );
     let viewport = Viewport {
@@ -217,15 +221,21 @@ fn a_native_button_measures_its_title_again_when_pressed() {
     };
     let mut session =
         Session::boot(&plan, 1, viewport, SafeAreaInsets::default(), FixedMeasure).unwrap();
-    session.take_and_acknowledge_delta().unwrap();
+    let mut mirror = wire::Mirror::default();
+    mirror.apply(&session.take_and_acknowledge_delta().unwrap());
+    let extra = find_text_node(&session, "Hidden").unwrap();
+    assert_ne!(mirror.nodes[&extra].flags & wire::COVERED, 0);
     let rev = session.snapshot().header.revision;
     let caption = find_text_node(&session, "Save changes to workspace").unwrap();
+    assert_eq!(mirror.nodes[&caption].flags & wire::COVERED, 0);
     let button = session.snapshot().parent(caption).unwrap();
     let owner = session.snapshot().item(button).unwrap().node;
     assert!(owner.width > 160.0);
     assert_eq!(session.snapshot().item(caption).unwrap().node.width, 0.0);
     assert!(session.press(rev, button, owner.generation, 1));
-    session.take_and_acknowledge_delta().unwrap();
+    mirror.apply(&session.take_and_acknowledge_delta().unwrap());
+    assert_ne!(mirror.nodes[&extra].flags & wire::COVERED, 0);
+    assert_eq!(mirror.nodes[&extra].frame[2], 0.0);
     assert_eq!(find_text_node(&session, "OK"), Some(caption));
     assert!(session.snapshot().item(button).unwrap().node.width < owner.width);
 }

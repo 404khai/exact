@@ -824,6 +824,11 @@
       "word": "true",
       "uikit": "",
       "source": "aria-invalid=\"true\": Wave 3 scene delta (LLP 1209.005 D3) for form-field validation state"
+    },
+    {
+      "name": "displayNone",
+      "uikit": "",
+      "source": "A subtree with display: none contributes neither paint nor a name. A visible inline run or button caption can also have no box."
     }
   ],
   "relations": [

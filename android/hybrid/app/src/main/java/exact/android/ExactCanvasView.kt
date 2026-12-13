@@ -706,20 +706,38 @@ class ExactCanvasView(
     }
 
     private fun drawButtonCaption(canvas: Canvas, node: SceneNode, wPx: Float, hPx: Float) {
-        val title = StringBuilder()
-        val face = scene.descendantText(node, title, captionsOnly = true) ?: return
-        val color = if (face.textColor != 0) face.textColor else ink()
-        val alpha = (color ushr 24) * (if (node.isDisabled) 0.38f else 1f)
+        val caption = scene.buttonCaption(node)
+        val symbol = caption.symbol
+        val face = caption.face ?: symbol ?: return
+        fun tint(part: SceneNode): Int {
+            val color = if (part.textColor != 0) part.textColor else ink()
+            val alpha = (color ushr 24) * (if (node.isDisabled) 0.38f else 1f)
+            return (alpha.roundToInt() shl 24) or (color and 0xffffff)
+        }
         val paint = measurer.drawPaintFor(
-            face.fontSize, face.fontWeight, face.fontFamily, face.italic, face.tabularNums,
-            (alpha.roundToInt() shl 24) or (color and 0xffffff),
+            face.fontSize, face.fontWeight, face.fontFamily, face.italic, face.tabularNums, tint(face),
         )
-        val label = TextUtils.ellipsize(title, paint, wPx, TextUtils.TruncateAt.END).toString()
+        val size = if (symbol == null) 0f else {
+            val points = if (symbol.fontSize > 0f) symbol.fontSize else 18f
+            minOf(wPx, hPx, points * density)
+        }
+        val gap = if (symbol == null || caption.title.isEmpty()) 0f else 4f * density
+        val room = (wPx - size - gap).coerceAtLeast(0f)
+        val label = TextUtils.ellipsize(caption.title, paint, room, TextUtils.TruncateAt.END).toString()
+        val textWidth = paint.measureText(label)
+        val spacing = if (label.isEmpty()) 0f else gap
+        val left = (wPx - textWidth - spacing - size) / 2
         val save = canvas.save()
         canvas.clipRect(0f, 0f, wPx, hPx)
-        val left = (wPx - paint.measureText(label)) / 2
-        val baseline = (hPx - paint.ascent() - paint.descent()) / 2
-        canvas.drawText(label, left, baseline, paint)
+        if (label.isNotEmpty()) {
+            val x = if (caption.leading) left + size + spacing else left
+            canvas.drawText(label, x, (hPx - paint.ascent() - paint.descent()) / 2, paint)
+        }
+        if (symbol != null) {
+            val x = if (caption.leading) left else left + textWidth + spacing
+            canvas.translate(x, (hPx - size) / 2)
+            symbols.draw(canvas, symbol.imageUrl, tint(symbol), size, size)
+        }
         canvas.restoreToCount(save)
     }
 

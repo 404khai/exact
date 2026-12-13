@@ -1085,6 +1085,12 @@ impl<const SELECT: u32> Sites<SELECT> {
                 insert(sides, exact_scene::Shortcut::new(node), chords);
             }
         }
+        if row
+            .layout
+            .is_some_and(|l| l.display == exact_core::style_ir::Display::None)
+        {
+            state.0 |= exact_scene::state::DISPLAYNONE;
+        }
         if kind == Kind::Progress && SELECT & exact_core_plan::PROPERTY_WORDS != 0 {
             state.0 &= !exact_scene::state::VALUED;
             state.1 = 0;

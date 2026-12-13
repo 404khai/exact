@@ -467,8 +467,9 @@ impl Session {
                 let is_dialog_root = self.dialogs.hidden_roots.contains(&id);
                 #[cfg(not(all(exact_native, exact_dialogs)))]
                 let is_dialog_root = false;
-                let covered = self.cover_roots.contains(&id);
-                let wire_flags = n.flags
+                let covered = self.cover_roots.contains(&id) || ax & state::DISPLAYNONE != 0;
+                // The canvas uses bits 20 and up for accessibility and subtree visibility.
+                let wire_flags = n.flags & ((1 << 20) - 1)
                     | (u32::from(ax & state::SELECTED != 0) << 20)
                     | (u32::from(ax & state::CHECKED != 0) << 21)
                     | (u32::from(ax & state::PRESSED != 0) << 22)
