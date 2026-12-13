@@ -251,6 +251,7 @@ impl StylePropId {
                 Auto => true,
                 _ => false,
             },
+            Self::MARGIN_LEFT | Self::MARGIN_RIGHT if matches!(v, ControllerMargin(0..)) => true,
             Self::TOP
             | Self::RIGHT
             | Self::BOTTOM
@@ -367,6 +368,8 @@ pub struct InsetLength {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StyleValue {
     Length(i32),
+    /// A physical side's system minimum with the column's unmounted fallback.
+    ControllerMargin(i32),
     Percent(i32),
     Auto,
     Color(u32),

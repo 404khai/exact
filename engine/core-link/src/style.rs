@@ -542,6 +542,41 @@ pub(super) fn metric_literal_colours(
     metric_with_roles(plan, b, value, column, false)
 }
 
+pub(super) fn parse_in_column(
+    plan: &Plan,
+    b: &BindingsRow,
+    value: &Value,
+    column: Column,
+) -> Option<Declaration> {
+    match in_column(plan, b, value, column) {
+        Some(written) => parse_metric(plan, b, value, &written, DEFAULT_ALLOW_ROLES),
+        None => parse(plan, b, value),
+    }
+}
+
+fn parse_metric(
+    plan: &Plan,
+    b: &BindingsRow,
+    value: &Value,
+    written: &Value,
+    allow_roles: bool,
+) -> Option<Declaration> {
+    let parsed = parse_with_roles(plan, b, written, allow_roles)?;
+    // The metric column supplies a fallback. A UIKit product can use the web column.
+    if value.as_str() == Some("-exact-grouped-card-inset") {
+        use exact_core::style_ir::StylePropId as P;
+        let id = exact_kernel_style::StyleId::from_bit(u32::from(b.id))?;
+        if let (
+            Some(P::MARGIN_LEFT | P::MARGIN_RIGHT),
+            Declaration::Set(StyleValue::Length(fallback)),
+        ) = (super::style_operand(id), &parsed)
+        {
+            return Some(Declaration::Set(StyleValue::ControllerMargin(*fallback)));
+        }
+    }
+    Some(parsed)
+}
+
 pub(super) fn metric_with_roles(
     plan: &Plan,
     b: &BindingsRow,
@@ -568,12 +603,13 @@ pub(super) fn metric_with_roles(
             return Some(Declaration::Set(StyleValue::LengthRamp(index)));
         }
     }
-    match parse_with_roles(plan, b, &written, allow_roles)? {
+    match parse_metric(plan, b, value, &written, allow_roles)? {
         d @ Declaration::Clear => Some(d),
         d @ Declaration::Paint(_) if is_paint => Some(d),
         d @ Declaration::Set(StyleValue::Em(_)) if row_length => Some(d),
         Declaration::Set(
             v @ (StyleValue::Length(_)
+            | StyleValue::ControllerMargin(_)
             | StyleValue::Points(_)
             | StyleValue::Calc(_)
             | StyleValue::Percent(_)

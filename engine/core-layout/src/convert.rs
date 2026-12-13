@@ -38,6 +38,17 @@ impl CoreLayoutDriver {
         })
     }
 
+    fn side_margin(&mut self, value: StyleValue, side: usize) -> Result<LengthValue, CoreFault> {
+        if let StyleValue::ControllerMargin(fallback) = value {
+            let slot = self.math_slot.ok_or(CoreFault::MalformedStyle)?;
+            self.observe_query(slot);
+            let minimum = self.observations.as_ref().unwrap().queries[&slot].minimum_margins;
+            let units = minimum.map_or(fallback, |m| m[side]);
+            return Ok(LengthValue::Px(units as f32 / 64.));
+        }
+        self.box_length(value, true, LengthValue::Px(0.))
+    }
+
     fn padding_lengths(
         &mut self,
         values: [StyleValue; 4],
@@ -196,9 +207,9 @@ impl CoreLayoutDriver {
             padding: self.padding_lengths(style.padding, &mut limits)?,
             margin: [
                 self.box_length(style.margin[0], true, LengthValue::Px(0.))?,
-                self.box_length(style.margin[1], true, LengthValue::Px(0.))?,
+                self.side_margin(style.margin[1], 1)?,
                 self.box_length(style.margin[2], true, LengthValue::Px(0.))?,
-                self.box_length(style.margin[3], true, LengthValue::Px(0.))?,
+                self.side_margin(style.margin[3], 0)?,
             ],
             border: LayoutSides {
                 top: border_side(0)?,
