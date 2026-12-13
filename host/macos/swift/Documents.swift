@@ -174,7 +174,7 @@ extension MacWorkspace: NSWindowDelegate {
   ) -> NSApplication.TerminateReply {
     // A keystroke can be in flight before the first unsaved indicator appears.
     let candidates = workspaces.compactMap { $0.host }.filter { $0.window != nil }
-    guard candidates.allSatisfy({ macDraftReady($0) }) else {
+    guard candidates.allSatisfy({ $0.commitActiveFieldDraft() && macDraftReady($0) }) else {
       if DispatchTime.now() < deadline && !candidates.contains(where: { macWorkspaceComposing($0) })
       {
         for workspace in workspaces { workspace.waitingForReview = true }
