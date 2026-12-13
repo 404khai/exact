@@ -134,6 +134,31 @@
     precondition(!sheetCanBegin(down, over: inner), "an upward drag at the top belongs to the list")
     inner.isScrollEnabled = false
     precondition(sheetScroll(at: inner, within: handle) == nil)
+    // A shrinking bottom sheet follows the pull. The opposite edge survives
+    // intermediate samples and a cancellation restoring the original height.
+    for bottom in [true, false] {
+      let box = CALayer()
+      root.layer.addSublayer(box)
+      box.frame = CGRect(x: 12, y: 80, width: 160, height: 240)
+      box.anchorPoint = CGPoint(x: 0.4, y: 0.25)
+      box.setAffineTransform(CGAffineTransform(rotationAngle: .pi / 6))
+      let initial = box.position
+      func corner() -> CGPoint {
+        box.convert(
+          CGPoint(x: box.bounds.minX, y: bottom ? box.bounds.maxY : box.bounds.minY),
+          to: root.layer)
+      }
+      let fixed = corner()
+      for height: CGFloat in [200, 180, 240] {
+        resizeHeightDrag(box, to: height, pinnedBottom: bottom)
+        precondition(box.bounds.height == height)
+        let current = corner()
+        precondition(
+          hypot(current.x - fixed.x, current.y - fixed.y) < 0.001,
+          "the drag must preserve the layout anchor")
+      }
+      precondition(hypot(box.position.x - initial.x, box.position.y - initial.y) < 0.001)
+    }
     print("reorder geometry passed")
   }
 }

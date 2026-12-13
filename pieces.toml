@@ -694,6 +694,7 @@ grow = [
   [143, "Link SDK-specific frameworks for app views and present menu indicators and viewport insets in UIKit."],
   [18, "Coordinate UIKit sheet drags with scrollable content insets and the window-space pan (LLP 1215.003)."],
   [32, "Select native transform presentation and preserve authored rotation with scale (LLP 1172.012)."],
+  [17, "Preserve the layout edge and layer anchor during a UIKit height drag (LLP 1215.003)."],
 ]
 
 [[piece]]
@@ -1045,6 +1046,8 @@ grow = [
   [47, "Select UIKit layout transitions and carry independent frame timing and cubic curves (LLP 1215.003)."],
   [60, "Anchor a visible row across vertical padding changes, lay out opposing insets and report native display mode."],
   [52, "Carry the declared rotation axis and angle to the UIKit presenter and gesture row (LLP 1172.012)."],
+  [10, "Publish the computed bottom anchor on a named drag target (LLP 1215.003)."],
+  [4, "Share the literal viewport cover check with the AppKit builder (LLP 1252 D3)."],
 ]
 
 [[piece]]
@@ -1963,6 +1966,7 @@ grow = [
   [4, "Admit the controller margin operand for the default first-section top (LLP 1245.000 S3)."],
   [9, "Resolve the vertical zero-top sticky constraint beside the existing position bit (LLP 1263.004)."],
   [14, "Remeasure mounted text within a layout turn when the backing scale changes (LLP 1190 C4)."],
+  [14, "Invalidate a native height anchor when its insets change at the same frame (LLP 1215.003)."],
 ]
 
 [[piece]]
@@ -2412,6 +2416,8 @@ grow = [
   [28, "Scan Mac labels for mandatory breaks in both measurement paths (LLP 1252 section 11)."],
   [73, "Size the Mac preview by width and reuse its layout for measurement (LLP 1252 section 11)."],
   [155, "Recheck AppKit spring destinations through control reuse (LLP 1263.003 D2)."],
+  [20, "Keep dropped text in the AppKit draft until the field commits and recheck the destination through pasteboard delivery (LLP 1253.000 D3, LLP 1263.003 D2)."],
+  [24, "Open a worker window with the declared cover style before sending the first AppKit measurement (LLP 1252 D3)."],
 ]
 
 [[piece]]
