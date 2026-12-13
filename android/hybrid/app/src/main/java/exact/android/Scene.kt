@@ -862,16 +862,29 @@ class SceneState {
         }
     }
 
-    fun descendantText(node: SceneNode, sb: StringBuilder) {
-        if (node.kind == KIND_FIELD || node.isEditable) return
+    /** Native controls own captions without layout boxes. Return the first run for its font. */
+    fun descendantText(node: SceneNode, sb: StringBuilder, captionsOnly: Boolean = false): SceneNode? {
+        if (node.kind == KIND_FIELD || node.isEditable) return null
+        var first: SceneNode? = null
         if (node.text.isNotEmpty()) {
             if (sb.isNotEmpty()) sb.append(' ')
             sb.append(node.text)
+            first = node
         }
         for (cid in node.children) {
             val child = nodes[cid] ?: continue
-            if (!child.inert) descendantText(child, sb)
+            if (child.isCovered || child.isDialogRoot) continue
+            val hasBox = child.width != 0f || child.height != 0f
+            if (captionsOnly) {
+                if (hasBox || child.opacity <= 0f) continue
+            } else {
+                if (child.inert || child.isAxHidden) continue
+                if (!hasBox && child.kind == KIND_TEXT && node.kind != KIND_BUTTON) continue
+            }
+            val run = descendantText(child, sb, captionsOnly)
+            if (first == null) first = run
         }
+        return first
     }
 
     /** The split column `id`'s entry is drawn in (its offset and width), or null. */

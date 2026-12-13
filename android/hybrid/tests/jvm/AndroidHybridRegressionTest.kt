@@ -38,6 +38,7 @@ private fun requireThrows(label: String, block: () -> Unit) {
 object AndroidHybridRegressionTest {
     @JvmStatic
     fun main(args: Array<String>) {
+        testNativeButtonCaption()
         testRecycledNodeDropsText()
         testTruncatedEntriesTailThrowsFailClosed()
         testTruncatedExglTailThrowsWithoutMutatingTier2Host()
@@ -48,7 +49,7 @@ object AndroidHybridRegressionTest {
         testFocusScopeAndCoverDetection()
         testQuietScrollWakeSuppression()
         testBidiUtf16SelectionPreservation()
-        println("AndroidHybridRegressionTest: all 10 suites passed")
+        println("AndroidHybridRegressionTest passed")
     }
 
     private fun emptyScene(): ByteBuffer {
@@ -62,6 +63,30 @@ object AndroidHybridRegressionTest {
     }
 
     private fun ByteBuffer.bytes() = array().copyOf(position())
+
+    private fun testNativeButtonCaption() {
+        val scene = SceneState()
+        val button = SceneNode(1).apply { kind = KIND_BUTTON; children = intArrayOf(2, 3, 4, 5) }
+        val first = SceneNode(2).apply { kind = KIND_TEXT; text = "Save" }
+        scene.nodes[2] = first
+        scene.nodes[3] = SceneNode(3).apply { kind = KIND_TEXT; text = "draft" }
+        scene.nodes[4] = SceneNode(4).apply { kind = KIND_TEXT; text = "laid out"; width = 60f }
+        scene.nodes[5] = SceneNode(5).apply { kind = KIND_FIELD; text = "private" }
+        val title = StringBuilder()
+        requireEquals(first, scene.descendantText(button, title, captionsOnly = true), "title font")
+        requireEquals("Save draft", title.toString(), "native title")
+        val name = StringBuilder()
+        scene.descendantText(button, name)
+        requireEquals("Save draft laid out", name.toString(), "accessible name")
+        first.flags = FLAG_AX_HIDDEN
+        scene.descendantText(button, name.clear())
+        requireEquals("draft laid out", name.toString(), "hidden from accessibility")
+        scene.descendantText(button, title.clear(), captionsOnly = true)
+        requireEquals("Save draft", title.toString(), "still visible")
+        button.kind = KIND_PRESSABLE
+        scene.descendantText(button, name.clear())
+        requireEquals("laid out", name.toString(), "pressable excludes text without a box")
+    }
 
     private fun testRecycledNodeDropsText() {
         val scene = SceneState()

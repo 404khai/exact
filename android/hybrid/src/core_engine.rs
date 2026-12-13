@@ -84,6 +84,7 @@ pub(crate) fn boot_with_plan(
     let mut engine = CoreEngine::product(plan, session_id, host, LINKS)?;
     #[cfg(not(exact_core_product))]
     let mut engine = CoreEngine::new(plan, session_id, host)?;
+    engine.set_native_button_sizing(true);
     engine.set_portable_symbols(true);
     #[cfg(exact_native)]
     {
@@ -127,6 +128,7 @@ pub(crate) fn boot_in_app(
     let mut engine = CoreEngine::product(app.plan().clone(), session_id, host, LINKS)?;
     #[cfg(not(exact_core_product))]
     let mut engine = CoreEngine::new(app.plan().clone(), session_id, host)?;
+    engine.set_native_button_sizing(true);
     engine.set_portable_symbols(true);
     #[cfg(exact_native)]
     {

@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.RenderNode
 import exact.android.images.ImageStore
 import android.os.Build
+import android.text.TextUtils
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
@@ -578,6 +579,9 @@ class ExactCanvasView(
             }
         }
 
+        if (node.kind == KIND_BUTTON && wPx > 0f && hPx > 0f) {
+            drawButtonCaption(canvas, node, wPx, hPx)
+        }
         if (node.kind == KIND_TEXT && wPx > 0f) {
             if (!scene.tier2.draw(canvas, node, density, isDarkMode) && node.text.isNotEmpty()) {
                 drawTextFast(canvas, node, wPx)
@@ -699,6 +703,24 @@ class ExactCanvasView(
         hasRadius: Boolean,
     ) {
         primitives.drawFittedBitmap(canvas, bmp, node, wPx, hPx, hasRadius)
+    }
+
+    private fun drawButtonCaption(canvas: Canvas, node: SceneNode, wPx: Float, hPx: Float) {
+        val title = StringBuilder()
+        val face = scene.descendantText(node, title, captionsOnly = true) ?: return
+        val color = if (face.textColor != 0) face.textColor else ink()
+        val alpha = (color ushr 24) * (if (node.isDisabled) 0.38f else 1f)
+        val paint = measurer.drawPaintFor(
+            face.fontSize, face.fontWeight, face.fontFamily, face.italic, face.tabularNums,
+            (alpha.roundToInt() shl 24) or (color and 0xffffff),
+        )
+        val label = TextUtils.ellipsize(title, paint, wPx, TextUtils.TruncateAt.END).toString()
+        val save = canvas.save()
+        canvas.clipRect(0f, 0f, wPx, hPx)
+        val left = (wPx - paint.measureText(label)) / 2
+        val baseline = (hPx - paint.ascent() - paint.descent()) / 2
+        canvas.drawText(label, left, baseline, paint)
+        canvas.restoreToCount(save)
     }
 
     private fun drawTextFast(canvas: Canvas, node: SceneNode, wPx: Float) {

@@ -198,6 +198,39 @@ fn find_text_node(session: &Session, needle: &str) -> Option<u32> {
 }
 
 #[test]
+fn a_native_button_measures_its_title_again_when_pressed() {
+    let plan = compile_plan(
+        r#"component App:
+  state saved = false
+  action save:
+    saved = true
+  view:
+    row:
+      button press=save:
+        text (saved ? "OK" : "Save changes to workspace")
+"#,
+    );
+    let viewport = Viewport {
+        width: 390.0,
+        height: 844.0,
+        font: 16.0,
+    };
+    let mut session =
+        Session::boot(&plan, 1, viewport, SafeAreaInsets::default(), FixedMeasure).unwrap();
+    session.take_and_acknowledge_delta().unwrap();
+    let rev = session.snapshot().header.revision;
+    let caption = find_text_node(&session, "Save changes to workspace").unwrap();
+    let button = session.snapshot().parent(caption).unwrap();
+    let owner = session.snapshot().item(button).unwrap().node;
+    assert!(owner.width > 160.0);
+    assert_eq!(session.snapshot().item(caption).unwrap().node.width, 0.0);
+    assert!(session.press(rev, button, owner.generation, 1));
+    session.take_and_acknowledge_delta().unwrap();
+    assert_eq!(find_text_node(&session, "OK"), Some(caption));
+    assert!(session.snapshot().item(button).unwrap().node.width < owner.width);
+}
+
+#[test]
 fn declarative_modal_and_reset_routes_publish_and_toggle_inert_entries() {
     let plan = compile_plan(DECLARATIVE_MODAL_APP);
     let viewport = Viewport {
