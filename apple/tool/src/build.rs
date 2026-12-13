@@ -627,7 +627,11 @@ fn build_at(
         if box_shadow {
             sources.push(root().join("apple/shadow/BoxShadowHost.swift"));
         }
-        let uses_transform = exact_core_link::plan_uses_translate(&plan);
+        let uses_transform = exact_core_link::plan_uses_translate(&plan)
+            || plan
+                .bindings
+                .iter()
+                .any(|b| exact_core_plan::presentation::selects(&b));
         transform = !canvas && (resident.is_some() || uses_transform);
         if transform {
             sources.push(root().join("apple/transform/TransformHost.swift"));
@@ -653,8 +657,7 @@ fn build_at(
         }
         image_control_hit =
             images && (resident.is_some() || crate::selection::image_control_hit(&plan));
-        let image_edges =
-            images && (resident.is_some() || dynamic_core || images::uses_edges(&plan));
+        let universal_images = resident.is_some() || dynamic_core;
         image_load =
             images && ((resident.is_some() && !canvas) || images::plan_uses_image_load(&plan));
         accessibility =
@@ -916,6 +919,7 @@ fn build_at(
             && !nav_chrome
             && !field_policy
             && !crate::selection::native_hints(&plan)
+            && !crate::selection::requires_label_breaks(&plan)
             && !scene_admission
             && dialogs.is_none()
             && selected_inputs.is_some();
@@ -1163,7 +1167,8 @@ fn build_at(
             vectors,
             hrefs,
             images,
-            image_edges,
+            image_edges: images && (universal_images || images::uses_edges(&plan)),
+            symbol_paint: images && (universal_images || images::uses_symbol_paint(&plan)),
             image_load,
             video,
             native_views,
