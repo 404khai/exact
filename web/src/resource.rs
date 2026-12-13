@@ -1091,7 +1091,7 @@ fn nested(
             }
         };
         // Each arm is one frame; a row binds its item (and its index, where the plan reads one), a match's first arm its value.
-        let joined = crate::routes::joined(plan) && scope.component_def.is_none();
+        let joined = scope.uses_route_frames(plan);
         let v = scope.next(joined);
         let indexed = joined && crate::expr::indexed(plan);
         let index = crate::expr::indexed(plan);

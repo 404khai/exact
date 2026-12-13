@@ -245,7 +245,7 @@ impl Scope {
         ancestry(plan, arm, &mut arms);
         arms.into_iter().fold(Self::default(), |scope, arm| {
             let region = plan.region(plan.arm(arm).region);
-            let value = scope.next(crate::routes::joined(plan));
+            let value = scope.next(scope.uses_route_frames(plan));
             let bound = region.kind == exact_plan::RegionKind::Each
                 || region.kind == exact_plan::RegionKind::Match
                     && region.arms.iter().next() == Some(arm);
@@ -285,7 +285,7 @@ impl Scope {
             .iter()
             .enumerate()
             .flat_map(|(i, (value, index, ..))| {
-                if crate::routes::joined(plan) {
+                if self.uses_route_frames(plan) {
                     let at = self.frames.len() - 1 - i;
                     let mut values = vec![format!("items[{at}]")];
                     if crate::expr::indexed(plan) {
@@ -298,8 +298,9 @@ impl Scope {
             })
             .collect()
     }
-    pub(crate) fn values_len(&self) -> usize {
-        self.visible_frames().len()
+    /// Component factories bind row arguments by name, including on a routed page.
+    pub(crate) fn uses_route_frames(&self, plan: &Plan) -> bool {
+        self.component_def.is_none() && crate::routes::joined(plan)
     }
     fn visible_frames(&self) -> &[Frame] {
         &self.frames[..self.frames.len() - self.shift as usize]
@@ -341,7 +342,7 @@ impl Scope {
     }
     pub(crate) fn row_item(&self, plan: &Plan, depth: u64) -> Option<String> {
         self.record_outer_item_read(plan, depth);
-        self.item(depth, crate::routes::joined(plan))
+        self.item(depth, self.uses_route_frames(plan))
     }
     pub(crate) fn item(&self, depth: u64, joined: bool) -> Option<String> {
         if joined {
@@ -540,7 +541,7 @@ fn lower_checked(
     let mut joins: Vec<Join> = vec![];
     // Open callbacks remember the caller's stack and the start of their statements.
     let mut callbacks: Vec<(usize, Vec<Entry>, String, bool, usize)> = vec![];
-    let joined = crate::routes::joined(plan);
+    let joined = scope.uses_route_frames(plan);
     let transactional = scope.turns || transactional(plan);
     let pop = |s: &mut Vec<Entry>| s.pop().ok_or("resource expression stack".to_string());
     let ops = instructions(plan.code(code))
