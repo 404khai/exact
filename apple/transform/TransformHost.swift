@@ -138,6 +138,8 @@ final class TransformHost {
       active.insert(id)
     }
     applyMatrix(matrix, to: id, on: session)
+    // The first frame must commit the model and its transform animations together.
+    if row.transitions & 5 != 0 { policies[id]?.finish(in: session, transformsOnly: true) }
   }
 
   func sync(_ id: UInt32, on session: SessionView) {
@@ -341,7 +343,7 @@ private final class PresentationPolicy {
 
   // Commit model values first. Only changes to an existing model value animate.
   // A replacement takes its starting point from the displayed presentation.
-  func finish(in host: SessionView) {
+  func finish(in host: SessionView, transformsOnly: Bool = false) {
     var next: [CALayer] = []
     if let view { next.append(view.layer) }
     #if APPEARANCE
@@ -365,27 +367,46 @@ private final class PresentationPolicy {
           return
         }
         guard let old, old != value else { return }
-        let from = layer.presentation()?.value(forKeyPath: key) ?? old
+        // With no transition in flight, presentation can already mirror the new
+        // model. Sample it only when interrupting our previous animation.
+        let from: Any =
+          layer.animation(forKey: name) == nil
+          ? old : (layer.presentation()?.value(forKeyPath: key) ?? old)
         let animation = timing.animation(key, from: from, to: value, now: now)
         layer.add(animation, forKey: name)
       }
-      if row.transitions & 1 != 0 {
-        update(keys[0], CGFloat(row.scale), row.scale_timing)
-        update(keys[1], CGFloat(row.scale), row.scale_timing)
+      if transformsOnly {
+        if row.transitions & 32 != 0 {
+          // Translation is the scale pivot correction. A resized box with the same
+          // scale takes its new offset immediately, without moving the pivot.
+          let changingScale = values[keys[0]] != CGFloat(row.scale)
+          let timing = changingScale ? row.scale_timing : ExactSceneTransitionTiming()
+          if changingScale || values[keys[3]] != layer.transform.m41 {
+            update(keys[3], layer.transform.m41, timing)
+          }
+          if changingScale || values[keys[4]] != layer.transform.m42 {
+            update(keys[4], layer.transform.m42, timing)
+          }
+        }
+        if row.transitions & 1 != 0 {
+          update(keys[0], CGFloat(row.scale), row.scale_timing)
+          update(keys[1], CGFloat(row.scale), row.scale_timing)
+        }
+        if row.transitions & 4 != 0 {
+          update(keys[3], layer.transform.m41, row.translate_timing)
+          update(keys[4], layer.transform.m42, row.translate_timing)
+        }
+      } else {
+        if row.transitions & 2 != 0 { update(keys[2], CGFloat(layer.opacity), row.opacity_timing) }
+        if row.transitions & 16 != 0 {
+          update(keys[5], layer.bounds.height, row.layout_timing)
+          update(keys[6], layer.position.y, row.layout_timing)
+          update(keys[7], layer.bounds.width, row.layout_timing)
+          update(keys[8], layer.position.x, row.layout_timing)
+        } else if row.transitions & 8 != 0 {
+          update(keys[5], layer.bounds.height, row.height_timing)
+          update(keys[6], layer.position.y, row.height_timing)
       }
-      if row.transitions & 2 != 0 { update(keys[2], CGFloat(layer.opacity), row.opacity_timing) }
-      if row.transitions & 4 != 0 {
-        update(keys[3], layer.transform.m41, row.translate_timing)
-        update(keys[4], layer.transform.m42, row.translate_timing)
-      }
-      if row.transitions & 16 != 0 {
-        update(keys[5], layer.bounds.height, row.layout_timing)
-        update(keys[6], layer.position.y, row.layout_timing)
-        update(keys[7], layer.bounds.width, row.layout_timing)
-        update(keys[8], layer.position.x, row.layout_timing)
-      } else if row.transitions & 8 != 0 {
-        update(keys[5], layer.bounds.height, row.height_timing)
-        update(keys[6], layer.position.y, row.height_timing)
       }
       previous[id] = values
     }

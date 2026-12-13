@@ -552,6 +552,14 @@ fn emit_for(
     native_target: Option<NativeTarget>,
     literal_colours: bool,
 ) -> Result<(String, bool), String> {
+    if native_target.is_none()
+        && p.bindings.iter().any(|b| {
+            b.kind == exact_plan::BindingKind::Style
+                && b.id == exact_kernel_style::StyleId::TransformOrigin as u16
+        })
+    {
+        return Err("style.transform_origin requires a native transform presenter".into());
+    }
     // Admitted as a product carries it: a literal a column decides by its answer for each
     // column, and no other value a column decides. The column is the building process's
     // (or `StyleColumn::Terminal` for terminal products).
@@ -1051,6 +1059,9 @@ fn style_entries(
                         (F::TranslatePercent, V::Pair(p)) => format!("translate_percent({p:?})"),
                         (F::TranslateZ, V::Points(n)) => format!("translate_z({n})"),
                         (F::Scale, V::Points(n)) => format!("scale({n})"),
+                        (F::TransformOrigin, V::Origin(pair, axes)) => {
+                            format!("transform_origin({pair:?}, {axes})")
+                        }
                         (F::ColorScheme, V::Fit(c)) => format!("color_scheme({c})"),
                         (F::AccentColor, V::None) => {
                             "accent_color(exact_core_plan::paint::ScopeColor::Auto)".into()
