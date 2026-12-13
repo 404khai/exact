@@ -231,6 +231,35 @@ fn repeated_binding_without_a_repeated_handler_is_refused() {
 }
 
 #[test]
+fn regions_reading_local_state_choose_their_publication() {
+    let source = r#"component App:
+  state rows = [1, 2]
+  derive entries = rows
+  view:
+    column:
+      for item in entries key=item:
+        text "Entry"
+"#;
+    let (_temp, mut request) = fixture(source);
+    request.development = false;
+    let result = build(&request);
+    assert_eq!(result.verdict, Verdict::Pass, "{:?}", result.findings);
+    let html = std::fs::read_to_string(request.out.join("index.html")).unwrap();
+    assert_eq!(html.matches(">Entry</div>").count(), 2);
+    assert!(!html.contains("<script"));
+
+    let source = source
+        .replace("  view:", "  action clear:\n    rows = []\n  view:")
+        .replace(
+            "    column:",
+            "    column:\n      button \"Clear\" press=clear",
+        );
+    let (_temp, request) = fixture(&source);
+    let result = build(&request);
+    assert_eq!(result.verdict, Verdict::Pass, "{:?}", result.findings);
+}
+
+#[test]
 fn repeated_static_sites_still_ship_no_script() {
     let (_temp, request) = fixture("component App\n  view\n    column\n      for item in [1, 2] key=item\n        text \"Static\"\n");
     let mut request = request;
