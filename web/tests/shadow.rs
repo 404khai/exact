@@ -500,7 +500,7 @@ fn unsupported_paint_shapes_are_located_in_both_profiles() {
         (
             "shape-outside",
             "circle(25%)",
-            "style shape_outside projection",
+            "cannot emit the shape_outside style",
         ),
         (
             "clip-path",
