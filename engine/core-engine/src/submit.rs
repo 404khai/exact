@@ -136,7 +136,12 @@ pub(super) fn native_flags<const SELECT: u32>(
         flags |= field_flags(&sites.plan, site, props, sites.submit);
     }
     if site.declaration != exact_core_plan::lists::VIEW {
-        let handlers = &sites.plan.node(NodesId(site.declaration)).handlers;
+        let node = sites.plan.node(NodesId(site.declaration));
+        #[cfg(exact_host_appkit)]
+        if exact_core_plan::suppress_focus_ring::<SELECT>(&sites.plan, &node) {
+            flags |= flag::SUPPRESSFOCUSRING;
+        }
+        let handlers = &node.handlers;
         if sites.hover
             && handlers
                 .iter()
@@ -429,6 +434,7 @@ where
                         | exact_scene::NativeEvent::DetentRelease
                         | exact_scene::NativeEvent::HeightRelease
                         | exact_scene::NativeEvent::TransformRelease
+                        | exact_scene::NativeEvent::TransformGeometry
                         | exact_scene::NativeEvent::DoubleTap
                         | exact_scene::NativeEvent::LongPress
                         | exact_scene::NativeEvent::PanRelease
