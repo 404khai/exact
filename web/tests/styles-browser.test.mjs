@@ -117,7 +117,7 @@ async function compare(cases, mutate, publicationStyle, styleDifferences) {
     if (/^grid_(template|auto|column|row)/.test(c.style)) {
       e.style.display = 'grid'; e.style.width = '200px'; e.style.height = '100px';
     }
-    if (c.style === 'pointer_events') { e.style.width = '80px'; e.style.height = '60px'; }
+    if (c.style === 'pointer_events' || c.style === 'clip_path') { e.style.width = '80px'; e.style.height = '60px'; }
     if (c.style === 'scroll_snap_type' || c.style === 'scroll_snap_align') {
       e.innerHTML = ''; e.style.width = '120px'; e.style.height = '60px'; e.style.overflow = 'scroll'; e.style.display = 'block'; e.style.flexShrink = '0';
       const track = document.createElement('div'); track.style.cssText = 'display:flex;width:600px;height:300px';
@@ -158,6 +158,16 @@ async function compare(cases, mutate, publicationStyle, styleDifferences) {
     if (/^grid_/.test(c.style)) out.tracks = [getComputedStyle(e).gridTemplateColumns, getComputedStyle(e).gridTemplateRows];
     if (c.style === 'pointer_events') {
       const b = e.getBoundingClientRect(); out.hit = e.contains(document.elementFromPoint(b.x + 5, b.y + 5));
+    }
+    if (c.style === 'clip_path') {
+      out.hits = [];
+      for (const width of [80, 160]) {
+        e.style.width = width + 'px';
+        const box = e.getBoundingClientRect();
+        for (const [x, y] of [[2, 2], [0.25 * width, 15], [0.5 * width, 30], [width - 2, 58]]) {
+          out.hits.push(e.contains(document.elementFromPoint(box.x + x, box.y + y)));
+        }
+      }
     }
     if (c.style.startsWith('scroll_snap_')) { e.scrollTo(173, 117); await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); out.scroll = [e.scrollLeft, e.scrollTop]; }
     return out;

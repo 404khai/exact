@@ -1146,6 +1146,7 @@ pub(crate) fn script(
             .filter(|(id, ..)| match id {
                 exact_kernel_style::StyleId::BoxShadow => false,
                 exact_kernel_style::StyleId::Animation
+                | exact_kernel_style::StyleId::ClipPath
                 | exact_kernel_style::StyleId::Filter
                 | exact_kernel_style::StyleId::Rotate
                 | exact_kernel_style::StyleId::BackdropFilter
