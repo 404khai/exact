@@ -147,12 +147,7 @@ impl LayoutSeam {
         j.before_insets(held.values)?;
         j.before_layout_env(held.env)?;
         held.values = values;
-        held.env.safe_area = [
-            values[0] as f32 / 64.0,
-            values[1] as f32 / 64.0,
-            values[2] as f32 / 64.0,
-            values[3] as f32 / 64.0,
-        ];
+        held.env.safe_area = values.map(|v| v as f32 / 64.0);
         if let Some(driver) = driver.as_deref_mut() {
             driver.set_env(&held.env)?;
         }
@@ -232,28 +227,18 @@ impl LayoutSeam {
 
 pub fn enable(session: &mut crate::CoreSession, values: [i32; 4]) {
     let env = LayoutEnv {
-        safe_area: [
-            values[0] as f32 / 64.0,
-            values[1] as f32 / 64.0,
-            values[2] as f32 / 64.0,
-            values[3] as f32 / 64.0,
-        ],
+        safe_area: values.map(|v| v as f32 / 64.0),
         ..LayoutEnv::default()
     };
-    session.layout.insets = Some(Box::new(Insets {
-        values,
-        env,
-        readers: Box::new(Subscribed::default()),
-        font: None,
-    }));
-    if let Some(driver) = session.layout_links.driver.as_deref_mut() {
-        let _ = driver.set_env(&env);
-    }
+    install(session, env, values);
 }
 
 /// Enable session-owned `LayoutEnv` storage with an initial full environment sample.
 pub fn enable_with_env(session: &mut crate::CoreSession, env: LayoutEnv) {
-    let values = env.safe_area_units().unwrap_or([0; 4]);
+    install(session, env, env.safe_area_units().unwrap_or([0; 4]));
+}
+
+fn install(session: &mut crate::CoreSession, env: LayoutEnv, values: [i32; 4]) {
     session.layout.insets = Some(Box::new(Insets {
         values,
         env,

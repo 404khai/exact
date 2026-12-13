@@ -131,13 +131,7 @@ pub const DYNAMIC: Links = Links {
     styles: Some(&DYNAMIC_STYLES),
     routes: Some(ROUTES),
     regions: Some(exact_core_plan::delivering(
-        exact_core_plan::tab_regions_with::<
-            {
-                exact_core_plan::UNREAD_ROWS
-                    | exact_core_plan::GUARD_CALLS
-                    | exact_core_plan::IMAGES
-            },
-        >(),
+        exact_core_plan::tab_regions_with::<IMAGE_ROWS>(),
         |program, p, region, scope, kept| {
             exact_core_plan::delivered_tabs(program, p, region, scope, kept, |p, region| {
                 Some(delivered(p).find(|fed| fed.0 == region)?.1)
@@ -179,8 +173,9 @@ fn delivered(p: &Plan) -> impl Iterator<Item = (u32, u32)> {
 
 /// The paint unit of a session that can load any plan: its walk passes by every row of
 /// the admission table with no unit.
-const BOUND_PAINT: paint::PaintUnit =
-    paint::dynamic_bound_with::<{ exact_core_plan::UNREAD_ROWS | exact_core_plan::GUARD_CALLS }>();
+const BOUND_PAINT: paint::PaintUnit = paint::dynamic_bound_with::<BOUND_ROWS>();
+const BOUND_ROWS: u32 = exact_core_plan::UNREAD_ROWS | exact_core_plan::GUARD_CALLS;
+const IMAGE_ROWS: u32 = BOUND_ROWS | exact_core_plan::IMAGES;
 
 /// The columns a session may be given.
 const METRIC_COLUMNS: [StyleColumn; 6] = [
@@ -199,70 +194,42 @@ fn parse_in<const COLUMN: usize>(
     binding: &exact_plan::BindingsRow,
     value: &Value,
 ) -> Option<Declaration> {
-    match style::in_column(plan, binding, value, METRIC_COLUMNS[COLUMN]) {
-        Some(written) => style::parse(plan, binding, &written),
-        None => style::parse(plan, binding, value),
-    }
+    let written = style::in_column(plan, binding, value, METRIC_COLUMNS[COLUMN]);
+    style::parse(plan, binding, written.as_ref().unwrap_or(value))
 }
 
 /// The dynamic loader's links for a session in `column`: every value a metric column
 /// decides is read in that one, at boot and at each later mount, and nothing reads the
 /// process's switch (`exact_kernel_style::style::metrics::set_column`).
 pub const fn dynamic(column: StyleColumn) -> Links {
-    const fn unit<const COLUMN: usize>() -> StyleUnit {
-        StyleUnit {
-            parse: parse_in::<COLUMN>,
-            ..DYNAMIC_STYLES
-        }
-    }
-    let styles: &'static StyleUnit = match column {
-        StyleColumn::Web => &const { unit::<0>() },
-        StyleColumn::Ios => &const { unit::<1>() },
-        StyleColumn::Mac => &const { unit::<2>() },
-        StyleColumn::Neutral => &const { unit::<3>() },
-        StyleColumn::Material => &const { unit::<4>() },
-        StyleColumn::Terminal => &const { unit::<5>() },
-    };
-    Links {
-        style_column: Some(column),
-        styles: Some(styles),
-        ..DYNAMIC
-    }
+    dynamic_for::<BOUND_ROWS>(column)
 }
 
 /// Dynamic links for hosts whose scene catalogue admits image nodes even without
 /// `--cfg exact_canvas_images` (such as Apple companion image archives).
 pub const fn dynamic_images(column: StyleColumn) -> Links {
-    const ROWS: u32 =
-        exact_core_plan::UNREAD_ROWS | exact_core_plan::GUARD_CALLS | exact_core_plan::IMAGES;
-    const IMAGE_PAINT: paint::PaintUnit = paint::dynamic_bound_with::<ROWS>();
-    const fn unit<const COLUMN: usize>() -> StyleUnit {
+    dynamic_for::<IMAGE_ROWS>(column)
+}
+
+const fn dynamic_for<const ROWS: u32>(column: StyleColumn) -> Links {
+    const fn unit<const COLUMN: usize, const ROWS: u32>() -> StyleUnit {
         StyleUnit {
-            paint: Some(&IMAGE_PAINT),
             parse: parse_in::<COLUMN>,
+            paint: Some(&const { paint::dynamic_bound_with::<ROWS>() }),
             ..DYNAMIC_STYLES
         }
     }
     let styles: &'static StyleUnit = match column {
-        StyleColumn::Web => &const { unit::<0>() },
-        StyleColumn::Ios => &const { unit::<1>() },
-        StyleColumn::Mac => &const { unit::<2>() },
-        StyleColumn::Neutral => &const { unit::<3>() },
-        StyleColumn::Material => &const { unit::<4>() },
-        StyleColumn::Terminal => &const { unit::<5>() },
+        StyleColumn::Web => &const { unit::<0, ROWS>() },
+        StyleColumn::Ios => &const { unit::<1, ROWS>() },
+        StyleColumn::Mac => &const { unit::<2, ROWS>() },
+        StyleColumn::Neutral => &const { unit::<3, ROWS>() },
+        StyleColumn::Material => &const { unit::<4, ROWS>() },
+        StyleColumn::Terminal => &const { unit::<5, ROWS>() },
     };
     Links {
-        property_mask: DYNAMIC.property_mask | exact_core_plan::IMAGES,
         style_column: Some(column),
         styles: Some(styles),
-        regions: Some(exact_core_plan::delivering(
-            exact_core_plan::tab_regions_with::<ROWS>(),
-            |program, p, region, scope, kept| {
-                exact_core_plan::delivered_tabs(program, p, region, scope, kept, |p, region| {
-                    Some(delivered(p).find(|fed| fed.0 == region)?.1)
-                })
-            },
-        )),
         ..DYNAMIC
     }
 }
@@ -1277,15 +1244,11 @@ fn style_entries(
     } else {
         ""
     };
-    let typography_fn = if exact_core_plan::measures_typography(p) {
-        if terminal_surface {
-            Some("exact_core_layout::terminal::with_typography")
-        } else {
-            Some("exact_core_layout::with_typography")
-        }
+    let typography_fn = exact_core_plan::measures_typography(p).then_some(if terminal_surface {
+        "exact_core_layout::terminal::with_typography"
     } else {
-        None
-    };
+        "exact_core_layout::with_typography"
+    });
     if arms.is_empty() && metrics.is_empty() && !open_scalar {
         let typo = match typography_fn {
             Some(f) => format!("typography: Some({f}), "),
