@@ -181,6 +181,43 @@ fn display_length_guard_checks_inactive_keywords_against_the_theme() {
 }
 
 #[test]
+fn display_length_guard_refuses_length_tokens_before_the_keyword_is_parsed() {
+    use exact_core_plan::StyleColumn;
+    for (query, word) in [("", "flex"), ("shown", "none")] {
+        let plan = compile(&format!(
+            r#"component App:
+  state query = "{query}"
+  view:
+    view display=(query.length > 0 ? "flex" : "none")
+"#
+        ));
+        let themed = |kind, value| {
+            let mut builder = exact_plan::builder::PlanBuilder::from_plan(plan.clone());
+            builder.theme_token(word, "", value, kind, &[]);
+            builder.finish().unwrap()
+        };
+        let number = themed(2, "12");
+        assert!(admit(&number).unwrap().missing.is_empty());
+        exact_core_link::emit(&number).unwrap();
+        let length = themed(1, "12px");
+        reject_display(&length);
+        assert!(exact_core_link::emit(&length).is_err());
+        for plan in [
+            length,
+            themed(1, if word == "flex" { "none" } else { "flex" }),
+        ] {
+            let links = exact_core_link::development(&plan, StyleColumn::Web, false);
+            let missing = links.admit(&plan).unwrap().missing;
+            assert_eq!(
+                missing.get("style-binding.computed"),
+                Some(&1),
+                "{word}: {missing:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn display_theme_collisions_follow_the_retained_interval() {
     for before in ["", "      if shown:\n        view display=\"block\"\n"] {
         let plan = compile(&format!(

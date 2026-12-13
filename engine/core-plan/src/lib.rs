@@ -925,9 +925,16 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                                 .is_none());
                     let closed = SELECT & BOUND_STYLE != 0
                         && code::guarded_values::<SELECT>(p, &b, |v| {
-                            themed_display |= style == Some(P::DISPLAY)
-                                && v.as_str()
-                                    .is_some_and(|word| theme::any_token(p, word).is_some());
+                            if style == Some(P::DISPLAY) {
+                                let word = v.as_str()?;
+                                for token in p.theme.iter().filter(|t| p.str(t.name) == word) {
+                                    // The style parser expands lengths before decoding the keyword.
+                                    if token.kind == 1 {
+                                        return None;
+                                    }
+                                    themed_display = true;
+                                }
+                            }
                             inset |= without_insets.is_some_and(|unit| {
                                 matches!(
                                     (unit.parse)(p, &b, &v),
@@ -1252,7 +1259,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             if SELECT & BOUND_STYLE != 0 && computed && b.kind == BindingKind::Style {
                 let grid = b.id == crate::vocab::StyleId::GridTemplateColumns as u16;
                 let display = b.id == crate::vocab::StyleId::Display as u16;
-                // Only the keyed forest substitutes theme names before publishing a choice.
+                // Keyed rows also resolve other theme names before publishing their fields.
                 if themed_display && in_forest(n) {
                     site(AdmissionSite::Binding(id), "style-binding.computed");
                     refused_layout += 1;
