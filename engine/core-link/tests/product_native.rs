@@ -688,3 +688,62 @@ fn rem_line_height_tracks_the_body_under_a_fixed_font_size() {
     let links = exact_core_link::emit_native(&plan, false, false, false, false).unwrap();
     assert!(links.contains("Rem("));
 }
+
+#[test]
+fn fractional_border_choices_preserve_paint_and_match_literal_layout() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_plan::StyleColumn;
+    let source = r##"component App:
+  state wide = false
+  action toggle:
+    wide = !wide
+  view:
+    column width=160:
+      column border-style="solid" border-color="#000000" border-width=(wide ? 1 : 0.333):
+        view height=16
+      column border-style="solid" border-color="#000000" border-width=0.333:
+        view height=16
+"##;
+    let plan = contract::compile(source).unwrap();
+    exact_core_link::admit_ios(&plan, false).unwrap();
+    exact_core_link::emit(&plan).unwrap();
+    let mut session = exact_core_link::boot(
+        plan,
+        3,
+        Constraints::new(320 * 64, 640 * 64),
+        StyleColumn::Ios,
+    )
+    .unwrap();
+    for (width, units) in [(0.333_f32, 21), (1., 64), (0.333, 21)] {
+        let id = session.reader().node_at(1).unwrap().id;
+        let literal = session.reader().node_at(3).unwrap().id;
+        assert_eq!(
+            session.core().computed_style(id).unwrap().painted_border(),
+            [width; 4]
+        );
+        let height = |id| session.core().layout_output(id).unwrap().rect.height;
+        assert_eq!(height(literal), 16 * 64 + 2 * 21);
+        assert_eq!(height(id), 16 * 64 + 2 * units);
+        session.action(exact_plan::ActionsId(0), &[]).unwrap();
+    }
+}
+
+#[test]
+fn fractional_border_admission_still_checks_the_coordinate_limit() {
+    for (width, reason) in [
+        ("33554432", "layout.border-width-grid"),
+        ("(wide ? 33554432 : 0.333)", "style-binding.computed"),
+    ] {
+        let source = format!(
+            r##"component App:
+  state wide = false
+  view:
+    column border-top-style="solid" border-top-color="#000000" border-top-width={width}
+"##
+        );
+        let plan = contract::compile(&source).unwrap();
+        let links = exact_core_link::dynamic(exact_core_plan::StyleColumn::Ios);
+        let missing = links.admit(&plan).unwrap().missing;
+        assert_eq!(missing.get(reason), Some(&1), "{width}: {missing:?}");
+    }
+}
