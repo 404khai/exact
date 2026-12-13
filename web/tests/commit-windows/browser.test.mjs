@@ -13,7 +13,7 @@ import {handoff} from './handoff.mjs';
 const root = resolve(import.meta.dir, '../../..');
 const modes = ['release', 'development'];
 const failures = ['failure-local', 'failure-late', 'failure-kept', 'failure-keyed', 'failure-refresh', 'failure-viewport'];
-const fixtures = ['interaction', 'popover', 'route', 'admitted', 'delivery', 'scalar-delivery', 'handoff',
+const fixtures = ['interaction', 'popover', 'route', 'admitted', 'delivery', 'scalar-delivery', 'handoff', 'handoff-literal',
   'dialog-cache', 'dialog-rows', 'dialog-order', 'dialog-clock', ...failures];
 const sites = new Map();
 const caseIds = new Set();
@@ -126,13 +126,13 @@ function observe() {
   };
 }
 
-async function draft(page) {
+async function draft(page, scrollTop = 37) {
   await page.getByTestId('draft').focus();
   await page.keyboard.insertText('typed draft');
   const before = await page.evaluate(() => probe.remember());
   expect(before).toMatchObject({
     draftNode: true, paneNode: true, focus: true, value: 'typed draft',
-    selection: [1, 5, 'backward'], scroll: [0, 37, 0, 0],
+    selection: [1, 5, 'backward'], scroll: [0, scrollTop, 0, 0],
   });
   return before;
 }

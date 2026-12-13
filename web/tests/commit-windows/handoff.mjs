@@ -8,9 +8,9 @@ async function ready(page, url, handoff = false) {
 }
 
 export function handoff(add, {draft, recover, rejectHistory, settled}) {
-  const stamp = history => async (page, url, mode) => {
+  const stamp = (history, scrollTop) => async (page, url, mode) => {
     await ready(page, url, mode === 'release');
-    const before = await draft(page);
+    const before = await draft(page, scrollTop);
     await page.evaluate(`(${rejectHistory})('updateCurrentEntry', options => !!options.state.router)`);
     const result = await page.evaluate(history => navigation.navigate('/detail', {history}).finished.then(
       () => 'finished', error => error.name), history);
@@ -36,6 +36,7 @@ export function handoff(add, {draft, recover, rejectHistory, settled}) {
   };
   add('handoff install stamp', 'handoff', stamp('push'));
   add('handoff replace stamp', 'handoff', stamp('replace'), ['release']);
+  add('handoff literal replace stamp', 'handoff-literal', stamp('replace', 0), ['release']);
 
   add('handoff aborted fetch control', 'handoff', async (page, url) => {
     let begin, resume;
