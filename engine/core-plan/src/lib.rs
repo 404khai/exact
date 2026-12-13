@@ -382,7 +382,7 @@ pub use exact_core::vm::{Admission, Counts};
 pub use style_selection::{
     grid_column_count, grid_guard_in_scope, grid_style_links, grid_template_id, grid_templates,
     measures_typography, needs_paint_order, plain_text_style, style_operand, suppress_focus_ring,
-    unread_rows, unread_style, POSITIONED_VIEWPORT_GEOMETRY,
+    unread_rows, unread_style, unsupported_blocks, POSITIONED_VIEWPORT_GEOMETRY,
 };
 pub use translate::{linked_literal, names_text_style};
 mod style_selection;
@@ -397,6 +397,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     links: Links,
     mut site: impl FnMut(AdmissionSite, &str),
 ) -> Result<Admission, String> {
+    let controls = || SELECT & links.property_mask & CONTROLS != 0;
     #[cfg(exact_native)]
     let native_tables = links.native.map_or(0, |unit| unit.mask());
     let (shape, styles, clips) = (
@@ -574,9 +575,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             }
             if i.op == exact_plan::Opcode::Command {
                 let name = p.str(i.string.unwrap());
-                if SELECT & links.property_mask & CONTROLS == 0
-                    || name == support::ROOT_FONT_COMMAND
-                {
+                if !controls() || name == support::ROOT_FONT_COMMAND {
                     mapped(format!("command.{name}"), 1);
                 }
             }
@@ -661,7 +660,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 }
                 mapped(key, 1);
             }
-            if p.str(p.type_(r.ty).name) == "Entry" && (links.property_mask & CONTROLS == 0) {
+            if p.str(p.type_(r.ty).name) == "Entry" && !controls() {
                 mapped("resources.entry".into(), 1);
             }
         }
@@ -768,6 +767,12 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         mapped(key.clone(), *n);
     }
     let mut bindings = Vec::with_capacity(p.bindings.len());
+    let block_guard = if SELECT & BOUND_STYLE != 0 {
+        styles.and_then(|unit| unit.block)
+    } else {
+        None
+    };
+    let mut has_block = false;
     let grid_guard = styles.and_then(|unit| unit.grid?.guard_in_scope);
     let mut refused_layout = 0;
     let mut duplicate_layout = false;
@@ -820,8 +825,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         let unread = matches!(rule, Some(Lower::Metadata));
         let lowered = b.kind == BindingKind::Style && !unread;
         use exact_core::style_ir::StylePropId as P;
-        let controls_need_style = links.property_mask & CONTROLS != 0
-            && matches!(style, Some(P::GRID_COLUMNS | P::DISPLAY));
+        let controls_need_style = controls() && matches!(style, Some(P::GRID_COLUMNS | P::DISPLAY));
         let unlinked = if SELECT & STYLED == 0 && (lowered || style.is_some()) {
             Some("style.unlinked")
         } else if SELECT & BORDERS == 0 && style.is_some_and(|p| p.border_style_side().is_some()) {
@@ -837,12 +841,13 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 site(AdmissionSite::Binding(id), "style-binding.computed");
                 refused_layout += 1;
             }
-            bindings.push((key, rule, None, false, false));
+            bindings.push((key, rule, None, false, (false, None)));
             continue;
         }
         let mut constant = None;
         let mut computed_style = false;
         let mut themed_display = false;
+        let mut block_choice = None;
         if let Some(rule) = rule {
             match scan.literal(p.code(b.expr)) {
                 Ok(value) => {
@@ -962,10 +967,18 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                             || styles
                                 .and_then(|unit| (unit.grid?.columns)(p, &b))
                                 .is_none());
+                    let mut block = false;
+                    let mut none = false;
+                    let mut other_display = false;
                     let closed = SELECT & BOUND_STYLE != 0
                         && code::guarded_values::<SELECT>(p, &b, |v| {
                             if style == Some(P::DISPLAY) {
                                 let word = v.as_str()?;
+                                match word {
+                                    "block" => block = true,
+                                    "none" => none = true,
+                                    _ => other_display = true,
+                                }
                                 for token in p.theme.iter().filter(|t| p.str(t.name) == word) {
                                     // The style parser expands lengths before decoding the keyword.
                                     if token.kind == 1 {
@@ -993,12 +1006,17 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         && computed::needs_guard_calls(p, &b);
                     computed_style = !masked
                         && !edge_missing
+                        && (!block || (!other_display && block_guard.is_some()))
                         && !grid_missing
                         && SELECT & BOUND_STYLE != 0
                         && (rule.style().is_some_and(|prop| {
                             closed || crate::computed::open_style_supported(prop)
                         }) || paint)
                         && styles.and_then(|unit| unit.prepare(p, &b, paint)).is_some();
+                    if computed_style && block {
+                        has_block = true;
+                        block_choice = Some(none);
+                    }
                     let dynamic_field_type = matches!(rule, Lower::ControlType)
                         && SELECT & PROPERTY_WORDS != 0
                         && links.selected_columns::<SELECT>().is_some()
@@ -1043,7 +1061,13 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 }
             }
         }
-        bindings.push((key, rule, constant, computed_style, themed_display));
+        bindings.push((
+            key,
+            rule,
+            constant,
+            computed_style,
+            (themed_display, block_choice),
+        ));
     }
     if missing_typography {
         mapped("layout.typography-unlinked".into(), 1);
@@ -1208,12 +1232,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         let form_control = sites::form_control(p, &n).is_some();
         sites::timed_progress(p, &n, &mut mapped);
         let button_box = sites::button_box(p, &n);
-        if name == Some("Control")
-            && !button
-            && !progress
-            && !form_control
-            && (links.property_mask & CONTROLS == 0)
-        {
+        if name == Some("Control") && !button && !progress && !form_control && !controls() {
             mapped("layout.control-metrics".into(), 1);
         }
         for h in n.handlers.iter().map(|id| p.handler(id)) {
@@ -1308,7 +1327,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             {
                 mapped(format!("value.{}", bindings[id.0 as usize].0), 1);
             }
-            let (_, _, _, computed, themed_display) = bindings[id.0 as usize];
+            let (_, _, _, computed, (themed_display, _)) = bindings[id.0 as usize];
             if SELECT & BOUND_STYLE != 0 && computed && b.kind == BindingKind::Style {
                 let grid = b.id == crate::vocab::StyleId::GridTemplateColumns as u16;
                 let display = b.id == crate::vocab::StyleId::Display as u16;
@@ -1436,12 +1455,19 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     );
     for (key, &n) in &a.used {
         if (duplicate_layout && key == "style-binding.duplicate-computed")
-            || !links.supports::<DATA>(key, &lookup, p.router.is_some())
+            || !links.supports::<DATA>(key, &lookup, p.router.is_some(), controls())
         {
             a.missing.insert(key.clone(), n);
         }
     }
-    // Host controls cannot supply missing guard calls or prove display and grid choices.
+    if let Some(check) = block_guard.filter(|_| has_block) {
+        let choice = |id: exact_plan::BindingsId| bindings[id.0 as usize].4 .1;
+        check(p, &choice, links.style_column, &mut |id| {
+            site(AdmissionSite::Binding(id), "style-binding.computed");
+            refused_layout += 1;
+        });
+    }
+    // Count unproved bindings and panels even when host controls supply the style rows.
     if refused_layout != 0 {
         a.count("style-binding.computed".into(), refused_layout, false);
     }

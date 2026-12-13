@@ -156,6 +156,43 @@ fn display_guards_accept_only_the_keyword_in_the_generated_plan() {
 }
 
 #[test]
+fn only_a_bound_block_selects_the_flow_checks() {
+    const WITH: Links = include!(concat!(env!("OUT_DIR"), "/bound-block.with.rs"));
+    const WITHOUT: Links = include!(concat!(env!("OUT_DIR"), "/bound-block.without.rs"));
+    const LITERAL: Links = include!(concat!(env!("OUT_DIR"), "/flex.without.rs"));
+    assert!(WITH.styles.unwrap().block.is_some());
+    assert!(LITERAL.styles.and_then(|s| s.block).is_none());
+    assert!(WITHOUT.styles.unwrap().block.is_none());
+
+    const OPTION: Links = include!(concat!(env!("OUT_DIR"), "/block-option.with.rs"));
+    assert_eq!(WITH.selection() & exact_core_plan::OPTIONAL_DISPLAY, 0);
+    assert_ne!(OPTION.selection() & exact_core_plan::OPTIONAL_DISPLAY, 0);
+    // Keep the option parser and remove only the block guard's option check.
+    const MIXED: Links = Links {
+        styles: Some(&exact_core_plan::StyleUnit {
+            block: WITH.styles.unwrap().block,
+            ..*OPTION.styles.unwrap()
+        }),
+        ..OPTION
+    };
+    let plan = Plan::decode(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/block-option.plan"
+    )))
+    .unwrap();
+    let missing = MIXED
+        .in_column(StyleColumn::Web)
+        .admit_linked::<{ MIXED.data.is_some() }, { MIXED.selection() }>(&plan)
+        .unwrap()
+        .missing;
+    assert_eq!(
+        missing.get("style-binding.computed"),
+        Some(&1),
+        "{missing:?}"
+    );
+}
+
+#[test]
 fn route_font_size_tracks_the_selected_tab_and_the_host_body() {
     const WITH: Links = include!(concat!(env!("OUT_DIR"), "/route-font.with.rs"));
     const WITHOUT: Links = include!(concat!(env!("OUT_DIR"), "/route-font.without.rs"));
@@ -342,7 +379,7 @@ fn each_selected_entry_agrees_and_its_absence_refuses_at_admission() {
     let mut failures = vec![];
     let mut bits = 0u32;
     macro_rules! pair {
-        ($name:literal, $bit:expr, $key:literal) => {{
+        ($name:literal, $bit:expr, $key:literal $(, $positions:expr)?) => {{
             #[inline(never)]
             fn compare(bits: &mut u32, failures: &mut Vec<String>) {
                 const WITH: Links = include!(concat!(env!("OUT_DIR"), "/", $name, ".with.rs"));
@@ -392,35 +429,29 @@ fn each_selected_entry_agrees_and_its_absence_refuses_at_admission() {
                 drain_scene(&mut selected, &mut s_snap);
                 drain_scene(&mut full, &mut f_snap);
                 let mut ok = s_snap.tables() == f_snap.tables();
+                $(
+                    let button = find(&mut selected, "apply");
+                    assert_eq!(s_snap.item(button).unwrap().node.y, ($positions)[0], "{}", $name);
+                )?
                 if p.bindings.iter().any(|b| {
                     b.kind == exact_plan::BindingKind::Prop
                         && b.id == exact_kernel_style::PropId::TestId as u16
                         && exact_core_plan::literal_value(&p, &b)
                             .is_some_and(|v| v.as_str() == Some("apply"))
                 }) {
-                    for _ in 0..2 {
-                        let Answered::Node(Some(sn)) = selected
-                            .sync(Question::Find {
-                                test_id: "apply".into(),
-                            })
-                            .unwrap()
-                        else {
-                            panic!("{}: missing apply in selected", $name);
-                        };
-                        let Answered::Node(Some(fn_)) = full
-                            .sync(Question::Find {
-                                test_id: "apply".into(),
-                            })
-                            .unwrap()
-                        else {
-                            panic!("{}: missing apply in full", $name);
-                        };
-                        assert_eq!(selected.post(Event::Press { node: sn }), Verdict::Queued);
-                        assert_eq!(selected.run(), Verdict::Accepted);
-                        assert_eq!(full.post(Event::Press { node: fn_ }), Verdict::Queued);
+                    for press in 0..2 {
+                        let node = find(&mut selected, "apply");
+                        assert_eq!(selected.post(Event::Press { node }), Verdict::Queued);
+                        assert_eq!(selected.run(), Verdict::Accepted, "{} press {}", $name, press + 1);
+                        let node = find(&mut full, "apply");
+                        assert_eq!(full.post(Event::Press { node }), Verdict::Queued);
                         assert_eq!(full.run(), Verdict::Accepted);
                         drain_scene(&mut selected, &mut s_snap);
                         drain_scene(&mut full, &mut f_snap);
+                        $(
+                            let button = find(&mut selected, "apply");
+                            assert_eq!(s_snap.item(button).unwrap().node.y, ($positions)[press + 1], "{}", $name);
+                        )?
                         ok &= s_snap.tables() == f_snap.tables();
                     }
                 }
@@ -476,6 +507,10 @@ fn each_selected_entry_agrees_and_its_absence_refuses_at_admission() {
             | exact_core_plan::CENTERED_CAPTION
             | exact_core_plan::GUARD_CALLS
     );
+    pair!("bound-block", 0, "style.value-unlinked", [28., 0., 28.]);
+    pair!("block-slot", 0, "style.value-unlinked", [0., 24., 0.]);
+    pair!("block-option", 0, "style.value-unlinked", [24., 0., 24.]);
+    pair!("block-region", 0, "style.value-unlinked", [24., 0., 24.]);
     pair!("button-frame", 0, "layout.button-frame-unlinked");
     pair!("flex", 0, "layout.solver.flex");
     pair!("grid", 0, "layout.solver.grid");

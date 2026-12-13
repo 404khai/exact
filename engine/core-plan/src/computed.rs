@@ -9,7 +9,7 @@ use exact_core::{
     style_ir::{StyleOperand, StyleValue},
     CoreFault, SlotId, Turn,
 };
-use exact_plan::{BindingsRow, Plan, Value};
+use exact_plan::{BindingsId, BindingsRow, Plan, Value};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Declaration {
@@ -25,12 +25,20 @@ pub enum Declaration {
 
 pub type Bind = fn(&Plan, &BindingsRow, StyleLink) -> Option<Box<dyn BoundStyle>>;
 pub type StyleLink = fn(&Plan, &BindingsRow, &Value) -> Option<Declaration>;
+pub type BlockGuard = fn(
+    &Plan,
+    &dyn Fn(BindingsId) -> Option<bool>,
+    Option<crate::StyleColumn>,
+    &mut dyn FnMut(BindingsId),
+);
 
 /// The generated product supplies the parser's answers for its own wire rows. Only
 /// a product with a dynamic declaration takes the evaluator for a bound style.
 #[derive(Clone, Copy)]
 pub struct StyleUnit {
     pub borders: Option<exact_core::layout_seam::BorderReader>,
+    /// Check flow and slot scope only for bindings that can select block layout.
+    pub block: Option<BlockGuard>,
     pub grid: Option<GridLink>,
     pub math: Option<TypographyLink>,
     pub font_math: Option<exact_core::layout_seam::FontResolver>,
@@ -66,6 +74,7 @@ pub struct GridLink {
 /// All declarations use the scalar layout operands. No parser or mount table is needed.
 pub const SCALAR_STYLES: StyleUnit = StyleUnit {
     borders: None,
+    block: None,
     grid: None,
     math: None,
     font_math: None,

@@ -221,6 +221,23 @@ mod domain {
         (pair[0] != pair[1]).then_some(pair)
     }
 
+    pub(crate) fn local_display_guard<const OPTIONAL: bool>(p: &Plan, b: &BindingsRow) -> bool {
+        let Some((steps, ret)) = decode(p.code(b.expr)) else {
+            return false;
+        };
+        // A derive can hide a slot from this scan. Route enforcement writes a bool to its hold slot.
+        steps.iter().all(|&(_, op, arg)| match op {
+            Opcode::LoadSlot => {
+                let id = SlotsId(arg as u32);
+                let slot = p.slot(id);
+                slot.owner.is_none() && !slot.late && p.route_hold_slot() != Some(id)
+            }
+            Opcode::LoadDerive => false,
+            _ => true,
+        }) && (OPTIONAL && optional_display(p, b, &steps, ret).is_some()
+            || super::string_choice(p, b).is_some())
+    }
+
     /// Select the option match only for a product whose display binding uses it.
     pub fn optional_displays(p: &Plan) -> u32 {
         if p.bindings.iter().any(|b| {
@@ -550,7 +567,7 @@ mod domain {
 }
 
 pub use domain::{display_toggles, literal_numbers, optional_displays};
-pub(crate) use domain::{external_slot, values as binding_values};
+pub(crate) use domain::{external_slot, local_display_guard, values as binding_values};
 
 /// Both literal arms of a slot test in the binding or its settled derive,
 /// with their string offsets. Admission prepares the arms with `guarded_values`.

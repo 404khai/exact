@@ -2,7 +2,7 @@ use crate::support;
 #[cfg(exact_core_no_std)]
 #[allow(unused_imports)]
 use crate::vocab::no_std_prelude::*;
-use exact_plan::{BindingKind, BindingsRow, Plan};
+use exact_plan::{BindingKind, BindingsId, BindingsRow, Plan};
 
 /// The core operand for a schema style row, from the same table admission and mount read.
 pub fn style_operand(id: crate::vocab::StyleId) -> Option<exact_core::style_ir::StylePropId> {
@@ -29,6 +29,117 @@ pub fn unread_style(id: crate::vocab::StyleId) -> bool {
 pub fn unread_rows(p: &Plan) -> u32 {
     let styles = p.bindings.iter().filter(|b| b.kind == BindingKind::Style);
     styles.fold(0, |rows, b| rows | support::unread_row(b.id).unwrap_or(0))
+}
+
+// Switching to block changes how lists collapse margins and positioned children align.
+// Numeric sizes avoid dependence on flex sizing or a percentage reference box.
+fn flow_box(p: &Plan, node: &exact_plan::NodesRow) -> bool {
+    use crate::vocab::{NodeType, PropId, StyleId};
+    matches!(
+        NodeType::from_wire(node.node_type),
+        Some(NodeType::View | NodeType::Text)
+    ) && node.bindings.iter().map(|id| p.binding(id)).all(|b| {
+        if b.kind == BindingKind::Prop {
+            // Semantic elements and popovers can have their own box rules.
+            // Split placement can replace a placeholder's display after mount.
+            return ![
+                PropId::SemanticTag,
+                PropId::Popover,
+                PropId::NavigationSplit,
+                PropId::NavigationKey,
+            ]
+            .into_iter()
+            .any(|prop| b.id == prop as u16);
+        }
+        match StyleId::from_bit(b.id.into()) {
+            Some(StyleId::PositionType) => {
+                viewport_literal(p, &b).is_some_and(|v| v.as_str() == Some("static"))
+            }
+            Some(StyleId::FlexBasis) => false,
+            Some(
+                StyleId::Width
+                | StyleId::Height
+                | StyleId::MinWidth
+                | StyleId::MaxWidth
+                | StyleId::MinHeight
+                | StyleId::MaxHeight,
+            ) => crate::literal_value(p, &b).is_some_and(|v| v.as_number().is_some()),
+            _ => true,
+        }
+    })
+}
+
+fn local_display<const OPTIONAL: bool>(
+    p: &Plan,
+    b: &BindingsRow,
+    column: Option<crate::StyleColumn>,
+) -> bool {
+    use exact_plan::{Opcode, SlotsId, Value};
+    let Some(slot) = crate::direct(p.code(b.expr), Opcode::LoadSlot).map(SlotsId) else {
+        return crate::code::local_display_guard::<OPTIONAL>(p, b);
+    };
+    // Terminal reload can carry a keyword outside the new plan's choices.
+    column != Some(crate::StyleColumn::Terminal)
+        && !crate::code::external_slot(p, slot)
+        && p.route_hold_slot() != Some(slot)
+        // A decoded enum can admit the initial keyword and reject the next assignment.
+        && ["block", "none"]
+            .into_iter()
+            .all(|word| Value::str(word).conforms(p, p.slot(slot).ty))
+}
+
+/// For each binding that can select block, `choice` says whether it can also select none.
+pub fn unsupported_blocks<const OPTIONAL: bool>(
+    p: &Plan,
+    choice: &dyn Fn(BindingsId) -> Option<bool>,
+    column: Option<crate::StyleColumn>,
+    refuse: &mut dyn FnMut(BindingsId),
+) {
+    let block_token = crate::theme::any_token(p, "block").is_some();
+    let none_token = crate::theme::any_token(p, "none").is_some();
+    let mut panels = alloc::collections::BTreeMap::new();
+    for (index, node) in p.nodes.iter().enumerate() {
+        if let Some((id, none)) = node
+            .bindings
+            .iter()
+            .find_map(|id| choice(id).map(|none| (id, none)))
+        {
+            let safe = !block_token
+                && !(none && none_token)
+                && node.node_type == crate::vocab::NodeType::View as u8
+                && !node.bindings.iter().any(|other| {
+                    let b = p.binding(other);
+                    other != id
+                        && b.kind == BindingKind::Style
+                        && b.id == crate::vocab::StyleId::Display as u16
+                })
+                && local_display::<OPTIONAL>(p, &p.binding(id), column)
+                && flow_box(p, &node);
+            panels.insert(exact_plan::NodesId(index as u32), (id, safe));
+        }
+    }
+    for node in p.nodes.iter() {
+        if let Some((_, safe)) = node.parent.and_then(|id| panels.get_mut(&id)) {
+            *safe &= flow_box(p, &node);
+        }
+    }
+    // A region, component or outlet can insert children without a direct node edge.
+    for parent in p
+        .regions
+        .iter()
+        .filter_map(|r| r.parent)
+        .chain(p.component_uses.iter().filter_map(|u| u.parent))
+        .chain(p.component_slots.iter().filter_map(|s| s.parent))
+    {
+        if let Some((_, safe)) = panels.get_mut(&parent) {
+            *safe = false;
+        }
+    }
+    for &(id, safe) in panels.values() {
+        if !safe {
+            refuse(id);
+        }
+    }
 }
 
 /// Whether a selection or outline declaration already matches a plain native label.

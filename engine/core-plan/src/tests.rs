@@ -31,6 +31,7 @@ pub(crate) const DYNAMIC: Links = Links {
     run: Some(exact_core_eval::run),
     styles: Some(&StyleUnit {
         borders: Some(exact_core::layout_seam::read_border),
+        block: Some(unsupported_blocks::<true>),
         grid: Some(grid::LINK),
         math: Some(dynamic_style::math::attach),
         font_math: Some(dynamic_style::math::resolve_font),

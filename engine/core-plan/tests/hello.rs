@@ -766,6 +766,9 @@ fn display_includes_requires_supported_values_on_both_branches() {
     );
 }
 
+#[path = "hello/bound_display.rs"]
+mod bound_display;
+
 #[test]
 fn display_slot_toggle_has_only_two_possible_keywords() {
     let source = include_str!("fixtures/display-toggle.contract");
