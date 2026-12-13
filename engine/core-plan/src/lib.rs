@@ -1036,12 +1036,11 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         Default::default()
     };
     let mut hidden_span = None;
-    let offsets = if SELECT & BOUND_STYLE != 0 {
-        styles.and_then(|s| Some((s.offsets?, s.parse)))
+    let mut offsets = if SELECT & BOUND_STYLE != 0 {
+        styles.and_then(|s| Some((s.offsets?, s.parse, Default::default())))
     } else {
         None
     };
-    let mut offset_bases = style_selection::OffsetBases::default();
     for (i, n) in p.nodes.iter().enumerate() {
         if SELECT & BOUND_STYLE != 0
             && control_ancestors.contains(&(i as u32))
@@ -1205,10 +1204,10 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 .then_some(literal.is_none()),
                 computed_block_offset: *computed
                     && style_selection::percent_block_offset::<SELECT>(p, &binding, styles)
-                    && !offsets.is_some_and(|(proof, parse)| {
+                    && !offsets.as_mut().is_some_and(|(proof, parse, bases)| {
                         *offset_basis.get_or_insert_with(|| {
                             let terminal = links.style_column == Some(StyleColumn::Terminal);
-                            (proof.covers)(&mut offset_bases, p, &n, parse, terminal)
+                            (proof.covers)(bases, p, &n, *parse, terminal)
                         })
                     }),
                 style: rule.and_then(|r| r.style()).map(|p| (p, value)),
@@ -1384,8 +1383,8 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             a.count("layout.button-text-direction".into(), 1, centered);
         });
     }
-    if let Some((proof, _)) = offsets {
-        (proof.record)(offset_bases, &mut a);
+    if let Some((proof, _, bases)) = offsets {
+        (proof.record)(bases, &mut a);
     }
     if let Some(columns) = links.selected_columns::<SELECT>() {
         (columns.admit)(p, &mut a);

@@ -30,10 +30,14 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
     };
     let seed = product_in("exact-core-products", "seed_adapter_hello_styles", &[]);
     assert_ne!(offset_bytes(&seed), 0, "missing seeded offset proof");
-    assert!(seed
-        .sections
-        .iter()
-        .any(|s| s.names_item("OffsetBases") && s.names_item("record")));
+    for item in ["covers", "record"] {
+        assert!(
+            seed.sections
+                .iter()
+                .any(|s| s.names_item("OffsetBases") && s.names_item(item)),
+            "missing seeded OffsetBases::{item}"
+        );
+    }
     // The product that names a text style has scalar styles: it is held to the named
     // family, and not to the fields a styled product selects.
     for (name, styled, routed, named) in [
