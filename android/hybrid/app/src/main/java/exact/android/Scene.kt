@@ -977,7 +977,7 @@ class SceneState {
             }
             val cur = nodes[childId] ?: return false
             val gt = transformFor(childId)
-            val curH = if (gt != null && !gt.heightOverride.isNaN() && gt.heightOverride > 0f) gt.heightOverride else cur.height
+            val curH = gt.heightOr(cur.height)
             parentAlpha *= cur.opacity * (gt?.opacity ?: 1f)
             if (parentAlpha <= 0f) return false
             parentMatrix.preTranslate(cur.x + (columnOf(childId)?.colX ?: 0f) + (gt?.tx ?: 0f), cur.y + (gt?.ty ?: 0f))
@@ -1034,7 +1034,7 @@ class SceneState {
         if (!solid && (n.children.isEmpty() || depth >= matrices.lastIndex)) return false
         val gt = transformFor(id)
         val effAlpha = parentAlpha * n.opacity * (gt?.opacity ?: 1f)
-        val effH = if (gt != null && !gt.heightOverride.isNaN() && gt.heightOverride > 0f) gt.heightOverride else n.height
+        val effH = gt.heightOr(n.height)
         if (n.isCovered || n.isDialogRoot || effAlpha <= 0f || n.width <= 0f || effH <= 0f) return false
         val column = columnOf(id)
         val nodeMatrix = matrices[depth]?.apply { set(parentMatrix) }

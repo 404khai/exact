@@ -953,11 +953,7 @@ internal class ExactVideoHost(
                 val cxPx = (child.x + (colEntry?.colX ?: 0f)) * density
                 val cyPx = child.y * density
                 val cwPx = child.width * density
-                val cEffH = if (cgt != null && !cgt.heightOverride.isNaN() && cgt.heightOverride > 0f) {
-                    cgt.heightOverride
-                } else {
-                    child.height
-                }
+                val cEffH = cgt.heightOr(child.height)
                 val chPx = cEffH * density
                 val cSave = canvas.save()
                 if (cgt != null && cgt.hasNonIdentity()) {
@@ -1066,15 +1062,12 @@ internal class ExactVideoHost(
             node: SceneNode,
             transformFor: (Int) -> GestureController.TransformState? = { null },
         ): VideoProjection? {
-            if (node.kind != KIND_VIDEO || node.isCovered || node.isDialogRoot || node.opacity <= 0f || node.width <= 0f || node.height <= 0f) {
+            if (node.kind != KIND_VIDEO || node.isCovered || node.isDialogRoot || node.opacity <= 0f || node.width <= 0f) {
                 return null
             }
             val gtSelf = transformFor(node.id)
-            val effH = if (gtSelf != null && !gtSelf.heightOverride.isNaN() && gtSelf.heightOverride > 0f) {
-                gtSelf.heightOverride
-            } else {
-                node.height
-            }
+            val effH = gtSelf.heightOr(node.height)
+            if (effH <= 0f) return null
             var effAlpha = node.opacity * (gtSelf?.opacity ?: 1f)
             if (effAlpha <= 0f) return null
 
@@ -1104,11 +1097,7 @@ internal class ExactVideoHost(
                 val p = scene.nodes[aid] ?: return null
                 val pgt = transformFor(aid)
                 val col = scene.columnOf(aid)
-                val pH = if (pgt != null && !pgt.heightOverride.isNaN() && pgt.heightOverride > 0f) {
-                    pgt.heightOverride
-                } else {
-                    p.height
-                }
+                val pH = pgt.heightOr(p.height)
                 m.preTranslate(p.x + (col?.colX ?: 0f) + (pgt?.tx ?: 0f), p.y + (pgt?.ty ?: 0f))
                 if (pgt != null && pgt.hasNonIdentity()) {
                     if (pgt.rotateDeg != 0f) {

@@ -68,7 +68,7 @@ private fun hitTestNode(
 ): Boolean {
     if (node.inert || node.isCovered || (node.isDialogRoot && !allowDialogRoot) || node.opacity <= 0f) return false
     val gt = transformFor(node.id)
-    val effH = if (gt != null && !gt.heightOverride.isNaN() && gt.heightOverride > 0f) gt.heightOverride else node.height
+    val effH = gt.heightOr(node.height)
     val column = scene.columnOf(node.id)
     val colX = column?.colX ?: 0f
     val nx: Float
@@ -94,7 +94,7 @@ private fun hitTestNode(
         sx = screenOffsetX + node.x + colX
         sy = screenOffsetY + node.y
     }
-    if (nx < 0f || ny < 0f || nx > node.width || ny > effH) return false
+    if (effH <= 0f || nx < 0f || ny < 0f || nx > node.width || ny > effH) return false
     if (column != null && nx > column.colW) return false
 
     val childX = if (node.isScrollable) nx + node.scrollX else nx
@@ -119,7 +119,7 @@ private fun hitTestNode(
                 out.pressableX = sx
                 out.pressableY = sy
                 out.pressableW = node.width
-                out.pressableH = node.height
+                out.pressableH = effH
             }
             return true
         }
@@ -135,7 +135,7 @@ private fun hitTestNode(
         out.pressableX = sx
         out.pressableY = sy
         out.pressableW = node.width
-        out.pressableH = node.height
+        out.pressableH = effH
         return true
     }
     return node.gestureSpec.isNotEmpty() || node.isReorderHandle || node.isScrollable || node.bgColor != 0
