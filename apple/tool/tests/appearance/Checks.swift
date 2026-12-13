@@ -42,6 +42,10 @@ final class AppearanceChecks {
         guard let host=host else{return}
         if host.snapshot==nil || host.acknowledgement != nil {ticks += 1;if ticks>100{check(false,"did not settle");finish();return};DispatchQueue.main.asyncAfter(deadline:.now()+0.05){self.next()};return}
         ticks=0
+    if CommandLine.arguments.contains("--paint-window") {
+      readWindowPaint(host)
+      return
+    }
         if CommandLine.arguments.contains("--paint-dark") {
             readPaintColours(host)
             return
@@ -104,7 +108,29 @@ final class AppearanceChecks {
             button("Advance")?.sendActions(for:.touchUpInside)
             stage += 1;DispatchQueue.main.asyncAfter(deadline:.now()+0.15){self.next()}
         }else{finish()}
+  }
+  func readWindowPaint(_ host: SessionView) {
+    guard let snapshot = host.snapshot, let window = host.window else {
+      check(false, "window paint did not mount")
+      finish()
+      return
     }
+    var windowFills: [[String: [Int]]] = []
+    for style in [UIUserInterfaceStyle.light, .dark, .light] {
+      window.overrideUserInterfaceStyle = style
+      if #available(iOS 17, *) { window.updateTraitsIfNeeded() }
+      window.layoutIfNeeded()
+      var fills: [String: [Int]] = [:]
+      for id in snapshot.all {
+        guard let ink = host.layers[id]?.backgroundColor,
+          let rgba = colour(UIColor(cgColor: ink), host.traitCollection)
+        else { continue }
+        fills[snapshot.name(id)] = rgba.map { Int(($0 * 255).rounded()) }
+      }
+      windowFills.append(fills)
+    }
+    writePaint(["fills": windowFills, "refusal": host.failure?.text ?? ""])
+  }
     func readPaintColours(_ host: SessionView) {
         guard let snapshot = host.snapshot else { return }
         let revision = snapshot.header.revision
