@@ -1253,7 +1253,7 @@ fn style_entries(
                 {
                     computed = true;
                     open_scalar = true;
-                    style::open_padding(p, &b, parse_fn, &mut arm)?;
+                    style::open_padding(p, &b, parse_fn, style_guard_for, &mut arm)?;
                     if style_operand(id).is_some_and(|p| {
                         p.border_width_side().is_some() || p.border_style_side().is_some()
                     }) {
