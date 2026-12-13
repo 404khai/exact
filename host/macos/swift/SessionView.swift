@@ -46,7 +46,7 @@ final class SessionView: NSView {
   var keyListeners = MacKeyListeners()
   var isWindowKey = false {
     didSet {
-      if oldValue != isWindowKey { publishWindowFocus(self) }
+      if oldValue != isWindowKey { publishWindowPage(self) }
     }
   }
 
@@ -231,7 +231,7 @@ final class SessionView: NSView {
     } else {
       _ = exact_session_run(raw)
     }
-    if isWindowKey { publishWindowFocus(self) }
+    if isWindowKey { publishWindowPage(self) }
     if isPrimaryWindow {
       startMacControlServerIfRequested(self)
     }
@@ -250,7 +250,7 @@ final class SessionView: NSView {
       presentRefusal(sessionError())
       return
     }
-    if isWindowKey { publishWindowFocus(self) }
+    if isWindowKey { publishWindowPage(self) }
     startMacControlServerIfRequested(self)
     take()
   }
