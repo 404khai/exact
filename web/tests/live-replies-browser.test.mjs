@@ -184,10 +184,12 @@ test('a stream callback can read a page status derive that the view never reads'
       name:'History',app:{id:'dev.exact.history',name:'History'},
       event_streams:{event:{on_event:'record'}},
     }));
-    writeFileSync(join(app,'app.contract'),`source changes() -> string:
+    // The page projection bypasses the derive cache. Only the callback needs it.
+    writeFileSync(join(app,'app.contract'),`type Batch = { items: string[2], token: string? }
+source changes() -> string:
   origin serving
   url "/changes"
-source history(after: string) -> string:
+source history(after: string) -> Batch:
   origin serving
   url "/history/{after}"
 component App:
@@ -195,9 +197,9 @@ component App:
   resource event = changes()
   resource feed = history(cursor ?? "first")
     pages cursor: string
-    next page => some(page)
+    next page => page.token
     limit 2
-  derive displayed = feed.length
+  derive displayed = feed.map(page => page.items).flat()
   derive moreAvailable = hasMore(feed)
   action record:
     seen = moreAvailable ? event : "done"
@@ -205,7 +207,7 @@ component App:
     more feed
   view:
     column:
-      text displayed testId="count"
+      text displayed.length testId="count"
       text (failed(event) ? "failed" : seen) testId="seen"
       button "More" press=advance
 `);
@@ -217,8 +219,8 @@ component App:
     await page.addInitScript(()=>{
       globalThis.fetch=async url=>{
         const path=new URL(url,location.href).pathname;
-        if(path==='/history/first')return Response.json('one');
-        if(path==='/history/one')return Response.json('two');
+        if(path==='/history/first')return Response.json({items:['one'],token:'one'});
+        if(path==='/history/one')return Response.json({items:['two'],token:'two'});
         if(path!=='/changes')throw Error('Unexpected request '+path);
         return new Response(new ReadableStream({start(controller){
           globalThis.sendEdit=()=>controller.enqueue(new TextEncoder().encode('data: "edit"\n\n'));
