@@ -42,24 +42,29 @@ fn run_with_probe_and_script(
     if let Some(s) = script {
         cmd.args(["--exact-script", s]);
     }
-    let mut child = cmd
-        .spawn()
-        .unwrap_or_else(|e| panic!("spawn {}: {e}", exec.display()));
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let status = loop {
-        if let Some(st) = child.try_wait().unwrap() {
-            break st;
-        }
-        if Instant::now() > deadline {
-            let _ = child.kill();
-            panic!("timed out waiting for {}", exec.display());
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    };
+    let status = run_probe_command(exec, &mut cmd);
     assert!(status.success(), "{} exited with {status}", exec.display());
     let text = fs::read_to_string(probe_path)
         .unwrap_or_else(|e| panic!("read probe {}: {e}", probe_path.display()));
     serde_json::from_str(&text).unwrap()
+}
+
+fn run_probe_command(exec: &Path, cmd: &mut Command) -> std::process::ExitStatus {
+    let mut child = cmd
+        .spawn()
+        .unwrap_or_else(|e| panic!("spawn {}: {e}", exec.display()));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return status;
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("timed out waiting for {}", exec.display());
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
 }
 
 fn probe_texts(probe: &serde_json::Value) -> Vec<&str> {
@@ -1317,20 +1322,16 @@ fn build_window_fixture(
         .status()
         .unwrap()
         .success());
-    // The display server is optional for a deferred window. Keep all production session,
-    // menu and view construction, replacing only presentation and the outer event loop.
+    // Exercise the same window setup as the executable. Replace only the event loop.
     let source = fs::read_to_string(host.join("App.swift")).unwrap();
-    assert!(source.contains("app.run()") && source.contains("win.orderBack(nil)"));
     let fixture = if live {
         mail::live_entry(source)
     } else {
+        let exercise = "MainActor.assumeIsolated { delegate.exerciseWindow() }";
+        assert!(source.contains("app.run()") && source.contains("RunLoop.main.run()"));
         source
-            .replace(
-                "app.run()",
-                "MainActor.assumeIsolated { delegate.exerciseWindow() }",
-            )
-            .replace("defer: false)", "defer: true)")
-            .replace("win.orderBack(nil)", "_ = win.contentView")
+            .replace("app.run()", exercise)
+            .replace("RunLoop.main.run()", exercise)
     };
     let entry = root.join("App.swift");
     fs::write(&entry, format!("{fixture}\n{exercise}")).unwrap();
