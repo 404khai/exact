@@ -44,6 +44,7 @@ pub struct SelectedPlan {
     pub router: bool,
     pub menus: bool,
     pub dock: bool,
+    pub status_items: bool,
     pub tooltips: bool,
     pub dialogs: bool,
     pub dialog_commands: bool,
@@ -70,6 +71,10 @@ pub struct SelectedPlan {
 }
 
 impl SelectedPlan {
+    pub(crate) fn collects_menu_rows(&self) -> bool {
+        self.native_hints && (self.context_menus || (self.status_items && self.dialogs))
+    }
+
     pub fn segmented_controls(&self) -> bool {
         self.tab_strips || self.radio_strips
     }
@@ -198,7 +203,7 @@ fn plan_uses_window_links(plan: &Plan) -> bool {
     })
 }
 
-fn plan_uses_dock(plan: &Plan) -> bool {
+fn plan_uses_menu_placement(plan: &Plan, token: &str) -> bool {
     plan.bindings.iter().any(|binding| {
         if binding.kind != exact_plan::BindingKind::Prop
             || binding.id != PropId::MenuPlacement as u16
@@ -208,7 +213,7 @@ fn plan_uses_dock(plan: &Plan) -> bool {
         let Some(value) = selection::literal_string(plan, binding.expr) else {
             return true;
         };
-        // A custom title can itself contain the word dock.
+        // A custom title can itself contain a placement token.
         let (before, after) = match value.split_once("menu(") {
             Some((head, title)) => (head, title.split_once(')').map_or("", |(_, tail)| tail)),
             None => (value, ""),
@@ -216,7 +221,7 @@ fn plan_uses_dock(plan: &Plan) -> bool {
         before
             .split_whitespace()
             .chain(after.split_whitespace())
-            .any(|id| id == "dock")
+            .any(|id| id == token)
     })
 }
 
@@ -429,7 +434,8 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         test_identifiers,
         router,
         menus,
-        dock: menus && plan_uses_dock(plan),
+        dock: menus && plan_uses_menu_placement(plan, "dock"),
+        status_items: menus && plan_uses_menu_placement(plan, "status"),
         tooltips,
         dialogs,
         dialog_commands,
@@ -512,6 +518,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         router: true,
         menus: true,
         dock: true,
+        status_items: true,
         tooltips: true,
         dialogs: true,
         dialog_commands: true,

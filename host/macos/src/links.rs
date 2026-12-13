@@ -1260,6 +1260,11 @@ fn emit_media_and_vector_links(selected: &SelectedPlan, header: &mut String, swi
             ));
         }
         swift.push_str(include_str!("../swift/ImageReports.swift"));
+        let status_image = if selected.status_items {
+            "if let host { refreshMacStatusImage(host, id) }"
+        } else {
+            ""
+        };
         let (size_fn, result, convert) = if selected.worker_engine {
             ("exact_worker_image_sizes_try".to_owned(), "int32_t", "")
         } else {
@@ -1325,6 +1330,7 @@ func configureMacImageView(
     source: source, kind: row?.kind ?? 0, fit: style?.fit ?? 0, tint: tint, dark: dark,
     label: snapshot.name(id), hintSize: node.frame.size, loader: macWindowImages(host).loader
   ) {{ [weak host] size in
+    {status_image}
     guard let host, let size, size.width > 0, size.height > 0 else {{ return }}
     let record = ExactSceneNaturalImageSize(
       session: sessionId, revision: revision, node: id, generation: gen,
