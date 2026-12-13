@@ -508,7 +508,7 @@ for (const engine of ['chromium', 'firefox']) for (const dev of [false, true]) {
       await visit(html, async (page, url) => {
         await page.goto(url.href);
         await page.getByRole('button', { name: 'Open' }).click();
-        const row = page.getByRole('button', { name: 'One', exact: true });
+        const row = page.getByRole('dialog').getByRole('button', { name: 'One', exact: true });
         const open = page.locator('[role=tooltip]:popover-open');
         await page.clock.install();
         await page.clock.pauseAt(new Date(Date.now() + 1000));
@@ -531,7 +531,7 @@ for (const engine of ['chromium', 'firefox']) for (const dev of [false, true]) {
         expect(await open.evaluate(n => [n.closest('dialog').matches(':modal'), getComputedStyle(n).pointerEvents])).toEqual([true, 'none']);
         await page.getByTestId('scroll').dispatchEvent('scroll');
         expect(await open.count()).toBe(0);
-        await page.getByRole('button', { name: 'Two', exact: true }).focus();
+        await page.getByRole('dialog').getByRole('button', { name: 'Two', exact: true }).focus();
         await page.keyboard.press('Tab');
         expect(await row.evaluate(n => n.matches(':focus-visible'))).toBe(true);
         await page.clock.runFor(200);
@@ -553,7 +553,7 @@ for (const engine of ['chromium', 'firefox']) for (const dev of [false, true]) {
         await page.getByRole('button', { name: 'Remove' }).evaluate(n => n.click());
         await page.clock.runFor(380);
         expect(await open.count()).toBe(0);
-        await page.getByRole('button', { name: 'Two', exact: true }).dispatchEvent('pointerover');
+        await page.getByRole('dialog').getByRole('button', { name: 'Two', exact: true }).dispatchEvent('pointerover');
         await page.keyboard.press('Escape');
         expect(await page.locator('dialog:modal').count()).toBe(0);
         await page.clock.runFor(380);
@@ -564,6 +564,46 @@ for (const engine of ['chromium', 'firefox']) for (const dev of [false, true]) {
     }
   }, 15000);
 }
+
+test('keyed tooltips wrap to the authored width and open only for live content', async () => {
+  const html = publish('keyed-tooltip-content', readFileSync(join(import.meta.dir, 'fixtures/tooltip/app.contract'), 'utf8'), false);
+  await visit(html, async (page, url) => {
+    await page.goto(url.href);
+    await page.clock.install();
+    const open = page.locator('[role=tooltip]:popover-open');
+    for (const modal of [false, true]) {
+      if (modal) await page.getByRole('button', { name: 'Open' }).click();
+      const scope = modal ? page.getByRole('dialog') : page;
+      const anchor = scope.getByRole('button', { name: 'One', exact: true });
+      const enter = () => anchor.dispatchEvent('pointerover');
+      const leave = () => anchor.dispatchEvent('pointerout');
+      const change = name => scope.getByRole('button', { name }).evaluate(node => node.click());
+      await change('Expand hint');
+      await enter();
+      await page.clock.runFor(380);
+      const size = await open.boundingBox({timeout:1000});
+      expect(size.width).toBeLessThanOrEqual(295);
+      expect(size.height).toBeGreaterThan(40);
+      await leave();
+      await enter();
+      await change('Clear hint');
+      await page.clock.runFor(380);
+      expect(await open.count()).toBe(0);
+      await anchor.evaluate(node => {
+        const tip = document.getElementById(node.getAttribute('aria-describedby'));
+        const image = document.createElement('img');
+        image.alt = 'Pattern preview';
+        image.src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"/>';
+        tip.append(image);
+      });
+      await enter();
+      await page.clock.runFor(380);
+      expect(await open.getByRole('img', {name:'Pattern preview'}).count()).toBe(1);
+      await open.locator('img').evaluate(node => node.remove());
+      expect(await open.count()).toBe(0);
+    }
+  });
+});
 
 test('modal backdrop tint and blur stay behind the dialog across Escape and reopen', async () => {
   const source = `component App:
