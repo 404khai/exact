@@ -271,6 +271,30 @@ impl Window {
 }
 
 #[test]
+fn picking_the_current_timer_duration_keeps_the_countdown_running() {
+    let app = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/fieldbook");
+    let (plan, _) = exact_macos::build::compile_app_plan(&app).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut window = Window::open(&ExactApp::new(plan), dir.path(), 1);
+    window.event("timer-toggle", None);
+    window.tick();
+    assert_eq!(window.label("timer-display"), "24:59");
+    window.event("mode-focus", None);
+    window.tick();
+    assert_eq!(window.label("timer-display"), "24:58");
+    window.event("mode-short", None);
+    window.tick();
+    assert_eq!(window.label("timer-display"), "05:00");
+    window.event("mode-long", None);
+    assert_eq!(window.label("timer-display"), "15:00");
+    window.event("timer-toggle", None);
+    window.tick();
+    window.event("timer-reset", None);
+    window.tick();
+    assert_eq!(window.label("timer-display"), "15:00");
+}
+
+#[test]
 fn edit_save_recover_a_stale_draft_and_reopen_through_the_real_contract() {
     let app = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/fieldbook");
     let (plan, _) = exact_macos::build::compile_app_plan(&app).unwrap();
