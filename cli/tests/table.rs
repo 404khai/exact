@@ -688,6 +688,66 @@ component App:
 }
 
 #[test]
+fn module_refusals_locate_the_imports_that_contribute_to_each_key() {
+    let entry = r#"// A clipboard action for café notes.
+use readText, writeText as copy, writeHtml, ClipboardText from "@exact/clipboard"
+use DismissButton from "./dismiss.contract"
+component App:
+  mutation pasted as shape ClipboardText
+  action paste:
+    send pasted = readText()
+  action save:
+    copy(text="entry")
+  view:
+    column:
+      button "Paste" press=paste
+      button "Copy" press=save
+      DismissButton()
+      DismissButton()
+"#;
+    let child = r#"use dismiss from "@exact/keyboard"
+component DismissButton:
+  action hide:
+    dismiss()
+  view:
+    button "Hide" press=hide
+"#;
+    let files = [
+        ("app.contract", entry.as_bytes()),
+        ("dismiss.contract", child.as_bytes()),
+        ("app.json", br#"{"app":{"id":"org.example.notes","name":"Notes"},"packages":["@exact/clipboard","@exact/keyboard"],"grants":["clipboard.write","clipboard.read"]}"#.as_slice()),
+    ];
+    let import = |file, source: &str, name: &str| {
+        let start = source.find(name).unwrap();
+        (file, start, start + name.len())
+    };
+    let read = import("app.contract", entry, "readText");
+    let write = import("app.contract", entry, "writeText");
+    let dismiss = import("dismiss.contract", child, "dismiss");
+    for host in ["--strict", "ios", "macos", "android"] {
+        let (out, _) = run(&format!("exact check {host} app.contract"), &files);
+        for (key, expected) in [
+            ("modules.send", &[read, write, dismiss][..]),
+            ("send.modules", &[read][..]),
+            ("completion.modules", &[read][..]),
+        ] {
+            let d = out
+                .findings
+                .iter()
+                .find(|d| d.actual.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("{host} {key}: {:?}", out.findings));
+            let ranges: Vec<_> = d
+                .range
+                .iter()
+                .chain(d.related.iter().map(|r| &r.range))
+                .map(|r| (r.file.as_str(), r.start, r.end))
+                .collect();
+            assert_eq!(ranges, expected, "{host} {key}");
+        }
+    }
+}
+
+#[test]
 fn ios_distinguishes_a_photo_handle_from_a_release_only_gesture() {
     let photo = r#"component App
   state value = 0

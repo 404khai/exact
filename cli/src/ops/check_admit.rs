@@ -164,17 +164,21 @@ fn mapped_ranges(
     sources: &BTreeMap<&Path, &str>,
     ids: &BTreeSet<AdmissionSite>,
 ) -> Vec<(String, Range)> {
-    let mut sites: BTreeSet<_> = ids
-        .iter()
-        .filter_map(|row| match row {
-            AdmissionSite::Node(id) => ctx
-                .map
-                .node(id.0 as usize)
-                .map(|(file, (span, _))| (file, span)),
-            AdmissionSite::Resource(id) => ctx.map.resource_source(*id),
-            AdmissionSite::Binding(_) => None,
-        })
-        .collect();
+    let mut sites = BTreeSet::new();
+    for row in ids {
+        match row {
+            AdmissionSite::Node(id) => sites.extend(
+                ctx.map
+                    .node(id.0 as usize)
+                    .map(|(file, (span, _))| (file, span)),
+            ),
+            AdmissionSite::ModuleSource(name) => {
+                sites.extend(ctx.map.module_imports(ctx.plan.str(*name)))
+            }
+            AdmissionSite::Resource(id) => sites.extend(ctx.map.resource_source(*id)),
+            AdmissionSite::Binding(_) => {}
+        }
+    }
     if ids
         .iter()
         .any(|row| matches!(row, AdmissionSite::Binding(_)))

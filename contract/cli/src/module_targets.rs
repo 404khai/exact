@@ -35,9 +35,27 @@ pub fn reached_module_slices(plan: &Plan) -> Vec<(String, String)> {
 
 type Location = (PathBuf, [u32; 3]);
 
+fn module_imports<'a>(
+    sources: &'a Sources,
+    name: &'a str,
+) -> impl Iterator<Item = (&'a Path, Span)> {
+    sources
+        .imports
+        .iter()
+        .filter(move |i| i.kind == contract_syntax::scope::Kind::Call && i.name == name)
+        .map(|i| (sources.path(i.span), i.span))
+}
+
+impl SourceMap {
+    /// Authored imports of the module operation named in the compiled plan.
+    pub fn module_imports<'a>(&'a self, name: &'a str) -> impl Iterator<Item = (&'a Path, Span)> {
+        module_imports(self.parts().1, name)
+    }
+}
+
 fn module_use(sources: &Sources, name: &str) -> Option<Location> {
-    let at = sources.imports.iter().find(|i| i.name == name)?.span;
-    Some((sources.path(at).into(), [at.line, at.col, at.end_col]))
+    let (file, at) = module_imports(sources, name).next()?;
+    Some((file.into(), [at.line, at.col, at.end_col]))
 }
 
 /// Keep package-use locations beside the plan, tied to its bytes.

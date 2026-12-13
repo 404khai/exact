@@ -403,6 +403,7 @@ fn inspect(
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AdmissionSite {
     Node(exact_plan::NodesId),
+    ModuleSource(exact_plan::StrId),
     Binding(exact_plan::BindingsId),
     Resource(exact_plan::ResourcesId),
 }
@@ -550,6 +551,16 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             mapped(catalog::qualified(prefix, value), 1);
         }
     });
+    for row in &p.modules {
+        catalog::module_features(p, row, &mut |prefix, value| {
+            let key = catalog::qualified(prefix, value);
+            site(
+                AdmissionSite::ModuleSource(p.sources[row.source.0 as usize].name),
+                &key,
+            );
+            mapped(key, 1);
+        });
+    }
     let mutation_slots: alloc::collections::BTreeSet<_> = if DATA {
         p.mutations.iter().map(|m| m.slot).collect()
     } else {
@@ -587,7 +598,8 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 if i.operand >= 1 << 24 || i.string.unwrap().0 >= 1 << 24 {
                     mapped("send.operand-range".into(), 1);
                 }
-                let kind = sources.kind(p.str(i.string.unwrap()));
+                let name = i.string.unwrap();
+                let kind = sources.kind(p.str(name));
                 let mutation = p.mutations.get(i.operand as usize);
                 if matches!(kind, "sources" | "fetches") {
                     let signature = p.sources.iter().find(|s| Some(s.name) == i.string);
@@ -612,7 +624,11 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     mapped("send.schedule-unlinked".into(), 1);
                 }
                 for prefix in ["send", "completion"] {
-                    mapped(format!("{prefix}.{kind}"), 1);
+                    let key = format!("{prefix}.{kind}");
+                    if matches!(kind, "modules" | "modules.live") {
+                        site(AdmissionSite::ModuleSource(name), &key);
+                    }
+                    mapped(key, 1);
                 }
             }
         });
@@ -639,8 +655,13 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     if let (true, Some(sources)) = (DATA, sources.as_ref()) {
         for r in &p.resources {
             let kind = sources.kind(p.str(r.source));
-            mapped(format!("resource.{kind}"), 1);
-            mapped(format!("completion.{kind}"), 1);
+            for prefix in ["resource", "completion"] {
+                let key = format!("{prefix}.{kind}");
+                if matches!(kind, "modules" | "modules.live") {
+                    site(AdmissionSite::ModuleSource(r.source), &key);
+                }
+                mapped(key, 1);
+            }
             if p.str(p.type_(r.ty).name) == "Entry" && (links.property_mask & CONTROLS == 0) {
                 mapped("resources.entry".into(), 1);
             }

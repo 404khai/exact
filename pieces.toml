@@ -281,6 +281,7 @@ grow = [
   [19, "Resolve host fact findings to the resource declarations selected during admission"],
   [2, "Resolve a list structure refusal to its recorded declaration."],
   [-4, "Use the selected publisher’s collection capability and source files for target checks."],
+  [4, "Resolve each refused module operation to its authored imports."],
 ]
 
 [[piece]]
@@ -986,6 +987,7 @@ grow = [
   [25, "Identify section headers through plan regions and publish eligibility (LLP 1263.004)."],
   [12, "Expose literal numeric alternatives for Mac worker font selection using the existing branch analysis (LLP 1190 C7)."],
   [84, "Round Mac text per window and refresh measured leaves on a change of scale (LLP 1190 C4)."],
+  [25, "Record the module operations responsible for admission findings."],
 ]
 
 [[piece]]
