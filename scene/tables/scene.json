@@ -77,7 +77,8 @@
     "scrollChanges",
     "scrollCompletion",
     "suppressFocusRing",
-    "fieldBare"
+    "fieldBare",
+    "keyCapture"
   ],
   "roles": [
     {
