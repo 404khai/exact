@@ -1279,7 +1279,7 @@ func configureMacImageView(
     exact_snapshot_side_text(snapshot.raw, SceneTable.imagesource.rawValue, UInt64(id), $0)
   }}
   let style: ExactSceneImageStyle? = snapshot.row(id, .imagestyle)
-  // A detached image inherits the session's appearance until it has a parent.
+  // New rows request images before attachment. Use the same display as recycled rows.
   let drawing = macViewAppearance(imgView.superview == nil ? host : imgView)
   let dark = drawing.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
   let tint: NSColor? =
@@ -1302,7 +1302,8 @@ func configureMacImageView(
     borderColor: borderColor)
   imgView.configure(
     source: source, kind: row?.kind ?? 0, fit: style?.fit ?? 0, tint: tint, drawing: drawing, generation: gen,
-    label: snapshot.name(id), hintSize: node.frame.size, loader: macWindowImages(host).loader
+    label: snapshot.name(id), hintSize: node.frame.size, scale: host.window?.backingScaleFactor ?? host.textScale,
+    loader: macWindowImages(host).loader
   ) {{ [weak host] size in
     {status_image}
     guard let host, let size, size.width > 0, size.height > 0 else {{ return }}
