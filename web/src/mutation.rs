@@ -644,31 +644,6 @@ pub(crate) fn script(
     let runtime = crate::media::wire(plan, runtime)?;
     let runtime =
         crate::admission::clock::wire(plan, runtime, delivery, census.split_regions && !cold)?;
-    let has_derives = !plan.facts.derive_functions.borrow().is_empty()
-        || (plan.facts.tx_split && !plan.derives.is_empty());
-    let runtime = if has_derives && plan.facts.cold_region.is_none() {
-        crate::active::events::replace_once(&runtime, crate::derive::equality(), "")?
-    } else {
-        runtime
-    };
-    let definitions = if !has_derives {
-        String::new()
-    } else {
-        format!(
-            "{}{}{}",
-            crate::derive::equality(),
-            crate::derive::runtime(
-                crate::bindings::scoped(plan),
-                plan.facts.covered_regions.get()
-            )?,
-            plan.facts
-                .derive_functions
-                .borrow()
-                .values()
-                .cloned()
-                .collect::<String>()
-        )
-    };
     let runtime = if plan.facts.binding_graph.get() {
         if !delivery || plan.resource_pages.is_empty() {
             if flat {
@@ -701,7 +676,33 @@ pub(crate) fn script(
     js.push_str(&crate::modules::runtime(plan));
     js.push_str(&crate::motion::runtime(plan));
     js.push_str(&crate::media::runtime(plan));
+    // A stream callback may be the only reader of a derive.
     crate::live_replies::emit(plan, census, &mut js);
+    let has_derives = !plan.facts.derive_functions.borrow().is_empty()
+        || (plan.facts.tx_split && !plan.derives.is_empty());
+    let runtime = if has_derives && plan.facts.cold_region.is_none() {
+        crate::active::events::replace_once(&runtime, crate::derive::equality(), "")?
+    } else {
+        runtime
+    };
+    let definitions = if !has_derives {
+        String::new()
+    } else {
+        format!(
+            "{}{}{}",
+            crate::derive::equality(),
+            crate::derive::runtime(
+                crate::bindings::scoped(plan),
+                plan.facts.covered_regions.get()
+            )?,
+            plan.facts
+                .derive_functions
+                .borrow()
+                .values()
+                .cloned()
+                .collect::<String>()
+        )
+    };
     js.push_str(&runtime);
     let omit_dead_each = !development
         && !plan
