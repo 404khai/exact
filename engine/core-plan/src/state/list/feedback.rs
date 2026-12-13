@@ -9,6 +9,13 @@ use super::*;
 use crate::vocab::no_std_prelude::*;
 
 const APPKIT_OPENING_RESERVE: f64 = 0.125;
+const JUMP_THRESHOLD: f64 = 0.45;
+
+#[derive(Clone, Copy)]
+pub(super) enum JumpBuffer {
+    Fixed,
+    ShiftAtEdges,
+}
 
 pub struct WindowFeedback {
     pub offset: f64,
@@ -296,6 +303,14 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         Some((l.offset, (l.index.borrow().total_height() - port).max(0.)))
     }
 
+    /// A native inset can move the clip past the last full window of rows.
+    /// Retain that reading without extending the measured index.
+    pub fn observe_native_offset(&mut self, id: SlotId, offset: f64) {
+        if let Some((list, _)) = self.window_mut(id) {
+            list.observed_offset = offset;
+        }
+    }
+
     pub fn observed_window_position(&self, id: SlotId) -> Option<(f64, f64)> {
         let l = self.list(id)?;
         let port = f64::from(self.core.scroll_port(id)?.height);
@@ -316,7 +331,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
     /// and crosses no active end-edge threshold.
     pub fn window_quiet_interval(&self, id: SlotId) -> Option<(f64, f64)> {
         let list = self.list(id)?;
-        if list.jump_compact {
+        if list.jump_buffer.is_some() {
             return None;
         }
         let port = self.core.scroll_port(id)?;
@@ -451,16 +466,22 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let before = geometry.borrow().total_height();
         let armed = IndexTurn::arm(old);
         let mut next = old.clone();
-        // Keep the landing compact through repeated measurements at the same
-        // offset. A small new step is still travel and needs the normal buffer.
-        let step = offset - old.observed_offset;
+        // Measure movement between row windows. The host can be farther
+        // along than the last full window while resting in a trailing inset.
+        let step = offset - old.offset;
         let is_teleport = old.port.is_some() && step.abs() > height * 3.0;
-        let same_landing = old.jump_compact && step == 0.;
-        next.jump_compact = is_teleport || same_landing;
+        let same_landing = old.jump_buffer.is_some() && step == 0.;
+        let shift_at_edges =
+            cfg!(exact_host_appkit) && !handles_start && !handles_end && !next.options.follow_end;
+        next.jump_buffer = (is_teleport || same_landing).then_some(if shift_at_edges {
+            JumpBuffer::ShiftAtEdges
+        } else {
+            JumpBuffer::Fixed
+        });
         // A coalesced report can just cross the jump threshold. Grow the
         // forward buffer continuously from one viewport to one and a half
         // before switching to the fast-fling lead.
-        let threshold = height * 0.45;
+        let threshold = height * JUMP_THRESHOLD;
         next.lead_mult = if old.port.is_none() || is_teleport || height <= 0.0 {
             [1.0, 1.0]
         } else if step.abs() >= threshold {
@@ -478,7 +499,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                 // Anchors and the quiet interval always use the actual port.
                 Some((h, w, font))
                     if step == 0.
-                        && !next.jump_compact
+                        && next.jump_buffer.is_none()
                         && !handles_start
                         && !handles_end
                         && !old.options.follow_end
@@ -537,12 +558,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             }
             next.offset = index.restore_anchor(&anchor, height, Some)?;
             next.port = Some((height, width, body));
-            if cfg!(exact_host_appkit)
-                && height > 0.
-                && !handles_start
-                && !handles_end
-                && !next.options.follow_end
-            {
+            if shift_at_edges && height > 0. {
                 // A first clip movement can exceed a viewport before the worker
                 // replies. Borrow an eighth of the clipped buffer at an opening
                 // edge only when it can hold at least one estimated row.
@@ -554,8 +570,8 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                     }
                 } else if old.port == next.port
                     && step.abs() >= 1.
-                    && !old.jump_compact
-                    && !next.jump_compact
+                    && old.jump_buffer.is_none()
+                    && next.jump_buffer.is_none()
                 {
                     next.appkit_scroll_lead(&index, height, old, step);
                 }
@@ -718,6 +734,43 @@ fn feedback_fault(failure: rows::Failure, diagnostic: &mut Option<Trap>) -> Core
 }
 
 impl List {
+    pub(super) fn row_window(
+        &self,
+        index: &SizeIndex,
+        height: f64,
+    ) -> Result<crate::lists::index::Window, IndexError> {
+        let window = |lead| index.window_led(self.offset, height, lead, [None, None]);
+        let Some(jump) = self.jump_buffer else {
+            return window(self.lead_mult.map(|multiple| height * multiple));
+        };
+        let compact = [height * 0.25, height * 0.35];
+        if matches!(jump, JumpBuffer::Fixed) {
+            return window(compact);
+        }
+        // A keyed replacement can move the anchor before the next clip report.
+        let head = self.offset.max(0.);
+        let tail = (index.total_height() - self.offset - height).max(0.);
+        let shifted = |[above, below]: [f64; 2]| {
+            let shift = (above - head).max(0.) - (below - tail).max(0.);
+            [above - shift, below + shift]
+        };
+        // Keep a jump threshold on each side when both extensions can fit
+        // a row and the outgoing rows can cover the entire landing.
+        let side = height * JUMP_THRESHOLD;
+        if side - compact[1] >= self.options.estimate {
+            let wider = window(shifted([side; 2]))?;
+            let slots = self
+                .mounted
+                .iter()
+                .filter(|m| matches!(m.child, Child::Row(_)))
+                .count();
+            if wider.segments.iter().map(|r| r.len()).sum::<usize>() <= slots {
+                return Ok(wider);
+            }
+        }
+        window(shifted(compact))
+    }
+
     fn appkit_scroll_lead(&mut self, index: &SizeIndex, height: f64, old: &List, step: f64) {
         let row = |m: &Mounted| match m.child {
             Child::Row(i) => Some(i),
@@ -797,13 +850,8 @@ impl List {
         handles_end: bool,
     ) -> Result<WindowFeedback, CoreFault> {
         let index = self.index.borrow();
-        let lead = if self.jump_compact {
-            [height * 0.25, height * 0.35]
-        } else {
-            [height * self.lead_mult[0], height * self.lead_mult[1]]
-        };
-        let window = index
-            .window_led(self.offset, height, lead, [None, None])
+        let window = self
+            .row_window(&index, height)
             .map_err(|_| CoreFault::InvalidPlan)?;
         let measured = window.overscan.is_empty() || index.range_measured(window.overscan);
         let range = index

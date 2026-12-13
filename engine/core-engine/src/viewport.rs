@@ -116,6 +116,30 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
 where
     Self: DataPath,
 {
+    /// Install the display scale before opening or reflow the mounted window.
+    #[cfg(exact_host_appkit)]
+    pub fn set_text_scale(&mut self, scale: f32) -> Verdict {
+        if !scale.is_finite() || scale <= 0. {
+            return Verdict::AppRefused;
+        }
+        if self.host.text_scale.get() == scale {
+            return Verdict::Idle;
+        }
+        if self.session.is_some() {
+            self.drain();
+        }
+        let previous = self.host.text_scale.replace(scale);
+        if let Some(session) = &mut self.session {
+            if session.remeasure_text().is_err() {
+                self.host.text_scale.set(previous);
+                return Verdict::CommitRefused;
+            }
+            // Even unchanged layout boxes must snap to the new grid.
+            self.view.status.changed(true);
+        }
+        Verdict::Accepted
+    }
+
     /// Supply a mounted route's allocation, or withdraw it to resume projected sizing.
     pub fn update_owner(&mut self, owner: ContentOwnerId, report: Option<OwnerSample>) -> Verdict {
         self.report_owner(owner, report, None, None)

@@ -26,7 +26,7 @@ func exact_session_resize_with_insets(
   let view = Unmanaged<SessionView>.fromOpaque(raw).takeUnretainedValue()
   precondition(width == Float(view.bounds.width) && height == Float(view.bounds.height))
   view.samples.append(insets)
-  return view.refused ? -1 : 1
+  return view.refused ? -1 : view.result
 }
 
 final class SessionView: NSView {
@@ -43,6 +43,8 @@ final class SessionView: NSView {
   }
   var cover = false
   var refused = false
+  var result: Int32 = 1
+  var refreshes = 0
   var raw: UnsafeMutableRawPointer { Unmanaged.passUnretained(self).toOpaque() }
   override var isFlipped: Bool { true }
 
@@ -65,6 +67,10 @@ final class SessionView: NSView {
         == ExactSafeAreaInsets(
           top: Float(i.top), right: Float(i.right), bottom: Float(i.bottom), left: Float(i.left)))
   }
+}
+
+@MainActor func refreshNavigationInsets(_ view: SessionView) {
+  view.refreshes += 1
 }
 
 MainActor.assumeIsolated {
@@ -122,5 +128,12 @@ MainActor.assumeIsolated {
   view.refused = false
   precondition(view.viewport.resize(view, view.raw) == 1)
   view.verify(7)
+  precondition(view.refreshes == 0)
+  view.additionalSafeAreaInsets = NSEdgeInsets(top: 12, left: 0, bottom: 0, right: 0)
+  view.result = -2
+  precondition(view.viewport.resize(view, view.raw) == 0 && view.refreshes == 0)
+  view.result = 0
+  precondition(view.viewport.resize(view, view.raw) == 0 && view.refreshes == 1)
+  precondition(view.viewport.resize(view, view.raw) == 0 && view.refreshes == 1)
   precondition(view.openings == 1)
 }

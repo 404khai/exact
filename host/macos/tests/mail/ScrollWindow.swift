@@ -1,3 +1,12 @@
+private final class RangeProbeClip: NSClipView {
+  var invalid = false
+  override var documentRect: NSRect {
+    var rect = super.documentRect
+    if invalid { rect.size.width = .infinity }
+    return rect
+  }
+}
+
 extension ExactMacAppDelegate {
   @MainActor func exerciseWindow() {
     applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
@@ -87,6 +96,35 @@ extension ExactMacAppDelegate {
     repeatKey("k", 7)
     expect("selection", "53")
     waitForOffset("rows", 2108)
+    let strip = host.views[find("strip")!] as! SceneScrollView
+    strip.automaticallyAdjustsContentInsets = false
+    strip.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 84)
+    strip.layoutSubtreeIfNeeded()
+    precondition(strip.mainAxis().maximum == 564, "unexpected strip range \(strip.mainAxis())")
+    move("strip", 564)
+    waitForOffset("strip", 564)
+    expect("page", "564:0:564:804:240")
+    let id = strip.nodeId
+    let probe = SceneScrollView(nodeId: id, frame: strip.frame)
+    let clip = RangeProbeClip(frame: probe.bounds)
+    probe.contentView = clip
+    probe.documentView = probe.flippedDoc
+    probe.flippedDoc.frame.size = CGSize(width: clip.bounds.width + 90, height: 10)
+    clip.scroll(to: CGPoint(x: 60, y: 0))
+    host.views[id] = probe
+    host.enqueueMacScroll(probe, allowQuiet: false, interactive: true)
+    guard let first = host.scrollReports.pending[id], first.offset == 60, first.maximum == 90 else {
+      fatalError("missing initial scroll sample \(probe.mainAxis())")
+    }
+    clip.scroll(to: CGPoint(x: 70, y: 0))
+    clip.invalid = true
+    host.enqueueMacScroll(probe, allowQuiet: false, interactive: true)
+    clip.invalid = false
+    let pending = host.scrollReports.pending.removeValue(forKey: id)
+    guard pending?.offset == 60, pending?.maximum == 90 else {
+      fatalError("invalid range replaced queued scroll with \(String(describing: pending))")
+    }
+    host.views[id] = strip
     print("Checked scroll callbacks, pagination, key repeat, list alignment and element reveal")
   }
 }

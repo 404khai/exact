@@ -51,6 +51,8 @@ pub enum WindowEvent {
         restores: u16,
     },
     ResizeWithInsets(Viewport, SafeAreaInsets),
+    #[cfg(exact_host_appkit)]
+    TextScale(f32),
     PresentedDialogs(Vec<Node>),
 }
 enum Call<C> {
@@ -569,6 +571,11 @@ where
             true,
         )
     }
+    #[cfg(exact_host_appkit)]
+    pub fn set_text_scale(&self, scale: f32) -> Result<Sequence, Verdict> {
+        self.enqueue(Call::Window(WindowEvent::TextScale(scale)), false, true)
+    }
+
     pub fn resize_with_insets(
         &self,
         viewport: Viewport,

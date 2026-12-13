@@ -31,6 +31,6 @@ bool exact_origin_view_refuse(void *, const ExactSceneAcknowledgement *);
 bool exact_origin_view_scroll_quiet(void *, uint32_t, double *, double *);
 void exact_origin_view_scroll_interactive(void *, bool);
 void exact_origin_view_take_renewed(void *, void *, void (*)(void *, uint32_t));
-bool exact_origin_view_scrolled(void *, uint64_t, uint32_t, const ExactSceneTarget *, double, bool);
+bool exact_origin_view_scrolled(void *, uint64_t, uint32_t, const ExactSceneTarget *, double, double, bool);
 bool exact_origin_view_press(void *, const ExactSceneTarget *);
 bool exact_origin_view_text(void *, const ExactSceneTarget *, const uint8_t *, size_t);
