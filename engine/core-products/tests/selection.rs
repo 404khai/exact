@@ -124,7 +124,9 @@ fn route_text_colour_tracks_the_selected_tab() {
 fn only_a_bound_block_selects_the_flow_checks() {
     const WITH: Links = include!(concat!(env!("OUT_DIR"), "/bound-block.with.rs"));
     const WITHOUT: Links = include!(concat!(env!("OUT_DIR"), "/bound-block.without.rs"));
+    const LITERAL: Links = include!(concat!(env!("OUT_DIR"), "/flex.without.rs"));
     assert!(WITH.styles.unwrap().block.is_some());
+    assert!(LITERAL.styles.and_then(|s| s.block).is_none());
     assert!(WITHOUT.styles.unwrap().block.is_none());
 }
 
