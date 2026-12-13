@@ -3550,6 +3550,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "exact-windows"
+version = "0.1.0"
+dependencies = [
+ "contract",
+ "exact-linux",
+ "exact-plan",
+ "exact-scene",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "fallible-iterator"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
