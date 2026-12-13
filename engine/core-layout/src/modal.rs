@@ -355,7 +355,7 @@ impl CoreLayoutDriver {
 
 fn box_interior(geometry: &Geometry, _kind: LayoutKind) -> Option<LayoutInterior> {
     #[cfg(exact_native)]
-    if _kind == LayoutKind::Field {
+    if matches!(_kind, LayoutKind::Field | LayoutKind::TextArea) {
         let p = geometry.padding;
         let b = geometry.border;
         let edges = [
