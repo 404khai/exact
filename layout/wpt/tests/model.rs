@@ -153,12 +153,12 @@ fn compute(
             Some("rtl") => Direction::Rtl,
             _ => parent.map_or(Direction::Ltr, |style| style.writing.direction),
         };
-        let mode = match cascade.get("writing-mode") {
-            Some("horizontal-tb") => WritingMode::HorizontalTb,
-            Some("vertical-rl") => WritingMode::VerticalRl,
-            Some("vertical-lr") => WritingMode::VerticalLr,
-            _ => parent.map_or(WritingMode::HorizontalTb, |style| style.writing.mode),
-        };
+        let mode = cascade
+            .get("writing-mode")
+            .and_then(values::writing_mode)
+            .unwrap_or_else(|| {
+                parent.map_or(WritingMode::HorizontalTb, |style| style.writing.mode)
+            });
         let writing = Writing { mode, direction };
         let rules = cascade.physical(writing);
         let br_clear_attr = if name == "br" {
@@ -700,18 +700,8 @@ fn compute(
             reading.push_str("scrollbar-width:none;");
         }
         reading.push_str(&reading_extras);
-        let has_writing_mode = rules.contains_key("writing-mode");
-        let reading_writing = match mode {
-            WritingMode::HorizontalTb => "horizontal-tb",
-            WritingMode::VerticalRl => "vertical-rl",
-            WritingMode::VerticalLr => "vertical-lr",
-            _ => unreachable!(),
-        };
+        // An unverified Ahem face can change the line strut around vertical inline grids.
         let reading_font = if font.ready(doc) { "Ahem" } else { "serif" };
-        // Preserve `writing-mode` on the reading output; keep `font-family: Ahem` ONLY when
-        // the element actually uses verified Ahem so non-Ahem bodies don't gain a 1px
-        // strut difference when wrapping vertical inline-grids!
-        let _ = (has_writing_mode, reading_writing);
         reading.push_str(&format!(
             "font-family:{reading_font};font-weight:{};float:{};clear:{};text-align:{};unicode-bidi:{};",
             font.weight,

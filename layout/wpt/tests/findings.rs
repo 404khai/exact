@@ -348,6 +348,40 @@ fn seeded_checker_calls_admit_only_the_literal_grammar() {
 }
 
 #[test]
+fn invalid_writing_modes_preserve_logical_sizes() {
+    let page = |value: &str| {
+        format!(
+            r#"<style>#t {{ writing-mode: vertical-lr; inline-size: 40px; block-size: 20px }}</style>
+            <div id="t" style="writing-mode:{value} !important" data-expected-width="20" data-expected-height="40"></div>"#
+        )
+    };
+    admit(&page("diagonal-RL"), CHECK);
+    admit(
+        r#"<style>div { writing-mode: nowhere }</style>
+        <div style="writing-mode:vertical-rl">
+            <div id="t" style="inline-size:40px;block-size:20px" data-expected-width="20" data-expected-height="40"></div>
+        </div>"#,
+        CHECK,
+    );
+    for value in [
+        "sideways-lr",
+        "tb-rl",
+        "initial",
+        "revert-layer",
+        "revert-rule",
+        "var(--mode)",
+        "bad mode",
+    ] {
+        refuse(&page(value), CHECK, "writing mode");
+    }
+    refuse(
+        &page("vertical-lr"),
+        "<script>t.style.writingMode = 'diagonal'; checkLayout('#t')</script>",
+        "writing mode",
+    );
+}
+
+#[test]
 fn seeded_invalid_align_self_preserves_the_cascade() {
     admit(
         r#"<style>#t { align-self:center }</style>

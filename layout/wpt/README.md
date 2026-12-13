@@ -100,8 +100,11 @@ refuse lost matches by name, and the ordinary replay names new matches.
   declarations and inline declarations are refused by name. Before ranking
   declarations, the converter discards a literal `left` or `right` on
   `align-self` or its `-webkit-` alias. These keywords are valid on
-  `justify-self`. The cascade applies importance, inline precedence, specificity
-  and source order.
+  `justify-self`. It also discards an invalid single-keyword `writing-mode`
+  declaration. Sideways modes, legacy SVG aliases, CSS-wide keywords and
+  unsupported scripted writes still cause a refusal. The cascade applies
+  importance, inline precedence, specificity and source order.
+  [CSS Writing Modes 4 §3.1](https://www.w3.org/TR/css-writing-modes-4/#block-flow) ·
   [CSS Align 3 §6](https://www.w3.org/TR/css-align-3/#self-alignment) ·
   [CSS Cascade 5 §5](https://www.w3.org/TR/css-cascade-5/#filtering)
 - **Properties.** [The declaration and value allowlist](tests/values.rs) covers
