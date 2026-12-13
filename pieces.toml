@@ -216,6 +216,7 @@ grow = [
   [7, "Retire surfaces and controls on the physical elements of removed viewport rows."],
   [10, "Respect tooltip content, wrapping and the authored width when placing live hints"],
   [21, "Resume a pending game scale when its canvas regains its size"],
+  [45, "Publish independent keyboard outlines and track the pressed cursor on opted-in world canvases"],
 ]
 
 [[piece]]
