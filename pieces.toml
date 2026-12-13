@@ -704,6 +704,7 @@ grow = [
   [60, "Apply scale pivot offsets on the scale clock and verify resizing and conflicts (LLP 1172.012 E1)."],
   [19, "Measure the visible reorder rectangle separately from native scroll travel and row positions (LLP 1215.004)."],
   [56, "Present authored alerts and announce grouped error text at the requested priority (LLP 1209.005)."],
+  [141, "Update the identifier on the visible UIKit Back and tab buttons as the controls change (LLP 1172.007 E7)."],
 ]
 
 [[piece]]
@@ -1059,6 +1060,7 @@ grow = [
   [10, "Publish the computed bottom anchor on a named drag target (LLP 1215.003)."],
   [4, "Share the literal viewport cover check with the AppKit builder (LLP 1252 D3)."],
   [19, "Scan UTF-8 prefixes in blocks for turn writes and native properties (LLP 1172.005 E12)."],
+  [21, "Resolve the navigationBack control inside its route for the UIKit bar (LLP 1172.007 E7)."],
 ]
 
 [[piece]]

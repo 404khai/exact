@@ -372,9 +372,10 @@ impl Navigation {
                     emit_items(&shape.trailing, true);
                 }
             }
+            let back = route_back.map_or(0, |name| self.find_back_control(r.node, name));
             insert(
                 sides,
-                exact_scene::Chrome::new(r.node, bar, r.mode, large.into(), scroll, header),
+                exact_scene::Chrome::new(r.node, bar, r.mode, large.into(), scroll, header, back),
                 title,
             );
         }
@@ -412,6 +413,26 @@ impl Navigation {
                 _ => 0,
             }
         }))
+    }
+
+    fn find_back_control(&self, route: u32, back_name: &str) -> u32 {
+        if !self.names.contains_key(back_name) {
+            return 0;
+        }
+        let mut stack = vec![route];
+        while let Some(cur) = stack.pop() {
+            let Some(node) = self.nodes.get(&cur) else {
+                continue;
+            };
+            if cur != route && (self.routes.contains_key(&cur) || node.facts & fact::HIDDEN != 0) {
+                continue;
+            }
+            if node.facts & fact::PRESS != 0 && node.name.as_deref() == Some(back_name) {
+                return cur;
+            }
+            stack.extend(node.children.iter().rev().copied());
+        }
+        0
     }
 
     fn chrome_item_spec(&self, node: u32, sides: &Sides) -> (String, String, String) {
