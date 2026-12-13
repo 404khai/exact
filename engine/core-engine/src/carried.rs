@@ -545,7 +545,18 @@ pub(super) fn transform_row(
         .and_then(|p| p.scale)
         .filter(|n| n.is_finite())
         .unwrap_or(1.0);
-    let [tx, ty] = paint.and_then(|p| p.translate).unwrap_or([0.0, 0.0]);
+    let [mut tx, mut ty] = paint.and_then(|p| p.translate).unwrap_or_default();
+    let mut policy = policy;
+    if let Some([x, y]) = paint.and_then(|p| p.scale_origin) {
+        // Scaling around P with a centre-anchored layer adds (P - centre) * (1 - scale).
+        tx += x * (1. - scale);
+        ty += y * (1. - scale);
+        // Recomputing the pivot on resize is not a translate transition.
+        policy.transitions &= !4;
+        if policy.transitions & 1 != 0 {
+            policy.transitions |= 32;
+        }
+    }
     let [tx_pct, ty_pct] = paint
         .and_then(|p| p.translate_percent)
         .unwrap_or([0.0, 0.0]);

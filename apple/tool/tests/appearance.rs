@@ -483,16 +483,16 @@ final class SessionView: UIView {
         }
         var row = ExactSceneTransform()
         row.node = id
-        row.transitions = 5
+        row.transitions = 1 | 32
         row.scale_timing.duration = 1
         row.translate_timing.duration = 1
         let presenter = TransformHost.ensure(on: self)
         func present(_ scale: Float) {
             row.scale = scale
-            row.tx = -120 * (1 - scale)
+            row.tx = -Float(box.bounds.width) * 0.5 * (1 - scale)
             s.transform = row
             presenter.sync(id, on: self)
-            if scale < 1 {
+            if scale < 1 && box.bounds.width == 240 {
                 check(box.layer.animation(forKey: "exact.transform.scale.x") != nil,
                       "scale committed one frame before its animation")
             }
@@ -507,6 +507,12 @@ final class SessionView: UIView {
             check((animation?.fromValue as? NSNumber)?.doubleValue == start, key + " jumped to its destination")
             check((animation?.toValue as? NSNumber)?.doubleValue == end, key + " lost the scale origin")
         }
+        box.layer.removeAllAnimations()
+        box.bounds.size.width = 288
+        present(0.5)
+        check(box.layer.transform.m41 == -72, "scale pivot kept the old width")
+        check(box.layer.animation(forKey: "exact.transform.translation.x") == nil,
+              "resizing started a second scale transition")
     }
 
     private func runHitChecks() {

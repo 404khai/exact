@@ -368,6 +368,18 @@ private final class PresentationPolicy {
         layer.add(animation, forKey: name)
       }
       if transformsOnly {
+        if row.transitions & 32 != 0 {
+          // Translation is the scale pivot correction. A resized box with the same
+          // scale takes its new offset immediately, without moving the pivot.
+          let changingScale = values[keys[0]] != layer.transform.m11
+          let timing = changingScale ? row.scale_timing : ExactSceneTransitionTiming()
+          if changingScale || values[keys[3]] != layer.transform.m41 {
+            update(keys[3], layer.transform.m41, timing)
+          }
+          if changingScale || values[keys[4]] != layer.transform.m42 {
+            update(keys[4], layer.transform.m42, timing)
+          }
+        }
         if row.transitions & 1 != 0 {
           update(keys[0], layer.transform.m11, row.scale_timing)
           update(keys[1], layer.transform.m22, row.scale_timing)

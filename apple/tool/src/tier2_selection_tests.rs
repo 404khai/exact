@@ -331,3 +331,40 @@ fn a_sheet_binds_its_ancestor_and_preserves_each_transition() {
         contract::compile(&source.replace("height 250ms ease-out", "rotate 300ms")).unwrap();
     assert_eq!(style_refusals(&unsupported), vec![(0, "transition")]);
 }
+
+#[test]
+fn uikit_scale_origin_selects_the_transform_presenter() {
+    let source = r#"component App:
+  state wide = false
+  view:
+    view width=180 height=52 scale=0.8 transform-origin="left center" transition="scale 200ms ease-in"
+"#;
+    let plan = contract::compile(source).unwrap();
+    assert!(style_refusals(&plan).is_empty());
+    assert!(exact_apple_stamp::classify::uikit_style_refusals(&plan).is_empty());
+    exact_core_link::admit_ios(&plan, false).unwrap();
+    let emitted =
+        exact_core_link::emit_native_with_colours(&plan, false, false, true, true, true).unwrap();
+    assert!(exact_core_link::emit(&plan).is_err());
+    assert!(exact_core_link::emit_appkit(&plan, false, false, true, true).is_err());
+    let arguments = [0, 50_f32.to_bits()];
+    assert!(emitted.contains(&format!("PaintOp::transform_origin({arguments:?}, 3)")));
+
+    for replacement in [
+        r#"(wide ? "left" : "right")"#,
+        r#""left" translate="8px 0px""#,
+        r#""right" gesture="swipe(both, knee=28, commit=56, resistance=0.2)""#,
+    ] {
+        let bad = contract::compile(&source.replace(r#""left center""#, replacement)).unwrap();
+        let refused = vec![(0, "transform_origin")];
+        assert!(
+            exact_core_link::admit_ios(&bad, false).is_err(),
+            "{replacement}"
+        );
+        assert_eq!(style_refusals(&bad), refused);
+        assert_eq!(
+            exact_apple_stamp::classify::uikit_style_refusals(&bad),
+            refused
+        );
+    }
+}
