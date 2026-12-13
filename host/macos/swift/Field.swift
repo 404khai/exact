@@ -78,7 +78,6 @@ final class SceneTextField: NSTextField, NSTextFieldDelegate {
   var pendingValue: String?
   var lastAuthoredValue: String = ""
   var changeOnly = false
-  var editingStartValue: String = ""
   var fieldHints: MacFieldHints? {
     didSet { activeEditor?.applySubstitutionHints(fieldHints) }
   }
@@ -113,7 +112,7 @@ final class SceneTextField: NSTextField, NSTextFieldDelegate {
 
   func applyControlledValue(_ value: String) {
     if isComposing {
-      pendingValue = value
+      pendingValue = value == lastAuthoredValue ? nil : value
       return
     }
     pendingValue = nil
@@ -175,9 +174,13 @@ final class SceneTextField: NSTextField, NSTextFieldDelegate {
     }
   }
 
+  override func becomeFirstResponder() -> Bool {
+    let accepted = super.becomeFirstResponder()
+    if accepted { host?.deliverFieldFocus(nodeId: nodeId, focused: true) }
+    return accepted
+  }
+
   func controlTextDidBeginEditing(_ obj: Notification) {
-    editingStartValue = activeEditor?.string ?? stringValue
-    host?.flushPendingFocusOut()
     host?.deliverFieldFocus(nodeId: nodeId, focused: true)
   }
 
@@ -186,9 +189,11 @@ final class SceneTextField: NSTextField, NSTextFieldDelegate {
     if isComposing { return }
     // User committed or typed live text; drop any older deferred controlled value from composition.
     pendingValue = nil
-    let current = activeEditor?.string ?? stringValue
-    lastAuthoredValue = current
+    // For change-only fields the authored value stays at the last commit.
+    // Reapplying it during a style refresh must leave the draft alone.
     if !changeOnly {
+      let current = activeEditor?.string ?? stringValue
+      lastAuthoredValue = current
       host?.deliverFieldText(nodeId: nodeId, value: current)
     }
   }
@@ -207,11 +212,6 @@ final class SceneTextField: NSTextField, NSTextFieldDelegate {
     if let pending = pendingValue {
       pendingValue = nil
       applyControlledValue(pending)
-    } else if changeOnly {
-      if finalText != editingStartValue {
-        lastAuthoredValue = finalText
-        host?.deliverFieldText(nodeId: nodeId, value: finalText)
-      }
     } else if finalText != lastAuthoredValue {
       lastAuthoredValue = finalText
       host?.deliverFieldText(nodeId: nodeId, value: finalText)
@@ -254,7 +254,6 @@ class SceneTextAreaView: NSTextView {
   var pendingValue: String?
   var lastAuthoredValue: String = ""
   var changeOnly = false
-  var editingStartValue: String = ""
   private let placeholderField = NSTextField(labelWithString: "")
 
   /// Construct on macOS 14+ TextKit 2 (`NSTextLayoutManager` + `NSTextContentStorage`, NEVER
@@ -396,7 +395,7 @@ class SceneTextAreaView: NSTextView {
 
   func applyControlledValue(_ value: String) {
     if hasMarkedText() {
-      pendingValue = value
+      pendingValue = value == lastAuthoredValue ? nil : value
       return
     }
     pendingValue = nil
@@ -410,7 +409,6 @@ class SceneTextAreaView: NSTextView {
     // A reused editor can now represent a different note. A normal edit echo returned above.
     breakUndoCoalescing()
     editorUndo.removeAllActions()
-    editingStartValue = value
     writingValue = true
     editSource = value
     let len = string.utf16.count
@@ -431,8 +429,8 @@ class SceneTextAreaView: NSTextView {
   private func publishEdit() {
     formatting?.refresh()
     pendingValue = nil
-    lastAuthoredValue = editSource
     if !changeOnly {
+      lastAuthoredValue = editSource
       host?.deliverFieldText(nodeId: nodeId, value: lastAuthoredValue)
     }
   }
@@ -441,8 +439,6 @@ class SceneTextAreaView: NSTextView {
     let ok = super.becomeFirstResponder()
     if ok {
       formatting?.refresh()
-      editingStartValue = editSource
-      host?.flushPendingFocusOut()
       host?.deliverFieldFocus(nodeId: nodeId, focused: true)
     }
     return ok
@@ -461,7 +457,7 @@ class SceneTextAreaView: NSTextView {
       if let pending = pendingValue {
         pendingValue = nil
         applyControlledValue(pending)
-      } else if changeOnly && editSource != editingStartValue {
+      } else if changeOnly && editSource != lastAuthoredValue {
         lastAuthoredValue = editSource
         host?.deliverFieldText(nodeId: nodeId, value: lastAuthoredValue)
       }
@@ -517,7 +513,6 @@ final class SceneSecureTextField: NSSecureTextField, NSTextFieldDelegate {
   var writingValue = false
   var lastAuthoredValue: String = ""
   var changeOnly = false
-  var editingStartValue: String = ""
 
   init(nodeId: UInt32, frame: NSRect = .zero) {
     self.nodeId = nodeId
@@ -576,24 +571,28 @@ final class SceneSecureTextField: NSSecureTextField, NSTextFieldDelegate {
     }
   }
 
+  override func becomeFirstResponder() -> Bool {
+    let accepted = super.becomeFirstResponder()
+    if accepted { host?.deliverFieldFocus(nodeId: nodeId, focused: true) }
+    return accepted
+  }
+
   func controlTextDidBeginEditing(_ obj: Notification) {
-    editingStartValue = currentEditor()?.string ?? stringValue
-    host?.flushPendingFocusOut()
     host?.deliverFieldFocus(nodeId: nodeId, focused: true)
   }
 
   func controlTextDidChange(_ obj: Notification) {
     guard !writingValue else { return }
-    let current = currentEditor()?.string ?? stringValue
-    lastAuthoredValue = current
     if !changeOnly {
+      let current = currentEditor()?.string ?? stringValue
+      lastAuthoredValue = current
       host?.deliverFieldText(nodeId: nodeId, value: current)
     }
   }
 
   func controlTextDidEndEditing(_ obj: Notification) {
     let finalText = stringValue
-    if changeOnly && finalText != editingStartValue {
+    if changeOnly && finalText != lastAuthoredValue {
       lastAuthoredValue = finalText
       host?.deliverFieldText(nodeId: nodeId, value: finalText)
     }
@@ -603,11 +602,46 @@ final class SceneSecureTextField: NSSecureTextField, NSTextFieldDelegate {
   func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
     host?.prepareFieldTraversal(sel, editor: textView)
     if sel == #selector(NSResponder.insertNewline(_:)) {
+      if textView.hasMarkedText() { return false }
       host?.deliverFieldSubmit(nodeId: nodeId)
       return true
     }
     return false
   }
+}
+
+@MainActor protocol MacDraftEditor: AnyObject {
+  var changeOnly: Bool { get }
+  func commitDraft(to host: SessionView, id: UInt32) -> Bool
+}
+
+@MainActor private protocol MacTextDraft: MacDraftEditor {
+  var lastAuthoredValue: String { get set }
+  var draftText: String { get }
+}
+
+extension MacTextDraft {
+  func commitDraft(to host: SessionView, id: UInt32) -> Bool {
+    let value = draftText
+    let previous = lastAuthoredValue
+    guard value != previous else { return true }
+    lastAuthoredValue = value
+    if host.deliverFieldText(nodeId: id, value: value) { return true }
+    lastAuthoredValue = previous
+    return false
+  }
+}
+
+extension SceneTextField: MacTextDraft {
+  fileprivate var draftText: String { activeEditor?.string ?? stringValue }
+}
+
+extension SceneSecureTextField: MacTextDraft {
+  fileprivate var draftText: String { currentEditor()?.string ?? stringValue }
+}
+
+extension SceneTextAreaView: MacTextDraft {
+  fileprivate var draftText: String { editSource }
 }
 
 extension SessionView {
@@ -621,36 +655,41 @@ extension SessionView {
   }
 
   func deliverFieldFocus(nodeId: UInt32, focused: Bool) {
-    guard let session, let snapshot, let node = snapshot.node(nodeId), !snapshot.inert(nodeId),
-      node.flags & SceneFlag.disabled == 0
-    else { return }
-    let flag = focused ? SceneFlag.fieldFocus : SceneFlag.fieldBlur
-    guard (node.flags & SceneFlag.fieldPolicy) == 0 || (node.flags & flag) != 0 else { return }
-    let target = ExactSceneTarget(
-      revision: snapshot.header.revision, node: nodeId, generation: node.generation)
-    // Native event wire: focus = 4, blur = 5 (matching scene native_events).
-    if postAppNativeEvent(session, target, focused ? 4 : 5, "", snapshot) {
-      take()
-    }
+    if focused { flushPendingFocusOut() }
+    deliverMacNodeFocus(nodeId, focused: focused)
   }
 
-  func deliverFieldText(nodeId: UInt32, value: String) {
+  @discardableResult
+  func deliverFieldText(nodeId: UInt32, value: String) -> Bool {
+    flushPendingFocusOut()
     guard let session, let snapshot, let node = snapshot.node(nodeId), !snapshot.inert(nodeId),
       node.flags & SceneFlag.disabled == 0
-    else { return }
-    flushPendingFocusOut()
+    else { return false }
     let target = ExactSceneTarget(
       revision: snapshot.header.revision, node: nodeId, generation: node.generation)
-    if postAppText(session, target, value, snapshot) {
-      take()
-    }
+    guard postAppText(session, target, value, snapshot) else { return false }
+    take()
+    return true
+  }
+
+  // A submit or a workspace close can arrive while AppKit still owns the draft.
+  func commitActiveFieldDraft(for target: UInt32? = nil) -> Bool {
+    guard !macWorkspaceComposing(self) else { return false }
+    guard let id = activeFocusedMacNodeId(), target == nil || target == id, let view = views[id],
+      let editor = ((view as? SceneTextAreaScroll)?.textArea ?? view) as? MacDraftEditor,
+      editor.changeOnly
+    else { return true }
+    return editor.commitDraft(to: self, id: id)
   }
 
   func deliverFieldSubmit(nodeId: UInt32) {
-    guard let session, let snapshot, let node = snapshot.node(nodeId), !snapshot.inert(nodeId),
-      node.flags & SceneFlag.disabled == 0
-    else { return }
     flushPendingFocusOut()
+    // Committing can replace the field. Only submit to the original generation.
+    guard let generation = snapshot?.node(nodeId)?.generation,
+      commitActiveFieldDraft(for: nodeId),
+      let session, let snapshot, let node = snapshot.node(nodeId), node.generation == generation,
+      !snapshot.inert(nodeId), node.flags & SceneFlag.disabled == 0
+    else { return }
     let target = ExactSceneTarget(
       revision: snapshot.header.revision, node: nodeId, generation: node.generation)
     if postAppFieldSubmit(session, target, snapshot) {
@@ -659,7 +698,11 @@ extension SessionView {
   }
 
   func noteFieldBlur(_ nodeId: UInt32) {
-    pendingFocusOutNode = nodeId
+    guard fieldFocus?.node == nodeId, fieldFocus?.ending == false else { return }
+    fieldFocus?.ending = true
+    // AppKit can end editing inside a responder change. A subsequent input
+    // flushes this first. Without another input, blur still needs a turn.
+    DispatchQueue.main.async { [weak self] in self?.flushPendingFocusOut() }
   }
 }
 

@@ -38,20 +38,12 @@ extension SessionView {
   /// Synchronously enqueue any owed `blur` / `focusout` event before processing the next key,
   /// mouse, IME, or Edit-menu command so rapid blur -> keystroke sequences never drop keys (`D3.3`).
   func flushPendingFocusOut() {
-    guard let pending = pendingFocusOutNode else { return }
-    pendingFocusOutNode = nil
-    guard let session, let snapshot, let node = snapshot.node(pending), !snapshot.inert(pending),
-      (node.flags & SceneFlag.disabled) == 0
-    else { return }
-    if (node.flags & SceneFlag.fieldPolicy) != 0 && (node.flags & SceneFlag.fieldBlur) == 0 {
+    guard let pending = fieldFocus, pending.ending else { return }
+    guard snapshot?.node(pending.node)?.generation == pending.generation else {
+      fieldFocus = nil
       return
     }
-    let target = ExactSceneTarget(
-      revision: snapshot.header.revision, node: pending, generation: node.generation)
-    // Native event wire: blur = 5.
-    if postAppNativeEvent(session, target, 5, "", snapshot) {
-      take()
-    }
+    deliverMacNodeFocus(pending.node, focused: false)
   }
 
   /// Resolves hover (`hover-enter = 7`, `hover-leave = 8`) and cursor from one root pointer
@@ -158,7 +150,6 @@ extension SessionView {
   /// Deliver real keyboard events (`SceneNativeEvent.key = 6`) from `SessionView` or focused
   /// controls with canonical W3C `key\ncode\nrepeated\ncomposing` payload (`apple/swift/FieldKeys.swift`).
   override func keyDown(with event: NSEvent) {
-    flushPendingFocusOut()
     if dispatchMacKeyEvent(event) { return }
     super.keyDown(with: event)
   }
@@ -170,6 +161,7 @@ extension SessionView {
 
   @discardableResult
   func dispatchMacKeyEvent(_ event: NSEvent) -> Bool {
+    flushPendingFocusOut()
     guard let session, let snapshot else { return false }
     // Intercept Escape (`keyCode == 53`) when a modal dialog is open: trigger `request-close`
     // on the topmost dialog and never leak Escape into background workspace `keydown=` handlers
@@ -237,6 +229,7 @@ extension SessionView {
   }
 
   func performAccessiblePress(_ id: UInt32) -> Bool {
+    flushPendingFocusOut()
     guard let session, let snapshot, let node = snapshot.node(id),
       snapshot.acceptsTarget(id, generation: node.generation),
       node.flags & (SceneFlag.pressable | SceneFlag.disabled) == SceneFlag.pressable
@@ -246,7 +239,6 @@ extension SessionView {
     if node.width <= 0 && node.height <= 0 && !isAppToolbarChromeNode(snapshot, id) {
       return false
     }
-    flushPendingFocusOut()
     // 1. Check dialog invoker or dialog action part first (`apps/apple-alerts`).
     if macosHasDialogs && handleAppDialogPress(self, id, snapshot) {
       return true

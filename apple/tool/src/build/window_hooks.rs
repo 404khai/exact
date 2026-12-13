@@ -256,10 +256,7 @@ pub(super) fn emit_session_hooks(
 }
 
 /// Emit top-level `ExactApp` lifecycle and RAII `WeakSessionBox` callbacks when linked.
-pub(super) fn emit_app_hooks(out: &mut String, window_host: bool, in_app_abi: bool) {
-    if !(window_host && in_app_abi) {
-        return;
-    }
+pub(super) fn emit_app_hooks(out: &mut String, delivery: bool, carrier: bool) {
     out.push_str(
         "final class WeakSessionBox {\n  weak var view: SessionView?\n  init(_ view: SessionView) { self.view = view }\n}\n",
     );
@@ -269,11 +266,42 @@ pub(super) fn emit_app_hooks(out: &mut String, window_host: bool, in_app_abi: bo
     out.push_str(
         "func exactDropSessionBox(_ ctx: UnsafeMutableRawPointer?) {\n  guard let ctx else { return }\n  Unmanaged<WeakSessionBox>.fromOpaque(ctx).release()\n}\n",
     );
-    out.push_str(
-        "func ensureSharedExactApp(_ delegate: AppDelegate, _ slot: inout UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {\n  if let existing = slot { return existing }\n  guard let data = try? loadBundledPlan() else { return nil }\n  let created = data.withUnsafeBytes { exact_app_create($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }\n  slot = created\n  return created\n}\n",
-    );
-    out.push_str(
-        "func destroySharedExactApp(_ delegate: AppDelegate, _ slot: inout UnsafeMutableRawPointer?) {\n  if let existing = slot { exact_app_destroy(existing) }\n  slot = nil\n}\n",
+    let (selected, close) = if delivery {
+        out.push_str(include_str!("../../../delivery/swift/WindowDelivery.swift"));
+        out.push_str(if carrier {
+            include_str!("../../../delivery/swift/WindowCarrierRelease.swift")
+        } else {
+            r#"
+private struct WindowRelease {
+  let plan: Data
+  init?(_ delegate: AppDelegate) {
+    guard let data = DeliveryHost.loadPlan(attachedTo: delegate) else { return nil }
+    plan = data
+  }
+}
+"#
+        });
+        (
+            "WindowDelivery.selected(for: delegate).plan ?? ",
+            "  DeliveryHost.detach(from: delegate)\n",
+        )
+    } else {
+        ("", "")
+    };
+    let _ = writeln!(
+        out,
+        r#"@MainActor
+func ensureSharedExactApp(_ delegate: AppDelegate, _ slot: inout UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {{
+  if let existing = slot {{ return existing }}
+  guard let data = try? {selected}loadBundledPlan() else {{ return nil }}
+  let created = data.withUnsafeBytes {{ exact_app_create($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }}
+  slot = created
+  return created
+}}
+func destroySharedExactApp(_ delegate: AppDelegate, _ slot: inout UnsafeMutableRawPointer?) {{
+  if let existing = slot {{ exact_app_destroy(existing) }}
+{close}  slot = nil
+}}"#
     );
 }
 
@@ -285,6 +313,7 @@ pub(crate) struct OwnerPolicy {
     pub inspector: bool,
     pub search_detail: bool,
     pub inset_padding: bool,
+    pub scroll_indicators: bool,
     pub routed: bool,
 }
 
@@ -323,6 +352,7 @@ pub(crate) fn owner_policy(plan: &exact_plan::Plan) -> OwnerPolicy {
                 b.kind == exact_plan::BindingKind::Prop
                     && b.id == exact_schema::PropId::SearchResultsPlacement as u16
             }),
+        scroll_indicators: crate::selection::scroll_indicators(plan),
         inset_padding: local
             || crate::selection::style_reads(plan, |s| s.contains("env(safe-area-inset-")),
         keep_height: owner_keyboard
@@ -331,6 +361,17 @@ pub(crate) fn owner_policy(plan: &exact_plan::Plan) -> OwnerPolicy {
 }
 
 pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
+    if hooks.owner.scroll_indicators || hooks.resident || (hooks.development && hooks.scroll) {
+        out.push_str(r#"@MainActor func applyScrollIndicators(_ view: UIView, _ node: ExactSceneNode) {
+  guard node.flags & SceneFlag.scrolls != 0, let scroll = view as? UIScrollView else { return }
+  let visible = node.flags & SceneFlag.scrollbarHidden == 0
+  if scroll.showsVerticalScrollIndicator != visible { scroll.showsVerticalScrollIndicator = visible }
+  if scroll.showsHorizontalScrollIndicator != visible { scroll.showsHorizontalScrollIndicator = visible }
+}
+"#);
+    } else {
+        out.push_str("@inline(__always) func applyScrollIndicators(_ view: UIView, _ node: ExactSceneNode) {}\n");
+    }
     let owner = hooks.owner.enabled;
     if !(hooks.header_search && hooks.owner.search_detail) {
         out.push_str(r#"@MainActor @inline(__always) func bindSearchPanes(_ host: SessionView, _ scene: Snapshot, _ geometry: inout [UInt32]) {}

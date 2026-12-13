@@ -21,6 +21,7 @@ pub struct SelectedPlan {
     pub appearance: bool,
     pub visual_effects: bool,
     pub snap: bool,
+    pub scroll_indicators: bool,
     pub scroll: bool,
     pub viewport: bool,
     pub window_focus: bool,
@@ -228,6 +229,8 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
             .any(|h| h.event == exact_plan::EventKind::Contextmenu);
     let tooltips = plan_uses_prop(plan, PropId::Title);
     let menus = plan_uses_prop(plan, PropId::MenuPlacement)
+        || plan_uses_prop(plan, PropId::MenuRemove)
+        || plan_uses_prop(plan, PropId::MenuKeys)
         || plan_uses_prop(plan, PropId::AccessibilityKeyShortcuts);
     let shortcuts = plan_uses_prop(plan, PropId::AccessibilityKeyShortcuts);
     let dialogs = selection::alerts(plan) || dialog_commands || context_popover;
@@ -337,6 +340,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
             || host_commands
             || test_identifiers,
         ibex_carrier,
+        worker_haptics: false,
         mac_store: config.store.then(|| "store.rs".into()),
         mac_store_sources: if config.store && config.store_sources.is_empty() {
             exact_core_plan::app_sources(plan)
@@ -351,18 +355,8 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         && release
         && scroll
         && !no_std
-        && exact_core_plan::lists::uses_window(plan)
-        && !transport
-        && !router
-        && !multi_window
         && !tier2
-        && !video
-        && !nav_chrome
-        && config.workspace.is_none()
-        && !archive_plan
-            .mac_store_sources
-            .iter()
-            .any(|n| n == "discardDraft");
+        && (exact_core_plan::lists::uses_window(plan) || config.workspace.is_some());
     archive_plan.mac_reader = worker_engine && webview;
     SelectedPlan {
         worker_engine,
@@ -380,6 +374,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         appearance,
         visual_effects,
         snap,
+        scroll_indicators: selection::scroll_indicators(plan),
         scroll,
         viewport,
         window_focus: plan
@@ -455,6 +450,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
             mac_reader: false,
             host_requires_std: true,
             ibex_carrier: false,
+            worker_haptics: false,
             mac_store: None,
             mac_store_sources: Vec::new(),
         },
@@ -467,6 +463,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         appearance: true,
         visual_effects: true,
         snap: true,
+        scroll_indicators: true,
         scroll: true,
         viewport: true,
         window_focus: true,
