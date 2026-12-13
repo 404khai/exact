@@ -35,9 +35,9 @@ fn bound_block_display_restores_stacked_children_and_reflows_the_next_box() {
     removed = !removed
   view:
     view:
-      view position="static" display=(removed ? "none" : "block"):
-        view position="static" height=12
-        text "Panel" position="static" height=16
+      view position="static" display=(removed ? "none" : "block") gap=19:
+        view position="static" width=64 height=8 margin-bottom=4
+        text "Panel" position="static" width=64 height=16 margin-top=2
       button "Toggle" press=toggle
 "#,
     )
@@ -53,8 +53,17 @@ fn bound_block_display_restores_stacked_children_and_reflows_the_next_box() {
         let button = root.children[1];
         assert_eq!(panel.node.height, height);
         assert_eq!(scene.item(button).unwrap().node.y, height);
-        if height > 0. {
-            assert_eq!(scene.item(panel.children[1]).unwrap().node.y, 12.);
+        let child = |i: usize| {
+            let node = &scene.item(panel.children[i]).unwrap().node;
+            (node.x, node.y, node.width, node.height)
+        };
+        if height == 0. {
+            assert_eq!(child(0), (0., 0., 0., 0.));
+            assert_eq!(child(1), (0., 0., 0., 0.));
+        } else {
+            // The margins collapse to four points. Block flow ignores the gap.
+            assert_eq!(child(0), (0., 0., 64., 8.));
+            assert_eq!(child(1), (0., 12., 64., 16.));
         }
         button
     };
