@@ -667,6 +667,7 @@ grow = [
   [84, "Publish retained fonts for shaped text with each Mac worker frame (LLP 1252 section 8)."],
   [32, "Publish logical list counts with AppKit worker frames and direct sessions (LLP 1252 D3)."],
   [4, "Let the Mac worker select a text frame for every retained line break (LLP 1250.001 D1)."],
+  [23, "Reuse the Core Text frame that established Mac label overflow (LLP 1250.001 D1)."],
   [178, "Read the adjusted UIKit list viewport at lift, during movement and on release through one gesture query (LLP 1215.004)."],
 ]
 
@@ -2347,6 +2348,7 @@ grow = [
   [12, "Select the matching worker or direct font lookup for shaped Mac lists (LLP 1252 section 8)."],
   [60, "Keep a measured list end through AppKit gesture settlement without following appended pages (LLP 1252 D3)."],
   [28, "Scan Mac labels for mandatory breaks in both measurement paths (LLP 1252 section 11)."],
+  [73, "Size the Mac preview by width and reuse its layout for measurement (LLP 1252 section 11)."],
 ]
 
 [[piece]]
