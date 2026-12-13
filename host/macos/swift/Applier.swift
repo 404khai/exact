@@ -48,12 +48,29 @@ extension SessionView {
         _ = postAppNativeEvent(session, hTarget, 8, "", snapshot)
       }
     }
+    var focusTopologyChanged = whole || !removed.isEmpty
+    var inertRoots: [UInt32] = []
     var reorderedParents: [UInt32] = []
     if !whole {
       let children = revision.children
-      for row in revision.nodes where row.children_count > 1 {
-        let next = children.dropFirst(Int(row.children_offset)).prefix(Int(row.children_count))
-        if !snapshot.children(row.node).elementsEqual(next) { reorderedParents.append(row.node) }
+      let focusFlags =
+        SceneFlag.disabled | SceneFlag.focusable | SceneFlag.pressable
+        | SceneFlag.fieldPolicy | SceneFlag.fieldReadonly | SceneFlag.fieldEditable
+        | SceneFlag.fieldInput | SceneFlag.fieldChange
+      for row in revision.nodes {
+        if row.children_count > 1 {
+          let next = children.dropFirst(Int(row.children_offset)).prefix(Int(row.children_count))
+          if !snapshot.children(row.node).elementsEqual(next) { reorderedParents.append(row.node) }
+        }
+        guard let before = snapshot.node(row.node) else { continue }
+        let changed = before.flags ^ row.flags
+        if changed & SceneFlag.authoredInert != 0 { inertRoots.append(row.node) }
+        if changed & focusFlags != 0
+          || ((before.width > 0 && before.height > 0) != (row.width > 0 && row.height > 0)
+            && sequentialKeyView(row.node, kind: row.kind)?.acceptsFirstResponder == true)
+        {
+          focusTopologyChanged = true
+        }
       }
     }
     try snapshot.apply(revision)
@@ -133,6 +150,11 @@ extension SessionView {
         }
       }
       // `O(changed)` incremental touched list — never scan `snapshot.all` (`LLP 1253.000` D1).
+      // Inert is published on the ancestor, even when only its children have native views.
+      if !inertRoots.isEmpty {
+        set.formUnion(snapshot.subtree(inertRoots))
+        focusTopologyChanged = true
+      }
       touched = set
       // A paint change can add or remove a parent view. The first mounted
       // descendants move with it, even through several layout-only boxes.
@@ -147,7 +169,6 @@ extension SessionView {
       placementIds = Array(placementSet)
     }
 
-    var focusTopologyChanged = whole || !removed.isEmpty
     var newlyMountedIds: [UInt32] = []
     let grid = PixelGrid(
       scale: window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2)

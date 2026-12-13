@@ -5,6 +5,12 @@ import Foundation
 /// key-view-loop reconstruction, synchronous owed-`focusout` flushing, and canonical W3C
 /// keyboard payload delivery (`LLP 1252` D3, `Exact2 Traps 11, 16, 17, 19, 31`).
 extension SessionView {
+  func sequentialKeyView(_ id: UInt32, kind: UInt32) -> NSView? {
+    guard let view = workspaceKeyView(self, id) ?? macTabKeyView(views[id]) ?? views[id]
+    else { return nil }
+    return isFormControlSceneKind(kind) ? macFocusTargetView(view) : view
+  }
+
   /// Rebuilds the closed `nextKeyView` cycle strictly when AppKit requests sequential focus
   /// traversal (`selectKeyView(following:/preceding:)`, `selectNextKeyView`, `selectPreviousKeyView`).
   /// Never runs during ordinary non-Tab key turns (`W10`: 0 visits on non-Tab keys).
@@ -13,14 +19,12 @@ extension SessionView {
     keyViewLoopDirty = false
     keyLoopRebuildCount += 1
     var focusables: [NSView] = []
+    // The scene's reading order already excludes inert and covered subtrees.
     for id in snapshot.order {
-      guard let mounted = workspaceKeyView(self, id) ?? macTabKeyView(views[id]) ?? views[id],
-        let node = snapshot.node(id), node.width > 0, node.height > 0,
-        node.flags & SceneFlag.disabled == 0
-      else { continue }
-      let view = isFormControlSceneKind(node.kind) ? macFocusTargetView(mounted) : mounted
-      guard view.window === owner, !view.isHiddenOrHasHiddenAncestor,
-        view.acceptsFirstResponder, !snapshot.inert(id)
+      guard let node = snapshot.node(id), node.width > 0, node.height > 0,
+        node.flags & SceneFlag.disabled == 0,
+        let view = sequentialKeyView(id, kind: node.kind), view.acceptsFirstResponder,
+        view.window === owner, !view.isHiddenOrHasHiddenAncestor
       else { continue }
       focusables.append(view)
     }
