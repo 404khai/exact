@@ -47,7 +47,16 @@ extension ExactMacAppDelegate {
         RunLoop.main.run(until: Date().addingTimeInterval(0.01))
       }
     }
+    guard window.styleMask.contains(.fullSizeContentView), host.safeAreaInsets.top > 0 else {
+      fatalError("the cover window opened without its safe area")
+    }
+    let openingTop = host.safeAreaInsets.top
     until("spring link") { find("link-0") != nil }
+    let link = host.views[find("link-0")!] as! AppSceneControl
+    let firstY = link.convert(link.bounds, to: host).minY
+    guard abs(firstY - openingTop) <= 0.5 else {
+      fatalError("first link at \(firstY), window safe edge at \(openingTop)")
+    }
     if !window.isKeyWindow { window.becomeKey() }
     let drops = host.dragDropHostStorage as! MacDragDropHost
     func deliver(_ drag: HeldDrag, _ value: String) {
@@ -66,7 +75,6 @@ extension ExactMacAppDelegate {
         else { fatalError("local drop failed for \(value)") }
       }
     }
-    let link = host.views[find("link-0")!] as! AppSceneControl
     func waitForSafeEdge(_ control: NSView) {
       until("window safe edge") {
         window.layoutIfNeeded()
@@ -74,7 +82,6 @@ extension ExactMacAppDelegate {
           && abs(control.convert(control.bounds, to: host).minY - host.safeAreaInsets.top) <= 0.5
       }
     }
-    waitForSafeEdge(link)
     let point = link.convert(NSPoint(x: link.bounds.midX, y: link.bounds.midY), to: nil)
     let drag = HeldDrag(window, at: point)
     guard link.registeredDraggedTypes.contains(.string),
