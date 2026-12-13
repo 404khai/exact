@@ -1223,6 +1223,19 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         });
         for id in n.bindings.iter() {
             let b = p.binding(id);
+            // A container declaration needs inherited invalidation on all its symbol descendants.
+            if name != Some("Image")
+                && b.kind == BindingKind::Style
+                && matches!(
+                    crate::vocab::StyleId::from_bit(b.id.into()),
+                    Some(
+                        crate::vocab::StyleId::SymbolRendering
+                            | crate::vocab::StyleId::SymbolPalette
+                    )
+                )
+            {
+                mapped(format!("value.{}", bindings[id.0 as usize].0), 1);
+            }
             if const { SELECT & support::PLAIN_TEXT_NONE != 0 }
                 && bindings[id.0 as usize].1.is_some()
                 && plain_text_style(p, &n, &b) == Some(false)

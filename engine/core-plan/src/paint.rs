@@ -50,6 +50,10 @@ pub enum AccentColor {
     Pair([u32; 2]),
 }
 
+/// One to three light/dark RGBA pairs and their optional one-based platform roles.
+/// The linked declaration owns the storage, shared by repeated mounts.
+pub type Palette = alloc::sync::Arc<[[u32; 3]]>;
+
 #[derive(Default)]
 pub struct PaintInputs<'a> {
     pub shadows: &'a [ShadowLayer],
@@ -60,6 +64,8 @@ pub struct PaintInputs<'a> {
     pub borders: [Option<[u32; 2]>; 4],
     /// Zero for an absent declaration, otherwise one plus the schema enum.
     pub object_fit: u32,
+    pub symbol_rendering: u32,
+    pub symbol_palette: Option<Palette>,
     pub tint: Option<Tint>,
     pub corners: [[f32; 2]; 4],
     pub placeholder: Option<[u32; 2]>,
@@ -74,6 +80,21 @@ pub struct PaintInputs<'a> {
     pub color_scheme: Option<u8>,
     pub accent_color: Option<AccentColor>,
     pub glass_tint: Option<[u32; 2]>,
+}
+
+impl PaintInputs<'_> {
+    pub fn symbol(&self, kind: u32) -> (u32, &[[u32; 3]]) {
+        use exact_schema::SymbolRendering;
+        if kind != 2 {
+            return (0, &[]);
+        }
+        let palette = if self.symbol_rendering == SymbolRendering::Palette as u32 {
+            self.symbol_palette.as_deref().unwrap_or_default()
+        } else {
+            &[]
+        };
+        (self.symbol_rendering, palette)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -232,6 +253,13 @@ impl PaintOp {
             apply,
         }
     }
+    pub fn symbol_rendering(code: u32) -> Self {
+        Self {
+            field: PaintField::SymbolRendering,
+            value: PaintValue::Fit(code),
+            apply: |out, [code, _], _, _| out.symbol_rendering = code,
+        }
+    }
     pub fn fit(value: u32) -> Self {
         Self {
             field: PaintField::ObjectFit,
@@ -329,6 +357,7 @@ impl PaintOp {
 enum Op {
     Scalar(Scalar),
     Shadows(ShadowList),
+    Palette(Palette),
     Empty,
 }
 #[derive(Clone, Copy)]
@@ -378,6 +407,7 @@ impl Op {
                 let mut index = match op.field {
                     PaintField::Background
                     | PaintField::ObjectFit
+                    | PaintField::SymbolRendering
                     | PaintField::Tint
                     | PaintField::ZIndex
                     | PaintField::Opacity
@@ -413,6 +443,7 @@ impl Op {
                     value,
                 }))
             }
+            Declaration::Palette(p) => Some(Self::Palette(p)),
             Declaration::Shadows(s) => Some(Self::Shadows(s)),
             Declaration::EmptyShadow | Declaration::Clear => Some(Self::Empty),
             Declaration::PlaceholderColour(pair) => Some(Self::Scalar(Scalar {
@@ -738,6 +769,7 @@ fn read<'a, const BOUND: bool>(
                         drop(ops);
                         (op.apply)(&mut out, op.value, op.index, Basis { size, row });
                     }
+                    Some(Op::Palette(p)) => out.symbol_palette = Some(p.clone()),
                     Some(Op::Shadows(s)) => {
                         let s = s.clone();
                         drop(ops);
@@ -778,6 +810,7 @@ fn read<'a, const BOUND: bool>(
         };
         match op {
             Op::Scalar(op) => (op.apply)(&mut out, op.value, op.index, Basis { size, row }),
+            Op::Palette(p) => out.symbol_palette = Some(p.clone()),
             Op::Shadows(s) => (s.read)(s, &mut out),
             Op::Empty => {}
         }
@@ -916,6 +949,7 @@ fn choices<const ROWS: u32>(
         if !matches!(
             d,
             Declaration::Paint(_)
+                | Declaration::Palette(_)
                 | Declaration::Shadows(_)
                 | Declaration::EmptyShadow
                 | Declaration::PlaceholderColour(_)
