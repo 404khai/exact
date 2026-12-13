@@ -38,6 +38,13 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
     ] {
         let map = product_in("exact-core-products", name, &[]);
         assert_eq!(map.family(&["exact_core_plan", "visibility"]), 0, "{name}");
+        for item in ["bound_overflows", "horizontal_port", "scrolls_right"] {
+            assert_eq!(
+                map.family(&["exact_core_plan", "sites", item]),
+                0,
+                "{name} links {item}"
+            );
+        }
         let failed = styled.map_or(vec![], |styled| mismatches(&map, styled));
         assert!(failed.is_empty(), "{name}: {failed:?}");
         assert_eq!(
