@@ -3,7 +3,7 @@
 **Type:** Research
 **Status:** Complete
 **Systems:** Contract, Core layout, Apple, web, Duo Lab
-**Related:** LLP 1123, LLP 1172.007, LLP 1172.013, LLP 1245.000 S3, LLP 1248, LLP 1263.000, LLP 1263.001, LLP 1263.002, LLP 1263.003
+**Related:** LLP 1123, LLP 1172.007, LLP 1172.013, LLP 1245.000 S3, LLP 1248, LLP 1263.000, LLP 1263.001, LLP 1263.002, LLP 1263.003, LLP 1263.004
 **Scope:** Which platform behaviors remain available when an app moves its screen definitions into Contract?
 
 ## Findings
@@ -42,6 +42,10 @@ A 466 × 678 headless Chromium fixture with explicit local CSS variables exercis
 | Info presentation and photos | Adapt a presentation, own Back, extend pixels | Select a landmark and tab, author actions and alternative text | LLP 1263.001 |
 | Search | Focus, keyboard transitions, placement | Query, result identity, empty state | LLP 1263.002 |
 | Transfer | Offer representations, target acceptance, lift and cancellation | Membership, order, duplicate policy | LLP 1263.003 |
+
+### R4. The section and the visible edge
+
+An open Duo search list can scroll its section while the header stays visible. The section’s committed frame and the header’s normal slot bound its travel. UIKit already has the adjusted edge and the active gesture. A lightweight header can have no view of its own, leaving its label in the section beside the rows. Mount the header when eligible so the hit target follows the drawing. LLP 1263.004 defines this case.
 
 ## Confidence and exit criteria
 
