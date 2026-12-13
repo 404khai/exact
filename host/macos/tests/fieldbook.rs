@@ -836,3 +836,48 @@ component App:
         assert_eq!(links.contains("exact_mac_window_focus("), expected);
     }
 }
+
+#[test]
+fn glass_link_covers_each_native_button_style_and_leaves_plain_boxes_alone() {
+    let config = exact_macos::MacosAppConfig::defaults_for("Glass");
+    let emit = |source: &str| {
+        let plan = contract::compile(source).unwrap();
+        let selected = exact_macos::select::select_for_plan(&plan, &config, true);
+        exact_macos::links::emit_links(&selected).1
+    };
+    let plain = emit(
+        "component App:\n  view:\n    column backgroundMaterial=\"none\":\n      text \"Title\"\n",
+    );
+    assert!(!plain.contains("NSGlassEffectView"));
+    assert!(!plain.contains("NSGlassEffectContainerView"));
+    for (name, clear, prominent) in [
+        ("glass", false, false),
+        ("clear-glass", true, false),
+        ("prominent-glass", false, true),
+        ("prominent-clear-glass", true, true),
+    ] {
+        let source = format!(
+            r#"component App:
+  state show = false
+  action toggle:
+    show = !show
+  view:
+    button press=toggle buttonStyle="{name}":
+      text "Open"
+"#
+        );
+        let links = emit(&source);
+        let buttons = links.split_once("switch row.button_style").expect(name).1;
+        let ordinal = exact_schema::BUTTON_STYLES
+            .iter()
+            .position(|s| *s == name)
+            .unwrap()
+            + 1;
+        assert!(
+            buttons.contains(&format!(
+                "case {ordinal}: return .glass(clear: {clear}, prominent: {prominent})"
+            )),
+            "{name}"
+        );
+    }
+}
