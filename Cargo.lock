@@ -340,6 +340,7 @@ dependencies = [
  "contract-lower",
  "contract-syntax",
  "contract-types",
+ "cssparser 0.37.0",
  "exact-core-engine",
  "exact-core-eval",
  "exact-core-link",
