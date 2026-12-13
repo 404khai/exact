@@ -844,7 +844,7 @@ fn worker_shutdown_polls_engine_retire_step_to_completion() {
 
 #[test]
 fn scroll_coalesce_merges_only_contiguous_tail_and_reserves_settlement() {
-    let h = harness(5, true, Seed::None);
+    let h = harness(7, true, Seed::None);
     let scroll_ev = |node: u32, offset: &str| {
         let value = offset.as_bytes().to_vec();
         Event::Observed {
@@ -879,13 +879,22 @@ fn scroll_coalesce_merges_only_contiguous_tail_and_reserves_settlement() {
     let s3 = h.worker.post_scroll_coalesced(scroll_ev(7, "300")).unwrap();
     assert_ne!(s3, s2, "must never coalesce across an intervening Press");
 
+    let mut end = scroll_ev(7, "310");
+    if let Event::Observed { record, .. } = &mut end {
+        record.phase = Phase::Completed as u32;
+    }
+    let boundary = h.worker.post_scroll_coalesced(end).unwrap();
+    let next = h.worker.post_scroll_coalesced(scroll_ev(7, "320")).unwrap();
+    assert_ne!(s3, boundary);
+    assert_ne!(boundary, next);
+
     // Settlement slot stays available even at the reserved capacity limit.
     h.worker.acknowledge(ack(1)).unwrap();
 
     h.release.send(()).unwrap();
     barrier(&h.worker);
     let got: Vec<String> = h.log.try_iter().collect();
-    assert_eq!(got.len(), 5);
+    assert_eq!(got.len(), 7);
     assert!(
         got[1].contains("[50, 48, 48]"),
         "expected coalesced 200: {}",
@@ -901,7 +910,69 @@ fn scroll_coalesce_merges_only_contiguous_tail_and_reserves_settlement() {
         "expected post-Press 300: {}",
         got[3]
     );
-    assert_eq!(got[4], "ack 1");
+    assert!(got[4].contains("[51, 49, 48]"));
+    assert!(got[5].contains("[51, 50, 48]"));
+    assert_eq!(got[6], "ack 1");
+}
+
+#[test]
+fn scroll_coalesce_preserves_completion_order_under_pressure() {
+    let h = harness(3, true, Seed::None);
+    let scroll = |completed| {
+        let (record, value) =
+            scroll_observation(1, 1, exact_scene::Target::new(1, 7, 1), 60., completed);
+        Event::Observed { record, value }
+    };
+    h.worker.post(Event::Press { node: 99 }).unwrap();
+    h.entered.recv_timeout(Duration::from_secs(2)).unwrap();
+    h.worker
+        .post_reserving_slot(Event::Press { node: 5 })
+        .unwrap();
+    h.worker.post_scroll_coalesced(scroll(true)).unwrap();
+    assert_eq!(
+        h.worker.post_scroll_coalesced(scroll(false)),
+        Err(Verdict::QueueFull)
+    );
+    h.release.send(()).unwrap();
+    barrier(&h.worker);
+    h.worker
+        .post_reserving_slot(Event::Press { node: 6 })
+        .unwrap();
+    h.worker.acknowledge(ack(1)).unwrap();
+    barrier(&h.worker);
+    let log: Vec<_> = h.log.try_iter().collect();
+    assert_eq!(log.len(), 5, "{log:?}");
+    assert!(log[2].contains("[54, 48]"), "{log:?}");
+    assert!(log[3].contains("Press { node: 6 }"), "{log:?}");
+    assert_eq!(log[4], "ack 1");
+}
+
+#[test]
+fn scroll_coalesce_bounds_the_completion_reserve_and_keeps_room_to_acknowledge() {
+    let h = harness(3, true, Seed::None);
+    let end = || {
+        let (record, value) =
+            scroll_observation(1, 1, exact_scene::Target::new(1, 7, 1), 60., true);
+        Event::Observed { record, value }
+    };
+    h.worker.post(Event::Press { node: 99 }).unwrap();
+    h.entered.recv_timeout(Duration::from_secs(2)).unwrap();
+    h.worker
+        .post_reserving_slot(Event::Press { node: 5 })
+        .unwrap();
+    for _ in 0..3 {
+        h.worker.post_scroll_coalesced(end()).unwrap();
+    }
+    assert_eq!(
+        h.worker.post_scroll_coalesced(end()),
+        Err(Verdict::QueueFull)
+    );
+    h.worker.acknowledge(ack(1)).unwrap();
+    h.release.send(()).unwrap();
+    barrier(&h.worker);
+    let log: Vec<_> = h.log.try_iter().collect();
+    assert_eq!(log.len(), 6, "{log:?}");
+    assert_eq!(log[5], "ack 1");
 }
 
 #[test]

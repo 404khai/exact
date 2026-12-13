@@ -8,6 +8,37 @@ use crate::build::SelectedPlan;
 use contract_types::url::{allowed_schemes, UrlSink};
 
 pub(crate) fn emit_optional_host_links(selected: &SelectedPlan, swift: &mut String) {
+    if selected.field_keys {
+        swift.push_str(
+            r#"typealias MacKeyListeners = MacProjectionIndex<UInt32>
+@MainActor func syncMacKeyListeners(
+  _ host: SessionView, _ snapshot: Snapshot, _ revision: Revision,
+  _ changed: Set<UInt32>, _ removed: [UInt32], _ reordered: Bool
+) {
+  var candidates = Set<UInt32>()
+  for row in revision.nodes where row.flags & SceneFlag.fieldKey != 0 {
+    candidates.insert(row.node)
+  }
+  if candidates.isEmpty && host.keyListeners.order.isEmpty { return }
+  // Inherited availability is checked at dispatch. Only membership and order are cached.
+  _ = host.keyListeners.update(
+    whole: revision.header.whole != 0, candidates: candidates, changed: changed, removed: removed,
+    reordered: reordered, refreshAll: false, roots: Array(revision.children.prefix(Int(revision.header.roots))),
+    inherits: false, parent: { snapshot.parent($0) }, children: snapshot.children
+  ) { id in
+    guard let node = snapshot.node(id), node.flags & SceneFlag.fieldKey != 0 else { return nil }
+    return id
+  }
+}
+"#,
+        );
+    } else {
+        swift.push_str(
+            r#"struct MacKeyListeners { var order: [UInt32] { [] } }
+@inline(__always) func syncMacKeyListeners(_ host: SessionView, _ snapshot: Snapshot, _ revision: Revision, _ changed: Set<UInt32>, _ removed: [UInt32], _ reordered: Bool) {}
+"#,
+        );
+    }
     if selected.viewport && !selected.origin {
         swift.push_str(include_str!("../swift/Viewport.swift"));
     } else {
@@ -559,13 +590,13 @@ private func decodeLenPrefixed3(_ raw: String) -> (String, String, String) {
       let label = title.isEmpty ? snapshot.name(id) : title
       item = MacProjectedMenuItem(
         menuTitle: destination.title, title: label.isEmpty ? "Command" : label, nodeId: id,
-        chord: chords.first, enabled: enabled,
+        generation: node.generation, chord: chords.first, enabled: enabled,
         checked: (menu.flags & 2) != 0, startsSection: destination.startsSection,
         toolTip: macAdvisoryTitle(snapshot, id), inDock: destination.dock)
     } else if (spec?.0 ?? "").isEmpty && chords.contains(.settings) {
       item = MacProjectedMenuItem(
         menuTitle: "", title: "Settings…", nodeId: id,
-        chord: .settings,
+        generation: node.generation, chord: .settings,
         enabled: enabled, checked: false, startsSection: true,
         toolTip: macAdvisoryTitle(snapshot, id), isDefaultSettings: true)
     }

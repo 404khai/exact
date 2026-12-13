@@ -1009,7 +1009,24 @@ impl<const SELECT: u32> Sites<SELECT> {
             Some(2) => exact_scene::flag::SCROLLBARHIDDEN,
             _ => 0,
         };
+        let mut listeners = 0;
+        if SELECT & exact_core_plan::SCROLL_ACTIONS != 0
+            && kind == Kind::Scroll
+            && site.declaration != exact_core_plan::lists::VIEW
+        {
+            let declaration = self.plan.node(exact_plan::NodesId(site.declaration));
+            for id in declaration.handlers.iter() {
+                match self.plan.handler(id).event {
+                    exact_plan::EventKind::Scroll => listeners |= exact_scene::flag::SCROLLCHANGES,
+                    exact_plan::EventKind::Scrollend => {
+                        listeners |= exact_scene::flag::SCROLLCOMPLETION
+                    }
+                    _ => {}
+                }
+            }
+        }
         let flags = kind.flags()
+            | listeners
             | indicators
             | if rtl { exact_scene::flag::LAYOUTRTL } else { 0 }
             | if multiline {

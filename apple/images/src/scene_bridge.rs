@@ -32,7 +32,6 @@ pub struct CoreImageScene {
     inner_flight: Option<Acknowledgement>,
     inner_shown: Option<(u64, u64)>,
     applied_sizes: BTreeMap<u32, (f32, f32)>,
-    with_access: bool,
 }
 
 impl CoreImageScene {
@@ -42,7 +41,6 @@ impl CoreImageScene {
             inner_flight: None,
             inner_shown: None,
             applied_sizes: BTreeMap::new(),
-            with_access: false,
         })
     }
 
@@ -121,7 +119,6 @@ impl CoreImageScene {
         else {
             return Ok(None);
         };
-        self.with_access = accessible;
         let tables = convert_tables(core_tables, &images, &vectors, accessible)?;
         #[allow(unused_mut)]
         let Some(mut rev) = self.producer.inner.walked(tables)?
@@ -361,9 +358,33 @@ impl CoreImageScene {
         if ALLOW_OLD {
             return Ok(true);
         }
-        let (images, vectors) = engine.image_and_vector_rows()?;
-        let live = convert_tables(core_tables, &images, &vectors, self.with_access)?;
-        Ok(live == shown.tables())
+        if !engine.image_scroll_visible(t.node, t.generation) {
+            return Ok(false);
+        }
+        // Earlier actions in this flush can change an unrelated label. Check
+        // the scroller and its rows in preorder without rebuilding image tables.
+        let mut items = core_tables
+            .items
+            .iter()
+            .skip_while(|item| item.node.node != t.node);
+        let mut remaining = 1;
+        while remaining != 0 {
+            let Some(item) = items.next() else {
+                return Ok(false);
+            };
+            let Some(presented) = shown.item(item.node.node) else {
+                return Ok(false);
+            };
+            if item.node.generation != presented.node.generation
+                || item.children != presented.children
+                || item.node.width != presented.node.width
+                || item.node.height != presented.node.height
+            {
+                return Ok(false);
+            }
+            remaining = remaining - 1 + item.children.len();
+        }
+        Ok(true)
     }
 }
 

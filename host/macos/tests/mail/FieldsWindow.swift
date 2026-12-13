@@ -114,6 +114,58 @@ extension ExactMacAppDelegate {
     expect("B")
     key()
     expect("j")
-    print("Checked field transitions, worker=\(macCoreOffMain)")
+    guard let step = host.views[find("step")!],
+      let option = host.views[find("option")!] as? SceneControlView,
+      let inner = host.views[find("inner")!] as? SceneControlView,
+      let query = host.views[find("query")!] as? SceneTextField,
+      let size = host.views[find("size")!]
+    else { fatalError("missing Tab controls") }
+    func order(_ phase: Int) {
+      host.rebuildKeyViewLoopIfNeeded()
+      var expected = [step]
+      if phase != 1 { expected.append(option) }
+      if phase != 3 { expected.append(inner) }
+      if phase != 3 && phase != 9 { expected.append(query) }
+      if phase != 5 { expected.append(size) }
+      expected.append(field)
+      if phase != 7 { expected.append(area) }
+      expected.append(secure)
+      for (index, pair) in zip(expected, expected.dropFirst()).enumerated() {
+        guard pair.0.nextKeyView === pair.1, pair.1.previousKeyView === pair.0 else {
+          fatalError("wrong Tab order at step \(phase), link \(index)")
+        }
+      }
+      guard option.acceptsFirstResponder == (phase != 1),
+        inner.acceptsFirstResponder == (phase != 3), query.isEnabled == (phase != 3),
+        query.isEditable == (phase != 3 && phase != 9)
+      else { fatalError("native controls retained stale availability at step \(phase)") }
+    }
+    order(0)
+    let rebuilds = host.keyLoopRebuildCount
+    key()
+    expect("j")
+    order(0)
+    precondition(host.keyLoopRebuildCount == rebuilds, "typing invalidated Tab order")
+    for phase in [1, 2, 3, 4, 5, 6, 7, 8, 9, 0] {
+      let before = host.keyLoopRebuildCount
+      press("step")
+      until("step \(phase)") { text("current") == "Step \(phase)" }
+      precondition(host.keyLoopRebuildCount == before, "eager Tab work")
+      if phase == 5 {
+        window.selectKeyView(preceding: field)
+        guard query.currentEditor() != nil else { fatalError("Shift-Tab missed Find") }
+      } else if phase == 7 {
+        window.selectKeyView(following: field)
+        guard secure.currentEditor() != nil else { fatalError("Tab missed secure field") }
+      } else {
+        window.selectKeyView(following: field)
+        guard window.firstResponder === area else { fatalError("Tab missed note") }
+      }
+      precondition(window.makeFirstResponder(host))
+      precondition(host.keyLoopRebuildCount == before + 1)
+      order(phase)
+      precondition(host.keyLoopRebuildCount == before + 1)
+    }
+    print("Checked field transitions and Tab order, worker=\(macCoreOffMain)")
   }
 }
