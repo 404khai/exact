@@ -23,9 +23,8 @@ final class FlippedDocumentView: NSView {
   fileprivate var pendingOrder: [NSView]?
   override var isFlipped: Bool { true }
 
-  // Sorting subviews rebuilds the AppKit layer tree. Disjoint, inert rows
-  // containing only static labels can keep their stacking order during motion.
-  // A backdrop in the row fails the label check. A toolbar elsewhere does not.
+  // Sorting rebuilds the layer tree. Hover waits for settlement, and a context
+  // click has only one possible owner when row hit areas are disjoint.
   func deferOrder(_ desired: [NSView]) -> Bool {
     guard let scrollOwner, scrollOwner.isLiveScrolling, let host = scrollOwner.host,
       host.rowRecycleAllowed, !macosHasVisualEffects,
@@ -34,10 +33,13 @@ final class FlippedDocumentView: NSView {
     var bottom = -CGFloat.infinity
     for child in desired {
       guard type(of: child) == SceneBoxView.self, let row = child as? SceneBoxView,
-        !row.isPressable, !row.isFocusableNode, !row.listensHover, !row.listensKey,
+        !row.isPressable, !row.isFocusableNode, !row.listensKey, !row.pointerTarget.listens,
+        row.hitSlop.top <= 0, row.hitSlop.bottom <= 0,
         row.layer?.zPosition == 0, row.layer?.shadowOpacity == 0,
         row.frame.minY >= bottom,
-        row.subviews.allSatisfy({ $0 is SceneTextView && row.bounds.contains($0.frame) })
+        row.subviews.allSatisfy({
+          ($0 is SceneTextView || macClippedRowImage($0)) && row.bounds.contains($0.frame)
+        })
       else { return false }
       bottom = row.frame.maxY
     }
