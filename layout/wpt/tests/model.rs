@@ -894,6 +894,9 @@ pub fn convert_with_overrides(
     let mut glyphs = BTreeMap::new();
     let mut add = Build {
         doc,
+        sticky_offsets: crate::compare::checked_offset_axes(doc, |i| {
+            !styles[i].hidden && computed[i].style.position == Position::Sticky
+        }),
         styles: &styles,
         computed: &computed,
         before_boxes: &before_boxes,
@@ -944,6 +947,7 @@ pub fn convert_with_overrides(
 
 struct Build<'a, 'doc, 'font> {
     doc: &'a Document<'doc>,
+    sticky_offsets: [bool; 2],
     styles: &'a [Resolved],
     computed: &'a [parity::Computed],
     before_boxes: &'a [Option<(parity::Computed, String)>],
@@ -1187,7 +1191,10 @@ impl Build<'_, '_, '_> {
                     }
                 }
             }
-            if has_inline_box {
+            // Even an empty atom shares a line with its parent's strut.
+            // Its block extent can move a sticky box within the scrollport.
+            let block_axis = usize::from(!style.writing.mode.is_vertical());
+            if has_inline_box || (has_inline_atom && self.sticky_offsets[block_axis]) {
                 return Err("font".into());
             }
             if has_inline_atom && !line_height_zero {

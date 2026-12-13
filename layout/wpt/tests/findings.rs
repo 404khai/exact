@@ -229,6 +229,26 @@ fn sticky_offsets_require_the_text_that_positions_their_parent() {
 }
 
 #[test]
+fn sticky_offsets_depend_on_the_parent_line_strut_even_without_text() {
+    let page = r#"<div style="font-size:60px">
+        <span style="display:inline-block;height:1px;width:1px"></span></div>
+        <div id="t" style="position:relative;height:180px">
+            <div style="position:sticky;top:150px;height:10px" data-offset-y="73"></div>
+        </div>"#;
+    refuse(page, CHECK, "font");
+    admit(
+        &page.replace("data-offset-y=\"73\"", "data-expected-height=\"10\""),
+        CHECK,
+    );
+    admit(
+        &page
+            .replace("top:150px", "left:50px;width:10px")
+            .replace("data-offset-y=\"73\"", "data-offset-x=\"42\""),
+        CHECK,
+    );
+}
+
+#[test]
 fn sticky_offsets_require_the_space_between_atomic_inlines() {
     let page = r#"<div style="display:inline-grid;width:100px;height:30px"></div> <div id="t"
         style="position:relative;display:inline-grid;width:100px;height:30px">

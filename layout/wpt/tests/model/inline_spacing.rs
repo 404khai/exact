@@ -4,14 +4,6 @@ use super::{
 };
 
 impl Build<'_, '_, '_> {
-    // Moving the parent relative to the scrollport can change a sticky
-    // child's own shift and hence its offset within that parent.
-    fn checks_sticky_offset(&self) -> bool {
-        crate::compare::may_check_offset(self.doc, |i| {
-            !self.styles[i].hidden && self.computed[i].style.position == Position::Sticky
-        })
-    }
-
     fn plain_block(&self, id: usize) -> bool {
         let s = &self.styles[id];
         s.unstyled && s.display == Display::Block && s.writing == Writing::default()
@@ -42,7 +34,7 @@ impl Build<'_, '_, '_> {
                 .all(|c| matches!(c, Child::Text(_)))
             && self.before_boxes.iter().all(Option::is_none)
             && self.styles.iter().all(|s| !s.positioned)
-            && !self.checks_sticky_offset()
+            && !self.sticky_offsets.contains(&true)
             && elements[body].children.iter().all(|child| match *child {
                 Child::Text(ref text) => css_whitespace(text),
                 Child::Element(i) if i == index || self.styles[i].hidden => true,
@@ -74,7 +66,7 @@ impl Build<'_, '_, '_> {
             }
         });
         (only_inline_containers || self.independent_inline_spacing(body, children))
-            && !self.checks_sticky_offset()
+            && !self.sticky_offsets.contains(&true)
     }
 
     // Replaced inlines and inline containers take their available width from
