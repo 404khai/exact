@@ -42,6 +42,7 @@ grow = [
   [361, "Add WindowPolicy and canonical_entity_key for cross-window targetContentIdentifier derivation in location/src/entity.rs (LLP 1212.000 D3)."],
   [14, "Strip URL fragment before parsing query parameters in search_param_url and add regression test."],
   [159, "Retain multi-row typed captures and backtracking in RouteIndex::find and prevent double-slash custom-scheme location_of."],
+  [32, "Share typed path overlap checks between route admission and location lookup."],
 ]
 
 [[piece]]
@@ -942,6 +943,7 @@ grow = [
   [39, "Retain mounted rows within the Mac list buffer at either edge and pass the padding guard into the shared parser (LLP 1190 C10)."],
   [14, "Use the measured Mac list window on a fast reversal inside the quiet interval (LLP 1190 C10)."],
   [22, "Cover bursts of Mac scroll movement within the fast list buffer and reuse it at both ends (LLP 1190 C10)."],
+  [33, "Project open route patterns and their declared parameter types from plans with static pages."],
 ]
 
 [[piece]]

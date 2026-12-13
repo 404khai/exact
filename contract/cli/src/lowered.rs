@@ -403,13 +403,22 @@ fn compile_loaded_lowered_with_holes(
         ret.keep_paths(sources.paths());
     }
     let strings = strings::load_with_manifest(&app_root, manifest).map_err(joined)?;
-    // Only check collects typed holes. Publishers first diagnose output path conflicts.
-    let check_routes = holes_out.as_ref().and(file.routes.as_ref());
+    let checking = holes_out.is_some();
     let finish = |plan: &mut Plan| -> Result<(), Vec<CompileError>> {
-        // Closed pages check evaluated slugs. The runtime treats all captures as open.
-        let closed = |r: &exact_plan::RoutesRow| plan.str(r.pages) == exact_plan::STATIC_PAGES;
-        if let Some(routes) = check_routes.filter(|_| !plan.routes.iter().any(closed)) {
-            if let Err(e) = exact_core_route::canonical_url(plan, None) {
+        if let Some(routes) = &file.routes {
+            let checked = if plan
+                .routes
+                .iter()
+                .any(|r| plan.str(r.pages) == exact_plan::STATIC_PAGES)
+            {
+                exact_core_route::check_open_patterns(plan)
+            } else if checking {
+                // Publishers diagnose conflicting output files before opening the router.
+                exact_core_route::canonical_url(plan, None).map(drop)
+            } else {
+                Ok(())
+            };
+            if let Err(e) = checked {
                 let row = routes.rows.iter().find(|row| row.name == e.detail);
                 let err = contract_lower::LowerError {
                     id: "route-pattern",

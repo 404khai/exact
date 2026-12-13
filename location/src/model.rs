@@ -466,7 +466,20 @@ fn literal_matches_kind(lit: &str, kind: Kind<'_>) -> bool {
     }
 }
 
-fn segment_overlaps(a: &Route<'_>, sx: &str, b: &Route<'_>, sy: &str) -> bool {
+/// A route's path and parameter types, independent of its tab and parent.
+#[derive(Clone, Copy)]
+pub struct PathPattern<'a> {
+    pub name: &'a str,
+    pub pattern: &'a str,
+    pub params: &'a [Param<'a>],
+}
+
+/// Check disjointness of declared open URL patterns in source order.
+pub fn check_path_patterns(rows: &[PathPattern<'_>]) -> Result<(), Refusal> {
+    index_patterns(rows, |row| *row, |_, _, _| {})
+}
+
+fn segment_overlaps(a: PathPattern<'_>, sx: &str, b: PathPattern<'_>, sy: &str) -> bool {
     match (sx.strip_prefix(':'), sy.strip_prefix(':')) {
         (None, None) => sx == sy,
         (Some(name), None) => a
@@ -487,6 +500,59 @@ fn segment_overlaps(a: &Route<'_>, sx: &str, b: &Route<'_>, sy: &str) -> bool {
             _ => true,
         },
     }
+}
+
+fn invalid_table(name: &str) -> Refusal {
+    refuse(
+        Reason::Table,
+        name,
+        "declare unique, disjoint routes with valid typed parents and placements",
+    )
+}
+
+fn index_patterns<'a, T>(
+    rows: &'a [T],
+    pattern_of: impl Fn(&'a T) -> PathPattern<'a>,
+    mut accepted: impl FnMut(usize, &[&'a str], usize),
+) -> Result<(), Refusal> {
+    let has_typed_params = rows
+        .iter()
+        .any(|r| pattern_of(r).params.iter().any(|p| p.kind != Kind::Text));
+    let mut shapes = Shapes::default();
+    for (i, item) in rows.iter().enumerate() {
+        let row = pattern_of(item);
+        if !row.pattern.starts_with('/') {
+            return Err(invalid_table(row.name));
+        }
+        let pattern = parts(row.pattern).collect::<Vec<_>>();
+        #[allow(unused_mut)]
+        let mut visits = 0;
+        let visit = || {
+            #[cfg(debug_assertions)]
+            {
+                visits += 1;
+            }
+        };
+        if overlaps(&mut shapes, &pattern, visit) {
+            let truly_overlaps = !has_typed_params
+                || rows[..i].iter().any(|b| {
+                    let b = pattern_of(b);
+                    let y: Vec<_> = parts(b.pattern).collect();
+                    pattern.len() == y.len()
+                        && pattern
+                            .iter()
+                            .zip(&y)
+                            .all(|(sx, sy)| segment_overlaps(row, sx, b, sy))
+                });
+            if truly_overlaps {
+                return Err(invalid_table(row.name));
+            }
+            let shape: Shape = pattern.iter().map(|part| !part.starts_with(':')).collect();
+            let _ = insert(&mut shapes, &pattern, shape, || {});
+        }
+        accepted(i, &pattern, visits);
+    }
+    Ok(())
 }
 
 pub(crate) fn parts(pattern: &str) -> impl Iterator<Item = &str> {
@@ -519,24 +585,17 @@ impl<'a> Routes<'a> {
             rows,
             index: Arc::new(index),
         };
-        let bad = |s| {
-            refuse(
-                Reason::Table,
-                s,
-                "declare unique, disjoint routes with valid typed parents and placements",
-            )
-        };
         for (i, row) in rows.iter().enumerate() {
             if !contract_identifier(row.name)
                 || table.index.names.get(row.name) != Some(&i)
                 || !row.pattern.starts_with('/')
             {
-                return Err(bad(row.name));
+                return Err(invalid_table(row.name));
             }
             let mut params = BTreeSet::new();
             for p in row.params {
                 if p.name.is_empty() || !params.insert(p.name) {
-                    return Err(bad(row.name));
+                    return Err(invalid_table(row.name));
                 }
             }
             let mut captures = BTreeSet::new();
@@ -550,10 +609,10 @@ impl<'a> Routes<'a> {
                         || !captures.insert(name)
                         || !row.params.iter().any(|p| p.name == name && p.required)
                     {
-                        return Err(bad(row.name));
+                        return Err(invalid_table(row.name));
                     }
                 } else if !identifier(segment) {
-                    return Err(bad(row.name));
+                    return Err(invalid_table(row.name));
                 }
             }
             for p in row.params {
@@ -564,7 +623,7 @@ impl<'a> Routes<'a> {
                             .enumerate()
                             .any(|(i, v)| v.is_empty() || variants[..i].contains(v))
                     {
-                        return Err(bad(row.name));
+                        return Err(invalid_table(row.name));
                     }
                 }
             }
@@ -573,36 +632,36 @@ impl<'a> Routes<'a> {
                 .iter()
                 .any(|p| p.name.starts_with('_') && !captures.contains(p.name))
             {
-                return Err(bad(row.name));
+                return Err(invalid_table(row.name));
             }
             if row.places.is_empty() {
-                return Err(bad(row.name));
+                return Err(invalid_table(row.name));
             }
             for (i, place) in row.places.iter().enumerate() {
                 if row.places[..i].contains(place) {
-                    return Err(bad(row.name));
+                    return Err(invalid_table(row.name));
                 }
                 if let Place::Outlet(name) = place {
                     if !identifier(name) {
-                        return Err(bad(row.name));
+                        return Err(invalid_table(row.name));
                     }
                 }
             }
             for (i, name) in row.outlets.iter().enumerate() {
                 if !identifier(name) || row.outlets[..i].contains(name) {
-                    return Err(bad(row.name));
+                    return Err(invalid_table(row.name));
                 }
             }
             for context in row.contexts {
                 if !table.row(context)?.places.contains(&Place::Context) {
-                    return Err(bad(row.name));
+                    return Err(invalid_table(row.name));
                 }
             }
             if let Some(context) = row.default_context {
                 if !row.contexts.contains(&context)
                     || table.destination(context, BTreeMap::new()).is_err()
                 {
-                    return Err(bad(row.name));
+                    return Err(invalid_table(row.name));
                 }
             }
             let mut ancestor = row;
@@ -610,7 +669,7 @@ impl<'a> Routes<'a> {
             while let Some(parent) = ancestor.parent {
                 ancestor = table.row(parent)?;
                 if !seen.insert(parent) || !ancestor.places.contains(&Place::Main) {
-                    return Err(bad(row.name));
+                    return Err(invalid_table(row.name));
                 }
                 for p in ancestor.params.iter().filter(|p| p.required) {
                     if !row
@@ -618,49 +677,28 @@ impl<'a> Routes<'a> {
                         .iter()
                         .any(|q| q.name == p.name && q.kind == p.kind && q.required)
                     {
-                        return Err(bad(row.name));
+                        return Err(invalid_table(row.name));
                     }
                 }
             }
         }
         let index = Arc::get_mut(&mut table.index).unwrap();
         index.patterns.push(PatternNode::default());
-        let has_typed_params = rows
-            .iter()
-            .any(|r| r.params.iter().any(|p| p.kind != Kind::Text));
-        let mut shapes = Shapes::default();
-        for (i, row) in rows.iter().enumerate() {
-            let pattern = parts(row.pattern).collect::<Vec<_>>();
-            #[cfg(debug_assertions)]
-            let mut visits = 0;
-            let visit = || {
+        index_patterns(
+            rows,
+            |row| PathPattern {
+                name: row.name,
+                pattern: row.pattern,
+                params: row.params,
+            },
+            |i, pattern, _visits| {
                 #[cfg(debug_assertions)]
                 {
-                    visits += 1;
+                    index.validation_visits += _visits;
                 }
-            };
-            if overlaps(&mut shapes, &pattern, visit) {
-                let truly_overlaps = !has_typed_params
-                    || rows[..i].iter().any(|b| {
-                        let y: Vec<_> = parts(b.pattern).collect();
-                        pattern.len() == y.len()
-                            && pattern
-                                .iter()
-                                .zip(&y)
-                                .all(|(sx, sy)| segment_overlaps(row, sx, b, sy))
-                    });
-                if truly_overlaps {
-                    return Err(bad(row.name));
-                }
-                let shape: Shape = pattern.iter().map(|part| !part.starts_with(':')).collect();
-                let _ = insert(&mut shapes, &pattern, shape, || {});
-            }
-            #[cfg(debug_assertions)]
-            {
-                index.validation_visits += visits;
-            }
-            index.insert(&pattern, i);
-        }
+                index.insert(pattern, i);
+            },
+        )?;
         Ok(table)
     }
 

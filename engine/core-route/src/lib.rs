@@ -41,7 +41,7 @@ pub fn web_entry_url(plan: &Plan, raw: &str) -> Result<String, exact_location::R
 /// Canonicalize a route URL against the plan's declared router table.
 /// `None` validates the plan's table at construction; `Some` opens a URL.
 pub fn canonical_url(plan: &Plan, raw: Option<&str>) -> Result<String, exact_location::Refusal> {
-    use exact_location::{canonical_resolved, undeclared, Declared, DeclaredParam, Kind, Redirect};
+    use exact_location::{canonical_resolved, undeclared, Declared, Redirect};
     let mut ty = plan.slot(plan.router.ok_or_else(undeclared)?).ty;
     for name in ["tabs", "stack", "params"] {
         let fields = plan.type_(ty).fields;
@@ -71,41 +71,8 @@ pub fn canonical_url(plan: &Plan, raw: Option<&str>) -> Result<String, exact_loc
             notfound: r.notfound,
         })
         .collect();
-    let enum_lists: Vec<Vec<&str>> = plan
-        .route_params
-        .iter()
-        .map(|p| {
-            let raw = plan.str(p.enum_values);
-            if raw.is_empty() {
-                Vec::new()
-            } else {
-                raw.split(',').collect()
-            }
-        })
-        .collect();
-    let typed_params: Vec<DeclaredParam<'_>> = plan
-        .route_params
-        .iter()
-        .enumerate()
-        .map(|(i, p)| {
-            let kind = match p.kind {
-                exact_plan::RouteParamKind::Text => Kind::Text,
-                exact_plan::RouteParamKind::SafeUint => Kind::SafeUint,
-                exact_plan::RouteParamKind::SafeInt => Kind::SafeInt,
-                exact_plan::RouteParamKind::Bool => Kind::Bool,
-                exact_plan::RouteParamKind::Enum => Kind::Enum(enum_lists[i].as_slice()),
-            };
-            let raw_default = plan.str(p.default_value);
-            DeclaredParam {
-                route_index: p.route.0 as usize,
-                name: plan.str(p.name),
-                kind,
-                required: p.required,
-                identity: p.identity,
-                default_value: (!raw_default.is_empty()).then_some(raw_default),
-            }
-        })
-        .collect();
+    let enums = enum_lists(plan);
+    let typed_params: Vec<_> = typed_params(plan, &enums).collect();
     let redirect_maps: Vec<Vec<(&str, &str)>> = plan
         .redirects
         .iter()
@@ -140,6 +107,77 @@ pub fn canonical_url(plan: &Plan, raw: Option<&str>) -> Result<String, exact_loc
         true,
         raw,
     )
+}
+
+fn enum_lists(plan: &Plan) -> Vec<Vec<&str>> {
+    plan.route_params
+        .iter()
+        .map(|p| {
+            let raw = plan.str(p.enum_values);
+            if raw.is_empty() {
+                Vec::new()
+            } else {
+                raw.split(',').collect()
+            }
+        })
+        .collect()
+}
+
+fn typed_params<'a>(
+    plan: &'a Plan,
+    enums: &'a [Vec<&'a str>],
+) -> impl Iterator<Item = exact_location::DeclaredParam<'a>> + 'a {
+    use exact_location::{DeclaredParam, Kind};
+    plan.route_params
+        .iter()
+        .zip(enums)
+        .map(move |(p, variants)| {
+            let kind = match p.kind {
+                exact_plan::RouteParamKind::Text => Kind::Text,
+                exact_plan::RouteParamKind::SafeUint => Kind::SafeUint,
+                exact_plan::RouteParamKind::SafeInt => Kind::SafeInt,
+                exact_plan::RouteParamKind::Bool => Kind::Bool,
+                exact_plan::RouteParamKind::Enum => Kind::Enum(variants),
+            };
+            let raw_default = plan.str(p.default_value);
+            DeclaredParam {
+                route_index: p.route.0 as usize,
+                name: plan.str(p.name),
+                kind,
+                required: p.required,
+                identity: p.identity,
+                default_value: (!raw_default.is_empty()).then_some(raw_default),
+            }
+        })
+}
+
+/// Validate the open route patterns in a plan whose enumerated pages have already
+/// been checked against their concrete output paths (LLP 1235 D1).
+pub fn check_open_patterns(plan: &Plan) -> Result<(), exact_location::Refusal> {
+    let enums = enum_lists(plan);
+    let mut params = vec![Vec::new(); plan.routes.len()];
+    for p in typed_params(plan, &enums) {
+        let route = params
+            .get_mut(p.route_index)
+            .ok_or_else(exact_location::undeclared)?;
+        route.push(exact_location::Param {
+            name: p.name,
+            kind: p.kind,
+            required: p.required,
+        });
+    }
+    let patterns: Vec<_> = plan
+        .routes
+        .iter()
+        .zip(&params)
+        .filter(|(r, _)| !r.notfound && plan.str(r.pages) != exact_plan::STATIC_PAGES)
+        .map(|(r, params)| exact_location::PathPattern {
+            name: plan.str(r.name),
+            pattern: plan.str(r.pattern),
+            params,
+        })
+        .collect();
+    exact_location::check_path_patterns(&patterns)
 }
 
 #[derive(Clone, Debug)]

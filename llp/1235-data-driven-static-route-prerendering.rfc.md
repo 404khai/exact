@@ -60,8 +60,10 @@ Extend the route `pages=` clause on a single-parameter route (`:param`) to admit
   - Must be a non-empty string with no `/`, `\`, `?`, `#`, `.`, or `..` (matching `EncodeRouteSegment` and `exact_location`; refused with `route-pages-invalid-segment`).
   - Must satisfy any declared typed path parameter constraint on `:param` (`:id: uint`, `:id: int`, `:kind: EnumName`, `:flag: bool`; refused with `route-pages-param-type`).
   - Must not contain duplicates (after canonical URL encoding and NFD case-folding matching `web/src/output.rs::folded`; refused with `route-pages-duplicate`).
-  - Must not collide with any literal route's output file (refused with `route-pages-collision`).
+  - Each output path belongs to one route. A collision with a literal route, a literal redirect, or another enumerated page is refused with `route-pages-collision`.
   - Must fit within the build page budget (`MAX_STATIC_PAGES = 4_096` per route, `16_384` total per app; refused with `route-pages-limit`).
+
+Open route patterns in the same app must remain disjoint under their declared parameter types, including when an enumerated route emits zero pages. A conflict identifies the later open route.
 
 ### D2. Zero-break Plan representation, true closed-domain matching, and `--previous` URL continuity (`P9`, `P10`, `P11`, `P15`)
 
