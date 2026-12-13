@@ -1395,7 +1395,6 @@
 {"command":"env RUSTFLAGS='--cfg exact_native --cfg exact_canvas_field_events' cargo test --release -p exact-core-engine --test oracle -- --exact oracle::native_field_handlers_and_missing_handlers_match_lean_dispatch","seconds":2.201701,"build_seconds":394.032431,"evidence":"measured"}
 {"command": "cargo test -p exact-engine-wire --test actor_v2", "seconds": 0.21, "build_seconds": 0.0, "evidence": "apportioned"}
 {"command":"bun game/dev/tests/web-reload-browser.mjs","seconds":11.5,"build_seconds":0.0,"evidence":"measured"}
-{"command":"cargo test -p exact-windows","seconds":2.227,"build_seconds":0.0,"evidence":"apportioned"}
 {"command":"cargo test -p exact-linux","seconds":0.872,"build_seconds":0.0,"evidence":"apportioned"}
 {"command":"cargo test -p panel-monitor","seconds":0.544,"build_seconds":0.0,"evidence":"apportioned"}
 {"command":"cargo test -p exact-tui-stub","seconds":3.094,"build_seconds":0.0,"evidence":"apportioned"}
@@ -1444,3 +1443,4 @@
 {"command":"prepare: cargo build -p exact-web-bake && cargo test -p exact-static-web --lib --bins --no-run\ncheck: out=\"${EXACT_HOURLY_PRODUCTS:?the runner supplies a private directory}\"\nmkdir -p \"$out\"\nexport EXACT_WEB_BAKE=\"$PWD/target/debug/exact-web-bake\"\nexport EXACT_APP_DATA_TRIAL=\"$out/control\" EXACT_APP_DATA_PRODUCT=\"$out/typescript\"\nstatus=0\ncargo test -p exact-static-web --lib --bins -- --ignored --skip cases_for_the_browser --skip nodes_cases_for_browser --skip constant_style_census --skip route_shell_builds_one_document_per_pattern --skip rust_app_data_exports_browser_publications --skip standalone_action_ --skip generated_standalone_handlers_match_the_runner || status=$?\nEXACT_APP_DATA_PRODUCT=\"$out/rust\" cargo test -p exact-static-web --lib -- --ignored --exact app_data::tests::publication::rust_app_data_exports_browser_publications || status=$?\nexit \"$status\"\n","seconds":0.0,"build_seconds":0.0,"evidence":"apportioned"}
 {"command":"cargo test -p exact-origin-start --test start -- --ignored accounts::work:: --test-threads=1","seconds":0.0,"build_seconds":0.0,"evidence":"apportioned"}
 {"command":"prepare: bun install --frozen-lockfile && env CARGO_INCREMENTAL=0 cargo build --locked -p exact-cli --bin exact\ncheck: CARGO_INCREMENTAL=0 CHROME_NO_SANDBOX=1 bun test web/tests/auth-cookie-opfs.test.mjs --test-name-pattern '^(?!webkit )'","seconds":142.0,"build_seconds":0.0,"evidence":"apportioned"}
+{"command":"cargo test -p exact-windows","seconds":2.227,"build_seconds":0.0,"evidence":"apportioned"}

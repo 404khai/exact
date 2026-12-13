@@ -333,9 +333,9 @@ grow = [
 ]
 
 [[piece]]
-path = "trials/tvos"
+path = "trials"
 exception = "trial"
-reason = "Isolated experiments under LLP 1177.010 section 3. No shipping code depends on a trial."
+reason = "The tvOS scorekeeper exercises native focus and Select. No shipping code depends on the trial (LLP 1177.010 section 3)."
 
 [[piece]]
 path = "apple/stamp"
