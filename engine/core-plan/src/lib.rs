@@ -1040,7 +1040,6 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     } else {
         Default::default()
     };
-    let mut hidden_span = None;
     for (i, n) in p.nodes.iter().enumerate() {
         if SELECT & BOUND_STYLE != 0
             && control_ancestors.contains(&(i as u32))
@@ -1294,11 +1293,8 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             }
             if SELECT & links.property_mask & HIDDEN_TEXT != 0 && visibility::declaration(&b) {
                 let node = exact_plan::NodesId(i as u32);
-                let span =
-                    hidden_span.get_or_insert_with(|| links.regions.and_then(|r| (r.interval)(p)));
                 if !visibility::hidden_label(p, &n)
                     || children[i] != 0
-                    || regions::in_forest(p, *span, n)
                     || p.regions.iter().any(|r| r.parent == Some(node))
                     || p.component_uses.iter().any(|u| u.parent == Some(node))
                     || p.component_slots.iter().any(|s| s.parent == Some(node))
