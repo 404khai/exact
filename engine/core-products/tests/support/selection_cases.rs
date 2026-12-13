@@ -194,7 +194,8 @@ component App:
   view:
     view height=(tall ? 80 : 40):
       view height=8
-      view position="relative" top=(tall ? "50%" : "25%") height=8
+      view position="relative" top=(tall ? "50%" : "10%") height=8
+      view top=(tall ? "25%" : "10%") height=8
       button "Grow" press=grow testId="apply"
 "#,
         r#"view height=8
