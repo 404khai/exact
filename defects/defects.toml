@@ -706,10 +706,9 @@ awaited = "Add a seeded control-writer failure with development and release comp
 id = "web-control-writer-and-publication-parity-android"
 class = "web-control-writer-and-publication-parity"
 platform = "android"
-unit = ""
-seed = ""
-expect = ""
-awaited = "Add a seeded control-writer failure with development and release comparisons on android."
+unit = "android-control-writer-parity-defect"
+seed = "android-control-writer-parity"
+expect = "release control writer diverged from development at step rewrite: dev=server-v2 release=stale-writer"
 
 [[defect]]
 id = "asymmetric-throttling-and-quiet-scroll-wake-web-chrome"
