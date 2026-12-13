@@ -43,6 +43,12 @@ object AndroidHybridRegressionTest {
         testTruncatedExglTailThrowsWithoutMutatingTier2Host()
         testReparentedGesture()
         testParagraphRuns()
+        // A 40px trailing span puts the baseline below the requested 20px line box.
+        requireEquals(48f, paragraphHeight(48, 1, 20f, true, true), "retain the larger run's descent")
+        requireEquals(71f, paragraphHeight(71, 2, 20f, true, true), "retain wrapped extents")
+        requireEquals(60f, paragraphHeight(48, 2, 30f, true, true), "retain extra leading")
+        requireEquals(20f, paragraphHeight(24, 1, 20f, true, false), "plain text uses explicit height")
+        requireEquals(48f, paragraphHeight(48, 1, 20f, false, true), "natural height")
         testFontStackGenericBeforeBundledDoesNotInvert()
         testImageFlightCancelBeforeHandleInstallAndLateDemandHandshake()
         testWorldHostDistinguishesUnattachedFromClosed()

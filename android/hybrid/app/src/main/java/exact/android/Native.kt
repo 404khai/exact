@@ -324,13 +324,20 @@ open class TextMeasurer(
             val lw = layout.getLineWidth(i)
             if (lw > widest) widest = lw
         }
-        val heightPx = if (lineHeight > 0f) {
-            layout.lineCount * targetLinePx
-        } else {
-            layout.height.toFloat()
-        }
+        val heightPx = paragraphHeight(
+            layout.height, layout.lineCount, targetLinePx, lineHeight > 0f, content is android.text.Spanned,
+        )
         out[0] = ceil(widest / density)
         out[1] = ceil(heightPx / density)
         out[2] = layout.getLineBaseline(0) / density
     }
+}
+
+internal fun paragraphHeight(
+    layoutPx: Int, lines: Int, targetPx: Float, explicit: Boolean, styled: Boolean,
+): Float {
+    if (!explicit) return layoutPx.toFloat()
+    val requested = lines * targetPx
+    // StaticLayout includes the ascent and descent of every span, including later runs.
+    return if (styled) maxOf(requested, layoutPx.toFloat()) else requested
 }
