@@ -28,6 +28,10 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
         assert_eq!(seed.family(path), 0, "seed retains {path:?}");
     }
     assert_ne!(named_styles(&seed), 0, "Hello: the named text styles");
+    let matched = product_in("exact-core-products", "adapter_block_option", &[]);
+    for path in [block, option] {
+        assert_ne!(matched.family(path), 0, "option panel lacks {path:?}");
+    }
     // The product that names a text style has scalar styles: it is held to the named
     // family, and not to the fields a styled product selects.
     for (name, styled, routed, named) in [

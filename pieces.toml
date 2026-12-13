@@ -944,11 +944,11 @@ grow = [
   [39, "Retain mounted rows within the Mac list buffer at either edge and pass the padding guard into the shared parser (LLP 1190 C10)."],
   [14, "Use the measured Mac list window on a fast reversal inside the quiet interval (LLP 1190 C10)."],
   [22, "Cover bursts of Mac scroll movement within the fast list buffer and reuse it at both ends (LLP 1190 C10)."],
-  [130, "Select the flow and local value checks for plain block panels and measure them in a seeded product (LLP 1190)."],
   [8, "Reserve space for the first Mac list movement at either opening edge (LLP 1190 C10)."],
   [11, "Keep extra Mac rows ready without delaying the first refill during acceleration (LLP 1190 C10)."],
   [18, "Reuse keyed instances when a Mac measurement confirms the mounted window (LLP 1190 C10)."],
   [-1, "Share field projection and window command recognition with the small Apple core build (LLP 1190 C8)."],
+  [144, "Select block panel checks and measure products with and without option matching (LLP 1190)."],
 ]
 
 [[piece]]
