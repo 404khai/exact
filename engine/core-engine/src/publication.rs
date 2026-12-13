@@ -42,6 +42,8 @@ pub(super) struct Sites<const SELECT: u32> {
     pub field_policy: bool,
     #[cfg(exact_native)]
     pub hover: bool,
+    #[cfg(all(exact_native, exact_host_appkit))]
+    pub key_capture: bool,
     #[cfg(exact_native)]
     pub snap: bool,
     #[cfg(exact_native)]
@@ -173,6 +175,8 @@ impl<const SELECT: u32> Sites<SELECT> {
             .any(|key| _uses.contains_key(*key)),
             #[cfg(exact_native)]
             hover: false,
+            #[cfg(all(exact_native, exact_host_appkit))]
+            key_capture: _uses.contains_key("handlers.event.keycapture"),
             #[cfg(exact_native)]
             snap: links.native.is_some_and(|n| n.snap.is_some())
                 && (_uses.contains_key("style.scroll_snap_type")

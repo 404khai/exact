@@ -762,6 +762,21 @@ func createAppSessionInApp(
         );
     }
     if selected.editor_keys {
+        if selected.key_capture {
+            swift.push_str(r#"@MainActor func macEditorHasKeyCapture(_ host: SessionView, _ snapshot: Snapshot, _ id: UInt32) -> Bool {
+  var parent = UInt32(exactly: snapshot.parent(id))
+  while let at = parent, let node = snapshot.node(at) {
+    if node.flags & (SceneFlag.keyCapture | SceneFlag.disabled) == SceneFlag.keyCapture {
+      return appOpenDialogsCount(host) == 0 || isInsideOpenAppDialog(host, at, snapshot)
+    }
+    parent = UInt32(exactly: snapshot.parent(at))
+  }
+  return false
+}
+"#);
+        } else {
+            swift.push_str("@inline(__always) func macEditorHasKeyCapture(_ host: SessionView, _ snapshot: Snapshot, _ id: UInt32) -> Bool { false }\n");
+        }
         swift.push_str(
             r#"struct MacEditorKeys {
   weak var delivered: NSEvent?
@@ -772,7 +787,8 @@ func createAppSessionInApp(
     let session = host.session, let snapshot = host.snapshot,
     let id = host.activeFocusedMacNodeId(), let node = snapshot.node(id),
     node.kind == SceneKind.field.rawValue, !snapshot.inert(id),
-    node.flags & (SceneFlag.fieldKey | SceneFlag.disabled) == SceneFlag.fieldKey
+    node.flags & SceneFlag.disabled == 0,
+    node.flags & SceneFlag.fieldKey != 0 || macEditorHasKeyCapture(host, snapshot, id)
   else { return false }
   let composing = editor.hasMarkedText()
   if appOpenDialogsCount(host) > 0 {
