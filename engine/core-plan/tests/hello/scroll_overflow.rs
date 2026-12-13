@@ -12,7 +12,6 @@ const PORT: &str = r#"component App:
 
 #[test]
 fn bound_scroll_overflow_requires_a_clipped_horizontal_port() {
-    let source = PORT;
     let mut controls = exact_core_link::DYNAMIC;
     controls.property_mask |= exact_core_plan::CONTROLS;
     for (from, to) in [
@@ -24,7 +23,7 @@ fn bound_scroll_overflow_requires_a_clipped_horizontal_port() {
         (r#"display="flex""#, r#"display="block""#),
         (r#"list listStyle="none""#, "view"),
     ] {
-        let plan = compile(&source.replace(from, to));
+        let plan = compile(&PORT.replace(from, to));
         for links in [&exact_core_link::DYNAMIC, &controls] {
             let missing = links.admit(&plan).unwrap().missing;
             assert_eq!(
@@ -34,6 +33,23 @@ fn bound_scroll_overflow_requires_a_clipped_horizontal_port() {
             );
         }
     }
+    let derived = PORT
+        .replace(r#"(automatic ? "auto" : "scroll")"#, "axis")
+        .replace(
+            "  action toggle:",
+            "  derive axis = automatic ? \"auto\" : \"scroll\"\n  action toggle:",
+        );
+    for source in [
+        derived,
+        PORT.replace("list listStyle", "list navigationSplit=100 listStyle"),
+    ] {
+        let missing = admit(&compile(&source)).unwrap().missing;
+        assert_eq!(
+            missing.get("style-binding.computed"),
+            Some(&1),
+            "{source}: {missing:?}"
+        );
+    }
     for (name, value) in [
         ("auto", "visible"),
         ("scroll", "hidden"),
@@ -41,7 +57,7 @@ fn bound_scroll_overflow_requires_a_clipped_horizontal_port() {
         ("flex", "block"),
         ("hidden", "visible"),
     ] {
-        let mut builder = exact_plan::builder::PlanBuilder::from_plan(compile(source));
+        let mut builder = exact_plan::builder::PlanBuilder::from_plan(compile(PORT));
         builder.theme_token(name, "", value, 1, &[]);
         let missing = admit(&builder.finish().unwrap()).unwrap().missing;
         assert_eq!(
@@ -50,7 +66,7 @@ fn bound_scroll_overflow_requires_a_clipped_horizontal_port() {
             "{name}: {missing:?}"
         );
     }
-    let mut late = compile(source);
+    let mut late = compile(PORT);
     late.slots[0].late = true;
     let missing = admit(&late).unwrap().missing;
     assert_eq!(
@@ -59,7 +75,7 @@ fn bound_scroll_overflow_requires_a_clipped_horizontal_port() {
         "{missing:?}"
     );
     let mut scoped =
-        compile(&source.replace("      view width", "      if true:\n        view width"));
+        compile(&PORT.replace("      view width", "      if true:\n        view width"));
     scoped.slots[0].owner = Some(scoped.regions[0].arms.iter().next().unwrap());
     let wire = exact_plan::Plan::decode(&scoped.encode()).unwrap();
     let missing = admit(&wire).unwrap().missing;
@@ -85,10 +101,15 @@ fn bound_scroll_overflow_requires_a_clipped_horizontal_port() {
         "{refused:?}"
     );
     for port in [r#"list listStyle="none""#, "scroll"] {
-        let plan = compile(&source.replace(r#"list listStyle="none""#, port));
+        let plan = compile(&PORT.replace(r#"list listStyle="none""#, port));
         let missing = admit(&plan).unwrap().missing;
         assert!(missing.is_empty(), "{port}: {missing:?}");
-        exact_core_link::emit(&plan).unwrap();
+        let links = exact_core_link::emit(&plan).unwrap();
+        let lists = port != "scroll";
+        assert!(
+            links.contains(&format!("bound_clips::<{lists}>()")),
+            "{port}"
+        );
         let mut stripped = exact_core_link::DYNAMIC;
         stripped.clips = Some(exact_core_plan::CLIPS);
         let missing = stripped.admit(&plan).unwrap().missing;
@@ -210,6 +231,33 @@ fn bound_scroll_overflow_excludes_a_second_writer_with_host_controls() {
     let mut controls = exact_core_link::DYNAMIC;
     controls.property_mask |= exact_core_plan::CONTROLS;
     let missing = controls.admit(&wire).unwrap().missing;
+    assert_eq!(
+        missing.get("style-binding.computed"),
+        Some(&1),
+        "{missing:?}"
+    );
+}
+
+#[test]
+fn bound_scroll_overflow_excludes_a_route_hold_slot() {
+    let mut plan = compile(&format!(
+        r#"routes nav:
+  tab home "/"
+  tab cart "/cart"
+    when automatic else redirect home
+  notfound
+
+{PORT}"#
+    ));
+    assert!(admit(&plan).unwrap().missing.is_empty());
+    let slot = plan
+        .slots
+        .iter()
+        .position(|s| plan.str(s.name).ends_with("automatic"))
+        .unwrap();
+    plan.route_guards[0].hold_slot = Some(exact_plan::SlotsId(slot as u32));
+    let wire = exact_plan::Plan::decode(&plan.encode()).unwrap();
+    let missing = admit(&wire).unwrap().missing;
     assert_eq!(
         missing.get("style-binding.computed"),
         Some(&1),
