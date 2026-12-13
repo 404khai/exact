@@ -258,24 +258,25 @@ fn recent_digest(
 }
 
 fn file_state(path: &Path, _before: Option<&FileState>) -> io::Result<Option<FileState>> {
-    let link = match fs::symlink_metadata(path) {
-        Ok(meta) => (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec()),
+    let metadata = fs::symlink_metadata(path).and_then(|entry| {
+        let target = entry.is_symlink().then(|| fs::metadata(path)).transpose()?;
+        Ok((entry, target))
+    });
+    let (entry, target) = match metadata {
+        Ok(pair) => pair,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
     };
-    match fs::metadata(path) {
-        Ok(meta) => Ok(Some(FileState {
-            identity: (meta.dev(), meta.ino()),
-            changed: (meta.ctime(), meta.ctime_nsec()),
-            modified: (meta.mtime(), meta.mtime_nsec()),
-            size: meta.len(),
-            link,
-            #[cfg(target_os = "linux")]
-            digest: recent_digest(path, &meta, _before)?,
-        })),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
-    }
+    let meta = target.as_ref().unwrap_or(&entry);
+    Ok(Some(FileState {
+        identity: (meta.dev(), meta.ino()),
+        changed: (meta.ctime(), meta.ctime_nsec()),
+        modified: (meta.mtime(), meta.mtime_nsec()),
+        size: meta.len(),
+        link: (entry.dev(), entry.ino(), entry.ctime(), entry.ctime_nsec()),
+        #[cfg(target_os = "linux")]
+        digest: recent_digest(path, meta, _before)?,
+    }))
 }
 
 impl Snapshot {

@@ -383,6 +383,28 @@ fn sdui_hooks_are_void_without_surfaces_and_bind_session_bridge_when_selected() 
 }
 
 #[test]
+fn fold_source_matches_the_selected_sdk() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("SDKSettings.json");
+    let select = || crate::build::fold_sdk_source(dir.path().to_str().unwrap());
+    assert!(select().is_err());
+    for (version, file) in [
+        ("26.5", "FoldContinuous.swift"),
+        ("27.0.2", "FoldContinuous.swift"),
+        ("27.1", "FoldHinge.swift"),
+        ("27.10.1", "FoldHinge.swift"),
+        ("28", "FoldHinge.swift"),
+    ] {
+        std::fs::write(&path, format!(r#"{{"Version":"{version}"}}"#)).unwrap();
+        assert!(select().unwrap().ends_with(file), "{version}");
+    }
+    for bad in ["{", "{}", r#"{"Version":"27.x"}"#] {
+        std::fs::write(&path, bad).unwrap();
+        assert!(select().is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn fold_env_hooks_are_absent_by_default_and_emitted_when_selected_1245() {
     let mut plain = String::new();
     SwiftHooks::default().emit(&mut plain);

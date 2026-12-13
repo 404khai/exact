@@ -2,7 +2,7 @@
 
 //! Compiled iOS Simulator + iPhone Duo (`iOS 27.1`) verification for LLP 1245.000 S1:
 //! compiles the real production `apple/swift/FoldHost.swift` + `apple/swift/Viewport.swift`
-//! against `apple/include/Session.h` and the installed Xcode 27.2 `iphonesimulator` SDK, and
+//! against `apple/include/Session.h` and the selected `iphonesimulator` SDK, and
 //! runs them on a real iOS Simulator (preferring iPhone Duo `iOS 27.1` when available, else
 //! the newest available/booted iOS 26+/27+ simulator) via `xcrun simctl spawn` with paired
 //! W1 negative controls:
@@ -112,7 +112,6 @@ fn acquire_duo_or_ios_simulator() -> Option<SimulatorLease> {
             _guard: guard,
         });
     }
-    // Prefer booting iPhone Duo (iOS 27.1) when available so #available(iOS 27.1, *) executes live!
     if let Some((udid, name, runtime)) = shutdown_duo {
         let boot = Command::new("xcrun")
             .args(["simctl", "boot", &udid])
@@ -196,8 +195,7 @@ fn sim_target() -> String {
     format!("{swift_arch}-apple-ios16.0-simulator")
 }
 
-fn compile_with_bridge(dir: &Path, files: &[&Path], defines: &[&str], out_bin: &Path) {
-    let sdk = sim_sdk();
+fn compile_with_bridge(dir: &Path, sdk: &str, files: &[&Path], out_bin: &Path) {
     let triple = sim_target();
     let root = repo_root();
     let scene_h = dir.join("Scene.h");
@@ -303,7 +301,7 @@ ExactViewportSample probe_last_sample(void) { return g_last_sample; }
             "-target",
             &triple,
             "-isysroot",
-            &sdk,
+            sdk,
             "-I",
             dir.to_str().unwrap(),
             "-I",
@@ -347,7 +345,7 @@ ExactViewportSample probe_last_sample(void);
         "swiftc".to_owned(),
         "-parse-as-library".to_owned(),
         "-sdk".to_owned(),
-        sdk,
+        sdk.to_owned(),
         "-target".to_owned(),
         triple,
         "-swift-version".to_owned(),
@@ -361,9 +359,9 @@ ExactViewportSample probe_last_sample(void);
         "-import-objc-header".to_owned(),
         probe_h.to_str().unwrap().to_owned(),
     ];
-    for def in defines {
+    for def in ["VIEWPORT", "REFERENCE", "NAVIGATION", "SCROLL"] {
         args.push("-D".to_owned());
-        args.push((*def).to_owned());
+        args.push(def.to_owned());
     }
     for file in files {
         args.push(file.to_str().unwrap().to_owned());
@@ -841,12 +839,17 @@ struct FoldHostProbeMain {
       check(!regions.present, "below iOS 26 must fall back to present == false")
     }
 
-    // 6. Real iOS 27.1+ APIs (`reservedRegions`, `UIHingeInteraction`, `verticalBarEdge`) execute cleanly.
-    if #available(iOS 27.1, *) {
-      let liveFold = FoldHost.ensure(on: view).sampleFold(of: view)
-      check(liveFold.cols >= 1 && liveFold.rows >= 1, "live iOS 27.1 sampleFold must be valid")
-      let _ = FoldHost.verticalBarEdgeRaw(of: view)
+    // 6. An older SDK builds the continuous fallback even on a newer simulator.
+    let divisions = FoldHost.divisions(of: view)
+    let edge = FoldHost.verticalBarEdgeRaw(of: view)
+    let liveFold = FoldHost.ensure(on: view).sampleFold(of: view)
+    if #available(iOS 27.1, *), hasHingeSDK {
+      check(divisions != nil, "iOS 27.1 must read live divisions")
+      check(liveFold.cols >= 1 && liveFold.rows >= 1, "live fold must be valid")
       print("IOS_27_1_APIS_EXECUTED=true")
+    } else {
+      check(divisions == nil && edge == 0, "continuous fallback must use no hinge APIs")
+      check(liveFold.cols == 1 && liveFold.rows == 1, "continuous fallback must have one segment")
     }
 
     // 7. End-to-end Viewport.swift + FoldHost.swift plumbing through exact_session_resize_placed.
@@ -1329,14 +1332,30 @@ fn fold_host_and_viewport_verify_regions_segments_and_w1_seeds_on_simulator_1245
     fs::write(&app_path, &app_src).unwrap();
     fs::write(&fold_path, &fold_src).unwrap();
     fs::write(&vp_path, &vp_src).unwrap();
-    fs::write(&harness_path, FOLD_HOST_HARNESS).unwrap();
-
-    compile_with_bridge(
-        tmp.path(),
-        &[&app_path, &fold_path, &vp_path, &owner_path, &harness_path],
-        &["VIEWPORT", "REFERENCE", "NAVIGATION", "SCROLL"],
-        &bin,
-    );
+    let sdk = sim_sdk();
+    let source = exact_apple_tool::build::fold_sdk_source(&sdk).unwrap();
+    let hinge = source.ends_with("FoldHinge.swift");
+    fs::write(
+        &harness_path,
+        format!("{FOLD_HOST_HARNESS}\nprivate let hasHingeSDK = {hinge}\n"),
+    )
+    .unwrap();
+    let compile = |fold: &Path, out: &Path| {
+        compile_with_bridge(
+            tmp.path(),
+            &sdk,
+            &[
+                &source,
+                &app_path,
+                fold,
+                &vp_path,
+                &owner_path,
+                &harness_path,
+            ],
+            out,
+        );
+    };
+    compile(&fold_path, &bin);
 
     // W1 negative control 1: forgetting `out.present = true` MUST fail the iOS 26+ regions check.
     let seeded_regions = fold_src.replacen("out.present = true", "out.present = false", 1);
@@ -1347,18 +1366,7 @@ fn fold_host_and_viewport_verify_regions_segments_and_w1_seeds_on_simulator_1245
     let seed_reg_path = tmp.path().join("FoldHostSeedRegions.swift");
     let seed_reg_bin = tmp.path().join("s1_fold_host_seed_regions");
     fs::write(&seed_reg_path, &seeded_regions).unwrap();
-    compile_with_bridge(
-        tmp.path(),
-        &[
-            &app_path,
-            &seed_reg_path,
-            &vp_path,
-            &owner_path,
-            &harness_path,
-        ],
-        &["VIEWPORT", "REFERENCE", "NAVIGATION", "SCROLL"],
-        &seed_reg_bin,
-    );
+    compile(&seed_reg_path, &seed_reg_bin);
 
     // W1 negative control 2: dropping horizontal fold division handling MUST fail the 1x2 tabletop check.
     let seeded_horiz = fold_src.replacen(
@@ -1373,18 +1381,7 @@ fn fold_host_and_viewport_verify_regions_segments_and_w1_seeds_on_simulator_1245
     let seed_horiz_path = tmp.path().join("FoldHostSeedHoriz.swift");
     let seed_horiz_bin = tmp.path().join("s1_fold_host_seed_horiz");
     fs::write(&seed_horiz_path, &seeded_horiz).unwrap();
-    compile_with_bridge(
-        tmp.path(),
-        &[
-            &app_path,
-            &seed_horiz_path,
-            &vp_path,
-            &owner_path,
-            &harness_path,
-        ],
-        &["VIEWPORT", "REFERENCE", "NAVIGATION", "SCROLL"],
-        &seed_horiz_bin,
-    );
+    compile(&seed_horiz_path, &seed_horiz_bin);
 
     let Some(sim) = acquire_duo_or_ios_simulator() else {
         eprintln!("no iOS Simulator runtime available; verified compilation only");
@@ -1404,12 +1401,6 @@ fn fold_host_and_viewport_verify_regions_segments_and_w1_seeds_on_simulator_1245
         "S1 FoldHost simulator probe failed:\nstatus={:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
         res.status
     );
-    if sim.name.contains("Duo") {
-        assert!(
-            stdout.contains("IOS_27_1_APIS_EXECUTED=true"),
-            "iPhone Duo (iOS 27.1) must execute #available(iOS 27.1, *) branch"
-        );
-    }
 
     let res_reg = run_on_sim(&sim, &seed_reg_bin);
     assert!(
