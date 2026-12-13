@@ -266,6 +266,66 @@ fn descriptions_between_conditions_keep_their_margins() {
 }
 
 #[test]
+fn delivered_tab_descriptions_keep_their_indent() {
+    const LINKS: Links = include!(concat!(env!("OUT_DIR"), "/descriptions.with.rs"));
+    let plan = Plan::decode(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/descriptions.plan"
+    )))
+    .unwrap();
+    assert_ne!(LINKS.property_mask & exact_core_plan::DELIVERED, 0);
+    assert_eq!(exact_core_plan::tab_panels(&plan), 1);
+    fn check(mut engine: impl Engine) {
+        engine.open("/").unwrap();
+        let mut scene = Snapshot::default();
+        drain_scene(&mut engine, &mut scene);
+        let work = engine.take_work();
+        assert_eq!(work.len(), 1);
+        assert_eq!(
+            engine.deliver(
+                &work[0].capability,
+                Reply::Response {
+                    status: 200,
+                    headers: vec![],
+                    body: b"[1,2]".to_vec(),
+                },
+            ),
+            Verdict::Accepted
+        );
+        for (turn, shown) in [true, false, true].into_iter().enumerate() {
+            if turn != 0 {
+                let node = find(&mut engine, "apply");
+                assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+                assert_eq!(engine.run(), Verdict::Accepted);
+            }
+            drain_scene(&mut engine, &mut scene);
+            for id in ["detail-1", "detail-2"] {
+                let Answered::Node(item) =
+                    engine.sync(Question::Find { test_id: id.into() }).unwrap()
+                else {
+                    panic!("missing result for {id}");
+                };
+                assert_eq!(item.is_some(), shown, "{id} on turn {turn}");
+                if let Some(node) = item {
+                    let frame = &scene.item(node).unwrap().node;
+                    assert_eq!((frame.x, frame.width), (40., 160.));
+                }
+            }
+        }
+    }
+    check(CoreEngine::new(&plan, 7, measured()).unwrap());
+    check(
+        CoreEngine::<
+            { LINKS.data.is_some() },
+            { edits(&LINKS) },
+            { routes(&LINKS) },
+            { LINKS.selection() },
+        >::product(&plan, 7, measured(), LINKS)
+        .unwrap(),
+    );
+}
+
+#[test]
 fn each_selected_entry_agrees_and_its_absence_refuses_at_admission() {
     let mut failures = vec![];
     let mut bits = 0u32;

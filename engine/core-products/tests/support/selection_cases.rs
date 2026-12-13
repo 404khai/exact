@@ -43,22 +43,28 @@ component App:
     ),
     (
         "descriptions",
-        r#"component App:
+        r#"source days() -> number[]:
+  url "https://rows.example/days"
+
+component App:
+  resource entries = days() as shape number[] else empty()
   state shown = true
   action toggle:
     shown = !shown
   view:
-    view:
-      if shown:
-        dl:
-          dt:
-            text "Day"
-          dd:
-            text "24 h"
+    view navigationKey="days" navigationBack="back":
+      for day in entries key=day:
+        view role="tabpanel" aria-busy=false width=200:
+          if shown:
+            dl:
+              dt:
+                text "Day"
+              dd testId=`detail-${day}`:
+                text "24 h"
       button "Toggle" press=toggle testId="apply"
 "#,
-        "dl:\n          dt:\n            text \"Day\"\n          dd:",
-        "view role=\"status\":\n          text \"Day\"\n          view:",
+        "dl:\n              dt:\n                text \"Day\"\n              dd ",
+        "view:\n              text \"Day\"\n              view ",
     ),
     ("columns", "component App\n  view\n    text \"A\" testId=\"a\" disabled=true\n", " disabled=true", ""),
     ("schedule", "component App\n  mutation answer as shape number queue\n  action ask\n    send answer = read(7)\n  view\n    button \"Ask\" press=ask testId=\"apply\"\n", " queue", ""),
