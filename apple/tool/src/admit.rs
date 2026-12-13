@@ -25,6 +25,24 @@ pub fn format_refusal_guidance(raw: &str) -> (Option<String>, Option<String>) {
     (None, None)
 }
 
+/// The iOS archive omits the scene colour table, even when the build host has one.
+pub(crate) fn ios_links(
+    plan: &Plan,
+    images: bool,
+    tier2: bool,
+    native_hints: bool,
+    scene_admission: bool,
+) -> Result<String, String> {
+    exact_core_link::emit_native_with_colours(
+        plan,
+        images,
+        tier2,
+        native_hints,
+        scene_admission,
+        true,
+    )
+}
+
 /// Checks whether `plan` is admitted for native iOS without spawning Cargo or Swift.
 pub fn admit_ios_plan(
     plan: &Plan,
@@ -134,9 +152,7 @@ pub fn admit_ios_plan(
         }
     }
 
-    if let Err(err) =
-        exact_core_link::emit_native(plan, images, tier2, native_hints, scene_admission)
-    {
+    if let Err(err) = ios_links(plan, images, tier2, native_hints, scene_admission) {
         let raw = err.to_string();
         let (key, guidance) = format_refusal_guidance(&raw);
         let message = match &guidance {

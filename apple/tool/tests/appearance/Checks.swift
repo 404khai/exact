@@ -42,6 +42,14 @@ final class AppearanceChecks {
         guard let host=host else{return}
         if host.snapshot==nil || host.acknowledgement != nil {ticks += 1;if ticks>100{check(false,"did not settle");finish();return};DispatchQueue.main.asyncAfter(deadline:.now()+0.05){self.next()};return}
         ticks=0
+    if CommandLine.arguments.contains("--paint-runs") {
+      readParagraph(host)
+      return
+    }
+    if CommandLine.arguments.contains("--paint-window") {
+      readWindowPaint(host)
+      return
+    }
         if CommandLine.arguments.contains("--paint-dark") {
             readPaintColours(host)
             return
@@ -104,7 +112,168 @@ final class AppearanceChecks {
             button("Advance")?.sendActions(for:.touchUpInside)
             stage += 1;DispatchQueue.main.asyncAfter(deadline:.now()+0.15){self.next()}
         }else{finish()}
+  }
+  func readParagraph(_ host: SessionView) {
+    func report() {
+      writePaint([
+        "refusal": host.failure?.text ?? "", "comparisons": comparisons, "failures": failures,
+      ])
     }
+    guard let snapshot = host.snapshot,
+      let pair = host.views.first(where: { $0.value.accessibilityIdentifier == "runs" }),
+      let label = pair.value as? UILabel
+    else {
+      check(false, "missing paragraph")
+      report()
+      return
+    }
+    if paintRevision == snapshot.header.revision {
+      paintTicks += 1
+      if paintTicks >= 100 {
+        check(false, "paragraph update did not settle")
+        report()
+        return
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.next() }
+      return
+    }
+    let text = stage == 2 ? "Known peak" : "Known tree 🌲"
+    check(label.text == text, "paragraph text \(label.text ?? "")")
+    check(label.bounds.height > 0, "paragraph has no height")
+    let exposed = host.accessibleContent(pair.key).compactMap { $0 as? UILabel }
+    check(exposed.count == 1 && exposed.first === label, "exposed \(exposed.count) labels")
+    let links = host.accessibleContent(nil).compactMap { $0 as? UIControl }.filter {
+      $0.accessibilityIdentifier == "park"
+    }
+    check(links.count == 1 && links.first?.isAccessibilityElement == true, "missing nested link")
+    #if HREFS
+      let reference = host.views.first { $0.value.accessibilityIdentifier == "reference" }
+      let order = host.accessibleContent(reference?.key).map {
+        ($0 as? UIView)?.accessibilityIdentifier ?? "-"
+      }
+      check(order == ["reference", "park", "map"], "reference order \(order)")
+      let ref = (reference?.value as? UILabel)?.attributedText
+      let expected: [(Int, UIColor)] = [
+        (0, .label), (6, .link), (11, .label), (14, .link),
+        (17, UIColor(red: 170.0 / 255, green: 51.0 / 255, blue: 34.0 / 255, alpha: 1)),
+      ]
+      for (offset, referenceInk) in expected {
+        let ink =
+          ref?.string == "Visit Park or Maps"
+          ? ref?.attribute(.foregroundColor, at: offset, effectiveRange: nil) as? UIColor : nil
+        check(
+          colour(ink, host.traitCollection) == colour(referenceInk, host.traitCollection),
+          "nested link ink at \(offset)")
+      }
+      let guide = host.views.values.first { $0.accessibilityIdentifier == "guide" }
+      let title = (guide as? LinkTextControl)?.label.attributedText
+      let base =
+        title?.string == "Park guide"
+        ? title?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor : nil
+      check(
+        colour(base, host.traitCollection) == colour(.link, host.traitCollection),
+        "missing default link colour")
+      let ink =
+        title?.string == "Park guide"
+        ? title?.attribute(.foregroundColor, at: 5, effectiveRange: nil) as? UIColor : nil
+      let rgba = colour(ink, host.traitCollection)?.map { Int(($0 * 255).rounded()) }
+      check(
+        rgba == (stage == 0 ? [170, 51, 34, 255] : [17, 102, 51, 255]),
+        "link title ink \(String(describing: rgba))")
+    #endif
+    // Reproduce the mounted state just after removal of a span's explicit name.
+    if let span = host.views.first(where: { $0.value.accessibilityIdentifier == "span" }) {
+      span.value.accessibilityLabel = "Previous name"
+      host.accessCustom.insert(span.key)
+      host.update(span.key)
+      let elements = host.accessibleContent(nil, forAutomation: true)
+      check(
+        elements.contains { ($0 as? UIView) === span.value }
+          && span.value.accessibilityLabel == "Mount",
+        "obsolete span name \(span.value.accessibilityLabel ?? "")")
+    } else {
+      check(false, "missing span")
+    }
+    for key in ["listOwner", "nestedListOwner"] {
+      let list = host.views.first { $0.value.accessibilityIdentifier == key }
+      let labels = host.accessibleContent(list?.key).compactMap { $0 as? UILabel }.filter {
+        $0 !== list?.value
+      }
+      check(
+        list?.value.isAccessibilityElement == false && labels.count == 2
+          && labels.compactMap { $0.text?.trimmingCharacters(in: .whitespaces) } == [
+            "Park", "guide",
+          ],
+        "missing text inside \(key), found \(labels.count) labels")
+    }
+    let transparent = host.views.first { $0.value.accessibilityIdentifier == "transparent" }
+    let items = host.accessibleContent(transparent?.key)
+    check(
+      items.count == 1 && (items.first as? UIView) === transparent?.value
+        && transparent?.value.accessibilityLabel == "Landmark",
+      "expected one named paragraph through the presentational span, got \(items.count)")
+    let automation = host.accessibleContent(pair.key, forAutomation: true)
+    let words = automation.compactMap { $0 as? UILabel }.filter {
+      $0.accessibilityIdentifier == "word"
+    }
+    check(
+      words.count == 1 && words.first?.text == (stage == 2 ? "peak" : "tree"),
+      "nested word missing from automation")
+    check(label.accessibilityLabel == text, "accessible text \(label.accessibilityLabel ?? "")")
+    for (key, expected) in [
+      ("named", "Mountain"), ("speech", "Park tree"), ("spokenLink", "Park tree"),
+      ("guide", "Park guide"),
+    ] {
+      let view = host.views.values.first { $0.accessibilityIdentifier == key }
+      check(view?.accessibilityLabel == expected, "\(key) label \(view?.accessibilityLabel ?? "")")
+    }
+    if let runs = label.attributedText, runs.string == text {
+      let font = runs.attribute(.font, at: 6, effectiveRange: nil) as? UIFont
+      let expected = UIFont.systemFont(ofSize: 17, weight: stage == 0 ? .semibold : .regular)
+      check(font == expected, "run font \(String(describing: font))")
+      for offset in [0, 6] {
+        let ink = runs.attribute(.foregroundColor, at: offset, effectiveRange: nil) as? UIColor
+        let rgba = colour(ink, host.traitCollection)?.map { Int(($0 * 255).rounded()) }
+        let expected =
+          offset == 0
+          ? [17, 51, 85, 255]
+          : (stage == 0 ? [170, 51, 34, 255] : [17, 102, 51, 255])
+        check(rgba == expected, "run ink \(offset) \(String(describing: rgba))")
+      }
+    } else {
+      check(false, "missing attributed paragraph")
+    }
+    guard stage < 2 else {
+      report()
+      return
+    }
+    paintRevision = snapshot.header.revision
+    stage += 1
+    button("Advance")?.sendActions(for: .touchUpInside)
+    DispatchQueue.main.async { self.next() }
+  }
+  func readWindowPaint(_ host: SessionView) {
+    guard let snapshot = host.snapshot, let window = host.window else {
+      check(false, "window paint did not mount")
+      finish()
+      return
+    }
+    var windowFills: [[String: [Int]]] = []
+    for style in [UIUserInterfaceStyle.light, .dark, .light] {
+      window.overrideUserInterfaceStyle = style
+      if #available(iOS 17, *) { window.updateTraitsIfNeeded() }
+      window.layoutIfNeeded()
+      var fills: [String: [Int]] = [:]
+      for id in snapshot.all {
+        guard let ink = host.layers[id]?.backgroundColor,
+          let rgba = colour(UIColor(cgColor: ink), host.traitCollection)
+        else { continue }
+        fills[snapshot.name(id)] = rgba.map { Int(($0 * 255).rounded()) }
+      }
+      windowFills.append(fills)
+    }
+    writePaint(["fills": windowFills, "refusal": host.failure?.text ?? ""])
+  }
     func readPaintColours(_ host: SessionView) {
         guard let snapshot = host.snapshot else { return }
         let revision = snapshot.header.revision

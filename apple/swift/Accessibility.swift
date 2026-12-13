@@ -192,6 +192,7 @@ import UIKit
           let children = { accessContent(snapshot.children(id)) }
           // UIKit owns the presented subtree. A sheet asks for its own contents.
           if nativeDialogOwnsAccessibility(id) { return id == root ? children() : [] }
+          if spokenByParagraph(self, id, forAutomation) { return children() }
           if role == .none {
             if let view = views[id], isNativeViewHook(self, view) {
               return [view]
@@ -522,3 +523,6 @@ import UIKit
 #endif
 
 @inline(__always) private func isNativeViewHook<T: UIView>(_: T, _: UIView) -> Bool { false }
+@inline(__always) private func spokenByParagraph<T: UIView>(_: T, _: UInt32, _: Bool) -> Bool {
+  false
+}

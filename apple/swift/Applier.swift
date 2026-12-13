@@ -61,6 +61,7 @@ final class SessionView: UIView {
   #endif
   #if COLOUR_SCOPES
     var installedColourScopes = Set<UInt32>()
+    private var needsAppearanceRefresh = false
   #endif
   var failure: UILabel?
   var orderIndex: [ObjectIdentifier: [ObjectIdentifier: Int]]?
@@ -390,12 +391,9 @@ final class SessionView: UIView {
       controlFace(id)
     }
     let colourChanged = traitCollection.hasDifferentColorAppearance(comparedTo: previous)
-    #if CANVAS && COLOUR_SCOPES
-      if colourChanged {
-        DispatchQueue.main.async { [weak self] in self?.refreshAppearance() }
-      } else {
-        refreshAppearance()
-      }
+    #if COLOUR_SCOPES
+      // UIKit updates descendants after this callback. Resolve their layer colours at layout.
+      needsAppearanceRefresh = true
     #else
       refreshAppearance()
     #endif
@@ -418,6 +416,12 @@ final class SessionView: UIView {
   }
   override func layoutSubviews() {
     super.layoutSubviews()
+    #if COLOUR_SCOPES
+      if needsAppearanceRefresh {
+        needsAppearanceRefresh = false
+        refreshAppearance()
+      }
+    #endif
     _ = resize(frame)
   }
   #if VIEWPORT
@@ -617,6 +621,7 @@ final class SessionView: UIView {
     #endif
     #if COLOUR_SCOPES
       installedColourScopes.removeAll()
+      needsAppearanceRefresh = false
     #endif
     #if APPEARANCE
       layers.values.forEach { $0.removeFromSuperlayer() }
