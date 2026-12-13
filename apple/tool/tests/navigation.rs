@@ -696,32 +696,11 @@ fn ignored_navigation_shards_cover_the_harness() {
 #[test]
 #[ignore = "checks a pinned section in a real navigation controller"]
 fn pinned_heading_tracks_native_clearance() -> Result<()> {
-    hourly::catalogue(true)?;
-    let dir = root().join("target/navigation-heading");
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    fs::copy(
-        root().join("apps/apple-navigation/app.json"),
-        dir.join("app.json"),
-    )
-    .map_err(|e| e.to_string())?;
-    let path = dir.join("app.contract");
-    fs::write(&path, include_str!("navigation/heading.contract")).map_err(|e| e.to_string())?;
-    let mut device = Simulator::fresh_named(&format!("navigation-heading-{}", std::process::id()))?;
-    let result = (|| -> Result<()> {
-        for development in [false, true] {
-            let product = build::build_app_from(
-                Options {
-                    simulator: true,
-                    development,
-                    reference: false,
-                },
-                "apple-navigation",
-                &path,
-            )?;
-            device.install(&product)?;
-            let row = read_navigation(&mut device, &product, &["--heading-inset", "yes"])?;
-            eprintln!("development={development} {row}");
-            assert_eq!(row["failures"], serde_json::json!([]), "{row}");
+    check_scroll_clearance(
+        "heading",
+        include_str!("navigation/heading.contract"),
+        "--heading-inset",
+        |row| {
             let stages = row["geometry"]
                 .as_array()
                 .ok_or("missing heading readings")?;
@@ -752,6 +731,84 @@ fn pinned_heading_tracks_native_clearance() -> Result<()> {
                     "{row}"
                 );
             }
+            Ok(())
+        },
+    )
+}
+
+#[test]
+#[ignore = "checks native window inset changes at fixed padding and scroll position"]
+fn window_padding_tracks_insets_without_a_new_scene() -> Result<()> {
+    check_scroll_clearance(
+        "window-padding",
+        include_str!("navigation/window_padding.contract"),
+        "--window-padding",
+        |row| {
+            let stages = row["geometry"]
+                .as_array()
+                .ok_or("missing window readings")?;
+            assert_eq!(stages.len(), 4, "{row}");
+            let number = |i: usize, key: &str| stages[i][key].as_f64().unwrap();
+            for (i, (top, bottom)) in [(0., 0.), (28., 17.), (12., 5.), (0., 0.)]
+                .into_iter()
+                .enumerate()
+            {
+                assert_eq!(number(i, "revision"), number(0, "revision"), "{row}");
+                assert!(
+                    (number(i, "marker") - number(0, "marker")).abs() <= 0.5,
+                    "{row}"
+                );
+                for (edge, extra, native, paid) in [
+                    ("top", top, "nativeTop", "paidTop"),
+                    ("bottom", bottom, "nativeBottom", "paidBottom"),
+                ] {
+                    assert!(
+                        (number(i, edge) - number(0, edge) - extra).abs() <= 0.5,
+                        "{row}"
+                    );
+                    assert!(number(i, native) + 0.5 >= number(i, edge), "{row}");
+                    let expected = number(i, edge).min(number(i, native));
+                    assert!((number(i, paid) - expected).abs() <= 0.5, "{row}");
+                }
+            }
+            Ok(())
+        },
+    )
+}
+
+fn check_scroll_clearance(
+    name: &str,
+    source: &str,
+    flag: &str,
+    check: impl Fn(&serde_json::Value) -> Result<()>,
+) -> Result<()> {
+    hourly::catalogue(true)?;
+    let dir = root().join(format!("target/navigation-{name}"));
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    fs::copy(
+        root().join("apps/apple-navigation/app.json"),
+        dir.join("app.json"),
+    )
+    .map_err(|e| e.to_string())?;
+    let path = dir.join("app.contract");
+    fs::write(&path, source).map_err(|e| e.to_string())?;
+    let mut device = Simulator::fresh_named(&format!("navigation-{name}-{}", std::process::id()))?;
+    let result = (|| -> Result<()> {
+        for development in [false, true] {
+            let product = build::build_app_from(
+                Options {
+                    simulator: true,
+                    development,
+                    reference: false,
+                },
+                "apple-navigation",
+                &path,
+            )?;
+            device.install(&product)?;
+            let row = read_navigation(&mut device, &product, &[flag, "yes"])?;
+            eprintln!("development={development} {row}");
+            assert_eq!(row["failures"], serde_json::json!([]), "{row}");
+            check(&row)?;
         }
         Ok(())
     })();

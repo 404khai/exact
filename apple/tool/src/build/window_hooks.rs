@@ -422,6 +422,14 @@ pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
         out.push_str("@MainActor func keepsViewportHeight(_ view: SessionView) -> Bool { true }\n");
     }
     if hooks.owner.inset_padding && hooks.scroll && hooks.viewport {
+        if !owner {
+            out.push_str(
+                r#"@MainActor func refreshScrollTerms(_ view: SessionView) {
+  view.applyScrollInsets(cover: view.viewportCover, barChanges: [])
+}
+"#,
+            );
+        }
         if hooks.owner.dynamic_inset_padding {
             out.push_str(
                 r#"@MainActor func refreshUnpublishedPadding(_ view: SessionView) {
