@@ -11,7 +11,9 @@ export function handoff(add, {draft, recover, rejectHistory, settled}) {
   const stamp = (history, scrollTop) => async (page, url, mode) => {
     await ready(page, url, mode === 'release');
     const before = await draft(page, scrollTop);
-    await page.evaluate(`(${rejectHistory})('updateCurrentEntry', options => !!options.state.router)`);
+    // Refuse installation on the destination, after the outgoing record was captured.
+    await page.evaluate(`(${rejectHistory})('updateCurrentEntry', options =>
+      !!options.state?.router && location.pathname === '/detail')`);
     const result = await page.evaluate(history => navigation.navigate('/detail', {history}).finished.then(
       () => 'finished', error => error.name), history);
     expect(await page.evaluate(() => probe.faults)).toEqual(['DataCloneError']);
@@ -67,9 +69,13 @@ export function handoff(add, {draft, recover, rejectHistory, settled}) {
       // The browser commits the push before the handler loads the destination (LLP 1212 D4).
       const [length, source, index, entries] = before.history;
       expect(destination).not.toBe(source);
+      const outgoing = await page.evaluate(() => navigation.entries()[navigation.currentEntry.index - 1].getState());
+      expect(outgoing.router.stack.at(-1)[2]).toBe('/');
+      expect(outgoing.focus.length).toBeGreaterThan(0);
+      const captured = entries.map(([href, state], i) => [href, i === index ? outgoing : state]);
       const committed = {
         ...before, address: '/detail',
-        history: [length + 1, destination, index + 1, [...entries, [new URL('/detail', url).href, null]]],
+        history: [length + 1, destination, index + 1, [...captured, [new URL('/detail', url).href, null]]],
       };
       expect(await page.evaluate(() => probe.snapshot())).toEqual(committed);
       await page.evaluate(() => window.stop());

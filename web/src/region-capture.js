@@ -21,7 +21,7 @@ function regionFragment(event){
   if(!event.hashChange)return false;
   const depart=regionState.depart;
   if(depart?.pending===navigation.currentEntry){
-    event.intercept({focusReset:'manual',handler(){
+    navigation.addEventListener('navigatesuccess',()=>{
       if(event.signal.aborted||regionState.depart!==depart)return;
       regionState.depart=null;
       regionState.native=true;
@@ -29,7 +29,7 @@ function regionFragment(event){
         history.replaceState(history.state,'',regionState.entry+new URL(event.destination.url).hash);
         navigation.updateCurrentEntry({state:depart.state});
       }finally{regionState.native=false;}
-    }});
+    },{once:true,signal:event.signal});
   }
   return true;
 }

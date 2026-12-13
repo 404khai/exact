@@ -1143,8 +1143,14 @@ const recoverySource = `routes nav:
 type Reading = { divisor: number }
 source readRows() -> Reading[]:
   url "https://focus.example/rows"
+source save() -> bool:
+  url "https://focus.example/save"
+  method "POST"
 component App:
   resource readings = readRows() when top(nav).name == "home" as shape Reading[] else empty()
+  mutation saved as shape bool refreshes readings
+  action submitReading:
+    send saved = save()
   derive result = 1 / (1 - readings.length)
   action choose:
     nav = select(nav, "other")
@@ -1153,6 +1159,7 @@ component App:
   view:
     main navigationKey=\`\${top(nav).id}\`:
       button "Other" press=choose
+      button "Save" press=submitReading
       for tab in nav.tabs key=tab.name:
         for visit in tab.stack key=visit.id:
           column navigationKey=\`\${visit.id}\`:
@@ -1169,6 +1176,7 @@ component App:
 
 for (const mode of modes) {
   test(`${mode} a refused fetch delivery repairs its view without rescheduling`, async () => {
+    // Include a write so the compiler retains the scheduler under test.
     const release = 'if(!retry){scan(true);schedule();';
     const product = await publish(mode, recoverySource);
     for (const seeded of [false,true]) {
