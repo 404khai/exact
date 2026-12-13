@@ -290,11 +290,8 @@ pub type RunLink = fn(
     &Plan,
     &mut dyn exact_core_eval::Scope,
 ) -> Result<exact_plan::Value, exact_core_eval::Trap>;
-pub type RegionShape = fn(
-    &Plan,
-    Option<&'static StyleUnit>,
-    Option<&'static crate::ColumnLink>,
-) -> Result<(), &'static str>;
+pub type RegionShape =
+    fn(&Plan, Option<&StyleUnit>, Option<&'static crate::ColumnLink>) -> Result<(), &'static str>;
 
 /// The entries that keep a keyed region's rows one occurrence at a time.
 #[derive(Clone, Copy)]
@@ -360,18 +357,20 @@ pub(crate) fn held(a: &exact_plan::Value, b: &exact_plan::Value) -> bool {
 }
 
 pub const REGIONS: regions::RegionLinks = regions::RegionLinks {
-    attach: exact_core::keyed::tree::attach,
-    reconcile: |turn, parent, rows, old, live, publish| {
-        exact_core::keyed::tree::reconcile(
-            turn,
-            parent,
-            rows,
-            old,
-            live,
-            exact_plan::Value::text,
-            held,
-            publish,
-        )
+    tree: &regions::RegionTree {
+        attach: exact_core::keyed::tree::attach,
+        reconcile: |turn, parent, rows, old, live, publish| {
+            exact_core::keyed::tree::reconcile(
+                turn,
+                parent,
+                rows,
+                old,
+                live,
+                exact_plan::Value::text,
+                held,
+                publish,
+            )
+        },
     },
     shape: regions::check::<false, { crate::UNREAD_ROWS | crate::GUARD_CALLS }>,
     interval: exact_core_regions::template::interval,
@@ -382,6 +381,7 @@ pub const REGIONS: regions::RegionLinks = regions::RegionLinks {
             .ok_or(exact_core_eval::Trap::Malformed { pc: 0 })?;
         forest.render(p, scope, live, locals, hook)
     },
+    descriptions: None,
     kept: None,
 };
 /// The region link with kept rows, for a plan with a keyed region.

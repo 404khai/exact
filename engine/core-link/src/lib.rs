@@ -138,7 +138,7 @@ pub const DYNAMIC: Links = Links {
     styles: Some(&DYNAMIC_STYLES),
     routes: Some(ROUTES),
     regions: Some(exact_core_plan::delivering(
-        exact_core_plan::tab_regions_with::<IMAGE_ROWS>(),
+        exact_core_plan::tab_regions_with::<IMAGE_ROWS>().with_descriptions(),
         |program, p, region, scope, kept| {
             exact_core_plan::delivered_tabs(program, p, region, scope, kept, |p, region| {
                 Some(delivered(p).find(|fed| fed.0 == region)?.1)
@@ -486,20 +486,6 @@ fn emit_for(
     };
     if with_images {
         base_links.property_mask |= exact_core_plan::IMAGES;
-        base_links.regions = Some(exact_core_plan::delivering(
-            exact_core_plan::tab_regions_with::<
-                {
-                    exact_core_plan::UNREAD_ROWS
-                        | exact_core_plan::GUARD_CALLS
-                        | exact_core_plan::IMAGES
-                },
-            >(),
-            |program, p, region, scope, kept| {
-                exact_core_plan::delivered_tabs(program, p, region, scope, kept, |p, region| {
-                    Some(delivered(p).find(|fed| fed.0 == region)?.1)
-                })
-            },
-        ));
     }
     let host = native_target.map_or(AdmissionHost::CURRENT, |t| t.host);
     let admission = base_links.admit_on(host, p, |_, _| {})?;
@@ -593,6 +579,11 @@ fn emit_for(
         Some("regions_with")
     };
     // The region links by their public names shape an arm with every such row.
+    let descriptions = if regions.is_some() && exact_core_plan::needs_conditional_descriptions(p) {
+        ".with_descriptions()"
+    } else {
+        ""
+    };
     let regions = match regions {
         None => "None".to_owned(),
         Some(with) if delivers => {
@@ -608,10 +599,10 @@ fn emit_for(
                 })
                 .collect::<String>();
             format!(
-                "Some(exact_core_plan::delivering(exact_core_plan::RegionLinks {{ interval: |p| exact_core_plan::delivered_interval(p, &[{own}]), ..exact_core_plan::{with}::<{rows}>() }}, |program, p, region, scope, kept| exact_core_plan::delivered_{occurrences}(program, p, region, scope, kept, |_, region| match region {{ {fed}_ => None }})))"
+                "Some(exact_core_plan::delivering(exact_core_plan::RegionLinks {{ interval: |p| exact_core_plan::delivered_interval(p, &[{own}]), ..exact_core_plan::{with}::<{rows}>(){descriptions} }}, |program, p, region, scope, kept| exact_core_plan::delivered_{occurrences}(program, p, region, scope, kept, |_, region| match region {{ {fed}_ => None }})))"
             )
         }
-        Some(with) => format!("Some(exact_core_plan::{with}::<{rows}>())"),
+        Some(with) => format!("Some(exact_core_plan::{with}::<{rows}>(){descriptions})"),
     };
     let mut edges = BTreeSet::new();
     let styles = style_entries(
@@ -858,6 +849,7 @@ fn style_entries(
     let mut borders = false;
     let (grid_choices, mut baked) = exact_core_plan::grid_style_links(p);
     let mut bound_block = false;
+    let mut table_choices = BTreeSet::new();
     let mut computed = grid_choices;
     let mut open_scalar = false;
     let mut paints = false;
@@ -869,7 +861,7 @@ fn style_entries(
     // A product whose plan has a guard that calls reads each binding's alternatives, and
     // bakes them, by the links that admit the call.
     let guarded = choices & exact_core_plan::GUARD_CALLS != 0;
-    for b in p.bindings.iter() {
+    for (index, b) in p.bindings.iter().enumerate() {
         named |= exact_core_plan::names_text_style(p, &b, base_links);
         if b.kind != exact_plan::BindingKind::Style {
             styled |= b.kind == exact_plan::BindingKind::Prop
@@ -1057,10 +1049,11 @@ fn style_entries(
             ));
             Some(())
         };
-        if let Some(value) = exact_core_plan::linked_literal(p, &b, base_links) {
+        if let Some(declaration) = exact_core_plan::linked_declaration(p, &b, base_links) {
             let v = exact_core_plan::literal_value(p, &b)?;
-            arm(&v, Declaration::Set(value))?;
-            baked = true;
+            baked |= !matches!(declaration, Declaration::Clear)
+                || !exact_core_plan::baked::scalar_clear(p, v.as_str());
+            arm(&v, declaration)?;
             continue;
         }
         if paint || id == exact_kernel_style::StyleId::BoxShadow {
@@ -1110,11 +1103,12 @@ fn style_entries(
         for (v, d) in forms {
             bound_block |=
                 id == exact_kernel_style::StyleId::Display && v.as_str() == Some("block");
-            if !p.regions.is_empty()
+            if !baked
+                && !p.regions.is_empty()
                 && style_operand(id)
-                    .is_some_and(|prop| exact_core_plan::baked::selected(prop, &v, &d).is_some())
+                    .is_some_and(|prop| exact_core_plan::baked::needs_table(prop, &v, &d))
             {
-                baked = true;
+                table_choices.insert(exact_plan::BindingsId(index as u32));
             }
             arm(&v, d)?;
         }
@@ -1231,7 +1225,7 @@ fn style_entries(
         }
         out.push_str("        _ => None, } })");
     }
-    if !baked {
+    if !baked && !exact_core_plan::baked::mounts_any(p, &table_choices) {
         out.push_str(", baked: None");
     } else if selected_display {
         write!(

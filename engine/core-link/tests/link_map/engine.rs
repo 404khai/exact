@@ -87,6 +87,10 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
     for (name, bytes, named) in named_counts {
         assert_eq!(bytes != 0, named, "{name}: {bytes}");
     }
+    // The seeded product selects property words but has no regional descriptions.
+    for item in ["conditional_scope", "mount"] {
+        assert_eq!(seed.family(&["exact_core_plan", "tags", item]), 0, "{item}");
+    }
 }
 
 /// The work of a named text style, by an item each part is known by: the name lookup,

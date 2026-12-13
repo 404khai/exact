@@ -88,7 +88,7 @@ pub use links::{
     SCHEDULED_HTTP_SENDS, SCROLL_ACTIONS, SOURCES, STATEFUL, STYLED, TABS, THEME, TIMERS,
     UNREAD_ROWS, VIEWPORT_MINIMA, WINDOWS,
 };
-pub use regions::RegionLinks;
+pub use regions::{DescriptionMargins, RegionLinks, RegionTree};
 pub use theme::{family as theme_family, fixed_literal as theme_fixed_literal, FULL_THEME};
 mod theme;
 use columns::rule_of;
@@ -371,6 +371,7 @@ mod tags;
 mod terminal;
 mod translate;
 use rows::Sources;
+pub use tags::needs_conditional_descriptions;
 pub use translate::mount_order;
 
 use exact_core::layout_seam::Constraints;
@@ -384,7 +385,7 @@ pub use style_selection::{
     measures_typography, needs_paint_order, plain_text_style, style_operand, suppress_focus_ring,
     unread_rows, unread_style, unsupported_blocks, POSITIONED_VIEWPORT_GEOMETRY,
 };
-pub use translate::{linked_literal, names_text_style};
+pub use translate::{linked_declaration, linked_literal, names_text_style};
 mod style_selection;
 use style_selection::{binding_name, ordinal};
 pub(crate) use terminal::style as terminal_style;
@@ -744,10 +745,18 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         {
             mapped("regions.kept-unlinked".into(), 1);
         }
-        if let Err(reason) = shape
-            .ok_or("regions.unlinked")
-            .and_then(|check| check(p, styles, links.selected_columns::<SELECT>()))
-        {
+        let columns = links.selected_columns::<SELECT>();
+        if let Err(reason) = shape.ok_or("regions.unlinked").and_then(|check| {
+            // Region admission can use only the declarations this entry will mount.
+            if SELECT & STYLED == 0 {
+                return check(p, None, columns);
+            }
+            if SELECT & MOUNTED_STYLE != 0 || styles.is_none_or(|s| s.baked.is_none()) {
+                return check(p, styles, columns);
+            }
+            let unmounted = styles.map(|s| StyleUnit { baked: None, ..*s });
+            check(p, unmounted.as_ref(), columns)
+        }) {
             mapped(reason.into(), 1);
         }
     }
@@ -893,11 +902,12 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     {
                         mapped("style.metric-unlinked".into(), 1);
                     } else if matches!(rule, Lower::Style(_))
-                        && ((matches!(constant, Some(translate::Binding::Linked(..)))
-                            || links.product.is_some() && constant.is_none())
-                            && styles.and_then(|s| s.baked).is_none()
-                            || SELECT & MOUNTED_STYLE == 0
-                                && !matches!(constant, Some(translate::Binding::Style(..))))
+                        && !matches!(constant, Some(translate::Binding::Style(..)))
+                        && !matches!(constant, Some(translate::Binding::Clear(_))
+                            if SELECT & STYLED != 0 && baked::scalar_clear(p, word))
+                        && (SELECT & MOUNTED_STYLE == 0
+                            || (constant.is_some() || links.product.is_some())
+                                && styles.and_then(|s| s.baked).is_none())
                     {
                         mapped("style-literal.unlinked".into(), 1);
                     } else if (matches!(rule, Lower::Paint(_))
@@ -1121,9 +1131,9 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     } else {
         Default::default()
     };
-    let mut span = None;
-    let mut in_forest = |n| {
-        let span = span.get_or_insert_with(|| links.regions.and_then(|r| (r.interval)(p)));
+    let mut region_span = None;
+    let mut in_region = |n| {
+        let span = region_span.get_or_insert_with(|| links.regions.and_then(|r| (r.interval)(p)));
         regions::in_forest(p, *span, n)
     };
     for (i, n) in p.nodes.iter().enumerate() {
@@ -1165,9 +1175,14 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         {
             mapped("layout.covered-header".into(), 1);
         }
-        if SELECT & PROPERTY_WORDS != 0 {
-            tags::inspect(p, &n, &mut mapped);
-        }
+        let regional_description = SELECT & PROPERTY_WORDS != 0
+            && tags::inspect(
+                p,
+                &n,
+                links.regions.and_then(|r| r.descriptions),
+                &mut in_region,
+                &mut mapped,
+            );
         let key = ordinal("node", catalog::NODES, n.node_type.into());
         let text = matches!(lookup(&key), Some(Lower::Node(k)) if k.is_text());
         let name = catalog::name(catalog::NODES, n.node_type.into());
@@ -1291,8 +1306,12 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         });
         let parent = exact_core_regions::template::layout_parent;
         let direct_child = parent(p, &n).is_none_or(|id| parent(p, &p.node(id)).is_none());
-        let mut box_style =
-            BoxStyle::inspect(kind, direct_child, declarations, |key| mapped(key, 1));
+        let mut box_style = BoxStyle::inspect(kind, direct_child, declarations, |key| {
+            if regional_description && key == "style-binding.duplicate-computed" {
+                duplicate_layout = true;
+            }
+            mapped(key, 1)
+        });
         for id in n.bindings.iter() {
             let b = p.binding(id);
             #[cfg(not(exact_core_no_std))]
@@ -1332,7 +1351,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 let grid = b.id == crate::vocab::StyleId::GridTemplateColumns as u16;
                 let display = b.id == crate::vocab::StyleId::Display as u16;
                 // Keyed rows also resolve other theme names before publishing their fields.
-                if themed_display && in_forest(n) {
+                if themed_display && in_region(n) {
                     site(AdmissionSite::Binding(id), "style-binding.computed");
                     refused_layout += 1;
                 }
@@ -1455,7 +1474,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     );
     for (key, &n) in &a.used {
         if (duplicate_layout && key == "style-binding.duplicate-computed")
-            || !links.supports::<DATA>(key, &lookup, p.router.is_some(), controls())
+            || !links.supports::<DATA, SELECT>(key, &lookup, p.router.is_some(), controls())
         {
             a.missing.insert(key.clone(), n);
         }

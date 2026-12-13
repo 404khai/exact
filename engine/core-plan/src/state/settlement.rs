@@ -27,8 +27,12 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let (state, font) = self.state.parts_mut().ok_or(ActionError::MissingRouter)?;
         let mut next_size = None;
         let paint_rows = self.styles.as_ref().and_then(|s| s.paint());
-        let publish_row =
-            crate::field::repeated::<SELECT>(&self.plan, state.columns::<SELECT>(), paint_rows);
+        let publish_row = crate::field::repeated::<SELECT>(
+            &self.plan,
+            state.columns::<SELECT>(),
+            paint_rows,
+            state.region.as_ref().and_then(|r| r.links.descriptions),
+        );
         let mut refusal = None;
         let mut turn_did_reset = false;
         let mut pane_styles_before = None;

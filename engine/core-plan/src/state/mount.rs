@@ -615,6 +615,7 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
         p,
         links.selected_columns::<SELECT>(),
         session.styles.as_ref().and_then(|s| s.paint()),
+        links.regions.and_then(|r| r.descriptions),
     );
     let mut region = if let Some((parent, cut)) = marker {
         let link = links
@@ -881,7 +882,7 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
                     owner = Some(site);
                 }
                 if index + 1 == *cut {
-                    (links.regions.ok_or(CoreFault::InvalidPlan)?.attach)(
+                    (links.regions.ok_or(CoreFault::InvalidPlan)?.tree.attach)(
                         turn,
                         owner.ok_or(CoreFault::InvalidPlan)?,
                     )?;
@@ -932,7 +933,7 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
                     Box::new(list::forest::Payload { program, windows })
                 }
                 _ => {
-                    (region_links.reconcile)(
+                    (region_links.tree.reconcile)(
                         turn,
                         parent,
                         rows,

@@ -623,6 +623,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             &self.plan,
             state.columns::<SELECT>(),
             self.styles.as_ref().and_then(|s| s.paint()),
+            region.links.descriptions,
         );
         let program = rows::Program {
             member_questions: None,

@@ -900,7 +900,7 @@ impl MountedRegion {
                 .borrow_mut()
                 .place(turn, self.position.parent, nodes, &self.live, &mut live)?;
         } else {
-            (self.links.reconcile)(
+            (self.links.tree.reconcile)(
                 turn,
                 self.position.parent,
                 nodes,

@@ -1127,6 +1127,7 @@ grow = [
   [4, "Share the literal viewport cover check with the AppKit builder (LLP 1252 D3)."],
   [19, "Scan UTF-8 prefixes in blocks for turn writes and native properties (LLP 1172.005 E12)."],
   [73, "Check zero and full percentage heights against an exact block height in eager lists (LLP 1190)."],
+  [185, "Select and apply implied description margins when a region mounts a fixed tag (LLP 1190)."],
 ]
 
 [[piece]]

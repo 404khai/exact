@@ -108,6 +108,57 @@ component App:
         "block",
         "flex",
     ),
+    (
+        "descriptions-between",
+        include_str!("../../../core-plan/tests/fixtures/descriptions-between.contract"),
+        "dl:\n        dt:\n          text \"Day\" height=16\n        dd ",
+        "view role=\"status\":\n        text \"Day\" height=16\n        view ",
+    ),
+    (
+        "description-clear",
+        r#"component App:
+  state shown = true
+  state clear = false
+  action toggle:
+    clear = !clear
+  view:
+    view:
+      if shown:
+        dl:
+          dt:
+            text "Day"
+          dd margin-left=(clear ? "UNSET" : "12px") testId="detail":
+            text "24 h"
+      button "Toggle" press=toggle testId="apply"
+"#,
+        "UNSET",
+        "unset",
+    ),
+    (
+        "descriptions",
+        r#"source days() -> number[]:
+  url "https://rows.example/days"
+
+component App:
+  resource entries = days() as shape number[] else empty()
+  state shown = true
+  action toggle:
+    shown = !shown
+  view:
+    view navigationKey="days" navigationBack="back":
+      for day in entries key=day:
+        view role="tabpanel" aria-busy=false width=200:
+          if shown:
+            dl margin-top="unset" margin-bottom="":
+              dt:
+                text "Day"
+              dd margin-left="unset" testId=`detail-${day}`:
+                text "24 h"
+      button "Toggle" press=toggle testId="apply"
+"#,
+        "dl margin-top=\"unset\" margin-bottom=\"\":\n              dt:\n                text \"Day\"\n              dd ",
+        "view margin-top=\"unset\" margin-bottom=\"\":\n              text \"Day\"\n              view ",
+    ),
     ("columns", "component App\n  view\n    text \"A\" testId=\"a\" disabled=true\n", " disabled=true", ""),
     ("schedule", "component App\n  mutation answer as shape number queue\n  action ask\n    send answer = read(7)\n  view\n    button \"Ask\" press=ask testId=\"apply\"\n", " queue", ""),
     ("state", "component App\n  state a = \"A\"\n  view\n    text a\n", "  state a = \"A\"\n  view\n    text a", "  view\n    text \"A\""),
