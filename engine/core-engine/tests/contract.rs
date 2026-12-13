@@ -215,7 +215,11 @@ fn display_index_of_uses_the_first_utf16_offset_or_list_position() {
 
 fn check_display_swap(source: &str, initial: &[f32], alternate: &[f32]) {
     let plan = contract::compile(source).unwrap();
-    let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+    check_display_plan(&plan, initial, alternate);
+}
+
+fn check_display_plan(plan: &Plan, initial: &[f32], alternate: &[f32]) {
+    let mut engine = exact_core_engine::CoreEngine::new(plan, 1, host(VIEWPORT)).unwrap();
     engine.open("/").unwrap();
     let mut scene = Snapshot::default();
     let mut check = |engine: &mut exact_core_engine::CoreEngine, heights: &[f32]| {
@@ -234,6 +238,11 @@ fn check_display_swap(source: &str, initial: &[f32], alternate: &[f32]) {
         root.children.clone()
     };
     let children = check(&mut engine, initial);
+    #[cfg(feature = "development")]
+    {
+        engine.replace_design_plan(&plan.encode()).unwrap();
+        assert_eq!(check(&mut engine, initial), children);
+    }
     let node = *children.last().unwrap();
     for heights in [alternate, initial] {
         assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);

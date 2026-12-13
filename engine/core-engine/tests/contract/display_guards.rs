@@ -121,6 +121,27 @@ fn display_length_guard_reflows_a_retained_row_when_its_item_changes() {
 }
 
 #[test]
+fn display_outside_a_region_keeps_its_keyword_when_a_colour_shares_the_name() {
+    let source = r#"component App:
+  state query = "shown"
+  action toggle:
+    query = (query.length == 0 ? "shown" : "")
+  view:
+    view display="block":
+      view height=24 display=(query.length > 0 ? "flex" : "none")
+      button "Toggle" display="block" press=toggle
+"#;
+    for guard in ["query.length > 0", r#"query != """#] {
+        let plan = contract::compile(&source.replace("query.length > 0", guard)).unwrap();
+        let mut builder = exact_plan::builder::PlanBuilder::from_plan(plan);
+        builder.theme_entry("flex", "", "#123456");
+        let plan = builder.finish().unwrap();
+        exact_core_link::emit(&plan).unwrap();
+        super::check_display_plan(&plan, &[24.], &[0.]);
+    }
+}
+
+#[test]
 fn display_length_guard_needs_the_dynamic_guard_link() {
     let source = r#"component App:
   state query = "a"
