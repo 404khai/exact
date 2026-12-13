@@ -1932,6 +1932,7 @@ grow = [
   [15, "Share the live boundary lookup between receipt comparison and walks of committed layout (LLP 1186 §6)."],
   [152, "Resolve adjoining block margins for CSS Box 4 §3.3.1 and apply the trimmed sides during sizing, placement and incremental layout."],
   [8, "Resolve preferred cross-axis stretch against each flex line and guard single-pass layout and incremental reuse (LLP 1186.000 S5.5)."],
+  [-3, "Share intrinsic keyword resolution across both axes and pass the available inline size to replaced leaves in lines and flex rows (LLP 1186.000 S3.3, S5.3)."],
 ]
 
 [[piece]]

@@ -19,6 +19,7 @@ use std::{collections::BTreeMap, rc::Rc};
 mod grid_tracks;
 mod flow;
 mod inline_spacing;
+mod replaced_flow;
 
 #[derive(Clone, Copy)]
 struct FontStyle {
@@ -1160,6 +1161,12 @@ impl Build<'_, '_, '_> {
         // Hidden boxes do not separate text runs. Insert them in document
         // order so a later display change keeps the visible siblings in place.
         let mut hidden = hidden.into_iter().peekable();
+        let independent_lines = !verified_font
+            && node.name == "body"
+            && children
+                .iter()
+                .any(|child| matches!(child, Child::Text(t) if !css_whitespace(t)))
+            && self.independent_replaced_sizes(index);
         for (child_index, child) in children.iter().enumerate() {
             while let Some((_, next)) = hidden.next_if(|(position, next)| match child {
                 Child::Element(id) => next < id,
@@ -1199,7 +1206,7 @@ impl Build<'_, '_, '_> {
                 }
                 Child::Text(text) => {
                     let collapsible = css_whitespace(text) && !maintained_space;
-                    if (collapsible && body_atomic_gaps)
+                    if independent_lines || (collapsible && body_atomic_gaps)
                         || (atomic(style.display) && css_whitespace(text))
                         || (collapsible
                             && style.display != Display::Inline

@@ -88,6 +88,12 @@ refuse lost matches by name, and the ordinary replay names new matches.
   ratios use measured leaves. A matching `::before` rule stays in the browser
   reading and generates no layout child on a replaced element.
   [HTML §15.3.3–15.3.7](https://html.spec.whatwg.org/multipage/rendering.html#flow-content)
+- **Replaced elements.** [The dimension reader](tests/replaced.rs) supplies
+  natural sizes and ratios for supported `img`, `canvas` and `svg` elements.
+  Two positive absolute SVG dimensions supply the ratio ahead of `viewBox`.
+  A `viewBox` alone supplies a ratio with no natural dimensions. The layout
+  solver resolves the used size from the available space and CSS constraints.
+  [SVG 2 §8.12](https://www.w3.org/TR/SVG2/coords.html#IntrinsicSizing)
 - **Attributes.** `id class style title data-*`, `dir=ltr|rtl`, and empty or English
   `lang` are admitted globally. `dir` supplies direction and bidi isolation.
   `html` allows the HTML namespace declaration, `a` allows `href`, and `body` allows
@@ -170,7 +176,7 @@ refuse lost matches by name, and the ordinary replay names new matches.
   `document.fonts.ready`. Once ready, `ch` uses the pinned face’s zero advance
   (1 em) and `ex` its x-height (0.8 em). A font-size declaration reads its
   parent’s metrics. The other allowed family names may appear where no face
-  metrics are needed; an in-flow inline box, even an empty one, needs them.
+  metrics are needed. A non-replaced in-flow inline box needs them even when empty.
   [CSS Values 4 §6.1.1](https://www.w3.org/TR/css-values-4/#font-relative-lengths) ·
   [CSS Font Loading 3 §3.4](https://www.w3.org/TR/css-font-loading-3/#font-face-set-ready)
 
@@ -224,6 +230,14 @@ refuse lost matches by name, and the ordinary replay names new matches.
   parent has zero line height and its rounded strut contributes no
   descent. Keeping the break inline preserves both line baselines.
   Leading, trailing and consecutive breaks in these runs are refused.
+- **Replaced content in flow.** Direct body text may form anonymous blocks between normal-flow containers
+  of replaced elements. With an unstyled root and body, these lines can shift
+  the containers vertically while leaving their client widths and the replaced
+  elements' local client sizes unchanged. Only those measurements qualify.
+  The converter refuses floats, positioning, generated boxes, style mutations
+  and containers with automatic scrollbars in this case. Both browser documents
+  retain the text and must pass the viewport checks.
+  [CSS 2 §§9.2.1.1 and 9.4.1](https://www.w3.org/TR/CSS22/visuren.html#anonymous-block-level)
 
 ## Comparison
 
