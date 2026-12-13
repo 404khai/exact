@@ -25,6 +25,7 @@ pub struct SelectedPlan {
     pub scroll: bool,
     pub viewport: bool,
     pub window_focus: bool,
+    pub keep_running: bool,
     pub image_edges: bool,
     pub field: bool,
     pub recipient_fields: bool,
@@ -400,6 +401,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         scroll_indicators: selection::scroll_indicators(plan),
         scroll,
         viewport,
+        keep_running: config.window.keep_running,
         window_focus: plan
             .resources
             .iter()
@@ -491,6 +493,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         scroll: true,
         viewport: true,
         window_focus: true,
+        keep_running: true,
         image_edges: true,
         field: true,
         recipient_fields: true,

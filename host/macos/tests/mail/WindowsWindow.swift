@@ -59,8 +59,17 @@ extension ExactMacAppDelegate {
     guard windows.liveCount == 3, copy !== detail, label("title", in: detail) == "Starred",
       host.views[rows] === list, abs(list.mainAxis().offset - 1200) < 1
     else { fatalError("fresh window changed another window") }
-    copy.window?.close()
+    let original = host.session
+    window.performClose(nil)
+    guard !applicationShouldTerminateAfterLastWindowClosed(NSApp), windows.liveCount == 3,
+      !host.retired, host.session == original
+    else { fatalError("Close retired the inbox") }
+    copy.window?.performClose(nil)
     until("retired copy") { windows.liveCount == 2 && copy.session == nil }
+    guard NSApp.delegate?.applicationShouldHandleReopen?(NSApp, hasVisibleWindows: true) == false,
+      host.views[rows] === list, abs(list.mainAxis().offset - 1200) < 1,
+      label("title", in: detail) == "Starred", host.session == original
+    else { fatalError("Dock reopen lost the scrolled inbox or its sibling") }
     press("leave", in: detail)
     until("new destination") {
       label("other", in: detail) == "Other" && findAppWindowByTarget(appHandle, target) == 0
