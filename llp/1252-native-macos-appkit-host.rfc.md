@@ -148,6 +148,25 @@ Deliver the latest motion at the next display callback, or on the next main queu
 
 `mail::list_pointer_on_appkit` and `mail::list_pointer_on_main` send window events through the worker and direct paths. They drag a seven-point divider beyond its bounds, check the last move before release, resign the window during a drag and distinguish a click from a drag and a replacement.
 
+#### Revealing a selection
+
+Apply `scrollIntoView` after the scene that contains the target. Walk the
+scene from the target out through each enclosing scroll view, including
+layout-only rows. Translate the rectangle by the inner scroll movement
+before aligning an outer view. Use the current clip bounds, since native
+scrolling within loaded rows can move the clip without reporting to Core.
+
+Keep a fully visible row in place for `nearest`. When the selection
+moves past an edge, show it with the smallest movement. Clamp the
+destination to the document. A signed offset restores the position
+relative to the keyed row on its list axis. Animate a requested smooth
+move only within one viewport and with reduced motion off. A distant
+jump may have no intermediate rows to display.
+
+`mail::scroll_actions_on_appkit` and `mail::scroll_actions_on_main` check
+the native offsets after pagination, repeated keys in both directions,
+a missing key, signed restoration and horizontal element alignment.
+
 #### Scroll indicators
 
 For a scroll view or list with `scrollbar-width`, use AppKit’s own scrollers on both axes. Choose the small control size for `thin`, the regular size for `auto` and remove the scrollers for `none`. Keep the document, scroll range, automatic inset policy and scroller insets intact. Let AppKit keep auto-hiding visible scrollers. Check the clip bounds before and after each switch and scroll an offscreen rectangle into view with and without indicators. The worker list check restores thin scrollers on the same view after a button press.
