@@ -82,6 +82,8 @@ extension ExactMacAppDelegate {
           // A pending focus or selection change can publish first.
           guard host.snapshot?.header.revision != previous else { return false }
           switch label {
+          case "first_j", "j": return text("cursor") == "Thread 1"
+          case "first_k", "k": return text("cursor") == "Thread 0"
           case "repeat_j_30ms", "repeat_j_60hz":
             // The worker acknowledges the clip movement after the cursor label arrives.
             return text("cursor") == "Thread \(cursor + 1)" && selectionVisible(cursor + 1)
@@ -143,7 +145,7 @@ extension ExactMacAppDelegate {
         }
       }
       // A changed cursor alone cannot prove that recycled views show the new mailbox.
-      if label == "tab_rows", let first = awaitRow {
+      if label == "tab_rows" || label == "first_tab", let first = awaitRow {
         for index in first..<(first + required) {
           let children = host.snapshot!.children(find("thread-\(index)")!)
           let avatar = host.views[children[1]] as! SceneImageView
@@ -191,6 +193,9 @@ extension ExactMacAppDelegate {
       precondition(labelImage(1, 2) !== labelImage(6, 2), "different weights shared a bitmap")
       precondition(labelImage(1, 2) !== labelImage(2, 2), "different senders shared a bitmap")
     }
+    // Switch before any row edits can warm another image size.
+    key("first_tab", "\t", 48, awaitRow: 50_000)
+    key("first_tab", "\t", 48, awaitRow: 0)
     for cycle in 0..<24 {
       key("x", "x", 7)
       expect("checked", "1 selected")
@@ -1374,6 +1379,8 @@ extension ExactMacAppDelegate {
     let preview = NSAttributedString(
       string: String(repeating: "Preview for a meeting. 🏔️ Next week at 10. ", count: 12),
       attributes: [.font: NSFont.systemFont(ofSize: 13)])
+    let probe = macLineForFit(preview, width: 280, clamp: 2)
+    precondition(CTLineGetStringRange(probe).length <= 256, "shaped the entire line to test fit")
     let (short, _) = macTextFrame(preview, width: 280, clamp: 2)
     precondition(CTFrameGetStringRange(short).length <= 256, "shaped the whole preview")
     // The first word, the available width or the direction can require the rest of the string.
@@ -1385,6 +1392,8 @@ extension ExactMacAppDelegate {
     ] {
       let text = NSAttributedString(
         string: content, attributes: [.font: NSFont.systemFont(ofSize: 13)])
+      let probe = macLineForFit(text, width: width, clamp: 2)
+      precondition(CTLineGetStringRange(probe).length == text.length)
       let (frame, _) = macTextFrame(text, width: width, clamp: 2)
       precondition(CTFrameGetStringRange(frame).length == text.length, "cut off needed context")
     }

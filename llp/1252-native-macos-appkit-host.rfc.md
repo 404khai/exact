@@ -227,7 +227,7 @@ Use the route’s published `navigationScroll` target as the primary scroll view
 
 A change from fixed padding to the same length read from a safe edge can change the credit without publishing a scene. On a successful take with no revision, read the clearance of each mounted primary scroll view again. Use the existing navigation binding and skip unchanged contributions. Apply the same rule on the main thread and on a worker (LLP 1250.001 D3). When a direct session accepts changed window insets without a scene, refresh the binding immediately. Skip duplicate, refused and queued samples.
 
-The clip view owns the legal bounds. Its resting origin includes negative leading insets. Report and snap in distances from that origin. Translate back on scripted scrolls and snap settlement. Preserve native elastic scrolling and use the clip view’s own constraint when the document shrinks. Read the used padding and its credit together (LLP 1245.000 S3). Preserve the reading position across a document or credit change. While the document pays for clearance, keep the same row through both AppKit layout and the settled credit update. Shift the logical offset by the change in leading padding plus the change in the clip view’s leading inset. Read that inset from the clip view because the indicator can move independently. An indicator change alone must leave the clip position untouched. A pending document resize still needs the old range to keep the reader at the new end. Let AppKit control the position during live scrolling. Clamp within the final range and keep a pinned end attached.
+The clip view owns the legal bounds. Its resting origin includes negative leading insets. Report and snap in distances from that origin. Translate back on scripted scrolls and snap settlement. Preserve native elastic scrolling and use the clip view’s own constraint when the document shrinks. Read the used padding and its credit together (LLP 1245.000 S3). Preserve the reading position across a document or credit change. While the document pays for clearance, keep the same row through both AppKit layout and the settled credit update. Before resizing the document, save the clip view’s native origin and which edges it touches. AppKit can lay out a new inset before the final clearance arrives. In the middle of the document, shift the saved origin only by the change in leading padding. Resolve attached edges against the new clip range. Check both axes with full and partial credit in `appkit_navigation_scroll_keeps_native_range_and_indicator_clearance`. An indicator change alone must leave the clip position untouched. Preserve a pinned end when the document grows alongside a change in credit. Let AppKit control the position during live scrolling. Clamp within the final range.
 
 ### D4. Staged Vertical Slices (`W4`, Hardware-Measured Between Every Slice)
 
@@ -834,8 +834,12 @@ discards entries when their nodes leave the scene or change generation.
 An unchanged batch makes no layout turn.
 
 The mail fixture uses a bundled 40 by 20 bitmap at its natural size in the
-header and cropped to a circle in each row. The mailbox switch checks the
-recycled views against the displayed senders.
+header and cropped to a circle in each row. Use the session window’s
+backing scale when requesting each decode, including before a new row
+joins that window. Otherwise detached and recycled rows can request
+different pixel sizes for the same avatar. The first mailbox switch
+checks every visible sender and bitmap before row edits can warm a
+second size in the image cache.
 
 A list can use `focus`, `blur` and `setScheme` on the worker (LLP 1258.001 D3).
 The mail test opens the palette with Command-K and search with slash.
@@ -1172,6 +1176,14 @@ them to AppKit. Keep the selected host event handler in place. Count
 display callbacks with newly mounted or recycled views and record how
 often the document still has a pending sort at those callbacks.
 
+Single-run measurement and drawing share the whitespace rules. For
+normal and nowrap text, a carriage return or CRLF between words
+becomes one space. Pre-line keeps the break and trims the spaces
+around it. Pre and pre-wrap keep spacing and convert line endings to
+LF. Return the original string when its UTF-8 bytes need no changes.
+The font fixture compares label text and dimensions with equivalent
+spaces and line breaks in direct and worker sessions.
+
 For a plain, single-line ASCII label in a worker scroll view, Core Text
 still lays out the line at its full width. If the line starts at the
 left edge, its bitmap can end two device pixels past the rightmost
@@ -1199,6 +1211,14 @@ letter without right-to-left runs, direction controls or paragraph breaks.
 Otherwise use the full string. The mail test checks the shaped range for
 medium and long previews, wide labels, unbroken words, neutral prefixes
 and right-to-left paragraphs.
+
+The one-line fit test in both Mac measurement paths may stop at the
+same word boundary for a single run with zero spacing and a clamp of
+at least two lines. Require a positive finite offer, the same direction
+checks and a prefix advance greater than twice the offer after removing
+trailing whitespace. This leaves room for shaping near the cut. Such a
+line can only reject a fit. Measure the visible lines in the frame as
+usual. For a possible fit or an intrinsic width, measure the whole line.
 
 When the last visible line overflows and the author requests an ellipsis,
 let AppKit tighten spacing unless the author sets nonzero letter spacing.
@@ -1255,6 +1275,54 @@ over 1/60 s fell from 144 to one. The longest remaining batch took
 of longer mixed-script labels matched all 2,592 bitmap hashes on each of
 the M5 Ultra at 1× and M5 MacBook Air at 2×. These are offscreen drawing
 measurements. They do not measure input latency or frame presentation.
+
+### First mailbox switch on the M5 MacBook Air, 2026-12-13
+
+Use an offscreen Ibex3 mailbox with 200 messages per folder. Give each
+row a 280-point preview at 13 points, a 16-point line height and a
+two-line clamp. Each message contains 4,412 to 4,416 UTF-16 units.
+The first scene mounts 45 rows. In one profile, creating the single line
+accounted for 54 of 72 worker text measurement samples.
+
+Compare the full one-line fit test with the prefix test. Alternate build
+order across 32 pairs of launches. Time first rows from process start.
+After two selection keys and a 150 ms pause, switch mailboxes 12 times.
+Time each key through the new rows and layout. Check the visible senders
+and subjects, avatar contents and a bitmap of the first preview after
+each switch.
+
+| Operation | Samples per build | Full line median / p95 (ms) | Prefix median / p95 (ms) |
+| --- | ---: | ---: | ---: |
+| First rows | 32 | 180.46 / 371.27 | 135.45 / 309.13 |
+| First switch | 32 | 71.78 / 75.05 | 28.90 / 30.63 |
+| Later switches | 352 | 13.54 / 14.51 | 13.57 / 14.86 |
+
+The first switch improved in all 32 pairs. The median paired saving
+was 42.98 ms. Later switches split evenly by launch median, with two
+over 1/60 s before and six after. All 64 preview bitmap digests matched.
+On each of the 1× and 2× Macs, 480 combinations of text, width, clamp and
+spacing gave identical width, height and baseline bits before and after
+in both Mac measurement paths. These timings end before presentation.
+
+### Label whitespace on the M5 MacBook Air, 2026-12-13
+
+Repeat the offscreen switch exercise with 32 switches per launch and
+16 pairs of launches for each preview length. For the two selection
+keys before the exercise, wait for the requested cursor. A focus or
+image update can arrive first. In all 32 short-preview launches, the
+first key saw a new revision before the requested cursor arrived.
+
+| Later switches | Prior median / p95 (ms) | Shared normalization median / p95 (ms) |
+| --- | ---: | ---: |
+| Ordinary snippets | 6.87 / 7.52 | 6.87 / 8.12 |
+| Two-line previews of long messages | 13.38 / 15.71 | 12.61 / 13.22 |
+
+Each cell covers 496 switches. Long-preview medians fell in all 16
+pairs. Switches over 1/60 s fell from 16 to four. Short-preview
+medians fell in seven pairs and one switch exceeded 1/60 s with the
+shared function, up from zero. The first preview bitmap digests
+matched across all runs of each length. The runs give no consistent
+evidence of faster launch.
 
 ### Offscreen CPU comparison on the M5 MacBook Air, 2026-12-12
 
