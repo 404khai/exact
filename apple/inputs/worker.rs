@@ -178,7 +178,7 @@ struct WorkerCore {
     pending_shown: Arc<Mutex<VecDeque<ShownIdentity>>>,
     pending_kept_seed: Arc<Mutex<Option<Vec<u8>>>>,
     #[cfg(all(exact_host_appkit, exact_native))]
-    last_close_request: u64,
+    requests: mac::WindowRequests,
     #[cfg(any(exact_host_appkit, test))]
     recovery: mac::Recovery,
     live_scroll_nodes: Vec<u32>,
@@ -337,9 +337,10 @@ impl Engine for WorkerCore {
     }
 
     fn post_worker(&mut self, event: Event, _arrival: Option<Arrival>) -> Result<Verdict, Event> {
-        let v = self.post_event(event);
-        self.refresh_meta();
-        Ok(v)
+        #[cfg(all(exact_host_appkit, exact_native))]
+        return Ok(self.post_window_input(event));
+        #[cfg(not(all(exact_host_appkit, exact_native)))]
+        Ok(self.post(event))
     }
 
     fn run(&mut self) -> Verdict {
@@ -347,7 +348,7 @@ impl Engine for WorkerCore {
         self.advance_loader_clock();
         let v = self.loaded.run();
         #[cfg(all(exact_host_appkit, exact_native))]
-        self.publish_close_decision();
+        self.finish_window_input(v);
         let now = self.loaded.now();
         self.loaded.settle(now);
         self.loaded.forget_turns(self.loaded.next_turn_index());
@@ -445,9 +446,7 @@ impl Engine for WorkerCore {
             self.prepare_frame(r);
         }
         #[cfg(all(exact_host_appkit, exact_native))]
-        if rev.is_none() {
-            self.publish_command_turn();
-        }
+        self.finish_window_projection(rev.is_some());
         self.refresh_meta();
         Ok(rev)
     }
@@ -631,7 +630,7 @@ impl WorkerSession {
                     pending_shown: shown_construct,
                     pending_kept_seed: kept_construct,
                     #[cfg(all(exact_host_appkit, exact_native))]
-                    last_close_request: 0,
+                    requests: mac::WindowRequests::default(),
                     #[cfg(any(exact_host_appkit, test))]
                     recovery: mac::Recovery::Ready,
                     live_scroll_nodes: Vec::new(),
@@ -942,13 +941,6 @@ impl StyledPlatform for ContextStyledMeasure {
     }
 }
 
-struct SendCtxStyled {
-    create: WorkerCtxCreate,
-    drop_fn: WorkerCtxDrop,
-    measure: WorkerStyledMeasure,
-}
-unsafe impl Send for SendCtxStyled {}
-
 /// # Safety
 /// Plan bytes are copied before spawning the worker thread. `create_ctx`/`measure`/`drop_ctx`
 /// execute exclusively on the worker thread (zero global state, `P12`).
@@ -965,6 +957,34 @@ pub unsafe extern "C" fn exact_worker_create_styled_ctx_inputs(
     measure: WorkerStyledMeasure,
     links: *mut c_void,
 ) -> *mut c_void {
+    start_styled(
+        bytes,
+        len,
+        id,
+        Viewport {
+            width,
+            height,
+            font,
+        },
+        links,
+        move || {
+            Box::new(ContextStyledMeasure {
+                ctx: create_ctx(),
+                measure,
+                drop_fn: drop_ctx,
+            })
+        },
+    )
+}
+
+unsafe fn start_styled(
+    bytes: *const u8,
+    len: usize,
+    id: u64,
+    viewport: Viewport,
+    links: *mut c_void,
+    platform: impl FnOnce() -> Box<dyn StyledPlatform> + Send + 'static,
+) -> *mut c_void {
     if bytes.is_null() || len == 0 {
         return Box::into_raw(Box::new(WorkerSession::failed(
             "empty plan; embed a compiled plan".into(),
@@ -972,40 +992,18 @@ pub unsafe extern "C" fn exact_worker_create_styled_ctx_inputs(
         .cast();
     }
     let plan_bytes = slice::from_raw_parts(bytes, len).to_vec();
-    let viewport = Viewport {
-        width,
-        height,
-        font,
-    };
-    let open = links.is_null();
-    let fns = SendCtxStyled {
-        create: create_ctx,
-        drop_fn: drop_ctx,
-        measure,
-    };
     let session = WorkerSession::start(
-        move || {
-            let ctx = unsafe { (fns.create)() };
-            let platform = ContextStyledMeasure {
-                ctx,
-                measure: fns.measure,
-                drop_fn: fns.drop_fn,
-            };
-            core_styled_engine(&plan_bytes, id, Box::new(platform), viewport)
-        },
-        open,
-        f64::from(height).max(200.0),
+        move || core_styled_engine(&plan_bytes, id, platform(), viewport),
+        links.is_null(),
+        f64::from(viewport.height).max(200.0),
     );
     Box::into_raw(Box::new(session)).cast()
 }
 
-// SAFETY: Measure / StyledMeasure are function pointers passed from Swift that use pure
+// SAFETY: Measure is a function pointer passed from Swift that uses pure
 // thread-safe CoreText off-main (LLP 1250.001 D1).
 struct SendMeasure(Measure);
 unsafe impl Send for SendMeasure {}
-
-struct SendStyledMeasure(StyledMeasure);
-unsafe impl Send for SendStyledMeasure {}
 
 /// # Safety
 /// Plan bytes are copied before spawning the worker thread. `measure` must be thread-safe.
@@ -1061,33 +1059,18 @@ pub unsafe extern "C" fn exact_worker_create_styled_inputs(
     measure: StyledMeasure,
     links: *mut c_void,
 ) -> *mut c_void {
-    if bytes.is_null() || len == 0 {
-        return Box::into_raw(Box::new(WorkerSession::failed(
-            "empty plan; embed a compiled plan".into(),
-        )))
-        .cast();
-    }
-    let plan_bytes = slice::from_raw_parts(bytes, len).to_vec();
-    let viewport = Viewport {
-        width,
-        height,
-        font,
-    };
-    let open = links.is_null();
-    let m = SendStyledMeasure(measure);
-    let session = WorkerSession::start(
-        move || {
-            core_styled_engine(
-                &plan_bytes,
-                id,
-                Box::new(PlatformStyledMeasure(m.0)),
-                viewport,
-            )
+    start_styled(
+        bytes,
+        len,
+        id,
+        Viewport {
+            width,
+            height,
+            font,
         },
-        open,
-        f64::from(height).max(200.0),
-    );
-    Box::into_raw(Box::new(session)).cast()
+        links,
+        move || Box::new(PlatformStyledMeasure(measure)),
+    )
 }
 
 /// # Safety

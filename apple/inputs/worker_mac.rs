@@ -2,6 +2,55 @@
 use super::*;
 use exact_apple_session::identifiers;
 
+// The caller transfers an unmeasured context with immutable font descriptors.
+// Only the engine thread may create or access the lazy measurement caches.
+struct MacFontSeed(ContextStyledMeasure);
+
+// SAFETY: The entry point requires a unique transferable seed. Its drop callback
+// also handles a rejected plan or a worker that never started.
+unsafe impl Send for MacFontSeed {}
+
+impl MacFontSeed {
+    fn into_platform(self) -> Box<dyn StyledPlatform> {
+        Box::new(self.0)
+    }
+}
+
+/// # Safety
+/// Supply readable plan bytes and transfer one retained, thread-safe font seed.
+/// The callbacks must measure on the owner thread and release the seed exactly once.
+#[no_mangle]
+pub unsafe extern "C" fn exact_worker_create_mac_fonts(
+    bytes: *const u8,
+    len: usize,
+    id: u64,
+    width: f32,
+    height: f32,
+    font: f32,
+    ctx: *mut c_void,
+    drop_fn: WorkerCtxDrop,
+    measure: WorkerStyledMeasure,
+    links: *mut c_void,
+) -> *mut c_void {
+    let seed = MacFontSeed(ContextStyledMeasure {
+        ctx,
+        measure,
+        drop_fn,
+    });
+    start_styled(
+        bytes,
+        len,
+        id,
+        Viewport {
+            width,
+            height,
+            font,
+        },
+        links,
+        move || seed.into_platform(),
+    )
+}
+
 #[cfg(exact_host_appkit)]
 pub(super) fn apply_window(
     core: &mut WorkerCore,
@@ -49,15 +98,45 @@ pub(super) enum WindowUpdate {
     Dialog(DialogCommand),
     Host((u32, u32)),
     Decision(exact_scene::NativeDecision),
+    Menu(u64),
+}
+
+#[cfg(all(exact_native, exact_host_appkit))]
+#[derive(Default)]
+pub(super) struct WindowRequests {
+    last_close: u64,
+    aiming: Option<u64>,
+    menu: Option<u64>,
+    in_flight: bool,
 }
 
 #[cfg(all(exact_native, exact_host_appkit))]
 impl WorkerCore {
+    pub(super) fn post_window_input(&mut self, event: Event) -> Verdict {
+        let request = match &event {
+            Event::Shown { input, .. } => match **input {
+                Event::Native {
+                    kind: exact_scene::NativeEvent::Contextmenu,
+                    request,
+                    ..
+                } if request != 0 => Some(request),
+                _ => None,
+            },
+            _ => None,
+        };
+        let verdict = self.post(event);
+        if verdict == Verdict::Queued {
+            self.requests.aiming = request;
+        }
+        verdict
+    }
+
     pub(super) fn acknowledge_window(&mut self, ack: Acknowledgement) -> Verdict {
         let commands = match self.loaded.engine.acknowledge_dialogs(ack) {
             Ok(commands) => commands,
             Err(verdict) => return verdict,
         };
+        self.requests.in_flight = false;
         let host = self.loaded.engine.take_acknowledged_host_commands(ack);
         if !commands.is_empty() || !host.is_empty() {
             let dialogs = commands.into_iter().map(WindowUpdate::Dialog);
@@ -67,18 +146,33 @@ impl WorkerCore {
         Verdict::Accepted
     }
 
-    pub(super) fn publish_command_turn(&mut self) {
+    // A take with no revision can mean an older frame still awaits acknowledgement.
+    // Release the latest menu only once all visual changes have reached AppKit.
+    pub(super) fn finish_window_projection(&mut self, has_frame: bool) {
+        if has_frame {
+            self.requests.in_flight = true;
+            return;
+        }
+        if self.requests.in_flight {
+            return;
+        }
         let host = self.loaded.engine.take_host_commands();
         if !host.is_empty() {
             let effects = host.into_iter().map(exact_apple_session::host_command_wire);
             self.publish_updates(effects.map(WindowUpdate::Host));
         }
+        if let Some(request) = self.requests.menu.take() {
+            self.publish_updates([WindowUpdate::Menu(request)]);
+        }
     }
 
-    pub(super) fn publish_close_decision(&mut self) {
+    pub(super) fn finish_window_input(&mut self, verdict: Verdict) {
+        if let Some(request) = self.requests.aiming.take() {
+            self.requests.menu = (verdict == Verdict::Accepted).then_some(request);
+        }
         let decision = self.loaded.engine.native_decision();
-        if decision.request > self.last_close_request {
-            self.last_close_request = decision.request;
+        if decision.request > self.requests.last_close {
+            self.requests.last_close = decision.request;
             self.publish_updates([WindowUpdate::Decision(decision)]);
         }
     }
@@ -103,7 +197,7 @@ impl WorkerCore {
 /// # Safety
 /// Main owns the worker session. The receiver only copies updates during the call.
 /// Kind zero carries a dialog command (request zero) or a close decision.
-/// Other kinds use the same kind and argument as the direct presenter.
+/// Kinds 1 to 3 are host commands. Kind 4 releases a context menu request.
 #[cfg(exact_native)]
 #[no_mangle]
 pub unsafe extern "C" fn exact_worker_take_window_updates(
@@ -116,6 +210,7 @@ pub unsafe extern "C" fn exact_worker_take_window_updates(
     for update in updates {
         match update {
             WindowUpdate::Host((kind, arg)) => receive(ctx, kind, arg, false, 0, 0),
+            WindowUpdate::Menu(request) => receive(ctx, 4, 0, false, request, 0),
             WindowUpdate::Dialog(c) => {
                 receive(ctx, 0, c.target, c.action == DialogAction::ShowModal, 0, 0)
             }
