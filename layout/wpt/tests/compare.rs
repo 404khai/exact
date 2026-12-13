@@ -60,8 +60,25 @@ pub struct Checks {
     by_element: Vec<(usize, Vec<Assertion>)>,
 }
 
-/// Local offsets cancel a translation of the offset parent. Client sizes can
-/// depend on the pixel-snapped origin, even if the parent moves with the child.
+pub fn may_check_offset(doc: &Document<'_>, include: impl Fn(usize) -> bool) -> bool {
+    // Scripts can change both the visited elements and their expectations.
+    if !doc.actions.is_empty() {
+        return (0..doc.elements.len()).any(include);
+    }
+    doc.checked.iter().flatten().any(|&i| {
+        include(i)
+            && ATTRIBUTES.iter().any(|&(name, metric)| {
+                matches!(metric, Metric::Offset(_) | Metric::Total(_))
+                    && doc.elements[i]
+                        .attrs
+                        .get(name)
+                        .is_some_and(|v| !v.is_empty())
+            })
+    })
+}
+
+/// Local offsets require the parent and child to move together. Client sizes
+/// can depend on the pixel-snapped origin even then.
 pub fn only_local_geometry(
     doc: &Document<'_>,
     size: impl Fn(usize) -> bool,

@@ -250,7 +250,10 @@ border-box origin when it is positioned.
 For `position: sticky`, each check uses the current layout's sticky constraints
 at zero scroll. The checker adds the box's shift before rounding its offset.
 A descendant and its offset parent move together. The shift leaves their
-relative offset, box sizes and scrollable overflow unchanged. The converter
+relative offset, box sizes and scrollable overflow unchanged. A sticky
+box's own offset can change when text moves its parent within the scrollport.
+Checks of that offset require measured paragraph text before floated grids
+and measured spaces between atomic inlines. The converter
 refuses sticky root and body boxes, non-atomic inlines, `display: contents`,
 automatic margins, padded scrollports and nested sticky boxes in the same
 scrollport.

@@ -166,6 +166,56 @@ fn sticky_offsets_follow_a_line_move_inside_an_unchanged_grid() {
 }
 
 #[test]
+fn sticky_offsets_require_the_text_that_positions_their_parent() {
+    let page = r#"<p>Track positions</p>
+        <div id="t" style="float:left;display:grid;position:relative;width:40px;height:90px;
+            grid-template-rows:repeat(auto-fill,30px)">
+            <div style="grid-row:1;position:sticky;top:60px" data-offset-y="10"></div>
+        </div>"#;
+    refuse(page, CHECK, "font");
+    admit(
+        &page
+            .replace("Track positions", "")
+            .replace("\"10\"", "\"44\""),
+        CHECK,
+    );
+    admit(
+        &page.replace("data-offset-y=\"10\"", "data-expected-height=\"30\""),
+        CHECK,
+    );
+}
+
+#[test]
+fn sticky_offsets_require_the_space_between_atomic_inlines() {
+    let page = r#"<div style="display:inline-grid;width:100px;height:30px"></div> <div id="t"
+        style="position:relative;display:inline-grid;width:100px;height:30px">
+        <div style="position:sticky;left:130px;width:20px;height:10px" data-offset-x="18"></div>
+        </div>"#;
+    for prefix in ["", "<div></div>"] {
+        let spaced = format!("{prefix}{page}");
+        refuse(&spaced, CHECK, "font");
+        admit(
+            &spaced.replace("> <", "><").replace("\"18\"", "\"22\""),
+            CHECK,
+        );
+        admit(
+            &spaced.replace("data-offset-x=\"18\"", "data-expected-width=\"20\""),
+            CHECK,
+        );
+    }
+    refuse(
+        &page.replace("data-offset-x", "data-total-x"),
+        CHECK,
+        "font",
+    );
+    refuse(
+        &page.replace("data-offset-x=\"18\"", "id=\"item\""),
+        "<script>item.setAttribute('data-offset-x', '18'); checkLayout('#t');</script>",
+        "font",
+    );
+}
+
+#[test]
 fn sticky_projection_refuses_unmodeled_limits() {
     for (from, to, reason) in [
         (
