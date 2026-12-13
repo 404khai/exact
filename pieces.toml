@@ -595,6 +595,7 @@ grow = [
   [131, "Share the app across window owners and transfer committed window requests (LLP 1250.001 D2 and LLP 1252 section 8)."],
   [42, "Preserve newer native edits and check outstanding work before Mac close review (LLP 1250.001 D2 and LLP 1252 section 8)."],
   [17, "Select UIKit indicator writes for scroll views with an authored width (LLP 1245.000 S3)."],
+  [111, "Add 111 Apple lines for containerAutomationList, viewlessAutomationList subview-traversal pruning, semantic UIScrollView container checks, inline viewless modal and untagged list/listitem handling, external modal SceneContent isolation, and cycle-safe accessibilityContainerView."],
 ]
 
 [[piece]]

@@ -68,11 +68,22 @@ extension SessionView {
     )
     updateTestIdentifier(id)
   }
-  func setContainerElements(_ container: NSObject, _ children: [Any]?, forAutomation: Bool) {
+  private func isPublishedUntaggedContainer(_ view: UIView) -> Bool {
+    guard let id = UInt32(exactly: view.tag), views[id] === view, let role = snapshot?.role(id)
+    else { return false }
+    return role == .list || role == .listitem
+  }
+  func setContainerElements(
+    _ container: NSObject, _ children: [Any]?, forAutomation: Bool, modal: NSObject? = nil
+  ) {
     if !forAutomation {
       container.accessibilityElements = children
     } else if #available(iOS 17.0, *) {
-      container.automationElements = children
+      container.automationElements = children.map {
+        if let view = container as? UIView { return containerAutomationList(view, $0) }
+        return viewlessAutomationList(
+          self as UIView, container, $0, modal: modal, publishes: isPublishedUntaggedContainer)
+      }
     }
   }
   /// UIKit's automation tree can include a container without adding a VoiceOver stop.
@@ -99,5 +110,32 @@ extension SessionView {
     return [element] + children()
   }
 }
+@MainActor
+func accessibilityContainerView(_ object: NSObject) -> UIView? {
+  var current: Any? = object
+  var seen = Set<ObjectIdentifier>()
+  while let element = current as? UIAccessibilityElement,
+    seen.insert(ObjectIdentifier(element)).inserted
+  {
+    current = element.accessibilityContainer
+  }
+  return current as? UIView
+}
 @inline(__always)
 private func updateTabBarTestIdentifierHook<T: UIView>(_: T, _: UInt32, _: String?) {}
+@available(iOS 17.0, *)
+@MainActor
+@inline(__always)
+private func containerAutomationList<T: UIView>(_: T, _ elements: [Any]) -> [Any] { elements }
+@available(iOS 17.0, *)
+@MainActor
+@inline(__always)
+private func viewlessAutomationList<T: UIView>(
+  _: T,
+  _: NSObject,
+  _ elements: [Any],
+  modal _: NSObject? = nil,
+  publishes _: @MainActor (UIView) -> Bool = { _ in false }
+) -> [Any] {
+  elements
+}
