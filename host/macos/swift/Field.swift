@@ -11,49 +11,138 @@ import Foundation
 /// - Never touches `field.alignment` / `placeholderString` while `currentEditor() != nil` without
 ///   preserving editing state, and clamps selection ranges after `makeFirstResponder`.
 
-extension NSTextView {
-  func applySubstitutionHints(_ hints: MacFieldHints?) {
-    let allowCorrection = (hints?.correctionOff ?? 0) == 0
-    let allowSpelling = (hints?.spellingOff ?? 0) == 0
+// A refresh owns only the settings the app changed. A newly attached shared
+// editor takes all five from its field, independent of its previous owner.
+struct MacWritingSettings: Equatable {
+  let quotes: Bool
+  let dashes: Bool
+  let replacements: Bool
+  let correction: Bool
+  let spelling: Bool
+
+  init(_ hints: MacFieldHints?) {
+    let enabled = (hints?.correctionOff ?? 0) == 0
     let disabled = hints?.substitutionsOff ?? 0
-    isAutomaticQuoteSubstitutionEnabled = allowCorrection && disabled & 1 == 0
-    isAutomaticDashSubstitutionEnabled = allowCorrection && disabled & 2 == 0
-    isAutomaticTextReplacementEnabled = allowCorrection && disabled & 4 == 0
-    isAutomaticSpellingCorrectionEnabled = allowCorrection && allowSpelling
-    isContinuousSpellCheckingEnabled = allowSpelling
+    quotes = enabled && disabled & 1 == 0
+    dashes = enabled && disabled & 2 == 0
+    replacements = enabled && disabled & 4 == 0
+    spelling = (hints?.spellingOff ?? 0) == 0
+    correction = enabled && spelling
+  }
+
+  @MainActor func apply(to editor: @autoclosure () -> NSTextView?, replacing old: Self? = nil) {
+    guard self != old, let view = editor() else { return }
+    if old?.quotes != quotes && view.isAutomaticQuoteSubstitutionEnabled != quotes {
+      view.isAutomaticQuoteSubstitutionEnabled = quotes
+    }
+    if old?.dashes != dashes && view.isAutomaticDashSubstitutionEnabled != dashes {
+      view.isAutomaticDashSubstitutionEnabled = dashes
+    }
+    if old?.replacements != replacements && view.isAutomaticTextReplacementEnabled != replacements {
+      view.isAutomaticTextReplacementEnabled = replacements
+    }
+    if old?.correction != correction && view.isAutomaticSpellingCorrectionEnabled != correction {
+      view.isAutomaticSpellingCorrectionEnabled = correction
+    }
+    if old?.spelling != spelling && view.isContinuousSpellCheckingEnabled != spelling {
+      view.isContinuousSpellCheckingEnabled = spelling
+    }
+  }
+}
+
+@MainActor func applyMacFieldBox(
+  _ view: NSView, _ node: ExactSceneNode, _ snapshot: Snapshot, _ dark: Bool
+) {
+  let bare = node.flags & SceneFlag.fieldBare != 0
+  let edges = macFieldInsets(snapshot, node.node)
+  if let field = view as? NSTextField {
+    if field.isBezeled == bare {
+      field.isBezeled = !bare
+      if bare { field.isBordered = false } else { field.bezelStyle = .roundedBezel }
+      field.drawsBackground = !bare
+    }
+    if let cell = field.cell as? MacInsetCell, !NSEdgeInsetsEqual(cell.edges, edges) {
+      cell.edges = edges
+      field.needsDisplay = true
+      field.needsLayout = true
+    }
+  } else if let scroll = view as? SceneTextAreaScroll {
+    let border: NSBorderType = bare ? .noBorder : .bezelBorder
+    if scroll.borderType != border {
+      scroll.borderType = border
+      scroll.drawsBackground = !bare
+    }
+    scroll.textArea.applyContentBox(edges, bare: bare)
+  }
+  guard bare else { return }
+  let paint: ExactScenePaint? = snapshot.row(node.node, .paint)
+  view.wantsLayer = true
+  guard let layer = view.layer else { return }
+  let background = paint.map { dark ? $0.background_dark : $0.background_light } ?? 0
+  let border = paint.map { dark ? $0.top_dark : $0.top_light } ?? 0
+  layer.backgroundColor = background & 255 != 0 ? packedNSColor(background).cgColor : nil
+  layer.cornerRadius = CGFloat(paint?.top_left_x ?? 0)
+  layer.cornerCurve = .continuous
+  layer.borderWidth = paint.map { CGFloat(max($0.top, $0.right, $0.bottom, $0.left)) } ?? 0
+  layer.borderColor =
+    layer.borderWidth > 0 && border & 255 != 0 ? packedNSColor(border).cgColor : nil
+}
+
+extension NSTextField {
+  fileprivate func alignMacEditor() {
+    // AppKit retains the clip installed at selection time across padding
+    // changes. Resize it in place so marked text and selection stay intact.
+    guard !isBezeled, let cell = cell as? MacInsetCell,
+      let clip = currentEditor()?.superview as? NSClipView, clip.superview === self
+    else { return }
+    let rect = cell.contentRect(bounds)
+    if clip.frame != rect { clip.frame = rect }
+  }
+}
+
+@MainActor private protocol MacInsetCell: NSTextFieldCell {
+  var edges: NSEdgeInsets { get set }
+}
+
+extension MacInsetCell {
+  func contentRect(_ rect: NSRect) -> NSRect {
+    let box = NSRect(
+      x: rect.minX + edges.left, y: rect.minY + edges.top,
+      width: max(0, rect.width - edges.left - edges.right),
+      height: max(0, rect.height - edges.top - edges.bottom))
+    if isBezeled || isBordered { return box }
+    let scale = controlView?.window?.backingScaleFactor ?? 2.0
+    let height = cellSize(forBounds: NSRect(x: 0, y: 0, width: max(1, box.width), height: 1000))
+      .height
+    let y = ((box.midY - height / 2) * scale).rounded() / scale
+    return NSRect(
+      x: box.minX, y: max(box.minY, y), width: box.width, height: min(height, box.height))
   }
 }
 
 /// Custom cell snapping single-line baseline to backing pixels so focus does not shift text
 /// upward by 0.5–1 pt on Retina displays (`Exact2 #3902`, `Trap 13`).
-final class SceneTextFieldCell: NSTextFieldCell {
+final class SceneTextFieldCell: NSTextFieldCell, MacInsetCell {
+  var edges = NSEdgeInsets()
   // The first keystroke can precede controlTextDidBeginEditing.
   override func setUpFieldEditorAttributes(_ textObj: NSText) -> NSText {
     let editor = super.setUpFieldEditorAttributes(textObj)
     if let field = controlView as? SceneTextField, let view = editor as? NSTextView {
-      view.applySubstitutionHints(field.fieldHints)
+      MacWritingSettings(field.fieldHints).apply(to: view)
     }
     return editor
   }
 
-  private func snappedTextRect(forBounds rect: NSRect) -> NSRect {
-    let scale = controlView?.window?.backingScaleFactor ?? 2.0
-    let textH = cellSize(forBounds: NSRect(x: 0, y: 0, width: max(1, rect.width), height: 1000))
-      .height
-    let y = floor(((rect.height - textH) * 0.5) * scale + 0.5) / scale
-    return NSRect(
-      x: rect.minX + 12, y: max(rect.minY, y), width: max(0, rect.width - 24), height: textH)
-  }
-
   override func drawingRect(forBounds rect: NSRect) -> NSRect {
-    isBezeled || isBordered ? super.drawingRect(forBounds: rect) : snappedTextRect(forBounds: rect)
+    let box = contentRect(rect)
+    return isBezeled || isBordered ? super.drawingRect(forBounds: box) : box
   }
 
   override func edit(
     withFrame rect: NSRect, in controlView: NSView, editor textObj: NSText, delegate: Any?,
     event: NSEvent?
   ) {
-    let target = (isBezeled || isBordered) ? rect : snappedTextRect(forBounds: rect)
+    let target = contentRect(rect)
     super.edit(
       withFrame: target, in: controlView, editor: textObj, delegate: delegate, event: event)
   }
@@ -62,7 +151,7 @@ final class SceneTextFieldCell: NSTextFieldCell {
     withFrame rect: NSRect, in controlView: NSView, editor textObj: NSText, delegate: Any?,
     start selStart: Int, length selLength: Int
   ) {
-    let target = (isBezeled || isBordered) ? rect : snappedTextRect(forBounds: rect)
+    let target = contentRect(rect)
     super.select(
       withFrame: target, in: controlView, editor: textObj, delegate: delegate,
       start: selStart, length: selLength)
@@ -70,6 +159,12 @@ final class SceneTextFieldCell: NSTextFieldCell {
 }
 
 final class SceneTextField: NSTextField, NSTextFieldDelegate {
+
+  override func layout() {
+    super.layout()
+    alignMacEditor()
+  }
+
   let nodeId: UInt32
   weak var host: SessionView?
   var isReadOnly = false
@@ -79,7 +174,10 @@ final class SceneTextField: NSTextField, NSTextFieldDelegate {
   var lastAuthoredValue: String = ""
   var changeOnly = false
   var fieldHints: MacFieldHints? {
-    didSet { activeEditor?.applySubstitutionHints(fieldHints) }
+    didSet {
+      MacWritingSettings(fieldHints).apply(
+        to: activeEditor, replacing: MacWritingSettings(oldValue))
+    }
   }
   private var deferredAlignment: NSTextAlignment?
 
@@ -200,10 +298,8 @@ final class SceneTextField: NSTextField, NSTextFieldDelegate {
 
   func controlTextDidEndEditing(_ obj: Notification) {
     if let editor = currentEditor() as? NSTextView, editor.hasMarkedText() {
-      // Discard marked text BEFORE unmarkText to prevent double-commit (`Exact2 Trap 15`).
       writingValue = true
-      editor.inputContext?.discardMarkedText()
-      if editor.hasMarkedText() { editor.unmarkText() }
+      editor.finishMacComposition()
       writingValue = false
     }
     leavingFocus = true
@@ -255,6 +351,32 @@ class SceneTextAreaView: NSTextView {
   var lastAuthoredValue: String = ""
   var changeOnly = false
   private let placeholderField = NSTextField(labelWithString: "")
+  private var contentEdges: NSEdgeInsets?
+
+  override var textContainerOrigin: NSPoint {
+    guard let edges = contentEdges else { return super.textContainerOrigin }
+    return NSPoint(x: edges.left, y: edges.top)
+  }
+
+  func applyContentBox(_ edges: NSEdgeInsets, bare: Bool) {
+    let custom = bare || !NSEdgeInsetsEqual(edges, NSEdgeInsets())
+    if let previous = contentEdges {
+      if custom && NSEdgeInsetsEqual(previous, edges) { return }
+    } else if !custom {
+      return
+    }
+    contentEdges = custom ? edges : nil
+    // TextKit tracks the available size with two equal insets. Use the
+    // real left and top in textContainerOrigin for asymmetric padding.
+    textContainer?.lineFragmentPadding = custom ? 0 : 5
+    textContainerInset =
+      custom
+      ? NSSize(width: (edges.left + edges.right) / 2, height: (edges.top + edges.bottom) / 2)
+      : NSSize(width: 6, height: 6)
+    invalidateTextContainerOrigin()
+    needsDisplay = true
+    syncPlaceholderVisibility()
+  }
 
   /// Construct on macOS 14+ TextKit 2 (`NSTextLayoutManager` + `NSTextContentStorage`, NEVER
   /// touching `.layoutManager` or overriding `draw(_:)`; `Exact2 Trap 12`).
@@ -306,14 +428,14 @@ class SceneTextAreaView: NSTextView {
     let show = string.isEmpty && !placeholderField.stringValue.isEmpty
     if placeholderField.isHidden != !show { placeholderField.isHidden = !show }
     if show {
-      let padX = textContainerInset.width + (textContainer?.lineFragmentPadding ?? 5)
-      let padY = textContainerInset.height
+      let padX = textContainerOrigin.x + (textContainer?.lineFragmentPadding ?? 5)
+      let padY = textContainerOrigin.y
       // Use enclosing clip view width when `NSTextView` itself hasn't grown yet so placeholder
       // text never collapses to 20pt wide during first-frame or empty-state transitions (`Wave 2 B4`).
       let hostW = enclosingScrollView?.contentView.bounds.width ?? bounds.width
       let hostH = enclosingScrollView?.contentView.bounds.height ?? bounds.height
-      let availW = max(40, max(bounds.width, hostW) - padX * 2)
-      let availH = max(24, max(bounds.height, hostH) - padY * 2)
+      let availW = max(0, max(bounds.width, hostW) - padX - (contentEdges?.right ?? padX))
+      let availH = max(0, max(bounds.height, hostH) - padY - (contentEdges?.bottom ?? padY))
       placeholderField.frame = NSRect(x: padX, y: padY, width: availW, height: availH)
     }
   }
@@ -445,10 +567,12 @@ class SceneTextAreaView: NSTextView {
   }
 
   override func resignFirstResponder() -> Bool {
-    if hasMarkedText() {
+    // Unmarking can call didChangeText inside the responder transition. Deliver
+    // the final value once, after AppKit accepts the blur.
+    let composing = hasMarkedText()
+    if composing {
       writingValue = true
-      inputContext?.discardMarkedText()
-      if hasMarkedText() { unmarkText() }
+      finishMacComposition()
       writingValue = false
     }
     let ok = super.resignFirstResponder()
@@ -457,7 +581,7 @@ class SceneTextAreaView: NSTextView {
       if let pending = pendingValue {
         pendingValue = nil
         applyControlledValue(pending)
-      } else if changeOnly && editSource != lastAuthoredValue {
+      } else if (changeOnly || composing) && editSource != lastAuthoredValue {
         lastAuthoredValue = editSource
         host?.deliverFieldText(nodeId: nodeId, value: lastAuthoredValue)
       }
@@ -472,8 +596,20 @@ class SceneTextAreaView: NSTextView {
   func handle(_ event: NSEvent) -> Bool
 }
 
+extension NSTextView {
+  func finishMacComposition() {
+    // Release the input method's candidate before confirming the editor's
+    // marked range. The input context can finish the edit itself.
+    inputContext?.discardMarkedText()
+    if hasMarkedText() { unmarkText() }
+  }
+}
+
 final class SceneTextAreaScroll: NSScrollView {
   let textArea: SceneTextAreaView
+  var writingSettings: MacWritingSettings? {
+    didSet { writingSettings?.apply(to: textArea, replacing: oldValue) }
+  }
 
   init(nodeId: UInt32, frame: NSRect = .zero) {
     self.textArea = MacAreaView(nodeId: nodeId, frame: frame)
@@ -507,7 +643,41 @@ final class SceneTextAreaScroll: NSScrollView {
   }
 }
 
+// Keep AppKit's secure editor and its masking when a password field owns its box.
+private final class SceneSecureTextFieldCell: NSSecureTextFieldCell, MacInsetCell {
+  var edges = NSEdgeInsets()
+  override func drawingRect(forBounds rect: NSRect) -> NSRect {
+    let box = contentRect(rect)
+    return isBezeled || isBordered ? super.drawingRect(forBounds: box) : box
+  }
+
+  override func edit(
+    withFrame rect: NSRect, in controlView: NSView, editor textObj: NSText, delegate: Any?,
+    event: NSEvent?
+  ) {
+    let target = contentRect(rect)
+    super.edit(
+      withFrame: target, in: controlView, editor: textObj, delegate: delegate, event: event)
+  }
+
+  override func select(
+    withFrame rect: NSRect, in controlView: NSView, editor textObj: NSText, delegate: Any?,
+    start selStart: Int, length selLength: Int
+  ) {
+    let target = contentRect(rect)
+    super.select(
+      withFrame: target, in: controlView, editor: textObj, delegate: delegate,
+      start: selStart, length: selLength)
+  }
+}
+
 final class SceneSecureTextField: NSSecureTextField, NSTextFieldDelegate {
+
+  override func layout() {
+    super.layout()
+    alignMacEditor()
+  }
+
   let nodeId: UInt32
   weak var host: SessionView?
   var writingValue = false
@@ -517,6 +687,7 @@ final class SceneSecureTextField: NSSecureTextField, NSTextFieldDelegate {
   init(nodeId: UInt32, frame: NSRect = .zero) {
     self.nodeId = nodeId
     super.init(frame: frame)
+    cell = SceneSecureTextFieldCell(textCell: "")
     isEditable = true
     isSelectable = true
     isBezeled = true
@@ -655,7 +826,10 @@ extension SessionView {
   }
 
   func deliverFieldFocus(nodeId: UInt32, focused: Bool) {
-    if focused { flushPendingFocusOut() }
+    if focused {
+      syncAppCaret(self, field: nodeId)
+      flushPendingFocusOut()
+    }
     deliverMacNodeFocus(nodeId, focused: focused)
   }
 
@@ -704,6 +878,15 @@ extension SessionView {
     // flushes this first. Without another input, blur still needs a turn.
     DispatchQueue.main.async { [weak self] in self?.flushPendingFocusOut() }
   }
+}
+
+func finishAppFieldComposition(_ host: SessionView) -> Bool {
+  guard let editor = macInputWindow(host)?.firstResponder as? NSTextView,
+    editor.hasMarkedText(), let id = host.activeFocusedMacNodeId(),
+    let view = host.views[id], macFieldNodeId(view) == id
+  else { return false }
+  editor.finishMacComposition()
+  return true
 }
 
 /// AppKit installs one shared NSTextView while editing single-line fields. The first

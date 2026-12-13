@@ -109,6 +109,7 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
    - Set `window.autorecalculatesKeyViewLoop = false` and set `window.initialFirstResponder = sessionView` at attach time so AppKit never builds an implicit loop on first key.
    - Invalidate the cached order when controls move, appear, disappear or change focus eligibility. Compare focus and editing flags and crossings between empty and positive sizes on changed nodes. When an ancestor gains or loses `inert`, refresh its descendants even through layout-only groups. The scene publishes the flag on the ancestor and each native control holds its own enabled state. Text, colour and highlight edits alone keep the cached order.
    - `list_fields_on_appkit` and `list_fields_on_main` check the links in both directions and the editor AppKit selects. Each eligibility change defers a single rebuild until traversal. An ordinary letter key leaves the order intact.
+   - Keep the platform focus ring unless the control declares `outline="none"` or `outline-style="none"`. Apply `suppressFocusRing` to the wrapper and its native focus target, including the document view of a text area. Restore the normal ring when a recycled view loses the flag. Tab traversal and focus events are independent of this visual choice.
    - Rebuild the closed `nextKeyView` cycle only for sequential focus traversal. Prepare it when an editor receives `insertTab:` or `insertBacktab:` because AppKit checks the next valid view before calling the window. The window also prepares the cycle for `selectKeyView(following:)`, `selectKeyView(preceding:)`, `selectNextKeyView(_:)` and `selectPreviousKeyView(_:)`, covering Full Keyboard Access and VoiceOver traversal. Fieldbook checks the first Tab from title to tags. The mail composer checks both directions between To and Cc.
    - Walk the snapshot's modal-aware reading order (`exact_snapshot_order`, `scene/src/read.rs:316` — which already handles open modal sheets escaping inert ancestors!) once top-down, carrying `inert`/`hidden` in O(N) with zero ancestor re-walks.
    - **Work law (`W10`):** Non-Tab key turns (`j`, `k`, `x`, `F13`, typing) execute **`0`** key-view-loop visits (`keyLoopRebuilds == 0`), verified by a counted test at 100 and 1,000 rows.
@@ -122,8 +123,10 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
 
 3. **Single-owner session serialization, synchronous `focusout` enqueue, and field-editor IME fencing:**
    - **One owner thread (main thread in Slice 1, matching iOS `SessionView`):** All `exact_session_*`, `exact_carrier_*`, `exact_session_font_ref`, scroll reports, and input posts run strictly on the main actor / main `DispatchQueue` (with `URLCarrier`'s `wire` queue performing network I/O asynchronously and posting completions back onto the main queue — never concurrently touching the session handle, `P2`/`P12`).
+   - **Launch keys.** When a window becomes key or a focusable subtree changes, let the session view take keys if the window is still its own first responder. Preserve any live responder, including a field that received autofocus. A plain field earlier in document order must not capture list keys.
    - **Field blur ordering:** Record the field and generation when AppKit ends editing. Enqueue its blur before the next focus, key, shortcut, press or text input, or on the next main loop turn if idle. Drop the pending blur when the field retires. A window losing key status preserves logical focus. No input waits for an engine round trip (P2, LLP 1253.000 D3).
    - **AppKit field-editor IME fencing:** Because an active `NSTextField` delegates typing to `window.fieldEditor(true, for: field)` (`field.currentEditor() as? NSTextView`), Slice 1b's `SceneField` checks `editor.hasMarkedText()` on `currentEditor()`, holds programmatic `stringValue` writes in `pendingValue` while composing (and preserves `editor.selectedRange` across echoing revisions), and calls `editor.inputContext?.discardMarkedText()` before `editor.unmarkText()` when committing composition on chords or blur.
+   - A press on an eligible app command first finishes marked text in the active scene field. Let the input method release its candidate, then confirm the range only if it is still marked. Let AppKit publish the live input before posting the command. A synchronous edit may remove or disable the target, so validate the original generation again. Consume a shortcut whose target disappeared during the edit. Unhandled chords and editor operations stay with AppKit.
    - Foreground windows start from AppKit's launch notification and use its event loop. With `--exact-background`, start once and drive timers, main queue work and control requests with the main run loop. A launch notification may never arrive without an active console login. Ignore a late notification.
    - Keep a background window deferred and offscreen. Lay out its content at the requested size. Ordering it behind other windows can constrain it to the screen and wait for the desktop's text services. `cached_window_menus_follow_the_current_plan` checks the initial content size. `nested_buttons_survive_row_background_changes` checks a scripted resize, hit testing and a median below five seconds for five launches through report delivery and exit.
    - A probe requires `--exact-probe <report.json>`. An optional `--exact-snapshot-png <image.png>` uses a distinct path. Check the paths before running the script. Replace the PNG atomically, then replace the report atomically so readers can use the new report as the completion signal. A capture or write failure leaves the previous report intact. Print a diagnostic and keep interactive sessions open. With `--exact-exit-after-probe`, remove the control socket and exit with status 1. Metal pixel availability remains a separate field under LLP 1258.000 D3. `seeded_probe_failures_do_not_claim_a_capture` checks invalid destinations and a successful capture.
@@ -493,6 +496,24 @@ An earlier run during concurrent builds took 874 ms to rows, missing the
 failures. The requested 200 ms settling interval after the first two keys
 took 0.21 to 4.15 seconds across these runs. The report records it separately
 from launch and action timings.
+
+### First edit in an Ibex3 window on the M5 MacBook Air, 2026-12-13
+
+The first selection initializes AppKit cursor services. Allocating the shared field editor alone left median first edit at 29.43 ms, compared with 29.47 ms without preparation in six pairs of hidden windows with backing allocated at launch. Initializing the selection at the first idle boundary competed with the first rows and sender images. Across eight more pairs the median interval from rows to the first completed list key increased from 17.55 to 30.63 ms.
+
+The following comparison starts the idle preparation after 100 ms (LLP 1258.001 D2.1). It uses 48 fresh processes, alternating order within each window configuration. The standard background exercise defers the window backing. A second hidden exercise allocates it at launch as a foreground window does. Each cell is a median in ms across 12 launches. First edit runs from ⌘K through insertion and the next run-loop wait. Combined times sum preparation and first edit within each launch.
+
+| Measurement | Deferred before | Deferred after | Backing allocated before | Backing allocated after |
+| --- | ---: | ---: | ---: | ---: |
+| Rows to first completed list key | 14.32 | 13.35 | 16.94 | 17.47 |
+| Editor preparation | 0 | 11.53 | 0 | 6.21 |
+| First edit | 35.44 | 13.46 | 30.31 | 15.23 |
+| Combined elapsed | 35.44 | 25.21 | 30.31 | 22.51 |
+| Combined process CPU | 30.89 | 22.70 | 29.00 | 20.91 |
+
+Four further pairs ran the full `mail::ibex_mail_on_appkit` exercise with `EXACT_MAIL_EDIT_TURN=1` and a deferred window, alternating order. Median first edit fell from 34.89 to 13.40 ms. Median subsequent palette focus was 0.84 and 0.83 ms. All 1,280 repeated keys arrived without a full-period delay and every sampled viewport was covered. Median time to rows was 117 and 160 ms, ranging from 108 to 425 ms across both builds. The exercise first makes the window key after timing the rows. Median peak resident memory across the full exercise was 138.0 and 139.9 MiB.
+
+An eligible window that never edits can still pay the preparation cost. These runs exclude foreground compositing and physical input. The first-key comparison does not establish a launch speedup.
 
 ## 8. Off-main Core for lists and workspaces
 

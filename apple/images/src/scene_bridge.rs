@@ -481,18 +481,22 @@ fn convert_tables(
                 row.source.clone(),
             ),
         );
-        if row.fit != 0 || row.tint.is_some() || row.extend != 0 {
-            let (has_tint, light, dark) = match row.tint {
-                Some([l, d]) => (1, l, d),
-                None => (0, 0, 0),
-            };
-            sides.imagery.insert(
-                u64::from(row.node),
-                (
-                    scene::ImageStyle::new(row.node, row.fit, row.extend, has_tint, light, dark),
-                    String::new(),
-                ),
-            );
+        if let Some(style) = scene::ImageStyle::for_image(
+            row.node,
+            row.fit,
+            row.extend,
+            row.tint,
+            if row.kind == 2 {
+                row.tint_role.unwrap_or(0).into()
+            } else {
+                0
+            },
+            row.symbol_rendering,
+            row.palette.as_deref().unwrap_or_default(),
+        ) {
+            sides
+                .imagery
+                .insert(u64::from(row.node), (style, String::new()));
         }
     }
     #[cfg(exact_vectors)]

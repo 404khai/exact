@@ -394,7 +394,7 @@ pub extern "C" fn m_gp_register_photo_transform(
         .unwrap_or(0)
 }
 
-/// Register a pan and pinch on a clipped ancestor, in clip-centred coordinates.
+/// Register a pan and pinch on a clipped ancestor, in coordinates relative to the photo centre.
 #[no_mangle]
 pub extern "C" fn m_gp_register_photo_drag(node: f64) -> u32 {
     codec::node_from_f64(node)

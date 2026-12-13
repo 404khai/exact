@@ -42,8 +42,7 @@ pub fn plain_text_style(p: &Plan, node: &exact_plan::NodesRow, b: &BindingsRow) 
     Some(
         node.node_type == NodeType::Text as u8
             && node.handlers.len == 0
-            && crate::direct(p.code(b.expr), exact_plan::Opcode::Str)
-                .is_some_and(|id| p.str(exact_plan::StrId(id)) == "none")
+            && literal_none(p, b)
             && !node.bindings.iter().any(|id| {
                 let prop = p.binding(id);
                 prop.kind == BindingKind::Prop
@@ -55,6 +54,26 @@ pub fn plain_text_style(p: &Plan, node: &exact_plan::NodesRow, b: &BindingsRow) 
                     )
             }),
     )
+}
+
+fn literal_none(p: &Plan, b: &BindingsRow) -> bool {
+    crate::direct(p.code(b.expr), exact_plan::Opcode::Str)
+        .is_some_and(|id| p.str(exact_plan::StrId(id)) == "none")
+}
+
+pub(super) fn outline_none(p: &Plan, b: &BindingsRow) -> bool {
+    b.kind == BindingKind::Style
+        && b.id == crate::vocab::StyleId::OutlineStyle as u16
+        && literal_none(p, b)
+}
+
+/// AppKit needs a scene flag only when a plain label cannot already honour the declaration.
+pub fn suppress_focus_ring<const SELECT: u32>(p: &Plan, node: &exact_plan::NodesRow) -> bool {
+    support::unread_style::<SELECT>(crate::vocab::StyleId::OutlineStyle as u16)
+        && node.bindings.iter().any(|id| {
+            let b = p.binding(id);
+            outline_none(p, &b) && plain_text_style(p, node, &b) != Some(true)
+        })
 }
 
 fn grid_binding(b: &BindingsRow) -> bool {

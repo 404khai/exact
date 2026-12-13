@@ -20,7 +20,7 @@ component App:
     column width=200 height=320:
       column overflow="hidden" width=200 height=200:
         column id="photo" width="100%" height="100%" box-sizing="border-box" translate=`${x}px ${y}px` scale=s:
-          column transformDragFor="photo" transformgeometry=onGeom transformrelease=onRel touch-action="none":
+          column transformDragFor="photo" transformgeometry=onGeom transformrelease=onRel:
             text `${count}`
       text size testId="geometry"
       text `${releases}|${x}|${y}|${s}` testId="release"

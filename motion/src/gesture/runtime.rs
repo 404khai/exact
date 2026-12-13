@@ -353,7 +353,7 @@ impl GestureRuntime {
         self.register_program(program, false)
     }
 
-    /// A photo handle owns translation and scale. Its samples are relative to the clip centre.
+    /// A photo handle owns translation and scale. Its samples are relative to the untransformed photo centre.
     pub fn register_photo_drag(&mut self, node: u64) -> Result<ProgramId, GestureError> {
         self.register_program(
             GestureProgram::photo_transform(

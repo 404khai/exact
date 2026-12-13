@@ -860,6 +860,14 @@ pub(super) fn measure_paragraph(strut: exact_schema::TextStyle) -> exact_schema:
 }
 
 #[cfg(not(exact_core_no_std))]
+pub(super) fn paragraph_hyphens(value: u8) -> exact_schema::Hyphens {
+    value
+        .checked_sub(1)
+        .and_then(exact_schema::Hyphens::from_wire)
+        .unwrap_or_default()
+}
+
+#[cfg(not(exact_core_no_std))]
 pub(super) fn field_white_space(
     field: bool,
     authored: exact_schema::WhiteSpace,
@@ -878,8 +886,8 @@ pub(super) fn measure_points(
     platform: Box<dyn exact_scene::text::StyledPlatform>,
 ) -> exact_core::layout_seam::MeasurePoints {
     use exact_schema::{
-        AxisOffer, Direction, FontStyle, Hyphens, OverflowWrap, Paragraph, TextAlign,
-        TextMeasureRequest, TextOverflow, TextRun, TextStyle, TextWrapStyle, WhiteSpace,
+        AxisOffer, Direction, FontStyle, OverflowWrap, Paragraph, TextAlign, TextMeasureRequest,
+        TextOverflow, TextRun, TextStyle, TextWrapStyle, WhiteSpace,
     };
     let base = measure_style();
     let plain = measure_paragraph(base);
@@ -903,12 +911,7 @@ pub(super) fn measure_points(
             .checked_sub(1)
             .and_then(TextAlign::from_wire)
             .unwrap_or(TextAlign::Start);
-        let hyphens = r
-            .typography
-            .hyphens
-            .checked_sub(1)
-            .and_then(Hyphens::from_wire)
-            .unwrap_or_default();
+        let hyphens = paragraph_hyphens(r.typography.hyphens);
         let single_run;
         let multi_runs;
         let runs: &[TextRun<'_>] = if r.runs.is_empty() {

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { engine } from '../src/motion-runtime.js';
+import { engine, mountMotion } from '../src/motion-runtime.js';
 
 function loadRealMotionWasm() {
   const repoRoot = resolve(import.meta.dir, '../..');
@@ -162,4 +162,31 @@ describe('apps/apple-gestures on exact-static-web + exact-web-motion (LLP 1215.0
       globalThis.__files = prevFiles;
     }
   }, 60_000);
+});
+
+test('a photo handle without ResizeObserver reports its clip before its photo and detaches on close', async () => {
+  const previous = globalThis.__files;
+  const clip = {clientWidth: 300, clientHeight: 200, getAttribute: () => null};
+  const photo = Object.assign(makeFakeElement('photo'), {
+    getAttribute: () => null, parentElement: clip, offsetWidth: 420, offsetHeight: 280,
+    getBoundingClientRect: () => ({left: 0, top: 0, width: 420, height: 280}),
+  });
+  const sizes = [];
+  const handle = Object.assign(makeFakeElement('handle'), {
+    parentElement: photo,
+    getAttribute: k => k === 'data-transformdragfor' ? 'photo' : null,
+    $tgeometry: (...size) => sizes.push(size),
+  });
+  const bytes = loadRealMotionWasm();
+  let mounted;
+  try {
+    globalThis.__files = () => bytes;
+    mounted = await mountMotion({querySelectorAll: () => [handle]});
+    mounted.sync();
+    expect(sizes).toEqual([[300, 200, 420, 280]]);
+  } finally {
+    mounted?.close();
+    globalThis.__files = previous;
+  }
+  expect(handle.listeners.size).toBe(0);
 });

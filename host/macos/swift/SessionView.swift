@@ -45,9 +45,11 @@ final class SessionView: NSView {
   let isPrimaryWindow: Bool
   let rootedWindow: Bool
   var keyListeners = MacKeyListeners()
+  var editorKeys = MacEditorKeys()
   var isWindowKey = false {
     didSet {
       if !isWindowKey { shortcutInput.cancel() }
+      if isWindowKey && !oldValue { prepareMacShortcutEditor(self) }
       if oldValue != isWindowKey { publishWindowPage(self) }
     }
   }
@@ -129,7 +131,12 @@ final class SessionView: NSView {
     localEventMonitor = NSEvent.addLocalMonitorForEvents(
       matching: [.keyDown, .leftMouseDown, .rightMouseDown]
     ) { [weak self] event in
-      self?.flushPendingFocusOut()
+      guard let self else { return event }
+      flushPendingFocusOut()
+      // Popovers and sheets can use a window supplied by AppKit.
+      if let owner = event.window, owner !== window, routeAppEditorKey(self, owner, event) {
+        return nil
+      }
       return event
     }
   }
@@ -336,6 +343,7 @@ final class SessionView: NSView {
       if firstFrameTime == nil {
         if isPrimaryWindow { macDeliveryFirstFrame() }
         firstFrameTime = CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970
+        prepareMacShortcutEditor(self)
         // Let take() unwind before delivering any probe events.
         let delay = max(0, probeArgument("--exact-probe-wait-ms").flatMap(Int.init) ?? 0)
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) { [weak self] in
