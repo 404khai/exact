@@ -723,6 +723,13 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         };
         if let Some(reason) = unlinked {
             mapped(reason.into(), 1);
+            if links.property_mask & CONTROLS != 0
+                && style == Some(exact_core::style_ir::StylePropId::OVERFLOW_X)
+                && scan.literal(p.code(b.expr)).is_err()
+            {
+                binding_site(id, "style-binding.computed");
+                refused_layout += 1;
+            }
             bindings.push((key, rule, None, false));
             continue;
         }
@@ -1150,10 +1157,12 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 && bindings[id.0 as usize].3
                 && b.kind == BindingKind::Style
                 && b.id == crate::vocab::StyleId::OverflowX as u16
-                && !clips
-                    .and_then(|unit| unit.horizontal_port)
-                    .is_some_and(|check| check(p, exact_plan::NodesId(i as u32)))
+                && ((name == Some("List") && SELECT & links.property_mask & LISTS == 0)
+                    || clips
+                        .and_then(|unit| unit.horizontal_port)
+                        .is_none_or(|check| !check(p, exact_plan::NodesId(i as u32))))
             {
+                binding_site(id, "style-binding.computed");
                 refused_layout += 1;
             }
             if SELECT & BOUND_STYLE != 0

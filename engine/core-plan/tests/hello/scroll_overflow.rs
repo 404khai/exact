@@ -158,7 +158,7 @@ fn bound_scroll_overflow_requires_a_proven_eager_list_even_with_host_controls() 
         .expr;
     assert!(admit(&plan).unwrap().missing.is_empty());
     assert!(controls.admit(&plan).unwrap().missing.is_empty());
-    // The compiler rejects overflow-x on a virtual list. Exercise the wire boundary too.
+    // The compiler rejects computed overflow-x on a virtual list. Exercise the wire boundary too.
     for expr in [plan.slots[0].init, plan.slots[1].init, computed] {
         plan.bindings.to_mut()[flag].expr = expr;
         let wire = exact_plan::Plan::decode(&plan.encode()).unwrap();
@@ -193,7 +193,16 @@ fn bound_scroll_overflow_needs_an_explicit_hidden_y_axis() {
         y.written = false;
         let wire = exact_plan::Plan::decode(&plan.encode()).unwrap();
         for links in [&exact_core_link::DYNAMIC, &controls] {
-            let missing = links.admit(&wire).unwrap().missing;
+            let mut sites = Vec::new();
+            let missing = links
+                .admit_with_binding_sites(&wire, |id, key| {
+                    if key == "style-binding.computed" {
+                        sites.push(wire.binding(id).id);
+                    }
+                })
+                .unwrap()
+                .missing;
+            assert_eq!(sites, [StyleId::OverflowX as u16], "{port}");
             assert_eq!(
                 missing.get("style-binding.computed"),
                 Some(&1),
@@ -263,4 +272,62 @@ fn bound_scroll_overflow_excludes_a_route_hold_slot() {
         Some(&1),
         "{missing:?}"
     );
+}
+
+#[test]
+fn bound_scroll_overflow_needs_the_list_entry_for_list_ports() {
+    use exact_core_plan::{Links, StyleColumn, CONTROLS, LISTS};
+
+    const HOST: Links = Links {
+        property_mask: exact_core_link::DYNAMIC.property_mask | CONTROLS,
+        ..exact_core_link::DYNAMIC
+    };
+    let port = compile(PORT);
+    let links = HOST.in_column(StyleColumn::Web);
+    let stripped = Links {
+        property_mask: HOST.property_mask & !LISTS,
+        ..links
+    };
+    for missing in [
+        links
+            .admit_linked::<true, { HOST.selection() & !LISTS }>(&port)
+            .unwrap()
+            .missing,
+        stripped.admit(&port).unwrap().missing,
+    ] {
+        assert_eq!(
+            missing.get("style-binding.computed"),
+            Some(&1),
+            "{missing:?}"
+        );
+    }
+    let scroll = compile(&PORT.replace(r#"list listStyle="none""#, "scroll"));
+    assert!(stripped.admit(&scroll).unwrap().missing.is_empty());
+}
+
+#[test]
+fn bound_scroll_overflow_needs_styles_even_with_host_controls() {
+    use exact_core_plan::{Links, StyleColumn, CONTROLS};
+
+    const HOST: Links = Links {
+        styles: None,
+        property_mask: exact_core_link::DYNAMIC.property_mask | CONTROLS,
+        ..exact_core_link::DYNAMIC
+    };
+    let gaps = |source: &str| {
+        HOST.in_column(StyleColumn::Web)
+            .admit_linked::<true, { HOST.selection() }>(&compile(source))
+            .unwrap()
+            .missing
+    };
+    let literal = PORT.replace(r#"(automatic ? "auto" : "scroll")"#, r#""auto""#);
+    assert!(gaps(&literal).is_empty());
+    for candidate in [PORT.to_owned(), PORT.replace(r#""scroll""#, r#""visible""#)] {
+        let missing = gaps(&candidate);
+        assert_eq!(
+            missing.get("style-binding.computed"),
+            Some(&1),
+            "{missing:?}"
+        );
+    }
 }
