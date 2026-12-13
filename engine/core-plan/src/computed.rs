@@ -25,8 +25,12 @@ pub enum Declaration {
 
 pub type Bind = fn(&Plan, &BindingsRow, StyleLink) -> Option<Box<dyn BoundStyle>>;
 pub type StyleLink = fn(&Plan, &BindingsRow, &Value) -> Option<Declaration>;
-pub type BlockGuard =
-    fn(&Plan, &[BindingsId], Option<crate::StyleColumn>, &mut dyn FnMut(BindingsId));
+pub type BlockGuard = fn(
+    &Plan,
+    &dyn Fn(BindingsId) -> Option<bool>,
+    Option<crate::StyleColumn>,
+    &mut dyn FnMut(BindingsId),
+);
 
 /// The generated product supplies the parser's answers for its own wire rows. Only
 /// a product with a dynamic declaration takes the evaluator for a bound style.

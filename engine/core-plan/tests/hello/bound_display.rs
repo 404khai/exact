@@ -61,7 +61,20 @@ fn bound_block_display_requires_a_supported_layout_in_every_branch() {
         let mut themed = exact_plan::builder::PlanBuilder::from_plan(plan.clone());
         themed.theme_token(word, "", "flex", 1, &[]);
         refused(&themed.finish().unwrap(), exact_core_link::DYNAMIC, word);
+        let mut colour = exact_plan::builder::PlanBuilder::from_plan(plan.clone());
+        colour.theme_entry(word, "", "#123456");
+        refused(&colour.finish().unwrap(), exact_core_link::DYNAMIC, word);
     }
+    let fixed = compile(
+        r#"component App:
+  state mode = "block"
+  view:
+    view display=mode
+"#,
+    );
+    let mut unused = exact_plan::builder::PlanBuilder::from_plan(fixed);
+    unused.theme_entry("none", "", "#123456");
+    assert!(admit(&unused.finish().unwrap()).unwrap().missing.is_empty());
 }
 
 #[test]

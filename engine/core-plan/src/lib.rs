@@ -751,7 +751,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     } else {
         None
     };
-    let mut block_bindings = Vec::new();
+    let mut has_block = false;
     let grid_guard = styles.and_then(|unit| unit.grid?.guard_in_scope);
     let mut refused_layout = 0;
     let mut duplicate_grid = false;
@@ -810,11 +810,12 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 site(AdmissionSite::Binding(id), "style-binding.computed");
                 refused_layout += 1;
             }
-            bindings.push((key, rule, None, false));
+            bindings.push((key, rule, None, false, None));
             continue;
         }
         let mut constant = None;
         let mut computed_style = false;
+        let mut block_choice = None;
         if let Some(rule) = rule {
             match scan.literal(p.code(b.expr)) {
                 Ok(value) => {
@@ -958,11 +959,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         mapped("style.inset-unlinked".into(), 1);
                     }
                     computed_style = !edge_missing
-                        && (!block
-                            || (!other_display
-                                && block_guard.is_some()
-                                && theme::any_token(p, "block").is_none()
-                                && (!none || theme::any_token(p, "none").is_none())))
+                        && (!block || (!other_display && block_guard.is_some()))
                         && !grid_missing
                         && SELECT & BOUND_STYLE != 0
                         && (rule.style().is_some_and(|prop| {
@@ -970,7 +967,8 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         }) || paint)
                         && styles.and_then(|unit| unit.prepare(p, &b, paint)).is_some();
                     if computed_style && block {
-                        block_bindings.push(id);
+                        has_block = true;
+                        block_choice = Some(none);
                     }
                     let dynamic_field_type = matches!(rule, Lower::ControlType)
                         && SELECT & PROPERTY_WORDS != 0
@@ -1016,7 +1014,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 }
             }
         }
-        bindings.push((key, rule, constant, computed_style));
+        bindings.push((key, rule, constant, computed_style, block_choice));
     }
     if missing_typography {
         mapped("layout.typography-unlinked".into(), 1);
@@ -1072,7 +1070,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             && control_ancestors.contains(&(i as u32))
             && n.bindings.iter().any(|id| {
                 use exact_core::style_ir::StylePropId as P;
-                let (_, rule, _, computed) = &bindings[id.0 as usize];
+                let (_, rule, _, computed, _) = &bindings[id.0 as usize];
                 *computed
                     && match rule.and_then(Lower::style) {
                         Some(P::DIRECTION) => true,
@@ -1207,7 +1205,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             mapped("layout.button-frame-unlinked".into(), 1);
         }
         let declarations = n.bindings.iter().map(|id| {
-            let (key, rule, literal, computed) = &bindings[id.0 as usize];
+            let (key, rule, literal, computed, _) = &bindings[id.0 as usize];
             let binding = p.binding(id);
             let value = match literal {
                 Some(translate::Binding::Style(_, v) | translate::Binding::Linked(_, v)) => {
@@ -1377,8 +1375,9 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             a.missing.insert(key.clone(), n);
         }
     }
-    if let Some(check) = block_guard.filter(|_| !block_bindings.is_empty()) {
-        check(p, &block_bindings, links.style_column, &mut |id| {
+    if let Some(check) = block_guard.filter(|_| has_block) {
+        let choice = |id: exact_plan::BindingsId| bindings[id.0 as usize].4;
+        check(p, &choice, links.style_column, &mut |id| {
             site(AdmissionSite::Binding(id), "style-binding.computed");
             refused_layout += 1;
         });

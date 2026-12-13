@@ -88,21 +88,25 @@ fn local_display<const OPTIONAL: bool>(
             .all(|word| Value::str(word).conforms(p, p.slot(slot).ty))
 }
 
-/// Report unsafe panels for the sorted binding IDs that can choose block layout.
+/// For each binding that can select block, `choice` says whether it can also select none.
 pub fn unsupported_blocks<const OPTIONAL: bool>(
     p: &Plan,
-    bindings: &[BindingsId],
+    choice: &dyn Fn(BindingsId) -> Option<bool>,
     column: Option<crate::StyleColumn>,
     refuse: &mut dyn FnMut(BindingsId),
 ) {
+    let block_token = crate::theme::any_token(p, "block").is_some();
+    let none_token = crate::theme::any_token(p, "none").is_some();
     let mut panels = alloc::collections::BTreeMap::new();
     for (index, node) in p.nodes.iter().enumerate() {
-        if let Some(id) = node
+        if let Some((id, none)) = node
             .bindings
             .iter()
-            .find(|id| bindings.binary_search(id).is_ok())
+            .find_map(|id| choice(id).map(|none| (id, none)))
         {
-            let safe = node.node_type == crate::vocab::NodeType::View as u8
+            let safe = !block_token
+                && !(none && none_token)
+                && node.node_type == crate::vocab::NodeType::View as u8
                 && !node.bindings.iter().any(|other| {
                     let b = p.binding(other);
                     other != id

@@ -19,9 +19,14 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
     let choice = &["exact_core_plan", "code", "string_choice"][..];
     let block = &["exact_core_plan", "style_selection", "unsupported_blocks"][..];
     let option = &["exact_core_plan", "code", "domain", "optional_display"][..];
+    let token = &["exact_core_plan", "theme", "any_token"][..];
     let seed = product_in("exact-core-products", "seed_adapter_hello_styles", &[]);
     // A boolean block panel shares the string choice with grid templates.
-    for path in style_fields.iter().copied().chain([words, choice, block]) {
+    for path in style_fields
+        .iter()
+        .copied()
+        .chain([words, choice, block, token])
+    {
         assert_ne!(seed.family(path), 0, "seed lacks {path:?}");
     }
     for path in [grid_guard, option] {
@@ -34,6 +39,7 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
     }
     // The product that names a text style has scalar styles: it is held to the named
     // family, and not to the fields a styled product selects.
+    let mut named_counts = Vec::new();
     for (name, styled, routed, named) in [
         ("adapter_hello", Some(false), false, false),
         ("adapter_colour", Some(true), false, false),
@@ -44,6 +50,9 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
         assert_eq!(map.family(&["exact_core_plan", "visibility"]), 0, "{name}");
         for path in [block, option, grid_guard, choice, words] {
             assert_eq!(map.family(path), 0, "{name} retains {path:?}");
+        }
+        if name == "adapter_colour" {
+            assert_eq!(map.family(token), 0, "{name} has no themed display");
         }
         if let Some(styled) = styled {
             for path in style_fields {
@@ -68,11 +77,14 @@ fn an_engine_links_only_the_fields_its_plan_selects() {
         );
         let bytes = named_styles(&map);
         println!("{name}: {bytes} bytes of the named text styles");
-        assert_eq!(bytes != 0, named, "{name}: {bytes}");
+        named_counts.push((name, bytes, named));
         if named {
             let lacks = lacking(&map);
             assert!(lacks.is_empty(), "{name} lacks {lacks:?}");
         }
+    }
+    for (name, bytes, named) in named_counts {
+        assert_eq!(bytes != 0, named, "{name}: {bytes}");
     }
 }
 
