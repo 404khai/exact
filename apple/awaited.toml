@@ -21,7 +21,6 @@ canvas_field_completion_reaches_change_beside_input = "On release and developmen
 timer_free_vector_and_image_list_link_clockless_runners = "Timer-free vector products without scroll reports select a clockless runner. The image list still awaits a clockless archive within the 50 archive cap."
 
 [navigation_scroll]
-finite_ids_reject_an_impossible_scroll_name = 'Reject navigationScroll="missing" when its sole scroller has id=(flag ? "body" : "results").'
 
 [secure_fields]
 resident_secure_observation_matrix = "Cross the existing UIKit text, screen, platform-node and replay draft checks with the Canvas input-only product and cancelled or stale field observations."
