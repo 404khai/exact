@@ -8,22 +8,34 @@ async function ready(page, url, handoff = false) {
 }
 
 export function handoff(add, {draft, recover, rejectHistory, settled}) {
-  add('handoff install stamp', 'handoff', async (page, url, mode) => {
+  const stamp = history => async (page, url, mode) => {
     await ready(page, url, mode === 'release');
     const before = await draft(page);
     await page.evaluate(`(${rejectHistory})('updateCurrentEntry', options => !!options.state.router)`);
-    const result = await page.evaluate(() => navigation.navigate('/detail').finished.then(
-      () => 'finished', error => error.name));
+    const result = await page.evaluate(history => navigation.navigate('/detail', {history}).finished.then(
+      () => 'finished', error => error.name), history);
     expect(await page.evaluate(() => probe.faults)).toEqual(['DataCloneError']);
     if (mode === 'release') {
       expect(result).toBe('DataCloneError');
-      await page.waitForFunction(key => navigation.currentEntry.key === key, before.history[1]);
+      await page.waitForFunction(key => navigation.currentEntry.key === key && location.pathname === '/',
+        before.history[1]);
     }
     await settled(page);
     const after = await page.evaluate(() => probe.snapshot());
+    if (mode === 'release' && history === 'push') {
+      const [length, key, index] = before.history;
+      expect(after.history.slice(0, 3)).toEqual([length + 1, key, index]);
+      const entries = after.history[3];
+      expect(entries).toHaveLength(2);
+      expect(entries[0][0]).toBe(url);
+      expect(entries[0][1].router.stack.at(-1)[2]).toBe('/');
+      expect(entries[1]).toEqual([new URL('/detail', url).href, null]);
+    }
     const recovery = await recover(page, before);
     return {before, after, extra: {recovery: recovery.fromSavedCount}, detail: {result, recovery}};
-  });
+  };
+  add('handoff install stamp', 'handoff', stamp('push'));
+  add('handoff replace stamp', 'handoff', stamp('replace'), ['release']);
 
   add('handoff aborted fetch control', 'handoff', async (page, url) => {
     let begin, resume;

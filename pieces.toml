@@ -219,6 +219,7 @@ grow = [
   [45, "Publish independent keyboard outlines and track the pressed cursor on opted-in world canvases"],
   [3, "Keep style attributes stable when a split template remounts a row."],
   [4, "Adopt restored controls before replaying recorded input on large request pages."],
+  [19, "Keep the source pane mounted until a cold link accepts its route stamp and retain declared scroll positions for recovery."],
 ]
 
 [[piece]]
