@@ -255,7 +255,7 @@ fn continuation(
     js.push_str(concat!(
         "const setup=regionSetup;regionSetup=null;for(const start of setup)start();",
         "published=nav;record=null;",
-        "if(regionState.depart?.key)regionDepart.set(regionState.depart.key,{scope:routeScope,router:nav,focus:regionState.depart.focus,focusVisit:routeTop()[0],focusFrame:null,scroll:{visit:routeTop()[0],window:regionState.depart.window,nodes:[]}});",
+        "regionState.depart=null;",
         "patch(r,source);",
     ));
     if document.early_controls {

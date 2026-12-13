@@ -291,11 +291,11 @@ export function coldEntryTests(test, run, deadline) {
       error.message.split('\n', 1)[0] === 'Home leaves the router deferred while it only serves the counter');
   }, deadline);
   test('cold entry detects a missing unrequested view seed', async () => {
-    const continuationSeed = {
+    const chunkSeed = {
       name: 'cold entry unrequested view seed', anchor: 'return local?local():(',
       code: "if(!local)throw Error('Region not loaded');", before: true,
     };
-    await assert.rejects(() => run(detailPush, 'release', {fixture:'entry-detail-push', continuationSeed}),
+    await assert.rejects(() => run(detailPush, 'release', {fixture:'entry-detail-push', chunkSeed}),
       error => error.code === 'ERR_ASSERTION' &&
       error.message.split('\n', 1)[0] === 'a routed press opens a view the cold link did not fetch');
   }, deadline);

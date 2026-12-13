@@ -80,6 +80,12 @@ pub(crate) fn path_rules(plan: &Plan) -> Option<String> {
     rows.then(|| router.join("|"))
 }
 
+// Every enclosing region contributes a pair. Row text shaped like a pair can
+// stop a path but cannot hide a real pair.
+pub(crate) fn private_pattern(plan: &Plan) -> Option<String> {
+    path_rules(plan).map(|router| format!(r"/^w:|(?:\[|^[\w-]*r)(?!(?:{router})[,:])\d+[,:]/"))
+}
+
 pub(crate) fn enabled(plan: &Plan) -> bool {
     *plan.facts.scroll_retention.get_or_init(|| {
         plan.facts.cold_region.is_none()
@@ -237,7 +243,7 @@ fn shared_paths(plan: &Plan, kinds: &[usize]) -> bool {
     })
 }
 
-fn scroll_selector(plan: &Plan, kinds: &[usize], literal: bool) -> String {
+pub(crate) fn scroll_selector(plan: &Plan, kinds: &[usize], literal: bool) -> String {
     let mut selectors = Vec::new();
     for &id in kinds {
         if id == 0 || id * 10 >= plan.nodes.len() {
@@ -347,17 +353,16 @@ pub(crate) fn scroll_session(
     if retained {
         runtime.push_str(include_str!("route-retained-scroll.js"));
     }
-    let paths = private.then(|| path_rules(plan)).flatten().map(|router| {
-        // The emitter writes every region pair. Row text shaped like a pair can stop
-        // a path, but cannot hide a real pair.
-        format!(
-            r"const pathFields=['focus','focusVisit','focusFrame','scroll'],privateKey=/^w:|(?:\[|^[\w-]*r)(?!(?:{router})[,:])\d+[,:]/;{}",
-            include_str!("route-recorded-paths.js")
-        )
-    });
+    let paths = private
+        .then(|| private_pattern(plan))
+        .flatten()
+        .map(|pattern| {
+            let source = include_str!("route-recorded-paths.js");
+            format!("const pathFields=['focus','focusVisit','focusFrame','scroll'],privateKey={pattern};{source}")
+        });
     let source = [
         paths.as_deref().unwrap_or_default(),
-        include_str!("route-session.js"),
+        &crate::routes::session_template()?,
         r#"function routeCapture(/*startup{*/event/*}else{*//*}startup*/){/*startup{*/if(adoption&&event){if(!event.destination.sameDocument&&event.downloadRequest===null)adoption=event.signal;return;}/*}else{*//*}startup*/if(!published||traversing||publishing/*native-pop{*/||pending/*}else{*//*}native-pop*/||routeAddress()!==routeTop()[2])return;
 const node=document.activeElement,focus=routePath(node);"#,
         &capture,

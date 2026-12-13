@@ -209,12 +209,8 @@ fn restore_bounds(plan: &Plan, slots: &[OwnSlot<'_>]) -> String {
         .collect()
 }
 
-pub(super) fn session(
-    plan: &Plan,
-    source: &str,
-    mut key: serde_json::Value,
-    dev: bool,
-) -> Result<String, String> {
+pub(crate) fn scope_key(plan: &Plan) -> Result<(String, bool), String> {
+    let mut key = super::record_key(plan);
     let slots = eligible(plan, true)?;
     let own = !slots.is_empty();
     if own {
@@ -223,13 +219,18 @@ pub(super) fn session(
             .push(json!(slots.iter().map(|(_, key)| key).collect::<Vec<_>>()));
     }
     let fingerprint = format!("{:x}", Sha256::digest(key.to_string()));
+    Ok((fingerprint[..16].to_owned(), own))
+}
+
+pub(super) fn session(plan: &Plan, source: &str, dev: bool) -> Result<String, String> {
+    let (fingerprint, own) = scope_key(plan)?;
     let source = super::select_template(source, "kept-prune", dev && own);
     let source = super::select_template(&source, "owner-kept", own);
     let app_key = crate::route_window::app_id_hash(plan, plan.facts.app_id.as_deref());
     let source = source.replace("/*app.key*/", &app_key);
     Ok(format!(
         "const scopeKey=\"{}\";{}",
-        &fingerprint[..16],
+        fingerprint,
         super::select_template(&source, "kept-work", dev && own)
     ))
 }

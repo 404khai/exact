@@ -18,6 +18,16 @@ fn assert_route_hook_seeds(source: &str, anchor: &str, hooks: &[(&str, &str)]) {
     }
 }
 #[test]
+fn seeded_shared_route_hooks_refuse_missing_and_duplicate_anchors() {
+    let session = include_str!("route-session.js");
+    for anchor in ["/*route.path*/", "/*route.valid*/", "/*route.ancestor*/"] {
+        assert_route_hook_seeds(session, anchor, &[(anchor, "")]);
+    }
+    let valid = "/*route.valid*/";
+    assert_route_hook_seeds(include_str!("region-capture.js"), valid, &[(valid, "")]);
+}
+
+#[test]
 fn seeded_plain_heading_hooks_refuse_missing_and_duplicate_anchors() {
     let plan =
         contract::compile(include_str!("../../apps/web-fixture/routes/app.contract")).unwrap();
@@ -470,7 +480,7 @@ fn search_param_lowering_preserves_embedded_question_and_equals() {
 /// (LLP 1245 Wave 3).
 #[test]
 fn route_ancestor_and_modal_arrival_guards_are_present_in_templates() {
-    let session_js = include_str!("route-session.js");
+    let session_js = session_template().unwrap();
     assert!(
         session_js.contains("routeURL(url).row!==row"),
         "routeAncestor must skip shadowed parameterized ancestors"

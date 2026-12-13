@@ -49,8 +49,8 @@ export function serve(site, config = {}) {
   const probe = config.evict ? {
     anchor: evictionAnchor,
     code: "matrix.evictRegion=name=>{regionLoads.delete(name);return regionViews.delete(name);};",
-  } : config.continuationSeed;
-  const continuation = probe && seedChunk(site, regions.continuation,
+  } : config.chunkSeed;
+  const chunk = probe && seedChunk(site, regions[probe.module ?? 'continuation'],
     source => attachProbe(source, probe.anchor, probe.code, probe.before, probe.name));
   const scripts = routeScripts();
   const pending = [];
@@ -77,15 +77,15 @@ export function serve(site, config = {}) {
       }
       if (pathname === '/__hold') return new Response('ready');
       if (pathname === '/__private-row-data') {state.rowData++;return Response.json({id:'RowKeyProbe-N7q4'});}
-      if (pathname !== continuation?.path) return scripts.region(directory, pathname);
-      return new Response(continuation.body, {headers:{'content-type':'text/javascript'}});
+      if (pathname !== chunk?.path) return scripts.region(directory, pathname);
+      return new Response(chunk.body, {headers:{'content-type':'text/javascript'}});
     }
     const table = JSON.parse(readFileSync(join(directory, 'routes.json'), 'utf8'));
     const row = documentFor(table, pathname+search);
     let html = readFileSync(join(directory, row.document), 'utf8');
     state.press = regions?.entries[row.document]?.press && regions.press;
     if (state.clamp) html = reloadClamp(html, state.clamp);
-    if (continuation) html = continuation.seal(html);
+    if (chunk) html = chunk.seal(html);
     const edit = state.seed ?? mutation(config);
     if (edit) html = scripts.edit(directory, html, source => edit(source, pathname));
     return new Response(html, {status:row.status??200, headers:{'content-type':'text/html'}});

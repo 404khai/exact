@@ -6,6 +6,7 @@ import {join, resolve} from 'node:path';
 import {suiteBrowser} from '../../../tools/browser/launch.mjs';
 import {tool} from '../../../tools/browser/paths.mjs';
 import {site} from '../routed-turn-differential/browser.mjs';
+import {countDoors} from '../route-loading/literal-browser.mjs';
 import {once} from '../support/differential.mjs';
 import {coldEntryTests, coldLinkPlacement, deferredRefusal} from './scroll-ownership/cold-link.mjs';
 
@@ -1077,17 +1078,23 @@ export function scrollOwnershipTests({test, afterAll}) {
     host = site(root);
   }
 
-  async function observe(fixture, entry, journey, engine, mode, seed, mutate) {
+  async function observe(fixture, entry, journey, engine, mode, seed, change) {
     if (!host) publish();
     if (!browsers.has(engine)) browsers.set(engine, suiteBrowser(engine));
     const context = await (await browsers.get(engine)).newContext({viewport:{width:1100, height:850}});
-    const served = host.open({fixture, mode, entry, mutate});
+    const chunk = change?.seal && change;
+    const served = host.open({fixture, mode, entry, ...(chunk ? {editDocument:chunk.seal} : {mutate:change})});
     try {
       const page = await context.newPage();
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
       await page.addInitScript(installProbe);
+      if (chunk) await page.route('**' + chunk.path, route =>
+        route.fulfill({body:chunk.body, contentType:'text/javascript'}));
+      const press = deliveries.get(fixture)?.regions.press && mode === 'release';
+      if (press) await page.addInitScript(countDoors);
       assert.equal((await page.goto(served.url)).status(), 200);
+      if (press) await page.waitForFunction(() => self.doors > 0, null, {timeout:5000});
       await page.evaluate(() => scrollProbe.settle());
       const result = await journey(page, seed);
       assert.deepEqual(errors, []);
