@@ -314,6 +314,8 @@ pub(super) fn horizontal_port<const LISTS: bool>(p: &Plan, id: NodesId) -> bool 
     .into_iter()
     .all(|(key, word)| {
         unique(key)
+            // Scroll layout replaces an implied Y axis with auto.
+            .filter(|b| key != StyleId::OverflowY || b.written)
             .and_then(|b| crate::direct(p.code(b.expr), Opcode::Str))
             .is_some_and(|id| p.str(StrId(id)) == word && unthemed(word))
     })

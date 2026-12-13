@@ -129,6 +129,33 @@ fn bound_scroll_overflow_requires_a_clipped_horizontal_port() {
 }
 
 #[test]
+fn bound_scroll_overflow_needs_an_explicit_hidden_y_axis() {
+    use exact_kernel_style::StyleId;
+    let mut controls = exact_core_link::DYNAMIC;
+    controls.property_mask |= exact_core_plan::CONTROLS;
+    for port in [r#"list listStyle="none""#, "scroll"] {
+        let mut plan = compile(&PORT.replace(r#"list listStyle="none""#, port));
+        let y = plan
+            .bindings
+            .to_mut()
+            .iter_mut()
+            .find(|b| b.kind == exact_plan::BindingKind::Style && b.id == StyleId::OverflowY as u16)
+            .unwrap();
+        assert!(y.written);
+        y.written = false;
+        let wire = exact_plan::Plan::decode(&plan.encode()).unwrap();
+        for links in [&exact_core_link::DYNAMIC, &controls] {
+            let missing = links.admit(&wire).unwrap().missing;
+            assert_eq!(
+                missing.get("style-binding.computed"),
+                Some(&1),
+                "{port}: {missing:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn bound_scroll_overflow_excludes_a_second_writer_with_host_controls() {
     use exact_kernel_style::StyleId;
     let mut plan = compile(PORT);

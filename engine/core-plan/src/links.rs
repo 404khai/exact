@@ -259,8 +259,8 @@ impl RouteLinks {
     }
 }
 
-/// The scroll view's clip lowering: the kernel's overflow names and its rule for two
-/// axes. A product whose plan has neither a scroll view nor an overflow names none.
+/// Scroll ports and overflow declarations select the kernel's two-axis clip rule.
+/// Only a bound horizontal axis also selects the port check.
 #[derive(Clone, Copy)]
 pub struct ClipUnit {
     pub horizontal_port: Option<fn(&Plan, exact_plan::NodesId) -> bool>,
