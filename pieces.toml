@@ -1489,6 +1489,7 @@ grow = [
     [-5, "Use the page’s checked engine pin for the content lock, description and picture cache (LLP 1183.009 O4)."],
   [40, "Bind wheel displacement through the existing relative input axis and replay journal"],
   [84, "Reserve delivery of each held slot’s release and encode logical contacts in replay metadata."],
+    [10, "Account for the eight AAudio FFI items individually in their owning game crate."],
 ]
 
 [[piece]]
