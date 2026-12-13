@@ -263,16 +263,6 @@ pub(crate) fn admit(
     style_candidate: bool,
     census: &mut crate::census::Census,
 ) -> Result<(), Box<Diagnostic>> {
-    if let Some(page) = plan.resource_pages.first() {
-        let name = plan.str(plan.resource(page.resource).name);
-        return Err(reject(
-            "pagination needs a web host with cursor support",
-            Some(Source::Declaration(name)),
-            map,
-            app,
-        )
-        .into());
-    }
     authored_hatches(plan, manifest, map, app, census);
     crate::projection::styles::control_paint(plan, census)
         .map_err(|(site, why)| reject(&why, Some(Source::Node(site)), map, app))?;
@@ -358,12 +348,23 @@ pub(crate) fn admit(
     }
 }
 
-pub(crate) fn account_sources(
+pub(crate) fn authored_sources(
     plan: &exact_plan::Plan,
     map: &contract::SourceMap,
     app: &Path,
     manifest: &serde_json::Value,
 ) -> Result<(), Box<Diagnostic>> {
+    // Dropping an unread host resource shifts the indices of later declarations.
+    if let Some(page) = plan.resource_pages.first() {
+        let name = plan.str(plan.resource(page.resource).name);
+        return Err(reject(
+            "a web host with cursor support for pagination",
+            Some(Source::Declaration(name)),
+            map,
+            app,
+        )
+        .into());
+    }
     if matches!(contract::web_auth(manifest), Ok(Some(_))) {
         return Ok(());
     }
