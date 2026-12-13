@@ -111,6 +111,7 @@ struct Made {
 }
 
 impl Made {
+    #[inline(always)]
     fn bindings(&self, payload: Handle<Buffer>, bytes: u64, extra: usize) -> Vec<Binding> {
         let count = 1 + extra + self.textures.len() + self.samplers.len();
         let mut entries = Vec::with_capacity(count);
