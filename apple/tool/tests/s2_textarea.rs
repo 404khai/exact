@@ -80,10 +80,6 @@ fn acquire_simulator() -> Option<SimulatorLease> {
             };
             let state = dev.get("state").and_then(|v| v.as_str()).unwrap_or("");
             let name = dev.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            let device_type = dev
-                .get("deviceTypeIdentifier")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
             if state == "Booted" {
                 return Some(SimulatorLease {
                     udid: udid.to_owned(),
@@ -91,9 +87,7 @@ fn acquire_simulator() -> Option<SimulatorLease> {
                     _guard: guard,
                 });
             }
-            if fallback_iphone.is_none()
-                && (name.contains("iPhone") || device_type.contains("iPhone"))
-            {
+            if fallback_iphone.is_none() && name.contains("iPhone") {
                 fallback_iphone = Some(udid.to_owned());
             }
         }
@@ -109,20 +103,11 @@ fn acquire_simulator() -> Option<SimulatorLease> {
     {
         return None;
     }
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    let mut ready = false;
-    while std::time::Instant::now() < deadline {
-        if Command::new("xcrun")
-            .args(["simctl", "getenv", &udid, "HOME"])
-            .output()
-            .is_ok_and(|o| o.status.success())
-        {
-            ready = true;
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(250));
-    }
-    if !ready {
+    let ready = Command::new("xcrun")
+        .args(["simctl", "bootstatus", &udid, "-b"])
+        .output()
+        .ok()?;
+    if !ready.status.success() {
         let _ = Command::new("xcrun")
             .args(["simctl", "shutdown", &udid])
             .output();
@@ -233,34 +218,7 @@ struct ExactSceneFieldHints {
   var coloured: UInt32 = 0
   var light: UInt32 = 0
   var dark: UInt32 = 0
-  var pad_top: Float = 0
-  var pad_right: Float = 0
-  var pad_bottom: Float = 0
-  var pad_left: Float = 0
 }
-var g_active_snapshot: Snapshot?
-func exact_snapshot_side_text(
-  _ raw: UnsafeMutableRawPointer, _ table: UInt32, _ id: UInt64, _ count: UnsafeMutablePointer<Int>
-) -> UnsafePointer<UInt8>? {
-  let text = g_active_snapshot?.placeholders[UInt32(id)] ?? ""
-  let utf8 = Array(text.utf8)
-  count.pointee = utf8.count
-  guard !utf8.isEmpty else { return nil }
-  let buf = UnsafeMutablePointer<UInt8>.allocate(capacity: utf8.count)
-  buf.initialize(from: utf8, count: utf8.count)
-  return UnsafePointer(buf)
-}
-func stringBytes(_ read: (UnsafeMutablePointer<Int>) -> UnsafePointer<UInt8>?) -> String {
-  var count = 0
-  guard let ptr = read(&count), count > 0 else { return "" }
-  return String(decoding: UnsafeBufferPointer(start: ptr, count: count), as: UTF8.self)
-}
-func field_capitalization(_ v: UInt32) -> UITextAutocapitalizationType {
-  v == 0 ? .none : .sentences
-}
-func field_keyboard(_ v: UInt32) -> UIKeyboardType { v == 5 ? .emailAddress : .default }
-func field_returnkey(_ v: UInt32) -> UIReturnKeyType { v == 1 ? .done : .default }
-func fieldContent(_ v: UInt32) -> UITextContentType? { nil }
 final class ShownAuthority {
   let raw = OpaquePointer(bitPattern: 0x100)!
 }
@@ -302,6 +260,7 @@ func postFieldText(
   return true
 }
 
+func searchFieldOwner(_ field: UITextField) -> SessionView? { nil }
 final class Snapshot {
   let raw = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1)
   deinit { raw.deallocate() }
@@ -318,6 +277,7 @@ final class Snapshot {
   func text(_ id: UInt32) -> String { texts[id] ?? "" }
   func font(_ id: UInt32) -> Float? { fonts[id] }
   func inert(_ id: UInt32) -> Bool { inertIds.contains(id) }
+  func acceptsTarget(_ id: UInt32, generation: UInt32) -> Bool { !inert(id) && node(id)?.generation == generation }
   func shown(_ target: ExactSceneTarget) -> ShownTarget? { ShownTarget(target: target) }
   func nativeTarget(_ id: UInt32) -> NativeTarget? {
     nodes[id].map { NativeTarget(target: ExactSceneTarget(revision: header.revision, node: id, generation: $0.generation)) }
@@ -343,6 +303,7 @@ final class SessionView: UIView {
 
   deinit { session?.deallocate() }
   func worked(_ kind: String, _ id: UInt32) {}
+  func applyFieldInsets(_ field: UITextField, _ id: UInt32) {}
   func listensToFieldEdits() -> Bool { true }
   func refuse(_ msg: String) {}
   func sessionError() -> String { "err" }
@@ -413,10 +374,9 @@ struct TextAreaProbeMain {
     window.isHidden = false
     window.layoutIfNeeded()
     let s = host.snapshot!
-    g_active_snapshot = s
 
-    // 1. Mount both SceneTextField (id=1) and SceneTextArea/UITextView (id=2) side by side.
-    let single = SceneTextField(frame: CGRect(x: 16, y: 20, width: 280, height: 48))
+    // 1. Mount both UITextField (id=1) and SceneTextArea/UITextView (id=2) side by side.
+    let single = UITextField(frame: CGRect(x: 16, y: 20, width: 300, height: 40))
     single.tag = 1
     host.views[1] = single
     host.addSubview(single)
@@ -425,65 +385,9 @@ struct TextAreaProbeMain {
       node: 1, generation: 1,
       flags: SceneFlag.editable | SceneFlag.fieldPolicy | SceneFlag.fieldComputed | SceneFlag.fieldInput
     )
-    s.hints[1] = ExactSceneFieldHints(
-      pad_top: 14, pad_right: 14, pad_bottom: 14, pad_left: 14
-    )
-    s.placeholders[1] = "Search"
     s.texts[1] = "Single"
     host.fieldFace(1)
     check(single.text == "Single", "UITextField initial controlled sync failed")
-    let bounds = CGRect(x: 0, y: 0, width: 280, height: 48)
-    let expectedUniform = CGRect(x: 14, y: 14, width: 252, height: 20)
-    check(
-      single.textRect(forBounds: bounds) == expectedUniform,
-      "SceneTextField textRect(forBounds:) must apply CSS padding=14; got \(single.textRect(forBounds: bounds))"
-    )
-    check(
-      single.editingRect(forBounds: bounds) == expectedUniform,
-      "SceneTextField editingRect(forBounds:) must apply CSS padding=14; got \(single.editingRect(forBounds: bounds))"
-    )
-    let phUniform = single.placeholderRect(forBounds: bounds)
-    check(
-      abs(phUniform.minX - expectedUniform.minX) < 0.01
-        && abs(phUniform.width - expectedUniform.width) < 0.01
-        && phUniform.minY >= expectedUniform.minY - 0.01
-        && phUniform.maxY <= expectedUniform.maxY + 0.01,
-      "SceneTextField placeholderRect(forBounds:) must align inside textRect without double-insetting; got \(phUniform) for textRect \(expectedUniform)"
-    )
-    // Asymmetric padding updates live on the same mounted SceneTextField.
-    s.hints[1] = ExactSceneFieldHints(
-      pad_top: 8, pad_right: 20, pad_bottom: 10, pad_left: 16
-    )
-    host.fieldFace(1)
-    let expectedAsym = CGRect(x: 16, y: 8, width: 244, height: 30)
-    let phAsym = single.placeholderRect(forBounds: bounds)
-    check(
-      single.textRect(forBounds: bounds) == expectedAsym
-        && single.editingRect(forBounds: bounds) == expectedAsym
-        && abs(phAsym.minX - expectedAsym.minX) < 0.01
-        && abs(phAsym.width - expectedAsym.width) < 0.01
-        && phAsym.minY >= expectedAsym.minY - 0.01
-        && phAsym.maxY <= expectedAsym.maxY + 0.01,
-      "SceneTextField asymmetric padding mismatch: text=\(single.textRect(forBounds: bounds)) edit=\(single.editingRect(forBounds: bounds)) ph=\(phAsym)"
-    )
-    // Tiny and zero bounds clamp cleanly without returning CGRect.null or negative extents.
-    for tiny in [CGRect.zero, CGRect(x: 0, y: 0, width: 10, height: 6)] {
-      let tr = single.textRect(forBounds: tiny)
-      let er = single.editingRect(forBounds: tiny)
-      check(
-        !tr.isNull && tr.width >= 0 && tr.height >= 0 && !er.isNull && er.width >= 0 && er.height >= 0,
-        "SceneTextField must clamp insets on tiny bounds \(tiny): tr=\(tr) er=\(er)"
-      )
-    }
-    // Recycling resets textInsets back to .zero.
-    host.resetRecycledInput(1, single)
-    check(
-      single.textInsets == .zero && single.textRect(forBounds: bounds) == bounds,
-      "resetRecycledInput must clear SceneTextField.textInsets"
-    )
-    s.hints[1] = nil
-    s.texts[1] = "Single"
-    host.fieldFace(1)
 
     let area = SceneTextArea(frame: CGRect(x: 16, y: 80, width: 300, height: 120))
     area.tag = 2
@@ -516,9 +420,32 @@ struct TextAreaProbeMain {
     check(area.text == "Line 1\nLine 2", "textarea must preserve embedded newlines; got \(String(describing: area.text))")
     check(placeholderLabel?.isHidden == true, "placeholder must hide when textarea has text")
 
+    host.textFieldDidBeginEditing(single)
+    host.textFieldDidEndEditing(single)
+    check(g_posted_focus.isEmpty, "unsubscribed field must not post")
+    s.nodes[1]!.flags |= SceneFlag.fieldFocus
+    host.textFieldDidBeginEditing(single)
+    host.textFieldDidEndEditing(single)
+    check(g_posted_focus.count == 1 && g_posted_focus[0].0 == 1 && g_posted_focus[0].1 == .focus,
+      "single-line field must deliver only the subscribed focus event")
+    s.nodes[1]!.flags |= SceneFlag.fieldBlur
+    s.inertIds.insert(1)
+    host.textFieldDidBeginEditing(single)
+    s.inertIds.remove(1)
+    s.nodes[1]!.flags |= SceneFlag.disabled
+    host.textFieldDidBeginEditing(single)
+    s.nodes[1]!.flags &= ~SceneFlag.disabled
+    let stale = UITextField()
+    stale.tag = 1
+    host.textFieldDidEndEditing(stale)
+    check(g_posted_focus.count == 1, "stale, disabled and inert editors must not post")
+    host.textFieldDidEndEditing(single)
+    check(g_posted_focus.count == 2 && g_posted_focus.last?.1 == .blur,
+      "subscribed field must deliver blur once")
+
     // 3. Focus, multiline edit input delivery, and blur events.
     host.textViewDidBeginEditing(area)
-    check(g_posted_focus.last?.0 == 2 && g_posted_focus.last?.1 == .focus, "textarea focus event must post")
+    check(g_posted_focus.count == 3 && g_posted_focus.last?.0 == 2 && g_posted_focus.last?.1 == .focus, "textarea focus event must post")
     area.text = "Line 1\nLine 2\nLine 3"
     host.textViewDidChange(area)
     check(
@@ -526,7 +453,7 @@ struct TextAreaProbeMain {
       "textarea edit must post full multiline string; got \(g_posted_texts)"
     )
     host.textViewDidEndEditing(area)
-    check(g_posted_focus.last?.0 == 2 && g_posted_focus.last?.1 == .blur, "textarea blur event must post")
+    check(g_posted_focus.count == 4 && g_posted_focus.last?.0 == 2 && g_posted_focus.last?.1 == .blur, "textarea blur event must post")
 
     // 4. IME composition guard (`markedTextRange != nil`): engine echo/assignment during active
     //    IME composition MUST NOT overwrite the live marked text until composition finishes!
@@ -615,6 +542,9 @@ struct TextAreaProbeMain {
 fn textarea_shared_protocol_ime_readonly_and_w1_seeds_on_simulator_1245_s2() {
     let root = repo_root();
     let field_src = fs::read_to_string(root.join("apple/swift/Field.swift")).unwrap();
+    let events = fs::read_to_string(root.join("apple/swift/FieldEvents.swift")).unwrap();
+    let without_events = field_src;
+    let field_src = format!("{without_events}\n{events}");
     let area_src = fs::read_to_string(root.join("apple/swift/TextArea.swift")).unwrap();
 
     let tmp = tempfile::tempdir().unwrap();
@@ -632,30 +562,23 @@ fn textarea_shared_protocol_ime_readonly_and_w1_seeds_on_simulator_1245_s2() {
         "FIELD_POLICY",
         "FIELD_INPUT",
         "FIELD_CHANGE",
-        "NATIVE_HINTS",
         "CAPTURED_SHOWN",
         "CANVAS_FIELD_EVENTS",
     ];
     compile_swift(&[&field_path, &area_path, &harness_path], &defines, &bin);
 
-    // W1 negative control 3: ignoring SceneTextField.textInsets in textRect(forBounds:)
-    // MUST fail the CSS padding check on the iOS Simulator.
-    let seeded_pad = field_src.replacen(
-        "insetTextRect(super.textRect(forBounds: bounds))",
-        "super.textRect(forBounds: bounds)",
-        1,
-    );
-    assert_ne!(
-        seeded_pad, field_src,
-        "W1 SceneTextField textRect anchor must exist in Field.swift"
-    );
-    let seed_pad_path = tmp.path().join("FieldSeedPad.swift");
-    let seed_pad_bin = tmp.path().join("s2_textarea_seed_pad");
-    fs::write(&seed_pad_path, &seeded_pad).unwrap();
+    let core_bin = tmp.path().join("s2_textarea_core");
+    let core = &defines[..defines.len() - 1];
+    compile_swift(&[&field_path, &area_path, &harness_path], core, &core_bin);
+
+    // Omitting the selected event source leaves the unobserved editor's no-op in place.
+    let unobserved = tmp.path().join("Unobserved.swift");
+    let unobserved_bin = tmp.path().join("s2_textarea_unobserved");
+    fs::write(&unobserved, without_events).unwrap();
     compile_swift(
-        &[&seed_pad_path, &area_path, &harness_path],
-        &defines,
-        &seed_pad_bin,
+        &[&unobserved, &area_path, &harness_path],
+        core,
+        &unobserved_bin,
     );
 
     // W1 negative control 1: bypassing the `input.markedTextRange != nil` IME guard in Field.swift
@@ -708,6 +631,19 @@ fn textarea_shared_protocol_ime_readonly_and_w1_seeds_on_simulator_1245_s2() {
         res.status
     );
 
+    let core = run_on_sim(&sim, &core_bin);
+    assert!(
+        core.status.success()
+            && String::from_utf8_lossy(&core.stdout).contains("S2_TEXTAREA_SIM_PASSED"),
+        "Core editor callbacks failed: {}",
+        String::from_utf8_lossy(&core.stderr)
+    );
+
+    let missing = run_on_sim(&sim, &unobserved_bin);
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr)
+        .contains("single-line field must deliver only the subscribed focus event"));
+
     let res_ime = run_on_sim(&sim, &seed_ime_bin);
     assert!(
         !res_ime.status.success(),
@@ -729,60 +665,4 @@ fn textarea_shared_protocol_ime_readonly_and_w1_seeds_on_simulator_1245_s2() {
         ro_err.contains("readonly textarea must set UITextView.isEditable = false"),
         "unexpected W1 readonly seed stderr: {ro_err}"
     );
-
-    let res_pad = run_on_sim(&sim, &seed_pad_bin);
-    assert!(
-        !res_pad.status.success(),
-        "W1 negative control 3 (ignoring SceneTextField.textInsets) MUST fail"
-    );
-    let pad_err = String::from_utf8_lossy(&res_pad.stderr);
-    assert!(
-        pad_err.contains("SceneTextField textRect(forBounds:) must apply CSS padding=14"),
-        "unexpected W1 padding seed stderr: {pad_err}"
-    );
-}
-
-#[test]
-fn appearance_none_padded_input_selects_native_hints_without_placeholder() {
-    let padded = contract::compile(
-        r##"component App
-  state q = ""
-  action edit(v: string)
-    q = v
-  view
-    input appearance="none" padding=14 background-color="#f1f5f9" value=q input=edit aria-label="Search"
-"##,
-    )
-    .unwrap();
-    assert!(exact_apple_tool::selection::native_hints(&padded));
-    let classed = contract::compile(
-        r##"style BoxField
-  appearance="none"
-  padding=14
-component App
-  state q = ""
-  action edit(v: string)
-    q = v
-  view
-    input class=BoxField value=q input=edit aria-label="Search"
-"##,
-    )
-    .unwrap();
-    assert!(exact_apple_tool::selection::native_hints(&classed));
-    let auto_padded = contract::compile(
-        r##"component App
-  state q = ""
-  action edit(v: string)
-    q = v
-  view
-    input padding=14 value=q input=edit aria-label="Search"
-"##,
-    )
-    .unwrap();
-    assert!(!exact_apple_tool::selection::native_hints(&auto_padded));
-    for app in ["hello", "notes"] {
-        let plan =
-            contract::compile_path(&repo_root().join(format!("apps/{app}/app.contract"))).unwrap();
-        assert!(!exact_apple_tool::selection::native_hints(&plan), "{app}");
-    }
 }

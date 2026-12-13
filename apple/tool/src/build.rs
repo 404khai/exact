@@ -125,7 +125,7 @@ include!("build/archive_recipes.rs");
 pub mod account_origin;
 mod auth;
 mod canvas;
-mod delivery;
+pub mod delivery;
 pub mod native_views;
 mod sdui;
 mod world;
@@ -145,6 +145,7 @@ pub mod dev_host;
 pub(crate) mod images;
 pub use images::plan_uses_image_load;
 mod origin;
+pub use origin::admit_ios_collection;
 mod origin_product;
 pub use origin_product::{
     build as build_origin_product, build_probe as build_origin_probe, build_target_origin_archive,
@@ -172,6 +173,7 @@ use publication::{plist, plist_for_world};
 pub use scene_headers::scene_headers;
 pub use swift_hooks::{
     emit_image_loader_hooks, emit_row_raster_list_links, scene_catalogue, TIER2_TEXT_C_HEADER,
+    WORKER_ENGINE_C_HEADER,
 };
 pub mod resident;
 pub mod seed_patches;
@@ -667,6 +669,8 @@ fn build_at(
         }
         image_control_hit =
             images && (resident.is_some() || crate::selection::image_control_hit(&plan));
+        let image_edges =
+            images && (resident.is_some() || dynamic_core || images::uses_edges(&plan));
         image_load =
             images && ((resident.is_some() && !canvas) || images::plan_uses_image_load(&plan));
         accessibility =
@@ -698,7 +702,9 @@ fn build_at(
         let owner = swift_hooks::owner_policy(&plan);
         let fold_env = owner.enabled || resident.is_some() || crate::selection::fold_env(&plan);
         viewport |= crate::selection::viewport(&plan) || fold_env;
-        nav_chrome |= crate::selection::navigation_chrome(&plan)
+        let search = resident.is_some() || dynamic_core || crate::selection::header_search(&plan);
+        nav_chrome |= search
+            || crate::selection::navigation_chrome(&plan)
             || native_tab_bar
             || (owner.enabled && owner.routed);
         if hrefs {
@@ -727,14 +733,13 @@ fn build_at(
             dialogs.map_or((false, false), |dialog| (dialog.commands, dialog.guards));
         alerts |= dialog_commands || crate::selection::alerts(&plan);
         accessibility |= alerts;
-        field = resident.is_some() || dynamic_core || crate::selection::native(&plan, "Field");
+        let all_fields = resident.is_some() || dynamic_core;
+        field = all_fields || crate::selection::native(&plan, "Field");
         keyboard_host = field || fold_env || native_views;
-        if keyboard_host {
-            sources.push(root().join("apple/swift/KeyboardHost.swift"));
-        }
-        let textarea =
-            field && (resident.is_some() || dynamic_core || crate::selection::textarea(&plan));
-        field_policy = resident.is_some() || crate::selection::field_policy(&plan);
+        let padded_fields = field && (all_fields || crate::selection::field_insets(&plan));
+        let textarea = field && (all_fields || crate::selection::textarea(&plan));
+        captured_inputs::add_editor_sources(&mut sources, keyboard_host, padded_fields, textarea);
+        field_policy = all_fields || crate::selection::field_policy(&plan);
         let resident_submit = resident.is_some() && !canvas;
         let field_submit = resident_submit
             || canvas_product.map_or_else(
@@ -764,25 +769,23 @@ fn build_at(
                     .iter()
                     .any(|handler| handler.event == exact_plan::EventKind::Hover);
         }
-        field_input = resident.is_some()
-            || dynamic_core
+        field_input = all_fields
             || field_change
             || crate::selection::field_handles(&plan, exact_plan::EventKind::Input);
         gestures = swift_hooks::plan_uses_gestures(&plan) || swift_hooks::plan_uses_reorder(&plan);
         own.set_gestures(gestures);
         let gesture_commits = swift_hooks::plan_uses_gesture_commits(&plan);
-        if alerts
-            || hrefs
-            || canvas_field_events
-            || field_keys
-            || hover
-            || gesture_commits
-            || native_views
-            || image_load
-        {
-            sources.push(root().join("apple/swift/NativeInput.swift"));
-        }
+        let native_interactions =
+            alerts || hrefs || field_keys || hover || gesture_commits || search;
+        captured_inputs::add_event_sources(
+            &mut sources,
+            &plan,
+            field && origin.is_none(),
+            all_fields || canvas_field_events,
+            native_interactions || canvas_field_events || native_views || image_load,
+        );
         native_hints |= crate::selection::native_hints(&plan)
+            || padded_fields
             || scene_admission
             || alerts
             || visual_effects
@@ -1079,7 +1082,8 @@ fn build_at(
                     completion: crate::selection::field_completion(&plan),
                     image_queue_probe: simulator
                         && matches!(action, BuildAction::LinkImageFieldProbe),
-                    // The shared resident can mount a secure plan after linking.
+                    commands: all_fields || exact_core_link::plan_uses_field_commands(&plan),
+                    autofocus: all_fields || crate::selection::autofocus(&plan),
                     secure: canvas_product.map_or_else(
                         || resident.is_some() || crate::selection::secure_field_text(&plan),
                         |product| product.secure_field,
@@ -1088,9 +1092,6 @@ fn build_at(
                         || canvas_field_events,
                 },
             );
-            if textarea {
-                sources.push(root().join("apple/swift/TextArea.swift"));
-            }
         }
         if field_keys {
             sources.push(root().join("apple/swift/FieldKeys.swift"));
@@ -1170,6 +1171,7 @@ fn build_at(
             typography,
             button,
             field,
+            padded_fields,
             field_input: field_input || resident.is_some_and(|(_, _, kind)| kind.draws()),
             field_keys,
             textarea,
@@ -1177,6 +1179,7 @@ fn build_at(
             vectors,
             hrefs,
             images,
+            image_edges,
             image_load,
             video,
             native_views,
@@ -1262,6 +1265,7 @@ fn build_at(
             dynamic_core,
         );
         has_acceptance = hooks.has_acceptance();
+        hooks.select_header_search(search && origin.is_none(), &mut sources);
         hooks.emit(&mut registry);
         let transport = account_origin::transport(transport, origin.as_ref());
         let launch_transport =

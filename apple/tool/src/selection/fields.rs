@@ -1,11 +1,56 @@
-//! Field-related capability and style selection helpers for Apple plans.
-
 use super::literal_string;
-use exact_plan::{BindingKind, EventKind};
-use exact_schema::{NodeType, PropId, StyleId};
+
+pub(crate) fn field_insets(plan: &exact_plan::Plan) -> bool {
+    use exact_schema::{NodeType, StyleId::*};
+    let edges = [
+        PaddingTop,
+        PaddingRight,
+        PaddingBottom,
+        PaddingLeft,
+        BorderWidthTop,
+        BorderWidthRight,
+        BorderWidthBottom,
+        BorderWidthLeft,
+    ];
+    plan.nodes
+        .iter()
+        .filter(|node| node.node_type == NodeType::TextInput as u8)
+        .any(|node| {
+            node.bindings
+                .iter()
+                .map(|id| plan.binding(id))
+                .any(|binding| {
+                    binding.kind == exact_plan::BindingKind::Style
+                        && edges.iter().any(|edge| *edge as u16 == binding.id)
+                })
+        })
+}
+
+/// Whether the plan contains any multiline `textarea` (`NodeType::TextInput` with
+/// `PropId::SemanticTag == "textarea"`, or dynamic `SemanticTag` on a `TextInput`).
+/// Selects `apple/swift/TextArea.swift` via `Links.swift` (`LLP 1245.000` S2, `P9`: 0 B in
+/// `apps/hello`, `apps/shop`, `apps/caltrain`, and single-line-only apps).
+pub fn textarea(plan: &exact_plan::Plan) -> bool {
+    use exact_plan::BindingKind;
+    use exact_schema::{NodeType, PropId};
+    plan.nodes
+        .iter()
+        .filter(|node| node.node_type == NodeType::TextInput as u8)
+        .any(|node| {
+            node.bindings.iter().any(|id| {
+                let binding = plan.binding(id);
+                binding.kind == BindingKind::Prop
+                    && PropId::from_wire(binding.id) == Some(PropId::SemanticTag)
+                    && literal_string(plan, binding.expr)
+                        .is_none_or(|value| value.eq_ignore_ascii_case("textarea"))
+            })
+        })
+}
 
 /// A field with a value and only an input handler already uses the ordinary editor.
 pub(crate) fn field_policy(plan: &exact_plan::Plan) -> bool {
+    use exact_plan::{BindingKind, EventKind};
+    use exact_schema::{NodeType, PropId};
     plan.nodes
         .iter()
         .filter(|node| node.node_type == NodeType::TextInput as u8)
@@ -36,6 +81,8 @@ fn field_type_may_be_secure(plan: &exact_plan::Plan, expr: exact_plan::Code) -> 
 }
 
 pub(crate) fn secure_field_text(plan: &exact_plan::Plan) -> bool {
+    use exact_plan::BindingKind;
+    use exact_schema::{NodeType, PropId};
     plan.nodes
         .iter()
         .filter(|node| node.node_type == NodeType::TextInput as u8)
@@ -50,9 +97,9 @@ pub(crate) fn secure_field_text(plan: &exact_plan::Plan) -> bool {
 }
 
 /// Apple installs readers only for the compiled handlers they can receive.
-pub(crate) fn field_handles(plan: &exact_plan::Plan, event: EventKind) -> bool {
+pub(crate) fn field_handles(plan: &exact_plan::Plan, event: exact_plan::EventKind) -> bool {
     plan.nodes.iter().any(|node| {
-        node.node_type == NodeType::TextInput as u8
+        node.node_type == exact_schema::NodeType::TextInput as u8
             && node
                 .handlers
                 .iter()
@@ -61,30 +108,17 @@ pub(crate) fn field_handles(plan: &exact_plan::Plan, event: EventKind) -> bool {
 }
 
 pub(crate) fn field_submit(plan: &exact_plan::Plan) -> bool {
-    field_handles(plan, EventKind::Submit)
+    field_handles(plan, exact_plan::EventKind::Submit)
 }
 
 pub(crate) fn field_completion(plan: &exact_plan::Plan) -> bool {
-    use EventKind::{Change, Input};
+    use exact_plan::EventKind::{Change, Input};
     plan.nodes.iter().any(|node| {
-        node.node_type == NodeType::TextInput as u8
+        node.node_type == exact_schema::NodeType::TextInput as u8
             && [Input, Change].into_iter().all(|event| {
                 node.handlers
                     .iter()
                     .any(|handler| plan.handler(handler).event == event)
-            })
-    })
-}
-
-/// Select `FieldHints` when any text input binds `appearance` (such as `appearance="none"`),
-/// so single-line `UITextField` receives resolved CSS content insets even without `placeholder`.
-pub(crate) fn field_uses_padding(plan: &exact_plan::Plan) -> bool {
-    plan.nodes.iter().any(|node| {
-        node.node_type == NodeType::TextInput as u8
-            && node.bindings.iter().any(|id| {
-                let b = plan.binding(id);
-                b.kind == BindingKind::Style
-                    && StyleId::from_bit(u32::from(b.id)) == Some(StyleId::Appearance)
             })
     })
 }

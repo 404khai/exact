@@ -402,6 +402,18 @@ fn fold_env_selection_omits_hello_and_selects_fold_regions_and_splits_1245() {
         "P9: apps/notes must not select FoldHost.swift"
     );
 
+    let keyboard = contract::compile("component App:\n  action ping():\n    let x = 1\n  view:\n    main keyboardgeometrychange=ping\n").unwrap();
+    assert!(crate::selection::fold_env(&keyboard));
+    assert!(crate::selection::keyboard_geometry(&keyboard));
+    assert!(!crate::selection::keyboard_geometry(&hello));
+    let mut links = String::new();
+    SwiftHooks {
+        fold_env: true,
+        keyboard_geometry: true,
+        ..SwiftHooks::default()
+    }
+    .emit(&mut links);
+    assert!(links.contains("exact_session_keyboard_settled"));
     let segments = contract::compile(include_str!(
         "../../../../contract/corpus/segments.contract"
     ))
@@ -570,8 +582,14 @@ component App
     )
     .unwrap();
     assert!(!super::owner_policy(&label).enabled);
+    assert!(!super::owner_policy(&label).inset_padding);
     for (attribute, enabled, keeps) in [
         ("", false, false),
+        (
+            "padding-bottom=\"max(12px, var(--exact-keyboard-inset-bottom, 0px))\"",
+            true,
+            false,
+        ),
         ("interactive-widget=\"resizes-content\"", true, false),
         ("interactive-widget=\"resizes-visual\"", true, true),
         ("interactive-widget=\"overlays-content\"", true, true),
@@ -588,11 +606,17 @@ component App
         let mut out = String::new();
         SwiftHooks {
             owner: super::owner_policy(&plan),
+            viewport: true,
             window_host: true,
             scroll: true,
             ..Default::default()
         }
         .emit(&mut out);
+        assert_eq!(
+            out.contains("exact_session_scroll_clearance"),
+            attribute.contains("var("),
+            "{attribute}"
+        );
         assert_eq!(out.contains("scheduleOwnerReport"), enabled, "{attribute}");
         assert_eq!(
             out.contains("exact_session_scroll_terms"),
@@ -734,4 +758,185 @@ fn box_shadow_transform_hook_is_emitted_only_when_selected() {
     assert!(wired.contains(
         "@MainActor @inline(__always) func syncBoxShadowTransformHook(_ view: SessionView, _ id: UInt32, _ transform: CATransform3D) { view.syncBoxShadowTransform(id, transform) }"
     ));
+}
+
+#[test]
+fn only_images_requesting_edges_link_the_native_extension() {
+    for attr in [
+        "",
+        " decoding=\"sync\"",
+        " -exact-safe-area-extend=\"top start end\"",
+    ] {
+        let plan = contract::compile(&format!(
+            "component App\n  view\n    image \"symbol:star\"{attr}\n"
+        ))
+        .unwrap();
+        let mut links = String::new();
+        SwiftHooks {
+            images: true,
+            image_edges: crate::build::images::uses_edges(&plan),
+            ..SwiftHooks::default()
+        }
+        .emit(&mut links);
+        assert_eq!(
+            links.contains("UIBackgroundExtensionView()"),
+            attr.contains("extend")
+        );
+    }
+}
+
+#[test]
+fn route_clearance_selects_keyboard_reports_even_without_an_explicit_widget() {
+    let plan = contract::compile(
+        r#"
+routes nav
+  home "/"
+component App
+  action goBack
+    nav = back(nav)
+  view
+    main navigationKey=`${top(nav).id}` navigationBack="goBack"
+      for e in stack(nav) key=e.id
+        column navigationKey=`${e.id}` -exact-safe-area-ignore="keyboard"
+          text "Title"
+"#,
+    )
+    .unwrap();
+    let mut out = String::new();
+    SwiftHooks {
+        owner: super::owner_policy(&plan),
+        viewport: true,
+        window_host: true,
+        ..Default::default()
+    }
+    .emit(&mut out);
+    for hook in [
+        "usesOwnerViewport",
+        "usesOwnerKeyboard",
+        "keepsViewportHeight",
+        "refreshOwnerKeyboards",
+    ] {
+        assert!(out.contains(hook), "{hook}");
+    }
+}
+
+#[test]
+fn header_search_selects_the_uikit_editor_only_for_routed_search_fields() {
+    let body = contract::compile(
+        r#"
+routes nav:
+  home "/"
+component App:
+  view:
+    main navigationBack="back":
+      input type="search" aria-label="Filter"
+"#,
+    )
+    .unwrap();
+    assert!(!crate::selection::header_search(&body));
+    assert!(!super::owner_policy(&body).owner_keyboard);
+    for (routes, kind, selected) in [
+        ("", "search", false),
+        ("routes nav:\n  home \"/\"\n", "text", false),
+        ("routes nav:\n  home \"/\"\n", "search", true),
+    ] {
+        let plan = contract::compile(&format!(
+            "{routes}component App:\n  view:\n    main:\n      header:\n        input type=\"{kind}\" aria-label=\"Find\"\n"
+        )).unwrap();
+        let mut sources = vec![];
+        let mut links = String::new();
+        let mut hooks = SwiftHooks {
+            field: true,
+            window_host: true,
+            ..Default::default()
+        };
+        hooks.select_header_search(crate::selection::header_search(&plan), &mut sources);
+        hooks.emit(&mut links);
+        assert_eq!(
+            sources.iter().any(|p| p.ends_with("HeaderSearch.swift")),
+            selected
+        );
+        assert_eq!(links.contains("func prepareHeaderSearch("), !selected);
+        let stack = contract::compile(&format!(
+            "routes nav:\n  home \"/\"\ncomponent App:\n  view:\n    main navigationBack=\"back\":\n      header:\n        input type=\"{kind}\" aria-label=\"Find\"\n"
+        )).unwrap();
+        let policy = super::owner_policy(&stack);
+        assert_eq!(
+            policy.owner_keyboard && policy.keep_height,
+            kind == "search"
+        );
+    }
+}
+
+#[test]
+fn detail_search_links_the_result_controller_only_when_requested() {
+    for (request, selected) in [("", false), ("searchResultsPlacement=\"detail\"", true)] {
+        let plan = contract::compile(&format!(
+            r#"
+routes nav:
+  home "/"
+component App:
+  view:
+    main navigationBack="back":
+      header:
+        input type="search" aria-label="Find" aria-controls="matches" {request}
+      column id="matches":
+        text "Results"
+"#
+        ))
+        .unwrap();
+        let mut hooks = SwiftHooks {
+            owner: super::owner_policy(&plan),
+            field: true,
+            window_host: true,
+            ..Default::default()
+        };
+        let mut sources = Vec::new();
+        hooks.select_header_search(crate::selection::header_search(&plan), &mut sources);
+        let mut links = String::new();
+        hooks.emit(&mut links);
+        assert_eq!(
+            sources.iter().any(|p| p.ends_with("SearchResults.swift")),
+            selected
+        );
+        assert_eq!(links.contains("func resultParent("), !selected);
+        assert!(links.contains("func usesOwnerKeyboard("));
+    }
+}
+
+#[test]
+fn inspector_adds_a_split_container_and_owner_sampling_only_when_requested() {
+    for (attr, selected) in [("", false), ("navigationInspector=true", true)] {
+        let plan = contract::compile(&format!(
+            r#"
+routes nav:
+  home "/":
+    detail "/detail"
+    info "/info"
+component App:
+  view:
+    main navigationBack="back" navigationKey=`${{top(nav).id}}`:
+      for e in stack(nav) key=e.id:
+        if e.name == "home":
+          column navigationKey=`${{e.id}}` navigationSplit="split":
+            text "Home"
+        if e.name == "info":
+          column navigationKey=`${{e.id}}` navigationPresentation="modal" {attr}:
+            text "Info"
+"#
+        ))
+        .unwrap();
+        let mut hooks = SwiftHooks {
+            owner: super::owner_policy(&plan),
+            window_host: true,
+            ..Default::default()
+        };
+        let mut sources = Vec::new();
+        hooks.select_header_search(false, &mut sources);
+        assert_eq!(
+            sources.iter().any(|p| p.ends_with("Inspector.swift")),
+            selected
+        );
+        assert_eq!(hooks.owner.enabled && hooks.owner.owner_keyboard, selected);
+    }
 }

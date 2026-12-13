@@ -1,10 +1,8 @@
 use std::fmt::Write;
 #[path = "row_raster.rs"]
 mod row_raster;
-pub use row_raster::emit_row_raster_list_links;
-pub(super) use row_raster::{
-    attach_optional_bridges, worker_engine_enabled, WORKER_ENGINE_C_HEADER,
-};
+pub(super) use row_raster::{attach_optional_bridges, worker_engine_enabled};
+pub use row_raster::{emit_row_raster_list_links, WORKER_ENGINE_C_HEADER};
 #[path = "window_hooks.rs"]
 mod window_hooks;
 pub(super) use window_hooks::{attach_development_sources, attach_navigation_hosts, owner_policy};
@@ -108,6 +106,7 @@ impl SwiftHooks {
         dynamic_core: bool,
     ) {
         self.window_host = navigation;
+        self.keyboard_geometry = self.resident || crate::selection::keyboard_geometry(plan);
         self.in_app_abi = in_app_abi;
         self.in_app_styled = styled;
         self.route_split = !plan.route_splits.is_empty();
@@ -272,6 +271,8 @@ pub(super) struct SwiftHooks {
     pub typography: bool,
     pub button: bool,
     pub field: bool,
+    pub header_search: bool,
+    pub padded_fields: bool,
     pub field_input: bool,
     pub field_keys: bool,
     pub textarea: bool,
@@ -280,6 +281,7 @@ pub(super) struct SwiftHooks {
     pub hrefs: bool,
     pub images: bool,
     pub image_load: bool,
+    pub image_edges: bool,
     pub video: bool,
     pub native_views: bool,
     pub select_control: bool,
@@ -303,6 +305,7 @@ pub(super) struct SwiftHooks {
     pub scroll_touch: bool,
     pub viewport: bool,
     pub fold_env: bool,
+    pub keyboard_geometry: bool,
     pub owner: window_hooks::OwnerPolicy,
     pub clock: bool,
     pub alerts: bool,
@@ -713,6 +716,9 @@ impl SwiftHooks {
             out.push_str("  @inline(__always) func captureViewportFrame(_ revision: UInt64) {}\n");
         }
         if self.field {
+            if !self.padded_fields {
+                out.push_str("  typealias PlatformTextField = UITextField\n  @inline(__always) func applyFieldInsets(_ field: UITextField, _ id: UInt32) {}\n");
+            }
             let listens = self.field_input
                 || self.development
                 || self.navigation_acceptance
@@ -1114,22 +1120,7 @@ impl SwiftHooks {
                 );
             }
         }
-        if self.fold_env {
-            out.push_str(
-                "@MainActor func prepareFoldHost(_ view: SessionView) { FoldHost.ensure(on: view) }\n\
-                 @MainActor func foldSampleNeedsReport(_ view: SessionView) -> Bool { FoldHost.ensure(on: view).needsReport(for: view) }\n\
-                 @MainActor func sendViewportSample(_ view: SessionView, _ session: UnsafeMutableRawPointer, _ size: CGSize, _ font: Float, _ insets: ExactSafeAreaInsets) -> Int32 { FoldHost.ensure(on: view).sendSample(session: session, view: view, size: size, font: font, insets: insets) }\n\
-                 @MainActor func engineSplitColumnFrames(_ view: SessionView, activeCols: [UInt32], height: CGFloat) -> [CGRect] { FoldHost.columnFrames(session: view.session, activeCols: activeCols, height: height) }\n\
-                 @MainActor func closeFoldHost(_ view: SessionView) { FoldHost.detach(from: view) }\n",
-            );
-        }
-        if self.field || self.fold_env || self.native_views {
-            out.push_str(
-                "@MainActor @inline(__always) func prepareKeyboardHost(_ screen: ScreenController) { KeyboardHost.ensure(on: screen) }\n\
-                 @MainActor @inline(__always) func recordKeyboardLayout(_ screen: ScreenController, _ base: CGRect, _ minY: CGFloat?) { KeyboardHost.recordLayout(on: screen, base: base, minY: minY) }\n\
-                 @MainActor @inline(__always) func observedKeyboardOverlap(_ host: UIView) -> CGRect? { KeyboardHost.overlapRect(in: host) }\n",
-            );
-        }
+        self.emit_viewport_hooks(out);
         if self.images && self.row_recycle {
             out.push_str(
                 "func rebalanceImagePriorities(_ view: SessionView) { view.scheduleImagePriorityRebalance() }\n",
@@ -1139,6 +1130,9 @@ impl SwiftHooks {
             out.push_str(
                 "@MainActor @inline(__always) func notifyScrollRebalanceImages(_ view: SessionView) { view.scheduleImagePriorityRebalance() }\n",
             );
+        }
+        if self.image_edges {
+            out.push_str(super::images::IMAGE_EDGES);
         }
         if self.image_load {
             out.push_str(super::images::IMAGE_LOAD_HOOKS);
@@ -1166,6 +1160,9 @@ impl SwiftHooks {
         }
         if let Some(hooks) = &self.auth {
             out.push_str(hooks);
+        }
+        if !self.header_search {
+            super::captured_inputs::no_header_search(out);
         }
         window_hooks::emit_owner_hooks(out, self);
         if self.ibex_carrier {

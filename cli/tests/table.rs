@@ -430,6 +430,90 @@ fn build_macos_dmg_and_sign_identity_refusal_matrix_and_plan_contract() {
 }
 
 #[test]
+fn build_macos_notarization_requires_an_explicit_direct_release_identity() {
+    let app: &[(&str, &[u8])] = &[(
+        "app.contract",
+        b"component App:\n  view:\n    text \"hi\"\n",
+    )];
+    for bad in [
+        "web --release --sign-identity Example",
+        "macos --release",
+        "macos --release --unsigned --sign-identity Example",
+        "macos --release --profile app-store --sign-identity Example",
+        "macos --sign-identity Example",
+        "macos --release --sign-identity -",
+    ] {
+        let cmd = format!("exact build {bad} --plan --notary-profile Local");
+        let (refusal, _) = run(&cmd, app);
+        assert_eq!(refusal.verdict, Verdict::Usage, "{cmd}");
+    }
+    let (preview, _) = run(
+        "exact build macos --release --sign-identity Example --notary-profile Local --dmg --plan",
+        app,
+    );
+    assert_eq!(preview.verdict, Verdict::Pass, "{:?}", preview.findings);
+    assert_eq!(preview.result["notarized"], false);
+    assert_eq!(preview.result["distributable"], false);
+}
+
+#[test]
+fn mac_host_packs_require_one_pinned_release_operation() {
+    for bad in [
+        "ios --release --export-host-pack",
+        "macos --export-host-pack",
+        "macos --host-pack Pack",
+        "macos --release --host-pack Pack --allow-unpinned-host-pack",
+        "macos --release --host-pack Pack --export-host-pack",
+    ] {
+        let cmd = format!("exact build {bad} --plan");
+        let (refusal, _) = run(&cmd, &[]);
+        assert_eq!(refusal.verdict, Verdict::Usage, "{cmd}");
+    }
+    for flags in ["--host-pack Pack", "--export-host-pack"] {
+        let cmd = format!("exact build macos --release --plan {flags}");
+        let (preview, _) = run(&cmd, &[]);
+        assert_eq!(
+            preview.verdict,
+            Verdict::Pass,
+            "{cmd}: {:?}",
+            preview.findings
+        );
+        assert!(preview.result["macos_host_pack"].is_null());
+    }
+}
+
+#[test]
+fn ios_collection_preflight_selects_the_standalone_product() {
+    let source = include_bytes!("../../apps/notebook-auth/app.contract").as_slice();
+    let manifest = include_bytes!("../../apps/notebook-auth/app.json").as_slice();
+    let unsigned = include_bytes!("../../apps/notebook/app.json").as_slice();
+    let local = include_bytes!("../../apps/notebook/app.contract").as_slice();
+    let account = [("app.contract", source), ("app.json", manifest)];
+    let bundled = [account[0], account[1], ("app.ibc", &b"fixture"[..])];
+    let local_app = [("app.contract", local), ("app.json", unsigned)];
+    for (files, reason) in [
+        (
+            local_app.as_slice(),
+            "Ordinary Apple builds do not yet carry origin collections",
+        ),
+        (bundled.as_slice(), "bundled `app.ibc`"),
+    ] {
+        let (out, _) = run("exact check ios", files);
+        let finding = out
+            .findings
+            .iter()
+            .find(|d| d.message.contains(reason))
+            .unwrap_or_else(|| panic!("{reason}: {:?}", out.findings));
+        assert_eq!(out.verdict, Verdict::Findings);
+        let range = finding.range.as_ref().unwrap();
+        assert_eq!(range.file, "app.contract");
+        assert!(files[0].1[range.start..].starts_with(b"collection notes"));
+    }
+    let (supported, _) = run("exact check ios", &account);
+    assert_eq!(supported.verdict, Verdict::Pass, "{supported:?}");
+}
+
+#[test]
 fn ios_geometry_refusal_shows_the_release_only_gesture() {
     let photo = r#"component App
   state value = 0
@@ -451,6 +535,21 @@ fn ios_geometry_refusal_shows_the_release_only_gesture() {
     assert!(handle.findings[0].message.contains(gesture));
     let release = check(&format!(" {gesture} transformrelease=receive"));
     assert_eq!(release.verdict, Verdict::Pass);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_reader_refusals_are_findings_in_check_and_build() {
+    let files: Files = &[(
+        "app.contract",
+        b"component App:\n  view:\n    iframe \"https://example.invalid\" sandbox=\"\"\n",
+    )];
+    let (check, _) = run("exact check macos --strict", files);
+    let (build, _) = run("exact build macos --release --profile direct", files);
+    assert_eq!(check.verdict, Verdict::Findings);
+    assert_eq!(build.verdict, check.verdict);
+    assert_eq!(build.findings[0].message, check.findings[0].message);
+    assert!(check.findings[0].message.contains("iframe"));
 }
 
 #[test]
