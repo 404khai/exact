@@ -2277,6 +2277,7 @@ grow = [
   [10, "Route Paste and Match Style to the focused Mac editor and restore app shortcuts on blur (LLP 1253.001 D1)."],
   [54, "Bound Mac preview layout and preserve AppKit tightening and text direction (LLP 1252 section 11)."],
   [27, "Shape a Mac preview prefix when it covers the visible lines and their context (LLP 1252 section 11)."],
+  [1, "Pass the receiving window scale to detached Mac images (LLP 1252 section 8)."],
   [8, "Preserve the row through AppKit layout and accepted window inset changes (LLP 1252 D3)."],
   [10, "Capture the clip origin and attached edges before AppKit lays out a resized document (LLP 1252 D3)."],
 ]

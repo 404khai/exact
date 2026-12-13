@@ -143,7 +143,7 @@ extension ExactMacAppDelegate {
         }
       }
       // A changed cursor alone cannot prove that recycled views show the new mailbox.
-      if label == "tab_rows", let first = awaitRow {
+      if label == "tab_rows" || label == "first_tab", let first = awaitRow {
         for index in first..<(first + required) {
           let children = host.snapshot!.children(find("thread-\(index)")!)
           let avatar = host.views[children[1]] as! SceneImageView
@@ -191,6 +191,9 @@ extension ExactMacAppDelegate {
       precondition(labelImage(1, 2) !== labelImage(6, 2), "different weights shared a bitmap")
       precondition(labelImage(1, 2) !== labelImage(2, 2), "different senders shared a bitmap")
     }
+    // Switch before any row edits can warm another image size.
+    key("first_tab", "\t", 48, awaitRow: 50_000)
+    key("first_tab", "\t", 48, awaitRow: 0)
     for cycle in 0..<24 {
       key("x", "x", 7)
       expect("checked", "1 selected")

@@ -14,7 +14,8 @@ MainActor.assumeIsolated {
   view.imageEdges = 9
   let loader = MacImageLoader()
   view.configure(
-    source: "star", kind: 2, fit: 3, tint: nil, label: "Star", loader: loader, onNatural: nil)
+    source: "star", kind: 2, fit: 3, tint: nil, label: "Star", scale: window.backingScaleFactor,
+    loader: loader, onNatural: nil)
   let bg = view.subviews.compactMap { $0 as? NSBackgroundExtensionView }.first!
   let photo = bg.contentView!
   for height: CGFloat in [10, 20, 0] {
@@ -50,7 +51,8 @@ MainActor.assumeIsolated {
   precondition(bg.superview == nil && bitmap.superlayer === view.layer && bitmap.contents != nil)
   precondition(view.layer!.masksToBounds)
   view.configure(
-    source: "assets/next.png", kind: 1, fit: 3, tint: nil, label: "Next", loader: loader,
+    source: "assets/next.png", kind: 1, fit: 3, tint: nil, label: "Next",
+    scale: window.backingScaleFactor, loader: loader,
     onNatural: nil)
   precondition(bitmap.contents == nil, "previous image survived a source change")
   view.imageEdges = 2
