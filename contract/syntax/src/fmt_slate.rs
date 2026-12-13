@@ -235,7 +235,7 @@ fn rewrite_declarations_and_blocks_slate(src: &str) -> String {
     let mut brace_stack: Vec<(usize, BraceKind)> = Vec::new();
     let mut paren_depth: i32 = 0;
     let mut bracket_depth: i32 = 0;
-    let mut multiline_head = "";
+    let mut multiline_start = 0;
 
     while i < lines.len() {
         let raw_line = lines[i];
@@ -285,7 +285,7 @@ fn rewrite_declarations_and_blocks_slate(src: &str) -> String {
                         && !code_trimmed.ends_with(':')
                         && !code_trimmed.ends_with('=')
                         && !code_trimmed.ends_with('}')
-                        && !has_indented_clauses(multiline_head)
+                        && !has_indented_clauses(&lines[multiline_start..=i])
                         && !next_is_continued_attr_only(&lines, i + 1, indent)
                     {
                         let lead = &raw_line[..indent];
@@ -306,7 +306,7 @@ fn rewrite_declarations_and_blocks_slate(src: &str) -> String {
             i += 1;
             continue;
         }
-        multiline_head = code_trimmed;
+        multiline_start = i;
 
         // Top-level `shape Name` (indented or braced) -> `type Name = { ... }`
         if indent == 0 && code_trimmed.starts_with("shape ") {
@@ -643,12 +643,13 @@ fn should_add_block_colon(code: &str, lines: &[&str], line_idx: usize, indent: u
     {
         return false;
     }
-    !has_indented_clauses(code) && !next_is_continued_attr_only(lines, line_idx + 1, indent)
+    !has_indented_clauses(&[code]) && !next_is_continued_attr_only(lines, line_idx + 1, indent)
 }
 
 // The opening line distinguishes a resource call followed by `pages` from a
 // view element followed by children, even when both end on a line with `)`.
-fn has_indented_clauses(code: &str) -> bool {
+fn has_indented_clauses(lines: &[&str]) -> bool {
+    let code = lines[0].trim_start();
     let first = code
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
         .next()
@@ -658,7 +659,12 @@ fn has_indented_clauses(code: &str) -> bool {
         "mutation" | "resource" | "tool" | "query" | "state" | "derive" | "atom" => {
             rest.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
         }
-        "next" => !rest.starts_with('"') && rest.contains("=>"),
+        "next" => {
+            !rest.starts_with('"')
+                && lines
+                    .iter()
+                    .any(|line| split_line_comment(line).0.contains("=>"))
+        }
         _ => false,
     }
 }

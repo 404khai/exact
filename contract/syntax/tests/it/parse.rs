@@ -1107,7 +1107,12 @@ fn paginated_resources_round_trip_and_actions_are_contextual() {
     let source = r#"component App:
   resource feed = fetch(cursor ?? 0, kind)
     pages cursor: number
-    next (page, prev) => page.hasMore ? some((prev ?? 0) + page.items.length) : none
+    next (
+      page,
+      prev
+    ) => page.hasMore
+      ? some((prev ?? 0) + page.items.length)
+      : none
     limit 13
     as shape Page
   resource cards = fetchCards(
