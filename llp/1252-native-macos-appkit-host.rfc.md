@@ -1302,10 +1302,17 @@ per em of available width from the first font, rounding up to between
 64 and 512 units per line. A fixed allowance can run out of text in a
 wide reading pane. Skip the trial if each unit has at least an em of
 space. Cap the prefix at half the text and cut before the last space
-in the second half of that range. The estimate decides only how much
-text to try. Keep the trial frame only if two complete
-lines beyond the clamp fit before the cut and the framed text contains a
-letter without right-to-left runs, direction controls or paragraph breaks.
+in the second half of that range. If there is no such space, ask the
+platform line break tokenizer for the start of the token at the limit.
+Accept only a break within the same half of the range. This allows
+Japanese, Chinese and Korean text without spaces to use a short trial.
+An unbroken word still requires the full string. The two list font
+tests compare the visible line ranges and advances with a full frame.
+
+The estimate decides only how much text to try. Keep the trial frame
+only if two complete lines beyond the clamp fit before the cut and
+the framed text contains a letter without right-to-left runs, direction
+controls or paragraph breaks.
 Otherwise use the full string. The mail test checks the shaped range for
 medium and long previews, wide labels, unbroken words, neutral prefixes
 and right-to-left paragraphs.
@@ -1537,6 +1544,33 @@ The bitmap digests matched within each machine. On both the 1× desktop
 and 2× Air, the worker and direct paths each preserved their width,
 height and baseline bits across 3,300 inputs varying script, offer,
 clamp, spacing, line height and whitespace.
+
+### Japanese previews on the M5 MacBook Air, 2026-12-13
+
+Use 280-point, two-line previews with roughly 4,440 UTF-16 units of
+Japanese text per row and no spaces. Alternate order in 16 pairs of
+signed hidden launches with the same plan, app and Rust archive. Each
+launch mounts 45 rows, switches 32 times and checks a preview bitmap
+after each switch. Timings include layout and exclude presentation
+and physical input.
+
+| Time in ms | Full text | Native line break |
+| --- | ---: | ---: |
+| Median launch to first rows | 361.73 | 145.26 |
+| Median first switch | 230.19 | 27.99 |
+| Slowest first switch | 483.45 | 43.88 |
+| Median later switch | 16.60 | 16.61 |
+| 95th percentile later switch | 21.03 | 19.10 |
+
+Launch and first switch improved in every pair. The median paired
+saving on the first switch was 201.61 ms. Every first switch still
+exceeded one 60 Hz interval. Of 496 later switches, 240 before and
+239 after exceeded that interval.
+
+The preview digests matched. In a separate comparison within each
+of the 1× and 2× Macs, 1,152 label bitmaps matched and the direct and
+worker paths each preserved their metrics on 1,344 inputs. These
+included combining marks, emoji, punctuation and mixed directions.
 
 ### Offscreen CPU comparison on the M5 MacBook Air, 2026-12-12
 

@@ -290,10 +290,22 @@ private func macPreviewPrefix(_ text: NSAttributedString, width: CGFloat, clamp:
     units = max(units, Int(min(512, ceil(2.75 * ems))))
   }
   let budget = min(text.length / 2, units * (clamp + 2))
-  let cut = (text.string as NSString).range(
-    of: " ", options: .backwards, range: NSRange(location: budget / 2, length: budget / 2))
-  guard cut.location != NSNotFound else { return nil }
-  return text.attributedSubstring(from: NSRange(location: 0, length: cut.location))
+  let string = text.string as NSString
+  var end = string.range(
+    of: " ", options: .backwards, range: NSRange(location: budget / 2, length: budget / 2)
+  ).location
+  if end == NSNotFound {
+    // Some scripts allow line breaks between characters without any spaces.
+    guard
+      let tokens = CFStringTokenizerCreate(
+        nil, string, CFRange(location: 0, length: string.length), kCFStringTokenizerUnitLineBreak,
+        nil),
+      !CFStringTokenizerGoToTokenAtIndex(tokens, budget).isEmpty
+    else { return nil }
+    end = CFStringTokenizerGetCurrentTokenRange(tokens).location
+    guard end >= budget / 2, end <= budget else { return nil }
+  }
+  return text.attributedSubstring(from: NSRange(location: 0, length: end))
 }
 
 enum MacTextFit {
