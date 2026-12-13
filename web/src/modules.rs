@@ -35,8 +35,6 @@ pub(crate) struct Modules {
     ops: BTreeMap<String, usize>,
     /// Native view tag -> `(extension, view_name)` for both package views and app-owned `modules/web/`.
     pub(crate) views: BTreeMap<String, (String, String)>,
-    /// Base of imports in the emitted document or embed module.
-    import_base: &'static str,
 }
 
 impl Modules {
@@ -60,19 +58,15 @@ impl Modules {
             .nodes
             .iter()
             .any(|n| n.node_type == exact_kernel_style::NodeType::NativeView as u8);
-        let has_app_web_module = app_web_entry(app).is_some();
         if plan.modules.is_empty()
             && plan.views.is_empty()
             && plan.module_events.is_empty()
             && !has_native_views
-            && !has_app_web_module
+            && app_web_entry(app).is_none()
         {
             return Ok(());
         }
-        let routed_document =
-            !plan.routes.is_empty() && census.embed.is_none() && census.fragment.is_none();
-        let import_base = if routed_document { "/" } else { "./" };
-        let modules = Self::read(manifest, plan, map, app, assets, import_base).map_err(|why| {
+        let modules = Self::read(manifest, plan, map, app, assets).map_err(|why| {
             crate::diagnostic::refusal(
                 crate::diagnostic::INPUT,
                 why,
@@ -90,7 +84,6 @@ impl Modules {
         map: &contract::SourceMap,
         app: &Path,
         assets: &mut BTreeMap<String, Vec<u8>>,
-        import_base: &'static str,
     ) -> Result<Self, String> {
         let sdk_root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
@@ -227,7 +220,6 @@ impl Modules {
             grants,
             ops,
             views,
-            import_base,
         })
     }
 
@@ -322,12 +314,14 @@ pub(crate) fn resource(plan: &Plan, row: &ResourcesRow) -> bool {
     plan.facts.modules.enabled() && plan.facts.modules.has_operation(plan.str(row.source))
 }
 
-pub(crate) fn runtime(plan: &Plan) -> String {
+pub(crate) fn runtime(plan: &Plan, census: &crate::census::Census) -> String {
     if !plan.facts.modules.enabled() {
         return String::new();
     }
     let m = &plan.facts.modules;
-    let import = |file: &str| quote(&format!("{}{file}", m.import_base));
+    let routed = !plan.routes.is_empty() && census.embed.is_none() && census.fragment.is_none();
+    let base = if routed { "/" } else { "./" };
+    let import = |file: &str| quote(&format!("{base}{file}"));
     let bound = m
         .loaders
         .iter()
@@ -394,12 +388,9 @@ fn collect_app_native_view_tags(
 
 fn app_web_entry(app: &Path) -> Option<&'static str> {
     let dir = app.join("modules/web");
-    for name in ["index.mjs", "index.js"] {
-        if dir.join(name).is_file() {
-            return Some(name);
-        }
-    }
-    None
+    ["index.mjs", "index.js"]
+        .into_iter()
+        .find(|name| dir.join(name).is_file())
 }
 
 fn bundle_app_web_dir(app: &Path, assets: &mut BTreeMap<String, Vec<u8>>) -> Result<(), String> {
