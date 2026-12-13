@@ -189,6 +189,12 @@ the native offsets after pagination, repeated keys in both directions,
 a missing key, unequal top and bottom padding, signed restoration and
 horizontal element alignment with both a margin and padding.
 
+#### Grouped headers and pixel alignment
+
+Keep eligible grouped headers at the adjusted leading edge of their own clip view (LLP 1263.004 D1–D3). Update them synchronously on bounds changes and after inset layout, independently of scroll reports. Keep the label and its pointer and accessibility geometry in the moving view.
+
+Placement returns the absolute origin of the child, including offsets from flattened boxes. Snap the absolute leading and trailing edges. Subtract the snapped parent origin for local placement. Adjacent boxes must agree at a fractional boundary on both 1× and 2× displays.
+
 #### Scroll indicators
 
 For a scroll view or list with `scrollbar-width`, use AppKit’s own scrollers on both axes. Choose the small control size for `thin`, the regular size for `auto` and remove the scrollers for `none`. Keep the document, scroll range, automatic inset policy and scroller insets intact. Let AppKit keep auto-hiding visible scrollers. Check the clip bounds before and after each switch and scroll an offscreen rectangle into view with and without indicators. The worker list check restores thin scrollers on the same view after a button press.
@@ -216,7 +222,7 @@ view between uses. An internal route has no external destination.
 
 #### Navigation scrolling
 
-Use the route’s published `navigationScroll` target as the primary scroll view. In a viewport session AppKit adjusts that view’s content insets automatically. Other scroll views keep their existing placement, including documents that pad a child explicitly. When the primary view itself pays part of an edge in document padding (LLP 1245.000 S3), use its current `safeAreaInsets` minus that part for content. Add the credited part to `scrollerInsets` so the scrollbar clears the entire band. Restore automatic adjustment when the credit disappears. Revoke the binding on reuse or a change of target.
+Use the route’s published `navigationScroll` target as the primary scroll view. In a viewport session AppKit adjusts that view’s content insets automatically. Other scroll views keep their existing placement, including documents that pad a child explicitly. When the primary view itself pays part of an edge in document padding (LLP 1245.000 S3), use its current `safeAreaInsets` minus that part for content. Add the credited part to `scrollerInsets` so the scrollbar clears the entire band. Restore automatic adjustment when the credit disappears. Revoke the binding on reuse or a change of target. The same credit keeps a pinned section heading below the toolbar once its document padding scrolls out of view (LLP 1263.004 D2).
 
 The clip view owns the legal bounds. Its resting origin includes negative leading insets. Report and snap in distances from that origin. Translate back on scripted scrolls and snap settlement. Preserve native elastic scrolling and use the clip view’s own constraint when the document shrinks. Read the used padding and its credit together (LLP 1245.000 S3). Preserve the reading position across a document or credit change. A logical offset already includes the change in native clearance, so shift it only by the remaining movement of the rows. Clamp within the final range and keep a pinned end attached.
 
@@ -754,14 +760,19 @@ and page a horizontal strip.
 A list can use a bundled face, an installed family or a stack that falls
 back to a system design. The window and worker resolve the same face,
 glyph fallback order and digit spacing. Cache up to 64 resolved custom
-fonts per window. Plans without a font family omit the worker font
-adapter (LLP 1250.001 D1).
+fonts per window. A plan that uses only standard system weights and no
+font family omits the worker font adapter. This includes a conditional
+choice between regular and bold. Intermediate or open weights alone
+select only the system design (LLP 1250.001 D1).
 
 The AppKit tests `mail::list_fonts_on_appkit` and `mail::list_fonts_on_main`
 compare the published width to the rounded-up CoreText advance of the
 drawn label at both ends of an 80-row list. They check the face, a
 missing family, a missing glyph, an intermediate weight, italic serif
-text and equal widths for tabular digits.
+text and equal widths for tabular digits. `mail::system_label_widths_on_appkit`
+checks all 24 widths and origins against the drawn fonts in a wide row
+and a narrow wrapping row after a weight change. It also checks italic
+text on either side of a system face transition.
 
 A virtualized inbox can display local HTML messages in a WebKit reader.
 The worker selects the document for the displayed frame and receives
@@ -1067,6 +1078,13 @@ steps the projected position at 250 is 300, so AppKit reports 250 before
 the clip accelerates to 400. The host still posts the actual position
 without waiting for the worker.
 
+A distant jump uses a smaller buffer than continuous travel. On landing
+at or near either end, use the clipped part of that buffer for the first
+movement back into the list (LLP 1190 C10). When there are enough
+mounted rows for a jump threshold on each side, keep them available for
+a larger reversal. Keep reporting movement until the list leaves the
+compact window.
+
 After a refill, Core measures the new rows. If their measured window
 matches the placement and its subscriptions still hold, the worker
 can keep that placement (LLP 1190 C10). AppKit still receives the
@@ -1301,6 +1319,60 @@ This measures available rows. The display can receive the worker reply
 before drawing. In two runs with the reserve, the second movement
 arrived within 3.3 ms and exceeded the mounted rows. Both recovered by
 the next callback. The reserve covers only the first movement.
+
+### Reversing a distant jump on the M5 MacBook Air, 2026-12-13
+
+Eight pairs of signed Ibex3 builds alternated order with hidden windows
+and backing allocated. Each launch repeated 16 jumps from the middle to
+either end of the list. Once the end row arrived, move the 758-point clip
+back by 320 or 450 points. Check every needed row before the worker can
+reply. Then wait for the farthest required row and run layout.
+
+| Measurement | Clipped buffer | Shifted buffer |
+| --- | ---: | ---: |
+| Reversals covered immediately | 0 / 128 | 128 / 128 |
+| Rows ready at top / bottom | 29 / 27 | 34 / 34 |
+| Median time to end row (ms) | 21.16 | 20.45 |
+| Median time through reversal (ms) | 35.22 | 20.54 |
+| Time through reversal p95 (ms) | 43.08 | 26.77 |
+
+The median time through reversal decreased in every pair by 10.69 to
+17.75 ms. Landing alone was faster in six pairs and slower in two.
+The new landing creates or recycles 238 native views instead of 203 at
+the top or 189 at the bottom. After allowing 65 ms for settlement, both
+builds had created or recycled a total of 357 views for a 320-point
+reversal and 434 for 450 points.
+
+A separate 600-point reversal at either edge still exceeded the ready
+rows by 134 points. These measurements cover row availability and layout.
+They exclude screen presentation and physical input.
+
+### Reusing rows through larger reversals on the M5 MacBook Air, 2026-12-13
+
+Repeat the preceding hidden-window comparison over 32 pairs of signed
+builds. Each launch makes 16 jumps, alternating ends. Use four reversal
+distances in increasing order for half the pairs and decreasing order
+for the rest. Both builds go first equally often in each set.
+
+| Measurement | Shifted buffer | Use available rows |
+| --- | ---: | ---: |
+| Reversals covered immediately | 256 / 512 | 512 / 512 |
+| Rows ready in middle / at edge | 34 / 34 | 42 / 41 |
+| Time to end row, median / p95 (ms) | 19.42 / 26.17 | 20.55 / 29.62 |
+| Time through reversal, median / p95 (ms) | 25.90 / 42.69 | 20.65 / 29.72 |
+| Median through 320 points (ms) | 20.37 | 22.25 |
+| Median through 450 points (ms) | 20.18 | 22.01 |
+| Median through 600 points (ms) | 35.55 | 19.78 |
+| Median through 660 points (ms) | 36.75 | 19.67 |
+| Median process CPU through settlement (ms) | 33.78 | 31.66 |
+
+Both builds covered the shorter reversals immediately. The extra rows
+cost time on those movements. On the two longer reversals they avoided
+waiting for another worker reply. Across the four distances, the per-run
+median through reversal fell in every pair. CPU fell in 28 pairs. Neither
+build created native views on landing. Through settlement the larger
+buffer saved 49 new views per trial, with the same total created or
+recycled. These runs exclude physical input and screen presentation.
 
 ### Illustrated Ibex3 rows on the 60 Hz M5 MacBook Air, 2026-12-13
 

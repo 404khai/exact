@@ -1221,6 +1221,17 @@ pub fn autofocus(plan: &exact_plan::Plan) -> bool {
     native_property(plan, &[PropId::Autofocus])
 }
 
+pub fn pinned_headers(plan: &exact_plan::Plan) -> bool {
+    plan.nodes.iter().enumerate().any(|(index, node)| {
+        node.bindings.iter().any(|id| {
+            let b = plan.binding(id);
+            b.kind == exact_plan::BindingKind::Style
+                && b.id == exact_schema::StyleId::PositionType as u16
+                && literal_string(plan, b.expr).is_none_or(|v| v == "sticky")
+        }) && exact_core_plan::Site::section_header(plan, exact_plan::NodesId(index as u32))
+    })
+}
+
 pub(crate) fn header_search(plan: &exact_plan::Plan) -> bool {
     plan.router.is_some()
         && plan.nodes.iter().any(|node| {

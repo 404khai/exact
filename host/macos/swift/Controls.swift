@@ -8,6 +8,7 @@ class SceneBoxView: NSView {
   var incarnation: UInt64 = 1
   var paint: ExactScenePaint?
   var hasAuthoredPaint: Bool = false
+  var headerFace = MacHeaderFace()
   var pointerEventsNone: Bool = false
   var isDisabled: Bool = false
   var isPressable: Bool = false
@@ -65,6 +66,7 @@ class SceneBoxView: NSView {
     incarnation &+= 1
     paint = nil
     hasAuthoredPaint = false
+    headerFace = MacHeaderFace()
     pointerEventsNone = false
     isDisabled = false
     isPressable = false
@@ -155,7 +157,7 @@ class SceneBoxView: NSView {
     defer { CATransaction.commit() }
     let dark = macViewIsDark(self)
     guard hasAuthoredPaint, let p = paint else {
-      layer.backgroundColor = nil
+      layer.backgroundColor = headerFace.ground(dark)
       layer.borderWidth = 0
       layer.borderColor = nil
       layer.cornerRadius = 0
@@ -547,7 +549,7 @@ class SceneBoxView: NSView {
       }
     }
     guard !maskClipped, !pointerEventsNone, expandedHitBounds.contains(local),
-      isPressable || listensHover || pointerTarget.hits
+      isPressable || listensHover || pointerTarget.hits || headerFace.pinned
         || (listensContextMenu && appContextClick(self)), !isDisabled
     else { return nil }
     return self

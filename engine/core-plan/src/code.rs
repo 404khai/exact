@@ -231,6 +231,21 @@ mod domain {
         }
     }
 
+    /// Numeric literals that can reach the result, including both arms of a choice.
+    /// A value read from mutable state or computed at runtime has no such bound.
+    pub fn literal_numbers(p: &Plan, row: &BindingsRow) -> Option<Vec<f64>> {
+        let (steps, ret) = decode(p.code(row.expr))?;
+        let mut values = Vec::new();
+        branch::<0>(p, row, &steps, ret, &mut values, &mut BTreeSet::new(), 0)?;
+        values
+            .into_iter()
+            .map(|v| match v {
+                Value::Number(n) => Some(n),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn branch<const SELECT: u32>(
         p: &Plan,
         row: &BindingsRow,
@@ -516,7 +531,7 @@ mod domain {
     }
 }
 
-pub use domain::{display_toggles, optional_displays};
+pub use domain::{display_toggles, literal_numbers, optional_displays};
 pub(crate) use domain::{external_slot, local_display_guard, values as binding_values};
 
 /// Both literal arms of a slot test in the binding or its settled derive,

@@ -32,9 +32,8 @@ final class WorkerCoreTextMeasurer {
       family: style.family, numeric: style.numeric)
     if let hit = fonts[key] { return hit }
     let points = CGFloat(style.size)
-    if style.family >= 3,
-      let custom = resolveWorkerCustomFontHook(
-        self, style.family, points, style.weight, style.slant)
+    if let custom = resolveWorkerCustomFontHook(
+      self, style.family, points, style.weight, style.slant)
     {
       var resolved = custom
       if style.numeric == 1 {

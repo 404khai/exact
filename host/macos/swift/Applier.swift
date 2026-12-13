@@ -10,11 +10,13 @@ struct PixelGrid {
     return floor(value * scale + 0.5) / scale
   }
   func snapRect(_ frame: CGRect, origin: CGPoint) -> CGRect {
-    let x0 = snap(origin.x + frame.minX) - snap(origin.x)
-    let y0 = snap(origin.y + frame.minY) - snap(origin.y)
-    let x1 = snap(origin.x + frame.maxX) - snap(origin.x)
-    let y1 = snap(origin.y + frame.maxY) - snap(origin.y)
-    return CGRect(x: x0, y: y0, width: max(0, x1 - x0), height: max(0, y1 - y0))
+    // Placement already includes the local offset in the absolute origin.
+    let x0 = snap(origin.x)
+    let y0 = snap(origin.y)
+    return CGRect(
+      x: x0 - snap(origin.x - frame.minX), y: y0 - snap(origin.y - frame.minY),
+      width: max(0, snap(origin.x + frame.width) - x0),
+      height: max(0, snap(origin.y + frame.height) - y0))
   }
 }
 
@@ -251,6 +253,7 @@ extension SessionView {
       }
       updateAppScrollExtent(view, snapshot.scrollExtent(id))
     }
+    applyMacSectionHeaders(self, snapshot, placementIds, grid, changed: whole ? nil : touched)
     lastApplyPlacementCount = placedCount
 
     // Keyed siblings can trade places without changing their frames, superview or z-index.
@@ -484,7 +487,9 @@ extension SessionView {
     if view.alphaValue != opacity { view.alphaValue = opacity }
 
     // Apply z-index (`PaintOrder.rank`) onto every materialized view layer (`apps/apple-appearance`).
-    if let po: ExactScenePaintOrder = snapshot.row(id, .paintorder) {
+    if MacHeaderFace.pins(node) {
+      view.layer?.zPosition = CGFloat(UInt32.max) + 1
+    } else if let po: ExactScenePaintOrder = snapshot.row(id, .paintorder) {
       let z = CGFloat(po.rank)
       if view.layer?.zPosition != z { view.layer?.zPosition = z }
     } else if view.layer?.zPosition != 0 {
@@ -644,6 +649,7 @@ extension SessionView {
 
     if let box = view as? SceneBoxView {
       let paint: ExactScenePaint? = snapshot.row(id, .paint)
+      box.headerFace = MacHeaderFace()
       box.paint = paint
       box.hasAuthoredPaint = paint != nil
       box.pointerEventsNone = pointerNone
@@ -733,7 +739,7 @@ extension SessionView {
     }
   }
 
-  private func placement(_ id: UInt32, in snapshot: Snapshot) -> (NSView, CGRect, CGPoint) {
+  func placement(_ id: UInt32, in snapshot: Snapshot) -> (NSView, CGRect, CGPoint) {
     guard let node = snapshot.node(id) else { return (self, .zero, .zero) }
     var frame = node.frame
     var absOrigin = CGPoint(x: frame.minX, y: frame.minY)
