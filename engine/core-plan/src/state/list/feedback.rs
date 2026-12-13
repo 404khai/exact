@@ -753,19 +753,49 @@ impl List {
             let shift = (above - head).max(0.) - (below - tail).max(0.);
             [above - shift, below + shift]
         };
-        // Keep a jump threshold on each side when both extensions can fit
-        // a row and the outgoing rows can cover the entire landing.
+        // Try a jump threshold on each side when both extensions can fit a row.
         let side = height * JUMP_THRESHOLD;
         if side - compact[1] >= self.options.estimate {
-            let wider = window(shifted([side; 2]))?;
+            let mut wider = window(shifted([side; 2]))?;
             let slots = self
                 .mounted
                 .iter()
                 .filter(|m| matches!(m.child, Child::Row(_)))
                 .count();
-            if wider.segments.iter().map(|r| r.len()).sum::<usize>() <= slots {
+            let needed = wider.segments.iter().map(|r| r.len()).sum::<usize>();
+            if needed <= slots {
                 return Ok(wider);
             }
+            // Crossing a partial row can put a jump one slot over budget.
+            // Trim the outer rows evenly without cutting into the compact band.
+            let base = window(shifted(compact))?;
+            let required = base.segments.iter().map(|r| r.len()).sum::<usize>();
+            if required == 0
+                || required >= slots
+                || base.overscan.start < wider.overscan.start
+                || base.overscan.end > wider.overscan.end
+            {
+                return Ok(base);
+            }
+            // Count only positive rows. A measured gap spends no slots.
+            let above = wider
+                .segments
+                .iter()
+                .map(|r| r.end.min(base.overscan.start).saturating_sub(r.start))
+                .sum::<usize>();
+            let spare = slots - required;
+            let mut skip = ((needed - slots) / 2).clamp(above.saturating_sub(spare), above);
+            let mut take = slots;
+            wider.segments.retain_mut(|r| {
+                let cut = skip.min(r.len());
+                skip -= cut;
+                r.start += cut;
+                r.end = r.start + take.min(r.len());
+                take -= r.len();
+                r.start < r.end
+            });
+            wider.overscan = wider.segments[0].start..wider.segments.last().unwrap().end;
+            return Ok(wider);
         }
         window(shifted(compact))
     }
