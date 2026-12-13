@@ -824,6 +824,7 @@ extension ExactMacAppDelegate {
       RunLoop.main.run(until: Date().addingTimeInterval(5))
       report["idle_cpu_pct"] = cpuPercent(cpu, ProcessInfo.processInfo.systemUptime - start)
     }
+    checkClampedFrames()
     checkTruncatedSubjects(in: scroll.flippedDoc)
 
     if !visible {
@@ -1369,6 +1370,42 @@ extension ExactMacAppDelegate {
         to: URL(fileURLWithPath: "report.json"))
   }
 
+  private func checkClampedFrames() {
+    for size: CGFloat in [13, 93] {
+      let text = NSAttributedString(
+        string: String(repeating: "Preview 🏔️ for the next meeting. ", count: 400),
+        attributes: [.font: NSFont.systemFont(ofSize: size)])
+      let setter = CTFramesetterCreateWithAttributedString(text)
+      let width = size * 10 + 0.5
+      let (full, fullHeight) = macTextFrame(setter, length: text.length, width: width, clamp: 0)
+      let reference = CTFrameGetLines(full) as! [CTLine]
+      precondition(reference.count > 100)
+      for clamp in 1...3 {
+        let (frame, height) = macTextFrame(setter, length: text.length, width: width, clamp: clamp)
+        let lines = CTFrameGetLines(frame) as! [CTLine]
+        precondition(lines.count > clamp, "missed overflow after the last visible line")
+        precondition(lines.count <= 12, "laid out \(lines.count) lines for a \(clamp)-line preview")
+        if size == 13 {
+          let end = macTruncationEnd(
+            lines, from: clamp - 1, width: width, text: text.string as NSString)
+          precondition(end < 250, "sent the entire message for tail truncation")
+          let hidden = CTLineGetStringRange(lines[clamp])
+          precondition(end >= hidden.location + hidden.length, "lost the tightening context")
+        }
+        for i in 0..<clamp {
+          let range = CTLineGetStringRange(lines[i])
+          let expected = CTLineGetStringRange(reference[i])
+          precondition(range.location == expected.location && range.length == expected.length)
+          var a = CGPoint.zero
+          var b = CGPoint.zero
+          CTFrameGetLineOrigins(frame, CFRange(location: i, length: 1), &a)
+          CTFrameGetLineOrigins(full, CFRange(location: i, length: 1), &b)
+          precondition(a.x == b.x && height - a.y == fullHeight - b.y, "moved a visible line")
+        }
+      }
+    }
+  }
+
   @MainActor private func checkTruncatedSubjects(in document: NSView) {
     let label = SceneTextView(frame: NSRect(x: 0, y: 0, width: 308, height: 28))
     document.addSubview(label)
@@ -1377,10 +1414,16 @@ extension ExactMacAppDelegate {
     let cases: [(String, CGFloat, CGFloat, NSTextAlignment)] = [
       ("Inbox", 308, 13, .left),
       (subject, 308, 13, .left),
+      (String(repeating: subject, count: 100), 308, 13, .left),
+      (String(repeating: "123.456 789 :- 111 ", count: 30) + "متابعة", 129, 13, .natural),
+      (String(repeating: "عربي", count: 80), 7, 11, .left),
+      (String(repeating: "المواعيد 📆 القادمة غدًا.", count: 80), 165.5, 13, .right),
+      (String(repeating: "明日の予定について。", count: 120), 169, 12, .center),
       ("Résumé · Project milestones and follow-up dates", 169.5, 12, .right),
       ("UninterruptedStringOfLettersThatDoesNotFit", 163, 16, .center),
       ("🗓️ Planning next week's handoff and release", 164, 13, .left),
       ("Inbox\n" + subject, 308, 13, .left),
+      ("Inbox\n" + String(repeating: subject + " ", count: 99) + subject, 308, 13, .left),
     ]
     for (text, width, size, alignment) in cases {
       let twoLines = text.contains("\n")
