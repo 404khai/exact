@@ -665,18 +665,21 @@ final class SceneLinkTextView: SceneControlView {
   }
 }
 
-/// Resolves light/dark scheme for `view`, honoring any explicit `ColourScope` `appearance` on
+/// Resolves the drawing appearance, honoring any explicit `ColourScope` on
 /// `view` or an ancestor before falling back to the window/effective appearance.
-func macViewIsDark(_ view: NSView) -> Bool {
+func macViewAppearance(_ view: NSView) -> NSAppearance {
   var cur: NSView? = view
   while let v = cur {
     if let explicit = v.appearance {
-      return explicit.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+      return explicit
     }
     cur = v.superview
   }
-  let ap = view.window?.appearance ?? view.effectiveAppearance
-  return ap.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+  return view.window?.appearance ?? view.effectiveAppearance
+}
+
+func macViewIsDark(_ view: NSView) -> Bool {
+  macViewAppearance(view).bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
 }
 
 func packedNSColor(_ rgba: UInt32) -> NSColor {
