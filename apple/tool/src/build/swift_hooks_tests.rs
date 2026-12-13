@@ -741,6 +741,7 @@ fn motion_hooks_are_emitted_only_when_selected() {
     let mut plain = String::new();
     SwiftHooks::default().emit(&mut plain);
     assert!(!plain.contains("syncMotionApplyHook"));
+    assert!(!plain.contains("restoreExitOrderHook"));
     assert!(!plain.contains("MotionHost"));
     assert!(!plain.contains("CATransform3DIsIdentity"));
 
@@ -751,6 +752,7 @@ fn motion_hooks_are_emitted_only_when_selected() {
     }
     .emit(&mut wired);
     assert!(wired.contains("func syncMotionApplyHook("));
+    assert!(wired.contains("func restoreExitOrderHook("));
     assert!(wired.contains("func reapplyMotionTransformsHook("));
     assert!(wired.contains("func prepareExitMotionHook("));
     assert!(wired.contains("func retireMotionHook("));

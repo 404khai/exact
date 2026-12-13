@@ -57,7 +57,21 @@ final class MotionHost: NSObject {
   private weak var session: SessionView?
   private var pressStates: [UInt32: PressState] = [:]
   private var animStates: [UInt32: AnimState] = [:]
-  private var activeGhosts: [UInt64: CALayer] = [:]
+  private struct ExitLayer {
+    let layer: CALayer
+    weak var predecessor: CALayer?
+
+    // UIKit may reinsert a surviving view above the snapshot during the same apply.
+    // Repair only that inversion so newly presented overlays stay in front.
+    func restoreOrder() {
+      guard let parent = layer.superlayer, let predecessor, predecessor.superlayer === parent,
+        predecessor.zPosition == layer.zPosition, let children = parent.sublayers,
+        let index = children.firstIndex(of: layer), children[index...].contains(predecessor)
+      else { return }
+      parent.insertSublayer(layer, above: predecessor)
+    }
+  }
+  private var activeGhosts: [UInt64: ExitLayer] = [:]
   private var nextGhostId: UInt64 = 1
   private var nextRunToken: UInt64 = 1
   var reduceMotionOverride: Bool?
@@ -98,8 +112,8 @@ final class MotionHost: NSObject {
       host.retireKeyframes(id, departing: false, on: view)
     }
     for ghost in host.activeGhosts.values {
-      ghost.removeAllAnimations()
-      ghost.removeFromSuperlayer()
+      ghost.layer.removeAllAnimations()
+      ghost.layer.removeFromSuperlayer()
     }
     CATransaction.commit()
     host.activeGhosts.removeAll()
@@ -111,8 +125,15 @@ final class MotionHost: NSObject {
 
   // MARK: - Sync Lifecycle
 
+  func restoreExitOrder() {
+    for ghost in activeGhosts.values {
+      ghost.restoreOrder()
+    }
+  }
+
   func syncTouched(_ touched: Set<UInt32>, on session: SessionView) {
     self.session = session
+    restoreExitOrder()
     for id in touched {
       syncKeyframes(id, on: session)
       syncPress(id, on: session)
@@ -292,7 +313,9 @@ final class MotionHost: NSObject {
 
     let ghostId = nextGhostId
     nextGhostId &+= 1
-    activeGhosts[ghostId] = ghost
+    let predecessor = parentLayer.sublayers?.prefix(while: { $0 !== sourceLayer })
+      .last(where: { $0 !== paintLayer })
+    activeGhosts[ghostId] = ExitLayer(layer: ghost, predecessor: predecessor)
     let isDark = isDarkScheme(for: view, on: session)
     let restAlpha = CGFloat(liveOpacity)
     let exitRestTranslate = (
@@ -403,7 +426,8 @@ final class MotionHost: NSObject {
   private func pruneGhosts(attachedTo viewLayer: CALayer?, paintLayer: CALayer?) {
     guard !activeGhosts.isEmpty else { return }
     var removed: [UInt64] = []
-    for (key, ghost) in activeGhosts {
+    for (key, exit) in activeGhosts {
+      let ghost = exit.layer
       let sup = ghost.superlayer
       if (viewLayer != nil && sup === viewLayer) || (paintLayer != nil && sup === paintLayer) {
         ghost.removeAllAnimations()

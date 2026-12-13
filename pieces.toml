@@ -455,6 +455,7 @@ grow = [
   [21, "Animate one visible push through UIKit and observe the transition before Back (LLP 1172.007 E7)."],
   [4, "Exclude split collapse and late push completions from navigation changes (LLP 1172.007 E7)."],
   [2644, "Add opt-in UIKit MotionHost (apple/motion/MotionHost.swift, apple/motion/MotionKeyframes.swift, generated MotionWire.swift) presenting Table::PressFeedback tactile press opacity/scale/background and Table::KeyframeAnim Core Animation keyframes + ghost exit animations via Links.swift hooks with P9 zero-symbol isolation and simulator runtime tests (LLP 1061 D1/D7, LLP 1055 D5, LLP 1063)."],
+  [58, "Preserve the position of exit snapshots during UIKit scene and navigation layout and check the live stacking order (LLP 1172.012 E4)."],
 ]
 
 [[piece]]
