@@ -628,6 +628,8 @@ grow = [
   [5, "Coalesce UIKit scope repaints at layout after child views receive the new appearance (LLP 1258.003 D4)."],
   [159, "Present nested text and its accessible name on one UIKit label with the existing paragraph attributes (LLP 1186.005 D1)."],
   [9, "Keep compact search results above the painted sidebar and reset the layer position on expansion (LLP 1263.002)."],
+  [8, "Fit natural UIKit text heights to display pixels across plain and attributed paragraphs (LLP 1237.001 D2 and LLP 1186.005 D1)."],
+  [5, "Set the native scroll keyboard dismissal mode from the committed scroll owner (LLP 1263.002 D2)."],
 ]
 
 [[piece]]
@@ -953,6 +955,7 @@ grow = [
   [11, "Keep extra Mac rows ready without delaying the first refill during acceleration (LLP 1190 C10)."],
   [18, "Reuse keyed instances when a Mac measurement confirms the mounted window (LLP 1190 C10)."],
   [-1, "Share field projection and window command recognition with the small Apple core build (LLP 1190 C8)."],
+  [33, "Publish keyboard dismissal on short and overflowing scroll owners with their geometry (LLP 1263.002 D2)."],
 ]
 
 [[piece]]
@@ -2250,6 +2253,9 @@ grow = [
   [9, "Reveal within each AppKit clip’s unobscured area and carry its native origin to the enclosing clip (LLP 1252 D3)."],
   [21, "Limit Mac descendant placement to changes of origin, parent and native container (LLP 1253.000 D1)."],
   [38, "Give Mac composers the shared Markdown link action and reserve formatting shortcuts while editing (LLP 1253.000 D5)."],
+  [33, "Wait for a quiet interval in the key window before preparing its shared Mac editor (LLP 1258.001 D2.1)."],
+  [12, "Keep unchanged Mac button captions clean and invalidate symbol changes independently (LLP 1258.003 D1)."],
+  [17, "Give recurring Mac list labels a second chance before bitmap eviction within the existing bounds (LLP 1252 section 9)."],
 ]
 
 [[piece]]
