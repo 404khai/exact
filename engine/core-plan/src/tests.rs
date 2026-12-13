@@ -566,7 +566,10 @@ fn decimal_percent_parses_exact_basis_points_and_admits() {
 #[test]
 fn each_schema_property_reaches_its_wire_disposition() {
     use exact_core::scene_delta::columns::Kind;
-    let mut p = hello();
+    let mut plain = hello();
+    // Native admission checks both the command word and its target.
+    let mut command =
+        contract::compile("component App:\n  view:\n    text \"close\" id=\"close\"").unwrap();
     let check = |plan: &Plan, id, name: &str, lookup: fn(&str) -> Option<Lower>| {
         let key = format!("prop.{name}");
         let report = inspect(plan, lookup, &mut code::Scan::default(), DYNAMIC).unwrap();
@@ -582,6 +585,10 @@ fn each_schema_property_reaches_its_wire_disposition() {
     for row in props {
         let id = u16::try_from(row["id"].as_u64().unwrap()).unwrap();
         let name = row["name"].as_str().unwrap();
+        let p = match name {
+            "command" | "commandfor" => &mut command,
+            _ => &mut plain,
+        };
         p.bindings.to_mut()[0].id = id;
         let wire = Plan::decode(&p.encode()).unwrap();
         assert!(check(&wire, id, name, support::lookup), "{name}");
@@ -594,11 +601,8 @@ fn each_schema_property_reaches_its_wire_disposition() {
                     Kind::Int => "int",
                     Kind::Float => "float",
                 };
-                assert_eq!(
-                    (column, named),
-                    (id, row["kind"].as_str().unwrap()),
-                    "{name}"
-                );
+                let expected = (id, row["kind"].as_str().unwrap());
+                assert_eq!((column, named), expected, "{name}");
                 assert_eq!(crate::carried_kind(id), Some(kind), "{name}");
                 carried += 1;
             }
@@ -606,13 +610,9 @@ fn each_schema_property_reaches_its_wire_disposition() {
             None => refused.push(name),
         }
         if name == "accessibilityRole" {
-            assert!(!check(&wire, id, name, |key| {
-                if key == "prop.accessibilityRole" {
-                    None
-                } else {
-                    support::lookup(key)
-                }
-            }));
+            let omit_role =
+                |key: &str| support::lookup(key).filter(|_| key != "prop.accessibilityRole");
+            assert!(!check(&wire, id, name, omit_role));
         }
     }
     // Every refused property is named with its reason in the awaited record, by its own
