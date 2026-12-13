@@ -440,6 +440,7 @@ fn routes_check_stays_under_its_line_ceiling() {
         "web/tests/routes/history.mjs",
         "web/tests/routes/history_commits.rs",
         "web/tests/routes/history-commits.mjs",
+        "web/tests/routes/history-server.mjs",
         "web/tests/routes/awaited-pop.mjs",
         "web/tests/routes/request-lifecycle.mjs",
         "web/tests/routes/entry-stamp.mjs",
