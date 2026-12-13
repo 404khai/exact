@@ -352,6 +352,19 @@ fn register_rich_scene(renderer: &mut Renderer) {
 
 To iterate visually without opening a window, run `cargo run -- --held --ticks 60 --screenshot frame.png` and inspect the rendered PNG directly.
 
+## Compare several shots from one replay
+
+With `--grouped`, the inspector advances one simulation and reuses the GPU resources. This example draws ticks 30 and 90 once each. The report compares `early` with `late`, then `again` with `early`. Both names for tick 90 get their own files.
+
+```sh
+./game inspect --grouped --report --size 1280x720 \
+  --shot late:90 --shot early:30 --shot again:90
+```
+
+To replay the same input at every shot, append the script path to each name and tick, as in `--shot late:90:turn.script --shot early:30:turn.script`. The last event must be at or before the earliest shot. Events on that tick run before capture. With `--ticks 10,20,30 --input turn.script`, the first shot still runs without input.
+
+Each script path gets its own host. Shots without a script share another. GPU command digests can change as resources are reused. Omit `--grouped` for a fresh run per shot when isolating effects that depend on earlier draws or when the host keeps a persistent save. Each `--playtest` save always opens separately.
+
 ## Check the delivered pixels
 
 A scenario can check an entity's projected size with `Look::entity(entity, 0).inside_view().at_least(width, height)`. Attach the game's producers to its renderer as in chapter 13. To check actual pixels as well, pass a normal held command to the native runner.
