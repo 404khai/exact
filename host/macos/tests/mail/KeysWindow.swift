@@ -54,6 +54,24 @@ extension ExactMacAppDelegate {
     guard text("log") == expected else {
       fatalError("expected key owners \(expected), got \(text("log"))")
     }
+    if !window.isKeyWindow { window.becomeKey() }
+    precondition(window.makeFirstResponder(host))
+    func type(_ value: String, _ code: UInt16) {
+      window.sendEvent(
+        NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: [],
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, characters: value, charactersIgnoringModifiers: value, isARepeat: false,
+          keyCode: code)!)
+    }
+    // These events can all be waiting in the same AppKit run-loop turn.
+    type("j", 38)
+    type("/", 44)
+    type("i", 34)
+    type("n", 45)
+    until("slash followed by immediate typing") {
+      text("query") == "in" && text("log") == expected + "I"
+    }
     print("Checked key owners \(expected), worker=\(macCoreOffMain)")
   }
 }

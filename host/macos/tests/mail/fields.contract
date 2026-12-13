@@ -37,7 +37,10 @@ component App:
   action exited:
     events = events + "B"
   action typed(keyName: string):
-    events = events + keyName
+    if keyName == "/":
+      focus("subject")
+    else:
+      events = events + keyName
   action search:
     focus("subject")
   action leave:
