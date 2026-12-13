@@ -535,6 +535,27 @@ fn main() {
         env::set_current_dir("..").unwrap();
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    if images {
+        let kernel = read_table("../kernel/tables/schema.json");
+        let mut swift = String::new();
+        enumeration(
+            &mut String::new(),
+            &mut swift,
+            "KernelSymbolRendering",
+            list(&kernel["enums"]["SymbolRendering"]["values"]),
+        );
+        swift.push_str(
+            "private func nativeSymbolInk(_ role: UInt32) -> SymbolInk? {\n  switch role {\n",
+        );
+        for (index, row) in list(&kernel["colors"]).iter().enumerate() {
+            if s(&row[0]).starts_with("system-") && row[2] == row[3] {
+                let name = s(&row[2]).strip_suffix("Color").unwrap();
+                w!(swift, "  case {}: return .{name}\n", index + 1);
+            }
+        }
+        swift.push_str("  default: return nil\n  }\n}\n");
+        fs::write(out.join("SymbolInk.swift"), swift).unwrap();
+    }
     let exgl_table = read_table("tables/exgl.json");
     let (exgl_rust, exgl_swift, exgl_kotlin) = codegen_exgl::generate(&exgl_table);
     fs::write(out.join("exgl.rs"), exgl_rust).unwrap();
