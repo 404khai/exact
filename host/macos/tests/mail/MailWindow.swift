@@ -133,7 +133,12 @@ extension ExactMacAppDelegate {
       if label == "tab_rows", let first = awaitRow {
         for index in first..<(first + required) {
           let children = host.snapshot!.children(find("thread-\(index)")!)
-          let subject = host.views[children[2]] as! SceneTextView
+          let avatar = host.views[children[1]] as! SceneImageView
+          let sender = host.views[children[2]] as! SceneTextView
+          precondition(avatar.accessibilityLabel() == sender.accessibilityLabel())
+          precondition(avatar.nodeId == find("avatar-\(index)"))
+          precondition(avatar.layer?.sublayers?.first?.contents != nil)
+          let subject = host.views[children[3]] as! SceneTextView
           precondition(subject.accessibilityLabel()?.hasSuffix(" #\(index)") == true)
         }
       }
@@ -143,6 +148,14 @@ extension ExactMacAppDelegate {
       key("escape", "\u{1b}", 53)
       expect("mode", "list")
     }
+    until("40 by 20 natural image and first sender bitmap") {
+      guard let id = find("natural"), let natural = host.snapshot?.node(id),
+        let avatar = find("avatar-0"), let view = host.views[avatar] as? SceneImageView
+      else { return false }
+      return natural.width == 40 && natural.height == 20 && view.bounds.width == 24
+        && view.layer?.sublayers?.first?.contents != nil && !macImagesPending(host)
+    }
+    print("Checked natural image size and sender bitmap")
     key("first_j", "j", 38)
     expect("cursor", "Thread 1")
     let usable =
@@ -161,9 +174,9 @@ extension ExactMacAppDelegate {
     }
     if macCoreOffMain {
       precondition(labelImage(0, 0) === labelImage(1, 0), "duplicate checkbox bitmap")
-      precondition(labelImage(1, 1) === labelImage(11, 1), "duplicate sender bitmap")
-      precondition(labelImage(1, 1) !== labelImage(6, 1), "different weights shared a bitmap")
-      precondition(labelImage(1, 1) !== labelImage(2, 1), "different senders shared a bitmap")
+      precondition(labelImage(1, 2) === labelImage(11, 2), "duplicate sender bitmap")
+      precondition(labelImage(1, 2) !== labelImage(6, 2), "different weights shared a bitmap")
+      precondition(labelImage(1, 2) !== labelImage(2, 2), "different senders shared a bitmap")
     }
     for cycle in 0..<24 {
       key("x", "x", 7)
@@ -208,7 +221,11 @@ extension ExactMacAppDelegate {
         }
         expect("mode", mode)
         let field = host.views[find("query")!] as! SceneTextField
-        measure(mode + "_focus") { precondition(window.makeFirstResponder(field)) }
+        func editingFilter() -> Bool {
+          guard let editor = field.currentEditor() else { return false }
+          return window.firstResponder === editor
+        }
+        measure(mode + "_focus") { until(mode + " editor focus", editingFilter) }
         let editor = field.currentEditor() as! NSTextView
         measure(mode + "_insert") {
           editor.insertText("i", replacementRange: NSRange(location: 0, length: 0))
@@ -228,6 +245,18 @@ extension ExactMacAppDelegate {
           until("first edit run-loop turn") { !firstPaletteEditTurn.isEmpty }
         }
         expect("filter-value", "i")
+        if mode == "search" && cycle == 0 {
+          precondition(host.performAccessiblePress(find("leave")!))
+          until("command-only blur and dark scheme") {
+            window.firstResponder === host && window.appearance?.name == .darkAqua
+          }
+          precondition(host.performAccessiblePress(find("resume")!))
+          until("command-only focus and system scheme") {
+            editingFilter() && window.appearance == nil
+          }
+          expect("filter-value", "i")
+          print("Checked automatic search focus, blur, scheme and refocus")
+        }
         if mode == "search" { precondition(text("count") != "200 loaded") }
         if cycle == 0 {
           if mode == "search" {
@@ -640,6 +669,64 @@ extension ExactMacAppDelegate {
       report["idle_cpu_pct"] = cpuPercent(cpu, ProcessInfo.processInfo.systemUptime - start)
     }
     checkTruncatedSubjects(in: scroll.flippedDoc)
+
+    if !visible {
+      window.resignKey()
+      func point(_ name: String) {
+        guard let id = find(name), let view = host.views[id] else { fatalError("missing \(name)") }
+        let center = NSPoint(x: view.bounds.midX, y: view.bounds.midY)
+        host.updatePointerTarget(windowPoint: view.convert(center, to: nil))
+      }
+      point("thread-199")
+      until("archive action on row 199") { find("archive-199") != nil }
+      layout()
+      point("archive-199")
+      precondition(host.hoveredNode == find("thread-199"), "button lost its parent hover")
+      precondition(host.currentCursor == .pointingHand)
+      point("thread-198")
+      until("move to previous row") { find("archive-198") != nil && find("archive-199") == nil }
+      moveList(to: 0)
+      precondition(host.hoveredNode == nil)
+      settle()
+      until("retire hovered row") { find("thread-198") == nil }
+      moveList(to: axis.maximum)
+      settle()
+      until("return to previously hovered row") { find("thread-198") != nil }
+      precondition(find("archive-198") == nil, "recycled row kept a hover action")
+      moveList(to: axis.maximum - 1)
+      point("thread-199")
+      precondition(host.hoveredNode == nil, "moving rows should wait for scroll settlement")
+      settle()
+      point("thread-199")
+      until("second entry") { find("archive-199") != nil }
+      host.updatePointerTarget(windowPoint: NSPoint(x: -1, y: -1))
+      until("pointer exit") { find("archive-199") == nil }
+      point("thread-199")
+      until("archive after pointer exit") { find("archive-199") != nil }
+      layout()
+      let button = host.views[find("archive-199")!]!
+      let center = NSPoint(x: button.bounds.midX, y: button.bounds.midY)
+      let location = button.convert(center, to: nil)
+      host.updatePointerTarget(windowPoint: location)
+      let target = host.hitTest(host.superview!.convert(location, from: nil))
+      precondition(target === button)
+      for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        let event = NSEvent.mouseEvent(
+          with: kind, location: location, modifierFlags: [],
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        if kind == .leftMouseDown {
+          button.mouseDown(with: event)
+        } else {
+          button.mouseUp(with: event)
+        }
+      }
+      until("archive clicked row") { text("done") == "1 done" && find("thread-199") == nil }
+      window.becomeKey()
+      key("undo_click", "z", 6)
+      until("restore clicked row") { text("done") == "0 done" && find("thread-199") != nil }
+      print("Checked row hover, nested click, undo and leave across recycling")
+    }
 
     // Exercise cache invalidation after collecting timing and memory samples.
     let sample = SceneTextView(frame: NSRect(x: 0, y: 0, width: 72.1, height: 24))
