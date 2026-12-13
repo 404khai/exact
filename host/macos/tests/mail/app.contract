@@ -12,6 +12,7 @@ component Mail:
   state box = 0
   state start = 0
   state cursor = 0
+  state pointed = -1
   state checked: number[200] = []
   state done: number[200] = []
   state previous: number[200] = []
@@ -54,6 +55,17 @@ component Mail:
   action editCopies(value: string):
     copies = value
 
+  action pointThread(id: number, entered: bool):
+    if entered:
+      pointed = id
+    elif pointed == id:
+      pointed = -1
+
+  action archiveThread(id: number):
+    previous = done
+    done = done.concat([id])
+    pointed = -1
+
   action switchBox:
     box = 1 - box
     start = 0
@@ -65,6 +77,15 @@ component Mail:
   action openPalette:
     mode = "palette"
     query = ""
+    focus("filter")
+
+  action leaveFilter:
+    blur()
+    setScheme("dark")
+
+  action resumeFilter:
+    setScheme("system")
+    focus("filter")
 
   action onKey(keyName: string):
     if keyName == "Escape":
@@ -89,6 +110,7 @@ component Mail:
       elif keyName == "/":
         mode = "search"
         query = ""
+        focus("filter")
       elif keyName == "c":
         mode = "compose"
         recipients = ""
@@ -111,6 +133,7 @@ component Mail:
           buttonStyle=(mode == "palette" ? "prominent-clear-glass" : "bordered")
         ):
           text("Commands")
+        image("assets/sender.png", testId="natural", alt="")
         text(`Thread ${active}`, testId="cursor")
         text(`${visible.length} loaded`, testId="count")
         text(`${checked.length} selected`, testId="checked")
@@ -135,12 +158,20 @@ component Mail:
           height=44, gap=12, align-items="center", border-radius=14, testId="command-bar",
           backgroundMaterial=(mode == "palette" ? "glass" : "sidebar"), glassInteractive=false
         ):
-          input(bind=query, placeholder="Filter", aria-label="Filter", testId="query", width="17.5rem")
+          input(
+            id="filter", bind=query, placeholder="Filter", aria-label="Filter", testId="query",
+            width="17.5rem", autocorrect="off", spellcheck=false, autocapitalize="none"
+          )
           if mode == "palette":
             for cmd in ["Archive", "Compose", "Move", "Search", "Undo"] key=cmd:
               if cmd.toLowerCase().includes(query.toLowerCase()):
                 text(cmd)
           text(query, testId="filter-value")
+          if mode == "search":
+            button(press=leaveFilter, testId="leave"):
+              text("Preview dark")
+            button(press=resumeFilter, testId="resume"):
+              text("Resume")
       if mode == "compose":
         column(height=172):
           row(height=30, gap=8):
@@ -167,10 +198,18 @@ component Mail:
           row(
             height=36, box-sizing="border-box", padding="0px 10px", gap=12, align-items="center",
             background-color=(t.id == active ? "-exact-fill" : checked.includes(t.id) ? "-exact-secondary-fill" : "-exact-background"),
-            testId=`thread-${t.id}`
+            hover=pointThread(t.id), testId=`thread-${t.id}`
           ):
             text(checked.includes(t.id) ? "✓" : "□", width="1rem")
+            image(
+              "assets/sender.png", width=24, height=24, border-radius=12, object-fit="cover",
+              aria-label=t.sender, testId=`avatar-${t.id}`
+            )
             text(t.sender, font-weight=(t.unread ? 700 : 400), width="7.25rem")
             text(t.subject, font-weight=(t.unread ? 700 : 400), width="15rem")
             text(t.snippet, flex=1, color="-exact-secondary-label")
-            text(t.unread ? "New" : "", width="3.25rem")
+            if pointed == t.id:
+              button(press=archiveThread(t.id), testId=`archive-${t.id}`, width=76, height=28):
+                text("Archive")
+            else:
+              text(t.unread ? "New" : "", width=76)
