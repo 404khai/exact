@@ -2,8 +2,7 @@ import ObjectiveC.runtime
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
-// Row coordinates are relative to the document. Measure travel from the
-// adjusted top and start the usable viewport at that same edge.
+// Measure travel from the adjusted top, even when a parent obscures it.
 @MainActor
 private func reorderViewport(_ v: UIView, in root: UIView, _ out: UnsafeMutablePointer<Double>)
   -> Bool
@@ -15,17 +14,36 @@ private func reorderViewport(_ v: UIView, in root: UIView, _ out: UnsafeMutableP
   let height = r.height - inset.top - inset.bottom
   let extent = scroll?.contentSize.height ?? r.height
   guard height.isFinite, extent.isFinite else { return false }
-  let left = max(0, inset.left)
-  let right = max(0, inset.right)
-  guard inset.left.isFinite, inset.right.isFinite else { return false }
-  out[0] = Double(r.minX + left)
-  out[1] = Double(r.minY + inset.top)
-  out[2] = Double(max(0, r.width - left - right))
-  out[3] = Double(max(0, height))
+  // Only the visible part can receive a drop or drive edge scrolling.
+  // Parent scroll offsets are already included in the conversion to root.
+  let top = r.minY + inset.top
+  var left = r.minX + max(0, inset.left)
+  var right = r.maxX - max(0, inset.right)
+  var upper = max(r.minY, top)
+  var lower = r.maxY - max(0, inset.bottom)
+  guard inset.left.isFinite, inset.right.isFinite, !v.isHidden else { return false }
+  var ancestor = v.superview
+  while let parent = ancestor {
+    if parent.isHidden { return false }
+    if parent.clipsToBounds {
+      let clip = parent.convert(parent.bounds, to: root)
+      left = max(left, clip.minX)
+      right = min(right, clip.maxX)
+      upper = max(upper, clip.minY)
+      lower = min(lower, clip.maxY)
+    }
+    if parent === root { break }
+    ancestor = parent.superview
+  }
+  out[0] = Double(left)
+  out[1] = Double(upper)
+  out[2] = Double(max(0, right - left))
+  out[3] = Double(max(0, lower - upper))
   out[4] = Double(offset.y + inset.top)
   out[5] = Double(max(0, extent - height))
   out[6] = Double(max(extent, r.height))
   out[7] = Double(r.minX - offset.x)
+  out[8] = Double(upper - top)
   return true
 }
 

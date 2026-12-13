@@ -239,6 +239,8 @@ grow = [
   [120, "Publish measured target and clipping geometry for the active photo handles"],
   [154, "Route pointer samples through the clipped photo and restore its authored pose on cancellation"],
   [-142, "Share mounted gesture ownership and measure each photo and its clip with the browser’s resize observer."],
+  [1, "Resolve finite background-color names with the shared string-choice projection."],
+  [35, "Keep live symbol images in SVG and project their reachable artwork through the scoped binding."],
   [2, "Preserve native browser link behavior during drags (LLP 1263.003 D2)."],
   [60, "Publish local font faces and admit explicit browser navigation defaults in static pages."],
   [20, "Preserve the authored unit of a checked live length and select the document basis for percentage heights."],
@@ -699,6 +701,7 @@ grow = [
   [17, "Preserve the layout edge and layer anchor during a UIKit height drag (LLP 1215.003)."],
   [76, "Commit scale and translation with their animations and check the first frame in the UIKit appearance probe (LLP 1172.012 E1)."],
   [60, "Apply scale pivot offsets on the scale clock and verify resizing and conflicts (LLP 1172.012 E1)."],
+  [19, "Measure the visible reorder rectangle separately from native scroll travel and row positions (LLP 1215.004)."],
   [9, "Check every enclosing UIKit list before a height handle takes the pan (LLP 1215.003)."],
 ]
 
@@ -2147,6 +2150,7 @@ grow = [
   [188, "Project Wave 3 accessibility states (live-region including off, expanded/collapsed, invalid, valued), optional AXVL range-value tail, bit-20 flag isolation, and O(changed) inherited inert-subtree invalidation across modal boundaries onto the Android wire (LLP 1209.005 D1/D3)."],
   [1, "Carry the vertical list document origin in the shared reorder description (LLP 1215.004)."],
   [245, "Carry typed gesture targets, pan policy and scale timing through Android deltas. Reuse motion for free height release, action settlement and scale sampling (LLP 1215.005)."],
+  [1, "Supply zero top clipping for the shared reorder viewport (LLP 1215.004)."],
 ]
 
 [[piece]]
