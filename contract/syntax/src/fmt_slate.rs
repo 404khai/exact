@@ -235,6 +235,7 @@ fn rewrite_declarations_and_blocks_slate(src: &str) -> String {
     let mut brace_stack: Vec<(usize, BraceKind)> = Vec::new();
     let mut paren_depth: i32 = 0;
     let mut bracket_depth: i32 = 0;
+    let mut multiline_head = "";
 
     while i < lines.len() {
         let raw_line = lines[i];
@@ -284,6 +285,7 @@ fn rewrite_declarations_and_blocks_slate(src: &str) -> String {
                         && !code_trimmed.ends_with(':')
                         && !code_trimmed.ends_with('=')
                         && !code_trimmed.ends_with('}')
+                        && !has_indented_clauses(multiline_head)
                         && !next_is_continued_attr_only(&lines, i + 1, indent)
                     {
                         let lead = &raw_line[..indent];
@@ -304,6 +306,7 @@ fn rewrite_declarations_and_blocks_slate(src: &str) -> String {
             i += 1;
             continue;
         }
+        multiline_head = code_trimmed;
 
         // Top-level `shape Name` (indented or braced) -> `type Name = { ... }`
         if indent == 0 && code_trimmed.starts_with("shape ") {
@@ -640,31 +643,20 @@ fn should_add_block_colon(code: &str, lines: &[&str], line_idx: usize, indent: u
     {
         return false;
     }
+    !has_indented_clauses(code) && !next_is_continued_attr_only(lines, line_idx + 1, indent)
+}
+
+// The opening line distinguishes a resource call followed by `pages` from a
+// view element followed by children, even when both end on a line with `)`.
+fn has_indented_clauses(code: &str) -> bool {
     let first = code
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
         .next()
         .unwrap_or("");
-
-    // Continued single-line declarations (mutation/tool/query/resource with indented clauses)
-    // must NOT get a trailing `:` because their indented lines are clause continuations.
-    if matches!(
+    matches!(
         first,
-        "mutation" | "resource" | "tool" | "query" | "state" | "derive"
+        "mutation" | "resource" | "tool" | "query" | "state" | "derive" | "atom"
     ) || (first == "next" && code.contains("=>"))
-    {
-        return false;
-    }
-    // `atom Name attr=val` with indented `:hover` rows: atom does not take `:`.
-    if first == "atom" {
-        return false;
-    }
-    // `fn name(...) -> T =` already handled by `ends_with('=')`.
-    // Multi-line element whose indented children are ONLY continued `attr=val` lines without children:
-    if next_is_continued_attr_only(lines, line_idx + 1, indent) {
-        return false;
-    }
-    // Indented route child or `when` guard under a route row, or any ordinary block header!
-    true
 }
 
 /// Returns true if the immediately following indented line is a continued `attr=value` line
