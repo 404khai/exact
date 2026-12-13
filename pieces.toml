@@ -2290,6 +2290,7 @@ grow = [
   [8, "Preserve the row through AppKit layout and accepted window inset changes (LLP 1252 D3)."],
   [10, "Capture the clip origin and attached edges before AppKit lays out a resized document (LLP 1252 D3)."],
   [12, "Validate, capture and refresh the AppKit clip range with its native offset (LLP 1172.002 E7)."],
+  [7, "Defer Mac image networking to the first remote cache miss and cancel tasks abandoned during setup (LLP 1252 section 8)."],
 ]
 
 [[piece]]

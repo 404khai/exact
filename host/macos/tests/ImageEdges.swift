@@ -1,4 +1,54 @@
+extension MacImageLoader {
+  static func checkCancelledStart() {
+    let session = URLSession(configuration: .ephemeral)
+    defer { session.invalidateAndCancel() }
+    let flight = Flight()
+    flight.cancelled = true
+    let task = session.dataTask(with: URL(fileURLWithPath: "/dev/null"))
+    flight.start(task)
+    precondition(
+      task.state == .canceling || task.state == .completed,
+      "The last waiter left a suspended image task")
+    precondition(flight.task == nil)
+  }
+
+  func checkFreshDiskHit() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let source = dir.appendingPathComponent("original.png")
+    let png = try Data(contentsOf: URL(fileURLWithPath: "tests/mail/assets/sender.png"))
+    try diskQueue.sync {
+      cacheDir = dir
+      let meta = DiskMeta(
+        url: source.absoluteString, storedAtWallMs: 0, maxAgeMs: 0,
+        noCache: false, mustRevalidate: false, immutable: true)
+      try Self.encodeExic(meta: meta, body: png).write(to: diskFile(for: source))
+    }
+    var received = false
+    loadRemote(source, pixels: CGSize(width: 40, height: 20), fit: 0, scale: 1) { result in
+      let image = try! result.get()
+      precondition(!image.decodedOnMain && image.natural == CGSize(width: 40, height: 20))
+      received = true
+    }
+    let deadline = Date().addingTimeInterval(5)
+    while !received && Date() < deadline {
+      _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+    }
+    precondition(received && !hasPendingLoads)
+    expectNoNetwork()
+  }
+
+  func expectNoNetwork() {
+    diskQueue.sync {
+      precondition(session == nil, "Local images created a network session")
+    }
+  }
+}
+
 MainActor.assumeIsolated {
+  MacImageLoader.checkCancelledStart()
+  try! MacImageLoader().checkFreshDiskHit()
   guard #available(macOS 26, *) else { return }
   NSApplication.shared.setActivationPolicy(.accessory)
   let frame = NSMakeRect(100, 100, 600, 400)
@@ -16,6 +66,7 @@ MainActor.assumeIsolated {
   view.configure(
     source: "star", kind: 2, fit: 3, tint: nil, label: "Star", scale: window.backingScaleFactor,
     loader: loader, onNatural: nil)
+  loader.expectNoNetwork()
   let bg = view.subviews.compactMap { $0 as? NSBackgroundExtensionView }.first!
   let photo = bg.contentView!
   for height: CGFloat in [10, 20, 0] {
@@ -54,6 +105,7 @@ MainActor.assumeIsolated {
     source: "assets/next.png", kind: 1, fit: 3, tint: nil, label: "Next",
     scale: window.backingScaleFactor, loader: loader,
     onNatural: nil)
+  loader.expectNoNetwork()
   precondition(bitmap.contents == nil, "previous image survived a source change")
   view.imageEdges = 2
   view.resetForRecycle(newId: 2)
