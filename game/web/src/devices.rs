@@ -30,15 +30,11 @@ where
     F: FnOnce(&mut exact_game_session::Session<()>) -> Result<(), Refusal> + 'static,
 {
     s.shared().healthy()?;
-    match s.take_stamp() {
-        Some(at_ms) if s.world().is_some() => {
-            s.enqueue_deferred(at_ms, apply, |session, data| {
-                let apply = *data.downcast::<F>().expect("device operation");
-                apply(session)
-            });
-            Ok(())
-        }
-        _ => apply(s.shared()),
+    if let Some(at_ms) = s.take_stamp().filter(|_| s.world().is_some()) {
+        s.defer(at_ms, Box::new(apply));
+        Ok(())
+    } else {
+        apply(s.shared())
     }
 }
 
