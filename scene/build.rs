@@ -839,8 +839,11 @@ fn generate_catalogue(table: &Value, suffix: &str, colours: bool) {
     let paragraphs = list(&table["tables"]).iter().any(|row| {
         row["name"] == "TextStyle" && list(&row["fields"]).iter().any(|field| field[0] == "clamp")
     });
-    let paragraph_enums: &[&str] =
-        if paragraphs { &["WhiteSpace", "TextOverflow", "FontVariantNumeric"] } else { &[] };
+    let paragraph_enums: &[&str] = if paragraphs {
+        &["WhiteSpace", "TextOverflow", "FontVariantNumeric", "Hyphens"]
+    } else {
+        &[]
+    };
     for name in
         ["TextAlign", "FontStyle", "Direction"].into_iter().chain(paragraph_enums.iter().copied())
     {

@@ -12,6 +12,10 @@ pub(crate) fn viewport_admit(
     embedded: bool,
 ) -> Result<(), (exact_plan::StrId, String)> {
     for row in plan.resources.iter().filter(|r| platform(plan, r)) {
+        if plan.str(row.source) == exact_plan_analysis::page::SOURCE {
+            page_platform(plan, row).map_err(|why| (row.name, why))?;
+            continue;
+        }
         if embedded && plan.str(row.source) == crate::wall_time::SOURCE {
             return Err((
                 row.name,
@@ -80,12 +84,7 @@ pub(crate) fn preserve_viewport_rows<T, E>(
     let declarations: std::collections::BTreeMap<_, _> = plan
         .resources
         .iter()
-        .filter(|row| {
-            matches!(
-                plan.str(row.source),
-                exact_plan_analysis::viewport::SOURCE | crate::wall_time::SOURCE
-            )
-        })
+        .filter(|row| platform(plan, row))
         .map(|row| (row.name, (row.initial, row.initial_args, row.reader)))
         .collect();
     let result = specialize(plan)?;
@@ -147,7 +146,35 @@ fn declaration_reads(plan: &Plan, row: &exact_plan::ResourcesRow) -> Reads {
     Reads::of(&isolated)
 }
 
+// Only the immutable host identity can be answered without page lifecycle listeners.
+fn page_platform(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<String> {
+    let shape = plan.type_(row.ty);
+    if shape.kind != TypeKind::Record
+        || shape.fields.len != 1
+        || !shape.fields.iter().all(|id| {
+            let field = plan.field(id);
+            plan.str(field.name) == "platform" && plan.type_(field.ty).kind == TypeKind::String
+        })
+        || !row.args.is_empty()
+        || !row.each.is_empty()
+        || row.keep
+        || row.reader
+        || row.initial.len != 0
+        || viewport_placeholder(row)
+        || !row.gate.is_empty()
+    {
+        return Err(
+            "Use an unconditional exactPage() resource with shape { platform: string } on web."
+                .into(),
+        );
+    }
+    Ok("{platform:{read:()=>['web'],key:JSON.stringify,valid:v=>Array.isArray(v)&&v.length===1&&v[0]==='web'},value:['web'],enabled:true,pending:false,failed:false,failure:null,active:null,gate:()=>true}".into())
+}
+
 pub(crate) fn platform_row(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<String> {
+    if plan.str(row.source) == exact_plan_analysis::page::SOURCE {
+        return page_platform(plan, row);
+    }
     if plan.str(row.source) == crate::wall_time::SOURCE {
         return crate::wall_time::row(plan, row, sampled_fields(&Reads::of(plan)).count());
     }

@@ -17,7 +17,9 @@ final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEdi
   let nodeId: UInt32
   private weak var host: SessionView?
   private weak var history: RecipientHistory?
-  private var hints: MacFieldHints?
+  private var writingSettings = MacWritingSettings(nil) {
+    didSet { writingSettings.apply(to: editor, replacing: oldValue) }
+  }
   private var authored = ""
   private var published = ""
   private var deferredValue: String?
@@ -47,7 +49,7 @@ final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEdi
   override func becomeFirstResponder() -> Bool {
     let focused = super.becomeFirstResponder()
     if focused {
-      editor?.applySubstitutionHints(hints)
+      writingSettings.apply(to: editor)
       host?.deliverFieldFocus(nodeId: nodeId, focused: true)
     }
     return focused
@@ -55,8 +57,8 @@ final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEdi
 
   func configure(_ snapshot: Snapshot, testId: String?) {
     guard let host else { return }
-    hints = snapshotFieldHints(snapshot, nodeId)
-    editor?.applySubstitutionHints(hints)
+    let hints = snapshotFieldHints(snapshot, nodeId)
+    writingSettings = MacWritingSettings(hints)
     let style: ExactSceneTextStyle? = snapshot.row(nodeId, .textstyle)
     let face = resolveMacFont(
       size: CGFloat(snapshot.font(nodeId) ?? Float(NSFont.systemFontSize)),

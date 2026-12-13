@@ -1158,7 +1158,7 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
     }
     if macFieldSettled(host, node) { area.applyControlledValue(snapshot.text(id)) }
     let hints = snapshotFieldHints(snapshot, id)
-    area.applySubstitutionHints(hints)
+    areaScroll.writingSettings = MacWritingSettings(hints)
     if let hints {
       let phColor: NSColor? =
         hints.coloured != 0 ? packedNSColor(dark ? hints.dark : hints.light) : nil

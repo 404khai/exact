@@ -237,6 +237,40 @@ component App:
 }
 
 #[test]
+fn paginated_requests_use_the_browser_platform_after_an_unread_page_is_removed() {
+    let source = r#"type Window = { hasFocus: bool }
+type Host = { platform: string }
+source read(host: string, after: string) -> string:
+  url "https://requests.example/{host}/{after}"
+component App:
+  resource unused = exactPage() as shape Window
+  resource device = exactPage() as shape Host
+  resource feed = read(device.platform, cursor ?? "first")
+    pages cursor: string
+    next p => some(p)
+    limit 2
+  action advance:
+    more feed
+  view:
+    column:
+      text feed.join(",") testId="state"
+      button "More" press=advance testId="more"
+"#;
+    let (result, out, _dir) = publication(source);
+    assert_eq!(result.exit_code, 0, "{:?}", result.findings);
+    let html = std::fs::read_to_string(out.join("index.html")).unwrap();
+    let observed = page_input(&json!({
+        "html": html,
+        "ids": ["state"],
+        "steps": [{"deliver":0,"body":"next"}, {"press":"more"}, {"deliver":1,"body":"last"}]
+    }));
+    assert_eq!(observed["releases"], json!([0, 2]));
+    assert_eq!(observed["requests"][0]["path"], "/web/first");
+    assert_eq!(observed["requests"][1]["path"], "/web/next");
+    assert_eq!(observed["frames"][3]["state"], "next,last");
+}
+
+#[test]
 fn paginated_requests_distinguish_signed_zero_in_the_query_key() {
     let steps = json!([
         {"press":"flip"},

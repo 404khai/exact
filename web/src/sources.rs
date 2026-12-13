@@ -1208,10 +1208,12 @@ pub(crate) fn keyed_row(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<
 }
 
 /// Host observations answered by the standalone document.
-pub(crate) fn platform(plan: &Plan, row: &exact_plan::ResourcesRow) -> bool {
+pub(crate) fn platform(plan: &exact_plan::Plan, row: &exact_plan::ResourcesRow) -> bool {
     matches!(
         plan.str(row.source),
-        exact_plan_analysis::viewport::SOURCE | crate::wall_time::SOURCE
+        exact_plan_analysis::viewport::SOURCE
+            | crate::wall_time::SOURCE
+            | exact_plan_analysis::page::SOURCE
     )
 }
 pub(crate) fn platforms(plan: &Plan) -> bool {
@@ -1270,12 +1272,7 @@ pub(crate) fn omit_unread_viewport(plan: &mut exact_plan::Plan) {
         .iter()
         .enumerate()
         .map(|(id, row)| {
-            if read.contains(&id)
-                || !matches!(
-                    plan.str(row.source),
-                    exact_plan_analysis::viewport::SOURCE | crate::wall_time::SOURCE
-                )
-            {
+            if read.contains(&id) || !platform(plan, row) {
                 let index = next;
                 next += 1;
                 Some(index)

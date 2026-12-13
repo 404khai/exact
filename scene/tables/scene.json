@@ -75,7 +75,8 @@
     "scrollbarHidden",
     "scrollbarThin",
     "scrollChanges",
-    "scrollCompletion"
+    "scrollCompletion",
+    "suppressFocusRing"
   ],
   "roles": [
     {
@@ -1956,6 +1957,14 @@
         [
           "family",
           "u32"
+        ],
+        [
+          "hyphens",
+          "u32",
+          [
+            0,
+            2
+          ]
         ]
       ]
     },
@@ -2464,6 +2473,10 @@
           "f32"
         ],
         [
+          "target_depth",
+          "u32"
+        ],
+        [
           "spec",
           "str"
         ]
@@ -2967,6 +2980,30 @@
         [
           "tz",
           "f32"
+        ],
+        [
+          "scale",
+          "f32"
+        ],
+        [
+          "continuous",
+          "u32"
+        ],
+        [
+          "touch_action",
+          "u32"
+        ],
+        [
+          "transitions",
+          "u32"
+        ],
+        [
+          "duration",
+          "f32"
+        ],
+        [
+          "curve",
+          "u32"
         ]
       ],
       "raises": {
@@ -3495,6 +3532,7 @@
       "font_size",
       "font_weight",
       "text_align",
+      "hyphens",
       "line_height",
       "line_clamp",
       "text_overflow",
@@ -3512,6 +3550,7 @@
       "tint_color"
     ],
     "typography": [
+      "hyphens",
       "line_height",
       "line_clamp",
       "text_overflow",
@@ -3904,7 +3943,7 @@
     }
   ],
   "core_version": 49,
-  "typography_version": 51,
+  "typography_version": 54,
   "uikit_decoration": {
     "none": [],
     "underline": [
@@ -3918,8 +3957,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 52,
-  "admission_version": 53,
+  "native_version": 57,
+  "admission_version": 58,
   "field_traits": {
     "content": [
       [
@@ -4308,6 +4347,10 @@
     [
       "submit",
       23
+    ],
+    [
+      "transform-geometry",
+      24
     ]
   ],
   "native_field_events": [],
@@ -4466,9 +4509,9 @@
     ]
   },
   "vector_version": 136,
-  "typography_vector_version": 137,
-  "native_vector_version": 138,
-  "admission_vector_version": 139,
+  "typography_vector_version": 140,
+  "native_vector_version": 143,
+  "admission_vector_version": 144,
   "vector_kinds": [
     {
       "name": "Svg",

@@ -11,16 +11,42 @@ import Foundation
 /// - Never touches `field.alignment` / `placeholderString` while `currentEditor() != nil` without
 ///   preserving editing state, and clamps selection ranges after `makeFirstResponder`.
 
-extension NSTextView {
-  func applySubstitutionHints(_ hints: MacFieldHints?) {
-    let allowCorrection = (hints?.correctionOff ?? 0) == 0
-    let allowSpelling = (hints?.spellingOff ?? 0) == 0
+// A refresh owns only the settings the app changed. A newly attached shared
+// editor takes all five from its field, independent of its previous owner.
+struct MacWritingSettings: Equatable {
+  let quotes: Bool
+  let dashes: Bool
+  let replacements: Bool
+  let correction: Bool
+  let spelling: Bool
+
+  init(_ hints: MacFieldHints?) {
+    let enabled = (hints?.correctionOff ?? 0) == 0
     let disabled = hints?.substitutionsOff ?? 0
-    isAutomaticQuoteSubstitutionEnabled = allowCorrection && disabled & 1 == 0
-    isAutomaticDashSubstitutionEnabled = allowCorrection && disabled & 2 == 0
-    isAutomaticTextReplacementEnabled = allowCorrection && disabled & 4 == 0
-    isAutomaticSpellingCorrectionEnabled = allowCorrection && allowSpelling
-    isContinuousSpellCheckingEnabled = allowSpelling
+    quotes = enabled && disabled & 1 == 0
+    dashes = enabled && disabled & 2 == 0
+    replacements = enabled && disabled & 4 == 0
+    spelling = (hints?.spellingOff ?? 0) == 0
+    correction = enabled && spelling
+  }
+
+  @MainActor func apply(to editor: @autoclosure () -> NSTextView?, replacing old: Self? = nil) {
+    guard self != old, let view = editor() else { return }
+    if old?.quotes != quotes && view.isAutomaticQuoteSubstitutionEnabled != quotes {
+      view.isAutomaticQuoteSubstitutionEnabled = quotes
+    }
+    if old?.dashes != dashes && view.isAutomaticDashSubstitutionEnabled != dashes {
+      view.isAutomaticDashSubstitutionEnabled = dashes
+    }
+    if old?.replacements != replacements && view.isAutomaticTextReplacementEnabled != replacements {
+      view.isAutomaticTextReplacementEnabled = replacements
+    }
+    if old?.correction != correction && view.isAutomaticSpellingCorrectionEnabled != correction {
+      view.isAutomaticSpellingCorrectionEnabled = correction
+    }
+    if old?.spelling != spelling && view.isContinuousSpellCheckingEnabled != spelling {
+      view.isContinuousSpellCheckingEnabled = spelling
+    }
   }
 }
 
@@ -31,7 +57,7 @@ final class SceneTextFieldCell: NSTextFieldCell {
   override func setUpFieldEditorAttributes(_ textObj: NSText) -> NSText {
     let editor = super.setUpFieldEditorAttributes(textObj)
     if let field = controlView as? SceneTextField, let view = editor as? NSTextView {
-      view.applySubstitutionHints(field.fieldHints)
+      MacWritingSettings(field.fieldHints).apply(to: view)
     }
     return editor
   }
@@ -79,7 +105,10 @@ final class SceneTextField: NSTextField, NSTextFieldDelegate {
   var lastAuthoredValue: String = ""
   var changeOnly = false
   var fieldHints: MacFieldHints? {
-    didSet { activeEditor?.applySubstitutionHints(fieldHints) }
+    didSet {
+      MacWritingSettings(fieldHints).apply(
+        to: activeEditor, replacing: MacWritingSettings(oldValue))
+    }
   }
   private var deferredAlignment: NSTextAlignment?
 
@@ -474,6 +503,9 @@ class SceneTextAreaView: NSTextView {
 
 final class SceneTextAreaScroll: NSScrollView {
   let textArea: SceneTextAreaView
+  var writingSettings: MacWritingSettings? {
+    didSet { writingSettings?.apply(to: textArea, replacing: oldValue) }
+  }
 
   init(nodeId: UInt32, frame: NSRect = .zero) {
     self.textArea = MacAreaView(nodeId: nodeId, frame: frame)
