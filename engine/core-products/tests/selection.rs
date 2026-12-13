@@ -439,12 +439,6 @@ fn each_selected_entry_agrees_and_its_absence_refuses_at_admission() {
     pair!("lists", LISTS, "node.List");
     pair!("routes", TABS, "routes.unlinked");
     pair!(
-        "descriptions",
-        0,
-        "value.prop.semanticTag.dl",
-        "value.prop.semanticTag.dd"
-    );
-    pair!(
         "viewport-minima",
         exact_core_plan::VIEWPORT_MINIMA,
         "layout.positioned-viewport-geometry"
@@ -464,6 +458,12 @@ fn each_selected_entry_agrees_and_its_absence_refuses_at_admission() {
             | TABS
             | exact_core_plan::VIEWPORT_MINIMA
             | exact_core_plan::CENTERED_CAPTION
+    );
+    pair!(
+        "descriptions",
+        0,
+        "value.prop.semanticTag.dl",
+        "value.prop.semanticTag.dd"
     );
     pair!("button-frame", 0, "layout.button-frame-unlinked");
     pair!("flex", 0, "layout.solver.flex");

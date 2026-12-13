@@ -61,10 +61,15 @@ fn conditional_description_margins_match_static_layout_after_remount() {
         let indent = |body: &str| body.replace('\n', "\n  ");
         let conditional = format!("if shown:\n  {}", indent(&fixed));
         let nested = format!("for entry in [1] key=entry:\n  {}", indent(&conditional));
-        for (body, turns) in [(fixed, 0), (conditional, 2), (nested, 2)] {
+        let matched = format!(
+            "match picked:\n  some(day):\n    {}\n  none:\n    text \"Empty\"",
+            indent(&indent(&conditional))
+        );
+        for (body, turns) in [(fixed, 0), (conditional, 2), (nested, 2), (matched, 2)] {
             let input = format!(
                 r#"component App:
   state shown = true
+  state picked = some(1)
   action toggle:
     shown = !shown
   view:
