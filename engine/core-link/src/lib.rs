@@ -278,14 +278,6 @@ pub const fn dynamic_images(column: StyleColumn) -> Links {
         property_mask: DYNAMIC.property_mask | exact_core_plan::IMAGES,
         style_column: Some(column),
         styles: Some(styles),
-        regions: Some(exact_core_plan::delivering(
-            exact_core_plan::tab_regions_with::<ROWS>().with_descriptions(),
-            |program, p, region, scope, kept| {
-                exact_core_plan::delivered_tabs(program, p, region, scope, kept, |p, region| {
-                    Some(delivered(p).find(|fed| fed.0 == region)?.1)
-                })
-            },
-        )),
         ..DYNAMIC
     }
 }
@@ -677,21 +669,6 @@ fn emit_for(
     };
     if with_images {
         base_links.property_mask |= exact_core_plan::IMAGES;
-        base_links.regions = Some(exact_core_plan::delivering(
-            exact_core_plan::tab_regions_with::<
-                {
-                    exact_core_plan::UNREAD_ROWS
-                        | exact_core_plan::GUARD_CALLS
-                        | exact_core_plan::IMAGES
-                },
-            >()
-            .with_descriptions(),
-            |program, p, region, scope, kept| {
-                exact_core_plan::delivered_tabs(program, p, region, scope, kept, |p, region| {
-                    Some(delivered(p).find(|fed| fed.0 == region)?.1)
-                })
-            },
-        ));
     }
     let admission = if native_target.is_some_and(|target| target.appkit) {
         base_links.admit_appkit(p)?

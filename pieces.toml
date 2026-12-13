@@ -901,7 +901,7 @@ grow = [
   [20, "Admit window commands on AppKit and resolve bare focus in order using the shared command scan (LLP 1258.001 D3)."],
   [53, "Refresh subscribed page fields from an ordered window sample and roll back refusals (LLP 1253.000 D3)."],
   [134, "Check every strip height basis and publish measured overflow for native documents (LLP 1190, LLP 1172.002 E7)."],
-  [129, "Select and apply implied description margins when a region mounts a fixed tag (LLP 1190)."],
+  [106, "Select and apply implied description margins when a region mounts a fixed tag (LLP 1190)."],
 ]
 
 [[piece]]

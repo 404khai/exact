@@ -6,6 +6,13 @@ fn descriptions_between_conditions_need_the_region_link() {
     let p = compile(source);
     assert!(admit(&p).unwrap().missing.is_empty());
     assert!(exact_core_plan::needs_conditional_descriptions(&p));
+    exact_core_link::dynamic_images(exact_core_plan::StyleColumn::Ios)
+        .admit(&p)
+        .unwrap()
+        .require_supported()
+        .unwrap();
+    let product = exact_core_link::emit_native(&p, true, false, true, false).unwrap();
+    assert!(product.contains(".with_descriptions()"));
     let outside = compile(&source.replacen("      if shown:\n        view height=12\n", "", 1));
     assert!(!exact_core_plan::needs_conditional_descriptions(&outside));
 }
