@@ -104,6 +104,10 @@ path = "host/linux"
 owner = "runner"
 
 [[owner]]
+path = "trials/tvos"
+owner = "apple"
+
+[[owner]]
 path = "host/macos"
 owner = "apple"
 

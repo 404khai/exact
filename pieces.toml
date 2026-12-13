@@ -258,6 +258,11 @@ grow = [
 ]
 
 [[piece]]
+path = "trials"
+exception = "trial"
+reason = "Isolated experiments under LLP 1177.010 section 3. No shipping code depends on a trial."
+
+[[piece]]
 path = "apple/stamp"
 check = "cargo test -p exact-apple-stamp"
 seeded = "cargo test -p exact-apple-stamp seeded_"
