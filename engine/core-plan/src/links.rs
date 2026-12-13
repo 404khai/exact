@@ -60,6 +60,7 @@ pub struct SourceLinks {
     page: bool,
     pub(crate) accounts: bool,
     pub(crate) members: bool,
+    pub(crate) paginated: bool,
     pub(crate) lower: exact_core_data::DataLink,
     pub(crate) sends: bool,
     pub(crate) calls: bool,
@@ -131,6 +132,7 @@ impl SourceLinks {
         Self {
             members: true,
             lower: match (self.sends, self.calls) {
+                _ if self.paginated => exact_core_data::paginated(self.sends, self.calls, true),
                 (false, _) => exact_core_data::MEMBER_READS,
                 (true, true) => exact_core_data::MEMBER_SOURCES,
                 (true, false) => exact_core_data::MEMBER_HTTP_SENDS,
@@ -138,6 +140,15 @@ impl SourceLinks {
             ..*self
         }
     }
+    /// Link cursor requests only when the plan selects the pagination table.
+    pub const fn with_pages(&self) -> Self {
+        Self {
+            paginated: true,
+            lower: exact_core_data::paginated(self.sends, self.calls, self.members),
+            ..*self
+        }
+    }
+
     pub const fn has_schedule(&self) -> bool {
         self.schedule
     }
@@ -150,6 +161,7 @@ pub const READS: &SourceLinks = &SourceLinks {
     page: false,
     accounts: false,
     members: false,
+    paginated: false,
     lower: exact_core_data::READS,
     sends: false,
     calls: false,
@@ -162,6 +174,7 @@ pub const CALL_SENDS: &SourceLinks = &SourceLinks {
     page: false,
     accounts: false,
     members: false,
+    paginated: false,
     lower: exact_core_data::SOURCES,
     sends: true,
     calls: true,
@@ -174,6 +187,7 @@ pub const HTTP_SENDS: &SourceLinks = &SourceLinks {
     page: false,
     accounts: false,
     members: false,
+    paginated: false,
     lower: exact_core_data::HTTP_SENDS,
     sends: true,
     calls: false,
@@ -426,11 +440,15 @@ pub const WINDOWS: u32 = 1 << 16;
 pub const IMAGES: u32 = 1 << 17;
 /// A product whose plan declares interval timers.
 pub const TIMERS: u32 = 1 << 18;
+/// A product with cursor resources and tail status readers (LLP 1262).
+pub const PAGINATED: u32 = 1 << 19;
 /// A product whose plan decodes Format-7 optional component/typed-route tables
 /// (`COMPONENT_MASK | FRAMES_MASK`). Decoupled from [`COMPONENTS`] so typed-route
 /// plans with zero component defs decode cleanly without linking component execution
 /// (`LLP 1243.002` D2, `LLP 1248` D4).
-pub const DECODE_COMPONENTS: u32 = 1 << 19;
+/// This position in `Links::property_mask` controls decoding only. The executable
+/// selection obtains it from the scheduler link.
+pub const DECODE_COMPONENTS: u32 = 2;
 /// A product whose plan executes compiled-once `component_defs`/`component_uses`.
 pub const COMPONENTS: u32 = 1 << 20;
 /// Opt-in hostless/SSR control admission (checkbox, switch, radio, range, select, date/time).
@@ -487,7 +505,7 @@ pub(crate) const PROPERTY_SELECTION: u32 = {
         WINDOWS,
         IMAGES,
         TIMERS,
-        DECODE_COMPONENTS,
+        PAGINATED,
         COMPONENTS,
         CONTROLS,
         HOST_COMMANDS,
@@ -506,7 +524,8 @@ pub(crate) const PROPERTY_SELECTION: u32 = {
         mask |= properties[i];
         i += 1;
     }
-    assert!(mask & LITERAL_COLOURS == 0);
+    assert!(LITERAL_COLOURS & DECODE_COMPONENTS == 0);
+    assert!(mask & (LITERAL_COLOURS | DECODE_COMPONENTS) == 0);
     assert!(
         mask & (CARRIED | SCHEDULED | STATEFUL | STYLED | BOUND_STYLE | MOUNTED_STYLE | BORDERS)
             == 0

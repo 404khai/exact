@@ -73,6 +73,30 @@ fn hello() -> Plan {
 }
 
 #[test]
+fn a_page_table_requires_explicit_admission_even_without_tail_opcodes() {
+    let plan = contract::compile(
+        "component App:\n  resource feed = fetch() pages c: string next p => none limit 3 as shape string\n  view:\n    text \"ready\"\n",
+    ).unwrap();
+    let links = Links {
+        property_mask: DYNAMIC.property_mask | CONTROLS,
+        ..DYNAMIC
+    };
+    assert!(links.admit(&plan).is_err());
+
+    let key = "table.resource_pages";
+    assert!(support::lookup(key).is_none());
+    let pages = Links {
+        property_mask: links.property_mask | PAGINATED,
+        data: Some(const { &SOURCES.with_pages() }),
+        ..links
+    };
+    assert!(pages.lookup::<0>()(key).is_none());
+    let admission = pages.admit(&plan).unwrap();
+    assert_eq!(admission.used.get(key), Some(&1));
+    assert!(!admission.missing.contains_key(key));
+}
+
+#[test]
 fn seeded_opcode_claim_is_refused_by_translation() {
     let mut p = Plan::decode(
         &contract::compile(
@@ -349,6 +373,7 @@ component App:
     let clock = &poll_plan.resources[0];
     assert_eq!((clock.args.len, clock.context), (1, 1));
     let poll_adm = DYNAMIC.admit(&poll_plan).unwrap();
+    assert_eq!(poll_adm.used.get("resources.context"), Some(&1));
     assert!(poll_adm.missing.is_empty(), "{:?}", poll_adm.missing);
     keys.extend(
         poll_adm

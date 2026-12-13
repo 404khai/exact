@@ -33,8 +33,9 @@ pub use fonts::{
 };
 pub use predicates::{
     plan_uses_color_scheme, plan_uses_dialogs, plan_uses_field_commands, plan_uses_host_commands,
-    plan_uses_material, plan_uses_native_views, plan_uses_open_window, plan_uses_paragraphs,
-    plan_uses_set_scheme, plan_uses_video, plan_uses_window_commands,
+    plan_uses_images, plan_uses_material, plan_uses_native_tab_bar, plan_uses_native_views,
+    plan_uses_open_window, plan_uses_paragraphs, plan_uses_set_scheme, plan_uses_video,
+    plan_uses_window_commands,
 };
 pub use style::paint_values::{plan_uses_box_shadow, plan_uses_translate};
 
@@ -125,6 +126,7 @@ pub const DYNAMIC: Links = Links {
         | exact_core_plan::CENTERED_CAPTION
         | exact_core_plan::IMAGES
         | exact_core_plan::DECODE_COMPONENTS
+        | exact_core_plan::PAGINATED
         | exact_core_plan::COMPONENTS
         | exact_core_plan::ROOT_FONT
         | exact_core_plan::HOST_COMMANDS,
@@ -145,7 +147,7 @@ pub const DYNAMIC: Links = Links {
     clips: Some(CLIPS),
     data: Some(&development::DATA),
     fetches: Some(exact_core_fetch::listing(
-        exact_core_fetch::FAILURE_RECORDS,
+        exact_core_fetch::with_pages(exact_core_fetch::FAILURE_RECORDS),
         |p, row, ty, body, held| {
             exact_core_fetch::listed(p, row, ty, body, held, |p, resource| {
                 delivered(p).any(|fed| fed.1 == resource)
@@ -246,6 +248,7 @@ const TERMINAL_STYLES: StyleUnit = StyleUnit {
 
 const TERMINAL_DATA: exact_core_plan::SourceLinks = exact_core_plan::SOURCES
     .with_members()
+    .with_pages()
     .with_viewport()
     .with_terminal_surface();
 
@@ -389,95 +392,10 @@ fn driver(p: &Plan, flex: bool, grid: bool, buttons: bool, tier2: bool) -> &'sta
     }
 }
 
-/// A Rust expression for the plan's runtime links. Matching the complete
-/// wire body prevents a different plan's operand from selecting stale code.
-/// Whether `p` declares any `Image` node (`LLP 1224.000` D2).
-pub fn plan_uses_images(p: &Plan) -> bool {
-    p.nodes
-        .iter()
-        .any(|n| n.node_type == exact_kernel_style::generated::NodeType::Image as u8)
-}
-
-/// Whether `p` declares >= 2 `tab` routes and may mount a native root `role="tablist"`
-/// without `appearance="none"` whose `role="tab"` children carry `symbol:` images
-/// (`LLP 1059` / `LLP 1212` native `UITabBarController` projection).
-///
-/// Conservative for dynamic roles/sources and repeated `for`-generated tab templates so a
-/// build never omits `TabBarHost.swift` when the engine projects `Table::TabBar`.
-pub fn plan_uses_native_tab_bar(p: &Plan) -> bool {
-    use exact_kernel_style::generated::{NodeType, PropId, StyleId};
-    use exact_plan::BindingKind;
-    if p.routes.iter().filter(|r| r.tab).nth(1).is_none() {
-        return false;
-    }
-    let may_have_role = |n: &exact_plan::NodesRow, expected: &str| {
-        n.bindings.iter().any(|id| {
-            let b = p.binding(id);
-            b.kind == BindingKind::Prop
-                && b.id == PropId::AccessibilityRole as u16
-                && match exact_core_plan::direct(p.code(b.expr), exact_plan::Opcode::Str) {
-                    Some(s) => p.str(exact_plan::StrId(s)) == expected,
-                    None => true,
-                }
-        })
-    };
-    let is_literal_appearance_none = |n: &exact_plan::NodesRow| {
-        n.bindings.iter().any(|id| {
-            let b = p.binding(id);
-            b.kind == BindingKind::Style
-                && b.id == StyleId::Appearance as u16
-                && exact_core_plan::direct(p.code(b.expr), exact_plan::Opcode::Str)
-                    .is_some_and(|s| p.str(exact_plan::StrId(s)) == "none")
-        })
-    };
-    let may_have_symbol_image = |tab_idx: usize| {
-        p.nodes.iter().any(|child| {
-            let in_tab = child.parent.is_some_and(|pid| pid.0 as usize == tab_idx)
-                || child.arm.is_some_and(|arm_id| {
-                    let region = p.region(p.arm(arm_id).region);
-                    region.parent.is_some_and(|pid| pid.0 as usize == tab_idx)
-                });
-            in_tab
-                && child.node_type == NodeType::Image as u8
-                && child.bindings.iter().any(|id| {
-                    let b = p.binding(id);
-                    b.kind == BindingKind::Prop
-                        && b.id == PropId::ImageSource as u16
-                        && match exact_core_plan::direct(p.code(b.expr), exact_plan::Opcode::Str) {
-                            Some(s) => p.str(exact_plan::StrId(s)).starts_with("symbol:"),
-                            None => true,
-                        }
-                })
-        })
-    };
-    p.nodes.iter().enumerate().any(|(bar_idx, n)| {
-        if !may_have_role(&n, "tablist") || is_literal_appearance_none(&n) {
-            return false;
-        }
-        let mut sym_tabs = 0usize;
-        let mut has_repeated_tab = false;
-        for (idx, child) in p.nodes.iter().enumerate() {
-            let direct_child = child.parent.is_some_and(|pid| pid.0 as usize == bar_idx);
-            let region_child = child.arm.is_some_and(|arm_id| {
-                let region = p.region(p.arm(arm_id).region);
-                region.parent.is_some_and(|pid| pid.0 as usize == bar_idx)
-            });
-            if (direct_child || region_child)
-                && may_have_role(&child, "tab")
-                && may_have_symbol_image(idx)
-            {
-                sym_tabs += 1;
-                if region_child {
-                    has_repeated_tab = true;
-                }
-            }
-        }
-        sym_tabs >= 2 || (has_repeated_tab && sym_tabs >= 1)
-    })
-}
-
 pub(crate) use exact_core_plan::literal_value;
 
+/// A Rust expression for the plan's runtime links. Matching the complete
+/// wire body prevents a different plan's operand from selecting stale code.
 pub fn emit(p: &Plan) -> Result<String, String> {
     emit_for(p, false, exact_core_plan::IMAGE_NODES, false, None, false).map(|(src, _)| src)
 }
@@ -725,6 +643,9 @@ fn emit_for(
         if p.resources.iter().any(|r| r.each.len != 0) {
             selectors.push_str(".with_members()");
         }
+        if !p.resource_pages.is_empty() {
+            selectors.push_str(".with_pages()");
+        }
         if admission.used.contains_key("resource.exactViewport") {
             selectors.push_str(".with_viewport()");
         }
@@ -750,11 +671,18 @@ fn emit_for(
             format!("Some(exact_core_plan::{link})")
         };
     }
-    let failures = admission.used.contains_key("opcode.FailureMutation")
-        || admission.used.contains_key("opcode.FailureResource");
+    let failures = exact_core_plan::needs_failure_records(&admission.used);
     let link = match failures {
         true => "exact_core_fetch::FAILURE_RECORDS",
         false => "exact_core_fetch::FETCHES",
+    };
+    let link = if p.resource_pages.iter().any(|page| {
+        p.fetch_named(p.str(p.resources[page.resource.0 as usize].source))
+            .is_some()
+    }) {
+        format!("exact_core_fetch::with_pages({link})")
+    } else {
+        link.into()
     };
     let fetches = match (p.fetches.is_empty(), delivers) {
         (true, _) => "None".to_owned(),
@@ -842,6 +770,9 @@ fn emit_for(
     }
     if !p.timers.is_empty() {
         property_mask |= exact_core_plan::TIMERS;
+    }
+    if !p.resource_pages.is_empty() {
+        property_mask |= exact_core_plan::PAGINATED;
     }
     if p.uses_components_format() {
         property_mask |= exact_core_plan::DECODE_COMPONENTS;

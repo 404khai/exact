@@ -70,6 +70,13 @@ pub(crate) fn wire_runtime(
         return runtime;
     }
     let mut rt = self::runtime(plan, indices) + &runtime;
+    if !plan.resource_pages.is_empty() {
+        let active = "row.active={resource:index,request,forced:refresh};";
+        rt = rt.replace(
+            active,
+            &format!("{active}keptHydrate(row.family??index,row,request);"),
+        );
+    }
     rt = rt.replace(
         "r.active={resource:index,request:r.request(),forced:forced.has(index)||before[index]===false};",
         "const req=r.request();r.active={resource:index,request:req,forced:forced.has(index)||before[index]===false};keptHydrate(index,r,req);",
@@ -156,7 +163,7 @@ mod tests {
         assert_eq!(notes_res.exit_code, 0, "{:?}", notes_res.findings);
 
         let shop_out = temp.path().join("shop");
-        let shop_res = crate::build(&crate::Build {
+        let shop_res = crate::build_unmeasured(&crate::Build {
             app: root.join("apps/shop"),
             out: shop_out.clone(),
             development: false,

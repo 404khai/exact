@@ -241,6 +241,32 @@ fn seeded_native_blockers_and_raw_plist_entitlements_refused() {
 }
 
 #[test]
+fn page_status_in_a_dataset_keeps_gesture_keys_distinct_from_values() {
+    for (attribute, expected) in [
+        (r#"data-title="exact-gesture""#, false),
+        (r#"gesture="detents(translate, 0, 300)""#, true),
+    ] {
+        let plan = contract::compile(&format!(
+            r#"component App:
+  resource feed = catalog(cursor)
+    pages cursor: string
+    next page => some(page)
+    limit 3
+    as shape string
+  view:
+    column data-more=(hasMore(feed) ? "yes" : "no") {attribute}:
+      text "Feed"
+"#
+        ))
+        .unwrap();
+        assert_eq!(
+            exact_apple_stamp::gesture::needs_gesture_bridge(&plan),
+            expected
+        );
+    }
+}
+
+#[test]
 fn seeded_gesture_feedback_needs_a_per_app_host() {
     let app = TempDir::new().unwrap();
     write_hello_app(

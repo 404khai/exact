@@ -3,6 +3,12 @@ use crate::plan::Plan;
 use exact_plan::{Code, Opcode, Value};
 use std::collections::BTreeSet;
 
+pub(crate) fn capture_thunk(plan: &Plan, derive: &exact_plan::DerivesRow) -> bool {
+    derive.unsettled
+        && crate::active::numeric(plan, derive.ty)
+        && plan.str(derive.name).starts_with("@argument:")
+}
+
 /// Each region is a frame, including branches that bind no row index.
 pub(crate) fn indexed(plan: &Plan) -> bool {
     *plan.facts.indexed.get_or_init(|| indexed_fact(plan))

@@ -34,6 +34,7 @@ fn extended_events(plan: &Plan) -> bool {
 }
 fn independent_turns(plan: &Plan) -> bool {
     plan.facts.replies.enabled()
+        || !plan.resource_pages.is_empty()
         || crate::list_window::enabled(plan)
         || crate::web_persist::has_persisted_slots(plan)
         || crate::app_data::esm::enabled(plan)
@@ -1067,8 +1068,14 @@ fn nested(
 
         let baked_row = crate::markup::row::subject(census, id as u32);
         let reader = baked_row.is_some();
+        let page = lazy_window
+            .filter(|window| !reader && window.item_only_key)
+            .and_then(|_| crate::derive::page_view(plan, region.subject));
         let subject = if let Some(subject) = baked_row {
             subject
+        } else if let Some(ref view) = page {
+            census.list_windows.page_items_indexed = Some(crate::expr::indexed(plan));
+            view.clone()
         } else {
             match plan.baked_arms().get(&exact_plan::RegionsId(id as u32)) {
                 Some(&branch) => {
@@ -1097,7 +1104,7 @@ fn nested(
             }
         };
         let (subject, row) = match &index {
-            Some(x) if region.kind == RegionKind::Each => {
+            Some(x) if region.kind == RegionKind::Each && page.is_none() => {
                 (format!("{subject}.map((v,i)=>[v,i])"), format!("[{v},{x}]"))
             }
             _ => (subject, v.clone()),
@@ -1319,20 +1326,7 @@ pub(crate) fn each_runtime(plan: &Plan, source: &str, flat: bool) -> Checked<Str
     Ok(each)
 }
 
-pub(crate) fn request_mount(template: &str, plan: &Plan) -> Checked<String> {
-    let requests = !plan.mutations.is_empty()
-        || plan.resources.iter().any(|row| {
-            !sources::platform(plan, row)
-                && !crate::world::resource(plan, row)
-                && !crate::app_data::esm::resource(plan, row)
-        });
-    let admission = if requests {
-        "if(!r.isConnected)return 'OwnerGone';"
-    } else {
-        ""
-    };
-    crate::active::events::replace_once(template, "/*resource.mount*/", admission)
-}
+pub(crate) use sources::request_mount;
 
 pub(crate) fn script(plan: &Plan, page: &mut Page, census: &mut Census) -> Checked<()> {
     if crate::routes::enabled(plan) || census.development && plan.router.is_some() {

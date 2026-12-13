@@ -1,7 +1,7 @@
 //! Declared, opt-in web replies (LLP 1016.000 and 1264.002 D4).
 use crate::{census::Census, plan::Plan};
 use base64::Engine;
-use exact_plan::{ActionsId, Code, Opcode};
+use exact_plan::{ActionsId, Code, Opcode, ResourcesId, StrId};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 #[derive(Default, Clone)]
@@ -9,7 +9,8 @@ pub(crate) struct Replies {
     pub live: bool,
     pub sites: BTreeSet<usize>,
     reader_inputs: HashSet<Code>,
-    streams: BTreeMap<usize, Stream>,
+    // Baking an earlier app resource can change the request index of a stream.
+    streams: BTreeMap<StrId, Stream>,
 }
 #[derive(Clone)]
 struct Stream {
@@ -72,6 +73,9 @@ impl Replies {
                     "event_streams.{name} must select one declared resource"
                 ));
             };
+            if plan.pagination(ResourcesId(i as u32)).is_some() {
+                return Err(format!("{name} is paginated and needs one reply per page"));
+            }
             let fetch = plan
                 .fetch_named(plan.str(row.source))
                 .ok_or_else(|| format!("{name} needs a declared HTTP source"))?;
@@ -115,7 +119,7 @@ impl Replies {
                 spec.on_open.as_deref().map(callback).transpose()?,
                 spec.on_end.as_deref().map(callback).transpose()?,
             ];
-            result.streams.insert(i, Stream { callbacks, idle });
+            result.streams.insert(row.name, Stream { callbacks, idle });
         }
         Ok(result)
     }
@@ -141,7 +145,10 @@ pub fn emit(plan: &Plan, census: &mut Census, js: &mut String) {
     let replies = &plan.facts.replies;
     if !replies.streams.is_empty() {
         js.push_str("const eventStreams={");
-        for (index, stream) in &replies.streams {
+        for (index, row) in plan.resources.iter().enumerate() {
+            let Some(stream) = replies.streams.get(&row.name) else {
+                continue;
+            };
             let [event, open, end] = stream.callbacks.map(|id| {
                 id.map_or("null".into(), |id| {
                     let mut scope = crate::expr::Scope::default();
