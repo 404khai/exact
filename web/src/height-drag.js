@@ -1,5 +1,13 @@
 const heightContacts = new WeakMap();
 
+function heightTransitionFrom(target, from, authored) {
+  // Start from the displayed box, including the browser's size constraints.
+  target.style.setProperty('height', from + 'px', 'important');
+  heightShown(target);
+  target.removeAttribute('data-exact-hold-height');
+  target.style.height = authored;
+}
+
 function heightTarget(handle) {
   const id = handle.dataset.exactHeightFor;
   return id === undefined ? null : handle.parentElement?.closest('[data-exact-height-target="' + CSS.escape(id) + '"]');
@@ -90,18 +98,15 @@ function attachHeightDrag(handle, deliver) {
     }
     function settle(from, velocity) {
       if (target.style.getPropertyPriority('height') !== 'important') authored = target.style.height;
+      const spring = typeof heightSpring === 'function' && heightSpringConfig(target);
       if (!r.contains(target)) {
         target.style.height = authored;
         target.removeAttribute('data-exact-hold-height');
-      } else if (typeof heightSpring === 'function' && heightSpringConfigs[target.dataset.exactHeightTarget]) {
+      } else if (spring) {
         target.style.height = authored;
-        heightSpring(target, from, velocity);
+        heightSpring(target, from, velocity, spring);
       } else {
-        // Start from the displayed box, including the browser's size constraints.
-        target.style.setProperty('height', from + 'px', 'important');
-        heightShown(target);
-        target.removeAttribute('data-exact-hold-height');
-        target.style.height = authored;
+        heightTransitionFrom(target, from, authored);
       }
     }
     function cancel() {

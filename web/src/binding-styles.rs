@@ -259,6 +259,11 @@ impl Site<'_> {
             crate::component_factories::dynamic_numeric_style(plan, b, scope)?
         {
             dyn_css
+        } else if let Some(value) = (b.id == StyleId::Transition as u16)
+            .then(|| crate::bindings::fixed_value(plan, b.expr))
+            .flatten()
+        {
+            leaf(&value)?
         } else if let Some(stops) = stops {
             super::stops::print(plan, b.expr, &color_scope, &stops, &mut leaf)?
         } else {
