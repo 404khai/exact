@@ -131,7 +131,7 @@ fn conditional_description_tracks_font_changes_and_replaced_rows() {
               dl:
                 dt:
                   text "Day" height=16
-                dd:
+                dd margin-left=(large ? "12px" : "unset"):
                   text "24 h" height=16
             else:
               view height=32
@@ -144,12 +144,12 @@ fn conditional_description_tracks_font_changes_and_replaced_rows() {
     let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
     engine.open("/").unwrap();
     let mut scene = Snapshot::default();
-    for (press, margins) in [
-        (None, [16., 16.]),
-        (Some(1), [20., 20.]),
-        (Some(2), [20., 0.]),
-        (Some(1), [16., 0.]),
-        (Some(2), [16., 16.]),
+    for (press, margins, indent) in [
+        (None, [16., 16.], 40.),
+        (Some(1), [20., 20.], 12.),
+        (Some(2), [20., 0.], 12.),
+        (Some(1), [16., 0.], 40.),
+        (Some(2), [16., 16.], 40.),
     ] {
         if let Some(index) = press {
             let node = scene.item(scene.tables().roots[0]).unwrap().children[index];
@@ -166,7 +166,12 @@ fn conditional_description_tracks_font_changes_and_replaced_rows() {
             let body = scene.item(row.children[1]).unwrap();
             assert_eq!(body.node.y, 8. + margin);
             assert_eq!(row.node.height, 48. + 2. * margin);
-            assert_eq!(body.children.is_empty(), margin == 0.);
+            if margin == 0. {
+                assert!(body.children.is_empty());
+            } else {
+                let detail = scene.item(body.children[1]).unwrap();
+                assert_eq!((detail.node.x, detail.node.width), (indent, 200. - indent));
+            }
         }
     }
 }
