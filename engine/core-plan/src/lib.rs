@@ -80,7 +80,7 @@ pub use links::{
     SCHEDULED_HTTP_SENDS, SCROLL_ACTIONS, SOURCES, STATEFUL, STYLED, TABS, THEME, TIMERS,
     UNREAD_ROWS, VIEWPORT_MINIMA, WINDOWS,
 };
-pub use regions::RegionLinks;
+pub use regions::{RegionLinks, RegionTree};
 pub use theme::{family as theme_family, fixed_literal as theme_fixed_literal, FULL_THEME};
 mod theme;
 use columns::rule_of;

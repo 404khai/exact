@@ -346,18 +346,20 @@ pub(crate) fn held(a: &exact_plan::Value, b: &exact_plan::Value) -> bool {
 }
 
 pub const REGIONS: regions::RegionLinks = regions::RegionLinks {
-    attach: exact_core::keyed::tree::attach,
-    reconcile: |turn, parent, rows, old, live, publish| {
-        exact_core::keyed::tree::reconcile(
-            turn,
-            parent,
-            rows,
-            old,
-            live,
-            exact_plan::Value::text,
-            held,
-            publish,
-        )
+    tree: &regions::RegionTree {
+        attach: exact_core::keyed::tree::attach,
+        reconcile: |turn, parent, rows, old, live, publish| {
+            exact_core::keyed::tree::reconcile(
+                turn,
+                parent,
+                rows,
+                old,
+                live,
+                exact_plan::Value::text,
+                held,
+                publish,
+            )
+        },
     },
     shape: regions::check::<false, { crate::UNREAD_ROWS | crate::GUARD_CALLS }>,
     interval: exact_core_regions::template::interval,

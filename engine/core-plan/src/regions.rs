@@ -18,7 +18,20 @@ pub(crate) type RegionTemplate = fn(
 pub(crate) type DescriptionMargins =
     fn(&Plan, &mut Turn<'_>, SlotId, Option<&Value>) -> Result<(), CoreFault>;
 
-/// The keyed region operations; a product without a region names none.
+/// All region renderers share one pair of tree operations per product.
+pub struct RegionTree {
+    pub attach: fn(&mut Turn<'_>, SlotId) -> Result<(), CoreFault>,
+    pub reconcile: fn(
+        &mut Turn<'_>,
+        SlotId,
+        Vec<Node<Value>>,
+        &Instances<Value>,
+        &mut Instances<Value>,
+        &crate::Repeated<'_>,
+    ) -> Result<(), CoreFault>,
+}
+
+/// Products without regions omit all of these operations.
 #[derive(Clone, Copy)]
 pub struct RegionLinks {
     pub shape: crate::RegionShape,
@@ -31,15 +44,7 @@ pub struct RegionLinks {
         Option<&'static crate::ColumnLink>,
         Option<RegionTemplate>,
     ) -> Result<Box<dyn Any>, String>,
-    pub attach: fn(&mut Turn<'_>, SlotId) -> Result<(), CoreFault>,
-    pub reconcile: fn(
-        &mut Turn<'_>,
-        SlotId,
-        Vec<Node<Value>>,
-        &Instances<Value>,
-        &mut Instances<Value>,
-        &crate::Repeated<'_>,
-    ) -> Result<(), CoreFault>,
+    pub tree: &'static RegionTree,
     pub render: crate::RegionRender,
     /// Implied margins for fixed description tags mounted by this region renderer.
     pub descriptions: Option<DescriptionMargins>,

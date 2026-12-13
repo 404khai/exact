@@ -898,7 +898,7 @@ fn stateful_inner<const DATA: bool, const SELECT: u32, const CARRY: bool>(
                     owner = Some(site);
                 }
                 if index + 1 == *cut {
-                    (links.regions.ok_or(CoreFault::InvalidPlan)?.attach)(
+                    (links.regions.ok_or(CoreFault::InvalidPlan)?.tree.attach)(
                         turn,
                         owner.ok_or(CoreFault::InvalidPlan)?,
                     )?;
@@ -948,7 +948,7 @@ fn stateful_inner<const DATA: bool, const SELECT: u32, const CARRY: bool>(
                     Box::new(list::forest::Payload { program, windows })
                 }
                 _ => {
-                    (region_links.reconcile)(
+                    (region_links.tree.reconcile)(
                         turn,
                         parent,
                         rows,
