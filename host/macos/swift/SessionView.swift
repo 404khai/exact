@@ -32,6 +32,7 @@ final class SessionView: NSView {
   var dialogHostStorage: AnyObject?
   let routeRoots = AppRouteRoots()
   var windowUpdates = AppWindowUpdates()
+  var shortcutInput = AppShortcutInput()
   var externalLinks = AppExternalLinks()
   var dragDropHostStorage: AnyObject?
   var workspaceStorage: AnyObject?
@@ -46,6 +47,7 @@ final class SessionView: NSView {
   var keyListeners = MacKeyListeners()
   var isWindowKey = false {
     didSet {
+      if !isWindowKey { shortcutInput.cancel() }
       if oldValue != isWindowKey { publishWindowPage(self) }
     }
   }
@@ -100,6 +102,7 @@ final class SessionView: NSView {
   }
 
   func teardownForTermination() {
+    shortcutInput.cancel()
     retireMacStatusItems(self)
     cancelAppScrollReports(self)
     recipientHistoryStorage = nil
@@ -449,6 +452,7 @@ final class SessionView: NSView {
   }
 
   func presentRefusal(_ message: String) {
+    shortcutInput.cancel()
     if isPrimaryWindow, firstFrameTime == nil { macDeliveryRefused() }
     fputs("exact-macos refusal: \(message)\n", stderr)
     // In headless/scripted probe runs, fail loudly and exit non-zero instead of hanging

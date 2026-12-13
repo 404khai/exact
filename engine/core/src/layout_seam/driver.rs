@@ -131,7 +131,21 @@ pub struct ScrollBounds {
     pub top: i32,
     pub width: i32,
     pub height: i32,
+    pub overflow_width: i32,
+    pub overflow_height: i32,
+    /// Physical bottom for readers that position content relative to the origin.
     pub overflow_bottom: i32,
+}
+
+impl ScrollBounds {
+    /// The main-axis offset is a magnitude, even when overflow starts before the port.
+    pub fn travel(self) -> (f64, f64) {
+        let span = |extent: i32, port: i32| (f64::from(extent) - f64::from(port)).max(0.) / 64.;
+        (
+            span(self.overflow_width, self.width),
+            span(self.overflow_height, self.height),
+        )
+    }
 }
 
 /// Additional geometry for a scroll container or a measured single-line editor.
