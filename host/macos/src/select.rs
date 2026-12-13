@@ -28,6 +28,7 @@ pub struct SelectedPlan {
     pub keep_running: bool,
     pub accessory: bool,
     pub image_edges: bool,
+    pub symbol_paint: bool,
     pub field: bool,
     pub recipient_fields: bool,
     pub markdown_editor: bool,
@@ -459,6 +460,10 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
             .resources
             .iter()
             .any(|row| exact_core_plan::host_facts::reads_window(plan, row, None)),
+        symbol_paint: plan.bindings.iter().any(|b| {
+            b.kind == exact_plan::BindingKind::Style
+                && b.id == exact_schema::StyleId::SymbolRendering as u16
+        }),
         image_edges: plan_uses_prop(plan, PropId::SafeAreaExtend),
         field,
         recipient_fields: text_input_has(PropId::Multiple),
@@ -554,6 +559,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         keep_running: true,
         accessory: true,
         image_edges: true,
+        symbol_paint: true,
         field: true,
         recipient_fields: true,
         markdown_editor: true,
