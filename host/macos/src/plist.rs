@@ -70,6 +70,11 @@ fn render(config: &MacosAppConfig, has_bundled_fonts: bool, menus: &str) -> Resu
     let build = xml_escape(&config.build_number);
     let min_os = xml_escape(&config.minimum_os);
     let start_url = xml_escape(&config.start_url);
+    let keep_running = if config.window.keep_running {
+        "    <key>keepRunning</key>\n    <true/>\n"
+    } else {
+        ""
+    };
     let otp = if config.explicit_otp_autofill {
         "  <key>NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac</key>\n  <true/>\n"
     } else {
@@ -154,7 +159,7 @@ fn render(config: &MacosAppConfig, has_bundled_fonts: bool, menus: &str) -> Resu
   <string>{start_url}</string>
   <key>ExactWindow</key>
   <dict>
-    <key>width</key>
+{keep_running}    <key>width</key>
     <real>{}</real>
     <key>height</key>
     <real>{}</real>

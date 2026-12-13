@@ -323,7 +323,7 @@ fn seeded_manifest_and_plist_validation_refuses_bad_bounds_and_escapes_xml() {
         width: 300.0,
         height: 400.0,
         min_width: 500.0,
-        min_height: 200.0,
+        ..exact_macos::DEFAULT_WINDOW
     };
     assert!(render_info_plist(&cfg)
         .unwrap_err()
