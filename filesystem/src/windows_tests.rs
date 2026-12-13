@@ -137,6 +137,14 @@ fn seeded_confined_origin_uses_the_held_root_and_only_missing_names_are_absent()
         .read_to_end(&mut bytes)
         .unwrap();
     assert_eq!(bytes, b"held");
+    let file = open("trust/雪.txt").unwrap();
+    assert_eq!(
+        directory::open_confined(&file, Path::new("child"))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::Other
+    );
+    drop(file);
     for missing in ["trust/missing", "missing/page"] {
         assert_eq!(open(missing).unwrap_err().kind(), ErrorKind::NotFound);
     }

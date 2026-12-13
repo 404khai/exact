@@ -56,13 +56,14 @@ fn name(value: &str) -> io::Result<Vec<u16>> {
     }
     Ok(encoded)
 }
-fn validate(file: &File) -> io::Result<()> {
-    if file.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+fn validate(file: &File) -> io::Result<std::fs::Metadata> {
+    let metadata = file.metadata()?;
+    if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return Err(refuse(
             "static app files cannot be symlinks or reparse points; root must be a real directory",
         ));
     }
-    Ok(())
+    Ok(metadata)
 }
 fn open(
     parent: &File,
@@ -154,7 +155,9 @@ pub fn lock_exclusive(file: &File) -> io::Result<()> {
 /// Validate the entire spelling before looking up a possibly missing component.
 /// Only a missing name can mean that an optional toolchain record is absent.
 pub fn open_confined(root: &File, relative: &Path) -> io::Result<File> {
-    validate(root)?;
+    if !validate(root)?.is_dir() {
+        return Err(refuse("expected a directory handle"));
+    }
     let path = relative
         .to_str()
         .ok_or_else(|| refuse("non-Unicode path"))?;

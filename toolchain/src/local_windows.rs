@@ -2,6 +2,7 @@ use super::{io, refuse, File, Metadata, NotFound, Path, Result};
 use exact_filesystem::Directory;
 use std::io as stdio;
 
+#[derive(Clone, Copy, Debug)]
 pub struct WorkingDirectory;
 pub const CWD: WorkingDirectory = WorkingDirectory;
 
@@ -27,20 +28,29 @@ fn text(path: &Path) -> stdio::Result<&str> {
 }
 
 fn root(path: &Path) -> stdio::Result<Directory> {
-    if path.is_absolute() {
-        return Directory::root(text(path)?, false);
-    }
-    if path.has_root()
-        || matches!(
-            path.components().next(),
-            Some(std::path::Component::Prefix(_))
-        )
+    if path.as_os_str().is_empty()
+        || (!path.is_absolute()
+            && (path.has_root()
+                || matches!(
+                    path.components().next(),
+                    Some(std::path::Component::Prefix(_))
+                )))
     {
         return Err(exact_filesystem::refuse(
             "use an absolute drive path or a relative path",
         ));
     }
-    Directory::root(text(&std::env::current_dir()?.join(path))?, false)
+    // Only operator-supplied roots use Win32 working-directory semantics.
+    // A path below a held directory never passes through absolute().
+    Directory::root(text(&std::path::absolute(path)?)?, false)
+}
+
+fn open_error(e: stdio::Error, unavailable: &'static str, invalid: &'static str) -> crate::Refusal {
+    if e.raw_os_error().is_none() || e.kind() == stdio::ErrorKind::NotADirectory {
+        refuse(invalid, e)
+    } else {
+        refuse(unavailable, e)
+    }
 }
 
 pub fn directory(parent: impl Parent, name: &Path) -> Result<File> {
@@ -63,7 +73,7 @@ pub(super) fn open_optional(
     let held = match parent.held() {
         Some(file) => file,
         None => {
-            cwd = root(Path::new(".")).map_err(|e| refuse(unavailable, e))?;
+            cwd = root(Path::new(".")).map_err(|e| open_error(e, unavailable, invalid))?;
             &cwd.0
         }
     };
@@ -73,10 +83,7 @@ pub(super) fn open_optional(
             Ok(Some((file, metadata)))
         }
         Err(e) if e.kind() == NotFound => Ok(None),
-        Err(e) if e.raw_os_error().is_none() || e.kind() == stdio::ErrorKind::NotADirectory => {
-            Err(refuse(invalid, e))
-        }
-        Err(e) => Err(refuse(unavailable, e)),
+        Err(e) => Err(open_error(e, unavailable, invalid)),
     }
 }
 
@@ -86,14 +93,22 @@ pub(crate) fn regular(
     unavailable: &'static str,
     invalid: &'static str,
 ) -> Result<(File, Metadata)> {
-    if parent.held().is_none() && path.is_absolute() {
+    if parent.held().is_none() {
         let dir = path
             .parent()
             .ok_or_else(|| refuse(invalid, "expected a file"))?;
-        let leaf = path
-            .file_name()
+        let leaf = text(path)
+            .map_err(|e| refuse(invalid, e))?
+            .rsplit(['/', '\\'])
+            .next()
+            .filter(|leaf| !leaf.is_empty() && *leaf != "." && *leaf != "..")
             .ok_or_else(|| refuse(invalid, "expected a file"))?;
-        let held = root(dir).map_err(|e| refuse(unavailable, e))?;
+        let dir = if dir.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            dir
+        };
+        let held = root(dir).map_err(|e| open_error(e, unavailable, invalid))?;
         return super::open_confined(&held.0, Path::new(leaf), unavailable, invalid);
     }
     super::open_confined(parent, path, unavailable, invalid)

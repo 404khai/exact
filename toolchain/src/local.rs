@@ -337,6 +337,7 @@ fn entered(spelt: &Path) -> Result<Vec<(u64, u64)>> {
 
 const OVERLAP: &str = "use separate directories: no two of the origin, pack, signer, qualification, cache and app directories may be the same or nested, except a cache under its app";
 const UNSEEN: &str = "run `exact update` with the origin reachable, or name a cache outside the origin: this app has no record that this cache was checked against this origin, and the origin does not resolve";
+#[cfg(unix)]
 const UNWALKED: &str = "spell the directory through fewer links: its spelling passes 4096 lookups";
 const LOCATION: &str = "use a directory, not a location with a scheme";
 const RECORD: &str = ".exact/toolchain-checked.json";
@@ -485,6 +486,29 @@ pub fn separate(directories: &[&Path], nested: Option<(usize, usize)>) -> Result
 #[cfg(test)]
 mod bounded_read_tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn seeded_windows_working_paths_are_distinct_from_confined_names() {
+        let tmp = tempfile::tempdir_in(".").unwrap();
+        let leaf = tmp.path().file_name().unwrap();
+        let app = Path::new(".").join(leaf);
+        let absolute = std::path::absolute(&app).unwrap();
+        fs::write(app.join("app.json"), b"{}").unwrap();
+        fs::create_dir(app.join("sub")).unwrap();
+        for path in [app.clone(), app.join("sub/.."), absolute.join("sub/..")] {
+            let held = directory(CWD, &path).unwrap();
+            assert_eq!(read_app(&path.join("app.json")).unwrap().0, b"{}");
+            assert!(
+                read_confined_optional(&held, Path::new("sub/../app.json"), 2, "invalid").is_err()
+            );
+        }
+        assert!(directory(CWD, Path::new("")).is_err());
+        for name in ["app.json/child", "app.json/", "app.json/."] {
+            let err = regular(CWD, &absolute.join(name), "unavailable", "invalid").unwrap_err();
+            assert_eq!(err.code, "invalid", "{name}");
+        }
+    }
 
     #[test]
     fn seeded_confined_reads_distinguish_absence_from_refusal() {
