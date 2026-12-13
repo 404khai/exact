@@ -344,6 +344,25 @@ fn replace_section(runtime: &mut String, from: &str, to: &str, body: &str) -> Ch
     Ok(())
 }
 
+fn scalar_gate_rows(plan: &Plan, runtime: &str) -> Checked<String> {
+    let mut transition = String::new();
+    let mut request = String::new();
+    if platforms(plan) {
+        transition.push_str("if(r.platform){platformGate(r,false);changed=true;continue;}");
+        request.push_str("if(r.platform){platformGate(r,forced.has(index));return;}");
+    }
+    if plan.facts.worlds.enabled() {
+        transition.push_str("if(r.world)continue;");
+        request.push_str("if(r.world)return;");
+    }
+    if crate::app_data::esm::enabled(plan) {
+        transition.push_str("if(r.appEsm)continue;");
+        request.push_str("if(r.appEsm)return;");
+    }
+    let runtime = replace_once(runtime, "/*gates.transition*/", &transition)?;
+    replace_once(&runtime, "/*gates.request*/", &request)
+}
+
 pub(crate) fn wire(
     plan: &Plan,
     mut runtime: String,
@@ -368,7 +387,25 @@ pub(crate) fn wire(
             )?;
         }
         let gates = include_str!("sources-keyed.js");
-        replace_section(&mut runtime, head, GATES_END, gates)?;
+        let app_families = plan
+            .resources
+            .iter()
+            .any(|r| !r.each.is_empty() && crate::app_data::esm::resource(plan, &r));
+        if app_families {
+            let request =
+                "row.active=enabled?{resource:index,request:f.request(args),forced:force}:null;";
+            let launch = "row.seq=++$appSeq;if(enabled)$appPending.push([index,row.seq,f.source,args,null]);";
+            let gates = replace_once(
+                gates,
+                request,
+                &format!("if(f.appMember){{{launch}}}else{{{request}}}"),
+            )?;
+            replace_section(&mut runtime, head, GATES_END, &gates)?;
+        } else {
+            replace_section(&mut runtime, head, GATES_END, gates)?;
+        }
+    } else {
+        runtime = scalar_gate_rows(plan, &runtime)?;
     }
     runtime = replace_once(&runtime, GATES_END, "")?;
     runtime = platform_wire(plan, runtime)?;
@@ -537,7 +574,8 @@ pub(crate) fn graphql<'a>(plan: &'a Plan<'_>) -> impl Iterator<Item = &'a str> +
 /// Established scalar string/bool requests keep their delivered closure.
 pub(crate) fn carried(plan: &Plan, f: &exact_plan::FetchesRow) -> bool {
     let params: Vec<_> = plan.fetch_parts(f.params).map(|(n, _)| n).collect();
-    !f.headers.is_empty()
+    plan.str(f.origin) == exact_plan::Plan::SERVING_ORIGIN
+        || !f.headers.is_empty()
         || !plan.str(f.pointer).is_empty()
         || !matches!(plan.str(f.body), "" | "json")
         || (!plan.str(f.body).is_empty()
@@ -649,7 +687,7 @@ pub(crate) fn request(plan: &Plan, f: &exact_plan::FetchesRow) -> Checked<String
         source,
         method,
         url,
-        origin: _,
+        origin,
         params,
         headers,
         body,
@@ -734,10 +772,14 @@ pub(crate) fn request(plan: &Plan, f: &exact_plan::FetchesRow) -> Checked<String
     } else {
         body
     };
+    let mut url = template(plan.str(url), &names, true)?;
+    if plan.str(origin) == exact_plan::Plan::SERVING_ORIGIN {
+        // Resolve against the document origin even when markup supplies a different base URL.
+        url = format!("((path)=>{{const origin=globalThis.origin;if(!origin?.startsWith('https://')&&!origin?.startsWith('http://'))throw Error({});return new URL(origin+path).href}})({url})",quote(exact_plan::Plan::MISSING_SERVING_ORIGIN));
+    }
     Ok(format!(
-        "args=>({{method:{},url:{},body:{body},headers:$headers([{headers}])}})",
+        "args=>({{method:{},url:{url},body:{body},headers:$headers([{headers}])}})",
         quote(plan.str(method)),
-        template(plan.str(url), &names, true)?
     ))
 }
 
@@ -923,7 +965,7 @@ pub(crate) fn resource(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<S
             .ok_or("resource placeholder has no source value representation")?,
     )
 }
-fn value(v: &exact_plan::Value) -> Checked<String> {
+pub(crate) fn value(v: &exact_plan::Value) -> Checked<String> {
     use exact_plan::Value::*;
     Ok(match v {
         Number(n) if n.is_finite() => serde_json::to_string(n).map_err(|e| e.to_string())?,
@@ -947,27 +989,50 @@ fn value(v: &exact_plan::Value) -> Checked<String> {
     })
 }
 
-/// The established one-key emitter is a specialization: only plans with an
-/// item family need the runtime membership table and argument identities.
+/// A standalone read with a state-dependent argument has one stable member.
+/// Its argument signature retires an outstanding reply when the input changes.
 pub(crate) fn keyed(plan: &Plan) -> bool {
-    plan.resources.iter().any(|r| !r.each.is_empty())
+    *plan.facts.keyed_resources.get_or_init(|| {
+        plan.resources.iter().any(|row| {
+            if !row.each.is_empty() {
+                return true;
+            }
+            if plan.router.is_some() || row.args.is_empty() {
+                return false;
+            }
+            let Some(fetch) = plan.fetch_named(plan.str(row.source)) else {
+                return false;
+            };
+            // The compact URL emitter substitutes literals at publication. Carried
+            // requests already format immutable arguments at the time of the request.
+            let literal_url = !carried(plan, fetch) && plan.str(fetch.body).is_empty();
+            row.args.iter().any(|arg| {
+                let code = plan.arg(arg).expr;
+                crate::active::depends(plan, code)
+                    || literal_url && crate::active::reads_state(plan, code)
+            })
+        })
+    })
 }
 
-pub(crate) fn keyed_row(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<String> {
-    let source = plan
-        .fetches
-        .iter()
-        .position(|f| plan.str(plan.sources[f.source.0 as usize].name) == plan.str(row.source))
-        .ok_or("resource needs a declared source")?;
-    if plan.fetches[source].params.len != row.args.len {
-        return Err("resource source argument count".into());
-    }
+pub(crate) fn family_member(
+    plan: &Plan,
+    row: &exact_plan::ResourcesRow,
+) -> Checked<exact_plan::ResourcesRow> {
     let mut member = row.clone();
-    let entries = if let Some((list, key)) = plan.resource_each(row) {
+    if !row.each.is_empty() {
         member.ty = plan
             .type_(row.ty)
             .elem
             .ok_or("resource each needs a list type")?;
+        member.each = Default::default();
+    }
+    Ok(member)
+}
+
+pub(crate) fn keyed_row(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<String> {
+    let member = family_member(plan, row)?;
+    let entries = if let Some((list, key)) = plan.resource_each(row) {
         format!(
             "{}.map(p0=>[{},p0])",
             crate::expr::expr(plan, list)?,
@@ -976,14 +1041,36 @@ pub(crate) fn keyed_row(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<
     } else {
         "[[\"\",undefined]]".into()
     };
-    member.each = Default::default();
     let initial = resource(plan, &member)?;
-    let args = row
-        .args
-        .iter()
-        .map(|a| crate::expr::expr(plan, plan.arg(a).expr))
-        .collect::<Checked<Vec<_>>>()?
-        .join(",");
+    let (args, carrier, input, origin) = if crate::app_data::esm::resource(plan, row) {
+        (
+            crate::app_data::esm::arguments(plan, row)?,
+            "appMember:true".to_owned(),
+            "v".to_owned(),
+            String::new(),
+        )
+    } else {
+        let source = plan
+            .fetches
+            .iter()
+            .position(|f| plan.str(plan.sources[f.source.0 as usize].name) == plan.str(row.source))
+            .ok_or("resource needs a declared source")?;
+        if plan.fetches[source].params.len != row.args.len {
+            return Err("resource source argument count".into());
+        }
+        let args = row
+            .args
+            .iter()
+            .map(|a| crate::expr::expr(plan, plan.arg(a).expr))
+            .collect::<Checked<Vec<_>>>()?
+            .join(",");
+        (
+            args,
+            format!("request:args=>requestFor({source},args)"),
+            selected(plan, plan.fetches[source].pointer, "v"),
+            format!(",origin:{}", quote(plan.str(plan.fetches[source].origin))),
+        )
+    };
     let gates = row
         .gate
         .iter()
@@ -991,7 +1078,7 @@ pub(crate) fn keyed_row(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<
         .collect::<Checked<Vec<_>>>()?;
     let gate = crate::mutation::keyed_gate(&gates);
     Ok(format!(
-        "{{each:{},entries:()=>{entries},members:[],initial:()=>{initial},value:{},pending:false,failed:false,failure:null,gate:{gate},args:p0=>[{args}],request:args=>requestFor({source},args),decode:v=>{},source:{},origin:{}}}",
+        "{{each:{},entries:()=>{entries},members:[],initial:()=>{initial},value:{},pending:false,failed:false,failure:null,gate:{gate},args:p0=>[{args}],{carrier},decode:v=>{},source:{}{origin}}}",
         !row.each.is_empty(),
         if row.each.is_empty() {
             initial.as_str()
@@ -1001,17 +1088,19 @@ pub(crate) fn keyed_row(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<
         decode(
             plan,
             member.ty,
-            &selected(plan, plan.fetches[source].pointer, "v"),
+            &input,
             Some(plan.str(row.name))
         )?,
-        quote(plan.str(row.source)),
-        quote(plan.str(plan.fetches[source].origin))
+        quote(plan.str(row.source))
     ))
 }
 
-/// The viewport resource is answered by the standalone document.
+/// Host observations answered by the standalone document.
 pub(crate) fn platform(plan: &Plan, row: &exact_plan::ResourcesRow) -> bool {
-    plan.str(row.source) == exact_plan_analysis::viewport::SOURCE
+    matches!(
+        plan.str(row.source),
+        exact_plan_analysis::viewport::SOURCE | crate::wall_time::SOURCE
+    )
 }
 pub(crate) fn platforms(plan: &Plan) -> bool {
     plan.resources.iter().any(|r| platform(plan, r))
@@ -1069,7 +1158,12 @@ pub(crate) fn omit_unread_viewport(plan: &mut exact_plan::Plan) {
         .iter()
         .enumerate()
         .map(|(id, row)| {
-            if read.contains(&id) || plan.str(row.source) != exact_plan_analysis::viewport::SOURCE {
+            if read.contains(&id)
+                || !matches!(
+                    plan.str(row.source),
+                    exact_plan_analysis::viewport::SOURCE | crate::wall_time::SOURCE
+                )
+            {
                 let index = next;
                 next += 1;
                 Some(index)
@@ -1102,20 +1196,49 @@ pub(crate) fn viewport_admit(
     embedded: bool,
 ) -> Result<(), (exact_plan::StrId, String)> {
     for row in plan.resources.iter().filter(|r| platform(plan, r)) {
+        if embedded && plan.str(row.source) == crate::wall_time::SOURCE {
+            return Err((
+                row.name,
+                "Publish a standalone document to read exactTime() in the browser.".into(),
+            ));
+        }
         if embedded {
             return Err((row.name, "an embedded mount does not measure itself yet; publish a standalone document to read viewport width and height".into()));
+        }
+        if plan.str(row.source) == crate::wall_time::SOURCE {
+            crate::wall_time::admit(plan, row).map_err(|why| (row.name, why))?;
+            continue;
         }
         if viewport_placeholder(row) {
             return Err((row.name, VIEWPORT_PLACEHOLDER_REFUSAL.into()));
         }
         for field in plan.type_(row.ty).fields.iter() {
             let name = plan.str(plan.field(field).name);
-            if name == "accessibilityTextSize"
+            if matches!(name, "accessibilityTextSize" | "prefersReducedMotion")
                 && plan.type_(plan.field(field).ty).kind != TypeKind::Bool
+            {
+                return Err((row.name, format!("declare viewport.{name} as bool")));
+            }
+            if name == "devicePixelRatio" {
+                let ty = plan.type_(plan.field(field).ty);
+                if ty.kind != TypeKind::Number
+                    && !(ty.kind == TypeKind::Option
+                        && ty
+                            .elem
+                            .is_some_and(|id| plan.type_(id).kind == TypeKind::Number))
+                {
+                    return Err((
+                        row.name,
+                        "declare viewport.devicePixelRatio as number or number?".into(),
+                    ));
+                }
+            }
+            if name == "prefersColorScheme"
+                && plan.type_(plan.field(field).ty).kind != TypeKind::String
             {
                 return Err((
                     row.name,
-                    "declare viewport.accessibilityTextSize as bool".into(),
+                    "declare viewport.prefersColorScheme as string".into(),
                 ));
             }
             if !viewport_field(name) {
@@ -1174,6 +1297,19 @@ mod viewport_tests {
         }
     }
     #[test]
+    fn seeded_scalar_gate_rows_require_both_insertion_points() {
+        let compiled =
+            contract::compile(include_str!("../tests/fixtures/viewport/data.contract")).unwrap();
+        let plan = Plan::new(&compiled);
+        let source = crate::mutation::full_transaction();
+        assert!(scalar_gate_rows(&plan, &source).is_ok());
+        for hook in ["/*gates.transition*/", "/*gates.request*/"] {
+            for broken in [String::new(), hook.repeat(2)] {
+                assert!(scalar_gate_rows(&plan, &source.replace(hook, &broken)).is_err());
+            }
+        }
+    }
+    #[test]
     fn seeded_viewport_runtime_hooks_refuse_missing_or_duplicate_anchors() {
         let compiled =
             contract::compile(include_str!("../tests/fixtures/viewport/data.contract")).unwrap();
@@ -1182,7 +1318,6 @@ mod viewport_tests {
         assert!(platform_wire(&plan, runtime.clone()).is_ok());
         for anchor in [
             "if(hidden)return 'OwnerGone';if(entry.status!==",
-            "resources.forEach((r,index)=>{if(!r.enabled)",
             "resources:resources.map(r=>({...r}))",
         ] {
             for replacement in [String::new(), format!("{anchor}{anchor}")] {

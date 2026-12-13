@@ -2,19 +2,11 @@ package exact.android
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapShader
 import android.graphics.Canvas
-import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.Rect
-import android.graphics.RectF
 import android.graphics.RenderNode
-import android.graphics.Shader
 import exact.android.images.ImageStore
 import android.os.Build
-import android.text.Layout
-import android.text.StaticLayout
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
@@ -24,9 +16,7 @@ import android.widget.EdgeEffect
 import android.widget.OverScroller
 import kotlin.math.abs
 import kotlin.math.ceil
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /**
  * HWUI RenderNode-backed scene canvas with native OverScroller physics, API 35+ adaptive
@@ -73,20 +63,10 @@ class ExactCanvasView(
         scene,
         gestures,
         onPress,
-        onScrollAction = { node, forward -> performAccessibilityScroll(node, forward) },
+        onScrollAction = ::performAccessibilityScroll,
     )
 
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val rectFillPaint = Paint().apply { style = Paint.Style.FILL }
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val shaderPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val shaderMatrix = Matrix()
-    private val tmpRectF = RectF()
-    private val tmpSrcRect = Rect()
-    private val tmpDstRect = RectF()
-    private val tmpPath = Path()
-    private val tmpRadii = FloatArray(8)
+    private val primitives = CanvasPrimitives(density, measurer)
 
     private val scroller = OverScroller(context)
     private val topEdge = EdgeEffect(context)
@@ -113,6 +93,7 @@ class ExactCanvasView(
     private var flinging: Boolean = false
     private var deferredScrollNodeId: Int = 0
     private var deferredScrollY: Float = -1f
+    private var lastReportedScrollNodeId: Int = 0
     private var lastReportedScrollY: Float = -1f
     private var lastGesturesVersion: Int = -1
     private var scrollReportInFlight: Boolean = false
@@ -154,8 +135,7 @@ class ExactCanvasView(
         if (rippleNodeId != 0) clearPressRipple()
     }
 
-    private fun performAccessibilityScroll(node: SceneNode, forward: Boolean): Boolean {
-        val step = computeAccessibilityScrollStep(node, forward) ?: return false
+    private fun performAccessibilityScroll(node: SceneNode, step: ScrollStepResult) {
         if (flinging) {
             flinging = false
             scroller.abortAnimation()
@@ -167,7 +147,6 @@ class ExactCanvasView(
         scrolledLocally(node)
         if (movedY) maybeReportScroll(node, force = true)
         invalidate()
-        return true
     }
 
     fun destroyGestures() {
@@ -190,7 +169,7 @@ class ExactCanvasView(
         val deferredId = deferredScrollNodeId
         if (deferredId != 0) {
             val node = scene.nodes[deferredId]
-            if (node == null) {
+            if (node == null || isUnboundedQuiet(node.quietLo, node.quietHi)) {
                 deferredScrollNodeId = 0
                 deferredScrollY = -1f
             } else {
@@ -215,7 +194,14 @@ class ExactCanvasView(
 
     private fun maybeReportScroll(node: SceneNode, force: Boolean) {
         val y = node.scrollY
-        if (!force && y >= node.quietLo && y <= node.quietHi) {
+        if (isUnboundedQuiet(node.quietLo, node.quietHi)) {
+            if (deferredScrollNodeId == node.id) {
+                deferredScrollNodeId = 0
+                deferredScrollY = -1f
+            }
+            return
+        }
+        if (!shouldWakeForScroll(y, node.quietLo, node.quietHi, force)) {
             deferredScrollNodeId = node.id
             deferredScrollY = y
             return
@@ -225,9 +211,10 @@ class ExactCanvasView(
             deferredScrollY = y
             return
         }
-        if (abs(y - lastReportedScrollY) < 0.5f && !force) return
+        if (lastReportedScrollNodeId == node.id && abs(y - lastReportedScrollY) < 0.5f && !force) return
         deferredScrollNodeId = 0
         deferredScrollY = -1f
+        lastReportedScrollNodeId = node.id
         lastReportedScrollY = y
         scrollReportInFlight = true
         onScrollReport(node.id, y)
@@ -242,10 +229,16 @@ class ExactCanvasView(
                 deferredScrollY = -1f
                 return
             }
+            if (isUnboundedQuiet(node.quietLo, node.quietHi)) {
+                deferredScrollNodeId = 0
+                deferredScrollY = -1f
+                return
+            }
             if (scrollReportInFlight) return
             deferredScrollNodeId = 0
             deferredScrollY = -1f
-            if (abs(node.scrollY - lastReportedScrollY) < 0.5f) return
+            if (lastReportedScrollNodeId == id && abs(node.scrollY - lastReportedScrollY) < 0.5f) return
+            lastReportedScrollNodeId = id
             lastReportedScrollY = node.scrollY
             scrollReportInFlight = true
             onScrollReport(id, node.scrollY)
@@ -528,20 +521,7 @@ class ExactCanvasView(
     }
 
     private fun punchVideoShape(canvas: Canvas, node: SceneNode, wPx: Float, hPx: Float) {
-        if (wPx <= 0f || hPx <= 0f) return
-        val clear = videoClearPaint()
-        val hasRadius = node.radiusTL > 0f || node.radiusTR > 0f || node.radiusBR > 0f || node.radiusBL > 0f
-        if (hasRadius) {
-            if (uniformRadius(node)) {
-                val r = node.radiusTL * density
-                canvas.drawRoundRect(0f, 0f, wPx, hPx, r, r, clear)
-            } else {
-                fillRoundPath(node, wPx, hPx)
-                canvas.drawPath(tmpPath, clear)
-            }
-        } else {
-            canvas.drawRect(0f, 0f, wPx, hPx, clear)
-        }
+        primitives.punchClearShape(canvas, videoClearPaint(), node, wPx, hPx)
     }
 
     private fun drawNodeBody(
@@ -584,19 +564,7 @@ class ExactCanvasView(
         if (node.kind == KIND_VIDEO && renderRootOverride == 0 && wPx > 0f && hPx > 0f) {
             punchVideoShape(canvas, node, wPx, hPx)
         } else if (node.bgColor != 0 && wPx > 0f && hPx > 0f && !isOccludedByOpaqueChild(node, hasRadius)) {
-            if (hasRadius) {
-                fillPaint.color = node.bgColor
-                if (uniformRadius(node)) {
-                    val r = node.radiusTL * density
-                    canvas.drawRoundRect(0f, 0f, wPx, hPx, r, r, fillPaint)
-                } else {
-                    fillRoundPath(node, wPx, hPx)
-                    canvas.drawPath(tmpPath, fillPaint)
-                }
-            } else {
-                rectFillPaint.color = node.bgColor
-                canvas.drawRect(0f, 0f, wPx, hPx, rectFillPaint)
-            }
+            primitives.drawBackground(canvas, node, wPx, hPx, hasRadius)
         }
 
         if (node.kind == KIND_IMAGE && node.imageUrl.isNotEmpty() && wPx > 0f && hPx > 0f) {
@@ -717,50 +685,9 @@ class ExactCanvasView(
             if (clipSave >= 0) canvas.restoreToCount(clipSave)
         }
 
-        drawBorders(canvas, node, wPx, hPx, hasRadius)
+        primitives.drawBorders(canvas, node, wPx, hPx, hasRadius)
 
         if (alphaSave >= 0) canvas.restoreToCount(alphaSave)
-    }
-
-    private fun drawBorders(canvas: Canvas, node: SceneNode, wPx: Float, hPx: Float, hasRadius: Boolean) {
-        val bt = node.borderTop * density
-        val br = node.borderRight * density
-        val bb = node.borderBottom * density
-        val bl = node.borderLeft * density
-        if (bt <= 0f && br <= 0f && bb <= 0f && bl <= 0f) return
-
-        val uniformWidth = bt == br && br == bb && bb == bl && bt > 0f
-        val uniformColor = node.borderColorTop == node.borderColorRight &&
-            node.borderColorRight == node.borderColorBottom &&
-            node.borderColorBottom == node.borderColorLeft
-        if (uniformWidth && uniformColor && node.borderColorTop != 0) {
-            strokePaint.strokeWidth = bt
-            strokePaint.color = node.borderColorTop
-            val half = bt * 0.5f
-            if (hasRadius && uniformRadius(node)) {
-                val r = (node.radiusTL * density - half).coerceAtLeast(0f)
-                canvas.drawRoundRect(half, half, wPx - half, hPx - half, r, r, strokePaint)
-            } else {
-                canvas.drawRect(half, half, wPx - half, hPx - half, strokePaint)
-            }
-            return
-        }
-        if (bt > 0f && node.borderColorTop != 0) {
-            fillPaint.color = node.borderColorTop
-            canvas.drawRect(0f, 0f, wPx, bt, fillPaint)
-        }
-        if (bb > 0f && node.borderColorBottom != 0) {
-            fillPaint.color = node.borderColorBottom
-            canvas.drawRect(0f, hPx - bb, wPx, hPx, fillPaint)
-        }
-        if (bl > 0f && node.borderColorLeft != 0) {
-            fillPaint.color = node.borderColorLeft
-            canvas.drawRect(0f, 0f, bl, hPx, fillPaint)
-        }
-        if (br > 0f && node.borderColorRight != 0) {
-            fillPaint.color = node.borderColorRight
-            canvas.drawRect(wPx - br, 0f, wPx, hPx, fillPaint)
-        }
     }
 
     private fun drawFittedBitmap(
@@ -771,205 +698,11 @@ class ExactCanvasView(
         hPx: Float,
         hasRadius: Boolean,
     ) {
-        val bw = bmp.width.toFloat()
-        val bh = bmp.height.toFloat()
-        if (bw <= 0f || bh <= 0f) return
-
-        val scaleX: Float
-        val scaleY: Float
-        val tx: Float
-        val ty: Float
-        when (node.objectFit) {
-            FIT_COVER -> {
-                val s = maxOf(wPx / bw, hPx / bh)
-                scaleX = s
-                scaleY = s
-                tx = (wPx - bw * s) * 0.5f
-                ty = (hPx - bh * s) * 0.5f
-            }
-            FIT_CONTAIN -> {
-                val s = minOf(wPx / bw, hPx / bh)
-                scaleX = s
-                scaleY = s
-                tx = (wPx - bw * s) * 0.5f
-                ty = (hPx - bh * s) * 0.5f
-            }
-            FIT_NONE -> {
-                scaleX = 1f
-                scaleY = 1f
-                tx = (wPx - bw) * 0.5f
-                ty = (hPx - bh) * 0.5f
-            }
-            FIT_SCALE_DOWN -> {
-                val s = minOf(1f, minOf(wPx / bw, hPx / bh))
-                scaleX = s
-                scaleY = s
-                tx = (wPx - bw * s) * 0.5f
-                ty = (hPx - bh * s) * 0.5f
-            }
-            else -> {
-                scaleX = wPx / bw
-                scaleY = hPx / bh
-                tx = 0f
-                ty = 0f
-            }
-        }
-
-        if (hasRadius) {
-            // Single hardware textured rounded-rect draw call via cached BitmapShader (avoids clipPath stalls & per-frame allocation).
-            val shader = if (node.cachedShader != null &&
-                node.cachedShaderBmp === bmp &&
-                node.cachedShaderW == wPx &&
-                node.cachedShaderH == hPx &&
-                node.cachedShaderFit == node.objectFit
-            ) {
-                node.cachedShader!!
-            } else {
-                val created = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-                shaderMatrix.setScale(scaleX, scaleY)
-                shaderMatrix.postTranslate(tx, ty)
-                created.setLocalMatrix(shaderMatrix)
-                node.cachedShader = created
-                node.cachedShaderBmp = bmp
-                node.cachedShaderW = wPx
-                node.cachedShaderH = hPx
-                node.cachedShaderFit = node.objectFit
-                created
-            }
-            shaderPaint.shader = shader
-            val drawLeft = if (node.objectFit == FIT_CONTAIN || node.objectFit == FIT_NONE || node.objectFit == FIT_SCALE_DOWN) {
-                tx.coerceIn(0f, wPx)
-            } else {
-                0f
-            }
-            val drawTop = if (node.objectFit == FIT_CONTAIN || node.objectFit == FIT_NONE || node.objectFit == FIT_SCALE_DOWN) {
-                ty.coerceIn(0f, hPx)
-            } else {
-                0f
-            }
-            val drawRight = if (node.objectFit == FIT_CONTAIN || node.objectFit == FIT_NONE || node.objectFit == FIT_SCALE_DOWN) {
-                (tx + bw * scaleX).coerceIn(drawLeft, wPx)
-            } else {
-                wPx
-            }
-            val drawBottom = if (node.objectFit == FIT_CONTAIN || node.objectFit == FIT_NONE || node.objectFit == FIT_SCALE_DOWN) {
-                (ty + bh * scaleY).coerceIn(drawTop, hPx)
-            } else {
-                hPx
-            }
-            if (uniformRadius(node)) {
-                val r = node.radiusTL * density
-                canvas.drawRoundRect(drawLeft, drawTop, drawRight, drawBottom, r, r, shaderPaint)
-            } else {
-                fillRoundPath(node, wPx, hPx)
-                canvas.drawPath(tmpPath, shaderPaint)
-            }
-            shaderPaint.shader = null
-            return
-        }
-
-        tmpSrcRect.set(0, 0, bmp.width, bmp.height)
-        tmpDstRect.set(tx, ty, tx + bw * scaleX, ty + bh * scaleY)
-        val needsClip = tmpDstRect.left < 0f || tmpDstRect.top < 0f || tmpDstRect.right > wPx || tmpDstRect.bottom > hPx
-        if (needsClip) {
-            val s = canvas.save()
-            canvas.clipRect(0f, 0f, wPx, hPx)
-            canvas.drawBitmap(bmp, tmpSrcRect, tmpDstRect, bitmapPaint)
-            canvas.restoreToCount(s)
-        } else {
-            canvas.drawBitmap(bmp, tmpSrcRect, tmpDstRect, bitmapPaint)
-        }
+        primitives.drawFittedBitmap(canvas, bmp, node, wPx, hPx, hasRadius)
     }
 
     private fun drawTextFast(canvas: Canvas, node: SceneNode, wPx: Float) {
-        val color = if (node.textColor != 0) node.textColor else ink()
-        if (node.singleLineState != 2) {
-            val drawPaint = measurer.drawPaintFor(
-                node.fontSize,
-                node.fontWeight,
-                node.fontFamily,
-                node.italic,
-                node.tabularNums,
-                color,
-            )
-            if (node.singleLineState == 0) {
-                val text = node.text
-                if (text.indexOf('\n') < 0) {
-                    val tw = drawPaint.measureText(text)
-                    if (tw <= wPx + 1.5f) {
-                        node.singleLineState = 1
-                        node.singleLineWidthPx = tw
-                    } else {
-                        node.singleLineState = 2
-                    }
-                } else {
-                    node.singleLineState = 2
-                }
-            }
-            if (node.singleLineState == 1) {
-                val tw = node.singleLineWidthPx
-                val tx = when (node.textAlign) {
-                    1 -> ((wPx - tw) * 0.5f).coerceAtLeast(0f)
-                    2 -> (wPx - tw).coerceAtLeast(0f)
-                    else -> 0f
-                }
-                canvas.drawText(node.text, tx, -drawPaint.ascent(), drawPaint)
-                return
-            }
-        }
-        val layout = obtainLayout(node, wPx, color)
-        layout.draw(canvas)
-    }
-
-    private fun obtainLayout(node: SceneNode, wPx: Float, color: Int): StaticLayout {
-        val widthInt = ceil(wPx).toInt().coerceAtLeast(1)
-        val cached = node.cachedLayout
-        if (cached != null && node.cachedLayoutWidthPx == widthInt) {
-            return cached
-        }
-        val drawPaint = measurer.drawPaintFor(
-            node.fontSize,
-            node.fontWeight,
-            node.fontFamily,
-            node.italic,
-            node.tabularNums,
-            color,
-        )
-        val align = when (node.textAlign) {
-            1 -> Layout.Alignment.ALIGN_CENTER
-            2 -> Layout.Alignment.ALIGN_OPPOSITE
-            else -> Layout.Alignment.ALIGN_NORMAL
-        }
-        val builder = StaticLayout.Builder.obtain(node.text, 0, node.text.length, drawPaint, widthInt)
-            .setAlignment(align)
-            .setIncludePad(false)
-        if (node.lineHeight > 0f) {
-            val fm = drawPaint.fontMetrics
-            val nat = fm.descent - fm.ascent
-            val target = node.lineHeight * density
-            builder.setLineSpacing(target - nat, 1f)
-        }
-        val layout = builder.build()
-        node.cachedLayout = layout
-        node.cachedLayoutWidthPx = widthInt
-        return layout
-    }
-
-    private fun uniformRadius(n: SceneNode): Boolean =
-        n.radiusTL == n.radiusTR && n.radiusTR == n.radiusBR && n.radiusBR == n.radiusBL
-
-    private fun fillRoundPath(n: SceneNode, wPx: Float, hPx: Float) {
-        tmpPath.rewind()
-        tmpRectF.set(0f, 0f, wPx, hPx)
-        val tl = n.radiusTL * density
-        val tr = n.radiusTR * density
-        val br = n.radiusBR * density
-        val bl = n.radiusBL * density
-        tmpRadii[0] = tl; tmpRadii[1] = tl
-        tmpRadii[2] = tr; tmpRadii[3] = tr
-        tmpRadii[4] = br; tmpRadii[5] = br
-        tmpRadii[6] = bl; tmpRadii[7] = bl
-        tmpPath.addRoundRect(tmpRectF, tmpRadii, Path.Direction.CW)
+        primitives.drawTextFast(canvas, node, wPx, ink())
     }
 
     override fun dispatchHoverEvent(event: MotionEvent): Boolean {
@@ -1225,126 +958,8 @@ class ExactCanvasView(
         return super.onTouchEvent(event)
     }
 
-    private data class HitResult(
-        var pressableId: Int = 0,
-        var pressableGen: Int = 0,
-        var pressableX: Float = 0f,
-        var pressableY: Float = 0f,
-        var pressableW: Float = 0f,
-        var pressableH: Float = 0f,
-        var scrollId: Int = 0,
-        val scrollables: ArrayList<Int> = ArrayList(4),
-        val gestures: ArrayList<Int> = ArrayList(4),
-    ) {
-        fun gestureChain(): IntArray =
-            if (gestures.isEmpty()) SceneNode.EMPTY_INTS else IntArray(gestures.size) { gestures[it] }
-
-        fun scrollChain(): IntArray =
-            if (scrollables.isEmpty()) SceneNode.EMPTY_INTS else IntArray(scrollables.size) { scrollables[it] }
-    }
-
-    private fun hitTest(xDp: Float, yDp: Float): HitResult {
-        val result = HitResult()
-        val onlyRoot = renderRootOverride
-        if (onlyRoot != 0) {
-            val root = scene.nodes[onlyRoot]
-            if (root != null) {
-                val colX = scene.columnOf(onlyRoot)?.colX ?: 0f
-                val offX = root.x + colX
-                hitNode(root, xDp + offX, yDp + root.y, -offX, -root.y, result, allowDialogRoot = true)
-            }
-            return result
-        }
-        for (i in scene.roots.size - 1 downTo 0) {
-            val root = scene.nodes[scene.roots[i]] ?: continue
-            if (hitNode(root, xDp, yDp, 0f, 0f, result)) break
-        }
-        return result
-    }
-
-    private fun hitNode(
-        node: SceneNode,
-        localX: Float,
-        localY: Float,
-        screenOffsetX: Float,
-        screenOffsetY: Float,
-        out: HitResult,
-        allowDialogRoot: Boolean = false,
-    ): Boolean {
-        if (node.inert || node.isCovered || (node.isDialogRoot && !allowDialogRoot) || node.opacity <= 0f) return false
-        val gt = gestures.transformFor(node.id)
-        val effH = if (gt != null && !gt.heightOverride.isNaN() && gt.heightOverride > 0f) gt.heightOverride else node.height
-        val column = scene.columnOf(node.id)
-        val colX = column?.colX ?: 0f
-        val nx: Float
-        val ny: Float
-        val sx: Float
-        val sy: Float
-        if (gt != null && gt.hasNonIdentity()) {
-            val cx = node.width * 0.5f
-            val cy = effH * 0.5f
-            val dx = localX - (node.x + colX + gt.tx + cx)
-            val dy = localY - (node.y + gt.ty + cy)
-            val rad = -gt.rotateDeg * (Math.PI / 180.0)
-            val c = cos(rad).toFloat()
-            val s = sin(rad).toFloat()
-            val sc = gt.scale.coerceAtLeast(0.05f)
-            nx = (dx * c - dy * s) / sc + cx
-            ny = (dx * s + dy * c) / sc + cy
-            sx = screenOffsetX + node.x + colX + gt.tx
-            sy = screenOffsetY + node.y + gt.ty
-        } else {
-            nx = localX - node.x - colX
-            ny = localY - node.y
-            sx = screenOffsetX + node.x + colX
-            sy = screenOffsetY + node.y
-        }
-        if (nx < 0f || ny < 0f || nx > node.width || ny > effH) return false
-        if (column != null && nx > column.colW) return false
-
-        val childX = if (node.isScrollable) nx + node.scrollX else nx
-        val childY = if (node.isScrollable) ny + node.scrollY else ny
-        val childSx = if (node.isScrollable) sx - node.scrollX else sx
-        val childSy = if (node.isScrollable) sy - node.scrollY else sy
-        // Children outside a clipping container's rect are not drawn, so they are not hit.
-        val clipped = !node.isScrollable && node.clipEnabled &&
-            (nx < node.clipX || ny < node.clipY || nx > node.clipX + node.clipW || ny > node.clipY + node.clipH)
-        for (i in node.children.size - 1 downTo 0) {
-            if (clipped) break
-            val child = scene.nodes[node.children[i]] ?: continue
-            if (hitNode(child, childX, childY, childSx, childSy, out)) {
-                if (node.gestureSpec.isNotEmpty() || node.isReorderHandle) out.gestures.add(node.id)
-                if (node.isScrollable) {
-                    out.scrollables.add(node.id)
-                    if (out.scrollId == 0) out.scrollId = node.id
-                }
-                if (out.pressableId == 0 && node.isPressable && !node.isDisabled) {
-                    out.pressableId = node.id
-                    out.pressableGen = node.generation
-                    out.pressableX = sx
-                    out.pressableY = sy
-                    out.pressableW = node.width
-                    out.pressableH = node.height
-                }
-                return true
-            }
-        }
-        if (node.gestureSpec.isNotEmpty() || node.isReorderHandle) out.gestures.add(node.id)
-        if (node.isScrollable) {
-            out.scrollables.add(node.id)
-            if (out.scrollId == 0) out.scrollId = node.id
-        }
-        if (node.isPressable && !node.isDisabled && out.pressableId == 0) {
-            out.pressableId = node.id
-            out.pressableGen = node.generation
-            out.pressableX = sx
-            out.pressableY = sy
-            out.pressableW = node.width
-            out.pressableH = node.height
-            return true
-        }
-        return node.gestureSpec.isNotEmpty() || node.isReorderHandle || node.isScrollable || node.bgColor != 0
-    }
+    private fun hitTest(xDp: Float, yDp: Float): CanvasHitResult =
+        hitTestScene(scene, renderRootOverride, gestures::transformFor, xDp, yDp)
 
     override fun onDetachedFromWindow() {
         clearPressRipple()
@@ -1353,6 +968,10 @@ class ExactCanvasView(
     }
 
     override fun getAccessibilityNodeProvider(): AccessibilityNodeProvider = ax
+
+    internal fun focusedAccessibilityTarget(): Long = ax.focusedTarget()
+
+    internal fun restoreAccessibilityTarget(packed: Long): Boolean = ax.restoreFocusTarget(packed)
 
     internal data class ScrollAxisLock(val nodeId: Int, val axis: Int)
     internal data class ScrollStepResult(val nextX: Float, val nextY: Float)
@@ -1365,6 +984,20 @@ class ExactCanvasView(
 
         fun exceededTouchSlop(totalDxPx: Float, totalDyPx: Float, touchSlopPx: Float): Boolean =
             totalDxPx * totalDxPx + totalDyPx * totalDyPx > touchSlopPx * touchSlopPx
+
+        fun isUnboundedQuiet(quietLo: Float, quietHi: Float): Boolean =
+            quietLo == Float.NEGATIVE_INFINITY && quietHi == Float.POSITIVE_INFINITY
+
+        fun shouldWakeForScroll(
+            y: Float,
+            quietLo: Float,
+            quietHi: Float,
+            force: Boolean,
+        ): Boolean {
+            if (isUnboundedQuiet(quietLo, quietHi)) return false
+            if (force) return true
+            return y < quietLo || y > quietHi
+        }
 
         fun isPointInsideTargetWithSlop(
             xPx: Float,
@@ -1466,20 +1099,36 @@ class ExactCanvasView(
             return ScrollAxisLock(0, SCROLL_AXIS_NONE)
         }
 
-        fun computeAccessibilityScrollStep(node: SceneNode, forward: Boolean): ScrollStepResult? {
-            if (!node.isScrollable) return null
-            val dir = if (forward) 1f else -1f
-            if (node.maxScrollY > 0.5f) {
-                val page = (node.height * 0.8f).coerceAtLeast(1f)
-                val nextY = (node.scrollY + dir * page).coerceIn(0f, node.maxScrollY)
-                if (nextY != node.scrollY) return ScrollStepResult(node.scrollX, nextY)
+        // Forward and backward prefer a vertical page. A directional request never switches axes.
+        fun accessibilityScrollAxis(node: SceneNode, forward: Boolean, axis: Int): Int {
+            if (axis != SCROLL_AXIS_X && node.canScrollY) {
+                val remaining = if (forward) node.maxScrollY - node.scrollY else node.scrollY
+                if (remaining > 0.5f) return SCROLL_AXIS_Y
             }
-            if (node.maxScrollX > 0.5f) {
-                val page = (node.width * 0.8f).coerceAtLeast(1f)
-                val nextX = (node.scrollX + dir * page).coerceIn(0f, node.maxScrollX)
-                if (nextX != node.scrollX) return ScrollStepResult(nextX, node.scrollY)
+            if (axis != SCROLL_AXIS_Y && node.canScrollX) {
+                val remaining = if (forward) node.maxScrollX - node.scrollX else node.scrollX
+                if (remaining > 0.5f) return SCROLL_AXIS_X
             }
-            return null
+            return SCROLL_AXIS_NONE
+        }
+
+        fun computeAccessibilityScrollStep(
+            node: SceneNode,
+            forward: Boolean,
+            axis: Int = SCROLL_AXIS_NONE,
+        ): ScrollStepResult? {
+            val direction = if (forward) 1f else -1f
+            return when (accessibilityScrollAxis(node, forward, axis)) {
+                SCROLL_AXIS_Y -> {
+                    val page = (node.height * 0.8f).coerceAtLeast(1f)
+                    ScrollStepResult(node.scrollX, (node.scrollY + direction * page).coerceIn(0f, node.maxScrollY))
+                }
+                SCROLL_AXIS_X -> {
+                    val page = (node.width * 0.8f).coerceAtLeast(1f)
+                    ScrollStepResult((node.scrollX + direction * page).coerceIn(0f, node.maxScrollX), node.scrollY)
+                }
+                else -> null
+            }
         }
     }
 }

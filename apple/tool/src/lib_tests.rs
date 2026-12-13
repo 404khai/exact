@@ -1,5 +1,14 @@
 use super::*;
 
+#[test]
+fn hidden_text_passes_uikit_selection_only_on_a_label() {
+    for (element, accepted) in [(r#"text "hello""#, true), ("view", false)] {
+        let source = format!("component App:\n  view:\n    {element} visibility=\"hidden\"\n");
+        let plan = contract::compile(&source).unwrap();
+        assert_eq!(selection::style_refusals(&plan).is_empty(), accepted);
+    }
+}
+
 #[cfg(target_os = "macos")]
 const LIMIT_PROBE: &str = "EXACT_TEST_OPEN_FILE_LIMIT";
 
@@ -167,7 +176,7 @@ fn build_request_checks_the_plan_before_prebuilding() {
     let cross_platform = staging.join("app.contract");
     fs::write(
         &cross_platform,
-        "component Hello:\n  view:\n    column cursor=\"pointer\" box-shadow=\"0 1px 3px rgba(0,0,0,0.08)\" content-visibility=\"auto\" contain-intrinsic-height=\"auto 320px\":\n      text \"Hello\" text-transform=\"uppercase\"\n",
+        "component Hello:\n  view:\n    column cursor=\"pointer\" box-shadow=\"0 1px 3px rgba(0,0,0,0.08)\" content-visibility=\"auto\" contain-intrinsic-height=\"auto 320px\":\n      text \"Hello\" text-transform=\"uppercase\" user-select=\"none\" outline-style=\"none\"\n",
     )
     .unwrap();
     let admitted = build_request_from(&request, &cross_platform, prebuild_probe);

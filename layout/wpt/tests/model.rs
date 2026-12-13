@@ -16,6 +16,9 @@ use crate::{
 use exact_layout::*;
 use std::{collections::BTreeMap, rc::Rc};
 
+mod grid_tracks;
+mod inline_spacing;
+
 #[derive(Clone, Copy)]
 struct FontStyle {
     ahem: bool,
@@ -48,6 +51,7 @@ impl Default for FontStyle {
 struct Resolved {
     css: String,
     reading: String,
+    unstyled: bool,
     font: FontStyle,
     display: Display,
     writing: Writing,
@@ -64,7 +68,7 @@ struct Resolved {
     grid_areas: Option<Vec<String>>,
     grid_line_names: [Option<exact_layout_grid::GridLineNames>; 2],
     grid_placement_raw: [[String; 2]; 2],
-    fit_content_tracks: [Option<String>; 4],
+    track_lists: [Option<String>; 4],
     abspos_align_self: Option<String>,
     abspos_justify_self: Option<String>,
     inner_auto_overflow: [bool; 2],
@@ -77,10 +81,8 @@ pub struct Case {
     tree: SimpleTree,
     pub nodes: Vec<NodeKey>,
     pub hidden: Vec<bool>,
-    /// Each element's computed style as the browser reads CSS, for the reading replay.
-    pub reading: Vec<String>,
-    /// Optional generated `::before` pseudo-element reading CSS per DOM element.
-    pub before_reading: Vec<Option<String>>,
+    pub verified_font: Vec<bool>,
+    pub reading: crate::reading::Styles,
     /// The root or the body is right-to-left, so the viewport can scroll leftward.
     pub rtl: bool,
     /// Inner boxes using `overflow: auto` that must not overflow their scrollport.
@@ -110,6 +112,7 @@ fn compute(
             styles.push(Resolved {
                 css: String::new(),
                 reading: String::new(),
+                unstyled: false,
                 font: parent.map_or(FontStyle::default(), |p| p.font),
                 display: Display::None,
                 writing: parent.map_or(Writing::default(), |p| p.writing),
@@ -129,7 +132,7 @@ fn compute(
                     ["auto".to_owned(), "auto".to_owned()],
                     ["auto".to_owned(), "auto".to_owned()],
                 ],
-                fit_content_tracks: [None, None, None, None],
+                track_lists: [None, None, None, None],
                 abspos_align_self: None,
                 abspos_justify_self: None,
                 inner_auto_overflow: [false; 2],
@@ -389,7 +392,7 @@ fn compute(
             ["auto".to_owned(), "auto".to_owned()],
             ["auto".to_owned(), "auto".to_owned()],
         ];
-        let mut fit_content_tracks: [Option<String>; 4] = [None, None, None, None];
+        let mut track_lists: [Option<String>; 4] = [None, None, None, None];
         let mut abspos_align_self: Option<String> = None;
         let mut abspos_justify_self: Option<String> = None;
         let mut reading_extras = String::new();
@@ -514,7 +517,7 @@ fn compute(
                 | "grid-template-rows"
                 | "grid-auto-columns"
                 | "grid-auto-rows"
-                    if value.contains("fit-content(") =>
+                    if value.contains("fit-content(") || value.contains('[') =>
                 {
                     let canonical = units.tracks(value)?;
                     let slot = match name.as_str() {
@@ -523,11 +526,14 @@ fn compute(
                         "grid-auto-columns" => 2,
                         _ => 3,
                     };
-                    fit_content_tracks[slot] = Some(canonical.clone());
+                    track_lists[slot] = Some(canonical.clone());
                     reading_extras.push_str(&format!("{name}:{canonical};"));
                     continue;
                 }
-                "align-self" | "justify-self" if positioned && !grid_parent && !flex_parent => {
+                // The flex adapter drops justify-self because it assumes an in-flow item.
+                "align-self" | "justify-self"
+                    if positioned && !grid_parent && (name == "justify-self" || !flex_parent) =>
+                {
                     let canonical = value
                         .strip_prefix("first ")
                         .filter(|v| *v == "baseline")
@@ -668,7 +674,11 @@ fn compute(
         if name == "body" && overflow != [Overflow::Visible; 2] && display == Display::None {
             return Err("scrollbar geometry".into());
         }
-        let mut reading = browser_css(&css);
+        let inherits_size = authored_size.is_none()
+            && heading.is_none()
+            && parent.is_some()
+            && monospace == inherited.monospace;
+        let mut reading = browser_css(&css, inherits_size);
         if name == "html" || (name == "body" && root_overflow == [Overflow::Visible; 2]) {
             // The viewport takes this overflow; the browser propagates it the same way.
             for (axis, value) in ["overflow-x", "overflow-y"].into_iter().zip(overflow) {
@@ -717,6 +727,7 @@ fn compute(
         styles.push(Resolved {
             css,
             reading,
+            unstyled: rules.is_empty(),
             font,
             display,
             writing,
@@ -733,7 +744,7 @@ fn compute(
             grid_areas,
             grid_line_names: [None, None],
             grid_placement_raw,
-            fit_content_tracks,
+            track_lists,
             abspos_align_self,
             abspos_justify_self,
             inner_auto_overflow,
@@ -825,86 +836,8 @@ pub fn convert_with_overrides(
         style.text.text_align = styles[index].text_align;
         style.text.unicode_bidi = styles[index].bidi;
 
-        // Named lines from explicit templates + `grid-template-areas`.
-        let mut line_names: [Option<exact_layout_grid::GridLineNames>; 2] = [None, None];
-        for (slot, maybe_raw) in styles[index].fit_content_tracks.iter().enumerate() {
-            let Some(raw) = maybe_raw else { continue };
-            let (clean, names) = if slot < 2 && raw.contains(['[', ']']) {
-                let (c, n) =
-                    exact_layout_grid::GridLineNames::split_template(raw).map_err(str::to_owned)?;
-                (c, Some(n))
-            } else {
-                (raw.clone(), None)
-            };
-            if slot < 2 {
-                if let Some(n) = names {
-                    line_names[slot] = Some(n);
-                }
-                let tracks = values::parse_fit_content_tracks(
-                    &clean,
-                    &mut tree.calc,
-                    Some(&mut style.style.grid_container.auto_repeat[slot]),
-                )?;
-                if slot == 0 {
-                    style.style.grid.columns = tracks;
-                } else {
-                    style.style.grid.rows = tracks;
-                }
-            } else {
-                let tracks = values::parse_fit_content_tracks(&clean, &mut tree.calc, None)?;
-                style.style.grid_container.auto_tracks[slot - 2] = tracks;
-            }
-        }
-        for decl in styles[index].css.split(';').filter(|d| !d.is_empty()) {
-            if let Some((k, v)) = decl.split_once(':') {
-                if matches!(k, "grid-template-columns" | "grid-template-rows")
-                    && v.contains(['[', ']'])
-                {
-                    let axis = usize::from(k == "grid-template-rows");
-                    if let Ok((_, lines)) = exact_layout_grid::GridLineNames::split_template(v) {
-                        line_names[axis] = Some(lines);
-                    }
-                }
-            }
-        }
-        if let Some(rows) = &styles[index].grid_areas {
-            let refs: Vec<&str> = rows.iter().map(String::as_str).collect();
-            let [area_rows, area_cols] =
-                exact_layout_grid::GridLineNames::from_areas(&refs).map_err(str::to_owned)?;
-            let [row_count, col_count] = exact_layout_grid::GridLineNames::area_tracks(&refs);
-            for (axis, (area_names, area_count)) in [(area_cols, col_count), (area_rows, row_count)]
-                .into_iter()
-                .enumerate()
-            {
-                match &mut line_names[axis] {
-                    Some(existing) => existing.merge(&area_names),
-                    None => line_names[axis] = Some(area_names),
-                }
-                let explicit = if axis == 0 {
-                    &mut style.style.grid.columns
-                } else {
-                    &mut style.style.grid.rows
-                };
-                if area_count > explicit.len() {
-                    if style.style.grid_container.auto_repeat[axis].is_some() {
-                        return Err("grid-template-areas".into());
-                    }
-                    let auto_tracks = &mut style.style.grid_container.auto_tracks[axis];
-                    let extra = area_count - explicit.len();
-                    if auto_tracks.is_empty() {
-                        explicit.resize(area_count, GridTrackSize::Auto);
-                    } else {
-                        for i in 0..extra {
-                            explicit.push(auto_tracks[i % auto_tracks.len()].clone());
-                        }
-                        let shift = extra % auto_tracks.len();
-                        auto_tracks.rotate_left(shift);
-                    }
-                }
-            }
-        }
-        styles[index].grid_line_names = line_names;
-
+        let parent_display = parent_id.map(|id| styles[id].display);
+        styles[index].apply_grid_tracks(&mut style.style, parent_display, &mut tree.calc)?;
         if let Some(pid) = parent_id.filter(|&pid| grid(styles[pid].display)) {
             let parent_explicit = [
                 computed[pid].style.grid.columns.len(),
@@ -989,9 +922,9 @@ pub fn convert_with_overrides(
     } else {
         "block"
     };
-    let sizes = styles.iter().map(|style| style.font.size).collect();
+    let verified_font = styles.iter().map(|style| style.font.ready(doc)).collect();
     let hidden = styles.iter().map(|style| style.hidden).collect();
-    let reading = styles.iter().map(|style| style.reading.clone()).collect();
+    let elements = styles.iter().map(|style| style.reading.clone()).collect();
     let rtl = styles.iter().enumerate().any(|(index, style)| {
         matches!(doc.elements[index].name.as_str(), "html" | "body")
             && (style.writing.direction == Direction::Rtl
@@ -1009,12 +942,15 @@ pub fn convert_with_overrides(
         tree,
         nodes,
         hidden,
-        reading,
-        before_reading,
+        verified_font,
+        reading: crate::reading::Styles {
+            elements,
+            before: before_reading,
+        },
         rtl,
         auto_overflow,
         area,
-        shaper: Ahem::new(sizes, glyphs),
+        shaper: Ahem::new(glyphs),
     })
 }
 
@@ -1200,10 +1136,6 @@ impl Build<'_, '_, '_> {
         let key = self.tree.insert(parent, computed.style.clone());
         self.nodes[index] = key;
         self.tree.set_text_style(key, computed.text.clone());
-        if let Some((before_comp, _)) = &self.before_boxes[index] {
-            let bkey = self.tree.insert(Some(key), before_comp.style.clone());
-            self.tree.set_text_style(bkey, before_comp.text.clone());
-        }
         if let Some(leaf) = self.leaves[index] {
             let epoch = self.tree.epoch(key);
             let source: Rc<dyn MeasureLeaf> = Rc::new(leaf);
@@ -1217,6 +1149,11 @@ impl Build<'_, '_, '_> {
                 }
             }
             return Ok(());
+        }
+        // CSS Pseudo 4 §4.1 suppresses generated children of replaced elements.
+        if let Some((before_comp, _)) = &self.before_boxes[index] {
+            let bkey = self.tree.insert(Some(key), before_comp.style.clone());
+            self.tree.set_text_style(bkey, before_comp.text.clone());
         }
         let maintained_space = matches!(
             computed.text.white_space,
@@ -1313,6 +1250,8 @@ impl Build<'_, '_, '_> {
         let rendered_children = children
             .iter()
             .any(|child| matches!(child, Child::Element(_)));
+        let body_atomic_gaps =
+            node.name == "body" && !maintained_space && self.body_atomic_gaps(index, &children);
         for (child_index, child) in children.iter().enumerate() {
             match child {
                 Child::Element(id)
@@ -1332,29 +1271,16 @@ impl Build<'_, '_, '_> {
                 Child::Element(id) => self.node(*id, Some(key))?,
                 Child::Text(text) => {
                     let collapsible = css_whitespace(text) && !maintained_space;
-                    let body_atomic_gap = node.name == "body"
-                        && collapsible
-                        && children.iter().all(|c| match c {
-                            Child::Text(t) => css_whitespace(t),
-                            Child::Element(id) => {
-                                let cs = &self.styles[*id];
-                                cs.hidden
-                                    || cs.positioned
-                                    || cs.float != FloatSide::None
-                                    || self.doc.elements[*id].name == "br"
-                                    || (inline(cs.display)
-                                        && cs.display != Display::Inline
-                                        && (!self.subtree_has_text(*id)
-                                            || (cs.font.ready(self.doc) && atomic(cs.display))))
-                            }
-                        });
-                    if body_atomic_gap
+                    if (collapsible && body_atomic_gaps)
                         || (atomic(style.display) && css_whitespace(text))
                         || (collapsible
                             && style.display != Display::Inline
                             && (!self.inline_neighbor(children[..child_index].iter().rev())
                                 || !self.inline_neighbor(children[child_index + 1..].iter())))
                     {
+                        continue;
+                    }
+                    if !verified_font && self.precedes_local_grids(index) {
                         continue;
                     }
                     if !verified_font {

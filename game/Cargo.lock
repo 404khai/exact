@@ -1585,6 +1585,7 @@ dependencies = [
  "exact-game-native",
  "exact-game-post",
  "exact-game-render-core",
+ "exact-game-replay",
  "exact-game-sky",
  "exact-game-terrain",
  "exact-gpu-bake",

@@ -19,7 +19,9 @@ pub(crate) fn length(binding: &exact_plan::BindingsRow) -> bool {
 }
 
 pub(crate) fn live_length(plan: &Plan, binding: &exact_plan::BindingsRow) -> bool {
-    length(binding) && crate::active::depends(plan, binding.expr)
+    (length(binding)
+        || binding.kind == exact_plan::BindingKind::Style && styles::numeric(binding).is_some())
+        && crate::active::depends(plan, binding.expr)
 }
 
 fn length_writes<'a>(plan: &'a Plan<'_>) -> &'a BTreeSet<u32> {
@@ -1438,14 +1440,26 @@ pub(crate) fn scope_runtime(
     }
     Ok(format!(
         "{}{}let bindingVersions=Array({slots}).fill(0);{}",
-        crate::shapes::arguments(
-            plan,
-            include_str!("binding-scopes.js").into(),
-            crate::shapes::SCOPE
-        )?,
+        crate::shapes::arguments(plan, scope_header(plan)?, crate::shapes::SCOPE)?,
         membership,
         hooks(runtime, SCOPE_INSTANCE_HOOKS)?
     ))
+}
+fn scope_header(plan: &Plan) -> Result<String, String> {
+    let fast = !plan.facts.development
+        && (plan.facts.tx_split || !crate::routes::visit_state(plan) && plan.nodes.len() >= 48);
+    let (retire, key) = if fast {
+        (include_str!("scope-retire-fast.js"), "k")
+    } else {
+        (include_str!("scope-retire.js"), "key")
+    };
+    let forget = if crate::viewport_list::enabled(plan) {
+        format!("if({key}.startsWith('b|viewport-list:'))viewportForget({key}.slice(2));")
+    } else {
+        String::new()
+    };
+    let retire = crate::active::events::replace_once(retire, "/*scope.entry.retired*/", &forget)?;
+    Ok(format!("{}{retire}", include_str!("binding-scopes.js")))
 }
 pub(crate) fn scope_wire(plan: &Plan, script: &str) -> Result<String, String> {
     if plan.facts.covered_regions.get() || crate::commands::transactional(plan) {

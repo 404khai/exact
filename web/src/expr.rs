@@ -168,6 +168,8 @@ pub(crate) struct Scope {
     pub(crate) timer_clock: bool,
     pub(crate) root_background: bool,
     pub(crate) swatch: bool,
+    pub(crate) svg_length: Option<exact_kernel_style::StyleId>,
+    pub(crate) numeric_style: Option<exact_kernel_style::StyleId>,
     pub(crate) flat: bool,
     pub(crate) instances: bool,
     pub(crate) qualified_keys: bool,
@@ -351,6 +353,7 @@ impl Scope {
 #[derive(Clone, Default)]
 struct Entry {
     js: String,
+    template: Option<Box<finite_eval::Template>>,
     condition_key: Option<String>,
     condition_taken: Option<bool>,
     scalar: bool,
@@ -514,7 +517,7 @@ pub(crate) fn capture_thunk(plan: &Plan, derive: &exact_plan::DerivesRow) -> boo
 #[derive(Debug)]
 pub(crate) struct CollectedError {
     pub message: String,
-    pub dialog: Option<usize>,
+    pub command_pc: Option<usize>,
 }
 
 pub(crate) fn collect(plan: &Plan, code: Code, scope: &Scope) -> (String, Vec<String>) {
@@ -536,7 +539,7 @@ pub(crate) fn collect_with_sites(
         Err(why) => {
             errors.push(CollectedError {
                 message: why,
-                dialog: None,
+                command_pc: None,
             });
             "undefined".into()
         }
@@ -600,7 +603,7 @@ fn lower_checked(
     let mut joins: Vec<Join> = vec![];
     // Open callbacks remember the caller's stack and the start of their statements.
     let mut callbacks: Vec<(usize, Vec<Entry>, String, bool, usize)> = vec![];
-    let (reached, joined) = (slots(plan), crate::routes::joined(plan));
+    let joined = crate::routes::joined(plan);
     let transactional = scope.turns || transactional(plan);
     let pop = |s: &mut Vec<Entry>| s.pop().ok_or("resource expression stack".to_string());
     let ops = instructions(plan.code(code))
@@ -625,7 +628,7 @@ fn lower_checked(
         value.js = name;
     };
     let prove_id_text =
-        scope.prove_id_text || ops.iter().any(|i| crate::commands::show_modal(plan, i));
+        scope.prove_id_text || ops.iter().any(|i| crate::commands::dialog_command(plan, i));
     for (at, i) in ops.iter().enumerate() {
         loop {
             if joins
@@ -738,7 +741,11 @@ fn lower_checked(
             }
         }
         let id = i.args[0] as u32;
-        let state = || reached.binary_search(&id).map_err(|_| "unreached state");
+        let state = || {
+            slots(plan)
+                .binary_search(&id)
+                .map_err(|_| "unreached state")
+        };
         let unlowered = || format!("resource {:?} lowering", i.op);
         let frame = scope.frame(i.args[0]);
         let typed =
@@ -1055,13 +1062,11 @@ fn lower_checked(
                         .ok_or("send arguments")?;
                     let args: Vec<_> = stack.split_off(n).into_iter().map(|a| a.js).collect();
                     let name = plan.str(exact_plan::StrId(i.args[1] as u32));
-                    if let Some((ext, op)) = plan.facts.modules.operation(name) {
-                        statements.push_str(&format!(
-                            "moduleSend({id},{},{},[{}]);",
-                            quote(ext),
-                            quote(op),
-                            args.join(",")
-                        ));
+                    if let Some(call) = plan.facts.modules.call(plan, name, &args)? {
+                        statements.push_str(&format!("moduleSend({id},{call});"));
+                    } else if plan.facts.app_module.has_source(name) {
+                        let args = crate::app_data::esm::source_arguments(plan, name, &args)?;
+                        statements.push_str(&format!("send({id},{},[{args}]);", quote(name)));
                     } else {
                         let source = plan
                             .fetches
@@ -1195,6 +1200,9 @@ fn lower_checked(
                         }
                         value
                     };
+                    if scope.numeric_style.is_some() && i.op == Opcode::Concat {
+                        value.template = finite_eval::Template::join(&args[0], &args[1]);
+                    }
                     if scope.credential_alternatives.is_some() && i.op == Opcode::Concat {
                         value =
                             alternatives::attach(value, alternatives::concat(&args[0], &args[1]));
@@ -1228,8 +1236,29 @@ fn lower_checked(
                         printed
                     })
                 }
+                Opcode::Call if id == Stdlib::Frame as u32 || id == Stdlib::Measure as u32 => {
+                    let target = pop(&mut stack)?;
+                    let measure = id == Stdlib::Measure as u32;
+                    Some(entry(
+                        format!(
+                            "elementGeometry({},typeof k==='undefined'?null:k,{measure})",
+                            target.js
+                        ),
+                        false,
+                    ))
+                }
+                Opcode::Call if scope.numeric_style.is_some() && id == Stdlib::ToString as u32 => {
+                    let arg = pop(&mut stack)?;
+                    Some(finite_eval::Template::slot(arg.js))
+                }
                 Opcode::Call if scope.timer_clock && id == Stdlib::PerformanceNow as u32 => {
                     Some(entry("$clockAt".into(), true))
+                }
+                Opcode::Call
+                    if id == Stdlib::PerformanceNow as u32
+                        && crate::admission::clock::action_clock(plan) =>
+                {
+                    Some(entry("actionElapsed()".into(), true))
                 }
                 Opcode::Call => {
                     let mut forwards = false;
@@ -1372,7 +1401,7 @@ fn lower_checked(
                     );
                     errors.as_mut().unwrap().push(CollectedError {
                         message: unlowered(),
-                        dialog: None,
+                        command_pc: None,
                     });
                     Some(entry("undefined".into(), true))
                 }
@@ -1384,13 +1413,10 @@ fn lower_checked(
             Err(e) => match errors.as_mut() {
                 None => return Err(e),
                 Some(errors) => {
-                    let dialog = crate::commands::show_modal(plan, i).then(|| {
-                        ops[..at]
-                            .iter()
-                            .filter(|op| crate::commands::show_modal(plan, op))
-                            .count()
+                    errors.push(CollectedError {
+                        message: e,
+                        command_pc: (i.op == Opcode::Command).then_some(i.pc),
                     });
-                    errors.push(CollectedError { message: e, dialog });
                     match i.op {
                         Opcode::StoreSlot | Opcode::Refresh | Opcode::Send | Opcode::Command => {
                             statements.push(';');

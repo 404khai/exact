@@ -81,7 +81,7 @@ fn evaluate(
     let result = catch_unwind(AssertUnwindSafe(|| {
         let html = Html::parse_document(source);
         document::encoding(source, &html)?;
-        let doc = Document::parse(&html, path, files)?;
+        let doc = Document::parse(&html, source, path, files)?;
         if !doc.actions.is_empty() {
             let (outcome, reading, a, html_r) =
                 runner::evaluate_scripted(&doc, path, files, font, select)?;
@@ -92,7 +92,7 @@ fn evaluate(
         let case = model::convert(&doc, path, files, font)?;
         let checks = Checks::new(&doc, &case)?;
         area = Some(case.area);
-        html_reading = Some(reading::html(&doc, &case.reading, &case.before_reading));
+        html_reading = Some(reading::html(&doc, &case.reading));
         let nodes = case.nodes.clone();
         let hidden = case.hidden.clone();
         let rtl = case.rtl;

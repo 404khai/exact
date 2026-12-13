@@ -48,9 +48,13 @@ fn independent_turns(plan: &Plan) -> bool {
                     || !plan.mutations.is_empty())
                     && !crate::active::admits_text_plan(plan))
         || crate::commands::enabled(plan)
+        || plan
+            .view_handlers()
+            .any(|h| crate::events::key_record(plan, &h))
         || crate::drawing::Drawings::any_surface(plan)
         || crate::active::events::hover(plan)
         || crate::admission::clock::enabled(plan)
+        || crate::admission::clock::action_clock(plan)
         || !plan.mutations.is_empty()
         || !plan.list_maxima.is_empty()
             && crate::active::writable(plan)
@@ -80,12 +84,10 @@ pub(crate) fn transactional(plan: &Plan) -> bool {
 pub(crate) fn shadow_binding(b: &exact_plan::BindingsRow) -> bool {
     b.kind == BindingKind::Style && b.id == exact_kernel_style::StyleId::BoxShadow as u16
 }
-pub(crate) fn live_shadow_binding(plan: &Plan, b: &exact_plan::BindingsRow) -> bool {
-    shadow_binding(b) && crate::active::reads_state(plan, b.expr)
-}
 pub(crate) fn has_live_style(plan: &Plan) -> bool {
-    plan.view_bindings()
-        .any(|b| live_shadow_binding(plan, &b) || crate::bindings::live_length(plan, &b))
+    plan.view_bindings().any(|b| {
+        crate::bindings::styles::live_choice(plan, &b) || crate::bindings::live_length(plan, &b)
+    })
 }
 fn transactional_fact(plan: &Plan) -> bool {
     crate::height_drag::releases(plan)
@@ -395,7 +397,7 @@ fn nested(
                     }
                 };
                 if b.kind == BindingKind::Style {
-                    style_site.binding(plan, id, &b, census, &mut style_parts)?;
+                    style_site.binding(plan, id, &b, census, &mut style_parts, &mut attrs)?;
                 } else if b.kind == BindingKind::Prop {
                     let prop = PropId::from_wire(b.id).ok_or("unknown property")?;
                     crate::routes::split::push_placeholder_attr(
@@ -469,7 +471,7 @@ fn nested(
                         for why in errors {
                             census.refuse(&site, why);
                         }
-                        if !census.refusals.keys().any(|(owner, _)| owner == &site) {
+                        if !census.refusals.keys().any(|(owner, _, _)| owner == &site) {
                             attrs.push(format!("...{}", keep(census, value)?));
                         }
                         return Ok(());
@@ -482,7 +484,7 @@ fn nested(
                         _ if inert_prop => String::new(),
                         _ => read(census),
                     };
-                    if census.refusals.keys().any(|(owner, _)| owner == &site) {
+                    if census.refusals.keys().any(|(owner, _, _)| owner == &site) {
                         return Ok(());
                     }
                     if let Some(field) = head {
@@ -545,7 +547,7 @@ fn nested(
                 Ok(())
             })();
             census.take(&site, emitted, ());
-            if census.refusals.keys().any(|(owner, _)| owner == &site) {
+            if census.refusals.keys().any(|(owner, _, _)| owner == &site) {
                 continue;
             }
             let key = format!("binding {}", id.0);
@@ -567,6 +569,9 @@ fn nested(
         } = style_parts;
         live_style_pairs.sort_by_key(|(style_id, _)| *style_id);
         let live_styles: Vec<String> = live_style_pairs.into_iter().map(|(_, s)| s).collect();
+        if census.control_paint.contains_key(&id) {
+            attrs.push(format!("'data-exact-control':'{id}'"));
+        }
         let layout = census
             .layout_defaults
             .mark(tag, heading.is_some(), pressable, declared);
@@ -785,8 +790,13 @@ fn nested(
                     if control_result {
                         crate::control::admission::writer();
                     }
+                    let stop = if crate::commands::handles_key(plan, &h) {
+                        ""
+                    } else {
+                        "e.stopPropagation();"
+                    };
                     format!(
-                        "e=>{{e.stopPropagation();{}{turn}}}",
+                        "e=>{{{stop}{}{turn}}}",
                         if control_result
                             || matches!(
                                 h.event,

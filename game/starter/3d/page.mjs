@@ -26,8 +26,8 @@ export default {
     nightly: ['Args', 'Atmosphere', 'Entity', 'Environment', 'Fill', 'Grade', 'Lamp', 'Pose', 'Quat', 'Solid', 'Spot', 'ToneMap', 'Vec3', 'Vignette'],
     stable: ['Args', 'Atmosphere', 'Entity', 'Environment', 'Fill', 'Grade', 'Lamp', 'Mood', 'Pose', 'Quat', 'SkyMood', 'Solid', 'Spot', 'ToneMap', 'Vec3', 'Vignette', 'WorldPose'],
   },
-  // The low build's first reading uses Rust 1.100.1's prebuilt sorts and float formatters.
+  // Low links fewer slice sorts and uses the default zero limit for float formatting.
   allowances: { stable: process.env.EXACT_3D_QUALITY === 'low'
-    ? { sort: 4_091, float: 18_893 }
+    ? { sort: 4_091 }
     : { sort: 16_384, float: 18_787 } },
 };

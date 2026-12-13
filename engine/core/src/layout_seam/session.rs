@@ -445,6 +445,20 @@ impl Turn<'_> {
             Ok(())
         })
     }
+    pub fn set_owner(
+        &mut self,
+        id: SlotId,
+        owner: Option<super::OwnerBlock>,
+        container: Option<(i32, Option<i32>)>,
+    ) -> Result<(), CoreFault> {
+        self.stage(|s| {
+            if let Some(driver) = s.layout_links.driver.as_mut() {
+                driver.set_owner(id, owner, container);
+            }
+            s.layout.needs_flush = true;
+            Ok(())
+        })
+    }
     /// Cover (`covered == true`, solver `display: none`) or uncover a box in layout.
     pub fn set_covered(&mut self, id: SlotId, covered: bool) -> Result<(), CoreFault> {
         self.stage(|s| {

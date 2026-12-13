@@ -1,13 +1,11 @@
 use std::fmt::Write;
 #[path = "row_raster.rs"]
 mod row_raster;
-pub use row_raster::emit_row_raster_list_links;
-pub(super) use row_raster::{
-    attach_optional_bridges, worker_engine_enabled, WORKER_ENGINE_C_HEADER,
-};
+pub(super) use row_raster::{attach_optional_bridges, worker_engine_enabled};
+pub use row_raster::{emit_row_raster_list_links, WORKER_ENGINE_C_HEADER};
 #[path = "window_hooks.rs"]
 mod window_hooks;
-pub(super) use window_hooks::{attach_development_sources, attach_navigation_hosts};
+pub(super) use window_hooks::{attach_development_sources, attach_navigation_hosts, owner_policy};
 
 /// C header declarations for the opt-in `ibex3` app carrier (`exact-apple-session --features ibex-carrier`).
 pub const IBEX_CARRIER_C_HEADER: &str = "\
@@ -75,27 +73,8 @@ const uint8_t *exact_session_stress_reflow(void *, float, float, float, uint32_t
 
 #[path = "gesture_hooks.rs"]
 mod gesture_hooks;
-pub use gesture_hooks::GESTURE_BRIDGE_C_HEADER;
-pub(super) use gesture_hooks::{plan_uses_gestures, plan_uses_reorder};
-
-/// Returns `true` when `plan` binds any declarative gesture commit handler (`LLP 1215.003` D1, `LLP 1215.004`).
-pub(super) fn plan_uses_gesture_commits(plan: &exact_plan::Plan) -> bool {
-    use exact_plan::EventKind;
-    plan.handlers.iter().any(|h| {
-        matches!(
-            h.event,
-            EventKind::Swiperight
-                | EventKind::Swipeleft
-                | EventKind::Detentrelease
-                | EventKind::Heightrelease
-                | EventKind::Transformrelease
-                | EventKind::Longpress
-                | EventKind::Dblclick
-                | EventKind::Panrelease
-                | EventKind::Reorderdrop
-        )
-    })
-}
+pub(super) use exact_apple_stamp::gesture::needs_gesture_bridge;
+pub(super) use gesture_hooks::{plan_uses_gesture_commits, GESTURE_BRIDGE_C_HEADER};
 
 impl SwiftHooks {
     pub(super) fn configure_window_hosts(
@@ -108,6 +87,7 @@ impl SwiftHooks {
         dynamic_core: bool,
     ) {
         self.window_host = navigation;
+        self.keyboard_geometry = self.resident || crate::selection::keyboard_geometry(plan);
         self.in_app_abi = in_app_abi;
         self.in_app_styled = styled;
         self.route_split = !plan.route_splits.is_empty();
@@ -272,6 +252,8 @@ pub(super) struct SwiftHooks {
     pub typography: bool,
     pub button: bool,
     pub field: bool,
+    pub header_search: bool,
+    pub padded_fields: bool,
     pub field_input: bool,
     pub field_keys: bool,
     pub textarea: bool,
@@ -279,6 +261,8 @@ pub(super) struct SwiftHooks {
     pub vectors: bool,
     pub hrefs: bool,
     pub images: bool,
+    pub image_load: bool,
+    pub image_edges: bool,
     pub video: bool,
     pub native_views: bool,
     pub select_control: bool,
@@ -302,6 +286,8 @@ pub(super) struct SwiftHooks {
     pub scroll_touch: bool,
     pub viewport: bool,
     pub fold_env: bool,
+    pub keyboard_geometry: bool,
+    pub owner: window_hooks::OwnerPolicy,
     pub clock: bool,
     pub alerts: bool,
     pub captured_shown: bool,
@@ -506,7 +492,11 @@ impl SwiftHooks {
             out,
             "  @inline(__always) func controlFace(_ id: UInt32) {{ {} {} }}",
             if self.field { "fieldFace(id);" } else { "" },
-            if self.button { "buttonFace(id)" } else { "" }
+            match (self.button, self.images) {
+                (true, true) => "buttonFace(id, symbolSource: buttonSymbol)",
+                (true, false) => "buttonFace(id)",
+                _ => "",
+            }
         );
         if !self.text_styles {
             out.push_str("  @inline(__always) func styledFont(_ id: UInt32, _ font: UIFont) -> UIFont { font }\n");
@@ -711,6 +701,9 @@ impl SwiftHooks {
             out.push_str("  @inline(__always) func captureViewportFrame(_ revision: UInt64) {}\n");
         }
         if self.field {
+            if !self.padded_fields {
+                out.push_str("  typealias PlatformTextField = UITextField\n  @inline(__always) func applyFieldInsets(_ field: UITextField, _ id: UInt32) {}\n");
+            }
             let listens = self.field_input
                 || self.development
                 || self.navigation_acceptance
@@ -1046,15 +1039,7 @@ impl SwiftHooks {
             );
         }
         if self.native_views {
-            out.push_str(
-                "@MainActor @inline(__always) func nativeViewType(_ view: SessionView) -> UIView.Type? { SceneNativeViewContainer.self }\n\
-                 @MainActor @inline(__always) func nativeViewFace(_ view: SessionView, _ id: UInt32) { view.syncNativeViewFace(id, moduleType: exactModule) }\n\
-                 @MainActor @inline(__always) func clipNativeViewCornersHook(_ view: SessionView, _ id: UInt32, _ layer: CALayer?) { view.clipNativeViewCorners(id, layer) }\n\
-                 @MainActor @inline(__always) func isNativeViewHook(_ view: SessionView, _ child: UIView) -> Bool { child is SceneNativeViewContainer }\n\
-                 @MainActor @inline(__always) func retireNativeView(_ view: SessionView, _ child: UIView) { view.retireNativeView(child) }\n\
-                 @MainActor @inline(__always) func disposeNativeViews(_ view: SessionView) { view.disposeAllNativeViews() }\n\
-                 @MainActor @inline(__always) func resetRecycledNativeView(_ view: SessionView, _ child: UIView) { view.resetRecycledNativeView(child) }\n",
-            );
+            out.push_str(super::native_views::NATIVE_VIEW_HOOKS);
         }
         if self.material {
             out.push_str(
@@ -1074,7 +1059,7 @@ impl SwiftHooks {
                  @MainActor @inline(__always) func mountBoxShadowHook(_ view: SessionView, _ id: UInt32) { view.syncBoxShadow(id) }\n\
                  @MainActor @inline(__always) func retireBoxShadowHook(_ view: SessionView, _ id: UInt32) { view.retireBoxShadow(id) }\n\
                  @MainActor @inline(__always) func resetRecycledBoxShadow(_ view: SessionView, _ id: UInt32) { view.retireBoxShadow(id) }\n\
-                 @MainActor @inline(__always) func boxShadowLayerHook(_ view: SessionView, _ id: UInt32) -> CALayer? { view.boxShadowLayer(id) }\n\
+                 @MainActor @inline(__always) func syncBoxShadowTransformHook(_ view: SessionView, _ id: UInt32, _ transform: CATransform3D) { view.syncBoxShadowTransform(id, transform) }\n\
                  @MainActor @inline(__always) func refreshBoxShadowAppearanceHook(_ view: SessionView) { view.refreshBoxShadowAppearance() }\n\
                  @MainActor @inline(__always) func closeBoxShadowHost(_ view: SessionView) { view.detachBoxShadowHost() }\n",
             );
@@ -1120,15 +1105,7 @@ impl SwiftHooks {
                 );
             }
         }
-        if self.fold_env {
-            out.push_str(
-                "@MainActor func prepareFoldHost(_ view: SessionView) { FoldHost.ensure(on: view) }\n\
-                 @MainActor func foldSampleNeedsReport(_ view: SessionView) -> Bool { FoldHost.ensure(on: view).needsReport(for: view) }\n\
-                 @MainActor func sendViewportSample(_ view: SessionView, _ session: UnsafeMutableRawPointer, _ size: CGSize, _ font: Float, _ insets: ExactSafeAreaInsets) -> Int32 { FoldHost.ensure(on: view).sendSample(session: session, view: view, size: size, font: font, insets: insets) }\n\
-                 @MainActor func engineSplitColumnFrames(_ view: SessionView, activeCols: [UInt32], height: CGFloat) -> [CGRect] { FoldHost.columnFrames(session: view.session, activeCols: activeCols, height: height) }\n\
-                 @MainActor func closeFoldHost(_ view: SessionView) { FoldHost.detach(from: view) }\n",
-            );
-        }
+        self.emit_viewport_hooks(out);
         if self.images && self.row_recycle {
             out.push_str(
                 "func rebalanceImagePriorities(_ view: SessionView) { view.scheduleImagePriorityRebalance() }\n",
@@ -1138,6 +1115,12 @@ impl SwiftHooks {
             out.push_str(
                 "@MainActor @inline(__always) func notifyScrollRebalanceImages(_ view: SessionView) { view.scheduleImagePriorityRebalance() }\n",
             );
+        }
+        if self.image_edges {
+            out.push_str(super::images::IMAGE_EDGES);
+        }
+        if self.image_load {
+            out.push_str(super::images::IMAGE_LOAD_HOOKS);
         }
         if self.worker_engine {
             out.push_str(row_raster::WORKER_ENGINE_HOOKS);
@@ -1152,7 +1135,9 @@ impl SwiftHooks {
             );
         }
         // Without delivery the session view's private generic fallbacks compile to nothing.
-        if self.delivery != DeliveryHooks::None {
+        let shared_delivery =
+            self.window_host && self.in_app_abi && self.delivery == DeliveryHooks::View;
+        if self.delivery != DeliveryHooks::None && !shared_delivery {
             out.push_str(DELIVERY_HOOKS);
         }
         match self.delivery {
@@ -1163,12 +1148,10 @@ impl SwiftHooks {
         if let Some(hooks) = &self.auth {
             out.push_str(hooks);
         }
-        if self.window_host && self.modal_sheets {
-            out.push_str(
-                "@MainActor @inline(__always) func sceneContentDidLayoutHook(_ view: SessionView, _ content: UIView) { if let c = content as? SceneContent { view.sceneContentDidLayout(c) } }\n\
-                 @MainActor @inline(__always) func scheduleModalBoundsSyncHook(_ view: SessionView) { view.scheduleModalBoundsSync() }\n",
-            );
+        if !self.header_search {
+            super::captured_inputs::no_header_search(out);
         }
+        window_hooks::emit_owner_hooks(out, self);
         if self.ibex_carrier {
             out.push_str(
                 "func installIbexCarrier(_ screen: ScreenController, _ view: SessionView) { IbexCarrierHost.attach(screen.prepareIbexCarrier() as? IbexCarrierHost, to: view) }\n\
@@ -1176,10 +1159,14 @@ impl SwiftHooks {
                  func closeIbexCarrierHost(_ view: SessionView) { IbexCarrierHost.detach(from: view) }\n",
             );
         }
-        window_hooks::emit_app_hooks(out, self.window_host, self.in_app_abi);
+        if self.window_host && self.in_app_abi {
+            window_hooks::emit_app_hooks(out, shared_delivery, self.ibex_carrier);
+        }
         out.push_str("extension ScreenController {\n");
         if self.ibex_carrier {
-            if self.delivery != DeliveryHooks::None {
+            if shared_delivery {
+                out.push_str("  func prepareIbexCarrier() -> AnyObject? { WindowDelivery.current()?.makeCarrier() }\n");
+            } else if self.delivery != DeliveryHooks::None {
                 let plan_name = match self.delivery {
                     DeliveryHooks::Origin | DeliveryHooks::Account => "origin.plan",
                     DeliveryHooks::View | DeliveryHooks::None => "hello.plan",

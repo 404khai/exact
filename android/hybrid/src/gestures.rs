@@ -174,6 +174,9 @@ impl HybridGestureSession {
     /// Detaches all gesture programs on `node`.
     pub fn detach_node(&mut self, node: u64) {
         let evs = self.runtime.detach_node(node, &mut self.engine);
+        self.engine.remove(node);
+        self.pending_commits.retain(|commit| commit.node != node);
+        self.pending_haptics.retain(|cue| cue.node != node);
         let _ = self.record_events(evs);
     }
 
@@ -790,7 +793,7 @@ component App
             let g = item.node.generation;
             for &cid in &item.children {
                 stack.push(cid);
-                if let Some((_, txt)) = session.snapshot().row::<crate::Text>(cid) {
+                if let Some((_, txt)) = session.snapshot().row::<exact_scene::Text>(cid) {
                     if txt.starts_with("Swipes:") {
                         swipe_node = Some((id, g));
                     } else if txt.starts_with("Detent:") {

@@ -5,6 +5,7 @@ use super::*;
 pub(super) struct SwiftLinkInputs<'a> {
     pub app: &'a str,
     pub app_dir: &'a Path,
+    pub manifest: &'a contract::Manifest,
     pub out: &'a Path,
     pub bundle: &'a Path,
     pub executable: &'a Path,
@@ -34,6 +35,7 @@ pub(super) struct SwiftLinkInputs<'a> {
     pub auth: Option<&'a str>,
     pub own: &'a core_product::Selected,
     pub images: bool,
+    pub image_load: bool,
     pub video: bool,
     pub native_views: bool,
     pub select_control: bool,
@@ -76,6 +78,7 @@ pub(super) struct SwiftLinkInputs<'a> {
     pub nav_chrome: bool,
     pub hrefs: bool,
     pub viewport: bool,
+    pub keyboard_host: bool,
     pub document_head: bool,
     pub landmarks: bool,
     pub status_announcements: bool,
@@ -464,6 +467,7 @@ fn link_and_finalize(
                 ctx.options,
                 ctx.archive_root,
                 (&catalogue, target, piece),
+                ctx.test_identifiers || ctx.text_styles || ctx.navigation,
             )?
         };
         if !archive.is_file() {
@@ -622,6 +626,19 @@ fn link_and_finalize(
     if !ctx.custom_fonts && !font_roots.is_empty() {
         return Err(format!("an app without custom fonts reaches {font_roots:?}; select FontsHost.swift only by use").into());
     }
+    let keyboard_roots: Vec<&str> = ["KeyboardHost"]
+        .into_iter()
+        .filter(|name| symbols.contains(name))
+        .collect();
+    if !ctx.keyboard_host && !keyboard_roots.is_empty() {
+        return Err(format!("an app without keyboard resize reaches {keyboard_roots:?}; select KeyboardHost.swift only by use").into());
+    }
+    if !ctx.image_load && symbols.contains("ImageLoadHost") {
+        return Err(
+            "an app without <image load=...> reaches ImageLoadHost; select ImageLoad.swift only by use"
+                .into(),
+        );
+    }
     let sites_symbol = ctx.selected_inputs.map_or_else(
         || "exact_session_development_sites".to_owned(),
         |selected| format!("{}development_sites", selected.prefix()),
@@ -643,13 +660,18 @@ fn link_and_finalize(
             sites_symbol: sites_symbol.as_str(),
         },
     )?;
-    let plist = ctx.own.named(publication::plist_for_app(
+    let opts = publication::plist_options(
         ctx.identifier,
+        "Hello",
         ctx.images,
         !ctx.app_worlds.is_empty(),
         ctx.multiple_scenes,
         ctx.app_fonts.to_vec(),
-    ));
+    )
+    .with_app_names(ctx.manifest);
+    let plist = ctx
+        .own
+        .named(exact_apple_stamp::plist::render_info_plist(&opts));
     Ok(Some(publication::finalize_bundle(
         ctx.out,
         ctx.bundle.to_path_buf(),

@@ -2,8 +2,7 @@
 //!
 //! Executes WPT documents with `support/style-change.js` or straight-line
 //! `.style.<prop> = "..."` mutations by re-resolving CSS declarations and
-//! committing genuine incremental `LayoutJob` transactions (`begin_txn` ->
-//! `txn_set_style` -> `commit_txn` -> `start`/`step`).
+//! revalidating and committing the changed styles on the original job.
 
 use crate::{
     ahem::Font,
@@ -31,15 +30,15 @@ pub fn evaluate_scripted(
     let mut attr_overrides: BTreeMap<usize, BTreeMap<String, String>> = BTreeMap::new();
 
     // Build initial model and start a persistent `LayoutSession`.
-    let initial_case = model::convert_with_overrides(doc, path, files, font, &inline_overrides)?;
+    let mut initial_case =
+        model::convert_with_overrides(doc, path, files, font, &inline_overrides)?;
     let area = initial_case.area;
-    let html_reading =
-        crate::reading::html(doc, &initial_case.reading, &initial_case.before_reading);
+    let initial_reading = std::mem::take(&mut initial_case.reading);
+    let html_reading = crate::reading::html(doc, &initial_reading);
     let nodes = initial_case.nodes.clone();
     let mut hidden = initial_case.hidden.clone();
     let mut rtl = initial_case.rtl;
     let mut auto_overflow = initial_case.auto_overflow.clone();
-    let mut shaper = initial_case.shaper.clone();
 
     let (mut laid, mut prev_styles) = {
         let styles_snapshot: Vec<BoxStyle> = nodes
@@ -70,18 +69,17 @@ pub fn evaluate_scripted(
     }
 
     let resolve_target = |t: &ElementRef| -> Result<usize, String> {
-        match t {
-            ElementRef::Body => doc
-                .elements
-                .iter()
-                .position(|el| el.name == "body")
-                .ok_or_else(|| "script".to_owned()),
-            ElementRef::Id(id) => doc
-                .elements
-                .iter()
-                .position(|el| el.attrs.get("id").map(String::as_str) == Some(id.as_str()))
-                .ok_or_else(|| "script".to_owned()),
-        }
+        doc.elements
+            .iter()
+            .position(|el| match t {
+                ElementRef::Body => el.name == "body",
+                ElementRef::Id(id) => el.attrs.get("id") == Some(id),
+                ElementRef::FirstClass(class) => el
+                    .attrs
+                    .get("class")
+                    .is_some_and(|names| names.split(crate::css::space).any(|name| name == class)),
+            })
+            .ok_or_else(|| "script".to_owned())
     };
 
     let mut dirty = false;
@@ -102,14 +100,35 @@ pub fn evaluate_scripted(
         hidden: &mut Vec<bool>,
         rtl: &mut bool,
         auto_overflow: &mut Vec<(NodeKey, [bool; 2])>,
-        shaper: &mut crate::ahem::Ahem,
+        initial_reading: &crate::reading::Styles,
         overrides: &BTreeMap<usize, BTreeMap<String, String>>,
     ) -> Result<Result<(), LayoutRefusal>, String> {
         let updated = model::convert_with_overrides(doc, path, files, font, overrides)?;
+        let resize_only = overrides
+            .values()
+            .all(|props| props.keys().all(|p| p == "font-size"));
         for (i, &key) in nodes.iter().enumerate() {
             let new_key = updated.nodes[i];
-            if updated.tree().text_style(new_key) != laid.job.tree().text_style(key) {
+            if resize_only
+                && !initial_reading.replays_resize(&updated.reading, i, overrides.contains_key(&i))
+            {
                 return Err("script dynamic font".into());
+            }
+            if updated.tree().text_style(new_key) != laid.job.tree().text_style(key) {
+                // The transaction addresses DOM elements. Anonymous and generated
+                // boxes would otherwise retain the old text style.
+                let elements = doc.elements[i]
+                    .children
+                    .iter()
+                    .filter(|child| matches!(child, crate::document::Child::Element(_)))
+                    .count();
+                if !resize_only
+                    || !updated.verified_font[i]
+                    || updated.tree().has_measured_leaf(new_key)
+                    || updated.tree().children(new_key).len() != elements
+                {
+                    return Err("script dynamic font".into());
+                }
             }
             if updated.tree().has_measured_leaf(new_key) != laid.job.tree().has_measured_leaf(key) {
                 return Err("script dynamic leaf".into());
@@ -132,8 +151,7 @@ pub fn evaluate_scripted(
                 }
             }
         }
-        *shaper = updated.shaper.clone();
-        laid.job.set_shaper(Some(Box::new(shaper.clone())));
+        laid.job.set_shaper(Some(Box::new(updated.shaper.clone())));
         laid.job.begin_txn();
         for (i, &key) in nodes.iter().enumerate() {
             let new_key = updated.nodes[i];
@@ -192,9 +210,6 @@ pub fn evaluate_scripted(
         while !laid.job.commit_txn(&mut Budget::new(4096)) {}
         match reval_res {
             Ok(_) => {
-                // `txn_revalidate_roots` may have resolved a patched isolated boundary without
-                // changing the root fragment; when we need the fresh root + any patched descendants,
-                // start/step gives us the up-to-date root if accepted_root exists or use accepted_root.
                 laid.root = laid.job.accepted_root().unwrap_or(laid.root);
                 Ok(Ok(()))
             }
@@ -241,7 +256,7 @@ pub fn evaluate_scripted(
                         &mut hidden,
                         &mut rtl,
                         &mut auto_overflow,
-                        &mut shaper,
+                        &initial_reading,
                         &inline_overrides,
                     )? {
                         Ok(()) => dirty = false,
@@ -269,7 +284,7 @@ pub fn evaluate_scripted(
                         &mut hidden,
                         &mut rtl,
                         &mut auto_overflow,
-                        &mut shaper,
+                        &initial_reading,
                         &inline_overrides,
                     )? {
                         Ok(()) => dirty = false,
@@ -323,7 +338,7 @@ pub fn evaluate_scripted(
                         &mut hidden,
                         &mut rtl,
                         &mut auto_overflow,
-                        &mut shaper,
+                        &initial_reading,
                         &inline_overrides,
                     )? {
                         Ok(()) => dirty = false,

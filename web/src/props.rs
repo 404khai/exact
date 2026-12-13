@@ -133,6 +133,9 @@ pub(crate) const fn disposition(id: PropId) -> Disposition {
         P::AccessibilityPosInSet => Attribute("aria-posinset", Printer::Number, Target::Any),
         P::AccessibilitySetSize => Attribute("aria-setsize", Printer::Number, Target::Any),
         P::ImageSource => Attribute("src", Printer::Image, Target::Image),
+        P::Decoding => Attribute("decoding", Printer::String, Target::Image),
+        P::DefaultSurface => Inert("the browser paints its default popover surface"),
+        P::SafeAreaExtend => Inert("the browser paints the image within its authored box"),
         P::Loading => Attribute("loading", Printer::String, Target::Image),
         P::Fetchpriority => Attribute("fetchpriority", Printer::String, Target::Image),
         P::Placeholder => Attribute("placeholder", Printer::String, Target::Input),
@@ -142,6 +145,10 @@ pub(crate) const fn disposition(id: PropId) -> Disposition {
         P::Autocapitalize => Attribute("autocapitalize", Printer::String, Target::Input),
         P::Autocorrect => Attribute("autocorrect", Printer::String, Target::Input),
         P::Spellcheck => Attribute("spellcheck", Printer::String, Target::Input),
+        P::SearchResultsPlacement =>
+            Inert("the browser lays out the results in the authored tree and exposes aria-controls"),
+        P::SmartQuotes | P::SmartDashes | P::TextReplacement =>
+            Inert("the browser controls text substitutions in its editor"),
         P::Accept => Attribute("accept", Printer::String, Target::Input),
         P::Min => Attribute("min", Printer::String, Target::Input),
         P::Max => Attribute("max", Printer::String, Target::Value),
@@ -282,7 +289,7 @@ pub(crate) const fn disposition(id: PropId) -> Disposition {
         P::IntersectMargin | P::ListRows |
         P::NavigationGrabber | P::Wakelock | P::MidiInputs | P::NavigationInitialDetent |
         P::Start | P::End | P::TextReservation |
-        P::Decorations | P::DecorationStyles | P::DefaultSurface | P::Partition | P::AppleAllowsBackForwardNavigationGestures | P::AppleAllowsMagnification | P::AppleInactiveSchedulingPolicy | P::Atoms |
+        P::Decorations | P::DecorationStyles | P::Partition | P::AppleAllowsBackForwardNavigationGestures | P::AppleAllowsMagnification | P::AppleInactiveSchedulingPolicy | P::Atoms |
         P::AtomStyles | P::AtomFaces | P::Orientationlock | P::KeepMounted |
         P::ParagraphDirs | P::NavigationHistory | P::ReturnPresses | P::SystemBarsHidden |
         P::SvgRelativeFontWeight | P::GlassInteractive | P::Tip | P::TipMessage |
@@ -356,6 +363,9 @@ const DATA_MARKERS: &[&str] = &[
     "selection",
     "submit",
     "window-item",
+    "world-cursor",
+    "world-options",
+    "world-pressed",
     ACTIVE_SITE_WORD,
 ];
 
@@ -480,12 +490,21 @@ fn publisher_data_names_are_reserved() {
     assert_eq!(unreserved(&seeded), [ACTIVE_SITE_WORD]);
 }
 
+#[path = "paint_parts.rs"]
+mod paint_parts;
+pub(crate) use paint_parts::{part_rule, surface_paint};
+
 pub(crate) fn data_name(word: &str) -> Result<String, String> {
     let name = format!("data-{word}");
     if !contract_lower::dataset::is_word(word) {
         return Err(format!("{name} needs lowercase words separated by hyphens"));
     }
-    if reserved_data(word, DATA_MARKERS) {
+    if reserved_data(word, DATA_MARKERS)
+        && contract_lower::part_colors::property(word).is_none()
+        && !contract_lower::dataset::PAINT_PARTS
+            .iter()
+            .any(|&(_, key, _)| word == key)
+    {
         return Err(format!(
             "{name} is reserved by the web host; choose another data word"
         ));
@@ -616,11 +635,17 @@ fn attribute_with_plan(
         .map_err(|_| "dataset needs a record of text values")?;
         let mut out = String::new();
         for (word, value) in data {
+            if contract_lower::part_colors::property(&word).is_some() {
+                continue;
+            }
             let name = if word == "exact-gesture" {
                 "data-exact-gesture".into()
             } else {
                 data_name(&word)?
             };
+            if let Some(plan) = plan {
+                part_rule(plan, &name, &value)?;
+            }
             if value.contains('\0') {
                 return Err(format!("{name} needs text without NUL"));
             }
@@ -1050,7 +1075,12 @@ pub(crate) fn expression_scoped(
             _ => "",
         };
         let dims = crate::img_dims::js_attrs(plan, site, tag);
-        out = format!("{loading}decoding:'async',{dims}{out}");
+        let decoding = if has_prop(plan, site, PropId::Decoding) {
+            ""
+        } else {
+            "decoding:'async',"
+        };
+        out = format!("{loading}{decoding}{dims}{out}");
     }
     if id == PropId::AccessibilityLabel && tag == "img" {
         out = out.replacen("'aria-label':", "alt:", 1);
@@ -1345,7 +1375,12 @@ pub(crate) fn attribute_at(
             _ => "",
         };
         let dims = crate::img_dims::html_attrs(plan, site, tag);
-        out = format!("{loading} decoding=\"async\"{dims}{out}");
+        let decoding = if has_prop(plan, site, PropId::Decoding) {
+            ""
+        } else {
+            " decoding=\"async\""
+        };
+        out = format!("{loading}{decoding}{dims}{out}");
     }
     if id == PropId::AccessibilityLabel && tag == "img" {
         out = out.replacen(" aria-label=", " alt=", 1);

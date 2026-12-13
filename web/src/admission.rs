@@ -12,6 +12,57 @@ use crate::{
     provenance,
 };
 
+/// Check a saved or unsaved Contract entry with the release web publisher.
+pub fn check_source(entry: &Path, source: &str) -> Vec<Diagnostic> {
+    let app = entry.parent().unwrap_or(Path::new("."));
+    let mut session = contract::CompileSession::new();
+    session.set_contract_overlay(entry, source);
+    let compiled = match session.compile_path_mapped_with_omissions(entry, false) {
+        Ok(compiled) => compiled,
+        Err(errors) => {
+            return errors
+                .into_iter()
+                .map(|e| compile_refusal(e, entry, app))
+                .collect()
+        }
+    };
+    let options = crate::Build {
+        app: app.to_owned(),
+        out: Default::default(),
+        development: false,
+        fragment: None,
+    };
+    let Err(mut findings) =
+        crate::prepare_checked(&options, &mut Default::default(), Some(&compiled))
+    else {
+        return Vec::new();
+    };
+
+    // Published provenance includes the app directory. The check API returns
+    // paths within the app, including sources supplied by an editor overlay.
+    let root = app.canonicalize().unwrap_or_else(|_| app.to_owned());
+    let parent = root.parent().unwrap_or(&root);
+    let sources: std::collections::BTreeMap<_, _> = compiled
+        .1
+        .compiled_sources()
+        .filter_map(|(file, _)| {
+            Some((
+                file.strip_prefix(parent).ok()?,
+                file.strip_prefix(&root).ok()?,
+            ))
+        })
+        .collect();
+    for range in findings
+        .iter_mut()
+        .filter_map(|finding| finding.range.as_mut())
+    {
+        if let Some(relative) = sources.get(Path::new(&range.file)) {
+            range.file = relative.to_string_lossy().into_owned();
+        }
+    }
+    findings
+}
+
 enum Source<'a> {
     Node(usize),
     Declaration(&'a str),
@@ -196,7 +247,7 @@ fn authored_hatches(
             let mut diagnostic = refusal(STATIC, message, fix);
             diagnostic.range = provenance::range(map, site, app).ok();
             census.refusals.insert(
-                (format!("node:{site}"), diagnostic.message.clone()),
+                (format!("node:{site}"), diagnostic.message.clone(), None),
                 diagnostic,
             );
         }
@@ -209,10 +260,12 @@ pub(crate) fn admit(
     map: &contract::SourceMap,
     app: &Path,
     snapshot: bool,
-    shadow_candidate: bool,
+    style_candidate: bool,
     census: &mut crate::census::Census,
 ) -> Result<(), Box<Diagnostic>> {
     authored_hatches(plan, manifest, map, app, census);
+    crate::projection::styles::control_paint(plan, census)
+        .map_err(|(site, why)| reject(&why, Some(Source::Node(site)), map, app))?;
     if let Err((name, why)) =
         crate::resource::sources::viewport_admit(plan, census.fragment.is_some())
     {
@@ -221,7 +274,7 @@ pub(crate) fn admit(
         return Err(diagnostic.into());
     }
     let live = crate::resource::live(plan, snapshot);
-    if !live && (snapshot || !shadow_candidate) {
+    if !live && (snapshot || !style_candidate) {
         admit_static(plan, map, app, census)?;
     }
     let unsupported_surface = plan.view_nodes().find_map(|(id, n)| {
@@ -230,10 +283,15 @@ pub(crate) fn admit(
                 || (!plan.facts.drawings.admits(plan, &n) && !plan.facts.worlds.admits(plan, &n))))
         .then_some(id)
     });
+    let standalone = !snapshot && census.fragment.is_none() && census.embed.is_none();
     let requirements = [
         (
-            (snapshot || census.fragment.is_some() || census.embed.is_some())
-                && crate::commands::selected(plan).scheme,
+            !standalone && crate::commands::selected(plan).root_font,
+            "setRootFontSize on a live standalone document",
+            None,
+        ),
+        (
+            !standalone && crate::commands::selected(plan).scheme,
             "setScheme on a live standalone document",
             None,
         ),
@@ -268,20 +326,19 @@ pub(crate) fn admit(
             "a drawing surface",
             unsupported_surface.map(Source::Node),
         ),
-        (
-            !plan.looks.is_empty(),
-            "an interactive look",
-            plan.looks.first().map(|l| Source::Node(l.node.0 as usize)),
-        ),
         (!plan.faces.is_empty(), "an external font", None),
-        (!plan.keyframes.is_empty(), "an animation", None),
+        (
+            !plan.keyframes.is_empty() && census.fragment.is_some(),
+            "standalone document scope for CSS keyframes",
+            None,
+        ),
     ];
     for (needed, requirement, source) in requirements {
         if needed {
             let d = reject(requirement, source, map, app);
             census
                 .refusals
-                .insert(("plan:requirement".into(), d.message.clone()), d);
+                .insert(("plan:requirement".into(), d.message.clone(), None), d);
         }
     }
     if crate::routes::enabled(plan) && !snapshot {
@@ -351,7 +408,7 @@ pub(crate) fn admit_static(
             .range(provenance::range(map, site, app).map_err(|e| reject(&e, None, map, app))?);
             census
                 .refusals
-                .insert((format!("node:{site}"), d.message.clone()), d);
+                .insert((format!("node:{site}"), d.message.clone(), None), d);
         }
     }
     for region in &plan.regions {
@@ -363,7 +420,7 @@ pub(crate) fn admit_static(
             let d = reject("mutable region structure", None, map, app);
             census
                 .refusals
-                .insert(("plan:region".into(), d.message.clone()), d);
+                .insert(("plan:region".into(), d.message.clone(), None), d);
         }
     }
     for resource in &plan.resources {
@@ -378,7 +435,7 @@ pub(crate) fn admit_static(
             );
             census
                 .refusals
-                .insert(("plan:resource".into(), d.message.clone()), d);
+                .insert(("plan:resource".into(), d.message.clone(), None), d);
         }
     }
     Ok(())

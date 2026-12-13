@@ -38,7 +38,8 @@ fn every_generated_event_has_one_disposition() {
             ),
         }
     }
-    assert_eq!(kinds.len(), 87);
+    assert_eq!(kinds.len(), 88);
+    assert!(admit(E::Keyboardgeometrychange).is_err());
 }
 
 #[test]
@@ -60,6 +61,12 @@ fn event_payloads_and_attachments_follow_the_runner() {
             events::arguments(change, 1, false)
         );
     }
+    let menu = admit(E::Contextmenu).unwrap();
+    assert_eq!(menu.attachment, Attachment::Listener);
+    assert_eq!(
+        events::arguments(menu, 1, false).unwrap(),
+        ["pointerPayload(e)"]
+    );
     assert_eq!(admit(E::Key).unwrap().carried, Carried::Key);
     assert_eq!(admit(E::Scroll).unwrap().carried, Carried::Scroll);
     assert_eq!(admit(E::Scroll).unwrap().attachment, Attachment::Frame);
@@ -517,6 +524,16 @@ fn cases() -> serde_json::Value {
             .iter()
             .map(|h| format!("{:?}", h.event)),
     );
+    let dialogs = include_str!("fixtures/dialog-closure.contract");
+    let (_dialog_site, result) = build_source(dialogs);
+    assert_eq!(result.exit_code, 0, "{:?}", result.findings);
+    actual.extend(
+        contract::compile(dialogs)
+            .unwrap()
+            .handlers
+            .iter()
+            .map(|h| format!("{:?}", h.event)),
+    );
     let height = include_str!("fixtures/height-drag.contract");
     let (_height_site, result) = build_source(height);
     assert_eq!(result.exit_code, 0, "{:?}", result.findings);
@@ -541,6 +558,16 @@ fn cases() -> serde_json::Value {
             .iter()
             .map(|h| format!("{:?}", h.event)),
     );
+    let geometry = include_str!("fixtures/geometry.contract");
+    let (_, result) = build_source(geometry);
+    assert_eq!(result.exit_code, 0, "{:?}", result.findings);
+    actual.extend(
+        contract::compile(geometry)
+            .unwrap()
+            .handlers
+            .iter()
+            .map(|h| format!("{:?}", h.event)),
+    );
     let wheel = include_str!("fixtures/wheel.contract");
     let (wheel_site, wheel_result) = build_source(wheel);
     assert_eq!(wheel_result.exit_code, 0, "{:?}", wheel_result.findings);
@@ -557,6 +584,16 @@ fn cases() -> serde_json::Value {
     assert_eq!(extra_result.exit_code, 0, "{:?}", extra_result.findings);
     actual.extend(
         contract::compile(extra_gestures)
+            .unwrap()
+            .handlers
+            .iter()
+            .map(|h| format!("{:?}", h.event)),
+    );
+    let pointer_rows = include_str!("fixtures/pointer-rows.contract");
+    let (_, result) = build_source(pointer_rows);
+    assert_eq!(result.exit_code, 0, "{:?}", result.findings);
+    actual.extend(
+        contract::compile(pointer_rows)
             .unwrap()
             .handlers
             .iter()
@@ -893,7 +930,7 @@ fn events_recorded_app_census() {
 }
 
 #[test]
-fn events_public_scroll_input_retains_its_named_engine_dependency() {
+fn events_public_scroll_input_dispatches_the_plan_handler_once() {
     #[path = "support/core_engine.rs"]
     mod core_engine;
     use exact_engine_api::{Answered, Engine, Event, Question, ScrollMotion, Verdict};
@@ -916,24 +953,25 @@ fn events_public_scroll_input_retains_its_named_engine_dependency() {
     else {
         panic!("state must be shown")
     };
-    let before = engine.sync(Question::Text { node: state }).unwrap();
-    assert_eq!(
-        engine.post(Event::Scroll {
-            node: scroll,
-            motion: ScrollMotion::By(80.),
-            position: None
-        }),
-        Verdict::Queued
-    );
-    assert_eq!(engine.run(), Verdict::Accepted);
-    let after = engine.sync(Question::Text { node: state }).unwrap();
-    assert_eq!(
-        after, before,
-        "remove this awaited engine dependency when public scroll dispatches the plan's handler"
-    );
-    println!(
-        "EVENTS_CLI_SCROLL_AWAITED=public scroll accepts geometry but does not dispatch the plain scroller's handler"
-    );
+    let Answered::Texts(before) = engine.sync(Question::Text { node: state }).unwrap() else {
+        panic!("expected the event log")
+    };
+    assert_eq!(before.len(), 1);
+    for motion in [ScrollMotion::By(80.), ScrollMotion::Offset(80.)] {
+        assert_eq!(
+            engine.post(Event::Scroll {
+                node: scroll,
+                motion,
+                position: None
+            }),
+            Verdict::Queued
+        );
+        assert_eq!(engine.run(), Verdict::Accepted);
+        assert_eq!(
+            engine.sync(Question::Text { node: state }).unwrap(),
+            Answered::Texts(vec![format!("{};0,80", before[0])])
+        );
+    }
 }
 
 #[path = "support/reach.rs"]
