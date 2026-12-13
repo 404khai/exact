@@ -152,6 +152,22 @@ component App:
         "startsWith",
         "endsWith",
     ),
+    // Select both solvers so the missing guard is the only reason for refusal.
+    (
+        "display-length",
+        r##"component App:
+  state query = "a"
+  action toggle:
+    query = (query.length == 0 ? "a" : "")
+  view:
+    view display="grid":
+      view height=24 display=(query.length > 0 ? "flex" : "none")
+      button "Toggle" display="block" press=toggle testId="apply"
+      text (query.length > 0 ? "#123456" : "none")
+"##,
+        "query.length > 0",
+        r#"query != """#,
+    ),
     (
         "display-index-of",
         include_str!("../../../core-plan/tests/fixtures/display-index-of.contract"),

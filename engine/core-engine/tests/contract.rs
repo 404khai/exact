@@ -188,43 +188,66 @@ fn host_refusal_after_a_later_turn_keeps_the_latest_committed_reader() {
 
 #[test]
 fn display_prefix_suffix_distinguishes_both_ends_of_the_same_string() {
-    check_display_swap(include_str!(
-        "../../core-plan/tests/fixtures/display-prefix-suffix.contract"
-    ));
+    check_display_swap(
+        include_str!("../../core-plan/tests/fixtures/display-prefix-suffix.contract"),
+        &[24., 0.],
+        &[0., 36.],
+    );
 }
 
 #[test]
 fn display_includes_distinguishes_substrings_from_list_members() {
-    check_display_swap(include_str!(
-        "../../core-plan/tests/fixtures/display-includes.contract"
-    ));
+    check_display_swap(
+        include_str!("../../core-plan/tests/fixtures/display-includes.contract"),
+        &[24., 0.],
+        &[0., 36.],
+    );
 }
 
 #[test]
 fn display_index_of_uses_the_first_utf16_offset_or_list_position() {
-    check_display_swap(include_str!(
-        "../../core-plan/tests/fixtures/display-index-of.contract"
-    ));
+    check_display_swap(
+        include_str!("../../core-plan/tests/fixtures/display-index-of.contract"),
+        &[24., 0.],
+        &[0., 36.],
+    );
 }
 
-fn check_display_swap(source: &str) {
+fn check_display_swap(source: &str, initial: &[f32], alternate: &[f32]) {
     let plan = contract::compile(source).unwrap();
-    let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+    check_display_plan([&plan, &plan], initial, alternate);
+}
+
+fn check_display_plan(designs: [&Plan; 2], initial: &[f32], alternate: &[f32]) {
+    let mut engine = exact_core_engine::CoreEngine::new(designs[0], 1, host(VIEWPORT)).unwrap();
     engine.open("/").unwrap();
     let mut scene = Snapshot::default();
-    let mut check = |engine: &mut exact_core_engine::CoreEngine, y| {
+    let mut check = |engine: &mut exact_core_engine::CoreEngine, heights: &[f32]| {
         let ack = received(engine, &mut scene);
         assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
         let root = scene.item(scene.tables().roots[0]).unwrap();
-        let button = root.children[2];
-        assert_eq!(scene.item(button).unwrap().node.y, y);
-        button
+        let (&button, panels) = root.children.split_last().unwrap();
+        assert_eq!(panels.len(), heights.len());
+        for (&panel, &height) in panels.iter().zip(heights) {
+            assert_eq!(scene.item(panel).unwrap().node.height, height);
+        }
+        assert_eq!(
+            scene.item(button).unwrap().node.y,
+            heights.iter().sum::<f32>()
+        );
+        root.children.clone()
     };
-    let node = check(&mut engine, 24.);
-    for y in [36., 24.] {
+    let children = check(&mut engine, initial);
+    let node = *children.last().unwrap();
+    for (heights, _design) in [(alternate, designs[1]), (initial, designs[0])] {
         assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
         assert_eq!(engine.run(), Verdict::Accepted);
-        assert_eq!(check(&mut engine, y), node);
+        assert_eq!(check(&mut engine, heights), children);
+        #[cfg(feature = "development")]
+        {
+            engine.replace_design_plan(&_design.encode()).unwrap();
+            assert_eq!(check(&mut engine, heights), children);
+        }
     }
 }
 

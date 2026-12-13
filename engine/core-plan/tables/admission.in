@@ -379,6 +379,7 @@ admission! {
         (Display, IsEmpty),
         (Display, Top),
         (Display, First),
+        (Display, Length),
         (TextColor, First),
         (TextColor, Includes),
         (TextColor, Top),

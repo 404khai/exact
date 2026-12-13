@@ -847,6 +847,26 @@ fn plan_theme_table(plan: &Plan) -> exact_kernel_style::style::theme::Table {
     )
 }
 
+pub(super) fn guard(p: &Plan, id: exact_kernel_style::StyleId, v: &Value) -> Option<String> {
+    Some(match v {
+        Value::Option(None) => "matches!(v, exact_plan::Value::Option(None))".into(),
+        Value::Number(n) => format!(
+            "matches!(v, exact_plan::Value::Number(n) if n.to_bits() == {})",
+            n.to_bits()
+        ),
+        s => {
+            let raw = s.as_str()?;
+            // Display consumes the keyword itself. A token's colour is never a display value.
+            match super::theme_fixed_literal(p, raw) {
+                Some(resolved) if id != exact_kernel_style::StyleId::Display && resolved != raw => {
+                    format!("matches!(v.as_str(), Some({raw:?} | {resolved:?}))")
+                }
+                _ => format!("v.as_str() == Some({raw:?})"),
+            }
+        }
+    })
+}
+
 /// A class choice can return a literal inset on one arm and compute a
 /// number on the other. The scalar fallback cannot parse the literal.
 /// Emit only strings returned directly, never operands of a predicate.
@@ -854,8 +874,7 @@ pub(super) fn open_padding(
     plan: &Plan,
     binding: &BindingsRow,
     parse: fn(&Plan, &BindingsRow, &Value) -> Option<Declaration>,
-    guard: fn(&Plan, &Value) -> Option<String>,
-    arm: &mut impl FnMut(String, Declaration) -> Option<()>,
+    arm: &mut impl FnMut(&Value, Declaration) -> Option<()>,
 ) -> Option<()> {
     use exact_kernel_style::StyleId::{PaddingBottom, PaddingLeft, PaddingRight, PaddingTop};
     use exact_plan::{Opcode, StrId};
@@ -876,7 +895,7 @@ pub(super) fn open_padding(
                 if let Some(d @ Declaration::Set(StyleValue::Math(_) | StyleValue::Inset(_))) =
                     parse(plan, binding, &value)
                 {
-                    arm(guard(plan, &value)?, d)?;
+                    arm(&value, d)?;
                 }
             }
         }

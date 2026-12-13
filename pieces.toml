@@ -1091,6 +1091,7 @@ grow = [
   [79, "Resolve scroll padding and margin on the projected target and enclosing Mac scrollers (LLP 1190 C10)."],
   [39, "Retain mounted rows within the Mac list buffer at either edge and pass the padding guard into the shared parser (LLP 1190 C10)."],
   [14, "Use the measured Mac list window on a fast reversal inside the quiet interval (LLP 1190 C10)."],
+  [50, "Check display writers, caller arguments, theme names and guards, emit exact keywords and omit unused style readers (LLP 1190)."],
   [22, "Cover bursts of Mac scroll movement within the fast list buffer and reuse it at both ends (LLP 1190 C10)."],
   [33, "Project open route patterns and their declared parameter types from plans with static pages."],
   [-87, "Resolve retired page redirects through the shared location table and remove the second route projection."],

@@ -490,6 +490,8 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         links: crate::Links,
         roots: &[SlotId],
     ) -> Result<(), String> {
+        use exact_core::style_ir::StylePropId as P;
+
         // Only retained programs need the previous string indices. The engine
         // keeps the published plan for development tables and future opens.
         let plan = match self.plan.with_design(&plan) {
@@ -569,9 +571,9 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                             _ => {}
                         }
                     }
-                } else if rule.style() == Some(exact_core::style_ir::StylePropId::GRID_COLUMNS) {
-                    // Identical code and structure preserve both template words
-                    // and their operand offsets. Keep the selected template.
+                } else if matches!(rule.style(), Some(P::GRID_COLUMNS | P::DISPLAY)) {
+                    // A design edit preserves the selected keywords and template offsets.
+                    // Replaying a row guard here would lose its caller or item scope.
                     continue;
                 } else if let (Some(field), Some(eval), Some(state)) =
                     (rule.field(b.written), run, self.state.as_ref())
