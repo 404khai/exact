@@ -4,7 +4,7 @@ use oxc_parser::Parser;
 use oxc_span::SourceType;
 use std::fmt::Write as _;
 use std::fs;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 const HARNESS: &str = r#"import type { TypeScriptSources } from "./app.contract";
@@ -23,6 +23,7 @@ pub fn types(
     req: &BuildRequest<'_>,
     source: &str,
     output: &ToolOutput<'_>,
+    roots: Option<&crate::snapshot::PackageRoots>,
 ) -> Result<ToolDigest, BuildError> {
     let stem = req.entry_file.strip_suffix(".ts").unwrap_or(req.entry_file);
     let mut harness = format!(
@@ -67,6 +68,7 @@ pub fn types(
             first,
             &raw,
             &String::from_utf8_lossy(&out.stderr),
+            roots,
         ));
     }
     let checker_dir = checker.parent().and_then(|p| p.canonicalize().ok());
@@ -74,7 +76,7 @@ pub fn types(
         if line.is_empty() {
             continue;
         }
-        if !is_contained_checker_input(line, stage, checker_dir.as_deref()) {
+        if checker_input(line, stage, checker_dir.as_deref()).is_none() {
             return Err(BuildError::new(
                 "contract-ts-typecheck",
                 format!("checker input {line:?} is outside the staged sources"),
@@ -84,25 +86,21 @@ pub fn types(
     tool_digest("tsc", checker, output)
 }
 
-fn is_contained_checker_input(line: &str, stage: &Path, checker_dir: Option<&Path>) -> bool {
+fn checker_input(line: &str, stage: &Path, checker_dir: Option<&Path>) -> Option<PathBuf> {
     let path = Path::new(line);
     if path.components().any(|c| matches!(c, Component::ParentDir)) {
-        return false;
+        return None;
     }
-    let resolved = match path.canonicalize() {
-        Ok(canon) => canon,
-        Err(_) => return false,
-    };
-    if resolved.starts_with(stage) {
-        return true;
-    }
-    checker_dir.is_some_and(|dir| {
-        resolved.parent() == Some(dir)
-            && resolved
-                .file_name()
-                .and_then(|s| s.to_str())
-                .is_some_and(|s| s.starts_with("lib.") && s.ends_with(".d.ts"))
-    })
+    let resolved = stage.join(path).canonicalize().ok()?;
+    let permitted = resolved.starts_with(stage)
+        || checker_dir.is_some_and(|dir| {
+            resolved.parent() == Some(dir)
+                && resolved
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|s| s.starts_with("lib.") && s.ends_with(".d.ts"))
+        });
+    (permitted && resolved.is_file()).then_some(resolved)
 }
 
 fn diagnostic(
@@ -112,6 +110,7 @@ fn diagnostic(
     first: usize,
     stdout: &str,
     stderr: &str,
+    roots: Option<&crate::snapshot::PackageRoots>,
 ) -> BuildError {
     let mut location = None;
     let mut messages = Vec::new();
@@ -130,8 +129,11 @@ fn diagnostic(
             messages.push(row.to_owned());
             continue;
         };
-        let file = Path::new(file);
-        let file = file.strip_prefix(stage).unwrap_or(file);
+        let Some(resolved) = checker_input(file, stage, None) else {
+            messages.push(row.to_owned());
+            continue;
+        };
+        let file = resolved.strip_prefix(stage).expect("staged checker input");
         let position = if file == Path::new("__exact_check.ts") {
             let name = (line as usize)
                 .checked_sub(first)
@@ -143,7 +145,7 @@ fn diagnostic(
                 col,
             }
         } else {
-            let col = fs::read_to_string(stage.join(file))
+            let col = fs::read_to_string(&resolved)
                 .ok()
                 .and_then(|text| {
                     text.lines()
@@ -151,11 +153,16 @@ fn diagnostic(
                         .map(|row| byte_column(row, col))
                 })
                 .unwrap_or(col);
-            Location {
-                file: req.app_dir.join(file),
-                line,
-                col,
-            }
+            let file = match (
+                roots.and_then(|r| r.root(file)),
+                req.dep_root,
+                file.strip_prefix("node_modules"),
+            ) {
+                (Some(root), _, Ok(rel)) => root.join(rel),
+                (_, Some(root), Ok(rel)) => crate::snapshot::dependency_directory(root).join(rel),
+                _ => req.app_dir.join(file),
+            };
+            Location { file, line, col }
         };
         messages.push(format!(
             "{}({},{}) TS{message}",

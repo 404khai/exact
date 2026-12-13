@@ -31,6 +31,8 @@ const WORKER_QUEUE_CAPACITY: usize = 64;
 struct WorkerCapability {
     ticket: Ticket,
     info: CapabilityInfo,
+    #[cfg(exact_mac_calls)]
+    app_call: Option<<CoreEngine as Engine>::Capability>,
 }
 
 /// C wake callback (`ctx`, `wake_fn`, `drop_fn`), invoked off-main when the worker publishes.
@@ -59,7 +61,11 @@ impl Drop for HostWake {
 /// Metadata published atomically alongside each revision so main never blocks on the worker.
 #[derive(Default)]
 struct PublishedMeta {
+    #[cfg(not(exact_host_appkit))]
     quiet: BTreeMap<u32, (f64, f64)>,
+    #[cfg(any(exact_host_appkit, test))]
+    appkit: mac::Projection,
+    #[cfg(not(exact_host_appkit))]
     shown_identity: Option<ShownIdentity>,
     armed_deadline: Option<ArmedDeadline>,
     kept_bytes: Option<Vec<u8>>,
@@ -150,30 +156,40 @@ struct WorkerCore {
     pending_kept_seed: Arc<Mutex<Option<Vec<u8>>>>,
     #[cfg(exact_canvas_images)]
     pending_image_sizes: Arc<Mutex<VecDeque<Vec<exact_apple_session::ImageSize>>>>,
+    #[cfg(all(exact_host_appkit, exact_native))]
+    last_close_request: u64,
     live_scroll_nodes: Vec<u32>,
     live_exchanges: BTreeMap<Ticket, Exchange>,
 }
 
 impl WorkerCore {
-    fn refresh_meta(&mut self) {
-        let shown = self.loaded.engine.shown_identity();
-        let armed = self.loaded.engine.armed_deadline();
-        let kept = self.loaded.take_kept();
-        let url = self.loaded.url();
+    fn quiet_intervals(&self) -> BTreeMap<u32, (f64, f64)> {
         let mut quiet = BTreeMap::new();
         for &node in &self.live_scroll_nodes {
             if let Some(iv) = self.loaded.engine.scroll_quiet_interval(node) {
                 quiet.insert(node, iv);
             }
         }
+        quiet
+    }
+
+    fn refresh_meta(&mut self) {
+        #[cfg(not(exact_host_appkit))]
+        let (shown, quiet) = (self.loaded.engine.shown_identity(), self.quiet_intervals());
+        let armed = self.loaded.engine.armed_deadline();
+        let kept = self.loaded.take_kept();
+        let url = self.loaded.url();
         let mut m = self.meta.0.lock().unwrap();
-        m.shown_identity = Some(shown);
+        #[cfg(not(exact_host_appkit))]
+        {
+            m.shown_identity = Some(shown);
+            m.quiet = quiet;
+        }
         m.armed_deadline = armed;
         if let Some(bytes) = kept {
             m.kept_bytes = Some(bytes);
         }
         m.url = url;
-        m.quiet = quiet;
     }
 
     fn advance_loader_clock(&mut self) {
@@ -315,6 +331,8 @@ impl Engine for WorkerCore {
         self.apply_pending_fixtures();
         self.advance_loader_clock();
         let v = self.loaded.run();
+        #[cfg(all(exact_host_appkit, exact_native))]
+        self.publish_close_decision();
         let now = self.loaded.now();
         self.loaded.settle(now);
         self.loaded.forget_turns(self.loaded.next_turn_index());
@@ -329,6 +347,15 @@ impl Engine for WorkerCore {
 
     fn deliver(&mut self, capability: &Self::Capability, reply: Reply) -> Verdict {
         self.advance_loader_clock();
+        #[cfg(exact_mac_calls)]
+        if let Some(ticket) = &capability.app_call {
+            let verdict = self.loaded.engine.deliver(ticket, reply);
+            let now = self.loaded.now();
+            self.loaded.settle(now);
+            self.loaded.forget_turns(self.loaded.next_turn_index());
+            self.refresh_meta();
+            return verdict;
+        }
         let Some(exchange) = self.live_exchanges.remove(&capability.ticket) else {
             return Verdict::Dropped;
         };
@@ -350,6 +377,9 @@ impl Engine for WorkerCore {
     }
 
     fn acknowledge(&mut self, a: Acknowledgement) -> Verdict {
+        #[cfg(all(exact_host_appkit, exact_native))]
+        let v = self.acknowledge_dialogs(a);
+        #[cfg(not(all(exact_host_appkit, exact_native)))]
         let v = self.loaded.acknowledge(a);
         self.refresh_meta();
         v
@@ -379,9 +409,16 @@ impl Engine for WorkerCore {
     }
 
     fn take_revision(&mut self) -> Result<Option<Revision>, String> {
+        #[cfg(exact_host_appkit)]
+        self.loaded
+            .engine
+            .prepare_list_viewports()
+            .map_err(|v| format!("initial list measurement: {v:?}"))?;
         let rev = self.loaded.take_revision()?;
         if let Some(ref r) = rev {
             self.record_scroll_nodes_from(r);
+            #[cfg(any(exact_host_appkit, test))]
+            self.prepare_frame();
         }
         self.refresh_meta();
         Ok(rev)
@@ -391,12 +428,19 @@ impl Engine for WorkerCore {
         self.apply_pending_fixtures();
         self.advance_loader_clock();
         let mut out = Vec::new();
+        #[cfg(exact_mac_calls)]
+        self.publish_calls();
         for work in self.loaded.take_work() {
             let info = work.capability.info();
             let ticket = info.ticket;
             self.live_exchanges.insert(ticket, work.capability);
             out.push(Work {
-                capability: WorkerCapability { ticket, info },
+                capability: WorkerCapability {
+                    ticket,
+                    info,
+                    #[cfg(exact_mac_calls)]
+                    app_call: None,
+                },
                 target: work.target,
                 method: work.method,
                 url: work.url,
@@ -504,7 +548,7 @@ impl WorkerSession {
         let image_sizes_construct = pending_image_sizes.clone();
         let meta_wake = meta.clone();
 
-        let started = Worker::start(
+        let started = Worker::start_with_window_events(
             WORKER_QUEUE_CAPACITY,
             move || {
                 // Run the dedicated engine thread at QOS_CLASS_USER_INTERACTIVE (0x21)
@@ -516,7 +560,10 @@ impl WorkerSession {
                     }
                     let _ = pthread_set_qos_class_self_np(0x21, 0);
                 }
-                let engine = match construct() {
+                let engine = construct();
+                #[cfg(all(exact_host_appkit, exact_native))]
+                let engine = engine.and_then(|e| mac::install_inputs(e, &meta_construct));
+                let engine = match engine {
                     Ok(mut e) => {
                         let _ = e
                             .live_clock(Box::new(move || clock_construct.lock().unwrap().sample()));
@@ -558,6 +605,8 @@ impl WorkerSession {
                     pending_kept_seed: kept_construct,
                     #[cfg(exact_canvas_images)]
                     pending_image_sizes: image_sizes_construct,
+                    #[cfg(all(exact_host_appkit, exact_native))]
+                    last_close_request: 0,
                     live_scroll_nodes: Vec::new(),
                     live_exchanges: BTreeMap::new(),
                 };
@@ -584,6 +633,10 @@ impl WorkerSession {
                     w.call();
                 }
             },
+            #[cfg(exact_host_appkit)]
+            Some(mac::apply_window),
+            #[cfg(not(exact_host_appkit))]
+            None,
         );
 
         match started {
@@ -703,7 +756,13 @@ impl WorkerSession {
             }
         }
         match published.revision {
-            Ok(rev) => rev,
+            Ok(rev) => {
+                #[cfg(any(exact_host_appkit, test))]
+                if rev.is_some() {
+                    self.meta.0.lock().unwrap().appkit.take();
+                }
+                rev
+            }
             Err(err) => {
                 self.error = err;
                 None
@@ -720,6 +779,9 @@ impl Drop for WorkerSession {
             self.meta.1.notify_all();
             m.wake.take()
         };
+        // Dropping the handle signals stop. The AppKit worker owns every
+        // callback context, so the window never needs to wait for the join.
+        #[cfg(not(exact_host_appkit))]
         if let Some(worker) = self.worker.take() {
             worker.stop_and_join();
         }
@@ -1085,7 +1147,7 @@ pub unsafe extern "C" fn exact_worker_scrolled(
     };
     match worker.post_scroll_coalesced(Event::Observed { record, value }) {
         Ok(_) => {
-            if is_jump {
+            if is_jump && !cfg!(exact_host_appkit) {
                 // On a discontinuous teleport (> 2.5× viewport), allow the immediate
                 // post-flush take() to wait up to 24 ms for the worker's landing revision
                 // so the new rows mount in the very first frame (zero blank jump frames!).
@@ -1093,7 +1155,7 @@ pub unsafe extern "C" fn exact_worker_scrolled(
             }
             true
         }
-        Err(Verdict::QueueFull) => true,
+        Err(Verdict::QueueFull) if !cfg!(exact_host_appkit) => true,
         Err(v) => {
             s.error = format!("worker scroll {v:?}");
             false
@@ -1110,7 +1172,15 @@ pub unsafe extern "C" fn exact_worker_scroll_quiet(
 ) -> bool {
     let s = &*raw.cast::<WorkerSession>();
     let m = s.meta.0.lock().unwrap();
-    let Some(&(lo, hi)) = m.quiet.get(&node) else {
+    #[cfg(exact_host_appkit)]
+    let interval = m
+        .appkit
+        .visible
+        .as_ref()
+        .and_then(|frame| frame.quiet.get(&node));
+    #[cfg(not(exact_host_appkit))]
+    let interval = m.quiet.get(&node);
+    let Some(&(lo, hi)) = interval else {
         return false;
     };
     *min = lo;
@@ -1208,9 +1278,78 @@ pub unsafe extern "C" fn exact_worker_run_shown(_raw: *mut c_void, ran: *mut boo
 #[no_mangle]
 pub unsafe extern "C" fn exact_worker_shown_identity(raw: *mut c_void) -> *mut ShownIdentity {
     let s = &*raw.cast::<WorkerSession>();
-    let m = s.meta.0.lock().unwrap();
-    m.shown_identity
+    s.shown()
         .map_or(ptr::null_mut(), |id| Box::into_raw(Box::new(id)))
+}
+
+impl WorkerSession {
+    fn shown(&self) -> Option<ShownIdentity> {
+        let m = self.meta.0.lock().unwrap();
+        #[cfg(exact_host_appkit)]
+        {
+            m.appkit.visible.as_ref().and_then(|frame| frame.shown)
+        }
+        #[cfg(not(exact_host_appkit))]
+        {
+            m.shown_identity
+        }
+    }
+
+    unsafe fn queue_input(
+        &mut self,
+        target: Target,
+        identity: ShownIdentity,
+        input: Event,
+        queued: *mut bool,
+    ) -> bool {
+        if let Some(q) = queued.as_mut() {
+            *q = false
+        }
+        let Some(worker) = &self.worker else {
+            return false;
+        };
+        let event = Event::Shown {
+            revision: target.revision,
+            generation: target.generation,
+            input: Box::new(input),
+        };
+        let mut identities = self.pending_shown.lock().unwrap();
+        identities.push_back(identity);
+        match worker.post_reserving_slot(event) {
+            Ok(_) => {
+                if let Some(q) = queued.as_mut() {
+                    *q = true
+                }
+                true
+            }
+            Err(v) => {
+                identities.pop_back();
+                self.error = format!("worker input {v:?}");
+                false
+            }
+        }
+    }
+
+    unsafe fn post_input(
+        &mut self,
+        t: Target,
+        identity: *const ShownIdentity,
+        input: Event,
+        queued: *mut bool,
+    ) -> bool {
+        if let Some(q) = queued.as_mut() {
+            *q = false
+        }
+        let shown = if !identity.is_null() {
+            *identity
+        } else if let Some(id) = self.shown() {
+            id
+        } else {
+            self.error = "missing shown identity; query shown_identity first".into();
+            return false;
+        };
+        self.queue_input(t, shown, input, queued)
+    }
 }
 
 #[no_mangle]
@@ -1221,41 +1360,14 @@ pub unsafe extern "C" fn exact_worker_press(
     queued: *mut bool,
 ) -> bool {
     let s = &mut *raw.cast::<WorkerSession>();
-    if !queued.is_null() {
-        *queued = false;
-    }
-    let Some(ref worker) = s.worker else {
-        return false;
-    };
-    let shown = if !identity.is_null() {
-        *identity
-    } else if let Some(id) = s.meta.0.lock().unwrap().shown_identity {
-        id
-    } else {
-        s.error = "missing shown identity; query shown_identity first".into();
-        return false;
-    };
-    let t = *target;
-    let ev = Event::Shown {
-        revision: t.revision,
-        generation: t.generation,
-        input: Box::new(Event::Press { node: t.node }),
-    };
-    let mut shown_q = s.pending_shown.lock().unwrap();
-    shown_q.push_back(shown);
-    match worker.post_reserving_slot(ev) {
-        Ok(_) => {
-            drop(shown_q);
-            if !queued.is_null() {
-                *queued = true;
-            }
-            true
-        }
-        Err(_) => {
-            shown_q.pop_back();
-            false
-        }
-    }
+    s.post_input(
+        *target,
+        identity,
+        Event::Press {
+            node: (*target).node,
+        },
+        queued,
+    )
 }
 
 #[no_mangle]
@@ -1271,9 +1383,6 @@ pub unsafe extern "C" fn exact_worker_text(
     if !queued.is_null() {
         *queued = false;
     }
-    let Some(ref worker) = s.worker else {
-        return false;
-    };
     if bytes.is_null() && len > 0 {
         return false;
     }
@@ -1285,38 +1394,15 @@ pub unsafe extern "C" fn exact_worker_text(
     let Ok(text) = core::str::from_utf8(slice) else {
         return false;
     };
-    let shown = if !identity.is_null() {
-        *identity
-    } else if let Some(id) = s.meta.0.lock().unwrap().shown_identity {
-        id
-    } else {
-        s.error = "missing shown identity; query shown_identity first".into();
-        return false;
-    };
-    let t = *target;
-    let ev = Event::Shown {
-        revision: t.revision,
-        generation: t.generation,
-        input: Box::new(Event::Text {
-            node: t.node,
+    s.post_input(
+        *target,
+        identity,
+        Event::Text {
+            node: (*target).node,
             text: text.into(),
-        }),
-    };
-    let mut shown_q = s.pending_shown.lock().unwrap();
-    shown_q.push_back(shown);
-    match worker.post_reserving_slot(ev) {
-        Ok(_) => {
-            drop(shown_q);
-            if !queued.is_null() {
-                *queued = true;
-            }
-            true
-        }
-        Err(_) => {
-            shown_q.pop_back();
-            false
-        }
-    }
+        },
+        queued,
+    )
 }
 
 #[no_mangle]
@@ -1362,6 +1448,12 @@ pub unsafe extern "C" fn exact_worker_free(raw: *mut c_void) {
         drop(Box::from_raw(raw.cast::<WorkerSession>()));
     }
 }
+
+#[cfg(any(exact_host_appkit, test))]
+#[path = "worker_mac.rs"]
+mod mac;
+#[cfg(any(exact_host_appkit, test))]
+pub use mac::*;
 
 #[path = "worker_carrier.rs"]
 mod carrier_ffi;

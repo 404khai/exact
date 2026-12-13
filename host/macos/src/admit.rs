@@ -4,6 +4,7 @@
 //! refusals share one single source of truth without spawning `cargo` or `swiftc`.
 
 use crate::{build::select_for_plan, MacosAppConfig};
+pub use exact_apple_tool::admit::format_refusal_guidance;
 use exact_plan::Plan;
 use std::path::Path;
 
@@ -15,29 +16,6 @@ pub struct MacosAdmissionRefusal {
     pub guidance: Option<String>,
 }
 
-/// Maps well-known refused admission keys to concrete author guidance (`LLP 1258.003` D4.3).
-pub fn format_refusal_guidance(raw: &str) -> (Option<String>, Option<String>) {
-    if raw.contains("style.backdrop_filter") {
-        return (
-            Some("style.backdrop_filter".into()),
-            Some(
-                "use `backgroundMaterial=\"thin\"` (or `\"regular\"` / `\"thick\"` / `\"ultra-thin\"`) on Apple hosts instead of CSS `backdrop-filter`"
-                    .into(),
-            ),
-        );
-    }
-    if raw.contains("list.window-insets") {
-        return (
-            Some("list.window-insets".into()),
-            Some(
-                "put padding and gap on the row wrapper inside the virtualized `<list>` rather than `padding`/`gap` directly on `<list>`"
-                    .into(),
-            ),
-        );
-    }
-    (None, None)
-}
-
 /// Checks whether `plan` at `app_dir` is admitted for native macOS without invoking Cargo or Swift.
 pub fn admit_plan(
     plan: &Plan,
@@ -45,22 +23,20 @@ pub fn admit_plan(
     is_origin: bool,
 ) -> Result<(), Vec<MacosAdmissionRefusal>> {
     let mut refusals = Vec::new();
-    if app_dir.join("app.ts").is_file() {
-        refusals.push(MacosAdmissionRefusal {
-            key: Some("host.macos.app-ts".into()),
-            message: "macOS native host does not yet link app.ts (ibex3)".into(),
-            guidance: Some("remove app.ts or target web/iOS".into()),
-        });
-    }
+    let validation = MacosAppConfig::load(app_dir).and_then(|config| {
+        config.validate_workspace(plan)?;
+        crate::reader::documents(plan, app_dir, is_origin)?;
+        crate::calls::compile(plan, app_dir, &config, is_origin, false)?;
+        Ok(config)
+    });
+    let config = validation.map_err(|message| {
+        vec![MacosAdmissionRefusal {
+            key: None,
+            message,
+            guidance: None,
+        }]
+    })?;
     if !is_origin {
-        let config = MacosAppConfig::load(app_dir).unwrap_or_else(|_| {
-            MacosAppConfig::defaults_for(
-                app_dir
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("exact-app"),
-            )
-        });
         let selected = select_for_plan(plan, &config, false);
         if let Err(err) = exact_core_link::emit_native_with_colours(
             plan,

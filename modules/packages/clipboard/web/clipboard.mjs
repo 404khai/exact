@@ -26,6 +26,9 @@ const DROP_BODY_TAGS = new Set([
   "title", "xmp", "noembed", "noframes",
 ]);
 const VOID_TAGS = new Set(["br", "hr"]);
+const BLOCK_TAGS = new Set([
+  "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "tr", "blockquote", "pre", "ul", "ol", "table",
+]);
 const ALLOWED_SCHEMES = ["http://", "https://", "mailto:"];
 const NAMED_ENTITIES = [["amp;", "&"], ["lt;", "<"], ["gt;", ">"], ["quot;", '"'], ["apos;", "'"]];
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "\0": "�" };
@@ -239,15 +242,34 @@ export function sanitizeHtml(raw, maxBytes = MAX_CLIPBOARD_BYTES) {
   return out;
 }
 
-export function crc32Ieee(bytes) {
-  let crc = 0xffffffff;
-  for (let i = 0; i < bytes.length; i += 1) {
-    crc ^= bytes[i];
-    for (let b = 0; b < 8; b += 1) {
-      const mask = -(crc & 1);
-      crc = (crc >>> 1) ^ (0xedb88320 & mask);
+// Sanitized tags alone contain literal angle brackets. Match the Apple pasteboard's
+// plain alternative without parsing a document or decoding an escaped tag as markup.
+function plainText(clean) {
+  let text = "";
+  let atLineStart = true;
+  let separator = "";
+  for (const [run, tag] of clean.matchAll(/<\/?([a-z0-9]+)[^>]*>|[^<]+/g)) {
+    if (tag && !VOID_TAGS.has(tag)) {
+      if (BLOCK_TAGS.has(tag) && !atLineStart) separator = "\n";
+      continue;
     }
+    const value = tag ? "\n" : decodeEntities(run);
+    text += separator + value;
+    atLineStart = value.endsWith("\n");
+    separator = "";
   }
+  return text;
+}
+
+const CRC32 = Uint32Array.from({ length: 256 }, (_, c) => {
+  for (let bit = 0; bit < 8; bit++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+  return c;
+});
+
+export function crc32Ieee(bytes) {
+  const advance = c => (c >>> 8) ^ CRC32[c & 255];
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) crc = advance(crc ^ bytes[i]);
   return (~crc) >>> 0;
 }
 
@@ -263,7 +285,6 @@ export function sanitizePng(rawBytes, maxBytes = MAX_CLIPBOARD_BYTES) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const kept = [PNG_SIGNATURE];
   let pos = 8;
-  let first = true;
   while (pos < bytes.byteLength) {
     if (bytes.byteLength - pos < 12) throw makeError("TRUNCATED_CHUNK", "truncated PNG chunk");
     const len = view.getUint32(pos, false);
@@ -275,8 +296,7 @@ export function sanitizePng(rawBytes, maxBytes = MAX_CLIPBOARD_BYTES) {
     if (crc32Ieee(bytes.subarray(pos + 4, dataEnd)) !== view.getUint32(dataEnd, false)) {
       throw makeError("BAD_CHUNK_CRC", `PNG chunk ${kind} CRC mismatch`);
     }
-    if (first && kind !== "IHDR") throw makeError("MISSING_IHDR", "PNG must begin with IHDR");
-    first = false;
+    if (pos === 8 && kind !== "IHDR") throw makeError("MISSING_IHDR", "PNG must begin with IHDR");
     if (ALLOWED_PNG_CHUNKS.has(kind)) {
       kept.push(bytes.subarray(pos, dataEnd + 4));
     } else if (isAlpha(typeBytes[0]) && typeBytes[0] <= 90) {
@@ -293,7 +313,7 @@ export function sanitizePng(rawBytes, maxBytes = MAX_CLIPBOARD_BYTES) {
       return out;
     }
   }
-  throw first
+  throw pos === 8
     ? makeError("MISSING_IHDR", "PNG must begin with IHDR")
     : makeError("MISSING_IEND", "PNG stream missing IEND");
 }
@@ -335,12 +355,16 @@ export function createClipboardSession(env = globalThis) {
     return clipboardNow();
   }
 
-  async function writeItem(clipboard, type, blob, operation) {
+  async function writeItem(clipboard, operation, parts) {
     if (typeof clipboard?.write !== "function" || typeof ClipboardItemCtor !== "function") {
       throw makeError("UNAVAILABLE", `navigator.clipboard.write is unavailable for ${operation}`);
     }
     // The Promise<Blob> goes into the item synchronously, inside the activation (LLP 1172.008.000 §3.7).
-    await clipboard.write([new ClipboardItemCtor({ [type]: Promise.resolve(blob) })]);
+    const entries = {};
+    for (const [type, data] of Object.entries(parts)) {
+      entries[type] = Promise.resolve(new BlobCtor([data], { type }));
+    }
+    await clipboard.write([new ClipboardItemCtor(entries)]);
   }
 
   return {
@@ -375,7 +399,7 @@ export function createClipboardSession(env = globalThis) {
     async writeHtml(rawHtml, context) {
       const clipboard = admit("writeHtml", context, "clipboard.write", false);
       const clean = sanitizeHtml(String(rawHtml), maxBytes);
-      await writeItem(clipboard, "text/html", new BlobCtor([clean], { type: "text/html" }), "writeHtml");
+      await writeItem(clipboard, "writeHtml", { "text/html": clean, "text/plain": plainText(clean) });
       return clean;
     },
 
@@ -391,7 +415,7 @@ export function createClipboardSession(env = globalThis) {
         if (err.code === "PAYLOAD_TOO_LARGE") throw err;
         throw makeError("INVALID_PNG", err.code);
       }
-      await writeItem(clipboard, "image/png", new BlobCtor([clean], { type: "image/png" }), "writePng");
+      await writeItem(clipboard, "writePng", { "image/png": clean });
     },
 
     destroy() {
