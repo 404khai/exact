@@ -3,7 +3,7 @@ component Commands:
   action toggle:
     flag = !flag
   view:
-    column width=400 height=400:
+    column width=400 height=400 -exact-menu-remove="minimize zoom" -exact-menu-keys="close-window=Meta+Shift+W":
       button -exact-menu="edit" aria-label="Mark read" title=(flag ? "" : "Marquer comme lu : ⌘↩") aria-keyshortcuts="Meta+Enter" press=toggle testId="mark":
         text "Read"
       button -exact-menu="app" aria-label="Mailboxes" aria-keyshortcuts="Meta+Shift+[" press=toggle:

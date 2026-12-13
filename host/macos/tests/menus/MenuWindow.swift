@@ -1,13 +1,39 @@
+@MainActor
+private final class CloseTarget: NSObject {
+  var calls = 0
+  @objc func performClose(_ sender: Any?) { calls += 1 }
+}
+
 extension ExactMacAppDelegate {
   @MainActor func exerciseWindow() {
+    guard let first = window, let original = sessionView else {
+      fatalError("background window waited for a launch event")
+    }
     applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
     guard let window, let host = sessionView, let bar = NSApp.mainMenu else {
       fatalError("missing command window")
     }
+    guard window === first, host === original else { fatalError("started the session twice") }
     let standard = bar.items
     let app = standard.first!.submenu!
     let edit = standard.first { $0.submenu?.title == "Edit" }!.submenu!
     let windows = NSApp.windowsMenu!
+    let zoom = windows.addItem(
+      withTitle: "Agrandir", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+    let close = windows.items.first { $0.action == #selector(NSWindow.performClose(_:)) }!
+    let minimize = windows.items.first { $0.action == #selector(NSWindow.performMiniaturize(_:)) }!
+    func checkWindowMenu(active: Bool) {
+      guard close.keyEquivalent == (active ? "W" : "w"),
+        close.keyEquivalentModifierMask == .command,
+        windows.items.contains(minimize) != active,
+        windows.items.contains(zoom) != active
+      else {
+        fatalError(
+          "window commands did not follow activation: \(close.keyEquivalent), \(minimize.menu != nil)"
+        )
+      }
+    }
+    checkWindowMenu(active: false)
     let builtIns = [app, edit, windows].map { $0.items }
     func contains(_ menu: NSMenu, _ title: String) -> Bool {
       menu.items.contains { $0.title == title }
@@ -17,6 +43,7 @@ extension ExactMacAppDelegate {
       return host.views[id]
     }
     func checkTitles(_ flagged: Bool) {
+      checkWindowMenu(active: true)
       let help = flagged ? nil : "Marquer comme lu : ⌘↩"
       guard let mark = view("mark"), mark.toolTip == help, mark.accessibilityHelp() == help,
         mark.accessibilityLabel() == "Mark read"
@@ -82,6 +109,13 @@ extension ExactMacAppDelegate {
         windowNumber: window.windowNumber, context: nil, characters: value,
         charactersIgnoringModifiers: value, isARepeat: false, keyCode: code)!
     }
+    let receiver = CloseTarget()
+    let previous = close.target
+    close.target = receiver
+    guard !bar.performKeyEquivalent(with: key("w", .command, 13)),
+      bar.performKeyEquivalent(with: key("W", [.command, .shift], 13)), receiver.calls == 1
+    else { fatalError("the remapped shortcut did not reach the native Close action exactly once") }
+    close.target = previous
     for (name, value) in [("/", "?"), ("=", "+"), ("1", "!"), ("-", "_"), ("ä", "Ä")] {
       let chord = MacKeyChord.parse("Meta+Shift+\(name)")!
       let event = key(value, [.command, .shift], 40)
@@ -193,6 +227,7 @@ extension ExactMacAppDelegate {
     precondition(handler.dispatchKeyEquivalent(key("a", .command, 0)))
     checkTitles(false)
     window.resignKey()
+    checkWindowMenu(active: false)
     precondition(selectAll.keyEquivalent == "a")
     precondition(settings().isEmpty)
     precondition(bar.items.elementsEqual(standard, by: ===))

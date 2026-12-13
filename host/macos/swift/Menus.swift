@@ -141,8 +141,11 @@ final class MacMainMenuController {
   private weak var activeHost: MacMenuHost?
 
   func activate(_ menuHost: MacMenuHost) {
-    if activeHost !== menuHost { activeHost?.removeProjectedMenusFromMainMenu() }
+    guard activeHost !== menuHost, let main = NSApp.mainMenu else { return }
+    activeHost?.removeProjectedMenusFromMainMenu()
+    activeHost?.standard.restore()
     activeHost = menuHost
+    menuHost.standard.install(on: main)
     menuHost.installProjectionOnMainMenu()
   }
 
@@ -150,10 +153,81 @@ final class MacMainMenuController {
     guard activeHost === menuHost else { return }
     activeHost = nil
     menuHost.removeProjectedMenusFromMainMenu()
+    menuHost.standard.restore()
+  }
+}
+
+private final class MacStandardMenus {
+  private let removed: Set<Substring>
+  private let closeKey: String?
+  private var originalKey: (NSMenuItem, String, NSEvent.ModifierFlags)?
+  private var detached: [(NSMenu, Int, NSMenuItem)] = []
+
+  init() {
+    let info = Bundle.main
+    let omit = info.object(forInfoDictionaryKey: "ExactMenuRemove") as? String ?? ""
+    removed = Set(omit.split(whereSeparator: \.isWhitespace))
+    let keys = info.object(forInfoDictionaryKey: "ExactMenuKeys") as? String ?? ""
+    closeKey = keys.split(whereSeparator: \.isWhitespace)
+      .first { $0.hasPrefix("close-window=") }.map { String($0.dropFirst("close-window=".count)) }
+  }
+
+  var allowsBack: Bool { !removed.contains("back") }
+
+  // Match native actions before adding authored items. Titles can be localized
+  // and an authored command can have exactly the same name.
+  @MainActor func install(on bar: NSMenu) {
+    guard closeKey != nil || !removed.isEmpty else { return }
+    for menu in bar.items.compactMap(\.submenu) {
+      for (index, item) in menu.items.enumerated() {
+        guard let action = item.action else { continue }
+        if action == #selector(NSWindow.performClose(_:)), let closeKey, originalKey == nil {
+          originalKey = (item, item.keyEquivalent, item.keyEquivalentModifierMask)
+          let chord = MacKeyChord.parse(closeKey)
+          item.keyEquivalent = chord?.key ?? ""
+          item.keyEquivalentModifierMask = chord?.modifiers ?? []
+        } else if let id = Self.commandID(action), removed.contains(id) {
+          detached.append((menu, index, item))
+          menu.removeItem(item)
+        }
+      }
+    }
+  }
+
+  @MainActor func restore() {
+    if let (item, key, flags) = originalKey {
+      item.keyEquivalent = key
+      item.keyEquivalentModifierMask = flags
+      originalKey = nil
+    }
+    for (menu, index, item) in detached where item.menu == nil {
+      menu.insertItem(item, at: min(index, menu.numberOfItems))
+    }
+    detached.removeAll(keepingCapacity: true)
+  }
+
+  private static func commandID(_ selector: Selector) -> Substring? {
+    switch NSStringFromSelector(selector) {
+    case "performMiniaturize:": return "minimize"
+    case "performZoom:", "zoom:": return "zoom"
+    case "arrangeInFront:": return "bring-all-to-front"
+    case "toggleFullScreen:": return "enter-full-screen"
+    case "toggleTabBar:": return "show-tab-bar"
+    case "toggleTabOverview:": return "show-all-tabs"
+    case "selectPreviousTab:": return "show-previous-tab"
+    case "selectNextTab:": return "show-next-tab"
+    case "moveTabToNewWindow:": return "move-tab-to-new-window"
+    case "mergeAllWindows:": return "merge-all-windows"
+    case "pasteAsPlainText:": return "paste-and-match-style"
+    case "showHelp:": return "app-help"
+    default: return nil
+    }
   }
 }
 
 final class MacMenuHost: NSObject, NSMenuDelegate {
+  fileprivate let standard = MacStandardMenus()
+  var allowsBack: Bool { standard.allowsBack }
   weak var host: SessionView?
   private var trackingCount = 0
   private var deferredVisibility: [(NSMenuItem, Bool)] = []
