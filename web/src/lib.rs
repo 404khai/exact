@@ -1255,7 +1255,10 @@ fn prepare_inner(
         } else {
             ""
         };
-        let mut root_css = format!("{root_css}{layout_css}{covering}{}{font_faces}", page.split_style);
+        let mut root_css = format!(
+            "{root_css}{layout_css}{covering}{}{font_faces}",
+            page.split_style
+        );
         if let Some(scheme) = scheme {
             output::append_scheme(&mut root_css, scheme);
         }

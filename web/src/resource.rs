@@ -44,9 +44,7 @@ fn independent_turns(plan: &Plan) -> bool {
         || crate::projection::nodes::discrete_control(plan)
         || crate::projection::nodes::controlled(plan)
             && (!plan.resources.is_empty()
-                || (!plan.handlers.is_empty()
-                    || !plan.timers.is_empty()
-                    || !plan.mutations.is_empty())
+                || (!plan.handlers.is_empty() || !plan.timers.is_empty())
                     && !crate::active::admits_text_plan(plan))
         || crate::commands::enabled(plan)
         || plan
