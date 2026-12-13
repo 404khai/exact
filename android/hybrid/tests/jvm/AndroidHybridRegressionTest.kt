@@ -43,6 +43,13 @@ object AndroidHybridRegressionTest {
         testTruncatedEntriesTailThrowsFailClosed()
         testTruncatedExglTailThrowsWithoutMutatingTier2Host()
         testReparentedGesture()
+        testParagraphRuns()
+        // A 40px trailing span puts the baseline below the requested 20px line box.
+        requireEquals(48f, paragraphHeight(48, 1, 20f, true, true), "retain the larger run's descent")
+        requireEquals(71f, paragraphHeight(71, 2, 20f, true, true), "retain wrapped extents")
+        requireEquals(60f, paragraphHeight(48, 2, 30f, true, true), "retain extra leading")
+        requireEquals(20f, paragraphHeight(24, 1, 20f, true, false), "plain text uses explicit height")
+        requireEquals(48f, paragraphHeight(48, 1, 20f, false, true), "natural height")
         testFontStackGenericBeforeBundledDoesNotInvert()
         testImageFlightCancelBeforeHandleInstallAndLateDemandHandshake()
         testWorldHostDistinguishesUnattachedFromClosed()
@@ -200,6 +207,19 @@ object AndroidHybridRegressionTest {
         requireThrows("negative EXGL face count") {
             host.applyTail(neg, scene) {}
         }
+    }
+
+    private fun testParagraphRuns() {
+        val scene = SceneState()
+        val paragraph = SceneNode(1).apply { kind = KIND_TEXT; children = intArrayOf(2, 3, 6) }
+        scene.nodes[2] = SceneNode(2).apply { kind = KIND_TEXT; text = "Join" }
+        scene.nodes[3] = SceneNode(3).apply { kind = KIND_TEXT; children = intArrayOf(4, 5) }
+        scene.nodes[4] = SceneNode(4).apply { kind = KIND_TEXT; text = "ed" }
+        scene.nodes[5] = SceneNode(5).apply { kind = KIND_TEXT; text = " 📚"; flags = FLAG_AX_HIDDEN }
+        scene.nodes[6] = SceneNode(6).apply { kind = KIND_TEXT; text = "hidden"; flags = FLAG_COVERED }
+        val painted = buildString { scene.textRuns(paragraph, accessible = false) { append(it.text) } }
+        requireEquals("Joined 📚", painted, "paint nested runs in order")
+        requireEquals("Joined", scene.paragraphText(paragraph), "no synthetic spaces or hidden text")
     }
 
     private fun testReparentedGesture() {

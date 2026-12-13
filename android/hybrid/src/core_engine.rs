@@ -95,6 +95,10 @@ fn from_plan(
     let mut engine = CoreEngine::new(plan.clone(), session_id, host)?;
     engine.set_native_button_sizing(true);
     engine.set_portable_symbols(true);
+    engine.set_back_to_first_tab(cfg!(feature = "back-to-first-tab"));
+    if exact_core_plan::back_guards_required(plan) {
+        engine.select_back_guards()?;
+    }
     #[cfg(exact_native)]
     {
         engine.install_field_policy();

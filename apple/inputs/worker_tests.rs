@@ -26,6 +26,25 @@ unsafe extern "C" fn measure_fixed(
     };
 }
 
+#[test]
+fn quiet_key_completion_only_wakes_a_registered_waiter() {
+    let mut keys = mac::KeyCompletion::default();
+    assert!(!keys.finish(1));
+    assert!(!keys.needs_wake(1));
+
+    assert!(keys.needs_wake(2));
+    assert!(keys.finish(2));
+    // A third key cannot pass the pending AppKit callback.
+    assert!(keys.needs_wake(2));
+
+    // A canceled request may complete while a new window turn has a waiter.
+    assert!(keys.needs_wake(3));
+    assert!(!keys.finish(2));
+    assert!(keys.finish(3));
+    assert!(!keys.finish(4));
+    assert!(!keys.needs_wake(4));
+}
+
 struct WakeFlag {
     count: Mutex<usize>,
     cv: Condvar,
@@ -991,5 +1010,89 @@ fn published_identifiers_come_from_the_taken_worker_revision() {
             .iter()
             .any(|(id, name)| name == "ready" && rev.nodes.iter().any(|n| n.node == *id)));
         assert!(names.is_empty(), "repeated an unchanged projection");
+    }
+}
+
+#[test]
+fn malformed_range_cannot_replace_pending_worker_scroll() {
+    let bytes = contract::compile(
+        r#"component App
+  state reading = ""
+  action moved(x: number, y: number, e: ScrollEvent)
+    reading = `${y}/${e.scrollHeight - e.clientHeight}`
+  view
+    column width="100%"
+      scroll width="100%" height=100 scroll=moved
+        column height=180 flex-shrink=0
+      text reading
+"#,
+    )
+    .unwrap()
+    .encode();
+    unsafe {
+        let raw = exact_worker_create_inputs(
+            bytes.as_ptr(),
+            bytes.len(),
+            7,
+            390.,
+            700.,
+            16.,
+            Some(measure_fixed),
+            ptr::null_mut(),
+        );
+        let wake = attach_wake(raw);
+        let first = wait_revision(raw, &wake);
+        let node = first
+            .nodes
+            .iter()
+            .find(|n| n.flags & exact_scene::flag::SCROLLS != 0)
+            .unwrap();
+        let session = &mut *raw.cast::<WorkerSession>();
+        session.worker.as_ref().unwrap().turns(0).unwrap();
+
+        // Hold the worker inside the resize wake, after it published the revision.
+        // The next two reports must still be adjacent in its queue.
+        let hold = wake.count.lock().unwrap();
+        session
+            .worker
+            .as_ref()
+            .unwrap()
+            .resize(Viewport {
+                width: 410.,
+                height: 700.,
+                font: 16.,
+            })
+            .unwrap();
+        let resized = session.take_waiting_ms(5000).expect("resize");
+        let h = resized.header;
+        let target = Target::new(h.revision, node.node, node.generation);
+        assert!(exact_worker_acknowledge(raw, &receipt(&resized)));
+        let report = |offset, maximum| {
+            exact_worker_scrolled(
+                raw,
+                h.session,
+                h.generation,
+                &target,
+                offset,
+                maximum,
+                false,
+            )
+        };
+        let accepted = report(60., 90.);
+        let invalid = [
+            report(70., -1.),
+            report(f64::NAN, 90.),
+            report(70., f64::INFINITY),
+        ];
+        drop(hold);
+        let session = &mut *raw.cast::<WorkerSession>();
+        session.worker.as_ref().unwrap().turns(0).unwrap();
+        let shown = session.drain_mailbox().map(|r| revision_texts(&r));
+        let last = session.last_scroll_offset.get(&node.node).copied();
+        exact_worker_free(raw);
+        assert!(accepted);
+        assert_eq!(invalid, [false; 3]);
+        assert_eq!(last, Some(60.));
+        assert!(shown.unwrap().iter().any(|s| s == "60/90"));
     }
 }

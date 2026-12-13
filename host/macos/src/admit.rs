@@ -44,13 +44,12 @@ pub fn admit_plan(
     })?;
     if !is_origin {
         let selected = select_for_plan(plan, &config, false);
-        if let Err(err) = exact_core_link::emit_native_with_colours(
+        if let Err(err) = exact_core_link::emit_appkit(
             plan,
             selected.archive_plan.images,
             selected.archive_plan.tier2,
             selected.native_hints,
             selected.scene_admission,
-            true,
         ) {
             let raw = err.to_string();
             let (key, guidance) = format_refusal_guidance(&raw);

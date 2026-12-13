@@ -10,6 +10,7 @@ extension ExactMacAppDelegate {
         RunLoop.main.run(until: Date().addingTimeInterval(0.01))
       }
       window.layoutIfNeeded()
+      let scale = window.backingScaleFactor
       for (prefix, name) in [
         ("square", "FlowSquare-Regular"), ("serif", "Georgia-BoldItalic"),
         ("mono", "Menlo-Regular"),
@@ -18,6 +19,8 @@ extension ExactMacAppDelegate {
         ("book", resolveMacFont(size: 21, weight: 500, slant: 1, numeric: 0, family: 4).fontName),
         ("digits", resolveMacFont(size: 18, weight: 400, slant: 0, numeric: 1).fontName),
         ("fallback", "FlowSquare-Regular"),
+        ("system", resolveMacFont(size: 13, weight: 425, slant: 0, numeric: 0).fontName),
+        ("stack", resolveMacFont(size: 13, weight: 550, slant: 1, numeric: 0).fontName),
       ] {
         guard let id = find("\(prefix)-\(index)"), let node = host.snapshot?.node(id),
           let label = (host.views[id] as? SceneTextView)?.label
@@ -33,11 +36,12 @@ extension ExactMacAppDelegate {
           let last = attrs[kCTFontAttributeName] as! CTFont
           precondition(CTFontCopyPostScriptName(last) as String == "Menlo-Regular")
         }
-        let width = Float(ceil(CTLineGetTypographicBounds(line, nil, nil, nil)))
+        let width = Float(ceil(CTLineGetTypographicBounds(line, nil, nil, nil) * scale) / scale)
         if prefix == "digits" {
           let nines = CTLineCreateWithAttributedString(
             NSAttributedString(string: "9999999", attributes: [.font: label.font]))
-          precondition(width == Float(ceil(CTLineGetTypographicBounds(nines, nil, nil, nil))))
+          precondition(
+            width == Float(ceil(CTLineGetTypographicBounds(nines, nil, nil, nil) * scale) / scale))
         }
         guard abs(node.width - width) < 0.01 else {
           fatalError("\(name) expected \(width), got \(node.width)")
@@ -45,6 +49,19 @@ extension ExactMacAppDelegate {
       }
     }
     check(0)
+    for (name, reference, expected) in [
+      ("normal", "space", "One Two"), ("nowrap", "space", "One Two"),
+      ("lines", "break", "One\nTwo"), ("wrap", "break", "One\nTwo"),
+    ] {
+      let id = find(name)!
+      let view = host.views[id] as! SceneTextView
+      let node = host.snapshot!.node(id)!
+      let other = host.snapshot!.node(find(reference)!)!
+      precondition(view.label?.text == expected, "wrong displayed text for \(name)")
+      precondition(
+        node.width == other.width && node.height == other.height,
+        "line endings changed the measured size of \(name)")
+    }
     let list = find("rows")!
     let scroll = host.views[list] as! SceneScrollView
     precondition(scriptAppScroll(host, list, scroll.mainAxis().maximum))

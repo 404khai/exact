@@ -2,49 +2,6 @@
 
 use exact_plan::{Plan, Value};
 
-fn plan_uses_command(p: &Plan, matches_name: impl Fn(&str) -> bool) -> bool {
-    let mut found = false;
-    p.each_code(&mut |row| {
-        if found || row.len == 0 {
-            return;
-        }
-        let mut bytes = p.code(row);
-        while let Some((&tag, rest)) = bytes.split_first() {
-            let Some(op) = exact_plan::Opcode::from_wire(tag) else {
-                break;
-            };
-            bytes = rest;
-            let mut first_str = None;
-            for (idx, operand) in op.operands().iter().enumerate() {
-                let width = match operand {
-                    exact_plan::Operand::U8 | exact_plan::Operand::Enum(_) => 1,
-                    exact_plan::Operand::U16 => 2,
-                    exact_plan::Operand::U32
-                    | exact_plan::Operand::Str
-                    | exact_plan::Operand::Idx(_) => 4,
-                    exact_plan::Operand::F64 => 8,
-                };
-                if bytes.len() < width {
-                    return;
-                }
-                if idx == 0 && matches!(operand, exact_plan::Operand::Str) {
-                    first_str = Some(u32::from_le_bytes(bytes[..4].try_into().unwrap()));
-                }
-                bytes = &bytes[width..];
-            }
-            if op == exact_plan::Opcode::Command {
-                if let Some(sid) = first_str {
-                    if matches_name(p.str(exact_plan::StrId(sid))) {
-                        found = true;
-                        return;
-                    }
-                }
-            }
-        }
-    });
-    found
-}
-
 /// Whether `p` declares any active `backgroundMaterial`, `glassGroup`, `glassInteractive`,
 /// `-exact-glass-tint`, or `buttonStyle` binding (`LLP 1053.000`, `LLP 1069.011`).
 pub fn plan_uses_material(p: &Plan) -> bool {
@@ -114,23 +71,33 @@ pub fn plan_uses_material(p: &Plan) -> bool {
 
 /// UIKit can install field commands independently of app appearance.
 pub fn plan_uses_field_commands(p: &Plan) -> bool {
-    plan_uses_command(p, |name| matches!(name, "focus" | "blur"))
+    exact_core_plan::any_command(p, |name, _| matches!(name, "focus" | "blur"))
 }
 
-/// Whether `p` invokes any host command (`setScheme`, `focus`, `blur`) that requires the
-/// `HOST_COMMANDS` selection bit (`LLP 1258.001` D3, `P9` `+0 B` on `apps/hello`).
+fn window_command(name: &str, argc: u64) -> bool {
+    exact_core_plan::appkit_command(name) || (name == "focus" && argc == 0)
+}
+
+/// Only a bare focus() brings a window forward. Named focus targets a field.
+pub fn plan_uses_window_commands(p: &Plan) -> bool {
+    exact_core_plan::any_command(p, window_command)
+}
+
+/// Host commands share one ordered drain (LLP 1258.001 D3).
 pub fn plan_uses_host_commands(p: &Plan) -> bool {
-    plan_uses_command(p, |name| matches!(name, "setScheme" | "focus" | "blur"))
+    exact_core_plan::any_command(p, |name, argc| {
+        matches!(name, "setScheme" | "focus" | "blur") || window_command(name, argc)
+    })
 }
 
 /// Whether `p` invokes `setScheme(...)`.
 pub fn plan_uses_set_scheme(p: &Plan) -> bool {
-    plan_uses_command(p, |name| name == "setScheme")
+    exact_core_plan::any_command(p, |name, _| name == "setScheme")
 }
 
 /// Whether `p` invokes `openWindow(...)`.
 pub fn plan_uses_open_window(p: &Plan) -> bool {
-    plan_uses_command(p, |name| name == "openWindow")
+    exact_core_plan::any_command(p, |name, _| name == "openWindow")
 }
 
 /// Whether `p` declares any `color-scheme` binding (`Table::ColourScope` scheme override).
@@ -170,4 +137,15 @@ pub fn plan_uses_video(p: &Plan) -> bool {
 pub fn plan_uses_native_views(p: &Plan) -> bool {
     let native_view = exact_kernel_style::generated::NodeType::NativeView as u8;
     p.nodes.iter().any(|n| n.node_type == native_view)
+}
+
+/// A text node can own inline runs directly or through a dynamic child site.
+pub fn plan_uses_paragraphs(p: &Plan) -> bool {
+    p.nodes
+        .iter()
+        .filter_map(|node| node.parent)
+        .chain(p.regions.iter().filter_map(|region| region.parent))
+        .chain(p.component_uses.iter().filter_map(|u| u.parent))
+        .chain(p.component_slots.iter().filter_map(|slot| slot.parent))
+        .any(|id| p.node(id).node_type == exact_kernel_style::generated::NodeType::Text as u8)
 }

@@ -1,5 +1,6 @@
 package exact.android
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
@@ -9,6 +10,7 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -22,12 +24,16 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
+import android.window.BackEvent
+import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import exact.android.images.ImageStore
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
+import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -84,6 +90,7 @@ internal class ExactDialogHost(
     private val onCaptureHostFieldFocus: () -> ExactFieldHost.SavedFieldFocus? = { null },
     private val onCaptureHostAxFocus: () -> Long = { 0L },
     private val onRestoreHostFocus: (ExactFieldHost.SavedFieldFocus?, Long) -> Unit = { _, _ -> },
+    private val onDrainOwnerAndSettle: ((() -> Unit) -> Unit)? = null,
 ) {
     internal data class AlertActionSpec(
         val node: Int,
@@ -122,6 +129,11 @@ internal class ExactDialogHost(
         val restoreFieldFocus: ExactFieldHost.SavedFieldFocus? = null,
         val restoreAxFocus: Long = 0L,
         var backCallback: OnBackInvokedCallback? = null,
+        var backCallbackGen: Int = 0,
+        var predictiveBack: SheetPredictiveBackState? = null,
+        var predictiveBackTransformed: Boolean = false,
+        var lastDimAmount: Float = DEFAULT_SHEET_DIM,
+        var cancelRunnable: Runnable? = null,
         var programmaticDismiss: Boolean = false,
         var lastCardW: Int = -1,
         var lastCardH: Int = -1,
@@ -199,6 +211,8 @@ internal class ExactDialogHost(
 
     fun isDialogOpen(nodeId: Int): Boolean = specs[nodeId]?.open == true
 
+    fun hasOpenDialog(): Boolean = presented.isNotEmpty() || hasDesiredOpenDialog()
+
     fun hasDesiredOpenDialog(): Boolean {
         for (i in 0 until openOrder.size) {
             if (specs[openOrder[i]]?.open == true) return true
@@ -246,6 +260,36 @@ internal class ExactDialogHost(
         }
     }
 
+    private var hostPaused: Boolean = false
+
+    fun onPausePredictiveBack() {
+        hostPaused = true
+        for (held in presented.values) {
+            detachBackHandler(held)
+            if (!held.isAlert && held.predictiveBackTransformed) resetSheetPredictiveBackVisuals(held)
+        }
+    }
+
+    fun onResumePredictiveBack() {
+        hostPaused = false
+        if (Build.VERSION.SDK_INT < 33) return
+        for (held in presented.values) {
+            if (held.dialog.isShowing && held.backCallback == null) attachBackHandler(held)
+        }
+    }
+
+    fun cancelPredictiveBackImmediate() {
+        for (held in presented.values) {
+            if (held.isAlert) continue
+            held.cancelRunnable?.let { held.sheetCard?.removeCallbacks(it) }
+            held.cancelRunnable = null
+            val pb = held.predictiveBack
+            val wasActive = pb?.isActive == true
+            pb?.invalidateActiveSwipe()
+            if (wasActive || held.predictiveBackTransformed) resetSheetPredictiveBackVisuals(held)
+        }
+    }
+
     private fun dispatchActivateAlertAction(rev: Long, node: Int, gen: Int) {
         owner.execute {
             val h = handleProvider()
@@ -264,6 +308,128 @@ internal class ExactDialogHost(
                 onDrainOwner()
             }
         }
+    }
+
+    private fun dispatchDismissDialogWithSettle(
+        dialogNode: Int,
+        gen: Int,
+        light: Boolean,
+        onSettled: () -> Unit,
+    ) {
+        owner.execute {
+            val h = handleProvider()
+            if (h != 0L) {
+                DialogNative.dismissDialog(h, dialogNode, gen, light, nowMsProvider())
+            }
+            val settle = onDrainOwnerAndSettle
+            if (settle != null) {
+                settle(onSettled)
+            } else {
+                if (h != 0L) onDrainOwner()
+                activity.runOnUiThread {
+                    if (!activity.isFinishing && !activity.isDestroyed) onSettled()
+                }
+            }
+        }
+    }
+
+    private fun invalidateSheetsForStacking() {
+        for (held in presented.values) {
+            if (!held.isAlert) {
+                held.cancelRunnable?.let { held.sheetCard?.removeCallbacks(it) }
+                held.cancelRunnable = null
+                held.predictiveBack?.invalidateActiveSwipe()
+                resetSheetPredictiveBackVisuals(held)
+            }
+        }
+    }
+
+    private fun applySheetPredictiveBackFrame(record: PresentedDialog) {
+        val card = record.sheetCard ?: return
+        val pb = record.predictiveBack
+        if (pb == null || !pb.isActive) {
+            resetSheetPredictiveBackVisuals(record)
+            return
+        }
+        val density = activity.resources.displayMetrics.density
+        val w = if (card.width > 0) card.width.toFloat() else record.lastCardW.coerceAtLeast(1).toFloat()
+        val h = if (card.height > 0) card.height.toFloat() else record.lastCardH.coerceAtLeast(1).toFloat()
+        val frame = computeSheetFrame(
+            rawProgress = pb.progress,
+            swipeEdge = pb.swipeEdge,
+            cardWidthPx = w,
+            cardHeightPx = h,
+            density = density,
+            centered = record.spec.kind == 3,
+        )
+        card.pivotX = frame.pivotXPx
+        card.pivotY = frame.pivotYPx
+        card.scaleX = frame.scaleX
+        card.scaleY = frame.scaleY
+        card.translationX = frame.txPx
+        card.translationY = frame.tyPx
+        record.predictiveBackTransformed = true
+        if (record.dialog.isShowing && abs(frame.dimAmount - record.lastDimAmount) >= 0.015f) {
+            record.lastDimAmount = frame.dimAmount
+            record.dialog.window?.setDimAmount(frame.dimAmount)
+        }
+    }
+
+    private fun resetSheetPredictiveBackVisuals(record: PresentedDialog) {
+        val card = record.sheetCard
+        if (card != null &&
+            (record.predictiveBackTransformed || card.translationX != 0f || card.translationY != 0f || card.scaleX != 1f || card.scaleY != 1f)
+        ) {
+            card.translationX = 0f
+            card.translationY = 0f
+            card.scaleX = 1f
+            card.scaleY = 1f
+            card.resetPivot()
+        }
+        record.predictiveBackTransformed = false
+        if (!record.isAlert && record.dialog.isShowing && record.lastDimAmount != DEFAULT_SHEET_DIM) {
+            record.lastDimAmount = DEFAULT_SHEET_DIM
+            record.dialog.window?.setDimAmount(DEFAULT_SHEET_DIM)
+        }
+    }
+
+    private fun resetSheetPredictiveBack(record: PresentedDialog) {
+        record.cancelRunnable?.let { record.sheetCard?.removeCallbacks(it) }
+        record.cancelRunnable = null
+        val pb = record.predictiveBack
+        val wasActive = pb?.isActive == true
+        pb?.resetImmediate()
+        if (wasActive || record.predictiveBackTransformed) {
+            resetSheetPredictiveBackVisuals(record)
+        }
+    }
+
+    private fun startSheetCancelSettle(record: PresentedDialog) {
+        val card = record.sheetCard
+        val pb = record.predictiveBack
+        if (card == null || pb == null) {
+            pb?.resetImmediate()
+            return
+        }
+        record.cancelRunnable?.let { card.removeCallbacks(it) }
+        val runnable = object : Runnable {
+            override fun run() {
+                if (presented[record.spec.node] !== record || !card.isAttachedToWindow) {
+                    record.cancelRunnable = null
+                    pb.resetImmediate()
+                    return
+                }
+                val more = pb.stepCancel(SystemClock.uptimeMillis())
+                applySheetPredictiveBackFrame(record)
+                if (more) {
+                    card.postOnAnimation(this)
+                } else {
+                    record.cancelRunnable = null
+                }
+            }
+        }
+        record.cancelRunnable = runnable
+        card.postOnAnimation(runnable)
     }
 
     /** Parse optional trailing `EXDG` dialog block emitted by `android/hybrid/src/dialogs.rs`. */
@@ -392,6 +558,7 @@ internal class ExactDialogHost(
     }
 
     private fun present(spec: DialogSpec, darkMode: Boolean) {
+        invalidateSheetsForStacking()
         if (isNativeAlert(spec.kind)) {
             presentAlert(spec, darkMode)
         } else {
@@ -407,7 +574,9 @@ internal class ExactDialogHost(
                     event.repeatCount == 0 &&
                     presented[record.spec.node] === record
                 ) {
-                    if (record.spec.closedby != 0) {
+                    if (record.spec.closedby != 0 &&
+                        record.predictiveBack?.phase != SheetPredictiveBackState.Phase.COMMITTING
+                    ) {
                         dispatchDismissDialog(record.spec.node, record.spec.generation, true)
                     }
                 }
@@ -417,28 +586,103 @@ internal class ExactDialogHost(
             }
         }
         // Register API 33+ OnBackInvokedCallback inside OnShowListener (after Dialog.onStart) so
-        // it sits LIFO-top over Android's default dialog back callback.
+        // it sits LIFO-top over Android's default dialog back callback. API 34+ sheets and centered
+        // modals use OnBackAnimationCallback for interactive Predictive Back previews.
         dialog.setOnShowListener {
             if (Build.VERSION.SDK_INT >= 33 && presented[record.spec.node] === record) {
-                detachBackHandler(record)
-                val cb = OnBackInvokedCallback {
-                    if (presented[record.spec.node] === record && record.spec.closedby != 0) {
-                        dispatchDismissDialog(record.spec.node, record.spec.generation, true)
-                    }
-                }
-                record.backCallback = cb
-                try {
-                    dialog.onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                        OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                        cb,
-                    )
-                } catch (_: Throwable) {
-                }
+                attachBackHandler(record)
             }
         }
     }
 
+    private fun attachBackHandler(record: PresentedDialog) {
+        if (hostPaused || Build.VERSION.SDK_INT < 33 || presented[record.spec.node] !== record) return
+        val dialog = record.dialog
+        detachBackHandler(record)
+        val gen = ++record.backCallbackGen
+        val cb: OnBackInvokedCallback = if (!record.isAlert && record.sheetCard != null && Build.VERSION.SDK_INT >= 34) {
+                    val pb = record.predictiveBack ?: SheetPredictiveBackState().also { record.predictiveBack = it }
+                    Api34SheetBackCallback.create(
+                        onStarted = { edge, _ ->
+                            if (record.backCallbackGen != gen || presented[record.spec.node] !== record) return@create
+                            val isTopmost = topmostPresentedId() == record.spec.node
+                            if (isTopmost && pb.phase != SheetPredictiveBackState.Phase.COMMITTING) {
+                                record.cancelRunnable?.let { record.sheetCard.removeCallbacks(it) }
+                                record.cancelRunnable = null
+                            }
+                            if (pb.onStarted(edge, !ValueAnimator.areAnimatorsEnabled(), isTopmost && record.spec.closedby != 0)) {
+                                record.sheetCanvas?.cancelActiveInteractionForPredictiveBack()
+                                applySheetPredictiveBackFrame(record)
+                            } else if (!pb.isActive) {
+                                resetSheetPredictiveBackVisuals(record)
+                            }
+                        },
+                        onProgressed = { progress, edge, _ ->
+                            if (record.backCallbackGen != gen || presented[record.spec.node] !== record || topmostPresentedId() != record.spec.node) return@create
+                            if (pb.onProgressed(progress, edge)) applySheetPredictiveBackFrame(record)
+                        },
+                        onCancelled = {
+                            if (record.backCallbackGen != gen || presented[record.spec.node] !== record) return@create
+                            if (pb.onCancelled(SystemClock.uptimeMillis())) {
+                                startSheetCancelSettle(record)
+                            } else if (!pb.isActive) {
+                                resetSheetPredictiveBack(record)
+                            }
+                        },
+                        onInvoked = {
+                            if (record.backCallbackGen != gen || presented[record.spec.node] !== record) return@create
+                            if (topmostPresentedId() != record.spec.node || record.spec.closedby == 0) {
+                                resetSheetPredictiveBack(record)
+                                return@create
+                            }
+                            val token = pb.onInvoked()
+                            if (token == 0L) {
+                                if (!pb.isActive) resetSheetPredictiveBackVisuals(record)
+                                return@create
+                            }
+                            record.cancelRunnable?.let { record.sheetCard.removeCallbacks(it) }
+                            val safety = Runnable {
+                                if (presented[record.spec.node] === record && pb.onCommitTimeout(token)) {
+                                    record.cancelRunnable = null
+                                    resetSheetPredictiveBackVisuals(record)
+                                }
+                            }
+                            record.cancelRunnable = safety
+                            record.sheetCard.postDelayed(safety, SHEET_COMMIT_SAFETY_TIMEOUT_MS)
+                            dispatchDismissDialogWithSettle(record.spec.node, record.spec.generation, true) {
+                                if (presented[record.spec.node] !== record) return@dispatchDismissDialogWithSettle
+                                if (record.cancelRunnable === safety) {
+                                    record.sheetCard.removeCallbacks(safety)
+                                    record.cancelRunnable = null
+                                }
+                                if (pb.onDismissRefused(token, SystemClock.uptimeMillis())) {
+                                    startSheetCancelSettle(record)
+                                } else if (!pb.isActive) {
+                                    resetSheetPredictiveBackVisuals(record)
+                                }
+                            }
+                        },
+                    )
+                } else {
+                    OnBackInvokedCallback {
+                        if (record.backCallbackGen == gen && presented[record.spec.node] === record &&
+                            topmostPresentedId() == record.spec.node && record.spec.closedby != 0
+                        ) dispatchDismissDialog(record.spec.node, record.spec.generation, true)
+                    }
+                }
+        try {
+            dialog.onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
+            record.backCallback = cb
+        } catch (_: Throwable) {
+            record.backCallback = null
+        }
+    }
+
     private fun detachBackHandler(record: PresentedDialog) {
+        record.backCallbackGen++
+        record.cancelRunnable?.let { record.sheetCard?.removeCallbacks(it) }
+        record.cancelRunnable = null
+        record.predictiveBack?.resetImmediate()
         if (Build.VERSION.SDK_INT >= 33) {
             record.backCallback?.let { cb ->
                 record.backCallback = null
@@ -794,7 +1038,7 @@ internal class ExactDialogHost(
             win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            win.setDimAmount(0.45f)
+            win.setDimAmount(DEFAULT_SHEET_DIM)
             if (Build.VERSION.SDK_INT >= 30) {
                 @Suppress("DEPRECATION")
                 win.setDecorFitsSystemWindows(false)
@@ -804,7 +1048,10 @@ internal class ExactDialogHost(
             }
         }
         backdrop.setOnClickListener {
-            if (presented[record.spec.node] === record && record.spec.closedby == 2) {
+            if (presented[record.spec.node] === record &&
+                record.spec.closedby == 2 &&
+                record.predictiveBack?.phase != SheetPredictiveBackState.Phase.COMMITTING
+            ) {
                 dispatchDismissDialog(record.spec.node, record.spec.generation, true)
             }
         }
@@ -893,6 +1140,19 @@ internal class ExactDialogHost(
             cv.onSceneUpdated()
         }
         record.sheetFieldHost?.sync(darkMode)
+        val pb = record.predictiveBack
+        if (pb != null) {
+            if (spec.closedby == 0) {
+                record.cancelRunnable?.let { record.sheetCard?.removeCallbacks(it) }
+                record.cancelRunnable = null
+                pb.invalidateActiveSwipe()
+                if (record.predictiveBackTransformed || record.lastDimAmount != DEFAULT_SHEET_DIM) {
+                    resetSheetPredictiveBackVisuals(record)
+                }
+            } else if (pb.isActive) {
+                applySheetPredictiveBackFrame(record)
+            }
+        }
     }
 
     private fun dismissProgrammatically(id: Int) {
@@ -912,9 +1172,69 @@ internal class ExactDialogHost(
     }
 
     internal companion object {
+        const val ENABLED: Boolean = true
         const val DIALOG_TAIL_MAGIC: Int = 0x45584447
         const val DESTRUCTIVE_ENABLED_COLOR: Int = 0xFFD32F2F.toInt()
         const val DESTRUCTIVE_DISABLED_COLOR: Int = 0x61D32F2F
+        const val DEFAULT_SHEET_DIM: Float = 0.45f
+        const val SHEET_CANCEL_SETTLE_MS: Long = 180L
+        const val SHEET_COMMIT_SAFETY_TIMEOUT_MS: Long = 500L
+
+        internal data class SheetFrame(
+            val scaleX: Float,
+            val scaleY: Float,
+            val txPx: Float,
+            val tyPx: Float,
+            val pivotXPx: Float,
+            val pivotYPx: Float,
+            val dimAmount: Float,
+        )
+
+        private fun easeSheetProgress(rawProgress: Float): Float {
+            val clamped = if (rawProgress.isFinite()) rawProgress.coerceIn(0f, 1f) else 0f
+            if (clamped <= 0f) return 0f
+            if (clamped >= 1f) return 1f
+            val inv = 1f - clamped
+            return 1f - inv * inv * inv
+        }
+
+        /** Compute Android Predictive Back preview transform for a bottom sheet or centered modal card. */
+        fun computeSheetFrame(
+            rawProgress: Float,
+            swipeEdge: Int,
+            cardWidthPx: Float,
+            cardHeightPx: Float,
+            density: Float,
+            centered: Boolean,
+            baseDim: Float = DEFAULT_SHEET_DIM,
+        ): SheetFrame {
+            val eased = easeSheetProgress(rawProgress)
+            val w = cardWidthPx.coerceAtLeast(1f)
+            val h = cardHeightPx.coerceAtLeast(1f)
+            val dim = (baseDim * (1f - 0.35f * eased)).coerceIn(0f, 1f)
+            return if (centered) {
+                val edgeSign = if (swipeEdge == 1) -1f else 1f
+                SheetFrame(
+                    scaleX = 1f - 0.08f * eased,
+                    scaleY = 1f - 0.08f * eased,
+                    txPx = edgeSign * min(12f * density, w * 0.04f) * eased,
+                    tyPx = 0f,
+                    pivotXPx = w * 0.5f,
+                    pivotYPx = h * 0.5f,
+                    dimAmount = dim,
+                )
+            } else {
+                SheetFrame(
+                    scaleX = 1f - 0.04f * eased,
+                    scaleY = 1f - 0.08f * eased,
+                    txPx = 0f,
+                    tyPx = min(48f * density, h * 0.12f) * eased,
+                    pivotXPx = w * 0.5f,
+                    pivotYPx = h,
+                    dimAmount = dim,
+                )
+            }
+        }
 
         fun destructiveButtonColorStateList(): ColorStateList = ColorStateList(
             arrayOf(intArrayOf(-android.R.attr.state_enabled), IntArray(0)),
@@ -994,6 +1314,184 @@ internal class ExactDialogHost(
             val raw = ByteArray(len)
             buf.get(raw)
             return String(raw, StandardCharsets.UTF_8)
+        }
+    }
+}
+
+/**
+ * Pure per-dialog state machine for bottom-sheet / centered-modal Predictive Back previews,
+ * self-contained inside the opt-in dialog host so dialog-only APKs never link route-stack code (`P9`).
+ */
+internal class SheetPredictiveBackState {
+    internal enum class Phase {
+        IDLE,
+        SCRUBBING,
+        SETTLING_CANCEL,
+        COMMITTING,
+    }
+
+    var phase: Phase = Phase.IDLE
+        private set
+    var progress: Float = 0f
+        private set
+    var swipeEdge: Int = 0
+        private set
+    var commitToken: Long = 0L
+        private set
+
+    private var cancelStartProgress: Float = 0f
+    private var cancelStartMs: Long = 0L
+    private var reducedMotion: Boolean = false
+    private var swipeActive: Boolean = false
+    private var swipeInvalidated: Boolean = false
+
+    val isActive: Boolean
+        get() = phase != Phase.IDLE
+
+    fun onStarted(swipeEdge: Int, reducedMotion: Boolean, dismissable: Boolean): Boolean {
+        if (phase == Phase.COMMITTING) {
+            swipeActive = false
+            swipeInvalidated = true
+            return false
+        }
+        if (!dismissable) {
+            // A swipe begun while `closedby="none"` must not commit if dismissability turns on
+            // mid-gesture before the user releases.
+            swipeActive = false
+            swipeInvalidated = true
+            resetPreviewOnly()
+            this.reducedMotion = reducedMotion
+            return false
+        }
+        swipeInvalidated = false
+        // Track active gesture even under reduced motion so mid-swipe `closedby` revocations
+        // (`any -> none -> any`) still fence the release.
+        swipeActive = true
+        if (reducedMotion) {
+            resetPreviewOnly()
+            this.reducedMotion = true
+            return false
+        }
+        this.reducedMotion = false
+        this.swipeEdge = swipeEdge
+        this.progress = 0f
+        this.phase = Phase.SCRUBBING
+        return true
+    }
+
+    fun onProgressed(progress: Float, swipeEdge: Int): Boolean {
+        if (phase != Phase.SCRUBBING) return false
+        this.progress = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f
+        this.swipeEdge = swipeEdge
+        return true
+    }
+
+    fun onCancelled(nowMs: Long): Boolean {
+        swipeActive = false
+        swipeInvalidated = false
+        if (phase == Phase.COMMITTING) return false
+        if (phase != Phase.SCRUBBING) {
+            resetPreviewOnly()
+            return false
+        }
+        if (reducedMotion || progress <= 0.001f) {
+            resetPreviewOnly()
+            return false
+        }
+        cancelStartProgress = progress
+        cancelStartMs = nowMs
+        phase = Phase.SETTLING_CANCEL
+        return true
+    }
+
+    fun stepCancel(nowMs: Long): Boolean {
+        if (phase != Phase.SETTLING_CANCEL) return false
+        val elapsed = (nowMs - cancelStartMs).coerceAtLeast(0L)
+        if (elapsed >= ExactDialogHost.SHEET_CANCEL_SETTLE_MS) {
+            resetPreviewOnly()
+            return false
+        }
+        val frac = (elapsed.toFloat() / ExactDialogHost.SHEET_CANCEL_SETTLE_MS.toFloat()).coerceIn(0f, 1f)
+        val inv = 1f - frac
+        val eased = 1f - inv * inv * inv
+        progress = (cancelStartProgress * (1f - eased)).coerceAtLeast(0f)
+        return true
+    }
+
+    /** Invalidate an active swipe when dismissability is revoked or another dialog stacks above. */
+    fun invalidateActiveSwipe() {
+        if (phase == Phase.SCRUBBING || swipeActive) {
+            swipeInvalidated = true
+            swipeActive = false
+        }
+        resetPreviewOnly()
+    }
+
+    fun onInvoked(): Long {
+        if (swipeInvalidated || phase == Phase.COMMITTING) {
+            swipeActive = false
+            swipeInvalidated = false
+            if (phase != Phase.COMMITTING) resetPreviewOnly()
+            return 0L
+        }
+        swipeActive = false
+        commitToken++
+        if (phase != Phase.SCRUBBING) {
+            progress = 0f
+            cancelStartProgress = 0f
+            cancelStartMs = 0L
+        }
+        phase = Phase.COMMITTING
+        return commitToken
+    }
+
+    fun onCommitTimeout(token: Long): Boolean {
+        if (token <= 0L || token != commitToken || phase != Phase.COMMITTING) return false
+        resetPreviewOnly()
+        return true
+    }
+
+    fun onDismissRefused(token: Long, nowMs: Long): Boolean {
+        if (token <= 0L || token != commitToken || phase != Phase.COMMITTING) return false
+        if (reducedMotion || progress <= 0.001f) {
+            resetPreviewOnly()
+            return false
+        }
+        cancelStartProgress = progress
+        cancelStartMs = nowMs
+        phase = Phase.SETTLING_CANCEL
+        return true
+    }
+
+    fun resetImmediate() {
+        swipeActive = false
+        swipeInvalidated = false
+        resetPreviewOnly()
+    }
+
+    private fun resetPreviewOnly() {
+        phase = Phase.IDLE
+        progress = 0f
+        cancelStartProgress = 0f
+        cancelStartMs = 0L
+    }
+}
+
+private object Api34SheetBackCallback {
+    fun create(
+        onStarted: (swipeEdge: Int, touchYPx: Float) -> Unit,
+        onProgressed: (progress: Float, swipeEdge: Int, touchYPx: Float) -> Unit,
+        onCancelled: () -> Unit,
+        onInvoked: () -> Unit,
+    ): OnBackInvokedCallback {
+        if (Build.VERSION.SDK_INT < 34) {
+            return OnBackInvokedCallback { onInvoked() }
+        }
+        return object : OnBackAnimationCallback {
+            override fun onBackStarted(backEvent: BackEvent) = onStarted(backEvent.swipeEdge, backEvent.touchY)
+            override fun onBackProgressed(backEvent: BackEvent) = onProgressed(backEvent.progress, backEvent.swipeEdge, backEvent.touchY)
+            override fun onBackCancelled() = onCancelled()
+            override fun onBackInvoked() = onInvoked()
         }
     }
 }

@@ -27,7 +27,7 @@ function worldStart(){
     const options={capture:true,signal:hold.signal};
     const end=event=>{if(event.pointerId===e.pointerId)clear();};
     for(const type of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(type,end,options);
-    window.addEventListener('blur',clear,options);
+    window.addEventListener('blur',clear,{signal:hold.signal});
     window.addEventListener('pagehide',clear,options);
     canvas.setAttribute('data-world-pressed','');
   };

@@ -132,6 +132,10 @@ fn binding_in<const SELECT: u32>(
                 .and_then(|s| s.metric?(plan, binding, &value, links.style_column?))
                 .or_else(|| styles?(plan, binding, &value))?;
             match decl {
+                crate::Declaration::Palette(_) => Some(Binding::Paint(
+                    crate::paint::PaintField::SymbolPalette,
+                    false,
+                )),
                 crate::Declaration::Shadows(_) => {
                     Some(Binding::Paint(crate::paint::PaintField::Shadows, false))
                 }
@@ -208,7 +212,9 @@ fn binding_in<const SELECT: u32>(
                 .and_then(|s| s.metric?(plan, binding, &original, links.style_column?))
                 .or_else(|| styles?(plan, binding, &original))?;
             match decl {
-                crate::Declaration::Set(StyleValue::Inset(_)) if links.styles?.insets.is_none() => {
+                crate::Declaration::Set(v)
+                    if links.styles?.missing_environment(id, v).is_some() =>
+                {
                     None
                 }
                 crate::Declaration::Set(v) => Some(Binding::Linked(id, v)),

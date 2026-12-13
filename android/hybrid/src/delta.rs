@@ -595,11 +595,9 @@ impl Session {
                 let mut line_height = 0.0f32;
                 let mut text_align = 0u8;
                 #[allow(unused_mut)]
-                let mut tabular_nums = 0u8;
+                let mut text_flags = 0u8;
                 #[allow(unused_mut)]
                 let mut font_family = 0u16;
-                #[allow(unused_mut)]
-                let mut italic = 0u8;
                 #[allow(unused_mut)]
                 let mut opacity = 1.0f32;
                 #[cfg(exact_canvas_images)]
@@ -636,13 +634,11 @@ impl Session {
                         if ts.line_height_set != 0 {
                             line_height = ts.line_height;
                         }
-                        if ts.numeric & 1 != 0 {
-                            tabular_nums = 1;
+                        text_flags = (ts.numeric & 1) as u8 | (u8::from(ts.slant != 0) << 1);
+                        if cfg!(feature = "inline-text") {
+                            text_flags |= ((ts.decoration & 3) as u8) << 2;
                         }
                         font_family = ts.family.min(u32::from(u16::MAX)) as u16;
-                        if ts.slant != 0 {
-                            italic = 1;
-                        }
                     }
                 }
                 #[cfg(exact_native)]
@@ -659,7 +655,7 @@ impl Session {
                 push_u16(&mut buf, font_weight);
                 push_f32(&mut buf, line_height);
                 buf.push(text_align);
-                buf.push(tabular_nums | (italic << 1));
+                buf.push(text_flags);
                 push_f32(&mut buf, opacity);
                 buf.push(object_fit);
                 push_u16(&mut buf, font_family);
@@ -762,7 +758,21 @@ impl Session {
             &self.snapshot,
         );
         let col_rects = self.column_rects();
-        let entry_rows = crate::entries_delta::extract_entries(&self.snapshot, &col_rects);
+        #[cfg(not(exact_native))]
+        let selected_orders = self.engine.selected_tab_orders();
+        #[cfg(exact_native)]
+        let selected_orders = None;
+        #[allow(unused_mut)]
+        let mut entry_rows = crate::entries_delta::extract_entries_with(
+            &self.snapshot,
+            &col_rects,
+            selected_orders,
+            self.snapshot_back_top,
+        );
+        #[cfg(exact_native)]
+        if let Some(top) = entry_rows.iter_mut().find(|r| r.is_back_top) {
+            top.back_guarded = self.snapshot_back_guarded;
+        }
         crate::entries_delta::encode_entries_tail(&mut buf, &entry_rows);
         #[cfg(all(feature = "tier2-text", exact_tier2_text))]
         crate::tier2_text::encode_glyph_lines_tail(
