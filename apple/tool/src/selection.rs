@@ -1313,7 +1313,7 @@ pub fn fold_env(plan: &exact_plan::Plan) -> bool {
     if reads_viewport_fold {
         return true;
     }
-    style_reads(plan, |text| {
+    style_reads(plan, |_, _, text| {
         text.contains("viewport-segment-")
             || text.contains("env(-exact-")
             || text.contains("-exact-safe-area-corners-inset-")
@@ -1324,7 +1324,10 @@ pub fn fold_env(plan: &exact_plan::Plan) -> bool {
     })
 }
 
-pub(crate) fn style_reads(plan: &exact_plan::Plan, reads: fn(&str) -> bool) -> bool {
+pub(crate) fn style_reads(
+    plan: &exact_plan::Plan,
+    reads: impl Fn(u16, exact_plan::Code, &str) -> bool,
+) -> bool {
     plan.bindings
         .iter()
         .filter(|b| b.kind == exact_plan::BindingKind::Style)
@@ -1349,7 +1352,7 @@ pub(crate) fn style_reads(plan: &exact_plan::Plan, reads: fn(&str) -> bool) -> b
                         let text = plan.str(exact_plan::StrId(u32::from_le_bytes(
                             word.try_into().unwrap(),
                         )));
-                        if reads(text) {
+                        if reads(b.id, code, text) {
                             return true;
                         }
                     }
