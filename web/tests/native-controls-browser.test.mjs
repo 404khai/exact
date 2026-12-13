@@ -109,6 +109,10 @@ test('press feedback is delivered on the primary down before the action', async 
     const {x,y}=await evaluate(`(()=>{const b=document.querySelector('[data-testid=choose] span').getBoundingClientRect();return {x:b.left+b.width/2,y:b.top+b.height/2}})()`);
     const mouse=type=>send('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
     const state=()=>evaluate("[cues.slice(),document.querySelector('[data-testid=count]').textContent]");
+    if (publicationMode === 'development') {
+      const values=await evaluate(`(()=>{const host=[...document.querySelectorAll('*')].find(n=>n.sessionHost).sessionHost;return ['choose','quiet'].map(id=>host.style(id,'press_haptic'))})()`);
+      expect(values).toEqual(['selection','none']);
+    }
     await mouse('mousePressed');
     expect(await state()).toEqual([[5],'0']);
     await mouse('mouseReleased');

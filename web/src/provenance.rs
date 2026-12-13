@@ -202,6 +202,11 @@ pub(crate) struct Selections {
     rows: BTreeMap<usize, serde_json::Map<String, serde_json::Value>>,
 }
 
+pub(crate) fn site_css(id: exact_kernel_style::StyleId) -> bool {
+    use exact_kernel_style::StyleId::{BoxShadow, PressHaptic};
+    matches!(id, BoxShadow | PressHaptic)
+}
+
 pub(crate) fn sites(
     plan: &crate::plan::Plan,
     map: &contract::SourceMap,
@@ -245,15 +250,17 @@ pub(crate) fn sites(
             let mut site = serde_json::json!({"file":at.path,"position":at.position,
             "origins":style_origins(&table,plan,id as u64),
             "site":{"source":{"file":0,"start":at.range[0],"end":at.range[1]},"tokens":[]}});
-            if plan
-                .node(exact_plan::NodesId(id as u32))
+            let css = node
                 .bindings
                 .iter()
-                .any(|binding| crate::resource::shadow_binding(&plan.binding(binding)))
-            {
-                let row = exact_kernel_style::StyleId::BoxShadow;
-                site["style_css"] =
-                    serde_json::json!({row.name(): crate::projection::styles::css_name(row)});
+                .map(|id| plan.binding(id))
+                .filter(|b| b.kind == exact_plan::BindingKind::Style)
+                .filter_map(|b| exact_kernel_style::StyleId::from_bit(b.id.into()))
+                .filter(|&id| site_css(id))
+                .map(|id| (id.name(), crate::projection::styles::css_name(id)))
+                .collect::<BTreeMap<_, _>>();
+            if !css.is_empty() {
+                site["style_css"] = serde_json::json!(css);
             }
             let mut selections = serde_json::Map::new();
             for row in exact_kernel_style::StyleId::ALL {
