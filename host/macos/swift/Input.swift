@@ -210,7 +210,7 @@ extension SessionView {
     return false
   }
 
-  func performAccessiblePress(_ id: UInt32) -> Bool {
+  func performAccessiblePress(_ id: UInt32, shortcut: Bool = false) -> Bool {
     flushPendingFocusOut()
     guard let session, let snapshot, let node = snapshot.node(id),
       snapshot.acceptsTarget(id, generation: node.generation),
@@ -231,7 +231,11 @@ extension SessionView {
     }
     let target = ExactSceneTarget(
       revision: snapshot.header.revision, node: id, generation: node.generation)
-    guard postAppPress(session, target, snapshot) else { return false }
+    if shortcut {
+      guard shortcutInput.post(session, target, snapshot) else { return false }
+    } else if !postAppPress(session, target, snapshot) {
+      return false
+    }
     take()
     return true
   }
