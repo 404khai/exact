@@ -833,6 +833,14 @@ only after that turn succeeds, keeps one generation per image node and
 discards entries when their nodes leave the scene or change generation.
 An unchanged batch makes no layout turn.
 
+The Mac loader shares ImageIO decoding with the Apple remote image
+loader (LLP 1240.003 D4). Choose the thumbnail limit after accounting
+for orientation. A 40 by 20 source covering 10 by 10 pixels needs a
+20 by 10 bitmap. The same source contained in 40 by 10 pixels also
+needs 20 by 10. Keep the original pixels for unscaled images. AppKit
+can fall back to the original frame if ImageIO cannot make a thumbnail.
+Only hosts with images include this code.
+
 Each window keeps up to 48 MiB of decoded raster pixels. A hit for a
 bundled or remote image moves that size and fit to the most recently
 used end of the list. Evict from the opposite end until the next bitmap
