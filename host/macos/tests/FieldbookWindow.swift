@@ -47,6 +47,14 @@ extension ExactMacAppDelegate {
       return descendant(NSVisualEffectView.self, preview)!
     }
 
+    func folders() -> NSSegmentedControl {
+      guard let node = find("note-folder"), let view = host.views[node],
+        let strip = descendant(NSSegmentedControl.self, view),
+        strip.accessibilityLabel() == "Note folder", strip.segmentCount == 4,
+        (0..<4).map({ strip.label(forSegment: $0) }) == ["Inbox", "Work", "Ideas", "Journal"]
+      else { fatalError("missing folder picker") }
+      return strip
+    }
     func clickPreview() {
       guard let button = host.views[find("preview-btn")!] as? SceneControlView else {
         fatalError("missing preview button")
@@ -98,6 +106,18 @@ extension ExactMacAppDelegate {
     }
     capture("note")
     checkGlass(false)
+    let picker = folders()
+    precondition(picker.selectedSegment == 0)
+    guard let timer = descendant(NSSegmentedControl.self, host.views[find("timer-duration")!]!),
+      timer.accessibilityLabel() == "Timer duration", timer.segmentCount == 3,
+      timer.selectedSegment == 0, timer !== picker
+    else { fatalError("missing timer duration control") }
+    for (selection, display) in [(1, "05:00"), (2, "15:00"), (0, "25:00")] {
+      timer.selectedSegment = selection
+      precondition(timer.sendAction(timer.action, to: timer.target))
+      precondition(host.snapshot?.text(find("timer-display")!) == display)
+      precondition(timer.selectedSegment == selection && picker.selectedSegment == 0)
+    }
     for name in ["sidebar-size", "list-size"] {
       let range = host.views[find(name)!] as! SceneRangeView
       precondition(range.isHidden, "binding-only slider visible")
@@ -475,6 +495,8 @@ extension ExactMacAppDelegate {
     host.refreshAllAppearances()
     capture("dark")
     checkGlass(false)
+    precondition(folders() === picker && picker.frame.width <= picker.superview!.bounds.width)
+    precondition(timer.frame.width <= timer.superview!.bounds.width && timer.frame.width > 0)
     checkPicture(editor)
     let ink =
       editor.textStorage!.attribute(.foregroundColor, at: 2, effectiveRange: nil) as! NSColor
@@ -497,6 +519,27 @@ extension ExactMacAppDelegate {
       precondition(condition(), "worker never settled at \(line)")
     }
     until { macDraftReady(host) && !window.isDocumentEdited }
+    precondition(window.makeFirstResponder(picker))
+    precondition(picker.sendAction(picker.action, to: picker.target))
+    precondition(!window.isDocumentEdited, "choosing the current folder dirtied the note")
+    let nextFolder = NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [.function, .numericPad],
+      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+      context: nil,
+      characters: "\u{f703}", charactersIgnoringModifiers: "\u{f703}", isARepeat: false,
+      keyCode: 124)!
+    picker.keyDown(with: nextFolder)
+    until { picker.selectedSegment == 1 && window.isDocumentEdited }
+    precondition(host.activeFocusedMacNodeId() == find("assign-folder-work"))
+    precondition(host.views[find("assign-folder-work")!]!.isAccessibilitySelected())
+    picker.selectedSegment = 2
+    precondition(picker.sendAction(picker.action, to: picker.target))
+    until { host.views[find("assign-folder-ideas")!]!.isAccessibilitySelected() }
+    precondition(picker.selectedSegment == 2 && folders() === picker)
+    precondition(host.performKeyEquivalent(with: key("s", 1)))
+    until { macDraftReady(host) && !window.isDocumentEdited }
+    precondition(host.snapshot?.text(find("status-note")!) == "Ideas")
+    print("Folder selection followed the keyboard, action and save")
     let initial = workspace.tableWork
     host.deliverFieldText(nodeId: find("editor-title")!, value: "Cove at sunrise")
     let liveSave = saveCommands()[0]
@@ -527,6 +570,7 @@ extension ExactMacAppDelegate {
       host.snapshot?.text(returned) == annotated && reopened.textArea.string == compact
         && attachment(reopened.textArea) != nil,
       "lost Markdown on return")
+    precondition(folders().selectedSegment == 2, "lost folder on return to the note")
     let after = workspace.tableWork
     precondition(
       after.selections > before.selections && restored.selectedRow == other, "stale selection")
