@@ -3,7 +3,7 @@ use crate::api::{Answer, Op};
 use crate::client::Client;
 use crate::test_faults::Faults;
 use crate::{Carrying, Hosts, Started};
-use contract_syntax::{Step, TapForm, TestDecl};
+use contract_syntax::{LayoutOperand, StateComparison, Step, TapForm, TestDecl};
 use exact_engine_api::{Answered, Event, Question, Verdict};
 use std::path::{Path, PathBuf};
 
@@ -288,6 +288,7 @@ fn run_lines(
         match step {
             Step::At { location: at, .. } => location = at,
             Step::BeforeData { .. } => {}
+            Step::Size { width, height, .. } => resize(client, *width, *height)?,
             _ if faults.lock().arm(step) => {}
             _ => {
                 return Err(format!(
@@ -320,6 +321,64 @@ fn run_lines(
                 if *present != node.is_some() {
                     let verb = if *present { "have" } else { "omit" };
                     assertions.push(format!("expected tree to {verb} {target:?}"));
+                }
+            }
+            Step::ExpectLayout {
+                target,
+                dimension,
+                comparison,
+                value,
+                tolerance,
+                ..
+            } => {
+                let mut measures = vec![(target.clone(), dimension.clone())];
+                if let LayoutOperand::BoxMeasure {
+                    target, dimension, ..
+                } = value
+                {
+                    measures.push((target.clone(), dimension.clone()));
+                }
+                let Answer::Layout(read) = call(client, Op::Layout(measures))? else {
+                    return Err("the session did not return layout measurements".into());
+                };
+                let observed = match read {
+                    Ok(values) => values,
+                    Err(reason) => {
+                        assertions.push(reason);
+                        continue;
+                    }
+                };
+                let (actual, expected) = match (observed.as_slice(), value) {
+                    ([actual], LayoutOperand::Points(wanted)) => (*actual, *wanted),
+                    ([actual, other], LayoutOperand::BoxMeasure { offset, .. }) => {
+                        // Compare the measured gap to the offset so a small offset is not
+                        // lost when added to a large viewport coordinate.
+                        (*actual - *other, offset.unwrap_or(0.))
+                    }
+                    _ => return Err("the session returned an incomplete layout measurement".into()),
+                };
+                let within = tolerance.unwrap_or(0.);
+                let (holds, sign) = match comparison {
+                    StateComparison::Equal => (
+                        expected >= actual - within && expected <= actual + within,
+                        "==",
+                    ),
+                    StateComparison::AtLeast => (actual + within >= expected, ">="),
+                    StateComparison::AtMost => (actual - within <= expected, "<="),
+                    StateComparison::In => {
+                        return Err("layout requires a numeric comparison".into())
+                    }
+                };
+                if !holds {
+                    let left = match value {
+                        LayoutOperand::Points(_) => format!("{target:?} {dimension}"),
+                        LayoutOperand::BoxMeasure {
+                            target: other,
+                            dimension: measure,
+                            ..
+                        } => format!("the gap from {other:?} {measure} to {target:?} {dimension}"),
+                    };
+                    assertions.push(format!("expected {left} {sign} {expected} within {within} points, measured {actual}"));
                 }
             }
             Step::ExpectText { target, value, .. } => match find(client, target)? {
@@ -427,10 +486,25 @@ fn open(client: &Client, location: &str) -> Result<(), String> {
     }
 }
 
+fn resize(client: &Client, width: f64, height: f64) -> Result<(), String> {
+    let viewport = exact_engine_api::Viewport {
+        width: width as f32,
+        height: height as f32,
+        ..exact_engine_api::DEFAULT_VIEWPORT
+    };
+    match call(client, Op::Resize(viewport))? {
+        Answer::Verdict(Verdict::Accepted) => Ok(()),
+        _ => Err(format!(
+            "the session refused the {width} by {height} viewport"
+        )),
+    }
+}
+
 /// The steps shared by the authored test runner and the verifier's replays.
 pub fn run_step(client: &Client, step: &Step) -> Result<(), String> {
     let event = match step {
         Step::At { location, .. } => return open(client, location),
+        Step::Resize { width, height, .. } => return resize(client, *width, *height),
         Step::Tap {
             form: TapForm::Press,
             target,

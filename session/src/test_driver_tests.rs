@@ -814,3 +814,63 @@ test "missing request body explains JSON body":
         outcome.findings
     );
 }
+
+#[test]
+fn layout_assertions_read_the_published_scene_after_a_resize() {
+    let dir = Dir::fresh().unwrap();
+    std::fs::write(
+        dir.0.join("app.contract"),
+        r#"component App:
+  view:
+    column testId="root":
+      column margin-left=12 padding-top=4 testId="outer":
+        column width=80 height=32 testId="meal":
+          text "Meal" testId="title"
+"#,
+    )
+    .unwrap();
+    let script = r#"size 320x480
+test "nested boxes and resize":
+  expect layout "root" width == 320
+  expect layout "meal" width == 80
+  expect layout "meal" x == 12
+  expect layout "meal" centerY == layout "meal" y + 16
+  expect layout "meal" left == layout "outer" left
+  expect layout "meal" top == layout "outer" top + 4
+  expect layout "meal" centerX == layout "outer" left + 40
+  expect layout "meal" height >= 32.25 within 0.25
+  expect layout "meal" height == 32.2 within 0.2
+  resize 500x600
+  expect layout "root" right == 500
+  expect layout "meal" bottom <= layout "outer" top + 36
+test "wrong width":
+  expect layout "meal" width == 81
+test "missing node":
+  expect layout "missing" width == 0
+test "a small positive offset still matters":
+  expect layout "meal" right == layout "meal" right + 0.0000000000000001
+test "a container supplies no text baseline":
+  expect layout "outer" baseline == 0
+"#;
+    let mode = CompileMode::Development;
+    let tests = parse(&dir.0, script, mode).unwrap();
+    for (test, expected) in tests.iter().zip([
+        None,
+        Some("80"),
+        Some("missing"),
+        Some("measured 0"),
+        Some("baseline"),
+    ]) {
+        run(&dir.0, crate::built_carrier(), test, mode, |_, result| {
+            assert!(result.failures.is_empty(), "{result:?}");
+            if let Some(expected) = expected {
+                assert_eq!(result.assertions.len(), 1, "{result:?}");
+                assert!(result.assertions[0].contains(expected), "{result:?}");
+            } else {
+                assert!(result.assertions.is_empty(), "{result:?}");
+            }
+            Ok(())
+        })
+        .unwrap();
+    }
+}
