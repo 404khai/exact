@@ -27,22 +27,22 @@ export function publicationScopeTests({ test, tab, afterAll }) {
   async function publish() {
     work = await mkdtemp(join(tmpdir(), 'exact-publication-scope-'));
     let base = once(readFileSync(new URL('./history-commits-scalar.contract', import.meta.url), 'utf8'),
-      '      button press=increment testId="increment"\n        text "Increment"',
-      '      column height=40 overflow-y="auto" testId="scroller"\n        button press=increment testId="increment"\n          text "Increment"\n        column height=600 min-height=600 flex-shrink=0\n          text "Scroll"');
-    base = once(base, '  view\n', `  action openMiddle
+      '      button press=increment testId="increment":\n        text "Increment"',
+      '      column height=40 overflow-y="auto" testId="scroller":\n        button press=increment testId="increment":\n          text "Increment"\n        column height=600 min-height=600 flex-shrink=0:\n          text "Scroll"');
+    base = once(base, '  view:\n', `  action openMiddle:
     nav = open(nav, "/items/b")
-  action openEnd
+  action openEnd:
     nav = open(nav, "/items/c")
-  view
+  view:
 `);
     base = once(base, '        text "Return to C"', `        text "Return to C"
-      button press=openMiddle testId="open-middle"
+      button press=openMiddle testId="open-middle":
         text "Open middle"
-      button press=openEnd testId="open-end"
+      button press=openEnd testId="open-end":
         text "Open end"`);
     const extraRoutes = '    spare "/spare"\n    unused "/unused"';
     base = once(base, '    item "/items/:id"', '    item "/items/:id"\n' + extraRoutes);
-    const tall = base + '      column width=2200 min-width=2200 height=2200 min-height=2200 flex-shrink=0\n        text "Window extent"\n';
+    const tall = base + '      column width=2200 min-width=2200 height=2200 min-height=2200 flex-shrink=0:\n        text "Window extent"\n';
     const windowOnly = once(tall, 'height=40 overflow-y="auto" testId="scroller"', 'testId="scroller"');
     const incompatible = source => once(source, '    item "/items/:id"', '    item "/items/:id"\n    added "/added"');
     const cases = {
@@ -51,16 +51,16 @@ export function publicationScopeTests({ test, tab, afterAll }) {
       renamed: base.replace(/\bnav\b/g, "routing"),
       edited: once(base, 'text "Increment"', 'text "!state.scope.startsWith(scopeKey)"'),
       foreign: incompatible(base),
-      pop: once(once(base, '  view\n    column\n', '  action follow(url: string)\n    nav = go(nav, url)\n  view\n    column navigationKey=`${top(nav).id}` navigate=follow\n'),
-        '        text "Open end"', '        text "Open end"\n      link href="/items/b" testId="link-middle"\n        text "Follow middle"'),
+      pop: once(once(base, '  view:\n    column:\n', '  action follow(url: string):\n    nav = go(nav, url)\n  view:\n    column navigationKey=`${top(nav).id}` navigate=follow:\n'),
+        '        text "Open end"', '        text "Open end"\n      link href="/items/b" testId="link-middle":\n        text "Follow middle"'),
       removedRoute: once(base, '\n    unused "/unused"', ''),
       reorderedRoutes: once(base, extraRoutes, extraRoutes.split('\n').reverse().join('\n')),
       addedSlot: once(once(base, '  state count = 0', '  state count = 0\n  state spareValue = 0'),
         '      text label testId="marker"', '      text label testId="marker"\n      text `${spareValue}`'),
-      insertedScroller: once(base, '      column height=40 overflow-y="auto" testId="scroller"',
-        '      column height=40 overflow-y="auto" testId="inserted-scroller"\n' +
-        '        column height=600 min-height=600 flex-shrink=0\n          text "Inserted"\n' +
-        '      column height=40 overflow-y="auto" testId="scroller"'),
+      insertedScroller: once(base, '      column height=40 overflow-y="auto" testId="scroller":',
+        '      column height=40 overflow-y="auto" testId="inserted-scroller":\n' +
+        '        column height=600 min-height=600 flex-shrink=0:\n          text "Inserted"\n' +
+        '      column height=40 overflow-y="auto" testId="scroller":'),
       removedSlot: once(once(base, '  state label = "plain string"\n', ''), '      text label testId="marker"\n', ''),
       tall,
       tallForeign: incompatible(tall),
