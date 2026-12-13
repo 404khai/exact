@@ -478,7 +478,7 @@ fn wprops_prose_projects_in_both_publications() {
 fn wprops_literal_marker_text_does_not_link_image_code() {
     for image in ["", "      image \"/first.svg\"\n"] {
         let source = include_str!("../../apps/web-fixture/wprops/references.contract");
-        let anchor = "\n    column\n";
+        let anchor = "\n    column:\n";
         assert_eq!(source.matches(anchor).count(), 1);
         let source = source.replacen(
             anchor,
