@@ -19,8 +19,9 @@ mod development;
 mod fonts;
 mod grid;
 mod native;
+use exact_core_plan::AdmissionHost;
+use native::NativeTarget;
 pub use native::{emit_appkit, emit_native, emit_native_with_colours, emit_uikit};
-use native::{NativeHost, NativeTarget};
 mod predicates;
 mod style;
 pub mod tier2;
@@ -280,7 +281,7 @@ pub fn admit_ios(plan: &Plan, with_images: bool) -> Result<Admission, String> {
     if with_images {
         links.property_mask |= exact_core_plan::IMAGES;
     }
-    let admission = links.admit(plan)?;
+    let admission = links.admit_on(AdmissionHost::UIKit, plan, |_, _| {})?;
     admission.require_supported()?;
     Ok(admission)
 }
@@ -581,11 +582,8 @@ fn emit_for(
             },
         ));
     }
-    let admission = match native_target.map(|t| t.host) {
-        Some(NativeHost::UIKit) => base_links.admit_apple(p, false)?,
-        Some(NativeHost::AppKit) => base_links.admit_appkit(p)?,
-        _ => base_links.admit(p)?,
-    };
+    let host = native_target.map_or(AdmissionHost::CURRENT, |t| t.host);
+    let admission = base_links.admit_on(host, p, |_, _| {})?;
     admission.require_supported()?;
     let session = exact_core_plan::needs_session(p, &admission.used, base_links.opcodes);
     let mut out = String::from("exact_core_plan::Links {\n    body: |wire| match wire {\n");
@@ -852,8 +850,7 @@ fn emit_for(
         property_mask |= exact_core_plan::COMPONENTS;
     }
     if plan_uses_host_commands(p)
-        || (native_target.is_some_and(|t| t.host == NativeHost::AppKit)
-            && admission.used.contains_key("command.scrollIntoView"))
+        || (host == AdmissionHost::AppKit && admission.used.contains_key("command.scrollIntoView"))
     {
         property_mask |= exact_core_plan::HOST_COMMANDS;
     }

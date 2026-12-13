@@ -443,6 +443,29 @@ fn canvas_selection(
             }
         }
     }
+    if !selected.is_empty() {
+        for (site, node) in plan.nodes.iter().enumerate() {
+            for b in node
+                .bindings
+                .iter()
+                .map(|id| plan.binding(id))
+                .filter(|b| b.kind == exact_plan::BindingKind::Style)
+            {
+                if let Some(
+                    id @ (exact_schema::StyleId::Rotate | exact_schema::StyleId::LayoutTransition),
+                ) = exact_schema::StyleId::from_bit(b.id.into())
+                {
+                    refusals.push((
+                        site,
+                        format!(
+                            "The UIKit canvas drawer cannot present {} on plan node {site}",
+                            id.name()
+                        ),
+                    ));
+                }
+            }
+        }
+    }
     Ok(CanvasSelection {
         drawers: selected,
         has_undrawn,
@@ -893,8 +916,6 @@ fn gesture_carried_style(id: u32) -> bool {
         || id == exact_schema::StyleId::TranslatePercent as u32
         || id == exact_schema::StyleId::TranslateZ as u32
         || id == exact_schema::StyleId::Scale as u32
-        || id == exact_schema::StyleId::Rotate as u32
-        || id == exact_schema::StyleId::RotateAxis as u32
         || id == exact_schema::StyleId::Opacity as u32
         || id == exact_schema::StyleId::TouchAction as u32
 }
@@ -950,7 +971,7 @@ pub fn style_refusals_for_tier(plan: &exact_plan::Plan, tier2: bool) -> Vec<(u32
                     let (name, carried, heading_only, _) =
                         exact_scene_images::uikit_style(id).expect("a plan style has a kernel row");
                     let carried = carried
-                        || exact_core_plan::presentation::carries(plan, &b)
+                        || exact_apple_stamp::gesture::presentation_style(plan, &b, gesture)
                         || exact_scene::uikit_style(id).is_some_and(|r| r.1)
                         || exact_apple_stamp::classify::native_row_default(plan, &b, tier2)
                         || exact_core_plan::plain_text_style(plan, &n, &b) == Some(true)

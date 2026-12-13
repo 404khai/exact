@@ -285,6 +285,7 @@ grow = [
   [2, "Resolve a list structure refusal to its recorded declaration."],
   [-4, "Use the selected publisher’s collection capability and source files for target checks."],
   [31, "Locate each refused module operation at the calls and resources that use it."],
+  [5, "Use UIKit admission when checking a Contract for iOS (LLP 1172.012)."],
 ]
 
 [[piece]]
@@ -344,6 +345,7 @@ grow = [
   [55, "Write spoken app names and pronunciation hints into iOS bundle metadata."],
   [117, "Check compiled gesture keys and reorder plans before selecting a prebuilt host (LLP 1242 D4)."],
   [22, "Check grouped defaults against the native paragraph and column settings (LLP 1258.003 D4)."],
+  [14, "Check rotation against the gesture presenter’s affine transform (LLP 1172.012)."],
 ]
 
 [[piece]]
@@ -671,6 +673,7 @@ grow = [
   [23, "Reuse the Core Text frame that established Mac label overflow (LLP 1250.001 D1)."],
   [178, "Read the adjusted UIKit list viewport at lift, during movement and on release through one gesture query (LLP 1215.004)."],
   [92, "Bind UIKit spring loading to the mounted destination (LLP 1263.003 D2)."],
+  [32, "Select native transform presentation and preserve authored rotation with scale (LLP 1172.012)."],
 ]
 
 [[piece]]
@@ -1018,6 +1021,7 @@ grow = [
   [47, "Cover the live AppKit clip while measuring rows and distinguish a settled end jump (LLP 1172.002 E7)."],
   [7, "Publish internal spring navigation with the destination (LLP 1263.003 D2)."],
   [47, "Select UIKit layout transitions and carry independent frame timing and cubic curves (LLP 1215.003)."],
+  [52, "Carry the declared rotation axis and angle to the UIKit presenter and gesture row (LLP 1172.012)."],
 ]
 
 [[piece]]

@@ -8,7 +8,7 @@ private final class TransformHostAssocKey {
 /// Opt-in UIKit compositor presenter (`P9` opt-in link unit, `P12` session-scoped via
 /// associated object on `SessionView`).
 ///
-/// Applies `Table::Transform` (`tx`, `ty`, `tx_pct`, `ty_pct`, `tz`) directly to `CALayer.transform`
+/// Applies translation, rotation and scale from the scene directly to `CALayer.transform`
 /// inside a single batched `CATransaction.setDisableActions(true)` without touching `view.frame` or
 /// triggering layout, and apps without these styles link zero symbols (`0 B` on `apps/hello`).
 @MainActor
@@ -125,7 +125,13 @@ final class TransformHost {
       clear(id)
     }
     let scale = CGFloat(row.scale)
-    let matrix = CATransform3DScale(CATransform3DMakeTranslation(dx, dy, dz), scale, scale, 1)
+    var matrix = CATransform3DMakeTranslation(dx, dy, dz)
+    if row.angle != 0 {
+      matrix = CATransform3DRotate(
+        matrix, CGFloat(row.angle) * .pi / 180, CGFloat(row.axis_x), CGFloat(row.axis_y),
+        CGFloat(row.axis_z))
+    }
+    matrix = CATransform3DScale(matrix, scale, scale, 1)
     if CATransform3DIsIdentity(matrix) {
       active.remove(id)
     } else {
@@ -163,7 +169,8 @@ final class TransformHost {
     if removedIds.isEmpty {
       var allPixel = true
       for row in upserts {
-        if row.tx_pct != 0 || row.ty_pct != 0 || row.scale != 1 || row.continuous != 0
+        if row.tx_pct != 0 || row.ty_pct != 0 || row.scale != 1 || row.angle != 0
+          || row.continuous != 0
           || row.touch_action != 0 || row.transitions != 0 || policies[row.node] != nil
         {
           allPixel = false
@@ -363,8 +370,8 @@ private final class PresentationPolicy {
         layer.add(animation, forKey: name)
       }
       if row.transitions & 1 != 0 {
-        update(keys[0], layer.transform.m11, row.scale_timing)
-        update(keys[1], layer.transform.m22, row.scale_timing)
+        update(keys[0], CGFloat(row.scale), row.scale_timing)
+        update(keys[1], CGFloat(row.scale), row.scale_timing)
       }
       if row.transitions & 2 != 0 { update(keys[2], CGFloat(layer.opacity), row.opacity_timing) }
       if row.transitions & 4 != 0 {

@@ -111,6 +111,11 @@ Without one of the two, a reviewer refuses the change.
 
 ## Recorded beta waivers (2026-12-04, amended 2026-12-13)
 
+- **Native Contract rotation and layout transitions** (owner waiver 2026-12-13,
+  LLP 1172.012 E1 and E4). The diary port uses rotation at eight sites and layout
+  transitions at nine. Implement rotation first. Each host admits the declarations
+  it presents.
+
 - **Opt-in two-finger input for games in a UIKit world** (owner waiver 2026-12-13,
   LLP 1225.004). A player can steer with one thumb and press or release a game
   action with the other on the same surface. The waiver covers the stock UIKit
