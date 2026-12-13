@@ -15,8 +15,9 @@ impl StyleSite {
         kind: crate::layout_seam::LayoutKind,
         body: BodyFont,
         work: &TokenWork,
-        safe_area: Option<[i32; 4]>,
+        environment: Option<&crate::layout_seam::insets::Insets>,
     ) -> Result<ComputedStyle, CoreFault> {
+        let safe_area = environment.map(|e| e.values);
         let mut style = ComputedStyle::default();
         style.font_size = body.0.units;
         style.text.precise_size = body.0.precise;
@@ -143,6 +144,22 @@ impl StyleSite {
                     match (prop, v) {
                         (StylePropId::FONT_SIZE, _) if let Some(font) = v.named_font() => {
                             named = Some(font)
+                        }
+                        (StylePropId::FONT_SIZE, StyleValue::Math(id)) => {
+                            use crate::layout_seam::insets::{FONT_ROOT, FONT_VIEWPORT};
+                            let font = environment
+                                .and_then(|e| e.font(id, body.points(), parent_font))
+                                .ok_or(MalformedStyle)?;
+                            style.set_font_points(font.points)?;
+                            if !font.reads_parent {
+                                style.inherits &= !2;
+                            }
+                            if font.reads_root {
+                                insets_read |= u16::from(FONT_ROOT);
+                            }
+                            if font.reads_viewport {
+                                insets_read |= u16::from(FONT_VIEWPORT);
+                            }
                         }
                         (StylePropId::FONT_SIZE, StyleValue::Factor(bits)) => {
                             style.set_font_points(parent_font * f32::from_bits(bits))?;
@@ -326,6 +343,21 @@ mod tests {
         assert!(
             StyleIr::compile(&[rule(StylePropId::WIDTH, StyleValue::LengthRamp(u8::MAX))]).is_err()
         );
+    }
+
+    #[test]
+    fn rem_line_height_preserves_the_multiple_and_rejects_invalid_operands() {
+        let prop = StylePropId::LINE_HEIGHT;
+        let value = literal::value(prop, literal::Literal::Str("1.5rem")).unwrap();
+        assert_eq!(value, StyleValue::Rem(1.5f32.to_bits()));
+        let ir = StyleIr::compile(&[rule(prop, value)]).unwrap();
+        assert_eq!(
+            StyleIr::decode(&ir.encode().unwrap()).unwrap().rules,
+            ir.rules
+        );
+        for n in [-1., f32::NAN, f32::INFINITY] {
+            assert!(StyleIr::compile(&[rule(prop, StyleValue::Rem(n.to_bits()))]).is_err());
+        }
     }
 
     #[test]

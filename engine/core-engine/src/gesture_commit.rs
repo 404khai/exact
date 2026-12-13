@@ -1,5 +1,67 @@
 use exact_plan::Value;
 
+/// Recheck the mounted branch at action delivery. A queued release can outlive an id or style change.
+pub(super) fn height_release_allowed<const DATA: bool, const SELECT: u32>(
+    session: &exact_core_plan::Session<DATA, SELECT>,
+    handle: exact_core::SlotId,
+) -> bool {
+    use exact_core::scene_delta::columns::Value;
+
+    let reader = session.reader();
+    let Some(row) = reader.get(handle) else {
+        return false;
+    };
+    let columns = row.properties.carried();
+    match columns
+        .as_ref()
+        .and_then(|c| c.get(exact_schema::PropId::HeightDragFor as u16))
+    {
+        None => true,
+        Some(Value::Str(name)) => height_owner(session.core(), &reader, row, name).is_some(),
+        _ => false,
+    }
+}
+
+fn height_owner(
+    core: &exact_core::CoreSession,
+    reader: &exact_core::scene_delta::ReaderProjection,
+    mut row: exact_core::scene_delta::TextNode,
+    name: &exact_core::scene_delta::Text,
+) -> Option<exact_core::SlotId> {
+    use exact_core::scene_delta::StringProperty;
+    use exact_core::style_ir::{Display, StyleValue};
+
+    if name.with_str(str::is_empty) {
+        return None;
+    }
+    let handle = row.id;
+    let mut owner = None;
+    loop {
+        let layout = row.layout?;
+        if layout.display == Display::None
+            || row.properties.flag(exact_schema::PropId::Disabled as u16) == Some(true)
+        {
+            return None;
+        }
+        if row.id != handle && row.properties.string(StringProperty::Id).as_ref() == Some(name) {
+            if owner.is_some() {
+                return None;
+            }
+            owner = Some(row.id);
+        }
+        let Some(parent) = layout.parent else { break };
+        row = reader.get(parent)?;
+    }
+    let owner = owner?;
+    let style = core.computed_style(owner)?;
+    let points = match style.height {
+        StyleValue::Length(units) => units as f32 / 64.,
+        StyleValue::Points(bits) => f32::from_bits(bits),
+        _ => return None,
+    };
+    (style.border_box && points.is_finite() && points >= 0.).then_some(owner)
+}
+
 pub(super) fn parse_core_gesture_commit(
     kind: exact_scene::NativeEvent,
     value: &str,

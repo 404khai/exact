@@ -650,3 +650,41 @@ fn transfer_html_is_linked_only_for_a_string_call() {
         );
     }
 }
+
+#[test]
+fn rem_line_height_tracks_the_body_under_a_fixed_font_size() {
+    let plan = contract::compile(
+        r#"component App:
+  state tall = true
+  view:
+    column font-size=12:
+      text "Literal" line-height="1.5rem"
+      text "Choice" line-height=(tall ? "1.5rem" : "14px")
+      text "Fixed" line-height="24px"
+      text "Multiplier" line-height=1.5
+"#,
+    )
+    .unwrap();
+    let space = exact_core::layout_seam::Constraints::new(320 * 64, 640 * 64);
+    let mut session =
+        exact_core_link::boot(&plan, 1, space, exact_core_plan::StyleColumn::Ios).unwrap();
+    let root = session.reader().node_at(0).unwrap().id;
+    for size in [17., 24., 15.] {
+        let body = exact_core::style_ir::BodyFont::from_points(size).unwrap();
+        session.resize_session(&[root], space, body).unwrap();
+        for (index, height) in [(1, size * 1.5), (2, size * 1.5), (3, 24.), (4, 18.)] {
+            let text = session.reader().node_at(index).unwrap().id;
+            let style = session.core().computed_style(text).unwrap();
+            assert_eq!(
+                style
+                    .text
+                    .start
+                    .line_height(style.text.size(style.font_size)),
+                Some(height),
+                "node {index}, body {size}"
+            );
+        }
+    }
+    let links = exact_core_link::emit_native(&plan, false, false, false, false).unwrap();
+    assert!(links.contains("Rem("));
+}

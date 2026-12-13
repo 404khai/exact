@@ -1,6 +1,7 @@
 package exact.android
 
 import android.content.Context
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.InputType
@@ -67,6 +68,12 @@ internal class ExactFieldHost(
 
     private val bindings = HashMap<Int, FieldBinding>(4)
     private val savedFocusByScope = HashMap<Long, SavedFieldFocus>(4)
+    private var predictiveBackFrame: ExactPredictiveBack.StackFrame? = null
+    private var predictiveBackOutgoingRootId: Int = 0
+    private var predictiveBackOutAbsXPx: Float = 0f
+    private var predictiveBackOutAbsYPx: Float = 0f
+    private var predictiveBackClipScratch: IntArray? = null
+    private var predictiveBackClipRect: Rect? = null
 
     internal class ExactEditText(context: Context) : EditText(context) {
         var onCompositionChanged: (() -> Unit)? = null
@@ -165,6 +172,8 @@ internal class ExactFieldHost(
         var changeDraftDirty: Boolean = false
         var changeDraftOriginal: String = ""
         var deferredInputTypeHints: Int? = null
+        var predictiveBackTransformed: Boolean = false
+        var hasPredictiveBackClip: Boolean = false
     }
 
     fun sync(darkMode: Boolean) {
@@ -289,8 +298,94 @@ internal class ExactFieldHost(
 
         retireExcept(live, rootOverride, promptOnly)
         pruneStaleFocusScopes()
+        if (ExactPredictiveBack.ENABLED && !promptOnly && predictiveBackFrame != null) {
+            refreshPredictiveBackTransforms()
+        }
         if (!promptOnly && !existingLiveFocused && !suppressFocusRestore()) {
             restoreSavedFocusIfEligible(live)
+        }
+    }
+
+    /**
+     * Lock native `EditText` overlays inside the outgoing route to the exact HWUI Predictive Back
+     * preview transform (`pivot`, `scale`, `translation`) so fields never detach from their card.
+     */
+    fun applyPredictiveBackTransform(
+        frame: ExactPredictiveBack.StackFrame?,
+        outgoingRootId: Int,
+        outgoingAbsXPx: Float,
+        outgoingAbsYPx: Float,
+    ) {
+        if (!ExactPredictiveBack.ENABLED) return
+        val hadActive = predictiveBackFrame != null
+        predictiveBackFrame = frame
+        predictiveBackOutgoingRootId = if (frame != null) outgoingRootId else 0
+        predictiveBackOutAbsXPx = if (frame != null) outgoingAbsXPx else 0f
+        predictiveBackOutAbsYPx = if (frame != null) outgoingAbsYPx else 0f
+        if (frame == null && !hadActive) return
+        refreshPredictiveBackTransforms()
+    }
+
+    fun clearPredictiveBackTransform() {
+        if (!ExactPredictiveBack.ENABLED) return
+        applyPredictiveBackTransform(null, 0, 0f, 0f)
+    }
+
+    private fun refreshPredictiveBackTransforms() {
+        if (!ExactPredictiveBack.ENABLED) return
+        val frame = predictiveBackFrame
+        val outId = predictiveBackOutgoingRootId
+        val density = context.resources.displayMetrics.density
+        for ((id, binding) in bindings) {
+            val edit = binding.view
+            if (frame != null &&
+                outId != 0 &&
+                binding.leftPx != Int.MIN_VALUE &&
+                ExactPredictiveBack.isDescendantOrSelf(scene, id, outId)
+            ) {
+                edit.pivotX = predictiveBackOutAbsXPx + frame.pivotXPx - binding.leftPx.toFloat()
+                edit.pivotY = predictiveBackOutAbsYPx + frame.pivotYPx - binding.topPx.toFloat()
+                edit.scaleX = frame.outgoingScale
+                edit.scaleY = frame.outgoingScale
+                edit.translationX = frame.outgoingTxPx
+                edit.translationY = frame.outgoingTyPx
+                binding.predictiveBackTransformed = true
+                val scratch = predictiveBackClipScratch ?: IntArray(4).also { predictiveBackClipScratch = it }
+                val clipped = ExactPredictiveBack.computeLocalFieldClip(
+                    scene = scene,
+                    fieldNodeId = id,
+                    outgoingRootId = outId,
+                    fieldLeftPx = binding.leftPx,
+                    fieldTopPx = binding.topPx,
+                    fieldWidthPx = binding.widthPx,
+                    fieldHeightPx = binding.heightPx,
+                    density = density,
+                    outClip = scratch,
+                    frame = frame,
+                    outgoingAbsXPx = predictiveBackOutAbsXPx,
+                    outgoingAbsYPx = predictiveBackOutAbsYPx,
+                )
+                if (clipped) {
+                    val rect = predictiveBackClipRect ?: Rect().also { predictiveBackClipRect = it }
+                    rect.set(scratch[0], scratch[1], scratch[2], scratch[3])
+                    edit.clipBounds = rect
+                    binding.hasPredictiveBackClip = true
+                } else if (binding.hasPredictiveBackClip) {
+                    edit.clipBounds = null
+                    binding.hasPredictiveBackClip = false
+                }
+            } else if (binding.predictiveBackTransformed || binding.hasPredictiveBackClip) {
+                edit.translationX = 0f
+                edit.translationY = 0f
+                edit.scaleX = 1f
+                edit.scaleY = 1f
+                edit.resetPivot()
+                if (binding.hasPredictiveBackClip) {
+                    edit.clipBounds = null
+                    binding.hasPredictiveBackClip = false
+                }
+                binding.predictiveBackTransformed = false
+            }
         }
     }
 
@@ -948,6 +1043,7 @@ internal class ExactFieldHost(
     }
 
     fun destroy() {
+        clearPredictiveBackTransform()
         savedFocusByScope.clear()
         retireExcept(emptySet(), 0, promptOnly = true)
     }

@@ -665,6 +665,7 @@ where
 
     /// Drain all currently queued events (used by wrapper engines that drain before sync).
     pub fn take_posted_events(&mut self) -> Vec<Event> {
+        self.back_fences.1.clear();
         self.queue.drain(..).map(|item| item.event).collect()
     }
 

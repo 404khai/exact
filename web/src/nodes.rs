@@ -290,6 +290,18 @@ pub(crate) fn turns(plan: &crate::plan::Plan) -> bool {
         || (crate::routes::enabled(plan) && crate::routes::stateful(plan))
 }
 
+pub(crate) fn input_attributes(
+    plan: &crate::plan::Plan,
+    id: exact_plan::NodesId,
+    tag: &str,
+    mut emit: impl FnMut(&str, &str),
+) {
+    crate::height_drag::attributes(plan, id, |name, target| emit(name, &target.to_string()));
+    if let Some(name) = crate::press_haptic::marker(plan, id, tag) {
+        emit(name, "");
+    }
+}
+
 /// A text field that writes: a reader receives its edits, or a turn can change
 /// the value the app gives it (LLP 1172.011.000 §7). A field with only a
 /// press, key, focus or blur handler, or bound on a page where no turn runs, is

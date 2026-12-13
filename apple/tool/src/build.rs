@@ -45,13 +45,8 @@ pub fn prebuild_ibex_carrier(simulator: bool) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn prepare_catalogue(simulator: bool) -> Result<PathBuf> {
-    catalogue::prepare(simulator)
-}
-/// The optimized host inputs `input-check` reads, where Cargo put them.
-pub fn prebuild_host() -> Result<HostInputs> {
-    catalogue::prepare_host()
-}
+pub(crate) use catalogue::prepare as prepare_catalogue;
+pub use catalogue::prepare_host as prebuild_host;
 #[cfg(test)]
 pub(crate) fn core_product_tier2_plan_check(
     plan: &exact_plan::Plan,
@@ -254,6 +249,7 @@ fn build_at(
     let manifest = contract::Manifest::read(app_dir)?;
     let launch_link = launch_link(&manifest.json)?;
     let app_worlds = worlds(&manifest.json)?;
+    let contact_surfaces = world::contact_surfaces(&manifest.json, &app_worlds)?;
     let Options {
         simulator,
         development,
@@ -1200,6 +1196,7 @@ fn build_at(
             canvas,
             worlds: !app_worlds.is_empty(),
             world_surface: app_worlds.keys().next().cloned(),
+            contact_surfaces: contact_surfaces.clone(),
             sdui,
             canvas_field_events,
             resident: resident.is_some(),
@@ -1409,6 +1406,7 @@ fn build_at(
             probe,
             selected_inputs,
             app_worlds: &app_worlds,
+            two_contacts: !contact_surfaces.is_empty(),
             delivery_json: delivery_json.as_deref(),
             auth: auth.as_deref(),
             own: &own,

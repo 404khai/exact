@@ -348,41 +348,67 @@ private final class PresentationPolicy {
       guard row.transitions != 0 else { continue }
       let id = ObjectIdentifier(layer)
       var values = previous[id] ?? [:]
-      func update(_ key: String, _ value: CGFloat) {
+      let now = layer.convertTime(CACurrentMediaTime(), from: nil)
+      func update(_ key: String, _ value: CGFloat, _ timing: ExactSceneTransitionTiming) {
         let old = values.updateValue(value, forKey: key)
         let name = "exact." + key
-        if UIAccessibility.isReduceMotionEnabled || row.duration <= 0 {
+        if UIAccessibility.isReduceMotionEnabled || timing.duration + timing.delay <= 0 {
           layer.removeAnimation(forKey: name)
           return
         }
         guard let old, old != value else { return }
-        let animation = CABasicAnimation(keyPath: key)
-        animation.fromValue = layer.presentation()?.value(forKeyPath: key) ?? old
-        animation.toValue = value
-        animation.duration = Double(row.duration)
-        switch row.curve {
-        case 1: animation.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1)
-        case 2: animation.timingFunction = CAMediaTimingFunction(name: .easeIn)
-        case 3: animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        case 4: animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        default: animation.timingFunction = CAMediaTimingFunction(name: .linear)
-        }
+        let from = layer.presentation()?.value(forKeyPath: key) ?? old
+        let animation = timing.animation(key, from: from, to: value, now: now)
         layer.add(animation, forKey: name)
       }
       if row.transitions & 1 != 0 {
-        update(keys[0], layer.transform.m11)
-        update(keys[1], layer.transform.m22)
+        update(keys[0], layer.transform.m11, row.scale_timing)
+        update(keys[1], layer.transform.m22, row.scale_timing)
       }
-      if row.transitions & 2 != 0 { update(keys[2], CGFloat(layer.opacity)) }
+      if row.transitions & 2 != 0 { update(keys[2], CGFloat(layer.opacity), row.opacity_timing) }
       if row.transitions & 4 != 0 {
-        update(keys[3], layer.transform.m41)
-        update(keys[4], layer.transform.m42)
+        update(keys[3], layer.transform.m41, row.translate_timing)
+        update(keys[4], layer.transform.m42, row.translate_timing)
       }
       if row.transitions & 8 != 0 {
-        update(keys[5], layer.bounds.height)
-        update(keys[6], layer.position.y)
+        update(keys[5], layer.bounds.height, row.height_timing)
+        update(keys[6], layer.position.y, row.height_timing)
       }
       previous[id] = values
     }
+  }
+}
+
+extension ExactSceneTransitionTiming {
+  func animation(_ key: String, from: Any, to: CGFloat, now: CFTimeInterval) -> CABasicAnimation {
+    let animation: CABasicAnimation
+    if curve == 5 {
+      let spring = CASpringAnimation(keyPath: key)
+      spring.mass = CGFloat(mass)
+      spring.stiffness = CGFloat(stiffness)
+      spring.damping = CGFloat(damping)
+      animation = spring
+    } else {
+      animation = CABasicAnimation(keyPath: key)
+      switch curve {
+      case 1: animation.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1)
+      case 2: animation.timingFunction = CAMediaTimingFunction(name: .easeIn)
+      case 3: animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+      case 4: animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+      default: animation.timingFunction = CAMediaTimingFunction(name: .linear)
+      }
+    }
+    animation.fromValue = from
+    if duration == 0 {
+      // A delayed step holds the old value until removal exposes the new model value.
+      animation.toValue = from
+      animation.duration = Double(delay)
+    } else {
+      animation.toValue = to
+      animation.duration = Double(duration)
+      animation.beginTime = now + Double(delay)
+      if delay > 0 { animation.fillMode = .backwards }
+    }
+    return animation
   }
 }

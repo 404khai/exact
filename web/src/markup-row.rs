@@ -93,7 +93,7 @@ impl Readers {
                     let in_each =
                         frames(plan, node.arm).any(|id| plan.region(id).kind == RegionKind::Each);
                     if !in_each && replies.live && !crate::static_pages::has_static_pages(plan) {
-                        replies.sites.insert(site);
+                        replies.select_reader(site, text.expr);
                         continue;
                     }
                     let diag = if !in_each

@@ -275,6 +275,12 @@
             "minLength": 1
           }
         },
+        "twoFingerWorlds": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Declared world surfaces that receive two independent logical contacts from UIKit. Each contact keeps its slot through release or cancellation and in replay."
+        },
         "launchLink": {
           "type": "boolean",
           "default": true,
@@ -308,6 +314,18 @@
             "type": "string"
           }
         }
+      },
+      "x-ios-impact": "metadata-only"
+    },
+    "web_tooltips": {
+      "type": "object",
+      "description": "Presentation of delayed manual tooltips in the web document.",
+      "additionalProperties": false,
+      "properties": {
+        "dismiss_on_keydown": {"type":"boolean"},
+        "placement": {"enum":["above","below"]},
+        "viewport_inset": {"type":"integer","minimum":0,"maximum":65535},
+        "show_shortcuts": {"type":"boolean"}
       },
       "x-ios-impact": "metadata-only"
     },

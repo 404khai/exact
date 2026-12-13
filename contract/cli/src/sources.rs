@@ -51,7 +51,7 @@ thread_local! {
 
 #[derive(Clone)]
 pub(crate) struct Sources {
-    pub(crate) web_publication: bool,
+    pub(crate) allow_event_streams: bool,
     paths: Vec<PathBuf>,
     /// Where each source came from, by source id (LLP 1091 D10).
     pub(crate) origins: Vec<Origin>,
@@ -695,7 +695,7 @@ impl<'a, 'b> Loader<'a, 'b> {
             app_root,
             root_given: path.to_path_buf(),
             sources: Sources {
-                web_publication: false,
+                allow_event_streams: false,
                 paths: vec![first],
                 origins: vec![Origin::App],
                 digests: vec![digest(src)],

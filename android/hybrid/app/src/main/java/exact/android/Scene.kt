@@ -97,6 +97,7 @@ data class SceneEntry(
     val selected: Boolean,
     val backGuarded: Boolean,
     val isPlaceholder: Boolean,
+    val isBackTop: Boolean = false,
 )
 
 class SceneNode(var id: Int) {
@@ -128,10 +129,11 @@ class SceneNode(var id: Int) {
     var fontSize: Float = 0f
     var fontWeight: Int = 400
     var fontFamily: Int = 0
-    var italic: Boolean = false
+    var textFlags: Int = 0
+    val italic: Boolean get() = (textFlags and 2) != 0
     var lineHeight: Float = 0f
     var textAlign: Int = 0
-    var tabularNums: Boolean = false
+    val tabularNums: Boolean get() = (textFlags and 1) != 0
     var opacity: Float = 1f
     var objectFit: Int = FIT_FILL
 
@@ -220,8 +222,8 @@ class SceneNode(var id: Int) {
         bgColor = 0; borderTop = 0f; borderRight = 0f; borderBottom = 0f; borderLeft = 0f
         borderColorTop = 0; borderColorRight = 0; borderColorBottom = 0; borderColorLeft = 0
         radiusTL = 0f; radiusTR = 0f; radiusBR = 0f; radiusBL = 0f
-        textColor = 0; fontSize = 0f; fontWeight = 400; fontFamily = 0; italic = false; lineHeight = 0f
-        textAlign = 0; tabularNums = false; opacity = 1f; objectFit = FIT_FILL
+        textColor = 0; fontSize = 0f; fontWeight = 400; fontFamily = 0; textFlags = 0; lineHeight = 0f
+        textAlign = 0; opacity = 1f; objectFit = FIT_FILL
         clipEnabled = false; clipX = 0f; clipY = 0f; clipW = 0f; clipH = 0f
         contentWidth = 0f; contentHeight = 0f
         quietLo = Float.POSITIVE_INFINITY; quietHi = Float.NEGATIVE_INFINITY
@@ -429,10 +431,9 @@ class SceneState {
             val oldFontSize = node.fontSize
             val oldFontWeight = node.fontWeight
             val oldFontFamily = node.fontFamily
-            val oldItalic = node.italic
+            val oldTextFlags = node.textFlags
             val oldLineHeight = node.lineHeight
             val oldTextAlign = node.textAlign
-            val oldTabular = node.tabularNums
             val oldOpacity = node.opacity
             val oldObjectFit = node.objectFit
             val oldClipEnabled = node.clipEnabled
@@ -482,9 +483,7 @@ class SceneState {
                 node.fontWeight = buf.short.toInt() and 0xFFFF
                 node.lineHeight = buf.float
                 node.textAlign = buf.get().toInt() and 0xFF
-                val textFlags = buf.get().toInt() and 0xFF
-                node.tabularNums = (textFlags and 1) != 0
-                node.italic = (textFlags and 2) != 0
+                node.textFlags = buf.get().toInt() and 0xFF
                 node.opacity = buf.float
                 node.objectFit = buf.get().toInt() and 0xFF
                 node.fontFamily = buf.short.toInt() and 0xFFFF
@@ -558,14 +557,14 @@ class SceneState {
             }
 
             if (isNew ||
+                (INLINE_PARAGRAPHS && childrenChanged && node.kind == KIND_TEXT) ||
                 oldText != node.text ||
                 oldFontSize != node.fontSize ||
                 oldFontWeight != node.fontWeight ||
                 oldFontFamily != node.fontFamily ||
-                oldItalic != node.italic ||
+                oldTextFlags != node.textFlags ||
                 oldLineHeight != node.lineHeight ||
                 oldTextAlign != node.textAlign ||
-                oldTabular != node.tabularNums ||
                 oldTextColor != node.textColor ||
                 oldW != node.width
             ) {
@@ -613,10 +612,9 @@ class SceneState {
                 oldFontSize != node.fontSize ||
                 oldFontWeight != node.fontWeight ||
                 oldFontFamily != node.fontFamily ||
-                oldItalic != node.italic ||
+                oldTextFlags != node.textFlags ||
                 oldLineHeight != node.lineHeight ||
                 oldTextAlign != node.textAlign ||
-                oldTabular != node.tabularNums ||
                 oldOpacity != node.opacity ||
                 oldObjectFit != node.objectFit ||
                 oldClipEnabled != node.clipEnabled ||
@@ -799,6 +797,7 @@ class SceneState {
                         selected = (flags and 1) != 0,
                         backGuarded = (flags and 2) != 0,
                         isPlaceholder = (flags and 4) != 0,
+                        isBackTop = (flags and 8) != 0,
                     )
                     entries.add(entry)
                     if (nodeId != 0) entryByNode[nodeId] = entry
@@ -832,27 +831,34 @@ class SceneState {
     }
 
     /**
-     * Selected-tab root-aware API 33+ Predictive Back predicate (`LLP 1212.003` D3):
-     * enables interception only when the selected tab has depth > 1 real visits or an active
-     * modal, excluding inactive tabs (`!selected`) and `empty=` placeholder sentinels.
+     * Resolve the unique engine-authoritative poppable stack-top visit (`isBackTop`, from
+     * `CoreEngine::back_top_visit`, `P12`), excluding depth-1 roots/rooted modals, inactive tabs,
+     * `empty=` split placeholders, and `FLAG_DIALOG_ROOT` nodes. Returns `-1L` when none exists.
      */
-    fun predictiveBackEnabled(): Boolean {
-        var selectedReal = 0
+    fun backTopVisit(): Long {
+        var top: SceneEntry? = null
         for (i in 0 until entries.size) {
             val e = entries[i]
-            if (!e.selected || e.isPlaceholder) continue
-            if (e.modalGroup != 0) return true
-            selectedReal++
-            if (selectedReal > 1) return true
+            if (!e.isBackTop) continue
+            if (top != null) return -1L
+            top = e
         }
-        return false
+        val entry = top ?: return -1L
+        if (!entry.selected || entry.isPlaceholder) return -1L
+        if (entry.nodeId != 0 && nodes[entry.nodeId]?.isDialogRoot == true) return -1L
+        return entry.visit
     }
+
+    /** Engine-authoritative API 33+ Predictive Back registration predicate (`LLP 1212.003` D3). */
+    fun predictiveBackEnabled(): Boolean = backTopVisit() >= 0L
 
     fun markEnclosingRowDirty(startId: Int) {
         var cur = nodes[startId] ?: return
         var steps = 0
         while (steps < MAX_SCENE_DEPTH) {
             cur.renderDirty = true
+            // The paragraph owns the layout even when only one leaf changed.
+            if (INLINE_PARAGRAPHS && cur.kind == KIND_TEXT && cur.children.isNotEmpty()) cur.cachedLayout = null
             val pid = cur.parentId
             if (pid == 0) break
             val parent = nodes[pid] ?: break
