@@ -5,6 +5,7 @@ published=nav;}finally{publishing--;}
   /*platform-gates{*/platformReplay();/*}else{*//*}platform-gates*/
   /*gate-sweep{*/let passes=0,changed;do{changed=false;/*}else{*//*}gate-sweep*/
   for(const [index,row]of resources.entries()){
+    /*world-gates{*/if(row.world)continue;/*}else{*//*}world-gates*/
     /*platform-gates{*/if(row.platform){
       /*gate-sweep{*/const before=row.enabled;/*}else{*//*}gate-sweep*/
       platformGate(row,forced.has(index));

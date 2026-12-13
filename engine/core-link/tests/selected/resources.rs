@@ -87,3 +87,35 @@ component App:
         .unwrap()
         .contains(".with_pages()"));
 }
+
+#[test]
+fn page_resources_and_scroll_actions_select_independent_links() {
+    use exact_core_plan::{Links, PAGINATED, SCROLL_ACTIONS};
+    let feed =
+        "  resource rows = read(c) pages c: string next p => some(p) limit 2 as shape string\n";
+    for (pages, resource) in [(false, ""), (true, feed)] {
+        for (scroll, callback) in [(false, ""), (true, " scroll=moved")] {
+            let source = format!(
+                r#"component App:
+  state y = 0
+{resource}  action moved(x: number, v: number, e: ScrollEvent):
+    y = v
+  view:
+    scroll height=100{callback}:
+      text "Label" height=200
+"#
+            );
+            let plan = contract::compile(&source).unwrap();
+            let links = Links {
+                property_mask: super::generated_mask(&plan),
+                ..exact_core_link::DYNAMIC
+            };
+            assert_eq!(links.selection() & SCROLL_ACTIONS != 0, scroll);
+            assert_eq!(links.selection() & PAGINATED != 0, pages);
+            assert_eq!(
+                links.admitted_tables_mask() & exact_plan::table_id::PAGINATED_MASK != 0,
+                pages
+            );
+        }
+    }
+}

@@ -227,7 +227,7 @@ used	opcode.LoadItem	1487
 used	opcode.LoadLocal	1672
 used	opcode.LoadParam	257
 used	opcode.LoadResource	341
-used	opcode.LoadSlot	1550
+used	opcode.LoadSlot	1551
 used	opcode.Lt	42
 used	opcode.Map	43
 used	opcode.MoreResource	2
@@ -254,7 +254,7 @@ used	opcode.Str	15983
 used	opcode.Sub	58
 used	opcode.Unit	546
 used	opcode.Unwrap	178
-used	pool.code	107658
+used	pool.code	107663
 used	pool.data	625
 used	pool.strings	8623
 used	prop.accessibilityBusy	3
@@ -402,7 +402,7 @@ used	stdlib.max	24
 used	stdlib.min	3
 used	stdlib.open	6
 used	stdlib.parseNumber	38
-used	stdlib.performanceNow	3
+used	stdlib.performanceNow	2
 used	stdlib.push	39
 used	stdlib.range	19
 used	stdlib.replace	4
@@ -411,6 +411,7 @@ used	stdlib.reset	1
 used	stdlib.round	4
 used	stdlib.searchParam	4
 used	stdlib.select	18
+used	stdlib.sin	1
 used	stdlib.slice	29
 used	stdlib.sortBy	3
 used	stdlib.split	2

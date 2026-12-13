@@ -17,7 +17,7 @@ pub(crate) use topology::paint_guard;
 #[path = "viewport_rows.rs"]
 mod viewport_rows;
 use viewport_rows::platform_wire;
-pub(crate) use viewport_rows::{platform_row, preserve_viewport_rows};
+pub(crate) use viewport_rows::{platform_row, preserve_viewport_rows, viewport_admit};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Form {
@@ -413,6 +413,27 @@ fn replace_section(runtime: &mut String, from: &str, to: &str, body: &str) -> Ch
     Ok(())
 }
 
+fn scalar_gate_rows(plan: &Plan, runtime: &str) -> Checked<String> {
+    let mut transition = String::new();
+    let mut request = String::new();
+    if platforms(plan) {
+        transition.push_str("if(r.platform){platformGate(r,false);changed=true;continue;}");
+        request.push_str("if(r.platform){platformGate(r,forced.has(index));return;}");
+    }
+    if plan.facts.worlds.enabled() {
+        transition.push_str("if(r.world)continue;");
+        request.push_str("if(r.world)return;");
+    }
+    if crate::app_data::esm::enabled(plan) {
+        if !crate::routes::repeat_page_gates(plan) {
+            transition.push_str("if(r.appEsm)continue;");
+        }
+        request.push_str("if(r.appEsm)return;");
+    }
+    let runtime = replace_once(runtime, "/*gates.transition*/", &transition)?;
+    replace_once(&runtime, "/*gates.request*/", &request)
+}
+
 pub(crate) fn wire(
     plan: &Plan,
     mut runtime: String,
@@ -462,6 +483,8 @@ pub(crate) fn wire(
             pages::members(&mut gates, app_families)?;
         }
         replace_section(&mut runtime, head, GATES_END, &gates)?;
+    } else {
+        runtime = scalar_gate_rows(plan, &runtime)?;
     }
     runtime = replace_once(&runtime, GATES_END, "")?;
     runtime = platform_wire(plan, runtime)?;
@@ -661,7 +684,8 @@ pub(crate) fn graphql<'a>(plan: &'a Plan<'_>) -> impl Iterator<Item = &'a str> +
 /// Established scalar string/bool requests keep their delivered closure.
 pub(crate) fn carried(plan: &Plan, f: &exact_plan::FetchesRow) -> bool {
     let params: Vec<_> = plan.fetch_parts(f.params).map(|(n, _)| n).collect();
-    !f.headers.is_empty()
+    plan.str(f.origin) == exact_plan::Plan::SERVING_ORIGIN
+        || !f.headers.is_empty()
         || !plan.str(f.pointer).is_empty()
         || !matches!(plan.str(f.body), "" | "json")
         || (!plan.str(f.body).is_empty()
@@ -773,7 +797,7 @@ pub(crate) fn request(plan: &Plan, f: &exact_plan::FetchesRow) -> Checked<String
         source,
         method,
         url,
-        origin: _,
+        origin,
         params,
         headers,
         body,
@@ -858,10 +882,14 @@ pub(crate) fn request(plan: &Plan, f: &exact_plan::FetchesRow) -> Checked<String
     } else {
         body
     };
+    let mut url = template(plan.str(url), &names, true)?;
+    if plan.str(origin) == exact_plan::Plan::SERVING_ORIGIN {
+        // Resolve against the document origin even when markup supplies a different base URL.
+        url = format!("((path)=>{{const origin=globalThis.origin;if(!origin?.startsWith('https://')&&!origin?.startsWith('http://'))throw Error({});return new URL(origin+path).href}})({url})",quote(exact_plan::Plan::MISSING_SERVING_ORIGIN));
+    }
     Ok(format!(
-        "args=>({{method:{},url:{},body:{body},headers:$headers([{headers}])}})",
+        "args=>({{method:{},url:{url},body:{body},headers:$headers([{headers}])}})",
         quote(plan.str(method)),
-        template(plan.str(url), &names, true)?
     ))
 }
 
@@ -1054,7 +1082,7 @@ pub(crate) fn resource(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<S
             .ok_or("resource placeholder has no source value representation")?,
     )
 }
-fn value(v: &exact_plan::Value) -> Checked<String> {
+pub(crate) fn value(v: &exact_plan::Value) -> Checked<String> {
     use exact_plan::Value::*;
     Ok(match v {
         Number(n) if n.is_finite() => serde_json::to_string(n).map_err(|e| e.to_string())?,
@@ -1078,10 +1106,30 @@ fn value(v: &exact_plan::Value) -> Checked<String> {
     })
 }
 
-/// The established one-key emitter is a specialization: only plans with an
-/// item family need the runtime membership table and argument identities.
+/// A standalone read with a state-dependent argument has one stable member.
+/// Its argument signature retires an outstanding reply when the input changes.
 pub(crate) fn keyed(plan: &Plan) -> bool {
-    plan.resources.iter().any(|r| !r.each.is_empty())
+    *plan.facts.keyed_resources.get_or_init(|| {
+        plan.resources.iter().any(|row| {
+            if !row.each.is_empty() {
+                return true;
+            }
+            if plan.router.is_some() || !plan.resource_pages.is_empty() || row.args.is_empty() {
+                return false;
+            }
+            let Some(fetch) = plan.fetch_named(plan.str(row.source)) else {
+                return false;
+            };
+            // The compact URL emitter substitutes literals at publication. Carried
+            // requests already format immutable arguments at the time of the request.
+            let literal_url = !carried(plan, fetch) && plan.str(fetch.body).is_empty();
+            row.args.iter().any(|arg| {
+                let code = plan.arg(arg).expr;
+                crate::active::depends(plan, code)
+                    || literal_url && crate::active::reads_state(plan, code)
+            })
+        })
+    })
 }
 
 pub(crate) fn family_member(
@@ -1159,9 +1207,12 @@ pub(crate) fn keyed_row(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<
     ))
 }
 
-/// The viewport resource is answered by the standalone document.
+/// Host observations answered by the standalone document.
 pub(crate) fn platform(plan: &Plan, row: &exact_plan::ResourcesRow) -> bool {
-    plan.str(row.source) == exact_plan_analysis::viewport::SOURCE
+    matches!(
+        plan.str(row.source),
+        exact_plan_analysis::viewport::SOURCE | crate::wall_time::SOURCE
+    )
 }
 pub(crate) fn platforms(plan: &Plan) -> bool {
     plan.resources.iter().any(|r| platform(plan, r))
@@ -1219,7 +1270,12 @@ pub(crate) fn omit_unread_viewport(plan: &mut exact_plan::Plan) {
         .iter()
         .enumerate()
         .map(|(id, row)| {
-            if read.contains(&id) || plan.str(row.source) != exact_plan_analysis::viewport::SOURCE {
+            if read.contains(&id)
+                || !matches!(
+                    plan.str(row.source),
+                    exact_plan_analysis::viewport::SOURCE | crate::wall_time::SOURCE
+                )
+            {
                 let index = next;
                 next += 1;
                 Some(index)
@@ -1250,36 +1306,6 @@ pub(crate) fn omit_unread_viewport(plan: &mut exact_plan::Plan) {
     });
 }
 
-pub(crate) fn viewport_admit(
-    plan: &Plan,
-    embedded: bool,
-) -> Result<(), (exact_plan::StrId, String)> {
-    for row in plan.resources.iter().filter(|r| platform(plan, r)) {
-        if embedded {
-            return Err((row.name, "an embedded mount does not measure itself yet; publish a standalone document to read viewport width and height".into()));
-        }
-        if viewport_placeholder(row) {
-            return Err((row.name, VIEWPORT_PLACEHOLDER_REFUSAL.into()));
-        }
-        for field in plan.type_(row.ty).fields.iter() {
-            let name = plan.str(plan.field(field).name);
-            if matches!(name, "accessibilityTextSize" | "prefersReducedMotion")
-                && plan.type_(plan.field(field).ty).kind != TypeKind::Bool
-            {
-                return Err((row.name, format!("declare viewport.{name} as bool")));
-            }
-            if !viewport_field(name) {
-                return Err((
-                    row.name,
-                    format!(
-                        "viewport.{name} is not provided on the web yet; use width, height or pointer, or remove this field until its web slice is provided"
-                    ),
-                ));
-            }
-        }
-    }
-    Ok(())
-}
 const VIEWPORT_PLACEHOLDER_REFUSAL: &str =
     "exactViewport cannot use a placeholder. Remove the else clause";
 
@@ -1342,6 +1368,19 @@ component App:
         }
     }
     #[test]
+    fn seeded_scalar_gate_rows_require_both_insertion_points() {
+        let compiled =
+            contract::compile(include_str!("../tests/fixtures/viewport/data.contract")).unwrap();
+        let plan = Plan::new(&compiled);
+        let source = crate::mutation::full_transaction();
+        assert!(scalar_gate_rows(&plan, &source).is_ok());
+        for hook in ["/*gates.transition*/", "/*gates.request*/"] {
+            for broken in [String::new(), hook.repeat(2)] {
+                assert!(scalar_gate_rows(&plan, &source.replace(hook, &broken)).is_err());
+            }
+        }
+    }
+    #[test]
     fn seeded_viewport_runtime_hooks_refuse_missing_or_duplicate_anchors() {
         let compiled =
             contract::compile(include_str!("../tests/fixtures/viewport/data.contract")).unwrap();
@@ -1350,7 +1389,6 @@ component App:
         assert!(platform_wire(&plan, runtime.clone()).is_ok());
         for anchor in [
             "if(hidden)return 'OwnerGone';if(entry.status!==",
-            "resources.forEach((r,index)=>{if(!r.enabled)",
             "resources:resources.map(r=>({...r}))",
         ] {
             for replacement in [String::new(), format!("{anchor}{anchor}")] {

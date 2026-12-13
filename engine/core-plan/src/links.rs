@@ -440,11 +440,15 @@ pub const WINDOWS: u32 = 1 << 16;
 pub const IMAGES: u32 = 1 << 17;
 /// A product whose plan declares interval timers.
 pub const TIMERS: u32 = 1 << 18;
+/// A product with cursor resources and tail status readers (LLP 1262).
+pub const PAGINATED: u32 = 1 << 19;
 /// A product whose plan decodes Format-7 optional component/typed-route tables
 /// (`COMPONENT_MASK | FRAMES_MASK`). Decoupled from [`COMPONENTS`] so typed-route
 /// plans with zero component defs decode cleanly without linking component execution
 /// (`LLP 1243.002` D2, `LLP 1248` D4).
-pub const DECODE_COMPONENTS: u32 = 1 << 19;
+/// This position in `Links::property_mask` controls decoding only. The executable
+/// selection obtains it from the scheduler link.
+pub const DECODE_COMPONENTS: u32 = 2;
 /// A product whose plan executes compiled-once `component_defs`/`component_uses`.
 pub const COMPONENTS: u32 = 1 << 20;
 /// Opt-in hostless/SSR control admission (checkbox, switch, radio, range, select, date/time).
@@ -453,12 +457,15 @@ pub const CONTROLS: u32 = 1 << 21;
 pub const HOST_COMMANDS: u32 = 1 << 22;
 /// A session that can override the host's root font size.
 pub const ROOT_FONT: u32 = 1 << 30;
-/// Admission flag signalling a literal-colour target (`--cfg exact_no_scene_colours`, `LLP 1252` D2.2).
-pub const LITERAL_COLOURS: u32 = 1 << 23;
-/// A product with cursor resources and tail status readers (LLP 1262).
-pub const PAGINATED: u32 = 1 << 31;
+/// Send a changed native scroll position to an authored action.
+pub const SCROLL_ACTIONS: u32 = 1 << 31;
+/// Admission-only bit in `Links::property_mask` for a literal-colour target (LLP 1252 D2.2).
+/// The product's selection obtains this position from its column link.
+pub const LITERAL_COLOURS: u32 = 1;
 /// A native button inherits a direction and its only caption declares centre alignment.
 pub const CENTERED_CAPTION: u32 = 1 << 28;
+/// Measure hidden labels and project their frames as inert boxes.
+pub const HIDDEN_TEXT: u32 = 1 << 23;
 /// The bits of the admission table's rows with no unit, one a row. A product's links hold
 /// the bit of each row its plan declares ([`crate::unread_rows`]), and the dynamic loader's hold
 /// them all; an entry compiled without a row's bit holds nothing of the row.
@@ -483,17 +490,13 @@ pub const PAINT_ORDER: u32 = 1 << 12;
 /// Absolute children of a full viewport root with zero minimum dimensions.
 pub const VIEWPORT_MINIMA: u32 = 1 << 29;
 
-const _: () = {
-    let flags = [
-        CARRIED,
-        SCHEDULED,
-        STATEFUL,
-        STYLED,
-        BOUND_STYLE,
-        MOUNTED_STYLE,
-        BORDERS,
+/// Bits copied from the plan's property mask into its executable selection.
+/// Other selection bits are derived from the linked units in `Links::selection`.
+pub(crate) const PROPERTY_SELECTION: u32 = {
+    let properties = [
         PROPERTY_WORDS,
         LISTS,
+        UNREAD_ROWS,
         crate::DELIVERED,
         PAINT_ORDER,
         TABS,
@@ -502,23 +505,30 @@ const _: () = {
         WINDOWS,
         IMAGES,
         TIMERS,
-        DECODE_COMPONENTS,
+        PAGINATED,
         COMPONENTS,
         CONTROLS,
         HOST_COMMANDS,
-        LITERAL_COLOURS,
+        HIDDEN_TEXT,
         DISPLAY_TOGGLE,
         OPTIONAL_DISPLAY,
         CENTERED_CAPTION,
         VIEWPORT_MINIMA,
         ROOT_FONT,
-        PAGINATED,
+        SCROLL_ACTIONS,
     ];
-    let mut used = UNREAD_ROWS;
+    let mut mask = 0;
     let mut i = 0;
-    while i < flags.len() {
-        assert!(used & flags[i] == 0, "product selection bits overlap");
-        used |= flags[i];
+    while i < properties.len() {
+        assert!(mask & properties[i] == 0);
+        mask |= properties[i];
         i += 1;
     }
+    assert!(LITERAL_COLOURS & DECODE_COMPONENTS == 0);
+    assert!(mask & (LITERAL_COLOURS | DECODE_COMPONENTS) == 0);
+    assert!(
+        mask & (CARRIED | SCHEDULED | STATEFUL | STYLED | BOUND_STYLE | MOUNTED_STYLE | BORDERS)
+            == 0
+    );
+    mask
 };

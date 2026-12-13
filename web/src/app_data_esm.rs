@@ -777,10 +777,15 @@ fn apply_edits(
     out
 }
 
-/// Convert a Contract positional-array value expression into the JS object/value form expected by `app.ts`.
-fn encode_arg(plan: &Plan, ty: TypesId, value: &str, depth: usize) -> Result<String, String> {
+/// Express a Contract value at a JavaScript call boundary, naming record fields by their declared type.
+pub(crate) fn encode_arg(
+    plan: &Plan,
+    ty: TypesId,
+    value: &str,
+    depth: usize,
+) -> Result<String, String> {
     if depth > 32 {
-        return Err("app.ts argument type nests deeper than 32".into());
+        return Err("JavaScript argument type nests deeper than 32".into());
     }
     let row = plan.type_(ty);
     Ok(match row.kind {
@@ -824,34 +829,42 @@ fn encode_arg(plan: &Plan, ty: TypesId, value: &str, depth: usize) -> Result<Str
     })
 }
 
-pub(crate) fn arguments(plan: &Plan, row: &ResourcesRow) -> Result<String, String> {
-    let source_name = plan.str(row.source);
+pub(crate) fn source_arguments(
+    plan: &Plan,
+    source_name: &str,
+    args: &[String],
+) -> Result<String, String> {
     let source_row = plan
         .sources
         .iter()
         .find(|s| plan.str(s.name) == source_name)
-        .ok_or("app.ts resource source declaration")?;
-    Ok(row
+        .ok_or("app.ts source declaration")?;
+    if args.len() != source_row.params.len as usize {
+        return Err(format!("app.ts source {source_name} argument count"));
+    }
+    Ok(source_row
+        .params
+        .iter()
+        .zip(args)
+        .map(|(id, arg)| encode_arg(plan, plan.source_params[id.0 as usize].ty, arg, 0))
+        .collect::<Result<Vec<_>, _>>()?
+        .join(","))
+}
+
+pub(crate) fn arguments(plan: &Plan, row: &ResourcesRow) -> Result<String, String> {
+    let args = row
         .args
         .iter()
-        .enumerate()
-        .map(|(i, arg_id)| {
-            let code = plan.arg(arg_id).expr;
-            let raw = crate::expr::request_expr(plan, code)?;
-            let raw = if plan.resource_pages.is_empty() {
-                raw
-            } else {
-                format!("pageArgument({raw})")
-            };
-            if let Some(pid) = source_row.params.iter().nth(i) {
-                let pty = plan.source_params[pid.0 as usize].ty;
-                encode_arg(plan, pty, &raw, 0)
-            } else {
+        .map(|id| {
+            let raw = crate::expr::request_expr(plan, plan.arg(id).expr)?;
+            if plan.resource_pages.is_empty() {
                 Ok(raw)
+            } else {
+                Ok(format!("pageArgument({raw})"))
             }
         })
-        .collect::<Result<Vec<_>, String>>()?
-        .join(","))
+        .collect::<Result<Vec<_>, String>>()?;
+    source_arguments(plan, plan.str(row.source), &args)
 }
 
 pub(crate) fn page_calls(plan: &Plan) -> bool {
@@ -1025,36 +1038,19 @@ pub(crate) fn wire(plan: &Plan, mut runtime: String, delivery: bool) -> Result<S
                     "r.entries||r.platform||r.appEsm",
                 )?;
             }
-        } else {
-            if runtime.contains("r.enabled=enabled;r.pending=enabled;") {
-                runtime = replace(
-                    &runtime,
-                    "r.enabled=enabled;r.pending=enabled;",
-                    "if(r.appEsm)continue;r.enabled=enabled;r.pending=enabled;",
-                )?;
-            }
-            // Viewport and world rows may already guard the dispatch loop.
-            if runtime.contains("resources.forEach((r,index)=>{") {
-                runtime = replace(
-                    &runtime,
-                    "resources.forEach((r,index)=>{",
-                    "resources.forEach((r,index)=>{if(r.appEsm)return;",
-                )?;
-            }
-            if crate::routes::repeat_page_gates(plan) {
-                // Each module settles in dependency order alongside HTTP rows.
-                runtime = replace(
-                    &runtime,
-                    "do{changed=false;for(const [index,r]of resources.entries()){",
-                    concat!(
-                        "$appPending=[];do{changed=false;",
-                        "for(const [index,r]of resources.entries()){",
-                        "if(r.appEsm){if(appEsmSync(false,index))changed=true;forced.delete(index);continue;}"
-                    ),
-                )?;
-            } else if runtime.contains("forced.clear();}") {
-                runtime = runtime.replacen("forced.clear();}", "appEsmSync();forced.clear();}", 1);
-            }
+        } else if crate::routes::repeat_page_gates(plan) {
+            // Each module settles in dependency order alongside HTTP rows.
+            runtime = replace(
+                &runtime,
+                "do{changed=false;for(const [index,r]of resources.entries()){",
+                concat!(
+                    "$appPending=[];do{changed=false;",
+                    "for(const [index,r]of resources.entries()){",
+                    "if(r.appEsm){if(appEsmSync(false,index))changed=true;forced.delete(index);continue;}"
+                ),
+            )?;
+        } else if runtime.contains("forced.clear();}") {
+            runtime = runtime.replacen("forced.clear();}", "appEsmSync();forced.clear();}", 1);
         }
         runtime = replace(
             &runtime,
