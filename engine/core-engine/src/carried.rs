@@ -70,6 +70,21 @@ pub(super) fn button_policy(properties: &exact_core::scene_delta::Properties) ->
     style.with_str(|word| exact_schema::paint_order::button_policy(word, disabled))
 }
 
+/// An HTML rule is a native separator in an AppKit menu (LLP 1253.001 D1).
+#[cfg(exact_native)]
+pub(super) fn separator_role(
+    kind: exact_scene::Kind,
+    properties: &exact_core::scene_delta::Properties,
+) -> Option<u32> {
+    use exact_core::scene_delta::StringProperty;
+    (cfg!(exact_host_appkit)
+        && kind == exact_scene::Kind::Box
+        && properties
+            .string(StringProperty::SemanticTag)
+            .is_some_and(|tag| tag == "hr"))
+    .then_some(exact_scene::Role::Separator as u32)
+}
+
 /// Carried video media state for `<video>` nodes (`LLP 1042`).
 #[cfg(exact_native)]
 pub(super) struct VideoRow {

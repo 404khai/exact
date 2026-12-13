@@ -66,7 +66,7 @@ pub(crate) fn emit_optional_host_links(selected: &SelectedPlan, swift: &mut Stri
         );
     }
     emit_host_init_and_window_links(selected, swift);
-    if selected.choice_states || (selected.context_menus && selected.native_hints) {
+    if selected.choice_states || selected.collects_menu_rows() {
         swift.push_str(&format!(
             "let macChoiceMask: UInt32 = {}\n",
             exact_scene::state::CHECKED
@@ -496,6 +496,22 @@ pub(crate) fn emit_worker_dialogs(header: &mut String, swift: &mut String) {
 }
 
 fn emit_dialog_and_menu_links(selected: &SelectedPlan, swift: &mut String) {
+    if selected.status_items {
+        swift.push_str(include_str!("../swift/StatusItems.swift"));
+        if selected.archive_plan.images {
+            swift.push_str(include_str!("../swift/StatusImages.swift"));
+        } else {
+            swift.push_str(
+                "@inline(__always) func macStatusImage(_ host: SessionView, _ snapshot: Snapshot, _ id: UInt32) -> NSImage? { nil }\n",
+            );
+        }
+    } else {
+        swift.push_str(
+            r#"@inline(__always) func hasMacStatusItems(_ host: SessionView) -> Bool { false }
+@inline(__always) func retireMacStatusItems(_ host: SessionView) {}
+"#,
+        );
+    }
     if (selected.dialogs || selected.menus || selected.shortcuts || selected.context_menus)
         && selected.native_hints
     {
@@ -603,9 +619,14 @@ private func decodeLenPrefixed3(_ raw: String) -> (String, String, String) {
     return MacMenuHost.Command(nodeId: id, item: item, chords: enabled ? chords : [])
   }
   if updated { menuHost.publishCommands() }
-}
 "#,
         );
+        if selected.status_items {
+            swift.push_str(
+                "  syncMacStatusItems(menuHost, host, snapshot, updated || whole || reordered || refresh, changed, removed)\n",
+            );
+        }
+        swift.push_str("}\n");
     } else {
         swift.push_str(
             r#"@inline(__always) func activateAppWindowMenus(_ host: SessionView) {}

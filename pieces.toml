@@ -595,6 +595,7 @@ grow = [
   [131, "Share the app across window owners and transfer committed window requests (LLP 1250.001 D2 and LLP 1252 section 8)."],
   [42, "Preserve newer native edits and check outstanding work before Mac close review (LLP 1250.001 D2 and LLP 1252 section 8)."],
   [17, "Select UIKit indicator writes for scroll views with an authored width (LLP 1245.000 S3)."],
+  [187, "Use native movement and completion callbacks and share offset encoding across Apple hosts (LLP 1172.002 E7)."],
 ]
 
 [[piece]]
@@ -888,6 +889,8 @@ grow = [
   [1, "Allow a native button to own its conditional caption (LLP 1190)."],
   [22, "Stamp published frames and report pending turns without blocking the window (LLP 1250.001 D2 and LLP 1252 section 8)."],
   [14, "Map the scrollbar width to native scene flags (LLP 1190)."],
+  [88, "Carry completed offsets and resolve scrollend on the surviving target after its last scroll (LLP 1172.002 E7)."],
+  [13, "Give HTML rules their implicit AppKit menu separator role (LLP 1253.001 D1)."],
   [104, "Select and apply implied description margins when a region mounts a fixed tag (LLP 1190)."],
 ]
 
@@ -1780,6 +1783,7 @@ grow = [
   [6, "Track the active owner regions and sparse child declaration (LLP 1263.001 D2)."],
   [7, "Carry fixed pane axes alongside the host allocation (LLP 1263.000 D4)."],
   [23, "Track indicator changes without invalidating the scroll layout (LLP 1190)."],
+  [3, "Expose the acknowledged revision for live scroll input (LLP 1250.001 D3)."],
 ]
 
 [[piece]]
@@ -2153,6 +2157,8 @@ grow = [
   [25, "Refresh controls under inert groups and invalidate Tab order on eligibility changes (LLP 1252 D3)."],
   [-3, "Share Mac document ordering across commands and key listeners (LLP 1253.000 D2)."],
   [77, "Keep the primary Mac session on Close and restore its window on Dock reopen when requested (LLP 1252 §8)."],
+  [87, "Finish live scrolling after AppKit applies snap and inset corrections (LLP 1172.002 E7)."],
+  [247, "Present native Mac status commands, images and menus from the primary session (LLP 1253.001 D2)."],
 ]
 
 [[piece]]

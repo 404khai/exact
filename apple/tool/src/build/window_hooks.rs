@@ -314,6 +314,7 @@ pub(crate) struct OwnerPolicy {
     pub search_detail: bool,
     pub inset_padding: bool,
     pub scroll_indicators: bool,
+    pub scroll_completion: bool,
     pub routed: bool,
 }
 
@@ -353,6 +354,10 @@ pub(crate) fn owner_policy(plan: &exact_plan::Plan) -> OwnerPolicy {
                     && b.id == exact_schema::PropId::SearchResultsPlacement as u16
             }),
         scroll_indicators: crate::selection::scroll_indicators(plan),
+        scroll_completion: plan
+            .handlers
+            .iter()
+            .any(|h| h.event == exact_plan::EventKind::Scrollend),
         inset_padding: local
             || crate::selection::style_reads(plan, |s| s.contains("env(safe-area-inset-")),
         keep_height: owner_keyboard
