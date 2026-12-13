@@ -396,8 +396,8 @@ component App:
             .filter(|f| exact_core_eval::calls::handler(*f).is_some())
             .map(|f| format!("stdlib.{}", f.name())),
     );
-    // The shared inventory includes the AppKit caret paint (LLP 1253.000).
-    // Exercise both lookups regardless of which host runs this test.
+    // Only AppKit admits authored caret color and scroll spacing. Exercise
+    // both lookups regardless of which host runs this test.
     for appkit in [true, false] {
         let lookup = DYNAMIC.target_lookup::<UNREAD_ROWS>(appkit);
         let mut classified = Admission::default();
@@ -409,9 +409,12 @@ component App:
             classified.count(k.clone(), 1, supported);
         }
         let mut expected = positive.clone();
-        assert!(expected.contains("style.caret_color"));
         if !appkit {
-            expected.remove("style.caret_color");
+            assert!(expected.remove("style.caret_color"));
+            for side in ["top", "right", "bottom", "left"] {
+                assert!(expected.remove(&format!("style.scroll_padding_{side}")));
+                assert!(expected.remove(&format!("style.scroll_margin_{side}")));
+            }
         }
         assert_eq!(classified.used.len(), keys.len());
         assert_eq!(

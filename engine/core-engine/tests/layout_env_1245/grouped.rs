@@ -514,3 +514,39 @@ component App:
         }
     }
 }
+
+#[test]
+fn keyboard_dismissal_follows_the_scroll_owner_through_edits() {
+    for (mode, code) in [
+        ("on-drag", 1),
+        ("interactive", 2),
+        ("on-drag-with-accessory", 3),
+        ("interactive-with-accessory", 4),
+    ] {
+        let attrs = format!(r#"keyboardDismissMode=(custom ? "none" : "{mode}")"#);
+        let (mut engine, mut scene, _) = list_in("inset-grouped", &attrs, Column::Ios);
+        let port = node_id(&mut engine, "list");
+        let other = node_id(&mut engine, "favorites");
+        for step in 0..3 {
+            if step != 0 {
+                let node = node_id(&mut engine, "toggle");
+                engine.post(exact_engine_api::Event::Press { node });
+                assert_eq!(engine.run(), Verdict::Accepted);
+                sync_snapshot(&mut engine, &mut scene);
+            }
+            let extent = scene.row::<exact_scene::ScrollExtent>(port);
+            if step == 1 {
+                assert!(extent.is_none(), "short list returned to the default");
+            } else {
+                let (row, _) = extent.expect("short lists also carry keyboard dismissal");
+                assert_eq!(
+                    (row.width, row.height, row.keyboard_dismissal),
+                    (0., 0., code)
+                );
+            }
+            let (row, _) = scene.row::<exact_scene::ScrollExtent>(other).unwrap();
+            assert!(row.width > 0.);
+            assert_eq!(row.keyboard_dismissal, 0);
+        }
+    }
+}

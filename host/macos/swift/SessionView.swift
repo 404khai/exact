@@ -47,9 +47,11 @@ final class SessionView: NSView {
   let rootedWindow: Bool
   var keyListeners = MacKeyListeners()
   var editorKeys = MacEditorKeys()
+  var editorIdle = AppEditorIdle()
   var isWindowKey = false {
     didSet {
       if !isWindowKey {
+        editorIdle = AppEditorIdle()
         shortcutInput.cancel()
         pointerInput.end(self)
       }
@@ -137,6 +139,7 @@ final class SessionView: NSView {
       matching: [.keyDown, .leftMouseDown, .rightMouseDown]
     ) { [weak self] event in
       guard let self else { return event }
+      if event.window === window { editorIdle.activity() }
       flushPendingFocusOut()
       // Popovers and sheets can use a window supplied by AppKit.
       if let owner = event.window, owner !== window, routeAppEditorKey(self, owner, event) {
@@ -169,6 +172,7 @@ final class SessionView: NSView {
   }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    editorIdle.activity()
     flushPendingFocusOut()
     if dispatchAppMenuKeyEquivalent(self, event) { return true }
     // Standard macOS Back shortcut `⌘[` when router is active.
