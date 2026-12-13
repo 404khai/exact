@@ -1,9 +1,8 @@
 check = "cargo run --offline --quiet -p exact-loop --bin exact-loop -- defects --platform web-chrome"
 # The sum of its candidates' estimates and preparation: web-cold-entry-browser (10.5 s), sources-browser (13.8 s),
-# web-routes-emitted (557 s), and store-web-host-browser's Chromium leg, 208.5 s, half of its 892 s two-engine row
-# beside the 475 s owner explorer, with 12 s of preparation.
-# Hourly derives the run deadline from the sum of its distinct candidates' effective phase allowances plus wrapper overhead.
-hourly_seconds = 802.0
+# web-routes-emitted (557 s), web-focus-controls-browser (27 s) and the Chromium share of
+# store-web-host-browser (208.5 s) with 12 s of preparation.
+hourly_seconds = 829.0
 
 gate = false
 platform = "linux"
@@ -14,6 +13,8 @@ builds = "The candidates can compile the browser fixtures, WebAssembly store pub
 exclusive = ["browser", "build-directory", "bun-install"]
 requires = ["command -v bun"]
 
-paths = ["defects/defects.toml", "loop", "web", "store", "apps/web-fixture", "apps/notes", "location", "route", "engine", "plan", "tools/browser", "apple/tool/tests/simulator/notes.rs", "package.json", "bun.lock"]
+# web-routes-emitted (557 s), web-focus-controls-browser (27 s) and the Chromium share of
+# store-web-host-browser (208.5 s) with 12 s of preparation.
+hourly_seconds = 829.0
 
 reason = "Re-run the active Chromium defect candidates and require their recorded refusal diagnostics."
