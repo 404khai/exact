@@ -66,8 +66,7 @@ struct Context {
 }
 
 impl<T: LayoutTree> LayoutJob<T> {
-    /// An owned snapshot, taken before any later write to the accepted tree.
-    /// Public for tests.
+    /// Tests can retain this snapshot of the accepted tree across later writes.
     pub fn sticky_constraints(
         &self,
         viewport: LayoutSize,
@@ -86,7 +85,6 @@ impl<T: LayoutTree> LayoutJob<T> {
         let root = self
             .accepted_root()
             .ok_or(LayoutRefusal::UnsupportedSpace)?;
-        let arena = self.arena();
         let tree = self.tree();
         let accepted = read(root);
         if !tree.contains(accepted.node) || accepted.key.1 != tree.epoch(accepted.node) {
@@ -135,7 +133,7 @@ impl<T: LayoutTree> LayoutJob<T> {
                     tree.calc_table(),
                 )?;
                 let [x, y, right, bottom] = context.limits;
-                let basis = arena.space(f.key.0).percent_basis[0];
+                let basis = self.arena().space(f.key.0).percent_basis[0];
                 let [t, r, b, l] = resolve_lengths(style.margin, [basis; 4], tree.calc_table())?
                     .map(Option::unwrap_or_default);
                 records.insert(

@@ -1691,6 +1691,7 @@ grow = [
   [6, "Use the positioned child’s own stretch alignment inside a grid area (LLP 1186.000 S8.2)."],
   [-21, "Share intrinsic limit resolution across replaced axes and clamp positioned stretch after measurement (LLP 1186.000 S8.2)."],
   [1, "Resolve opposing sticky insets in the containing block’s writing mode (LLP 1186.000 S8.3)."],
+  [-1, "Read the sticky margin basis directly from the accepted layout’s arena (LLP 1186.000 S8.3)."],
   [10, "Reconcile layout ceiling after 9b2f365c2 relocated layout/parity fixtures and world_gen.rs onto exact-layout."],
   [161, "Replace append-only inline_cache recency queue with bounded O(1) doubly-linked LRU and single-pass CSS grid area validation with unit tests."],
   [16, "Add disjoint FontInstance::custom_stack sentinel range covering all u16 plan stack ordinals and italic flag in layout/api/src/shaper.rs (LLP 1019)."],
