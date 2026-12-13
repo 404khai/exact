@@ -1504,6 +1504,7 @@ grow = [
   [84, "Reserve delivery of each held slot’s release and encode logical contacts in replay metadata."],
     [10, "Account for the eight AAudio FFI items individually in their owning game crate."],
   [26, "Inventory Vector Swarm's WebAssembly exports and the native glyph bridge functions"],
+    [17, "Release held input slots when an opted-in world hides or suspends and reopen them when it can receive touches."],
 ]
 
 [[piece]]
