@@ -61,6 +61,7 @@ fn independent_turns(plan: &Plan) -> bool {
             && crate::active::writable(plan)
                 .iter()
                 .any(|&id| crate::list_maximum::contains(plan, plan.slots[id as usize].ty))
+        || active::changing_regions(plan)
 }
 fn turns(plan: &Plan) -> bool {
     independent_turns(plan) || extended_events(plan)

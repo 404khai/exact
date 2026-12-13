@@ -80,18 +80,26 @@ fn never_mounted_shadow_keeps_static_document_bytes() {
     );
 }
 #[test]
-fn unmounted_shadow_does_not_admit_unrelated_mutable_regions() {
-    let source = DEAD_SHADOW
-        .replace("  view\n", "  action change\n    changed = true\n  view\n")
-        .replace("      text \"Visible\"", "      button press=change\n        text \"Change\"\n      if changed\n        text \"Visible\"");
-    let (temp, result) = publish("dead-with-mutable-region", &source, false);
-    assert!(!temp.path().join("site").exists());
-    assert!(
-        result.findings.iter().any(|d| d.id == "web.static-required"
-            && d.actual.as_deref() == Some("mutable region structure")),
-        "{:?}",
-        result.findings
-    );
+fn local_membership_publishes_with_an_unmounted_shadow() {
+    let source = r#"component Shadow:
+  state changed = false
+  action change:
+    changed = true
+  view:
+    column:
+      if false:
+        button box-shadow=(changed ? "0px 2px 4px #555555" : "0px 2px 4px #aaaaaa"):
+          text "Hidden"
+      button "Change" press=change
+      if changed:
+        text "Visible"
+"#;
+    let (temp, result) = publish("dead-with-mutable-region", source, false);
+    assert_eq!(result.exit_code, 0, "{:?}", result.findings);
+    let html = fs::read_to_string(temp.path().join("site/index.html")).unwrap();
+    assert!(html.contains(">Change</div>"));
+    assert!(!html.contains(">Hidden</div>"));
+    assert!(!html.contains(">Visible</div>"));
 }
 
 #[test]

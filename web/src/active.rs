@@ -993,6 +993,17 @@ fn written(plan: &Plan) -> BTreeSet<u32> {
 pub(crate) fn depends(plan: &Plan, code: exact_plan::Code) -> bool {
     !access(plan, code, exact_plan::Opcode::LoadSlot).is_disjoint(writable(plan))
 }
+pub(crate) fn changing_regions(plan: &Plan) -> bool {
+    plan.regions.iter().any(|region| {
+        plan.baked_path(region.parent, region.arm)
+            && [region.subject, region.key].into_iter().any(|code| {
+                access(plan, code, Opcode::LoadSlot).into_iter().any(|id| {
+                    plan.router != Some(exact_plan::SlotsId(id))
+                        && !crate::bindings::fixed_slot(plan, id)
+                })
+            })
+    })
+}
 pub(crate) fn reads_state(plan: &Plan, code: exact_plan::Code) -> bool {
     access(plan, code, exact_plan::Opcode::LoadSlot)
         .into_iter()
