@@ -426,6 +426,25 @@ test('grouped inspection discards failed captures, stale files and ambiguous has
   assert.throws(() => parseInspectArgs(['--grouped', '--shot', 'huge:9007199254740993'], dir), /integer/);
 });
 
+test('the native grouped host returns Drift’s pinned hash on an intermediate screenshot', async () => {
+  const game = { dir: join(ENGINE, 'game/native'), engine: ENGINE, name: 'exact-game-native', own: false };
+  const args = ['--example', 'drift', '--grouped', '--size', '96x64', '--report', '--out', join(root.dir, 'drift'),
+    '--shot', 'later:61', '--shot', 'pinned:60', '--shot', 'repeat:60'];
+  let result;
+  try { result = await inspect(game, args, { print: () => {} }); }
+  catch (err) {
+    if (!err.message.includes('no adapter; fix: install a GPU driver')) throw err;
+    console.error('NOT RUN: grouped inspection needs a GPU adapter');
+    return;
+  }
+  const [later, pinned, repeat] = result.shots;
+  assert.equal(later.look_report.tick, 61);
+  assert.equal(pinned.hash, readFileSync(join(ENGINE, 'game/web/fixture/tests/pin.txt'), 'utf8').trim());
+  assert.equal(pinned.look_report.hash, pinned.hash);
+  assert.deepEqual(readFileSync(repeat.png), readFileSync(pinned.png));
+  assert.equal(repeat.metrics.changed_pixels, 0);
+}, 600_000);
+
 test('inspect --report fuses real held::json output on the same invocation and removes stale reports', async () => {
   const dir = join(root.dir, 'report-game');
   const outDir = join(dir, 'out');
