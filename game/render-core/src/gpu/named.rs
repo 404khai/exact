@@ -170,12 +170,11 @@ impl Gpu {
             &self.sampling_lookup_comparisons,
         );
         if old.is_some_and(|(_, held)| {
-            held.len() == pipeline.samples.len()
-                && pipeline
-                    .samples
-                    .iter()
-                    .zip(held)
-                    .all(|(&(_, texture, kind), held)| resolve(texture, kind) == *held)
+            pipeline
+                .samples
+                .iter()
+                .map(|&(_, texture, kind)| resolve(texture, kind))
+                .eq(held.iter().copied())
         }) {
             return;
         }

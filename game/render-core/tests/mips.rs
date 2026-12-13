@@ -353,8 +353,8 @@ fn narrow_partial_chains_upload_each_row_once_and_leave_the_layer_queue_empty() 
 }
 
 #[test]
-fn plain_textures_do_not_displace_a_mip_chain_or_a_streamed_layer() {
-    struct Mixed([u8; 4]);
+fn plain_textures_do_not_displace_a_mip_chain_or_streamed_layers() {
+    struct Mixed([u8; 4], [u8; 8]);
     impl Producer for Mixed {
         fn register(&mut self, r: &mut Registrar<'_>) {
             r.name("mixed textures");
@@ -364,17 +364,23 @@ fn plain_textures_do_not_displace_a_mip_chain_or_a_streamed_layer() {
             r.mip_texture(2, [2, 1], vec![vec![22; 8], vec![33; 4]]);
             r.array(3, "tile", [1, 1], 1);
             r.texture(4, [1, 1], vec![44; 4]);
+            r.array(5, "sign", [2, 1], 1);
         }
         fn sync(&mut self, _: &Changes<'_>, _: &mut Records<'_>) {}
         fn draw(&self, _: Role, _: &mut Pass<'_>) {}
         fn report(&self, _: &ViewMath, _: &mut Reported<'_>) {}
-        fn layer(&mut self, _: u32, _: u32) -> &mut [u8] {
-            &mut self.0
+        fn layer(&mut self, binding: u32, _: u32) -> &mut [u8] {
+            match binding {
+                3 => &mut self.0,
+                5 => &mut self.1,
+                _ => panic!("unexpected layer binding {binding}"),
+            }
         }
     }
 
     let mut renderer = Renderer::new(Capabilities::default(), 1, 1);
-    renderer.add(Mixed([0; 4]));
+    renderer.add(Mixed([0; 4], [0; 8]));
+    renderer.write_layer("sign", 0, [0, 0, 2, 1], &[66; 8]);
     renderer.write_layer("tile", 0, [0, 0, 1, 1], &[55; 4]);
     for generation in [1, 2] {
         if generation == 2 {
@@ -390,6 +396,12 @@ fn plain_textures_do_not_displace_a_mip_chain_or_a_streamed_layer() {
             };
             let data = &frame.bytes[bytes.offset as usize..][..bytes.length as usize];
             assert!(data.iter().all(|&value| value == data[0]));
+            if matches!(data[0], 55 | 66) {
+                assert!(frame.commands.iter().any(|c| matches!(
+                    c, Command::CreateTexture(t, desc)
+                        if t == texture && desc.layers == 1 && desc.size.width * 4 == bytes.length
+                )));
+            }
             writes.push((data[0], mip, bytes.length, texture.index));
         }
         writes.sort_unstable();
@@ -399,7 +411,14 @@ fn plain_textures_do_not_displace_a_mip_chain_or_a_streamed_layer() {
             .collect();
         assert_eq!(
             levels,
-            [(11, 0, 4), (22, 0, 8), (33, 1, 4), (44, 0, 4), (55, 0, 4)]
+            [
+                (11, 0, 4),
+                (22, 0, 8),
+                (33, 1, 4),
+                (44, 0, 4),
+                (55, 0, 4),
+                (66, 0, 8)
+            ]
         );
         let ids: Vec<_> = writes.into_iter().map(|(_, _, _, id)| id).collect();
         assert_eq!(ids[1], ids[2]);
@@ -407,7 +426,7 @@ fn plain_textures_do_not_displace_a_mip_chain_or_a_streamed_layer() {
             ids.into_iter()
                 .collect::<std::collections::BTreeSet<_>>()
                 .len(),
-            4
+            5
         );
         assert!(!renderer.writing());
     }

@@ -29,7 +29,7 @@ type MakeArrays = fn(
     &Registered,
     &mut Vec<BindingLayout>,
     &mut Vec<(u32, Handle<Texture>, Handle<TextureView>)>,
-) -> Vec<Handle<Texture>>;
+);
 
 /// What a producer that registers an array installs ([`crate::Registrar::array`]).
 pub(crate) struct LayerHooks {
@@ -72,11 +72,10 @@ fn make_arrays<const MIPS: bool>(
     registered: &Registered,
     entries: &mut Vec<BindingLayout>,
     textures: &mut Vec<(u32, Handle<Texture>, Handle<TextureView>)>,
-) -> Vec<Handle<Texture>> {
+) {
     if MIPS || gpu.layer_write.is_none() {
         gpu.layer_write = Some(write_layers::<MIPS>);
     }
-    let mut arrays = Vec::new();
     for array in &registered.arrays {
         let desc = TextureDesc {
             size: extent(array.size),
@@ -88,9 +87,7 @@ fn make_arrays<const MIPS: bool>(
         let (texture, view) = gpu.texture_with_view::<MIPS>(w, desc, array.levels);
         bind_fragment(entries, array.binding, BindingKind::TextureArray);
         textures.push((array.binding, texture, view));
-        arrays.push(texture);
     }
-    arrays
 }
 
 /// After a rebuilt device: every layer of every producer, written again from what
@@ -178,7 +175,7 @@ fn write_layers<const MIPS: bool>(renderer: &mut Renderer, w: &mut Writer) {
         };
         let length = rows * pitch;
         let bytes = ByteRange { offset, length };
-        let texture = gpu.array(write.slot, write.array);
+        let texture = gpu.array(&write, &slot.registered);
         w.push(if MIPS && write.mip > 0 {
             Command::WriteTextureMip(texture, region, bytes, pitch, write.layer, write.mip)
         } else {

@@ -19,7 +19,7 @@ use crate::layers::{self, LayerWrite};
 use crate::mirror::{self, Mirror};
 use crate::pixel::PixelHook;
 use crate::poses::{self, Poses};
-use crate::producer::Sampled;
+use crate::producer::{Registered, Sampled};
 use crate::records;
 use crate::renderer::{RenderFault, Slot};
 use exact_game_core::data::{KeyMap, OrderedMap, PackKey};
@@ -96,7 +96,6 @@ struct Made {
     layout: Handle<BindGroupLayout>,
     pipelines: Vec<MadePipeline>,
     textures: Vec<(u32, Handle<Texture>, Handle<TextureView>)>,
-    arrays: Vec<Handle<Texture>>,
     samplers: Vec<(u32, Handle<Sampler>)>,
     input_sampler: Option<Handle<Sampler>>,
     /// Each geometry's vertex buffer, and its index buffer when it has one, with
@@ -301,9 +300,10 @@ impl Gpu {
         cfg!(debug_assertions) && self.faults & (1 << fault as u32) != 0
     }
 
-    /// The texture made for a producer's array.
-    pub(crate) fn array(&self, slot: u32, array: u32) -> Handle<Texture> {
-        self.made[slot as usize].arrays[array as usize]
+    /// Arrays follow the immutable images in the producer's texture bindings.
+    pub(crate) fn array(&self, write: &LayerWrite, registered: &Registered) -> Handle<Texture> {
+        let index = registered.textures.len() + write.array as usize;
+        self.made[write.slot as usize].textures[index].1
     }
 
     pub(crate) fn handle<K>(&mut self) -> Handle<K> {
@@ -624,7 +624,9 @@ impl Gpu {
     ) -> Handle<BindGroup> {
         let group = self.handle();
         let made = &self.made[i];
-        let mut entries = vec![whole(0, payloads, bytes)];
+        let count = 1 + extra.len() + made.textures.len() + made.samplers.len();
+        let mut entries = Vec::with_capacity(count + usize::from(pixel.is_some()));
+        entries.push(whole(0, payloads, bytes));
         entries.extend_from_slice(extra);
         for &(binding, _, view) in &made.textures {
             entries.push(Binding {

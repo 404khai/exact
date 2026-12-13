@@ -31,18 +31,16 @@ impl Gpu {
             slot.key,
         );
         let mut entries = vec![storage(0, Stages::VertexFragment)];
-        let mut textures = Vec::new();
+        let mut textures = Vec::with_capacity(registered.textures.len() + registered.arrays.len());
         for image in &registered.textures {
-            let binding = image.binding;
             let (texture, view) = (image.make)(self, w, image);
-            bind_fragment(&mut entries, binding, BindingKind::Texture);
-            textures.push((binding, texture, view));
+            bind_fragment(&mut entries, image.binding, BindingKind::Texture);
+            textures.push((image.binding, texture, view));
         }
-        let arrays = match registered.layers {
-            Some(hooks) => (hooks.make)(self, w, registered, &mut entries, &mut textures),
-            None => Vec::new(),
-        };
-        let mut samplers = Vec::new();
+        if let Some(hooks) = registered.layers {
+            (hooks.make)(self, w, registered, &mut entries, &mut textures);
+        }
+        let mut samplers = Vec::with_capacity(registered.samplers.len());
         for (binding, desc, anisotropy) in &registered.samplers {
             let binding = *binding;
             let sampler = self.handle();
@@ -160,7 +158,6 @@ impl Gpu {
             layout,
             pipelines,
             textures,
-            arrays,
             samplers,
             input_sampler,
             geometry,
