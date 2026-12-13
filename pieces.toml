@@ -937,7 +937,8 @@ grow = [
   [7, "Resolve the first headerless section at the reporting controller’s list origin (LLP 1245.000 S3)."],
   [4, "Collect timed Mac scroll requests before deciding whether to publish the list (LLP 1190 C10)."],
   [79, "Resolve scroll padding and margin on the projected target and enclosing Mac scrollers (LLP 1190 C10)."],
-  [216, "Check the root height and both child insets before admitting a relative percentage offset (LLP 1190)."],
+  [39, "Retain mounted rows within the Mac list buffer at either edge and pass the padding guard into the shared parser (LLP 1190 C10)."],
+  [215, "Check the root height and both child insets before admitting a relative percentage offset (LLP 1190)."],
 ]
 
 [[piece]]
@@ -2231,6 +2232,7 @@ grow = [
   [80, "Reveal elements and keyed list rows using the actual AppKit clip bounds (LLP 1252 D3)."],
   [28, "Settle immediate keyboard reveals after quiet movement without delaying scroll callbacks (LLP 1252 D3)."],
   [44, "Align the target with its requested clearance in each native clip (LLP 1252 D3)."],
+  [9, "Reveal within each AppKit clip’s unobscured area and carry its native origin to the enclosing clip (LLP 1252 D3)."],
 ]
 
 [[piece]]

@@ -527,6 +527,18 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             }
             next.offset = index.restore_anchor(&anchor, height, Some)?;
             next.port = Some((height, width, body));
+            if cfg!(exact_host_appkit)
+                && height > 0.
+                && old.port == next.port
+                && step.abs() >= 1.
+                && !old.jump_compact
+                && !next.jump_compact
+                && !handles_start
+                && !handles_end
+                && !next.options.follow_end
+            {
+                next.keep_return_rows(&index, height);
+            }
             next.remeasure = false;
             Ok(())
         };
@@ -663,6 +675,35 @@ fn feedback_fault(failure: rows::Failure, diagnostic: &mut Option<Trap>) -> Core
 }
 
 impl List {
+    // At a document edge, use the clipped part of the forward buffer
+    // to keep rows already mounted on the way in. A reversal can reuse them.
+    fn keep_return_rows(&mut self, index: &SizeIndex, height: f64) {
+        let row = |m: &Mounted| match m.child {
+            Child::Row(i) => Some(i),
+            Child::Space(..) => None,
+        };
+        let total = index.total_height();
+        let end = self.offset + height;
+        if self.offset < 0. || end > total {
+            return;
+        }
+        let [above, below] = self.lead_mult.map(|lead| lead * height);
+        let top = self.offset - above;
+        let bottom = end + below;
+        if top < 0. && bottom < total {
+            if let Some(last) = self.mounted.iter().rev().find_map(row) {
+                let keep = (index.prefix(last + 1).unwrap() - bottom).clamp(0., height.min(-top));
+                self.lead_mult[1] = (below + keep) / height;
+            }
+        } else if bottom > total && top > 0. {
+            if let Some(first) = self.mounted.iter().find_map(row) {
+                let keep =
+                    (top - index.prefix(first).unwrap()).clamp(0., height.min(bottom - total));
+                self.lead_mult[0] = (above + keep) / height;
+            }
+        }
+    }
+
     fn feedback(
         &mut self,
         height: f64,
