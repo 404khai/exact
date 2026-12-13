@@ -9,6 +9,7 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [features]
+inline-text = []
 tier2-text = ["dep:exact-text-android", "dep:exact-layout"]
 
 [dependencies]
