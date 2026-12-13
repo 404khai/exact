@@ -230,7 +230,7 @@ pub(super) fn read(simulator: bool) -> Result<PathBuf> {
     Catalogue::load(simulator)?.read(simulator)
 }
 
-pub(super) fn prepare(simulator: bool) -> Result<PathBuf> {
+pub(crate) fn prepare(simulator: bool) -> Result<PathBuf> {
     let (_, _, resource) = names(simulator);
     let publishes = std::env::var("EXACT_HOURLY_PUBLISHES").ok();
     if declared(resource) || publishes.as_deref().is_some_and(|name| name != resource) {
@@ -1302,7 +1302,7 @@ pub struct HostInputs {
     pub development: PathBuf,
 }
 
-pub(super) fn prepare_host() -> Result<HostInputs> {
+pub fn prepare_host() -> Result<HostInputs> {
     let mut outputs = Vec::new();
     for (cargo, mut args) in host_recipes()? {
         args.insert(cargo_options_end(&args), "--message-format=json".into());

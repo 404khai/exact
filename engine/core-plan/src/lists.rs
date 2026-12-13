@@ -15,6 +15,7 @@ pub(super) fn lookup(key: &str) -> Option<Lower> {
 
 use crate::code::{Scan, Value as Literal};
 use crate::vocab::{NodeType, PropId, StyleId};
+use crate::AdmissionSite;
 use exact_plan::{ArmsId, BindingKind, BindingsRow, EventKind, NodesId, Plan, RegionKind, Value};
 mod margin;
 use margin::Margin;
@@ -72,7 +73,14 @@ pub(crate) fn owned_option(b: &BindingsRow) -> bool {
 }
 
 fn bindings(p: &Plan, id: NodesId) -> impl Iterator<Item = BindingsRow> + '_ {
-    p.node(id).bindings.iter().map(|b| p.binding(b))
+    binding_sites(p, id).map(|(_, binding)| binding)
+}
+
+fn binding_sites(p: &Plan, id: NodesId) -> impl Iterator<Item = (AdmissionSite, BindingsRow)> + '_ {
+    p.node(id)
+        .bindings
+        .iter()
+        .map(|id| (AdmissionSite::Binding(id), p.binding(id)))
 }
 
 // Keep the inset test inside the selected list paths in release products.
@@ -365,7 +373,7 @@ fn keyed_min_width(p: &Plan, port: NodesId) -> bool {
     positive
 }
 
-fn box_shape(p: &Plan, id: NodesId, window: bool, count: &mut impl FnMut(String, usize)) {
+fn box_shape(p: &Plan, id: NodesId, window: bool, count: &mut impl FnMut(String, AdmissionSite)) {
     let parent = exact_core_regions::template::layout_parent(p, &p.node(id));
     let display = parent.and_then(|id| style(p, id, StyleId::Display));
     let flex = display.is_some_and(|b| !every_value(p, &b, |v| v.as_str() != Some("flex")));
@@ -398,10 +406,11 @@ fn box_shape(p: &Plan, id: NodesId, window: bool, count: &mut impl FnMut(String,
                 .all(|(i, n)| n.parent != Some(id) || positive_width(NodesId(i as u32)))
         };
         if !rows_have_width {
-            count("list.eager-cross-size".into(), 1);
+            count("list.eager-cross-size".into(), AdmissionSite::Node(id));
         }
     }
-    for b in bindings(p, id).filter(|b| b.kind == BindingKind::Style && b.written) {
+    for (site, b) in binding_sites(p, id).filter(|(_, b)| b.kind == BindingKind::Style && b.written)
+    {
         let Some(key) = StyleId::from_bit(u32::from(b.id)) else {
             continue;
         };
@@ -450,7 +459,7 @@ fn box_shape(p: &Plan, id: NodesId, window: bool, count: &mut impl FnMut(String,
             }
             _ => continue,
         };
-        count(refusal.into(), 1);
+        count(refusal.into(), site);
     }
 }
 
@@ -524,7 +533,7 @@ fn row_geometry(
     window: bool,
     images: bool,
     styles: Option<&crate::StyleUnit>,
-    count: &mut impl FnMut(String, usize),
+    count: &mut impl FnMut(String, AdmissionSite),
 ) {
     for i in 0..p.nodes.len() {
         let id = NodesId(i as u32);
@@ -533,10 +542,12 @@ fn row_geometry(
             continue;
         }
         if !images && p.node(id).node_type == NodeType::Image as u8 {
-            count("list.row-image".into(), 1);
+            count("list.row-image".into(), AdmissionSite::Node(id));
         }
         let root = parent == Some(port);
-        for b in bindings(p, id).filter(|b| b.written && b.kind == BindingKind::Style) {
+        for (site, b) in
+            binding_sites(p, id).filter(|(_, b)| b.written && b.kind == BindingKind::Style)
+        {
             let Some(key) = StyleId::from_bit(b.id.into()) else {
                 continue;
             };
@@ -601,7 +612,7 @@ fn row_geometry(
                 }
                 _ => continue,
             };
-            count(reason.into(), 1);
+            count(reason.into(), site);
         }
     }
 }
@@ -610,16 +621,16 @@ pub(super) fn inspect<const SELECT: u32>(
     p: &Plan,
     id: NodesId,
     links: crate::Links,
-    count: &mut impl FnMut(String, usize),
+    count: &mut impl FnMut(String, AdmissionSite),
 ) {
     let n = p.node(id);
     let list = n.node_type == NodeType::List as u8;
     let virtualized = list && enabled(p, id);
     if virtualized && SELECT & links.property_mask & crate::WINDOWS == 0 {
-        count("list.window-unlinked".into(), 1);
+        count("list.window-unlinked".into(), AdmissionSite::Node(id));
         return;
     }
-    for b in bindings(p, id) {
+    for (site, b) in binding_sites(p, id) {
         let name = if option(&b, PropId::Virtualized) {
             "virtualized"
         } else if option(&b, PropId::InitialItemCount) {
@@ -634,7 +645,7 @@ pub(super) fn inspect<const SELECT: u32>(
                 && name == "virtualized"
                 && crate::literal_value(p, &b) == Some(Value::Bool(false)))
         {
-            count(format!("value.prop.{name}"), 1);
+            count(format!("value.prop.{name}"), site);
         }
     }
     if n.handlers.iter().any(|h| {
@@ -644,7 +655,7 @@ pub(super) fn inspect<const SELECT: u32>(
         )
     }) && !virtualized
     {
-        count("list.edge-without-window".into(), 1);
+        count("list.edge-without-window".into(), AdmissionSite::Node(id));
     }
     if list {
         let images = crate::IMAGE_NODES || (SELECT & links.property_mask & crate::IMAGES != 0);
@@ -655,27 +666,27 @@ pub(super) fn inspect<const SELECT: u32>(
         return;
     }
     if let Err(reason) = Options::read(p, id) {
-        count(reason.into(), 1);
+        count(reason.into(), AdmissionSite::Node(id));
     }
     if links.regions.is_none_or(|r| r.kept.is_none()) {
-        count("list.window-content".into(), 1);
+        count("list.window-content".into(), AdmissionSite::Node(id));
     } else if let Err(reason) = single_row_template(p, id) {
-        count(reason.into(), 1);
+        count(reason.into(), AdmissionSite::Node(id));
     }
     if core::iter::successors(crate::sites::enclosing(p, id), |&n| {
         crate::sites::enclosing(p, n)
     })
     .any(|n| enabled(p, n))
     {
-        count("list.nested-window".into(), 1);
+        count("list.nested-window".into(), AdmissionSite::Node(id));
     }
     if !crate::theme::contextual(links) {
-        for b in bindings(p, id) {
+        for (site, b) in binding_sites(p, id) {
             if unsupported_window_inset(p, &b) {
-                count("list.window-insets".into(), 1);
+                count("list.window-insets".into(), site);
             }
             if let Some(reason) = window_policy_gap(p, &b) {
-                count(reason.into(), 1);
+                count(reason.into(), site);
             }
         }
     }

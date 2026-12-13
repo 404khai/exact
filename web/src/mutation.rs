@@ -693,7 +693,7 @@ pub(crate) fn script(
     }
     js.push_str(&crate::app_data::esm::runtime(plan));
     js.push_str(&crate::world::runtime(plan));
-    js.push_str(&crate::modules::runtime(plan));
+    js.push_str(&crate::modules::runtime(plan, census));
     js.push_str(&crate::motion::runtime(plan));
     js.push_str(&crate::media::runtime(plan));
     crate::live_replies::emit(plan, census, &mut js);
@@ -1149,6 +1149,7 @@ pub(crate) fn script(
             .filter(|(id, ..)| match id {
                 exact_kernel_style::StyleId::BoxShadow => false,
                 exact_kernel_style::StyleId::Animation
+                | exact_kernel_style::StyleId::ClipPath
                 | exact_kernel_style::StyleId::Filter
                 | exact_kernel_style::StyleId::Rotate
                 | exact_kernel_style::StyleId::BackdropFilter

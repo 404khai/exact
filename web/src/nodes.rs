@@ -290,17 +290,16 @@ pub(crate) fn turns(plan: &crate::plan::Plan) -> bool {
         || (crate::routes::enabled(plan) && crate::routes::stateful(plan))
 }
 
-pub(crate) fn input_markers(
+pub(crate) fn input_attributes(
     plan: &crate::plan::Plan,
     id: exact_plan::NodesId,
     tag: &str,
-) -> impl Iterator<Item = &'static str> {
-    [
-        crate::height_drag::target(plan, id).then_some("data-exact-height-target"),
-        crate::press_haptic::marker(plan, id, tag),
-    ]
-    .into_iter()
-    .flatten()
+    mut emit: impl FnMut(&str, &str),
+) {
+    crate::height_drag::attributes(plan, id, |name, target| emit(name, &target.to_string()));
+    if let Some(name) = crate::press_haptic::marker(plan, id, tag) {
+        emit(name, "");
+    }
 }
 
 /// A text field that writes: a reader receives its edits, or a turn can change

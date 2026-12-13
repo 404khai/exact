@@ -15,8 +15,9 @@ impl StyleSite {
         kind: crate::layout_seam::LayoutKind,
         body: BodyFont,
         work: &TokenWork,
-        safe_area: Option<[i32; 4]>,
+        environment: Option<&crate::layout_seam::insets::Insets>,
     ) -> Result<ComputedStyle, CoreFault> {
+        let safe_area = environment.map(|e| e.values);
         let mut style = ComputedStyle::default();
         style.font_size = body.0.units;
         style.text.precise_size = body.0.precise;
@@ -143,6 +144,22 @@ impl StyleSite {
                     match (prop, v) {
                         (StylePropId::FONT_SIZE, _) if let Some(font) = v.named_font() => {
                             named = Some(font)
+                        }
+                        (StylePropId::FONT_SIZE, StyleValue::Math(id)) => {
+                            use crate::layout_seam::insets::{FONT_ROOT, FONT_VIEWPORT};
+                            let font = environment
+                                .and_then(|e| e.font(id, body.points(), parent_font))
+                                .ok_or(MalformedStyle)?;
+                            style.set_font_points(font.points)?;
+                            if !font.reads_parent {
+                                style.inherits &= !2;
+                            }
+                            if font.reads_root {
+                                insets_read |= u16::from(FONT_ROOT);
+                            }
+                            if font.reads_viewport {
+                                insets_read |= u16::from(FONT_VIEWPORT);
+                            }
                         }
                         (StylePropId::FONT_SIZE, StyleValue::Factor(bits)) => {
                             style.set_font_points(parent_font * f32::from_bits(bits))?;

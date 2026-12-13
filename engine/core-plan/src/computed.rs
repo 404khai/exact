@@ -33,6 +33,7 @@ pub struct StyleUnit {
     pub borders: Option<exact_core::layout_seam::BorderReader>,
     pub grid: Option<GridLink>,
     pub math: Option<TypographyLink>,
+    pub font_math: Option<exact_core::layout_seam::FontResolver>,
     pub typography: Option<TypographyLink>,
     pub insets: Option<fn(&mut exact_core::CoreSession, [i32; 4])>,
     /// The reader of the named text styles' rows: present exactly when a declaration of
@@ -67,6 +68,7 @@ pub const SCALAR_STYLES: StyleUnit = StyleUnit {
     borders: None,
     grid: None,
     math: None,
+    font_math: None,
     typography: None,
     insets: None,
     named: None,
@@ -77,6 +79,23 @@ pub const SCALAR_STYLES: StyleUnit = StyleUnit {
     parse: |_, _, _| None,
 };
 impl StyleUnit {
+    pub(crate) fn missing_environment(
+        &self,
+        prop: exact_core::style_ir::StylePropId,
+        value: StyleValue,
+    ) -> Option<&'static str> {
+        match value {
+            StyleValue::Inset(_) if self.insets.is_none() => Some("style.inset-unlinked"),
+            StyleValue::Math(_)
+                if prop == exact_core::style_ir::StylePropId::FONT_SIZE
+                    && (self.font_math.is_none() || self.insets.is_none()) =>
+            {
+                Some("style.font-calculation-unlinked")
+            }
+            _ => None,
+        }
+    }
+
     pub(crate) fn prepare(
         self,
         p: &Plan,

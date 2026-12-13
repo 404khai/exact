@@ -593,7 +593,10 @@ where
                     return Verdict::Dropped;
                 };
                 let session = self.session.as_ref().expect("displayed document");
-                if session.handler(id, event_kind).is_none() {
+                if session.handler(id, event_kind).is_none()
+                    || (*kind == exact_scene::NativeEvent::HeightRelease
+                        && !gesture_commit::height_release_allowed(session, id))
+                {
                     return Verdict::Dropped;
                 }
                 self.deliver_action_args(id, event_kind, &args, writes)

@@ -265,9 +265,9 @@ fn nested(
         census.editable_button_layout |= editable_button;
         let (mut attrs, mut text, mut press, mut inert) =
             (vec![], None, "null".to_string(), String::new());
-        for marker in crate::projection::nodes::input_markers(plan, node_id, tag) {
-            attrs.push(format!("'{marker}':''"));
-        }
+        crate::projection::nodes::input_attributes(plan, node_id, tag, |name, value| {
+            attrs.push(format!("'{name}':'{value}'"));
+        });
         let mut style_parts = crate::bindings::styles::Parts::default();
         let mut split_key = None;
         let mut always_shown = false;

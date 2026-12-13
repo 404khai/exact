@@ -679,6 +679,100 @@ component App
 
 #[cfg(exact_native)]
 #[test]
+fn named_height_releases_require_one_eligible_mounted_ancestor() {
+    let plan = contract::compile(
+        r#"component App
+  state count = 0
+  state name = "tôle"
+  action released(height: number, speed: number)
+    count = count + height + speed
+  action rename
+    name = "closed"
+  view
+    column
+      button "Rename" testId="rename" press=rename
+      column id="tôle" height=180 box-sizing="border-box"
+        column testId="first" heightDragFor=name heightrelease=released
+      column id="tôle" height=180 box-sizing="border-box"
+        column testId="second" heightDragFor=name heightrelease=released
+        column id="tôle" height=180 box-sizing="border-box"
+          column testId="ambiguous" heightDragFor=name heightrelease=released
+      column id="wrong-box" height=180 box-sizing="content-box"
+        column testId="content" heightDragFor="wrong-box" heightrelease=released
+      column id="sheet" height=180 box-sizing="border-box"
+        column display="none"
+          column testId="hidden" heightDragFor="sheet" heightrelease=released
+        column inert=true
+          column testId="inert" heightDragFor="sheet" heightrelease=released
+        column disabled=true
+          column testId="disabled" heightDragFor="sheet" heightrelease=released
+      column id="relative" height="50%" box-sizing="border-box"
+        column testId="percent" heightDragFor="relative" heightrelease=released
+      column testId="orphan" heightDragFor=name heightrelease=released
+      column id="itself" testId="self" height=180 box-sizing="border-box" heightDragFor="itself" heightrelease=released
+      column testId="same-node" height=180 gesture="height-drag(min=0,max=300,detents=0 180)" heightrelease=released
+"#,
+    )
+    .unwrap();
+    let mut engine = CoreEngine::new(
+        &plan,
+        1,
+        HostInputs {
+            column: exact_core_plan::StyleColumn::Ios,
+            ..host(VIEWPORT)
+        },
+    )
+    .unwrap();
+    engine.open("/").unwrap();
+    let revision = engine.take_revision().unwrap().unwrap();
+    let mut snap = Snapshot::default();
+    snap.apply(&revision).unwrap();
+    ack(&mut engine, &revision);
+    let release = |engine: &mut CoreEngine, handle: &str| {
+        let node = find_node(engine, handle);
+        let target = exact_scene::Target::new(
+            snap.header.revision,
+            node,
+            snap.item(node).unwrap().node.generation,
+        );
+        assert_eq!(
+            engine.post(Event::Native {
+                target,
+                kind: exact_scene::NativeEvent::HeightRelease,
+                request: 0,
+                value: "215,-15".into(),
+            }),
+            Verdict::Queued
+        );
+        engine.run()
+    };
+    for handle in [
+        "orphan",
+        "ambiguous",
+        "self",
+        "content",
+        "percent",
+        "disabled",
+        "hidden",
+        "inert",
+    ] {
+        assert_eq!(release(&mut engine, handle), Verdict::Dropped, "{handle}");
+    }
+    for handle in ["first", "second", "same-node"] {
+        assert_eq!(release(&mut engine, handle), Verdict::Accepted, "{handle}");
+    }
+    let rename = find_node(&mut engine, "rename");
+    assert_eq!(engine.post(Event::Press { node: rename }), Verdict::Queued);
+    assert_eq!(engine.run(), Verdict::Accepted);
+    assert_eq!(release(&mut engine, "first"), Verdict::Dropped);
+    assert_eq!(
+        engine.slot_by_name("count"),
+        Some(&exact_plan::Value::Number(600.))
+    );
+}
+
+#[cfg(exact_native)]
+#[test]
 fn native_gestures_are_published_from_dataset_keys_even_after_matching_values() {
     let plan = contract::compile(
         r#"component App
