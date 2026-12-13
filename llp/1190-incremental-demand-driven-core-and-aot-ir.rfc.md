@@ -306,6 +306,8 @@ A stale, cancelled, spent, wrong-class, out-of-order, post-closure or reservatio
 
 ### C7. Descriptor codec, style IR and plan-selected link roots
 
+AppKit admits `caret-color` as paint. Its linked operations distinguish an explicit `auto` from a colour pair. Publish the choice at the declaring node in `ColourScope` so a change on an ancestor can reach an active editor without restyling every descendant.
+
 Generate `TableDesc { tag, key_size, row_size, row_align }` from the owning schema, including `scene/tables/scene.json` under LLP 1185.000 D1. Typed accessors validate descriptors at the boundary. One implementation over aligned byte slices performs table lookup, insert, erase, copy and delta encoding. Session-owned instances share the implementation of keyed open addressing. Fixed-width slot addressing covers tables that require no hash. A single descriptor store replaces repeated collection, serializer and formatting instantiations across row shapes.
 
 Generate `FieldDesc` with field id, wire kind, offset and bounds, and `TypeDesc` with tag, version and field span. The binary codec uses the owning format's declared byte order, alignment and version. Validate section lengths, limits, discriminants, offset arithmetic and alignment before reserving storage or exposing a typed value. `plan/tables/format.json` remains the plan-format authority. The loader validates supported existing plan versions. In-process scene delivery uses typed slices. The **binary decoder** handles binary plan, value and scene records. The separate HTTP streaming JSON decoder uses the field descriptors to build C3 receipts. Each decoder has its own calibration.

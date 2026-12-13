@@ -5,6 +5,54 @@ use exact_macos::{
 use std::path::Path;
 
 #[test]
+fn caret_paint_links_only_for_mac_fields_with_a_scope() {
+    let config = MacosAppConfig::defaults_for("Caret");
+    for (node, expected) in [
+        (r#"input aria-label="Query""#, false),
+        (r#"input aria-label="Query" color-scheme="dark""#, false),
+        (
+            r#"input aria-label="Query" caret-color="AccentColor""#,
+            true,
+        ),
+        (
+            r#"input type="password" aria-label="PIN" caret-color="transparent""#,
+            true,
+        ),
+        (
+            r##"column caret-color="#187c35":
+      textarea aria-label="Draft""##,
+            true,
+        ),
+    ] {
+        let plan = contract::compile(&format!("component App:\n  view:\n    {node}\n")).unwrap();
+        let selected = select_for_plan(&plan, &config, true);
+        let (_, swift) = emit_links(&selected);
+        assert_eq!(
+            swift.contains("editor.insertionPointColor"),
+            expected,
+            "{node}"
+        );
+        let emitted = exact_core_link::emit_appkit(
+            &plan,
+            false,
+            false,
+            selected.native_hints,
+            selected.scene_admission,
+        )
+        .unwrap_or_else(|error| panic!("{node}: {error}"));
+        assert_eq!(
+            emitted.contains("PaintOp::caret_color("),
+            expected,
+            "{node}"
+        );
+        if expected {
+            assert!(selected.scene_admission);
+            assert!(exact_core_link::admit_ios(&plan, false).is_err());
+        }
+    }
+}
+
+#[test]
 fn idle_editor_preparation_requires_keyboard_focus_and_a_shared_editor() {
     let config = MacosAppConfig::defaults_for("Keys");
     for (tag, extra, command, shortcut, expect) in [

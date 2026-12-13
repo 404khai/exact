@@ -209,16 +209,25 @@ extension SessionView {
     return false
   }
 
+  private func pressTarget(_ id: UInt32, in snapshot: Snapshot) -> ExactSceneNode? {
+    guard let node = snapshot.node(id), snapshot.acceptsTarget(id, generation: node.generation),
+      node.flags & (SceneFlag.pressable | SceneFlag.disabled) == SceneFlag.pressable
+    else { return nil }
+    // The native toolbar owns the size of its projected controls.
+    if node.width <= 0 && node.height <= 0 && !isAppToolbarChromeNode(snapshot, id) {
+      return nil
+    }
+    return node
+  }
+
   func performAccessiblePress(_ id: UInt32, shortcut: Bool = false) -> Bool {
     flushPendingFocusOut()
-    guard let session, let snapshot, let node = snapshot.node(id),
-      snapshot.acceptsTarget(id, generation: node.generation),
-      node.flags & (SceneFlag.pressable | SceneFlag.disabled) == SceneFlag.pressable
-    else { return false }
-    // Refuse presses on `display: none` (zero-sized) controls unless they are native toolbar
-    // chrome items projected into `NSToolbar` (`Wave 6h Bug #4`).
-    if node.width <= 0 && node.height <= 0 && !isAppToolbarChromeNode(snapshot, id) {
-      return false
+    guard let session, let snapshot, let node = pressTarget(id, in: snapshot) else { return false }
+    if finishAppFieldComposition(self) {
+      // The edit can remove or disable the command before the press is posted.
+      guard !macWorkspaceComposing(self), self.session == session, self.snapshot === snapshot,
+        pressTarget(id, in: snapshot)?.generation == node.generation
+      else { return shortcut }
     }
     // 1. Check dialog invoker or dialog action part first (`apps/apple-alerts`).
     if macosHasDialogs && handleAppDialogPress(self, id, snapshot) {
