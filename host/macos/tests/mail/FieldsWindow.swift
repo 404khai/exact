@@ -40,8 +40,23 @@ extension ExactMacAppDelegate {
     press("start")
     expect("F")
     guard let editor = field.activeEditor else { fatalError("missing field editor") }
+    // Mirror a change made through the native editor's Substitutions menu.
+    precondition(editor.isAutomaticQuoteSubstitutionEnabled)
+    editor.isAutomaticQuoteSubstitutionEnabled = false
     editor.insertText("x", replacementRange: NSRange(location: 0, length: 0))
     host.refreshAllAppearances()
+    guard !editor.isAutomaticQuoteSubstitutionEnabled else {
+      fatalError("a field refresh reset the user's quote setting")
+    }
+    let original = field.fieldHints
+    field.fieldHints = MacFieldHints(
+      placeholder: "Subject", coloured: 0, light: 0, dark: 0, secure: 0, multiple: 0,
+      correctionOff: 0, spellingOff: 0, substitutionsOff: 2)
+    precondition(
+      !editor.isAutomaticDashSubstitutionEnabled && !editor.isAutomaticQuoteSubstitutionEnabled)
+    field.fieldHints = original
+    precondition(
+      editor.isAutomaticDashSubstitutionEnabled && !editor.isAutomaticQuoteSubstitutionEnabled)
     guard editor.string == "x", text("saved-subject") == "" else {
       fatalError("refresh replaced or committed the single-line draft: \(editor.string)")
     }
@@ -52,8 +67,13 @@ extension ExactMacAppDelegate {
     precondition(text("saved-subject") == "x")
     guard window.makeFirstResponder(area) else { fatalError("focus note") }
     expect("F")
+    precondition(area.isAutomaticTextReplacementEnabled)
+    area.isAutomaticTextReplacementEnabled = false
     area.insertText("海🌊", replacementRange: NSRange(location: 0, length: 0))
     host.refreshAllAppearances()
+    guard !area.isAutomaticTextReplacementEnabled else {
+      fatalError("a text area refresh reset the user's replacement setting")
+    }
     guard area.string == "海🌊", text("saved-note") == "" else { fatalError("lost multiline draft") }
     guard window.makeFirstResponder(secure) else { fatalError("focus secure field") }
     expect("CBF")
@@ -72,6 +92,8 @@ extension ExactMacAppDelegate {
     press("start")
     expect("F")
     guard let value = field.activeEditor else { fatalError("refocus subject") }
+    precondition(
+      value.isAutomaticQuoteSubstitutionEnabled, "shared editor retained the old override")
     value.insertText("order", replacementRange: NSRange(location: 0, length: 1))
     value.setSelectedRange(NSRange(location: 1, length: 2))
     press("start")
@@ -104,8 +126,13 @@ extension ExactMacAppDelegate {
       window.makeFirstResponder(copies), let copy = copies.currentEditor() as? NSTextView
     else { fatalError("focus recipients") }
     expect("F")
+    let spelling = copy.isContinuousSpellCheckingEnabled
+    copy.isContinuousSpellCheckingEnabled = !spelling
     copy.insertText("list@example.test", replacementRange: copy.selectedRange())
     host.refreshAllAppearances()
+    guard copy.isContinuousSpellCheckingEnabled != spelling else {
+      fatalError("a recipient refresh reset the user's spelling setting")
+    }
     precondition(text("saved-copies") == "" && copy.string == "list@example.test")
     precondition(host.commitActiveFieldDraft())
     expect("C")
