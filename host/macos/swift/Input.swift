@@ -58,12 +58,13 @@ extension SessionView {
 
   /// Resolves hover (`hover-enter = 7`, `hover-leave = 8`) and cursor from one root pointer
   /// coordinate without per-node `NSTrackingArea`s or `resetCursorRects()` overrides (`D3.2`).
-  func updatePointerTarget(windowPoint: NSPoint) {
+  func updatePointerTarget(windowPoint: NSPoint, motion: NSEvent? = nil) {
     let local = convert(windowPoint, from: nil)
     // In AppKit, `NSView.hitTest(_:)` expects the point in the receiver's SUPERview coordinate
     // space (not bounds space)! Convert `windowPoint` into `superview` for `self.hitTest`.
     let inSuper = superview.map { $0.convert(windowPoint, from: nil) } ?? local
     let hit = bounds.contains(local) ? hitTest(inSuper) : nil
+    if let motion { pointerInput.moved(self, motion, hit) }
     // A nested action owns the click and cursor. Its row can still own hover.
     let nextId = appHoverTarget(hit, self)
     let prevId = hoveredNode
@@ -91,7 +92,9 @@ extension SessionView {
       if posted { take() }
     }
 
-    if hit is NSTextField || hit is NSTextView {
+    if let cursor = pointerInput.cursor(hit) {
+      currentCursor = cursor
+    } else if hit is NSTextField || hit is NSTextView {
       currentCursor = .iBeam
     } else if let box = hit as? SceneBoxView, box.isPressable && !box.isDisabled {
       currentCursor = .pointingHand
@@ -102,7 +105,7 @@ extension SessionView {
   }
 
   override func mouseMoved(with event: NSEvent) {
-    updatePointerTarget(windowPoint: event.locationInWindow)
+    updatePointerTarget(windowPoint: event.locationInWindow, motion: event)
   }
 
   override func mouseExited(with event: NSEvent) {
@@ -116,7 +119,7 @@ extension SessionView {
         revision: snapshot.header.revision, node: prev, generation: node.generation)
       if postAppNativeEvent(session, target, 8, "", snapshot) { take() }
     }
-    currentCursor = .arrow
+    currentCursor = pointerInput.cursor(nil) ?? .arrow
     currentCursor.set()
   }
 
