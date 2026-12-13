@@ -851,3 +851,57 @@ component App:
         );
     }
 }
+
+#[test]
+fn ios_drag_handle_refusals_locate_the_authored_properties() {
+    let source = b"component App:\n  view:\n    column:\n      button transformDragFor=\"missing\":\n        text \"Photo\"\n      button heightDragFor=\"missing\":\n        text \"Sheet\"\n";
+    let (check, _) = run(
+        "exact check ios app.contract",
+        &[
+            ("app.contract", source),
+            (
+                "app.json",
+                br#"{"name":"Handles","app":{"id":"dev.example.handles","name":"Handles"}}"#,
+            ),
+        ],
+    );
+    let reported: Vec<_> = check
+        .findings
+        .iter()
+        .map(|finding| {
+            let range = finding.range.as_ref().expect("refused handle has a range");
+            assert_eq!(range.file, "app.contract");
+            (
+                range.line,
+                &source[range.start as usize..range.end as usize],
+            )
+        })
+        .collect();
+    assert_eq!(
+        reported,
+        [
+            (4, b"transformDragFor".as_slice()),
+            (6, b"heightDragFor".as_slice())
+        ]
+    );
+}
+
+#[test]
+fn preview_locates_only_the_refused_literal_link_properties() {
+    let source = b"component App:\n  view:\n    column:\n      link href=\"/\":\n        text \"Home\"\n      link href=\"settings\":\n        text \"Settings\"\n      link href=\"details\":\n        text \"Details\"\n";
+    let (check, _) = run("exact check --strict", &[("app.contract", source)]);
+    let [finding] = check.findings.as_slice() else {
+        panic!("{:?}", check.findings)
+    };
+    assert_eq!(finding.actual.as_deref(), Some("value.prop.href"));
+    let ranges: Vec<_> = finding
+        .range
+        .iter()
+        .chain(finding.related.iter().map(|r| &r.range))
+        .map(|r| {
+            assert_eq!(&source[r.start as usize..r.end as usize], b"href");
+            (r.line, r.column)
+        })
+        .collect();
+    assert_eq!(ranges, [(6, 12), (8, 12)]);
+}
