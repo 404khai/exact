@@ -2,8 +2,12 @@ package exact.android
 
 import exact.android.images.ImageCacheKey
 import exact.android.images.ImageStore
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 internal fun requireHybridTrue(condition: Boolean, message: () -> String) {
@@ -61,8 +65,65 @@ object AndroidHybridRegressionTest {
         testFocusScopeAndCoverDetection()
         testQuietScrollWakeSuppression()
         testBidiUtf16SelectionPreservation()
+        testKeptSnapshotReplacement()
         Wave3AccessibilityTest.runAll()
         println("AndroidHybridRegressionTest passed")
+    }
+
+    private fun testKeptSnapshotReplacement() {
+        val dir = Files.createTempDirectory("exact-kept").toFile()
+        val store = ExactKeptStore(dir)
+        val release = CountDownLatch(1)
+        val drained = CountDownLatch(1)
+        val first = "EXKP-v1".toByteArray()
+        val next = "EXKP-v2".toByteArray()
+        fun checkFirst(label: String) {
+            requireHybridTrue(first.contentEquals(store.read())) { "$label lost the previous snapshot" }
+            requireHybridEquals(listOf("exact-kept.bin"), dir.list()?.toList(), "$label cleanup")
+        }
+        try {
+            requireHybridTrue(store.writeAtomically(1, first)) { "initial kept snapshot failed" }
+            var synced = false
+            var triedRename = false
+            val replaced = store.writeAtomically(
+                1,
+                next,
+                syncFile = {
+                    it.fd.sync()
+                    synced = true
+                },
+                renameFile = { tmp, _ ->
+                    triedRename = true
+                    requireHybridTrue(synced && next.contentEquals(tmp.readBytes())) { "published before sync" }
+                    false
+                },
+            )
+            requireHybridTrue(triedRename && !replaced) { "rename failure went undetected" }
+            checkFirst("failed rename")
+            val unsynced = store.writeAtomically(1, next, syncFile = { throw IOException("sync failed") })
+            requireHybridEquals(false, unsynced, "failed sync")
+            checkFirst("failed sync")
+            requireHybridEquals(false, store.writeAtomically(1, byteArrayOf()), "empty snapshot")
+            requireHybridEquals(false, store.writeAtomically(1, ByteArray(512 * 1024 + 1)), "oversized snapshot")
+            checkFirst("invalid input")
+
+            // Hold the writer until shutdown returns, then observe the queue through its last accepted task.
+            var released = false
+            requireHybridTrue(store.execute { released = release.await(5, TimeUnit.SECONDS) }) { "writer unavailable" }
+            store.writeAsync(1, next)
+            requireHybridTrue(store.execute { drained.countDown() }) { "drain marker rejected" }
+            store.shutdown()
+            requireHybridEquals(false, store.execute {}, "work after shutdown")
+            checkFirst("blocked writer")
+            release.countDown()
+            requireHybridTrue(drained.await(5, TimeUnit.SECONDS) && released) { "accepted work failed to drain" }
+            dir.resolve("exact-kept.1.orphan.tmp").writeText("partial")
+            requireHybridTrue(next.contentEquals(store.read())) { "lost the accepted snapshot or read a torn file" }
+        } finally {
+            release.countDown()
+            store.shutdown()
+            dir.deleteRecursively()
+        }
     }
 
     private fun emptyScene(): ByteBuffer {
