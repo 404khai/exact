@@ -1,11 +1,32 @@
-import { describe, expect, test } from 'bun:test';
+import { beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { engine } from '../src/motion-runtime.js';
+import { engine, mountMotion } from '../src/motion-runtime.js';
 import { webPublisher } from './support/browser.mjs';
 
 const publisher = webPublisher();
+let html, wasmBytes;
+
+beforeAll(() => {
+  const repoRoot = resolve(import.meta.dir, '../..');
+  const outDir = mkdtempSync(join(tmpdir(), 'exact-apple-gestures-static-web-'));
+  const distDir = join(outDir, 'dist');
+  try {
+    const build = Bun.spawnSync(
+      [publisher, '--static-web', 'build', 'apps/apple-gestures', '--out', distDir, '--json'],
+      { cwd: repoRoot, stdout: 'pipe', stderr: 'pipe' },
+    );
+    expect(build.exitCode, build.stdout.toString() + build.stderr.toString()).toBe(0);
+    const envelope = JSON.parse(build.stdout.toString());
+    expect(envelope.verdict).toBe('pass');
+    expect(existsSync(join(distDir, 'exact-motion.mjs'))).toBe(true);
+    wasmBytes = readFileSync(join(distDir, 'motion.wasm'));
+    html = readFileSync(join(distDir, 'index.html'), 'utf8');
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
+}, 60_000);
 
 function makeFakeElement(id) {
   return {
@@ -21,33 +42,15 @@ function makeFakeElement(id) {
 
 describe('apps/apple-gestures on exact-static-web + exact-web-motion (LLP 1215.003, LLP 1241 D4)', () => {
   test('builds apps/apple-gestures via exact --static-web build and drives all 5 gesture programs through unmocked motion.wasm', async () => {
-    const repoRoot = resolve(import.meta.dir, '../..');
-    const outDir = mkdtempSync(join(tmpdir(), 'exact-apple-gestures-static-web-'));
-    const distDir = join(outDir, 'dist');
-    let wasmBytes;
-    try {
-      const build = Bun.spawnSync(
-        [publisher, '--static-web', 'build', 'apps/apple-gestures', '--out', distDir, '--json'],
-        { cwd: repoRoot, stdout: 'pipe', stderr: 'pipe' },
-      );
-      expect(build.exitCode, build.stdout.toString() + build.stderr.toString()).toBe(0);
-      const envelope = JSON.parse(build.stdout.toString());
-      expect(envelope.verdict).toBe('pass');
-      expect(existsSync(join(distDir, 'exact-motion.mjs'))).toBe(true);
-      wasmBytes = readFileSync(join(distDir, 'motion.wasm'));
-      const html = readFileSync(join(distDir, 'index.html'), 'utf8');
-      expect(html).toContain('swipe(both, knee=64, commit=110, resistance=0.2)');
-      expect(html).toContain('photo-transform(min-scale=0.6, max-scale=3.0); tap(taps=2); simultaneous(0, 1)');
-      expect(html).toContain('long-press(duration=0.35); pan; sequence(0, 1)');
-      expect(html).toContain('height-drag(min=64, max=124, detents=64 124)');
-      expect(html).toContain('detents(translate, -220, -110, 0, resistance=0.2, scroll=handoff)');
-      expect(html).toContain('single-list');
-      expect(html).toContain('col-todo');
-      expect(html).toContain('col-done');
-      expect(html).toContain('board');
-    } finally {
-      rmSync(outDir, { recursive: true, force: true });
-    }
+    expect(html).toContain('swipe(both, knee=64, commit=110, resistance=0.2)');
+    expect(html).toContain('photo-transform(min-scale=0.6, max-scale=3.0); tap(taps=2); simultaneous(0, 1)');
+    expect(html).toContain('long-press(duration=0.35); pan; sequence(0, 1)');
+    expect(html).toContain('height-drag(min=64, max=124, detents=64 124)');
+    expect(html).toContain('detents(translate, -220, -110, 0, resistance=0.2, scroll=handoff)');
+    expect(html).toContain('single-list');
+    expect(html).toContain('col-todo');
+    expect(html).toContain('col-done');
+    expect(html).toContain('board');
 
     const animateOps = [];
     const swipeCard = makeFakeElement('swipe-card');
@@ -143,4 +146,38 @@ describe('apps/apple-gestures on exact-static-web + exact-web-motion (LLP 1215.0
       globalThis.__files = prevFiles;
     }
   }, 60_000);
+});
+
+test('a photo handle measures its clip, presents on its ancestor and commits on the handle', async () => {
+  const previous = globalThis.__files;
+  const clip = {clientWidth: 300, clientHeight: 200};
+  const photo = Object.assign(makeFakeElement('photo'), {
+    parentElement: clip, offsetWidth: 420, offsetHeight: 280,
+    getBoundingClientRect: () => ({left: 0, top: 0, width: 420, height: 280}),
+  });
+  const sizes = [], releases = [];
+  const handle = Object.assign(makeFakeElement('handle'), {
+    parentElement: photo,
+    getAttribute: k => k === 'data-transformdragfor' ? 'photo' : null,
+    $tgeometry: (...size) => sizes.push(size),
+    $trelease: (...values) => releases.push(values),
+  });
+  let mounted;
+  try {
+    globalThis.__files = name => name === 'motion.wasm' ? wasmBytes : null;
+    mounted = await mountMotion({querySelectorAll: () => [handle]});
+    mounted.sync();
+    expect(sizes).toEqual([[300, 200, 420, 280]]);
+    for (const [type, clientX, timeStamp] of [['pointerdown', 10, 1], ['pointermove', 35, 25], ['pointermove', 65, 50], ['pointerup', 80, 80]]) {
+      handle.dispatch({type, clientX, clientY: 100, timeStamp, pointerId: 1, isPrimary: true});
+      if (clientX === 65) expect(photo.style.translate).not.toBe('0px 0px');
+    }
+    expect(releases).toHaveLength(1);
+    expect(releases[0]).toHaveLength(6);
+    expect(handle.style.translate).toBe('0px 0px');
+  } finally {
+    mounted?.close();
+    globalThis.__files = previous;
+  }
+  expect(handle.listeners.size).toBe(0);
 });
