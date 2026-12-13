@@ -704,33 +704,25 @@ test('keyboard records preserve native defaults except for handled shortcuts', a
 });
 
 test('numeric styles reject unknown units and keep the last valid width', async () => {
-  const source = `component App:
-  state size = 100
-  action invalid:
-    size = -1
-  action overflow:
-    size = size / 0
-  action recover:
-    size = 125
-  view:
-    column:
-      button "Invalid" press=invalid
-      button "Overflow" press=overflow
-      button "Recover" press=recover
-      view width=size testId="box"
-`;
+  const source = readFileSync(join(import.meta.dir, 'numeric-lengths.contract.in'), 'utf8');
   const { result } = build('bad-unit', source.replace('width=size', 'display="grid" grid-template-columns=\`\${size}qu 1fr\`'), false);
   expect(result.exitCode).toBe(1);
   expect(result.stdout.toString() + result.stderr.toString()).toContain('grid-template-columns needs numeric slots');
+  const unknown = build('bad-length-unit', source.replace('width=pct(size + delta)', 'width=\`\${size}qu\`'), false).result;
+  expect(unknown.exitCode).toBe(1);
+  expect(unknown.stdout.toString()).toContain('numeric slot followed by px or %');
   await visit(publish('numeric-domain', source, false), async (page, url) => {
     await page.goto(url.href);
-    const width = () => page.getByTestId('box').evaluate(n => n.style.width);
-    for (const label of ['Invalid', 'Overflow']) {
-      await page.getByText(label).click();
-      expect(await width()).toBe('100px');
+    const widths = () => page.locator('[data-testid="box"], [data-testid="percent"], [data-testid="choice"], [data-testid="meter"]')
+      .evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width));
+    expect(await widths()).toEqual([25, 50, 50, 50]);
+    for (const label of ['Invalid', 'Overflow', 'Invalid percentage']) {
+      await page.getByRole('button', { name: label, exact: true }).click();
+      expect(await widths()).toEqual([25, 50, 50, 50]);
     }
     await page.getByText('Recover').click();
-    expect(await width()).toBe('125px');
+    expect(await widths()).toEqual([75, 150, 150, 150]);
+    expect(await page.getByTestId('root').evaluate(node => node.getBoundingClientRect().height / innerHeight)).toBeCloseTo(0.75, 3);
   });
 });
 

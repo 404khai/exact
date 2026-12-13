@@ -1323,7 +1323,7 @@ class ExactActivity : Activity() {
             (application as? ExactAppHost)?.unregisterActivity(windowSessionId)
         }
         activityDestroyed = true
-        if (::keptStore.isInitialized) keptStore.markDestroyed()
+        if (::keptStore.isInitialized) keptStore.shutdown()
         if (::canvasView.isInitialized) {
             canvasView.cancelPredictiveBackImmediate(clearGestureFence = true)
             canvasView.destroyGestures()
@@ -1337,7 +1337,6 @@ class ExactActivity : Activity() {
             sessionHandle = 0L
             if (h != 0L) Native.destroy(h)
         }
-        if (::keptStore.isInitialized) keptStore.shutdown()
         if (::httpTransport.isInitialized) httpTransport.shutdown()
         if (::images.isInitialized) images.shutdown()
         super.onDestroy()

@@ -241,6 +241,7 @@ grow = [
   [-142, "Share mounted gesture ownership and measure each photo and its clip with the browser’s resize observer."],
   [2, "Preserve native browser link behavior during drags (LLP 1263.003 D2)."],
   [60, "Publish local font faces and admit explicit browser navigation defaults in static pages."],
+  [20, "Preserve the authored unit of a checked live length and select the document basis for percentage heights."],
 ]
 
 [[piece]]
@@ -1330,6 +1331,10 @@ grow = [[64, "Enroll a distributor root through the bootstrap, preserve trust fl
   [238, "Extract PreparedOriginTrust::install into toolchain/src/trust_publish_install.rs (bringing trust_publish_origin.rs under 1,500 lines) with a test-only durable-operation observer and two-axis crash-image/error-return cut matrix (LLP 1247.003)."],
   [75, "Harden origin URL host, port, and literal loopback validation in toolchain/src/http.rs."],
   [42, "Reject multiple PT_DYNAMIC headers in ELF64 verification, enforce ENROLLMENT_APP_LIMIT in read_app_at, write component tarballs atomically, and slice VerifiedCatalog fields char-safely."],
+  [71, "Use target-specific toolchain entry points and executable flags, normalize staged names for payload checks, and refuse Windows path aliases."],
+  [82, "Open Windows origin files relative to retained directories, compare directory identities, and share required and optional read limits."],
+  [35, "Distinguish operator working paths from confined record names and test relative roots and invalid ancestors."],
+  [11, "Reject ambiguous verbatim file names and exercise drive-relative and rooted Windows refusals."],
 ]
 
 [[piece]]

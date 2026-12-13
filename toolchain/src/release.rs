@@ -1,8 +1,7 @@
 use super::{hex, io, refuse, unpack, Component, Files, Manifest, Refusal, Result, Target, LIMIT};
-use crate::local::{directory, open_confined, regular};
+use crate::local::{directory, open_confined, regular, CWD};
 pub use exact_toolchain_api::{ReleaseHead, ReleaseReceipt};
 use ring::signature::{UnparsedPublicKey, ED25519};
-use rustix::fs::CWD;
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
@@ -53,22 +52,22 @@ pub fn read_initial_root(path: &Path) -> Result<Vec<u8>> {
     let code = "toolchain.trust-refused";
     let kind = "initial trust root";
     let limit = exact_trust::ROOT_LIMIT as u64;
+    #[cfg(unix)]
     if let Ok(relative) = path.strip_prefix("/") {
         let root = directory(CWD, Path::new("/"))?;
-        read_at(&root, relative, limit, kind, code)
-    } else {
-        read_at(
-            CWD,
-            path.strip_prefix(".").unwrap_or(path),
-            limit,
-            kind,
-            code,
-        )
+        return read_at(&root, relative, limit, kind, code);
     }
+    read_at(
+        CWD,
+        path.strip_prefix(".").unwrap_or(path),
+        limit,
+        kind,
+        code,
+    )
 }
 
 pub fn read_at(
-    parent: impl rustix::fd::AsFd,
+    parent: impl crate::local::Parent,
     path: &Path,
     limit: u64,
     kind: &str,
@@ -78,7 +77,7 @@ pub fn read_at(
 }
 
 fn read_object(
-    parent: impl rustix::fd::AsFd,
+    parent: impl crate::local::Parent,
     path: &Path,
     limit: u64,
     exact: bool,
