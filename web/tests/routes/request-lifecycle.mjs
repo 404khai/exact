@@ -60,7 +60,7 @@ async function toolbarDuringBacks(page, wait) {
     });
     navigation.traverseTo=function(key){return native.call(this,key,{info});};
     navigation.addEventListener('navigate',event=>{
-      if(event.info===info)event.intercept({precommitHandler(){
+      if(event.info===info)matrix.intercept.call(event,{precommitHandler(){
         matrix.authored.push(event.signal);
         return hold.promise;
       }});

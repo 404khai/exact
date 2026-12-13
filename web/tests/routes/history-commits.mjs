@@ -77,7 +77,9 @@ function initialize({strip, noApi, seed, countWindow, countRetry, mode}, countRe
         url: location.pathname, view: this.text(view),
       };
     },
-    holdBack(phase = 'handler') {
+    // Only the outside listener can delay a commit. Product options still pass through the probe below.
+    intercept,
+    holdBack(phase = 'precommitHandler') {
       let release;
       const open = new Promise((resolve, reject) => {
         release = failure => failure ? reject(new Error(failure)) : resolve();
