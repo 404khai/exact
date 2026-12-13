@@ -392,6 +392,16 @@ export function verifyLookReport(rawText, { width, height, tick, hash, name = 's
     counts.set(entry.producer, (counts.get(entry.producer) ?? 0) + 1);
   }
   const producers = Object.fromEntries([...counts.entries()].sort(([a], [b]) => a.localeCompare(b)));
+  const { capacities, rejections } = data;
+  const count = n => Number.isSafeInteger(n) && n >= 0;
+  const named = entry => typeof entry?.producer === 'string' && typeof entry.code === 'string' && entry.code.length > 0;
+  if (capacities !== undefined && (!Array.isArray(capacities) || !capacities.every(s => named(s)
+    && [s.used, s.peak, s.capacity, s.refused].every(count) && s.capacity > 0 && s.used <= s.peak && s.peak <= s.capacity))) {
+    throw new Refusal('shot ' + name + ' report has invalid capacities', 'rebuild against current exact_game_native');
+  }
+  if (rejections !== undefined && (!Array.isArray(rejections) || !rejections.every(r => named(r) && count(r.count) && r.count > 0))) {
+    throw new Refusal('shot ' + name + ' report has invalid rejections', 'rebuild against current exact_game_native');
+  }
   const { render_passes, draws, direct_indices, direct_vertices, indirect_draws } = data.render_workload ?? {};
   const workload = { render_passes, draws, direct_indices, direct_vertices, indirect_draws };
   if (!Object.values(workload).every(n => Number.isSafeInteger(n) && n >= 0) || indirect_draws > draws) {
@@ -410,6 +420,8 @@ export function verifyLookReport(rawText, { width, height, tick, hash, name = 's
     off_screen_entries: offScreen,
     truncated: data.truncated,
     producers,
+    ...(capacities && { capacities }),
+    ...(rejections && { rejections }),
     render_workload: workload,
   };
 }
@@ -507,6 +519,17 @@ export function formatReport(report, cwd) {
         `black=${m.crushed_black_pct.toFixed(1)}% white=${m.clipped_white_pct.toFixed(1)}% ` +
         `dom=${m.dominant_color_pct.toFixed(1)}% sat=${m.mean_saturation.toFixed(2)}${delta}${hash}${looks}${warn}`,
     );
+    for (const r of s.look_report?.rejections ?? []) {
+      lines.push(`    ${r.producer} ${r.code} rejected=${r.count}`);
+    }
+    for (const slots of s.look_report?.capacities ?? []) {
+      const animation = slots.code === 'A-animate-capacity';
+      const fix = animation && slots.refused && slots.used === slots.capacity
+        ? ' fix: raise the instance capacity in animated_models or socket_models, or retain fewer ModelLook owners'
+        : '';
+      const label = animation ? 'animation slots' : slots.code;
+      lines.push(`    ${slots.producer} ${label}=${slots.used}/${slots.capacity} peak=${slots.peak} refused=${slots.refused}${fix}`);
+    }
     const w = s.render_workload;
     if (w) {
       lines.push(
@@ -590,6 +613,9 @@ export async function inspect(game, argv = [], seams = {}) {
         renameSync(tmpReportPath, shotReportPath);
         if (verified.total_entries > 0 && verified.on_screen_entries === 0) {
           metrics.warnings.push('no_on_screen_looks');
+        }
+        for (const entry of [...(verified.rejections ?? []), ...(verified.capacities ?? [])]) {
+          if ((entry.count || entry.refused) && !metrics.warnings.includes(entry.code)) metrics.warnings.push(entry.code);
         }
         result.look_report = { path: shotReportPath, ...verified };
         result.render_workload = render_workload;

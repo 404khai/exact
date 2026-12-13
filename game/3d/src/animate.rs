@@ -1,5 +1,6 @@
 //! Frame playback, enabled only by an animated model producer.
 
+use crate::producer::models::Waiting;
 use crate::{ModelAssets, Solids};
 use exact_game_asset::animation::OwnedAnimatedModel;
 use exact_game_asset::skeleton::{compose, Matrix};
@@ -110,7 +111,10 @@ struct Palettes {
     keys: Vec<((Option<ViewId>, Owner), usize)>,
     free: Vec<usize>,
     playback: Vec<((Option<ViewId>, Owner), ClockPair)>,
-    refused: Vec<(Option<ViewId>, Owner)>,
+    refused: std::collections::BTreeMap<
+        (Option<ViewId>, Owner),
+        (crate::ModelLook, exact_game_render_core::PayloadId),
+    >,
     playing: Vec<usize>,
     deadlines: Vec<(Option<ViewId>, usize)>,
     views: Vec<View>,
@@ -222,7 +226,7 @@ impl Solids {
             keys: Vec::new(),
             free: Vec::new(),
             playback: Vec::new(),
-            refused: Vec::new(),
+            refused: Default::default(),
             playing: Vec::new(),
             deadlines: Vec::new(),
             views: Vec::new(),
@@ -513,6 +517,7 @@ impl crate::producer::models::Motion for Palettes {
     }
     fn register(&mut self, r: &mut Registrar<'_>) {
         r.look::<Animate>();
+        r.report_rejections();
         r.deadline();
         r.frame_buffer(
             12,
@@ -555,12 +560,35 @@ impl crate::producer::models::Motion for Palettes {
     fn text(&self, text: &mut String) {
         draw::text(text);
     }
+    fn defer(
+        &mut self,
+        slot: u32,
+        scope: Option<ViewId>,
+        owner: &Owner,
+        look: &crate::ModelLook,
+        payload: exact_game_render_core::PayloadId,
+    ) {
+        if slot >= self.capacity {
+            self.refused
+                .insert((scope, owner.clone()), (look.clone(), payload));
+        }
+    }
+    fn retry(&mut self) -> Option<Waiting> {
+        if self.free.is_empty() {
+            return None;
+        }
+        let ((scope, owner), (look, payload)) = self.refused.pop_first()?;
+        Some(Waiting {
+            scope,
+            owner,
+            look,
+            payload,
+        })
+    }
     fn row(&mut self, scope: Option<ViewId>, owner: &Owner, model: Option<u64>) -> Option<u32> {
         let key = (scope, owner.clone());
         let at = self.keys.binary_search_by(|(k, _)| k.cmp(&key));
-        if let Ok(n) = self.refused.binary_search(&key) {
-            self.refused.remove(n);
-        }
+        self.refused.remove(&key);
         let Some(handle) = model else {
             if let Ok(at) = at {
                 let i = self.keys.remove(at).1;
@@ -588,8 +616,6 @@ impl crate::producer::models::Motion for Palettes {
             Ok(at) => self.keys[at].1,
             Err(at) => {
                 if self.free.is_empty() && self.instances.len() >= self.capacity as usize {
-                    let at = self.refused.binary_search(&key).unwrap_err();
-                    self.refused.insert(at, key);
                     return Some(self.capacity + model as u32);
                 }
                 let i = self.free.pop().unwrap_or(self.instances.len());
@@ -679,9 +705,28 @@ impl crate::producer::models::Motion for Palettes {
         draw::report(self, handle, part, posed, at, view)
     }
     fn refusals(&mut self, out: &mut Reported<'_>) {
+        self.report_refusals(out, |_| false);
+    }
+}
+
+impl Palettes {
+    fn report_refusals(
+        &self,
+        out: &mut Reported<'_>,
+        socket: impl Fn(&(Option<ViewId>, Owner)) -> bool,
+    ) {
         let scope = out.view();
-        for (view, owner) in &self.refused {
-            if *view == scope {
+        if scope.is_none() {
+            out.capacity(
+                "A-animate-capacity",
+                self.keys.len(),
+                self.instances.len(),
+                self.capacity,
+                self.refused.len(),
+            );
+        }
+        for key @ (view, owner) in self.refused.keys() {
+            if *view == scope && !socket(key) {
                 out.reject(owner, "A-animate-capacity");
             }
         }
