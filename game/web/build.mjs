@@ -473,8 +473,8 @@ export function assertNoDevelopmentLooks(bytes) {
 }
 export function assertCompilerLinks(bytes, { game, kind, sidecar = {}, heard = false, mixer = false }) {
   const accounting = inspectWasm(bytes), { names, kinds } = functionsOf(accounting), links = ledger(bytes, accounting, names);
+  assertKindCeilings(kinds, mixer ? {} : game.allowances?.[kind], bytes, links.functions);
   assertNoOrderedMap(links.functions);
-  assertKindCeilings(kinds, mixer ? {} : game.allowances?.[kind], bytes);
   assertNothingDescriptive(names, bytes);
   assertNoDevelopmentLooks(bytes);
   if (!game.devices || mixer) assertNoDeviceRules(game.name, names);
@@ -775,8 +775,9 @@ async function buildPage(argv, game, place) {
     if (!development) assertNoRefusalSentences(mixerWasm);
     await writeFile(`${dist}/mixer.wasm`, mixerWasm); files.push('mixer.wasm');
     const counted = inspectWasm(mixerNamed), { names: demangled, kinds: mixerKinds } = functionsOf(counted);
-    if (!development) assertKindCeilings(mixerKinds, {}, mixerWasm);
-    mixer = { module: plain ? 'mixer_plain' : 'mixer', functionBodies: mixerKinds, functions: counted.functions.map((f, i) => ({ name: demangled[i], bytes: f.bytes })).sort((a, b) => b.bytes - a.bytes).slice(0, 20) };
+    const functions = counted.functions.map((f, i) => ({ name: demangled[i], bytes: f.bytes }));
+    if (!development) assertKindCeilings(mixerKinds, {}, mixerWasm, functions);
+    mixer = { module: plain ? 'mixer_plain' : 'mixer', functionBodies: mixerKinds, functions: functions.sort((a, b) => b.bytes - a.bytes).slice(0, 20) };
   }
   if (argv.includes('--seed-home-path')) await writeFile(`${dist}/fixture.wasm`, Buffer.concat([wasm, Buffer.from(homedir())]));
   if (game.embed) {
@@ -787,9 +788,10 @@ async function buildPage(argv, game, place) {
   const onRefusal = { file: 'refusals.json', ...sizes(await readFile(`${dist}/refusals.json`)) };
   const bytes = await Promise.all(files.map(async file => ({ file, ...sizes(await readFile(`${dist}/${file}`)) }))), total = summed(bytes);
   const accounting = inspectWasm(named), { names, kinds } = functionsOf(accounting);
-  if (!development) assertKindCeilings(kinds, game.allowances?.[toolchain.kind], wasm);
+  const wasmLedger = ledger(named, accounting, names);
+  if (!development) assertKindCeilings(kinds, game.allowances?.[toolchain.kind], wasm, wasmLedger.functions);
   const recordKind = recordKindFor(game, toolchain.kind);
-  const ledgerKind = !game.own && toolchain.kind && (game.record?.[toolchain.kind] ?? `${game.name}-${toolchain.kind}`), wasmLedger = ledger(named, accounting, names);
+  const ledgerKind = !game.own && toolchain.kind && (game.record?.[toolchain.kind] ?? `${game.name}-${toolchain.kind}`);
   const recordCommand = place.command ?? `bun game/web/build.mjs --game ${game.own ? JSON.stringify(game.dir) : game.name}${argv.includes('--store') ? ' --check --store' : ''}${toolchain.name === NIGHTLY ? '' : ` --toolchain ${toolchain.name}`} --record`;
   const recording = argv.includes('--record') && recordKind && !seed;
   const records = place.records();

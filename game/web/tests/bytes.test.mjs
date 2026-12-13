@@ -254,17 +254,28 @@ describe('delivery byte table', () => {
     }
   });
 
-  test('stable Wasm identifies the float panic from a clamp with a runtime bound', () => {
+  test('stable Wasm reports a sort and a runtime clamp together with their linked bodies', () => {
     const { native } = toolchainEnv({ nightly: false }, process.env);
     const result = Bun.spawnSync(['rustc', '--target', 'wasm32-unknown-unknown', '--crate-type', 'cdylib', '-Copt-level=z', '-Cstrip=debuginfo', '-o', '-', '-'], {
       env: native,
-      stdin: Buffer.from('#[no_mangle] pub extern "C" fn limit(x: f32, upper: f32) -> f32 { x.clamp(0., upper) }'),
+      stdin: Buffer.from(`
+        #[no_mangle]
+        pub extern "C" fn limit(x: f32, upper: f32) -> f32 { x.clamp(0., upper) }
+        #[no_mangle]
+        pub fn order(slots: &mut [(u32, u32); 24]) {
+            slots.sort_unstable_by_key(|entry| entry.1);
+        }
+      `),
     });
     assert.equal(result.exitCode, 0, result.stderr.toString());
-    assert.throws(
-      () => assertCompilerLinks(result.stdout, { game: { name: 'fixture' }, kind: 'stable' }),
-      /float formatting function bodies are [1-9]\d* bytes.*min > max, or either was NaN.*fix:.*clamp.*runtime bounds.*assert!\(min <= max.*README\.md/,
-    );
+    const game = { name: 'fixture', allowances: { stable: { sort: 0 } } };
+    assert.throws(() => assertCompilerLinks(result.stdout, { game, kind: 'stable' }), error => {
+      assert.match(error.message, /slice sort function bodies are [1-9]\d* bytes; the ceiling is 0/);
+      assert.match(error.message, /[1-9]\d* bytes +core::slice::sort::/);
+      assert.match(error.message, /float formatting function bodies are [1-9]\d* bytes.*min > max, or either was NaN.*fix:.*clamp.*runtime bounds.*assert!\(min <= max.*README\.md/);
+      assert.match(error.message, /[1-9]\d* bytes +core::(?:num::imp::flt2dec|fmt::float)::/);
+      return true;
+    });
   });
 
   test('classifies a generic by its defining path', () => {
