@@ -692,6 +692,8 @@ grow = [
   [42, "Decode, tint and cache Forma templates for UIKit images, buttons, bars and tabs (LLP 1177.019)."],
   [92, "Bind UIKit spring loading to the mounted destination (LLP 1263.003 D2)."],
   [32, "Select native transform presentation and preserve authored rotation with scale (LLP 1172.012)."],
+  [18, "Coordinate UIKit sheet drags with scrollable content insets and the window-space pan (LLP 1215.003)."],
+  [17, "Preserve the layout edge and layer anchor during a UIKit height drag (LLP 1215.003)."],
   [143, "Link SDK-specific frameworks for app views and present menu indicators and viewport insets in UIKit."],
 ]
 
@@ -1042,6 +1044,7 @@ grow = [
   [52, "Carry the declared rotation axis and angle to the UIKit presenter and gesture row (LLP 1172.012)."],
   [10, "Project independently measured hidden labels in conditional and keyed regions."],
   [7, "Publish internal spring navigation with the destination (LLP 1263.003 D2)."],
+  [10, "Publish the computed bottom anchor on a named drag target (LLP 1215.003)."],
   [47, "Select UIKit layout transitions and carry independent frame timing and cubic curves (LLP 1215.003)."],
   [60, "Anchor a visible row across vertical padding changes, lay out opposing insets and report native display mode."],
   [4, "Share the literal viewport cover check with the AppKit builder (LLP 1252 D3)."],
@@ -1961,6 +1964,7 @@ grow = [
   [4, "Admit the controller margin operand for the default first-section top (LLP 1245.000 S3)."],
   [9, "Resolve the vertical zero-top sticky constraint beside the existing position bit (LLP 1263.004)."],
   [14, "Remeasure mounted text within a layout turn when the backing scale changes (LLP 1190 C4)."],
+  [14, "Invalidate a native height anchor when its insets change at the same frame (LLP 1215.003)."],
 ]
 
 [[piece]]
