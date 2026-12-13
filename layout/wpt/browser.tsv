@@ -322,6 +322,8 @@ css/css-grid/grid-definition/flex-content-resolution-columns-001.html	pass	15	1
 css/css-grid/grid-definition/flex-content-resolution-columns-002.html	pass	11	1
 css/css-grid/grid-definition/flex-factor-sum-less-than-1-001.html	pass	4	1
 css/css-grid/grid-definition/grid-auto-explicit-rows-001.html	pass	1	1
+css/css-grid/grid-definition/grid-auto-fill-rows-001.html	pass	35	1
+css/css-grid/grid-definition/grid-auto-fit-rows-001.html	pass	33	1
 css/css-grid/grid-definition/grid-auto-repeat-intrinsic-001.html	pass	8	1
 css/css-grid/grid-definition/grid-auto-repeat-min-max-size-001.html	pass	4	1
 css/css-grid/grid-definition/grid-percentage-rows-indefinite-height-002.html	pass	4	1

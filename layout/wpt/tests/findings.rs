@@ -267,6 +267,140 @@ fn seeded_aspect_ratio_requires_a_ratio_after_auto() {
 }
 
 #[test]
+fn repeated_line_names_share_edges_and_count_collapsed_tracks() {
+    let columns = r#"<div id="t" style="position:relative;display:grid;width:125px;
+        grid-template-columns:repeat(2, 10px [tick]) repeat(auto-fill, [tick] 20px [tick]) [tail] 5px">
+        <div style="grid-column:tick 3 / span 2 tick" data-offset-x="40" data-expected-width="40"></div>
+        <div style="grid-column:-2 tick / tail" data-offset-x="100" data-expected-width="20"></div>
+    </div>"#;
+    admit(columns, CHECK);
+
+    let rows = r#"<div id="t" style="position:relative;display:grid;height:115px;row-gap:5px;
+        grid-template-rows:[start] repeat(auto-fit, [start] 30px [end]) [tail] 10px">
+        <div style="grid-row:start 3 / end 3" data-offset-y="0" data-expected-height="30"></div>
+        <div style="grid-row:tail" data-offset-y="35" data-expected-height="10"></div>
+    </div>"#;
+    admit(rows, CHECK);
+    let fill = rows.replace("auto-fit", "auto-fill");
+    let run = fixture(&fill, CHECK, crate::seeds::HARNESS);
+    assert!(
+        matches!(&run.outcome, Outcome::Differs(d) if d.attribute == "data-offset-y" && d.got == "70"),
+        "{:?}",
+        run.outcome
+    );
+    admit(
+        &fill
+            .replace(r#"y="0""#, r#"y="70""#)
+            .replace(r#"y="35""#, r#"y="105""#),
+        CHECK,
+    );
+}
+
+#[test]
+fn repeated_line_names_keep_case_and_require_a_known_count() {
+    let page = r#"<div id="t" style="display:grid;position:relative;width:80px;
+        grid-template-columns:REPEAT(auto-fill,[Tick] 10PX [tick] 10px)">
+        <div style="grid-column:tick 2 / SPAN 1 Tick" data-offset-x="30" data-expected-width="10"></div>
+    </div>"#;
+    let run = fixture(page, CHECK, crate::seeds::HARNESS);
+    assert!(matches!(run.outcome, Outcome::Matched), "{:?}", run.outcome);
+    let reading = run.html.unwrap();
+    assert!(reading.contains("repeat(auto-fill, [Tick] 10px [tick] 10px)"));
+    assert!(reading.contains("grid-column-end:span 1 Tick;"));
+
+    let bounded = r#"<div id="t" style="display:grid;row-gap:20px;max-height:90px;min-height:130px;
+        grid-template-rows:[Top] repeat(auto-fill,30px [Row]) [End]">
+        <div style="grid-row:Top / End" data-expected-height="130"></div>
+    </div>"#;
+    admit(bounded, CHECK);
+    admit(
+        &bounded
+            .replace("min-height:130px;", "")
+            .replace("130", "80"),
+        CHECK,
+    );
+
+    for size in [
+        "auto",
+        "50%",
+        "80px;min-width:20%",
+        "80px;aspect-ratio:1",
+        "80px;padding:5%",
+        "80px;position:absolute",
+    ] {
+        refuse(&page.replace("80px", size), CHECK, "grid repeat constraint");
+    }
+    for parent in ["flex", "grid"] {
+        refuse(
+            &format!(r#"<div style="display:{parent}">{page}</div>"#),
+            CHECK,
+            "grid repeat constraint",
+        );
+    }
+    for list in [
+        "repeat(auto-fill, [x] 1fr)",
+        "repeat(2, [x] repeat(2, 5px))",
+        "repeat(4096, 1px [x]) 1px",
+    ] {
+        refuse(
+            &page.replace("REPEAT(auto-fill,[Tick] 10PX [tick] 10px)", list),
+            CHECK,
+            "value grid-template-columns",
+        );
+    }
+}
+
+#[test]
+fn floated_grid_checks_use_local_offsets_after_a_paragraph() {
+    let page = r#"<p>Track positions</p>
+        <div id="t" style="float:left;display:grid;position:relative;width:40px;height:90px;
+            grid-template-rows:repeat(auto-fill, 30px)" data-expected-height="90">
+          <div style="grid-row:3" data-offset-y="60" data-expected-height="30"></div>
+        </div>"#;
+    let run = fixture(page, CHECK, crate::seeds::HARNESS);
+    assert!(matches!(run.outcome, Outcome::Matched), "{:?}", run.outcome);
+    assert_eq!(run.reading.expectations, 3);
+    assert!(run.html.unwrap().contains("Track positions"));
+    let wrong = fixture(
+        &page.replace("grid-row:3", "grid-row:2"),
+        CHECK,
+        crate::seeds::HARNESS,
+    );
+    assert!(
+        matches!(wrong.outcome, Outcome::Differs(d) if d.attribute == "data-offset-y" && d.got == "30")
+    );
+
+    for bad in [
+        page.replace("position:relative", "position:static"),
+        page.replace("grid-row:3", "grid-row:3;position:absolute"),
+        page.replace("float:left", "float:none"),
+        page.replace("width:40px", "width:auto"),
+        page.replace("<p>", r#"<p style="margin:0">"#),
+        page.replace("</p>", "</p><div></div>"),
+        format!("<style>body{{margin:0}}</style>{page}"),
+        format!("<style>html{{width:200px}}</style>{page}"),
+        format!("<style>#t::before{{content:'';display:block;width:1px;height:1px}}</style>{page}"),
+        page.replace(r#"id="t""#, r#"id="t" data-offset-y="0""#),
+        page.replace("data-offset-y", "data-total-y"),
+        page.replace("data-offset-y", "data-expected-client-height"),
+        page.replace("data-offset-y", "data-expected-scroll-height"),
+        page.replace("data-offset-y", "data-expected-margin-top"),
+    ] {
+        refuse(&bad, CHECK, "font");
+    }
+    refuse(
+        &page.replace("<p>", r#"<p data-expected-height="0">"#),
+        "<script>checkLayout('body')</script>",
+        "font",
+    );
+    refuse(
+        page,
+        "<script>document.getElementById('t').style.width='40px';checkLayout('#t');</script>",
+        "font",
+    );
+}
+
+#[test]
 fn seeded_automatic_repeat_takes_only_fixed_tracks() {
     let page = |tracks: &str| {
         format!(
