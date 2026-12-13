@@ -429,7 +429,7 @@ component App:
     text answer
 "#;
         let plan = contract::compile(source).unwrap();
-        let error = request(&plan, &plan.fetches[0], &[]).err().unwrap();
+        let error = request(&plan, &plan.fetches[0], &[], None).err().unwrap();
         assert_eq!(
             error.message(),
             Some(format!("load: {}", Plan::MISSING_SERVING_ORIGIN).as_str())
