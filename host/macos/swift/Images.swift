@@ -636,7 +636,7 @@ final class SceneImageView: NSView {
   private var kind: UInt32 = 0
   private var fit: UInt32 = 0
   private var natural: CGSize = .zero
-  private var currentImage: CGImage?
+  private(set) var currentImage: CGImage?
   private var tintColor: NSColor?
   private var lastSymbolDark: Bool = false
   private var lastSymbolBounds: CGSize = .zero

@@ -14,6 +14,65 @@ fn menu_commands_follow_the_key_window() {
 }
 
 #[test]
+#[ignore = "exercises native menu bar extras and the primary window while it is hidden"]
+fn status_items_follow_the_primary_window() {
+    let app = tempfile::tempdir().unwrap();
+    std::fs::write(
+        app.path().join("app.contract"),
+        include_str!("status.contract"),
+    )
+    .unwrap();
+    std::fs::write(
+        app.path().join("app.json"),
+        r#"{"app":{"name":"Extras","id":"org.example.extras"}}"#,
+    )
+    .unwrap();
+    exercise_window(
+        app.path(),
+        &workspace_root().join("target/macos-extras-window"),
+        "Extras",
+        include_str!("StatusWindow.swift"),
+        false,
+    );
+}
+
+#[test]
+#[ignore = "loads a bundled image and a vector into native status items without a dialog"]
+fn status_icons_follow_the_source_image() {
+    let app = tempfile::tempdir().unwrap();
+    std::fs::create_dir(app.path().join("assets")).unwrap();
+    std::fs::copy(
+        workspace_root().join("apps/apple-images/assets/sample.png"),
+        app.path().join("assets/sample.png"),
+    )
+    .unwrap();
+    std::fs::write(app.path().join("app.contract"), r#"component App:
+  state visible = true
+  action toggle:
+    visible = !visible
+  view:
+    column width="100%" height="100%":
+      button -exact-menu="status" press=toggle aria-label="Shape" testId="shape":
+        svg width=16 height=16 viewBox="0 0 16 16":
+          path d="M2 2H14V14H2Z"
+      button -exact-menu="status" press=toggle aria-label="Photo" testId="photo" display=(visible ? "flex" : "none"):
+        image "assets/sample.png" width=16 height=16
+"#).unwrap();
+    std::fs::write(
+        app.path().join("app.json"),
+        r#"{"app":{"name":"Icons","id":"org.example.icons"}}"#,
+    )
+    .unwrap();
+    exercise_window(
+        app.path(),
+        &workspace_root().join("target/macos-icons-window"),
+        "Icons",
+        include_str!("IconWindow.swift"),
+        false,
+    );
+}
+
+#[test]
 fn menu_names_and_sections_keep_the_existing_placement_rules() {
     let source = include_str!("app.contract");
     contract::compile(source).expect("named menu with sections and a Dock command");
@@ -51,6 +110,9 @@ fn dock_callback_follows_the_placement_token() {
         ("menu(Move To…) dock", true),
         ("menu(Move dock here)", false),
         ("menu(dock)", false),
+        ("status", false),
+        ("menu(status)", false),
+        ("menu(Show status)", false),
         ("file", false),
         ("none", false),
     ] {
@@ -68,6 +130,11 @@ fn dock_callback_follows_the_placement_token() {
         let selected = select_for_plan(&plan, &MacosAppConfig::defaults_for("Menu"), true);
         let (_, links) = emit_links(&selected);
         assert_eq!(links.contains("applicationDockMenu"), dock, "{placement}");
+        assert_eq!(
+            links.contains("NSStatusBar.system"),
+            placement == "status",
+            "{placement}"
+        );
     }
 }
 

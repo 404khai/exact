@@ -1037,7 +1037,7 @@ impl<const SELECT: u32> Sites<SELECT> {
         #[cfg(exact_native)]
         let flags = crate::submit::native_flags(self, site, &row.properties, flags);
         #[cfg(exact_native)]
-        let (flags, link_role) = match row
+        let (flags, implicit_role) = match row
             .properties
             .owned(StringProperty::Href)
             .map_err(fault)?
@@ -1068,7 +1068,7 @@ impl<const SELECT: u32> Sites<SELECT> {
                     Some(exact_scene::Role::Link as u32),
                 )
             }
-            None => (flags, None),
+            None => (flags, crate::carried::separator_role(kind, &row.properties)),
         };
         // A carried `focusable` or `disabled` is the node's flag, as the current engine's
         // walk reads the property, and a carried accessibility state is a bit of its
@@ -1242,7 +1242,7 @@ impl<const SELECT: u32> Sites<SELECT> {
         #[cfg(exact_native)]
         let fields = {
             let mut fields = fields;
-            fields.role = fields.role.or(link_role);
+            fields.role = fields.role.or(implicit_role);
             fields
         };
         let role = fields.authored_role(

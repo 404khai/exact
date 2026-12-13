@@ -8,7 +8,7 @@ struct MacKeptWindow {
   guard let host = window.sessionView, host.isPrimaryWindow, !host.retired,
     let delegate = NSApp.delegate as? ExactMacAppDelegate,
     let options = Bundle.main.object(forInfoDictionaryKey: "ExactWindow") as? [String: Any],
-    options["keepRunning"] as? Bool == true
+    options["keepRunning"] as? Bool == true || hasMacStatusItems(host)
   else { return false }
   delegate.keptWindow.window = window
   window.orderOut(nil)
