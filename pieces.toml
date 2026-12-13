@@ -235,6 +235,7 @@ grow = [
   [80, "Resolve a height handle within its mounted drawer and apply that drawer’s selected transition on release."],
   [97, "Publish pointer-down vibration for controls that request it in documents and embedded mounts."],
   [6, "Expose optional press feedback in the development inspector only at its authored site."],
+  [2, "Preserve native browser link behavior during drags (LLP 1263.003 D2)."],
 ]
 
 [[piece]]
@@ -669,8 +670,11 @@ grow = [
   [27, "Share ImageIO thumbnail sizing and oriented decoding across Apple hosts (LLP 1240.003 D4)."],
   [84, "Publish retained fonts for shaped text with each Mac worker frame (LLP 1252 section 8)."],
   [32, "Publish logical list counts with AppKit worker frames and direct sessions (LLP 1252 D3)."],
+  [1, "Use the exact normalized text bytes for Apple worker measurements (LLP 1250.001 D1)."],
   [4, "Let the Mac worker select a text frame for every retained line break (LLP 1250.001 D1)."],
+  [23, "Reuse the Core Text frame that established Mac label overflow (LLP 1250.001 D1)."],
   [178, "Read the adjusted UIKit list viewport at lift, during movement and on release through one gesture query (LLP 1215.004)."],
+  [92, "Bind UIKit spring loading to the mounted destination (LLP 1263.003 D2)."],
 ]
 
 [[piece]]
@@ -1018,6 +1022,7 @@ grow = [
   [18, "Add borrowed Routes::back_top_visit, CoreEngine::back_top_visit/back_top_is_guarded/has_pending_dialog_show, out-of-band Android post_back_fenced/fence_last_queued_for_dialog dispatch fencing, and centralized apply_window_commit dialog collection (LLP 1212.003 D3)."],
   [25, "Carry four independent transition timings and select the first tab only for eligible system Back requests (LLP 1215.003, LLP 1212.003)."],
   [47, "Cover the live AppKit clip while measuring rows and distinguish a settled end jump (LLP 1172.002 E7)."],
+  [7, "Publish internal spring navigation with the destination (LLP 1263.003 D2)."],
 ]
 
 [[piece]]
@@ -2352,7 +2357,10 @@ grow = [
   [35, "Refresh Mac raster detail for size, fit and display changes while retaining live image requests (LLP 1252 section 8)."],
   [12, "Select the matching worker or direct font lookup for shaped Mac lists (LLP 1252 section 8)."],
   [60, "Keep a measured list end through AppKit gesture settlement without following appended pages (LLP 1252 D3)."],
+  [16, "Compare and hash Mac labels by the UTF-8 bytes drawn by Core Text (LLP 1252 section 11)."],
   [28, "Scan Mac labels for mandatory breaks in both measurement paths (LLP 1252 section 11)."],
+  [73, "Size the Mac preview by width and reuse its layout for measurement (LLP 1252 section 11)."],
+  [155, "Recheck AppKit spring destinations through control reuse (LLP 1263.003 D2)."],
 ]
 
 [[piece]]

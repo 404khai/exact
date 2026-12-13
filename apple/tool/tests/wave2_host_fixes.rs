@@ -1426,3 +1426,22 @@ fn detail_search_keeps_a_push_visible_across_result_replacement() {
         "{out:?}"
     );
 }
+
+#[test]
+fn spring_link_rechecks_the_window_hit_and_presented_destination() {
+    let root = repo_root();
+    let source = root.join("apple/swift/SpringLinks.swift");
+    let probe = root.join("apple/tool/tests/navigation/SpringLinkProbe.swift");
+    let tmp = tempfile::tempdir().unwrap();
+    let bin = tmp.path().join("spring_link");
+    compile_swift(&[&source, &probe], &[], &bin);
+    let Some(sim) = acquire_simulator() else {
+        eprintln!("no simulator runtime, verified compilation only");
+        return;
+    };
+    let out = run_on_sim(&sim, &bin);
+    assert!(
+        out.status.success() && String::from_utf8_lossy(&out.stdout).contains("Spring link passed"),
+        "{out:?}"
+    );
+}

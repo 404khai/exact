@@ -37,9 +37,10 @@ func workerNeedsTextFrame(_: WorkerCoreTextMeasurer, _ text: String) -> Bool {
   macNeedsTextFrame(text, tabs: false)
 }
 func workerLineForFit(
-  _: WorkerCoreTextMeasurer, _ text: CFAttributedString, _ width: CGFloat, _ clamp: Int
-) -> CTLine {
-  macLineForFit(text as NSAttributedString, width: width, clamp: clamp)
+  _: WorkerCoreTextMeasurer, _ text: CFAttributedString, _ width: CGFloat, _ clamp: Int,
+  _ lineHeight: CGFloat?
+) -> MacTextFit {
+  macTextFit(text as NSAttributedString, width: width, clamp: clamp, lineHeight: lineHeight)
 }
 func workerTextFrame(
   _: WorkerCoreTextMeasurer, _ text: CFAttributedString, _ width: CGFloat, _ clamp: Int

@@ -14,6 +14,7 @@ extension ExactMacAppDelegate {
       for (prefix, name) in [
         ("square", "FlowSquare-Regular"), ("serif", "Georgia-BoldItalic"),
         ("mono", "Menlo-Regular"),
+        ("composed", "Georgia"), ("decomposed", "Georgia"),
         ("fixed", resolveMacFont(size: 18, weight: 400, slant: 0, numeric: 0, family: 6).fontName),
         ("round", resolveMacFont(size: 18, weight: 425, slant: 0, numeric: 0, family: 7).fontName),
         ("book", resolveMacFont(size: 21, weight: 500, slant: 1, numeric: 0, family: 4).fontName),
@@ -49,6 +50,9 @@ extension ExactMacAppDelegate {
       }
     }
     check(0)
+    let list = find("rows")!
+    let scroll = host.views[list] as! SceneScrollView
+    checkSpelling(in: scroll.flippedDoc)
     for (name, reference, expected) in [
       ("normal", "space", "One Two"), ("nowrap", "space", "One Two"),
       ("lines", "break", "One\nTwo"), ("wrap", "break", "One\nTwo"),
@@ -67,13 +71,36 @@ extension ExactMacAppDelegate {
         fatalError("line endings changed the measured size")
       }
     }
-    let list = find("rows")!
-    let scroll = host.views[list] as! SceneScrollView
     precondition(scriptAppScroll(host, list, scroll.mainAxis().maximum))
     precondition(scriptAppScrollSettle(host, list))
     check(79)
     precondition(find("square-0") == nil)
     precondition(macCoreOffMain == expectsWorker)
     print("Checked bundled, installed and fallback fonts on original and recycled rows")
+  }
+
+  @MainActor private func checkSpelling(in document: NSView) {
+    let composed = "\u{1f0}"
+    let decomposed = "j\u{30c}"
+    precondition(composed == decomposed)
+    let probe = SceneTextView(frame: NSRect(x: 0, y: 0, width: 60, height: 24))
+    let font = NSFont(name: "Georgia", size: 17)!
+    document.addSubview(probe)
+    defer { probe.removeFromSuperview() }
+    var images = [AnyObject]()
+    for text in [composed, decomposed, composed] {
+      probe.configure(
+        text: text, font: font, lightInk: 0, darkInk: 0, hasInk: false, alignment: .left,
+        decoration: 0, spacing: 0, lineHeight: nil, clamp: 1, ellipsis: false, whitespace: 0)
+      guard probe.accessibilityLabel()?.utf8.elementsEqual(text.utf8) == true else {
+        fatalError("stale label text after changing the Unicode representation")
+      }
+      probe.updateLayer()
+      images.append(probe.layer!.contents! as AnyObject)
+    }
+    guard images[0] !== images[1] else { fatalError("different strings shared a bitmap") }
+    if expectsWorker {
+      precondition(images[0] === images[2], "identical strings lost their bitmap")
+    }
   }
 }

@@ -1377,13 +1377,13 @@ extension ExactMacAppDelegate {
 
   private func checkClampedFrames() {
     let preview = NSAttributedString(
-      string: String(repeating: "Preview for a meeting. 🏔️ Next week at 10. ", count: 12),
+      string: String(repeating: "Preview for a meeting. 🏔️ Next week at 10. ", count: 100),
       attributes: [.font: NSFont.systemFont(ofSize: 13)])
-    let probe = macLineForFit(preview, width: 280, clamp: 2)
-    precondition(CTLineGetStringRange(probe).length <= 256, "shaped the entire line to test fit")
-    let (short, _) = macTextFrame(preview, width: 280, clamp: 2)
-    precondition(CTFrameGetStringRange(short).length <= 256, "shaped the whole preview")
-    // The first word, the available width or the direction can require the rest of the string.
+    for (width, limit): (CGFloat, Int) in [(280, 256), (800, 768)] {
+      let fit = macTextFit(preview, width: width, clamp: 2, lineHeight: 16)
+      guard case .frame(let short) = fit else { fatalError("discarded layout at \(width)") }
+      precondition(CTFrameGetStringRange(short).length <= limit, "shaped the whole preview")
+    }
     for (content, width) in [
       (String(repeating: "Word", count: 400), 130.0),
       (String(repeating: "Word ", count: 400), 20_000),
@@ -1392,16 +1392,16 @@ extension ExactMacAppDelegate {
     ] {
       let text = NSAttributedString(
         string: content, attributes: [.font: NSFont.systemFont(ofSize: 13)])
-      let probe = macLineForFit(text, width: width, clamp: 2)
+      let fit = macTextFit(text, width: width, clamp: 2, lineHeight: nil)
+      guard case .line(let probe) = fit else { fatalError("lost preview context") }
       precondition(CTLineGetStringRange(probe).length == text.length)
       let (frame, _) = macTextFrame(text, width: width, clamp: 2)
       precondition(CTFrameGetStringRange(frame).length == text.length, "cut off needed context")
     }
-    for size: CGFloat in [13, 93] {
+    for (size, width): (CGFloat, CGFloat) in [(13, 130.5), (93, 930.5), (13, 800)] {
       let text = NSAttributedString(
-        string: String(repeating: "Preview 🏔️ for the next meeting. ", count: 400),
+        string: String(repeating: "Preview 🏔️ for the next meeting. ", count: 600),
         attributes: [.font: NSFont.systemFont(ofSize: size)])
-      let width = size * 10 + 0.5
       let (full, fullHeight) = macTextFrame(text, width: width, clamp: 0)
       let reference = CTFrameGetLines(full) as! [CTLine]
       precondition(reference.count > 100)
@@ -1411,11 +1411,11 @@ extension ExactMacAppDelegate {
         precondition(lines.count > clamp, "missed overflow after the last visible line")
         precondition(lines.count <= 12, "laid out \(lines.count) lines for a \(clamp)-line preview")
         if size == 13 {
-          let count = CTFrameGetStringRange(frame).length
-          precondition(count < 512, "shaped \(count) characters for a short preview")
+          let limit = width == 800 ? 960 : 512
+          precondition(CTFrameGetStringRange(frame).length < limit, "preview too long")
           let end = macTruncationEnd(
             lines, from: clamp - 1, width: width, text: text.string as NSString)
-          precondition(end < 250, "sent the entire message for tail truncation")
+          precondition(end < (width == 800 ? limit : 250), "unbounded tail")
           let hidden = CTLineGetStringRange(lines[clamp])
           precondition(end >= hidden.location + hidden.length, "lost the tightening context")
         }
