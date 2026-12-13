@@ -11,6 +11,7 @@ impl CoreLayoutDriver {
     ) -> Result<DriverStats, CoreFault> {
         unmounted!(self, "flush");
         self.poll_releases();
+        self.refresh_queries(slices).await?;
         self.refresh_tables()?;
         *self.measurer.borrow_mut() = text.clone();
         self.flush_dirty_buttons();
@@ -41,6 +42,7 @@ impl CoreLayoutDriver {
         let mut dirty_seen = FlushMarks(NodeMarks::default(), self.job.arena().clone());
         let mut stats = DriverStats::default();
         let mut remaining = 8;
+        let mut released = BTreeMap::new();
         loop {
             let mut res = self
                 .job
@@ -137,7 +139,10 @@ impl CoreLayoutDriver {
             {
                 stats.measured_leaf_questions += u64::from(res.measured_leaf_questions);
             }
-            if !self.refresh_observations(slices).await? {
+            if !self
+                .refresh_observations(slices, &mut dirty_emit, &mut released)
+                .await?
+            {
                 break;
             }
             // A self-moving inset can oscillate. Refuse the entire turn before emitting any frames.
@@ -150,7 +155,7 @@ impl CoreLayoutDriver {
             if i % 32 == 0 {
                 slices.charge().await;
             }
-            let offset = self.dom_offset(slot);
+            let offset = self.placed_box_offset(slot);
             let Some(meta) = self.nodes.find(&slot_key(slot)) else {
                 continue;
             };

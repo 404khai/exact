@@ -201,6 +201,27 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         Some(list.offset)
     }
 
+    /// The event names the authored key, never an index identity or an overscan row.
+    pub fn first_visible_row(&self, id: SlotId, offset: f64, height: f64) -> Option<(Value, f64)> {
+        let list = self.list(id)?;
+        let index = list.index.borrow();
+        if height <= 0. {
+            return None;
+        }
+        let row = index.row_at(offset).ok()??;
+        let top = index.prefix(row)?;
+        let key = &list.row(row).key;
+        let text = match key.as_str() {
+            Some(_) => key.clone(),
+            None => {
+                let mut text = String::new();
+                exact_plan::value::push_json_number(key.as_number()?, &mut text);
+                Value::str(&text)
+            }
+        };
+        Some((Value::some(text), offset - top))
+    }
+
     pub fn window_position(&self, id: SlotId) -> Option<(f64, f64)> {
         let l = self.list(id)?;
         let port = f64::from(self.core.scroll_port(id)?.height);
@@ -376,10 +397,9 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             }
         } else if step.abs() < 1.0 {
             match old.port {
-                // Opening a pane shortens the viewport without moving the list. Retain
-                // the settled band [offset - H, offset + 2H] while H stays within 25%
-                // of the live height. Only overscan changes. Anchors and the quiet
-                // interval always use the actual port. A further shrink resets the band.
+                // A stationary pane can hide a quarter of the list. Keep the settled
+                // band [offset - H, offset + 2H] up to four live viewport heights.
+                // Anchors and the quiet interval always use the actual port.
                 Some((h, w, font))
                     if step == 0.
                         && !next.jump_compact
@@ -394,7 +414,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                     let [above, below] = old.lead_mult;
                     // A fling only extended one edge. Keep the symmetric part.
                     let retained = h * above.min((1. + below) / 2.);
-                    if retained > height && retained <= height * 1.25 {
+                    if retained > height && 3. * retained <= 4. * height {
                         let lead = retained / height;
                         [lead, 2. * lead - 1.]
                     } else {

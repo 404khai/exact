@@ -466,6 +466,11 @@ pub unsafe extern "C" fn exact_snapshot_side_text(
             .row::<exact_scene::ChromeItem>(node as u32)
             .map(|(_, s)| s.as_str()),
         #[cfg(exact_native)]
+        Some(exact_scene::Table::AdvisoryTitle) => (*raw.cast::<Held>())
+            .scene
+            .row::<exact_scene::AdvisoryTitle>(node as u32)
+            .map(|(_, s)| s.as_str()),
+        #[cfg(exact_native)]
         Some(exact_scene::Table::MenuCommand) => (*raw.cast::<Held>())
             .scene
             .row::<exact_scene::MenuCommand>(node as u32)
@@ -525,6 +530,48 @@ pub unsafe extern "C" fn exact_snapshot_side_text(
     .unwrap_or("");
     *count = text.len();
     text.as_ptr()
+}
+
+/// Visits every `Table::Reorder` row in the held snapshot, supplying mounted row geometry
+/// (`row_y`, `row_height`) for row slots (`role == 1`).
+///
+/// # Safety
+/// Consumer is live; `ctx` is passed through untouched to `emit`.
+#[cfg(exact_native)]
+#[no_mangle]
+pub unsafe extern "C" fn exact_snapshot_visit_reorders(
+    raw: *const c_void,
+    ctx: *mut c_void,
+    emit: Option<ExactReorderRowEmit>,
+) {
+    if raw.is_null() {
+        return;
+    }
+    let Some(emit) = emit else {
+        return;
+    };
+    let scene = &(*raw.cast::<Held>()).scene;
+    for (row, text) in scene.rows::<exact_scene::Reorder>().values() {
+        let (row_y, row_height) = if row.role == 1 {
+            scene
+                .item(row.row_node)
+                .map_or((0.0, 0.0), |item| (item.node.y, item.node.height))
+        } else {
+            (0.0, 0.0)
+        };
+        let out = ExactReorderRow {
+            node: row.node,
+            role: row.role,
+            parent_list: row.parent_list,
+            row_node: row.row_node,
+            flags: row.flags,
+            index: row.index,
+            id_len: row.id_len,
+            row_y,
+            row_height,
+        };
+        emit(ctx, &out, text.as_ptr(), text.len());
+    }
 }
 
 /// # Safety

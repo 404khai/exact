@@ -167,6 +167,10 @@ fn set(
         style::relative::Unit, ColorValue, RowValue, StyleId as K, StyleProps,
     };
     let id = K::from_bit(u32::from(binding.id))?;
+    if id == K::SafeArea {
+        let policy = exact_kernel_style::safe_area::Ignore::from_plan(value.as_str()?)?;
+        return Some(Declaration::Set(StyleValue::Keyword(policy.bits())));
+    }
     if matches!(id, K::GridColumn | K::GridRow) {
         if matches!(value, Value::Option(None)) || unsets(binding.id, value) {
             return Some(Declaration::Clear);
@@ -256,6 +260,7 @@ fn set(
                 | K::Direction
                 | K::PlaceholderColor
                 | K::PointerEvents
+                | K::ScrollbarWidth
                 | K::ScrollSnapType
                 | K::ScrollSnapAlign
                 | K::AspectRatio
@@ -380,6 +385,12 @@ fn set(
         K::PointerEvents => match patch.get(id) {
             RowValue::Enum(word @ ("auto" | "none")) => {
                 StyleValue::Keyword(u16::from(word == "auto"))
+            }
+            _ => return None,
+        },
+        K::ScrollbarWidth => match patch.get(id) {
+            RowValue::Enum(word) => {
+                StyleValue::Keyword(exact_core::style_ir::literal::scrollbar_width(word)?)
             }
             _ => return None,
         },

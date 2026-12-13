@@ -123,9 +123,11 @@ pub fn catalogue_archive(simulator: bool, directory: &str, piece: &str) -> Resul
 include!("build/archive_recipes.rs");
 
 pub mod account_origin;
+mod ahap;
 mod auth;
 mod canvas;
 pub mod delivery;
+pub(crate) mod haptics;
 pub mod native_views;
 mod sdui;
 mod world;
@@ -145,14 +147,14 @@ pub mod dev_host;
 pub(crate) mod images;
 pub use images::plan_uses_image_load;
 mod origin;
-pub use origin::admit_ios_collection;
+pub use origin::{admit_ios_collection, collection_declaration_range};
 mod origin_product;
 pub use origin_product::{
     build as build_origin_product, build_probe as build_origin_probe, build_target_origin_archive,
     build_target_origin_archive_with_options,
 };
 mod products;
-use products::app_product;
+use products::{app_product, app_product_at};
 pub use products::{
     build, build_app, build_app_from, build_image_field_probe, build_resident, build_resident_from,
     compile_app, compile_app_from, product_directory,
@@ -226,27 +228,6 @@ pub(crate) fn build_preparing(
     app_product_at(options, ("hello", source), true, false, None, action, None)
 }
 
-fn app_product_at(
-    options: Options,
-    source: (&str, &Path),
-    transport: bool,
-    unused: bool,
-    resident: Option<(&str, &Path, ResidentKind)>,
-    action: BuildAction<'_>,
-    selected_canvas: Option<&canvas::CanvasProduct>,
-) -> Result<Product> {
-    build_at(
-        options,
-        source,
-        transport,
-        unused,
-        resident,
-        action,
-        selected_canvas,
-    )?
-    .ok_or_else(|| "product build ended before linking".into())
-}
-
 fn build_at(
     options: Options,
     (app, source): (&str, &Path),
@@ -286,6 +267,7 @@ fn build_at(
     };
     let mut standalone_drawers = Vec::new();
     let mut origin = None;
+    let mut haptics = haptics::Patterns::default();
     let compiled = if reference {
         None
     } else {
@@ -304,6 +286,8 @@ fn build_at(
         if qualify_origin && selected.is_none() {
             return Err("origin qualification requires a collection envelope".into());
         }
+        haptics = haptics::Patterns::for_plan(app_dir, &manifest.json, &compiled.0)
+            .map_err(|e| Failure::finding(e, &["exact", "check", "ios"]))?;
         origin = selected;
         let bytes = compiled.0.encode();
         let has_ibex_carrier = app_dir.join("app.ibc").is_file();
@@ -428,14 +412,14 @@ fn build_at(
     let app = if reference { "reference" } else { app };
     let observed = simulator || own.observed();
     let archive_root = if unpublished
-        || own.is_some()
         || origin.is_some()
         || resident.is_some()
         || !standalone_drawers.is_empty()
         || app_dir.join("app.ibc").is_file()
-        || compiled.as_ref().is_some_and(|((plan, _), _, _)| {
-            swift_hooks::plan_uses_gestures(plan) || swift_hooks::plan_uses_reorder(plan)
-        }) {
+        || compiled
+            .as_ref()
+            .is_some_and(|((plan, _), _, _)| swift_hooks::needs_gesture_bridge(plan))
+    {
         root().join("target/skelios")
     } else if let Some(directory) = prepared {
         directory
@@ -669,6 +653,8 @@ fn build_at(
         }
         image_control_hit =
             images && (resident.is_some() || crate::selection::image_control_hit(&plan));
+        let image_edges =
+            images && (resident.is_some() || dynamic_core || images::uses_edges(&plan));
         image_load =
             images && ((resident.is_some() && !canvas) || images::plan_uses_image_load(&plan));
         accessibility =
@@ -700,7 +686,9 @@ fn build_at(
         let owner = swift_hooks::owner_policy(&plan);
         let fold_env = owner.enabled || resident.is_some() || crate::selection::fold_env(&plan);
         viewport |= crate::selection::viewport(&plan) || fold_env;
-        nav_chrome |= crate::selection::navigation_chrome(&plan)
+        let search = resident.is_some() || dynamic_core || crate::selection::header_search(&plan);
+        nav_chrome |= search
+            || crate::selection::navigation_chrome(&plan)
             || native_tab_bar
             || (owner.enabled && owner.routed);
         if hrefs {
@@ -729,14 +717,13 @@ fn build_at(
             dialogs.map_or((false, false), |dialog| (dialog.commands, dialog.guards));
         alerts |= dialog_commands || crate::selection::alerts(&plan);
         accessibility |= alerts;
-        field = resident.is_some() || dynamic_core || crate::selection::native(&plan, "Field");
+        let all_fields = resident.is_some() || dynamic_core;
+        field = all_fields || crate::selection::native(&plan, "Field");
         keyboard_host = field || fold_env || native_views;
-        let padded_fields =
-            field && (resident.is_some() || dynamic_core || crate::selection::field_insets(&plan));
-        let textarea =
-            field && (resident.is_some() || dynamic_core || crate::selection::textarea(&plan));
+        let padded_fields = field && (all_fields || crate::selection::field_insets(&plan));
+        let textarea = field && (all_fields || crate::selection::textarea(&plan));
         captured_inputs::add_editor_sources(&mut sources, keyboard_host, padded_fields, textarea);
-        field_policy = resident.is_some() || crate::selection::field_policy(&plan);
+        field_policy = all_fields || crate::selection::field_policy(&plan);
         let resident_submit = resident.is_some() && !canvas;
         let field_submit = resident_submit
             || canvas_product.map_or_else(
@@ -766,24 +753,21 @@ fn build_at(
                     .iter()
                     .any(|handler| handler.event == exact_plan::EventKind::Hover);
         }
-        field_input = resident.is_some()
-            || dynamic_core
+        field_input = all_fields
             || field_change
             || crate::selection::field_handles(&plan, exact_plan::EventKind::Input);
-        gestures = swift_hooks::plan_uses_gestures(&plan) || swift_hooks::plan_uses_reorder(&plan);
+        gestures = swift_hooks::needs_gesture_bridge(&plan);
         own.set_gestures(gestures);
         let gesture_commits = swift_hooks::plan_uses_gesture_commits(&plan);
-        if alerts
-            || hrefs
-            || canvas_field_events
-            || field_keys
-            || hover
-            || gesture_commits
-            || native_views
-            || image_load
-        {
-            sources.push(root().join("apple/swift/NativeInput.swift"));
-        }
+        let native_interactions =
+            alerts || hrefs || field_keys || hover || gesture_commits || search;
+        captured_inputs::add_event_sources(
+            &mut sources,
+            &plan,
+            field && origin.is_none(),
+            all_fields || canvas_field_events,
+            native_interactions || canvas_field_events || native_views || image_load,
+        );
         native_hints |= crate::selection::native_hints(&plan)
             || padded_fields
             || scene_admission
@@ -1082,7 +1066,8 @@ fn build_at(
                     completion: crate::selection::field_completion(&plan),
                     image_queue_probe: simulator
                         && matches!(action, BuildAction::LinkImageFieldProbe),
-                    // The shared resident can mount a secure plan after linking.
+                    commands: all_fields || exact_core_link::plan_uses_field_commands(&plan),
+                    autofocus: all_fields || crate::selection::autofocus(&plan),
                     secure: canvas_product.map_or_else(
                         || resident.is_some() || crate::selection::secure_field_text(&plan),
                         |product| product.secure_field,
@@ -1178,6 +1163,7 @@ fn build_at(
             vectors,
             hrefs,
             images,
+            image_edges,
             image_load,
             video,
             native_views,
@@ -1263,7 +1249,17 @@ fn build_at(
             dynamic_core,
         );
         has_acceptance = hooks.has_acceptance();
+        hooks.select_header_search(search && origin.is_none(), &mut sources);
         hooks.emit(&mut registry);
+        let haptic_commands = own.select_haptic_commands(&plan, &hooks);
+        let prefix = haptics::action_prefix(origin.as_ref(), selected_inputs, worker_engine);
+        haptics.link(
+            haptic_commands.then_some(prefix),
+            gestures || !app_worlds.is_empty(),
+            &mut header,
+            &mut registry,
+            &mut sources,
+        );
         let transport = account_origin::transport(transport, origin.as_ref());
         let launch_transport =
             transport && resident.is_none() && (dynamic_core || !plan.fetches.is_empty());
@@ -1297,6 +1293,7 @@ fn build_at(
             app_dir,
             images || canvas || video || !app_fonts.is_empty(),
         )?;
+        haptics.stage(&bundle)?;
         let stacks_file = bundle.join("font-stacks.json");
         if stacks_file.exists() {
             let _ = fs::remove_file(&stacks_file);
@@ -1381,6 +1378,7 @@ fn build_at(
     publication::add_launch_sources(&mut sources, &out, options, launch_marks, audit_launch)?;
     swift_link::compile_and_link(
         &swift_link::SwiftLinkInputs {
+            manifest: &manifest,
             app,
             app_dir,
             out: &out,
@@ -1484,7 +1482,7 @@ fn build_at(
 
 #[path = "../../transport/build.rs"]
 mod transport;
-pub use transport::byte_specimens;
+pub use transport::{byte_specimens, carrier_bindings};
 
 #[cfg(test)]
 #[path = "launch_link_tests.rs"]

@@ -1,83 +1,123 @@
 import AppKit
-import Carbon.HIToolbox
 import Foundation
 
-/// Keyboard shortcut chord normalization and O(1) root `performKeyEquivalent` table (`LLP 1252`
-/// Slice 2, `Exact2 Traps 17, 19, 25, 26`):
-/// - Uses the logical key reported by AppKit, including Shift punctuation and
-///   the base key for Option combinations.
-/// - Builds a flat `[MacKeyChord: [UInt32]]` table at menu-projection time for O(1) root lookup
-///   instead of walking the view hierarchy per keystroke.
-/// - Opens context menus on `CFRunLoopPerformBlock(CFRunLoopGetMain(), .commonModes, ...)` —
-///   NEVER `DispatchQueue.main.async` (which deadlocks the main GCD queue while menu tracking
-///   runs; `Exact2 Trap 25`).
-/// - Defers `NSMenuItem.isHidden` changes while a menu is actively tracking (`Exact2 Trap 26`).
+/// Menu key equivalents and event dispatch use the same logical key and modifiers (LLP 1253.001).
 struct MacKeyChord: Hashable {
+  static let settings = MacKeyChord(key: ",", modifiers: .command)
   let key: String
-  let command: Bool
-  let shift: Bool
-  let option: Bool
-  let control: Bool
+  let modifiers: NSEvent.ModifierFlags
+
+  // AppKit matches the resulting printable character. Only the authored
+  // spelling needs translation. An event already carries the layout's glyph.
+  private static let shifted = Dictionary(
+    uniqueKeysWithValues: zip(
+      "`1234567890-=[]\\;',./".map(String.init), "~!@#$%^&*()_+{}|:\"<>?".map(String.init)))
+
+  private init(key: String, modifiers: NSEvent.ModifierFlags) {
+    if modifiers.contains(.shift), let character = key.first,
+      (33...126).contains(character.asciiValue ?? 0) || character.isLowercase,
+      key.uppercased().count == 1
+    {
+      self.key = key.uppercased()
+      self.modifiers = modifiers.subtracting(.shift)
+    } else {
+      self.key = key
+      self.modifiers = modifiers
+    }
+  }
+
+  var belongsToEditor: Bool {
+    if modifiers.intersection([.command, .control]).isEmpty { return true }
+    return modifiers == .command && ["a", "c", "v", "x", "z", "Z"].contains(key)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine(key)
+    hasher.combine(modifiers.rawValue)
+  }
 
   static func from(_ event: NSEvent) -> MacKeyChord? {
-    let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-    let cmd = mods.contains(.command)
-    let shift = mods.contains(.shift)
-    let opt = mods.contains(.option)
-    let ctrl = mods.contains(.control)
+    let modifiers = event.modifierFlags.intersection([.shift, .control, .option, .command])
     // AppKit supplies the logical key with Shift preserved. Translating the physical
     // key again can change it across layouts and initializes keyboard services here.
     let raw =
       event.charactersIgnoringModifiers
-      ?? event.characters(byApplyingModifiers: shift ? [.shift] : []) ?? ""
+      ?? event.characters(byApplyingModifiers: modifiers.contains(.shift) ? [.shift] : []) ?? ""
     guard !raw.isEmpty else { return nil }
-    return MacKeyChord(
-      key: raw.lowercased(), command: cmd, shift: shift, option: opt, control: ctrl)
+    return MacKeyChord(key: raw.lowercased(), modifiers: modifiers)
   }
 
   /// Parse an authored `aria-keyshortcuts` token such as `"Meta+,"`, `"Meta+Shift+K"`,
   /// `"Control+S"`, `"Alt+Enter"` into a normalized `MacKeyChord` (`LLP 1258.001` D2).
   static func parse(_ spec: String) -> MacKeyChord? {
-    let trimmed = spec.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return nil }
-    let parts = trimmed.split(separator: "+", omittingEmptySubsequences: false).map(String.init)
-    var cmd = false
-    var shift = false
-    var opt = false
-    var ctrl = false
-    var key = ""
-    for (idx, raw) in parts.enumerated() {
-      let isLast = idx == parts.count - 1
-      let lower = raw.lowercased()
-      if !isLast {
-        switch lower {
-        case "meta", "cmd", "command": cmd = true
-        case "shift": shift = true
-        case "alt", "option": opt = true
-        case "control", "ctrl": ctrl = true
-        default: key = lower
-        }
-      } else {
-        switch lower {
-        case "space", "spacebar": key = " "
-        case "enter", "return": key = "\r"
-        case "escape", "esc": key = "\u{1B}"
-        case "tab": key = "\t"
-        case "backspace": key = "\u{7F}"
-        case "plus": key = "+"
-        case "comma": key = ","
-        default: key = lower
-        }
+    var token = spec.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if token == "+" { token = "plus" }
+    if token.hasSuffix("++") { token = String(token.dropLast()) + "plus" }
+    let parts = token.split(separator: "+", omittingEmptySubsequences: false)
+    guard let last = parts.last, let key = logicalKey(last) else { return nil }
+    var modifiers: NSEvent.ModifierFlags = []
+    for part in parts.dropLast() {
+      switch part {
+      case "meta", "cmd", "command": modifiers.insert(.command)
+      case "shift": modifiers.insert(.shift)
+      case "alt", "option": modifiers.insert(.option)
+      case "control", "ctrl": modifiers.insert(.control)
+      default: return nil
       }
     }
-    guard !key.isEmpty else { return nil }
-    return MacKeyChord(key: key, command: cmd, shift: shift, option: opt, control: ctrl)
+    let glyph = modifiers.contains(.shift) ? shifted[key] ?? key : key
+    return MacKeyChord(key: glyph, modifiers: modifiers)
   }
 
-  /// Read physical modifier device bits directly (`NX_DEVICE*` via `modifierFlags`) instead of
-  /// toggling booleans across missed `flagsChanged` events (`Exact2 Trap 19`).
-  static func activeModifiers(from event: NSEvent) -> NSEvent.ModifierFlags {
-    event.modifierFlags.intersection([.shift, .control, .option, .command])
+  private static func logicalKey(_ name: Substring) -> String? {
+    if name.count == 1 { return String(name) }
+    let code: Int
+    switch name {
+    case "space", "spacebar": return " "
+    case "enter", "return": return "\r"
+    case "escape", "esc": return "\u{1B}"
+    case "tab": return "\t"
+    case "backspace": return "\u{7F}"
+    case "plus": return "+"
+    case "comma": return ","
+    case "delete": code = NSDeleteFunctionKey
+    case "insert": code = NSInsertFunctionKey
+    case "arrowup": code = NSUpArrowFunctionKey
+    case "arrowdown": code = NSDownArrowFunctionKey
+    case "arrowleft": code = NSLeftArrowFunctionKey
+    case "arrowright": code = NSRightArrowFunctionKey
+    case "home": code = NSHomeFunctionKey
+    case "end": code = NSEndFunctionKey
+    case "pageup": code = NSPageUpFunctionKey
+    case "pagedown": code = NSPageDownFunctionKey
+    default:
+      guard name.first == "f", let n = Int(name.dropFirst()), (1...35).contains(n),
+        name == "f\(n)"
+      else { return nil }
+      code = NSF1FunctionKey + n - 1
+    }
+    return UnicodeScalar(code).map(String.init)
+  }
+
+}
+
+/// Contract validates the placement. Keep the title literal, including spaces and case.
+func macMenuPlacement(_ raw: String) -> (title: String, startsSection: Bool)? {
+  var tokens = raw
+  var custom: String?
+  if let open = raw.range(of: "menu("), let close = raw.firstIndex(of: ")"), close > open.upperBound
+  {
+    custom = String(raw[open.upperBound..<close])
+    tokens.removeSubrange(open.lowerBound...close)
+  }
+  let parts = tokens.split(whereSeparator: \.isWhitespace)
+  let separator = parts.contains("separator")
+  if let custom { return (custom, separator) }
+  guard let id = parts.first(where: { $0 != "dock" && $0 != "separator" }) else { return nil }
+  switch id {
+  case "app", "about": return ("", separator)
+  case "file", "edit", "view", "go", "window", "help": return (id.capitalized, separator)
+  default: return nil
   }
 }
 
@@ -86,12 +126,12 @@ struct MacProjectedMenuItem: Equatable {
   let menuTitle: String
   let title: String
   let nodeId: UInt32
-  let keyEquivalent: String
-  let modifiers: NSEvent.ModifierFlags
+  let chord: MacKeyChord?
   let enabled: Bool
   let checked: Bool
-  let isSeparator: Bool
-  let toolTip: String
+  let startsSection: Bool
+  let toolTip: String?
+  var isDefaultSettings = false
 }
 
 /// Session-owned menu-bar projection that installs onto `NSApp.mainMenu` strictly when its
@@ -101,8 +141,11 @@ final class MacMainMenuController {
   private weak var activeHost: MacMenuHost?
 
   func activate(_ menuHost: MacMenuHost) {
-    if activeHost !== menuHost { activeHost?.removeProjectedMenusFromMainMenu() }
+    guard activeHost !== menuHost, let main = NSApp.mainMenu else { return }
+    activeHost?.removeProjectedMenusFromMainMenu()
+    activeHost?.standard.restore()
     activeHost = menuHost
+    menuHost.standard.install(on: main)
     menuHost.installProjectionOnMainMenu()
   }
 
@@ -110,10 +153,81 @@ final class MacMainMenuController {
     guard activeHost === menuHost else { return }
     activeHost = nil
     menuHost.removeProjectedMenusFromMainMenu()
+    menuHost.standard.restore()
+  }
+}
+
+private final class MacStandardMenus {
+  private let removed: Set<Substring>
+  private let closeKey: String?
+  private var originalKey: (NSMenuItem, String, NSEvent.ModifierFlags)?
+  private var detached: [(NSMenu, Int, NSMenuItem)] = []
+
+  init() {
+    let info = Bundle.main
+    let omit = info.object(forInfoDictionaryKey: "ExactMenuRemove") as? String ?? ""
+    removed = Set(omit.split(whereSeparator: \.isWhitespace))
+    let keys = info.object(forInfoDictionaryKey: "ExactMenuKeys") as? String ?? ""
+    closeKey = keys.split(whereSeparator: \.isWhitespace)
+      .first { $0.hasPrefix("close-window=") }.map { String($0.dropFirst("close-window=".count)) }
+  }
+
+  var allowsBack: Bool { !removed.contains("back") }
+
+  // Match native actions before adding authored items. Titles can be localized
+  // and an authored command can have exactly the same name.
+  @MainActor func install(on bar: NSMenu) {
+    guard closeKey != nil || !removed.isEmpty else { return }
+    for menu in bar.items.compactMap(\.submenu) {
+      for (index, item) in menu.items.enumerated() {
+        guard let action = item.action else { continue }
+        if action == #selector(NSWindow.performClose(_:)), let closeKey, originalKey == nil {
+          originalKey = (item, item.keyEquivalent, item.keyEquivalentModifierMask)
+          let chord = MacKeyChord.parse(closeKey)
+          item.keyEquivalent = chord?.key ?? ""
+          item.keyEquivalentModifierMask = chord?.modifiers ?? []
+        } else if let id = Self.commandID(action), removed.contains(id) {
+          detached.append((menu, index, item))
+          menu.removeItem(item)
+        }
+      }
+    }
+  }
+
+  @MainActor func restore() {
+    if let (item, key, flags) = originalKey {
+      item.keyEquivalent = key
+      item.keyEquivalentModifierMask = flags
+      originalKey = nil
+    }
+    for (menu, index, item) in detached where item.menu == nil {
+      menu.insertItem(item, at: min(index, menu.numberOfItems))
+    }
+    detached.removeAll(keepingCapacity: true)
+  }
+
+  private static func commandID(_ selector: Selector) -> Substring? {
+    switch NSStringFromSelector(selector) {
+    case "performMiniaturize:": return "minimize"
+    case "performZoom:", "zoom:": return "zoom"
+    case "arrangeInFront:": return "bring-all-to-front"
+    case "toggleFullScreen:": return "enter-full-screen"
+    case "toggleTabBar:": return "show-tab-bar"
+    case "toggleTabOverview:": return "show-all-tabs"
+    case "selectPreviousTab:": return "show-previous-tab"
+    case "selectNextTab:": return "show-next-tab"
+    case "moveTabToNewWindow:": return "move-tab-to-new-window"
+    case "mergeAllWindows:": return "merge-all-windows"
+    case "pasteAsPlainText:": return "paste-and-match-style"
+    case "showHelp:": return "app-help"
+    default: return nil
+    }
   }
 }
 
 final class MacMenuHost: NSObject, NSMenuDelegate {
+  fileprivate let standard = MacStandardMenus()
+  var allowsBack: Bool { standard.allowsBack }
   weak var host: SessionView?
   private var trackingCount = 0
   private var deferredVisibility: [(NSMenuItem, Bool)] = []
@@ -129,7 +243,12 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
   private var installedTopLevelItems: [NSMenuItem] = []
   private var insertedCommands: [NSMenuItem] = []
   private var documentCommands: [NSMenuItem] = []
-  private var activeContextMenu: NSMenu?
+  private var editorKeys: [(command: NSMenuItem, standard: NSMenuItem?, key: String)] = []
+  private var editorOwnsKeys = true
+  private(set) var activeContextMenu: NSMenu?
+  var locatingOwner = false
+  private var menuRequest: UInt64 = 0
+  private var context: (owner: UInt32, generation: UInt32, menu: UInt32, point: NSPoint)?
 
   var isTracking: Bool { trackingCount > 0 }
 
@@ -149,6 +268,7 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
     guard let mainMenu = NSApp?.mainMenu else { return }
     removeProjectedMenusFromMainMenu()
     guard !projectedItems.isEmpty else { return }
+    let edit = mainMenu.items.first { $0.submenu?.title == "Edit" }?.submenu?.items ?? []
     var sections: [(String, [MacProjectedMenuItem])] = []
     var indexByTitle: [String: Int] = [:]
     for entry in projectedItems {
@@ -159,57 +279,99 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
         sections.append((entry.menuTitle, [entry]))
       }
     }
-    // Insert custom top-level menus before the trailing Window menu when present.
-    let insertBase = max(1, mainMenu.items.count - 1)
-    var offset = 0
+    func position(_ title: String) -> Int {
+      switch title {
+      case "File": return 1
+      case "Edit": return 2
+      case "View": return 3
+      case "Go": return 4
+      case "Window": return 6
+      case "Help": return 7
+      default: return 5
+      }
+    }
     for (title, entries) in sections {
-      let shared = mainMenu.items.first { $0.identifier?.rawValue == "ExactWorkspace." + title }
-      let submenu = shared?.submenu ?? NSMenu(title: title)
+      // The application menu occupies the first slot regardless of the process name.
+      let shared =
+        title.isEmpty
+        ? mainMenu.items.first?.submenu
+        : mainMenu.items.dropFirst().first { $0.submenu?.title == title }?.submenu
+      let submenu = shared ?? NSMenu(title: title)
+      var index = 0
+      func insert(_ item: NSMenuItem) {
+        submenu.insertItem(item, at: index)
+        index += 1
+        if shared != nil { insertedCommands.append(item) }
+      }
       if shared == nil {
         submenu.autoenablesItems = false
         submenu.delegate = self
       } else {
         // While the library owns File, only its authored command owns ⌘S.
-        for item in submenu.items
-        where item.action == #selector(NSDocument.save(_:))
-          || item.action == #selector(NSDocument.saveAs(_:))
-        {
-          documentCommands.append(item)
-          submenu.removeItem(item)
+        if title == "File" {
+          for item in submenu.items
+          where item.action == #selector(NSDocument.save(_:))
+            || item.action == #selector(NSDocument.saveAs(_:))
+          {
+            documentCommands.append(item)
+            submenu.removeItem(item)
+          }
         }
-        insertedCommands.append(.separator())
-        submenu.addItem(insertedCommands.last!)
+        if !title.isEmpty {
+          index = submenu.numberOfItems
+          if index > 0 { insert(.separator()) }
+        }
       }
-      for entry in entries {
-        if entry.isSeparator {
-          let item = NSMenuItem.separator()
-          submenu.addItem(item)
-          if shared != nil { insertedCommands.append(item) }
-          continue
-        }
+      for (offset, entry) in entries.enumerated() {
+        if offset > 0 && entry.startsSection { insert(.separator()) }
         let item = NSMenuItem(
           title: entry.title, action: #selector(handleProjectedMenuItem(_:)),
-          keyEquivalent: entry.keyEquivalent)
-        item.keyEquivalentModifierMask = entry.modifiers
+          keyEquivalent: entry.chord?.key ?? "")
+        item.keyEquivalentModifierMask = entry.chord?.modifiers ?? []
+        if let chord = entry.chord, chord.belongsToEditor {
+          let standard = edit.first {
+            $0.keyEquivalent == chord.key && $0.keyEquivalentModifierMask == chord.modifiers
+          }
+          item.keyEquivalent = ""
+          editorKeys.append((item, entry.enabled ? standard : nil, chord.key))
+        }
         item.target = self
         item.tag = Int(entry.nodeId)
         item.isEnabled = entry.enabled
         item.state = entry.checked ? .on : .off
-        if !entry.toolTip.isEmpty { item.toolTip = entry.toolTip }
-        submenu.addItem(item)
-        if shared != nil { insertedCommands.append(item) }
+        item.toolTip = entry.toolTip
+        insert(item)
       }
+      if title.isEmpty && index < submenu.numberOfItems { insert(.separator()) }
       if shared != nil { continue }
       let topItem = NSMenuItem(title: title, action: nil, keyEquivalent: "")
       topItem.submenu = submenu
-      mainMenu.insertItem(topItem, at: min(insertBase + offset, mainMenu.items.count))
+      let slot = mainMenu.items.dropFirst().firstIndex {
+        position($0.submenu?.title ?? "") > position(title)
+      }
+      mainMenu.insertItem(topItem, at: slot ?? mainMenu.numberOfItems)
       installedTopLevelItems.append(topItem)
-      offset += 1
+    }
+    syncEditorKeys()
+  }
+
+  // AppKit also tries the menu after the window declines a keystroke.
+  // Remove the equivalent while editing, keeping the action clickable.
+  @MainActor
+  func syncEditorKeys(restoring: Bool = false) {
+    let native = restoring || host.flatMap(macInputWindow)?.firstResponder is NSTextView
+    guard native != editorOwnsKeys else { return }
+    editorOwnsKeys = native
+    for (command, standard, key) in editorKeys {
+      standard?.keyEquivalent = native ? key : ""
+      command.keyEquivalent = native ? "" : key
     }
   }
 
   @MainActor
   func removeProjectedMenusFromMainMenu() {
+    syncEditorKeys(restoring: true)
+    editorKeys.removeAll(keepingCapacity: true)
     guard let mainMenu = NSApp?.mainMenu else {
       installedTopLevelItems.removeAll(keepingCapacity: true)
       return
@@ -267,7 +429,21 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
       }
     }
     if next != shortcutIndex { shortcutIndex = next }
-    setProjectedMenuItems(ordered.compactMap { $0.item })
+    // Keep one standard Settings slot for the first eligible owner of ⌘,.
+    // When all owners are disabled, leave the first one visible but disabled.
+    let activeSettings = next[.settings]?.first
+    var items: [MacProjectedMenuItem] = []
+    var settings: MacProjectedMenuItem?
+    for command in ordered {
+      guard let item = command.item else { continue }
+      if !item.isDefaultSettings {
+        items.append(item)
+      } else if settings == nil && (activeSettings == nil || activeSettings == item.nodeId) {
+        settings = item
+      }
+    }
+    if let settings { items.append(settings) }
+    setProjectedMenuItems(items)
   }
 
   /// O(1) root `performKeyEquivalent` lookup. Returns `false` if no active command owns the chord
@@ -279,11 +455,7 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
     guard host.isWindowKey, event.window == nil || event.window === host.window else {
       return false
     }
-    if chord.command && !chord.control && !chord.option && chord.key == "z",
-      host.window?.firstResponder is NSTextView
-    {
-      return false
-    }
+    if macInputWindow(host)?.firstResponder is NSTextView && chord.belongsToEditor { return false }
     for id in nodes {
       guard let node = snapshot.node(id), !snapshot.inert(id),
         (node.flags & SceneFlag.disabled) == 0
@@ -293,13 +465,59 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
     return false
   }
 
-  /// Schedule a context menu popup on the main CFRunLoop in `.commonModes` — never via
-  /// `DispatchQueue.main.async`, which deadlocks during synchronous AppKit menu tracking (`Trap 25`).
-  /// Supports plain items, separators (`title == "-"`), and checkmarked state (`checked == true`).
-  func popUpContextMenu(
-    items: [(title: String, nodeId: UInt32, enabled: Bool, destructive: Bool, checked: Bool)],
-    at point: NSPoint, in view: NSView
-  ) {
+  func requestMenu(for id: UInt32, at point: NSPoint) -> Bool {
+    guard let host, let session = host.session, let snapshot = host.snapshot else { return false }
+    menuRequest += 1
+    let request = menuRequest
+    context = nil
+    host.lastContextMenuItems.removeAll()
+    activeContextMenu?.cancelTracking()
+    activeContextMenu = nil
+
+    var at = Int64(id)
+    var listener: UInt32?
+    while at >= 0 {
+      let owner = UInt32(at)
+      if let node = snapshot.node(owner), !snapshot.inert(owner),
+        node.flags & SceneFlag.disabled == 0
+      {
+        if listener == nil && node.flags & SceneFlag.nativeContextMenu != 0 { listener = owner }
+        if let menu = snapshotContextMenuTarget(snapshot, owner) {
+          context = (owner, node.generation, menu, point)
+          break
+        }
+      }
+      at = snapshot.parent(owner)
+    }
+    guard let target = context?.owner ?? listener, let node = snapshot.node(target) else {
+      return false
+    }
+    let shown = ExactSceneTarget(
+      revision: snapshot.header.revision, node: target, generation: node.generation)
+    let ticket = macCoreOffMain && context != nil ? request : 0
+    guard postAppNativeEventWithRequest(session, shown, 18, ticket, "", snapshot) else {
+      context = nil
+      return false
+    }
+    host.take()
+    if !macCoreOffMain { resolveMenu(request) }
+    return true
+  }
+
+  private func liveContext(_ request: UInt64) -> Snapshot? {
+    guard request == menuRequest, let context, let host, !host.retired,
+      let snapshot = host.snapshot, let owner = snapshot.node(context.owner),
+      owner.generation == context.generation, owner.flags & SceneFlag.disabled == 0,
+      !snapshot.inert(context.owner),
+      snapshotContextMenuTarget(snapshot, context.owner) == context.menu
+    else { return nil }
+    return snapshot
+  }
+
+  func resolveMenu(_ request: UInt64) {
+    guard let snapshot = liveContext(request), let context, let host else { return }
+    let items = collectAppContextMenuItems(snapshot, context.menu)
+    host.lastContextMenuItems = items
     guard !items.isEmpty else { return }
     let menu = NSMenu(title: "")
     menu.autoenablesItems = false
@@ -309,10 +527,12 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         continue
       }
+      guard let node = snapshot.node(entry.nodeId) else { continue }
       let item = NSMenuItem(
         title: entry.title, action: #selector(handleContextMenuItem(_:)), keyEquivalent: "")
       item.target = self
       item.tag = Int(entry.nodeId)
+      item.representedObject = (request, node.generation)
       item.isEnabled = entry.enabled
       if entry.checked {
         item.state = .on
@@ -320,16 +540,20 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
       menu.addItem(item)
     }
     activeContextMenu = menu
-    CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) { [weak view] in
-      guard let view, view.window != nil else { return }
-      menu.popUp(positioning: nil, at: point, in: view)
+    guard !ProcessInfo.processInfo.arguments.contains("--exact-background") else { return }
+    // Menu tracking can start before the main dispatch queue runs again.
+    CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) { [weak self] in
+      guard let self, self.liveContext(request) != nil, let view = self.host,
+        view.window != nil, view.isWindowKey
+      else { return }
+      menu.popUp(positioning: nil, at: context.point, in: view)
     }
     CFRunLoopWakeUp(CFRunLoopGetMain())
   }
 
   @objc private func handleProjectedMenuItem(_ sender: NSMenuItem) {
     guard validateMenuItem(sender) else { return }
-    handleContextMenuItem(sender)
+    _ = host?.performAccessiblePress(UInt32(clamping: sender.tag))
   }
 
   @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -343,7 +567,13 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
   }
 
   @objc private func handleContextMenuItem(_ sender: NSMenuItem) {
-    let id = UInt32(clamping: sender.tag)
+    guard let (request, generation) = sender.representedObject as? (UInt64, UInt32),
+      let snapshot = liveContext(request), let context, let id = UInt32(exactly: sender.tag),
+      let node = snapshot.node(id), node.generation == generation, sender.isEnabled,
+      node.flags & SceneFlag.disabled == 0, !snapshot.inert(id),
+      snapshot.subtree([context.menu]).contains(id)
+    else { return }
+    self.context = nil
     _ = host?.performAccessiblePress(id)
   }
 }
