@@ -79,6 +79,26 @@ fn display_length_guard_reflows_siblings_when_a_query_clears_and_refills() {
 }
 
 #[test]
+fn display_length_guard_reads_each_callers_query() {
+    super::check_display_swap(
+        r#"component App:
+  state query = "a"
+  action toggle:
+    query = (query.length == 0 ? "a" : "")
+  view:
+    column:
+      Panel(query="")
+      Panel(query=query)
+      button "Toggle" press=toggle
+component Panel(query: string):
+  view:
+    view height=24 display=(query.length > 0 ? "flex" : "none")
+"#,
+        0.,
+    );
+}
+
+#[test]
 fn display_length_guard_reflows_a_retained_row_when_its_item_changes() {
     super::check_display_swap(
         r#"component App:
