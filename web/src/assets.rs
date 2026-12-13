@@ -1133,11 +1133,9 @@ pub(crate) fn collect(
     if !dynamic_seeds.is_empty() {
         sources.extend(dynamic_asset_sources(plan, &dynamic_seeds));
     }
-    let fonts = plan
-        .faces
-        .iter()
-        .map(|face| plan.str(face.source).to_owned());
-    sources.extend(fonts);
+    for face in plan.faces.iter() {
+        sources.push(plan.str(face.source).to_owned());
+    }
     for source in sources {
         if source.starts_with("//") {
             continue;
