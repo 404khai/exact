@@ -4,6 +4,8 @@ component App:
   state paused = false
   state shown = false
   state log = ""
+  state filtering = false
+  state query = ""
   action flip:
     reversed = !reversed
   action pause:
@@ -11,7 +13,10 @@ component App:
   action show:
     shown = !shown
   action inbox(k: string):
-    log = log + "I"
+    if k == "/":
+      filtering = true
+    else:
+      log = log + "I"
   action search(k: string):
     log = log + "S"
   action own(k: string):
@@ -44,6 +49,9 @@ component App:
                 button press=flip keydown=own testId="own":
                   text "Details"
       text(log, testId="log")
+      if filtering:
+        input(autofocus=true, bind=query, aria-label="Filter", width=180, height=30)
+        text(query, testId="query")
       list virtualized=true listStyle="none" width=320 height=180 estimated-item-height=40:
         for i in rows key=`m${i}`:
           row height=40:

@@ -943,6 +943,7 @@ pub fn style_refusals_for_tier(plan: &exact_plan::Plan, tier2: bool) -> Vec<(u32
                         exact_scene_images::uikit_style(id).expect("a plan style has a kernel row");
                     let carried = carried
                         || exact_scene::uikit_style(id).is_some_and(|r| r.1)
+                        || exact_apple_stamp::classify::native_row_default(plan, &b, tier2)
                         || exact_core_plan::plain_text_style(plan, &n, &b) == Some(true)
                         || (tier2 && tier2_carried_style(id))
                         || (gesture && gesture_carried_style(id))
@@ -1112,6 +1113,13 @@ fn names_role(plan: &exact_plan::Plan, code: exact_plan::Code, roles: &[String])
         }
     }
     false
+}
+
+/// The worker's line breaker does not apply the label's hyphenation factor.
+pub fn requires_label_breaks(plan: &exact_plan::Plan) -> bool {
+    plan.bindings.iter().any(|b| {
+        b.kind == exact_plan::BindingKind::Style && b.id == exact_schema::StyleId::Hyphens as u16
+    })
 }
 
 /// Optional typography fields select a separate catalogue; unused styles change no core records.
