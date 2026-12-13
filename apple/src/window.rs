@@ -398,6 +398,30 @@ pub unsafe extern "C" fn exact_session_set_modal_bounds(
 }
 
 /// # Safety
+/// The session is live and exclusive. The owner identifies a mounted visit.
+#[cfg_attr(any(not(feature = "captured-archive"), exact_apple_canvas), no_mangle)]
+pub unsafe extern "C" fn exact_session_attach_inspector(
+    raw: *mut c_void,
+    visit: u64,
+    owner: exact_engine_api::ContentOwnerId,
+    attached: bool,
+) -> i32 {
+    let s = &mut *raw.cast::<Session>();
+    #[cfg(not(exact_apple_canvas))]
+    {
+        let result = s
+            .engine()
+            .map(|loaded| loaded.engine.attach_inspector(visit, owner, attached));
+        s.record_resize_with_insets(result)
+    }
+    #[cfg(exact_apple_canvas)]
+    {
+        let _ = (s, visit, owner, attached);
+        -1
+    }
+}
+
+/// # Safety
 /// The session is live and exclusive. A non-null sample is readable for this call.
 #[cfg_attr(any(not(feature = "captured-archive"), exact_apple_canvas), no_mangle)]
 pub unsafe extern "C" fn exact_session_update_owner(
@@ -686,11 +710,7 @@ pub unsafe extern "C" fn exact_session_take_host_commands(
         let count = cmds.len() as u32;
         if let Some(cb) = receive {
             for cmd in cmds {
-                let (kind, arg) = match cmd {
-                    exact_core_engine::HostCommand::SetScheme(v) => (1u32, u32::from(v)),
-                    exact_core_engine::HostCommand::Focus(n) => (2u32, n),
-                    exact_core_engine::HostCommand::Blur => (3u32, 0u32),
-                };
+                let (kind, arg) = host_command_wire(cmd);
                 cb(context, kind, arg);
             }
         }
@@ -727,11 +747,7 @@ pub unsafe extern "C" fn exact_session_acknowledge_host_commands(
         let count = cmds.len() as u32;
         if let Some(cb) = receive {
             for cmd in cmds {
-                let (kind, arg) = match cmd {
-                    exact_core_engine::HostCommand::SetScheme(v) => (1u32, u32::from(v)),
-                    exact_core_engine::HostCommand::Focus(n) => (2u32, n),
-                    exact_core_engine::HostCommand::Blur => (3u32, 0u32),
-                };
+                let (kind, arg) = host_command_wire(cmd);
                 cb(context, kind, arg);
             }
         }
@@ -1007,9 +1023,18 @@ pub unsafe extern "C" fn exact_session_take_surface_message(
     )
 }
 
-#[cfg(all(exact_core_product, not(exact_core_no_std)))]
 #[doc(hidden)]
 pub use exact_core_engine::HostCommand;
+
+/// Shared by the direct, captured and worker presenters (LLP 1258.001 D3).
+#[doc(hidden)]
+pub fn host_command_wire(command: HostCommand) -> (u32, u32) {
+    match command {
+        HostCommand::SetScheme(v) => (1, u32::from(v)),
+        HostCommand::Focus(node) => (2, node),
+        HostCommand::Blur => (3, 0),
+    }
+}
 
 /// Multi-window, split/fold geometry, auth-fence, and NavSnapshot C ABI exports for
 /// captured-input Apple sessions (`LLP 1212.003` D1/D2).
@@ -1079,6 +1104,30 @@ macro_rules! window_entries {
             {
                 let _ = (s, modal_group, width, height);
                 0
+            }
+        }
+
+        /// # Safety
+        /// The session is live and exclusive. The owner identifies a mounted visit.
+        #[export_name = concat!($prefix, "attach_inspector")]
+        pub unsafe extern "C" fn exact_session_attach_inspector(
+            raw: *mut c_void,
+            visit: u64,
+            owner: $crate::ContentOwnerId,
+            attached: bool,
+        ) -> i32 {
+            let s = &mut *raw.cast::<$crate::captured_session::Session<$engine>>();
+            #[cfg(not(exact_apple_canvas))]
+            {
+                let result = s
+                    .engine()
+                    .map(|loaded| loaded.engine.attach_inspector(visit, owner, attached));
+                s.record_resize_with_insets(result)
+            }
+            #[cfg(exact_apple_canvas)]
+            {
+                let _ = (s, visit, owner, attached);
+                -1
             }
         }
 
@@ -1237,11 +1286,7 @@ macro_rules! window_entries {
                 let count = cmds.len() as u32;
                 if let Some(cb) = receive {
                     for cmd in cmds {
-                        let (kind, arg) = match cmd {
-                            $crate::window::HostCommand::SetScheme(v) => (1u32, u32::from(v)),
-                            $crate::window::HostCommand::Focus(n) => (2u32, n),
-                            $crate::window::HostCommand::Blur => (3u32, 0u32),
-                        };
+                        let (kind, arg) = $crate::window::host_command_wire(cmd);
                         cb(context, kind, arg);
                     }
                 }
@@ -1276,11 +1321,7 @@ macro_rules! window_entries {
                 let count = cmds.len() as u32;
                 if let Some(cb) = receive {
                     for cmd in cmds {
-                        let (kind, arg) = match cmd {
-                            $crate::window::HostCommand::SetScheme(v) => (1u32, u32::from(v)),
-                            $crate::window::HostCommand::Focus(n) => (2u32, n),
-                            $crate::window::HostCommand::Blur => (3u32, 0u32),
-                        };
+                        let (kind, arg) = $crate::window::host_command_wire(cmd);
                         cb(context, kind, arg);
                     }
                 }

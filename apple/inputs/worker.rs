@@ -145,22 +145,52 @@ impl SharedClock {
     }
 }
 
+// Each queued clock marker consumes exactly one payload, even if a later
+// deadline arrives before the worker reaches an earlier image measurement.
+enum WorkerSignal {
+    Deadline(ArmedDeadline, f64),
+    #[cfg(exact_canvas_images)]
+    ImageSizes(Vec<exact_apple_session::ImageSize>),
+    #[cfg(exact_mac_reader)]
+    ReaderSize(mac::ReaderSize),
+}
+
+fn admit_signal<T>(
+    pending: &mut VecDeque<T>,
+    payload: T,
+    post: impl FnOnce() -> Result<u64, Verdict>,
+) -> Result<u64, Verdict> {
+    pending.push_back(payload);
+    let result = post();
+    if result.is_err() {
+        pending.pop_back();
+    }
+    result
+}
+
 /// Worker-owned `Engine` wrapper around `SessionLoader<CoreEngine>`.
 struct WorkerCore {
     loaded: SessionLoader<CoreEngine>,
     meta: Arc<(Mutex<PublishedMeta>, Condvar)>,
     fixtures_rx: Arc<Mutex<Option<Vec<u8>>>>,
     clock: Arc<Mutex<SharedClock>>,
-    pending_wakes: Arc<Mutex<VecDeque<(ArmedDeadline, f64)>>>,
+    pending_signals: Arc<Mutex<VecDeque<WorkerSignal>>>,
     pending_shown: Arc<Mutex<VecDeque<ShownIdentity>>>,
     pending_kept_seed: Arc<Mutex<Option<Vec<u8>>>>,
-    #[cfg(exact_canvas_images)]
-    pending_image_sizes: Arc<Mutex<VecDeque<Vec<exact_apple_session::ImageSize>>>>,
+    #[cfg(all(exact_host_appkit, exact_native))]
+    requests: mac::WindowRequests,
+    #[cfg(any(exact_host_appkit, test))]
+    recovery: mac::Recovery,
     live_scroll_nodes: Vec<u32>,
     live_exchanges: BTreeMap<Ticket, Exchange>,
 }
 
 impl WorkerCore {
+    fn new_input(&mut self) {
+        #[cfg(any(exact_host_appkit, test))]
+        self.recovery.resume();
+    }
+
     fn quiet_intervals(&self) -> BTreeMap<u32, (f64, f64)> {
         let mut quiet = BTreeMap::new();
         for &node in &self.live_scroll_nodes {
@@ -211,36 +241,23 @@ impl WorkerCore {
         }
     }
 
-    #[cfg(exact_canvas_images)]
-    fn apply_pending_image_sizes(&mut self) -> Verdict {
-        let mut out = Verdict::Idle;
-        loop {
-            let next = self.pending_image_sizes.lock().unwrap().pop_front();
-            let Some(batch) = next else { break };
-            let v = CoreEngine::image_sizes(&mut self.loaded.engine, &batch);
-            if v == Verdict::Accepted {
-                out = Verdict::Accepted;
-            }
-        }
-        out
-    }
-
     fn post_event(&mut self, event: Event) -> Verdict {
+        self.new_input();
         self.apply_pending_fixtures();
         self.advance_loader_clock();
         match event {
             Event::Clock { by_ms: None } => {
-                if let Some((arm, now_ms)) = self.pending_wakes.lock().unwrap().pop_front() {
-                    return self.loaded.engine.post_deadline(arm, now_ms);
-                }
-                #[cfg(exact_canvas_images)]
-                {
-                    let v = self.apply_pending_image_sizes();
-                    if v == Verdict::Accepted {
-                        return v;
+                let signal = self.pending_signals.lock().unwrap().pop_front();
+                match signal {
+                    Some(WorkerSignal::Deadline(arm, now_ms)) => {
+                        self.loaded.engine.post_deadline(arm, now_ms)
                     }
+                    #[cfg(exact_canvas_images)]
+                    Some(WorkerSignal::ImageSizes(sizes)) => self.loaded.engine.image_sizes(&sizes),
+                    #[cfg(exact_mac_reader)]
+                    Some(WorkerSignal::ReaderSize(size)) => size.apply(&mut self.loaded.engine),
+                    None => Verdict::Dropped,
                 }
-                return Verdict::Dropped;
             }
             Event::Shown {
                 revision,
@@ -320,15 +337,18 @@ impl Engine for WorkerCore {
     }
 
     fn post_worker(&mut self, event: Event, _arrival: Option<Arrival>) -> Result<Verdict, Event> {
-        let v = self.post_event(event);
-        self.refresh_meta();
-        Ok(v)
+        #[cfg(all(exact_host_appkit, exact_native))]
+        return Ok(self.post_window_input(event));
+        #[cfg(not(all(exact_host_appkit, exact_native)))]
+        Ok(self.post(event))
     }
 
     fn run(&mut self) -> Verdict {
         self.apply_pending_fixtures();
         self.advance_loader_clock();
         let v = self.loaded.run();
+        #[cfg(all(exact_host_appkit, exact_native))]
+        self.finish_window_input(v);
         let now = self.loaded.now();
         self.loaded.settle(now);
         self.loaded.forget_turns(self.loaded.next_turn_index());
@@ -342,6 +362,7 @@ impl Engine for WorkerCore {
     }
 
     fn deliver(&mut self, capability: &Self::Capability, reply: Reply) -> Verdict {
+        self.new_input();
         self.advance_loader_clock();
         #[cfg(exact_mac_calls)]
         if let Some(ticket) = &capability.app_call {
@@ -363,6 +384,7 @@ impl Engine for WorkerCore {
     }
 
     fn resize(&mut self, viewport: Viewport) -> Verdict {
+        self.new_input();
         self.apply_pending_fixtures();
         self.advance_loader_clock();
         let v = self.loaded.resize(viewport);
@@ -373,6 +395,9 @@ impl Engine for WorkerCore {
     }
 
     fn acknowledge(&mut self, a: Acknowledgement) -> Verdict {
+        #[cfg(all(exact_host_appkit, exact_native))]
+        let v = self.acknowledge_window(a);
+        #[cfg(not(all(exact_host_appkit, exact_native)))]
         let v = self.loaded.acknowledge(a);
         self.refresh_meta();
         v
@@ -380,11 +405,14 @@ impl Engine for WorkerCore {
 
     fn refuse(&mut self, a: Acknowledgement) -> Verdict {
         let v = self.loaded.refuse(a);
+        #[cfg(any(exact_host_appkit, test))]
+        self.recovery.refused(v);
         self.refresh_meta();
         v
     }
 
     fn open(&mut self, url: &str) -> Result<String, Refusal> {
+        self.new_input();
         self.apply_pending_fixtures();
         self.advance_loader_clock();
         let kept_seed = self.pending_kept_seed.lock().unwrap().take();
@@ -402,6 +430,10 @@ impl Engine for WorkerCore {
     }
 
     fn take_revision(&mut self) -> Result<Option<Revision>, String> {
+        #[cfg(any(exact_host_appkit, test))]
+        if matches!(self.recovery, mac::Recovery::Waiting) {
+            return Ok(None);
+        }
         #[cfg(exact_host_appkit)]
         self.loaded
             .engine
@@ -411,8 +443,10 @@ impl Engine for WorkerCore {
         if let Some(ref r) = rev {
             self.record_scroll_nodes_from(r);
             #[cfg(any(exact_host_appkit, test))]
-            self.prepare_frame();
+            self.prepare_frame(r);
         }
+        #[cfg(all(exact_host_appkit, exact_native))]
+        self.finish_window_projection(rev.is_some());
         self.refresh_meta();
         Ok(rev)
     }
@@ -478,11 +512,9 @@ pub struct WorkerSession {
     meta: Arc<(Mutex<PublishedMeta>, Condvar)>,
     fixtures_rx: Arc<Mutex<Option<Vec<u8>>>>,
     clock: Arc<Mutex<SharedClock>>,
-    pending_wakes: Arc<Mutex<VecDeque<(ArmedDeadline, f64)>>>,
+    pending_signals: Arc<Mutex<VecDeque<WorkerSignal>>>,
     pending_shown: Arc<Mutex<VecDeque<ShownIdentity>>>,
     pending_kept_seed: Arc<Mutex<Option<Vec<u8>>>>,
-    #[cfg(exact_canvas_images)]
-    pending_image_sizes: Arc<Mutex<VecDeque<Vec<exact_apple_session::ImageSize>>>>,
     output: String,
     error: String,
     work_queue: VecDeque<Work<WorkerCapability>>,
@@ -493,17 +525,23 @@ pub struct WorkerSession {
 }
 
 impl WorkerSession {
+    fn queue_signal(&self, signal: WorkerSignal) -> Result<u64, Verdict> {
+        let worker = self.worker.as_ref().ok_or(Verdict::Ended)?;
+        let mut pending = self.pending_signals.lock().unwrap();
+        admit_signal(&mut pending, signal, || {
+            worker.post_reserving_slot(Event::Clock { by_ms: None })
+        })
+    }
+
     fn failed(error: String) -> Self {
         Self {
             worker: None,
             meta: Arc::new((Mutex::new(PublishedMeta::default()), Condvar::new())),
             fixtures_rx: Arc::new(Mutex::new(None)),
             clock: Arc::new(Mutex::new(SharedClock::new())),
-            pending_wakes: Arc::new(Mutex::new(VecDeque::new())),
+            pending_signals: Arc::new(Mutex::new(VecDeque::new())),
             pending_shown: Arc::new(Mutex::new(VecDeque::new())),
             pending_kept_seed: Arc::new(Mutex::new(None)),
-            #[cfg(exact_canvas_images)]
-            pending_image_sizes: Arc::new(Mutex::new(VecDeque::new())),
             output: String::new(),
             error,
             work_queue: VecDeque::new(),
@@ -522,26 +560,21 @@ impl WorkerSession {
         let meta = Arc::new((Mutex::new(PublishedMeta::default()), Condvar::new()));
         let fixtures_rx: Arc<Mutex<Option<Vec<u8>>>> = Arc::new(Mutex::new(None));
         let clock = Arc::new(Mutex::new(SharedClock::new()));
-        let pending_wakes: Arc<Mutex<VecDeque<(ArmedDeadline, f64)>>> =
+        let pending_signals: Arc<Mutex<VecDeque<WorkerSignal>>> =
             Arc::new(Mutex::new(VecDeque::new()));
         let pending_shown: Arc<Mutex<VecDeque<ShownIdentity>>> =
             Arc::new(Mutex::new(VecDeque::new()));
         let pending_kept_seed: Arc<Mutex<Option<Vec<u8>>>> = Arc::new(Mutex::new(None));
-        #[cfg(exact_canvas_images)]
-        let pending_image_sizes: Arc<Mutex<VecDeque<Vec<exact_apple_session::ImageSize>>>> =
-            Arc::new(Mutex::new(VecDeque::new()));
         let meta_construct = meta.clone();
         let fixtures_construct = fixtures_rx.clone();
         let clock_construct = clock.clone();
         let clock_core = clock.clone();
-        let wakes_construct = pending_wakes.clone();
+        let signals_construct = pending_signals.clone();
         let shown_construct = pending_shown.clone();
         let kept_construct = pending_kept_seed.clone();
-        #[cfg(exact_canvas_images)]
-        let image_sizes_construct = pending_image_sizes.clone();
         let meta_wake = meta.clone();
 
-        let started = Worker::start_with_window_focus(
+        let started = Worker::start_with_window_events(
             WORKER_QUEUE_CAPACITY,
             move || {
                 // Run the dedicated engine thread at QOS_CLASS_USER_INTERACTIVE (0x21)
@@ -553,7 +586,10 @@ impl WorkerSession {
                     }
                     let _ = pthread_set_qos_class_self_np(0x21, 0);
                 }
-                let engine = match construct() {
+                let engine = construct();
+                #[cfg(all(exact_host_appkit, exact_native))]
+                let engine = engine.and_then(|e| mac::install_inputs(e, &meta_construct));
+                let engine = match engine {
                     Ok(mut e) => {
                         let _ = e
                             .live_clock(Box::new(move || clock_construct.lock().unwrap().sample()));
@@ -567,8 +603,6 @@ impl WorkerSession {
                         panic!("worker core construction failed");
                     }
                 };
-                #[cfg(all(exact_host_appkit, exact_native))]
-                let engine = mac::install_inputs(engine, &meta_construct);
                 let mut loaded: SessionLoader<CoreEngine> =
                     Loaded::with_turn_count(engine, Faults::default(), BODY_CEILING, |e| {
                         e.next_turn_index() as usize
@@ -592,11 +626,13 @@ impl WorkerSession {
                     meta: meta_construct.clone(),
                     fixtures_rx: fixtures_construct,
                     clock: clock_core,
-                    pending_wakes: wakes_construct,
+                    pending_signals: signals_construct,
                     pending_shown: shown_construct,
                     pending_kept_seed: kept_construct,
-                    #[cfg(exact_canvas_images)]
-                    pending_image_sizes: image_sizes_construct,
+                    #[cfg(all(exact_host_appkit, exact_native))]
+                    requests: mac::WindowRequests::default(),
+                    #[cfg(any(exact_host_appkit, test))]
+                    recovery: mac::Recovery::Ready,
                     live_scroll_nodes: Vec::new(),
                     live_exchanges: BTreeMap::new(),
                 };
@@ -624,11 +660,7 @@ impl WorkerSession {
                 }
             },
             #[cfg(exact_host_appkit)]
-            if exact_apple_session::PAGE_LINKED {
-                Some(mac::apply_focus)
-            } else {
-                None
-            },
+            Some(mac::apply_window),
             #[cfg(not(exact_host_appkit))]
             None,
         );
@@ -639,11 +671,9 @@ impl WorkerSession {
                 meta,
                 fixtures_rx,
                 clock,
-                pending_wakes,
+                pending_signals,
                 pending_shown,
                 pending_kept_seed,
-                #[cfg(exact_canvas_images)]
-                pending_image_sizes,
                 output: String::new(),
                 error: String::new(),
                 work_queue: VecDeque::new(),
@@ -718,6 +748,17 @@ impl WorkerSession {
         let Some(ref worker) = self.worker else {
             return None;
         };
+        #[cfg(all(exact_host_appkit, exact_native))]
+        let published = {
+            // A command may arrive after AppKit drained its updates. Its wake
+            // must deliver it before a later frame can replace the target.
+            let meta = self.meta.0.lock().unwrap();
+            if !meta.appkit.updates.is_empty() {
+                return None;
+            }
+            worker.drain()
+        };
+        #[cfg(not(all(exact_host_appkit, exact_native)))]
         let published = worker.drain();
         for w in published.work {
             self.work_queue.push_back(w);
@@ -900,13 +941,6 @@ impl StyledPlatform for ContextStyledMeasure {
     }
 }
 
-struct SendCtxStyled {
-    create: WorkerCtxCreate,
-    drop_fn: WorkerCtxDrop,
-    measure: WorkerStyledMeasure,
-}
-unsafe impl Send for SendCtxStyled {}
-
 /// # Safety
 /// Plan bytes are copied before spawning the worker thread. `create_ctx`/`measure`/`drop_ctx`
 /// execute exclusively on the worker thread (zero global state, `P12`).
@@ -923,6 +957,34 @@ pub unsafe extern "C" fn exact_worker_create_styled_ctx_inputs(
     measure: WorkerStyledMeasure,
     links: *mut c_void,
 ) -> *mut c_void {
+    start_styled(
+        bytes,
+        len,
+        id,
+        Viewport {
+            width,
+            height,
+            font,
+        },
+        links,
+        move || {
+            Box::new(ContextStyledMeasure {
+                ctx: create_ctx(),
+                measure,
+                drop_fn: drop_ctx,
+            })
+        },
+    )
+}
+
+unsafe fn start_styled(
+    bytes: *const u8,
+    len: usize,
+    id: u64,
+    viewport: Viewport,
+    links: *mut c_void,
+    platform: impl FnOnce() -> Box<dyn StyledPlatform> + Send + 'static,
+) -> *mut c_void {
     if bytes.is_null() || len == 0 {
         return Box::into_raw(Box::new(WorkerSession::failed(
             "empty plan; embed a compiled plan".into(),
@@ -930,40 +992,18 @@ pub unsafe extern "C" fn exact_worker_create_styled_ctx_inputs(
         .cast();
     }
     let plan_bytes = slice::from_raw_parts(bytes, len).to_vec();
-    let viewport = Viewport {
-        width,
-        height,
-        font,
-    };
-    let open = links.is_null();
-    let fns = SendCtxStyled {
-        create: create_ctx,
-        drop_fn: drop_ctx,
-        measure,
-    };
     let session = WorkerSession::start(
-        move || {
-            let ctx = unsafe { (fns.create)() };
-            let platform = ContextStyledMeasure {
-                ctx,
-                measure: fns.measure,
-                drop_fn: fns.drop_fn,
-            };
-            core_styled_engine(&plan_bytes, id, Box::new(platform), viewport)
-        },
-        open,
-        f64::from(height).max(200.0),
+        move || core_styled_engine(&plan_bytes, id, platform(), viewport),
+        links.is_null(),
+        f64::from(viewport.height).max(200.0),
     );
     Box::into_raw(Box::new(session)).cast()
 }
 
-// SAFETY: Measure / StyledMeasure are function pointers passed from Swift that use pure
+// SAFETY: Measure is a function pointer passed from Swift that uses pure
 // thread-safe CoreText off-main (LLP 1250.001 D1).
 struct SendMeasure(Measure);
 unsafe impl Send for SendMeasure {}
-
-struct SendStyledMeasure(StyledMeasure);
-unsafe impl Send for SendStyledMeasure {}
 
 /// # Safety
 /// Plan bytes are copied before spawning the worker thread. `measure` must be thread-safe.
@@ -1019,33 +1059,18 @@ pub unsafe extern "C" fn exact_worker_create_styled_inputs(
     measure: StyledMeasure,
     links: *mut c_void,
 ) -> *mut c_void {
-    if bytes.is_null() || len == 0 {
-        return Box::into_raw(Box::new(WorkerSession::failed(
-            "empty plan; embed a compiled plan".into(),
-        )))
-        .cast();
-    }
-    let plan_bytes = slice::from_raw_parts(bytes, len).to_vec();
-    let viewport = Viewport {
-        width,
-        height,
-        font,
-    };
-    let open = links.is_null();
-    let m = SendStyledMeasure(measure);
-    let session = WorkerSession::start(
-        move || {
-            core_styled_engine(
-                &plan_bytes,
-                id,
-                Box::new(PlatformStyledMeasure(m.0)),
-                viewport,
-            )
+    start_styled(
+        bytes,
+        len,
+        id,
+        Viewport {
+            width,
+            height,
+            font,
         },
-        open,
-        f64::from(height).max(200.0),
-    );
-    Box::into_raw(Box::new(session)).cast()
+        links,
+        move || Box::new(PlatformStyledMeasure(measure)),
+    )
 }
 
 /// # Safety

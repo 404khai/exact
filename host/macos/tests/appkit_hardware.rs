@@ -1,7 +1,5 @@
-//! Real macOS hardware qualification & AppKit floor measurement suite (`LLP 1252` D4/D5, `P16`).
-//!
-//! The offscreen window check runs by default on macOS. Full bundle measurements are ignored.
-//! Run on macOS via:
+//! AppKit hardware checks and floor measurements (LLP 1252 D4/D5, P16).
+//! The offscreen check runs by default on macOS. For full bundle measurements run
 //! `cargo test --locked -p exact-macos --test appkit_hardware -- --ignored --nocapture --test-threads=1`
 #![cfg(target_os = "macos")]
 
@@ -1286,7 +1284,7 @@ fn fieldbook_uses_real_appkit_editing_and_restores_the_workspace() {
     );
     let root = home.path();
     for name in [
-        "light", "note", "saved", "markdown", "table", "narrow", "dark",
+        "light", "panel", "note", "saved", "markdown", "table", "narrow", "dark",
     ] {
         let filename = format!("{name}.png");
         let png = fs::read(root.join(&filename)).unwrap();
@@ -1418,7 +1416,7 @@ fn build_window_fixture(
         (selected.workspace, "Workspace"),
         (selected.workspace, "Documents"),
         (selected.router, "Router"),
-        (selected.tab_strips, "TabStrip"),
+        (selected.segmented_controls(), "TabStrip"),
         (selected.dialogs, "Dialogs"),
         (
             selected.form_controls && selected.native_hints,
@@ -1427,6 +1425,7 @@ fn build_window_fixture(
         (chrome, "Chrome"),
         (selected.archive_plan.images, "Images"),
         (selected.vectors, "Vectors"),
+        (selected.custom_fonts, "Fonts"),
         (selected.clock, "Wake"),
     ] {
         if enabled {
@@ -1495,3 +1494,6 @@ mod menus;
 
 #[path = "tabs/mod.rs"]
 mod tabs;
+
+#[path = "select/mod.rs"]
+mod select;

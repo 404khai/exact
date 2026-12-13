@@ -271,6 +271,30 @@ impl Window {
 }
 
 #[test]
+fn picking_the_current_timer_duration_keeps_the_countdown_running() {
+    let app = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/fieldbook");
+    let (plan, _) = exact_macos::build::compile_app_plan(&app).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut window = Window::open(&ExactApp::new(plan), dir.path(), 1);
+    window.event("timer-toggle", None);
+    window.tick();
+    assert_eq!(window.label("timer-display"), "24:59");
+    window.event("mode-focus", None);
+    window.tick();
+    assert_eq!(window.label("timer-display"), "24:58");
+    window.event("mode-short", None);
+    window.tick();
+    assert_eq!(window.label("timer-display"), "05:00");
+    window.event("mode-long", None);
+    assert_eq!(window.label("timer-display"), "15:00");
+    window.event("timer-toggle", None);
+    window.tick();
+    window.event("timer-reset", None);
+    window.tick();
+    assert_eq!(window.label("timer-display"), "15:00");
+}
+
+#[test]
 fn edit_save_recover_a_stale_draft_and_reopen_through_the_real_contract() {
     let app = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/fieldbook");
     let (plan, _) = exact_macos::build::compile_app_plan(&app).unwrap();
@@ -806,6 +830,7 @@ fn markdown_editor_selects_only_editable_markdown_plans() {
         );
         assert_eq!(links.contains("class MacMarkdownArea:"), expected, "{view}");
         assert_eq!(links.contains("class MacInlineImage:"), expected, "{view}");
+        assert_eq!(links.contains("import libxml2"), expected, "{view}");
         if expected {
             assert!(selected.native_hints && !selected.no_std);
             assert!(links.contains(r#"["http", "https", "mailto", "tel"].contains(scheme)"#));
@@ -850,6 +875,21 @@ fn glass_link_covers_each_native_button_style_and_leaves_plain_boxes_alone() {
     );
     assert!(!plain.contains("NSGlassEffectView"));
     assert!(!plain.contains("NSGlassEffectContainerView"));
+    let dialog = r#"component App:
+  action show:
+    showModal("sheet")
+  view:
+    column:
+      button press=show:
+        text "New"
+      dialog id="sheet" width=320 height=180 aria-label="New" backgroundMaterial="glass":
+        input aria-label="Title"
+        button commandfor="sheet" command="close":
+          text "Cancel"
+"#;
+    let panel = "class MacGlassPanel: NSPanel";
+    assert!(emit(dialog).contains(panel));
+    assert!(!emit(&dialog.replace(r#" backgroundMaterial="glass""#, "")).contains(panel));
     for (name, clear, prominent) in [
         ("glass", false, false),
         ("clear-glass", true, false),
@@ -867,6 +907,7 @@ fn glass_link_covers_each_native_button_style_and_leaves_plain_boxes_alone() {
 "#
         );
         let links = emit(&source);
+        assert!(!links.contains(panel));
         let buttons = links.split_once("switch row.button_style").expect(name).1;
         let ordinal = exact_schema::BUTTON_STYLES
             .iter()

@@ -14,6 +14,8 @@ pub struct SelectedPlan {
     pub archive_plan: CoreArchivePlan,
     pub typography: bool,
     pub custom_fonts: bool,
+    pub font_families: bool,
+    pub worker_font_weights: Vec<u32>,
     pub native_hints: bool,
     pub scene_admission: bool,
     pub appearance: bool,
@@ -29,6 +31,7 @@ pub struct SelectedPlan {
     pub textarea: bool,
     pub form_controls: bool,
     pub tab_strips: bool,
+    pub radio_strips: bool,
     pub choice_states: bool,
     pub vectors: bool,
     pub transport: bool,
@@ -63,6 +66,12 @@ pub struct SelectedPlan {
     pub tier2: bool,
 }
 
+impl SelectedPlan {
+    pub fn segmented_controls(&self) -> bool {
+        self.tab_strips || self.radio_strips
+    }
+}
+
 /// Target triple for native Apple Silicon / Intel macOS builds.
 pub fn macos_target_triple() -> &'static str {
     if cfg!(target_arch = "x86_64") {
@@ -80,6 +89,30 @@ pub fn swift_target_triple(minimum_os: &str) -> String {
         "arm64"
     };
     format!("{arch}-apple-macos{minimum_os}")
+}
+
+// An empty set requests the full range for computed weights. For literals
+// include body and heading defaults, and bound the amount of work at launch.
+fn worker_font_weights(plan: &Plan) -> Vec<u32> {
+    let mut weights = std::collections::BTreeSet::from([400, 700]);
+    for b in plan.bindings.iter().filter(|b| {
+        b.kind == exact_plan::BindingKind::Style && b.id == exact_schema::StyleId::FontWeight as u16
+    }) {
+        let [op, operand @ .., ret] = plan.read_code(plan.code(b.expr)).0 else {
+            return Vec::new();
+        };
+        if *op != Opcode::Number as u8 || *ret != Opcode::Return as u8 {
+            return Vec::new();
+        }
+        let Ok(bytes) = operand.try_into() else {
+            return Vec::new();
+        };
+        weights.insert((f64::from_le_bytes(bytes) as u32).clamp(100, 900));
+        if weights.len() > 9 {
+            return Vec::new();
+        }
+    }
+    weights.into_iter().collect()
 }
 
 fn plan_uses_form_controls(plan: &Plan) -> bool {
@@ -108,10 +141,10 @@ fn plan_uses_form_controls(plan: &Plan) -> bool {
 }
 
 // The scene carries the role and selection, but no per-node appearance override.
-// Leave a plan with custom tab faces in charge of its own presentation.
-fn plan_uses_tab_strips(plan: &Plan) -> bool {
+// A custom face excludes only its own family, so custom radios can coexist with plain tabs.
+fn plan_uses_segments(plan: &Plan, group: &str, item: &str, state: PropId) -> bool {
     use exact_plan::BindingKind;
-    if !plan_uses_prop(plan, PropId::AccessibilitySelected) {
+    if !plan_uses_prop(plan, state) {
         return false;
     }
     let mut has_group = false;
@@ -123,7 +156,7 @@ fn plan_uses_tab_strips(plan: &Plan) -> bool {
             .filter(|b| b.kind == BindingKind::Prop && b.id == PropId::AccessibilityRole as u16)
         {
             let name = selection::literal_string(plan, role.expr);
-            if matches!(name, Some("tablist" | "tab") | None) {
+            if name.is_none_or(|role| role == group || role == item) {
                 if node.bindings.iter().any(|id| {
                     let b = plan.binding(id);
                     b.kind == BindingKind::Style
@@ -132,7 +165,7 @@ fn plan_uses_tab_strips(plan: &Plan) -> bool {
                 }) {
                     return false;
                 }
-                has_group |= name != Some("tab");
+                has_group |= name != Some(item);
             }
         }
     }
@@ -282,7 +315,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
     let development = !release;
     let ibex_carrier = (!config.store || !config.store_sources.is_empty())
         && exact_core_plan::has_app_sources(plan);
-    let archive_plan = CoreArchivePlan {
+    let mut archive_plan = CoreArchivePlan {
         target: macos_target_triple().to_owned(),
         deployment_target: Some(config.minimum_os.clone()),
         development,
@@ -296,6 +329,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         literal_colours: true,
         debug_info: release,
         appkit_host: true,
+        mac_reader: false,
         host_requires_std: webview
             || markdown_editor
             || custom_fonts
@@ -318,39 +352,29 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         && scroll
         && !no_std
         && exact_core_plan::lists::uses_window(plan)
-        && !plan.handlers.iter().any(|handler| {
-            matches!(
-                handler.event,
-                exact_plan::EventKind::Reachstart
-                    | exact_plan::EventKind::Reachend
-                    | exact_plan::EventKind::Scroll
-            )
-        })
         && !transport
         && !router
         && !multi_window
-        && !host_commands
-        && !images
-        && !custom_fonts
         && !tier2
         && !video
-        && !webview
-        && !dialogs
-        && !context_menus
-        && !hover
-        && !form_controls
-        && !hrefs
         && !nav_chrome
         && config.workspace.is_none()
         && !archive_plan
             .mac_store_sources
             .iter()
             .any(|n| n == "discardDraft");
+    archive_plan.mac_reader = worker_engine && webview;
     SelectedPlan {
         worker_engine,
         archive_plan,
         typography,
         custom_fonts,
+        worker_font_weights: worker_font_weights(plan),
+        font_families: custom_fonts
+            || plan.bindings.iter().any(|b| {
+                b.kind == exact_plan::BindingKind::Style
+                    && b.id == exact_schema::StyleId::FontFamily as u16
+            }),
         native_hints,
         scene_admission,
         appearance,
@@ -368,7 +392,8 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         markdown_editor,
         textarea,
         form_controls,
-        tab_strips: plan_uses_tab_strips(plan),
+        tab_strips: plan_uses_segments(plan, "tablist", "tab", PropId::AccessibilitySelected),
+        radio_strips: plan_uses_segments(plan, "radiogroup", "radio", PropId::AccessibilityChecked),
         choice_states: [
             PropId::AccessibilityChecked,
             PropId::AccessibilityPressed,
@@ -427,6 +452,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
             literal_colours: true,
             debug_info: false,
             appkit_host: true,
+            mac_reader: false,
             host_requires_std: true,
             ibex_carrier: false,
             mac_store: None,
@@ -434,6 +460,8 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         },
         typography: true,
         custom_fonts: true,
+        font_families: true,
+        worker_font_weights: Vec::new(),
         native_hints: true,
         scene_admission: true,
         appearance: true,
@@ -449,6 +477,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         textarea: true,
         form_controls: true,
         tab_strips: true,
+        radio_strips: true,
         choice_states: true,
         vectors: true,
         transport: true,
