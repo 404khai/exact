@@ -363,3 +363,83 @@ fn bound_block_display_needs_styles_even_with_host_controls() {
         );
     }
 }
+
+#[test]
+fn bound_block_display_reports_only_the_unsafe_panel() {
+    use exact_plan::{BindingKind, BindingsId};
+    let plan = compile(
+        r#"component App:
+  state hide = false
+  view:
+    view:
+      view display=(hide ? "none" : "block"):
+        view width=24
+      view display=(hide ? "none" : "block"):
+        view width="max-content"
+"#,
+    );
+    let panels: Vec<_> = plan
+        .bindings
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| {
+            b.kind == BindingKind::Style
+                && b.id == exact_kernel_style::StyleId::Display as u16
+                && b.written
+        })
+        .map(|(index, _)| BindingsId(index as u32))
+        .collect();
+    assert_eq!(panels.len(), 2);
+    for flags in [0, exact_core_plan::CONTROLS] {
+        let mut links = exact_core_link::DYNAMIC;
+        links.property_mask |= flags;
+        let mut sites = Vec::new();
+        let key = "style-binding.computed";
+        let admission = links
+            .admit_with_binding_sites(&plan, |id, name| {
+                if name == key {
+                    sites.push(id);
+                }
+            })
+            .unwrap();
+        assert_eq!(admission.missing.get(key), Some(&1), "{flags}");
+        assert_eq!(sites, [panels[1]], "{flags}");
+    }
+}
+
+#[test]
+fn bound_block_display_cannot_read_a_carried_terminal_keyword() {
+    let source = r#"component App:
+  state mode = "block"
+  action toggle:
+    mode = (mode == "block" ? "none" : "block")
+  view:
+    view display=mode
+"#;
+    let mut direct = compile(source);
+    let mut choice = compile(&source.replace(
+        "display=mode",
+        r#"display=(mode == "block" ? "block" : "none")"#,
+    ));
+    assert!(admit(&direct).unwrap().missing.is_empty());
+    for surface in ["gui", "", "terminal"] {
+        direct.surface = surface.into();
+        choice.surface = surface.into();
+        let host = exact_core_link::terminal();
+        let key = "style-binding.computed";
+        assert!(host.admit(&choice).unwrap().missing.is_empty(), "{surface}");
+        exact_core_link::emit_terminal(&choice).unwrap();
+        for flags in [0, exact_core_plan::CONTROLS] {
+            let mut links = host;
+            links.property_mask |= flags;
+            assert_eq!(
+                links.admit(&direct).unwrap().missing.get(key),
+                Some(&1),
+                "{surface} {flags}"
+            );
+        }
+        assert!(exact_core_link::emit_terminal(&direct)
+            .unwrap_err()
+            .contains(key));
+    }
+}

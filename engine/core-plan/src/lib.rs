@@ -967,7 +967,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         }) || paint)
                         && styles.and_then(|unit| unit.prepare(p, &b, paint)).is_some();
                     if computed_style && block {
-                        block_bindings.push(id.0);
+                        block_bindings.push(id);
                     }
                     let dynamic_field_type = matches!(rule, Lower::ControlType)
                         && SELECT & PROPERTY_WORDS != 0
@@ -1380,7 +1380,11 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         }
     }
     if let Some(check) = block_guard.filter(|_| !block_bindings.is_empty()) {
-        refused_layout += check(p, &block_bindings);
+        let terminal = links.style_column == Some(StyleColumn::Terminal);
+        check(p, &block_bindings, terminal, &mut |id| {
+            site(AdmissionSite::Binding(id), "style-binding.computed");
+            refused_layout += 1;
+        });
     }
     // Count unproved bindings and panels even when host controls supply the style rows.
     if refused_layout != 0 {

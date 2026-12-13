@@ -2,7 +2,7 @@ use crate::support;
 #[cfg(exact_core_no_std)]
 #[allow(unused_imports)]
 use crate::vocab::no_std_prelude::*;
-use exact_plan::{BindingKind, BindingsRow, Plan};
+use exact_plan::{BindingKind, BindingsId, BindingsRow, Plan};
 
 /// The core operand for a schema style row, from the same table admission and mount read.
 pub fn style_operand(id: crate::vocab::StyleId) -> Option<exact_core::style_ir::StylePropId> {
@@ -65,26 +65,33 @@ fn flow_box(p: &Plan, node: &exact_plan::NodesRow) -> bool {
     })
 }
 
-fn local_display(p: &Plan, b: &BindingsRow) -> bool {
+fn local_display(p: &Plan, b: &BindingsRow, terminal: bool) -> bool {
     use exact_plan::{Opcode, SlotsId, Value};
     let Some(slot) = crate::direct(p.code(b.expr), Opcode::LoadSlot).map(SlotsId) else {
         return crate::code::local_display_guard(p, b);
     };
-    !crate::code::external_slot(p, slot)
+    // Terminal reload can carry a keyword outside the new plan's choices.
+    !terminal
+        && !crate::code::external_slot(p, slot)
         && p.route_hold_slot() != Some(slot)
         && ["block", "none"]
             .into_iter()
             .all(|word| Value::str(word).conforms(p, p.slot(slot).ty))
 }
 
-/// Count unsafe panels for the sorted binding IDs that can choose block layout.
-pub fn unsupported_blocks(p: &Plan, bindings: &[u32]) -> usize {
+/// Report unsafe panels for the sorted binding IDs that can choose block layout.
+pub fn unsupported_blocks(
+    p: &Plan,
+    bindings: &[BindingsId],
+    terminal: bool,
+    refuse: &mut dyn FnMut(BindingsId),
+) {
     let mut panels = alloc::collections::BTreeMap::new();
     for (index, node) in p.nodes.iter().enumerate() {
         if let Some(id) = node
             .bindings
             .iter()
-            .find(|id| bindings.binary_search(&id.0).is_ok())
+            .find(|id| bindings.binary_search(id).is_ok())
         {
             let safe = node.node_type == crate::vocab::NodeType::View as u8
                 && !node.bindings.iter().any(|other| {
@@ -93,13 +100,13 @@ pub fn unsupported_blocks(p: &Plan, bindings: &[u32]) -> usize {
                         && b.kind == BindingKind::Style
                         && b.id == crate::vocab::StyleId::Display as u16
                 })
-                && local_display(p, &p.binding(id))
+                && local_display(p, &p.binding(id), terminal)
                 && flow_box(p, &node);
-            panels.insert(exact_plan::NodesId(index as u32), safe);
+            panels.insert(exact_plan::NodesId(index as u32), (id, safe));
         }
     }
     for node in p.nodes.iter() {
-        if let Some(safe) = node.parent.and_then(|id| panels.get_mut(&id)) {
+        if let Some((_, safe)) = node.parent.and_then(|id| panels.get_mut(&id)) {
             *safe &= flow_box(p, &node);
         }
     }
@@ -111,11 +118,15 @@ pub fn unsupported_blocks(p: &Plan, bindings: &[u32]) -> usize {
         .chain(p.component_uses.iter().filter_map(|u| u.parent))
         .chain(p.component_slots.iter().filter_map(|s| s.parent))
     {
-        if let Some(safe) = panels.get_mut(&parent) {
+        if let Some((_, safe)) = panels.get_mut(&parent) {
             *safe = false;
         }
     }
-    panels.values().filter(|&&safe| !safe).count()
+    for &(id, safe) in panels.values() {
+        if !safe {
+            refuse(id);
+        }
+    }
 }
 
 /// Whether a selection or outline declaration already matches a plain native label.
