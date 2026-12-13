@@ -179,11 +179,16 @@ impl Gpu {
         }) {
             return;
         }
-        let views: Vec<_> = pipeline
-            .samples
-            .iter()
-            .map(|&(_, texture, kind)| resolve(texture, kind))
-            .collect();
+        let mut views = Vec::with_capacity(pipeline.samples.len());
+        let mut entries = Vec::with_capacity(pipeline.samples.len());
+        for &(binding, texture, kind) in &pipeline.samples {
+            let view = resolve(texture, kind);
+            views.push(view);
+            entries.push(Binding {
+                binding,
+                resource: BindingResource::Texture(view),
+            });
+        }
         if let Some((old, _)) = old {
             w.destroy(Kind::BindGroup, *old);
         }
@@ -191,13 +196,6 @@ impl Gpu {
         let layout = self.made[i].pipelines[p as usize]
             .inputs
             .expect("a sampling pipeline");
-        let mut entries = Vec::with_capacity(views.len());
-        for (&(binding, _, _), &view) in pipeline.samples.iter().zip(&views) {
-            entries.push(Binding {
-                binding,
-                resource: BindingResource::Texture(view),
-            });
-        }
         if MULTI {
             if let Some(binding) =
                 crate::StepPipelines::get(slot.producer.step_pipelines(), p).filter_binding

@@ -1236,7 +1236,7 @@ seeded = "cargo test --manifest-path game/Cargo.toml -p exact-game-render-core -
 interface = "game/render-core/src/lib.rs"
 ceiling = 15101
 grow = [
-  [99, "Proposed pending owner approval (LLP 1183.007 L7). Validate immutable RGBA8 mip chains, upload them once per device generation and check frame range overflow."],
+  [97, "Proposed pending owner approval (LLP 1183.007 L7). Validate immutable RGBA8 mip chains, upload them once per device generation and check frame range overflow."],
 ]
 
 [[piece]]
