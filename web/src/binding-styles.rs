@@ -208,6 +208,7 @@ impl Site<'_> {
         let mut color_scope = scope.clone();
         color_scope.numeric_style = numeric(b);
         color_scope.dimension_strings = crate::bindings::length(b);
+        color_scope.optional_style = true;
         color_scope.root_background = root_background && b.id == StyleId::BackgroundColor as u16;
         color_scope.swatch = !document_root && b.id == StyleId::BackgroundColor as u16;
         let stops = if color_scope.dimension_strings {

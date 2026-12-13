@@ -403,6 +403,17 @@ pub(crate) fn leaf(
     tuples: &Tuples,
     census: &mut Census,
 ) -> Lowered<(Declaration, bool)> {
+    if matches!(value, Value::Option(None)) {
+        // A class arm that does not declare this property leaves the cascade alone.
+        return Ok((
+            Declaration {
+                text: String::new(),
+                root_height: false,
+                paired: false,
+            },
+            false,
+        ));
+    }
     let first_tuple = *tuples.first().expect("a style has a tuple");
     let (style, names) = read(plan, b, value, first_tuple)?;
     let id = StyleId::from_bit(b.id as u32).expect("validated style");
