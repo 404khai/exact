@@ -29,6 +29,8 @@ fn bound_block_display_requires_a_supported_layout_in_every_branch() {
         source.replace(r#"? "none""#, r#"? "grid""#),
         source.replace(r#"? "none""#, r#"? "unset""#),
         source.replace(r#"? "none""#, r#"? "flex""#),
+        source.replace("view display", "view flex-basis=12 display"),
+        source.replace("height=12", "height=12 flex-basis=12"),
         source.replace("height=12", r#"width="max-content""#),
         source.replace("view display", r#"view width="fit-content" display"#),
         source.replace("height=12", r#"min-width="50%""#),
