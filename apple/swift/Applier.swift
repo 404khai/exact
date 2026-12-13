@@ -13,19 +13,20 @@ func clampBaseline(_ baseline: CGFloat, height: Float) -> Float {
   guard b.isFinite, height.isFinite, height > 0 else { return 0 }
   return min(max(0, b), height)
 }
+@inline(__always)
 func measureSingleLineCoreText(
   _ raw: UnsafeBufferPointer<UInt8>, _ font: UIFont, _ width: Float
 ) -> ExactSceneMetrics? {
-  guard !raw.isEmpty, width > 0, !raw.contains(where: { $0 == 0x0A || $0 == 0x0D || $0 == 0x09 })
+  guard !raw.isEmpty, width > 0, !raw.contains(where: { $0 < 0x20 })
   else { return nil }
   let line = CTLineCreateWithAttributedString(
     NSAttributedString(string: String(decoding: raw, as: UTF8.self), attributes: [.font: font]))
-  let w = CTLineGetTypographicBounds(line, nil, nil, nil)
-  let h = Float(ceil(font.lineHeight))
-  return !width.isFinite || ceil(w) + 1 <= CGFloat(width)
-    ? ExactSceneMetrics(
-      width: Float(ceil(w)), height: h, baseline: clampBaseline(font.ascender, height: h))
-    : nil
+  let w = ceil(CTLineGetTypographicBounds(line, nil, nil, nil))
+  guard w + 1 <= CGFloat(width) else { return nil }
+  let scale = max(1, UITraitCollection.current.displayScale)
+  let h = Float(ceil(font.lineHeight * scale) / scale)
+  return ExactSceneMetrics(
+    width: Float(w), height: h, baseline: clampBaseline(font.ascender, height: h))
 }
 func measureText(
   _ bytes: UnsafePointer<UInt8>?, _ count: Int, _ size: Float, _ width: Float,
@@ -43,7 +44,7 @@ func measureText(
   let label = UILabel()
   (label.font, label.numberOfLines, label.text) = (font, 0, String(decoding: raw, as: UTF8.self))
   let m = label.sizeThatFits(CGSize(width: CGFloat(width), height: .greatestFiniteMagnitude))
-  let h = Float(ceil(m.height))
+  let h = Float(m.height)
   output.pointee = ExactSceneMetrics(
     width: Float(ceil(m.width)), height: h, baseline: clampBaseline(font.ascender, height: h))
 }

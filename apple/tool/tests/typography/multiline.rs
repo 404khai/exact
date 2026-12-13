@@ -255,7 +255,7 @@ struct MultilineLineHeightMain {
           let native = reference.sizeThatFits(box)
           if setting == .auto {
             check(fit == native, "native label \(fit) vs \(native)")
-            check(measured.height == Float(ceil(native.height)),
+            check(measured.height == Float(native.height),
               "native height \(native) vs \(measured.height), width \(width), size \(size)")
           }
         }
@@ -263,7 +263,36 @@ struct MultilineLineHeightMain {
     }
   }
 
+  static func naturalHeights() {
+    let heading = "Landmarks"
+    for size: Float in [17, 33] {
+      let font = UIFont.systemFont(ofSize: CGFloat(size))
+      for text in [heading, "A🧩Z", "Guest Anderson photographs extraordinary mountains near Yosemite"] {
+        let label = UILabel()
+        label.numberOfLines = 0
+        label.attributedText = NSAttributedString(string: text, attributes: [.font: font])
+        for width: Float in [137, 2200] {
+          let fit = label.sizeThatFits(CGSize(width: CGFloat(width), height: .greatestFiniteMagnitude))
+          let measured = measure(text, fontSize: size, lineHeight: nil, width: width)
+          check(measured.height == Float(fit.height),
+            "natural height \(text) size \(size) width \(width) measured \(measured.height) native \(fit.height)")
+        }
+      }
+    }
+
+    // Reuse the same request across display changes, including a return to the first screen.
+    let font = UIFont.systemFont(ofSize: 17)
+    let raw = (heading as NSString).size(withAttributes: [.font: font]).height
+    for scale: CGFloat in [3, 2, 1, 3] {
+      UITraitCollection(displayScale: scale).performAsCurrent {
+        let measured = measure(heading, fontSize: 17, lineHeight: nil, width: 2200)
+        check(measured.height == Float(ceil(raw * scale) / scale), "natural height at scale \(scale)")
+      }
+    }
+  }
+
   static func main() {
+    naturalHeights()
     groupedParagraphs()
     let paragraph =
       "Drag the handle or list to move the sheet between three stops. At the top, dragging down lowers the sheet; dragging up expands it before scrolling. Grab it while settling to interrupt."
@@ -368,6 +397,19 @@ fn multiline_line_height_measurement_matches_rendered_label() {
         stdout.contains("MULTILINE_LINE_HEIGHT_MEASURE_PASSED"),
         "missing pass marker in {stdout}"
     );
+
+    let whole_points = tmt_src.replace("ceil(value * scale) / scale", "ceil(value)");
+    assert_ne!(whole_points, tmt_src);
+    let rounded = tmp.path().join("whole_points");
+    fs::write(&tmt_path, whole_points).unwrap();
+    compile_swift(
+        &[&tm_path, &tmt_path, &typo_path, &ts_path, &harness_path],
+        &rounded,
+    );
+    let failure = run(&rounded)
+        .expect_err("rounding to points must change the natural height")
+        .to_string();
+    assert!(failure.contains("FAIL: natural height"), "{failure}");
 
     let no_breaks = tmt_src.replace("hyphenate: hyphenate)", "hyphenate: false)");
     assert_ne!(no_breaks, tmt_src);

@@ -797,8 +797,12 @@ fn build_at(
         if (development || simulator) && app == "apple-alerts" {
             sources.push(root().join("apple/tool/tests/alerts/Checks.swift"));
         }
-        typography |=
-            crate::selection::typography(&plan) || native_hints || (own.is_core() && images);
+        let paragraphs =
+            resident.is_some() || dynamic_core || crate::selection::inline_paragraphs(&plan);
+        typography |= paragraphs
+            || crate::selection::typography(&plan)
+            || native_hints
+            || (own.is_core() && images);
         let every_row = resident.is_some() || (canvas && alerts && authored_inert);
         let ((mut header, mut registry), router) = if let Some(origin) = &origin {
             crate::selection::swift_origin_registry(&origin.envelope)?
@@ -838,20 +842,9 @@ fn build_at(
             || crate::selection::text_styles(&plan)
             || typography;
         typography |= canvas;
-        if text_styles {
-            sources.extend(
-                ["TextStyle", "TextMeasurement"]
-                    .map(|name| root().join(format!("apple/swift/{name}.swift"))),
-            );
-            let sizing = if typography {
-                "TextMeasureTypography"
-            } else {
-                "TextMeasureLabel"
-            };
-            sources.push(root().join(format!("apple/swift/{sizing}.swift")));
-        }
-        if typography {
-            sources.push(root().join("apple/swift/Typography.swift"));
+        swift_link::text_sources(&mut sources, text_styles, typography);
+        if paragraphs {
+            registry += include_str!("../../swift/InlineParagraph.swift");
         }
         request_catalogue = resident.is_some() || {
             let links = crate::selection::required_links(&bytes)?;
