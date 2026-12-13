@@ -156,8 +156,22 @@ final class MacImageLoader {
   private let diskLimitBytes: Int64 = 128 * 1024 * 1024
   private var diskWriteCount = 0
   private var flights: [URL: Flight] = [:]
-  private var decoded: [NSString: MacLoadedImage] = [:]
-  private var decodedOrder: [NSString] = []
+  // The dictionary owns the entries. Reordering a hit never scans other images.
+  private final class Entry {
+    let key: NSString
+    let image: MacLoadedImage
+    weak var older: Entry?
+    weak var newer: Entry?
+
+    init(_ key: NSString, _ image: MacLoadedImage) {
+      self.key = key
+      self.image = image
+    }
+  }
+
+  private var decoded: [NSString: Entry] = [:]
+  private var oldest: Entry?
+  private var newest: Entry?
   private var decodedBytes = 0
   private let decodedLimit: Int
   var originOverride: String = ""
@@ -198,20 +212,45 @@ final class MacImageLoader {
     return "\(url):\(w)x\(h):\(fit)" as NSString
   }
 
+  private func unlink(_ entry: Entry) {
+    let older = entry.older
+    let newer = entry.newer
+    if let older { older.newer = newer } else { oldest = newer }
+    if let newer { newer.older = older } else { newest = older }
+  }
+
+  private func append(_ entry: Entry) {
+    entry.older = newest
+    entry.newer = nil
+    newest?.newer = entry
+    newest = entry
+    if oldest == nil { oldest = entry }
+  }
+
+  private func cachedImage(_ key: NSString) -> MacLoadedImage? {
+    guard let entry = decoded[key] else { return nil }
+    if entry !== newest {
+      unlink(entry)
+      append(entry)
+    }
+    return entry.image
+  }
+
+  private func evict(_ entry: Entry) {
+    unlink(entry)
+    decoded.removeValue(forKey: entry.key)
+    decodedBytes -= entry.image.bytes
+  }
+
   private func remember(_ img: MacLoadedImage, _ key: NSString) {
-    if let old = decoded.removeValue(forKey: key) {
-      decodedBytes -= old.bytes
-      decodedOrder.removeAll { $0 == key }
-    }
-    guard img.bytes <= decodedLimit else { return }
-    while decodedBytes + img.bytes > decodedLimit, !decodedOrder.isEmpty {
-      if let old = decoded.removeValue(forKey: decodedOrder.removeFirst()) {
-        decodedBytes -= old.bytes
-      }
-    }
-    decoded[key] = img
-    decodedOrder.append(key)
-    decodedBytes += img.bytes
+    if let old = decoded[key] { evict(old) }
+    let bytes = img.bytes
+    guard bytes <= decodedLimit else { return }
+    while decodedBytes > decodedLimit - bytes, let oldest { evict(oldest) }
+    let entry = Entry(key, img)
+    decoded[key] = entry
+    append(entry)
+    decodedBytes += bytes
   }
 
   private func diskFile(for url: URL) -> URL {
@@ -413,7 +452,7 @@ final class MacImageLoader {
     let url = rewriteURL(rawURL)
     let key = cacheKey(url.absoluteString, pixels, fit)
     let ticket = UUID()
-    if let cached = decoded[key] {
+    if let cached = cachedImage(key) {
       done(.success(cached))
       return ticket
     }
@@ -510,7 +549,7 @@ final class MacImageLoader {
     flight.decoding = true
     flight.lock.unlock()
     let targetKey = cacheKey(url.absoluteString, first.pixels, first.fit)
-    if let cached = decoded[targetKey] {
+    if let cached = cachedImage(targetKey) {
       flight.lock.lock()
       flight.decoding = false
       let matchedIds = flight.waiters.compactMap { id, w in
@@ -603,7 +642,7 @@ final class MacImageLoader {
     done: @escaping (Result<MacLoadedImage, Error>) -> Void
   ) {
     let key = cacheKey("asset:\(relPath)", pixels, fit)
-    if let cached = decoded[key] {
+    if let cached = cachedImage(key) {
       done(.success(cached))
       return
     }
