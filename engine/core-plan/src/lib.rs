@@ -669,12 +669,17 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     for (key, _, n) in rules.values() {
         mapped(key.clone(), *n);
     }
+    enum AxisGap {
+        MissingStyles,
+        Open,
+        Closed,
+    }
     struct CheckedBinding<'a> {
         name: &'a String,
         rule: Option<Lower>,
         literal: Option<translate::Binding>,
         computed: bool,
-        refused_axis: Option<bool>,
+        refused_axis: Option<AxisGap>,
     }
     let mut bindings = Vec::with_capacity(p.bindings.len());
     let grid_guard = styles.and_then(|unit| unit.grid?.guard_in_scope);
@@ -740,12 +745,12 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         } else {
             None
         };
-        // A wire binding may be unused. Defer an unsupported horizontal axis
-        // until its first port, retaining whether its alternatives were closed.
+        // A wire binding may be unused. Report a missing link for a computed
+        // horizontal axis only when a node uses it.
         let mut refused_axis = None;
         if let Some(reason) = unlinked {
             if bound_overflow(p, &b) {
-                refused_axis = Some(false);
+                refused_axis = Some(AxisGap::MissingStyles);
             } else {
                 mapped(reason.into(), 1);
             }
@@ -902,7 +907,11 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     if !computed_style
                         && style == Some(exact_core::style_ir::StylePropId::OVERFLOW_X)
                     {
-                        refused_axis = Some(closed);
+                        refused_axis = Some(if closed {
+                            AxisGap::Closed
+                        } else {
+                            AxisGap::Open
+                        });
                     } else if !computed_style
                         && style == Some(exact_core::style_ir::StylePropId::GRID_COLUMNS)
                         && controls()
@@ -1170,15 +1179,15 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             {
                 mapped(format!("value.{}", bindings[id.0 as usize].name), 1);
             }
-            if let Some(closed) = bindings[id.0 as usize].refused_axis.take() {
+            if let Some(gap) = bindings[id.0 as usize].refused_axis.take() {
                 if controls() {
                     binding_site(id, "style-binding.computed");
                     refused_layout += 1;
                 } else {
-                    let key = if SELECT & STYLED == 0 {
-                        "style.unlinked"
-                    } else {
-                        binding_gap(false, closed)
+                    let key = match gap {
+                        AxisGap::MissingStyles => "style.unlinked",
+                        AxisGap::Open => binding_gap(false, false),
+                        AxisGap::Closed => binding_gap(false, true),
                     };
                     binding_site(id, key);
                     mapped(key.into(), 1);

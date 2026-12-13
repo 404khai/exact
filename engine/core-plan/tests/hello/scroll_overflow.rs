@@ -725,3 +725,49 @@ fn bound_scroll_overflow_keeps_the_content_within_the_port_height() {
         );
     }
 }
+
+#[test]
+fn bound_scroll_overflow_keeps_invalid_literals_out_of_the_computed_path() {
+    use exact_plan::{Code, Opcode, Plan};
+    const PLAIN: exact_core_plan::Links = exact_core_plan::Links {
+        styles: None,
+        clips: None,
+        ..exact_core_link::DYNAMIC
+    };
+    let mut plan = compile("component App:\n  view:\n    view width=1\n");
+    assert_eq!(plan.bindings.len(), 1);
+    plan.nodes.to_mut()[0].bindings.len = 0;
+    plan.bindings.to_mut()[0].id = exact_kernel_style::StyleId::OverflowX as u16;
+    for malformed in [true, false] {
+        let mut plan = plan.clone();
+        if malformed {
+            let expr = plan.binding(exact_plan::BindingsId(0)).expr;
+            let mut body = plan.code(expr).to_vec();
+            assert_eq!(body.pop(), Some(Opcode::Return as u8));
+            body.extend_from_within(..);
+            body.push(Opcode::Return as u8);
+            plan.bindings.to_mut()[0].expr = Code {
+                offset: plan.code.len() as u32,
+                len: body.len() as u32,
+            };
+            plan.code.to_mut().extend(body);
+        }
+        let wire = Plan::decode(&plan.encode()).unwrap();
+        let key = if malformed {
+            "expression.literal-shape"
+        } else {
+            "value.style.overflow_x"
+        };
+        let dynamic = admit(&wire).unwrap().missing;
+        assert_eq!(dynamic.get(key), Some(&1), "{dynamic:?}");
+        let plain = PLAIN
+            .admit_linked::<true, { PLAIN.selection() }>(&wire)
+            .unwrap()
+            .missing;
+        assert_eq!(plain.get("style.unlinked"), Some(&1), "{key}: {plain:?}");
+        assert!(!exact_core_plan::bound_overflow(
+            &wire,
+            &wire.binding(exact_plan::BindingsId(0))
+        ));
+    }
+}

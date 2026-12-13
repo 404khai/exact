@@ -268,7 +268,10 @@ pub fn bound_overflows(p: &Plan) -> (Vec<bool>, bool) {
 pub fn bound_overflow(p: &Plan, b: &exact_plan::BindingsRow) -> bool {
     b.kind == BindingKind::Style
         && b.id == crate::vocab::StyleId::OverflowX as u16
-        && crate::direct(p.code(b.expr), Opcode::Str).is_none()
+        && matches!(
+            crate::code::Scan::default().literal(p.code(b.expr)),
+            Err(crate::code::ExpressionError::Opcode(_))
+        )
 }
 
 /// The clipped axes through the product's clip link; a node that needs none clips nothing.

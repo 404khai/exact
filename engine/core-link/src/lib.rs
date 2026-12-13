@@ -712,8 +712,8 @@ fn emit_for(
     } else {
         "None"
     };
-    let (ports, list_port) = exact_core_plan::bound_overflows(p);
-    let clips = if !ports.is_empty() {
+    let (used_overflows, list_port) = exact_core_plan::bound_overflows(p);
+    let clips = if !used_overflows.is_empty() {
         if list_port {
             "Some(exact_core_plan::bound_clips::<true>())"
         } else {
@@ -792,7 +792,7 @@ fn emit_for(
     let mut edges = BTreeSet::new();
     let styles = style_entries(
         p,
-        &ports,
+        &used_overflows,
         &mut edges,
         unread,
         choices,
@@ -978,7 +978,7 @@ pub fn linked_styles(p: &Plan) -> Option<String> {
 
 fn style_entries(
     p: &Plan,
-    ports: &[bool],
+    used_overflows: &[bool],
     painted_edges: &mut BTreeSet<u16>,
     unread: u32,
     choices: u32,
@@ -1028,7 +1028,9 @@ fn style_entries(
     // bakes them, by the links that admit the call.
     let guarded = choices & exact_core_plan::GUARD_CALLS != 0;
     for (index, b) in p.bindings.iter().enumerate() {
-        if exact_core_plan::bound_overflow(p, &b) && !ports.get(index).copied().unwrap_or(false) {
+        if exact_core_plan::bound_overflow(p, &b)
+            && !used_overflows.get(index).copied().unwrap_or(false)
+        {
             continue;
         }
         named |= exact_core_plan::names_text_style(p, &b, base_links);
