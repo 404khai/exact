@@ -8,9 +8,10 @@ import { windowModeTests, windowOrderTests, windowRepairTests, windowWriteBackTe
 
 let directory, server;
 const published = new Map();
+const prebuilt = process.env.EXACT_MODE_PINS_PREBUILT;
 
 beforeAll(() => {
-  directory = mkdtempSync(join(tmpdir(), 'exact-mode-pins-'));
+  directory = prebuilt ?? mkdtempSync(join(tmpdir(), 'exact-mode-pins-'));
   server = Bun.serve({
     hostname: '127.0.0.1', port: 0,
     async fetch(request) {
@@ -27,14 +28,15 @@ beforeAll(() => {
 
 afterAll(() => {
   server?.stop(true);
-  if (directory) rmSync(directory, { recursive: true, force: true });
+  if (!prebuilt && directory) rmSync(directory, { recursive: true, force: true });
 });
 
 function publish(filter, ignored = true, target = ['--test', 'mode_pins']) {
+  if (prebuilt && ignored) return;
   if (!published.has(filter)) {
     const flags = ignored ? ['--', '--ignored'] : [];
     const cargo = Bun.spawn(['cargo', 'test', '-p', 'exact-static-web', ...target, filter, ...flags], {
-      env: { ...process.env, CARGO_INCREMENTAL: '0', CARGO_BUILD_JOBS: '16', EXACT_MODE_PINS_OUT: directory },
+      env: { ...process.env, CARGO_INCREMENTAL: '0', EXACT_MODE_PINS_OUT: directory },
       stdout: 'inherit', stderr: 'inherit',
     });
     published.set(filter, cargo.exited.then(code => expect(code).toBe(0)));
