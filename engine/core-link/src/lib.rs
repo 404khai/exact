@@ -1144,6 +1144,7 @@ fn style_entries(
                         }
                         (F::ZIndex, V::Index(z)) => format!("z_index({z:?})"),
                         (F::Opacity, V::Opacity(bits)) => format!("opacity({bits})"),
+                        (F::SymbolRendering, V::Fit(i)) => format!("symbol_rendering({i})"),
                         (F::ObjectFit, V::Fit(i)) => format!("fit({i})"),
                         (F::Corner(i), V::Em(n)) => format!("em({i}, {n})"),
                         (F::Corner(i), V::Points(n)) => format!("points({i}, {n})"),
@@ -1174,6 +1175,7 @@ fn style_entries(
                     "Shadows(exact_core_plan::paint::ShadowList::new(Box::new({:?})))",
                     s.layers()
                 ),
+                Declaration::Palette(p) => format!("Palette(vec!{p:?}.into())"),
                 Declaration::EmptyShadow => "EmptyShadow".into(),
                 Declaration::PlaceholderColour(pair) => format!("PlaceholderColour({pair:?})"),
                 Declaration::Invalid(s) => format!("Invalid({s:?}.into())"),
