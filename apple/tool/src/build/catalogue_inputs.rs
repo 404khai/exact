@@ -228,18 +228,14 @@ struct FileState {
 
 fn file_state(path: &Path) -> io::Result<Option<FileState>> {
     let state = fs::symlink_metadata(path).and_then(|entry| {
-        let link = (entry.dev(), entry.ino(), entry.ctime(), entry.ctime_nsec());
-        let meta = if entry.is_symlink() {
-            fs::metadata(path)?
-        } else {
-            entry
-        };
+        let target = entry.is_symlink().then(|| fs::metadata(path)).transpose()?;
+        let meta = target.as_ref().unwrap_or(&entry);
         Ok(FileState {
             identity: (meta.dev(), meta.ino()),
             changed: (meta.ctime(), meta.ctime_nsec()),
             modified: (meta.mtime(), meta.mtime_nsec()),
             size: meta.len(),
-            link,
+            link: (entry.dev(), entry.ino(), entry.ctime(), entry.ctime_nsec()),
         })
     });
     match state {
