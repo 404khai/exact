@@ -17,7 +17,7 @@ struct MacKeptWindow {
   guard let host = window.sessionView, host.isPrimaryWindow, !host.retired,
     let delegate = NSApp.delegate as? ExactMacAppDelegate,
     let options = Bundle.main.object(forInfoDictionaryKey: "ExactWindow") as? [String: Any],
-    options["keepRunning"] as? Bool == true || hasMacStatusItems(host)
+    (!macAccessory && options["keepRunning"] as? Bool == true) || hasMacStatusItems(host)
   else { return false }
   if delegate.keptWindow.window === window { return true }
   delegate.keptWindow.window = window
@@ -26,6 +26,22 @@ struct MacKeptWindow {
   // An inactive window can hide without a resignKey callback.
   if wasKey == host.isWindowKey { publishWindowPage(host) }
   return true
+}
+
+// An accessory has no Dock tile. Decide after status placement and before
+// launch commands, so an explicit focus can still show the first window.
+@MainActor func settleMacAccessory(_ host: SessionView) {
+  guard macAccessory, host.isPrimaryWindow, !host.retired,
+    let window = host.window as? ExactWindow,
+    let app = NSApp.delegate as? ExactMacAppDelegate,
+    host.firstFrameTime == nil || app.keptWindow.active
+  else { return }
+  if !hasMacStatusItems(host) {
+    fputs("exact-macos: no status item can reach the app, showing its window\n", stderr)
+    showMacWindow(window)
+  } else if host.firstFrameTime == nil {
+    _ = hideMacWindowIfKept(window)
+  }
 }
 
 extension ExactMacAppDelegate: NSWindowDelegate {
