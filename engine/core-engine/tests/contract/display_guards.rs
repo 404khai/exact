@@ -1,33 +1,24 @@
 use super::{host, received, Engine, Event, Snapshot, Verdict, VIEWPORT};
 
 #[test]
-fn display_prefix_suffix_distinguishes_both_ends_of_the_same_string() {
-    check_display_swap(
-        include_str!("../../../core-plan/tests/fixtures/display-prefix-suffix.contract"),
-        36.,
-    );
-}
-
-#[test]
-fn display_includes_distinguishes_substrings_from_list_members() {
-    check_display_swap(
+fn display_empty_guards_reflow_search_and_results_independently() {
+    let plan = contract::compile(
         r#"component App:
-  state filter = "friends"
-  state tags = ["friend", "work"]
-  action toggle:
-    filter = (filter == "friends" ? "work" : "friends")
+  state query = "   "
+  state items = ["one"]
+  action edit:
+    query = (query == "   " ? "train" : "   ")
+  action refill:
+    items = (items.isEmpty() ? ["one"] : [])
   view:
     column:
-      view height=24 display=(filter.includes("friend") ? "flex" : "none")
-      view height=36 display=(tags.includes(filter) ? "flex" : "none")
-      button "Toggle" press=toggle
+      view height=24 display=(query.trim().isEmpty() ? "flex" : "none")
+      view height=40 display=(items.isEmpty() ? "flex" : "none")
+      button "Edit" press=edit
+      button "Refill" press=refill
 "#,
-        36.,
-    );
-}
-
-fn check_display_swap(source: &str, alternate_y: f32) {
-    let plan = contract::compile(source).unwrap();
+    )
+    .unwrap();
     let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
     engine.open("/").unwrap();
     let mut scene = Snapshot::default();
@@ -35,21 +26,29 @@ fn check_display_swap(source: &str, alternate_y: f32) {
         let ack = received(engine, &mut scene);
         assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
         let root = scene.item(scene.tables().roots[0]).unwrap();
-        let button = *root.children.last().unwrap();
-        assert_eq!(scene.item(button).unwrap().node.y, y);
-        (root.children[0], button)
+        let edit = root.children[2];
+        assert_eq!(scene.item(edit).unwrap().node.y, y);
+        (edit, root.children[3])
     };
-    let (panel, node) = check(&mut engine, 24.);
-    for y in [alternate_y, 24.] {
+    let (edit, refill) = check(&mut engine, 24.);
+    for (node, y) in [(edit, 0.), (refill, 40.), (edit, 64.), (refill, 24.)] {
         assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
         assert_eq!(engine.run(), Verdict::Accepted);
-        assert_eq!(check(&mut engine, y), (panel, node));
+        assert_eq!(check(&mut engine, y), (edit, refill));
     }
 }
 
 #[test]
+fn display_first_swaps_panels_when_the_list_empties_and_refills() {
+    super::check_display_swap(
+        include_str!("../../../core-plan/tests/fixtures/display-first.contract"),
+        36.,
+    );
+}
+
+#[test]
 fn display_length_guard_reflows_siblings_when_a_list_empties_and_refills() {
-    check_display_swap(
+    super::check_display_swap(
         r#"component App:
   state items = [1]
   action toggle:
@@ -65,7 +64,7 @@ fn display_length_guard_reflows_siblings_when_a_list_empties_and_refills() {
 
 #[test]
 fn display_length_guard_reflows_siblings_when_a_query_clears_and_refills() {
-    check_display_swap(
+    super::check_display_swap(
         r#"component App:
   state query = "a"
   action toggle:
@@ -81,7 +80,7 @@ fn display_length_guard_reflows_siblings_when_a_query_clears_and_refills() {
 
 #[test]
 fn display_length_guard_reflows_a_retained_row_when_its_item_changes() {
-    check_display_swap(
+    super::check_display_swap(
         r#"component App:
   state query = "a"
   action toggle:

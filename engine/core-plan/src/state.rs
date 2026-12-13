@@ -492,14 +492,15 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         }
     }
     pub fn handler(&self, target: SlotId, kind: EventKind) -> Option<ActionsId> {
+        self.handler_row(target, kind).map(|h| h.action)
+    }
+
+    pub fn handler_row(&self, target: SlotId, kind: EventKind) -> Option<exact_plan::HandlersRow> {
         let site = self
             .occurrence(target)
             .map(|(id, _)| exact_plan::NodesId(*id))
             .or_else(|| self.core.declaration(target).map(exact_plan::NodesId));
-        self.mounted
-            .handler(&self.plan, target, site, kind)
-            .ok()
-            .map(|h| h.action)
+        self.mounted.handler(&self.plan, target, site, kind).ok()
     }
     /// Return the authored plan node ID mounted at `slot`, whether static or inside a region.
     pub fn node_site(&self, slot: SlotId) -> Option<exact_plan::NodesId> {
@@ -561,7 +562,13 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let missing = ActionError::Event(EventError::UnknownTarget(target));
         self.sampled(now, missing, |s| {
             let (action, mut args, context) = s.invocation(target, kind, None)?;
-            args.extend_from_slice(extra_args);
+            let pointer = matches!(
+                kind,
+                EventKind::Pointerdown | EventKind::Pointermove | EventKind::Pointerup
+            );
+            if !pointer || args.len() < s.plan.action(action).params.len as usize {
+                args.extend_from_slice(extra_args);
+            }
             s.invoke(action, &args, context, |_, _| Ok(()))
         })
     }

@@ -448,6 +448,7 @@ const CASES: &[(Of, Ty, &str)] = &[
     (O(Opcode::Map), Ty::L, "r.tags.map(t => r.ns.filter(x => x > t.n).map(x => (x + t.n).toString()).join(\"+\"))"),
     (F(Stdlib::First), Ty::Ot, "first(r.tags.filter(t => t.n > 0 && t.name != r.id))"),
     (F(Stdlib::ToFixed), Ty::S, "(match parseNumber(r.s) { case some(p) => (p * 1.1).toFixed(2), case none => \"-\" })"),
+    (F(Stdlib::EscapeHtml), Ty::S, r#"escapeHtml(`${r.s} & <峰> "Lake" 'Bay' &amp;`)"#),
 ];
 
 /// The view each data row repeats, beside its cases: an inner list's item
@@ -808,6 +809,12 @@ pub(crate) const SEEDS: &[(&str, &str, &str, &str)] = &[
         "text:((((v[0]+\":\")",
     ),
     (
+        "a quoted attribute that leaves apostrophes unescaped",
+        r#"escapeHtml(`${r.s} & <峰> "Lake" 'Bay' &amp;`)"#,
+        "'&#39;'",
+        r#""'""#,
+    ),
+    (
         "a function that rounds where the runner truncates",
         "r.ns.at(1.7)",
         ".at(1.7)",
@@ -859,7 +866,7 @@ fn seeded_wrong_lowerings_and_an_unused_helper_are_refused() {
     );
 }
 
-fn helper_rows() -> [(&'static str, &'static str); 8] {
+fn helper_rows() -> [(&'static str, &'static str); 9] {
     use super::expr::Helper::*;
     [
         ("equal", Equal),
@@ -870,6 +877,7 @@ fn helper_rows() -> [(&'static str, &'static str); 8] {
         ("$range", Range),
         ("$time", Time),
         ("$sort", Sort),
+        ("$escapeHtml", EscapeHtml),
     ]
     .map(|(name, helper)| (name, helper.source()))
 }
@@ -1061,4 +1069,76 @@ fn negative_literals_under_sub_and_neg_are_parenthesized() {
             .js(),
         "(-(-0))"
     );
+}
+
+#[test]
+fn only_state_access_needs_the_page_slot_numbers() {
+    let compiled = contract::compile(
+        r#"component Counter
+  state count = 0
+  action add
+    count = count + 1
+  view
+    column
+      text "Counter"
+      button press=add
+        text `${count}`
+"#,
+    )
+    .unwrap();
+    let plan = crate::plan::Plan::new(&compiled);
+    let mut texts = plan
+        .bindings
+        .iter()
+        .filter(|binding| binding.kind == BindingKind::Prop && binding.id == PropId::Text as u16);
+    let label = texts.next().unwrap().expr;
+    let value = texts.next().unwrap().expr;
+    assert_eq!(crate::expr::expr(&plan, label).unwrap(), r#""Counter""#);
+    assert!(plan.facts.slots.get().is_none());
+    assert!(crate::expr::expr(&plan, value).unwrap().contains("s0"));
+    assert_eq!(plan.facts.slots.get().unwrap(), &[0]);
+}
+
+#[test]
+fn slot_numbers_follow_shared_initializers_and_skip_unread_state() {
+    use exact_plan::{asm::Asm, builder::PlanBuilder, TypeKind};
+    let mut builder = PlanBuilder::new(0, 1);
+    let number = builder.primitive(TypeKind::Number);
+    let zero = builder.constant(&exact_plan::Value::Number(0.0));
+    let seed = builder.slot("seed", number, zero);
+    builder.slot("unused", number, zero);
+    let read = |slot| {
+        let mut asm = Asm::new();
+        asm.load_slot(slot);
+        asm
+    };
+    let initial = builder.code(read(seed));
+    let left = builder.slot("left", number, initial);
+    let right = builder.slot("right", number, initial);
+    let mut total = read(left);
+    total.load_slot(right).simple(Opcode::Add);
+    let body = builder.code(total);
+    builder.derive("total", number, body);
+    let compiled = builder.finish().unwrap();
+    let plan = crate::plan::Plan::new(&compiled);
+    assert_eq!(crate::active::reached(&plan), [seed.0, left.0, right.0]);
+}
+
+#[test]
+fn transfer_html_checks_utf8_expansion_before_replacing() {
+    let helper = super::expr::Helper::EscapeHtml.source();
+    let script = r#"
+if ($escapeHtml("峰&😀") !== "峰&amp;😀") throw Error("exact bound");
+if ($escapeHtml('""') !== '&quot;&quot;') throw Error("fast path");
+for (const s of ["峰&😀!", "'''", '&&<']) {
+    let reason;
+    try { $escapeHtml(s); } catch (error) { reason = error.message; }
+    if (reason !== 'StringTooLong') throw Error("expected byte limit");
+}
+"#;
+    let result = std::process::Command::new("bun")
+        .args(["-e", &format!("const $htmlLimit=12;{helper}{script}")])
+        .status()
+        .unwrap();
+    assert!(result.success());
 }

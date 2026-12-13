@@ -102,8 +102,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   }
   func sceneWillEnterForeground(_ scene: UIScene) {
     guard let screen = window?.rootViewController as? ScreenController else { return }
-    observeLaunchForeground(screen)
     screen.sessions.forEach { $0.syncWindowAuthFence() }
+    observeLaunchForeground(screen)
   }
   func sceneDidDisconnect(_ scene: UIScene) {
     (window?.rootViewController as? ScreenController)?.sessions.forEach { $0.dispose() }
@@ -411,6 +411,10 @@ final class ScreenController: LaunchScreen {
     #if NAVIGATION
       override func layoutSubviews() {
         super.layoutSubviews()
+        if let host { sceneContentDidLayoutHook(host, self) }
+      }
+      override func layoutMarginsDidChange() {
+        super.layoutMarginsDidChange()
         if let host { sceneContentDidLayoutHook(host, self) }
       }
       override func safeAreaInsetsDidChange() {

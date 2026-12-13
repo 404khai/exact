@@ -8,7 +8,7 @@ use exact_plan::TypeKind;
 use exact_plan_analysis::viewport_reads::Reads;
 
 // The data bake may stamp host answers as initial values and store readers.
-// Publish the viewport declarations the compiler supplied, then settle them
+// Publish the platform declarations the compiler supplied, then settle them
 // on the document's own runner before painting and on its carrier at activation.
 pub(crate) fn preserve_viewport_rows<T, E>(
     plan: &mut exact_plan::Plan,
@@ -17,7 +17,14 @@ pub(crate) fn preserve_viewport_rows<T, E>(
     let declarations: std::collections::BTreeMap<_, _> = plan
         .resources
         .iter()
-        .filter(|row| plan.str(row.source) == exact_plan_analysis::viewport::SOURCE)
+        .filter(|row| {
+            matches!(
+                plan.str(row.source),
+                exact_plan_analysis::viewport::SOURCE
+                    | crate::wall_time::SOURCE
+                    | exact_plan_analysis::page::SOURCE
+            )
+        })
         .map(|row| (row.name, (row.initial, row.initial_args, row.reader)))
         .collect();
     let result = specialize(plan)?;
@@ -41,7 +48,10 @@ fn shared_viewport(plan: &Plan) -> bool {
 }
 
 fn projected_viewport(plan: &Plan, reads: &Reads, gated: bool) -> bool {
-    shared_viewport(plan) || !topology::Watches::new(reads).is_empty() || gated
+    shared_viewport(plan)
+        || !crate::wall_time::reads(plan).is_empty()
+        || !topology::Watches::new(reads).is_empty()
+        || gated
 }
 
 fn sampled_fields(reads: &Reads) -> impl Iterator<Item = &'static str> + '_ {
@@ -76,7 +86,38 @@ fn declaration_reads(plan: &Plan, row: &exact_plan::ResourcesRow) -> Reads {
     Reads::of(&isolated)
 }
 
+// Only the immutable host identity can be answered without page lifecycle listeners.
+pub(super) fn page_platform(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<String> {
+    let shape = plan.type_(row.ty);
+    if shape.kind != TypeKind::Record
+        || shape.fields.len != 1
+        || !shape.fields.iter().all(|id| {
+            let field = plan.field(id);
+            plan.str(field.name) == "platform" && plan.type_(field.ty).kind == TypeKind::String
+        })
+        || !row.args.is_empty()
+        || !row.each.is_empty()
+        || row.keep
+        || row.reader
+        || row.initial.len != 0
+        || viewport_placeholder(row)
+        || !row.gate.is_empty()
+    {
+        return Err(
+            "Use an unconditional exactPage() resource with shape { platform: string } on web."
+                .into(),
+        );
+    }
+    Ok("{platform:{read:()=>['web'],key:JSON.stringify,valid:v=>Array.isArray(v)&&v.length===1&&v[0]==='web'},value:['web'],enabled:true,pending:false,failed:false,failure:null,active:null,gate:()=>true}".into())
+}
+
 pub(crate) fn platform_row(plan: &Plan, row: &exact_plan::ResourcesRow) -> Checked<String> {
+    if plan.str(row.source) == exact_plan_analysis::page::SOURCE {
+        return page_platform(plan, row);
+    }
+    if plan.str(row.source) == crate::wall_time::SOURCE {
+        return crate::wall_time::row(plan, row, sampled_fields(&Reads::of(plan)).count());
+    }
     for (invalid, message) in [
         (!row.args.is_empty(), "exactViewport takes no arguments. Call exactViewport() without arguments"),
         (row.keep, "exactViewport cannot use keep. Remove keep to read the current document"),
@@ -100,9 +141,19 @@ pub(crate) fn platform_row(plan: &Plan, row: &exact_plan::ResourcesRow) -> Check
     let isolated = shared.then(|| declaration_reads(plan, row));
     let reads = isolated.as_ref().unwrap_or(&all);
     let baked = exact_plan_analysis::viewport::Viewport::default();
+    let optional_density = plan
+        .type_(row.ty)
+        .fields
+        .iter()
+        .map(|id| plan.field(id))
+        .any(|field| {
+            plan.str(field.name) == "devicePixelRatio"
+                && plan.type_(field.ty).kind == TypeKind::Option
+        });
     let default = |name: &str| match name {
         // Browsers have no native accessibility text categories.
         "accessibilityTextSize" => Ok("false".to_owned()),
+        "devicePixelRatio" if !optional_density => Ok("1".to_owned()),
         _ => value(&baked.field(name).expect("admitted viewport fact")),
     };
     for f in plan.type_(row.ty).fields.iter() {
@@ -179,6 +230,9 @@ pub(crate) fn platform_row(plan: &Plan, row: &exact_plan::ResourcesRow) -> Check
         let check = match *name {
             "pointer" => "n==='fine'||n==='coarse'||n==='none'".to_owned(),
             "accessibilityTextSize" => "n===false".to_owned(),
+            "devicePixelRatio" if optional_density => {
+                "n===null||(Number.isFinite(n)&&n>0)".to_owned()
+            }
             _ => match topology::Field::named(name) {
                 Some(field) => field.valid("n"),
                 None => continue,
@@ -232,17 +286,6 @@ pub(super) fn platform_wire(plan: &Plan, mut runtime: String) -> Checked<String>
             &runtime,
             "do{changed=false;",
             "do{changed=false;for(const i of platformRows){const row=resources[i],before=row.enabled;platformGate(row,forced.has(i));if(row.enabled!==before)changed=true;}",
-        )?;
-    } else {
-        runtime = replace(
-            &runtime,
-            "r.enabled=enabled;r.pending=enabled;",
-            "if(r.platform){platformGate(r,false);changed=true;continue;}r.enabled=enabled;r.pending=enabled;",
-        )?;
-        runtime = replace(
-            &runtime,
-            "resources.forEach((r,index)=>{if(!r.enabled)",
-            "resources.forEach((r,index)=>{if(r.platform){platformGate(r,forced.has(index));return;}if(!r.enabled)",
         )?;
     }
     if transactional_sample {
@@ -302,12 +345,17 @@ pub(super) fn platform_wire(plan: &Plan, mut runtime: String) -> Checked<String>
     } else {
         runtime.push_str("function platformFirst(){platformSample(true);}\n");
     }
+    let wall = crate::wall_time::reads(plan);
     if projected {
         runtime.push_str("let platformFacts;\n");
-        let values = sampled_fields(&read_fields)
+        let mut values = sampled_fields(&read_fields)
             .filter_map(viewport_sample)
-            .collect::<Vec<_>>()
-            .join(",");
+            .collect::<Vec<_>>();
+        if !wall.is_empty() {
+            runtime.push_str(&crate::wall_time::sample(plan));
+            values.push("...wallFacts()".into());
+        }
+        let values = values.join(",");
         use std::fmt::Write;
         writeln!(runtime, "function platformMeasure(){{return [{values}];}}").unwrap();
     }
@@ -371,7 +419,14 @@ pub(super) fn platform_wire(plan: &Plan, mut runtime: String) -> Checked<String>
     if !topology.is_empty() {
         runtime.push_str("function platformTopologyChanged(){platformChanged();}");
     }
+    let wall_events = crate::wall_time::events(plan);
+    if let Some(events) = &wall_events {
+        runtime.push_str(events);
+    }
     runtime.push_str(PLATFORM_RETIRE);
+    if wall_events.is_some() {
+        runtime.push_str("wallStop();");
+    }
     if plan.facts.development {
         runtime.push_str("hostRetireStyles?.();");
     }

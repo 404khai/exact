@@ -318,6 +318,23 @@ fn cover_with_native_bar_counts_safe_area_once() -> Result<()> {
             else {
                 return Err(format!("wanted before and after authored padding: {row}").into());
             };
+            for state in sequence {
+                assert_eq!(state["sameScroll"], true, "{state}");
+                assert_eq!(state["scrollEnabled"], true, "{state}");
+                assert_eq!(state["adjustsIndicators"], true, "{state}");
+            }
+            for (visible, states) in [
+                (true, &[plain, removed, near_off, end_off][..]),
+                (
+                    false,
+                    &[padded, scrolled, restored, near, near_on, end, end_on][..],
+                ),
+            ] {
+                for state in states {
+                    assert_eq!(state["vertical"], visible, "{state}");
+                    assert_eq!(state["horizontal"], visible, "{state}");
+                }
+            }
             for state in [plain, padded] {
                 assert_eq!(state["cover"], true, "{state}");
                 assert_eq!(state["barVisible"], true, "{state}");
@@ -477,6 +494,12 @@ const MODAL_PRESENT_SEEDS: &[(&str, &str, &str, &str)] = &[
 /// Edits to `ModalPresent.swift` that bring back a fault in the chain a session drives, with
 /// the failure `ModalChainProbe.swift` gives.
 const MODAL_CHAIN_SEEDS: &[(&str, &str, &str, &str)] = &[
+    (
+        "chain-loses-fullscreen-window",
+        "      if let window = navigation[group]?.viewIfLoaded?.window { return window }\n",
+        "      if navigation[group] != nil { return nil }\n",
+        "fullscreen feedback lost its session window",
+    ),
     (
         // A group is recorded whether or not UIKit took it.
         "chain-records-declined",

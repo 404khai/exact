@@ -1,44 +1,55 @@
 use super::{admit, compile};
 
 #[test]
-fn display_prefix_suffix_requires_closed_keywords() {
-    let source = include_str!("../fixtures/display-prefix-suffix.contract");
-    let plan = compile(source);
-    assert_eq!(admit(&plan).unwrap().missing, Default::default());
-    assert_eq!(
-        exact_core_plan::guard_calls(&plan),
-        exact_core_plan::GUARD_CALLS
-    );
-    for value in [r#""grid""#, "name"] {
-        let seed = source.replace(r#""none""#, value);
+fn display_empty_guards_require_closed_keywords() {
+    let source = r#"component App:
+  state query = " "
+  action edit(value: string):
+    query = value
+  view:
+    view display=(query.trim().isEmpty() ? "flex" : "none")
+"#;
+    for seed in [
+        source.replace(r#""none""#, r#""grid""#),
+        source.replace(r#""none""#, "query"),
+        source.replace(r#""none""#, "query.trim()"),
+        source.replace("isEmpty()", r#"toLowerCase() == "x""#),
+    ] {
         let gaps = admit(&compile(&seed)).unwrap().missing;
         assert_eq!(
             gaps.get("style-binding.computed"),
-            Some(&2),
+            Some(&1),
             "{seed}: {gaps:?}"
+        );
+    }
+    for guard in [
+        r#"query.trim() == """#,
+        "query.isEmpty()",
+        "query.trim().isEmpty()",
+        r#"query.trim().endsWith("x")"#,
+    ] {
+        let plan = compile(&source.replace("query.trim().isEmpty()", guard));
+        assert_eq!(admit(&plan).unwrap().missing, Default::default(), "{guard}");
+        assert_eq!(
+            exact_core_plan::guard_calls(&plan),
+            exact_core_plan::GUARD_CALLS
         );
     }
 }
 
 #[test]
-fn display_includes_requires_supported_values_on_both_branches() {
-    let source = r#"component App:
-  state tags = ["work"]
-  state mode = "none"
-  action setMode(value: string):
-    mode = value
-  view:
-    view display=(tags.includes("work") ? "flex" : "none")
-"#;
-    for candidate in [
-        source.replace("flex", "grid"),
-        source.replace(r#": "none""#, ": mode"),
+fn display_first_requires_closed_keywords_and_a_supported_call() {
+    let source = include_str!("../fixtures/display-first.contract");
+    for seed in [
+        source.replace(r#""none""#, r#""grid""#),
+        source.replace(r#""none""#, r#"(first(items) ?? "none")"#),
+        source.replace("first(items)", "items.at(0)"),
     ] {
-        let missing = admit(&compile(&candidate)).unwrap().missing;
+        let gaps = admit(&compile(&seed)).unwrap().missing;
         assert_eq!(
-            missing.get("style-binding.computed"),
-            Some(&1),
-            "{missing:?}"
+            gaps.get("style-binding.computed"),
+            Some(&2),
+            "{seed}: {gaps:?}"
         );
     }
     let plan = compile(source);
@@ -86,8 +97,20 @@ fn display_length_guard_requires_closed_supported_alternatives() {
     host.property_mask |= exact_core_plan::CONTROLS;
     assert!(host.admit(&plan).unwrap().missing.is_empty());
     host.property_mask &= !exact_core_plan::GUARD_CALLS;
-    let gaps = host.admit(&plan).unwrap().missing;
+    let mut sites = Vec::new();
+    let gaps = host
+        .admit_with_binding_sites(&plan, |id, key| {
+            if key == "style-binding.computed" {
+                sites.push(plan.binding(id));
+            }
+        })
+        .unwrap()
+        .missing;
     assert_eq!(gaps.get("style-binding.computed"), Some(&1), "{gaps:?}");
+    assert_eq!(sites.len(), 1);
+    assert_eq!(sites[0].kind, exact_plan::BindingKind::Style);
+    assert_eq!(sites[0].id, exact_kernel_style::StyleId::Display as u16);
+    assert!(sites[0].written);
     for alternative in ["mode", "\"grid\""] {
         reject_display(&page(alternative));
     }

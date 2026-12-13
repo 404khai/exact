@@ -6,6 +6,11 @@ extension SessionView {
 
   @discardableResult
   func apply(_ revision: Revision) throws -> [UInt32] {
+    #if REPORTS
+      let wasApplying = reports.applying
+      reports.applying = true
+      defer { reports.applying = wasApplying }
+    #endif
     #if FIELD
       applyingFieldRevision = true
       defer { applyingFieldRevision = false }
@@ -474,6 +479,10 @@ extension SessionView {
       #if VIEWPORT && SCROLL
         var positions: [UInt32: ViewportScrollInsets.Position] = [:]
       #endif
+      scrolls.formUnion(revision.scroll_extents.map(\.node))
+      for removal in revision.removals where removal.table == SceneTable.scrollextent.rawValue {
+        scrolls.insert(UInt32(truncatingIfNeeded: removal.key))
+      }
       for id in scrolls {
         if let scroll = views[id] as? UIScrollView, !(scroll is UITextView) {
           let size = snapshot.scrollExtent(id)
@@ -550,6 +559,7 @@ extension SessionView {
         applySearchGate(view, snapshot, n)
         continue
       }
+      applyScrollIndicators(view, n)
       worked("gates", id)
       let enabled = !inputInert(id) && n.flags & SceneFlag.disabled == 0
       #if FIELD_CHANGE && (CAPTURED_SHOWN || CANVAS_FIELD_EVENTS)
@@ -636,6 +646,9 @@ extension SessionView {
     syncTabBarHostHook(self)
     applyTransformDeltaHook(self, revision)
     finishRowRasterApply(self, snapshot)
+    #if REPORTS && SCROLL
+      recordMountedScrollOrigins(scrolls)
+    #endif
     return autofocus
   }
   func accessibleContent(_ root: UInt32?, forAutomation: Bool = false) -> [Any] {
@@ -709,6 +722,9 @@ extension SessionView {
       worked("removed", id)
     }
     let view = views.removeValue(forKey: id)
+    #if REPORTS
+      if view is UIScrollView { reports.retire(id) }
+    #endif
     #if NAVIGATION && BACK_GUARDS
       let departing = view.map { retireNavigationView($0) } ?? false
     #else

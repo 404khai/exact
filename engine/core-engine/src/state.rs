@@ -16,22 +16,37 @@ pub(super) struct BoxedEnv {
 }
 
 /// Ordered host command delivered after revision apply (`LLP 1258.001` D3).
-/// Wire kind: `1 = setScheme(arg = 0|1|2)`, `2 = focus(node)`, `3 = blur(0)`.
+/// A field name becomes a node only after the turn has projected its scene.
 #[cfg(not(exact_core_no_std))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HostCommand {
+pub enum HostCommand<Id = u32, Target = u32> {
     SetScheme(u8),
-    Focus(u32),
+    Focus(Id),
     Blur,
+    FocusWindow,
+    HideWindow,
+    SetWindowOpacity(u32),
+    ExitFullscreen,
+    /// Top, right, bottom and left in layout units for the following aligned reveal.
+    RevealInsets(Target, [i32; 4]),
+    Reveal(Target, RevealPosition),
 }
 
 #[cfg(not(exact_core_no_std))]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum PendingHostCommand {
-    SetScheme(u8),
-    FocusId(String),
-    Blur,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RevealPosition {
+    Align { block: u8, inline: u8, smooth: bool },
+    Offset(u32),
 }
+
+#[cfg(not(exact_core_no_std))]
+pub(super) enum RevealTarget {
+    Element(String),
+    Row(exact_core::SlotId),
+}
+
+#[cfg(not(exact_core_no_std))]
+pub(super) type PendingHostCommand = HostCommand<String, RevealTarget>;
 
 /// Viewport constraints, split geometry, window identity, and outbound window/surface queues.
 pub(super) struct WindowState {
@@ -51,7 +66,7 @@ pub(super) struct WindowState {
     /// attached to a shared `ExactApp` (`LLP 1258.001` D3).
     #[cfg(not(exact_core_no_std))]
     pub(super) local_app_scheme: u8,
-    /// Ordered unresolved host commands (`setScheme`, `focus`, `blur`) drained in authored action order.
+    /// Host commands in action order, before field names resolve.
     #[cfg(not(exact_core_no_std))]
     pub(super) pending_host_commands: Vec<PendingHostCommand>,
     /// Ordered resolved host commands waiting to be delivered on revision acknowledgement or command-only drain.

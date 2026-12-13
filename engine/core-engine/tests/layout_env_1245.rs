@@ -1249,6 +1249,8 @@ fn duo_fold_tab_keeps_the_selected_detail_through_close_and_reopen() {
     }
 }
 
+#[path = "layout_env_1245/grouped.rs"]
+mod grouped;
 #[path = "layout_env_1245/owners.rs"]
 mod owners;
 
@@ -1399,3 +1401,9 @@ component App:
 
 #[path = "layout_env_1245/inspector.rs"]
 mod inspector;
+
+#[path = "layout_env_1245/container_units.rs"]
+mod container_units;
+
+#[path = "layout_env_1245/captions.rs"]
+mod captions;
