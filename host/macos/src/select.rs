@@ -63,6 +63,7 @@ pub struct SelectedPlan {
     pub material: bool,
     pub box_shadow: bool,
     pub hover: bool,
+    pub pointer: bool,
     pub field_keys: bool,
     pub editor_keys: bool,
     pub key_capture: bool,
@@ -302,6 +303,12 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
     let webview = crate::reader::selected(plan);
     let video = exact_core_link::plan_uses_video(plan);
     let viewport = selection::viewport(plan);
+    let pointer = plan.handlers.iter().any(|h| {
+        use exact_plan::EventKind::{Pointerdown, Pointermove, Pointerup};
+        matches!(h.event, Pointerdown | Pointermove | Pointerup)
+    }) || plan.bindings.iter().any(|b| {
+        b.kind == exact_plan::BindingKind::Style && b.id == exact_schema::StyleId::Cursor as u16
+    });
     let hover = plan
         .handlers
         .iter()
@@ -362,6 +369,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         || video
         || viewport
         || hover
+        || pointer
         || field_keys;
     let scroll = selection::native(plan, "Scroll");
     let field = selection::native(plan, "Field");
@@ -377,11 +385,13 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         clock || dialog_commands,
         scroll,
         false,
-        dialogs || form_controls || context_menus || hover || field_keys || hrefs,
+        dialogs || form_controls || context_menus || hover || pointer || field_keys || hrefs,
     );
     let transport = !plan.fetches.is_empty();
     let piece = match captured {
-        Some(c) if c.clock || scroll || hover || field_keys || dialog_commands => "inputs",
+        Some(c) if c.clock || scroll || hover || pointer || field_keys || dialog_commands => {
+            "inputs"
+        }
         Some(_) => "shown",
         None if transport => "transport",
         None => "session",
@@ -520,6 +530,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         material,
         box_shadow,
         hover,
+        pointer,
         field_keys,
         key_capture,
         editor_keys: field && key_capture
@@ -619,6 +630,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         material: true,
         box_shadow: true,
         hover: true,
+        pointer: true,
         field_keys: true,
         editor_keys: true,
         key_capture: true,
