@@ -223,10 +223,10 @@ impl CompileSession {
         })
     }
 
-    /// Compile a ported publication inside this session.
+    /// Compile a host-neutral publication with source sites for preview admission.
     pub fn compile_path_ported(&mut self, path: &Path) -> Result<PortCompiled, Vec<CompileError>> {
         self.with_cx(|cx| {
-            crate::collection::ported_in(cx, path, contract_lower::CaptureSites::from(true), None)
+            crate::collection::ported_in(cx, path, contract_lower::CaptureSites::Admission, None)
         })
     }
 

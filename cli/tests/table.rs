@@ -630,7 +630,7 @@ component App:
                 .map(move |(at, name)| (file, at, at + name.len()))
         })
         .collect();
-    for host in ["ios", "macos", "android"] {
+    for host in ["--strict", "ios", "macos", "android"] {
         let (out, _scratch) = run(&format!("exact check {host} app.contract"), &files);
         let d = out
             .findings
