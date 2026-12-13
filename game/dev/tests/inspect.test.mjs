@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
-import { analyzeImage, binaryName, decodePng, formatReport, inspect, parseInspectArgs, verifyLookReport } from '../inspect.mjs';
+import { analyzeImage, binaryName, decodePng, formatReport, heldRefusal, inspect, parseInspectArgs, verifyLookReport } from '../inspect.mjs';
 import { Refusal } from '../line.mjs';
 import { ENGINE, scratch } from './games.mjs';
 
@@ -528,6 +528,35 @@ test('inspect locates sparse RGB changes even when the percentage rounds to zero
   assert(!changed.warnings.includes('input_had_no_effect'));
 });
 
+test('seeded multiline held failures keep the cause and the native fix on one line', () => {
+  const stderr = [
+    'the host stays on wgpu; fix: give the game a bundle',
+    'the device refuses command 5: wgpu validation',
+    '  WGSL crossing:8:9: error: reserved keyword',
+    '    let patch = 0.5;',
+    '',
+    "; fix: repair this command's descriptor",
+  ].join('\r\n');
+  const refusal = heldRefusal(stderr, '0123456789abcdef', 1);
+  assert(refusal instanceof Refusal);
+  assert.equal(refusal.message,
+    'held inspect shot failed (the device refuses command 5: wgpu validation | WGSL crossing:8:9: error: reserved keyword' +
+    " | let patch = 0.5;); fix: repair this command's descriptor");
+  const message = (err, out = '') => heldRefusal(err, out, 7).message;
+  const input = 'script line 2 refused; fix: write a tick';
+  for (const notice of ['no bundle: the host stays on wgpu; fix: supply a bundle', 'the host runs on the Metal screen (test)']) {
+    assert.equal(message(`${notice}\n${input}`), message(input));
+    assert.match(message(notice), /the host/);
+  }
+  assert.match(message(' ', 'asset unavailable\nmissing texture'), /asset unavailable \| missing texture\); fix: .*--held/);
+  assert.match(message(''), /held inspect shot failed \(exit 7\); fix: .*--held/);
+  assert.match(message('no adapter; fix: install a GPU driver: none found'), /no adapter\); fix: install a GPU driver: none found$/);
+  const long = 'noise'.repeat(1000);
+  const clipped = message(`failed to draw\n${long}\nunknown texture; fix: check ${long} name`);
+  assert.match(clipped, /failed to draw \| .* … .* \| unknown texture\); fix: check .* … .* name$/);
+  assert(clipped.length < 8300);
+});
+
 test('inspect reports the producer, authored location and source of a rejected shader', async () => {
   const out = join(root.dir, 'rejected-shader');
   const child = Bun.spawn([
@@ -537,7 +566,7 @@ test('inspect reports the producer, authored location and source of a rejected s
   const [status, error] = await Promise.all([child.exited, new Response(child.stderr).text()]);
   assert.equal(status, 2, error);
   assert.match(error, /held inspect shot failed/);
-  if (error.includes('no adapter; fix: install a GPU driver')) {
+  if (error.includes('no adapter); fix: install a GPU driver')) {
     console.error('NOT RUN: inspect shader diagnostic needs a GPU adapter');
     return;
   }
@@ -545,6 +574,8 @@ test('inspect reports the producer, authored location and source of a rejected s
   for (const detail of ['rain-ripples:3:16', 'reserved', '/*水🌊*/ let cast = true;"', 'correct the WGSL source']) {
     assert(refusal.includes(detail), refusal);
   }
+  assert.match(refusal, /; fix: correct the WGSL source$/);
+  assert.doesNotMatch(refusal, /host stays on wgpu|get_compilation_info/);
   assert(!existsSync(join(out, 'bad.png')));
 }, 600_000);
 
