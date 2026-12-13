@@ -113,7 +113,8 @@ export function site(dir, moment, mutate = s => s, policy = false) {
     if (path.startsWith('/regions/')) {
       const source = await Bun.file(join(dir, path)).text();
       chunks++;
-      if (source.startsWith('export default function({r,regionState,') && moment === 'chunk' || delayTemplate) {
+      // The continuation can declare its route manifest before its export.
+      if (delayTemplate || (moment === 'chunk' && source.includes('export default function({r,regionState,'))) {
         requested.resolve(); await reply.promise;
       }
       return new Response(chunk(path), {headers:{'content-type':'text/javascript'}});
