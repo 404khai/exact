@@ -790,8 +790,6 @@ fn bound_scroll_overflow_keeps_the_content_within_the_port_height() {
         }
         for size in [
             "height=40.01",
-            // One layout unit above 2^18 px lies on the grid but rounds in f32.
-            "height=262144.015625",
             "height=40 max-height=10",
             "height=(automatic ? 40 : 10)",
             "height=40 flex-basis=12",
@@ -817,13 +815,26 @@ fn bound_scroll_overflow_keeps_the_content_within_the_port_height() {
             admit(&compile(&locked)).unwrap().missing.is_empty(),
             "{locked}"
         );
-        let equal = source
-            .replace("height=40", "height=40.015625")
-            .replace("height=20", "height=40.015625");
-        assert!(
-            admit(&compile(&equal)).unwrap().missing.is_empty(),
-            "{equal}"
+        // At y=0.625 a 1x host snaps this port to 39 while its content stays 39.625.
+        reject(
+            &locked
+                .replace(
+                    "column height=12:",
+                    "column:\n      view height=0.625 flex-shrink=0",
+                )
+                .replace("height=40", "height=39.625")
+                .replace("height=20", "height=39.625"),
         );
+        // One layout unit above 2^18 px lies on the grid but rounds in f32.
+        reject(
+            &source
+                .replace("height=40", "height=262145")
+                .replace("height=20", "height=262144.015625"),
+        );
+        for height in ["40", "39.984375"] {
+            let fits = source.replace("height=20", &format!("height={height}"));
+            assert!(admit(&compile(&fits)).unwrap().missing.is_empty(), "{fits}");
+        }
     }
 }
 

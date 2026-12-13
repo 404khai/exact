@@ -347,6 +347,10 @@ fn frame_height(p: &Plan, n: &exact_plan::NodesRow, port: bool) -> Option<f64> {
                 if h <= 0. || h * 64. != f64::from((h * 64.) as i32) || h != f64::from(h as f32) {
                     return None;
                 }
+                // AppKit snaps both port edges to device pixels but compares the unsnapped content.
+                if port && h != f64::from(h as i32) {
+                    return None;
+                }
                 height = Some(h);
             }
             FlexShrink if port => {
