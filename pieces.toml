@@ -233,6 +233,7 @@ grow = [
   [80, "Resolve a height handle within its mounted drawer and apply that drawer’s selected transition on release."],
   [97, "Publish pointer-down vibration for controls that request it in documents and embedded mounts."],
   [6, "Expose optional press feedback in the development inspector only at its authored site."],
+  [1, "Resolve finite background-color names with the shared string-choice projection."],
   [2, "Preserve native browser link behavior during drags (LLP 1263.003 D2)."],
 ]
 
