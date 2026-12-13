@@ -322,8 +322,6 @@ fn generate(schema: &Schema) -> String {
             continue;
         }
         let conv = match parse_codec(&row.codec) {
-            Codec::U8 if id == "SafeArea" =>
-                "crate::safe_area::Ignore::from_plan(value.text(id)?.trim_ascii()).ok_or(StyleValueError::UnknownEnumValue { style: id })?.bits() as u8".to_string(),
             Codec::U8 => format!(
                 "{}::bits(value.text(id)?).ok_or(StyleValueError::UnknownEnumValue {{ style: id }})?",
                 row.keywords.as_deref().expect("schema: u8 rows need keywords")
