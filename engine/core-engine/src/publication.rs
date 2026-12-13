@@ -8,7 +8,7 @@ use exact_core::scene_names::{HostRow, NodeNumbers};
 use exact_core::SlotId;
 use exact_core_plan::vocab::{NodeType, PropId};
 use exact_core_plan::Site;
-use exact_scene::{ClipRect, Font, Item, Kind, Node, Tables, Text, TextColour, TextStyle};
+use exact_scene::{Font, Item, Kind, Node, Tables, Text, TextColour, TextStyle};
 
 mod structure;
 
@@ -1114,8 +1114,7 @@ impl<const SELECT: u32> Sites<SELECT> {
         }
         if flags & exact_scene::flag::SCROLLS != 0 && site.clips && !host.children.is_empty() {
             let layout = row.layout.ok_or("missing scrollport layout")?;
-            let p = layout.scroll_port(extended);
-            side(sides, ClipRect::new(node, p.left, p.top, p.width, p.height));
+            super::viewport::publish_scroll_geometry(sides, node, layout, extended, width, height);
         }
         let item = Node::new(node, generation, kind as u32, flags, x, y, width, height);
         let mut fields = row

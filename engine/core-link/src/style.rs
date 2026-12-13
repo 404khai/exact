@@ -406,15 +406,28 @@ fn set(
             }
             _ => return None,
         },
-        K::AspectRatio => match patch.get(id) {
-            RowValue::AspectRatio(r) => match (r.auto, r.ratio) {
-                (true, None) => StyleValue::Auto,
-                (false, Some([w, h])) => StyleValue::Ratio([w.to_bits(), h.to_bits()]),
-                (true, Some([w, h])) => StyleValue::AutoRatio([w.to_bits(), h.to_bits()]),
-                (false, None) => return None,
-            },
-            _ => return None,
-        },
+        K::AspectRatio => {
+            use exact_core::style_ir::{
+                literal::{value_in, Literal},
+                StylePropId,
+            };
+            let raw = match value {
+                Value::Number(n) => Some(Literal::Number(*n)),
+                _ => value.as_str().map(Literal::Str),
+            };
+            if let Some(ratio) = raw.and_then(|v| value_in(StylePropId::ASPECT_RATIO, v, None)) {
+                return Some(Declaration::Set(ratio));
+            }
+            match patch.get(id) {
+                RowValue::AspectRatio(r) => match (r.auto, r.ratio) {
+                    (true, None) => StyleValue::Auto,
+                    (false, Some([w, h])) => StyleValue::Ratio([w.to_bits(), h.to_bits()]),
+                    (true, Some([w, h])) => StyleValue::AutoRatio([w.to_bits(), h.to_bits()]),
+                    (false, None) => return None,
+                },
+                _ => return None,
+            }
+        }
         K::LetterSpacing => match patch.relative.get(id) {
             Some((Unit::Em, n)) => StyleValue::Em(n.to_bits()),
             Some(_) => return None,
