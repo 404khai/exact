@@ -949,6 +949,7 @@ grow = [
   [8, "Reserve space for the first Mac list movement at either opening edge (LLP 1190 C10)."],
   [11, "Keep extra Mac rows ready without delaying the first refill during acceleration (LLP 1190 C10)."],
   [18, "Reuse keyed instances when a Mac measurement confirms the mounted window (LLP 1190 C10)."],
+  [12, "Place and measure compact jumps with the current anchor and reuse the clipped Mac buffer after a page replacement (LLP 1190 C10)."],
   [-1, "Share field projection and window command recognition with the small Apple core build (LLP 1190 C8)."],
   [33, "Publish keyboard dismissal on short and overflowing scroll owners with their geometry (LLP 1263.002 D2)."],
 ]
