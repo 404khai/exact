@@ -1026,6 +1026,7 @@ fn report_scroll(
             ack.generation,
             target,
             offset,
+            offset,
             false,
         )
     }
@@ -1210,12 +1211,9 @@ fn scroll_observation_uses_active_dialog_generation() {
     );
     let mut snapshot = exact_scene::Snapshot::default();
     snapshot.apply(&revision).unwrap();
+    let ack = Acknowledgement::new(header.session, header.revision, header.generation);
     assert_eq!(
-        session.engine().unwrap().acknowledge(Acknowledgement::new(
-            header.session,
-            header.revision,
-            header.generation,
-        )),
+        session.engine().unwrap().acknowledge(ack),
         Verdict::Accepted
     );
     let Ok(Answered::Node(Some(node))) = session.engine().unwrap().sync(Question::Find {
@@ -1230,9 +1228,7 @@ fn scroll_observation_uses_active_dialog_generation() {
     );
     let turns_before = session.engine().unwrap().next_turn_index();
     assert!(
-        unsafe {
-            captured::both::scrolled(raw, header.session, header.generation, &target, 50.0, false)
-        },
+        report_scroll(session, ack, &target, 50.),
         "scroll failed: {}",
         std::str::from_utf8(session.error_output()).unwrap()
     );
@@ -1291,6 +1287,7 @@ fn scroll_observation_uses_active_dialog_generation() {
                     header.generation,
                     &target,
                     50.0,
+                    100.,
                     false,
                 )
             },

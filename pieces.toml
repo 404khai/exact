@@ -639,6 +639,7 @@ grow = [
   [7, "Let a host reject a single-line fit without shaping a whole message (LLP 1250.001 D1)."],
   [5, "Use the host whitespace rules before the worker metric lookup (LLP 1250.001 D1)."],
   [30, "Refresh window padding on accepted UIKit samples and keep the reader in place during native adjustment (LLP 1245.000 S3)."],
+  [36, "Validate and keep the native range with the offset across Apple scroll callbacks and image sessions (LLP 1172.002 E7)."],
 ]
 
 [[piece]]
@@ -970,6 +971,7 @@ grow = [
   [84, "Round Mac text per window and refresh measured leaves on a change of scale (LLP 1190 C4)."],
   [21, "Use accepted plain and windowed positions for action frames in scrolling content (LLP 1263.003 D2)."],
   [-10, "Share the UTF-8 span encoder for turn writes and native properties (LLP 1172.005 E12)."],
+  [35, "Apply observed travel to scroll actions while keeping list windows inside the measured index (LLP 1172.002 E7)."],
 ]
 
 [[piece]]
@@ -2286,6 +2288,7 @@ grow = [
   [15, "Reuse normalized UTF-8 and share Mac label spacing with the worker (LLP 1252 section 11)."],
   [8, "Preserve the row through AppKit layout and accepted window inset changes (LLP 1252 D3)."],
   [10, "Capture the clip origin and attached edges before AppKit lays out a resized document (LLP 1252 D3)."],
+  [12, "Validate, capture and refresh the AppKit clip range with its native offset (LLP 1172.002 E7)."],
 ]
 
 [[piece]]

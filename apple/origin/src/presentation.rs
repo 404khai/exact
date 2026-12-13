@@ -531,9 +531,9 @@ entry!(exact_origin_view_take_renewed(s, context: *mut c_void, emit: extern "C" 
     let _ = (s, context, emit);
 });
 
-entry!(exact_origin_view_scrolled(s, session: u64, generation: u32, target: *const Target, offset: f64, completed: bool) -> bool {
+entry!(exact_origin_view_scrolled(s, session: u64, generation: u32, target: *const Target, offset: f64, maximum: f64, completed: bool) -> bool {
     let (record, value) =
-        exact_engine_api::scroll_observation(session, generation, *target, offset, completed);
+        exact_engine_api::scroll_observation(session, generation, *target, offset, maximum, completed);
     // A timed origin's scroll waits behind waiting input; alone, it runs after the clock
     // reaches its arrival.
     #[cfg(any(test, feature = "timer"))]

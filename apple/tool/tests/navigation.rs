@@ -776,6 +776,32 @@ fn window_padding_tracks_insets_without_a_new_scene() -> Result<()> {
     )
 }
 
+#[test]
+#[ignore = "compares the published scroll action with UIKit at the adjusted end"]
+fn scroll_action_reaches_adjusted_end() -> Result<()> {
+    let source = include_str!("navigation/window_padding.contract")
+        .replace("  action previous:", r#"  state reading = "-"
+  action moved(x: number, y: number, e: ScrollEvent):
+    reading = `read:${y}:${e.scrollHeight - e.clientHeight}`
+  action previous:"#)
+        .replace(r#"padding-top="max(140px, env(safe-area-inset-top))" padding-bottom="max(90px, env(safe-area-inset-bottom))""#, "scroll=moved")
+        .replace(r#"text "Back to map""#, "text reading");
+    check_scroll_clearance("scroll-range", &source, "--scroll-range", |row| {
+        let end = &row["geometry"][0];
+        let native = end["native"].as_f64().unwrap();
+        let values: Vec<_> = end["reported"]
+            .as_str()
+            .unwrap()
+            .split(':')
+            .skip(1)
+            .map(|v| v.parse::<f64>().unwrap())
+            .collect();
+        assert_eq!(values.len(), 2, "{row}");
+        assert!(values.iter().all(|v| (v - native).abs() < 0.5), "{row}");
+        Ok(())
+    })
+}
+
 fn check_scroll_clearance(
     name: &str,
     source: &str,

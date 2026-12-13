@@ -189,7 +189,7 @@ double test_latest(void) { return g_scene.latest; }
 uint32_t test_scroll_ends(void) { return g_scene.scroll_ends; }
 double test_scroll_offset(void) { return g_scene.scroll_offset; }
 double test_resting_offset(void) { return g_scene.resting_offset; }
-bool exact_session_scrolled(void *s, uint64_t id, uint32_t g, const ExactSceneTarget *t, double o, bool completed) {
+bool exact_session_scrolled(void *s, uint64_t id, uint32_t g, const ExactSceneTarget *t, double o, double maximum, bool completed) {
     (void)s; (void)id; (void)g;
     if (t->node == 3) {
         g_scene.change_revision = t->revision;

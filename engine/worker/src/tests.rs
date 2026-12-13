@@ -926,7 +926,7 @@ fn scroll_coalesce_preserves_completion_order_under_pressure() {
     let h = harness(3, true, Seed::None);
     let scroll = |completed| {
         let (record, value) =
-            scroll_observation(1, 1, exact_scene::Target::new(1, 7, 1), 60., completed);
+            scroll_observation(1, 1, exact_scene::Target::new(1, 7, 1), 60., 90., completed);
         Event::Observed { record, value }
     };
     h.worker.post(Event::Press { node: 99 }).unwrap();
@@ -948,7 +948,7 @@ fn scroll_coalesce_preserves_completion_order_under_pressure() {
     barrier(&h.worker);
     let log: Vec<_> = h.log.try_iter().collect();
     assert_eq!(log.len(), 5, "{log:?}");
-    assert!(log[2].contains("[54, 48]"), "{log:?}");
+    assert!(log[2].contains(&format!("{:?}", b"60/90")), "{log:?}");
     assert!(log[3].contains("Press { node: 6 }"), "{log:?}");
     assert_eq!(log[4], "ack 1");
 }
@@ -958,7 +958,7 @@ fn scroll_coalesce_bounds_the_completion_reserve_and_keeps_room_to_acknowledge()
     let h = harness(3, true, Seed::None);
     let end = || {
         let (record, value) =
-            scroll_observation(1, 1, exact_scene::Target::new(1, 7, 1), 60., true);
+            scroll_observation(1, 1, exact_scene::Target::new(1, 7, 1), 60., 90., true);
         Event::Observed { record, value }
     };
     h.worker.post(Event::Press { node: 99 }).unwrap();

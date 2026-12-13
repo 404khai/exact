@@ -356,7 +356,7 @@ where
                 motion,
                 position,
             } => {
-                let result = self.scroll(*node, *motion, writes);
+                let result = self.scroll(*node, *motion, None, writes);
                 *position = result.ok().flatten();
                 result.map_or_else(|v| v, |_| Verdict::Accepted)
             }

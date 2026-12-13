@@ -74,13 +74,16 @@ final class FlippedDocumentView: NSView {
 extension NSClipView {
   // AppKit's native origin at rest includes the leading insets. Core and
   // snap targets measure distance from that resting position.
-  var scrollRange: CGRect {
+  var scrollRange: CGRect { measuredScrollRange.range }
+
+  fileprivate var measuredScrollRange: (range: CGRect, valid: Bool) {
     let edges = contentInsets
     let doc = documentRect
-    return CGRect(
-      x: -edges.left, y: -edges.top,
-      width: max(0, doc.width - bounds.width + edges.left + edges.right),
-      height: max(0, doc.height - bounds.height + edges.top + edges.bottom))
+    let width = doc.width - bounds.width + edges.left + edges.right
+    let height = doc.height - bounds.height + edges.top + edges.bottom
+    let range = CGRect(
+      x: -edges.left, y: -edges.top, width: max(0, width), height: max(0, height))
+    return (range, width.isFinite && height.isFinite)
   }
 
   var scrollPosition: CGPoint {
@@ -553,17 +556,21 @@ final class SceneScrollView: NSScrollView {
     host?.flushMacScrollSettled(self)
   }
 
-  func mainAxis() -> (offset: Double, maximum: Double, across: Bool, position: CGPoint) {
+  func mainAxis() -> (offset: Double, maximum: Double, across: Bool, position: CGPoint, valid: Bool)
+  {
     let docSize = flippedDoc.frame.size
     let port = contentView.bounds.size
     let across = docSize.width > port.width + 0.5 && docSize.height <= port.height + 0.5
     let position = contentView.scrollPosition
-    let range = contentView.scrollRange
+    let (range, valid) = contentView.measuredScrollRange
     let maxVal = across ? range.width : range.height
     // Clamp rubber-band overscroll offsets before reporting to CoreEngine (`Trap 7`).
     let clamped = CGPoint(
       x: max(0, min(range.width, position.x)), y: max(0, min(range.height, position.y)))
-    return (Double(across ? clamped.x : clamped.y), Double(maxVal), across, clamped)
+    return (
+      Double(across ? clamped.x : clamped.y), Double(maxVal), across, clamped,
+      valid && position.x.isFinite && position.y.isFinite
+    )
   }
 
   func updateExtent(_ size: CGSize) {
@@ -659,7 +666,7 @@ struct MacScrollReport {
   let session: UInt64
   let publicationGeneration: UInt32
   let target: ExactSceneTarget
-  let offset: Double
+  let offset: Double, maximum: Double
   let interactive: Bool, completed: Bool
 }
 
@@ -730,6 +737,7 @@ extension SessionView {
     }
     let header = snapshot.header
     let axis = scroll.mainAxis()
+    guard axis.valid else { return }
     let offset = axis.offset
     let previous = scroll.lastClipOffset
     // A larger clip can bring the end closer without any scroll motion.
@@ -788,7 +796,7 @@ extension SessionView {
     scrollReports.pending[id] = MacScrollReport(
       view: scroll, session: header.session, publicationGeneration: header.generation,
       target: ExactSceneTarget(revision: header.revision, node: id, generation: node.generation),
-      offset: offset, interactive: interactive, completed: completed)
+      offset: offset, maximum: axis.maximum, interactive: interactive, completed: completed)
     guard scrollReports.observer == nil else { return }
     let obs = CFRunLoopObserverCreateWithHandler(
       nil, CFRunLoopActivity.beforeWaiting.rawValue, false, 1_000_000
@@ -833,6 +841,7 @@ extension SessionView {
       guard let scroll = report.view, views[id] === scroll else { continue }
       var target = report.target
       var offset = report.offset
+      var maximum = report.maximum
       // An adjacent completion may already have advanced the scene.
       // Sample live motion again only on the surviving native view.
       if report.interactive, let snapshot, snapshot.header.revision != target.revision {
@@ -842,11 +851,14 @@ extension SessionView {
         else { continue }
         target = ExactSceneTarget(
           revision: header.revision, node: id, generation: target.generation)
-        offset = scroll.mainAxis().offset
+        let axis = scroll.mainAxis()
+        guard axis.valid else { continue }
+        offset = axis.offset
+        maximum = axis.maximum
       }
       setAppScrollInteractive(session, report.interactive)
       if postAppScrolled(
-        session, report.session, report.publicationGeneration, &target, offset,
+        session, report.session, report.publicationGeneration, &target, offset, maximum,
         report.completed)
       {
         sent = true
