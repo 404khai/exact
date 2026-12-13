@@ -503,46 +503,109 @@ if [ -n "$world_game" ]; then
         "$root/android/shell/java/dev/exact/shell/ExactWorldGlyphs.java"
     kt_sources="$kt_sources $root/android/hybrid/app/src/main/java/exact/android/world/ExactWorldHost.kt"
 fi
-compile_cp="$android_jar:$kotlin_stdlib:$stage/classes"
-if [ -n "$kotlin_compiler_jar" ]; then
+# Reuse one verified host DEX across Contract edits. Keep the world Java build,
+# custom runners and release profiles on the full compiler path.
+host_dex() {
+    [ "$profile" = host-dev ] && [ -z "$world_game$kotlin_compiler_jar" ] && [ -f "$r8_jar" ] || return 1
     # shellcheck disable=SC2086
-    java -cp "$kotlin_compiler_cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
-        -jvm-target 17 \
-        -no-stdlib \
-        -no-reflect \
-        -classpath "$compile_cp" \
-        -d "$stage/classes" \
-        $kt_sources
+    python3 - "$1" "$stage" "$root" "$kotlinc" "$kotlin_stdlib" "$r8_jar" "$android_jar" $kt_sources <<'PYEOF'
+from hashlib import sha256
+from pathlib import Path
+import os, shutil, sys, tempfile
+
+mode, stage, root, compiler, *inputs = sys.argv[1:]
+stage, root = Path(stage), Path(root)
+java = Path(shutil.which("java") or "").resolve()
+modules = java.parent.parent / "lib/modules"
+kotlin = Path(compiler).resolve()
+libs = kotlin.parent.parent / "lib"
+if not modules.is_file() or not (libs / "kotlin-compiler.jar").is_file():
+    sys.exit(1)
+if os.getenv("JAVA_HOME") and (Path(os.environ["JAVA_HOME"]) / "bin/java").resolve() != java:
+    sys.exit(1)
+if any(os.getenv(k) for k in ("JAVACMD", "JAVA_OPTS", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS",
+                               "JDK_JAVA_OPTIONS", "KOTLIN_RUNNER", "KOTLIN_COMPILER", "KOTLIN_TOOL")):
+    sys.exit(1)
+
+recipe = root / "android/hybrid"
+key = sha256()
+for path in [recipe / "build.sh", recipe / "app/proguard-rules.pro", java, modules,
+             kotlin, *sorted(libs.glob("*.jar")), *map(Path, inputs)]:
+    key.update(os.fsencode(path) + b"\0")
+    digest = sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    key.update(digest.digest())
+
+dex = stage / "dex/classes.dex"
+before = stage / "dex-key"
+cache = root / "target/android/host.dex"
+if mode == "load":
+    before.write_bytes(key.digest())
+    if not cache.is_file():
+        sys.exit(1)
+    record = cache.read_bytes()
+    key.update(record[32:])
+    if record[:32] != key.digest():
+        sys.exit(1)
+    dex.write_bytes(record[32:])
+elif before.read_bytes() == key.digest() and list(dex.parent.glob("*.dex")) == [dex]:
+    content = dex.read_bytes()
+    key.update(content)
+    with tempfile.NamedTemporaryFile(dir=cache.parent, delete=False) as fresh:
+        fresh.write(key.digest())
+        fresh.write(content)
+    os.replace(fresh.name, cache)
+PYEOF
+}
+
+if host_dex load; then
+    echo "Reusing verified host DEX."
+    rm "$stage/dex-key"
 else
-    # shellcheck disable=SC2086
-    "$kotlinc" \
-        -jvm-target 17 \
-        -no-reflect \
-        -classpath "$compile_cp" \
-        -d "$stage/classes" \
-        $kt_sources
+    compile_cp="$android_jar:$kotlin_stdlib:$stage/classes"
+    if [ -n "$kotlin_compiler_jar" ]; then
+        # shellcheck disable=SC2086
+        java -cp "$kotlin_compiler_cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
+            -jvm-target 17 \
+            -no-stdlib \
+            -no-reflect \
+            -classpath "$compile_cp" \
+            -d "$stage/classes" \
+            $kt_sources
+    else
+        # shellcheck disable=SC2086
+        "$kotlinc" \
+            -jvm-target 17 \
+            -no-reflect \
+            -classpath "$compile_cp" \
+            -d "$stage/classes" \
+            $kt_sources
+    fi
+
+    (cd "$stage/classes" && zip -q -r "$stage/app-classes.jar" .)
+    if [ -f "$r8_jar" ]; then
+        java -cp "$r8_jar" com.android.tools.r8.R8 \
+            --release \
+            --min-api "$api_level" \
+            --lib "$android_jar" \
+            --pg-conf "$root/android/hybrid/app/proguard-rules.pro" \
+            --output "$stage/dex" \
+            "$stage/app-classes.jar" \
+            "$kotlin_stdlib"
+    else
+        "$build_tools/d8" \
+            --release \
+            --min-api "$api_level" \
+            --lib "$android_jar" \
+            --output "$stage/dex" \
+            "$stage/app-classes.jar" \
+            "$kotlin_stdlib"
+    fi
 fi
 
-echo "[4/6] Packaging DEX & APK..."
-(cd "$stage/classes" && zip -q -r "$stage/app-classes.jar" .)
-if [ -f "$r8_jar" ]; then
-    java -cp "$r8_jar" com.android.tools.r8.R8 \
-        --release \
-        --min-api "$api_level" \
-        --lib "$android_jar" \
-        --pg-conf "$root/android/hybrid/app/proguard-rules.pro" \
-        --output "$stage/dex" \
-        "$stage/app-classes.jar" \
-        "$kotlin_stdlib"
-else
-    "$build_tools/d8" \
-        --release \
-        --min-api "$api_level" \
-        --lib "$android_jar" \
-        --output "$stage/dex" \
-        "$stage/app-classes.jar" \
-        "$kotlin_stdlib"
-fi
+echo "[4/6] Packaging APK..."
 
 if [ -n "$world_game" ]; then
     sed -e "s/EXACT_PACKAGE/$pkg/g" \
@@ -655,5 +718,8 @@ fi
 cargo run --quiet --offline --manifest-path "$root/Cargo.toml" --profile host-dev \
     -p exact-android-tool --bin exact-android-tool -- "$@"
 
+if [ -f "$stage/dex-key" ]; then
+    host_dex save
+fi
 mv "$stage/signed.apk" "$out_apk"
 ls -lh "$out_apk" "$stage/lib/arm64-v8a/"*.so "$stage/dex/classes.dex"
