@@ -61,25 +61,52 @@ internal class ExactFieldHost(
 
     internal class ExactEditText(context: Context) : EditText(context) {
         var onCompositionChanged: (() -> Unit)? = null
+        private var imeBatchDepth: Int = 0
+        internal val inImeBatchEdit: Boolean get() = imeBatchDepth > 0
 
         override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
             val base = super.onCreateInputConnection(outAttrs) ?: return null
             return object : InputConnectionWrapper(base, true) {
+                override fun beginBatchEdit(): Boolean {
+                    val ok = super.beginBatchEdit()
+                    if (ok) imeBatchDepth++
+                    return ok
+                }
+
+                override fun endBatchEdit(): Boolean {
+                    val stillOpen = super.endBatchEdit()
+                    imeBatchDepth = if (stillOpen) (imeBatchDepth - 1).coerceAtLeast(1) else 0
+                    if (imeBatchDepth == 0) onCompositionChanged?.invoke()
+                    return stillOpen
+                }
+
                 override fun finishComposingText(): Boolean {
                     val ok = super.finishComposingText()
-                    onCompositionChanged?.invoke()
+                    if (imeBatchDepth == 0) onCompositionChanged?.invoke()
                     return ok
                 }
 
                 override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
                     val ok = super.commitText(text, newCursorPosition)
-                    onCompositionChanged?.invoke()
+                    if (imeBatchDepth == 0) onCompositionChanged?.invoke()
                     return ok
                 }
 
                 override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
                     val ok = super.setComposingText(text, newCursorPosition)
-                    onCompositionChanged?.invoke()
+                    if (imeBatchDepth == 0) onCompositionChanged?.invoke()
+                    return ok
+                }
+
+                override fun setComposingRegion(start: Int, end: Int): Boolean {
+                    val ok = super.setComposingRegion(start, end)
+                    if (imeBatchDepth == 0) onCompositionChanged?.invoke()
+                    return ok
+                }
+
+                override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+                    val ok = super.deleteSurroundingText(beforeLength, afterLength)
+                    if (imeBatchDepth == 0) onCompositionChanged?.invoke()
                     return ok
                 }
             }
@@ -87,7 +114,7 @@ internal class ExactFieldHost(
 
         override fun onSelectionChanged(selStart: Int, selEnd: Int) {
             super.onSelectionChanged(selStart, selEnd)
-            onCompositionChanged?.invoke()
+            if (imeBatchDepth == 0) onCompositionChanged?.invoke()
         }
     }
 
@@ -316,7 +343,8 @@ internal class ExactFieldHost(
             // Apply single/multiline geometry BEFORE password/inputType configuration (`LLP 1246.000` D4, `LLP 1245.000` S2).
             val multiline = node.isFieldMultiline
             isSingleLine = !multiline
-            gravity = if (multiline) Gravity.TOP or Gravity.START else Gravity.CENTER_VERTICAL
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+            gravity = if (multiline) Gravity.TOP or Gravity.START else Gravity.CENTER_VERTICAL or Gravity.START
             val padH = (10 * density).roundToInt()
             val padV = if (multiline) (8 * density).roundToInt() else 0
             setPadding(padH, padV, padH, padV)
@@ -385,7 +413,7 @@ internal class ExactFieldHost(
                     binding.changeDraftDirty = (value != binding.changeDraftOriginal)
                     return
                 }
-                val composing = s != null && BaseInputConnection.getComposingSpanStart(s) >= 0
+                val composing = edit.inImeBatchEdit || (s != null && BaseInputConnection.getComposingSpanStart(s) >= 0)
                 if (!ExactActivity.shouldDispatchFieldEdit(composing, value, binding.lastDispatchedText)) {
                     if (!composing) maybeReleaseHeldEngineText(binding)
                     return
@@ -610,7 +638,8 @@ internal class ExactFieldHost(
         if (forceApply || multilineChanged) {
             binding.isMultiline = multiline
             edit.isSingleLine = !multiline
-            edit.gravity = if (multiline) Gravity.TOP or Gravity.START else Gravity.CENTER_VERTICAL
+            edit.textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+            edit.gravity = if (multiline) Gravity.TOP or Gravity.START else Gravity.CENTER_VERTICAL or Gravity.START
             val density = context.resources.displayMetrics.density
             val padH = (10 * density).roundToInt()
             val padV = if (multiline) (8 * density).roundToInt() else 0
@@ -707,9 +736,12 @@ internal class ExactFieldHost(
             try {
                 edit.inputType = inputType
                 if (savedTypeface != null) edit.typeface = savedTypeface
-                val len = edit.text?.length ?: 0
+                val current = edit.text?.toString() ?: ""
                 if (selStart >= 0 && selEnd >= 0) {
-                    edit.setSelection(selStart.coerceIn(0, len), selEnd.coerceIn(0, len))
+                    edit.setSelection(
+                        clampSelectionUtf16(current, selStart),
+                        clampSelectionUtf16(current, selEnd),
+                    )
                 }
             } finally {
                 binding.suppressWatch = false
@@ -803,11 +835,15 @@ internal class ExactFieldHost(
 
     private fun setEditTextSafely(binding: FieldBinding, value: String, preserveCursor: Boolean) {
         val edit = binding.view
+        val prevText = edit.text?.toString() ?: ""
+        val prevStart = edit.selectionStart
+        val prevEnd = edit.selectionEnd
         binding.suppressWatch = true
         try {
             edit.setText(value)
             if (preserveCursor) {
-                edit.setSelection(value.length)
+                val (s, e) = resolvePreservedSelection(prevText, prevStart, prevEnd, value)
+                edit.setSelection(s, e)
             }
         } finally {
             binding.suppressWatch = false
@@ -832,6 +868,7 @@ internal class ExactFieldHost(
     }
 
     private fun isComposing(edit: EditText): Boolean {
+        if (edit is ExactEditText && edit.inImeBatchEdit) return true
         val editable = edit.text ?: return false
         return BaseInputConnection.getComposingSpanStart(editable) >= 0
     }
@@ -841,5 +878,28 @@ internal class ExactFieldHost(
         private const val SPELLING_OFF_BIT = 1 shl 16
         private const val SECURE_BIT = 1 shl 17
         private const val PLACEHOLDER_COLOURED_BIT = 1 shl 18
+
+        internal fun clampSelectionUtf16(text: String, offset: Int): Int {
+            val clamped = offset.coerceIn(0, text.length)
+            if (clamped > 0 && clamped < text.length &&
+                Character.isHighSurrogate(text[clamped - 1]) &&
+                Character.isLowSurrogate(text[clamped])
+            ) {
+                return clamped - 1
+            }
+            return clamped
+        }
+
+        internal fun resolvePreservedSelection(
+            prevText: String,
+            prevStart: Int,
+            prevEnd: Int,
+            nextText: String,
+        ): Pair<Int, Int> {
+            if (prevStart < 0 || prevEnd < 0 || (prevStart == prevText.length && prevEnd == prevText.length)) {
+                return nextText.length to nextText.length
+            }
+            return clampSelectionUtf16(nextText, prevStart) to clampSelectionUtf16(nextText, prevEnd)
+        }
     }
 }

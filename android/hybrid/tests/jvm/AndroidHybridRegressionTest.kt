@@ -45,7 +45,8 @@ object AndroidHybridRegressionTest {
         testFontStackGenericBeforeBundledDoesNotInvert()
         testImageFlightCancelBeforeHandleInstallAndLateDemandHandshake()
         testWorldHostDistinguishesUnattachedFromClosed()
-        println("AndroidHybridRegressionTest: all 6 suites passed")
+        testBidiUtf16SelectionPreservation()
+        println("AndroidHybridRegressionTest: all 8 suites passed")
     }
 
     private fun emptyScene(): ByteBuffer {
@@ -294,6 +295,34 @@ object AndroidHybridRegressionTest {
             ExactWorldHost.POST_CLOSED,
             host.postMessage("world", "late-ping"),
             "destroyed ExactWorldHost returns POST_CLOSED",
+        )
+    }
+
+    private fun testBidiUtf16SelectionPreservation() {
+        val bidi = "مرحبا Exact 42 שלום"
+        // Mid-string selection across RTL/LTR boundary stays preserved across engine updates.
+        requireEquals(
+            6 to 11,
+            ExactFieldHost.resolvePreservedSelection(bidi, 6, 11, "مرحبا Exact 99 שלום"),
+            "mid-string BiDi range selection preserved",
+        )
+        // Caret parked at end of old text follows the end of newly pushed engine text.
+        requireEquals(
+            12 to 12,
+            ExactFieldHost.resolvePreservedSelection("hello", 5, 5, "server-reset"),
+            "end-of-field caret tracks new end",
+        )
+        // Clamping into the middle of a UTF-16 surrogate pair snaps safely to the leading boundary.
+        val withEmoji = "مرحبا \uD83D\uDE80 abc"
+        requireEquals(
+            6,
+            ExactFieldHost.clampSelectionUtf16(withEmoji, 7),
+            "surrogate pair split avoided",
+        )
+        requireEquals(
+            8,
+            ExactFieldHost.clampSelectionUtf16(withEmoji, 8),
+            "post-surrogate code point boundary preserved",
         )
     }
 }
