@@ -752,6 +752,7 @@ grow = [
   [-9, "Bind ordered host commands on full and incremental scene publication (LLP 1263.002 D1)."],
   [135, "Project subscribed page focus in the owning session and retain input order (LLP 1253.000 D3)."],
   [28, "Project a search field through its header cover and check native event admission (LLP 1263.002 D1)."],
+  [7, "Exclude caller-supplied component props from the proof of display keywords (LLP 1190)."],
   [11, "Queue presented dialog stacks alongside window focus and input (LLP 1250.001 D2-D3 and LLP 1258.001 D2.2)."],
 ]
 
