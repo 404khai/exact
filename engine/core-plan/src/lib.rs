@@ -672,7 +672,19 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     let mut bindings = Vec::with_capacity(p.bindings.len());
     let grid_guard = styles.and_then(|unit| unit.grid?.guard_in_scope);
     let mut refused_layout = 0;
-    let mut overflow_uses = None;
+    let binding_gap = |paint: bool, closed: bool| {
+        if SELECT & BOUND_STYLE == 0 || links.product.is_none() {
+            "style-binding.computed"
+        } else if paint && styles.and_then(|s| s.paint?.bind).is_none() {
+            "paint.binding-unlinked"
+        } else if !paint && styles.and_then(|s| s.bind).is_none() {
+            "style.binding-unlinked"
+        } else if closed {
+            "style.value-unlinked"
+        } else {
+            "style-binding.computed"
+        }
+    };
     let mut duplicate_grid = false;
     let mut need_typography = styles.and_then(|unit| unit.typography).is_none();
     let mut need_stacking = SELECT & links.property_mask & PAINT_ORDER == 0;
@@ -721,13 +733,16 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         } else {
             None
         };
+        // A wire binding may be unused. Defer an unsupported horizontal axis
+        // until its first port, retaining whether its alternatives were closed.
+        let mut refused_axis = None;
         if let Some(reason) = unlinked {
-            mapped(reason.into(), 1);
-            if controls() && bound_overflow(p, &b) {
-                binding_site(id, "style-binding.computed");
-                refused_layout += 1;
+            if bound_overflow(p, &b) {
+                refused_axis = Some(false);
+            } else {
+                mapped(reason.into(), 1);
             }
-            bindings.push((key, rule, None, false));
+            bindings.push((key, rule, None, false, refused_axis));
             continue;
         }
         let mut constant = None;
@@ -867,30 +882,16 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                             closed || crate::computed::open_style_supported(prop)
                         }) || paint)
                         && styles.and_then(|unit| unit.prepare(p, &b, paint)).is_some();
-                    if SELECT & STYLED != 0
-                        && !computed_style
-                        && style == Some(exact_core::style_ir::StylePropId::OVERFLOW_X)
-                        && !overflow_uses
-                            .get_or_insert_with(|| bound_overflows(p).0)
-                            .get(index)
-                            .copied()
-                            .unwrap_or(false)
-                    {
-                        bindings.push((key, Some(rule), None, false));
-                        continue;
-                    }
                     let dynamic_field_type = matches!(rule, Lower::ControlType)
                         && SELECT & PROPERTY_WORDS != 0
                         && links.selected_columns::<SELECT>().is_some()
                         && theme::dynamic_text_input_type(p, &b);
                     if !computed_style
-                        && matches!(
-                            style,
-                            Some(
-                                exact_core::style_ir::StylePropId::GRID_COLUMNS
-                                    | exact_core::style_ir::StylePropId::OVERFLOW_X
-                            )
-                        )
+                        && style == Some(exact_core::style_ir::StylePropId::OVERFLOW_X)
+                    {
+                        refused_axis = Some(closed);
+                    } else if !computed_style
+                        && style == Some(exact_core::style_ir::StylePropId::GRID_COLUMNS)
                         && controls()
                     {
                         binding_site(id, "style-binding.computed");
@@ -910,19 +911,8 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                                 format!("value.{key}")
                             } else if edge_missing {
                                 "style.border-binding-unlinked".into()
-                            } else if SELECT & BOUND_STYLE != 0
-                                && links.product.is_some()
-                                && (paint || rule.style().is_some())
-                            {
-                                if paint && styles.and_then(|s| s.paint?.bind).is_none() {
-                                    "paint.binding-unlinked".into()
-                                } else if !paint && styles.and_then(|s| s.bind).is_none() {
-                                    "style.binding-unlinked".into()
-                                } else if closed {
-                                    "style.value-unlinked".into()
-                                } else {
-                                    "style-binding.computed".into()
-                                }
+                            } else if paint || rule.style().is_some() {
+                                binding_gap(paint, closed).into()
                             } else {
                                 "style-binding.computed".into()
                             },
@@ -932,7 +922,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 }
             }
         }
-        bindings.push((key, rule, constant, computed_style));
+        bindings.push((key, rule, constant, computed_style, refused_axis));
     }
     if missing_typography {
         mapped("layout.typography-unlinked".into(), 1);
@@ -988,7 +978,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             && control_ancestors.contains(&(i as u32))
             && n.bindings.iter().any(|id| {
                 use exact_core::style_ir::StylePropId as P;
-                let (_, rule, _, computed) = &bindings[id.0 as usize];
+                let (_, rule, _, computed, _) = &bindings[id.0 as usize];
                 *computed
                     && match rule.and_then(Lower::style) {
                         Some(P::DIRECTION) => true,
@@ -1123,7 +1113,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             mapped("layout.button-frame-unlinked".into(), 1);
         }
         let declarations = n.bindings.iter().map(|id| {
-            let (key, rule, literal, computed) = &bindings[id.0 as usize];
+            let (key, rule, literal, computed, _) = &bindings[id.0 as usize];
             let binding = p.binding(id);
             let value = match literal {
                 Some(translate::Binding::Style(_, v) | translate::Binding::Linked(_, v)) => {
@@ -1156,6 +1146,20 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 && plain_text_style(p, &n, &b) == Some(false)
             {
                 mapped(format!("value.{}", bindings[id.0 as usize].0), 1);
+            }
+            if let Some(closed) = bindings[id.0 as usize].4.take() {
+                if controls() {
+                    binding_site(id, "style-binding.computed");
+                    refused_layout += 1;
+                } else {
+                    let key = if SELECT & STYLED == 0 {
+                        "style.unlinked"
+                    } else {
+                        binding_gap(false, closed)
+                    };
+                    binding_site(id, key);
+                    mapped(key.into(), 1);
+                }
             }
             if SELECT & BOUND_STYLE != 0
                 && bindings[id.0 as usize].3

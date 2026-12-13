@@ -497,3 +497,31 @@ fn bound_scroll_overflow_ignores_unused_wire_bindings() {
     assert!(!links.contains("exact_core_plan::bind_style"));
     assert!(!links.contains(r#"Some("scroll")"#));
 }
+
+#[test]
+fn bound_scroll_overflow_outside_a_plain_view_needs_no_style_links() {
+    let mut plan = compile(&PORT.replace(r#"list listStyle="none""#, "view"));
+    for node in plan.nodes.to_mut() {
+        node.bindings.start = 0;
+        node.bindings.len = 0;
+    }
+    plan.bindings.to_mut().retain(|b| {
+        b.kind == exact_plan::BindingKind::Style
+            && b.id == exact_kernel_style::StyleId::OverflowX as u16
+    });
+    assert_eq!(plan.bindings.len(), 1);
+    let wire = exact_plan::Plan::decode(&plan.encode()).unwrap();
+    let emitted = exact_core_link::emit(&wire).unwrap();
+    assert!(emitted.contains("styles: None"));
+    assert!(!emitted.contains("bound_clips"));
+    const PLAIN: exact_core_plan::Links = exact_core_plan::Links {
+        styles: None,
+        clips: None,
+        ..exact_core_link::DYNAMIC
+    };
+    let missing = PLAIN
+        .admit_linked::<true, { PLAIN.selection() }>(&wire)
+        .unwrap()
+        .missing;
+    assert!(missing.is_empty(), "{missing:?}");
+}
