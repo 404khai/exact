@@ -52,6 +52,8 @@ pub(super) struct Sites<const SELECT: u32> {
     pub snap: bool,
     #[cfg(exact_native)]
     pub reorder: bool,
+    #[cfg(exact_native)]
+    pub refresh: bool,
     /// Seed: an update in place fails after its first rebuilt row.
     #[cfg(test)]
     pub refuse_after_row: bool,
@@ -182,9 +184,10 @@ impl<const SELECT: u32> Sites<SELECT> {
                 && (_uses.contains_key("style.scroll_snap_type")
                     || _uses.contains_key("style.scroll_snap_align")),
             #[cfg(exact_native)]
-            reorder: _uses.contains_key("handlers.event.reorderdrop")
-                || _uses.contains_key("prop.reorderFor")
-                || _uses.contains_key("prop.reorderGroup"),
+            reorder: crate::carried::uses_reorder(_uses),
+            #[cfg(exact_native)]
+            refresh: _uses.contains_key("handlers.event.refresh")
+                || _uses.contains_key("prop.refreshing"),
             #[cfg(test)]
             refuse_after_row: false,
             #[cfg(test)]
@@ -1107,6 +1110,8 @@ impl<const SELECT: u32> Sites<SELECT> {
                 insert(sides, exact_scene::Shortcut::new(node), chords);
             }
         }
+        #[cfg(exact_native)]
+        self.publish_refresh(sides, node, kind, site.declaration, &row.properties);
         if row.layout.is_some_and(|l| l.display == Display::None) {
             state.0 |= exact_scene::state::DISPLAYNONE;
         }

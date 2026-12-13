@@ -23,6 +23,8 @@ pub fn format_refusal_guidance(raw: &str) -> (Option<String>, Option<String>) {
         ("style.backdrop_filter", "use `backgroundMaterial=\"thin\"` (or `\"regular\"` / `\"thick\"` / `\"ultra-thin\"`) on Apple hosts instead of CSS `backdrop-filter`"),
         ("list.window-insets", "put padding and gap on the row wrapper inside the virtualized `<list>` rather than `padding`/`gap` directly on `<list>`"),
         ("handlers.event.transformgeometry", r#"If you only need the release, remove `transformDragFor` and `transformgeometry`. Put `gesture="photo-transform()"` and `transformrelease=` on the moving element."#),
+        ("handlers.refresh-target", "attach `refresh=` only on `<scroll>` or `<list>` nodes"),
+        ("prop.refreshing-target", "attach `refreshing=` only on `<scroll>` or `<list>` nodes"),
     ] {
         if raw.contains(key) {
             return (Some(key.into()), Some(hint.into()));
@@ -216,6 +218,7 @@ pub fn admit_ios_plan(
         || exact_core_link::plan_uses_scroll_edge(plan)
         || exact_core_link::plan_uses_video(plan)
         || exact_core_link::plan_uses_native_views(plan)
+        || exact_core_link::plan_uses_refresh(plan)
         || crate::selection::viewport(plan);
 
     if exact_core_link::plan_uses_native_views(plan) {

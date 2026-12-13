@@ -421,6 +421,8 @@ pub enum AdmissionSite {
     Resource(exact_plan::ResourcesId),
 }
 
+pub use native_tables::{is_refresh_owner, node_binds_refreshing};
+
 fn inspect_selected<const DATA: bool, const SELECT: u32>(
     p: &Plan,
     lookup: impl Fn(&str) -> Option<Lower>,
@@ -1220,6 +1222,15 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             {
                 mapped("handlers.submit-target".into(), 1);
             }
+            if h.event == exact_plan::EventKind::Refresh
+                && lookup("handlers.event.refresh").is_some()
+                && !is_refresh_owner(n.node_type)
+            {
+                mapped("handlers.refresh-target".into(), 1);
+            }
+        }
+        if !is_refresh_owner(n.node_type) && node_binds_refreshing(p, &n) {
+            mapped("prop.refreshing-target".into(), 1);
         }
         let kind = BoxKind {
             plain_text: name == Some("Text")

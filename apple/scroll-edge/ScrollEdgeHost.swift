@@ -1,7 +1,7 @@
 import ObjectiveC
 import UIKit
 
-private final class ScrollEdgeHostAssocKey {
+@MainActor private final class ScrollEdgeHostAssocKey {
   static let token = ScrollEdgeHostAssocKey()
 }
 

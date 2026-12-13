@@ -72,6 +72,13 @@ where
                 Some(Verdict::AppRefused)
             }
             #[cfg(exact_native)]
+            Event::Native {
+                kind: exact_scene::NativeEvent::Refresh,
+                request,
+                value,
+                ..
+            } => self.validate_refresh_input(None, *request, value),
+            #[cfg(exact_native)]
             Event::Submit { .. } => Some(Verdict::AppRefused),
             _ => None,
         }
@@ -491,6 +498,13 @@ where
                 };
                 self.deliver_action(id, event_kind, payload, writes)
             }
+            #[cfg(exact_native)]
+            Event::Native {
+                target,
+                kind: exact_scene::NativeEvent::Refresh,
+                request,
+                value,
+            } => self.dispatch_native_refresh(*target, *request, value, writes),
             #[cfg(exact_native)]
             Event::Native {
                 target,

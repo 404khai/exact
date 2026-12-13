@@ -272,6 +272,7 @@ pub(super) struct SwiftHooks {
     pub box_shadow: bool,
     pub transform: bool,
     pub scroll_edge: bool,
+    pub refresh: bool,
     pub native_tab_bar: bool,
     pub custom_fonts: bool,
     pub hover: bool,
@@ -1082,6 +1083,9 @@ impl SwiftHooks {
         }
         if self.scroll_edge {
             out.push_str(window_hooks::SCROLL_EDGE_HOOKS);
+        }
+        if self.refresh {
+            out.push_str(super::swift_link::REFRESH_HOOKS);
         }
         if self.native_tab_bar {
             out.push_str(

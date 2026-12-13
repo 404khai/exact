@@ -22,6 +22,30 @@ pub fn admit_collection(compiled: &contract::CompiledCollection) -> Result<(), S
         .map_err(|failure| failure.message())
 }
 
+/// Structured macOS refusal for plans declaring pull-to-refresh (`refresh=` / `refreshing=`),
+/// since macOS has no `UIRefreshControl` presenter (`P11`).
+fn pull_to_refresh_refusal(plan: &Plan) -> Option<MacosAdmissionRefusal> {
+    exact_core_link::plan_uses_refresh(plan).then(|| MacosAdmissionRefusal {
+        key: Some("host.macos.pull-to-refresh".into()),
+        message:
+            "macOS native host does not yet present pull-to-refresh (`refresh=` / `refreshing=`)"
+                .into(),
+        guidance: Some("remove `refresh=`/`refreshing=` on macOS or target iOS".into()),
+    })
+}
+
+/// Build-time refusal for plans declaring pull-to-refresh on macOS (`P11`).
+pub(crate) fn refuse_pull_to_refresh(plan: &Plan) -> Result<(), String> {
+    if let Some(refusal) = pull_to_refresh_refusal(plan) {
+        return Err(format!(
+            "{}; {}",
+            refusal.message,
+            refusal.guidance.unwrap_or_default()
+        ));
+    }
+    Ok(())
+}
+
 /// Checks whether `plan` at `app_dir` is admitted for native macOS without invoking Cargo or Swift.
 pub fn admit_plan(
     plan: &Plan,
@@ -42,6 +66,9 @@ pub fn admit_plan(
             guidance: None,
         }]
     })?;
+    if let Some(refusal) = pull_to_refresh_refusal(plan) {
+        refusals.push(refusal);
+    }
     if !is_origin {
         let selected = select_for_plan(plan, &config, false);
         if let Err(err) = exact_core_link::emit_appkit(

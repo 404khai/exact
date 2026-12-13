@@ -313,6 +313,7 @@ pub(super) fn populate_all_sides_for_node(
             .shortcuts
             .insert(key, (Shortcut { node, ..Shortcut::default() }, format!("Meta+{node}")));
         sides.context_menus.insert(key, (ContextMenu { node, target: outlet }, String::new()));
+        sides.refreshes.insert(key, (Refresh::new(node, 0b10), String::new()));
         sides.viewports.insert(key, (ViewportFit { node, cover: 0 }, String::new()));
         sides.covered.insert(key, (Covered { node, whole: 0 }, String::new()));
     }

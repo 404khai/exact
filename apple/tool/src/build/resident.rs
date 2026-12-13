@@ -278,6 +278,11 @@ fn inspect(
                 "plans combining Canvas and native UITabBarController are not yet supported on Apple";
             admission.push(message.into(), message.into());
         }
+        if exact_core_link::plan_uses_refresh(plan) {
+            let message =
+                "plans combining Canvas and pull-to-refresh are not yet supported on Apple";
+            admission.push(message.into(), message.into());
+        }
     }
     let vector = exact_apple_stamp::vectors::bake(plan).unwrap_or_else(|error| {
         let message = format!("SVG bake refused: {error}");

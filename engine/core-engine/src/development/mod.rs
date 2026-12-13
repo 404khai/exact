@@ -442,6 +442,7 @@ where
                     exact_scene::NativeEvent::Load => EventKind::Load,
                     exact_scene::NativeEvent::Message => EventKind::Message,
                     exact_scene::NativeEvent::Submit => EventKind::Submit,
+                    exact_scene::NativeEvent::Refresh => EventKind::Refresh,
                 },
             ),
             Event::Press { node } => (*node, EventKind::Press),

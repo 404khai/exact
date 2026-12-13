@@ -179,3 +179,16 @@ pub fn plan_uses_scroll_edge(p: &Plan) -> bool {
         !closed || active
     })
 }
+
+/// Whether `p` declares pull-to-refresh (`refresh=` handler or `refreshing=` prop)
+/// on any `<scroll>` (`ScrollView`) or `<list>` (`List`) node (`P9`).
+pub fn plan_uses_refresh(p: &Plan) -> bool {
+    p.nodes.iter().any(|n| {
+        exact_core_plan::is_refresh_owner(n.node_type)
+            && (n
+                .handlers
+                .iter()
+                .any(|id| p.handler(id).event == exact_plan::EventKind::Refresh)
+                || exact_core_plan::node_binds_refreshing(p, &n))
+    })
+}
