@@ -1,5 +1,5 @@
 {
-  "version": 50,
+  "version": 51,
   "paint_styles": [
     "BackgroundColor",
     "BorderWidthTop",
@@ -76,7 +76,8 @@
     "scrollbarThin",
     "scrollChanges",
     "scrollCompletion",
-    "suppressFocusRing"
+    "suppressFocusRing",
+    "fieldBare"
   ],
   "roles": [
     {
@@ -2042,6 +2043,84 @@
         [
           "dark",
           "u32"
+        ],
+        [
+          "symbol_ink",
+          "u32",
+          [
+            0,
+            255
+          ],
+          "One-based kernel color role for a symbol using current color. Zero uses the tint or the platform default."
+        ],
+        [
+          "symbol_rendering",
+          "u32",
+          [
+            0,
+            3
+          ],
+          "Kernel SymbolRendering for an SF Symbol."
+        ],
+        [
+          "palette_count",
+          "u32",
+          [
+            0,
+            3
+          ],
+          "Number of ordered palette colors. Transparent is a color."
+        ],
+        [
+          "palette_1_light",
+          "u32"
+        ],
+        [
+          "palette_1_dark",
+          "u32"
+        ],
+        [
+          "palette_1_role",
+          "u32",
+          [
+            0,
+            44
+          ],
+          "One plus the kernel color index, or zero for an explicit pair."
+        ],
+        [
+          "palette_2_light",
+          "u32"
+        ],
+        [
+          "palette_2_dark",
+          "u32"
+        ],
+        [
+          "palette_2_role",
+          "u32",
+          [
+            0,
+            44
+          ],
+          "One plus the kernel color index, or zero for an explicit pair."
+        ],
+        [
+          "palette_3_light",
+          "u32"
+        ],
+        [
+          "palette_3_dark",
+          "u32"
+        ],
+        [
+          "palette_3_role",
+          "u32",
+          [
+            0,
+            44
+          ],
+          "One plus the kernel color index, or zero for an explicit pair."
         ]
       ],
       "feature": "images"
@@ -3168,6 +3247,22 @@
         [
           "dark",
           "u32"
+        ],
+        [
+          "caret",
+          "u32",
+          [
+            0,
+            2
+          ]
+        ],
+        [
+          "caret_light",
+          "u32"
+        ],
+        [
+          "caret_dark",
+          "u32"
         ]
       ],
       "raises": {
@@ -3176,6 +3271,7 @@
         "android": "Nothing"
       },
       "rules": {
+        "caret": "AppKit uses the same inherit, auto and rgba tags as accent. Auto stops inheritance and restores the system insertion point colour.",
         "scheme": "An authored light or dark applies to the node and its descendants. An omitted or inherited value and a bound normal follow the surrounding scheme, ultimately that of the window.",
         "accent": "An authored colour gives the node and its descendants their tint. Auto reads the window tint. Omission and inherit follow the enclosing view's tint."
       }
@@ -3547,6 +3643,8 @@
     ],
     "images": [
       "object_fit",
+      "symbol_palette",
+      "symbol_rendering",
       "tint_color"
     ],
     "typography": [
@@ -4379,6 +4477,7 @@
   ],
   "native_style_groups": {
     "accent_color": "colour_scope",
+    "caret_color": "colour_scope",
     "color_scheme": "colour_scope",
     "placeholder_color": "fields",
     "opacity": "effects",

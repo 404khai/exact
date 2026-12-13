@@ -113,6 +113,32 @@ fn paginated_query_key_includes_gate_and_continuation_but_excludes_private_param
 }
 
 #[test]
+fn html_escaping_in_page_expressions_keeps_the_query_key_on_the_input() {
+    let plan = contract::compile(
+        r#"component App:
+  state term = "A & B"
+  resource feed = read(escapeHtml(term), cursor)
+    pages cursor: string
+    next page => some(escapeHtml(page))
+    limit 2
+    as shape string
+  view:
+    text feed.length.toString()
+"#,
+    )
+    .unwrap();
+    let plan = Plan::decode(&plan.encode()).unwrap();
+    assert_eq!(
+        ops(&plan, plan.resource_pages[0].query_key_expr),
+        [
+            (Opcode::LoadSlot, 0),
+            (Opcode::List, 1),
+            (Opcode::Return, 0)
+        ]
+    );
+}
+
+#[test]
 fn admission_requires_the_exact_page_query_tuple() {
     use exact_plan::{asm::Asm, builder::PlanBuilder, PlanError, SlotsId};
 
@@ -290,7 +316,7 @@ fn plain_plans_keep_their_wire_image() {
     bytes[16..24].fill(0);
     assert_eq!(
         format!("{:x}", Sha256::digest(bytes)),
-        "e86cfc5b30fd12be3473721b9e439248ed69fe7d0c7828836d2b46fe8758e59f"
+        "394a5da3ced8988c47a835b84e062d59d0cdefe2f4a2f880011d09f95bb31d8b"
     );
 }
 
