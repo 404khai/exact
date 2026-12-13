@@ -194,10 +194,9 @@ fn ibex_carrier_hooks_are_empty_stubs_until_opted_in() {
         .windows(2)
         .any(|w| w[0] == "--features" && w[1] == "gestures,ibex-carrier"));
 
-    // Gesture C header must match Rust's 5-parameter `exact_gesture_reorder_step_scroll`
-    // and visitor-based `exact_gesture_reorder_sync_snapshot`.
+    // Both snapshot installation and live sampling use the same viewport query.
     assert!(super::GESTURE_BRIDGE_C_HEADER.contains(
-        "bool exact_gesture_reorder_step_scroll(void *, uint64_t, double, double, double);"
+        "bool exact_gesture_reorder_refresh(void *, double, uint64_t, void *, ExactReorderListQuery);"
     ));
     assert!(super::GESTURE_BRIDGE_C_HEADER
         .contains("typedef void (*ExactReorderVisit)(const void *, void *, ExactReorderRowEmit);"));
@@ -381,6 +380,28 @@ fn sdui_hooks_are_void_without_surfaces_and_bind_session_bridge_when_selected() 
     assert!(enabled.contains("ExactSduiSessionBridge(sessionId: sessionId"));
     assert!(enabled.contains("viewportHeight: bounds.height"));
     assert!(enabled.contains("func hasSduiBridge() -> Bool { true }"));
+}
+
+#[test]
+fn fold_source_matches_the_selected_sdk() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("SDKSettings.json");
+    let select = || crate::build::fold_sdk_source(dir.path().to_str().unwrap());
+    assert!(select().is_err());
+    for (version, file) in [
+        ("26.5", "FoldContinuous.swift"),
+        ("27.0.2", "FoldContinuous.swift"),
+        ("27.1", "FoldHinge.swift"),
+        ("27.10.1", "FoldHinge.swift"),
+        ("28", "FoldHinge.swift"),
+    ] {
+        std::fs::write(&path, format!(r#"{{"Version":"{version}"}}"#)).unwrap();
+        assert!(select().unwrap().ends_with(file), "{version}");
+    }
+    for bad in ["{", "{}", r#"{"Version":"27.x"}"#] {
+        std::fs::write(&path, bad).unwrap();
+        assert!(select().is_err(), "{bad}");
+    }
 }
 
 #[test]

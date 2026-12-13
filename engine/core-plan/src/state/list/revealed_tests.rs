@@ -148,13 +148,19 @@ fn compact_jumps_spend_clipped_mac_buffer_on_the_return_side() {
             assert_eq!(mounted_rows(&s, id), (0..end).collect::<Vec<_>>());
             if reuse {
                 // Straddling another row needs 39 slots. The spacer cannot
-                // supply a row view, so use the smaller window.
-                settle(&mut s, id, 451.);
-                assert_eq!(mounted_rows(&s, id), (85..118).collect::<Vec<_>>());
-                settle(&mut s, id, 0.);
-                assert_eq!(mounted_rows(&s, id), (0..32).collect::<Vec<_>>());
-                settle(&mut s, id, 0.);
-                assert_eq!(mounted_rows(&s, id), (0..32).collect::<Vec<_>>());
+                // supply a row view. Retain the other 38 through repeated jumps.
+                for edge in [0., 900., 0.] {
+                    settle(&mut s, id, 451.);
+                    assert_eq!(mounted_rows(&s, id), (81..119).collect::<Vec<_>>());
+                    let first = if edge == 0. { 0 } else { 162 };
+                    for _ in 0..2 {
+                        settle(&mut s, id, edge);
+                        assert_eq!(
+                            mounted_rows(&s, id),
+                            (first..first + 38).collect::<Vec<_>>()
+                        );
+                    }
+                }
             }
         }
     }
@@ -179,6 +185,34 @@ fn a_measured_zero_height_gap_does_not_spend_a_mac_row_on_a_jump() {
     for _ in 0..2 {
         settle(&mut s, id, 450.);
         assert_eq!(mounted_rows(&s, id), expected);
+    }
+
+    // Vary the available rows, including a shortfall on either side of
+    // the gap. The compact band must fit even when it needs new slots.
+    let mut list = s.list(id).unwrap().clone();
+    list.mounted.retain(|m| matches!(m.child, Child::Row(_)));
+    let index = list.index.borrow();
+    for slots in (30..=38).rev() {
+        list.mounted.truncate(slots);
+        for offset in [0., 8., 364., 450., 451., 541., 887., 895.] {
+            list.offset = offset;
+            let window = list.row_window(&index, 100.).unwrap();
+            let rows = window
+                .segments
+                .iter()
+                .cloned()
+                .flatten()
+                .collect::<Vec<_>>();
+            let start = (offset - 25.).clamp(0., 835.);
+            let compact = index
+                .window_led(start, 160., [0., 0.], [None, None])
+                .unwrap();
+            let required = compact.segments.into_iter().flatten().collect::<Vec<_>>();
+            assert!(required.iter().all(|row| rows.contains(row)));
+            assert_eq!(rows.len(), slots.max(required.len()));
+            assert!(!rows.contains(&100));
+            assert_eq!(window.overscan, rows[0]..rows.last().unwrap() + 1);
+        }
     }
 }
 

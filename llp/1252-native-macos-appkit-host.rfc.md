@@ -1173,9 +1173,11 @@ without waiting for the worker.
 
 A distant jump uses a smaller buffer than continuous travel. On landing
 at or near either end, use the clipped part of that buffer for the first
-movement back into the list (LLP 1190 C10). When there are enough
-mounted rows for a jump threshold on each side, keep them available for
-a larger reversal. Keep reporting movement until the list leaves the
+movement back into the list (LLP 1190 C10). For dense lists, keep
+available rows up to a jump threshold on each side. A jump from
+the end to the middle can cross a partial row on each side. Trim
+only the excess so the next jump back to the edge can still reuse
+the other rows. Keep reporting movement until the list leaves the
 compact window.
 
 After a refill, Core measures the new rows. If their measured window
@@ -1267,6 +1269,14 @@ on the M5 Ultra and M5 MacBook Air restored transparent padding before
 comparing pixels. All 4,758 label samples per machine matched across
 light and dark appearances. The combined pixel area fell by about 58%
 on each machine. This counts repeated uses of the same image.
+
+A label can use a single Core Text line only when its normalized text
+has no mandatory break. Scan the UTF-8 for line feed, vertical tab,
+form feed, carriage return, next line, line separator and paragraph
+separator. Normalize first so a form feed collapses in ordinary text
+and breaks a line in preserved text. A retained break requires a frame
+even if the combined glyph advances fit the offered width. The two
+list font exercises compare each break with an explicit second line.
 
 For clamped text, start with 32 points of path height per requested
 line plus one more line. Double the height until the text fits, Core Text
@@ -1397,6 +1407,25 @@ medians fell in seven pairs and one switch exceeded 1/60 s with the
 shared function, up from zero. The first preview bitmap digests
 matched across all runs of each length. The runs give no consistent
 evidence of faster launch.
+
+### Mandatory breaks on the M5 MacBook Air, 2026-12-13
+
+The two-line preview exercise above used 32 pairs of signed builds
+with 32 switches each, alternating launch order. Compare searching
+for a line feed with scanning normalized UTF-8 for mandatory breaks.
+
+| Operation | Samples per build | Line feed median / p95 (ms) | Mandatory breaks median / p95 (ms) |
+| --- | ---: | ---: | ---: |
+| First rows | 32 | 130.87 / 143.59 | 130.20 / 166.75 |
+| First switch | 32 | 25.84 / 32.75 | 22.63 / 25.87 |
+| Later switches | 992 | 10.37 / 13.41 | 10.42 / 12.80 |
+
+The first switch improved in 30 pairs with a median paired saving
+of 2.95 ms. Every first switch still exceeded one 60 Hz interval.
+First rows improved in 15 pairs and the median subsequent switch
+in 13. The preview bitmap digest matched across all 64 runs.
+The 480 text measurement cases above matched between builds on
+both Macs. These timings end before display presentation.
 
 ### Offscreen CPU comparison on the M5 MacBook Air, 2026-12-12
 
@@ -1593,6 +1622,35 @@ median through reversal fell in every pair. CPU fell in 28 pairs. Neither
 build created native views on landing. Through settlement the larger
 buffer saved 49 new views per trial, with the same total created or
 recycled. These runs exclude physical input and screen presentation.
+
+### Consecutive jumps in the Ibex3 mailbox
+
+Repeat the reversal exercise from an end. Jump to the middle, then back
+to that end before reversing. Alternate ends and use the same four
+distances. For a 758-point viewport and 36-point rows, the middle at
+3,221 points intersects 42 rows with both extensions. The end supplies
+41. Keep 41 in the middle and on returning to the end. That covers a
+660-point reversal with 58 points left. Check whether the rows cover
+the clip immediately after it moves, before the next worker reply.
+Account for both the time to land and the time through the reversal.
+
+Sixteen pairs of signed hidden windows on the M5 MacBook Air alternated
+build order. Each launch made 16 reversals. Timings start with the jump
+back to the edge and end when the target row is available after layout.
+
+| Measurement | Compact fallback | Retain available rows |
+| --- | ---: | ---: |
+| Reversals covered immediately | 128 / 256 | 256 / 256 |
+| End row ready, median / p95 (ms) | 19.08 / 26.22 | 21.19 / 29.75 |
+| Through reversal, median / p95 (ms) | 27.27 / 46.03 | 21.31 / 29.88 |
+| Through 320 / 450 points, median (ms) | 16.23 / 22.05 | 19.03 / 23.13 |
+| Through 600 / 660 points, median (ms) | 35.93 / 36.99 | 22.60 / 20.50 |
+
+The median through reversal improved in all 16 pairs. The shorter
+movements were already covered and paid for seven extra rows on
+landing. The longer movements no longer waited for a second reply.
+Neither build created views on landing. The runs exclude physical
+input and screen presentation.
 
 ### Illustrated Ibex3 rows on the 60 Hz M5 MacBook Air, 2026-12-13
 
