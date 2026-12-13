@@ -448,7 +448,7 @@ Use curated presets and architectural shapes instead of flat boxes and hand-gues
 
 ## 6. Cameras
 
-The one thing to know is that camera motion belongs to a view, not to saved game state.
+Camera motion belongs to a view and stays out of saves. Use `view.size_pixels()` in `Game::view` to [cull static scenery per view](guide/SPATIAL.md#cull-static-scenery-per-view), even when the window changes size while paused.
 
 Call `view.camera` for a hand-set camera for this run. Install a stateful rig with `view.rig`; a `Follow` rig can add offset, dead zone, smoothing, look-ahead, and bounds. `cut_camera` marks the current change as a cut so interpolation does not sweep through it. Each viewer owns its rig and camera history independently.
 
