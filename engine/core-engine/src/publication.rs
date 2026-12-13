@@ -999,11 +999,6 @@ impl<const SELECT: u32> Sites<SELECT> {
             && row.layout.is_some_and(|l| {
                 l.text.directed() && l.direction == exact_core_plan::Direction::Rtl
             });
-        let multiline = kind == Kind::Field
-            && row
-                .properties
-                .string(StringProperty::SemanticTag)
-                .is_some_and(|tag| tag == "textarea");
         let indicators = match extended.map(|e| e.scrollbar_width) {
             Some(1) => exact_scene::flag::SCROLLBARTHIN,
             Some(2) => exact_scene::flag::SCROLLBARHIDDEN,
@@ -1029,8 +1024,8 @@ impl<const SELECT: u32> Sites<SELECT> {
             | listeners
             | indicators
             | if rtl { exact_scene::flag::LAYOUTRTL } else { 0 }
-            | if multiline {
-                exact_scene::flag::FIELDMULTILINE
+            | if kind == Kind::Field {
+                crate::submit::editor_flags(row)
             } else {
                 0
             };
