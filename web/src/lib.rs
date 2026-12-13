@@ -7,6 +7,7 @@ pub(crate) use active::events;
 mod address_check;
 pub(crate) mod admission;
 mod agent_manifest;
+mod shortcuts;
 pub use agent_manifest::{build_recorded_with_agent_manifest, build_with_agent_manifest};
 mod embed_build;
 pub use embed_build::{build_embed, build_recorded_embed};
@@ -49,6 +50,7 @@ mod grouped;
 pub(crate) mod head;
 mod height_drag;
 pub(crate) mod img_dims;
+mod keyframes;
 pub(crate) mod leaf_updates;
 mod list_maximum;
 pub(crate) mod lowering;
@@ -96,6 +98,7 @@ pub(crate) mod url_inputs;
 pub(crate) mod viewport_list;
 mod viewport_pointer;
 mod visit_writes;
+mod wall_time;
 pub(crate) mod web_keep;
 pub(crate) mod web_persist;
 mod window_mode;
@@ -216,7 +219,7 @@ fn prepare_for(
         // The deferred draft has no publication effects. Re-emit through the
         // full session with a fresh census so a refusal cannot change its bytes.
         let previous = std::mem::take(census);
-        let reason = if let Some(((site, _), refusal)) = previous.refusals.first_key_value() {
+        let reason = if let Some(((site, _, _), refusal)) = previous.refusals.first_key_value() {
             format!("{} ({site})", refusal.message)
         } else if let Err(refusal) = &result {
             refusal.message.clone()
@@ -565,6 +568,20 @@ fn prepare_inner(
     plan.facts.development = options.development;
     census.app_id = manifest["app"]["id"].as_str().map(str::to_owned);
     plan.facts.app_id = census.app_id.clone();
+    census.settings = web_persist::Settings::read(manifest, &plan).map_err(|why| {
+        refusal(
+            INPUT,
+            why,
+            "Declare root persisted states in web_settings.slots in app.json",
+        )
+    })?;
+    census.shortcuts = shortcuts::read(manifest, &plan).map_err(|why| {
+        refusal(
+            INPUT,
+            why,
+            "Declare web_shortcuts with optional in_editors and repeat chord lists",
+        )
+    })?;
     census.web_auth = contract::web_auth(manifest).ok().flatten();
     census.webpage_origin = manifest["app"]["origin"]
         .as_str()
@@ -632,7 +649,8 @@ fn prepare_inner(
     modules::Modules::init(manifest, &mut plan, map, &app, census, &mut assets)?;
     plan.facts.app_module = app_module;
     app_data::esm::attach_asset(&plan, &mut assets);
-    motion::Motion::init(&mut plan, census, &mut assets);
+    motion::Motion::init(&mut plan, census, &mut assets, &mut external_inputs)
+        .map_err(|why| refusal(INPUT, why, motion::WASM_FIX))?;
     media::Media::init(&mut plan, census);
     editable_inputs.retain(|name| !external_inputs.contains_key(name.to_string_lossy().as_ref()));
     inputs.extend(external_inputs);
@@ -1179,6 +1197,7 @@ fn prepare_inner(
         }
         layout_css.push_str(html_css(&census.pointer.css, HtmlCss::StyleElement).as_ref());
         layout_css.push_str(html_css(&page.part_style, HtmlCss::StyleElement).as_ref());
+        layout_css.push_str(html_css(&page.animation_style, HtmlCss::StyleElement).as_ref());
         layout_css.push_str(html_css(&page.grouped_style, HtmlCss::StyleElement).as_ref());
         layout_css.push_str(html_css(&page.drag_style, HtmlCss::StyleElement).as_ref());
         if page.destructive_ink {
