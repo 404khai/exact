@@ -14,7 +14,18 @@ fn worker_mail_links_have_one_owner_and_no_direct_session_borrows() {
         "Mail",
     )
     .unwrap();
-    let (_, swift) = emit_links(&select_for_plan(&plan, &opt, true));
+    let selected = select_for_plan(&plan, &opt, true);
+    assert!(selected.worker_engine && selected.form_controls);
+    assert!(selected.context_menus && selected.dialogs);
+    let (_, swift) = emit_links(&selected);
+    for kind in [
+        "SceneSelectView",
+        "SceneCheckboxView",
+        "SceneSwitchView",
+        "SceneRangeView",
+    ] {
+        assert!(swift.contains(kind));
+    }
     for hook in [
         "exact_worker_create_styled_ctx_inputs",
         "exact_worker_mac_calls_pump",
@@ -26,6 +37,7 @@ fn worker_mail_links_have_one_owner_and_no_direct_session_borrows() {
         "exact_worker_image_sizes",
         "exact_worker_take_window_updates",
         "exact_worker_set_presented_dialogs",
+        "resolveMenu(update.request)",
         "WorkerSessionHost.attach",
     ] {
         assert!(swift.contains(hook), "missing {hook}");
@@ -133,6 +145,36 @@ fn only_virtualized_local_lists_select_the_worker_without_a_store() {
     assert!(header.contains("exact_worker_image_sizes_try("));
     assert!(!swift.contains("exact_clock_shown_image_sizes"));
     assert!(swift.contains("SceneVectorView"));
+    for control in [
+        r#"input type="checkbox" aria-label="Pick""#,
+        r#"input type="checkbox" switch aria-label="Notify""#,
+        r#"input type="range" aria-label="Limit""#,
+        "select aria-label=\"Target\"\n              option \"Next\" value=\"next\"",
+    ] {
+        let source = source.replace("text `Row ${i}`", control);
+        let plan = contract::compile(&source).unwrap();
+        let selected = select_for_plan(&plan, &opt, true);
+        assert!(
+            selected.form_controls && selected.worker_engine,
+            "{control}"
+        );
+        let (_, links) = emit_links(&selected);
+        assert!(links.contains("exact_worker_native"));
+        assert!(!links.contains("exact_session_native_decision"));
+    }
+    let handler = source
+        .replace(
+            "  view",
+            "  state picked = -1\n  action pick(i: number)\n    picked = i\n  view",
+        )
+        .replace("row width=", "row contextmenu=pick(i) width=");
+    let plan = contract::compile(&handler).unwrap();
+    let selected = select_for_plan(&plan, &opt, true);
+    assert!(selected.worker_engine && selected.context_menus && !selected.dialogs);
+    let (_, links) = emit_links(&selected);
+    assert!(links.contains("exact_worker_native"));
+    assert!(!links.contains("exact_worker_take_window_updates"));
+    assert!(!links.contains("exact_session_native_decision"));
     let ordinary = contract::compile(&source.replace("virtualized=true ", "")).unwrap();
     assert!(!select_for_plan(&ordinary, &opt, true).worker_engine);
 }

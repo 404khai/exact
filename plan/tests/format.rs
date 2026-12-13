@@ -129,6 +129,35 @@ fn paginated_resources_negotiate_and_validate_before_loading() {
     refuse(|bad| bad.args[0].expr = bad.actions[0].body);
     refuse(|bad| bad.resources[0].gate = bad.resources[0].args);
     refuse(|bad| bad.resource_pages.clear());
+
+    let mut builder = PlanBuilder::from_plan(plan);
+    let home = builder.route("home", "/", None, false, false);
+    let info = builder.route("info", "/info", Some(home), false, false);
+    builder.set_route_presentation(info, exact_plan::RoutePresentation::Sheet, "");
+    builder.route_inspector(info);
+    let both = builder.finish().unwrap();
+    let bytes = both.encode();
+    const ROUTES: u128 = table_id::BASE_MASK | table_id::COMPONENT_MASK;
+    const PAGES: u128 = table_id::PAGINATED_MASK;
+    assert_eq!(table_id::ROUTE_INSPECTORS, 58);
+    assert_eq!(
+        Plan::decode_admitted::<{ ROUTES | PAGES }>(&bytes).unwrap(),
+        both
+    );
+    assert!(matches!(
+        Plan::decode_admitted::<ROUTES>(&bytes),
+        Err(PlanError::UnadmittedTable {
+            id: table_id::RESOURCE_PAGES,
+            ..
+        })
+    ));
+    assert!(matches!(
+        Plan::decode_admitted::<{ table_id::BASE_MASK | PAGES }>(&bytes),
+        Err(PlanError::UnadmittedTable {
+            id: table_id::ROUTE_INSPECTORS,
+            ..
+        })
+    ));
 }
 
 #[test]

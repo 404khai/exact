@@ -496,6 +496,19 @@ The worker selects the document for the displayed frame and receives
 height observations. AppKit retains the guest across unrelated list
 updates and window resizes (LLP 1253.002 D2, D3).
 
+Native checkboxes, switches, pop-up buttons and sliders use the same
+worker input path (LLP 1258.001 D1). After the timing samples the hidden
+mail window turns on selection mode, checks rows at opposite ends of
+the list and switches mailboxes. It archives a checked row distinct from
+the cursor and checks the pop-up value, switch state and slider step.
+
+Right-click menus can share the list worker. The mail window checks
+two different rows and a repeat click on the second. It activates
+the native menu item, rejects a superseded action and scrolls the
+target out of view before trying its old menu again. It also sends
+right clicks to a plain row and a button inside a listening row
+(LLP 1258.001 D2).
+
 A hover handler can run on the same worker as a virtualized list. From
 one AppKit hit, the nearest enabled ancestor or hit view with a hover
 handler owns the transition. A button inside that row can take clicks and

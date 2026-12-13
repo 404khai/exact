@@ -206,6 +206,10 @@ func prepareMacVideoSnapshot(_ view: NSView) {
 
 fn emit_form_control_links(selected: &SelectedPlan, swift: &mut String) {
     if selected.form_controls && selected.native_hints {
+        swift.push_str(&format!(
+            "let macFormCheckedMask: UInt32 = {}\n",
+            exact_scene::state::CHECKED
+        ));
         swift.push_str(
             r#"@inline(__always) func isFormControlSceneKind(_ kind: UInt32) -> Bool {
   kind == SceneKind.select.rawValue
@@ -303,20 +307,16 @@ fn emit_form_control_links(selected: &SelectedPlan, swift: &mut String) {
     sel.configure(options: options, selectedValue: selectedVal, disabled: off, label: label, testId: testId)
     return true
   }
+  let flags = fc?.flags ?? 0
+  let checked = (flags & 1) != 0 || ((authored?.state ?? 0) & macFormCheckedMask) != 0
   if let cb = view as? SceneCheckboxView {
     cb.host = host
-    let state = authored?.state ?? 0
-    let flags = fc?.flags ?? 0
-    let checked = (flags & 1) != 0 || (state & 1) != 0
-    let mixed = (flags & (1 << 1)) != 0 || (state & (1 << 1)) != 0
+    let mixed = (flags & (1 << 1)) != 0
     cb.configure(checked: checked, indeterminate: mixed, disabled: off, label: label, testId: testId)
     return true
   }
   if let sw = view as? SceneSwitchView {
     sw.host = host
-    let state = authored?.state ?? 0
-    let flags = fc?.flags ?? 0
-    let checked = (flags & 1) != 0 || (state & 1) != 0
     sw.configure(checked: checked, disabled: off, label: label, testId: testId)
     return true
   }
@@ -423,6 +423,19 @@ func dispatchAppShortcutSpec(_ host: SessionView, _ spec: String) -> Bool {
   let row: ExactSceneContextMenu? = snapshot.row(id, .contextmenu)
   return row.map(\.target)
 }
+func appContextTarget(_ snapshot: Snapshot, _ node: ExactSceneNode) -> Bool {
+  node.flags & SceneFlag.nativeContextMenu != 0 || snapshotContextMenuTarget(snapshot, node.node) != nil
+}
+func appContextHit(_ host: SessionView, _ point: NSPoint) -> NSView? {
+  guard let menus = host.menuHostStorage as? MacMenuHost else { return nil }
+  menus.locatingOwner = true
+  defer { menus.locatingOwner = false }
+  return host.hitTest(point)
+}
+func appContextClick(_ box: SceneBoxView) -> Bool {
+  NSApp.currentEvent?.type == .rightMouseDown
+    || (box.enclosingSessionView()?.menuHostStorage as? MacMenuHost)?.locatingOwner == true
+}
 func collectAppContextMenuItems(
   _ snapshot: Snapshot, _ menuId: UInt32
 ) -> [(title: String, nodeId: UInt32, enabled: Bool, destructive: Bool, checked: Bool)] {
@@ -452,20 +465,19 @@ func collectAppContextMenuItems(
   }
   return items
 }
-func showAppContextMenu(
-  _ host: SessionView,
-  items: [(title: String, nodeId: UInt32, enabled: Bool, destructive: Bool, checked: Bool)],
-  at point: NSPoint
-) {
-  (host.menuHostStorage as? MacMenuHost)?.popUpContextMenu(items: items, at: point, in: host)
+func requestAppContextMenu(_ host: SessionView, _ id: UInt32, _ point: NSPoint) -> Bool {
+  (host.menuHostStorage as? MacMenuHost)?.requestMenu(for: id, at: point) ?? false
 }
 "#,
         );
     } else {
         swift.push_str(
             "@inline(__always) func snapshotContextMenuTarget(_ snapshot: Snapshot, _ id: UInt32) -> UInt32? { nil }\n\
+             @inline(__always) func appContextTarget(_ snapshot: Snapshot, _ node: ExactSceneNode) -> Bool { false }\n\
+             @inline(__always) func appContextHit(_ host: SessionView, _ point: NSPoint) -> NSView? { nil }\n\
+             @inline(__always) func appContextClick(_ box: SceneBoxView) -> Bool { false }\n\
              @inline(__always) func collectAppContextMenuItems(_ snapshot: Snapshot, _ menuId: UInt32) -> [(title: String, nodeId: UInt32, enabled: Bool, destructive: Bool, checked: Bool)] { [] }\n\
-             @inline(__always) func showAppContextMenu(_ host: SessionView, items: [(title: String, nodeId: UInt32, enabled: Bool, destructive: Bool, checked: Bool)], at point: NSPoint) {}\n",
+             @inline(__always) func requestAppContextMenu(_ host: SessionView, _ id: UInt32, _ point: NSPoint) -> Bool { false }\n",
         );
     }
 }
@@ -604,12 +616,21 @@ func drainAppWindowIntents(_ host: SessionView) {
         if !selected.dialogs {
             swift.push_str("@inline(__always) func applyWorkerDialog(_ host: SessionView, _ update: AppWindowUpdates.Update) {}\n");
         }
+        let menu = if selected.context_menus && selected.dialogs {
+            r#"  if update.kind == 4 {
+    (host.menuHostStorage as? MacMenuHost)?.resolveMenu(update.request)
+    return
+  }
+"#
+        } else {
+            ""
+        };
         let apply = if selected.host_commands {
             "host.applyMacHostCommands([(update.kind, update.arg)])"
         } else {
             ""
         };
-        swift.push_str(&format!("func applyWorkerHostCommand(_ host: SessionView, _ update: AppWindowUpdates.Update) {{ {apply} }}\n"));
+        swift.push_str(&format!("func applyWorkerHostCommand(_ host: SessionView, _ update: AppWindowUpdates.Update) {{\n{menu}  {apply}\n}}\n"));
     } else {
         swift.push_str("struct AppWindowUpdates { @inline(__always) func drain(_ host: SessionView, _ session: UnsafeMutableRawPointer) -> Bool { true } }\n");
     }

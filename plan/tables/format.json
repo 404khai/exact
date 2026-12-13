@@ -1237,6 +1237,13 @@
       ]
     },
     {
+      "name": "route_inspectors", "format_extension": true, "component_extension": true,
+      "_comment": "Child sheets whose visit may attach to the selected detail (LLP 1263.001 D1).",
+      "fields": [
+        {"name": "route", "codec": "idx:routes"}
+      ]
+    },
+    {
       "name": "resource_pages", "format_extension": true, "paginated_extension": true,
       "_comment": "LLP 1262. One row per paginated resource, sorted by resource id. Resource arguments take the optional cursor as parameter 0. The identity tuple has no parameters. The continuation takes the page and the optional cursor and returns an optional cursor. The resource type is the list of pages bounded by max_pages.",
       "fields": [

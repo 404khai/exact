@@ -191,10 +191,22 @@ fn ibex_carrier_hooks_are_empty_stubs_until_opted_in() {
         .windows(2)
         .any(|w| w[0] == "--features" && w[1] == "gestures,ibex-carrier"));
 
-    // Gesture C header must match Rust's 5-parameter `exact_gesture_reorder_step_scroll`.
+    // Gesture C header must match Rust's 5-parameter `exact_gesture_reorder_step_scroll`
+    // and visitor-based `exact_gesture_reorder_sync_snapshot`.
     assert!(super::GESTURE_BRIDGE_C_HEADER.contains(
         "bool exact_gesture_reorder_step_scroll(void *, uint64_t, double, double, double);"
     ));
+    assert!(super::GESTURE_BRIDGE_C_HEADER
+        .contains("typedef void (*ExactReorderVisit)(const void *, void *, ExactReorderRowEmit);"));
+    assert!(super::GESTURE_BRIDGE_C_HEADER.contains(
+        "bool exact_gesture_reorder_sync_snapshot(void *, const void *, ExactReorderVisit, double, void *, ExactReorderListQuery, ExactReorderHandleEmit);"
+    ));
+    let (image_header, image_swift) = crate::build::images::image_api().unwrap();
+    assert!(image_header.contains(
+        "void exact_images_snapshot_visit_reorders(const void *, void *, ExactReorderRowEmit);"
+    ));
+    assert!(image_swift
+        .contains("let exact_snapshot_visit_reorders = exact_images_snapshot_visit_reorders"));
 
     let mut delivered = String::new();
     SwiftHooks {
@@ -901,5 +913,42 @@ component App:
         );
         assert_eq!(links.contains("func resultParent("), !selected);
         assert!(links.contains("func usesOwnerKeyboard("));
+    }
+}
+
+#[test]
+fn inspector_adds_a_split_container_and_owner_sampling_only_when_requested() {
+    for (attr, selected) in [("", false), ("navigationInspector=true", true)] {
+        let plan = contract::compile(&format!(
+            r#"
+routes nav:
+  home "/":
+    detail "/detail"
+    info "/info"
+component App:
+  view:
+    main navigationBack="back" navigationKey=`${{top(nav).id}}`:
+      for e in stack(nav) key=e.id:
+        if e.name == "home":
+          column navigationKey=`${{e.id}}` navigationSplit="split":
+            text "Home"
+        if e.name == "info":
+          column navigationKey=`${{e.id}}` navigationPresentation="modal" {attr}:
+            text "Info"
+"#
+        ))
+        .unwrap();
+        let mut hooks = SwiftHooks {
+            owner: super::owner_policy(&plan),
+            window_host: true,
+            ..Default::default()
+        };
+        let mut sources = Vec::new();
+        hooks.select_header_search(false, &mut sources);
+        assert_eq!(
+            sources.iter().any(|p| p.ends_with("Inspector.swift")),
+            selected
+        );
+        assert_eq!(hooks.owner.enabled && hooks.owner.owner_keyboard, selected);
     }
 }
