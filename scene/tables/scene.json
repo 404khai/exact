@@ -75,7 +75,8 @@
     "scrollbarHidden",
     "scrollbarThin",
     "scrollChanges",
-    "scrollCompletion"
+    "scrollCompletion",
+    "suppressFocusRing"
   ],
   "roles": [
     {
