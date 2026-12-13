@@ -272,6 +272,10 @@ export function site(out, prepareScript, variant = '') {
 
 export class Pane extends RouteNode {
   get isConnected() { return true; }
+  appendChild(child) {
+    this.insertBefore(child, null);
+    return child;
+  }
   closest() { for (let n = this; n; n = n.parentElement) if (n.inert || n.getAttribute('inert') !== null || n.getAttribute('hidden') !== null) return n; return null; }
   getClientRects() { return this.closest() ? [] : [{}]; }
 }
