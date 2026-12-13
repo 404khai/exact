@@ -18,10 +18,14 @@ export async function stableAllowance(engine, tier) {
 
 /** `game ship`: `test`, `prove`, then the delivery pages on stable and on the pinned nightly,
  * held to their tier and to the game's records; a game's first delivery is its first record. */
-export async function ship(game, _, seams = {}) {
+export async function ship(game, checks = [], seams = {}) {
   await test(game, [], seams);
   await prove(game, [], seams);
   const engine = realpathSync(game.engine), page = (await import(join(game.dir, 'page.mjs'))).default;
-  for (const delivery of deliveries(game, game.own ? await stableAllowance(engine, page.tier) : [])) await run([process.execPath, 'game/web/build.mjs', ...delivery], { cwd: engine, env: cargoEnv(game, [], seams.env) });
+  const allowance = game.own ? await stableAllowance(engine, page.tier) : [];
+  for (const delivery of deliveries(game, allowance, checks)) {
+    await run([process.execPath, 'game/web/build.mjs', ...delivery], { cwd: engine, env: cargoEnv(game, [], seams.env) });
+  }
+  if (!checks.length) console.log('ship: WebGPU unchecked. Run ./game ship --webgpu hardware or ./game ship --webgpu software to check both releases.');
   console.log(`ship: publish ${join(game.dir, page.dist ?? 'web/dist')}`);
 }

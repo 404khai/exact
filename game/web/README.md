@@ -201,9 +201,22 @@ nonzero exit, named refusal, dead browser PID, closed port and removed directory
 
 ## Check a release in Chromium
 
-Native rendering and `./game ship` can pass while Chromium rejects a shader. For example, WGSL requires parentheses when mixing `&&` and `||`. Write `(a && b) || c` if the conjunction should run first.
+Native rendering can accept WGSL that Dawn rejects in a browser. For example, WGSL requires parentheses when mixing `&&` and `||`. Write `(a && b) || c` if the conjunction should run first.
 
-From a standalone game's directory, after `./game ship` has established its byte records, run this on a machine with GPU Chromium. The same command works in CI.
+From the game's directory, choose a release check for your machine.
+
+```sh
+./game ship --webgpu hardware   # Require a hardware adapter
+./game ship --webgpu software   # Use SwiftShader, including on CPU-only CI
+```
+
+Both modes need full Chromium. Use the browser the engine's Playwright version pins or set `CHROME` to its executable. A missing browser or unavailable adapter fails the requested check. Plain `./game ship` runs without a browser and reports that WebGPU was unchecked.
+
+The check runs after each release build, before its first byte record and before the next build can replace the files. It opens the production host, worker and Wasm on a bare canvas with the defaults in `page.mjs`, holds the clock and requests a draw. The build report includes `webgpu.adapter` and `webgpu.digest`. A refusal stops shipment and names the profile. For a shader error, read Dawn's line, column and excerpt from the assembled WGSL.
+
+This covers startup and the held draw. The game's HTML, visible pixels, later scenes and pipelines created on demand need their own checks. Software rendering checks the submission without proving hardware support or performance.
+
+To check existing records separately on hardware, run the following from a standalone game. This rebuilds both pinned releases in a temporary directory. Add `--toolchain nightly` or `--toolchain stable` to select one.
 
 ```sh
 game_dir="$PWD"
@@ -214,10 +227,6 @@ game_dir="$PWD"
   bun game/web/check.mjs --game "$game_dir"
 )
 ```
-
-The check rebuilds both pinned releases in a temporary directory. Add `--toolchain nightly` or `--toolchain stable` to check one. It opens the production host, worker and Wasm on a bare canvas using the defaults in `page.mjs`, holds the clock and requests a draw. Success prints a frame digest per profile. A refusal exits nonzero with the browser's reason.
-
-This covers shaders and pipelines the game creates at startup and on that draw. The game's HTML, visible pixels, later scenes and pipelines created on demand need their own checks.
 
 ## Sound
 
