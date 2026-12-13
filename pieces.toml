@@ -647,6 +647,7 @@ grow = [
   [147, "Mount and project pinned section headers on the owning UIKit scroll view (LLP 1263.004)."],
   [-1, "Let the platform hook select the families measured by the Apple worker (LLP 1250.001 D1)."],
   [48, "Preserve fractional Mac label advances and deliver backing scale to both session types (LLP 1250.001 D1)."],
+  [3, "Share the module cache location with the Mac Swift compiler job (LLP 1258.002 D2)."],
 ]
 
 [[piece]]
@@ -2292,6 +2293,7 @@ grow = [
   [19, "Keep Mac headings below credited toolbar space and bind moved sections to their receiving list (LLP 1263.004 D2)."],
   [-7, "Share the system design with Mac font stacks and reuse the plan analysis for worker weights (LLP 1250.001 D1)."],
   [33, "Use the window backing scale for text widths and view alignment from startup through screen moves (LLP 1252)."],
+  [-52, "Share Swift compilation options and link inputs across Mac development and release builds (LLP 1258.002 D2, D3)."],
 ]
 
 [[piece]]
