@@ -163,6 +163,9 @@ pub(super) fn populate_all_sides_for_node(
         (ClipRect { node, x: 0.0, y: 0.0, width: 100.0, height: 40.0 }, String::new()),
     );
     sides
+        .scroll_extents
+        .insert(key, (ScrollExtent { node, width: 100., height: 80. }, String::new()));
+    sides
         .headings
         .insert(key, (Heading { node, level: 2, size: 20.0, weight: 600 }, String::new()));
     sides.typography.insert(

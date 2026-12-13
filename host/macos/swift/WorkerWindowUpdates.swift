@@ -3,7 +3,7 @@ struct AppWindowUpdates {
   typealias Update = (kind: UInt32, arg: UInt32, value: Bool, request: UInt64, generation: UInt32)
   private var applying = false
 
-  func drain(_ host: SessionView, _ session: UnsafeMutableRawPointer) -> Bool {
+  @MainActor func drain(_ host: SessionView, _ session: UnsafeMutableRawPointer) -> Bool {
     guard !applying else { return false }
     var updates: [Update] = []
     withUnsafeMutablePointer(to: &updates) { buffer in

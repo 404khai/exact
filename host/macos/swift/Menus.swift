@@ -502,7 +502,7 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
       guard let node = snapshot.node(id), !snapshot.inert(id),
         (node.flags & SceneFlag.disabled) == 0
       else { continue }
-      if host.performAccessiblePress(id) { return true }
+      if host.performAccessiblePress(id, shortcut: true) { return true }
     }
     return false
   }
@@ -595,7 +595,8 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
 
   @objc private func handleProjectedMenuItem(_ sender: NSMenuItem) {
     guard validateMenuItem(sender) else { return }
-    _ = host?.performAccessiblePress(UInt32(clamping: sender.tag))
+    _ = host?.performAccessiblePress(
+      UInt32(clamping: sender.tag), shortcut: !sender.keyEquivalent.isEmpty)
   }
 
   @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
