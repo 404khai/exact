@@ -233,7 +233,8 @@ fn inspect(
             message.into(),
         );
     }
-    let styles = crate::selection::style_refusals(plan);
+    let styles =
+        crate::selection::style_refusals_for_product(plan, false, !canvas.drawers.is_empty());
     for (node, name) in styles {
         let original = format!(
             "UIKit cannot present {:?}; remove those styles or add their scene and applier translation",

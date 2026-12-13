@@ -2967,6 +2967,10 @@
         [
           "tz",
           "f32"
+        ],
+        [
+          "scale",
+          "f32"
         ]
       ],
       "raises": {
@@ -3918,8 +3922,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 52,
-  "admission_version": 53,
+  "native_version": 54,
+  "admission_version": 55,
   "field_traits": {
     "content": [
       [
@@ -4347,7 +4351,8 @@
     "box_shadow": "shadows",
     "translate": "transforms",
     "translate_percent": "transforms",
-    "translate_z": "transforms"
+    "translate_z": "transforms",
+    "scale": "transforms"
   },
   "appearance_sources": {
     "hit-testing": "https://developer.apple.com/documentation/uikit/uiview/hittest(_:with:)",
@@ -4467,8 +4472,8 @@
   },
   "vector_version": 136,
   "typography_vector_version": 137,
-  "native_vector_version": 138,
-  "admission_vector_version": 139,
+  "native_vector_version": 140,
+  "admission_vector_version": 141,
   "vector_kinds": [
     {
       "name": "Svg",

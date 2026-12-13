@@ -610,7 +610,7 @@ fn link_and_finalize(
         .filter(|name| symbols.contains(name))
         .collect();
     if !ctx.transform && !transform_roots.is_empty() {
-        return Err(format!("an app without translate reaches {transform_roots:?}; select TransformHost.swift only by use").into());
+        return Err(format!("an app without box transforms reaches {transform_roots:?}; select TransformHost.swift only by use").into());
     }
     let tab_bar_roots: Vec<&str> = ["TabBarHost", "UITabAccessory"]
         .into_iter()

@@ -371,7 +371,8 @@ fn build_at(
                 );
             }
         }
-        let styles = crate::selection::style_refusals_for_tier(&compiled.0, own.is_tier2());
+        let styles =
+            crate::selection::style_refusals_for_product(&compiled.0, own.is_tier2(), has_canvas);
         if !styles.is_empty() {
             let names: Vec<_> = styles
                 .iter()
@@ -627,7 +628,7 @@ fn build_at(
         if box_shadow {
             sources.push(root().join("apple/shadow/BoxShadowHost.swift"));
         }
-        let uses_transform = exact_core_link::plan_uses_translate(&plan);
+        let uses_transform = crate::selection::uses_box_transforms(&plan);
         transform = !canvas && (resident.is_some() || uses_transform);
         if transform {
             sources.push(root().join("apple/transform/TransformHost.swift"));

@@ -5,12 +5,7 @@ private final class TransformHostAssocKey {
   static let token = TransformHostAssocKey()
 }
 
-/// Opt-in UIKit compositor `translate` presenter (`P9` opt-in link unit, `P12` session-scoped via
-/// associated object on `SessionView`).
-///
-/// Applies `Table::Transform` (`tx`, `ty`, `tx_pct`, `ty_pct`, `tz`) directly to `CALayer.transform`
-/// inside a single batched `CATransaction.setDisableActions(true)` without touching `view.frame` or
-/// triggering layout, and non-translate apps link zero symbols (`0 B` on `apps/hello`).
+/// Presents box transforms on view, paint and shadow layers in one transaction.
 @MainActor
 final class TransformHost {
   private var active: Set<UInt32> = []
@@ -54,8 +49,13 @@ final class TransformHost {
     syncBoxShadowTransformHook(session, id, matrix)
   }
 
-  /// Fast-path for pure 2D pixel translations with no shadow/paint layers: avoids per-node
-  /// `Set<UInt32>` hashing, redundant `views[id]` lookups, and extra layer checks.
+  private func matrix(_ row: ExactSceneTransform, x: CGFloat, y: CGFloat) -> CATransform3D {
+    var transform = CATransform3DMakeTranslation(x, y, CGFloat(row.tz))
+    transform.m11 = CGFloat(row.scale)
+    transform.m22 = CGFloat(row.scale)
+    return transform
+  }
+
   private func applyPixelOnlyDelta(
     _ upserts: UnsafeBufferPointer<ExactSceneTransform>,
     on session: SessionView
@@ -71,16 +71,9 @@ final class TransformHost {
     if !hasPaintLayers {
       for row in upserts {
         guard let view = views[row.node] else { continue }
-        let dx = CGFloat(row.tx)
-        let dy = CGFloat(row.ty)
-        let dz = CGFloat(row.tz)
-        if dx == 0 && dy == 0 && dz == 0 {
-          view.layer.transform = CATransform3DIdentity
-          active.remove(row.node)
-        } else {
-          view.layer.transform = CATransform3DMakeTranslation(dx, dy, dz)
-          if !active.contains(row.node) { active.insert(row.node) }
-        }
+        let transform = matrix(row, x: CGFloat(row.tx), y: CGFloat(row.ty))
+        view.layer.transform = transform
+        active.insert(row.node)
         syncBoxShadowTransformHook(session, row.node, view.layer.transform)
       }
     } else {
@@ -110,17 +103,8 @@ final class TransformHost {
       dx = CGFloat(row.tx) + CGFloat(row.tx_pct) * 0.01 * bounds.width
       dy = CGFloat(row.ty) + CGFloat(row.ty_pct) * 0.01 * bounds.height
     }
-    let dz = CGFloat(row.tz)
-    let matrix =
-      (dx == 0 && dy == 0 && dz == 0)
-      ? CATransform3DIdentity
-      : CATransform3DMakeTranslation(dx, dy, dz)
-    if dx == 0 && dy == 0 && dz == 0 {
-      active.remove(id)
-    } else {
-      active.insert(id)
-    }
-    applyMatrix(matrix, to: id, on: session)
+    active.insert(id)
+    applyMatrix(matrix(row, x: dx, y: dy), to: id, on: session)
   }
 
   func sync(_ id: UInt32, on session: SessionView) {

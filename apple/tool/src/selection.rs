@@ -880,6 +880,23 @@ fn has_reorder_handle(plan: &exact_plan::Plan, node: &exact_plan::NodesRow) -> b
             && exact_schema::PropId::from_wire(b.id) == Some(exact_schema::PropId::ReorderFor)
     })
 }
+pub(crate) fn uses_box_transforms(plan: &exact_plan::Plan) -> bool {
+    if exact_core_link::plan_uses_translate(plan) {
+        return true;
+    }
+    let vectors = vector_sites(plan);
+    plan.nodes.iter().enumerate().any(|(site, node)| {
+        !vectors.contains(&(site as u32))
+            && node.bindings.iter().any(|id| {
+                let b = plan.binding(id);
+                b.kind == exact_plan::BindingKind::Style
+                    && b.id == exact_schema::StyleId::Scale as u16
+                    && !matches!(exact_core_plan::literal_value(plan, &b), Some(exact_plan::Value::Number(n)) if n as f32 == 1.0)
+            })
+            && !exact_apple_stamp::gesture::has_gesture(plan, &node)
+    })
+}
+
 fn gesture_carried_style(id: u32) -> bool {
     id == exact_schema::StyleId::Translate as u32
         || id == exact_schema::StyleId::TranslatePercent as u32
@@ -923,6 +940,14 @@ pub fn style_refusals(plan: &exact_plan::Plan) -> Vec<(u32, &'static str)> {
 
 /// Unsupported authored style refusals for Tier 1 (`tier2 = false`) or Tier 2 (`tier2 = true`).
 pub fn style_refusals_for_tier(plan: &exact_plan::Plan, tier2: bool) -> Vec<(u32, &'static str)> {
+    style_refusals_for_product(plan, tier2, false)
+}
+
+pub(crate) fn style_refusals_for_product(
+    plan: &exact_plan::Plan,
+    tier2: bool,
+    canvas: bool,
+) -> Vec<(u32, &'static str)> {
     use exact_schema::StyleId;
     let vectors = vector_sites(plan);
     plan.nodes
@@ -941,6 +966,9 @@ pub fn style_refusals_for_tier(plan: &exact_plan::Plan, tier2: bool) -> Vec<(u32
                     let id = b.id as u32;
                     let (name, carried, heading_only, _) =
                         exact_scene_images::uikit_style(id).expect("a plan style has a kernel row");
+                    if canvas && !gesture && id == StyleId::Scale as u32 {
+                        return Some((i as u32, name));
+                    }
                     let carried = carried
                         || exact_scene::uikit_style(id).is_some_and(|r| r.1)
                         || exact_core_plan::plain_text_style(plan, &n, &b) == Some(true)

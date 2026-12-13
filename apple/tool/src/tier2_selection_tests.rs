@@ -59,6 +59,35 @@ fn tier1_apps_stay_on_tier1_and_balance_promotes_with_node_and_property() {
 }
 
 #[test]
+fn ordinary_scale_selects_the_box_presenter_only_when_it_can_change_the_view() {
+    for (styles, selects) in [
+        ("", false),
+        ("scale=1", false),
+        ("scale=0", true),
+        ("scale=zoom", true),
+        (r#"gesture="detents(translate, 0, 200)" scale=zoom"#, false),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App\n  state zoom = 2\n  view\n    column {styles}\n      text \"Box\"\n"
+        ))
+        .unwrap();
+        assert!(style_refusals(&plan).is_empty(), "{styles}");
+        assert_eq!(
+            crate::selection::uses_box_transforms(&plan),
+            selects,
+            "{styles}"
+        );
+        if styles == "scale=zoom" {
+            assert!(
+                crate::selection::style_refusals_for_product(&plan, false, true)
+                    .iter()
+                    .any(|(_, name)| *name == "scale")
+            );
+        }
+    }
+}
+
+#[test]
 fn textarea_fixed_overflow_wrap_is_admitted_on_uikit() {
     let plan = contract::compile(
         "component App:\n  view:\n    textarea value=\"Hello\" aria-label=\"Body\"\n",

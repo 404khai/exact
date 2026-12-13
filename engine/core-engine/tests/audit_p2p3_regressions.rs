@@ -679,6 +679,64 @@ component App
 
 #[cfg(exact_native)]
 #[test]
+fn native_scale_tracks_state_and_releases_the_compositor_at_identity() {
+    let plan = contract::compile(
+        r#"component App
+  state zoom = 2
+  action hide
+    zoom = 0
+  action reset
+    zoom = 1
+  view
+    column
+      column testId="plain" scale=zoom width=80 height=40
+        text "Scaled"
+      column testId="shift" scale=zoom translate="10px 5px" width=80 height=40
+        text "Shifted"
+      column testId="gesture" scale=zoom gesture="detents(translate, 0, 200)"
+        text "Handle"
+      button "Hide" testId="hide" press=hide
+      button "Reset" testId="reset" press=reset
+"#,
+    )
+    .unwrap();
+    let mut engine = CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+    engine.open("/").unwrap();
+    let mut snap = Snapshot::default();
+    let rev = engine.take_revision().unwrap().unwrap();
+    snap.apply(&rev).unwrap();
+    ack(&mut engine, &rev);
+    let node = find_node(&mut engine, "plain");
+    let shifted = find_node(&mut engine, "shift");
+    let gesture = find_node(&mut engine, "gesture");
+    let check = |snap: &Snapshot, scale: f32| {
+        assert_eq!(
+            snap.row::<exact_scene::Transform>(node)
+                .map(|(row, _)| row.scale),
+            (scale != 1.0).then_some(scale)
+        );
+        let (row, _) = snap.row::<exact_scene::Transform>(shifted).unwrap();
+        assert_eq!((row.scale, row.tx, row.ty), (scale, 10.0, 5.0));
+        assert!(snap.row::<exact_scene::Transform>(gesture).is_none());
+        assert_eq!(
+            snap.row::<exact_scene::Gesture>(gesture).unwrap().0.scale,
+            scale
+        );
+    };
+    check(&snap, 2.0);
+    for (button, scale) in [("hide", 0.0), ("reset", 1.0)] {
+        let button = find_node(&mut engine, button);
+        assert_eq!(engine.post(Event::Press { node: button }), Verdict::Queued);
+        assert_eq!(engine.run(), Verdict::Accepted);
+        let rev = engine.take_revision().unwrap().unwrap();
+        snap.apply(&rev).unwrap();
+        ack(&mut engine, &rev);
+        check(&snap, scale);
+    }
+}
+
+#[cfg(exact_native)]
+#[test]
 fn native_gestures_are_published_from_dataset_keys_even_after_matching_values() {
     let plan = contract::compile(
         r#"component App

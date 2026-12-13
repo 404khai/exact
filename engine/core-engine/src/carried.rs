@@ -533,8 +533,7 @@ pub(super) fn shortcut_prop(properties: &exact_core::scene_delta::Properties) ->
     }
 }
 
-/// Compositor `translate` (`tx`, `ty`, `tx_pct`, `ty_pct`, `tz`) projected onto `Table::Transform`.
-/// Returns `None` when all components are zero or absent.
+/// A box with an identity transform needs no compositor row.
 #[cfg(exact_native)]
 pub(super) fn transform_row(
     node: u32,
@@ -552,11 +551,12 @@ pub(super) fn transform_row(
         clean(ty_pct),
         clean(tz),
     );
-    if tx == 0.0 && ty == 0.0 && tx_pct == 0.0 && ty_pct == 0.0 && tz == 0.0 {
+    let scale = paint.scale.unwrap_or(1.0);
+    if tx == 0.0 && ty == 0.0 && tx_pct == 0.0 && ty_pct == 0.0 && tz == 0.0 && scale == 1.0 {
         return None;
     }
     Some(exact_scene::Transform::new(
-        node, tx, ty, tx_pct, ty_pct, tz,
+        node, tx, ty, tx_pct, ty_pct, tz, scale,
     ))
 }
 
