@@ -431,3 +431,119 @@ fn overflowing_axes_keep_the_other_native_span() {
         }
     }
 }
+
+#[test]
+fn grouped_symbols_track_the_session_body_and_row_font() {
+    use exact_core_engine::CoreEngine;
+    use exact_engine_api::{Answered, Question, Viewport};
+    use exact_kernel_style::style::metrics::Column;
+    let source = r#"component App:
+  view:
+    column width="100%" height="100%":
+      list listStyle="inset-grouped" flex=1 min-height=0:
+        section:
+          link href="/landmarks" display="flex" align-items="center" gap=12 min-height=52 testId="row":
+            image "symbol:sf/building.columns" testId="leading"
+            text "Landmarks" testId="title"
+            image "symbol:forward-chevron" testId="trailing"
+"#;
+    let plan = contract::compile(source).unwrap();
+    let generated = exact_core_link::emit_images(&plan).unwrap();
+    assert!(generated.contains("named: Some(exact_core::style_ir::named::WITH_LENGTHS)"));
+    let mut links = exact_core_link::dynamic_images(Column::Ios);
+    let mut styles = *links.styles.unwrap();
+    styles.named = Some(exact_core_plan::NAMED_STYLES);
+    links.styles = Some(Box::leak(Box::new(styles)));
+    assert_eq!(
+        links
+            .admit(&plan)
+            .unwrap()
+            .missing
+            .get("style.named-unlinked"),
+        Some(&3)
+    );
+
+    let custom = source
+        .replace(
+            "testId=\"leading\"",
+            "width=48 margin-right=14 testId=\"leading\"",
+        )
+        .replace("testId=\"trailing\"", "font-size=20 testId=\"trailing\"");
+    // Isolate fixed Mac metrics from the separate window-dependent card fill.
+    let clear = source.replace("section:", r#"section background-color="transparent":"#);
+    for (column, markup, override_sizes) in [
+        (Column::Ios, source, false),
+        (Column::Web, source, false),
+        (Column::Mac, clear.as_str(), false),
+        (Column::Web, custom.as_str(), true),
+    ] {
+        let plan = contract::compile(markup).unwrap();
+        let mut inputs = host(Viewport {
+            font: 17.,
+            ..VIEWPORT
+        });
+        inputs.column = column;
+        let mut engine =
+            CoreEngine::selected(&plan, 1, inputs, exact_core_link::dynamic_images(column))
+                .unwrap();
+        engine.open("/").unwrap();
+        let mut scene = Snapshot::default();
+        for font in [17., 13., 18., 19., 21., 33., 40., 53., 60., 17.] {
+            if !scene.tables().roots.is_empty() {
+                assert_eq!(
+                    engine.resize(Viewport { font, ..VIEWPORT }),
+                    Verdict::Accepted
+                );
+            }
+            let ack = received(&mut engine, &mut scene);
+            assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
+            let [lead, title, trail] = ["leading", "title", "trailing"].map(|s| {
+                let Answered::Node(Some(id)) =
+                    engine.sync(Question::Find { test_id: s.into() }).unwrap()
+                else {
+                    panic!("{s}")
+                };
+                scene.item(id).unwrap().node
+            });
+            let points = |n: f32| (n * 64.).trunc() / 64.;
+            let ramp = |name: &str| {
+                let (_, sizes) = exact_schema::LENGTH_RAMPS
+                    .iter()
+                    .find(|(n, _)| *n == name)
+                    .unwrap();
+                points(exact_schema::metrics::ramp(sizes, font))
+            };
+            let chevron = points(0.82 * if override_sizes { 20. } else { font });
+            let expected = if column == Column::Mac {
+                [16., 16., 2., 9., 11.]
+            } else {
+                [
+                    if override_sizes {
+                        48.
+                    } else {
+                        ramp("list-symbol-width")
+                    },
+                    ramp("list-symbol-height"),
+                    if override_sizes {
+                        14.
+                    } else {
+                        ramp("list-symbol-gap")
+                    },
+                    chevron,
+                    chevron,
+                ]
+            };
+            assert_eq!(
+                [
+                    lead.width,
+                    lead.height,
+                    title.x - lead.x - lead.width - 12.,
+                    trail.width,
+                    trail.height
+                ],
+                expected,
+                "{column:?}, body {font}, custom {override_sizes}"
+            );
+        }
+    }
+}
