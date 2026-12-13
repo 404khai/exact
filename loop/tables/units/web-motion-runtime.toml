@@ -1,0 +1,15 @@
+prepare = "cargo rustc --release --target wasm32-unknown-unknown --lib -p exact-web-motion --crate-type cdylib"
+check = "bun test web/tests/apple-gestures-parity.test.mjs web/tests/motion-gesture-e2e.test.mjs"
+
+builds = "Build the motion WebAssembly module before either suite opens it."
+exclusive = ["build-directory"]
+
+gate = false
+daily = true
+platform = "linux"
+
+package = "exact-web-motion"
+paths = ["motion", "web/motion", "web/src/motion-runtime.js", "web/tests/apple-gestures-parity.test.mjs", "web/tests/motion-gesture-e2e.test.mjs"]
+requires = ["command -v bun", "rustup target list --installed | grep -qx wasm32-unknown-unknown"]
+
+reason = "Exercise gesture recognition and delivery through the motion engine loaded by the web runtime."
