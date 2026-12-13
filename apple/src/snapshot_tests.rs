@@ -373,9 +373,9 @@ fn gesture_reorder_sync_reads_only_through_visitor_never_casting_held() {
     struct ForeignSnapshot {
         sentinel: [u64; 2],
     }
-    extern "C" fn query_list(_ctx: *mut c_void, _list_node: u32, out7: *mut f64) -> bool {
-        let g = unsafe { core::slice::from_raw_parts_mut(out7, 7) };
-        g.copy_from_slice(&[0.0, 0.0, 320.0, 200.0, 0.0, 0.0, 100.0]);
+    extern "C" fn query_list(_ctx: *mut c_void, _list_node: u32, out8: *mut f64) -> bool {
+        let g = unsafe { core::slice::from_raw_parts_mut(out8, 8) };
+        g.copy_from_slice(&[0.0, 0.0, 320.0, 200.0, 0.0, 0.0, 100.0, 0.0]);
         true
     }
     extern "C" fn collect_handle(ctx: *mut c_void, handle_node: u32, disabled: bool) {
@@ -452,9 +452,9 @@ fn gesture_reorder_sync_reads_only_through_visitor_never_casting_held() {
 #[test]
 fn session_snapshot_visit_reorders_syncs_empty_and_populated_scenes() {
     use exact_scene::{Item, Kind, Node, Producer, Reorder, Tables};
-    extern "C" fn query_list(_ctx: *mut c_void, _list_node: u32, out7: *mut f64) -> bool {
-        let g = unsafe { core::slice::from_raw_parts_mut(out7, 7) };
-        g.copy_from_slice(&[0.0, 0.0, 320.0, 200.0, 0.0, 0.0, 100.0]);
+    extern "C" fn query_list(_ctx: *mut c_void, _list_node: u32, out8: *mut f64) -> bool {
+        let g = unsafe { core::slice::from_raw_parts_mut(out8, 8) };
+        g.copy_from_slice(&[0.0, 0.0, 320.0, 200.0, 0.0, 0.0, 100.0, 0.0]);
         true
     }
     extern "C" fn collect_handle(ctx: *mut c_void, handle_node: u32, disabled: bool) {

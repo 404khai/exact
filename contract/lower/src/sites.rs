@@ -96,7 +96,7 @@ pub struct Sites {
     pub(crate) sequences: Vec<Span>,
     /// Authored property and event tokens used by host diagnostics.
     pub binding_spans: Option<BindingSpans>,
-    /// Authored command tokens keyed by action and instruction offset.
+    /// Authored commands and sends keyed by action and instruction offset.
     pub commands: Option<std::collections::BTreeMap<(exact_plan::ActionsId, usize), Span>>,
     /// Authored writes keyed by action index (high 32 bits) and instruction offset.
     pub writes: Vec<(u64, Span)>,

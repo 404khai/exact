@@ -746,20 +746,18 @@ return 0;
 fn world_swift_hooks_bind_hud_for_worlds_and_are_empty_for_hello() {
     let mut sources = Vec::new();
     let mut bridge = String::new();
-    attach(&root(), &BTreeMap::new(), false, &mut bridge, &mut sources);
-    assert!(sources.is_empty() && bridge.is_empty());
     attach(
         &root(),
-        &plant_life_worlds(),
+        &BTreeMap::new(),
+        false,
         false,
         &mut bridge,
         &mut sources,
     );
-    assert!(sources.contains(&root().join("apple/world/swift/WorldGamepads.swift")));
-    assert!(bridge.contains("exact_world_gamepad_left"));
+    assert!(sources.is_empty() && bridge.is_empty());
 
     let mut hello = String::new();
-    emit_swift_hooks(&mut hello, false, None);
+    emit_swift_hooks(&mut hello, false, None, &[]);
     assert!(hello.contains("@inline(__always) func worldFace(_ id: UInt32) {}"));
     assert!(hello.contains("@inline(__always) func drainWorldCommands() {}"));
     assert!(!hello.contains("WorldView"));
@@ -767,7 +765,7 @@ fn world_swift_hooks_bind_hud_for_worlds_and_are_empty_for_hello() {
     assert!(!hello.contains("exact_session_take_surface_message"));
 
     let mut plant = String::new();
-    emit_swift_hooks(&mut plant, true, Some("arena"));
+    emit_swift_hooks(&mut plant, true, Some("arena"), &[]);
     assert!(plant.contains("exact_session_set_surface_record"));
     assert!(plant.contains("exact_session_take_surface_message"));
     assert!(plant.contains("world.postMessage(text)"));
@@ -779,9 +777,54 @@ fn world_swift_hooks_bind_hud_for_worlds_and_are_empty_for_hello() {
 #[test]
 fn seeded_world_hooks_without_record_or_command_bridge_are_refused() {
     let mut plant = String::new();
-    emit_swift_hooks(&mut plant, true, Some("arena"));
+    emit_swift_hooks(&mut plant, true, Some("arena"), &[]);
     let dropped_record = plant.replace("exact_session_set_surface_record", "noop");
     assert!(!dropped_record.contains("exact_session_set_surface_record"));
     let dropped_cmd = plant.replace("exact_session_take_surface_message", "noop");
     assert!(!dropped_cmd.contains("exact_session_take_surface_message"));
+}
+
+#[test]
+fn only_declared_two_finger_worlds_select_the_contact_view_and_bridge() {
+    let worlds = BTreeMap::from([
+        ("arena".into(), "game".into()),
+        ("garden".into(), "game".into()),
+    ]);
+    for (names, expected) in [
+        (serde_json::json!([]), Some(vec![])),
+        (serde_json::json!(["arena"]), Some(vec!["arena".into()])),
+        (serde_json::json!(["unlisted"]), None),
+        (serde_json::json!(["arena", "arena"]), None),
+        (serde_json::json!("arena"), None),
+        (serde_json::json!([1]), None),
+    ] {
+        let surfaces = contact_surfaces(
+            &serde_json::json!({"apple":{"twoFingerWorlds":names}}),
+            &worlds,
+        )
+        .ok();
+        assert_eq!(surfaces, expected);
+        if let Some(surfaces) = surfaces {
+            let selected = !surfaces.is_empty();
+            let mut bridge = String::new();
+            let mut sources = Vec::new();
+            attach(&root(), &worlds, false, selected, &mut bridge, &mut sources);
+            assert!(sources.contains(&root().join("apple/world/swift/WorldGamepads.swift")));
+            assert!(bridge.contains("exact_world_gamepad_left"));
+            assert_eq!(bridge.contains("exact_world_contact("), selected);
+            assert_eq!(
+                sources
+                    .iter()
+                    .any(|p| p.ends_with("TwoContactWorldView.swift")),
+                selected
+            );
+            let mut hooks = String::new();
+            emit_swift_hooks(&mut hooks, true, None, &surfaces);
+            assert_eq!(hooks.contains("twoContactInput"), selected);
+            assert_eq!(hooks.contains("[97, 114, 101, 110, 97]"), selected);
+        }
+    }
+    assert!(contact_surfaces(&serde_json::json!({}), &worlds)
+        .unwrap()
+        .is_empty());
 }

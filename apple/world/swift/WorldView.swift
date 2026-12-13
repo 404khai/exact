@@ -56,7 +56,7 @@ private final class LifecycleObservers {
 
 /// Native UIKit view hosting a 3D/2D `exact-game` world on a `CAMetalLayer`.
 @MainActor
-final class WorldView: UIView, WorldGamepadHost {
+class WorldView: UIView, WorldGamepadHost {
   override class var layerClass: AnyClass { CAMetalLayer.self }
 
   var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
@@ -90,7 +90,9 @@ final class WorldView: UIView, WorldGamepadHost {
   private var gamepads = WorldGamepadMount()
   private var gamepadFocus: LifecycleObservers?
   private var gamepadVisibility: [NSKeyValueObservation] = []
-  private var suspended: Bool = false
+  private var sceneFocused = true
+  private var suspended = false
+  var acceptsInput: Bool { window != nil && sceneFocused && !suspended }
   private var lastRefusal: String?
   private var terminalFailureReported: Bool = false
   private weak var activeTouch: UITouch?
@@ -243,7 +245,7 @@ final class WorldView: UIView, WorldGamepadHost {
   func drainWorldOutputs() {
     if let handle {
       if gamepads.attachIfReady(self) { syncGamepads() }
-      audio.attachIfReady(worldHandle: handle, active: window != nil && !suspended)
+      audio.attachIfReady(worldHandle: handle, active: acceptsInput)
     }
     drainSurfaceRecord()
     drainAnchors()
@@ -280,7 +282,7 @@ final class WorldView: UIView, WorldGamepadHost {
       gamepadFocus = nil
       gamepadVisibility.removeAll()
       gamepads = WorldGamepadMount()
-      activeTouch = nil
+      forgetTouches()
       exact_world_close(handle)
       let terminalReason = lastRefusal ?? "the world ended"
       failure = terminalReason
@@ -333,7 +335,7 @@ final class WorldView: UIView, WorldGamepadHost {
     guard let handle else { return }
     withUnsafeTemporaryAllocation(of: ExactWorldHaptic.self, capacity: 32) { buffer in
       let count = exact_world_take_haptics(handle, buffer.baseAddress, buffer.count)
-      guard count > 0, window != nil, !suspended else { return }
+      guard count > 0, acceptsInput else { return }
       if feedback == nil { feedback = HapticFeedback() }
       for cue in buffer.prefix(count) {
         guard let kind = HapticCue(world: cue.kind) else { continue }
@@ -365,46 +367,63 @@ final class WorldView: UIView, WorldGamepadHost {
     pushSafeArea()
   }
 
+  private func updateActivity() {
+    if !acceptsInput {
+      forgetTouches()
+      feedback?.stop()
+    }
+    audio.setActive(acceptsInput)
+    syncGamepads()
+  }
+
+  private func setFocused(_ next: Bool) {
+    guard sceneFocused != next else { return }
+    sceneFocused = next
+    if let handle { exact_world_set_focus(handle, next) }
+    updateActivity()
+  }
+
   private func setSuspended(_ next: Bool) {
-    defer { syncGamepads() }
     guard suspended != next else { return }
     suspended = next
-    if next { feedback?.stop() }
     if !next && memoryPressure > 0 {
       memoryPressure = 0
       pushPressure(force: true)
     }
-    if let handle {
-      exact_world_set_suspended(handle, next)
-    }
-    audio.setActive(window != nil && !next)
+    if let handle { exact_world_set_suspended(handle, next) }
+    updateActivity()
   }
 
   private func installLifecycleObservers(for window: UIWindow) {
     let center = NotificationCenter.default
-    let entries: [(Notification.Name, Any?, Bool)]
-    if let scene = window.windowScene {
-      entries = [
-        (UIScene.willDeactivateNotification, scene, true),
-        (UIScene.didEnterBackgroundNotification, scene, true),
-        (UIScene.willEnterForegroundNotification, scene, false),
-        (UIScene.didActivateNotification, scene, false),
-      ]
-      if scene.activationState == .background || scene.activationState == .foregroundActive {
-        setSuspended(scene.activationState == .background)
-      }
-    } else {
-      entries = [
-        (UIApplication.willResignActiveNotification, nil, true),
-        (UIApplication.didEnterBackgroundNotification, nil, true),
-        (UIApplication.willEnterForegroundNotification, nil, false),
-        (UIApplication.didBecomeActiveNotification, nil, false),
-      ]
+    let scene = window.windowScene
+    if let scene {
+      setSuspended(scene.activationState == .background)
+      setFocused(scene.activationState == .foregroundActive)
     }
-    var tokens: [NSObjectProtocol] = entries.map { (name, object, shouldSuspend) in
-      center.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+    let entries: [(Notification.Name, Notification.Name, (WorldView) -> Void)] = [
+      (
+        UIScene.willDeactivateNotification, UIApplication.willResignActiveNotification,
+        { $0.setFocused(false) }
+      ),
+      (
+        UIScene.didEnterBackgroundNotification, UIApplication.didEnterBackgroundNotification,
+        { $0.setSuspended(true) }
+      ),
+      (
+        UIScene.willEnterForegroundNotification, UIApplication.willEnterForegroundNotification,
+        { $0.setSuspended(false) }
+      ),
+      (
+        UIScene.didActivateNotification, UIApplication.didBecomeActiveNotification,
+        { $0.setFocused(true) }
+      ),
+    ]
+    var tokens = entries.map { sceneName, appName, apply in
+      center.addObserver(forName: scene == nil ? appName : sceneName, object: scene, queue: .main) {
+        [weak self] _ in
         MainActor.assumeIsolated {
-          self?.setSuspended(shouldSuspend)
+          if let self { apply(self) }
         }
       }
     }
@@ -436,30 +455,28 @@ final class WorldView: UIView, WorldGamepadHost {
     feedback?.moved(to: window)
     gamepadFocus = nil
     gamepadVisibility.removeAll()
-    defer { syncGamepads() }
     lifecycleObservers = nil
     if let window {
       mountIfNeeded()
       if let handle {
         exact_world_set_visible(handle, true)
-        if suspended {
-          exact_world_set_suspended(handle, true)
-        }
+        if !sceneFocused { exact_world_set_focus(handle, false) }
+        if suspended { exact_world_set_suspended(handle, true) }
       }
       installLifecycleObservers(for: window)
-      audio.setActive(!suspended)
       setNeedsLayout()
     } else if let handle {
-      activeTouch = nil
-      audio.setActive(false)
       exact_world_set_visible(handle, false)
-    } else {
-      audio.setActive(false)
     }
+    updateActivity()
+  }
+
+  func forgetTouches() {
+    activeTouch = nil
   }
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-    if activeTouch == nil, let primary = touches.first {
+    if acceptsInput, activeTouch == nil, let primary = touches.first {
       activeTouch = primary
       forwardTouch(primary, phase: 0, event: event)
     }
@@ -551,11 +568,10 @@ final class WorldView: UIView, WorldGamepadHost {
           }
         })
     }
-    let running = window != nil && !suspended
     let active =
-      running && window?.isKeyWindow == true
+      acceptsInput && window?.isKeyWindow == true
       && (window?.windowScene?.activationState ?? .foregroundActive) == .foregroundActive
       && !sequence(first: self as UIView, next: { $0.superview }).contains { $0.isHidden }
-    input.setActive(active, running: running)
+    input.setActive(active, running: window != nil && !suspended)
   }
 }

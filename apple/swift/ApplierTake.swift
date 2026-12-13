@@ -1,5 +1,7 @@
 import UIKit
 
+@inline(__always) private func refreshUnpublishedPadding<T: UIView>(_: T) {}
+
 extension SessionView {
   @inline(__always)
   func rearmWakeIfClock() {
@@ -88,7 +90,11 @@ extension SessionView {
         #endif
         opening?.finish(error.isEmpty ? .presented : .refused(error))
       #endif
-      if error.isEmpty { syncTestIdentifiers(session) }
+      if error.isEmpty {
+        syncTestIdentifiers(session)
+        // Equal padding can change which safe edge it pays for without moving a row.
+        refreshUnpublishedPadding(self)
+      }
       #if FIELD
         settleFields(queuedEdits)
         if error.isEmpty {

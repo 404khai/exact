@@ -171,7 +171,7 @@ fn state(properties: &exact_core::scene_delta::Properties) -> (u32, u32) {
         return (0, 0);
     };
     let held = |&&(prop, _, word): &&(u16, u32, &str)| match set.get(prop) {
-        Some(Value::Bool(on)) => *on && word.is_empty(),
+        Some(Value::Bool(on)) => (*on && word.is_empty()) || (!*on && word == "false"),
         Some(Value::Str(text)) => !word.is_empty() && *text == word,
         _ => false,
     };
@@ -278,3 +278,7 @@ fn admit_tabbed(p: &Plan, a: &mut Admission) {
     let unwrapped = crate::tabs::unwrapped_panels(p);
     a.count("navigation.tab-panel-role".into(), unwrapped, false);
 }
+
+#[cfg(test)]
+#[path = "columns_tests.rs"]
+mod tests;

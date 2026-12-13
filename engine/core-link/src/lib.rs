@@ -15,20 +15,22 @@ use exact_core_plan::{
     grid_column_count, grid_guard_in_scope, grid_template_id, grid_templates, paint,
     root_font_command_required, style_operand, theme_fixed_literal, THEME,
 };
+mod development;
 mod fonts;
 mod grid;
 mod predicates;
 mod style;
 pub mod tier2;
 
+pub use development::development;
 pub use fonts::{
     plan_uses_android_typography, plan_uses_custom_fonts, plan_uses_font_typography,
     plan_uses_select, serialize_custom_font_stacks,
 };
 pub use predicates::{
     plan_uses_color_scheme, plan_uses_dialogs, plan_uses_field_commands, plan_uses_host_commands,
-    plan_uses_material, plan_uses_native_views, plan_uses_open_window, plan_uses_set_scheme,
-    plan_uses_video,
+    plan_uses_material, plan_uses_native_views, plan_uses_open_window, plan_uses_paragraphs,
+    plan_uses_set_scheme, plan_uses_video, plan_uses_window_commands,
 };
 pub use style::paint_values::{plan_uses_box_shadow, plan_uses_translate};
 
@@ -82,6 +84,21 @@ pub use style::math::resolve as resolve_math;
 /// The current engine's style parser for one declaration.
 pub use style::parse as parse_style;
 
+const DYNAMIC_STYLES: StyleUnit = StyleUnit {
+    borders: Some(exact_core_plan::read_border),
+    grid: Some(grid::LINK),
+    math: Some(style::math::attach),
+    font_math: Some(style::math::resolve_font),
+    typography: Some(exact_core_layout::with_typography),
+    insets: Some(exact_core::layout_seam::enable_insets),
+    named: Some(exact_core::style_ir::named::WITH_LENGTHS),
+    metric: Some(style::metric),
+    baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
+    paint: Some(&BOUND_PAINT),
+    parse: style::parse,
+    bind: Some(exact_core_plan::bind_painted_style),
+};
+
 /// Every link, each answering at run time: the dynamic loader's. Its style parser is given
 /// no metric column and refuses a value one decides; [`dynamic`] is these links for a
 /// session in a column.
@@ -111,28 +128,10 @@ pub const DYNAMIC: Links = Links {
     layout: Some(exact_core_layout::driver_all_without_inline),
     body: exact_core_eval::lower,
     run: Some(exact_core_eval::run),
-    styles: Some(&StyleUnit {
-        borders: Some(exact_core_plan::read_border),
-        grid: Some(grid::LINK),
-        math: Some(style::math::attach),
-        typography: Some(exact_core_layout::with_typography),
-        insets: Some(exact_core::layout_seam::enable_insets),
-        named: Some(exact_core_plan::NAMED_STYLES),
-        metric: Some(style::metric),
-        baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
-        paint: Some(&BOUND_PAINT),
-        parse: style::parse,
-        bind: Some(exact_core_plan::bind_painted_style),
-    }),
+    styles: Some(&DYNAMIC_STYLES),
     routes: Some(ROUTES),
     regions: Some(exact_core_plan::delivering(
-        exact_core_plan::tab_regions_with::<
-            {
-                exact_core_plan::UNREAD_ROWS
-                    | exact_core_plan::GUARD_CALLS
-                    | exact_core_plan::IMAGES
-            },
-        >(),
+        exact_core_plan::tab_regions_with::<IMAGE_ROWS>(),
         |program, p, region, scope, kept| {
             exact_core_plan::delivered_tabs(program, p, region, scope, kept, |p, region| {
                 Some(delivered(p).find(|fed| fed.0 == region)?.1)
@@ -140,13 +139,7 @@ pub const DYNAMIC: Links = Links {
         },
     )),
     clips: Some(CLIPS),
-    data: Some(
-        &exact_core_plan::SOURCES
-            .with_members()
-            .with_viewport()
-            .with_host_facts()
-            .with_page(),
-    ),
+    data: Some(&development::DATA),
     fetches: Some(exact_core_fetch::listing(
         exact_core_fetch::FAILURE_RECORDS,
         |p, row, ty, body, held| {
@@ -165,17 +158,9 @@ pub const DYNAMIC: Links = Links {
 const DYNAMIC_LITERAL_COLOURS: Links = Links {
     property_mask: DYNAMIC.property_mask | exact_core_plan::LITERAL_COLOURS,
     styles: Some(&StyleUnit {
-        borders: Some(exact_core_plan::read_border),
-        grid: Some(grid::LINK),
-        math: Some(style::math::attach),
-        typography: Some(exact_core_layout::with_typography),
-        insets: Some(exact_core::layout_seam::enable_insets),
-        named: Some(exact_core_plan::NAMED_STYLES),
         metric: Some(style::metric_literal_colours),
-        baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
-        paint: Some(&BOUND_PAINT),
         parse: style::parse_literal_colours,
-        bind: Some(exact_core_plan::bind_painted_style),
+        ..DYNAMIC_STYLES
     }),
     ..DYNAMIC
 };
@@ -188,8 +173,9 @@ fn delivered(p: &Plan) -> impl Iterator<Item = (u32, u32)> {
 
 /// The paint unit of a session that can load any plan: its walk passes by every row of
 /// the admission table with no unit.
-const BOUND_PAINT: paint::PaintUnit =
-    paint::dynamic_bound_with::<{ exact_core_plan::UNREAD_ROWS | exact_core_plan::GUARD_CALLS }>();
+const BOUND_PAINT: paint::PaintUnit = paint::dynamic_bound_with::<BOUND_ROWS>();
+const BOUND_ROWS: u32 = exact_core_plan::UNREAD_ROWS | exact_core_plan::GUARD_CALLS;
+const IMAGE_ROWS: u32 = BOUND_ROWS | exact_core_plan::IMAGES;
 
 /// The columns a session may be given.
 const METRIC_COLUMNS: [StyleColumn; 6] = [
@@ -208,103 +194,50 @@ fn parse_in<const COLUMN: usize>(
     binding: &exact_plan::BindingsRow,
     value: &Value,
 ) -> Option<Declaration> {
-    match style::in_column(plan, binding, value, METRIC_COLUMNS[COLUMN]) {
-        Some(written) => style::parse(plan, binding, &written),
-        None => style::parse(plan, binding, value),
-    }
+    style::parse_in_column(plan, binding, value, METRIC_COLUMNS[COLUMN])
 }
 
 /// The dynamic loader's links for a session in `column`: every value a metric column
 /// decides is read in that one, at boot and at each later mount, and nothing reads the
 /// process's switch (`exact_kernel_style::style::metrics::set_column`).
 pub const fn dynamic(column: StyleColumn) -> Links {
-    const fn unit<const COLUMN: usize>() -> StyleUnit {
-        StyleUnit {
-            borders: Some(exact_core_plan::read_border),
-            grid: Some(grid::LINK),
-            math: Some(style::math::attach),
-            typography: Some(exact_core_layout::with_typography),
-            insets: Some(exact_core::layout_seam::enable_insets),
-            named: Some(exact_core_plan::NAMED_STYLES),
-            metric: Some(style::metric),
-            baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
-            paint: Some(&BOUND_PAINT),
-            parse: parse_in::<COLUMN>,
-            bind: Some(exact_core_plan::bind_painted_style),
-        }
-    }
-    let styles: &'static StyleUnit = match column {
-        StyleColumn::Web => &const { unit::<0>() },
-        StyleColumn::Ios => &const { unit::<1>() },
-        StyleColumn::Mac => &const { unit::<2>() },
-        StyleColumn::Neutral => &const { unit::<3>() },
-        StyleColumn::Material => &const { unit::<4>() },
-        StyleColumn::Terminal => &const { unit::<5>() },
-    };
-    Links {
-        style_column: Some(column),
-        styles: Some(styles),
-        ..DYNAMIC
-    }
+    dynamic_for::<BOUND_ROWS>(column)
 }
 
 /// Dynamic links for hosts whose scene catalogue admits image nodes even without
 /// `--cfg exact_canvas_images` (such as Apple companion image archives).
 pub const fn dynamic_images(column: StyleColumn) -> Links {
-    const ROWS: u32 =
-        exact_core_plan::UNREAD_ROWS | exact_core_plan::GUARD_CALLS | exact_core_plan::IMAGES;
-    const IMAGE_PAINT: paint::PaintUnit = paint::dynamic_bound_with::<ROWS>();
-    const fn unit<const COLUMN: usize>() -> StyleUnit {
+    dynamic_for::<IMAGE_ROWS>(column)
+}
+
+const fn dynamic_for<const ROWS: u32>(column: StyleColumn) -> Links {
+    const fn unit<const COLUMN: usize, const ROWS: u32>() -> StyleUnit {
         StyleUnit {
-            borders: Some(exact_core_plan::read_border),
-            grid: Some(grid::LINK),
-            math: Some(style::math::attach),
-            typography: Some(exact_core_layout::with_typography),
-            insets: Some(exact_core::layout_seam::enable_insets),
-            named: Some(exact_core_plan::NAMED_STYLES),
-            metric: Some(style::metric),
-            baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
-            paint: Some(&IMAGE_PAINT),
             parse: parse_in::<COLUMN>,
-            bind: Some(exact_core_plan::bind_painted_style),
+            paint: Some(&const { paint::dynamic_bound_with::<ROWS>() }),
+            ..DYNAMIC_STYLES
         }
     }
     let styles: &'static StyleUnit = match column {
-        StyleColumn::Web => &const { unit::<0>() },
-        StyleColumn::Ios => &const { unit::<1>() },
-        StyleColumn::Mac => &const { unit::<2>() },
-        StyleColumn::Neutral => &const { unit::<3>() },
-        StyleColumn::Material => &const { unit::<4>() },
-        StyleColumn::Terminal => &const { unit::<5>() },
+        StyleColumn::Web => &const { unit::<0, ROWS>() },
+        StyleColumn::Ios => &const { unit::<1, ROWS>() },
+        StyleColumn::Mac => &const { unit::<2, ROWS>() },
+        StyleColumn::Neutral => &const { unit::<3, ROWS>() },
+        StyleColumn::Material => &const { unit::<4, ROWS>() },
+        StyleColumn::Terminal => &const { unit::<5, ROWS>() },
     };
     Links {
-        property_mask: DYNAMIC.property_mask | exact_core_plan::IMAGES,
         style_column: Some(column),
         styles: Some(styles),
-        regions: Some(exact_core_plan::delivering(
-            exact_core_plan::tab_regions_with::<ROWS>(),
-            |program, p, region, scope, kept| {
-                exact_core_plan::delivered_tabs(program, p, region, scope, kept, |p, region| {
-                    Some(delivered(p).find(|fed| fed.0 == region)?.1)
-                })
-            },
-        )),
         ..DYNAMIC
     }
 }
 
 const TERMINAL_STYLES: StyleUnit = StyleUnit {
-    borders: Some(exact_core_plan::read_border),
     grid: Some(grid::TERMINAL_LINK),
-    math: Some(style::math::attach),
     typography: Some(exact_core_layout::terminal::with_typography),
-    insets: Some(exact_core::layout_seam::enable_insets),
-    named: Some(exact_core_plan::NAMED_STYLES),
-    metric: Some(style::metric),
-    baked: Some(exact_core_plan::baked::prepare_with::<STYLE_CHOICES>),
-    paint: Some(&BOUND_PAINT),
     parse: parse_in::<5>,
-    bind: Some(exact_core_plan::bind_painted_style),
+    ..DYNAMIC_STYLES
 };
 
 const TERMINAL_DATA: exact_core_plan::SourceLinks = exact_core_plan::SOURCES
@@ -585,8 +518,32 @@ pub fn emit_native_with_colours(
     scene_admission: bool,
     literal_colours: bool,
 ) -> Result<String, String> {
-    let native_cfg = native.then_some(scene_admission);
+    let native_cfg = native.then_some(NativeTarget {
+        scene_admission,
+        appkit: false,
+    });
     emit_for(p, false, with_images, tier2, native_cfg, literal_colours).map(|(src, _)| src)
+}
+
+#[derive(Clone, Copy)]
+struct NativeTarget {
+    scene_admission: bool,
+    appkit: bool,
+}
+
+/// Emit links with the command vocabulary and literal colours of the Mac archive.
+pub fn emit_appkit(
+    p: &Plan,
+    with_images: bool,
+    tier2: bool,
+    native: bool,
+    scene_admission: bool,
+) -> Result<String, String> {
+    let target = native.then_some(NativeTarget {
+        scene_admission,
+        appkit: true,
+    });
+    emit_for(p, false, with_images, tier2, target, true).map(|(src, _)| src)
 }
 
 /// Emit product-scoped terminal [`Links`] for `p` (LLP 1211): selects
@@ -638,7 +595,7 @@ fn emit_for(
     terminal_surface: bool,
     with_images: bool,
     tier2: bool,
-    native_target: Option<bool>,
+    native_target: Option<NativeTarget>,
     literal_colours: bool,
 ) -> Result<(String, bool), String> {
     // Admitted as a product carries it: a literal a column decides by its answer for each
@@ -671,7 +628,11 @@ fn emit_for(
             },
         ));
     }
-    let admission = base_links.admit(p)?;
+    let admission = if native_target.is_some_and(|target| target.appkit) {
+        base_links.admit_appkit(p)?
+    } else {
+        base_links.admit(p)?
+    };
     admission.require_supported()?;
     let session = exact_core_plan::needs_session(p, &admission.used, base_links.opcodes);
     let mut out = String::from("exact_core_plan::Links {\n    body: |wire| match wire {\n");
@@ -860,8 +821,8 @@ fn emit_for(
         "Some(exact_core_plan::THEME)"
     };
     let native_mask = match native_target {
-        Some(scene_admission) => {
-            exact_core_plan::native_tables::selection_for_native(p, scene_admission)
+        Some(target) => {
+            exact_core_plan::native_tables::selection_for_native(p, target.scene_admission)
         }
         None => exact_core_plan::native_tables::selection(p),
     };
@@ -900,10 +861,12 @@ fn emit_for(
     if windows {
         property_mask |= exact_core_plan::WINDOWS;
     }
-    if p.handlers
-        .iter()
-        .any(|h| h.event == exact_plan::EventKind::Scroll)
-    {
+    if p.handlers.iter().any(|h| {
+        matches!(
+            h.event,
+            exact_plan::EventKind::Scroll | exact_plan::EventKind::Scrollend
+        )
+    }) {
         property_mask |= exact_core_plan::SCROLL_ACTIONS;
     }
     if uses_images {
@@ -935,7 +898,10 @@ fn emit_for(
     if has_components {
         property_mask |= exact_core_plan::COMPONENTS;
     }
-    if plan_uses_host_commands(p) {
+    if plan_uses_host_commands(p)
+        || (native_target.is_some_and(|t| t.appkit)
+            && admission.used.contains_key("command.scrollIntoView"))
+    {
         property_mask |= exact_core_plan::HOST_COMMANDS;
     }
     if exact_core_plan::sets_root_font(&admission.used) {
@@ -1000,6 +966,8 @@ fn style_entries(
     let mut arms = std::collections::BTreeSet::new();
     let mut templates = BTreeSet::new();
     let mut insets = false;
+    let mut font_math = false;
+    let mut box_math = false;
     let mut math_ids: Vec<u32> = Vec::new();
     let mut math_roots: Vec<u16> = Vec::new();
     let mut math_ops: Vec<exact_core_layout::math::MathOp> = Vec::new();
@@ -1014,6 +982,7 @@ fn style_entries(
     let mut open_paint = false;
     // A declaration that can name a text style: the product links the styles' reader.
     let mut named = false;
+    let mut lengths = false;
     // A product whose plan has a guard that calls reads each binding's alternatives, and
     // bakes them, by the links that admit the call.
     let guarded = choices & exact_core_plan::GUARD_CALLS != 0;
@@ -1053,6 +1022,12 @@ fn style_entries(
                     format!("Set(Inset(exact_core::style_ir::{v:?}))")
                 }
                 Declaration::Set(StyleValue::Math(orig_id)) => {
+                    if b.id == exact_kernel_style::StyleId::FontSize as u16 {
+                        font_math = true;
+                        insets = true;
+                    } else {
+                        box_math = true;
+                    }
                     let local_id = if let Some(pos) = math_ids.iter().position(|&id| id == orig_id)
                     {
                         (pos + 1) as u32
@@ -1117,6 +1092,7 @@ fn style_entries(
                         }
                         (F::ZIndex, V::Index(z)) => format!("z_index({z:?})"),
                         (F::Opacity, V::Opacity(bits)) => format!("opacity({bits})"),
+                        (F::SymbolRendering, V::Fit(i)) => format!("symbol_rendering({i})"),
                         (F::ObjectFit, V::Fit(i)) => format!("fit({i})"),
                         (F::Corner(i), V::Em(n)) => format!("em({i}, {n})"),
                         (F::Corner(i), V::Points(n)) => format!("points({i}, {n})"),
@@ -1127,16 +1103,16 @@ fn style_entries(
                         (F::Scale, V::Points(n)) => format!("scale({n})"),
                         (F::ColorScheme, V::Fit(c)) => format!("color_scheme({c})"),
                         (F::AccentColor, V::None) => {
-                            "accent_color(exact_core_plan::paint::AccentColor::Auto)".into()
+                            "accent_color(exact_core_plan::paint::ScopeColor::Auto)".into()
                         }
                         (F::AccentColor, V::Current) => {
-                            "accent_color(exact_core_plan::paint::AccentColor::Inherit)".into()
+                            "accent_color(exact_core_plan::paint::ScopeColor::Inherit)".into()
                         }
                         (F::AccentColor, V::Pair(p)) => {
-                            format!(
-                                "accent_color(exact_core_plan::paint::AccentColor::Pair({p:?}))"
-                            )
+                            format!("accent_color(exact_core_plan::paint::ScopeColor::Pair({p:?}))")
                         }
+                        (F::CaretColor, V::None) => "caret_color(None)".into(),
+                        (F::CaretColor, V::Pair(p)) => format!("caret_color(Some({p:?}))"),
                         (F::GlassTint, V::Pair(p)) => format!("glass_tint({p:?})"),
                         _ => unreachable!("a paint operand has its field's type"),
                     };
@@ -1147,6 +1123,7 @@ fn style_entries(
                     "Shadows(exact_core_plan::paint::ShadowList::new(Box::new({:?})))",
                     s.layers()
                 ),
+                Declaration::Palette(p) => format!("Palette(vec!{p:?}.into())"),
                 Declaration::EmptyShadow => "EmptyShadow".into(),
                 Declaration::PlaceholderColour(pair) => format!("PlaceholderColour({pair:?})"),
                 Declaration::Invalid(s) => format!("Invalid({s:?}.into())"),
@@ -1168,6 +1145,7 @@ fn style_entries(
             for &col in metric_cols {
                 if let Some(decl) = style::metric_with_roles(p, &b, &v, col, allow_roles) {
                     named |= matches!(decl, Declaration::Set(v) if v.named_font().is_some());
+                    lengths |= matches!(decl, Declaration::Set(StyleValue::LengthRamp(_)));
                     paints |= paint && matches!(decl, Declaration::Paint(_));
                     let expr = render_decl(decl)?;
                     let (guard, not) = (style_guard_for(p, &v)?, if b.written { "" } else { "!" });
@@ -1223,6 +1201,7 @@ fn style_entries(
                 {
                     computed = true;
                     open_scalar = true;
+                    style::open_padding(p, &b, parse_fn, style_guard_for, &mut arm)?;
                     if style_operand(id).is_some_and(|p| {
                         p.border_width_side().is_some() || p.border_style_side().is_some()
                     }) {
@@ -1259,20 +1238,20 @@ fn style_entries(
     } else {
         "None"
     };
-    let named = if named {
+    let named = if named && lengths {
+        "named: Some(exact_core::style_ir::named::WITH_LENGTHS), "
+    } else if lengths {
+        "named: Some(exact_core::style_ir::named::LENGTHS_ONLY), "
+    } else if named {
         "named: Some(exact_core_plan::NAMED_STYLES), "
     } else {
         ""
     };
-    let typography_fn = if exact_core_plan::measures_typography(p) {
-        if terminal_surface {
-            Some("exact_core_layout::terminal::with_typography")
-        } else {
-            Some("exact_core_layout::with_typography")
-        }
+    let typography_fn = exact_core_plan::measures_typography(p).then_some(if terminal_surface {
+        "exact_core_layout::terminal::with_typography"
     } else {
-        None
-    };
+        "exact_core_layout::with_typography"
+    });
     if arms.is_empty() && metrics.is_empty() && !open_scalar {
         let typo = match typography_fn {
             Some(f) => format!("typography: Some({f}), "),
@@ -1414,18 +1393,24 @@ fn style_entries(
         )
         .unwrap();
     }
-    let math = if math_roots.is_empty() {
-        "None".to_owned()
-    } else {
-        let ops_src = math_ops
+    if !math_roots.is_empty() {
+        let ops = math_ops
             .iter()
             .copied()
             .map(style::math::format_op)
             .collect::<Vec<_>>()
             .join(", ");
-        format!(
-            "Some(|d| {{ const MATH_TABLE: &exact_core_layout::math::MathTable = &{{ use exact_core_layout::math::{{MathOp as Op, ViewportAxis as Axis}}; exact_core_layout::math::MathTable {{ roots: &{math_roots:?}, ops: &[{ops_src}] }} }}; exact_core_layout::with_math(d, |id, env, signed, intern| exact_core_layout::math::eval_table(MATH_TABLE, id, env, signed, intern)) }})"
-        )
+        out.insert_str(0, &format!("{{ const MATH_TABLE: &exact_core_layout::math::MathTable = &{{ use exact_core_layout::math::{{MathOp as Op, ViewportAxis as Axis}}; exact_core_layout::math::MathTable {{ roots: &{math_roots:?}, ops: &[{ops}] }} }}; "));
+    }
+    let math = if box_math {
+        "Some(|d| exact_core_layout::with_math(d, |id, env, signed, intern| exact_core_layout::math::eval_table(MATH_TABLE, id, env, signed, intern)))"
+    } else {
+        "None"
+    };
+    let font_math = if font_math {
+        "Some(|id, vp, body, parent| MATH_TABLE.font(id, vp, body, parent))"
+    } else {
+        "None"
     };
     let insets = if insets {
         "Some(exact_core::layout_seam::enable_insets)"
@@ -1438,9 +1423,12 @@ fn style_entries(
     };
     write!(
         out,
-        ", math: {math}, insets: {insets}, typography: {typography} }})"
+        ", math: {math}, font_math: {font_math}, insets: {insets}, typography: {typography} }})"
     )
     .unwrap();
+    if !math_roots.is_empty() {
+        out.push('}');
+    }
     Some(out)
 }
 
