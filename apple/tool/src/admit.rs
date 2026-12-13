@@ -65,7 +65,13 @@ pub fn admit_ios_plan(
         });
     }
     let tier2 = !is_origin && crate::selection::needs_tier2_text(plan);
-    for (site, name) in crate::selection::style_refusals_for_tier(plan, tier2) {
+    let canvas = crate::selection::app_drawers_requested(plan, app_dir, false)
+        && !manifest
+            .json
+            .get("worlds")
+            .and_then(|v| v.as_object())
+            .is_some_and(|worlds| !worlds.is_empty());
+    for (site, name) in crate::selection::style_refusals_for_product(plan, tier2, canvas) {
         refusals.push(IosAdmissionRefusal {
             key: Some(format!("host.ios.node.{site}.style.{name}")),
             message: format!("UIKit cannot present {name} on plan node {site}"),
@@ -95,6 +101,7 @@ pub fn admit_ios_plan(
         || crate::selection::hrefs(plan)
         || exact_core_link::plan_uses_material(plan)
         || exact_core_link::plan_uses_box_shadow(plan)
+        || crate::selection::uses_box_transforms(plan)
         || exact_core_link::plan_uses_video(plan)
         || exact_core_link::plan_uses_native_views(plan)
         || crate::selection::viewport(plan);

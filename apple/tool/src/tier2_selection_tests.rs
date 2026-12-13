@@ -59,6 +59,47 @@ fn tier1_apps_stay_on_tier1_and_balance_promotes_with_node_and_property() {
 }
 
 #[test]
+fn ordinary_scale_selects_the_box_presenter_only_when_it_can_change_the_view() {
+    for (styles, selects, policies) in [
+        ("", false, 0),
+        ("scale=1", false, 0),
+        ("scale=0", true, 0),
+        (r#"scale=1 corner-shape="-exact-continuous""#, true, 1),
+        ("scale=zoom", true, 0),
+        (
+            r#"gesture="detents(translate, 0, 200)" scale=zoom"#,
+            false,
+            0,
+        ),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App\n  state zoom = 2\n  view\n    column {styles}\n      text \"Box\"\n"
+        ))
+        .unwrap();
+        assert!(style_refusals(&plan).is_empty(), "{styles}");
+        assert_eq!(
+            crate::selection::uses_box_transforms(&plan),
+            selects,
+            "{styles}"
+        );
+        assert_eq!(
+            exact_core_plan::presentation::resolve(&plan).len(),
+            policies,
+            "{styles}"
+        );
+        if styles == "scale=zoom" {
+            let links = exact_core_link::emit_native(&plan, true, false, true, false).unwrap();
+            assert!(links.contains("native: None"), "{links}");
+            assert!(
+                crate::selection::style_refusals_for_product(&plan, false, true)
+                    .iter()
+                    .any(|(_, name)| *name == "scale")
+            );
+        }
+    }
+}
+
+#[test]
 fn textarea_fixed_overflow_wrap_is_admitted_on_uikit() {
     let plan = contract::compile(
         "component App:\n  view:\n    textarea value=\"Hello\" aria-label=\"Body\"\n",
@@ -302,15 +343,20 @@ fn a_sheet_binds_its_ancestor_and_preserves_each_transition() {
     assert!(style_refusals(&plan).is_empty());
     assert!(exact_apple_stamp::gesture::needs_gesture_bridge(&plan));
     let rows = exact_core_plan::presentation::resolve(&plan);
-    assert!(rows[0].target && rows[0].continuous);
-    assert_eq!((rows[0].transitions, rows[0].timing[3].duration), (8, 0.25));
-    assert_eq!((rows[2].depth, rows[2].touch), (2, 2));
+    let [(0, target), (2, handle)] = rows.as_ref() else {
+        panic!("unexpected sheet policies: {rows:?}");
+    };
+    assert!(target.target && target.continuous);
+    assert_eq!((target.transitions, target.timing[3].duration), (8, 0.25));
+    assert_eq!((handle.depth, handle.touch), (2, 2));
+    let delayed = contract::compile(&source.replace("ease-out", "ease-out 200ms")).unwrap();
+    assert_eq!(style_refusals(&delayed), vec![(0, "transition")]);
     let mixed = contract::compile(&source.replace(
         "height 250ms ease-out",
         "height -exact-spring(300, 30, 1), opacity 100ms linear 200ms, translate 350ms ease-in -50ms, scale 1s ease-out",
     )).unwrap();
     assert!(style_refusals(&mixed).is_empty());
-    let row = exact_core_plan::presentation::resolve(&mixed)[0];
+    let row = exact_core_plan::presentation::resolve(&mixed)[0].1;
     assert_eq!(row.transitions, 15);
     let [scale, opacity, translate, height] = row.timing;
     assert_eq!((scale.duration, scale.curve), (1., 3));

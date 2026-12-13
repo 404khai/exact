@@ -20,7 +20,7 @@ pub(super) struct Sites<const SELECT: u32> {
     #[cfg(exact_native)]
     native: Option<&'static exact_core_plan::native_tables::NativeTables>,
     #[cfg(exact_native)]
-    presentation: Vec<exact_core_plan::presentation::Presentation>,
+    presentation: exact_core_plan::presentation::Policies,
     pub roots: Vec<SlotId>,
     root_font: bool,
     hidden_text: bool,
@@ -935,8 +935,8 @@ impl<const SELECT: u32> Sites<SELECT> {
             computed_style.as_deref(),
             paint.as_ref(),
             self.presentation
-                .get(site.declaration as usize)
-                .copied()
+                .binary_search_by_key(&site.declaration, |(declaration, _)| *declaration)
+                .map(|index| self.presentation[index].1)
                 .unwrap_or_default(),
         );
         #[cfg(all(exact_native, exact_scene_admission))]
