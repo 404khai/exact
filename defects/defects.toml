@@ -575,8 +575,7 @@ class = "capability-door-and-transactional-refusal"
 platform = "web-firefox"
 unit = "web-commit-windows-browser"
 seed = "deliver refused input"
-expect = ""
-awaited = "The unit printed the Firefox witness and exited 1 (5,073 passed, 49 failed across release seed anchors, dialog/choice/live-paste, and fetch handoff cases)."
+expect = "edits were delivered after refusal (release)"
 
 [[defect]]
 id = "capability-door-and-transactional-refusal-ios-simulator"
@@ -679,8 +678,7 @@ class = "web-control-writer-and-publication-parity"
 platform = "web-firefox"
 unit = "web-commit-windows-browser"
 seed = "release hold during cached departure"
-expect = ""
-awaited = "The shared web-commit-windows-browser run exited 1 (5,073 passed, 49 failed across release seed anchors, dialog/choice/live-paste, and fetch handoff cases)."
+expect = "Back restored a instead of x (release)"
 
 [[defect]]
 id = "web-control-writer-and-publication-parity-ios-simulator"
