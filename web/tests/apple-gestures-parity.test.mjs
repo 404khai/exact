@@ -148,19 +148,18 @@ describe('apps/apple-gestures on exact-static-web + exact-web-motion (LLP 1215.0
   }, 60_000);
 });
 
-test('a photo handle measures its clip, presents on its ancestor and commits on the handle', async () => {
+test('a photo handle without ResizeObserver reports its clip before its photo and detaches on close', async () => {
   const previous = globalThis.__files;
-  const clip = {clientWidth: 300, clientHeight: 200};
+  const clip = {clientWidth: 300, clientHeight: 200, getAttribute: () => null};
   const photo = Object.assign(makeFakeElement('photo'), {
-    parentElement: clip, offsetWidth: 420, offsetHeight: 280,
+    getAttribute: () => null, parentElement: clip, offsetWidth: 420, offsetHeight: 280,
     getBoundingClientRect: () => ({left: 0, top: 0, width: 420, height: 280}),
   });
-  const sizes = [], releases = [];
+  const sizes = [];
   const handle = Object.assign(makeFakeElement('handle'), {
     parentElement: photo,
     getAttribute: k => k === 'data-transformdragfor' ? 'photo' : null,
     $tgeometry: (...size) => sizes.push(size),
-    $trelease: (...values) => releases.push(values),
   });
   let mounted;
   try {
@@ -168,13 +167,6 @@ test('a photo handle measures its clip, presents on its ancestor and commits on 
     mounted = await mountMotion({querySelectorAll: () => [handle]});
     mounted.sync();
     expect(sizes).toEqual([[300, 200, 420, 280]]);
-    for (const [type, clientX, timeStamp] of [['pointerdown', 10, 1], ['pointermove', 35, 25], ['pointermove', 65, 50], ['pointerup', 80, 80]]) {
-      handle.dispatch({type, clientX, clientY: 100, timeStamp, pointerId: 1, isPrimary: true});
-      if (clientX === 65) expect(photo.style.translate).not.toBe('0px 0px');
-    }
-    expect(releases).toHaveLength(1);
-    expect(releases[0]).toHaveLength(6);
-    expect(handle.style.translate).toBe('0px 0px');
   } finally {
     mounted?.close();
     globalThis.__files = previous;

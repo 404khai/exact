@@ -236,6 +236,9 @@ grow = [
   [6, "Select live web regions from writable subjects and keys while keeping fixed root state static"],
   [19, "Distinguish scalar list items and decoded source values from unprojected reply payloads in web text"],
   [49, "Route reachable web copyText commands through the granted clipboard package writer."],
+  [120, "Publish measured target and clipping geometry for the active photo handles"],
+  [154, "Route pointer samples through the clipped photo and restore its authored pose on cancellation"],
+  [-142, "Share mounted gesture ownership and measure each photo and its clip with the browser’s resize observer."],
 ]
 
 [[piece]]
