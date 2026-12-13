@@ -18,6 +18,7 @@ pub struct SelectedPlan {
     pub worker_font_weights: Vec<u32>,
     pub native_hints: bool,
     pub scene_admission: bool,
+    pub caret_color: bool,
     pub appearance: bool,
     pub visual_effects: bool,
     pub snap: bool,
@@ -448,6 +449,11 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
             }),
         native_hints,
         scene_admission,
+        caret_color: field
+            && plan.bindings.iter().any(|b| {
+                b.kind == exact_plan::BindingKind::Style
+                    && b.id == exact_schema::StyleId::CaretColor as u16
+            }),
         appearance,
         visual_effects,
         snap,
@@ -549,6 +555,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         worker_font_weights: Vec::new(),
         native_hints: true,
         scene_admission: true,
+        caret_color: true,
         appearance: true,
         visual_effects: true,
         snap: true,

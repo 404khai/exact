@@ -921,6 +921,7 @@ grow = [
   [10, "Publish the computed Mac field appearance and retain text area content insets (LLP 1190 C4 and LLP 1172.023.000 R3)."],
   [102, "Retain ordered symbol palettes and foreground roles through linked paint and both image paths (LLP 1258.003 D1)."],
   [8, "Distinguish resolved palette overrides from unsupported profile choices (LLP 1258.003 D1)."],
+  [45, "Admit Mac caret paint and publish the inherited colour scope with explicit auto (LLP 1190 C7 and LLP 1172.023.000 R3)."],
 ]
 
 [[piece]]
@@ -2203,6 +2204,7 @@ grow = [
   [78, "Lay out AppKit input cells, editors and text area prompts in the authored content box (LLP 1253.000 D3)."],
   [27, "Apply the native symbol configuration to AppKit cells and images (LLP 1258.003 D1)."],
   [19, "Rasterize in the mounted appearance and coalesce unchanged symbol measurements (LLP 1258.003 D1)."],
+  [51, "Apply scoped insertion point colours to the active Mac editor and reset the shared editor on focus (LLP 1253.000 D3)."],
 ]
 
 [[piece]]
