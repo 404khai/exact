@@ -2246,6 +2246,7 @@ grow = [
   [21, "Limit Mac descendant placement to changes of origin, parent and native container (LLP 1253.000 D1)."],
   [38, "Give Mac composers the shared Markdown link action and reserve formatting shortcuts while editing (LLP 1253.000 D5)."],
   [33, "Wait for a quiet interval in the key window before preparing its shared Mac editor (LLP 1258.001 D2.1)."],
+  [12, "Keep unchanged Mac button captions clean and invalidate symbol changes independently (LLP 1258.003 D1)."],
 ]
 
 [[piece]]
