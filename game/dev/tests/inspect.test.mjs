@@ -543,6 +543,11 @@ test('seeded multiline held failures keep the cause and the native fix on one li
     'held inspect shot failed (the device refuses command 5: wgpu validation | WGSL crossing:8:9: error: reserved keyword' +
     " | let patch = 0.5;); fix: repair this command's descriptor");
   const message = (err, out = '') => heldRefusal(err, out, 7).message;
+  const input = 'script line 2 refused; fix: write a tick';
+  for (const notice of ['no bundle: the host stays on wgpu; fix: supply a bundle', 'the host runs on the Metal screen (test)']) {
+    assert.equal(message(`${notice}\n${input}`), message(input));
+    assert.match(message(notice), /the host/);
+  }
   assert.match(message(' ', 'asset unavailable\nmissing texture'), /asset unavailable \| missing texture\); fix: .*--held/);
   assert.match(message(''), /held inspect shot failed \(exit 7\); fix: .*--held/);
   assert.match(message('no adapter; fix: install a GPU driver: none found'), /no adapter\); fix: install a GPU driver: none found$/);

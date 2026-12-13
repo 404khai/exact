@@ -462,7 +462,10 @@ async function defaultBuildBin(game, binName, env, target) {
 /** Keep a failed shot's cause and fix together on the CLI's single refusal line. */
 export function heldRefusal(stderr, stdout, code) {
   const lines = (stderr.trim() || stdout.trim()).split(/[\r\n\u2028\u2029]+/).map(line => line.trim());
-  // The host can announce a fallback before the command that failed.
+  // The native host announces its screen before it reads the input script.
+  if (lines.length > 1 && (lines[0].startsWith('the host runs on the ') || lines[0].includes(': the host stays on wgpu'))) {
+    lines.shift();
+  }
   const start = lines.findLastIndex(line => /^the device refuses command \d+:/.test(line));
   const last = lines.at(-1);
   const marker = '; fix: ';
