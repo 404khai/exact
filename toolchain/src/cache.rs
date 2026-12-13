@@ -2,24 +2,30 @@
 //! the metadata disagrees: then the bytes settle it (`crate::install`).
 use crate::{digest, io, refuse, release, Files, Result};
 use serde::{Deserialize, Serialize};
-#[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::{
     collections::BTreeMap,
-    fs::{self, DirBuilder, File, OpenOptions, Permissions},
-    io::Write,
+    fs::{self, File},
     path::Path,
+};
+#[cfg(unix)]
+use std::{
+    fs::{DirBuilder, OpenOptions, Permissions},
+    io::Write,
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
 };
 #[cfg(windows)]
 #[path = "cache_windows.rs"]
 mod windows;
 #[cfg(windows)]
-use windows::{read_marker, stamps};
+pub(crate) use windows::{create_private_dir, lock_existing, write_private};
+#[cfg(windows)]
+use windows::{read_marker, stamps, write_files};
 
 pub fn lock(cache: &Path) -> Result<File> {
     lock_existing(cache)?.ok_or_else(|| io("the cache directory disappeared"))
 }
 
+#[cfg(unix)]
 pub(crate) fn lock_existing(cache: &Path) -> Result<Option<File>> {
     use rustix::fs::{openat, Mode, OFlags, CWD};
     let lock = match openat(
@@ -36,12 +42,19 @@ pub(crate) fn lock_existing(cache: &Path) -> Result<Option<File>> {
     Ok(Some(lock))
 }
 
-pub(crate) fn private_dir() -> DirBuilder {
+#[cfg(unix)]
+fn private_dir() -> DirBuilder {
     let mut builder = DirBuilder::new();
     builder.mode(0o700);
     builder
 }
 
+#[cfg(unix)]
+pub(crate) fn create_private_dir(path: &Path) -> std::io::Result<()> {
+    private_dir().create(path)
+}
+
+#[cfg(unix)]
 pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     OpenOptions::new()
         .write(true)
@@ -52,8 +65,8 @@ pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
         .map_err(io)
 }
 
-pub fn write_tree(root: &Path, hash: &str, archive_bytes: u64, files: Files) -> Result<()> {
-    let manifest_sha256 = digest(&files["manifest.json"].0);
+#[cfg(unix)]
+fn write_files(root: &Path, files: Files) -> Result<()> {
     // Every mode is set, the manifest's too, so none is left to the umask.
     for (name, (content, exec)) in files {
         let path = root.join(name);
@@ -68,6 +81,12 @@ pub fn write_tree(root: &Path, hash: &str, archive_bytes: u64, files: Files) -> 
         )
         .map_err(io)?;
     }
+    Ok(())
+}
+
+pub fn write_tree(root: &Path, hash: &str, archive_bytes: u64, files: Files) -> Result<()> {
+    let manifest_sha256 = digest(&files["manifest.json"].0);
+    write_files(root, files)?;
     let mut stamps_by_name = BTreeMap::new();
     stamps(root, root, &mut stamps_by_name)?;
     let marker = Complete::verified(hash, archive_bytes, manifest_sha256, stamps_by_name);
@@ -329,7 +348,7 @@ pub fn stage(cache: &Path, hash: &str) -> Result<std::path::PathBuf> {
     let mut n = 0;
     loop {
         let stage = cache.join(format!(".{hash}.{}.{n}{STAGE}", std::process::id()));
-        match private_dir().create(&stage) {
+        match create_private_dir(&stage) {
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
             created => return created.map(|()| stage).map_err(io),
         }
