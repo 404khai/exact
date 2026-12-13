@@ -177,6 +177,7 @@ grow = [
   [2, "Leave native writing substitutions to the browser editor (LLP 1253.000 D3)."],
   [1, "Refuse keyboard subscriptions without a settled source (LLP 1263.002 D2)."],
   [2, "Keep search result placement in the authored document (LLP 1263.002 D1)."],
+  [23, "Select inline containment for split panes reading container units (LLP 1263.000 D4)."],
   [74, "Retain visit-owned component slots and retry a deferred traversal on its original entry (LLP 1172.007.000)."],
 ]
 
@@ -498,6 +499,8 @@ grow = [
   [377, "Mount one Info controller in the native inspector or sheet and report its placement (LLP 1263.001 D1)."],
   [41, "Release accepted menu requests once AppKit acknowledges the updated frame (LLP 1258.001 D2 and LLP 1252 section 8)."],
   [89, "Visit Table::Reorder rows through exact_snapshot_visit_reorders and its generated exact_images_snapshot_visit_reorders export so exact_gesture_reorder_sync_snapshot never casts opaque snapshot pointers across crate boundaries (LLP 1215.004, P9, P11, P12)."],
+  [23, "Transfer the window font environment to the Apple worker (LLP 1250.001 D1 and LLP 1252 section 8)."],
+  [51, "Preserve embedded accessibility and bind native button symbols with the current caption (LLP 1245.000 S3)."],
 ]
 
 [[piece]]
@@ -738,6 +741,7 @@ grow = [
   [58, "Select the inherited direction check for a native button with one explicitly centred caption (LLP 1190)."],
   [35, "Select literal user-select and outline-style suppression only on plain text and keep both rows out of unused products."],
   [2, "Admit zero-percent vertical padding and margins in eager list rows (LLP 1190)."],
+  [7, "Check literal zero-percent vertical padding in virtualized rows against the theme (LLP 1190)."],
   [217, "Select setRootFontSize for plans that use it and commit the app's preference with layout and inherited scene fonts."],
   [-11, "Lower keyboard overlap directly and remove the local edge rewrite in the Core linker."],
   [23, "Carry resolved single-line field insets through the layout receipt and native scene."],
@@ -769,6 +773,8 @@ grow = [
   [49, "Resolve a worker reader grant and check the live message before applying its height (LLP 1250.001 D3 and LLP 1253.002)."],
   [157, "Keep the measured attachment of the active inspector and dismiss it with its detail (LLP 1263.001 D1)."],
   [2, "Identify Mac context listeners on layout boxes (LLP 1258.001 D2 and LLP 1252 section 8)."],
+  [161, "Evaluate CSS container dimensions from the fixed pane axes before layout (LLP 1263.000 D4)."],
+  [23, "Preserve separate size and weight for native symbol captions (LLP 1245.000 S3)."],
 ]
 
 [[piece]]
@@ -1583,6 +1589,7 @@ grow = [
   [4, "LLP 1245.000 S3. Read resolved math padding from the active layout driver."],
   [6, "Keep the measured keyboard depth with the controller allocation (LLP 1263.001 D2)."],
   [6, "Track the active owner regions and sparse child declaration (LLP 1263.001 D2)."],
+  [7, "Carry fixed pane axes alongside the host allocation (LLP 1263.000 D4)."],
 ]
 
 [[piece]]
@@ -1883,6 +1890,7 @@ grow = [
   [138, "Select Table::MenuCommand plans in host/macos/src/build.rs and project MenuCommand rows into MacMenuHost shortcutIndex and NSApp.mainMenu in links_optional.rs and Applier.swift (LLP 1253.001 D1)."],
   [9, "Include enclosing scroll containers in incremental placementSet in Applier.swift so dynamic child growth updates SceneScrollView document extent (LLP 1253.000)."],
   [2310, "Implement LLP 1258.000-1258.003 in host/macos: MacWorldView occlusion/focus-loss lifecycle and dev snapshot still layer, opt-in FormControls.swift (Select/Checkbox/Switch/Range), BoxShadow.swift multi-layer outer + inset presenter, Dialogs/Menus/Chrome/App/SessionView/Input/ControlServer popover/contextmenu/shortcut/ExactApp multi-window/host-command wiring, APFS CoW gen reload + pre-strip Swift+Rust dSYM + DMG packaging, pure admit_plan, and select.rs/links_desktop.rs splits."],
+  [9, "Keep AppKit pop-up choices distinct and route keyboard traversal through native form controls (LLP 1258.001 D1)."],
   [120, "Add opt-in NSView.displayLink(target:selector:) frame pacing with occlusion observation and background DispatchSourceTimer fallback in host/macos/swift/Wake.swift, SelectedPlan.frame_timers in select.rs/links.rs, and hostless P9 contract checks (LLP 1258.003 D3)."],
   [122, "LLP 1252 D3. Sample the AppKit content view safe area for cover windows and keep plain sessions size-only."],
   [1, "Place the first mounted descendants through layout-only boxes (LLP 1253.000 D1)."],
@@ -1925,6 +1933,8 @@ grow = [
   [27, "Keep list focus and scheme changes on the worker with ordered AppKit delivery (LLP 1250.001 D3 and LLP 1258.001 D3)."],
   [17, "Select the worker reader entry points only for list windows with local HTML (LLP 1250.001 D3 and LLP 1253.002)."],
   [42, "Resolve right clicks and validate context menu actions against live row owners (LLP 1258.001 D2 and LLP 1252 section 8)."],
+  [22, "Read and open the current external link on demand in AppKit (LLP 1252 D3 and section 8)."],
+  [156, "Match worker font selection to AppKit drawing and cache window faces (LLP 1250.001 D1 and LLP 1252 section 8)."],
 ]
 
 [[piece]]
