@@ -60,7 +60,13 @@ final class AppViewport {
     guard !fitting, size.width > 0, size.height > 0 else { return 0 }
     let safe = view.safeAreaInsets
     let next = Sample(size: size, font: Float(NSFont.systemFontSize), insets: safe)
-    let result = next == last ? 0 : report(next, session)
+    let changed = next != last
+    let result = changed ? report(next, session) : 0
+    if result == -2 {
+      // A full worker queue leaves the last accepted sample unchanged.
+      DispatchQueue.main.async { [weak view] in view?.needsLayout = true }
+      return 0
+    }
     guard result >= 0 else { return result }
     if opening {
       // Opening can first reveal cover during this layout. Sample again
@@ -69,6 +75,8 @@ final class AppViewport {
       view.finishBoot(session)
       return resize(view, session)
     }
+    // A direct session can accept a new credit without publishing a scene.
+    if changed && result == 0 { refreshNavigationInsets(view) }
     return result
   }
 

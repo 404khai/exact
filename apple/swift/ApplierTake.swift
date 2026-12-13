@@ -1,5 +1,7 @@
 import UIKit
 
+@inline(__always) private func refreshUnpublishedPadding<T: UIView>(_: T) {}
+
 extension SessionView {
   @inline(__always)
   func rearmWakeIfClock() {
@@ -54,6 +56,7 @@ extension SessionView {
       }
     #endif
     guard acknowledgement == nil, let session = session else {
+      drainHapticCommands(self)
       rearmWakeIfClock()
       return
     }
@@ -73,6 +76,7 @@ extension SessionView {
     #if FIELD
       let queuedEdits = fieldEditsQueued(session)
     #endif
+    drainHapticCommands(self)
     guard let raw = taken else {
       let error = sessionError()
       if !error.isEmpty { refuse(error) }
@@ -86,7 +90,11 @@ extension SessionView {
         #endif
         opening?.finish(error.isEmpty ? .presented : .refused(error))
       #endif
-      if error.isEmpty { syncTestIdentifiers(session) }
+      if error.isEmpty {
+        syncTestIdentifiers(session)
+        // Equal padding can change which safe edge it pays for without moving a row.
+        refreshUnpublishedPadding(self)
+      }
       #if FIELD
         settleFields(queuedEdits)
         if error.isEmpty {
@@ -397,7 +405,11 @@ extension SessionView {
       #endif
       #if CAPTURED_SHOWN || CANVAS_FIELD_EVENTS
         self.fieldCompletionDidRun(session, reported: accepted && publish)
-        if publish || ibexDelivered { self.take() }
+        if publish || ibexDelivered {
+          self.take()
+        } else {
+          drainHapticCommands(self)
+        }
         if accepted && publish && observeClose { self.recordListCloseWake() }
       #else
         self.take()
@@ -423,5 +435,6 @@ extension SessionView {
 private func markDeliveryFirstPixel<T: UIView>(_: T) {}
 @inline(__always)
 private func pumpIbexCarrier<T: UIView>(_: T) -> Bool { false }
+@inline(__always) private func drainHapticCommands<T: UIView>(_: T) {}
 @MainActor @inline(__always)
 private func resumeImageLoadHost<T: UIView>(_: T) {}

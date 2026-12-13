@@ -102,8 +102,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   }
   func sceneWillEnterForeground(_ scene: UIScene) {
     guard let screen = window?.rootViewController as? ScreenController else { return }
-    observeLaunchForeground(screen)
     screen.sessions.forEach { $0.syncWindowAuthFence() }
+    observeLaunchForeground(screen)
   }
   func sceneDidDisconnect(_ scene: UIScene) {
     (window?.rootViewController as? ScreenController)?.sessions.forEach { $0.dispose() }
@@ -365,6 +365,7 @@ final class ScreenController: LaunchScreen {
             while at >= 0 && at != Int64(root) { at = snapshot.parent(at) }
             if at < 0 { return nil }
           }
+          if spokenByParagraph(self, id, forAutomation) { return nil }
           if snapshot.role(id) == .none {
             if let view = views[id], isNativeViewHook(self, view) {
               return view
@@ -411,6 +412,10 @@ final class ScreenController: LaunchScreen {
     #if NAVIGATION
       override func layoutSubviews() {
         super.layoutSubviews()
+        if let host { sceneContentDidLayoutHook(host, self) }
+      }
+      override func layoutMarginsDidChange() {
+        super.layoutMarginsDidChange()
         if let host { sceneContentDidLayoutHook(host, self) }
       }
       override func safeAreaInsetsDidChange() {
@@ -470,3 +475,6 @@ private func recordKeyboardLayout<S: UIViewController>(_: S, _: CGRect, _: CGFlo
 private func observedKeyboardOverlap<V: UIView>(_: V) -> CGRect? { nil }
 
 @inline(__always) private func isNativeViewHook<T: UIView>(_: T, _: UIView) -> Bool { false }
+@inline(__always) private func spokenByParagraph<T: UIView>(_: T, _: UInt32, _: Bool) -> Bool {
+  false
+}

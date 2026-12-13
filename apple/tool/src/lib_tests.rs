@@ -1,5 +1,14 @@
 use super::*;
 
+#[test]
+fn hidden_text_passes_uikit_selection_only_on_a_label() {
+    for (element, accepted) in [(r#"text "hello""#, true), ("view", false)] {
+        let source = format!("component App:\n  view:\n    {element} visibility=\"hidden\"\n");
+        let plan = contract::compile(&source).unwrap();
+        assert_eq!(selection::style_refusals(&plan).is_empty(), accepted);
+    }
+}
+
 #[cfg(target_os = "macos")]
 const LIMIT_PROBE: &str = "EXACT_TEST_OPEN_FILE_LIMIT";
 
@@ -151,7 +160,7 @@ fn build_request_checks_the_plan_before_prebuilding() {
     let unsupported = staging.join("app.contract");
     fs::write(
         &unsupported,
-        "component Hello\n  view\n    text \"Hello\" overflow-wrap=\"anywhere\"\n",
+        "component Hello\n  view\n    text \"Hello\" corner-shape=\"bevel\"\n",
     )
     .unwrap();
     let invalid = build_request_from(&request, &unsupported, prebuild_probe);
@@ -159,7 +168,7 @@ fn build_request_checks_the_plan_before_prebuilding() {
     assert_eq!(invalid.findings[0].id, "apple.check-failed");
     assert_eq!(
         invalid.findings[0].message,
-        "UIKit cannot present overflow_wrap on plan node 0; remove those styles or add their scene and applier translation"
+        "UIKit cannot present corner_shape on plan node 0; remove those styles or add their scene and applier translation"
     );
 
     // Cross-platform styles (cursor, text-transform, box-shadow, content-visibility,

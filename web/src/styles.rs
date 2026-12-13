@@ -160,6 +160,7 @@ pub(crate) fn part(id: StyleId) -> Option<(&'static str, StyleId)> {
     match id {
         StyleId::PressBackgroundColor => Some((":active", StyleId::BackgroundColor)),
         StyleId::PressColor => Some((":active", StyleId::TextColor)),
+        StyleId::PressCursor => Some((":active", StyleId::Cursor)),
         StyleId::PlaceholderColor => Some(("::placeholder", StyleId::TextColor)),
         _ => None,
     }
@@ -169,10 +170,13 @@ pub(crate) fn control_paint(
     plan: &crate::plan::Plan,
     census: &mut crate::census::Census,
 ) -> Result<(), (usize, String)> {
-    let tuples = (0..exact_plan_kernel_helpers::bridge::tuples(plan)).collect();
-    let mut paint = |site: usize, selector: &str, b: exact_plan::BindingsRow| {
+    let paint = |census: &mut crate::census::Census,
+                 site: usize,
+                 selector: &str,
+                 b: exact_plan::BindingsRow| {
         let value = crate::expr::constant(plan, b.expr, &Default::default())
             .ok_or_else(|| (site, format!("a literal {selector} style")))?;
+        let tuples = crate::mode::control_tuples(plan, exact_plan::NodesId(site as u32));
         let (css, _) =
             crate::mode::leaf(plan, &b, &value, &tuples, census).map_err(|why| (site, why))?;
         census.paired_paint |= css.paired;
@@ -184,6 +188,19 @@ pub(crate) fn control_paint(
             // State paint wins over inline base declarations. Plan order puts
             // keyboard focus above hover, then press above both.
             let declaration = css.text.trim_end_matches(';');
+            let world = plan
+                .facts
+                .worlds
+                .admits(plan, &plan.node(exact_plan::NodesId(site as u32)));
+            let selector = match selector {
+                ":focus-visible" if world => {
+                    ":is(:focus-visible,:has(>canvas[data-exact-world]:focus-visible))"
+                }
+                ":active" if world && b.id == StyleId::Cursor as u16 => {
+                    ":has(>canvas[data-world-pressed])"
+                }
+                _ => selector,
+            };
             rule.push_str(&format!(
                 "{target}:not(:disabled,[aria-disabled=true]){selector}{{{declaration}!important}}"
             ));
@@ -197,7 +214,7 @@ pub(crate) fn control_paint(
             _ => return Err((look.node.0 as usize, "a supported control state".into())),
         };
         for id in look.bindings.iter() {
-            paint(look.node.0 as usize, selector, plan.binding(id))?;
+            paint(census, look.node.0 as usize, selector, plan.binding(id))?;
         }
     }
     for (site, node) in plan.view_nodes() {
@@ -206,7 +223,14 @@ pub(crate) fn control_paint(
             if b.kind == exact_plan::BindingKind::Style {
                 if let Some((selector, property)) = StyleId::from_bit(b.id.into()).and_then(part) {
                     b.id = property as u16;
-                    paint(site, selector, b)?;
+                    paint(census, site, selector, b)?;
+                }
+            } else if super::props::dataset(&b) {
+                for (property, value) in
+                    crate::expr::dataset::surface_colors(plan, b.expr).map_err(|why| (site, why))?
+                {
+                    super::props::surface_paint(plan, census, site, b, property, value)
+                        .map_err(|why| (site, why))?;
                 }
             }
         }
@@ -435,6 +459,8 @@ pub(crate) enum Disposition {
     Print(Printer),
     /// Printing it would not reproduce what it does; the reason says what does.
     Behaviour(&'static str),
+    /// Part of the declaration printed by another row.
+    MergedInto(StyleId),
     /// Not printed yet; the reason says what printing it waits on.
     NotYet(&'static str),
 }
@@ -468,15 +494,15 @@ pub(crate) const fn disposition(id: StyleId) -> Disposition {
         | S::BorderRadiusTopRight | S::BorderRadiusBottomRight | S::BorderRadiusBottomLeft => Print(Length),
         S::LineHeight => Print(LineHeight),
         S::FontVariantNumeric => Print(Bits),
-        S::CornerShape | S::BoxShadow | S::BackdropFilter | S::BackgroundImage => Print(Text),
+        S::CornerShape | S::BoxShadow | S::BackdropFilter | S::Filter | S::BackgroundImage => Print(Text),
         S::FontFamily => Print(FontStack),
 
         S::LocalInsetTop | S::LocalInsetRight | S::LocalInsetBottom | S::LocalInsetLeft => Print(Length),
         S::TintColor => Print(Color),
         S::PositionArea => NotYet(POPOVER),
-        S::Transition => Print(Text),
-        S::Animation | S::ExitAnimation | S::LayoutTransition | S::DragTimeline | S::TranslateVelocity => Behaviour(MOTION),
-        S::PressScale | S::PressOpacity | S::PressOpacityTo | S::PressBackgroundColor | S::PressColor | S::PressHaptic => Behaviour(PRESS),
+        S::Transition | S::Animation => Print(Text),
+        S::ExitAnimation | S::LayoutTransition | S::DragTimeline | S::TranslateVelocity => Behaviour(MOTION),
+        S::PressScale | S::PressOpacity | S::PressOpacityTo | S::PressBackgroundColor | S::PressColor | S::PressCursor | S::PressHaptic => Behaviour(PRESS),
         S::HoverEffect | S::ScrollEdgeEffect | S::SmartInvert | S::ContentTransition | S::GlassTint | S::TintAdjustment
         | S::ControlSize | S::ControlCornerStyle | S::SymbolRendering | S::SymbolPalette | S::SymbolValue
         | S::SymbolEffect | S::Mode | S::SafeArea
@@ -513,14 +539,17 @@ pub(crate) const fn disposition(id: StyleId) -> Disposition {
         S::WrapFlow => Behaviour("absolute exclusions need layout integration; Chrome does not implement wrap-flow"),
         S::Fit => Behaviour("text shrinking needs measured font scaling; CSS has no equivalent property"),
         S::Zoom => NotYet("zoom is admitted only on WebView, whose navigation and message policy is not projected"),
-        S::VerticalAlign | S::BaselineShift | S::OutlineWidth | S::OutlineColor | S::OutlineOffset => NotYet("inline image and atom paint rows need the paragraph atom projection"),
+        S::OutlineWidth | S::OutlineOffset => Print(Px),
+        S::OutlineColor => Print(Color),
+        S::VerticalAlign | S::BaselineShift => NotYet("inline image and atom paint rows need the paragraph atom projection"),
         S::PlaceholderColor => Behaviour("the field paints its hint through ::placeholder"),
         S::FontSmoothing => NotYet("-webkit-font-smoothing affects macOS rasterization; this browser comparison cannot qualify it on Linux"),
-        S::Rotate | S::RotateAxis => NotYet("rotation needs the axis and angle rows combined with a deg unit"),
+        S::Rotate => Print(Text),
+        S::RotateAxis => MergedInto(S::Rotate),
         S::Translate | S::TranslatePercent | S::TranslateZ => NotYet("translation needs its pixel and percentage rows combined"),
         S::AnimationTimeline | S::AnimationRange | S::TimelineScope | S::AnimationTrigger
         | S::ScrollTimelineName | S::ViewTimelineName | S::ViewTimelineInset => NotYet("timeline values need an animated target and scroll-driven browser cases"),
-        S::ClipPath | S::ShapeOutside | S::Filter
+        S::ClipPath | S::ShapeOutside
         | S::TextShadow | S::MaskImage | S::PositionTryFallbacks
         | S::FontVariationSettings | S::FontFeatureSettings => NotYet(UNUSED),
     }
@@ -542,6 +571,7 @@ const fn printed() -> usize {
 pub(crate) const fn css_name(id: StyleId) -> &'static str {
     match id {
         StyleId::TintColor => return "color",
+        StyleId::Rotate => return "rotate",
         StyleId::LineClamp => return "-webkit-line-clamp",
         StyleId::TextBoxEdge => return "text-box-edge",
         StyleId::VerticalAlign | StyleId::BaselineShift => return "vertical-align",
@@ -596,6 +626,9 @@ pub(crate) fn declaration(
     id: StyleId,
     plan: &crate::plan::Plan,
 ) -> Result<String, String> {
+    if matches!(disposition(id), Disposition::MergedInto(_)) {
+        return Ok(String::new());
+    }
     let Disposition::Print(printer) = disposition(id) else {
         let pixels = match (id, style.get(id)) {
             (StyleId::Translate, _) => true,
@@ -641,13 +674,6 @@ fn motion_style_declaration(style: &StyleProps, id: StyleId) -> Option<String> {
             Some("translate:0px 0px;".into())
         }
         StyleId::TranslatePercent | StyleId::TranslateZ => Some(String::new()),
-        StyleId::Rotate => {
-            if let RowValue::Number(deg) = style.get(StyleId::Rotate) {
-                return Some(format!("rotate:{deg}deg;"));
-            }
-            Some("rotate:0deg;".into())
-        }
-        StyleId::RotateAxis => Some(String::new()),
         _ => None,
     }
 }
@@ -703,7 +729,15 @@ pub(crate) fn value(
         }
         (Printer::LineHeight, RowValue::LineHeight(line)) => line.css(),
         (Printer::Bits, RowValue::Number(bits)) => bits_text(id, bits).ok_or_else(refused)?,
+        (Printer::Text, RowValue::Number(degrees)) if id == StyleId::Rotate => {
+            let angle = format!("{}deg", crate::css_sheet::fmt_css_num(degrees));
+            match style.get(StyleId::RotateAxis) {
+                RowValue::RotateAxis(axis) if axis.is_3d() => format!("{} {angle}", axis.css()),
+                _ => angle,
+            }
+        }
         (Printer::Text, RowValue::BackdropFilter(v)) => v.css(),
+        (Printer::Text, RowValue::Filter(v)) => v.css(),
         (Printer::Text, RowValue::BoxShadow(v)) => {
             for shadow in v.shadows() {
                 if ![shadow.offset.x, shadow.offset.y, shadow.blur, shadow.spread]
@@ -722,6 +756,7 @@ pub(crate) fn value(
             }
             v.css()
         }
+        (Printer::Text, RowValue::Animations(v)) => v.css(),
         (Printer::Text, RowValue::Transitions(v)) => crate::height_drag::transition_css(v, plan)?,
         (Printer::Text, RowValue::BackgroundImage(image)) => image.css(),
         (Printer::Text, RowValue::Paint(v)) => v.css(),
