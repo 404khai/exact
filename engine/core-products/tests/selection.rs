@@ -243,7 +243,7 @@ fn each_selected_entry_agrees_and_its_absence_refuses_at_admission() {
     let mut failures = vec![];
     let mut bits = 0u32;
     macro_rules! pair {
-        ($name:literal, $bit:expr, $key:literal) => {{
+        ($name:literal, $bit:expr, $key:literal $(, $positions:expr)?) => {{
             #[inline(never)]
             fn compare(bits: &mut u32, failures: &mut Vec<String>) {
                 const WITH: Links = include!(concat!(env!("OUT_DIR"), "/", $name, ".with.rs"));
@@ -293,35 +293,29 @@ fn each_selected_entry_agrees_and_its_absence_refuses_at_admission() {
                 drain_scene(&mut selected, &mut s_snap);
                 drain_scene(&mut full, &mut f_snap);
                 let mut ok = s_snap.tables() == f_snap.tables();
+                $(
+                    let button = find(&mut selected, "apply");
+                    assert_eq!(s_snap.item(button).unwrap().node.y, ($positions)[0], "{}", $name);
+                )?
                 if p.bindings.iter().any(|b| {
                     b.kind == exact_plan::BindingKind::Prop
                         && b.id == exact_kernel_style::PropId::TestId as u16
                         && exact_core_plan::literal_value(&p, &b)
                             .is_some_and(|v| v.as_str() == Some("apply"))
                 }) {
-                    for _ in 0..2 {
-                        let Answered::Node(Some(sn)) = selected
-                            .sync(Question::Find {
-                                test_id: "apply".into(),
-                            })
-                            .unwrap()
-                        else {
-                            panic!("{}: missing apply in selected", $name);
-                        };
-                        let Answered::Node(Some(fn_)) = full
-                            .sync(Question::Find {
-                                test_id: "apply".into(),
-                            })
-                            .unwrap()
-                        else {
-                            panic!("{}: missing apply in full", $name);
-                        };
-                        assert_eq!(selected.post(Event::Press { node: sn }), Verdict::Queued);
-                        assert_eq!(selected.run(), Verdict::Accepted);
-                        assert_eq!(full.post(Event::Press { node: fn_ }), Verdict::Queued);
+                    for press in 0..2 {
+                        let node = find(&mut selected, "apply");
+                        assert_eq!(selected.post(Event::Press { node }), Verdict::Queued);
+                        assert_eq!(selected.run(), Verdict::Accepted, "{} press {}", $name, press + 1);
+                        let node = find(&mut full, "apply");
+                        assert_eq!(full.post(Event::Press { node }), Verdict::Queued);
                         assert_eq!(full.run(), Verdict::Accepted);
                         drain_scene(&mut selected, &mut s_snap);
                         drain_scene(&mut full, &mut f_snap);
+                        $(
+                            let button = find(&mut selected, "apply");
+                            assert_eq!(s_snap.item(button).unwrap().node.y, ($positions)[press + 1], "{}", $name);
+                        )?
                         ok &= s_snap.tables() == f_snap.tables();
                     }
                 }
@@ -371,10 +365,10 @@ fn each_selected_entry_agrees_and_its_absence_refuses_at_admission() {
             | exact_core_plan::VIEWPORT_MINIMA
             | exact_core_plan::CENTERED_CAPTION
     );
-    pair!("bound-block", 0, "style.value-unlinked");
-    pair!("block-slot", 0, "style.value-unlinked");
-    pair!("block-option", 0, "style.value-unlinked");
-    pair!("block-region", 0, "style.value-unlinked");
+    pair!("bound-block", 0, "style.value-unlinked", [28., 0., 28.]);
+    pair!("block-slot", 0, "style.value-unlinked", [0., 24., 0.]);
+    pair!("block-option", 0, "style.value-unlinked", [24., 0., 24.]);
+    pair!("block-region", 0, "style.value-unlinked", [24., 0., 24.]);
     pair!("button-frame", 0, "layout.button-frame-unlinked");
     pair!("flex", 0, "layout.solver.flex");
     pair!("grid", 0, "layout.solver.grid");

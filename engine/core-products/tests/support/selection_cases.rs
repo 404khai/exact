@@ -45,7 +45,7 @@ component App:
     view:
       view display=(hidden ? "none" : "block"):
         view height=12
-        view height=16
+        text "Panel" height=16
       button "Toggle" press=toggle testId="apply"
 "#,
         "block",
@@ -54,7 +54,7 @@ component App:
     (
         "block-slot",
         r#"component App:
-  state shown = "block"
+  state shown = "none"
   action toggle:
     shown = (shown == "block" ? "none" : "block")
   view:
