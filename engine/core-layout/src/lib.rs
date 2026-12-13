@@ -24,7 +24,6 @@ use alloc::{
     rc::Rc,
 };
 use core::cell::{Cell, RefCell};
-use exact_core::layout_seam::driver::ScrollMetrics;
 use exact_core::{
     layout_seam::{
         font_size, Constraints, DriverStats, LayoutDelta, LayoutDriver, LayoutFlush,
@@ -1355,8 +1354,8 @@ impl LayoutDriver for CoreLayoutDriver {
         self.update_env(env)
     }
 
-    fn scroll_metrics(&self, id: SlotId) -> ScrollMetrics {
-        self.settled_scroll(id).unwrap_or_default()
+    fn scroll_padding(&self, id: SlotId) -> ([i32; 4], [i32; 4]) {
+        self.settled_padding(id).unwrap_or_default()
     }
 
     fn set_owner(

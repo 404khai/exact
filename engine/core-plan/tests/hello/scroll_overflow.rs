@@ -525,3 +525,78 @@ fn bound_scroll_overflow_outside_a_plain_view_needs_no_style_links() {
         .missing;
     assert!(missing.is_empty(), "{missing:?}");
 }
+
+#[test]
+fn bound_scroll_overflow_requires_frame_bounds_on_every_host() {
+    let mut controls = exact_core_link::DYNAMIC;
+    controls.property_mask |= exact_core_plan::CONTROLS;
+    for port in [r#"list listStyle="none""#, "scroll"] {
+        let source = PORT.replace(r#"list listStyle="none""#, port);
+        let reject = |candidate: &str| {
+            let plan = compile(candidate);
+            for links in [
+                exact_core_link::DYNAMIC,
+                controls,
+                exact_core_link::terminal(),
+            ] {
+                let gaps = links.admit(&plan).unwrap().missing;
+                assert_eq!(
+                    gaps.get("style-binding.computed"),
+                    Some(&1),
+                    "{candidate}: {gaps:?}"
+                );
+            }
+        };
+        for style in [
+            "padding-right=20",
+            "border-width=2",
+            "padding-right=(automatic ? 0 : 20)",
+        ] {
+            reject(&source.replace("display=", &format!("{style} display=")));
+        }
+        for extra in [
+            " margin-right=20",
+            " margin=20",
+            r#" translate="-20px 0""#,
+            " margin-left=-20",
+            " margin-right=(automatic ? 0 : 20)",
+            r#" position="relative" left=-20"#,
+            ":\n        view width=300 height=10",
+            ":\n        if automatic:\n          view width=300 height=10",
+        ] {
+            reject(&source.replace("flex-shrink=0", &format!("flex-shrink=0{extra}")));
+        }
+        reject(&source.replace(
+            "      view width",
+            "      if automatic:\n        view width",
+        ));
+        let text = source.replace("view width", r#"text "Label" width"#);
+        let missing = admit(&compile(&text)).unwrap().missing;
+        assert!(missing.is_empty(), "{text}: {missing:?}");
+    }
+}
+
+#[test]
+fn bound_scroll_overflow_excludes_components_in_the_row_or_an_item() {
+    let leaf = "      view width=240 height=20 flex-shrink=0";
+    for items in [
+        "      Cell()\n      Cell()".to_owned(),
+        format!("{leaf}:\n        Cell()\n        Cell()"),
+    ] {
+        // The compiler inlines components directly under a scroll port.
+        let row = PORT
+            .replace(r#"list listStyle="none""#, "view")
+            .replace(leaf, &items);
+        let source = format!("{row}component Cell:\n  view:\n    view width=300 height=20\n");
+        let mut plan = compile(&source);
+        assert_eq!(plan.component_uses.len(), 2);
+        plan.nodes.to_mut()[0].node_type = exact_schema::NodeType::ScrollView as u8;
+        let plan = exact_plan::Plan::decode(&plan.encode()).unwrap();
+        let missing = admit(&plan).unwrap().missing;
+        assert_eq!(
+            missing.get("style-binding.computed"),
+            Some(&1),
+            "{source}: {missing:?}"
+        );
+    }
+}

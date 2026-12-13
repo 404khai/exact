@@ -186,8 +186,8 @@ fn route_font_size_tracks_the_selected_tab_and_the_host_body() {
 fn only_bound_horizontal_overflow_selects_the_port_check() {
     const WITH: Links = include!(concat!(env!("OUT_DIR"), "/bound-overflow.with.rs"));
     const WITHOUT: Links = include!(concat!(env!("OUT_DIR"), "/bound-overflow.without.rs"));
-    assert!(WITH.clips.unwrap().horizontal_port.is_some());
-    assert!(WITHOUT.clips.unwrap().horizontal_port.is_none());
+    assert!(WITH.clips.unwrap().horizontal_ports.is_some());
+    assert!(WITHOUT.clips.unwrap().horizontal_ports.is_none());
     let plan = Plan::decode(include_bytes!(concat!(
         env!("OUT_DIR"),
         "/bound-overflow.plan"

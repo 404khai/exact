@@ -281,7 +281,7 @@ pub(super) fn axes(
 }
 
 // Horizontal input can only move right from the start of the scrollport.
-fn scrolls_right(p: &Plan, mut id: NodesId) -> bool {
+fn scrolls_right(p: &Plan, mut id: NodesId, all_ltr: &mut Option<bool>) -> bool {
     let direction = |b: &exact_plan::BindingsRow| {
         b.kind == BindingKind::Style && b.id == crate::vocab::StyleId::Direction as u16
     };
@@ -303,15 +303,91 @@ fn scrolls_right(p: &Plan, mut id: NodesId) -> bool {
             // A component may inherit from several different use sites.
             return node.arm.is_none()
                 || p.component_defs.is_empty()
-                || p.bindings.iter().filter(direction).all(ltr);
+                || *all_ltr.get_or_insert_with(|| p.bindings.iter().filter(direction).all(ltr));
         };
         id = parent;
     }
 }
 
+// The engine measures direct children. Native snapshots also visit descendants
+// and neither host receives an end margin as part of the child's frame.
+fn frame_item(p: &Plan, node: &exact_plan::NodesRow) -> bool {
+    use crate::vocab::StyleId::*;
+    matches!(
+        NodeType::from_wire(node.node_type),
+        Some(NodeType::View | NodeType::Text)
+    ) && node
+        .bindings
+        .iter()
+        .map(|id| p.binding(id))
+        .all(|b| match b.kind {
+            BindingKind::Prop => ![
+                PropId::SemanticTag,
+                PropId::Popover,
+                PropId::NavigationKey,
+                PropId::NavigationSplit,
+            ]
+            .iter()
+            .any(|&prop| b.id == prop as u16),
+            BindingKind::Style => !matches!(
+                crate::vocab::StyleId::from_bit(b.id.into()),
+                Some(
+                    MarginLeft
+                        | MarginRight
+                        | PositionType
+                        | SafeArea
+                        | Translate
+                        | TranslatePercent
+                        | TranslateZ
+                        | Scale
+                        | Rotate
+                        | RotateAxis
+                        | Transform
+                )
+            ),
+        })
+}
+
+pub(super) fn horizontal_ports<const LISTS: bool>(p: &Plan, children: &[usize]) -> Vec<bool> {
+    let mut all_ltr = None;
+    let mut allowed: Vec<_> = p
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| {
+            n.bindings
+                .iter()
+                .any(|id| bound_overflow(p, &p.binding(id)))
+                && horizontal_port::<LISTS>(p, NodesId(i as u32), &mut all_ltr)
+        })
+        .collect();
+    for (i, n) in p.nodes.iter().enumerate() {
+        if let Some(parent) = n.parent {
+            let port = &mut allowed[parent.0 as usize];
+            if *port && (children[i] != 0 || !frame_item(p, &n)) {
+                *port = false;
+            }
+        }
+    }
+    // A region or component can add children to either the row or one of its items.
+    for parent in p
+        .regions
+        .iter()
+        .filter_map(|r| r.parent)
+        .chain(p.component_uses.iter().filter_map(|u| u.parent))
+        .chain(p.component_slots.iter().filter_map(|s| s.parent))
+    {
+        allowed[parent.0 as usize] = false;
+        if let Some(port) = p.node(parent).parent {
+            allowed[port.0 as usize] = false;
+        }
+    }
+    allowed
+}
+
 // Scroll input takes the horizontal extent of a flex row. A literal hidden Y
 // keeps the published clip on both axes for either scrolling X keyword.
-pub(super) fn horizontal_port<const LISTS: bool>(p: &Plan, id: NodesId) -> bool {
+fn horizontal_port<const LISTS: bool>(p: &Plan, id: NodesId, all_ltr: &mut Option<bool>) -> bool {
     use crate::vocab::StyleId;
     let n = p.node(id);
     let list = match NodeType::from_wire(n.node_type) {
@@ -321,6 +397,22 @@ pub(super) fn horizontal_port<const LISTS: bool>(p: &Plan, id: NodesId) -> bool 
     };
     let unthemed = |word| crate::theme::any_token(p, word).is_none();
     for b in n.bindings.iter().map(|id| p.binding(id)) {
+        if b.kind == BindingKind::Style
+            && matches!(
+                StyleId::from_bit(b.id.into()),
+                Some(
+                    StyleId::PaddingLeft
+                        | StyleId::PaddingRight
+                        | StyleId::BorderWidthLeft
+                        | StyleId::BorderWidthRight
+                        | StyleId::BorderStyleLeft
+                        | StyleId::BorderStyleRight
+                        | StyleId::SafeArea
+                )
+            )
+        {
+            return false;
+        }
         if b.kind == BindingKind::Style
             && b.id == StyleId::JustifyContent as u16
             && !crate::direct(p.code(b.expr), Opcode::Str).is_some_and(|id| {
@@ -355,7 +447,8 @@ pub(super) fn horizontal_port<const LISTS: bool>(p: &Plan, id: NodesId) -> bool 
     let Some(arms) = crate::code::string_choice(p, &binding) else {
         return false;
     };
-    // A decoded binding can be shared with a node outside the slot's owning arm.
+    // A shared binding can escape its arm. Late slots and the route hold slot
+    // have no guaranteed value when the port mounts.
     let mut scoped = true;
     crate::code::Scan::default().walk(p.code(binding.expr), |step| {
         if step.op == Opcode::LoadSlot {
@@ -367,7 +460,7 @@ pub(super) fn horizontal_port<const LISTS: bool>(p: &Plan, id: NodesId) -> bool 
         }
     });
     if !scoped
-        || !scrolls_right(p, id)
+        || !scrolls_right(p, id, all_ltr)
         || !arms
             .iter()
             .all(|&(_, word)| matches!(word, "auto" | "scroll") && unthemed(word))

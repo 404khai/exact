@@ -124,15 +124,6 @@ impl LayoutRefusalKey {
     }
 }
 
-/// Settled scrollport measurements in 1/64 px. The padding limits are the
-/// inset credits available to each edge of a math expression.
-#[derive(Clone, Copy, Default)]
-pub struct ScrollMetrics {
-    pub padding: [i32; 4],
-    pub limits: [i32; 4],
-    pub maximum_x: Option<i32>,
-}
-
 /// Scrollport and scrollable extent in 1/64 px units from the solver's `ScrollGeometry`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ScrollBounds {
@@ -260,8 +251,9 @@ pub trait LayoutDriver: core::any::Any {
     ) -> Result<(), CoreFault> {
         Ok(())
     }
-    fn scroll_metrics(&self, _id: SlotId) -> ScrollMetrics {
-        ScrollMetrics::default()
+    /// Settled padding and the matching math inset limits, in 1/64 px.
+    fn scroll_padding(&self, _id: SlotId) -> ([i32; 4], [i32; 4]) {
+        ([0; 4], [0; 4])
     }
     /// Update the viewport safe-area insets in 1/64 px (`[top, right, bottom, left]`).
     fn set_insets(&mut self, _values: [i32; 4]) -> Result<(), CoreFault> {

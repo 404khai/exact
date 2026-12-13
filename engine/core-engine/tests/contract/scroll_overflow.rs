@@ -62,13 +62,60 @@ fn zero_list_padding_preserves_row_width_and_scroll_extent_in_a_flex_row() {
 #[test]
 fn bound_scroll_overflow_keeps_the_clip_and_horizontal_position() {
     for port in [r#"list listStyle="none""#, "scroll"] {
-        check_scroll_row(port, "", 140.);
-        check_scroll_row(port, " margin-right=20", 160.);
-        check_scroll_row(port, ":\n          view width=300 height=10", 200.);
+        for terminal in [false, true] {
+            check_scroll_row(port, "", 140., terminal);
+            check_scroll_row(
+                port,
+                "\n        view width=20 height=20 flex-shrink=0",
+                160.,
+                terminal,
+            );
+        }
     }
 }
 
-fn check_scroll_row(port: &str, extra: &str, maximum: f64) {
+#[test]
+fn bound_scroll_overflow_refuses_extents_missing_from_child_frames() {
+    for extra in [" margin-right=20", ":\n        view width=300 height=10"] {
+        let plan = contract::compile(&format!(
+            r#"component App:
+  state automatic = true
+  view:
+    scroll display="flex" flex-direction="row" width=100 height=40 overflow-x=(automatic ? "auto" : "scroll") overflow-y="hidden":
+      view width=240 height=20 flex-shrink=0{extra}
+"#
+        ))
+        .unwrap();
+        for terminal in [false, true] {
+            let error = open_row(&plan, terminal).err();
+            assert!(
+                error
+                    .as_deref()
+                    .is_some_and(|e| e.contains("style-binding.computed")),
+                "{extra} {terminal} {error:?}"
+            );
+        }
+    }
+}
+
+fn open_row(
+    plan: &exact_plan::Plan,
+    terminal: bool,
+) -> Result<exact_core_engine::CoreEngine, String> {
+    if terminal {
+        exact_core_engine::CoreEngine::open_terminal(
+            plan.clone(),
+            1,
+            host(VIEWPORT).platform,
+            VIEWPORT,
+            exact_core_link::terminal(),
+        )
+    } else {
+        exact_core_engine::CoreEngine::new(plan, 1, host(VIEWPORT))
+    }
+}
+
+fn check_scroll_row(port: &str, extra: &str, maximum: f64, terminal: bool) {
     use exact_engine_api::{Cause, ScrollMotion};
     let plan = contract::compile(&format!(
         r#"component App:
@@ -96,7 +143,7 @@ style B:
 "#
     ))
     .unwrap();
-    let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+    let mut engine = open_row(&plan, terminal).unwrap();
     engine.open("/").unwrap();
     let mut scene = Snapshot::default();
     let mut toggle = None;
@@ -125,6 +172,8 @@ style B:
         );
         let child = &scene.item(list.children[0]).unwrap().node;
         assert_eq!((child.width, child.height), (240., 20.));
+        let last = &scene.item(*list.children.last().unwrap()).unwrap().node;
+        assert_eq!(f64::from(last.x + last.width - list.node.width), maximum);
         let scroll = Event::Scroll {
             node: port,
             motion,

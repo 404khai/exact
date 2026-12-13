@@ -30,28 +30,18 @@ impl CoreLayoutDriver {
         }
     }
 
-    pub(super) fn settled_scroll(&self, slot: SlotId) -> Option<ScrollMetrics> {
+    pub(super) fn settled_padding(&self, slot: SlotId) -> Option<([i32; 4], [i32; 4])> {
         let key = self.nodes.find(&slot_key(slot))?.key?;
         let fragment = self.job.accepted_fragment(key)?;
-        let (p, maximum_x) = self.job.arena().with(fragment, |f| {
-            let maximum = f.scroll.as_ref().map(|s| {
-                let right = s.overflow.x + s.overflow.width;
-                (right - s.port.width).raw().max(0)
-            });
-            (f.padding, maximum)
-        });
-        let padding = [p.top, p.right, p.bottom, p.left].map(|v| v.raw().max(0));
+        let p = self.job.arena().with(fragment, |f| f.padding);
+        let used = [p.top, p.right, p.bottom, p.left].map(|v| v.raw().max(0));
         let limits = self
             .observations
             .as_ref()
             .and_then(|s| s.padding.get(&slot))
             .copied()
             .unwrap_or_default();
-        Some(ScrollMetrics {
-            padding,
-            limits,
-            maximum_x,
-        })
+        Some((used, limits))
     }
 
     pub(super) fn observe_query(&mut self, slot: SlotId) {

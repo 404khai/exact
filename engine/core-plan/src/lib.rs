@@ -972,6 +972,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     } else {
         Default::default()
     };
+    let mut horizontal_ports = None;
     let mut hidden_span = None;
     for (i, n) in p.nodes.iter().enumerate() {
         if SELECT & BOUND_STYLE != 0
@@ -1167,8 +1168,10 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 && b.id == crate::vocab::StyleId::OverflowX as u16
                 && ((name == Some("List") && SELECT & links.property_mask & LISTS == 0)
                     || clips
-                        .and_then(|unit| unit.horizontal_port)
-                        .is_none_or(|check| !check(p, exact_plan::NodesId(i as u32))))
+                        .and_then(|unit| unit.horizontal_ports)
+                        .is_none_or(|check| {
+                            !horizontal_ports.get_or_insert_with(|| check(p, &children))[i]
+                        }))
             {
                 binding_site(id, "style-binding.computed");
                 refused_layout += 1;
