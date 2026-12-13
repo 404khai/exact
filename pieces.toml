@@ -1534,6 +1534,7 @@ grow = [
     [17, "Release held input slots when an opted-in world hides or suspends and reopen them when it can receive touches."],
   [14, "Use the lines saved by reusing the waiting model record to preserve the cause and fix in a failed inspect shot."],
   [36, "Serialize producer capacities and refusal counts in held frames and explain them in inspect."],
+  [115, "Reuse one held host per input and verify grouped screenshots in request order (LLP 1232.007 D2)."],
 ]
 
 [[piece]]
