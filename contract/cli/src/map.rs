@@ -171,7 +171,7 @@ impl SourceMap {
     }
 
     pub(crate) fn new(
-        sites: Sites,
+        mut sites: Sites,
         sources: Sources,
         root: &std::path::Path,
         file: contract_syntax::File,
@@ -184,6 +184,13 @@ impl SourceMap {
                     .is_some_and(|rows| rows.as_array().is_none_or(|rows| !rows.is_empty()))
             })
         });
+        if let Some(calls) = &mut sites.commands {
+            for span in calls.values_mut() {
+                if let Some(source) = file.names.sources.get(span) {
+                    *span = *source;
+                }
+            }
+        }
         let graph_base = crate::sources::graph_base_from_compiled(&sources, root, &file);
         Self {
             sites: sites.into(),
@@ -496,7 +503,7 @@ impl SourceMap {
         Ok(())
     }
 
-    /// The authored command token at an offset in this action's bytecode.
+    /// The authored command or send source at an offset in this action's bytecode.
     pub fn command(
         &self,
         action: exact_plan::ActionsId,

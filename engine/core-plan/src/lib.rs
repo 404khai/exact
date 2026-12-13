@@ -404,6 +404,7 @@ fn inspect(
 pub enum AdmissionSite {
     Node(exact_plan::NodesId),
     ModuleSource(exact_plan::StrId),
+    Send(exact_plan::StrId),
     Binding(exact_plan::BindingsId),
     Resource(exact_plan::ResourcesId),
 }
@@ -626,7 +627,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 for prefix in ["send", "completion"] {
                     let key = format!("{prefix}.{kind}");
                     if matches!(kind, "modules" | "modules.live") {
-                        site(AdmissionSite::ModuleSource(name), &key);
+                        site(AdmissionSite::Send(name), &key);
                     }
                     mapped(key, 1);
                 }
@@ -653,12 +654,15 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     // Custom font stacks and members (`plan.stacks`, `plan.stack_members`, `plan.families`,
     // `plan.faces`) are carried directly to hosts by stack ordinal (`LLP 1019`).
     if let (true, Some(sources)) = (DATA, sources.as_ref()) {
-        for r in &p.resources {
+        for (index, r) in p.resources.iter().enumerate() {
             let kind = sources.kind(p.str(r.source));
             for prefix in ["resource", "completion"] {
                 let key = format!("{prefix}.{kind}");
                 if matches!(kind, "modules" | "modules.live") {
-                    site(AdmissionSite::ModuleSource(r.source), &key);
+                    site(
+                        AdmissionSite::Resource(exact_plan::ResourcesId(index as u32)),
+                        &key,
+                    );
                 }
                 mapped(key, 1);
             }
