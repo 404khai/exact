@@ -663,6 +663,7 @@ grow = [
   [36, "Validate and keep the native range with the offset across Apple scroll callbacks and image sessions (LLP 1172.002 E7)."],
   [26, "Present each timing with its delay, spring and interruption behavior (LLP 1215.003)."],
   [27, "Share ImageIO thumbnail sizing and oriented decoding across Apple hosts (LLP 1240.003 D4)."],
+  [84, "Publish retained fonts for shaped text with each Mac worker frame (LLP 1252 section 8)."],
 ]
 
 [[piece]]
@@ -2332,6 +2333,7 @@ grow = [
   [39, "Promote and evict decoded Mac images without scanning other entries (LLP 1252 section 8)."],
   [-37, "Replace the Mac thumbnail decoder with the shared Apple implementation (LLP 1252 section 8)."],
   [35, "Refresh Mac raster detail for size, fit and display changes while retaining live image requests (LLP 1252 section 8)."],
+  [12, "Select the matching worker or direct font lookup for shaped Mac lists (LLP 1252 section 8)."],
 ]
 
 [[piece]]

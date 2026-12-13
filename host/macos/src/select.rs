@@ -440,7 +440,6 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         && release
         && scroll
         && !no_std
-        && !tier2
         && (exact_core_plan::lists::uses_window(plan) || config.workspace.is_some());
     let keyboard = key_capture
         || shortcuts
