@@ -28,7 +28,7 @@ pub use fonts::{
 pub use predicates::{
     plan_uses_color_scheme, plan_uses_dialogs, plan_uses_field_commands, plan_uses_host_commands,
     plan_uses_material, plan_uses_native_views, plan_uses_open_window, plan_uses_set_scheme,
-    plan_uses_video,
+    plan_uses_video, plan_uses_window_commands,
 };
 pub use style::paint_values::{plan_uses_box_shadow, plan_uses_translate};
 
@@ -586,8 +586,32 @@ pub fn emit_native_with_colours(
     scene_admission: bool,
     literal_colours: bool,
 ) -> Result<String, String> {
-    let native_cfg = native.then_some(scene_admission);
+    let native_cfg = native.then_some(NativeTarget {
+        scene_admission,
+        appkit: false,
+    });
     emit_for(p, false, with_images, tier2, native_cfg, literal_colours).map(|(src, _)| src)
+}
+
+#[derive(Clone, Copy)]
+struct NativeTarget {
+    scene_admission: bool,
+    appkit: bool,
+}
+
+/// Emit links with the command vocabulary and literal colours of the Mac archive.
+pub fn emit_appkit(
+    p: &Plan,
+    with_images: bool,
+    tier2: bool,
+    native: bool,
+    scene_admission: bool,
+) -> Result<String, String> {
+    let target = native.then_some(NativeTarget {
+        scene_admission,
+        appkit: true,
+    });
+    emit_for(p, false, with_images, tier2, target, true).map(|(src, _)| src)
 }
 
 /// Emit product-scoped terminal [`Links`] for `p` (LLP 1211): selects
@@ -639,7 +663,7 @@ fn emit_for(
     terminal_surface: bool,
     with_images: bool,
     tier2: bool,
-    native_target: Option<bool>,
+    native_target: Option<NativeTarget>,
     literal_colours: bool,
 ) -> Result<(String, bool), String> {
     // Admitted as a product carries it: a literal a column decides by its answer for each
@@ -673,7 +697,11 @@ fn emit_for(
             },
         ));
     }
-    let admission = base_links.admit(p)?;
+    let admission = if native_target.is_some_and(|target| target.appkit) {
+        base_links.admit_appkit(p)?
+    } else {
+        base_links.admit(p)?
+    };
     admission.require_supported()?;
     let session = exact_core_plan::needs_session(p, &admission.used, base_links.opcodes);
     let mut out = String::from("exact_core_plan::Links {\n    body: |wire| match wire {\n");
@@ -867,8 +895,8 @@ fn emit_for(
         "Some(exact_core_plan::THEME)"
     };
     let native_mask = match native_target {
-        Some(scene_admission) => {
-            exact_core_plan::native_tables::selection_for_native(p, scene_admission)
+        Some(target) => {
+            exact_core_plan::native_tables::selection_for_native(p, target.scene_admission)
         }
         None => exact_core_plan::native_tables::selection(p),
     };

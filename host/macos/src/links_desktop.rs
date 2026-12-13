@@ -499,12 +499,20 @@ fn emit_multi_window_and_host_command_links(
     header: &mut String,
     swift: &mut String,
 ) {
+    if selected.window_commands {
+        swift.push_str(include_str!("../swift/WindowCommands.swift"));
+    } else {
+        swift.push_str(
+            "@inline(__always) func applyMacWindowCommand(_ host: SessionView, _ kind: UInt32, _ arg: UInt32) {}\n",
+        );
+    }
     if selected.keep_running || selected.status_items {
         swift.push_str(include_str!("../swift/KeptWindow.swift"));
     } else {
         swift.push_str(
             r#"struct MacKeptWindow { var active: Bool { false } }
-@inline(__always) func hideMacWindowOnClose(_ window: ExactWindow) -> Bool { false }
+@inline(__always) func hideMacWindowIfKept(_ window: ExactWindow) -> Bool { false }
+@inline(__always) func clearMacReopen(_ window: ExactWindow) {}
 "#,
         );
     }

@@ -41,9 +41,9 @@ pub use panels::{native_bar, tabs};
 mod queries;
 #[cfg(not(exact_core_no_std))]
 pub use queries::{
-    app_source_names, app_sources, back_guards_required, dialog_commands_required,
-    haptic_commands_required, has_app_sources, list_seek_required, needs_dialogs, never_wakes,
-    root_font_command_required, surface_resource_reads,
+    any_command, app_source_names, app_sources, appkit_command, back_guards_required,
+    dialog_commands_required, haptic_commands_required, has_app_sources, list_seek_required,
+    needs_dialogs, never_wakes, root_font_command_required, surface_resource_reads,
 };
 mod regions;
 mod sites;
@@ -198,8 +198,18 @@ impl Links {
     }
 
     fn lookup<const SELECT: u32>(self) -> impl Fn(&str) -> Option<Lower> {
+        self.target_lookup::<SELECT>(cfg!(exact_host_appkit))
+    }
+
+    fn target_lookup<const SELECT: u32>(self, appkit: bool) -> impl Fn(&str) -> Option<Lower> {
         move |key| {
             support::lookup(key)
+                .or_else(|| {
+                    (appkit
+                        && SELECT & self.property_mask & HOST_COMMANDS != 0
+                        && key.strip_prefix("command.").is_some_and(appkit_command))
+                    .then_some(Lower::Metadata)
+                })
                 .or_else(|| {
                     (SELECT & self.property_mask & ROOT_FONT != 0 && key == support::ROOT_FONT_KEY)
                         .then_some(Lower::Metadata)
@@ -232,6 +242,18 @@ impl Links {
 
     pub fn admit(self, p: &Plan) -> Result<Admission, String> {
         self.admit_with_binding_sites(p, |_, _| {})
+    }
+
+    /// The build tool runs outside the target archive. Use the same command
+    /// admission as the AppKit session compiled with exact_host_appkit.
+    pub fn admit_appkit(self, p: &Plan) -> Result<Admission, String> {
+        inspect_selected::<true, { u32::MAX }>(
+            p,
+            self.target_lookup::<{ u32::MAX }>(true),
+            &mut code::Scan::default(),
+            self,
+            |_, _| {},
+        )
     }
 
     /// Inspect the dynamic product and identify bindings behind value and scope refusals.
