@@ -135,7 +135,62 @@ final class FakeRootView: UIView {
   override var keyboardLayoutGuide: UIKeyboardLayoutGuide { fakeKeyboard }
 }
 
+#if VIEWPORT
+struct ExactSceneAcknowledgement { let revision: UInt64 }
+enum SceneFlag {
+  static let disabled = 1
+  static let autofocus = 2
+}
+enum SceneKind: UInt32 { case field }
+struct ExactSceneNode {
+  var node: UInt32 = 7
+  var flags = SceneFlag.autofocus
+  var kind = SceneKind.field.rawValue
+  var generation: UInt32 = 1
+}
+struct FocusScene {
+  var flags = 0
+  var blocked = false
+  func node(_ id: UInt32) -> FocusScene? { id == 7 ? self : nil }
+  func fieldInert(_ id: UInt32) -> Bool { blocked }
+}
+@MainActor protocol TextInputView: UIView {
+  var textInputHost: SessionView? { get }
+  var textInputIsEnabled: Bool { get }
+}
+final class CommandField: UITextField, TextInputView {
+  weak var textInputHost: SessionView?
+  var textInputIsEnabled: Bool { isEnabled }
+  override var canBecomeFirstResponder: Bool { true }
+  override func becomeFirstResponder() -> Bool {
+    textInputHost?.calls.append("focus")
+    return true
+  }
+}
+typealias Receive = @convention(c) (UnsafeMutableRawPointer?, UInt32, UInt32) -> Void
+func takeFieldCommands(_ owner: UnsafeMutableRawPointer, _ buffer: UnsafeMutableRawPointer, _ receive: Receive) -> UInt32 {
+  receive(buffer, 2, 7)
+  receive(buffer, 3, 0)
+  return 2
+}
+func acknowledgeFieldCommands(_ owner: UnsafeMutableRawPointer, _ ack: inout ExactSceneAcknowledgement, _ buffer: UnsafeMutableRawPointer, _ receive: Receive) -> UInt32 {
+  if ack.revision != 9 { return 0 }
+  receive(buffer, 2, 7)
+  return 1
+}
+#endif
+
 final class SessionView: UIView {
+  #if VIEWPORT
+    let session = UnsafeMutableRawPointer(bitPattern: 1)
+    var views: [UInt32: UIView] = [:]
+    var snapshot: FocusScene? = FocusScene()
+    var calls: [String] = []
+    override func endEditing(_ force: Bool) -> Bool {
+      calls.append(force ? "forced" : "blur")
+      return true
+    }
+  #endif
   let identity: UInt64
   var viewportCover = true
   var mockFocus = false
@@ -225,6 +280,53 @@ struct KeyboardResizeMain {
       FoldHost.sampleKeyboardHeight(of: session) == 0,
       "initial FoldHost keyboardHeight must be 0; got \(FoldHost.sampleKeyboardHeight(of: session))"
     )
+
+    #if VIEWPORT
+      let editor = CommandField()
+      editor.textInputHost = session
+      session.views[7] = editor
+      session.addSubview(editor)
+      let owner = session.session!
+      let accepted = ExactSceneAcknowledgement(revision: 9)
+      var candidates: [UInt32] = []
+      let first = ExactSceneNode()
+      session.collectAutofocus(first, replacing: first, into: &candidates)
+      session.collectAutofocus(ExactSceneNode(flags: 0), replacing: nil, into: &candidates)
+      check(candidates.isEmpty, "retained and unmarked fields cannot recapture focus")
+      session.collectAutofocus(first, replacing: nil, into: &candidates)
+      check(candidates == [7], "fresh editor requests focus")
+      session.applyAutofocus(candidates, owner: owner)
+      check(session.calls.isEmpty, "autofocus cannot displace the existing responder")
+      session.mockFocus = false
+      session.applyAutofocus(candidates, owner: UnsafeMutableRawPointer(bitPattern: 2)!)
+      check(session.calls.isEmpty, "stale owner cannot take focus")
+      candidates.removeAll()
+      session.collectAutofocus(ExactSceneNode(generation: 2), replacing: first, into: &candidates)
+      session.applyAutofocus([8] + candidates + candidates, owner: owner)
+      check(session.calls == ["focus"], "new generation focuses the first eligible field once")
+      session.mockFocus = true
+      session.calls.removeAll()
+      check(session.applyFieldCommands(owner, nil), "explicit requests override autofocus")
+      check(session.calls == ["focus", "blur"], "command-only order and local dismissal")
+      session.applyFieldCommands(owner, accepted)
+      check(session.calls == ["focus", "blur", "focus"], "focus newly acknowledged editor")
+      session.calls.removeAll()
+      session.applyFieldCommands(UnsafeMutableRawPointer(bitPattern: 2)!, nil)
+      session.applyFieldCommands(owner, ExactSceneAcknowledgement(revision: 8))
+      session.snapshot?.blocked = true
+      session.applyFieldCommands(owner, accepted)
+      session.snapshot?.blocked = false
+      session.snapshot?.flags = SceneFlag.disabled
+      session.applyFieldCommands(owner, accepted)
+      session.snapshot?.flags = 0
+      window.current = false
+      session.applyFieldCommands(owner, accepted)
+      window.current = true
+      editor.removeFromSuperview()
+      session.applyFieldCommands(owner, accepted)
+      check(session.calls.isEmpty, "reject stale, inert, disabled, inactive and detached targets")
+      session.views = [:]
+    #endif
 
     // 1. First-open race: UIKit updates keyboardLayoutGuide.layoutFrame to the open rect (508)
     //    WITHOUT triggering viewDidLayoutSubviews before the first keyboardWillChangeFrameNotification
@@ -565,6 +667,10 @@ fn ios_keyboard_notifications_resize_viewport_and_update_fold_host() {
             1,
         );
     let kb_src = fs::read_to_string(swift_dir.join("KeyboardHost.swift")).unwrap();
+    let field_src = fs::read_to_string(swift_dir.join("FieldCommands.swift")).unwrap();
+    let focus = fs::read_to_string(swift_dir.join("FieldFocus.swift")).unwrap();
+    let autofocus = fs::read_to_string(swift_dir.join("FieldAutofocus.swift")).unwrap();
+    let kb_src = format!("{kb_src}\n{field_src}\n{focus}\n{autofocus}");
     let fold_src = fs::read_to_string(swift_dir.join("FoldHost.swift")).unwrap();
 
     let compile_full = |dir: &Path, kb: &str, name: &str| -> PathBuf {
@@ -716,6 +822,12 @@ fn ios_keyboard_notifications_resize_viewport_and_update_fold_host() {
     assert_ne!(stale_end, kb_src);
     let stale_end_bin = compile_full(tmp.path(), &stale_end, "keyboard_stale_end");
 
+    let no_blur = kb_src.replacen("endEditing(false)", "endEditing(true)", 1);
+    assert_ne!(no_blur, kb_src);
+    let forced_bin = compile_full(tmp.path(), &no_blur, "keyboard_forced_blur");
+    let refocus = kb_src.replacen("old?.generation != node.generation", "true", 1);
+    assert_ne!(refocus, kb_src);
+    let refocus_bin = compile_full(tmp.path(), &refocus, "keyboard_refocus");
     let sim = Simulator::fresh_named("keyboard-resize").expect("owned simulator");
     let res = run_on_sim(&sim, &bin);
     let stdout = String::from_utf8_lossy(&res.stdout);
@@ -723,6 +835,17 @@ fn ios_keyboard_notifications_resize_viewport_and_update_fold_host() {
     assert!(
         res.status.success() && stdout.contains("IOS_KEYBOARD_RESIZE_PASSED"),
         "ios keyboard resize test failed:\nstdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+
+    let refocused = run_on_sim(&sim, &refocus_bin);
+    assert!(!refocused.status.success());
+    assert!(String::from_utf8_lossy(&refocused.stderr)
+        .contains("retained and unmarked fields cannot recapture focus"));
+
+    let forced = run_on_sim(&sim, &forced_bin);
+    assert!(!forced.status.success());
+    assert!(
+        String::from_utf8_lossy(&forced.stderr).contains("command-only order and local dismissal")
     );
 
     let stale = run_on_sim(&sim, &stale_end_bin);

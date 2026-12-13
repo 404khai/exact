@@ -369,7 +369,7 @@ mod domain {
         assert!(visit(31).is_none());
     }
 
-    pub(super) fn values<const SELECT: u32>(
+    pub(crate) fn values<const SELECT: u32>(
         p: &Plan,
         b: &BindingsRow,
         allow_identical_arms: bool,
@@ -499,8 +499,8 @@ mod domain {
     }
 }
 
-pub(crate) use domain::external_slot;
 pub use domain::{display_toggles, optional_displays};
+pub(crate) use domain::{external_slot, values as binding_values};
 
 /// Both literal arms of a slot test in the binding or its settled derive,
 /// with their string offsets. Admission prepares the arms with `guarded_values`.

@@ -295,3 +295,37 @@ fn eager_percentage_height_cannot_trust_restored_state() {
         assert_eq!(gaps.get("list.row-percentage-height"), Some(&1), "{gaps:?}");
     }
 }
+
+#[test]
+fn eager_percentage_height_checks_the_guard_at_each_site() {
+    for (basis, height) in [
+        ("(full ? 64 : 32)", r#""100%""#),
+        ("64", r#"(full ? "100%" : "0%")"#),
+    ] {
+        let mut plan = compile(&format!(
+            r#"component App:
+  state full = true
+  view:
+    view:
+      list listStyle="none" height=48 width=120:
+        view height={basis}:
+          view height={height}
+      if true:
+        text "Sibling"
+"#
+        ));
+        assert!(admit(&plan).unwrap().missing.is_empty());
+        let sibling = plan.regions[0].arms.iter().next().unwrap();
+        for (owner, late) in [(Some(sibling), false), (None, true)] {
+            plan.slots[0].owner = owner;
+            plan.slots[0].late = late;
+            let wire = exact_plan::Plan::decode(&plan.encode()).unwrap();
+            let gaps = admit(&wire).unwrap().missing;
+            assert_eq!(
+                gaps.get("list.row-percentage-height"),
+                Some(&1),
+                "{basis} {height} {owner:?} {late}: {gaps:?}"
+            );
+        }
+    }
+}

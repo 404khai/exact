@@ -39,6 +39,90 @@ fn menu_names_and_sections_keep_the_existing_placement_rules() {
 }
 
 #[test]
+fn dock_callback_follows_the_placement_token() {
+    use exact_macos::{
+        build::{emit_links, select_for_plan},
+        MacosAppConfig,
+    };
+    for (placement, dock) in [
+        ("dock", true),
+        ("file dock", true),
+        ("dock menu(Move To…)", true),
+        ("menu(Move To…) dock", true),
+        ("menu(Move dock here)", false),
+        ("menu(dock)", false),
+        ("file", false),
+        ("none", false),
+    ] {
+        let plan = contract::compile(&format!(
+            r#"component App:
+  state marked = false
+  action mark:
+    marked = !marked
+  view:
+    button -exact-menu="{placement}" aria-keyshortcuts="Meta+K" press=mark:
+      text "Mark"
+"#
+        ))
+        .unwrap();
+        let selected = select_for_plan(&plan, &MacosAppConfig::defaults_for("Menu"), true);
+        let (_, links) = emit_links(&selected);
+        assert_eq!(links.contains("applicationDockMenu"), dock, "{placement}");
+    }
+}
+
+#[test]
+fn standard_menu_settings_work_without_an_authored_command() {
+    use exact_macos::{build::select_for_plan, MacosAppConfig};
+    for attr in [
+        r#"-exact-menu-remove="minimize""#,
+        r#"-exact-menu-keys="close-window=none""#,
+    ] {
+        let plan = contract::compile(&format!(
+            "component App:\n  view:\n    column {attr}:\n      text \"Panel\"\n"
+        ))
+        .unwrap();
+        let selected = select_for_plan(&plan, &MacosAppConfig::defaults_for("Panel"), true);
+        assert!(selected.native_hints && selected.menus, "{attr}");
+        assert!(!selected.shortcuts);
+    }
+}
+
+#[test]
+#[ignore = "stamps three menu configurations into the same cached macOS development host"]
+fn cached_window_menus_follow_the_current_plan() {
+    let ws = workspace_root();
+    let cache = ws.join("target/macos-menu-dev");
+    let app = tempfile::tempdir().unwrap();
+    for (attr, keys, removed) in [
+        (
+            r#"-exact-menu-keys="close-window=Control+Meta+&""#,
+            true,
+            false,
+        ),
+        (r#"-exact-menu-remove="minimize""#, false, true),
+        ("", false, false),
+    ] {
+        std::fs::write(
+            app.path().join("app.contract"),
+            format!("component App:\n  view:\n    column {attr}:\n      text \"Window\"\n"),
+        )
+        .unwrap();
+        let host = exact_macos::build::build_or_stamp_dev_host(app.path(), &cache).unwrap();
+        let plist = std::fs::read_to_string(host.bundle.join("Contents/Info.plist")).unwrap();
+        assert_eq!(plist.contains("<key>ExactMenuKeys</key>"), keys);
+        assert_eq!(plist.contains("close-window=Control+Meta+&amp;"), keys);
+        assert_eq!(plist.contains("<key>ExactMenuRemove</key>"), removed);
+        assert_eq!(plist.contains("<string>minimize</string>"), removed);
+        let probe = super::run_with_probe(&host.executable, &cache.join("menu.json"));
+        assert!(super::probe_texts(&probe).contains(&"Window"));
+        assert_eq!(probe["window_count"], 1);
+        assert_eq!(probe["window_width"], 900);
+        assert_eq!(probe["window_height"], 640);
+    }
+}
+
+#[test]
 fn a_title_selects_tooltips_independently_of_menus() {
     use exact_macos::{
         build::{emit_links, select_for_plan},
@@ -55,6 +139,7 @@ fn a_title_selects_tooltips_independently_of_menus() {
         let (_, links) = emit_links(&selected);
         assert_eq!(links.contains("SceneTable.advisorytitle"), help);
         assert!(!links.contains("ExactSceneMenuCommand"));
+        assert!(!links.contains("applicationDockMenu"));
     }
 }
 

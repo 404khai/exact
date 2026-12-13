@@ -5,24 +5,39 @@ import Foundation
 final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
   private var window: ExactWindow?
   private var sessionView: SessionView?
+  private let headless = ProcessInfo.processInfo.arguments.contains("--exact-background")
+  private var started = false
   private var sigtermSource: DispatchSourceSignal?
   var windowRegistryStorage: AnyObject?
   var appHandle: UnsafeMutableRawPointer?
   var planData: Data = Data()
   var mainMenuControllerStorage: AnyObject?
 
-  static func main() {
+  @MainActor static func main() {
     let app = NSApplication.shared
     let delegate = ExactMacAppDelegate()
     app.delegate = delegate
-    let headless = ProcessInfo.processInfo.arguments.contains("--exact-background")
+    let headless = delegate.headless
     app.setActivationPolicy(headless ? .accessory : .regular)
     withExtendedLifetime(delegate) {
-      app.run()
+      if headless {
+        // Offscreen sessions use timers and the main queue. AppKit's event
+        // loop can wait on the login session's text services before either.
+        delegate.startIfNeeded()
+        RunLoop.main.run()
+      } else {
+        app.run()
+      }
     }
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    startIfNeeded()
+  }
+
+  @MainActor private func startIfNeeded() {
+    guard !started else { return }
+    started = true
     installSigtermHandler()
     installStandardMenuBar()
     installMacDocumentCommands()
@@ -41,7 +56,12 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
     }
     self.planData = planData
     if macosHasMultiWindow && !macosUsesOrigin {
-      self.appHandle = createMacExactApp(planData)
+      guard let handle = createMacExactApp(planData) else {
+        NSLog("Could not create the shared window application")
+        NSApp.terminate(nil)
+        return
+      }
+      self.appHandle = handle
     }
     let info = Bundle.main.infoDictionary ?? [:]
     let title =
@@ -58,7 +78,7 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
       contentRect: contentRect,
       styleMask: [.titled, .closable, .miniaturizable, .resizable],
       backing: .buffered,
-      defer: false)
+      defer: headless)
     win.title = title
     win.minSize = NSSize(width: minWidth, height: minHeight)
     // Optional `--exact-appearance light|dark` flag so automated screenshots can verify both
@@ -95,8 +115,9 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
     installMacWorkspace(win, view)
 
     view.bootIfNeeded()
-    if ProcessInfo.processInfo.arguments.contains("--exact-background") {
-      win.orderBack(nil)
+    if headless {
+      // Ordering even a background window can clamp its size to the screen.
+      win.layoutIfNeeded()
     } else {
       win.makeKeyAndOrderFront(nil)
       NSApp.activate(ignoringOtherApps: true)

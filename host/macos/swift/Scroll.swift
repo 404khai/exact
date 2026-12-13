@@ -25,9 +25,10 @@ final class FlippedDocumentView: NSView {
 
   // Sorting subviews rebuilds the AppKit layer tree. Disjoint, inert rows
   // containing only static labels can keep their stacking order during motion.
+  // A backdrop in the row fails the label check. A toolbar elsewhere does not.
   func deferOrder(_ desired: [NSView]) -> Bool {
     guard let scrollOwner, scrollOwner.isLiveScrolling, let host = scrollOwner.host,
-      host.rowRecycleAllowed, !macosHasVisualEffects, !macosHasMaterial,
+      host.rowRecycleAllowed, !macosHasVisualEffects,
       desired.count == subviews.count
     else { return false }
     var bottom = -CGFloat.infinity
@@ -161,6 +162,15 @@ final class SceneScrollView: NSScrollView {
   }
 
   override class var isCompatibleWithResponsiveScrolling: Bool { true }
+
+  func setIndicators(hidden: Bool, thin: Bool) {
+    if hasVerticalScroller == hidden { hasVerticalScroller = !hidden }
+    if hasHorizontalScroller == hidden { hasHorizontalScroller = !hidden }
+    guard !hidden else { return }
+    let size: NSControl.ControlSize = thin ? .small : .regular
+    if verticalScroller?.controlSize != size { verticalScroller?.controlSize = size }
+    if horizontalScroller?.controlSize != size { horizontalScroller?.controlSize = size }
+  }
 
   override func scrollWheel(with event: NSEvent) {
     // Pure wheel-gesture latching (`Exact2 Traps 2 & 3`):
