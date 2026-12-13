@@ -26,6 +26,8 @@ export async function checkDelivery(serve, dist, profile, adapter) {
 
 /** Open the delivery on a bare canvas. The worker draws at startup and again at the same tick on request. */
 export async function heldDraw(page, origin, software = false) {
+  let uncaught;
+  page.once('pageerror', error => { uncaught = error; });
   await page.route(`${origin}/`, route => route.fulfill({
     contentType: 'text/html', body: '<!doctype html><canvas width="640" height="360"></canvas>',
   }));
@@ -46,6 +48,7 @@ export async function heldDraw(page, origin, software = false) {
     }
     return Promise.race([failure.promise, draw()]);
   }, software);
+  if (uncaught) throw uncaught;
   const hint = software ? ". SwiftShader needs Chromium's GPU process. Remove --disable-gpu if set." : '';
   assert.match(digest ?? '', /^[0-9a-f]{64}$/, 'held draw returned no frame digest' + hint);
   return digest;

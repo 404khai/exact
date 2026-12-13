@@ -127,6 +127,7 @@ export async function startChecks(browser, origin, dir, seed = '') {
   for (const [name, draw, reason] of [
     ['no-frame', 'return undefined', /no frame digest/],
     ['reported-error', "onError('draw refused'); return { digest: '0'.repeat(64) }", /draw refused/],
+    ['uncaught-error', "reportError(Error('uncaught draw failure')); return { digest: '0'.repeat(64) }", /uncaught draw failure/],
   ]) await check(name, async tab => {
     await tab.route(`${origin}/host.mjs`, route => route.fulfill({
       contentType: 'text/javascript',
