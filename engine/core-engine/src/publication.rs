@@ -928,16 +928,19 @@ impl<const SELECT: u32> Sites<SELECT> {
             }
         }
         #[cfg(exact_native)]
+        let presentation = self
+            .presentation
+            .binary_search_by_key(&site.declaration, |(declaration, _)| *declaration)
+            .map(|index| self.presentation[index].1)
+            .unwrap_or_default();
+        #[cfg(exact_native)]
         crate::native::present::<SELECT>(
             sides,
             node,
             row,
             computed_style.as_deref(),
             paint.as_ref(),
-            self.presentation
-                .binary_search_by_key(&site.declaration, |(declaration, _)| *declaration)
-                .map(|index| self.presentation[index].1)
-                .unwrap_or_default(),
+            presentation,
         );
         #[cfg(all(exact_native, exact_scene_admission))]
         crate::native::record_colour_scope(sides, node, paint.as_ref());
@@ -1020,6 +1023,13 @@ impl<const SELECT: u32> Sites<SELECT> {
                 helpers::editor_flags(row)
             } else {
                 0
+            };
+        #[cfg(exact_native)]
+        let flags =
+            if presentation.target && row.layout.is_some_and(|layout| layout.pinned_bottom()) {
+                flags | exact_scene::flag::HEIGHTDRAGPINNEDBOTTOM
+            } else {
+                flags
             };
         #[cfg(exact_native)]
         let flags = crate::submit::native_flags(self, site, &row.properties, flags);

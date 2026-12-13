@@ -60,6 +60,21 @@ private func sheetCanBegin(_ velocity: CGPoint, over scroll: UIScrollView?) -> B
 }
 
 @MainActor
+private func resizeHeightDrag(_ layer: CALayer, to height: CGFloat, pinnedBottom: Bool) {
+  guard layer.bounds.height != height else { return }
+  func fixedEdge() -> CGPoint {
+    let bounds = layer.bounds
+    let point = CGPoint(x: bounds.midX, y: pinnedBottom ? bounds.maxY : bounds.minY)
+    return layer.convert(point, to: layer.superlayer)
+  }
+  let before = fixedEdge()
+  layer.bounds.size.height = height
+  let after = fixedEdge()
+  layer.position = CGPoint(
+    x: layer.position.x + before.x - after.x, y: layer.position.y + before.y - after.y)
+}
+
+@MainActor
 private func reorderLiftRect(_ layer: CALayer, in root: UIView, _ out: UnsafeMutablePointer<Double>)
   -> Bool
 {
@@ -1084,6 +1099,7 @@ final class ExactHeightDrag: UIPanGestureRecognizer, UIGestureRecognizerDelegate
   private weak var touchedScroll: UIScrollView?
   private weak var sheet: UIView?
   private weak var paint: CALayer?
+  private var pinnedBottom = false
   private var start: CGFloat = 0
 
   init(_ session: GestureSessionHost, _ node: UInt64, _ depth: UInt32) {
@@ -1111,13 +1127,12 @@ final class ExactHeightDrag: UIPanGestureRecognizer, UIGestureRecognizerDelegate
 
   private func display(_ height: CGFloat) {
     guard let sheet else { return }
-    let change = height - sheet.bounds.height
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    sheet.bounds.size.height = height
-    sheet.center.y += change / 2
-    paint?.bounds.size.height = height
-    paint?.position.y += change / 2
+    resizeHeightDrag(sheet.layer, to: height, pinnedBottom: pinnedBottom)
+    if let paint, paint !== sheet.layer {
+      resizeHeightDrag(paint, to: height, pinnedBottom: pinnedBottom)
+    }
     CATransaction.commit()
   }
 
@@ -1136,6 +1151,8 @@ final class ExactHeightDrag: UIPanGestureRecognizer, UIGestureRecognizerDelegate
     }
     switch state {
     case .began:
+      guard let row = host.snapshot?.node(id) else { return }
+      pinnedBottom = row.flags & SceneFlag.heightDragPinnedBottom != 0
       sheet = target
       paint = host.reorderPaintLayer(id)
       start = target.bounds.height

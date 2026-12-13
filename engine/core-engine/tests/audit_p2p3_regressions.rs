@@ -679,6 +679,45 @@ component App
 
 #[cfg(exact_native)]
 #[test]
+fn named_height_targets_use_their_current_vertical_anchor() {
+    let plan = contract::compile(r#"component App
+  state topEdge = false
+  action switchEdge
+    topEdge = !topEdge
+  action released(height: number, velocity: number)
+    topEdge = true
+  view
+    column height=240
+      button "Switch edge" testId="switch" press=switchEdge
+      column testId="sheet" id="sheet" position="absolute" bottom=0 top=(topEdge ? "60px" : "auto") height=180 box-sizing="border-box"
+        column heightDragFor="sheet" heightrelease=released
+      column testId="plain" position="absolute" bottom=0 height=80
+"#).unwrap();
+    let mut engine = CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    let first = engine.take_revision().unwrap().unwrap();
+    scene.apply(&first).unwrap();
+    ack(&mut engine, &first);
+    let sheet = find_node(&mut engine, "sheet");
+    let plain = find_node(&mut engine, "plain");
+    let flag = exact_scene::flag::HEIGHTDRAGPINNEDBOTTOM;
+    assert_ne!(scene.item(sheet).unwrap().node.flags & flag, 0);
+    assert_eq!(scene.item(plain).unwrap().node.flags & flag, 0);
+    let before = scene.item(sheet).unwrap().node.y;
+    let switch = find_node(&mut engine, "switch");
+    assert_eq!(engine.post(Event::Press { node: switch }), Verdict::Queued);
+    assert_eq!(engine.run(), Verdict::Accepted);
+    scene
+        .apply(&engine.take_revision().unwrap().unwrap())
+        .unwrap();
+    let after = &scene.item(sheet).unwrap().node;
+    assert_eq!(after.y, before);
+    assert_eq!(after.flags & flag, 0);
+}
+
+#[cfg(exact_native)]
+#[test]
 fn named_height_releases_require_one_eligible_mounted_ancestor() {
     let plan = contract::compile(
         r#"component App
