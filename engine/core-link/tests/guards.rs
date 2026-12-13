@@ -8,6 +8,7 @@ const PANEL: &str = "display=(e.id == top(nav).id ? \"flex\" : \"none\")";
 const INCLUDES: &str = r#"display=(e.name.includes("home") ? "flex" : "none")"#;
 const STARTS_WITH: &str = r#"display=(e.name.startsWith("home") ? "flex" : "none")"#;
 const ENDS_WITH: &str = r#"display=(e.name.endsWith("home") ? "flex" : "none")"#;
+const LENGTH: &str = r#"display=(e.name.length > 0 ? "flex" : "none")"#;
 const UNSUPPORTED: &str = r#"display=(e.name.toLowerCase() == "home" ? "flex" : "none")"#;
 
 /// The fixture's page with `declaration` on each panel in place of [`PANEL`].
@@ -85,7 +86,7 @@ fn a_panel_requires_a_supported_guard_and_closed_display_values() {
         }
     }
     assert_eq!(refused(&plain("flex", "none")), [""; 0]);
-    for admitted in [PANEL, nested, INCLUDES, STARTS_WITH, ENDS_WITH] {
+    for admitted in [PANEL, nested, INCLUDES, STARTS_WITH, ENDS_WITH, LENGTH] {
         let plan = page(admitted);
         assert!(refused(&plan).is_empty(), "{admitted}");
         assert_eq!(
@@ -123,7 +124,7 @@ const WITHOUT: Links = Links {
 #[test]
 fn links_without_the_block_refuse_the_guard_by_its_keys() {
     let links = WITHOUT.in_column(StyleColumn::Web);
-    for guard in [PANEL, INCLUDES, STARTS_WITH, ENDS_WITH] {
+    for guard in [PANEL, INCLUDES, STARTS_WITH, ENDS_WITH, LENGTH] {
         let admission = links
             .admit_linked::<true, { WITHOUT.selection() }>(&page(guard))
             .unwrap();
@@ -178,12 +179,13 @@ fn the_generator_selects_the_block_only_for_a_plan_whose_guard_calls() {
         "exact_core_plan::baked::prepare_guarded".to_owned(),
         format!("_with::<{block}>()"),
     ];
-    for guard in [PANEL, INCLUDES, STARTS_WITH, ENDS_WITH] {
+    for guard in [PANEL, INCLUDES, STARTS_WITH, ENDS_WITH, LENGTH] {
         let links = exact_core_link::emit(&page(guard)).unwrap();
         assert_eq!(mask(&links) & block, block);
         assert_eq!(links.contains("calls::includes"), guard == INCLUDES);
         assert_eq!(links.contains("calls::starts_with"), guard == STARTS_WITH);
         assert_eq!(links.contains("calls::ends_with"), guard == ENDS_WITH);
+        assert_eq!(links.contains("calls::length"), guard == LENGTH);
         for name in &selected {
             assert!(links.contains(name), "{name}: {links}");
         }
@@ -266,7 +268,7 @@ fn a_product_shows_the_panel_its_route_selects() {
         exact_core_plan::boot_linked::<false, SELECT>(&plan, 7, Default::default(), "/", 0., links)
             .unwrap();
     check_tab_switch(session);
-    for guard in [INCLUDES, STARTS_WITH, ENDS_WITH] {
+    for guard in [INCLUDES, STARTS_WITH, ENDS_WITH, LENGTH] {
         let refused = links.admit_linked::<false, SELECT>(&page(guard)).unwrap();
         assert_eq!(
             refused.missing.keys().collect::<Vec<_>>(),

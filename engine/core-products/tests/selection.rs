@@ -262,6 +262,11 @@ fn each_selected_entry_agrees_and_its_absence_refuses_at_admission() {
         exact_core_plan::CENTERED_CAPTION,
         "layout.button-text-direction"
     );
+    pair!(
+        "display-length",
+        exact_core_plan::GUARD_CALLS,
+        "style-binding.computed"
+    );
     assert_eq!(
         bits,
         u32::from(u8::MAX)
@@ -270,6 +275,7 @@ fn each_selected_entry_agrees_and_its_absence_refuses_at_admission() {
             | TABS
             | exact_core_plan::VIEWPORT_MINIMA
             | exact_core_plan::CENTERED_CAPTION
+            | exact_core_plan::GUARD_CALLS
     );
     pair!("button-frame", 0, "layout.button-frame-unlinked");
     pair!("flex", 0, "layout.solver.flex");
@@ -281,11 +287,6 @@ fn each_selected_entry_agrees_and_its_absence_refuses_at_admission() {
     pair!("grid-lines", 0, "style.value-unlinked");
     pair!("style-value", 0, "style.value-unlinked");
     pair!("body", 0, "evaluator.body-unlinked");
-    pair!(
-        "display-length",
-        exact_core_plan::GUARD_CALLS,
-        "style-binding.computed"
-    );
     pair!("display-includes", 0, "evaluator.body-unlinked");
     pair!("display-prefix-suffix", 0, "evaluator.body-unlinked");
     pair!("clips", 0, "layout.clips-unlinked");
