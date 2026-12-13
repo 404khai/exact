@@ -1370,6 +1370,7 @@ grow = [
     [-2, "Share the courtyard camera setup across graphics builds before selecting view effects."],
     [7, "Give the low-power 3D page separate delivery records and measured stable library limits (LLP 1183.009 O1)."],
     [1, "Use the selected starter record for a copy's stable delivery allowance (LLP 1183.009 O4)."],
+    [-39, "Share ordered scenery, tree layers and patterned materials across both courtyard builds (LLP 1183.009 O1)."],
 ]
 
 [[piece]]
