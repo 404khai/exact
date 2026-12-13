@@ -657,6 +657,7 @@ struct KeyboardResizeMain {
 #[ignore = "runs production and seeded hosts on a dedicated iOS simulator"]
 fn ios_keyboard_notifications_resize_viewport_and_update_fold_host() {
     let sdk = sim_sdk();
+    let fold_sdk = exact_apple_tool::build::fold_sdk_source(&sdk).unwrap();
     let triple = sim_target();
     let swift_dir = repo_root().join("apple/swift");
     let app_src = fs::read_to_string(swift_dir.join("App.swift"))
@@ -702,6 +703,7 @@ fn ios_keyboard_notifications_resize_viewport_and_update_fold_host() {
                 app_path.to_str().unwrap(),
                 kb_path.to_str().unwrap(),
                 fold_path.to_str().unwrap(),
+                fold_sdk.to_str().unwrap(),
                 links_path.to_str().unwrap(),
                 harness_path.to_str().unwrap(),
                 "-o",
@@ -748,6 +750,7 @@ fn ios_keyboard_notifications_resize_viewport_and_update_fold_host() {
             "REFERENCE",
             no_kb_app.to_str().unwrap(),
             no_kb_fold.to_str().unwrap(),
+            fold_sdk.to_str().unwrap(),
             no_kb_harness_path.to_str().unwrap(),
             "-o",
             no_kb_bin.to_str().unwrap(),

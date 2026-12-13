@@ -21,6 +21,47 @@ pub(super) fn source_paths(args: &mut Vec<String>, out: &Path, sdk: &str) {
     args.push(format!("{}/", root().display()));
 }
 
+/// Runtime availability alone cannot hide UIKit declarations from an older SDK.
+pub fn fold_sdk_source(sdk: &str) -> Result<PathBuf> {
+    let path = Path::new(sdk).join("SDKSettings.json");
+    let bytes =
+        fs::read(&path).map_err(|e| Failure::Environment(format!("{}: {e}", path.display())))?;
+    let settings: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let source = settings["Version"]
+        .as_str()
+        .and_then(fold_source)
+        .ok_or_else(|| {
+            Failure::Environment(format!(
+                "Missing or invalid SDK version in {}",
+                path.display()
+            ))
+        })?;
+    Ok(root().join("apple/swift").join(source))
+}
+
+fn fold_source(version: &str) -> Option<&'static str> {
+    let mut parts = version.split('.');
+    let major = parts.next()?.parse::<u32>().ok()?;
+    let minor = parts.next().unwrap_or("0").parse::<u32>().ok()?;
+    Some(if (major, minor) >= (27, 1) {
+        "FoldHinge.swift"
+    } else {
+        "FoldContinuous.swift"
+    })
+}
+
+#[test]
+fn fold_requires_ui_kit_declarations_from_the_27_1_sdk() {
+    for version in ["26.5", "27.0.2"] {
+        assert_eq!(fold_source(version), Some("FoldContinuous.swift"));
+    }
+    for version in ["27.1", "27.10.1", "28.0"] {
+        assert_eq!(fold_source(version), Some("FoldHinge.swift"));
+    }
+    assert_eq!(fold_source(""), None);
+    assert_eq!(fold_source("27.x"), None);
+}
+
 /// The list fixture's answers for its in-process check: each page and the search, from the
 /// app's own data, answered at once.
 pub(super) fn list_fixtures(app_dir: &Path) -> Result<String> {

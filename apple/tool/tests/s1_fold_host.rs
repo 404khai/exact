@@ -2,7 +2,7 @@
 
 //! Compiled iOS Simulator + iPhone Duo (`iOS 27.1`) verification for LLP 1245.000 S1:
 //! compiles the real production `apple/swift/FoldHost.swift` + `apple/swift/Viewport.swift`
-//! against `apple/include/Session.h` and the installed Xcode 27.2 `iphonesimulator` SDK, and
+//! against `apple/include/Session.h` and the selected `iphonesimulator` SDK, and
 //! runs them on a real iOS Simulator (preferring iPhone Duo `iOS 27.1` when available, else
 //! the newest available/booted iOS 26+/27+ simulator) via `xcrun simctl spawn` with paired
 //! W1 negative controls:
@@ -198,6 +198,7 @@ fn sim_target() -> String {
 
 fn compile_with_bridge(dir: &Path, files: &[&Path], defines: &[&str], out_bin: &Path) {
     let sdk = sim_sdk();
+    let fold_sdk = exact_apple_tool::build::fold_sdk_source(&sdk).unwrap();
     let triple = sim_target();
     let root = repo_root();
     let scene_h = dir.join("Scene.h");
@@ -346,6 +347,7 @@ ExactViewportSample probe_last_sample(void);
         args.push("-D".to_owned());
         args.push((*def).to_owned());
     }
+    args.push(fold_sdk.display().to_string());
     for file in files {
         args.push(file.to_str().unwrap().to_owned());
     }
@@ -679,6 +681,7 @@ struct FoldHostProbeMain {
 
     // 6. Real iOS 27.1+ APIs (`reservedRegions`, `UIHingeInteraction`, `verticalBarEdge`) execute cleanly.
     if #available(iOS 27.1, *) {
+      check(FoldHost.divisions(of: view) != nil, "live divisions require the iOS 27.1 SDK")
       let liveFold = FoldHost.ensure(on: view).sampleFold(of: view)
       check(liveFold.cols >= 1 && liveFold.rows >= 1, "live iOS 27.1 sampleFold must be valid")
       let _ = FoldHost.verticalBarEdgeRaw(of: view)

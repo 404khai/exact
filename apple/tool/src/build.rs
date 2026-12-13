@@ -167,7 +167,7 @@ pub use publication::build_app_with_launch_audit;
 mod scene_headers;
 mod swift_hooks;
 mod swift_link;
-pub use paths::build_scroll_only_automation_seed;
+pub use paths::{build_scroll_only_automation_seed, fold_sdk_source};
 pub use publication::outcome;
 use publication::{directory_bytes, launch_link, worlds};
 #[cfg(test)]
@@ -699,6 +699,7 @@ fn build_at(
         }
         if fold_env {
             sources.push(root().join("apple/swift/FoldHost.swift"));
+            sources.push(fold_sdk_source(&sdk)?);
         }
         if nav_chrome {
             sources.push(root().join("apple/swift/Chrome.swift"));
