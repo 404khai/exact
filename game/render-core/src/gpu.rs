@@ -72,6 +72,25 @@ struct MadePipeline {
     inputs: Option<Handle<BindGroupLayout>>,
 }
 
+/// Registration selects the upload function so single-level games omit mip commands.
+type MakeImage = fn(&mut Gpu, &mut Writer, &Image) -> (Handle<Texture>, Handle<TextureView>);
+
+pub(crate) struct Image {
+    pub binding: u32,
+    pub size: [u32; 2],
+    pub rgba: Vec<u8>,
+    pub levels: u32,
+    pub make: MakeImage,
+}
+
+impl Image {
+    /// The command uses a u32 range and the frame's Vec uses signed pointer offsets.
+    pub fn fits(offset: usize, length: usize) -> bool {
+        let limit = (u32::MAX as usize).min(isize::MAX as usize);
+        offset.checked_add(length).is_some_and(|end| end <= limit)
+    }
+}
+
 /// One producer's resources.
 struct Made {
     layout: Handle<BindGroupLayout>,
@@ -308,7 +327,6 @@ impl Gpu {
         self.make_texture_sampled(w, size, format, usage, SampleCount::One)
     }
 
-    #[inline(never)]
     fn make_texture_sampled(
         &mut self,
         w: &mut Writer,
@@ -317,7 +335,6 @@ impl Gpu {
         usage: TextureUsage,
         samples: SampleCount,
     ) -> (Handle<Texture>, Handle<TextureView>) {
-        let (texture, view) = (self.handle(), self.handle());
         let desc = TextureDesc {
             size: extent(size),
             format,
@@ -325,8 +342,72 @@ impl Gpu {
             samples,
             layers: 0,
         };
-        w.push(Command::CreateTexture(texture, desc));
+        self.texture_with_view::<false>(w, desc, 1)
+    }
+
+    #[inline(never)]
+    pub(crate) fn texture_with_view<const MIPS: bool>(
+        &mut self,
+        w: &mut Writer,
+        desc: TextureDesc,
+        levels: u32,
+    ) -> (Handle<Texture>, Handle<TextureView>) {
+        let (texture, view) = (self.handle(), self.handle());
+        w.push(if !MIPS || levels == 1 {
+            Command::CreateTexture(texture, desc)
+        } else {
+            Command::CreateMipTexture(texture, desc, levels)
+        });
         w.push(Command::CreateTextureView(view, texture));
+        (texture, view)
+    }
+
+    pub(crate) fn immutable<const MIPS: bool>(
+        &mut self,
+        w: &mut Writer,
+        image: &Image,
+    ) -> (Handle<Texture>, Handle<TextureView>) {
+        let levels = if MIPS { image.levels } else { 1 };
+        let desc = TextureDesc {
+            size: extent(image.size),
+            format: Format::Rgba8Unorm,
+            usage: TextureUsage::TEXTURE_BINDING | TextureUsage::COPY_DST,
+            samples: SampleCount::One,
+            layers: 0,
+        };
+        if MIPS && !Image::fits(w.bytes.len(), image.rgba.len()) {
+            crate::refusal::mip_texture(
+                image.binding,
+                image.size[0],
+                image.size[1],
+                levels as usize,
+            );
+        }
+        let (texture, view) = self.texture_with_view::<MIPS>(w, desc, levels);
+        let mut bytes = w.arena(&image.rgba);
+        w.written += image.rgba.len() as u64;
+        let [mut width, mut height] = image.size;
+        for mip in 0..levels {
+            let region = Rect {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            };
+            let pitch = width * 4;
+            if MIPS {
+                bytes.length = pitch * height;
+            }
+            w.push(if mip == 0 {
+                Command::WriteTexture(texture, region, bytes, pitch, 0)
+            } else {
+                Command::WriteTextureMip(texture, region, bytes, pitch, 0, mip)
+            });
+            if MIPS {
+                bytes.offset += bytes.length;
+                [width, height] = crate::producer::next_mip([width, height]);
+            }
+        }
         (texture, view)
     }
 
@@ -723,6 +804,18 @@ impl Gpu {
 #[cfg(test)]
 pub(crate) fn pipeline_sizes() -> (usize, usize) {
     (size_of::<MadePipeline>(), size_of::<Made>())
+}
+
+#[test]
+fn seeded_mip_chain_overflow_is_refused_without_allocating_the_pixels() {
+    let end = if usize::BITS == 32 {
+        i32::MAX as usize
+    } else {
+        u32::MAX as usize
+    };
+    assert!(Image::fits(end - 4, 4));
+    assert!(!Image::fits(end - 4, 8));
+    assert!(!Image::fits(usize::MAX, 4));
 }
 
 impl crate::Renderer {

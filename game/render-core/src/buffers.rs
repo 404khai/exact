@@ -66,7 +66,7 @@ impl Registrar<'_> {
         self.registered.admit[2] = Some(|r, registered| {
             let d = registered.buffers.as_ref().expect("declared buffers");
             if d.rows.iter().any(|(b, _, _)| {
-                registered.textures.iter().any(|t| t.0 == *b)
+                registered.textures.iter().any(|t| t.binding == *b)
                     || registered.arrays.iter().any(|a| a.binding == *b)
                     || registered.samplers.iter().any(|s| s.0 == *b)
                     || registered.pixel.is_some()

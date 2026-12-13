@@ -78,7 +78,6 @@ fn make_arrays<const MIPS: bool>(
     }
     let mut arrays = Vec::new();
     for array in &registered.arrays {
-        let (texture, view) = (gpu.handle(), gpu.handle());
         let desc = TextureDesc {
             size: extent(array.size),
             format: array.format,
@@ -86,12 +85,7 @@ fn make_arrays<const MIPS: bool>(
             samples: SampleCount::One,
             layers: array.layers,
         };
-        w.push(if !MIPS || array.levels == 1 {
-            Command::CreateTexture(texture, desc)
-        } else {
-            Command::CreateMipTexture(texture, desc, array.levels)
-        });
-        w.push(Command::CreateTextureView(view, texture));
+        let (texture, view) = gpu.texture_with_view::<MIPS>(w, desc, array.levels);
         entries.push(BindingLayout {
             binding: array.binding,
             visibility: Stages::Fragment,

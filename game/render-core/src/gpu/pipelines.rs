@@ -32,34 +32,15 @@ impl Gpu {
         );
         let mut entries = vec![storage(0, Stages::VertexFragment)];
         let mut textures = Vec::new();
-        for (binding, size, rgba) in &registered.textures {
-            let (texture, view) = self.make_texture(
-                w,
-                *size,
-                Format::Rgba8Unorm,
-                TextureUsage::TEXTURE_BINDING | TextureUsage::COPY_DST,
-            );
-            let region = Rect {
-                x: 0,
-                y: 0,
-                width: size[0],
-                height: size[1],
-            };
-            let bytes = w.arena(rgba);
-            w.written += rgba.len() as u64;
-            w.push(Command::WriteTexture(
-                texture,
-                region,
-                bytes,
-                size[0] * 4,
-                0,
-            ));
+        for image in &registered.textures {
+            let binding = image.binding;
+            let (texture, view) = (image.make)(self, w, image);
             entries.push(BindingLayout {
-                binding: *binding,
+                binding,
                 visibility: Stages::Fragment,
                 kind: BindingKind::Texture,
             });
-            textures.push((*binding, texture, view));
+            textures.push((binding, texture, view));
         }
         let arrays = match registered.layers {
             Some(hooks) => (hooks.make)(self, w, registered, &mut entries, &mut textures),
