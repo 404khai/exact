@@ -116,6 +116,13 @@ component App
   state rows = range(80)
   view
     column width="100%" height="100%"
+      row gap=4 align-items="start"
+        text "One\u{d}Two" testId="normal"
+        text "One\u{d}\nTwo" white-space="nowrap" testId="nowrap"
+        text "One Two" testId="space"
+        text "One \u{d}\n  Two" white-space="pre-line" testId="lines"
+        text "One\u{d}\nTwo" white-space="pre-wrap" testId="wrap"
+        text "One\nTwo" white-space="pre" testId="break"
       list virtualized=true width="100%" height=200 testId="rows"
         for i in rows key=`r${i}`
           row width="100%" height=40 gap=8

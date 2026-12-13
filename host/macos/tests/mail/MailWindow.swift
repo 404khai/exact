@@ -82,6 +82,8 @@ extension ExactMacAppDelegate {
           // A pending focus or selection change can publish first.
           guard host.snapshot?.header.revision != previous else { return false }
           switch label {
+          case "first_j", "j": return text("cursor") == "Thread 1"
+          case "first_k", "k": return text("cursor") == "Thread 0"
           case "repeat_j_30ms", "repeat_j_60hz":
             // The worker acknowledges the clip movement after the cursor label arrives.
             return text("cursor") == "Thread \(cursor + 1)" && selectionVisible(cursor + 1)
@@ -143,7 +145,7 @@ extension ExactMacAppDelegate {
         }
       }
       // A changed cursor alone cannot prove that recycled views show the new mailbox.
-      if label == "tab_rows", let first = awaitRow {
+      if label == "tab_rows" || label == "first_tab", let first = awaitRow {
         for index in first..<(first + required) {
           let children = host.snapshot!.children(find("thread-\(index)")!)
           let avatar = host.views[children[1]] as! SceneImageView
@@ -191,6 +193,9 @@ extension ExactMacAppDelegate {
       precondition(labelImage(1, 2) !== labelImage(6, 2), "different weights shared a bitmap")
       precondition(labelImage(1, 2) !== labelImage(2, 2), "different senders shared a bitmap")
     }
+    // Switch before any row edits can warm another image size.
+    key("first_tab", "\t", 48, awaitRow: 50_000)
+    key("first_tab", "\t", 48, awaitRow: 0)
     for cycle in 0..<24 {
       key("x", "x", 7)
       expect("checked", "1 selected")
@@ -1371,21 +1376,43 @@ extension ExactMacAppDelegate {
   }
 
   private func checkClampedFrames() {
+    let preview = NSAttributedString(
+      string: String(repeating: "Preview for a meeting. 🏔️ Next week at 10. ", count: 12),
+      attributes: [.font: NSFont.systemFont(ofSize: 13)])
+    let probe = macLineForFit(preview, width: 280, clamp: 2)
+    precondition(CTLineGetStringRange(probe).length <= 256, "shaped the entire line to test fit")
+    let (short, _) = macTextFrame(preview, width: 280, clamp: 2)
+    precondition(CTFrameGetStringRange(short).length <= 256, "shaped the whole preview")
+    // The first word, the available width or the direction can require the rest of the string.
+    for (content, width) in [
+      (String(repeating: "Word", count: 400), 130.0),
+      (String(repeating: "Word ", count: 400), 20_000),
+      (String(repeating: "123.456 ", count: 400) + "متابعة", 130),
+      (String(repeating: "امتداد النص ", count: 400), 130),
+    ] {
+      let text = NSAttributedString(
+        string: content, attributes: [.font: NSFont.systemFont(ofSize: 13)])
+      let probe = macLineForFit(text, width: width, clamp: 2)
+      precondition(CTLineGetStringRange(probe).length == text.length)
+      let (frame, _) = macTextFrame(text, width: width, clamp: 2)
+      precondition(CTFrameGetStringRange(frame).length == text.length, "cut off needed context")
+    }
     for size: CGFloat in [13, 93] {
       let text = NSAttributedString(
         string: String(repeating: "Preview 🏔️ for the next meeting. ", count: 400),
         attributes: [.font: NSFont.systemFont(ofSize: size)])
-      let setter = CTFramesetterCreateWithAttributedString(text)
       let width = size * 10 + 0.5
-      let (full, fullHeight) = macTextFrame(setter, length: text.length, width: width, clamp: 0)
+      let (full, fullHeight) = macTextFrame(text, width: width, clamp: 0)
       let reference = CTFrameGetLines(full) as! [CTLine]
       precondition(reference.count > 100)
       for clamp in 1...3 {
-        let (frame, height) = macTextFrame(setter, length: text.length, width: width, clamp: clamp)
+        let (frame, height) = macTextFrame(text, width: width, clamp: clamp)
         let lines = CTFrameGetLines(frame) as! [CTLine]
         precondition(lines.count > clamp, "missed overflow after the last visible line")
         precondition(lines.count <= 12, "laid out \(lines.count) lines for a \(clamp)-line preview")
         if size == 13 {
+          let count = CTFrameGetStringRange(frame).length
+          precondition(count < 512, "shaped \(count) characters for a short preview")
           let end = macTruncationEnd(
             lines, from: clamp - 1, width: width, text: text.string as NSString)
           precondition(end < 250, "sent the entire message for tail truncation")
@@ -1415,7 +1442,7 @@ extension ExactMacAppDelegate {
       ("Inbox", 308, 13, .left),
       (subject, 308, 13, .left),
       (String(repeating: subject, count: 100), 308, 13, .left),
-      (String(repeating: "123.456 789 :- 111 ", count: 30) + "متابعة", 129, 13, .natural),
+      (String(repeating: "123.456 789 :- 111 ", count: 80) + "متابعة", 129, 13, .natural),
       (String(repeating: "عربي", count: 80), 7, 11, .left),
       (String(repeating: "المواعيد 📆 القادمة غدًا.", count: 80), 165.5, 13, .right),
       (String(repeating: "明日の予定について。", count: 120), 169, 12, .center),

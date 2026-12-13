@@ -739,7 +739,8 @@ final class SceneImageView: NSView {
   func configure(
     source: String, kind: UInt32, fit: UInt32, tint: NSColor?, drawing: NSAppearance? = nil,
     generation: UInt32 = 0, label: String,
-    hintSize: CGSize = .zero, loader: MacImageLoader, onNatural: ((CGSize?) -> Void)?
+    hintSize: CGSize = .zero, scale: CGFloat, loader: MacImageLoader,
+    onNatural: ((CGSize?) -> Void)?
   ) {
     self.loader = loader
     self.onNatural = onNatural
@@ -777,7 +778,6 @@ final class SceneImageView: NSView {
         renderSymbol(source, tint: tint, hintSize: hintSize)
         return
       }
-      let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
       let refW = bounds.width > 0 ? bounds.width : (hintSize.width > 0 ? hintSize.width : 256)
       let refH = bounds.height > 0 ? bounds.height : (hintSize.height > 0 ? hintSize.height : 256)
       let w = max(64, refW) * scale

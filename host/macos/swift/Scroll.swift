@@ -301,9 +301,23 @@ final class SceneScrollView: NSScrollView {
   private var primary = false
   private var creditLimit = NSEdgeInsets()
   private var documentPadding = NSEdgeInsets()
-  // A revision places the document before publishing its navigation insets.
-  // AppKit may clamp the clip origin between those two operations.
-  private var beforeResize: (position: CGPoint, range: CGSize)?
+
+  // AppKit can lay out a resized document before its new padding arrives.
+  // Keep the original clip coordinates independent of intermediate insets.
+  private struct ClipPosition {
+    let origin: CGPoint
+    let left, right, top, bottom: Bool
+
+    @MainActor init(_ clip: NSClipView) {
+      origin = clip.bounds.origin
+      let range = clip.scrollRange
+      left = origin.x <= range.minX + 0.5
+      right = origin.x >= range.maxX - 0.5
+      top = origin.y <= range.minY + 0.5
+      bottom = origin.y >= range.maxY - 0.5
+    }
+  }
+  private var beforeResize: ClipPosition?
 
   func setNavigationInsets(
     primary: Bool, creditLimit: NSEdgeInsets, padding: NSEdgeInsets = NSEdgeInsets()
@@ -316,35 +330,11 @@ final class SceneScrollView: NSScrollView {
       self.primary != primary || !NSEdgeInsetsEqual(self.creditLimit, creditLimit)
         || !NSEdgeInsetsEqual(documentPadding, padding)
     else { return }
-    let restore = self.primary && primary
-    let saved =
-      beforeResize ?? (position: contentView.scrollPosition, range: contentView.scrollRange.size)
-    let previous = documentPadding
-    let credit = scrollerInsets
+    let previous = self.primary && primary ? documentPadding : nil
     self.primary = primary
     self.creditLimit = creditLimit
     documentPadding = padding
-    applyNavigationInsets()
-    guard restore else { return }
-    let range = contentView.scrollRange.size
-    // Logical offsets start at the inset edge. Only the part of a row's
-    // movement left over after moving that edge needs compensation.
-    func resolve(_ offset: CGFloat, _ old: CGFloat, _ end: CGFloat, _ delta: CGFloat) -> CGFloat {
-      if offset <= 0.5 { return 0 }
-      if offset >= old - 0.5 { return end }
-      return min(max(0, offset + delta), end)
-    }
-    let point = CGPoint(
-      x: resolve(
-        saved.position.x, saved.range.width, range.width,
-        (padding.left - previous.left) - (scrollerInsets.left - credit.left)),
-      y: resolve(
-        saved.position.y, saved.range.height, range.height,
-        (padding.top - previous.top) - (scrollerInsets.top - credit.top)))
-    if point != contentView.scrollPosition {
-      contentView.scrollToPosition(point)
-      reflectScrolledClipView(contentView)
-    }
+    applyNavigationInsets(previous: previous)
   }
 
   override func viewDidMoveToWindow() {
@@ -361,29 +351,56 @@ final class SceneScrollView: NSScrollView {
     adjustingGeometry = true
     defer { adjustingGeometry = adjusting }
     super.layout()
-    if primary && !automaticallyAdjustsContentInsets { applyNavigationInsets() }
-    sectionHeaders.position(self)
+    if primary && !automaticallyAdjustsContentInsets {
+      applyNavigationInsets(previous: documentPadding)
+    } else {
+      sectionHeaders.position(self)
+    }
   }
 
-  private func applyNavigationInsets() {
+  private func applyNavigationInsets(previous: NSEdgeInsets? = nil) {
+    defer { sectionHeaders.position(self) }
     let automatic = primary && NSEdgeInsetsEqual(creditLimit, NSEdgeInsets())
-    if automaticallyAdjustsContentInsets != automatic {
-      automaticallyAdjustsContentInsets = automatic
-    }
     let safe = primary ? safeAreaInsets : NSEdgeInsets()
     let credit = NSEdgeInsets(
       top: min(creditLimit.top, safe.top), left: min(creditLimit.left, safe.left),
       bottom: min(creditLimit.bottom, safe.bottom), right: min(creditLimit.right, safe.right))
-    if !automatic {
-      let inset = NSEdgeInsets(
-        top: safe.top - credit.top, left: safe.left - credit.left,
-        bottom: safe.bottom - credit.bottom, right: safe.right - credit.right)
-      if !NSEdgeInsetsEqual(contentInsets, inset) { contentInsets = inset }
-    }
-    // AppKit adds scrollerInsets to contentInsets. The indicator always
-    // clears the full band, including the part paid by the document.
+    let inset = NSEdgeInsets(
+      top: safe.top - credit.top, left: safe.left - credit.left,
+      bottom: safe.bottom - credit.bottom, right: safe.right - credit.right)
+    let update = !automatic && !NSEdgeInsetsEqual(contentInsets, inset)
+    let policy = automaticallyAdjustsContentInsets != automatic
+    // AppKit adds scrollerInsets to contentInsets. Moving the indicator
+    // alone must leave the clip view's elastic position alone.
     if !NSEdgeInsetsEqual(scrollerInsets, credit) { scrollerInsets = credit }
-    sectionHeaders.position(self)
+    if beforeResize == nil && !update && !policy, let previous,
+      NSEdgeInsetsEqual(previous, documentPadding)
+    {
+      return
+    }
+    let saved = beforeResize ?? ClipPosition(contentView)
+    if policy { automaticallyAdjustsContentInsets = automatic }
+    if update { contentInsets = inset }
+    guard let previous, !isLiveScrolling else { return }
+    let range = contentView.scrollRange
+    func resolve(_ value: CGFloat, _ start: Bool, _ end: Bool, _ low: CGFloat, _ high: CGFloat)
+      -> CGFloat
+    {
+      if start { return low }
+      if end { return high }
+      return min(max(low, value), high)
+    }
+    let point = CGPoint(
+      x: resolve(
+        saved.origin.x + (documentPadding.left - previous.left),
+        saved.left, saved.right, range.minX, range.maxX),
+      y: resolve(
+        saved.origin.y + (documentPadding.top - previous.top),
+        saved.top, saved.bottom, range.minY, range.maxY))
+    if point != contentView.bounds.origin {
+      contentView.scroll(to: point)
+      reflectScrolledClipView(contentView)
+    }
   }
 
   private func installScrollObservers() {
@@ -557,9 +574,7 @@ final class SceneScrollView: NSScrollView {
       width: max(bounds.width, size.width), height: max(bounds.height, size.height))
     let prev = flippedDoc.frame.size
     if prev != target {
-      if primary {
-        beforeResize = (contentView.scrollPosition, contentView.scrollRange.size)
-      }
+      if primary { beforeResize = ClipPosition(contentView) }
       flippedDoc.frame = CGRect(origin: .zero, size: target)
       // Let the clip view recompute the legal origins after an extent change.
       let cur = contentView.bounds.origin
