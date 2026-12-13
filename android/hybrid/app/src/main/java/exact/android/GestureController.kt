@@ -18,6 +18,11 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
+internal fun GestureController.TransformState?.heightOr(layoutHeight: Float): Float {
+    val sampled = this?.heightOverride ?: return layoutHeight
+    return if (sampled.isFinite() && sampled >= 0f) sampled else layoutHeight
+}
+
 /**
  * UI-thread session-scoped gesture controller for the Android hybrid canvas (LLP 1215.002).
  *
@@ -41,6 +46,15 @@ class GestureController(
         var rotateDeg: Float = 0f
         var opacity: Float = 1f
         var heightOverride: Float = Float.NaN
+
+        internal fun readSample(values: DoubleArray) {
+            tx = values[0].toFloat()
+            ty = values[1].toFloat()
+            scale = values[2].toFloat().coerceAtLeast(0.05f)
+            rotateDeg = values[3].toFloat()
+            opacity = values[4].toFloat().coerceIn(0f, 1f)
+            heightOverride = values[5].toFloat()
+        }
 
         fun hasNonIdentity(): Boolean =
             abs(tx) > 0.01f ||
@@ -136,12 +150,7 @@ class GestureController(
             for (nodeId in registrations.keys) {
                 val active = Native.gestureSampleTransform(handle, nodeId.toLong(), nowS, tmp6)
                 val tr = transforms.getOrPut(nodeId) { TransformState() }
-                tr.tx = tmp6[0].toFloat()
-                tr.ty = tmp6[1].toFloat()
-                tr.scale = tmp6[2].toFloat().coerceAtLeast(0.05f)
-                tr.rotateDeg = tmp6[3].toFloat()
-                tr.opacity = tmp6[4].toFloat().coerceIn(0f, 1f)
-                tr.heightOverride = if (tmp6[5].isFinite() && tmp6[5] > 0.0) tmp6[5].toFloat() else Float.NaN
+                tr.readSample(tmp6)
                 if (active) anyActive = true
             }
             hostView.invalidate()
@@ -916,12 +925,7 @@ class GestureController(
         for (nodeId in registrations.keys) {
             Native.gestureSampleTransform(h, nodeId.toLong(), nowS, tmp6)
             val tr = transforms.getOrPut(nodeId) { TransformState() }
-            tr.tx = tmp6[0].toFloat()
-            tr.ty = tmp6[1].toFloat()
-            tr.scale = tmp6[2].toFloat().coerceAtLeast(0.05f)
-            tr.rotateDeg = tmp6[3].toFloat()
-            tr.opacity = tmp6[4].toFloat().coerceIn(0f, 1f)
-            tr.heightOverride = if (tmp6[5].isFinite() && tmp6[5] > 0.0) tmp6[5].toFloat() else Float.NaN
+            tr.readSample(tmp6)
         }
         hostView.invalidate()
     }

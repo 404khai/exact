@@ -202,7 +202,7 @@ internal class CanvasAccessibility(
         val effAlpha = parentAlpha * node.opacity * (gt?.opacity ?: 1f)
         if (effAlpha <= 0f) return
         val column = scene.columnOf(node.id)
-        val h = if (gt != null && !gt.heightOverride.isNaN() && gt.heightOverride > 0f) gt.heightOverride else node.height
+        val h = gt.heightOr(node.height)
         val nodeMatrix = Matrix(parentMatrix)
         nodeMatrix.preTranslate(node.x + (column?.colX ?: 0f) + (gt?.tx ?: 0f), node.y + (gt?.ty ?: 0f))
         if (gt != null) {
@@ -640,7 +640,7 @@ internal class CanvasAccessibility(
             val effAlpha = parentAlpha * node.opacity * (gt?.opacity ?: 1f)
             if (effAlpha <= 0f) return HOST_VIEW_ID
             val column = scene.columnOf(node.id)
-            val h = if (gt != null && !gt.heightOverride.isNaN() && gt.heightOverride > 0f) gt.heightOverride else node.height
+            val h = gt.heightOr(node.height)
             val l = originX + node.x + (column?.colX ?: 0f) + (gt?.tx ?: 0f)
             val t = originY + node.y + (gt?.ty ?: 0f)
             val r = l + node.width
