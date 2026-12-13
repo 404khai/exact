@@ -42,7 +42,7 @@ class ExactCanvasView(
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val minFlingVel = ViewConfiguration.get(context).scaledMinimumFlingVelocity
     private val maxFlingVel = ViewConfiguration.get(context).scaledMaximumFlingVelocity
-    private val gestures = GestureController(
+    private val gestures: GestureController = GestureController(
         this,
         scene,
         density,
@@ -59,8 +59,9 @@ class ExactCanvasView(
             scrolledLocally(node)
             maybeReportScroll(node, force = force)
         },
+        onTransformsChanged = { ax.onVisibilityGeometryChanged() },
     )
-    private val ax = CanvasAccessibility(
+    private val ax: CanvasAccessibility = CanvasAccessibility(
         this,
         scene,
         gestures,
@@ -106,17 +107,20 @@ class ExactCanvasView(
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     }
 
-    fun onSceneUpdated() {
+    internal fun syncGesturesFromScene() {
         if (lastGesturesVersion != scene.gesturesVersion) {
             lastGesturesVersion = scene.gesturesVersion
             gestures.syncFromScene()
         }
+    }
+
+    fun onSceneUpdated() {
+        syncGesturesFromScene()
         if (rippleNodeId != 0 && !isRippleTargetLive(scene, rippleNodeId, rippleNodeGen, renderRootOverride)) {
             clearPressRipple()
         }
         invalidate()
-        // A service holding the old virtual tree reads it again (TalkBack caches by event).
-        ax.contentChanged()
+        ax.onSceneUpdated()
     }
 
     private fun scrolledLocally(node: SceneNode) {
@@ -536,6 +540,7 @@ class ExactCanvasView(
     var isDarkMode: Boolean = false
     var passThroughUnclaimedTouches: Boolean = false
     var renderRootOverride: Int = 0
+    var isAnnouncementSurfaceActive: () -> Boolean = { true }
     var videoAncestorCheck: ((Int) -> Boolean)? = null
     var videoPreLayerPunch: ((Canvas, SceneNode, Float, Float, Float, Float, Int, (Int) -> GestureController.TransformState?, (Canvas, SceneNode, Float, Float) -> Unit) -> Unit)? = null
     private var clearVideoPaint: Paint? = null
@@ -544,7 +549,7 @@ class ExactCanvasView(
     }.also { clearVideoPaint = it }
 
     override fun onDraw(canvas: Canvas) {
-        ax.stale = true
+        if (gestures.isAnimating()) ax.markGeometryStale()
         val onlyRoot = renderRootOverride
         drawPbFrame = if (ExactPredictiveBack.ENABLED && onlyRoot == 0) {
             val pb = predictiveBack
@@ -1349,17 +1354,46 @@ class ExactCanvasView(
     private fun hitTest(xDp: Float, yDp: Float): CanvasHitResult =
         hitTestScene(scene, renderRootOverride, gestures::transformFor, xDp, yDp)
 
+    fun enableImmediateLiveAnnouncements() {
+        ax.enableImmediateLiveAnnouncements()
+    }
+
+    fun syncAccessibilityTrackingBeforeDelta() {
+        ax.syncTrackingBeforeDelta()
+    }
+
+    fun onSurfaceActivityChanged(active: Boolean) {
+        ax.onSurfaceActivityChanged(active)
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        ax.onSurfaceVisibilityChanged(visibility == VISIBLE)
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (ExactPredictiveBack.ENABLED && (w != oldw || h != oldh)) {
             pbRender?.discardExitSnapshot()
             if (predictiveBack?.isActive == true) notifyPredictiveBackTransform()
         }
+        if ((w != oldw || h != oldh) && w > 0 && h > 0) {
+            ax.onVisibilityGeometryChanged()
+        }
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (changed) ax.markGeometryStale()
+        if (right > left && bottom > top) {
+            ax.onLaidOut()
+        }
     }
 
     override fun onDetachedFromWindow() {
         if (ExactPredictiveBack.ENABLED) cancelPredictiveBackImmediate(clearGestureFence = true)
         clearPressRipple()
+        ax.detach()
         super.onDetachedFromWindow()
         symbols.clear()
     }
@@ -1369,6 +1403,10 @@ class ExactCanvasView(
     internal fun focusedAccessibilityTarget(): Long = ax.focusedTarget()
 
     internal fun restoreAccessibilityTarget(packed: Long): Boolean = ax.restoreFocusTarget(packed)
+
+    internal fun exportAccessibilityLiveState(): CanvasAccessibility.SavedLiveTrackingState = ax.exportLiveState()
+
+    internal fun importAccessibilityLiveState(state: CanvasAccessibility.SavedLiveTrackingState?) = ax.importLiveState(state)
 
     internal data class ScrollAxisLock(val nodeId: Int, val axis: Int)
     internal data class ScrollStepResult(val nextX: Float, val nextY: Float)
@@ -1418,16 +1456,21 @@ class ExactCanvasView(
         ): Boolean {
             if (nodeId == 0) return false
             var node = scene.nodes[nodeId] ?: return false
-            if (node.generation != generation) return false
+            if (node.generation != generation || node.inert) return false
+            val maxSteps = scene.nodes.size
             var steps = 0
-            while (steps < MAX_SCENE_DEPTH) {
+            while (steps <= maxSteps) {
                 val allowDialogRoot = rootOverride != 0 && node.id == rootOverride
-                if (node.inert || node.isCovered || (node.isDialogRoot && !allowDialogRoot) || node.opacity <= 0f) {
+                if (node.isCovered ||
+                    (node.isDialogRoot && !allowDialogRoot) ||
+                    node.opacity <= 0f
+                ) {
                     return false
                 }
                 if (allowDialogRoot) return true
                 val pid = node.parentId
                 if (pid == 0) return rootOverride == 0
+                if (pid == node.id) return false
                 node = scene.nodes[pid] ?: return rootOverride == 0
                 steps++
             }

@@ -176,7 +176,8 @@ fn main() {
     }
     out.push_str("];\n");
     // The scene's accessibility states a property authors: the property's ordinal, the
-    // state's bit, and the word a string property holds for it (a boolean holds true).
+    // state's bit, and the word a string property holds for it (a boolean property holds
+    // the state when it is true and the word is empty, or when it is false and the word is "false").
     out.push_str("pub const STATES: &[(u16, u32, &str)] = &[\n");
     for (bit, state) in rows(&table["states"]).enumerate() {
         let Some(prop) = state["prop"].as_str() else {

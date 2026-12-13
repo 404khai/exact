@@ -835,6 +835,20 @@
       "name": "displayNone",
       "uikit": "",
       "source": "A subtree with display: none contributes neither paint nor a name. A visible inline run or button caption can also have no box."
+    },
+    {
+      "name": "liveOff",
+      "prop": "accessibilityLive",
+      "word": "off",
+      "uikit": "",
+      "source": "aria-live=\"off\": explicit Wave 3 live-region disable overriding implicit status/alert/log politeness (LLP 1209.005 D1/D3)"
+    },
+    {
+      "name": "collapsed",
+      "prop": "accessibilityExpanded",
+      "word": "false",
+      "uikit": "",
+      "source": "aria-expanded=\"false\": explicit Wave 3 collapsed state distinct from omitted aria-expanded (LLP 1209.005 D1/D3)"
     }
   ],
   "relations": [
