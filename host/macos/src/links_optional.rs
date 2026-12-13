@@ -78,16 +78,22 @@ func macAdvisoryTitle(_ snapshot: Snapshot, _ id: UInt32) -> String? {
 "#,
         );
     }
-    if selected.tab_strips {
+    if selected.segmented_controls() {
         swift.push_str(&format!(
-            "let macSelectedMask: UInt32 = {}\n",
-            exact_scene::state::SELECTED
+            r#"let macSelectedMask: UInt32 = {}
+let macCheckedMask: UInt32 = {}
+func macTabContainer(_ snapshot: Snapshot, _ id: UInt32) -> Bool {{
+  let role = snapshot.role(id)
+  return ({} && role == .tablist) || ({} && role == .radiogroup)
+}}
+"#,
+            exact_scene::state::SELECTED,
+            exact_scene::state::CHECKED,
+            selected.tab_strips,
+            selected.radio_strips,
         ));
         swift.push_str(
-            r#"func macTabContainer(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
-  snapshot.role(id) == .tablist
-}
-@MainActor func syncMacTabs(_ host: SessionView, _ snapshot: Snapshot, _ ids: [UInt32]) {
+            r#"@MainActor func syncMacTabs(_ host: SessionView, _ snapshot: Snapshot, _ ids: [UInt32]) {
   MacTabStrip.sync(host, snapshot, ids)
 }
 @MainActor func macTabKeyView(_ view: NSView?) -> NSView? {
