@@ -1,10 +1,11 @@
+use exact_core_plan::presentation;
 pub use exact_core_plan::presentation::has_gesture;
-use exact_plan::{BindingKind, Plan};
+use exact_plan::{BindingKind, BindingsRow, EventKind, Plan};
+use exact_schema::StyleId;
 
 /// A named drag handle needs the bridge even when it has no gesture program of its own.
 pub fn needs_gesture_bridge(plan: &Plan) -> bool {
-    use exact_plan::EventKind;
-    use exact_schema::PropId;
+    use exact_schema::PropId::{self, HeightDragFor, ReorderFor, ReorderGroup, TransformDragFor};
     plan.nodes.iter().any(|node| has_gesture(plan, &node))
         || plan
             .handlers
@@ -14,27 +15,18 @@ pub fn needs_gesture_bridge(plan: &Plan) -> bool {
             b.kind == BindingKind::Prop
                 && matches!(
                     PropId::from_wire(b.id),
-                    Some(
-                        PropId::ReorderFor
-                            | PropId::ReorderGroup
-                            | PropId::TransformDragFor
-                            | PropId::HeightDragFor
-                    )
+                    Some(ReorderFor | ReorderGroup | TransformDragFor | HeightDragFor)
                 )
         })
 }
 
 /// Gesture nodes apply rotation through an affine matrix and own their geometry.
-pub fn presentation_style(plan: &Plan, b: &exact_plan::BindingsRow, gesture: bool) -> bool {
-    use exact_schema::StyleId;
-    if gesture {
-        match StyleId::from_bit(b.id.into()) {
-            Some(StyleId::Rotate | StyleId::RotateAxis) => {
-                return exact_core_plan::presentation::carries_on_gesture(plan, b)
-            }
-            Some(StyleId::LayoutTransition) => return false,
-            _ => {}
+pub fn presentation_style(plan: &Plan, b: &BindingsRow, gesture: bool) -> bool {
+    match StyleId::from_bit(b.id.into()) {
+        Some(StyleId::Rotate | StyleId::RotateAxis) if gesture => {
+            presentation::carries_on_gesture(plan, b)
         }
+        Some(StyleId::LayoutTransition) if gesture => false,
+        _ => presentation::carries(plan, b),
     }
-    exact_core_plan::presentation::carries(plan, b)
 }
