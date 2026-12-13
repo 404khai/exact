@@ -25,7 +25,7 @@ const BETA_SLUGS: &[&str] = &[
 
 #[derive(Clone, Default)]
 pub(crate) struct Modules {
-    /// Extension short name -> emitted relative asset path (e.g. `"exact-pkg/clipboard.mjs"`).
+    /// Extension short name -> asset path within the publication.
     pub(crate) loaders: BTreeMap<String, String>,
     /// Extension short name -> web config JSON object from `app.json` `"packages"`.
     pub(crate) configs: BTreeMap<String, Value>,
@@ -35,8 +35,8 @@ pub(crate) struct Modules {
     ops: BTreeMap<String, usize>,
     /// Native view tag -> `(extension, view_name)` for both package views and app-owned `modules/web/`.
     pub(crate) views: BTreeMap<String, (String, String)>,
-    /// Emitted module host runtime path (`"exact-modules.mjs"` when enabled).
-    pub(crate) host_path: String,
+    /// Base of imports in the emitted document or embed module.
+    import_base: &'static str,
 }
 
 impl Modules {
@@ -69,7 +69,10 @@ impl Modules {
         {
             return Ok(());
         }
-        let modules = Self::read(manifest, plan, map, app, assets).map_err(|why| {
+        let routed_document =
+            !plan.routes.is_empty() && census.embed.is_none() && census.fragment.is_none();
+        let import_base = if routed_document { "/" } else { "./" };
+        let modules = Self::read(manifest, plan, map, app, assets, import_base).map_err(|why| {
             crate::diagnostic::refusal(
                 crate::diagnostic::INPUT,
                 why,
@@ -87,6 +90,7 @@ impl Modules {
         map: &contract::SourceMap,
         app: &Path,
         assets: &mut BTreeMap<String, Vec<u8>>,
+        import_base: &'static str,
     ) -> Result<Self, String> {
         let sdk_root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
@@ -149,7 +153,7 @@ impl Modules {
                     })?;
                     assets.insert(format!("exact-pkg/{slug}/{extra}"), extra_bytes);
                 }
-                loaders.insert(ext.to_owned(), format!("./{emitted}"));
+                loaders.insert(ext.to_owned(), emitted);
                 if matches!(slug, "auth-session" | "oauth") {
                     needs_auth_callback = true;
                 }
@@ -159,7 +163,7 @@ impl Modules {
                 })?;
                 let emitted = format!("exact-pkg/{ext}.mjs");
                 assets.insert(emitted.clone(), bytes);
-                loaders.insert(ext.to_owned(), format!("./{emitted}"));
+                loaders.insert(ext.to_owned(), emitted);
             } else {
                 return Err(format!(
                     "Package {pkg} ({ext}) has no web implementation available"
@@ -178,7 +182,7 @@ impl Modules {
         if let Some(entry_rel) = app_web_entry(app) {
             if !app_tags.is_empty() || manifest.get("modules").is_some() {
                 bundle_app_web_dir(app, assets)?;
-                loaders.insert("app".to_owned(), format!("./exact-app-modules/{entry_rel}"));
+                loaders.insert("app".to_owned(), format!("exact-app-modules/{entry_rel}"));
                 for tag in &app_tags {
                     views.insert(tag.clone(), ("app".to_owned(), tag.clone()));
                 }
@@ -223,7 +227,7 @@ impl Modules {
             grants,
             ops,
             views,
-            host_path: "./exact-modules.mjs".into(),
+            import_base,
         })
     }
 
@@ -323,10 +327,11 @@ pub(crate) fn runtime(plan: &Plan) -> String {
         return String::new();
     }
     let m = &plan.facts.modules;
+    let import = |file: &str| quote(&format!("{}{file}", m.import_base));
     let bound = m
         .loaders
         .iter()
-        .map(|(ext, path)| format!("{}:()=>import({})", quote(ext), quote(path)))
+        .map(|(ext, path)| format!("{}:()=>import({})", quote(ext), import(path)))
         .collect::<Vec<_>>()
         .join(",");
     let configs = crate::sanitize::escape_inline_script(
@@ -336,7 +341,7 @@ pub(crate) fn runtime(plan: &Plan) -> String {
         &serde_json::to_string(&m.views).unwrap_or_else(|_| "{}".into()),
     );
     let grants = quote(&m.grants);
-    let host_url = quote(&m.host_path);
+    let host_url = import("exact-modules.mjs");
     let view_helpers = if m.has_views() {
         "function $modDispatch(node,name,payload){const h=node._modEvents?.[name];if(h){h({target:node,key:payload,data:payload,value:payload,payload,type:name==='hover'?(payload?'pointerenter':'pointerleave'):name,stopPropagation(){}});}}\
         function $modMountView(node,spec){if(!spec)return;const [tag,props]=spec;node._modSpec=spec;const emit=(n,p)=>$modDispatch(node,n,p);if($modHost){$modHost.mountView(node,tag,props,emit);}else{$modReady.then(h=>{if(!hidden&&node.isConnected&&node._modSpec)h.mountView(node,node._modSpec[0],node._modSpec[1],emit);},()=>{});}}\
