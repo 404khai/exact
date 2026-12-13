@@ -621,6 +621,7 @@ grow = [
   [5, "Read the cursor name from a native pointer target (LLP 1172.023.000 R3)."],
   [11, "Encode Mac scroll alignment and signed row offsets in the ordered command stream (LLP 1258.001 D3)."],
   [77, "Report physical controller minimum margins with the existing owner geometry (LLP 1245.000 S3)."],
+  [251, "Select the UIKit contact view, bridge and world archive for declared surfaces."],
 ]
 
 [[piece]]
@@ -1414,6 +1415,7 @@ grow = [
     [25, "Compile a standalone proof with the author package’s checked rows under the page lock (LLP 1183.009 O4)."],
     [-5, "Use the page’s checked engine pin for the content lock, description and picture cache (LLP 1183.009 O4)."],
   [40, "Bind wheel displacement through the existing relative input axis and replay journal"],
+  [84, "Reserve delivery of each held slot’s release and encode logical contacts in replay metadata."],
 ]
 
 [[piece]]
@@ -1429,6 +1431,7 @@ grow = [
   [12, "Clip both saved values around the first change so a long common prefix cannot hide it (LLP 1183.001 A18)."],
   [20, "Report the first differing held pointer move or press anchor in saved input (LLP 1183.001 A18)."],
   [9, "Name a capability missing on either side and locate the first changed byte of saved capability state (LLP 1183.001 A18)."],
+  [252, "Keep logical contacts, their press positions and their release order across ticks, saves and checkpoints."],
 ]
 
 [[piece]]
@@ -1501,6 +1504,7 @@ grow = [
   [20, "Admit bound canvas wheel travel with absolute pointer input through the existing device accumulator."],
   [3, "Let the native host ask the session which producer supplied a refused shader."],
   [48, "Sum signed wheel lines per tick alongside directional steps when a player binds WheelTravel"],
+  [36, "Coalesce each slot independently and cancel its latest sample on focus loss or restore."],
 ]
 
 [[piece]]
@@ -1570,6 +1574,7 @@ grow = [
     [16, "LLP 1227 D1: opt-in HostedWorld audio_output handle and lifecycle pause-bit propagation"],
     [65, "LLP 1239 D3: opt-in FrameOverlay hook and continuous-frame demand on HostedWorld for compute/indirect/painter composition"],
     [15, "LLP 1244 D1: forward optional session-owned OsTextBridge from HostedWorld into FrameOverlay."],
+  [6, "Validate coordinates and view scale for primary and slotted pointer input."],
 ]
 
 [[piece]]

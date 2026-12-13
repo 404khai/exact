@@ -57,7 +57,7 @@ private final class LifecycleObservers {
 
 /// Native UIKit view hosting a 3D/2D `exact-game` world on a `CAMetalLayer`.
 @MainActor
-final class WorldView: UIView {
+class WorldView: UIView {
   override class var layerClass: AnyClass { CAMetalLayer.self }
 
   var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
@@ -85,13 +85,13 @@ final class WorldView: UIView {
     return exact_world_frame_count(handle)
   }
 
-  private var handle: OpaquePointer?
+  private(set) var handle: OpaquePointer?
   private let audio = WorldAudioController()
   private var lifecycleObservers: LifecycleObservers?
   private var gamepadObservers: LifecycleObservers?
   private var sceneFocused = true
   private var suspended = false
-  private var acceptsInput: Bool { window != nil && sceneFocused && !suspended }
+  var acceptsInput: Bool { window != nil && sceneFocused && !suspended }
   private var lastRefusal: String?
   private var terminalFailureReported: Bool = false
   private weak var activeTouch: UITouch?
@@ -278,7 +278,7 @@ final class WorldView: UIView {
       self.handle = nil
       lifecycleObservers = nil
       gamepadObservers = nil
-      activeTouch = nil
+      forgetTouches()
       exact_world_close(handle)
       let terminalReason = lastRefusal ?? "the world ended"
       failure = terminalReason
@@ -365,7 +365,7 @@ final class WorldView: UIView {
 
   private func updateActivity() {
     if !acceptsInput {
-      activeTouch = nil
+      forgetTouches()
       feedback?.stop()
     }
     audio.setActive(acceptsInput)
@@ -462,6 +462,10 @@ final class WorldView: UIView {
       exact_world_set_visible(handle, false)
     }
     updateActivity()
+  }
+
+  func forgetTouches() {
+    activeTouch = nil
   }
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {

@@ -548,3 +548,59 @@ fn the_kept_origin_leads_the_record() {
     );
     assert_eq!(with_origin(r#"{"a":1}"#, Origin::App), r#"{"a":1}"#);
 }
+
+#[cfg(exact_game_two_contacts)]
+#[test]
+fn losing_focus_cancels_each_queued_contact_at_its_last_position() {
+    use exact_game_core::ContactSlot::{First, Second};
+    use PointerPhase::{Cancel, Down, Move};
+    let mut w = world(Seed::None);
+    frame(&mut w, T0);
+    let _recording = w.sim.record_inputs();
+    let contact = |time, slot, phase, x| Input::Device {
+        at: HostTime(T0 + time * MS),
+        event: AppleDeviceEvent::Contact {
+            slot,
+            phase,
+            at: [x, 1.],
+        },
+    };
+    for sample in [
+        contact(1, First, Down, 10.),
+        contact(2, Second, Down, 20.),
+        contact(3, First, Move, 30.),
+        contact(4, Second, Move, 40.),
+        Input::Focus {
+            at: HostTime(T0 + 5 * MS),
+            focused: false,
+        },
+        contact(6, Second, Down, 50.),
+    ] {
+        w.admit(sample).unwrap();
+    }
+    frame(&mut w, T0 + 17 * MS);
+    let samples: Vec<_> = w
+        .sim
+        .inputs_queued(0)
+        .unwrap()
+        .into_iter()
+        .filter_map(|(_, e)| {
+            let InputKind::Contact(slot, pointer) = e.kind else {
+                return None;
+            };
+            Some((slot, pointer.phase, pointer.position[0]))
+        })
+        .collect();
+    assert_eq!(
+        samples,
+        [
+            (First, Down, 640),
+            (Second, Down, 1280),
+            (First, Move, 1920),
+            (Second, Move, 2560),
+            (First, Cancel, 1920),
+            (Second, Cancel, 2560),
+        ]
+    );
+    assert!(w.sim.contact_cancellations().is_empty());
+}

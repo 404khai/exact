@@ -721,6 +721,32 @@ impl WorldSession {
             .is_ok()
     }
 
+    /// Holds room for each accepted contact's up or cancellation until it is sent.
+    #[cfg(exact_game_two_contacts)]
+    pub fn contact(
+        &self,
+        slot: exact_game_core::ContactSlot,
+        phase: PointerPhase,
+        at: [f64; 2],
+        timestamp_s: f64,
+    ) -> bool {
+        let time = self.clocks.event_time(timestamp_s);
+        use exact_game_mount::ContactEdge;
+        let edge = match phase {
+            PointerPhase::Down => ContactEdge::Begin,
+            PointerPhase::Move => ContactEdge::Sample,
+            PointerPhase::Up | PointerPhase::Cancel => ContactEdge::End,
+        };
+        self.handle()
+            .contact_input(
+                time,
+                AppleDeviceEvent::Contact { slot, phase, at },
+                slot as u8,
+                edge,
+            )
+            .is_ok()
+    }
+
     /// Enqueues a logical action press/release with its monotonic UIKit timestamp.
     pub fn action(&self, name: impl Into<String>, down: bool, timestamp_s: f64) -> bool {
         let time = self.clocks.event_time(timestamp_s);
