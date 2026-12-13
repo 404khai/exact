@@ -491,6 +491,15 @@ fn emit_multi_window_and_host_command_links(
     header: &mut String,
     swift: &mut String,
 ) {
+    if selected.keep_running {
+        swift.push_str(include_str!("../swift/KeptWindow.swift"));
+    } else {
+        swift.push_str(
+            r#"struct MacKeptWindow { var active: Bool { false } }
+@inline(__always) func hideMacWindowOnClose(_ window: ExactWindow) -> Bool { false }
+"#,
+        );
+    }
     let has_registry = selected.nav_chrome
         || selected.material
         || selected.router
@@ -515,9 +524,16 @@ func appLiveWindowCount(_ app: ExactMacAppDelegate?) -> Int {
 "#,
         );
     } else {
+        let install = if selected.keep_running {
+            "win.delegate = app"
+        } else {
+            ""
+        };
+        swift.push_str(&format!(
+            "@inline(__always) func registerAppWindow(_ app: ExactMacAppDelegate, _ win: ExactWindow, sessionId: UInt64 = 1) {{ {install} }}\n"
+        ));
         swift.push_str(
-            "@inline(__always) func registerAppWindow(_ app: ExactMacAppDelegate, _ win: ExactWindow, sessionId: UInt64 = 1) {}\n\
-             @inline(__always) func applyAppSchemeToRegistry(_ app: ExactMacAppDelegate, _ scheme: UInt8) -> Bool { false }\n\
+            "@inline(__always) func applyAppSchemeToRegistry(_ app: ExactMacAppDelegate, _ scheme: UInt8) -> Bool { false }\n\
              @inline(__always) func appLiveWindowCount(_ app: ExactMacAppDelegate?) -> Int { 1 }\n",
         );
     }
