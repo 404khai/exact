@@ -40,7 +40,7 @@ fn publish_at(
         None,
         cold,
         drawing::Transport::Worker,
-        crate::Measure::ExactBrotli,
+        crate::Measure::RawOnly,
         &mut census,
     );
     assert_eq!(result.exit_code, 0, "{app}: {:?}", result.findings);

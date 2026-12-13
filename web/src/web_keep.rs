@@ -128,7 +128,7 @@ mod tests {
 
         // Hello has no kept resources.
         let hello_out = temp.path().join("hello");
-        let hello_res = crate::build(&crate::Build {
+        let hello_res = crate::build_unmeasured(&crate::Build {
             app: root.join("apps/hello"),
             out: hello_out.clone(),
             development: false,
@@ -147,7 +147,7 @@ mod tests {
 
         // Notes exercises hydration during adoption. The split publication test covers Shop.
         let notes_out = temp.path().join("notes");
-        let notes_res = crate::build(&crate::Build {
+        let notes_res = crate::build_unmeasured(&crate::Build {
             app: root.join("apps/notes"),
             out: notes_out.clone(),
             development: false,
