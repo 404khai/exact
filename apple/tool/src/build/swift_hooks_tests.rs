@@ -978,3 +978,34 @@ fn scroll_indicator_settings_select_the_native_writer() {
         );
     }
 }
+
+#[test]
+fn plain_scroll_selects_reports_only_with_a_listener() {
+    for attr in ["", " scroll=moved", " scrollend=settled"] {
+        let plan = contract::compile(&format!(
+            r#"component App
+  state seen = 0
+  action moved(x: number, y: number)
+    seen = y
+  action settled
+    seen = 0
+  view
+    scroll height=100{attr}
+      text "Body"
+"#
+        ))
+        .unwrap();
+        assert_eq!(crate::selection::reports(&plan), !attr.is_empty(), "{attr}");
+        let mut out = String::new();
+        SwiftHooks {
+            row_recycle: crate::selection::reports(&plan),
+            owner: super::owner_policy(&plan),
+            ..Default::default()
+        }
+        .emit(&mut out);
+        assert_eq!(
+            out.contains("typealias PlatformScroll = CompletionScroll"),
+            attr.contains("scrollend")
+        );
+    }
+}

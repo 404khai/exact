@@ -6,6 +6,11 @@ extension SessionView {
 
   @discardableResult
   func apply(_ revision: Revision) throws -> [UInt32] {
+    #if REPORTS
+      let wasApplying = reports.applying
+      reports.applying = true
+      defer { reports.applying = wasApplying }
+    #endif
     #if FIELD
       applyingFieldRevision = true
       defer { applyingFieldRevision = false }
@@ -637,6 +642,9 @@ extension SessionView {
     syncTabBarHostHook(self)
     applyTransformDeltaHook(self, revision)
     finishRowRasterApply(self, snapshot)
+    #if REPORTS && SCROLL
+      recordMountedScrollOrigins(scrolls)
+    #endif
     return autofocus
   }
   func accessibleContent(_ root: UInt32?, forAutomation: Bool = false) -> [Any] {
@@ -710,6 +718,9 @@ extension SessionView {
       worked("removed", id)
     }
     let view = views.removeValue(forKey: id)
+    #if REPORTS
+      if view is UIScrollView { reports.retire(id) }
+    #endif
     #if NAVIGATION && BACK_GUARDS
       let departing = view.map { retireNavigationView($0) } ?? false
     #else
