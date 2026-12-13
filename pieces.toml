@@ -668,6 +668,7 @@ grow = [
   [32, "Publish logical list counts with AppKit worker frames and direct sessions (LLP 1252 D3)."],
   [4, "Let the Mac worker select a text frame for every retained line break (LLP 1250.001 D1)."],
   [178, "Read the adjusted UIKit list viewport at lift, during movement and on release through one gesture query (LLP 1215.004)."],
+  [16, "Present authored alerts and announce grouped error text at the requested priority (LLP 1209.005)."],
 ]
 
 [[piece]]

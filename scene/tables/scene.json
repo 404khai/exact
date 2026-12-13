@@ -136,7 +136,15 @@
     },
     {
       "name": "alert",
-      "uikit": null,
+      "uikit": {
+        "feature": "accessibility",
+        "swift_flag": "STATUS_ANNOUNCEMENTS",
+        "element": true,
+        "traits": [
+          "staticText"
+        ],
+        "source": "https://developer.apple.com/documentation/uikit/uiaccessibility/notification/announcement https://developer.apple.com/documentation/uikit/uiaccessibilitypriority/high"
+      },
       "name_from": "author",
       "control": false
     },

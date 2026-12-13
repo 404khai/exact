@@ -267,7 +267,7 @@ const ACCESS_OBS_HARNESS: &str = r#"
 import Foundation
 import UIKit
 
-enum SceneTable: UInt32 { case authored = 1, covered = 2 }
+enum SceneTable: UInt32 { case authored = 1, covered = 2, node = 3, text = 4 }
 enum SceneKind: UInt32 { case box = 1, text = 2, progress = 3 }
 enum SceneFlag {
   static let disabled: UInt32 = 1 << 0
@@ -277,6 +277,8 @@ enum SceneFlag {
 enum SceneState {
   static let hidden: UInt32 = 1 << 0
   static let valued: UInt32 = 1 << 1
+  static let livePolite: UInt32 = 1 << 2, liveAssertive: UInt32 = 1 << 3
+  static let liveOff: UInt32 = 1 << 4, displayNone: UInt32 = 1 << 5
 }
 struct RoleAccess {
   var element: Bool = true
@@ -287,7 +289,7 @@ struct RoleAccess {
   var percent: Bool = false
 }
 enum SceneRole: UInt32 {
-  case none = 0, text = 1, status = 2, button = 3
+  case none = 0, text = 1, status = 2, button = 3, alert = 4
   var control: Bool { self == .button }
   var traits: UIAccessibilityTraits { self == .button ? .button : .staticText }
   var access: RoleAccess? { nil }
@@ -343,6 +345,7 @@ final class SessionView: UIView {
   var announcements: [[String: Any]] = []
   var placements: [UInt32: CGRect] = [:]
   var postedStatuses: [String] = []
+  var urgent: [Bool] = []
 
   func placement(_ id: UInt32) -> (UIView, CGRect)? {
     placements[id].map { (self, $0) }
@@ -352,6 +355,11 @@ final class SessionView: UIView {
     _ observation: String?, _ text: String, _ attributes: [NSAttributedString.Key: Any]
   ) -> NSAttributedString {
     postedStatuses.append(text)
+    if #available(iOS 17, *) {
+      urgent.append(attributes[.accessibilitySpeechAnnouncementPriority] as? UIAccessibilityPriority == .high)
+    } else {
+      urgent.append(attributes[.accessibilitySpeechQueueAnnouncement] as? Bool == false)
+    }
     return NSAttributedString(string: text, attributes: attributes)
   }
 }
@@ -445,6 +453,44 @@ struct AccessObsMain {
       host.postedStatuses == ["Hel", "Hello world.", "Hello world."],
       "remounted status with new generation must re-announce; got \(host.postedStatuses)"
     )
+
+    check(host.urgent == [false, false, false], "status must queue")
+    s.roles[1] = .alert
+    s.authoredRows[1] = ExactSceneAuthored(node: 1, role: SceneRole.alert.rawValue)
+    applyToken("Offline", generation: 3)
+    applyToken("Offline", generation: 3)
+    applyToken("Retry later", generation: 3)
+    check(host.postedStatuses.suffix(2) == ["Offline", "Retry later"] && host.urgent.suffix(2) == [true, true],
+      "an alert must interrupt once per change")
+    s.authoredRows[1]?.state = SceneState.liveOff
+    applyToken("Quiet", generation: 4)
+    check(host.postedStatuses.count == 5, "aria-live=off announced")
+    s.authoredRows[1]?.state = SceneState.livePolite
+    applyToken("Queued", generation: 5)
+    check(host.postedStatuses.last == "Queued" && host.urgent.last == false, "polite alert interrupted")
+    s.authoredRows[1]?.state = SceneState.liveAssertive
+    s.roles[1] = .status
+    applyToken("Important", generation: 6)
+    check(host.postedStatuses.last == "Important" && host.urgent.last == true, "assertive status queued")
+
+    // Updating the body alone must include its heading but omit the button and hidden text.
+    s.roles[1] = .alert
+    s.authoredRows[1]?.state = 0
+    s.texts[1] = ""
+    s.childrenMap[1] = [2, 3, 4, 5]
+    for id: UInt32 in [2, 3, 4, 5] {
+      s.nodes[id] = ExactSceneNode(node: id, generation: 1)
+      s.parents[id] = 1
+      s.roles[id] = id == 4 ? .button : .text
+    }
+    s.authoredRows[5] = ExactSceneAuthored(node: 5, role: SceneRole.text.rawValue, state: SceneState.hidden)
+    s.texts = [2: "Load failed", 3: "Old", 4: "Retry", 5: "Hidden"]
+    let edit = Revision()
+    edit.texts = [ExactSceneText(node: 3)]
+    let postEdit = host.statusProjection(s, edit, moved: [], entries: [], inert: [])
+    s.texts[3] = "Try again"
+    postEdit([])
+    check(host.postedStatuses.last == "Load failed Try again", "alert lost or duplicated its message")
 
     print("OBSERVATION_AND_LIVE_REGION_PASSED")
     exit(0)
