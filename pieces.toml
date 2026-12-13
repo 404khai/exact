@@ -293,6 +293,7 @@ grow = [
   [-4, "Use the selected publisher’s collection capability and source files for target checks."],
   [31, "Locate each refused module operation at the calls and resources that use it."],
   [-1, "Resolve UIKit refusals through the authored property or style binding"],
+  [5, "Use UIKit admission when checking a Contract for iOS (LLP 1172.012)."],
 ]
 
 [[piece]]
@@ -358,6 +359,7 @@ grow = [
   [117, "Check compiled gesture keys and reorder plans before selecting a prebuilt host (LLP 1242 D4)."],
   [22, "Check grouped defaults against the native paragraph and column settings (LLP 1258.003 D4)."],
   [35, "Bake SVG-only Forma icons into the optional UIKit vector catalogue (LLP 1177.019)."],
+  [14, "Check rotation against the gesture presenter’s affine transform (LLP 1172.012)."],
 ]
 
 [[piece]]
@@ -690,6 +692,9 @@ grow = [
   [42, "Decode, tint and cache Forma templates for UIKit images, buttons, bars and tabs (LLP 1177.019)."],
   [92, "Bind UIKit spring loading to the mounted destination (LLP 1263.003 D2)."],
   [143, "Link SDK-specific frameworks for app views and present menu indicators and viewport insets in UIKit."],
+  [18, "Coordinate UIKit sheet drags with scrollable content insets and the window-space pan (LLP 1215.003)."],
+  [32, "Select native transform presentation and preserve authored rotation with scale (LLP 1172.012)."],
+  [17, "Preserve the layout edge and layer anchor during a UIKit height drag (LLP 1215.003)."],
 ]
 
 [[piece]]
@@ -1040,6 +1045,8 @@ grow = [
   [7, "Publish internal spring navigation with the destination (LLP 1263.003 D2)."],
   [47, "Select UIKit layout transitions and carry independent frame timing and cubic curves (LLP 1215.003)."],
   [60, "Anchor a visible row across vertical padding changes, lay out opposing insets and report native display mode."],
+  [52, "Carry the declared rotation axis and angle to the UIKit presenter and gesture row (LLP 1172.012)."],
+  [10, "Publish the computed bottom anchor on a named drag target (LLP 1215.003)."],
   [4, "Share the literal viewport cover check with the AppKit builder (LLP 1252 D3)."],
   [19, "Scan UTF-8 prefixes in blocks for turn writes and native properties (LLP 1172.005 E12)."],
 ]
@@ -1893,6 +1900,8 @@ grow = [
   [7, "Resolve explicit stretch between opposing insets before aspect ratio transfer (LLP 1186.000 S8.2)."],
   [6, "Use the positioned child’s own stretch alignment inside a grid area (LLP 1186.000 S8.2)."],
   [-21, "Share intrinsic limit resolution across replaced axes and clamp positioned stretch after measurement (LLP 1186.000 S8.2)."],
+  [1, "Resolve opposing sticky insets in the containing block’s writing mode (LLP 1186.000 S8.3)."],
+  [-1, "Read the sticky margin basis directly from the accepted layout’s arena (LLP 1186.000 S8.3)."],
   [10, "Reconcile layout ceiling after 9b2f365c2 relocated layout/parity fixtures and world_gen.rs onto exact-layout."],
   [161, "Replace append-only inline_cache recency queue with bounded O(1) doubly-linked LRU and single-pass CSS grid area validation with unit tests."],
   [16, "Add disjoint FontInstance::custom_stack sentinel range covering all u16 plan stack ordinals and italic flag in layout/api/src/shaper.rs (LLP 1019)."],
@@ -1958,6 +1967,7 @@ grow = [
   [4, "Admit the controller margin operand for the default first-section top (LLP 1245.000 S3)."],
   [9, "Resolve the vertical zero-top sticky constraint beside the existing position bit (LLP 1263.004)."],
   [14, "Remeasure mounted text within a layout turn when the backing scale changes (LLP 1190 C4)."],
+  [14, "Invalidate a native height anchor when its insets change at the same frame (LLP 1215.003)."],
 ]
 
 [[piece]]

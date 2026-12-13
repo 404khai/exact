@@ -64,7 +64,11 @@ can take. Choose `auto`, `none`, `pan-x` or `pan-y`. For a sheet, put
 `heightDragFor="sheet" heightrelease=release` inside an ancestor with
 `id="sheet" height=sheetPx box-sizing="border-box"`. An upward drag grows it.
 The action receives the height and its velocity in points per second. Set
-`sheetPx` to the chosen height in that action.
+`sheetPx` to the chosen height in that action. To start a downward resize from
+a list, put the handle on the list or around it. The list keeps upward pans
+and pans that start below its adjusted top. Cancelling restores the starting
+height. For a sheet with fixed snap points, `detents(..., scroll=handoff)`
+can transfer the same contact between the list and the sheet.
 
 For a photo, place the moving box inside a clipping box. Give the moving
 box a literal id and put a handle with `transformDragFor` naming that id

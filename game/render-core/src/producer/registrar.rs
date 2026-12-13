@@ -218,9 +218,12 @@ impl Registrar<'_> {
     }
 
     /// Vertices of a layout, and the indices that draw them, or `None` to draw
-    /// them in order. Its size is fixed; [`Records::vertices`] rewrites a range.
-    /// Geometry lives with its producer: there is no free or replacement that
-    /// could make an existing id name different geometry.
+    /// them in order. The triangle list uses 16-bit indices when every index
+    /// fits, including 65,535. Larger indices use 32 bits. Upload padding is
+    /// outside the drawable range.
+    ///
+    /// Geometry lives with its producer. The counts are fixed, and
+    /// [`Records::vertices`] rewrites a range without changing the id.
     ///
     /// # Panics
     /// When the bytes are not whole vertices of the layout, there is no vertex

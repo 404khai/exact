@@ -13,6 +13,7 @@ pub type Policies = Box<[(u32, Presentation)]>;
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Presentation {
     pub continuous: bool,
+    pub rotation: Option<([f32; 3], f32)>,
     /// 0 = default, 1 = none, 2 = pan-x, 3 = pan-y.
     pub touch: u32,
     /// Bits 0..3 select scale, opacity, translate and height respectively.
@@ -39,14 +40,29 @@ pub fn selects(b: &BindingsRow) -> bool {
                     | StyleId::TouchAction
                     | StyleId::Transition
                     | StyleId::LayoutTransition
+                    | StyleId::Rotate
+                    | StyleId::RotateAxis
             )
         ),
     }
 }
 
 impl Presentation {
+    /// The gesture presenter owns an affine transform and accepts rotation around z.
+    pub fn planar_rotation(self) -> Option<f32> {
+        let ([x, y, z], angle) = self.rotation?;
+        if x != 0. || y != 0. {
+            return None;
+        }
+        Some(if z < 0. { -angle } else { angle })
+    }
+
     pub fn styled(self) -> bool {
-        self.continuous || self.touch != 0 || self.transitions != 0 || self.target
+        self.rotation.is_some_and(|(_, degrees)| degrees != 0.)
+            || self.continuous
+            || self.touch != 0
+            || self.transitions != 0
+            || self.target
     }
 
     fn timing(row: &Transition) -> Option<TransitionTiming> {
@@ -119,6 +135,18 @@ impl Presentation {
 
     fn style(&mut self, plan: &Plan, b: &BindingsRow) -> Option<()> {
         let id = StyleId::from_bit(b.id.into())?;
+        if matches!(id, StyleId::Rotate | StyleId::RotateAxis) {
+            let rotation = match crate::code::Scan::default()
+                .literal(plan.code(b.expr))
+                .ok()?
+            {
+                crate::code::Value::Str(id) => exact_schema::rotation::parse(plan.str(id))?,
+                crate::code::Value::Number(n) if (n as f32).is_finite() => ([0., 0., 1.], n as f32),
+                _ => return None,
+            };
+            self.rotation = Some(rotation);
+            return Some(());
+        }
         let text = plan.str(StrId(crate::direct(plan.code(b.expr), Opcode::Str)?));
         match id {
             StyleId::TouchAction => {
@@ -150,6 +178,12 @@ pub fn carries(plan: &Plan, binding: &BindingsRow) -> bool {
     binding.kind == BindingKind::Style
         && (binding.id == StyleId::Scale as u16
             || (selects(binding) && Presentation::default().style(plan, binding).is_some()))
+}
+
+/// A gesture node uses its gesture row for transforms. Its affine matrix has no x or y axis rotation.
+pub fn carries_on_gesture(plan: &Plan, binding: &BindingsRow) -> bool {
+    let mut policy = Presentation::default();
+    policy.style(plan, binding).is_some() && policy.planar_rotation().is_some()
 }
 
 fn drag(plan: &Plan, handle: NodesId, photo: bool) -> Option<(NodesId, u32)> {

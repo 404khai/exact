@@ -79,7 +79,8 @@
     "suppressFocusRing",
     "fieldBare",
     "keyCapture",
-    "stickyTopHeader"
+    "stickyTopHeader",
+    "heightDragPinnedBottom"
   ],
   "roles": [
     {
@@ -3094,6 +3095,22 @@
           "f32"
         ],
         [
+          "angle",
+          "f32"
+        ],
+        [
+          "axis_x",
+          "f32"
+        ],
+        [
+          "axis_y",
+          "f32"
+        ],
+        [
+          "axis_z",
+          "f32"
+        ],
+        [
           "continuous",
           "u32"
         ],
@@ -4189,8 +4206,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 66,
-  "admission_version": 67,
+  "native_version": 68,
+  "admission_version": 69,
   "field_traits": {
     "content": [
       [
@@ -4755,8 +4772,8 @@
   },
   "vector_version": 147,
   "typography_vector_version": 148,
-  "native_vector_version": 151,
-  "admission_vector_version": 152,
+  "native_vector_version": 153,
+  "admission_vector_version": 154,
   "vector_kinds": [
     {
       "name": "Svg",

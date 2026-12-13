@@ -416,3 +416,52 @@ fn layout_transition_does_not_silently_drop_dynamic_or_stepped_values() {
         assert_eq!(style_refusals(&plan), vec![(0, "layout_transition")]);
     }
 }
+
+#[test]
+fn uikit_carries_literal_rotation_and_rejects_unresolved_angles() {
+    use exact_core_plan::{presentation, AdmissionHost};
+    let plan = contract::compile(
+        r#"component App:
+  view:
+    column:
+      text "a" rotate="-45deg"
+      text "b" rotate="1 2 3 0.25turn"
+      text "c" rotate="none"
+"#,
+    )
+    .unwrap();
+    let rows = presentation::resolve(&plan);
+    assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(rows[0].1.rotation, Some(([0., 0., 1.], -45.)));
+    assert_eq!(rows[1].1.rotation, Some(([1., 2., 3.], 90.)));
+    assert!(style_refusals(&plan).is_empty());
+    let links = exact_core_link::DYNAMIC;
+    assert!(exact_core_link::admit_ios(&plan, false).is_ok());
+    assert!(exact_core_link::emit_uikit(&plan, false, false, true, false).is_ok());
+    for host in [AdmissionHost::Portable, AdmissionHost::AppKit] {
+        let report = links.admit_on(host, &plan, |_, _| {}).unwrap();
+        assert!(report.missing.contains_key("style.rotate"));
+    }
+    let gesture = |rotate| {
+        contract::compile(&format!(
+            "component App:\n  view:\n    view gesture=\"pan\" rotate=\"{rotate}\"\n"
+        ))
+        .unwrap()
+    };
+    let planar = gesture("0 0 -1 30deg");
+    assert!(style_refusals(&planar).is_empty());
+    assert_eq!(
+        presentation::resolve(&planar)[0].1.planar_rotation(),
+        Some(-30.)
+    );
+    assert_eq!(
+        style_refusals(&gesture("y 30deg")),
+        vec![(0, "rotate"), (0, "rotate_axis")]
+    );
+    let bound = contract::compile(
+        "component App:\n  state angle = \"45deg\"\n  view:\n    text \"a\" rotate=angle\n",
+    )
+    .unwrap();
+    assert!(!style_refusals(&bound).is_empty());
+    assert!(exact_core_link::admit_ios(&bound, false).is_err());
+}

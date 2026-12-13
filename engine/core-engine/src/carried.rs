@@ -568,6 +568,7 @@ pub(super) fn transform_row(
     {
         return None;
     }
+    let ([axis_x, axis_y, axis_z], angle) = policy.rotation.unwrap_or(([0., 0., 1.], 0.));
     Some(exact_scene::Transform::new(
         node,
         tx,
@@ -576,6 +577,10 @@ pub(super) fn transform_row(
         ty_pct,
         tz,
         scale,
+        angle,
+        axis_x,
+        axis_y,
+        axis_z,
         policy.continuous.into(),
         policy.touch,
         policy.transitions,
