@@ -1853,6 +1853,13 @@ grow = [
 ]
 
 [[piece]]
+path = "host/windows"
+check = "cargo test -p exact-windows"
+seeded = "cargo test -p exact-windows seeded_"
+interface = "host/windows/src/lib.rs"
+ceiling = 500
+
+[[piece]]
 path = "host/macos"
 check = "cargo test -p exact-macos"
 seeded = "cargo test -p exact-macos seeded_"
