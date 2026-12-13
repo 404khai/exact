@@ -559,6 +559,7 @@ grow = [
   [1, "Explain why FoldHost ignores inactive division regions on the flat Duo panel (LLP 1245.000 S1)."],
   [2, "Keep folded posture when a division misses the child viewport (LLP 1245.000 S1)."],
   [20, "Retry delayed divider activity at fixed size on the fold host (LLP 1245.000 S1)."],
+  [22, "Select the fold host for the installed iOS SDK so older SDKs can build the continuous viewport (LLP 1245.000 S1)."],
   [59, "Expose mounted route allocations through the navigation C ABI (LLP 1245.000 S3)."],
   [262, "Report controller allocations and apply keyboard and scroll clearance on selected plans (LLP 1245.000 S3)."],
   [5, "Refresh cover insets without a scene and deduct clearance below the session (LLP 1245.000 S3)."],
