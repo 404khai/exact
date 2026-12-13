@@ -18,7 +18,10 @@ impl crate::Links {
             return false;
         }
         // Lowering uses the same declarations. Controls cannot fill a missing alternative.
-        if matches!(key, "regions.style-binding.computed" | "style.value-unlinked") {
+        if matches!(
+            key,
+            "regions.style-binding.computed" | "style.value-unlinked"
+        ) {
             return false;
         }
         key.starts_with("style.")
