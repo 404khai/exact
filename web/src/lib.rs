@@ -1250,15 +1250,12 @@ fn prepare_inner(
                 },
             );
         }
-        let covering = if page.covered && page.split_style.is_empty() {
+        let route_css = if page.covered && page.split_style.is_empty() {
             output::covering_css(output::plan_has_tabpanel(&plan))
         } else {
-            ""
+            &page.split_style
         };
-        let mut root_css = format!(
-            "{root_css}{layout_css}{covering}{}{fonts}",
-            page.split_style
-        );
+        let mut root_css = format!("{root_css}{layout_css}{route_css}{fonts}");
         if let Some(scheme) = scheme {
             output::append_scheme(&mut root_css, scheme);
         }
