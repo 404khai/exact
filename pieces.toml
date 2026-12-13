@@ -999,6 +999,7 @@ grow = [
   [13, "Check the available Mac row count before extending a jump window for an immediate reversal (LLP 1190 C10)."],
   [30, "Keep available Mac rows across consecutive jumps while preserving the compact band and measured gaps (LLP 1190 C10)."],
   [7, "Match queued Canvas Return to its displayed field and identify the unsupported style on a refused mount (LLP 1172 P13 and P14)."],
+  [-7, "Return the Canvas allowance after sharing input ordering across viewport updates (LLP 1172 P14)."],
   [-1, "Share field projection and window command recognition with the small Apple core build (LLP 1190 C8)."],
   [33, "Publish keyboard dismissal on short and overflowing scroll owners with their geometry (LLP 1263.002 D2)."],
   [25, "Identify section headers through plan regions and publish eligibility (LLP 1263.004)."],
