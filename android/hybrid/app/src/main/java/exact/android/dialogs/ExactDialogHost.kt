@@ -79,11 +79,12 @@ internal class ExactDialogHost(
     private val onPress: (Long, Int, Int) -> Unit,
     private val onScrollReport: (ExactCanvasView, Int, Float) -> Unit,
     private val onGestureCommit: (ExactCanvasView, Long, Int, Int, Int, String) -> Unit,
-    private val onCreateSheetFieldHost: (FrameLayout, ExactCanvasView?) -> ExactFieldHost,
+    private val onCreateSheetFieldHost: (FrameLayout, ExactCanvasView?, () -> Boolean) -> ExactFieldHost,
     private val onSheetLocalScroll: () -> Unit,
     private val onCaptureHostFieldFocus: () -> ExactFieldHost.SavedFieldFocus? = { null },
     private val onCaptureHostAxFocus: () -> Long = { 0L },
     private val onRestoreHostFocus: (ExactFieldHost.SavedFieldFocus?, Long) -> Unit = { _, _ -> },
+    private val onSurfaceActivityChanged: () -> Unit = {},
 ) {
     internal data class AlertActionSpec(
         val node: Int,
@@ -106,6 +107,17 @@ internal class ExactDialogHost(
         val actions: List<AlertActionSpec>,
     )
 
+    private class PreservedRestore(
+        val parentDialogId: Int,
+        val fieldFocus: ExactFieldHost.SavedFieldFocus?,
+        val axFocus: Long,
+        val generation: Int = 0,
+        val wasAlert: Boolean = false,
+        val ownFieldFocus: ExactFieldHost.SavedFieldFocus? = null,
+        val ownAxFocus: Long = 0L,
+        val ownLiveState: CanvasAccessibility.SavedLiveTrackingState? = null,
+    )
+
     private class PresentedDialog(
         val dialog: Dialog,
         val isAlert: Boolean,
@@ -118,11 +130,12 @@ internal class ExactDialogHost(
         val promptFieldFrame: FrameLayout? = null,
         val alertMessageView: TextView? = null,
         val alertAdapter: AlertActionAdapter? = null,
-        val restoreParentDialogId: Int = 0,
-        val restoreFieldFocus: ExactFieldHost.SavedFieldFocus? = null,
-        val restoreAxFocus: Long = 0L,
+        var restoreParentDialogId: Int = 0,
+        var restoreFieldFocus: ExactFieldHost.SavedFieldFocus? = null,
+        var restoreAxFocus: Long = 0L,
         var backCallback: OnBackInvokedCallback? = null,
         var programmaticDismiss: Boolean = false,
+        var replacedByRecreation: Boolean = false,
         var lastCardW: Int = -1,
         var lastCardH: Int = -1,
         var lastCardGravity: Int = 0,
@@ -189,8 +202,12 @@ internal class ExactDialogHost(
 
     private val specs = HashMap<Int, DialogSpec>(4)
     private val openOrder = ArrayList<Int>(4)
-    private val presented = HashMap<Int, PresentedDialog>(4)
+    private val presented = LinkedHashMap<Int, PresentedDialog>(4)
     private var lastDarkMode: Boolean = false
+    private var activityActive: Boolean = false
+    // Holds the target topmost dialog during `sync()` so lower dialogs re-presented in a stack
+    // do not transiently treat themselves as topmost before upper dialogs finish presenting.
+    private var syncTargetTopmostId: Int = 0
 
     fun clear() {
         specs.clear()
@@ -205,6 +222,8 @@ internal class ExactDialogHost(
         }
         return false
     }
+
+    fun hasOpenDialog(): Boolean = presented.isNotEmpty()
 
     private fun topmostPresentedId(): Int {
         for (i in openOrder.size - 1 downTo 0) {
@@ -229,6 +248,35 @@ internal class ExactDialogHost(
         if (record.restoreAxFocus != 0L) {
             parent.sheetCanvas?.restoreAccessibilityTarget(record.restoreAxFocus)
         }
+    }
+
+    private fun isTopmostDialog(nodeId: Int): Boolean {
+        val topId = if (syncTargetTopmostId != 0) syncTargetTopmostId else topmostPresentedId()
+        return topId == nodeId
+    }
+
+    fun onActivityActiveChanged(active: Boolean) {
+        activityActive = active
+        notifySheetSurfaceActivity()
+    }
+
+    fun syncAccessibilityTrackingBeforeDelta() {
+        val topId = topmostPresentedId()
+        if (topId != 0) {
+            presented[topId]?.sheetCanvas?.syncAccessibilityTrackingBeforeDelta()
+        }
+    }
+
+    private fun notifySheetSurfaceActivity() {
+        val topId = topmostPresentedId()
+        for ((id, held) in presented) {
+            held.sheetCanvas?.onSurfaceActivityChanged(activityActive && id == topId)
+        }
+    }
+
+    private fun notifyAllSurfaceActivity() {
+        notifySheetSurfaceActivity()
+        onSurfaceActivityChanged()
     }
 
     fun invalidateCanvases() {
@@ -317,26 +365,48 @@ internal class ExactDialogHost(
                 break
             }
         }
+        var preservedRestore: HashMap<Int, PreservedRestore>? = null
         if (rebuildFrom < desiredOrder.size) {
+            preservedRestore = HashMap(desiredOrder.size - rebuildFrom)
             for (i in desiredOrder.size - 1 downTo rebuildFrom) {
-                dismissProgrammatically(desiredOrder[i])
+                val rid = desiredOrder[i]
+                presented[rid]?.let { old ->
+                    old.replacedByRecreation = true
+                    preservedRestore[rid] = PreservedRestore(
+                        parentDialogId = old.restoreParentDialogId,
+                        fieldFocus = old.restoreFieldFocus,
+                        axFocus = old.restoreAxFocus,
+                        generation = old.spec.generation,
+                        wasAlert = old.isAlert,
+                        ownFieldFocus = old.sheetFieldHost?.focusedField(),
+                        ownAxFocus = old.sheetCanvas?.focusedAccessibilityTarget() ?: 0L,
+                        ownLiveState = old.sheetCanvas?.exportAccessibilityLiveState(),
+                    )
+                }
+                dismissProgrammatically(rid)
             }
         }
 
-        for (id in desiredOrder) {
-            val spec = specs[id] ?: continue
-            val held = presented[id]
-            if (held == null) {
-                present(spec, darkMode)
-            } else {
-                held.spec = spec
-                if (held.isAlert) {
-                    updateAlert(held, spec, darkMode)
+        syncTargetTopmostId = desiredOrder.lastOrNull() ?: 0
+        try {
+            for (id in desiredOrder) {
+                val spec = specs[id] ?: continue
+                val held = presented[id]
+                if (held == null) {
+                    present(spec, darkMode, preservedRestore?.get(id))
                 } else {
-                    updateSheet(held, spec, darkMode)
+                    held.spec = spec
+                    if (held.isAlert) {
+                        updateAlert(held, spec, darkMode)
+                    } else {
+                        updateSheet(held, spec, darkMode)
+                    }
                 }
             }
+        } finally {
+            syncTargetTopmostId = 0
         }
+        notifyAllSurfaceActivity()
     }
 
     fun onDestroy() {
@@ -391,12 +461,31 @@ internal class ExactDialogHost(
         return true
     }
 
-    private fun present(spec: DialogSpec, darkMode: Boolean) {
+    private fun present(spec: DialogSpec, darkMode: Boolean, preserved: PreservedRestore? = null) {
         if (isNativeAlert(spec.kind)) {
-            presentAlert(spec, darkMode)
+            presentAlert(spec, darkMode, preserved)
         } else {
-            presentSheet(spec, darkMode)
+            presentSheet(spec, darkMode, preserved)
         }
+    }
+
+    private fun resolveRestoreTarget(preserved: PreservedRestore?): PreservedRestore {
+        val parentDialogId = topmostPresentedId()
+        if (preserved != null && preserved.parentDialogId == parentDialogId) {
+            return preserved
+        }
+        val parentDialog = if (parentDialogId != 0) presented[parentDialogId] else null
+        val restoreField = if (parentDialog != null) {
+            parentDialog.sheetFieldHost?.focusedField()
+        } else {
+            onCaptureHostFieldFocus()
+        }
+        val restoreAx = if (parentDialog != null) {
+            parentDialog.sheetCanvas?.focusedAccessibilityTarget() ?: 0L
+        } else {
+            onCaptureHostAxFocus()
+        }
+        return PreservedRestore(parentDialogId, restoreField, restoreAx)
     }
 
     private fun attachBackAndShowListeners(dialog: Dialog, record: PresentedDialog) {
@@ -434,6 +523,9 @@ internal class ExactDialogHost(
                     )
                 } catch (_: Throwable) {
                 }
+            }
+            if (presented[record.spec.node] === record) {
+                notifyAllSurfaceActivity()
             }
         }
     }
@@ -476,7 +568,7 @@ internal class ExactDialogHost(
         }
     }
 
-    private fun presentAlert(spec: DialogSpec, darkMode: Boolean) {
+    private fun presentAlert(spec: DialogSpec, darkMode: Boolean, preserved: PreservedRestore? = null) {
         val density = activity.resources.displayMetrics.density
         val theme = if (darkMode) {
             android.R.style.Theme_DeviceDefault_Dialog_Alert
@@ -495,7 +587,7 @@ internal class ExactDialogHost(
         var adapter: AlertActionAdapter? = null
         var promptFieldFrame: FrameLayout? = null
         var promptFields: ExactFieldHost? = null
-        lateinit var recordRef: PresentedDialog
+        var recordRef: PresentedDialog? = null
 
         if (useList || hasPromptField) {
             val container = LinearLayout(activity).apply {
@@ -521,7 +613,9 @@ internal class ExactDialogHost(
             }
             if (hasPromptField) {
                 val fieldFrame = FrameLayout(activity)
-                val fh = onCreateSheetFieldHost(fieldFrame, null)
+                val fh = onCreateSheetFieldHost(fieldFrame, null) {
+                    activityActive && recordRef != null && presented[spec.node] === recordRef && isTopmostDialog(spec.node)
+                }
                 promptFieldFrame = fieldFrame
                 promptFields = fh
                 val hPx = ceil(fh.promptStackHeightDp(spec.node) * density)
@@ -575,21 +669,10 @@ internal class ExactDialogHost(
             }
         }
 
-        val parentDialogId = topmostPresentedId()
-        val parentDialog = if (parentDialogId != 0) presented[parentDialogId] else null
-        val restoreField = if (parentDialog != null) {
-            parentDialog.sheetFieldHost?.focusedField()
-        } else {
-            onCaptureHostFieldFocus()
-        }
-        val restoreAx = if (parentDialog != null) {
-            parentDialog.sheetCanvas?.focusedAccessibilityTarget() ?: 0L
-        } else {
-            onCaptureHostAxFocus()
-        }
+        val restore = resolveRestoreTarget(preserved)
         val dialog = builder.create()
         dialog.setCanceledOnTouchOutside(false)
-        recordRef = PresentedDialog(
+        val record = PresentedDialog(
             dialog = dialog,
             isAlert = true,
             spec = spec,
@@ -598,15 +681,19 @@ internal class ExactDialogHost(
             promptFieldFrame = promptFieldFrame,
             alertMessageView = messageView,
             alertAdapter = adapter,
-            restoreParentDialogId = parentDialogId,
-            restoreFieldFocus = restoreField,
-            restoreAxFocus = restoreAx,
+            restoreParentDialogId = restore.parentDialogId,
+            restoreFieldFocus = restore.fieldFocus,
+            restoreAxFocus = restore.axFocus,
         )
-        installAlertListeners(dialog, recordRef)
-        presented[spec.node] = recordRef
+        recordRef = record
+        installAlertListeners(dialog, record)
+        presented[spec.node] = record
         dialog.show()
-        installOutsideTouchInterceptor(dialog, recordRef)
-        updateAlert(recordRef, spec, darkMode)
+        installOutsideTouchInterceptor(dialog, record)
+        updateAlert(record, spec, darkMode)
+        if (preserved != null && preserved.generation == spec.generation) {
+            preserved.ownFieldFocus?.let { promptFields?.restoreFocusIfLive(it) }
+        }
     }
 
     private fun installAlertListeners(dialog: AlertDialog, record: PresentedDialog) {
@@ -623,7 +710,10 @@ internal class ExactDialogHost(
             if (presented[record.spec.node] === record) {
                 presented.remove(record.spec.node)
             }
-            restoreFocusAfterDismiss(record)
+            notifyAllSurfaceActivity()
+            if (!record.replacedByRecreation) {
+                restoreFocusAfterDismiss(record)
+            }
         }
     }
 
@@ -698,7 +788,7 @@ internal class ExactDialogHost(
         }
     }
 
-    private fun presentSheet(spec: DialogSpec, darkMode: Boolean) {
+    private fun presentSheet(spec: DialogSpec, darkMode: Boolean, preserved: PreservedRestore? = null) {
         val density = activity.resources.displayMetrics.density
         val dialog = Dialog(activity)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -709,6 +799,11 @@ internal class ExactDialogHost(
         card.clipToOutline = true
         lateinit var sheetCanvas: ExactCanvasView
         lateinit var sheetFields: ExactFieldHost
+        var recordRef: PresentedDialog? = null
+        val isOwnSurfaceActive: () -> Boolean = {
+            activityActive && recordRef != null && presented[spec.node] === recordRef && isTopmostDialog(spec.node)
+        }
+        val recreatedSameSheet = preserved != null && !preserved.wasAlert && preserved.generation == spec.generation
         sheetCanvas = ExactCanvasView(
             context = activity,
             scene = scene,
@@ -726,24 +821,19 @@ internal class ExactDialogHost(
         ).apply {
             isDarkMode = darkMode
             renderRootOverride = spec.node
+            if (recreatedSameSheet) {
+                importAccessibilityLiveState(preserved!!.ownLiveState)
+            } else {
+                enableImmediateLiveAnnouncements()
+            }
+            isAnnouncementSurfaceActive = isOwnSurfaceActive
         }
-        sheetFields = onCreateSheetFieldHost(card, sheetCanvas)
+        sheetFields = onCreateSheetFieldHost(card, sheetCanvas, isOwnSurfaceActive)
 
         val backdrop = FrameLayout(activity).apply {
             setBackgroundColor(Color.TRANSPARENT)
         }
-        val parentDialogId = topmostPresentedId()
-        val parentDialog = if (parentDialogId != 0) presented[parentDialogId] else null
-        val restoreField = if (parentDialog != null) {
-            parentDialog.sheetFieldHost?.focusedField()
-        } else {
-            onCaptureHostFieldFocus()
-        }
-        val restoreAx = if (parentDialog != null) {
-            parentDialog.sheetCanvas?.focusedAccessibilityTarget() ?: 0L
-        } else {
-            onCaptureHostAxFocus()
-        }
+        val restore = resolveRestoreTarget(preserved)
         val record = PresentedDialog(
             dialog = dialog,
             isAlert = false,
@@ -752,10 +842,11 @@ internal class ExactDialogHost(
             sheetCard = card,
             sheetBackdrop = backdrop,
             sheetFieldHost = sheetFields,
-            restoreParentDialogId = parentDialogId,
-            restoreFieldFocus = restoreField,
-            restoreAxFocus = restoreAx,
+            restoreParentDialogId = restore.parentDialogId,
+            restoreFieldFocus = restore.fieldFocus,
+            restoreAxFocus = restore.axFocus,
         )
+        recordRef = record
         backdrop.setOnApplyWindowInsetsListener { v, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
                 val sys = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
@@ -821,11 +912,20 @@ internal class ExactDialogHost(
             if (presented[record.spec.node] === record) {
                 presented.remove(record.spec.node)
             }
-            restoreFocusAfterDismiss(record)
+            notifyAllSurfaceActivity()
+            if (!record.replacedByRecreation) {
+                restoreFocusAfterDismiss(record)
+            }
         }
         presented[spec.node] = record
         updateSheet(record, spec, darkMode, density)
         dialog.show()
+        if (recreatedSameSheet) {
+            preserved!!.ownFieldFocus?.let { sheetFields.restoreFocusIfLive(it) }
+            if (preserved.ownAxFocus != 0L) {
+                sheetCanvas.restoreAccessibilityTarget(preserved.ownAxFocus)
+            }
+        }
     }
 
     private fun updateSheet(
@@ -897,6 +997,17 @@ internal class ExactDialogHost(
 
     private fun dismissProgrammatically(id: Int) {
         val held = presented.remove(id) ?: return
+        if (!held.replacedByRecreation) {
+            // If a lower dialog closes while a stacked child remains open, re-parent the child's
+            // dismissal focus target so closing the child later still restores the original surface.
+            for (other in presented.values) {
+                if (other.restoreParentDialogId == id) {
+                    other.restoreParentDialogId = held.restoreParentDialogId
+                    other.restoreFieldFocus = held.restoreFieldFocus
+                    other.restoreAxFocus = held.restoreAxFocus
+                }
+            }
+        }
         held.programmaticDismiss = true
         detachBackHandler(held)
         try {

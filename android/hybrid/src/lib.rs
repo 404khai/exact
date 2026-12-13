@@ -60,6 +60,28 @@ pub const BODY_CEILING: usize = 1_048_576;
 /// matching the Contract parser's 256-level nesting bound (`contract/syntax/src/parser.rs`).
 pub(crate) const MAX_SCENE_DEPTH: usize = 256;
 
+/// Lower 20 bits of `exact_scene::Node::flags` forwarded onto the Android wire (`0..=19`).
+/// Higher scene-node flags (`imageLazy`, `autofocus`, future bits) are masked off before ORing
+/// Android-synthesized accessibility and overlay bits (`20..=31`) so they cannot collide.
+pub const NODE_WIRE_FLAGS_MASK: u32 = (1 << 20) - 1;
+
+const _: () = assert!(
+    exact_scene::flag::FIELDMULTILINE == 1 << 19
+        && exact_scene::flag::IMAGELAZY == NODE_WIRE_FLAGS_MASK + 1
+);
+
+/// Wire flag bits (`20..=24`, `27..=31`) projecting `exact_scene::Authored::state` onto Android
+/// `SceneNode.flags` (`LLP 1209.005` D1/D3).
+pub const FLAG_AX_SELECTED: u32 = 1 << 20;
+/// Checked state (`aria-checked="true"`).
+pub const FLAG_AX_CHECKED: u32 = 1 << 21;
+/// Pressed state (`aria-pressed="true"`).
+pub const FLAG_AX_PRESSED: u32 = 1 << 22;
+/// Expanded state (`aria-expanded="true"`).
+pub const FLAG_AX_EXPANDED: u32 = 1 << 23;
+/// Hidden from assistive technology (`aria-hidden="true"`).
+pub const FLAG_AX_HIDDEN: u32 = 1 << 24;
+
 /// The canvas skips this subtree. Descendants can outlive the cover without another
 /// geometry update, so only its root carries this flag.
 pub const FLAG_COVERED: u32 = 1 << 25;
@@ -68,6 +90,27 @@ pub const FLAG_COVERED: u32 = 1 << 25;
 /// main page canvas skips painting/hitting/exposing it inline at `(0, 0)` while `ExactDialogHost`
 /// presents open dialogs modally.
 pub const FLAG_DIALOG_ROOT: u32 = 1 << 26;
+
+/// Polite live region (`aria-live="polite"`).
+pub const FLAG_AX_LIVE_POLITE: u32 = 1 << 27;
+/// Assertive live region (`aria-live="assertive"`).
+pub const FLAG_AX_LIVE_ASSERTIVE: u32 = 1 << 28;
+/// Both live bits set encodes explicit `aria-live="off"`, overriding implicit role liveness
+/// (`role="status"`, `role="alert"`, `role="log"`).
+pub const FLAG_AX_LIVE_OFF: u32 = FLAG_AX_LIVE_POLITE | FLAG_AX_LIVE_ASSERTIVE;
+/// Invalid form-control state (`aria-invalid="true"`).
+pub const FLAG_AX_INVALID: u32 = 1 << 29;
+/// Determinate range value present. When set in `MASK_GEOM`, an entry `(node_id, millionths)`
+/// where `millionths <= AX_VALUE_MAX` is carried in the optional trailing `AXVL` block.
+pub const FLAG_AX_VALUED: u32 = 1 << 30;
+/// Explicit `aria-expanded="false"`, distinct from omitted `aria-expanded` (`EXPANDED_STATE_UNDEFINED`).
+pub const FLAG_AX_COLLAPSED: u32 = 1 << 31;
+
+/// Little-endian magic tag `"AXVL"` identifying the optional accessibility range-value tail
+/// emitted right after `ENTR` whenever one or more delta nodes carry [`FLAG_AX_VALUED`] (`P9`).
+pub const AX_VALUE_TAIL_MAGIC: u32 = 0x4C56_5841;
+/// Maximum normalized accessibility range value in millionths (`1.0 == 1_000_000`).
+pub const AX_VALUE_MAX: u32 = 1_000_000;
 
 type ActiveEngine = core_engine::CoreEngine;
 
@@ -84,6 +127,8 @@ pub struct Session {
     pub(crate) prev_quiet: HashMap<u32, (u32, u32)>,
     pub(crate) sent_nodes: HashMap<u32, u32>,
     pub(crate) sent_children: HashMap<u32, Vec<u32>>,
+    pub(crate) sent_inert: BTreeSet<u32>,
+    pub(crate) sent_entry_nodes: BTreeSet<u32>,
     #[cfg(all(exact_native, exact_scene_admission))]
     pub(crate) sent_schemes: HashMap<u32, u32>,
     pub(crate) gesture_nodes: BTreeSet<u32>,
@@ -230,6 +275,8 @@ impl Session {
             prev_quiet: HashMap::new(),
             sent_nodes: HashMap::with_capacity(512),
             sent_children: HashMap::with_capacity(256),
+            sent_inert: BTreeSet::new(),
+            sent_entry_nodes: BTreeSet::new(),
             #[cfg(all(exact_native, exact_scene_admission))]
             sent_schemes: HashMap::new(),
             gesture_nodes: BTreeSet::new(),

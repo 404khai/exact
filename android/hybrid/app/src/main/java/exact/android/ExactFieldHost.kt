@@ -2,6 +2,8 @@ package exact.android
 
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Bundle
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -10,6 +12,8 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
@@ -33,6 +37,7 @@ internal class ExactFieldHost(
     private val rootLayout: FrameLayout,
     private val scene: SceneState,
     private val canvasView: ExactCanvasView?,
+    private val isSurfaceActive: () -> Boolean = { canvasView?.isAnnouncementSurfaceActive?.invoke() != false },
     private val fonts: ExactFontRegistry? = null,
     private val onDispatchText: (
         nodeId: Int,
@@ -67,9 +72,11 @@ internal class ExactFieldHost(
 
     private val bindings = HashMap<Int, FieldBinding>(4)
     private val savedFocusByScope = HashMap<Long, SavedFieldFocus>(4)
+    private val axManager = context.getSystemService(AccessibilityManager::class.java)
 
     internal class ExactEditText(context: Context) : EditText(context) {
         var onCompositionChanged: (() -> Unit)? = null
+        var axHidden: Boolean = false
         private var imeBatchDepth: Int = 0
         internal val inImeBatchEdit: Boolean get() = imeBatchDepth > 0
 
@@ -146,6 +153,9 @@ internal class ExactFieldHost(
         var hint: String = ""
         var contentDesc: String = ""
         var testId: String = ""
+        var isInvalid: Boolean = false
+        var isAxHidden: Boolean = false
+        var expandedState: Int = AccessibilityNodeInfo.EXPANDED_STATE_UNDEFINED
         var hasHints: Boolean = false
         var fieldHints: Int = Int.MIN_VALUE
         var placeholderColor: Int = 0
@@ -210,12 +220,17 @@ internal class ExactFieldHost(
             var absX = if (rootOverride != 0 && id == rootOverride) 0f else node.x + (scene.columnOf(id)?.colX ?: 0f)
             var absY = if (rootOverride != 0 && id == rootOverride) 0f else node.y
             var hidden = false
+            val axHidden = scene.isEffectivelyAxHidden(id)
             var matchedOverride = rootOverride == 0 || id == rootOverride
             var pid = if (rootOverride != 0 && id == rootOverride) 0 else node.parentId
-            var depth = 1
-            while (pid != 0 && depth < MAX_SCENE_DEPTH) {
+            val maxSteps = scene.nodes.size
+            var depth = 0
+            while (pid != 0) {
                 val p = scene.nodes[pid]
-                if (p == null || p.inert || p.isCovered || p.opacity <= 0f) {
+                // Effective authored inertness (stopping at modal boundaries) is already encoded
+                // onto `node.inert` by Rust, so do not reject an active modal field beneath an
+                // authored-inert ancestor.
+                if (p == null || p.isCovered || p.opacity <= 0f || depth >= maxSteps) {
                     hidden = true
                     break
                 }
@@ -233,7 +248,12 @@ internal class ExactFieldHost(
                 }
                 absX += p.x + (scene.columnOf(pid)?.colX ?: 0f) - if (p.isScrollable) p.scrollX else 0f
                 absY += p.y - if (p.isScrollable) p.scrollY else 0f
-                pid = p.parentId
+                val nextPid = p.parentId
+                if (nextPid == pid) {
+                    hidden = true
+                    break
+                }
+                pid = nextPid
                 depth++
             }
             if (hidden || !matchedOverride) continue
@@ -251,15 +271,25 @@ internal class ExactFieldHost(
             ) continue
 
             live.add(id)
-            val isNewBinding = !bindings.containsKey(id)
-            val binding = bindings.getOrPut(id) { createBinding(id, node, density) }
+            val existingBinding = bindings[id]
+            val isNewBinding = existingBinding == null
+            val binding = existingBinding ?: createBinding(id, node, axHidden, density)
             if (!isNewBinding && binding.view.isFocused) {
                 existingLiveFocused = true
                 savedFocusByScope.remove(scene.enclosingEntryVisit(id))
             }
 
+            // Apply updated hidden accessibility gate BEFORE any generation-reset `setText()` so a
+            // recycled visible `EditText` reused by an `aria-hidden` generation cannot emit
+            // text-bearing accessibility events while resetting text.
+            if (!isNewBinding) {
+                syncAxHidden(binding, axHidden)
+            }
+
             if (binding.generation != node.generation) {
                 binding.generation = node.generation
+                binding.isInvalid = node.isAxInvalid
+                binding.expandedState = CanvasAccessibility.expandedStateOf(node)
                 binding.pendingTextPosts = 0
                 binding.engineEditQueued = false
                 binding.pendingEngineText = null
@@ -278,7 +308,7 @@ internal class ExactFieldHost(
             } else {
                 syncGeometry(binding, absX, absY, node.width, node.height, density)
             }
-            syncVisualStyle(binding, node, darkMode, density)
+            syncVisualStyle(binding, node, axHidden, darkMode, density)
             syncTraitsAndPolicy(binding, node, forceApply = isNewBinding)
             reconcileEngineText(binding, node.text)
 
@@ -346,17 +376,99 @@ internal class ExactFieldHost(
         return total.coerceAtLeast(48f)
     }
 
-    private fun createBinding(id: Int, node: SceneNode, density: Float): FieldBinding {
+    private fun createBinding(id: Int, node: SceneNode, axHidden: Boolean, density: Float): FieldBinding {
         val edit = ExactEditText(context).apply {
+            this.axHidden = axHidden
             accessibilityDelegate = object : View.AccessibilityDelegate() {
+                private fun isAxSuppressed(host: View): Boolean =
+                    (host as? ExactEditText)?.axHidden == true ||
+                        bindings[id]?.isAxHidden == true ||
+                        !isSurfaceActive()
+
                 override fun onInitializeAccessibilityNodeInfo(
                     host: View,
                     info: AccessibilityNodeInfo,
                 ) {
                     super.onInitializeAccessibilityNodeInfo(host, info)
-                    val testId = bindings[id]?.testId.orEmpty()
+                    val current = bindings[id]
+                    if (isAxSuppressed(host)) {
+                        info.isImportantForAccessibility = false
+                        info.isVisibleToUser = false
+                        info.isEditable = false
+                        info.isFocusable = false
+                        info.isClickable = false
+                        info.isLongClickable = false
+                        info.isEnabled = false
+                        info.inputType = InputType.TYPE_NULL
+                        info.viewIdResourceName = null
+                        info.contentDescription = null
+                        info.text = null
+                        info.hintText = null
+                        for (action in ArrayList(info.actionList)) {
+                            info.removeAction(action)
+                        }
+                        return
+                    }
+                    val testId = current?.testId.orEmpty()
                     if (testId.isNotEmpty()) info.viewIdResourceName = "$packageName:id/$testId"
+                    if (current?.isReadonly == true) {
+                        info.isEditable = false
+                        info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT)
+                        info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_PASTE)
+                        info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CUT)
+                        if (Build.VERSION.SDK_INT >= 30) {
+                            info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER)
+                        }
+                    }
+                    if (current?.isInvalid == true) info.isContentInvalid = true
+                    if (Build.VERSION.SDK_INT >= 36) {
+                        val exp = current?.expandedState ?: AccessibilityNodeInfo.EXPANDED_STATE_UNDEFINED
+                        if (exp != AccessibilityNodeInfo.EXPANDED_STATE_UNDEFINED) {
+                            info.expandedState = exp
+                        }
+                    }
                 }
+
+                override fun sendAccessibilityEvent(host: View, eventType: Int) {
+                    if (isAxSuppressed(host)) return
+                    super.sendAccessibilityEvent(host, eventType)
+                }
+
+                override fun sendAccessibilityEventUnchecked(host: View, event: AccessibilityEvent) {
+                    if (isAxSuppressed(host)) return
+                    super.sendAccessibilityEventUnchecked(host, event)
+                }
+
+                override fun dispatchPopulateAccessibilityEvent(
+                    host: View,
+                    event: AccessibilityEvent,
+                ): Boolean {
+                    if (isAxSuppressed(host)) return false
+                    return super.dispatchPopulateAccessibilityEvent(host, event)
+                }
+
+                override fun performAccessibilityAction(
+                    host: View,
+                    action: Int,
+                    args: Bundle?,
+                ): Boolean {
+                    if (isAxSuppressed(host)) {
+                        return if (action == AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS) {
+                            super.performAccessibilityAction(host, action, args)
+                        } else {
+                            false
+                        }
+                    }
+                    if (bindings[id]?.isReadonly == true && isReadonlyBlockedAction(action)) {
+                        return false
+                    }
+                    return super.performAccessibilityAction(host, action, args)
+                }
+            }
+            importantForAccessibility = if (axHidden) {
+                View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            } else {
+                View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
             }
             // Apply single/multiline geometry BEFORE password/inputType configuration (`LLP 1246.000` D4, `LLP 1245.000` S2).
             val multiline = node.isFieldMultiline
@@ -368,11 +480,16 @@ internal class ExactFieldHost(
             setPadding(padH, padV, padH, padV)
         }
         val binding = FieldBinding(edit, edit.keyListener)
+        binding.testId = node.testId
         binding.isMultiline = node.isFieldMultiline
+        binding.isInvalid = node.isAxInvalid
+        binding.isAxHidden = axHidden
+        binding.expandedState = CanvasAccessibility.expandedStateOf(node)
         binding.generation = node.generation
         binding.lastAppliedEngineText = node.text
         binding.lastDispatchedText = node.text
         binding.changeDraftOriginal = node.text
+        bindings[id] = binding
         setEditTextSafely(binding, node.text, preserveCursor = false)
         rootLayout.addView(edit)
         return binding
@@ -576,17 +693,69 @@ internal class ExactFieldHost(
         }
     }
 
-    private fun syncVisualStyle(binding: FieldBinding, node: SceneNode, darkMode: Boolean, density: Float) {
+    private fun syncAxHidden(binding: FieldBinding, axHidden: Boolean) {
+        if (binding.isAxHidden == axHidden) return
+        val edit = binding.view
+        binding.isAxHidden = axHidden
+        edit.axHidden = axHidden
+        edit.importantForAccessibility = if (axHidden) {
+            View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        } else {
+            View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        }
+        if (axHidden) {
+            binding.contentDesc = ""
+            edit.contentDescription = null
+        }
+        if (rootLayout.isAttachedToWindow && axManager?.isEnabled == true && isSurfaceActive()) {
+            val event = CanvasAccessibility.newAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+            event.contentChangeTypes = AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE
+            rootLayout.sendAccessibilityEventUnchecked(event)
+        }
+    }
+
+    private fun syncVisualStyle(
+        binding: FieldBinding,
+        node: SceneNode,
+        axHidden: Boolean,
+        darkMode: Boolean,
+        density: Float,
+    ) {
         val edit = binding.view
         if (binding.hint != node.placeholder) {
             binding.hint = node.placeholder
             edit.hint = node.placeholder
         }
         binding.testId = node.testId
-        val desc = node.label.ifEmpty { node.testId }
+        val invalid = node.isAxInvalid
+        val invalidChanged = binding.isInvalid != invalid
+        if (invalidChanged) binding.isInvalid = invalid
+        val nextExpanded = CanvasAccessibility.expandedStateOf(node)
+        val expandedChanged = binding.expandedState != nextExpanded
+        if (expandedChanged) binding.expandedState = nextExpanded
+        val notifyExpanded = expandedChanged && Build.VERSION.SDK_INT >= 36
+        if ((invalidChanged || notifyExpanded) && !axHidden &&
+            axManager?.isEnabled == true && edit.isAttachedToWindow && isSurfaceActive()
+        ) {
+            val event = CanvasAccessibility.newAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+            var types = 0
+            if (invalidChanged) {
+                types = types or if (Build.VERSION.SDK_INT >= 34) {
+                    AccessibilityEvent.CONTENT_CHANGE_TYPE_CONTENT_INVALID
+                } else {
+                    AccessibilityEvent.CONTENT_CHANGE_TYPE_UNDEFINED
+                }
+            }
+            if (notifyExpanded) {
+                types = types or AccessibilityEvent.CONTENT_CHANGE_TYPE_EXPANDED
+            }
+            event.contentChangeTypes = types
+            edit.sendAccessibilityEventUnchecked(event)
+        }
+        val desc = if (axHidden) "" else node.label
         if (binding.contentDesc != desc) {
             binding.contentDesc = desc
-            edit.contentDescription = desc
+            edit.contentDescription = desc.ifEmpty { null }
         }
         val fSize = if (node.fontSize > 0f) node.fontSize else 14f
         if (binding.fontSize != fSize) {
@@ -982,6 +1151,13 @@ internal class ExactFieldHost(
             true
         }
     }
+
+    private fun isReadonlyBlockedAction(action: Int): Boolean =
+        action == AccessibilityNodeInfo.ACTION_SET_TEXT ||
+            action == AccessibilityNodeInfo.ACTION_PASTE ||
+            action == AccessibilityNodeInfo.ACTION_CUT ||
+            (Build.VERSION.SDK_INT >= 30 &&
+                action == AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
 
     private fun isComposing(edit: EditText): Boolean {
         if (edit is ExactEditText && edit.inImeBatchEdit) return true

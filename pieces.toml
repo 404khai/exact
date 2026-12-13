@@ -1943,6 +1943,7 @@ grow = [
   [100, "Apply the declared keyboard policy to system bars and IME samples in one turn (LLP 1245.000 S3)."],
   [5, "Report bottom clearance from native placement and content resize (LLP 1245.000 S3)."],
   [3, "Retire native gestures on a scene generation change and cancel input captured on the old handle."],
+  [188, "Project Wave 3 accessibility states (live-region including off, expanded/collapsed, invalid, valued), optional AXVL range-value tail, bit-20 flag isolation, and O(changed) inherited inert-subtree invalidation across modal boundaries onto the Android wire (LLP 1209.005 D1/D3)."],
 ]
 
 [[piece]]

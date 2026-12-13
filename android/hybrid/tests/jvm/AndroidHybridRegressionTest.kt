@@ -6,17 +6,17 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicInteger
 
-private fun requireTrue(condition: Boolean, message: () -> String) {
+internal fun requireTrue(condition: Boolean, message: () -> String) {
     if (!condition) throw AssertionError(message())
 }
 
-private fun requireEquals(expected: Any?, actual: Any?, label: String) {
+internal fun requireEquals(expected: Any?, actual: Any?, label: String) {
     if (expected != actual) {
         throw AssertionError("$label: expected <$expected>, got <$actual>")
     }
 }
 
-private fun requireThrows(label: String, block: () -> Unit) {
+internal fun requireThrows(label: String, block: () -> Unit) {
     var threw = false
     try {
         block()
@@ -30,10 +30,14 @@ private fun requireThrows(label: String, block: () -> Unit) {
 
 /**
  * JVM regression suite covering:
- * 1. `SceneState` dropping removed text and rejecting truncated `ENTR` tails.
+ * 1. `SceneState` recycled node cleanup, strict `ENTR`/`AXVL`/UTF-8/reorder wire decoding, and
+ *    gesture ancestor updates on reparenting.
  * 2. `Tier2Host.applyTail` failing closed on truncated/negative `EXGL` tails without mutating state.
- * 3. `ImageStore.Flight` cancellation-before-handle-install, late demand arrival after flight
- *    completion, and non-permanent `422` backoff classification.
+ * 3. `ExactFontRegistry` font-stack fallback resolution and `ImageStore.Flight` cancellation /
+ *    late-demand / non-permanent `422` backoff behavior.
+ * 4. `ExactWorldHost` unattached vs closed postMessage semantics.
+ * 5. Wave 3 accessibility wire decoding, modal/sheet escape across hit-testing and ripples,
+ *    ARIA role/state mapping, and `LiveRegionTracker` cadence and occlusion rules.
  */
 object AndroidHybridRegressionTest {
     @JvmStatic
@@ -48,7 +52,8 @@ object AndroidHybridRegressionTest {
         testFocusScopeAndCoverDetection()
         testQuietScrollWakeSuppression()
         testBidiUtf16SelectionPreservation()
-        println("AndroidHybridRegressionTest: all 10 suites passed")
+        Wave3AccessibilityTest.runAll()
+        println("AndroidHybridRegressionTest: all 11 suites passed")
     }
 
     private fun emptyScene(): ByteBuffer {
@@ -152,11 +157,16 @@ object AndroidHybridRegressionTest {
         val scene = SceneState()
         fun publish(parent: Int, generation: Int, declareGesture: Boolean = false): Boolean {
             val version = scene.gesturesVersion
-            val buf = ByteBuffer.allocate(96).order(ByteOrder.LITTLE_ENDIAN)
+            val buf = ByteBuffer.allocate(128).order(ByteOrder.LITTLE_ENDIAN)
             buf.putLong(1).putInt(1).put(0.toByte()).put(ByteArray(12)) // incremental, no root or ID lists
             buf.putInt(1).putInt(3).put(MASK_GEOM.toByte())
             buf.putInt(generation).putShort(0).putInt(0).putInt(parent).put(ByteArray(17))
-            if (declareGesture) buf.putInt(1).putInt(3).putInt(1).put(65.toByte())
+            if (declareGesture) {
+                buf.putInt(1).putInt(3).putInt(1).put(65.toByte())
+                repeat(3) { buf.putInt(0) } // removed gestures, styles, reorders
+            } else {
+                repeat(4) { buf.putInt(0) } // gestures, removed gestures, styles, reorders
+            }
             scene.applyDelta(buf.array().copyOf(buf.position()))
             check(scene.gestureAncestors == setOf(parent))
             return scene.gesturesVersion != version

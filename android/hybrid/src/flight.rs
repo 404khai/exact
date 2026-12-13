@@ -68,6 +68,8 @@ impl Session {
     pub(crate) fn invalidate_encoder_caches(&mut self) {
         self.sent_nodes.clear();
         self.sent_children.clear();
+        self.sent_inert.clear();
+        self.sent_entry_nodes.clear();
         self.cover_roots.clear();
         self.prev_quiet.clear();
         self.gesture_nodes.clear();
