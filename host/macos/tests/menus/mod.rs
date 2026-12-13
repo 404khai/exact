@@ -39,6 +39,39 @@ fn menu_names_and_sections_keep_the_existing_placement_rules() {
 }
 
 #[test]
+fn dock_callback_follows_the_placement_token() {
+    use exact_macos::{
+        build::{emit_links, select_for_plan},
+        MacosAppConfig,
+    };
+    for (placement, dock) in [
+        ("dock", true),
+        ("file dock", true),
+        ("dock menu(Move To…)", true),
+        ("menu(Move To…) dock", true),
+        ("menu(Move dock here)", false),
+        ("menu(dock)", false),
+        ("file", false),
+        ("none", false),
+    ] {
+        let plan = contract::compile(&format!(
+            r#"component App:
+  state marked = false
+  action mark:
+    marked = !marked
+  view:
+    button -exact-menu="{placement}" aria-keyshortcuts="Meta+K" press=mark:
+      text "Mark"
+"#
+        ))
+        .unwrap();
+        let selected = select_for_plan(&plan, &MacosAppConfig::defaults_for("Menu"), true);
+        let (_, links) = emit_links(&selected);
+        assert_eq!(links.contains("applicationDockMenu"), dock, "{placement}");
+    }
+}
+
+#[test]
 fn standard_menu_settings_work_without_an_authored_command() {
     use exact_macos::{build::select_for_plan, MacosAppConfig};
     for attr in [
@@ -106,6 +139,7 @@ fn a_title_selects_tooltips_independently_of_menus() {
         let (_, links) = emit_links(&selected);
         assert_eq!(links.contains("SceneTable.advisorytitle"), help);
         assert!(!links.contains("ExactSceneMenuCommand"));
+        assert!(!links.contains("applicationDockMenu"));
     }
 }
 

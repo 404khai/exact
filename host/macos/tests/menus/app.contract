@@ -12,9 +12,11 @@ component Commands:
         text "Next message"
       button -exact-menu="dock file" aria-label="Export" aria-keyshortcuts="Meta+Shift+]" press=toggle:
         text "Export"
+      button -exact-menu="dock" aria-label="Pin" title="Pin this message" aria-checked=flag press=toggle:
+        text "Pin"
       button -exact-menu="help" aria-label="Commands" aria-keyshortcuts="Meta+Shift+K" press=toggle:
         text "Commands"
-      button -exact-menu="view" aria-label="Show unread" aria-checked=flag press=toggle:
+      button -exact-menu="view separator dock" aria-label="Show unread" aria-checked=flag press=toggle:
         text "Unread"
       button -exact-menu="separator menu(Message)" aria-label="Flag" aria-pressed=(flag ? "true" : "false") press=toggle:
         text "Flag"
