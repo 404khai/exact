@@ -94,6 +94,38 @@ fn display_length_guard_requires_closed_supported_alternatives() {
 }
 
 #[test]
+fn display_length_guard_needs_styles_even_with_host_controls() {
+    use exact_core_plan::{Links, CONTROLS, GUARD_CALLS};
+
+    const HOST: Links = Links {
+        styles: None,
+        property_mask: (exact_core_link::DYNAMIC.property_mask | CONTROLS) & !GUARD_CALLS,
+        ..exact_core_link::DYNAMIC
+    };
+    let source = r#"component App:
+  state query = "a"
+  view:
+    view display=(query.length > 0 ? "flex" : "grid")
+"#;
+    let gaps = |source: &str| {
+        HOST.in_column(exact_core_plan::StyleColumn::Web)
+            .admit_linked::<true, { HOST.selection() }>(&compile(source))
+            .unwrap()
+            .missing
+    };
+    let plain = source.replace(r#"(query.length > 0 ? "flex" : "grid")"#, r#""flex""#);
+    assert!(gaps(&plain).is_empty());
+    for candidate in [source.to_owned(), source.replace("grid", "none")] {
+        let missing = gaps(&candidate);
+        assert_eq!(
+            missing.get("style-binding.computed"),
+            Some(&1),
+            "{missing:?}"
+        );
+    }
+}
+
+#[test]
 fn display_length_guard_cannot_prove_a_callers_display_keyword() {
     use exact_kernel_style::{PropId, StyleId};
     use exact_plan::{BindingKind, Plan};

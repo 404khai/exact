@@ -708,7 +708,13 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         // A style row nothing lowers asks no style link of its product.
         let unread = matches!(rule, Some(Lower::Metadata));
         let lowered = b.kind == BindingKind::Style && !unread;
+        use exact_core::style_ir::StylePropId as P;
+        let controls_need_style = links.property_mask & CONTROLS != 0
+            && matches!(style, Some(P::GRID_COLUMNS | P::DISPLAY));
         let unlinked = if SELECT & STYLED == 0 && (lowered || style.is_some()) {
+            if controls_need_style && scan.literal(p.code(b.expr)).is_err() {
+                refused_layout += 1;
+            }
             Some("style.unlinked")
         } else if SELECT & BORDERS == 0 && style.is_some_and(|p| p.border_style_side().is_some()) {
             Some("style.border-unlinked")
@@ -863,16 +869,11 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         && SELECT & PROPERTY_WORDS != 0
                         && links.selected_columns::<SELECT>().is_some()
                         && theme::dynamic_text_input_type(p, &b);
-                    use exact_core::style_ir::StylePropId as P;
                     // A dynamic host can mask a guard that its compiled entry contains.
                     let masked = SELECT & GUARD_CALLS != 0
                         && links.property_mask & GUARD_CALLS == 0
                         && computed::needs_guard_calls(p, &b);
-                    if masked
-                        || (!computed_style
-                            && matches!(style, Some(P::GRID_COLUMNS | P::DISPLAY))
-                            && links.property_mask & CONTROLS != 0)
-                    {
+                    if masked || (!computed_style && controls_need_style) {
                         refused_layout += 1;
                     } else if !computed_style
                         && !dynamic_field_type
