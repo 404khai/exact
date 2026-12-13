@@ -46,6 +46,7 @@ export async function heldDraw(page, origin, software = false) {
     }
     return Promise.race([failure.promise, draw()]);
   }, software);
-  assert.match(digest ?? '', /^[0-9a-f]{64}$/, 'held draw returned no frame digest');
+  const hint = software ? ". SwiftShader needs Chromium's GPU process. Remove --disable-gpu if set." : '';
+  assert.match(digest ?? '', /^[0-9a-f]{64}$/, 'held draw returned no frame digest' + hint);
   return digest;
 }

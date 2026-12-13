@@ -212,6 +212,8 @@ From the game's directory, choose a release check for your machine.
 
 Both modes need full Chromium. Use the browser the engine's Playwright version pins or set `CHROME` to its executable. A missing browser or unavailable adapter fails the requested check. Plain `./game ship` runs without a browser and reports that WebGPU was unchecked.
 
+Software mode runs both WebGPU and the canvas through SwiftShader. Leave Chromium's GPU process enabled. A launcher that adds `--disable-gpu` can lose the device on presentation.
+
 The check runs after each release build, before its first byte record and before the next build can replace the files. It opens the production host, worker and Wasm on a bare canvas with the defaults in `page.mjs`, holds the clock and requests a draw. The build report includes `webgpu.adapter` and `webgpu.digest`. A refusal stops shipment and names the profile. For a shader error, read Dawn's line, column and excerpt from the assembled WGSL.
 
 This covers startup and the held draw. The game's HTML, visible pixels, later scenes and pipelines created on demand need their own checks. Software rendering checks the submission without proving hardware support or performance.
