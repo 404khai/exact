@@ -76,7 +76,8 @@
     "scrollbarThin",
     "scrollChanges",
     "scrollCompletion",
-    "suppressFocusRing"
+    "suppressFocusRing",
+    "fieldBare"
   ],
   "roles": [
     {

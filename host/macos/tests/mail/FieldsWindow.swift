@@ -37,6 +37,32 @@ extension ExactMacAppDelegate {
       let area = (host.views[find("note")!] as? SceneTextAreaScroll)?.textArea,
       let secure = host.views[find("code")!] as? SceneSecureTextField
     else { fatalError("missing editors") }
+    func contentBox(_ phase: Int) {
+      window.layoutIfNeeded()
+      let inset = phase == 1
+      let rect = field.cell!.drawingRect(forBounds: field.bounds)
+      guard !field.isBezeled, !field.isBordered, !field.drawsBackground,
+        rect.minX == (inset ? 19 : 0), rect.maxX == field.bounds.width - (inset ? 7 : 0),
+        abs(rect.midY - field.bounds.midY - (inset ? 2 : 0)) <= 0.5
+      else {
+        fatalError("subject box \(phase) \(rect) in \(field.bounds), bezel \(field.isBezeled)")
+      }
+      guard let scroll = area.enclosingScrollView, scroll.borderType == .noBorder,
+        !scroll.drawsBackground, let container = area.textContainer,
+        container.lineFragmentPadding == 0,
+        area.textContainerOrigin == NSPoint(x: inset ? 15 : 0, y: inset ? 3 : 8),
+        container.size.width == area.bounds.width - (inset ? 20 : 0)
+      else {
+        fatalError(
+          "message box \(phase) \(area.textContainerOrigin), width \(area.textContainer?.size.width ?? -1) of \(area.bounds.width)"
+        )
+      }
+    }
+    contentBox(0)
+    guard let prompt = area.subviews.compactMap({ $0 as? NSTextField }).first,
+      prompt.stringValue == "Write a message", prompt.frame.origin == area.textContainerOrigin,
+      prompt.frame.width == area.bounds.width
+    else { fatalError("message placeholder missed its content box") }
     precondition(window.makeFirstResponder(host))
     window.becomeKey()
     window.resignKey()
@@ -58,6 +84,13 @@ extension ExactMacAppDelegate {
     guard let editor = field.activeEditor, editor === prepared else {
       fatalError("did not reuse the window editor")
     }
+    func checkEditor(_ input: NSTextField, _ editing: NSTextView, inset: CGFloat) {
+      window.layoutIfNeeded()
+      let bounds = input.convert(editing.visibleRect, from: editing)
+      guard abs(bounds.minX - inset) <= 0.5, abs(bounds.maxX - (input.bounds.maxX - inset)) <= 0.5
+      else { fatalError("editor moved to \(bounds), expected inset \(inset) in \(input.bounds)") }
+    }
+    checkEditor(field, editor, inset: 0)
     guard field.focusRingType == .none, field.cell?.focusRingType == NSFocusRingType.none,
       secure.focusRingType == .default
     else { fatalError("outline must suppress only the authored control's focus ring") }
@@ -104,6 +137,10 @@ extension ExactMacAppDelegate {
     expect("CBF")
     precondition(text("saved-note") == "海🌊")
     guard let hidden = secure.currentEditor() as? NSTextView else { fatalError("missing editor") }
+    guard let cell = secure.cell as? NSSecureTextFieldCell, cell.echosBullets,
+      !secure.isBezeled
+    else { fatalError("bare password field lost its secure cell") }
+    checkEditor(secure, hidden, inset: 7)
     hidden.insertText("7", replacementRange: NSRange(location: 0, length: 0))
     host.refreshAllAppearances()
     guard secure.stringValue == "7" else { fatalError("lost secure draft") }
@@ -183,7 +220,11 @@ extension ExactMacAppDelegate {
     precondition(inner.focusRingType == .exterior, "recycled button lost its ring")
     syncMacFocusRing(inner, host.snapshot!.node(inner.nodeId)!.flags)
     precondition(inner.focusRingType == .none)
+    guard query.isBezeled, query.bezelStyle == .roundedBezel else {
+      fatalError("plain field lost its native rounded bezel")
+    }
     func order(_ phase: Int) {
+      if phase < 3 { contentBox(phase) }
       host.rebuildKeyViewLoopIfNeeded()
       var expected = [step]
       if phase != 1 { expected.append(option) }
@@ -278,6 +319,19 @@ extension ExactMacAppDelegate {
     until("newly mounted filter") {
       text("filter-value") == "in" && text("events") == beforeShortcuts + "j"
     }
+    guard let filter = host.views[find("filter")!] as? SceneTextField,
+      let editing = filter.activeEditor
+    else { fatalError("missing painted filter") }
+    checkEditor(filter, editing, inset: 11)
+    editing.insertText("x", replacementRange: NSRange(location: 2, length: 0))
+    until("update padding during typing") { text("filter-value") == "inx" }
+    checkEditor(filter, editing, inset: 17)
+    guard filter.activeEditor === editing,
+      editing.selectedRange() == NSRange(location: 3, length: 0)
+    else { fatalError("updating the active box lost the insertion point") }
+    editing.insertText("", replacementRange: NSRange(location: 2, length: 1))
+    until("restore padding during typing") { text("filter-value") == "in" }
+    checkEditor(filter, editing, inset: 11)
     print("Checked field transitions and Tab order, worker=\(macCoreOffMain)")
   }
 }
