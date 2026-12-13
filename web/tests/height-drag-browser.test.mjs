@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { cdpBrowser } from '../../tools/browser/launch.mjs';
 import { traceStart } from './bar-driver.mjs';
 import { firstPaintAfter, firstPresentationAfter, frameCategories, paintCategory, rendererAt, rendererFrames } from './bar-frames.mjs';
-import { webPublisher } from './support/browser.mjs';
+import { fixtureReady, webPublisher } from './support/browser.mjs';
 
 const root = resolve(import.meta.dir, '../..');
 const exact = webPublisher(process.env.EXACT_HEIGHT_DRAG_PUBLISHER || undefined);
@@ -419,6 +419,67 @@ const seeds = [
   ['extra target style write', 'plain', write, `target.style.opacity = '0.5'; ${write}`,
     'one target height write and zero turns, bindings or other writes per move'],
 ];
+
+test('published photo handles report changes to the untransformed target and its clipping box', async () => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'exact-photo-geometry-'));
+  const source = readFileSync(resolve(import.meta.dir, 'fixtures/gestures-extra.contract'), 'utf8');
+  const browser = await cdpBrowser();
+  let out;
+  const server = Bun.serve({hostname:'127.0.0.1', port:0, fetch(request) {
+    const path = new URL(request.url).pathname;
+    return new Response(Bun.file(resolve(out, path === '/' ? 'index.html' : path.slice(1))));
+  }});
+  try {
+    for (const dev of [false,true]) {
+      const name = dev ? 'development' : 'release';
+      await publish(dir, name, source, dev);
+      out = resolve(dir, name, 'out');
+      const page = await browserPage(browser, server.url.href, byId('geometry'));
+      try {
+        await fixtureReady(page, 'initial transform geometry', `${byId('geometry')}.textContent==='200/200/200/200'`);
+        const count = 'document.querySelector("[data-transformdragfor]").textContent';
+        expect(await page.evaluate(count)).toBe('1');
+        await page.evaluate("const photo=document.getElementById('photo'), clip=photo.parentElement; photo.style.scale='1.5';photo.style.translate='10px 2px'");
+        await page.evaluate(afterFrame);
+        expect(await page.evaluate(count)).toBe('1');
+        await page.evaluate(`const sheet=document.head.appendChild(document.createElement('style'));
+          const width=value=>{sheet.textContent=':has(> #photo){width:'+value+'px!important}'};width(160.5)`);
+        await fixtureReady(page, 'resized transform geometry', `${byId('geometry')}.textContent==='160.5/200/160.5/200'`);
+        expect(await page.evaluate(count)).toBe('2');
+        await page.evaluate("const handle=photo.querySelector('[data-transformdragfor]');handle.remove();width(140)");
+        await page.evaluate(afterFrame);
+        expect(await page.evaluate(`${byId('geometry')}.textContent`)).toBe('160.5/200/160.5/200');
+        await page.evaluate('photo.append(handle)');
+        await fixtureReady(page, 'remounted transform geometry', `${byId('geometry')}.textContent==='140/200/140/200'`);
+        expect(await page.evaluate(count)).toBe('3');
+      } finally { await page.close(); }
+    }
+    const start = source.indexOf('      column overflow='), end = source.indexOf('      text size',start);
+    const repeated = source.slice(0,start) + '      for row in [1, 2] key=row:\n' +
+      source.slice(start,end).replace(/^ +/gm, spaces => spaces + '  ') + source.slice(end);
+    await publish(dir, 'rows', repeated.replace('height=260','height=600'), false);
+    out = resolve(dir,'rows','out');
+    const rows = await browserPage(browser,server.url.href,byId('geometry'));
+    try {
+      await fixtureReady(rows,'first eligible target',`${byId('geometry')}.textContent==='200/200/200/200'`);
+      expect(await rows.evaluate(`const handles=[...document.querySelectorAll('[data-transformdragfor]')];
+        handles.length===2 && handles.every(h=>h.getAttribute('data-transformdragfor')===h.parentElement.id) &&
+        handles[0].parentElement.id!==handles[1].parentElement.id`)).toBe(true);
+      const before = Number(await rows.evaluate('handles[0].textContent'));
+      await rows.evaluate(`const [first,second]=handles.map(h=>h.parentElement.parentElement);
+        const sheet=document.head.appendChild(document.createElement('style'));
+        sheet.textContent=':has(> #'+CSS.escape(handles[1].parentElement.id)+'){width:140px!important}'`);
+      await rows.evaluate(afterFrame);
+      expect(Number(await rows.evaluate('handles[0].textContent'))).toBe(before);
+      await rows.evaluate('first.inert=true');
+      await fixtureReady(rows,'next eligible target',`${byId('geometry')}.textContent==='140/200/140/200'`);
+      expect(Number(await rows.evaluate('handles[1].textContent'))).toBe(before+1);
+      await rows.evaluate('first.inert=false');
+      await rows.evaluate(afterFrame);
+      expect(Number(await rows.evaluate('handles[1].textContent'))).toBe(before+1);
+    } finally { await rows.close(); }
+  } finally { await browser.close(); server.stop(true); rmSync(dir,{recursive:true,force:true}); }
+}, 30000);
 
 test('published height drags follow trusted pointer samples and release once', async () => {
   const dir = mkdtempSync(resolve(tmpdir(), 'exact-height-drag-'));

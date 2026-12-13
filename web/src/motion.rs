@@ -12,6 +12,7 @@ use std::{
 #[derive(Clone, Default)]
 pub(crate) struct Motion {
     pub(crate) enabled: bool,
+    photo_geometry: bool,
 }
 
 impl Motion {
@@ -25,6 +26,10 @@ impl Motion {
         });
         Self {
             enabled: has_event || has_prop,
+            photo_geometry: plan
+                .handlers
+                .iter()
+                .any(|h| h.event == EventKind::Transformgeometry),
         }
     }
 
@@ -41,10 +46,11 @@ impl Motion {
         use sha2::Digest;
         let wasm = locate_motion_wasm()?;
         inputs.insert("\0motion.wasm".into(), sha2::Sha256::digest(&wasm).to_vec());
-        assets.insert(
-            "exact-motion.mjs".into(),
-            include_str!("motion-runtime.js").as_bytes().to_vec(),
-        );
+        let mut module = include_bytes!("motion-runtime.js").to_vec();
+        if motion.photo_geometry {
+            module.extend_from_slice(include_bytes!("photo-geometry.js"));
+        }
+        assets.insert("exact-motion.mjs".into(), module);
         assets.insert("motion.wasm".into(), wasm);
         plan.facts.motion = motion.clone();
         census.motion = motion;
@@ -182,10 +188,19 @@ pub(crate) fn runtime(plan: &Plan) -> String {
     if !plan.facts.motion.enabled() {
         return String::new();
     }
-    "let $motion,$motionClosed=false;function retireMotion(){$motionClosed=true;$motion?.close();$motion=null;r.removeEventListener('exact-retire',retireMotion);removeEventListener('pagehide',motionHide);}function motionHide(e){if(!e.persisted)retireMotion();}\
+    let mount = if plan.facts.motion.photo_geometry {
+        "mountPhotoMotion"
+    } else {
+        "mountMotion"
+    };
+    [
+        "let $motion,$motionClosed=false;function retireMotion(){$motionClosed=true;$motion?.close();$motion=null;r.removeEventListener('exact-retire',retireMotion);removeEventListener('pagehide',motionHide);}function motionHide(e){if(!e.persisted)retireMotion();}\
     r.addEventListener('exact-retire',retireMotion);addEventListener('pagehide',motionHide);\
-    import('/exact-motion.mjs').then(m=>m.mountMotion(r)).then(h=>{if($motionClosed||hidden||!r.isConnected)h.close();else $motion=h;}).catch(e=>{if(!$motionClosed)console.error('Exact motion startup failed',e);});"
-        .into()
+    import('/exact-motion.mjs').then(m=>m.",
+        mount,
+        "(r)).then(h=>{if($motionClosed||hidden||!r.isConnected)h.close();else $motion=h;}).catch(e=>{if(!$motionClosed)console.error('Exact motion startup failed',e);});"
+    ]
+    .concat()
 }
 
 pub(crate) fn dynamic_style(
