@@ -11,6 +11,39 @@ use crate::{
 const AHEM: &str = r#"<link rel="stylesheet" href="/fonts/ahem.css">"#;
 const READY: &str = "<script>document.fonts.ready.then(()=>checkLayout('#t'))</script>";
 
+pub(crate) const VERTICAL_SCROLLPORT: &str = r#"<div id="t" style="overflow:auto;width:200px;height:180px;border:3px solid"
+        data-expected-client-width="200" data-expected-client-height="180">
+        <div style="height:1200px" data-expected-height="1200"></div></div>"#;
+
+#[test]
+fn vertical_scrollports_clip_content_at_the_viewport_boundary() {
+    let page = VERTICAL_SCROLLPORT;
+    admit(page, CHECK);
+    for outside in [
+        page.replace("overflow:auto", "overflow:visible"),
+        page.replace("height:180px", "height:700px"),
+        page.replace("height:180px", "height:180px;margin-bottom:500px"),
+        page.replace("height:1200px", "height:1200px;width:300px"),
+        page.replace("height:1200px", "height:1200px;position:absolute;top:0"),
+        page.replace(
+            "overflow:auto",
+            "overflow:auto;display:flex;flex-direction:column-reverse",
+        )
+        .replace("height:1200px", "height:1200px;flex:none"),
+        format!(r#"{page}<div style="height:600px"></div>"#),
+    ] {
+        refuse(&outside, CHECK, "scrollbar geometry");
+    }
+    let nested = r#"<div id="t" style="overflow:auto;height:100px" data-expected-height="100">
+        <div style="overflow:auto;width:100px;height:200px">
+            <div style="width:110px;height:5px"></div>
+        </div></div>"#;
+    refuse(nested, CHECK, "scrollbar geometry");
+    admit(&nested.replace("110px", "90px"), CHECK);
+    let reveal = r#"<script>t.style.overflow = 'visible'; checkLayout('#t');</script>"#;
+    refuse(page, reveal, "scrollbar geometry");
+}
+
 #[test]
 fn grid_auto_margins_follow_direct_and_inherited_font_size() {
     let page = format!(

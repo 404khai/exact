@@ -212,12 +212,20 @@ Padding and margin string checks admit only fixed integer px values.
 
 The layout viewport is 800 by 600 CSS px. Root overflow, or body overflow
 when the root is visible on both axes, propagates to the viewport. The
-source box then has used overflow visible. The published bounds, with each
-box's end margin, must fit the viewport on both axes; a percentage or `calc()`
-margin is bounded by the widest box or the viewport. When the root or the body
-is right-to-left, no box may reach left of the viewport either. Forced scrollbar values and inner scroll boxes
-with undetermined scrollbar space are refused.
-[CSS Overflow 3 §3.3](https://www.w3.org/TR/css-overflow-3/#overflow-propagation) Visible inline geometry requiring fragment unions and other
+source box then has used overflow visible. The bounds that reach the viewport
+must fit on both axes, including end margins. A percentage or `calc()` margin
+is bounded by the widest box or the viewport. When the root or the body is
+right-to-left, the check also covers the left edge.
+
+An inner scroll container clips its contents at the scrollport. Its border
+box and end margins still count toward viewport overflow. A live replay
+checks that downward overflow in an `overflow: auto` box leaves both client
+dimensions unchanged in the pinned browser. The converter refuses automatic
+horizontal scrollbars, negative automatic scroll origins and forced scrollbars.
+[CSS Overflow 3 §2.2](https://www.w3.org/TR/css-overflow-3/#scrollable) ·
+[§3.3](https://www.w3.org/TR/css-overflow-3/#overflow-propagation)
+
+Visible inline geometry requiring fragment unions and other
 unavailable CSSOM values are refused. The ledger preserves the first difference
 in checker order and counts expectation occurrences, including repeated visits.
 Layout families are assigned in the order positioned, grid, flex, block.

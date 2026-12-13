@@ -70,7 +70,6 @@ struct Resolved {
     fit_content_tracks: [Option<String>; 4],
     abspos_align_self: Option<String>,
     abspos_justify_self: Option<String>,
-    inner_auto_overflow: [bool; 2],
     replaced: Option<ReplacedInfo>,
     authored_aspect_ratio: Option<String>,
     svg_child: bool,
@@ -84,8 +83,6 @@ pub struct Case {
     pub reading: crate::reading::Styles,
     /// The root or the body is right-to-left, so the viewport can scroll leftward.
     pub rtl: bool,
-    /// Inner boxes using `overflow: auto` that must not overflow their scrollport.
-    pub auto_overflow: Vec<(NodeKey, [bool; 2])>,
     pub shaper: Ahem,
     pub area: &'static str,
 }
@@ -134,7 +131,6 @@ fn compute(
                 fit_content_tracks: [None, None, None, None],
                 abspos_align_self: None,
                 abspos_justify_self: None,
-                inner_auto_overflow: [false; 2],
                 replaced: None,
                 authored_aspect_ratio: None,
                 svg_child: true,
@@ -646,15 +642,10 @@ fn compute(
         if scrollbar_gutter_stable && !scrollbar_width_none {
             return Err("scrollbar geometry".into());
         }
-        let mut inner_auto_overflow = [false; 2];
         if name == "html" {
             root_overflow = overflow;
         } else if name != "body" || root_overflow != [Overflow::Visible; 2] {
             let computed = Overflow::computed_pair(overflow);
-            if computed[0] == Overflow::Auto || computed[1] == Overflow::Auto {
-                inner_auto_overflow =
-                    [computed[0] == Overflow::Auto, computed[1] == Overflow::Auto];
-            }
             if computed[0] == computed[1] {
                 match computed[0] {
                     Overflow::Hidden => emit("overflow", "hidden"),
@@ -743,7 +734,6 @@ fn compute(
             fit_content_tracks,
             abspos_align_self,
             abspos_justify_self,
-            inner_auto_overflow,
             replaced,
             authored_aspect_ratio,
             svg_child: false,
@@ -1004,14 +994,6 @@ pub fn convert_with_overrides(
             && (style.writing.direction == Direction::Rtl
                 || style.writing.mode == WritingMode::VerticalRl)
     });
-    let auto_overflow = styles
-        .iter()
-        .enumerate()
-        .filter(|(_, style)| {
-            !style.hidden && (style.inner_auto_overflow[0] || style.inner_auto_overflow[1])
-        })
-        .map(|(i, style)| (nodes[i], style.inner_auto_overflow))
-        .collect();
     Ok(Case {
         tree,
         nodes,
@@ -1022,7 +1004,6 @@ pub fn convert_with_overrides(
             before: before_reading,
         },
         rtl,
-        auto_overflow,
         area,
         shaper: Ahem::new(glyphs),
     })

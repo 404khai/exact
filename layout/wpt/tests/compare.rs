@@ -289,14 +289,11 @@ impl Checks {
         nodes: &[NodeKey],
         hidden: &[bool],
         rtl: bool,
-        auto_overflow: &[(NodeKey, [bool; 2])],
         laid: &LaidOut,
         select: impl Fn(&str) -> bool,
     ) -> Result<Reading, String> {
         let frames = frames(laid);
-        if viewport_has_overflow(laid, &frames, rtl)
-            || inner_auto_has_overflow(&frames, auto_overflow)
-        {
+        if unsupported_overflow(laid, &frames, rtl) {
             return Err("scrollbar geometry".into());
         }
         let mut reading = Reading {
@@ -349,12 +346,13 @@ struct BoxGeometry {
     fragment: Rc<Fragment>,
     origin: [f64; 2],
     offset_in_parent: [f64; 2],
+    inside_scrollport: bool,
 }
 
 fn frames(laid: &LaidOut) -> HashMap<NodeKey, BoxGeometry> {
     let mut frames = HashMap::new();
-    let mut stack = vec![(laid.root, [0., 0.], [0., 0.])];
-    while let Some((id, origin, offset_in_parent)) = stack.pop() {
+    let mut stack = vec![(laid.root, [0., 0.], [0., 0.], false)];
+    while let Some((id, origin, offset_in_parent, inside_scrollport)) = stack.pop() {
         let fragment = laid.job.arena().get(id);
         stack.extend(fragment.children.iter().map(|child| {
             let offset_in_parent = [child.offset.x.to_f64(), child.offset.y.to_f64()];
@@ -365,6 +363,7 @@ fn frames(laid: &LaidOut) -> HashMap<NodeKey, BoxGeometry> {
                     origin[1] + offset_in_parent[1],
                 ],
                 offset_in_parent,
+                inside_scrollport || fragment.scroll.is_some(),
             )
         }));
         frames.insert(
@@ -373,6 +372,7 @@ fn frames(laid: &LaidOut) -> HashMap<NodeKey, BoxGeometry> {
                 fragment,
                 origin,
                 offset_in_parent,
+                inside_scrollport,
             },
         );
     }
@@ -420,46 +420,40 @@ fn margin_bound(laid: &LaidOut, value: LengthValue, widest: f64) -> f64 {
     (px + fraction.max(0.) * widest).max(0.)
 }
 
-/// Whether any box, with its end margin, reaches past the viewport on a side
-/// that can be scrolled to: the right and bottom, and the left as well when
-/// the viewport is right-to-left.
-fn inner_auto_has_overflow(
-    frames: &HashMap<NodeKey, BoxGeometry>,
-    auto_overflow: &[(NodeKey, [bool; 2])],
-) -> bool {
-    auto_overflow.iter().any(|&(node, axes)| {
-        let Some(frame) = frames.get(&node) else {
-            return false;
-        };
-        let Some(scroll) = frame.fragment.scroll.as_deref() else {
-            return false;
-        };
-        let x_overflow = axes[0]
-            && (scroll.overflow.x < LayoutUnit::ZERO || scroll.overflow.width > scroll.port.width);
-        let y_overflow = axes[1]
-            && (scroll.overflow.y < LayoutUnit::ZERO
-                || scroll.overflow.height > scroll.port.height);
-        x_overflow || y_overflow
-    })
+// The replay checks that downward overflow leaves the client width intact.
+// Horizontal scrollbars and reversed scroll origins remain outside that check.
+fn unsupported_scrollbar(style: &BoxStyle, scroll: &ScrollGeometry) -> bool {
+    let x = usize::from(style.writing.mode.is_vertical());
+    (style.overflow[x] == Overflow::Auto
+        && (scroll.overflow.x < LayoutUnit::ZERO || scroll.overflow.width > scroll.port.width))
+        || (style.overflow[1 - x] == Overflow::Auto && scroll.overflow.y < LayoutUnit::ZERO)
 }
 
-fn viewport_has_overflow(
-    laid: &LaidOut,
-    frames: &HashMap<NodeKey, BoxGeometry>,
-    rtl: bool,
-) -> bool {
+fn unsupported_overflow(laid: &LaidOut, frames: &HashMap<NodeKey, BoxGeometry>, rtl: bool) -> bool {
     let widest = frames
         .values()
         .map(|frame| frame.fragment.size.width.to_f64())
         .fold(f64::from(crate::VIEWPORT[0]), f64::max);
     frames.values().any(|frame| {
         let f = &frame.fragment;
-        let o = f.overflow;
+        let style = laid.job.tree().style(f.node);
+        if f.scroll
+            .as_deref()
+            .is_some_and(|s| unsupported_scrollbar(style, s))
+        {
+            return true;
+        }
+        // A scroll container clips its descendants. Its own border box and
+        // trailing margins still contribute to the viewport (CSS Overflow §2.2).
+        if frame.inside_scrollport {
+            return false;
+        }
+        let o = f.overflow_for_parent(style);
         let end = [
             f.size.width.to_f64().max(o.x.to_f64() + o.width.to_f64()),
             f.size.height.to_f64().max(o.y.to_f64() + o.height.to_f64()),
         ];
-        let margin = laid.job.tree().style(f.node).margin;
+        let margin = style.margin;
         let past_end = [0, 1].into_iter().any(|axis| {
             let trailing = margin_bound(laid, margin[1 + axis], widest);
             frame.origin[axis] + end[axis] + trailing > f64::from(crate::VIEWPORT[axis])

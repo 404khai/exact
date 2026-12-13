@@ -153,6 +153,11 @@ mod seeds {
             same("control", control.clone(), "pass"),
             same("one-call", page("", "", pair, "checkLayout('.t')"), "pass"),
             same(
+                "vertical-scrollport",
+                simple("", crate::findings::VERTICAL_SCROLLPORT),
+                "pass",
+            ),
+            same(
                 "two-calls",
                 page(
                     "",
