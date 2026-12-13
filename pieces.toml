@@ -935,7 +935,7 @@ grow = [
   [77, "Resolve inset card margins from the nearest reported pane in both style paths (LLP 1245.000 S3)."],
   [7, "Resolve the first headerless section at the reporting controller’s list origin (LLP 1245.000 S3)."],
   [4, "Collect timed Mac scroll requests before deciding whether to publish the list (LLP 1190 C10)."],
-  [209, "Select a definite root height for relative percentage offsets only when both bindings can read stable, well-typed inputs (LLP 1190)."],
+  [215, "Check the root height and both child insets before admitting a relative percentage offset (LLP 1190)."],
 ]
 
 [[piece]]
