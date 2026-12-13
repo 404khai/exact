@@ -241,6 +241,17 @@ struct KeyboardResizeMain {
     }
   }
 
+  // A marker after the notification also lets us check that an ignored completion stayed silent.
+  static func finishQueuedWork() {
+    var finished = false
+    DispatchQueue.main.async { finished = true }
+    let deadline = Date().addingTimeInterval(2)
+    while !finished && Date() < deadline {
+      RunLoop.main.run(mode: .default, before: deadline)
+    }
+    check(finished, "keyboard completion queue did not drain")
+  }
+
   static func postKeyboard(_ name: Notification.Name, screenRect: CGRect?) {
     var info: [AnyHashable: Any] = [:]
     if let screenRect {
@@ -249,7 +260,7 @@ struct KeyboardResizeMain {
     NotificationCenter.default.post(name: name, object: nil, userInfo: info)
     if name == UIResponder.keyboardDidHideNotification || name == UIResponder.keyboardDidShowNotification
         || name == UIResponder.keyboardDidChangeFrameNotification {
-      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+      finishQueuedWork()
     }
   }
 
@@ -529,7 +540,7 @@ struct KeyboardResizeMain {
     DispatchQueue.main.async { reported = true }
     NotificationCenter.default.post(name: UIResponder.keyboardDidHideNotification, object: nil)
     check(!reported && session.rested.isEmpty, "synchronous dismissal must wait for the queued viewport")
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+    finishQueuedWork()
     check(reported, "viewport update must run")
     check(
       session.lastResize == CGRect(x: 0, y: 59, width: 390, height: 751),
