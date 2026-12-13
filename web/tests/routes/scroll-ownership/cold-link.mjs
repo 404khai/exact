@@ -1,7 +1,88 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {seedChunk} from '../../route-loading/literal-browser.mjs';
 import {once} from '../../support/differential.mjs';
+
+// After the first link the continuation owns navigation. A failed import
+// reloads the committed destination. Read the departing pane at pagehide
+// because the document that receives the load has its own scroll state.
+export async function deferredRefusal(observe, {dir, regions}, seed, earlyReset) {
+  assert.ok(regions?.templates.other, 'the publication emits the deferred destination');
+  const handler = "async handler(){traversing='link';try{";
+  const chunk = seed && seedChunk(dir, regions.continuation, source => seed === 'failure'
+    ? once(source, '}finally{traversing=false;}routeScrollRestore(false);',
+      '}finally{traversing=false;routeScrollRestore(false);}')
+    : once(source, handler, handler + earlyReset));
+  return observe('deferred-refusal', '/', async page => {
+    const reply = Promise.withResolvers(), placed = Promise.withResolvers();
+    await page.exposeFunction('releaseFallback', () => placed.resolve());
+    await page.route('**/other/two', async route => {
+      await placed.promise;
+      return route.continue();
+    });
+    if (chunk) await page.route('**' + chunk.path, route =>
+      route.fulfill({body:chunk.body, contentType:'text/javascript'}));
+    const other = '**' + regions.templates.other;
+    await page.route(other, async route => {
+      await reply.promise;
+      return route.fulfill({status:404});
+    });
+    try {
+      await page.evaluate(() => scrollProbe.click('open'));
+      await page.getByTestId('item').waitFor({timeout:5000});
+      const transfer = page.waitForRequest(other, {timeout:5000});
+      const before = await page.evaluate(async () => {
+        const {click, node, set, hold, release, settle} = scrollProbe;
+        await settle();
+        set(600);
+        node('pane').scrollTop = 320;
+        const keys = navigation.entries().map(entry => entry.key);
+        navigation.addEventListener('navigateerror', async () => {
+          release();
+          await settle();
+          await window.releaseFallback();
+        }, {once:true});
+        addEventListener('pagehide', () => {
+          sessionStorage.departure = JSON.stringify({
+            view:node('item')?.textContent, offsets:[scrollY, node('pane').scrollTop],
+          });
+        }, {once:true});
+        hold();
+        click('deferred');
+        return keys;
+      });
+      await transfer;
+      const pending = await page.evaluate(() => {
+        const pane = scrollProbe.node('pane');
+        const offsets = [scrollY, pane.scrollTop];
+        pane.dispatchEvent(new WheelEvent('wheel', {bubbles:true}));
+        return {offsets, key:navigation.currentEntry.key};
+      });
+      const failure = page.waitForResponse(other, {timeout:5000});
+      const loaded = page.waitForEvent('load', {timeout:5000});
+      reply.resolve();
+      assert.equal((await failure).status(), 404);
+      await loaded;
+      const result = await page.evaluate(() => {
+        const entries = navigation.entries();
+        return {
+          departure:JSON.parse(sessionStorage.departure), path:location.pathname,
+          type:performance.getEntriesByType('navigation')[0].type,
+          keys:entries.map(entry => entry.key), saved:entries.at(-2).getState().scroll,
+        };
+      });
+      assert.equal(result.departure.view, 'Item', 'the departing pane stays visible until fallback');
+      assert.deepEqual([result.type,result.path], ['reload','/other/two']);
+      assert.deepEqual(result.keys, [...before,pending.key], 'the reload keeps the committed entry');
+      assert.deepEqual([result.saved.window[1],result.saved.nodes[0][2]], [600,320]);
+      return {task:pending.offsets, settled:result.departure.offsets};
+    } finally {
+      reply.resolve();
+      placed.resolve();
+    }
+  }, 'chromium', 'release', false, chunk?.seal);
+}
 
 export async function coldLinkPlacement(page, {dir, regions}) {
   assert.ok(regions?.templates.item, 'the first link needs a deferred template and continuation');

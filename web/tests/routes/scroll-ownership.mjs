@@ -7,7 +7,7 @@ import {suiteBrowser} from '../../../tools/browser/launch.mjs';
 import {tool} from '../../../tools/browser/paths.mjs';
 import {site} from '../routed-turn-differential/browser.mjs';
 import {once} from '../support/differential.mjs';
-import {coldEntryTests, coldLinkPlacement} from './scroll-ownership/cold-link.mjs';
+import {coldEntryTests, coldLinkPlacement, deferredRefusal} from './scroll-ownership/cold-link.mjs';
 
 const modes = ['development', 'release'];
 const detailBackCheck = 'Detail restores to the origin after a link before its reset frame';
@@ -893,64 +893,6 @@ async function postWriteRefusal(page, mode, wheel) {
   return [trace.task, trace.settled];
 }
 
-async function deferredRefusal(page, {dir, regions}, seed) {
-  assert.ok(regions?.templates.other, 'the publication emits the deferred destination');
-  const reply = Promise.withResolvers();
-  await page.route('**/regions/*.js', async route => {
-    const path = new URL(route.request().url()).pathname;
-    if (path === regions.templates.other) {
-      await reply.promise;
-      return route.fulfill({status:404});
-    }
-    if (seed && path === regions.continuation) {
-      const handler = "async handler(){traversing='link';try{await regionLoad(routeURL(destination).row.name);";
-      const source = readFileSync(join(dir, path), 'utf8');
-      const body = once(source, handler,
-        "async handler(){traversing='link';try{" + earlyReset + 'await regionLoad(routeURL(destination).row.name);');
-      return route.fulfill({body, contentType:'text/javascript'});
-    }
-    return route.fulfill({path:join(dir, path), contentType:'text/javascript'});
-  });
-  try {
-    await page.evaluate(() => scrollProbe.click('open'));
-    await page.getByTestId('item').waitFor();
-    const transfer = page.waitForRequest('**' + regions.templates.other, {timeout:5000});
-    await page.evaluate(async () => {
-      const {click, node, set, hold, settle} = scrollProbe;
-      await settle();
-      set(600);
-      node('pane').scrollTop = 320;
-      const entries = () => navigation.entries().map(entry => [entry.key, entry.getState()]);
-      scrollProbe.beforeDeferred = JSON.stringify([location.pathname, navigation.currentEntry.key, entries()]);
-      scrollProbe.deferredEntries = entries;
-      navigation.addEventListener('navigateerror', event => { window.failedTransfer = event.message; }, {once:true});
-      hold();
-      click('deferred');
-    });
-    await transfer;
-    const task = await page.evaluate(() => {
-      const pane = scrollProbe.node('pane');
-      const offsets = [scrollY, pane.scrollTop];
-      pane.dispatchEvent(new WheelEvent('wheel', {bubbles:true}));
-      return offsets;
-    });
-    reply.resolve();
-    await page.waitForFunction(() => !!window.failedTransfer, undefined, {polling:20});
-    const settled = await page.evaluate(async () => {
-      const {node, release, settle} = scrollProbe;
-      release();
-      await settle();
-      const current = JSON.stringify([location.pathname, navigation.currentEntry.key, scrollProbe.deferredEntries()]);
-      return {error:window.failedTransfer, view:node('item')?.textContent, window:scrollY, pane:node('pane').scrollTop,
-        unchanged:current === scrollProbe.beforeDeferred};
-    });
-    assert.match(settled.error, /Region HTTP 404/);
-    assert.equal(settled.view, 'Item', 'the failed delivery leaves the current view');
-    assert.ok(settled.unchanged, 'failed precommit keeps the address, entries and saved records');
-    return {task, settled:[settled.window, settled.pane]};
-  } finally { reply.resolve(); }
-}
-
 async function retainedTabWork(page, {rows, count}) {
   return page.evaluate(async ({rows, count}) => {
     const {click, node, settle, hold, release} = scrollProbe;
@@ -1139,7 +1081,7 @@ export function scrollOwnershipTests({test, afterAll}) {
     if (!host) publish();
     if (!browsers.has(engine)) browsers.set(engine, suiteBrowser(engine));
     const context = await (await browsers.get(engine)).newContext({viewport:{width:1100, height:850}});
-    const served = host.open({fixture, mode, entry, mutate, fault:mutate?.name});
+    const served = host.open({fixture, mode, entry, mutate});
     try {
       const page = await context.newPage();
       const errors = [];
@@ -1274,8 +1216,8 @@ export function scrollOwnershipTests({test, afterAll}) {
       () => check(seedSplitIdentity), assertion, [true,500], [true,0]), 30_000);
   }
   const checkDeferred = async seed => {
-    const trace = await observe('deferred-refusal', '/', page => deferredRefusal(page, deliveries.get('deferred-refusal'), seed),
-      'chromium', 'release');
+    if (!host) publish();
+    const trace = await deferredRefusal(observe, deliveries.get('deferred-refusal'), seed, earlyReset);
     assert.deepEqual(trace, {task:[600,320], settled:[600,320]}, deferredCheck);
   };
   test(label('deferred-refusal', 'chromium', 'release'), () => checkDeferred(), 30_000);
@@ -1285,6 +1227,8 @@ export function scrollOwnershipTests({test, afterAll}) {
   }});
   test(label('seed-deferred-refusal', 'chromium', 'release'), () => seededFailure(
     () => checkDeferred(true), deferredCheck, {task:[0,0], settled:[0,0]}, {task:[600,320], settled:[600,320]}), 30_000);
+  test(label('seed-deferred-failure-frame', 'chromium', 'release'), () => seededFailure(
+    () => checkDeferred('failure'), deferredCheck, {task:[600,320], settled:[0,0]}, {task:[600,320], settled:[600,320]}), 30_000);
 
   for (const engine of engines) for (const mode of modes) {
     for (const fixture of ['apple-appearance', 'literal-store', 'literal-link']) {
