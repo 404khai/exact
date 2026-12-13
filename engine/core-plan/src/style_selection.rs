@@ -372,13 +372,16 @@ impl OffsetBases {
                 _ => {}
             }
         }
+        // The host can trim a literal or expand a token inside a function.
+        let stable_inset = |b| match unthemed_literal(p, &b) {
+            Some(v) => v.as_str().is_none_or(|s| s == s.trim() && !s.contains('(')),
+            None => offset_input(p, &b, parse, terminal),
+        };
         position
             .and_then(|b| unthemed_literal(p, &b))
             .is_some_and(|v| v.as_str() == Some("relative"))
             // Refresh and reload publish both insets even when only one sets the position.
-            && [top, bottom].into_iter().flatten().all(|b| {
-                unthemed_literal(p, &b).is_some() || offset_input(p, &b, parse, terminal)
-            })
+            && [top, bottom].into_iter().flatten().all(stable_inset)
             && *self
                 .0
                 .entry(parent)

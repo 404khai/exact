@@ -248,6 +248,20 @@ fn both_vertical_insets_must_survive_refresh_and_terminal_carry() {
                 SOURCE.replace(&format!("top={choice}"), &attrs)
             };
             check_wire_refusal(&compile(&with(r#"(tall ? "8px" : "40PX")"#)));
+            for word in [
+                "box.shift",
+                " box.shift ",
+                " 8px ",
+                "calc(box.shift)",
+                "calc(5px + 3px)",
+            ] {
+                let mut plan = compile(&with(r#""8px""#));
+                let at = plan.strings.iter().position(|s| s == "8px").unwrap();
+                plan.strings.set(at, word);
+                let mut builder = exact_plan::builder::PlanBuilder::from_plan(plan);
+                builder.theme_token("box.shift", "", "17px", 1, &[]);
+                check_wire_refusal(&builder.finish().unwrap());
+            }
             for value in ["8", r#"(tall ? "8px" : "40px")"#, choice] {
                 let plan = compile(&with(value));
                 let a = exact_core_link::terminal().admit(&plan).unwrap();

@@ -196,7 +196,7 @@ Width and height percentages use the containing content box on the corresponding
 
 A direct child of a block root can compute a relative top or bottom percentage when the root has a definite height. The root declares no position. Its display is implicit or a literal block. The child needs one literal relative position and at most one declaration per vertical inset because independent bindings can update in either order. Neither box can declare a surface, semantic tag, popover, navigation key, split or safe-area override. A dialog or popover uses a separate viewport that clears its vertical insets.
 
-The display, position, height and inset choices must be independent of the theme. Generated style parsers match authored values before resolved theme aliases because a sibling's token can resolve to an inset literal.
+The display, position, height and inset choices must be independent of the theme. A literal on the opposite edge must be a plain value without surrounding whitespace. The host can trim a word before resolving a theme token or expand a token inside a function. Generated style parsers match authored values before resolved theme aliases because a sibling's token can resolve to an inset literal.
 
 Each computed length reads an initialized root slot with fixed writes or chooses two literals with a root Boolean initialized to true or false. A settled derive can hold the choice if both literals fit its type. Host, route and restored state can introduce other values, so those slots cannot supply a length directly. A terminal host can carry state across a reload even for a GUI plan, so only the Boolean choice is safe there.
 
