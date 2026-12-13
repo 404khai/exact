@@ -609,6 +609,7 @@ grow = [
   [8, "Release keyboard input when a worker key handler finishes (LLP 1250.001 D3)."],
   [39, "Skip a second window wake after an acknowledged frame when no key is waiting (LLP 1250.001 D3)."],
   [27, "Coalesce UIKit owner samples per pane and validate the latest mount before reading geometry (LLP 1245.000 S3)."],
+  [19, "Release UIKit touch ownership on focus loss and apply focus in order with Apple world input (LLP 1187.000 A7)."],
 ]
 
 [[piece]]
