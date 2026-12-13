@@ -454,6 +454,68 @@ fn box_shape(p: &Plan, id: NodesId, window: bool, count: &mut impl FnMut(String,
     }
 }
 
+// A full cross size copies the strip's resolved height without rounding
+// another fraction per card. Every intervening box must supply a basis.
+fn full_strip_height(
+    p: &Plan,
+    port: NodesId,
+    id: NodesId,
+    styles: Option<&crate::StyleUnit>,
+) -> bool {
+    use exact_core::style_ir::StyleValue;
+    let plain = |s: &str| crate::theme::any_token(p, s).is_none();
+    let unique = |node, key: StyleId| {
+        let mut values =
+            bindings(p, node).filter(|b| b.kind == BindingKind::Style && b.id == key as u16);
+        let first = values.next()?;
+        values.next().is_none().then_some(first)
+    };
+    let keyword = |key, word: &str| {
+        unique(port, key)
+            .is_some_and(|b| every_value(p, &b, |v| v.as_str() == Some(word) && plain(word)))
+    };
+    if !keyword(StyleId::Display, "flex")
+        || (style(p, port, StyleId::FlexDirection).is_some()
+            && !keyword(StyleId::FlexDirection, "row"))
+        || !plain("100%")
+    {
+        return false;
+    }
+    let mut parent = crate::sites::enclosing(p, id);
+    while let Some(box_id) = parent {
+        let Some(b) = unique(box_id, StyleId::Height) else {
+            return false;
+        };
+        if !every_value(p, &b, |v| {
+            if let Some(s) = v.as_str() {
+                if !plain(s) {
+                    return false;
+                }
+                if s == "100%" {
+                    return box_id != port;
+                }
+                if s.contains('%') || s.contains("var(") {
+                    return false;
+                }
+            }
+            positive_layout_length(v)
+                || matches!(
+                    styles.and_then(|s| (s.parse)(p, &b, v)),
+                    Some(crate::Declaration::Set(
+                        StyleValue::Math(_) | StyleValue::Inset(_) | StyleValue::Length(_)
+                    ))
+                )
+        }) {
+            return false;
+        }
+        if box_id == port {
+            return true;
+        }
+        parent = crate::sites::enclosing(p, box_id);
+    }
+    false
+}
+
 /// Both the flow of eager siblings and the measured index add each row's extent.
 /// Resolve authored nodes through region arms so conditional descendants count too.
 fn row_geometry(
@@ -461,6 +523,7 @@ fn row_geometry(
     port: NodesId,
     window: bool,
     images: bool,
+    styles: Option<&crate::StyleUnit>,
     count: &mut impl FnMut(String, usize),
 ) {
     for i in 0..p.nodes.len() {
@@ -511,7 +574,13 @@ fn row_geometry(
                     "list.window-flex-percentage-height"
                 }
                 "height" | "min_height" | "max_height"
-                    if !window && !every_value(p, &b, absolute) =>
+                    if !window
+                        && !every_value(p, &b, |v| {
+                            absolute(v)
+                                || key == StyleId::Height
+                                    && v.as_str() == Some("100%")
+                                    && full_strip_height(p, port, id, styles)
+                        }) =>
                 {
                     "list.row-percentage-height"
                 }
@@ -580,7 +649,7 @@ pub(super) fn inspect<const SELECT: u32>(
     if list {
         let images = crate::IMAGE_NODES || (SELECT & links.property_mask & crate::IMAGES != 0);
         box_shape(p, id, virtualized, count);
-        row_geometry(p, id, virtualized, images, count);
+        row_geometry(p, id, virtualized, images, links.styles, count);
     }
     if !virtualized {
         return;
@@ -657,7 +726,7 @@ pub(super) fn repair(missing: &crate::Counts, reason: &mut String) {
         ),
         (
             "list.row-percentage-height",
-            "Give eager row content fixed height bounds so the row extents add exactly",
+            "Use fixed height bounds or height 100% through definite boxes in a horizontal flex strip",
         ),
         (
             "list.row-percentage-inset",

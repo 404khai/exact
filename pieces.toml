@@ -263,6 +263,7 @@ grow = [
   [10, "Respect tooltip content, wrapping and the authored width when placing live hints"],
   [21, "Resume a pending game scale when its canvas regains its size"],
   [45, "Publish independent keyboard outlines and track the pressed cursor on opted-in world canvases"],
+  [333, "Deliver typed events in order and format a selected live reply with the shared reader (LLP 1016.000 D2 and LLP 1264.002 D4)."],
 ]
 
 [[piece]]
@@ -648,6 +649,8 @@ grow = [
   [187, "Use native movement and completion callbacks and share offset encoding across Apple hosts (LLP 1172.002 E7)."],
   [4, "Carry Mac window commands on the ordered Apple host channel (LLP 1258.001 D3)."],
   [13, "Pass window focus, retention and restore count to the owning Apple session (LLP 1253.000 D3)."],
+  [21, "Read and refresh measured scroll extents when content padding changes (LLP 1172.023.000 R4)."],
+  [44, "Release shortcut input with the matching worker frame or command-only turn (LLP 1250.001 D3)."],
 ]
 
 [[piece]]
@@ -966,6 +969,8 @@ grow = [
   [13, "Give HTML rules their implicit AppKit menu separator role (LLP 1253.001 D1)."],
   [20, "Admit window commands on AppKit and resolve bare focus in order using the shared command scan (LLP 1258.001 D3)."],
   [53, "Refresh subscribed page fields from an ordered window sample and roll back refusals (LLP 1253.000 D3)."],
+  [134, "Check every strip height basis and publish measured overflow for native documents (LLP 1190, LLP 1172.002 E7)."],
+  [23, "Select and admit the grouped row length reader for compiler metrics (LLP 1258.003 D4)."],
 ]
 
 [[piece]]
@@ -1709,7 +1714,7 @@ seeded = "cargo test -p exact-collection seeded_"
 interface = "store/collection-api/src/lib.rs"
 interim = "store/collection/tests/model"
 ceiling = 6750
-grow = [[291, "Paged source ownership and per-row staging with a private checkpoint"], [15, "Derive the checkpoint digest from the staged page inputs"], [52, "Prepare flat and paged opens from a read-only store view"], [58, "Check source and origin ownership and bind paged rows to the installed declaration"], [8, "Validate paged framing, fingerprint holding and preserve collection read errors"], [11, "Distinguish malformed paged heads from declarations that require migration"], [6, "Read the paged head's framing in flat admission as in paged admission"], [9, "Refuse heads that are neither flat nor paged and report oversized paged keys as wrong keys"], [480, "Stage each reload in its own load space, publish it by naming that space in a version-3 checkpoint, acknowledge repeated reload pages and late retries of staged pages from their receipts without a write, and reclaim retired spaces in bounded slices that fall back to delete-only records at a full store and, once refused as full, visit and submit only what one such record holds"], [10, "Track window lease notices by active selection across in-flight move_to and clear queued patch points on coverage invalidation."]]
+grow = [[291, "Paged source ownership and per-row staging with a private checkpoint"], [15, "Derive the checkpoint digest from the staged page inputs"], [52, "Prepare flat and paged opens from a read-only store view"], [58, "Check source and origin ownership and bind paged rows to the installed declaration"], [8, "Validate paged framing, fingerprint holding and preserve collection read errors"], [11, "Distinguish malformed paged heads from declarations that require migration"], [6, "Read the paged head's framing in flat admission as in paged admission"], [9, "Refuse heads that are neither flat nor paged and report oversized paged keys as wrong keys"], [480, "Stage each reload in its own load space, publish it by naming that space in a version-3 checkpoint, acknowledge repeated reload pages and late retries of staged pages from their receipts without a write, and reclaim retired spaces in bounded slices that fall back to delete-only records at a full store and, once refused as full, visit and submit only what one such record holds"], [10, "Track window lease notices by active selection across in-flight move_to and clear queued patch points on coverage invalidation."], [7, "Confirm a recovered origin head with a strict empty batch before reporting a save (LLP 1172.026.006 §6)."]]
 
 [[piece]]
 path = "store/file-host"
@@ -1859,6 +1864,8 @@ grow = [
   [7, "Carry fixed pane axes alongside the host allocation (LLP 1263.000 D4)."],
   [23, "Track indicator changes without invalidating the scroll layout (LLP 1190)."],
   [3, "Expose the acknowledged revision for live scroll input (LLP 1250.001 D3)."],
+  [43, "Preserve decimal ratios and carry the measured horizontal range (LLP 1186 §1.2)."],
+  [52, "Resolve checked length ramps through the existing body-size reader (LLP 1190)."],
 ]
 
 [[piece]]
@@ -2237,6 +2244,8 @@ grow = [
   [48, "Hide, restore, fade and leave full screen on the issuing Mac window (LLP 1258.001 D3)."],
   [16, "Report a kept Mac window and count each restore once on focus or Dock reopen (LLP 1253.000 D3)."],
   [96, "Launch Mac accessory apps, keep a window reachable and supply the status menu Quit action (LLP 1252 §8)."],
+  [4, "Refill a worker list before the projected clip leaves a quiet interval spanning the trailing edge (LLP 1252 §10)."],
+  [110, "Keep Mac keys with the responder chosen by each worker shortcut (LLP 1258.001 D2.1)."],
 ]
 
 [[piece]]

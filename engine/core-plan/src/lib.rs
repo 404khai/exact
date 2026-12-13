@@ -828,6 +828,10 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         && word.is_some_and(|s| p.theme.iter().any(|t| p.str(t.name) == s))
                     {
                         // The token takes its colour or family from the missing theme.
+                    } else if matches!(constant, Some(Linked(_, StyleValue::LengthRamp(id)))
+                        if !styles.and_then(|s| s.named).is_some_and(|n| n.has_length(id)))
+                    {
+                        mapped("style.named-unlinked".into(), 1);
                     } else if styles.and_then(|s| s.named).is_none()
                         && (matches!(constant, Some(Linked(_, v)) if v.named_font().is_some())
                             || constant.is_none()

@@ -907,6 +907,7 @@ pub(crate) fn reached(plan: &Plan) -> Vec<u32> {
         .map(|b| b.expr)
         .collect::<Vec<_>>();
     codes.extend(plan.regions.iter().flat_map(|r| [r.subject, r.key]));
+    codes.extend(plan.facts.replies.actions().map(|id| plan.action(id).body));
     codes.extend(
         plan.component_uses
             .iter()
@@ -988,6 +989,7 @@ fn written(plan: &Plan) -> BTreeSet<u32> {
     plan.view_handlers()
         .map(|h| h.action)
         .chain(plan.component_use_actions.iter().map(|ua| ua.target))
+        .chain(plan.facts.replies.actions())
         .flat_map(|action| {
             access(
                 plan,

@@ -128,10 +128,13 @@ where
         let horizontal = matches!(style.overflow, [2 | 3, 0 | 1 | 4])
             || (style.display == exact_core::style_ir::Display::Flex
                 && style.flex_direction == exact_core::style_ir::FlexDirection::Row);
-        // Layout includes reachable overflow and end padding. Its receipt only
-        // carries vertical bounds, and a box without a scrollport has none.
-        let maximum = if !horizontal && extended.and_then(|e| e.scroll).is_some() {
-            port.maximum
+        // Use the same reachable overflow and end padding as the published document.
+        let maximum = if extended.and_then(|e| e.scroll).is_some() {
+            if horizontal {
+                port.horizontal_maximum
+            } else {
+                port.maximum
+            }
         } else {
             let (origin, client, side) = if horizontal {
                 (port.left, port.width, 1)
