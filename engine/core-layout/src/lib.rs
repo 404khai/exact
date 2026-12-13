@@ -24,6 +24,7 @@ use alloc::{
     rc::Rc,
 };
 use core::cell::{Cell, RefCell};
+use exact_core::layout_seam::driver::ScrollMetrics;
 use exact_core::{
     layout_seam::{
         font_size, Constraints, DriverStats, LayoutDelta, LayoutDriver, LayoutFlush,
@@ -1348,18 +1349,8 @@ impl LayoutDriver for CoreLayoutDriver {
         self.update_env(env)
     }
 
-    fn scroll_padding(&self, id: SlotId) -> ([i32; 4], [i32; 4]) {
-        self.settled_padding(id).unwrap_or_default()
-    }
-
-    fn scroll_max_x(&self, id: SlotId) -> Option<i32> {
-        let key = self.nodes.find(&slot_key(id))?.key?;
-        let fragment = self.job.accepted_fragment(key)?;
-        self.job.arena().with(fragment, |f| {
-            let s = f.scroll.as_ref()?;
-            let right = s.overflow.x + s.overflow.width;
-            Some((right - s.port.width).raw().max(0))
-        })
+    fn scroll_metrics(&self, id: SlotId) -> ScrollMetrics {
+        self.settled_scroll(id).unwrap_or_default()
     }
 
     fn set_owner(

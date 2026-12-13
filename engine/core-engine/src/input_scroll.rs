@@ -132,7 +132,7 @@ where
         // The published scroll bounds already carry the vertical extent.
         let settled = if horizontal {
             core.layout_driver()
-                .and_then(|driver| driver.scroll_max_x(id))
+                .and_then(|driver| driver.scroll_metrics(id).maximum_x)
                 .map(|units| f64::from(units) / 64.)
         } else {
             extended.and_then(|e| e.scroll).map(|_| port.maximum)

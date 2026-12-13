@@ -258,17 +258,17 @@ where
         let slot = self.published_scroll(revision, node)?;
         let core = self.session.as_ref()?.core();
         let style = core.computed_style(slot)?;
-        let (used, limits) = core.layout_driver()?.scroll_padding(slot);
+        let metrics = core.layout_driver()?.scroll_metrics(slot);
         let direct = style.window_inset_padding();
         let safe = self.window.layout_env().safe_area;
         let credit = |i: usize| {
             if matches!(style.padding[i], exact_core::style_ir::StyleValue::Math(_)) {
-                used[i].min(limits[i]) as f32 / 64.
+                metrics.padding[i].min(metrics.limits[i]) as f32 / 64.
             } else {
                 (direct[i] as f32 / 64.).min(safe[i])
             }
         };
-        let [top, right, bottom, left] = used.map(|v| v as f32 / 64.);
+        let [top, right, bottom, left] = metrics.padding.map(|v| v as f32 / 64.);
         Some(exact_engine_api::ScrollClearance {
             padding: SafeAreaInsets {
                 top,
