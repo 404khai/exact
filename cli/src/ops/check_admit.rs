@@ -130,9 +130,7 @@ fn ranges_for_key(
         return mapped_ranges(ctx, sources, &ids);
     }
     let event_name = key.strip_prefix("handlers.event.");
-    let node_name = key
-        .strip_prefix("node.")
-        .or_else(|| key.starts_with("list.").then_some("List"));
+    let node_name = key.strip_prefix("node.");
     let sites = ctx
         .plan
         .nodes
@@ -169,6 +167,10 @@ fn mapped_ranges(
     let mut sites: BTreeSet<_> = ids
         .iter()
         .filter_map(|row| match row {
+            AdmissionSite::Node(id) => ctx
+                .map
+                .node(id.0 as usize)
+                .map(|(file, (span, _))| (file, span)),
             AdmissionSite::Resource(id) => ctx.map.resource_source(*id),
             AdmissionSite::Binding(_) => None,
         })

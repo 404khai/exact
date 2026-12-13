@@ -18,4 +18,14 @@ To allow a chord while editing text or on repeated keydown, list its exact autho
 
 Bind `close=dismissed` on the `dialog` to handle Escape, light dismissal with `closedby="any"`, and a native `command="close"` button. To keep the modal open, bind `cancel` and call `preventDefault()` in that action. After a successful save, call `close("dialog-id")` from the mutation’s completion action. If two dialogs share a selection slot, clear it in the close handler only when it still identifies that dialog.
 
+## Show a tooltip
+
 For a delayed hint, give its element `id="hint" role="tooltip" popover="manual"` and reference it from the control with `aria-describedby="hint"`. Inside a dialog, put both elements in that dialog. In a keyed list, give each row its own pair. The browser shows the hint near the pointer after 380 ms or centered on a keyboard-focused control after 180 ms. Escape dismisses the hint and keeps focus on the control.
+
+Use `aria-controls="hint"` when the hint repeats the button's accessible name. Use `aria-describedby` for additional help. To show the current platform's shortcut, give the button its actual chords, for example `aria-keyshortcuts="Control+Z Meta+Z"`, and set `show_shortcuts` in the manifest. A visual hint will display ⌘Z on Apple platforms and Ctrl+Z elsewhere.
+
+```json
+{"web_tooltips":{"dismiss_on_keydown":true,"placement":"below","viewport_inset":12,"show_shortcuts":true}}
+```
+
+With these settings, any key dismisses a pending or open hint and continues to its usual handler. Escape closes the active dialog, and shortcuts can still activate their buttons. A below-first hint flips above when space runs out. The inset reserves space on all four sides, in CSS pixels. A long hint wraps to its available width and fits within the available height.

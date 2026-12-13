@@ -402,6 +402,7 @@ fn inspect(
 /// A plan row responsible for a development admission finding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AdmissionSite {
+    Node(exact_plan::NodesId),
     Binding(exact_plan::BindingsId),
     Resource(exact_plan::ResourcesId),
 }
@@ -1030,7 +1031,11 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     let mut children = vec![0usize; p.nodes.len()];
     for (index, n) in p.nodes.iter().enumerate() {
         if SELECT & LISTS != 0 && links.property_mask & LISTS != 0 {
-            lists::inspect::<SELECT>(p, exact_plan::NodesId(index as u32), links, &mut mapped);
+            let id = exact_plan::NodesId(index as u32);
+            lists::inspect::<SELECT>(p, id, links, &mut |key, row| {
+                site(row, &key);
+                mapped(key, 1);
+            });
         }
         if let Some(parent) = n.parent {
             children[parent.0 as usize] += 1;

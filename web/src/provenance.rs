@@ -63,6 +63,21 @@ pub(crate) fn declared(
         .transpose()
 }
 
+pub(crate) fn binding<'a>(
+    map: &'a contract::SourceMap,
+    node: usize,
+    binding: &exact_plan::BindingsRow,
+    app: &Path,
+) -> Option<(&'a str, Range)> {
+    let (file, span) = map.binding_source(node, binding.kind, binding.id)?;
+    let text = source(map, file).ok()?;
+    let (start, end) = contract::edits::span_byte_range(text, span)?;
+    Some((
+        text.get(start..end)?,
+        Range::in_text(display(file, app).ok()?, text, start, end),
+    ))
+}
+
 pub(crate) fn command(
     map: &contract::SourceMap,
     action: exact_plan::ActionsId,

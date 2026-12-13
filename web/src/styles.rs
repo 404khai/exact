@@ -253,7 +253,7 @@ pub(crate) fn node_styles(
     census: &mut crate::census::Census,
     mode_runner: Option<&exact_core_engine::DevStyleSnapshot>,
     split_dyn: Option<&std::collections::BTreeSet<StyleId>>,
-) -> Result<(String, String), String> {
+) -> (String, String) {
     let mut css = String::new();
     let mut dyn_css = String::new();
     let mut gaps = [String::new(), String::new()];
@@ -291,11 +291,23 @@ pub(crate) fn node_styles(
                 &exact_plan::Value::str(&value),
                 &tuples,
                 census,
-            )?
-            .0
-            .text
+            )
+            .map(|(css, _)| css.text)
         } else {
-            declaration(node.style, id, plan)?
+            declaration(node.style, id, plan)
+        };
+        let declaration = match declaration {
+            Ok(css) => css,
+            Err(reason) => {
+                let owner =
+                    crate::mode::style_binding(plan, &plan.node(exact_plan::NodesId(site)), id)
+                        .map_or_else(
+                            || format!("node:{site}"),
+                            |binding| format!("binding:{}", binding.0),
+                        );
+                census.refuse(owner, reason);
+                continue;
+            }
         };
         if split_dyn.is_some_and(|s| s.contains(&id)) {
             dyn_css.push_str(&declaration);
@@ -316,7 +328,7 @@ pub(crate) fn node_styles(
         (Some(row), Some(column)) if row == column => css.push_str(&format!("gap:{row}")),
         _ => css.push_str(&(row + &column)),
     }
-    Ok((css, dyn_css))
+    (css, dyn_css)
 }
 
 /// Collected from cold elements and live templates for one publication.
@@ -619,6 +631,10 @@ pub(crate) const STYLES: [(StyleId, &str, Printer); printed()] = {
     rows
 };
 
+pub(crate) fn unsupported(id: StyleId) -> String {
+    format!("The web publisher cannot emit the {} style", id.name())
+}
+
 /// Row `id` of `style` as one declaration, `name:value;`. `plan` resolves a
 /// font stack. A row the table does not print is refused by name.
 pub(crate) fn declaration(
@@ -641,7 +657,7 @@ pub(crate) fn declaration(
                 return Ok(css);
             }
         }
-        return Err(format!("style {} projection", id.name()));
+        return Err(unsupported(id));
     };
     let text = value(style, id, printer, plan)?;
     // Symbol ink already reads the computed colour; currentcolor must not reset it.
@@ -662,7 +678,15 @@ pub(crate) fn declaration(
     if printer == Printer::Clamp && style.mask.has(id) && text != "none" {
         return Ok(format!("display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:{text};"));
     }
-    Ok(format!("{}:{text};", css_name(id)))
+    let mut css = format!("{}:{text};", css_name(id));
+    if id == StyleId::Transition {
+        if let (Some(drags), RowValue::Transitions(value)) =
+            (crate::height_drag::selected(plan), style.get(id))
+        {
+            drags.choice_declaration(value, &mut css)?;
+        }
+    }
+    Ok(css)
 }
 
 fn motion_style_declaration(style: &StyleProps, id: StyleId) -> Option<String> {

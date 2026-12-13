@@ -8,6 +8,7 @@ mod address_check;
 pub(crate) mod admission;
 mod agent_manifest;
 mod shortcuts;
+mod tooltip;
 pub use agent_manifest::{build_recorded_with_agent_manifest, build_with_agent_manifest};
 mod embed_build;
 pub use embed_build::{build_embed, build_recorded_embed};
@@ -540,15 +541,14 @@ fn prepare_inner(
     let pointer_local_insets = projection::styles::reads_local_inset(&census.pointer.css);
     resource::sources::omit_unread_viewport(&mut compiled);
     census.row_markup = None;
-    let mut replies =
-        live_replies::Replies::read(manifest, &plan::Plan::new(&compiled)).map_err(|why| {
-            refusal(
-                INPUT,
-                why,
-                "Check the event_streams and web_live_markdown declarations in app.json",
-            )
-        })?;
     let readers_plan = plan::Plan::new(&compiled);
+    let mut replies = live_replies::Replies::read(manifest, &readers_plan, map).map_err(|why| {
+        refusal(
+            INPUT,
+            why,
+            "Check the event_streams and web_live_markdown declarations in app.json",
+        )
+    })?;
     let mut readers = markup::row::Readers::inspect(&readers_plan, map, &app, &mut replies)?;
     let mut app_module = app_data::esm::AppModule::default();
     let app_data_wasm_sha256 =
@@ -587,6 +587,7 @@ fn prepare_inner(
             "Declare root persisted states in web_settings.slots in app.json",
         )
     })?;
+    census.tooltips = tooltip::Policy::from_manifest(manifest)?;
     census.shortcuts = shortcuts::read(manifest, &plan).map_err(|why| {
         refusal(
             INPUT,

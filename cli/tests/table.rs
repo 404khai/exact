@@ -567,6 +567,46 @@ fn apple_collection_preflight_selects_the_standalone_product() {
 }
 
 #[test]
+fn list_admission_locates_only_refused_styles_and_lists() {
+    let source = r#"component App:
+  view:
+    row:
+      list listStyle="none" height=80:
+        for i in range(2) key=i:
+          view min-width=120 height=20
+      list listStyle="none" height=80:
+        for i in range(2) key=i:
+          column height="50%":
+            text "Refused" min-height="25%"
+"#;
+    for host in ["--strict", "ios", "macos", "android"] {
+        let (out, _) = run(
+            &format!("exact check {host}"),
+            &[("app.contract", source.as_bytes())],
+        );
+        let locations = |key: &str| {
+            let finding = out
+                .findings
+                .iter()
+                .find(|d| d.actual.as_deref() == Some(key))
+                .unwrap();
+            finding
+                .range
+                .iter()
+                .chain(finding.related.iter().map(|r| &r.range))
+                .map(|range| (range.line, &source[range.start..range.end]))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            locations("list.row-percentage-height"),
+            [(9, "height"), (10, "min-height")],
+            "{host}"
+        );
+        assert_eq!(locations("list.eager-cross-size"), [(7, "list")], "{host}");
+    }
+}
+
+#[test]
 fn native_computed_style_refusals_skip_admitted_bindings() {
     let src = br##"component App:
   state active = false
@@ -630,7 +670,7 @@ component App:
                 .map(move |(at, name)| (file, at, at + name.len()))
         })
         .collect();
-    for host in ["ios", "macos", "android"] {
+    for host in ["--strict", "ios", "macos", "android"] {
         let (out, _scratch) = run(&format!("exact check {host} app.contract"), &files);
         let d = out
             .findings

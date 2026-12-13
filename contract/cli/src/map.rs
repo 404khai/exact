@@ -35,6 +35,7 @@ pub struct SourceMap {
     sources: std::sync::Arc<Sources>,
     snapshot_input: Option<std::sync::Arc<(std::path::PathBuf, contract_syntax::File)>>,
     graph_base: std::sync::Arc<crate::sources::GraphBase>,
+    event_streams: Result<Vec<(String, crate::EventStream)>, String>,
     wrote_notfound: bool,
     collection: Option<Span>,
 }
@@ -186,6 +187,10 @@ impl SourceMap {
         let graph_base = crate::sources::graph_base_from_compiled(&sources, root, &file);
         Self {
             sites: sites.into(),
+            event_streams: sources.manifest.as_ref().map_or_else(
+                || Ok(Vec::new()),
+                |manifest| manifest.event_streams(file.components.first()),
+            ),
             sources: sources.into(),
             wrote_notfound: contract_syntax::implicit_notfound(&file),
             collection: file
@@ -244,6 +249,11 @@ impl SourceMap {
             replay: retain,
             widget_sources: widget_plan,
         }))
+    }
+
+    /// Subscriptions resolved against the authored root before lowering introduces component-local names.
+    pub fn event_streams(&self) -> Result<&[(String, crate::EventStream)], &str> {
+        self.event_streams.as_deref().map_err(String::as_str)
     }
 
     /// The manifest selected for this compilation and its input bytes.
@@ -511,7 +521,7 @@ impl SourceMap {
         Some((self.sources.path(site.span), (site.span, site.end)))
     }
 
-    /// The authored attribute responsible for a dynamic binding.
+    /// The authored attribute responsible for a binding, including a pressed-state style.
     pub fn binding_source(
         &self,
         node: usize,
@@ -526,8 +536,10 @@ impl SourceMap {
                 .props
                 .get(&(node as u32, id))?,
             exact_plan::BindingKind::Style => {
-                self.written_style(node, exact_kernel_style::StyleId::from_bit(id as u32)?)?
-                    .span
+                match self.style_origin(node, exact_kernel_style::StyleId::from_bit(id.into())?)? {
+                    Origin::State { span, .. } => *span,
+                    origin => self.authored_style(origin)?.span,
+                }
             }
         };
         Some((self.sources.path(span), span))
@@ -559,13 +571,20 @@ impl SourceMap {
         node: usize,
         row: exact_kernel_style::StyleId,
     ) -> Option<&contract_lower::Written> {
-        let (_, origin) = self
-            .sites
+        self.authored_style(self.style_origin(node, row)?)
+    }
+
+    fn style_origin(&self, node: usize, row: exact_kernel_style::StyleId) -> Option<&Origin> {
+        self.sites
             .nodes
             .get(node)?
             .rows
             .iter()
-            .find(|(id, _)| *id == row)?;
+            .find(|(id, _)| *id == row)
+            .map(|(_, origin)| origin)
+    }
+
+    fn authored_style<'a>(&self, origin: &'a Origin) -> Option<&'a contract_lower::Written> {
         origin
             .written()
             .filter(|w| self.written_there(&mut Default::default(), w))

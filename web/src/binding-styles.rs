@@ -168,7 +168,9 @@ impl Site<'_> {
                     return Ok(());
                 }
             }
-            return Err(format!("resource style {} projection", b.id));
+            return Err(crate::projection::styles::unsupported(
+                StyleId::from_bit(b.id.into()).expect("validated style"),
+            ));
         }
         if census.pointer.binding(id.0) {
             declared.set(StyleId::from_bit(b.id as u32).expect("validated style"));
@@ -259,6 +261,11 @@ impl Site<'_> {
             crate::component_factories::dynamic_numeric_style(plan, b, scope)?
         {
             dyn_css
+        } else if let Some(value) = (b.id == StyleId::Transition as u16)
+            .then(|| crate::bindings::fixed_value(plan, b.expr))
+            .flatten()
+        {
+            leaf(&value)?
         } else if let Some(stops) = stops {
             super::stops::print(plan, b.expr, &color_scope, &stops, &mut leaf)?
         } else {

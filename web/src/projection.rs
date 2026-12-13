@@ -293,6 +293,7 @@ pub(crate) fn project_plan<'p>(
     plan.facts.development = census.development;
     plan.facts.drawings = census.drawings.clone();
     plan.facts.worlds = census.worlds.clone();
+    plan.facts.tooltips = census.tooltips;
     plan.facts.shortcuts.clone_from(&census.shortcuts);
     plan.facts.modules = census.modules.clone();
     plan.facts.motion = census.motion.clone();
@@ -522,11 +523,7 @@ pub(crate) fn project_plan<'p>(
         props::literal(plan, site, PropId::AccessibilityRole).as_deref() == Some("tooltip")
             && props::literal(plan, site, PropId::Popover).as_deref() == Some("manual")
     }) {
-        plan.facts.part_rules.borrow_mut().insert("[role=tooltip][popover=manual]:popover-open{position:fixed;inset:auto;margin:0;pointer-events:none;max-height:100vh;box-sizing:border-box}:where([role=tooltip][popover=manual]:popover-open){max-width:100vw;white-space:normal;overflow-wrap:anywhere}".into());
-        page.html.push_str("<script>");
-        page.html.push_str(include_str!("tooltip.js"));
-        page.html.push_str("</script>");
-        page.has_inline_script = true;
+        plan.facts.tooltips.publish(plan, &mut page);
     }
     if let Some(policy) = &plan.facts.shortcuts {
         crate::shortcuts::publish(policy, &mut page);
@@ -896,8 +893,7 @@ fn emit_checked(
         census,
         census.literal_window.map(|_| runner),
         if split_prefix { Some(&excluded) } else { None },
-    )
-    .map_err(needs)?;
+    );
     let (css, prefix_split) = if census.development {
         (format!("{prefix}{body_css}"), None)
     } else if split_prefix {
@@ -950,9 +946,9 @@ fn emit_checked(
         let tuple = crate::mode::words(plan, runner.view_tuple_at(node.id)).join(" ");
         attrs.push_str(&format!(" data-exact-mode=\"{}\"", escape(&tuple)));
     }
-    if crate::height_drag::target(plan, site) {
-        attrs.push_str(" data-exact-height-target");
-    }
+    crate::height_drag::attributes(plan, site, |name, id| {
+        attrs.push_str(&format!(r#" {name}="{id}""#));
+    });
     if census.control_paint.contains_key(&(site.0 as usize)) {
         attrs.push_str(&format!(" data-exact-control=\"{}\"", site.0));
     }
