@@ -1163,6 +1163,9 @@ fn numeric_grid_lines_admit_literals_and_closed_choices() {
     }
 }
 
+#[path = "hello/eager_lists.rs"]
+mod eager_lists;
+
 #[path = "hello/grid_columns.rs"]
 mod grid_columns;
 
