@@ -2235,6 +2235,7 @@ grow = [
   [44, "Align the target with its requested clearance in each native clip (LLP 1252 D3)."],
   [9, "Reveal within each AppKit clip’s unobscured area and carry its native origin to the enclosing clip (LLP 1252 D3)."],
   [21, "Limit Mac descendant placement to changes of origin, parent and native container (LLP 1253.000 D1)."],
+  [38, "Give Mac composers the shared Markdown link action and reserve formatting shortcuts while editing (LLP 1253.000 D5)."],
 ]
 
 [[piece]]
