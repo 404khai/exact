@@ -94,11 +94,13 @@ final class SessionView: NSView {
   // A close intent can arrive inside take(). Finish that borrow before freeing the engine.
   func retireWindow() {
     retired = true
+    retireMacStatusItems(self)
     callsStorage = nil
     DispatchQueue.main.async { [self] in teardownForTermination() }
   }
 
   func teardownForTermination() {
+    retireMacStatusItems(self)
     cancelAppScrollReports(self)
     recipientHistoryStorage = nil
     cancelAppClock(self)
