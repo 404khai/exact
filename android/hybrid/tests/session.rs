@@ -397,24 +397,33 @@ fn hybrid_build_script_handles_relative_out_paths_and_isolates_rustflags() {
     use std::process::Command;
 
     let script = include_str!("../build.sh");
-    // 1. Verify relative --out canonicalization via real /bin/sh (including spaces and symlinks).
-    let canon_snippet = script
-        .lines()
-        .skip_while(|l| !l.starts_with("out_dir=$(dirname"))
-        .take(5)
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(
-        canon_snippet.contains("cd -P --"),
-        "expected physical canonicalization in build.sh:\n{canon_snippet}"
-    );
+    let stage = script[script.find("out_dir=$(dirname").unwrap()..]
+        .split_once("\n\n")
+        .unwrap()
+        .0;
+    let (_, publish) = script.rsplit_once(" -- \"$@\"\n").unwrap();
     let tmp = std::env::temp_dir().join(format!("exact-hybrid-out-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     let spaced = tmp.join("work dir");
     std::fs::create_dir_all(&spaced).unwrap();
+    let expected = spaced.canonicalize().unwrap().join("rel/sub/app.apk");
     let probe = format!(
-        "set -eu\nroot={:?}\nout_apk=\"rel/sub/app.apk\"\n{canon_snippet}\nmkdir -p \"$stage/classes\"\nprintf x > \"$stage/classes/A.class\"\n(cd \"$stage/classes\" && zip -q -r \"$stage/app-classes.jar\" .)\ntest -f \"$stage/app-classes.jar\"\nprintf '%s' \"$out_apk\"\nrm -rf \"$stage\"\n",
-        tmp.to_str().unwrap()
+        r#"set -eu
+root={tmp:?}
+ln -s . alias
+out_apk=alias/rel/sub/app.apk
+{stage}
+printf x > "$stage/classes/A.class"
+(cd "$stage/classes" && zip -q -r "$stage/app-classes.jar" .)
+test -f "$stage/app-classes.jar"
+host_dex() {{ touch "$stage/attempted"; return 1; }}
+touch "$stage/dex-key" "$stage/dex/classes.dex" "$stage/lib/arm64-v8a/libexact_android.so"
+printf verified > "$stage/signed.apk"
+{publish}
+test -f "$stage/attempted"
+test "$(cat "$out_apk")" = verified
+printf '%s' "$out_apk"
+"#
     );
     let out = Command::new("/bin/sh")
         .arg("-c")
@@ -425,17 +434,14 @@ fn hybrid_build_script_handles_relative_out_paths_and_isolates_rustflags() {
     let _ = std::fs::remove_dir_all(&tmp);
     assert!(
         out.status.success(),
-        "relative --out staging failed in spaced cwd: {}",
+        "a failed cache write must still publish to the relative output path: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let resolved = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        resolved.starts_with('/') && resolved.ends_with("/work dir/rel/sub/app.apk"),
-        "expected absolute canonical out_apk, got: {resolved}"
-    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(stdout.lines().last(), expected.to_str());
 
-    // 2. Verify every run_locked_cdylib_build block in build.sh runs in a subshell so exported
-    //    Android RUSTFLAGS do not leak into subsequent host cargo invocations under POSIX /bin/sh.
+    // Verify every run_locked_cdylib_build block in build.sh runs in a subshell so exported
+    // Android RUSTFLAGS do not leak into subsequent host cargo invocations under POSIX /bin/sh.
     let lines: Vec<&str> = script.lines().collect();
     let mut blocks = 0usize;
     for (idx, line) in lines.iter().enumerate() {
@@ -467,45 +473,35 @@ fn hybrid_build_script_handles_relative_out_paths_and_isolates_rustflags() {
                 .filter(|l| !l.is_empty())
                 .collect::<Vec<_>>()
                 .join("\n");
-            let leak_probe = format!(
-                "set -eu\nroot=/tmp\npkg=org.exact.app\nclang=fake-clang\nrustflags='-C link-arg=-Wl,--gc-sections'\nrun_locked_cdylib_build() {{ :; }}\n{body}\nprintf '%s' \"${{RUSTFLAGS:-}}\"\n"
-            );
-            let out = Command::new("/bin/sh")
-                .env_remove("RUSTFLAGS")
-                .arg("-c")
-                .arg(&leak_probe)
-                .output()
-                .expect("run /bin/sh RUSTFLAGS leak probe");
+            let exports = |body: &str| {
+                let probe = format!(
+                    "set -eu\nroot=/tmp\npkg=org.exact.app\nclang=fake-clang\nrustflags='-C link-arg=-Wl,--gc-sections'\nrun_locked_cdylib_build() {{ :; }}\n{body}\nprintf '%s' \"${{RUSTFLAGS:-}}\"\n"
+                );
+                let out = Command::new("/bin/sh")
+                    .env_remove("RUSTFLAGS")
+                    .arg("-c")
+                    .arg(probe)
+                    .output()
+                    .unwrap();
+                assert!(
+                    out.status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                out.stdout
+            };
             assert!(
-                out.status.success(),
-                "leak probe failed: {}",
-                String::from_utf8_lossy(&out.stderr)
+                exports(&body).is_empty(),
+                "Android RUSTFLAGS leaked out of subshell block #{blocks}"
             );
-            assert!(
-                out.stdout.is_empty(),
-                "Android RUSTFLAGS leaked out of subshell block #{blocks}: {:?}",
-                String::from_utf8_lossy(&out.stdout)
-            );
-            // W1 seeded check: removing the subshell parens leaks RUSTFLAGS into the parent shell.
-            let unisolated: String = body
+            // Removing the subshell must leak the flags.
+            let unisolated = body
                 .lines()
-                .filter(|l| {
-                    let t = l.trim();
-                    t != "(" && t != ")"
-                })
+                .filter(|l| !matches!(l.trim(), "(" | ")"))
                 .collect::<Vec<_>>()
                 .join("\n");
-            let seeded = format!(
-                "set -eu\nroot=/tmp\npkg=org.exact.app\nclang=fake-clang\nrustflags='-C link-arg=-Wl,--gc-sections'\nrun_locked_cdylib_build() {{ :; }}\n{unisolated}\nprintf '%s' \"${{RUSTFLAGS:-}}\"\n"
-            );
-            let seeded_out = Command::new("/bin/sh")
-                .env_remove("RUSTFLAGS")
-                .arg("-c")
-                .arg(&seeded)
-                .output()
-                .expect("run seeded leak probe");
             assert!(
-                !seeded_out.stdout.is_empty(),
+                !exports(&unisolated).is_empty(),
                 "seeded unisolated export must visibly leak RUSTFLAGS"
             );
         }
