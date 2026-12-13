@@ -278,7 +278,7 @@ func publishAppDialogStack(_ session: UnsafeMutableRawPointer, _ open: [UInt32])
                 companion: false,
                 accessible: false,
                 navigation: !selected.worker_engine && (selected.router || selected.multi_window),
-                core_in_app: selected.multi_window,
+                core_in_app: !selected.worker_engine && selected.multi_window,
                 styled: selected.styled_measure,
                 worker: selected.worker_engine,
             },
