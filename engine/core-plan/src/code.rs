@@ -564,10 +564,8 @@ pub(crate) fn offset_values(
         if value_type.is_some_and(|ty| !v.conforms(p, ty)) {
             return None;
         }
-        // A token inside a function can resolve differently after a theme edit.
-        if !p.theme.is_empty()
-            && v.as_str()
-                .is_some_and(|s| s.contains('(') || crate::theme::any_token(p, s.trim()).is_some())
+        if v.as_str()
+            .is_some_and(|s| crate::theme::any_token(p, s).is_some())
         {
             return None;
         }

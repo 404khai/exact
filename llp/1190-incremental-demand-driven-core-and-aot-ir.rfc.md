@@ -196,11 +196,11 @@ Width and height percentages use the containing content box on the corresponding
 
 A direct child of a block root can compute a relative top or bottom percentage when the root has a definite height. The root declares no position. Its display is implicit or a literal block. The child needs one literal relative position and at most one declaration per vertical inset because independent bindings can update in either order. Neither box can declare a surface, semantic tag, popover, navigation key, split or safe-area override. A dialog or popover uses a separate viewport that clears its vertical insets.
 
-The display, position, height and inset choices must be independent of the theme. A function in a themed plan can hide a token that changes between slices. Generated style parsers match authored values before resolved theme aliases because a sibling's token can resolve to an inset literal.
+The display, position, height and inset choices must be independent of the theme. Generated style parsers match authored values before resolved theme aliases because a sibling's token can resolve to an inset literal.
 
 Each computed length reads an initialized root slot with fixed writes or chooses two literals with a root Boolean initialized to true or false. A settled derive can hold the choice if both literals fit its type. Host, route and restored state can introduce other values, so those slots cannot supply a length directly. A terminal host can carry state across a reload even for a GUI plan, so only the Boolean choice is safe there.
 
-The host parser and the scalar reader used on a design refresh must agree on every height and inset. Each height must be a nonnegative multiple of 1/64 point after both conversions. Numbers and lowercase pixel lengths can meet this test. A spelling such as `40PX` fails because the scalar reader accepts only the `px` suffix.
+The host parser and the scalar reader used on a design refresh must agree on the computed height and both computed vertical insets. Refresh and terminal reload publish both insets even when only one determines the position. Each height must be a nonnegative multiple of 1/64 point after both conversions. Numbers and lowercase pixel lengths can meet this test. The scalar reader accepts only the `px` suffix for pixels, so `40PX` fails. Inset expressions that use CSS math stay outside this proof.
 
 Admission checks the height once for siblings and the position once per child. Only plans that use this proof select it. The solver resolves the inset against the current content height after sizing and padding. At 25%, changing the height from 40 to 80 px moves the child from 10 to 20 px below its flow position. At 50% it moves to 40 px. A bottom inset moves it the same distance up.
 

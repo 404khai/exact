@@ -933,7 +933,7 @@ grow = [
   [36, "Emit the returned literal inset of a mixed scalar padding choice in product styles (LLP 1245.000 S3)."],
   [136, "Resolve Mac element and keyed row requests against the published scene and materialize distant list rows (LLP 1190 C10)."],
   [77, "Resolve inset card margins from the nearest reported pane in both style paths (LLP 1245.000 S3)."],
-  [210, "Select a definite root height for relative percentage offsets only when both bindings can read stable, well-typed inputs (LLP 1190)."],
+  [209, "Select a definite root height for relative percentage offsets only when both bindings can read stable, well-typed inputs (LLP 1190)."],
 ]
 
 [[piece]]

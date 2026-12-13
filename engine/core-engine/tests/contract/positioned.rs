@@ -2,7 +2,16 @@ use super::{host, received, Engine, Event, Snapshot, Verdict, Viewport, VIEWPORT
 
 #[test]
 fn relative_percent_offset_tracks_the_parent_height_and_the_inset() {
-    let source = r#"component App:
+    for (insets, sign) in [
+        (r#"top=(far ? "50%" : "25%")"#, 1.),
+        (r#"bottom=(far ? "50%" : "25%")"#, -1.),
+        (
+            r#"bottom=(tall ? "8px" : "40px") top=(far ? "50%" : "25%")"#,
+            1.,
+        ),
+    ] {
+        let source = format!(
+            r#"component App:
   state tall = false
   state far = false
   action grow:
@@ -11,12 +20,12 @@ fn relative_percent_offset_tracks_the_parent_height_and_the_inset() {
     far = !far
   view:
     view height=(tall ? "80px" : "40px"):
-      view position="relative" top=(far ? "50%" : "25%") height=8
+      view position="relative" {insets} height=8
       button "Grow" press=grow
       button "Move" press=moveMark
-"#;
-    for (edge, sign) in [("top", 1.), ("bottom", -1.)] {
-        let plan = contract::compile(&source.replace("top=", &format!("{edge}="))).unwrap();
+"#
+        );
+        let plan = contract::compile(&source).unwrap();
         let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
         engine.open("/").unwrap();
         let mut scene = Snapshot::default();
@@ -38,7 +47,7 @@ fn relative_percent_offset_tracks_the_parent_height_and_the_inset() {
             let root = scene.item(scene.tables().roots[0]).unwrap();
             assert_eq!(root.node.height, height);
             let mark = &scene.item(root.children[0]).unwrap().node;
-            assert_eq!(mark.y, sign * offset, "{edge} at {height}");
+            assert_eq!(mark.y, sign * offset, "{insets} at {height}");
             if next != 0 {
                 let node = root.children[next];
                 assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);

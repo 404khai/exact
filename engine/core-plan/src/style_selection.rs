@@ -303,14 +303,12 @@ pub fn needs_offset_bases(used: &crate::Counts) -> bool {
 
 /// A product without percentage offsets omits the checks and their root count.
 pub struct OffsetLink {
-    pub(crate) input: fn(&Plan, &BindingsRow, crate::StyleLink, bool) -> bool,
     pub(crate) covers:
         fn(&mut OffsetBases, &Plan, &exact_plan::NodesRow, crate::StyleLink, bool) -> bool,
     pub(crate) record: fn(OffsetBases, &mut crate::Admission),
 }
 
 pub const OFFSET_BASES: OffsetLink = OffsetLink {
-    input: offset_input,
     covers: OffsetBases::covers,
     record: OffsetBases::record,
 };
@@ -355,7 +353,7 @@ impl OffsetBases {
         };
         use crate::vocab::StyleId;
         let mut position = None;
-        let (mut top, mut bottom) = (false, false);
+        let (mut top, mut bottom) = (None, None);
         for b in node.bindings.iter().map(|id| p.binding(id)) {
             if changes_layout_kind(&b) {
                 return false;
@@ -365,8 +363,8 @@ impl OffsetBases {
             }
             // Two subscriptions can publish in a different order after a state change.
             match StyleId::from_bit(b.id.into()) {
-                Some(StyleId::Top) if !top => top = true,
-                Some(StyleId::Bottom) if !bottom => bottom = true,
+                Some(StyleId::Top) if top.is_none() => top = Some(b),
+                Some(StyleId::Bottom) if bottom.is_none() => bottom = Some(b),
                 Some(StyleId::PositionType) if position.is_none() && b.written => {
                     position = Some(b)
                 }
@@ -377,6 +375,10 @@ impl OffsetBases {
         position
             .and_then(|b| unthemed_literal(p, &b))
             .is_some_and(|v| v.as_str() == Some("relative"))
+            // Refresh and reload publish both insets even when only one sets the position.
+            && [top, bottom].into_iter().flatten().all(|b| {
+                unthemed_literal(p, &b).is_some() || offset_input(p, &b, parse, terminal)
+            })
             && *self
                 .0
                 .entry(parent)

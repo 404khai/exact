@@ -1206,11 +1206,10 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 computed_block_offset: *computed
                     && style_selection::percent_block_offset::<SELECT>(p, &binding, styles)
                     && !offsets.is_some_and(|(proof, parse)| {
-                        let terminal = links.style_column == Some(StyleColumn::Terminal);
-                        (proof.input)(p, &binding, parse, terminal)
-                            && *offset_basis.get_or_insert_with(|| {
-                                (proof.covers)(&mut offset_bases, p, &n, parse, terminal)
-                            })
+                        *offset_basis.get_or_insert_with(|| {
+                            let terminal = links.style_column == Some(StyleColumn::Terminal);
+                            (proof.covers)(&mut offset_bases, p, &n, parse, terminal)
+                        })
                     }),
                 style: rule.and_then(|r| r.style()).map(|p| (p, value)),
                 text: matches!(rule, Some(Lower::Property(support::Field::Text))),

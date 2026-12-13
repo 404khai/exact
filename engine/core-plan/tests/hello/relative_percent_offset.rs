@@ -233,6 +233,45 @@ fn both_lengths_must_survive_design_refresh() {
 }
 
 #[test]
+fn both_vertical_insets_must_survive_refresh_and_terminal_carry() {
+    let choice = r#"(tall ? "50%" : "25%")"#;
+    for (edge, other) in [("top", "bottom"), ("bottom", "top")] {
+        let percent = format!("{edge}={choice}");
+        for first in [true, false] {
+            let with = |value: &str| {
+                let side = format!("{other}={value}");
+                let attrs = if first {
+                    format!("{percent} {side}")
+                } else {
+                    format!("{side} {percent}")
+                };
+                SOURCE.replace(&format!("top={choice}"), &attrs)
+            };
+            check_wire_refusal(&compile(&with(r#"(tall ? "8px" : "40PX")"#)));
+            for value in ["8", r#"(tall ? "8px" : "40px")"#, choice] {
+                let plan = compile(&with(value));
+                let a = exact_core_link::terminal().admit(&plan).unwrap();
+                assert!(a.missing.is_empty(), "{value}: {:?}", a.missing);
+                assert_eq!(a.used.get("layout.computed-offset-basis"), Some(&1));
+                assert!(exact_core_link::emit(&plan).is_ok());
+            }
+            let direct = compile(&with("gap").replace(
+                "  view:",
+                "  state gap = 0\n  action moveMark:\n    gap = 8\n  view:",
+            ));
+            assert!(admit(&direct).unwrap().missing.is_empty());
+            let a = exact_core_link::terminal().admit(&direct).unwrap();
+            let key = "layout.positioned-percent-block-offset";
+            assert_eq!(a.missing.get(key), Some(&1));
+            assert!(!exact_core_plan::needs_offset_bases(&a.used));
+            assert!(exact_core_link::emit_terminal(&direct)
+                .unwrap_err()
+                .contains(key));
+        }
+    }
+}
+
+#[test]
 fn terminal_siblings_share_one_height_but_cannot_rely_on_carried_lengths() {
     let mut p = compile(&format!(
         "{SOURCE}      view position=\"relative\" bottom=(tall ? \"50%\" : \"25%\") height=8\n"
