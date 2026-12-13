@@ -13,6 +13,7 @@ pub(crate) struct MockTools {
     badge: String,
     tree: String,
     android_needed: String,
+    android_exports: String,
     surface_needed: String,
     android_symbols: String,
     surface_symbols: String,
@@ -23,6 +24,11 @@ pub(crate) struct MockTools {
 impl MockTools {
     pub(crate) fn plain(package: &str, cleartext: bool) -> Self {
         Self::new(package, 29, cleartext, false)
+    }
+
+    pub(crate) fn with_android_exports(mut self, exports: &str) -> Self {
+        self.android_exports = exports.into();
+        self
     }
 
     fn world(package: &str, cleartext: bool) -> Self {
@@ -48,6 +54,7 @@ impl MockTools {
             badge,
             tree,
             android_needed: " 0x0000000000000001 (NEEDED) Shared library: [libc.so]\n 0x0000000000000001 (NEEDED) Shared library: [libm.so]\n".into(),
+            android_exports: "Java_exact_android_Native_sessionCreate T 00001000 00000010\n".into(),
             surface_needed: " 0x0000000000000001 (NEEDED) Shared library: [libandroid.so]\n 0x0000000000000001 (NEEDED) Shared library: [libdl.so]\n 0x0000000000000001 (NEEDED) Shared library: [libc.so]\n".into(),
             android_symbols: "0000000000001000 T Java_exact_android_Native_sessionCreate\n".into(),
             surface_symbols: "0000000000001000 T JNI_OnLoad\n0000000000002000 t exact_game_core::development::delivery\n0000000000002100 t exact_game_core::development::reserved\n".into(),
@@ -71,6 +78,10 @@ impl HybridTools for MockTools {
         } else {
             Ok(self.android_needed.clone())
         }
+    }
+
+    fn exported(&self, _entry_name: &str, _library: &[u8]) -> Result<String> {
+        Ok(self.android_exports.clone())
     }
 
     fn unstripped_symbols(&self, label: &str, _path: &Path) -> Result<String> {

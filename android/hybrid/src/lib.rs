@@ -156,6 +156,8 @@ pub struct Session {
     pub(crate) live_videos: BTreeSet<u32>,
     #[cfg(exact_vectors)]
     pub(crate) live_vectors: BTreeSet<u32>,
+    #[cfg(feature = "ibex-carrier")]
+    pub(crate) ibex: Option<exact_core_engine::ibex_carrier::IbexAppCarrier>,
     #[cfg(all(exact_native, exact_dialogs))]
     pub(crate) dialogs: dialogs::DialogHostState,
     #[cfg(test)]
@@ -218,13 +220,27 @@ impl Session {
         measure: M,
         kept: Option<&[u8]>,
     ) -> Result<Self, String> {
+        Self::boot_with_kept_and_ibc(plan, session_id, viewport, insets, measure, kept, None)
+    }
+
+    /// Boot a compiled plan with optional persisted `EXKP` kept-answers and optional precompiled
+    /// `app.ibc` `ibex3` bytecode (`LLP 1208`).
+    pub fn boot_with_kept_and_ibc<M: AndroidMeasure>(
+        plan: &[u8],
+        session_id: u64,
+        viewport: Viewport,
+        insets: SafeAreaInsets,
+        measure: M,
+        kept: Option<&[u8]>,
+        ibc: Option<Vec<u8>>,
+    ) -> Result<Self, String> {
         let engine = core_engine::boot(
             plan,
             session_id,
             Box::new(CachedMeasure::new(measure)),
             viewport,
         )?;
-        Self::finish_boot(engine, viewport, insets, kept)
+        Self::finish_boot(engine, viewport, insets, kept, ibc)
     }
 
     pub(crate) fn finish_boot(
@@ -232,7 +248,12 @@ impl Session {
         viewport: Viewport,
         insets: SafeAreaInsets,
         kept: Option<&[u8]>,
+        ibc: Option<Vec<u8>>,
     ) -> Result<Self, String> {
+        #[cfg(feature = "ibex-carrier")]
+        let carrier = core_engine::open_ibc_carrier(&engine, ibc)?;
+        #[cfg(not(feature = "ibex-carrier"))]
+        core_engine::refuse_unlinked_ibc(&engine, ibc)?;
         #[cfg(exact_native)]
         if insets != SafeAreaInsets::default() {
             let _ = engine.resize_with_insets(viewport, insets);
@@ -248,6 +269,10 @@ impl Session {
                 .map_err(|error| format!("open /: {error:?}"))?,
         };
         let mut out = Self::from_engine(engine);
+        #[cfg(feature = "ibex-carrier")]
+        {
+            out.ibex = carrier;
+        }
         out.pump_loader(0);
         Ok(out)
     }
@@ -309,6 +334,8 @@ impl Session {
             live_videos: BTreeSet::new(),
             #[cfg(exact_vectors)]
             live_vectors: BTreeSet::new(),
+            #[cfg(feature = "ibex-carrier")]
+            ibex: None,
             #[cfg(all(exact_native, exact_dialogs))]
             dialogs: dialogs::DialogHostState {
                 dialog_commands_enabled,
@@ -361,6 +388,15 @@ impl Session {
         {
             self.dialogs.last_now_ms = self.dialogs.last_now_ms.max(now_ms);
         }
+        #[cfg(feature = "ibex-carrier")]
+        core_engine::pump_loader_with_ibex(
+            &mut self.engine,
+            &mut self.loader,
+            &mut self.transport,
+            &mut self.ibex,
+            now_ms,
+        );
+        #[cfg(not(feature = "ibex-carrier"))]
         let _ = self
             .loader
             .pump(&mut self.engine, &mut self.transport, now_ms);

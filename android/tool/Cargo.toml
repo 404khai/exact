@@ -7,7 +7,9 @@ publish = false
 
 [dependencies]
 exact-core-link = { path = "../../engine/core-link" }
+exact-core-plan = { path = "../../engine/core-plan" }
 exact-delivery = { path = "../../delivery" }
+exact-js-ibex = { path = "../../js/ibex" }
 exact-loader = { path = "../../loader" }
 exact-module-schema = { path = "../../modules/schema" }
 exact-plan = { path = "../../plan" }
@@ -21,5 +23,6 @@ toml = "1"
 
 [dev-dependencies]
 contract = { path = "../../contract/cli" }
+exact-js-ibex-compile = { path = "../../js/ibex-compile" }
 ring = "0.17"
 exact-pkg-notifications = { path = "../../modules/packages/notifications" }
