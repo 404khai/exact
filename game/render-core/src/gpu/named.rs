@@ -141,7 +141,7 @@ impl Gpu {
         p: u32,
         slot: &Slot,
     ) {
-        let pipeline = &slot.registered.pipelines[p as usize];
+        let samples = &slot.registered.pipelines[p as usize].samples;
         let name = slot.registered.name;
         let resolve = |texture: &'static str, kind: Sampled| {
             self.named_target(view, texture)
@@ -156,8 +156,7 @@ impl Gpu {
                 })
         };
         if self.fault(RenderFault::PostInputsAllocateBeforeCompare) {
-            let seeded: Vec<_> = pipeline
-                .samples
+            let seeded: Vec<_> = samples
                 .iter()
                 .map(|&(_, texture, kind)| resolve(texture, kind))
                 .collect();
@@ -170,17 +169,17 @@ impl Gpu {
             &self.sampling_lookup_comparisons,
         );
         if old.is_some_and(|(_, held)| {
-            pipeline
-                .samples
-                .iter()
-                .map(|&(_, texture, kind)| resolve(texture, kind))
-                .eq(held.iter().copied())
+            samples.len() == held.len()
+                && samples
+                    .iter()
+                    .zip(held)
+                    .all(|(&(_, texture, kind), held)| resolve(texture, kind) == *held)
         }) {
             return;
         }
-        let mut views = Vec::with_capacity(pipeline.samples.len());
-        let mut entries = Vec::with_capacity(pipeline.samples.len());
-        for &(binding, texture, kind) in &pipeline.samples {
+        let mut views = Vec::with_capacity(samples.len());
+        let mut entries = Vec::with_capacity(samples.len());
+        for &(binding, texture, kind) in samples {
             let view = resolve(texture, kind);
             views.push(view);
             entries.push(Binding {

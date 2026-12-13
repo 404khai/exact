@@ -1389,7 +1389,7 @@ grow = [
   [17, "Share the chunk and entry searches between batch spans and occupied sort key prefixes (LLP 1183 D7)."],
   [3, "Release a pass's pane order when it no longer has a deferred batch (LLP 1183.007 L7)."],
   [13, "Resolve a refused WGSL source to its producer and count its generated lines, including the optional time field."],
-  [92, "Proposed pending owner approval (LLP 1183.007 L7). Validate immutable RGBA8 mip chains, upload them once per device generation and check frame range overflow."],
+  [88, "Proposed pending owner approval (LLP 1183.007 L7). Validate immutable RGBA8 mip chains, upload them once per device generation and check frame range overflow."],
 ]
 
 [[piece]]

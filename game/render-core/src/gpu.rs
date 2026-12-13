@@ -110,6 +110,15 @@ struct Made {
     extra: Option<Box<buffers::Buffers>>,
 }
 
+impl Made {
+    fn bindings(&self, payload: Handle<Buffer>, bytes: u64, extra: usize) -> Vec<Binding> {
+        let count = 1 + extra + self.textures.len() + self.samplers.len();
+        let mut entries = Vec::with_capacity(count);
+        entries.push(whole(0, payload, bytes));
+        entries
+    }
+}
+
 type Inputs = (Handle<BindGroup>, Vec<Handle<TextureView>>);
 /// A lazy pipeline's layout, shader and whether it omits depth, until a frame
 /// draws a batch on it.
@@ -560,7 +569,9 @@ impl Gpu {
                     }
                 }
                 let own = if self.made[i].extra.is_none() {
-                    self.group(w, i, b2.0, sizes[2], pixel.as_deref(), &[])
+                    let entries =
+                        self.made[i].bindings(b2.0, sizes[2], usize::from(pixel.is_some()));
+                    self.group(w, i, entries, pixel.as_deref())
                 } else {
                     Handle::new(0, 0)
                 };
@@ -611,23 +622,17 @@ impl Gpu {
         }
     }
 
-    /// Makes a producer's group: its payload buffer, then what it declared.
+    /// Completes a producer's bindings after its payload and optional view buffers.
     #[inline(never)]
     fn group(
         &mut self,
         w: &mut Writer,
         i: usize,
-        payloads: Handle<Buffer>,
-        bytes: u64,
+        mut entries: Vec<Binding>,
         pixel: Option<&dyn PixelHook>,
-        extra: &[Binding],
     ) -> Handle<BindGroup> {
         let group = self.handle();
         let made = &self.made[i];
-        let count = 1 + extra.len() + made.textures.len() + made.samplers.len();
-        let mut entries = Vec::with_capacity(count + usize::from(pixel.is_some()));
-        entries.push(whole(0, payloads, bytes));
-        entries.extend_from_slice(extra);
         for &(binding, _, view) in &made.textures {
             entries.push(Binding {
                 binding,

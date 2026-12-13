@@ -230,20 +230,13 @@ fn step(r: &mut Renderer, w: Option<&mut Writer>, view: ViewId, phase: f32) -> b
             if !fresh {
                 w.destroy(Kind::BindGroup, v.group);
             }
-            let bindings: Vec<_> = held
-                .rows
-                .iter()
-                .zip(&v.buffers)
-                .map(|(row, b)| whole(row.0, *b, row.1))
-                .collect();
-            v.group = r.gpu.group(
-                w,
-                i,
-                payload.0,
-                slot.store.payloads.mirror.stride() as u64 * payload.1 as u64,
-                r.pixel.as_deref(),
-                &bindings,
-            );
+            let bytes = slot.store.payloads.mirror.stride() as u64 * payload.1 as u64;
+            let extra = held.rows.len() + usize::from(r.pixel.is_some());
+            let mut entries = r.gpu.made[i].bindings(payload.0, bytes, extra);
+            for (row, &buffer) in held.rows.iter().zip(&v.buffers) {
+                entries.push(whole(row.0, buffer, row.1));
+            }
+            v.group = r.gpu.group(w, i, entries, r.pixel.as_deref());
             v.payload = payload.0;
         }
         let mut out = FrameData {

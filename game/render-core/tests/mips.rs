@@ -354,6 +354,9 @@ fn narrow_partial_chains_upload_each_row_once_and_leave_the_layer_queue_empty() 
 
 #[test]
 fn plain_textures_do_not_displace_a_mip_chain_or_streamed_layers() {
+    use crate::common::{advance, stage, target, view};
+    use exact_gpu_device::{BindingResource, Stages};
+
     struct Mixed([u8; 4], [u8; 8]);
     impl Producer for Mixed {
         fn register(&mut self, r: &mut Registrar<'_>) {
@@ -365,6 +368,9 @@ fn plain_textures_do_not_displace_a_mip_chain_or_streamed_layers() {
             r.array(3, "tile", [1, 1], 1);
             r.texture(4, [1, 1], vec![44; 4]);
             r.array(5, "sign", [2, 1], 1);
+            r.frame_buffer(6, 16, Stages::Vertex);
+            r.frame_buffer(7, 32, Stages::Fragment);
+            r.sampler(8, Filter::Nearest);
         }
         fn sync(&mut self, _: &Changes<'_>, _: &mut Records<'_>) {}
         fn draw(&self, _: Role, _: &mut Pass<'_>) {}
@@ -380,6 +386,8 @@ fn plain_textures_do_not_displace_a_mip_chain_or_streamed_layers() {
 
     let mut renderer = Renderer::new(Capabilities::default(), 1, 1);
     renderer.add(Mixed([0; 4], [0; 8]));
+    let (mut sim, mut view) = (stage(0), view(4, 2));
+    advance(&mut renderer, &mut sim, &mut [&mut view], 1);
     renderer.write_layer("sign", 0, [0, 0, 2, 1], &[66; 8]);
     renderer.write_layer("tile", 0, [0, 0, 1, 1], &[55; 4]);
     for generation in [1, 2] {
@@ -428,6 +436,29 @@ fn plain_textures_do_not_displace_a_mip_chain_or_streamed_layers() {
                 .len(),
             5
         );
+        let draw = renderer.frame(&sim, &view, 1.0, target(0, generation));
+        let bindings = draw
+            .commands
+            .iter()
+            .find_map(|c| match c {
+                Command::CreateBindGroup(_, _, rows) if rows.iter().any(|r| r.binding == 8) => {
+                    Some(rows)
+                }
+                _ => None,
+            })
+            .expect("mixed producer group");
+        assert_eq!(
+            bindings.iter().map(|r| r.binding).collect::<Vec<_>>(),
+            [0, 6, 7, 1, 2, 4, 3, 5, 8]
+        );
+        assert!(matches!(
+            bindings[1].resource,
+            BindingResource::Buffer(_, 0, 16)
+        ));
+        assert!(matches!(
+            bindings[2].resource,
+            BindingResource::Buffer(_, 0, 32)
+        ));
         assert!(!renderer.writing());
     }
 }
