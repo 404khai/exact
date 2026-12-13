@@ -251,6 +251,38 @@ fn sticky_offsets_depend_on_the_parent_line_strut_even_without_text() {
 }
 
 #[test]
+fn sticky_offsets_require_the_block_extent_of_body_breaks() {
+    let page = r#"<br><div id="t" style="height:180px;position:relative">
+        <div style="position:sticky;top:100px;height:10px" data-offset-y="74"></div></div>"#;
+    refuse(page, CHECK, "br context");
+    admit(&page.replace("<br>", "").replace("\"74\"", "\"92\""), CHECK);
+    admit(
+        &page.replace("data-offset-y=\"74\"", "data-expected-height=\"10\""),
+        CHECK,
+    );
+    admit(
+        &page
+            .replace("top:100px", "left:50px;width:10px")
+            .replace("data-offset-y=\"74\"", "data-offset-x=\"42\""),
+        CHECK,
+    );
+}
+
+#[test]
+fn sticky_margins_need_the_containing_blocks_inline_basis() {
+    let page = r#"<div id="t" style="display:grid;position:relative;overflow:hidden;
+        width:200px;height:100px;grid-template-columns:200px;grid-template-rows:100px">
+        <div style="writing-mode:vertical-rl;position:sticky;height:20px;
+            top:90px;margin-bottom:20px" data-offset-y="60"></div></div>"#;
+    admit(page, CHECK);
+    for value in ["10%", "calc(5% + 10px)"] {
+        let percentage = page.replace("margin-bottom:20px", &format!("margin-bottom:{value}"));
+        admit(&percentage.replace("vertical-rl", "horizontal-tb"), CHECK);
+        refuse(&percentage, CHECK, "sticky orthogonal margin");
+    }
+}
+
+#[test]
 fn sticky_offsets_require_the_space_between_atomic_inlines() {
     let page = r#"<div style="display:inline-grid;width:100px;height:30px"></div> <div id="t"
         style="position:relative;display:inline-grid;width:100px;height:30px">

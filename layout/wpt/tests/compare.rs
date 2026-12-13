@@ -417,6 +417,17 @@ fn project_sticky(
             other => format!("sticky projection {other:?}"),
         })?;
     for (key, constraint) in constraints {
+        // Percentage margins use the containing block's inline size.
+        // The projection reads the item's inline basis instead.
+        let style = job.tree().style(key);
+        if style.writing.mode.is_vertical() != constraint.writing.mode.is_vertical()
+            && style
+                .margin
+                .iter()
+                .any(|m| m.reads_basis(job.tree().calc_table()))
+        {
+            return Err("sticky orthogonal margin".into());
+        }
         // The solver currently insets the sticky view rectangle by the
         // scroller's padding (LLP 1186.000 S8.3).
         if let Some(scroller) = constraint.scroller {

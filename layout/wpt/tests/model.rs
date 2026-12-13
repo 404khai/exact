@@ -1152,6 +1152,8 @@ impl Build<'_, '_, '_> {
             WhiteSpace::Pre | WhiteSpace::PreWrap | WhiteSpace::PreLine | WhiteSpace::BreakSpaces
         );
         let verified_font = style.font.ready(self.doc);
+        let sticky_block_offset =
+            self.sticky_offsets[usize::from(!style.writing.mode.is_vertical())];
         // An in-flow inline box takes part in its line with its own font's
         // metrics, even when it is empty. Replaced inline elements are atomic inlines.
         if !style.hidden
@@ -1193,8 +1195,7 @@ impl Build<'_, '_, '_> {
             }
             // Even an empty atom shares a line with its parent's strut.
             // Its block extent can move a sticky box within the scrollport.
-            let block_axis = usize::from(!style.writing.mode.is_vertical());
-            if has_inline_box || (has_inline_atom && self.sticky_offsets[block_axis]) {
+            if has_inline_box || (has_inline_atom && sticky_block_offset) {
                 return Err("font".into());
             }
             if has_inline_atom && !line_height_zero {
@@ -1254,6 +1255,10 @@ impl Build<'_, '_, '_> {
                         && self.doc.elements[*id].name == "br"
                         && self.styles[*id].clear == ClearSide::None =>
                 {
+                    // A zero-height separator omits the break's line box.
+                    if sticky_block_offset {
+                        return Err("br context".into());
+                    }
                     let bkey = self.tree.insert(
                         Some(key),
                         BoxStyle {
