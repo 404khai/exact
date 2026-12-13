@@ -51,6 +51,40 @@ component App:
         text "Open daily at 12:30" color="light-dark(#18202a, #eaeef2)"
 ```
 
+## Mount a built game
+
+Put the game’s built directory inside the app and declare the name used by the Contract canvas in `app.json`.
+
+```json
+{"web_worlds":{"world":{"dir":"worlds/preview"}}}
+```
+
+The directory must contain the game builder’s `bridge.json`, `embed.mjs` and the files listed in the manifest. The publisher copies those files together under a content address. Changing any listed file changes the import URL. A standalone live page runs the app-local bundle as supplied.
+
+```contract
+type Count = {
+  count: number,
+}
+type Hud = {
+  count: Count,
+}
+component App:
+  resource hud = exactSurface("world") as shape Hud
+  state problem = ""
+  action startupError(reason: string):
+    problem = reason
+  action add:
+    postMessage("add 7", "world")
+  view:
+    column:
+      canvas surface=world(every=1) width=320 height=180 aria-label="Preview" error=startupError:
+        button "Add" press=add
+      text hud.count.count.toString()
+      text problem
+```
+
+This example uses the bridge fixture’s `count` publication and text command. A canvas `message=` action takes one string containing a JSON object with the game’s `topic` and `payload`. The HUD inside the canvas takes input after the first record arrives. Removing the canvas closes its game. Put controls that must work during startup outside the canvas.
+
 ## Routes with parameters
 A route with a parameter without static `pages=` publishes one HTML shell for the entire pattern. For a matching address such as `/entries/one`, use `routes.json` to find the shell and serve it with HTTP status 200. The browser uses the requested address to render the route.
 
@@ -77,7 +111,15 @@ Author app logic on the `Contract -> .ts -> Rust` ladder:
 
 - **Declared HTTP reads and mutations:** write `source` blocks (`url`, `method`, `body json`, `header "Authorization" "Bearer {secret:name}"`) in Contract and call them from `resource` and `mutation` (`send`).
 - **Durable local rows:** declare Contract `collection`s and write through closed `write` operations.
-- **TypeScript (`app.ts`):** export one named function per declared Contract source (`export function load(...)` / `export async function load(...)`) rather than a single `answer(...)` dispatcher. On static web, `app.ts` is currently specialized as a single import-free pure ES module (`<= 256 KiB`) for non-`each` resources; mutations, multi-file imports, `each` resource families, and network/storage globals are refused at build time, so HTTP mutations and authenticated requests belong in declared Contract `source` blocks.
+- **TypeScript (`app.ts`)** exports one named pure function per declared Contract source. Share helpers with named relative imports such as `import { label } from "./effects/label"`. Static web checks every imported `.ts` file inside the app, up to 256 KiB per file, and publishes the group as browser ES modules. Use declared Contract sources for HTTP mutations and authenticated requests. A keyed resource can call the same export for each item. For example, `resource answers = read(id) for id in ids as shape string` calls `read(id)` and returns answers in the order of `ids`.
+
+### Porting an Exact 2 data module
+
+Give each Contract source a named export in `app.ts`. For example, a call to `hello(n)` selects `export function hello(n: number)`. Move shared computation into local TypeScript modules. On the web those modules become ESM. The mobile TypeScript toolchain compiles app logic to `.ibc` for ibex3.
+
+Move each authenticated write from the old `answer` dispatcher to a declared HTTP source. The source owns the method, URL, headers and body. The action sends the mutation and its `refreshes` clause names the reads to reload. Express an optimistic local change as a Contract state or collection write and handle the mutation's pending and failure states in the UI.
+
+A keyed read can use a declared HTTP source or a pure TypeScript export. Members retain their identity across reordering. Removing a key releases that member, and a late answer cannot replace a value after the key returns. Keep durable rows in a declared collection. For an offline outbox, store the pending edit and its retry ID together and reuse that ID when retrying the write. File access and native operations need their own host capabilities.
 
 ## When a page ships script
 
@@ -96,6 +138,8 @@ A page outside these conditions still builds and works, without the recorder: a 
 ## Elements and styles
 
 - For a static list, use `column role="list"` and give each row `role="listitem"`.
+- To fill a compact cell with a native color well, set the color input’s `appearance="none" padding=0 border-width=0`, give it the cell’s width and height, and set `border-width=0` inside its `::color-swatch` block.
+- A native range input accepts `height` and `background-color` in `::slider-track`, `background-color` in `::slider-fill`, and `width` and `background-color` in `::slider-thumb`. The thumb is round. Its width sets the diameter. The fill follows the current value and bounds, including updates from another control.
 - For a field label, use adjacent `text` with an `id` and set `aria-labelledby` on the field.
 - Use `input type="text"` for a single line and `textarea` for multiple lines.
 - For a heading with a related link, place the `link` beside the heading.

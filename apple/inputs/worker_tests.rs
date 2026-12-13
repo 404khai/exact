@@ -75,26 +75,89 @@ unsafe fn attach_wake(session: *mut c_void) -> Arc<WakeFlag> {
     flag
 }
 
-unsafe fn wait_revision(session: *mut c_void, wake: &WakeFlag) -> Box<Revision> {
+unsafe fn take_unsettled(session: *mut c_void, wake: &WakeFlag) -> Box<Revision> {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         let prev = *wake.count.lock().unwrap();
         let raw = exact_worker_take(session);
         if !raw.is_null() {
-            let rev = Box::from_raw(raw.cast::<Revision>());
-            let ack = Acknowledgement {
-                session: rev.header.session,
-                revision: rev.header.revision,
-                generation: rev.header.generation,
-            };
-            assert!(exact_worker_acknowledge(session, &ack));
-            return rev;
+            return Box::from_raw(raw.cast::<Revision>());
         }
         assert!(
             Instant::now() < deadline,
             "timed out waiting for worker revision"
         );
         wake.wait_for_increment(prev, Duration::from_millis(50));
+    }
+}
+
+fn receipt(rev: &Revision) -> Acknowledgement {
+    let h = &rev.header;
+    Acknowledgement::new(h.session, h.revision, h.generation)
+}
+
+unsafe fn wait_revision(session: *mut c_void, wake: &WakeFlag) -> Box<Revision> {
+    let rev = take_unsettled(session, wake);
+    assert!(exact_worker_acknowledge(session, &receipt(&rev)));
+    rev
+}
+
+#[test]
+fn refusing_a_whole_frame_waits_for_new_input_and_recovers() {
+    let bytes = contract::compile("component App:\n  view:\n    text \"Hello\" width=\"100%\"\n")
+        .unwrap()
+        .encode();
+    unsafe {
+        let s = exact_worker_create_inputs(
+            bytes.as_ptr(),
+            bytes.len(),
+            10,
+            390.,
+            700.,
+            16.,
+            Some(measure_fixed),
+            ptr::null_mut(),
+        );
+        let wake = attach_wake(s);
+        let rev = take_unsettled(s, &wake);
+        assert_ne!(rev.header.whole, 0);
+        assert!(exact_worker_refuse(s, &receipt(&rev)));
+        // Wait for the refusal and its publication without relying on a timer.
+        let barrier = || {
+            (&*s.cast::<WorkerSession>())
+                .worker
+                .as_ref()
+                .unwrap()
+                .turns(0)
+                .unwrap();
+        };
+        barrier();
+        barrier();
+        assert!(
+            exact_worker_take(s).is_null(),
+            "reissued a rejected whole frame"
+        );
+        let resize = |width| {
+            (&*s.cast::<WorkerSession>())
+                .worker
+                .as_ref()
+                .unwrap()
+                .resize(Viewport {
+                    width,
+                    height: 700.,
+                    font: 16.,
+                })
+                .unwrap();
+        };
+        resize(410.);
+        let repaired = wait_revision(s, &wake);
+        assert_ne!(repaired.header.whole, 0);
+        resize(440.);
+        let delta = take_unsettled(s, &wake);
+        assert_eq!(delta.header.whole, 0);
+        assert!(exact_worker_refuse(s, &receipt(&delta)));
+        assert_ne!(wait_revision(s, &wake).header.whole, 0);
+        exact_worker_free(s);
     }
 }
 
@@ -358,6 +421,17 @@ component App:
 }
 
 #[test]
+fn refused_worker_signal_leaves_no_payload_for_the_next_turn() {
+    let mut pending = VecDeque::from([1]);
+    assert_eq!(
+        admit_signal(&mut pending, 2, || Err(Verdict::QueueFull)),
+        Err(Verdict::QueueFull)
+    );
+    assert!(admit_signal(&mut pending, 3, || Ok(7)).is_ok());
+    assert_eq!(pending, [1, 3]);
+}
+
+#[test]
 fn worker_timer_wake_survives_epoch_alignment_and_concurrent_events() {
     let plan = contract::compile(
         r#"component App:
@@ -454,7 +528,7 @@ fn worker_timer_wake_survives_epoch_alignment_and_concurrent_events() {
         );
 
         // Queue a tap BEFORE firing the wake so an unrelated event runs ahead of the wake;
-        // pending_wakes must not be stolen by the tap event.
+        // pending_signals must not be stolen by the tap event.
         let tap_target = Target {
             revision: rev1.header.revision,
             node: tap_btn.node,
@@ -671,5 +745,53 @@ component Search:
         let resolved = std::str::from_utf8(slice::from_raw_parts(ptr, len)).unwrap();
         assert_eq!(resolved, "/search");
         exact_clock_shown_free(session);
+    }
+}
+
+#[test]
+fn published_identifiers_come_from_the_taken_worker_revision() {
+    extern "C" fn receive(ctx: *mut c_void, _slot: u32, id: u32, bytes: *const u8, len: usize) {
+        if !bytes.is_null() {
+            let output = unsafe { &mut *ctx.cast::<Vec<(u32, String)>>() };
+            let text = unsafe { slice::from_raw_parts(bytes, len) };
+            output.push((id, String::from_utf8_lossy(text).into_owned()));
+        }
+    }
+    let bytes = contract::compile("component App:\n  view:\n    text \"Hello\" testId=\"ready\"\n")
+        .unwrap()
+        .encode();
+    unsafe {
+        let s = exact_worker_create_inputs(
+            bytes.as_ptr(),
+            bytes.len(),
+            10,
+            390.,
+            700.,
+            16.,
+            Some(measure_fixed),
+            ptr::null_mut(),
+        );
+        let wake = attach_wake(s);
+        let rev = wait_revision(s, &wake);
+        {
+            let session = &*s.cast::<WorkerSession>();
+            let mut meta = session.meta.0.lock().unwrap();
+            let frame = meta.appkit.visible.as_ref().unwrap();
+            assert!(frame.shown.is_some());
+            assert!(frame.quiet.is_empty(), "static text has no scroll interval");
+            // A newer, empty frame must not leak into the current projection.
+            meta.appkit.pending = Some(Arc::new(mac::Frame::default()));
+        }
+        let mut names = Vec::<(u32, String)>::new();
+        let ctx = ptr::from_mut(&mut names).cast();
+        let cursor = exact_worker_identifiers(s, ptr::null_mut(), ctx, receive);
+        let initial = std::mem::take(&mut names);
+        let cursor = exact_worker_identifiers(s, cursor, ctx, receive);
+        exact_apple_session::identifiers::exact_identifier_cursor_free(cursor.cast());
+        exact_worker_free(s);
+        assert!(initial
+            .iter()
+            .any(|(id, name)| name == "ready" && rev.nodes.iter().any(|n| n.node == *id)));
+        assert!(names.is_empty(), "repeated an unchanged projection");
     }
 }

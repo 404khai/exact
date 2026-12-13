@@ -70,6 +70,52 @@ fn compile(source: &str) -> Plan {
     Plan::decode(&contract::compile(source).unwrap().encode()).unwrap()
 }
 
+#[test]
+fn plain_text_accepts_only_inert_selection_and_outline_literals() {
+    for (name, key) in [
+        ("outline-style", "outline_style"),
+        ("user-select", "user_select"),
+    ] {
+        let plan = |node: &str, value: &str| {
+            compile(&format!(
+                "component App:\n  view:\n    {node} {name}=\"{value}\"\n"
+            ))
+        };
+        let label = plan("text \"Hello\"", "none");
+        assert_eq!(admit(&label).unwrap().missing, Default::default(), "{name}");
+        exact_core_link::admit_ios(&label, false).unwrap();
+        for node in [
+            "input aria-label=\"Name\"",
+            "text \"Hello\" tabindex=0",
+            "text \"Hello\" autofocus=true",
+        ] {
+            let missing = admit(&plan(node, "none")).unwrap().missing;
+            assert_eq!(missing.get(&format!("value.style.{key}")), Some(&1));
+        }
+    }
+    let dynamic = compile(
+        r#"component App:
+  state on = true
+  view:
+    text "Hello" user-select=(on ? "none" : "text")
+"#,
+    );
+    assert_eq!(
+        admit(&dynamic)
+            .unwrap()
+            .missing
+            .get("value.style.user_select"),
+        Some(&1)
+    );
+    for value in ["text", "all"] {
+        let label = compile(&format!(
+            "component App:\n  view:\n    text \"Hello\" user-select=\"{value}\"\n"
+        ));
+        let missing = admit(&label).unwrap().missing;
+        assert_eq!(missing.get("value.style.user_select"), Some(&1));
+    }
+}
+
 fn layout(plan: &Plan) -> Vec<exact_core::layout_seam::Rect> {
     let session = boot(
         plan,
@@ -649,6 +695,26 @@ fn indefinite_rows_admit_alignment_with_no_cross_axis_effect() {
 }
 
 #[test]
+fn display_prefix_suffix_requires_closed_keywords() {
+    let source = include_str!("fixtures/display-prefix-suffix.contract");
+    let plan = compile(source);
+    assert_eq!(admit(&plan).unwrap().missing, Default::default());
+    assert_eq!(
+        exact_core_plan::guard_calls(&plan),
+        exact_core_plan::GUARD_CALLS
+    );
+    for value in [r#""grid""#, "name"] {
+        let seed = source.replace(r#""none""#, value);
+        let gaps = admit(&compile(&seed)).unwrap().missing;
+        assert_eq!(
+            gaps.get("style-binding.computed"),
+            Some(&2),
+            "{seed}: {gaps:?}"
+        );
+    }
+}
+
+#[test]
 fn display_includes_requires_supported_values_on_both_branches() {
     let source = r#"component App:
   state tags = ["work"]
@@ -791,7 +857,7 @@ fn display_empty_guards_require_closed_keywords() {
         source.replace(r#""none""#, r#""grid""#),
         source.replace(r#""none""#, "query"),
         source.replace(r#""none""#, "query.trim()"),
-        source.replace("isEmpty()", r#"endsWith("x")"#),
+        source.replace("isEmpty()", r#"toLowerCase() == "x""#),
     ] {
         let gaps = admit(&compile(&seed)).unwrap().missing;
         assert_eq!(
@@ -804,6 +870,7 @@ fn display_empty_guards_require_closed_keywords() {
         r#"query.trim() == """#,
         "query.isEmpty()",
         "query.trim().isEmpty()",
+        r#"query.trim().endsWith("x")"#,
     ] {
         let plan = compile(&source.replace("query.trim().isEmpty()", guard));
         assert_eq!(admit(&plan).unwrap().missing, Default::default(), "{guard}");
@@ -898,6 +965,86 @@ fn a_dynamic_duplicate_style_requires_ordered_winners() {
             .err()
             .unwrap()
             .contains("duplicate-computed")
+    );
+}
+
+#[test]
+fn root_font_command_refuses_math_with_a_fixed_rem_basis() {
+    let source = r#"component App:
+  action resize:
+    setRootFontSize(20)
+  view:
+    view width="min(2rem, 100px)"
+"#;
+    let missing = |s: &str| admit(&compile(s)).unwrap().missing;
+    assert!(missing(source).contains_key("value.style.width"));
+    assert!(missing(&source.replace("2rem", "50vw")).is_empty());
+    assert!(missing(&source.replace("  action resize:\n    setRootFontSize(20)\n", "")).is_empty());
+}
+
+#[test]
+fn root_font_command_tracks_the_host_and_rejects_invalid_values() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core::style_ir::BodyFont;
+    use exact_plan::{ActionsId, Value};
+    let p = compile(
+        r#"component App:
+  action pick(size: string):
+    setRootFontSize(size)
+  action fixed:
+    setRootFontSize(22)
+  view:
+    text "Sample"
+"#,
+    );
+    assert_eq!(admit(&p).unwrap().missing, Default::default());
+    let space = Constraints::new(320 * 64, 640 * 64);
+    let mut session = boot(&p, 1, space, exact_core_plan::StyleColumn::Web).unwrap();
+    let roots = [session.reader().node_at(0).unwrap().id];
+    let pick = ActionsId(0);
+    session.action(pick, &[Value::str("135%")]).unwrap();
+    assert_eq!(session.core().body_font().points(), 21.6);
+    assert!(session.commands().is_empty());
+    session.action(pick, &[Value::str("0%")]).unwrap();
+    assert_eq!(session.core().body_font().points(), 21.6);
+    assert!(session.commands().is_empty());
+    assert!(session
+        .journal()
+        .last()
+        .unwrap()
+        .contains(r#"setRootFontSize("0%") refused"#));
+    session.action(ActionsId(1), &[]).unwrap();
+    session
+        .resize_session(&roots, space, BodyFont::from_points(18.).unwrap())
+        .unwrap();
+    session.limits().outcome_records = session.core().outcomes().len();
+    assert!(session
+        .resize_session(&roots, space, BodyFont::from_points(19.).unwrap())
+        .is_err());
+    session.limits().outcome_records = usize::MAX;
+    assert_eq!(session.core().body_font().points(), 22.);
+    session.action(pick, &[Value::str("medium")]).unwrap();
+    assert_eq!(session.core().body_font().points(), 18.);
+    session
+        .resize_session(&roots, space, BodyFont::from_points(19.).unwrap())
+        .unwrap();
+    assert_eq!(session.core().body_font().points(), 19.);
+
+    let mut adapter = exact_core_link::boot_at_with_facts(
+        &p,
+        2,
+        space,
+        "/",
+        0.,
+        exact_core_plan::StyleColumn::Web,
+        None,
+    )
+    .unwrap();
+    adapter.action(pick, &[Value::str("135%")]).unwrap();
+    adapter.action(pick, &[Value::str("0%")]).unwrap();
+    assert_eq!(
+        adapter.drain_commands(),
+        [("setRootFontSize".into(), vec![Value::str("135%")])]
     );
 }
 
@@ -1023,6 +1170,9 @@ fn numeric_grid_lines_admit_literals_and_closed_choices() {
         }
     }
 }
+
+#[path = "hello/grid_columns.rs"]
+mod grid_columns;
 
 #[test]
 fn review_grid_track_limit_counts_axes_separately() {
@@ -1234,6 +1384,91 @@ fn computed_inherited_text_above_controls_is_admitted_and_stops_at_native_contro
         "dynamic ancestor weight must stop at native field"
     );
     let _ = StylePropId::COLOR;
+}
+
+#[test]
+fn centered_caption_requires_an_explicit_stable_alignment() {
+    let source = r#"component App:
+  state on = true
+  view:
+    view direction="rtl":
+      button:
+        text "Save" text-align="center"
+"#;
+    let aligned = r#" text-align="center""#;
+    for candidate in [
+        source.replace(aligned, ""),
+        source.replace(aligned, r#" text-align="start""#),
+        source.replace(aligned, r#" text-align=(on ? "center" : "start")"#),
+        format!("{source}        text \"Later\"\n"),
+        format!("{source}        if on:\n          text \"Later\"\n"),
+    ] {
+        let gaps = admit(&compile(&candidate)).unwrap().missing;
+        assert_eq!(
+            gaps.get("layout.button-text-direction"),
+            Some(&1),
+            "{candidate}: {gaps:?}"
+        );
+    }
+    let plan = compile(source);
+    let mut implied = plan.clone();
+    let alignment = implied
+        .bindings
+        .to_mut()
+        .iter_mut()
+        .find(|b| {
+            b.kind == exact_plan::BindingKind::Style
+                && b.id == exact_schema::StyleId::TextAlign as u16
+                && b.written
+        })
+        .unwrap();
+    alignment.written = false;
+    assert_eq!(
+        admit(&implied)
+            .unwrap()
+            .missing
+            .get("layout.button-text-direction"),
+        Some(&1)
+    );
+    let admission = admit(&plan).unwrap();
+    assert_eq!(admission.missing, Default::default());
+    assert_eq!(admission.used.get("layout.button-text-direction"), Some(&1));
+}
+
+#[test]
+fn centered_caption_uses_the_last_alignment() {
+    use exact_plan::{BindingKind, BindingsRange, NodesId};
+    use exact_schema::StyleId;
+
+    // The compiler folds repeated styles. Give the wire plan both declarations.
+    let mut plan = compile(
+        r#"component App:
+  view:
+    view direction="rtl" text-align="start":
+      button:
+        text "Save" text-align="center"
+"#,
+    );
+    let start = plan
+        .node(NodesId(0))
+        .bindings
+        .iter()
+        .map(|id| plan.binding(id))
+        .find(|b| b.kind == BindingKind::Style && b.id == StyleId::TextAlign as u16)
+        .unwrap();
+    let caption = plan.node(NodesId(2));
+    let mut bindings = vec![start];
+    bindings.extend(caption.bindings.iter().map(|id| plan.binding(id)));
+    let at = plan.bindings.len();
+    plan.nodes.to_mut()[2].bindings = BindingsRange {
+        start: at as u32,
+        len: bindings.len() as u32,
+    };
+    plan.bindings.to_mut().extend(bindings);
+    let missing = |p: &Plan| admit(&Plan::decode(&p.encode()).unwrap()).unwrap().missing;
+    assert!(missing(&plan).is_empty());
+    plan.bindings.to_mut()[at..].rotate_left(1);
+    assert_eq!(missing(&plan).get("layout.button-text-direction"), Some(&1));
 }
 
 #[test]
