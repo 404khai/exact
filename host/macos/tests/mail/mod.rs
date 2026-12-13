@@ -142,6 +142,8 @@ component App
             text "ii0" font-family="Tiles, Menlo" font-size=18 testId=`fallback-${i}`
             text "Reminders" font-weight=425 font-size=13 testId=`system-${i}`
             text "Primary" font-family="Missing Face, system-ui" font-weight=550 font-style="italic" font-size=13 testId=`stack-${i}`
+            text "\u{1f0}" font-family="Georgia" font-size=17 testId=`composed-${i}`
+            text "j\u{30c}" font-family="Georgia" font-size=17 testId=`decomposed-${i}`
 "#,
     ).unwrap();
     fs::write(
