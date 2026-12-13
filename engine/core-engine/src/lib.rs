@@ -196,7 +196,8 @@ pub struct CoreEngine<
     const ROUTES: bool = true,
     const SELECT: u32 = { u32::MAX },
 > {
-    /// Shared with the session and the sites: the engine borrows nothing from its caller.
+    /// The compiler publication. After a design edit, string IDs held by the
+    /// running session must be resolved in that session's own plan.
     plan: exact_core_plan::PlanRef,
     links: Links,
     /// The plan as construction admitted it under `links`, which open boots.
@@ -1083,26 +1084,15 @@ where
             }
             return Ok(None);
         }
+        if ROUTES {
+            self.expire_inspector();
+        }
         #[cfg(exact_native)]
         return self.walk_native(true);
         #[cfg(not(exact_native))]
         {
             let next = self.delta(true)?;
-            let revision = next.as_ref().map(|r| r.header.revision);
-            let session = self.session.as_mut().expect("a booted session");
-            session
-                .taken(&mut self.view.status, revision)
-                .map_err(|e| format!("freeze published core epoch: {e:?}"))?;
-            if ROUTES {
-                self.view.covered.forget();
-            }
-            // The delta frozen above released its records. Only a plan that mounts rows
-            // after boot publishes a revision of many: its product gives back here, in a
-            // take whose work is the revision's size, what that revision grew their pools
-            // to, and acknowledging stays constant work.
-            if EDITS && revision.is_some() {
-                session.release_records();
-            }
+            self.freeze_revision(next.as_ref())?;
             Ok(next)
         }
     }
