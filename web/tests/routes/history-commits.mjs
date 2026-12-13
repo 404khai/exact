@@ -54,7 +54,7 @@ function initialize({strip, noApi, seed, countWindow, countRetry, mode}, countRe
       const state = api.currentEntry.getState();
       for (let n = entries().length; n < size; n++) {
         history.pushState(null, '', location.href);
-        api.updateCurrentEntry({state});
+        if (state !== undefined) api.updateCurrentEntry({state});
       }
       return entries().length;
     },
