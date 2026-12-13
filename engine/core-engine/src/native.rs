@@ -935,6 +935,7 @@ fn gesture_spec(dataset: &str) -> Option<String> {
 pub(super) fn present<const SELECT: u32>(
     sides: &mut Sides,
     node: u32,
+    kind: Kind,
     row: &exact_core::scene_delta::TextNode,
     style: Option<&exact_core::style_ir::ComputedStyle>,
     paint: Option<&exact_core_plan::paint::PaintInputs<'_>>,
@@ -942,6 +943,11 @@ pub(super) fn present<const SELECT: u32>(
 ) {
     if SELECT & exact_core_plan::CARRIED != 0 || presentation.depth != 0 {
         record_gesture(sides, node, row, style, paint, presentation);
+    }
+    if SELECT & exact_core_plan::STYLED != 0 && kind.flags() & exact_scene::flag::SCROLLS != 0 {
+        if let Some(edge) = crate::carried::scroll_edge_row(node, paint) {
+            side(sides, edge);
+        }
     }
     if let Some((shadow, wire)) = crate::carried::box_shadow_row(node, paint) {
         insert(sides, shadow, wire);

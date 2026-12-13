@@ -213,6 +213,7 @@ pub fn admit_ios_plan(
         || exact_core_link::plan_uses_material(plan)
         || exact_core_link::plan_uses_box_shadow(plan)
         || crate::selection::uses_box_transforms(plan)
+        || exact_core_link::plan_uses_scroll_edge(plan)
         || exact_core_link::plan_uses_video(plan)
         || exact_core_link::plan_uses_native_views(plan)
         || crate::selection::viewport(plan);

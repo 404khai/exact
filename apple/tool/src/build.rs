@@ -168,6 +168,7 @@ use publication::{directory_bytes, launch_link, worlds};
 #[cfg(test)]
 use publication::{plist, plist_for_world};
 pub use scene_headers::scene_headers;
+pub use swift_hooks::window_hooks::SCROLL_EDGE_HOOKS;
 pub use swift_hooks::{
     emit_image_loader_hooks, emit_row_raster_list_links, scene_catalogue, TIER2_TEXT_C_HEADER,
     WORKER_ENGINE_C_HEADER,
@@ -497,6 +498,7 @@ fn build_at(
     let mut material = false;
     let mut box_shadow = false;
     let mut transform = false;
+    let mut scroll_edge = false;
     let mut native_tab_bar = false;
     let mut custom_fonts = false;
     let mut app_fonts: Vec<String> = Vec::new();
@@ -619,16 +621,15 @@ fn build_at(
         if material {
             sources.push(root().join("apple/glass/GlassHost.swift"));
         }
-        let uses_box_shadow = exact_core_link::plan_uses_box_shadow(&plan);
-        box_shadow = !canvas && (resident.is_some() || uses_box_shadow);
-        if box_shadow {
-            sources.push(root().join("apple/shadow/BoxShadowHost.swift"));
-        }
         let uses_transform = crate::selection::uses_box_transforms(&plan);
-        transform = !canvas && (resident.is_some() || uses_transform);
-        if transform {
-            sources.push(root().join("apple/transform/TransformHost.swift"));
-        }
+        (box_shadow, transform, scroll_edge) = swift_hooks::window_hooks::attach_effect_hosts(
+            &plan,
+            canvas,
+            resident.is_some(),
+            dynamic_core,
+            uses_transform,
+            &mut sources,
+        );
         let uses_native_tab_bar = exact_core_link::plan_uses_native_tab_bar(&plan);
         if canvas && uses_native_tab_bar {
             return Err(
@@ -783,6 +784,7 @@ fn build_at(
             || material
             || box_shadow
             || transform
+            || scroll_edge
             || native_tab_bar
             || image_load;
         if alerts {
@@ -899,6 +901,7 @@ fn build_at(
             && !select_control
             && !material
             && !box_shadow
+            && !scroll_edge
             && !native_tab_bar
             && !hover
             && !visual_effects
@@ -1164,6 +1167,7 @@ fn build_at(
             material,
             box_shadow,
             transform,
+            scroll_edge,
             native_tab_bar,
             custom_fonts,
             hover,
@@ -1417,6 +1421,7 @@ fn build_at(
             material,
             box_shadow,
             transform,
+            scroll_edge,
             native_tab_bar,
             custom_fonts,
             app_fonts: &app_fonts,

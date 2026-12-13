@@ -603,6 +603,18 @@ pub(super) fn transform_row(
     ))
 }
 
+/// Project `-exact-scroll-edge-effect` onto `Table::ScrollEdge` (`LLP 1172.002` E7).
+/// Returns `None` when absent or `automatic` (`0`).
+#[cfg(exact_native)]
+pub(super) fn scroll_edge_row(
+    node: u32,
+    paint: Option<&exact_core_plan::paint::PaintInputs<'_>>,
+) -> Option<exact_scene::ScrollEdge> {
+    let effect = exact_schema::ScrollEdgeEffect::from_wire(paint?.scroll_edge_effect?)?;
+    (effect != exact_schema::ScrollEdgeEffect::Automatic)
+        .then(|| exact_scene::ScrollEdge::new(node, u32::from(effect as u8)))
+}
+
 /// Remove a single `(table, key)` entry from a `Sides` container.
 pub(super) fn remove_table_key(sides: &mut exact_scene::Sides, table: u32, key: u64) {
     struct RemoveKey<'a>(&'a mut exact_scene::Sides, u32, u64);

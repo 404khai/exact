@@ -937,6 +937,7 @@ impl<const SELECT: u32> Sites<SELECT> {
         crate::native::present::<SELECT>(
             sides,
             node,
+            kind,
             row,
             computed_style.as_deref(),
             paint.as_ref(),

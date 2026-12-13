@@ -554,3 +554,33 @@ impl super::SwiftHooks {
         }
     }
 }
+
+pub const SCROLL_EDGE_HOOKS: &str = "\
+@MainActor @inline(__always) func scrollEdgeFaceHook(_ view: SessionView, _ id: UInt32) { view.syncScrollEdgeFace(id) }\n\
+@MainActor @inline(__always) func retireScrollEdgeHook(_ view: SessionView, _ id: UInt32, _ child: UIView?, _ departing: Bool) { view.retireScrollEdge(id, child, keepingDisplay: departing) }\n\
+@MainActor @inline(__always) func resetRecycledScrollEdge(_ view: SessionView, _ id: UInt32, _ child: UIView) { view.resetRecycledScrollEdgeView(id, child) }\n\
+@MainActor @inline(__always) func closeScrollEdgeHost(_ view: SessionView) { view.detachScrollEdgeHost() }\n";
+
+pub(crate) fn attach_effect_hosts(
+    plan: &exact_plan::Plan,
+    canvas: bool,
+    resident: bool,
+    dynamic_core: bool,
+    uses_transform: bool,
+    sources: &mut Vec<PathBuf>,
+) -> (bool, bool, bool) {
+    let box_shadow = !canvas && (resident || exact_core_link::plan_uses_box_shadow(plan));
+    let transform = !canvas && (resident || uses_transform);
+    let scroll_edge =
+        !canvas && (resident || dynamic_core || exact_core_link::plan_uses_scroll_edge(plan));
+    for (enabled, path) in [
+        (box_shadow, "apple/shadow/BoxShadowHost.swift"),
+        (transform, "apple/transform/TransformHost.swift"),
+        (scroll_edge, "apple/scroll-edge/ScrollEdgeHost.swift"),
+    ] {
+        if enabled {
+            sources.push(crate::root().join(path));
+        }
+    }
+    (box_shadow, transform, scroll_edge)
+}
