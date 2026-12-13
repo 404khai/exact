@@ -438,3 +438,36 @@ fn paint_cannot_supply_a_missing_regional_style_table() {
         }
     }
 }
+
+#[test]
+fn a_static_sibling_only_needs_the_table_between_conditions() {
+    let plan = |before: &str, clear: &str| {
+        compile(&format!(
+            r#"component App:
+  state shown = true
+  state clear = false
+  action toggle:
+    clear = !clear
+  view:
+    view:
+{before}      view margin-left=(clear ? "{clear}" : "12px")
+      if shown:
+        view
+      button "Toggle" press=toggle
+"#
+        ))
+    };
+    let first = "      if shown:\n        view\n";
+    for (before, clear, mounted) in [
+        (first, "UNSET", true),
+        ("", "UNSET", false),
+        (first, "unset", false),
+    ] {
+        let links = exact_core_link::emit(&plan(before, clear)).unwrap();
+        assert_eq!(
+            links.contains("baked: Some("),
+            mounted,
+            "{before:?} {clear}"
+        );
+    }
+}

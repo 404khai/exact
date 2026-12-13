@@ -329,6 +329,18 @@ fn a_computed_clear_restores_the_implied_description_margin() {
     check_unmounted_margin::<{ WITH.data.is_some() }, UNMOUNTED, { UNMOUNTED | CONTROLS }>(
         WITH, &plan,
     );
+    let mut scalar = plan;
+    let index = scalar.strings.iter().position(|s| s == "UNSET").unwrap();
+    scalar.strings.set(index, "unset");
+    check(
+        CoreEngine::<
+            { SCALAR.data.is_some() },
+            { edits(&SCALAR) },
+            { routes(&SCALAR) },
+            { SCALAR.selection() },
+        >::product(&scalar, 7, measured(), SCALAR)
+        .unwrap(),
+    );
 }
 
 #[test]

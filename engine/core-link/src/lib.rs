@@ -1017,6 +1017,7 @@ fn style_entries(
     let mut styled = false;
     let mut borders = false;
     let (grid_choices, mut baked) = exact_core_plan::grid_style_links(p);
+    let mut table_choices = BTreeSet::new();
     let mut computed = grid_choices;
     let mut open_scalar = false;
     let mut paints = false;
@@ -1028,7 +1029,7 @@ fn style_entries(
     // A product whose plan has a guard that calls reads each binding's alternatives, and
     // bakes them, by the links that admit the call.
     let guarded = choices & exact_core_plan::GUARD_CALLS != 0;
-    for b in p.bindings.iter() {
+    for (index, b) in p.bindings.iter().enumerate() {
         named |= exact_core_plan::names_text_style(p, &b, base_links);
         if b.kind != exact_plan::BindingKind::Style {
             styled |= b.kind == exact_plan::BindingKind::Prop
@@ -1253,11 +1254,12 @@ fn style_entries(
             painted_edges.insert(b.id);
         }
         for (v, d) in forms {
-            if !p.regions.is_empty()
+            if !baked
+                && !p.regions.is_empty()
                 && style_operand(id)
                     .is_some_and(|prop| exact_core_plan::baked::needs_table(prop, &v, &d))
             {
-                baked = true;
+                table_choices.insert(exact_plan::BindingsId(index as u32));
             }
             let guard = style_guard_for(p, &v)?;
             arm(guard, d)?;
@@ -1372,7 +1374,7 @@ fn style_entries(
         }
         out.push_str("        _ => None, } })");
     }
-    if !baked {
+    if !baked && !exact_core_plan::baked::mounts_any(p, &table_choices) {
         out.push_str(", baked: None");
     } else if selected_display {
         write!(

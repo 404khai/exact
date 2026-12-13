@@ -183,7 +183,20 @@ fn clear_needs_table(v: &exact_plan::Value) -> bool {
         .is_some_and(|s| !exact_core::style_ir::literal::clears(s))
 }
 
-/// Whether a generated product needs a mounted table for this alternative.
+/// Only the keyed forest publishes raw computed values. Static boxes select their
+/// prepared declarations directly, even beside a condition.
+pub fn mounts_any(p: &Plan, bindings: &BTreeSet<exact_plan::BindingsId>) -> bool {
+    if bindings.is_empty() {
+        return false;
+    }
+    let span = exact_core_regions::template::interval(p);
+    p.nodes.iter().any(|node| {
+        node.bindings.iter().any(|id| bindings.contains(&id))
+            && crate::regions::in_forest(p, span, node)
+    })
+}
+
+/// Whether a generated product needs a mounted table for this regional alternative.
 pub fn needs_table(
     p: StylePropId,
     v: &exact_plan::Value,
