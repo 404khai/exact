@@ -170,7 +170,9 @@ function routeScrollResize(publish){
 }/*}else{*//*}split-top*/
 function routeScrollers(/*split-top{*/skip/*}else{*//*}split-top*/){
   /*split-top{*/if(r.inert||r.hidden)return[];
-  const pane=n=>CSS.escape(n.dataset.k),shownPanes=(typeof routeSplitPanes!=='undefined'&&routeSplitPanes.length?routeSplitPanes:routeSplitShown&&routeSplitPane?[routeSplitPane]:[]),blocked='[hidden],[inert]:not([data-route-top=false]),[data-route-top=false]'+shownPanes.map(n=>':not([data-k='+pane(n)+'])').join('')+(skip?.isConnected?', [data-k='+pane(skip)+']':'');
+  const pane=n=>CSS.escape(n.dataset.k),blocked='[hidden],[inert]:not([data-route-top=false]),[data-route-top=false]'+
+    /*split-decl{*/(routeSplitPanes.length?routeSplitPanes:routeSplitShown&&routeSplitPane?[routeSplitPane]:[]).map(n=>':not([data-k='+pane(n)+'])').join('')/*}else{*/(routeSplitShown?':not([data-k='+pane(routeSplitPane)+'])':'')/*}split-decl*/+
+    (skip?.isConnected?', [data-k='+pane(skip)+']':'');
   /*}else{*/if(r.inert||r.hidden)return[];/*}split-top*/
   /*svg-scroll{*/const nodes=/*}else{*/return /*}svg-scroll*/r.querySelectorAll(/*split-top{*/':is('+scrollers+'):not('+blocked+',:scope :is('+blocked+') *)'/*}else{*//*retained-scroll{*/':is('+scrollers+'):not([hidden],[inert],:scope :is([hidden],[inert]) *)'/*}else{*/routeScrollQuery/*}retained-scroll*//*}split-top*/);
   /*svg-scroll{*/return Array.from(nodes).filter(node=>{for(;node!==r;node=node.parentElement)if(node instanceof SVGElement&&node.inert/*split-top{*/&&node.dataset.routeTop!=='false'/*}else{*//*}split-top*/)return false;return true;});/*}else{*//*}svg-scroll*/
@@ -275,6 +277,7 @@ pub(crate) fn scroll_session(
     use crate::routes::select_template;
     const FOCUS: &str = "{focus,focusVisit:routeTop()[0],focusFrame:/*frame-record{*/routeOwner(node)/*}else{*/null/*}frame-record*/}";
     let split = crate::routes::split::selected(plan);
+    let columns = !plan.route_splits.is_empty();
     const SAVE: &str = "/*private-rows{*/savePaths/*}else{*/writeRecord/*}private-rows*/";
     const SCROLL: &str = "(fields??={}).scroll={visit:routeTop()[0],window:[scrollX,scrollY],nodes:Array.from(routeScrollers(),n=>/*control.capture-node*/)};";
     const NODE: &str = "[routePath(n),n.scrollLeft,n.scrollTop,/*frame-record{*/routeOwner(n)/*}else{*/null/*}frame-record*/]";
@@ -317,7 +320,7 @@ pub(crate) fn scroll_session(
             },
             "routeScrollRestore(/*continuation{*/sameVisit?'same':/*}else{*//*}continuation*/true);",
             if task {
-                if !plan.route_splits.is_empty() {
+                if columns {
                     "if(changed/*native-pop{*/&&!target/*}else{*//*}native-pop*/){/*split-placement{*/routeScrollKeep=traversing!==true&&now.length<old.length/*tabs{*/&&!tabChanged/*}else{*//*}tabs*/&&old[0][0]===now[0][0]&&old[0][2]===now[0][2]&&routeSplitShown&&routeSplitRetained;/*}else{*//*}split-placement*/if(published&&traversing!==true&&r.isConnected/*split-placement{*/&&!routeScrollKeep/*}else{*//*split-top{*/&&!(routeSplitRetained&&now.length<old.length/*tabs{*/&&!tabChanged/*}else{*//*}tabs*/)/*}else{*//*}split-top*//*}split-placement*/){routeScrollRestore(false,true);}if(!traversing/*continuation{*//*}else{*/&&place/*}continuation*/)routeScrollRestore(!published&&!foreign);}"
                 } else {
                     "if(changed/*native-pop{*/&&!target/*}else{*//*}native-pop*/){/*split-placement{*/routeScrollKeep=traversing!==true&&now.length<old.length/*tabs{*/&&!tabChanged/*}else{*//*}tabs*/&&old[0][0]===now[0][0]&&old[0][2]===now[0][2]&&matchMedia(routeSplitMedia.media).matches&&routeSplitRetained;/*}else{*//*}split-placement*/if(published&&traversing!==true&&r.isConnected/*split-placement{*/&&!routeScrollKeep/*}else{*//*split-top{*/&&!(routeSplitRetained&&now.length<old.length/*tabs{*/&&!tabChanged/*}else{*//*}tabs*/)/*}else{*//*}split-top*//*}split-placement*/){routeScrollRestore(false,true);}if(!traversing/*continuation{*//*}else{*/&&place/*}continuation*/)routeScrollRestore(!published&&!foreign);}"
@@ -347,6 +350,7 @@ pub(crate) fn scroll_session(
                 )
             })
     });
+    let runtime = select_template(&runtime, "split-decl", columns);
     let runtime = select_template(&runtime, "split-top", split);
     let runtime = select_template(&runtime, "svg-scroll", svg);
     let mut runtime = select_template(&runtime, "retained-scroll", retained);
@@ -383,6 +387,7 @@ function routeRestore(record=/*private-rows{*/entryPaths/*}else{*/current/*}priv
     .concat();
     let source = select_template(&source, "private-rows", paths.is_some());
     let source = select_template(&source, "route-scroll", !kinds.is_empty());
+    let source = select_template(&source, "split-decl", columns);
     let source = select_template(&source, "split-scroll-reader", split && !kinds.is_empty());
     let source = select_template(&source, "split-placement", carry);
     let source = select_template(&source, "split-top", split);

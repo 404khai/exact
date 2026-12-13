@@ -520,6 +520,10 @@ pub(crate) fn runtime_for(
             .routes
             .iter()
             .any(|r| r.presentation != exact_plan::RoutePresentation::Push);
+    let authored_inert = plan
+        .bindings
+        .iter()
+        .any(|b| b.kind == exact_plan::BindingKind::Prop && b.id == PropId::Inert as u16);
     let mut source = include_str!("route-split.js").to_owned();
     // Inner markers (`split-fold`, `split-resize`) MUST expand before enclosing `split-decl`.
     for (choice, selected) in [
@@ -528,6 +532,8 @@ pub(crate) fn runtime_for(
         ("split-decl", decl_split),
         ("split-modal", has_modal),
         ("split-scopes", crate::bindings::scoped(plan)),
+        ("split-inert", authored_inert),
+        ("split-embed", embed),
         ("split-control", controls),
         (
             "split-position",
