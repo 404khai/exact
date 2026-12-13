@@ -635,13 +635,13 @@ pub(crate) fn script(
     )?;
     let runtime = crate::commands::scheme_turn(plan, runtime, census.scheme_cookie.as_ref())?;
     let runtime = crate::number_rows::wire(plan, runtime, true)?;
-    let runtime = crate::commands::wire(plan, runtime, development, popovers)?;
     let delivery = !cold && !local;
     let runtime = if delivery {
         crate::resource::sources::wire(plan, runtime, &instance_slots, late, development)?
     } else {
         runtime
     };
+    let runtime = crate::commands::wire(plan, runtime, development, popovers, data_module)?;
     let runtime = crate::world::wire(plan, runtime)?;
     let runtime = crate::media::wire(plan, runtime)?;
     let runtime =

@@ -225,6 +225,7 @@ grow = [
   [23, "Restore stamped entries on release startup and preserve visit paths when adopting repeated rows (LLP 1172.007.000 I20)."],
   [8, "Forward the first link to the waking route session and release dialogs after history accepts (LLP 1172.007.000 I18)."],
   [50, "Select resource-only delivery and rollback without a mutation queue or duplicate route gates (LLP 1172.011 E10)."],
+  [27, "Keep the browser command wrapper callable by split route views and check its retry argument (LLP 1243.001 D4)."],
 ]
 
 [[piece]]

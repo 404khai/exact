@@ -14,6 +14,7 @@ The matrix checks current combinations, not arbitrary future emitter changes.
 
 | Site | Expected text | Other writers and risk |
 | --- | --- | --- |
+| commands.rs `module_turn` | `function turn(body` | Data modules with ordered commands rename the transaction after sources select the retry argument. A seed checks absent and duplicate declarations. |
 | commands.rs `HOOKS` | `forced=new Set();edits=[];ended=new Set();` | Turn counters prepend at the function opening; sources and timers leave reset intact. Checked; no current writer inserts inside. |
 | commands.rs `HOOKS` | `/*turn.commands*/`, `/*turn.effects*/` | Own named points; derive validation and clocks own separate points. Checked when commands selected. Removed when unused. |
 | mutation.rs validation | `/*turn.validate*/` | Own named point in full and region turn templates. Checked, including empty validation. Runs before view, command preparation, commit and effects. |
