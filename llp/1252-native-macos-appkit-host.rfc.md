@@ -1189,6 +1189,17 @@ Keep the same width and measure each baseline from the top of the actual
 path. This works for large fonts and explicit line heights without
 framing a whole message to draw a short preview.
 
+Creating a framesetter shapes the entire input, even with a short path.
+For a long clamped label, try a prefix before shaping the whole string.
+Budget 64 UTF-16 units per requested line plus two extra lines. Try this
+only for text at least twice that length. Cut before the last space in
+the second half of the budget. Keep the trial frame only if two complete
+lines beyond the clamp fit before the cut and the framed text contains a
+letter without right-to-left runs, direction controls or paragraph breaks.
+Otherwise use the full string. The mail test checks the shaped range for
+medium and long previews, wide labels, unbroken words, neutral prefixes
+and right-to-left paragraphs.
+
 When the last visible line overflows and the author requests an ellipsis,
 let AppKit tighten spacing unless the author sets nonzero letter spacing.
 Give it at least two more shaped lines and two line widths of advances
@@ -1223,6 +1234,27 @@ The median fell in every pair at the two longer lengths. One medium
 batch and all 72 long batches with shorter layout exceeded 1/60 s.
 These timings include normalization and rasterization. They exclude
 worker measurement, layer presentation and physical input.
+
+### Shaping clamped previews on the M5 MacBook Air, 2026-12-13
+
+Repeat the preceding experiment with short paths in both builds.
+A one-second main-thread sample of repeated long batches found
+framesetter creation in 392 of 467 samples inside label updates.
+Sixteen pairs alternated build order. Each length has 144 timed batches
+per build. All 32 runs produced the same digest over the 600 bitmaps.
+
+| UTF-16 units per label | Full shaping median / p95 (ms) | Prefix trial median / p95 (ms) |
+| --- | ---: | ---: |
+| 52–53 | 1.04 / 1.51 | 1.03 / 1.42 |
+| 536–537 | 6.19 / 6.97 | 5.00 / 5.49 |
+| 4,408–4,409 | 24.55 / 27.45 | 5.24 / 5.79 |
+
+The median fell in all 16 pairs for both longer lengths. Long batches
+over 1/60 s fell from 144 to one. The longest remaining batch took
+27.84 ms. The short case had mixed paired results. A separate comparison
+of longer mixed-script labels matched all 2,592 bitmap hashes on each of
+the M5 Ultra at 1× and M5 MacBook Air at 2×. These are offscreen drawing
+measurements. They do not measure input latency or frame presentation.
 
 ### Offscreen CPU comparison on the M5 MacBook Air, 2026-12-12
 
