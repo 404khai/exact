@@ -4,6 +4,7 @@ use exact_kernel_style::{Dimension, RowValue, StyleId, StyleProps};
 
 pub(super) fn supports(p: P) -> bool {
     p.limit().is_some()
+        || p.scroll_spacing()
         || p.padding_side().is_some()
         || p.margin_side().is_some()
         || p.border_style_side().is_some()
@@ -66,6 +67,7 @@ pub(super) fn lower(
             Dimension::Auto => V::Auto,
             Dimension::Points(n) => units(n, 64.).map(V::Length).or_else(|| {
                 let signed = p.margin_side().is_some()
+                    || p.scroll_margin()
                     || matches!(p, P::TOP | P::RIGHT | P::BOTTOM | P::LEFT);
                 (p.font_relative_length() && n.is_finite() && (n >= 0. || signed))
                     .then(|| V::Points(n.to_bits()))

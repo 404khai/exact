@@ -23,6 +23,19 @@ component App:
         "true",
     ),
     (
+        "responsive-font",
+        r#"component App
+  view
+    column font-size=9
+      column font-size="min(1rem, clamp(12px, 3vw, 22px))"
+        text "Diary" testId="label"
+        text "Entry" testId="entry" font-size="calc(50% + 1px)"
+      text "Height" testId="height" font-size="20vh"
+"#,
+        r#" font-size="min(1rem, clamp(12px, 3vw, 22px))""#,
+        "",
+    ),
+    (
         "route-font",
         include_str!("../../../core-plan/tests/fixtures/route-font.contract"),
         r#"top(nav).name == "home""#,

@@ -85,6 +85,10 @@ pub(crate) fn boot_with_plan(
     #[cfg(not(exact_core_product))]
     let mut engine = CoreEngine::new(plan, session_id, host)?;
     engine.set_portable_symbols(true);
+    engine.set_back_to_first_tab(cfg!(feature = "back-to-first-tab"));
+    if exact_core_plan::back_guards_required(&retained_plan) {
+        engine.select_back_guards()?;
+    }
     #[cfg(exact_native)]
     {
         engine.install_field_policy();
@@ -128,6 +132,10 @@ pub(crate) fn boot_in_app(
     #[cfg(not(exact_core_product))]
     let mut engine = CoreEngine::new(app.plan().clone(), session_id, host)?;
     engine.set_portable_symbols(true);
+    engine.set_back_to_first_tab(cfg!(feature = "back-to-first-tab"));
+    if exact_core_plan::back_guards_required(app.plan()) {
+        engine.select_back_guards()?;
+    }
     #[cfg(exact_native)]
     {
         engine.install_field_policy();

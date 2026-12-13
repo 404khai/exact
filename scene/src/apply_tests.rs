@@ -162,13 +162,22 @@ pub(super) fn populate_all_sides_for_node(
         key,
         (ClipRect { node, x: 0.0, y: 0.0, width: 100.0, height: 40.0 }, String::new()),
     );
+    sides.scroll_extents.insert(key, (ScrollExtent::new(node, 100., 80., 1), String::new()));
     sides
         .headings
         .insert(key, (Heading { node, level: 2, size: 20.0, weight: 600 }, String::new()));
     sides.typography.insert(
         key,
         (
-            TextStyle { node, weight: 400, alignment: 0, own_weight: 1, ..TextStyle::default() },
+            TextStyle {
+                node,
+                weight: 400,
+                alignment: 0,
+                own_weight: 1,
+                #[cfg(exact_typography)]
+                hyphens: exact_schema::Hyphens::Auto as u32,
+                ..TextStyle::default()
+            },
             String::new(),
         ),
     );
@@ -230,6 +239,24 @@ pub(super) fn populate_all_sides_for_node(
     crate::populate_images(sides, node);
     #[cfg(exact_native)]
     {
+        sides
+            .native_views
+            .insert(key, (NativeViewData { node, ..Default::default() }, format!("view-{node}")));
+        sides
+            .transforms
+            .insert(key, (Transform { node, tx: 2., ..Default::default() }, String::new()));
+        sides
+            .menu_commands
+            .insert(key, (MenuCommand { node, ..Default::default() }, format!("command-{node}")));
+        sides
+            .field_insets
+            .insert(key, (FieldInsets { node, top: 4., ..Default::default() }, String::new()));
+        sides
+            .webview_sources
+            .insert(key, (WebViewSource { node, ..Default::default() }, format!("page-{node}")));
+        sides
+            .advisory_titles
+            .insert(key, (AdvisoryTitle { node, ..Default::default() }, format!("title-{node}")));
         sides
             .fields
             .insert(key, (FieldHints { node, ..FieldHints::default() }, format!("ph-{node}")));

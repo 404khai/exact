@@ -1194,7 +1194,7 @@ mod tests {
                 "non-height gesture must leave height slot NaN"
             );
             // Height-drag program observes Property::Height and springs out[5].
-            let drawer = b"height-drag(min=64, max=160, detents=64 160)";
+            let drawer = b"height-drag(min=0, max=160, detents=0 64 160)";
             let drawer_gid = exact_gesture_register_dsl(raw, 23, drawer.as_ptr(), drawer.len());
             assert!(drawer_gid > 0);
             assert!(exact_gesture_observe_style(raw, 23, 4, 64.0, 0.0, 0.0));
@@ -1221,6 +1221,14 @@ mod tests {
                 "expected settled height 160, got {}",
                 out[5]
             );
+            assert!(exact_gesture_observe_style(raw, 23, 4, 0.0, 0.0, 2.0));
+            assert!(!exact_gesture_sample_transform(
+                raw,
+                23,
+                4.0,
+                out.as_mut_ptr()
+            ));
+            assert_eq!(out[5], 0.0);
             exact_gesture_detach_node(raw, 23);
             assert_eq!(
                 exact_gesture_scroll_arbitration(raw, pid, 2),

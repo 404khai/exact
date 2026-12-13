@@ -205,6 +205,11 @@ impl Session {
                             self.need_whole_delta = true;
                             continue;
                         }
+                        self.snapshot_back_top = self.engine.back_top_visit();
+                        #[cfg(exact_native)]
+                        {
+                            self.snapshot_back_guarded = self.engine.back_top_is_guarded();
+                        }
                         chosen = Some(rev);
                         break;
                     }

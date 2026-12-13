@@ -1,6 +1,8 @@
 import AppKit
 import Foundation
 
+@inline(__always) func refreshNavigationInsets<T: NSView>(_: T) {}
+
 /// Flipped, layer-backed AppKit host view owning one Exact 3 session (`LLP 1252` D1/D3, `P12`).
 /// Installs strictly ONE viewport-level `NSTrackingArea` (never per-node tracking areas or
 /// `resetCursorRects()` overrides).
@@ -15,6 +17,7 @@ final class SessionView: NSView {
   var fieldFocus: (node: UInt32, generation: UInt32, ending: Bool)?
   var hoveredNode: UInt32?
   var currentCursor: NSCursor = .arrow
+  let pointerInput = MacPointerInput()
   var scrollReportsStorage: AnyObject?
   var recipientHistoryStorage: AnyObject?
   var transportStorage: AnyObject?
@@ -32,6 +35,7 @@ final class SessionView: NSView {
   var dialogHostStorage: AnyObject?
   let routeRoots = AppRouteRoots()
   var windowUpdates = AppWindowUpdates()
+  var shortcutInput = AppShortcutInput()
   var externalLinks = AppExternalLinks()
   var dragDropHostStorage: AnyObject?
   var workspaceStorage: AnyObject?
@@ -43,11 +47,18 @@ final class SessionView: NSView {
   let sessionId: UInt64
   let isPrimaryWindow: Bool
   let rootedWindow: Bool
-  var keyListenerIds: [UInt32] = []
-  var keyListenerSet: Set<UInt32> = []
+  var keyListeners = MacKeyListeners()
+  var editorKeys = MacEditorKeys()
+  var editorIdle = AppEditorIdle()
   var isWindowKey = false {
     didSet {
-      if oldValue != isWindowKey { publishWindowFocus(self) }
+      if !isWindowKey {
+        editorIdle = AppEditorIdle()
+        shortcutInput.cancel()
+        pointerInput.end(self)
+      }
+      if isWindowKey && !oldValue { prepareMacShortcutEditor(self) }
+      if oldValue != isWindowKey { publishWindowPage(self) }
     }
   }
 
@@ -95,11 +106,15 @@ final class SessionView: NSView {
   // A close intent can arrive inside take(). Finish that borrow before freeing the engine.
   func retireWindow() {
     retired = true
+    retireMacStatusItems(self)
     callsStorage = nil
     DispatchQueue.main.async { [self] in teardownForTermination() }
   }
 
   func teardownForTermination() {
+    shortcutInput.cancel()
+    pointerInput.cancel()
+    retireMacStatusItems(self)
     cancelAppScrollReports(self)
     recipientHistoryStorage = nil
     cancelAppClock(self)
@@ -125,7 +140,13 @@ final class SessionView: NSView {
     localEventMonitor = NSEvent.addLocalMonitorForEvents(
       matching: [.keyDown, .leftMouseDown, .rightMouseDown]
     ) { [weak self] event in
-      self?.flushPendingFocusOut()
+      guard let self else { return event }
+      if event.window === window { editorIdle.activity() }
+      flushPendingFocusOut()
+      // Popovers and sheets can use a window supplied by AppKit.
+      if let owner = event.window, owner !== window, routeAppEditorKey(self, owner, event) {
+        return nil
+      }
       return event
     }
   }
@@ -153,6 +174,7 @@ final class SessionView: NSView {
   }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    editorIdle.activity()
     flushPendingFocusOut()
     if dispatchAppMenuKeyEquivalent(self, event) { return true }
     // Standard macOS Back shortcut `⌘[` when router is active.
@@ -203,6 +225,7 @@ final class SessionView: NSView {
       return
     }
     session = raw
+    updateWindowTextScale()
     guard startMacCalls(self, planData) else { return }
     applyAppFixturesIfRequested(raw)
     if !installAppInputs(raw) {
@@ -230,7 +253,7 @@ final class SessionView: NSView {
     } else {
       _ = exact_session_run(raw)
     }
-    if isWindowKey { publishWindowFocus(self) }
+    if isWindowKey { publishWindowPage(self) }
     if isPrimaryWindow {
       startMacControlServerIfRequested(self)
     }
@@ -239,6 +262,7 @@ final class SessionView: NSView {
 
   func mountPreparedOriginSession(_ raw: UnsafeMutableRawPointer) {
     session = raw
+    updateWindowTextScale()
     viewport.start(self, raw)
     installAppClock(self, raw)
     let urlBytes = Array(startURL.utf8)
@@ -249,7 +273,7 @@ final class SessionView: NSView {
       presentRefusal(sessionError())
       return
     }
-    if isWindowKey { publishWindowFocus(self) }
+    if isWindowKey { publishWindowPage(self) }
     startMacControlServerIfRequested(self)
     take()
   }
@@ -274,8 +298,31 @@ final class SessionView: NSView {
     refreshAllAppearances()
   }
 
+  private(set) var textScale: CGFloat = 1
+
+  private func updateWindowTextScale() {
+    guard let window else { return }
+    let scale = window.backingScaleFactor
+    guard let session, !retired, scale.isFinite, scale > 0, scale != textScale else { return }
+    switch exact_mac_text_scale(session, Float(scale)) {
+    case 1:
+      textScale = scale
+      if snapshot != nil { take() }
+    case -1:
+      DispatchQueue.main.async { [weak self] in self?.updateWindowTextScale() }
+    default:
+      presentRefusal(sessionError())
+    }
+  }
+
+  override func viewDidChangeBackingProperties() {
+    super.viewDidChangeBackingProperties()
+    updateWindowTextScale()
+  }
+
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
+    updateWindowTextScale()
     if session != nil {
       rearmAppClock(self)
     }
@@ -296,16 +343,19 @@ final class SessionView: NSView {
     pumpMacCalls(self)
     defer { if macCoreOffMain { pumpAppTransport(self) } }
     rearmAppClock(self)
-    // Always drain `postMessage(cmd, "world")`, window intents (`openWindow`/`closeWindow`),
-    // and command-only host commands (`setScheme`/`focus`/`blur`) BEFORE checking whether this
-    // turn produced a visual scene revision (`Wave 6d B1`, `LLP 1258.001` D2/D3).
+    // Host commands wait for acknowledgement only when their turn has a new scene.
+    // A window intent can retire this session before either path (LLP 1258.001 D2/D3).
     drainMacWorldCommands(self)
     drainAppWindowIntents(self)
     guard !retired else { return }
     guard let raw = exact_session_take(session) else {
       drainAppHostCommands(self, session)
       let err = sessionError()
-      if !err.isEmpty { presentRefusal(err) }
+      if err.isEmpty {
+        refreshNavigationInsets(self)
+      } else {
+        presentRefusal(err)
+      }
       return
     }
     let revision = Revision(raw)
@@ -316,6 +366,7 @@ final class SessionView: NSView {
     do {
       try apply(revision)
       _ = acknowledgeAppRevision(self, session, &ack)
+      settleMacAccessory(self)
       viewport.applied(self, session, revision)
       acknowledgeAppHostCommands(self, session, &ack)
       drainAppWindowIntents(self)
@@ -332,6 +383,7 @@ final class SessionView: NSView {
       if firstFrameTime == nil {
         if isPrimaryWindow { macDeliveryFirstFrame() }
         firstFrameTime = CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970
+        prepareMacShortcutEditor(self)
         // Let take() unwind before delivering any probe events.
         let delay = max(0, probeArgument("--exact-probe-wait-ms").flatMap(Int.init) ?? 0)
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) { [weak self] in
@@ -348,34 +400,42 @@ final class SessionView: NSView {
     }
   }
 
-  /// Applies ordered host commands (`1 = setScheme`, `2 = focus(node)`, `3 = blur`, `LLP 1258.001` D3).
+  /// Apply host commands in action order after their scene is accepted (LLP 1258.001 D3).
   func applyMacHostCommands(_ commands: [(UInt32, UInt32)]) {
+    var reveal = MacReveal()
     for (kind, arg) in commands {
-      switch kind {
-      case 1:
-        let scheme = UInt8(truncatingIfNeeded: arg)
-        if let appDel = NSApp.delegate as? ExactMacAppDelegate,
-          applyAppSchemeToRegistry(appDel, scheme)
-        {
-          break
-        }
-        let nextAp: NSAppearance? =
-          scheme == 2
-          ? NSAppearance(named: .darkAqua)
-          : (scheme == 1 ? NSAppearance(named: .aqua) : nil)
-        window?.appearance = nextAp
-        self.appearance = nextAp
-        refreshAllAppearances()
-      case 2:
-        focusMacNodeById(arg, notifyEngine: true)
-      case 3:
-        let prevId = activeFocusedMacNodeId()
-        let owner = macInputWindow(self)
-        _ = owner?.makeFirstResponder(owner === window ? self : nil)
-        if let prevId { deliverMacNodeFocus(prevId, focused: false) }
-      default:
+      applyMacHostCommand(kind, arg, &reveal)
+    }
+  }
+
+  func applyMacHostCommand(_ kind: UInt32, _ arg: UInt32, _ reveal: inout MacReveal) {
+    guard !retired else { return }
+    switch kind {
+    case 1:
+      let scheme = UInt8(truncatingIfNeeded: arg)
+      if let appDel = NSApp.delegate as? ExactMacAppDelegate,
+        applyAppSchemeToRegistry(appDel, scheme)
+      {
         break
       }
+      let nextAp: NSAppearance? =
+        scheme == 2
+        ? NSAppearance(named: .darkAqua)
+        : (scheme == 1 ? NSAppearance(named: .aqua) : nil)
+      window?.appearance = nextAp
+      self.appearance = nextAp
+      refreshAllAppearances()
+    case 16...52, Float.leastNormalMagnitude.bitPattern...:
+      reveal.apply(self, arg, kind)
+    case 2:
+      focusMacNodeById(arg, notifyEngine: true)
+    case 3:
+      let prevId = activeFocusedMacNodeId()
+      let owner = macInputWindow(self)
+      _ = owner?.makeFirstResponder(owner === window ? self : nil)
+      if let prevId { deliverMacNodeFocus(prevId, focused: false) }
+    default:
+      applyMacWindowCommand(self, kind, arg)
     }
   }
 
@@ -447,6 +507,7 @@ final class SessionView: NSView {
   }
 
   func presentRefusal(_ message: String) {
+    shortcutInput.cancel()
     if isPrimaryWindow, firstFrameTime == nil { macDeliveryRefused() }
     fputs("exact-macos refusal: \(message)\n", stderr)
     // In headless/scripted probe runs, fail loudly and exit non-zero instead of hanging

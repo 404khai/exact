@@ -1289,3 +1289,51 @@ fn each_with_index_updates_incrementally_on_reorder() {
     .unwrap();
     assert_eq!(visible(&s), visible(&rebuilt));
 }
+
+#[test]
+fn full_height_cards_require_a_definite_strip_on_every_path() {
+    let source = r#"component App:
+  state alternate = false
+  view:
+    column:
+      list display="flex" height="max(140px, 20cqh)" overflow-x="scroll" overflow-y="hidden":
+        for i in range(3) key=i:
+          view height="100%" flex-shrink=0:
+            view height="100%" aspect-ratio=1.4
+"#;
+    for template in [
+        source.to_owned(),
+        source.replace("max(140px, 20cqh)", "140px"),
+        source.replace("height=\"100%\"", "height=(alternate ? \"100%\" : 64)"),
+    ] {
+        let plan = compile(&template);
+        exact_core_link::emit(&plan).unwrap();
+    }
+    for candidate in [
+        source.replace("height=\"max(140px, 20cqh)\"", ""),
+        source.replace(
+            "height=\"max(140px, 20cqh)\"",
+            "height=(alternate ? \"auto\" : 140)",
+        ),
+        source.replace(
+            "display=\"flex\"",
+            "display=\"flex\" flex-direction=\"column\"",
+        ),
+        source.replace(
+            "display=\"flex\"",
+            "display=\"flex\" flex-direction=(alternate ? \"row\" : \"column\")",
+        ),
+        source.replace("height=\"100%\" flex-shrink", "height=\"auto\" flex-shrink"),
+        source.replace("100%", "33.33%"),
+        source.replace("height=\"100%\"", "height=(alternate ? \"100%\" : \"50%\")"),
+        source.replace("height=\"100%\"", "max-height=\"100%\""),
+        source.replace("height=\"100%\"", "min-height=\"100%\""),
+    ] {
+        let plan = contract::compile(&candidate).unwrap();
+        let gaps = admit(&plan).unwrap().missing;
+        assert!(
+            gaps.contains_key("list.row-percentage-height"),
+            "{candidate}: {gaps:?}"
+        );
+    }
+}

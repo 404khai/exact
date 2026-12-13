@@ -37,9 +37,16 @@ class ExactActivity : Activity() {
         val action: () -> Unit,
     )
 
+    private class OwnerSettleWaiter(
+        var targetAckSeq: Long,
+        var followUpAllowed: Boolean,
+        val action: () -> Unit,
+    )
+
     private val owner = OwnerGate("ExactOwner")
     private val deadlineWake = DeadlineWake(owner, { sessionHandle }, { nowMs() }) { drainOwner() }
     private val deferredUiCallbacks = ArrayDeque<DeferredUiCallback>(8)
+    private var ownerSettleWaiters: ArrayList<OwnerSettleWaiter>? = null
     private var consecutiveDecodeFailures: Int = 0
     @Volatile private var activityDestroyed: Boolean = false
     private lateinit var httpTransport: HttpTransport
@@ -70,6 +77,8 @@ class ExactActivity : Activity() {
     private val worldPostQueue = ExactWorldPostQueue()
     private var backCallback: OnBackInvokedCallback? = null
     private var backCallbackRegistered: Boolean = false
+    private var backCallbackGen: Int = 0
+    private var activityPaused: Boolean = false
     private var bootStartMs: Long = 0L
     private var windowBgCleared: Boolean = false
     private var reportedFullyDrawn: Boolean = false
@@ -122,7 +131,7 @@ class ExactActivity : Activity() {
         val density = dm.density
         fonts = ExactFontRegistry(assets)
         scene.tier2.attachFonts(fonts)
-        measurer = TextMeasurer(density, fonts, scene.tier2.createShaper())
+        measurer = PlanTextMeasurer(density, fonts, scene.tier2.createShaper())
 
         // Read initial window bounds and system bar insets immediately so native boot,
         // LaunchSet HTTP preloads, and initial layout overlap with Android window creation.
@@ -316,6 +325,11 @@ class ExactActivity : Activity() {
         )
         canvasView.isDarkMode = darkMode
         fieldHost = createFieldHost(rootLayout, canvasView)
+        if (ExactPredictiveBack.ENABLED) {
+            canvasView.onPredictiveBackTransformChanged = { frame, outId, outX, outY ->
+                fieldHost.applyPredictiveBackTransform(frame, outId, outX, outY)
+            }
+        }
         worldHost.attach(
             this,
             rootLayout,
@@ -378,6 +392,11 @@ class ExactActivity : Activity() {
                     if (savedAx != 0L) canvasView.restoreAccessibilityTarget(savedAx)
                 }
             },
+            onDrainOwnerAndSettle = if (ExactPredictiveBack.ENABLED || ExactDialogHost.ENABLED) {
+                ::drainOwnerAndNotifyUi
+            } else {
+                null
+            },
         )
         scene.dialogTailHook = { buf -> dialogHost.applyTail(buf) }
         scene.dialogClearHook = { dialogHost.clear() }
@@ -388,17 +407,6 @@ class ExactActivity : Activity() {
         setContentView(rootLayout)
         canvasView.requestFocus()
 
-        if (Build.VERSION.SDK_INT >= 33) {
-            backCallback = OnBackInvokedCallback {
-                owner.execute {
-                    val h = sessionHandle
-                    if (h != 0L) {
-                        Native.back(h, nowMs())
-                        drainOwner()
-                    }
-                }
-            }
-        }
         foldBridge = ExactFoldBridge(this) { geom ->
             owner.execute {
                 val h = sessionHandle
@@ -617,7 +625,12 @@ class ExactActivity : Activity() {
     }
 
     override fun onPause() {
+        activityPaused = true
         deadlineWake.onPause()
+        syncBackCallback()
+        if (::canvasView.isInitialized) canvasView.cancelPredictiveBackImmediate(clearGestureFence = true)
+        if (::fieldHost.isInitialized) fieldHost.clearPredictiveBackTransform()
+        if (::dialogHost.isInitialized) dialogHost.onPausePredictiveBack()
         if (::videoHost.isInitialized) videoHost.onPause()
         worldHost.onPause()
         super.onPause()
@@ -625,6 +638,9 @@ class ExactActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        activityPaused = false
+        syncBackCallback()
+        if (::dialogHost.isInitialized) dialogHost.onResumePredictiveBack()
         if (::videoHost.isInitialized) videoHost.onResume()
         worldHost.onResume()
         deadlineWake.onResume()
@@ -717,18 +733,83 @@ class ExactActivity : Activity() {
         }
     }
 
+    private fun createBackCallback(gen: Int): OnBackInvokedCallback {
+        if (ExactPredictiveBack.ENABLED && Build.VERSION.SDK_INT >= 34) {
+            return Api34PredictiveBack.create(
+                onStarted = { edge, touchY ->
+                    if (gen != backCallbackGen || !backCallbackRegistered) return@create
+                    canvasView.onPredictiveBackStarted(
+                        edge,
+                        touchY,
+                        ::dialogHost.isInitialized && dialogHost.hasOpenDialog(),
+                    )
+                },
+                onProgressed = { progress, edge, touchY ->
+                    if (gen != backCallbackGen || !backCallbackRegistered) return@create
+                    canvasView.onPredictiveBackProgressed(progress, edge, touchY)
+                },
+                onCancelled = {
+                    if (gen != backCallbackGen || !backCallbackRegistered) return@create
+                    canvasView.onPredictiveBackCancelled()
+                },
+                onInvoked = {
+                    if (gen != backCallbackGen || !backCallbackRegistered) return@create
+                    if (::dialogHost.isInitialized && dialogHost.hasOpenDialog()) {
+                        canvasView.cancelPredictiveBackImmediate(clearGestureFence = true)
+                        return@create
+                    }
+                    val token = canvasView.onPredictiveBackInvoked()
+                    if (token == 0L) return@create
+                    val expectedVisit = canvasView.lastPredictiveBackExpectedVisit()
+                    owner.execute {
+                        val h = sessionHandle
+                        if (h != 0L) {
+                            Native.back(h, nowMs(), expectedVisit)
+                        }
+                        drainOwnerAndNotifyUi {
+                            canvasView.onPredictiveBackCommitSettled(
+                                token,
+                                ::dialogHost.isInitialized && dialogHost.hasOpenDialog(),
+                            )
+                        }
+                    }
+                },
+            )
+        }
+        return OnBackInvokedCallback {
+            if (gen != backCallbackGen || !backCallbackRegistered) return@OnBackInvokedCallback
+            if (::dialogHost.isInitialized && dialogHost.hasOpenDialog()) return@OnBackInvokedCallback
+            owner.execute {
+                val h = sessionHandle
+                if (h != 0L) {
+                    Native.back(h, nowMs(), ExactPredictiveBack.UNSET_VISIT)
+                    drainOwner()
+                }
+            }
+        }
+    }
+
     private fun syncBackCallback() {
         if (Build.VERSION.SDK_INT < 33) return
-        val cb = backCallback ?: return
-        val shouldIntercept = scene.predictiveBackEnabled()
+        val shouldIntercept = !activityPaused && scene.predictiveBackEnabled()
         if (shouldIntercept && !backCallbackRegistered) {
+            val gen = ++backCallbackGen
+            val cb = createBackCallback(gen)
+            backCallback = cb
             onBackInvokedDispatcher.registerOnBackInvokedCallback(
                 OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                 cb,
             )
             backCallbackRegistered = true
         } else if (!shouldIntercept && backCallbackRegistered) {
-            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(cb)
+            // Bump generation BEFORE unregistering so any late async callback posted by
+            // WindowOnBackInvokedDispatcher from the retired registration is ignored.
+            backCallbackGen++
+            if (ExactPredictiveBack.ENABLED && ::canvasView.isInitialized) {
+                canvasView.onPredictiveBackCallbackUnregistered()
+            }
+            backCallback?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
+            backCallback = null
             backCallbackRegistered = false
         }
     }
@@ -748,7 +829,9 @@ class ExactActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 29) {
             window.isNavigationBarContrastEnforced = false
         }
-        window.decorView.setBackgroundColor(if (dark) 0xFF0F172A.toInt() else 0xFFF8FAFC.toInt())
+        window.decorView.setBackgroundColor(
+            if (dark) ExactPredictiveBack.SURFACE_DARK else ExactPredictiveBack.SURFACE_LIGHT,
+        )
     }
 
     @Suppress("DEPRECATION")
@@ -794,6 +877,7 @@ class ExactActivity : Activity() {
     override fun onBackPressed() {
         // Pre-API 33 devices rely on onBackPressed(); only intercept when the active stack can
         // actually pop or dismiss a modal, otherwise delegate to super so users exit cleanly.
+        if (::dialogHost.isInitialized && dialogHost.hasOpenDialog()) return
         if (!shouldInterceptBack(scene.predictiveBackEnabled())) {
             super.onBackPressed()
             return
@@ -801,7 +885,7 @@ class ExactActivity : Activity() {
         owner.execute {
             val h = sessionHandle
             if (h != 0L) {
-                Native.back(h, nowMs())
+                Native.back(h, nowMs(), ExactPredictiveBack.UNSET_VISIT)
                 drainOwner()
             }
         }
@@ -874,6 +958,74 @@ class ExactActivity : Activity() {
     private fun flushDeferredUiCallbacksThrough(seq: Long) {
         while (deferredUiCallbacks.isNotEmpty() && deferredUiCallbacks.first().targetSeq <= seq) {
             deferredUiCallbacks.removeFirst().action()
+        }
+    }
+
+    private fun dispatchSettledWaiters(ready: ArrayList<() -> Unit>) {
+        if (ready.isEmpty()) return
+        runOnUiThread {
+            if (activityDestroyed) return@runOnUiThread
+            for (i in 0 until ready.size) {
+                ready[i]()
+            }
+        }
+    }
+
+    private fun releaseOwnerSettleWaitersOnDelta(settledFlightSeq: Long, newFlightSeq: Long) {
+        val waiters = ownerSettleWaiters ?: return
+        if (waiters.isEmpty() || settledFlightSeq <= 0L) return
+        val ready = ArrayList<() -> Unit>(waiters.size)
+        var i = 0
+        while (i < waiters.size) {
+            val w = waiters[i]
+            if (w.targetAckSeq <= settledFlightSeq) {
+                if (w.followUpAllowed) {
+                    // Allow at most one follow-up flight so post-ack imperative dialog commands
+                    // (e.g., `close()` inside a `cancel` handler) settle before notifying UI,
+                    // while continuous unrelated publications never stall a waiter indefinitely.
+                    w.targetAckSeq = newFlightSeq
+                    w.followUpAllowed = false
+                    i++
+                } else {
+                    ready.add(w.action)
+                    waiters.removeAt(i)
+                }
+            } else {
+                i++
+            }
+        }
+        dispatchSettledWaiters(ready)
+    }
+
+    private fun releaseOwnerSettleWaitersOnNoDelta(settledFlightSeq: Long, idleNow: Boolean) {
+        val waiters = ownerSettleWaiters ?: return
+        if (waiters.isEmpty()) return
+        val ready = ArrayList<() -> Unit>(waiters.size)
+        var i = 0
+        while (i < waiters.size) {
+            val w = waiters[i]
+            if (idleNow || (settledFlightSeq > 0L && w.targetAckSeq <= settledFlightSeq)) {
+                ready.add(w.action)
+                waiters.removeAt(i)
+            } else {
+                i++
+            }
+        }
+        dispatchSettledWaiters(ready)
+    }
+
+    private fun drainOwnerAndNotifyUi(onUiSettled: () -> Unit) {
+        val h = sessionHandle
+        val outcome = if (h != 0L) drainOwner() else DrainOutcome.IDLE
+        val curInFlight = if (h != 0L) Native.inFlightSeq(h) else 0L
+        if (outcome == DrainOutcome.IDLE && curInFlight == 0L) {
+            runOnUiThread {
+                if (!activityDestroyed) onUiSettled()
+            }
+        } else {
+            val targetSeq = if (outcome == DrainOutcome.DELTA) curInFlight else curInFlight + 1L
+            val list = ownerSettleWaiters ?: ArrayList<OwnerSettleWaiter>(2).also { ownerSettleWaiters = it }
+            list.add(OwnerSettleWaiter(targetSeq, followUpAllowed = true, action = onUiSettled))
         }
     }
 
@@ -952,7 +1104,10 @@ class ExactActivity : Activity() {
                     true
                 } catch (e: Throwable) {
                     android.util.Log.e("Exact", "scene applyDelta failed seq=$flightSeq rev=$rev gen=$gen whole=$whole", e)
+                    if (::canvasView.isInitialized) canvasView.cancelPredictiveBackImmediate()
+                    if (::dialogHost.isInitialized) dialogHost.cancelPredictiveBackImmediate()
                     scene.resetOnDecodeFailure()
+                    syncBackCallback()
                     if (whole || consecutiveDecodeFailures >= 1) {
                         throw e
                     }
@@ -962,10 +1117,6 @@ class ExactActivity : Activity() {
                 if (applied) {
                     consecutiveDecodeFailures = 0
                     syncSceneImages()
-                    if (scene.entriesChanged) {
-                        scene.entriesChanged = false
-                        syncBackCallback()
-                    }
                     if (scene.editableChanged || scene.editableIds.isNotEmpty()) {
                         syncNativeFields()
                     }
@@ -980,6 +1131,15 @@ class ExactActivity : Activity() {
                         window.setBackgroundDrawable(null)
                     }
                     canvasView.onSceneUpdated()
+                    if (ExactPredictiveBack.ENABLED) {
+                        canvasView.onPredictiveBackSceneUpdated(
+                            ::dialogHost.isInitialized && dialogHost.hasOpenDialog(),
+                        )
+                    }
+                    if (scene.entriesChanged) {
+                        scene.entriesChanged = false
+                        syncBackCallback()
+                    }
                     flushDeferredUiCallbacksThrough(flightSeq)
                     if (!reportedFullyDrawn && settled && scene.roots.isNotEmpty()) {
                         reportedFullyDrawn = true
@@ -1010,6 +1170,7 @@ class ExactActivity : Activity() {
                     }
                 }
             }
+            releaseOwnerSettleWaitersOnDelta(settledFlightSeq, flightSeq)
             return DrainOutcome.DELTA
         }
         val withheld = Native.hasPendingRevision(h)
@@ -1020,6 +1181,10 @@ class ExactActivity : Activity() {
                     flushDeferredUiCallbacksThrough(releaseSeq)
                 }
             }
+        }
+        if (ownerSettleWaiters?.isNotEmpty() == true) {
+            val idleNow = !withheld && Native.inFlightSeq(h) == 0L
+            releaseOwnerSettleWaitersOnNoDelta(settledFlightSeq, idleNow)
         }
         if (!withheld && settled && !reportedFullyDrawn) {
             // Kept commit-0 hydrated scene may match the live refresh identically (no scene delta
@@ -1119,7 +1284,9 @@ class ExactActivity : Activity() {
         foldBridge?.stop()
         foldBridge = null
         if (Build.VERSION.SDK_INT >= 33 && backCallbackRegistered) {
+            backCallbackGen++
             backCallback?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
+            backCallback = null
             backCallbackRegistered = false
         }
         if (windowSessionId != 0L) {
@@ -1127,8 +1294,13 @@ class ExactActivity : Activity() {
         }
         activityDestroyed = true
         if (::keptStore.isInitialized) keptStore.markDestroyed()
-        canvasView.destroyGestures()
+        if (::canvasView.isInitialized) {
+            canvasView.cancelPredictiveBackImmediate(clearGestureFence = true)
+            canvasView.destroyGestures()
+        }
+        if (::fieldHost.isInitialized) fieldHost.clearPredictiveBackTransform()
         owner.close {
+            ownerSettleWaiters?.clear()
             if (::preloadCache.isInitialized) preloadCache.finishLaunch()
             if (::httpCoordinator.isInitialized) httpCoordinator.tracker.clear()
             val h = sessionHandle

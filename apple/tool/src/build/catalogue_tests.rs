@@ -885,9 +885,7 @@ fn catalogue_snapshot_refusal_leaves_the_shared_store_unchanged() {
         .unwrap();
     let mut snapshot = inputs::Snapshot::default();
     snapshot.watch(&source).unwrap();
-    use std::os::unix::fs::MetadataExt;
-    let ctime = |meta: &fs::Metadata| (meta.ctime(), meta.ctime_nsec());
-    let before = fs::metadata(&source).unwrap();
+    let original_time = fs::metadata(&source).unwrap().modified().unwrap();
     {
         let publication = store.publication(&refused);
         assert!(!publication
@@ -898,22 +896,10 @@ fn catalogue_snapshot_refusal_leaves_the_shared_store_unchanged() {
             "an unverified build was visible"
         );
         fs::write(&source, b"modified").unwrap();
-        let file = fs::File::open(&source).unwrap();
-        let original = fs::FileTimes::new().set_modified(before.modified().unwrap());
-        // A same-size edit with restored mtime relies on ctime. Some filesystems
-        // stamp both writes in a single tick.
-        let start = std::time::Instant::now();
-        loop {
-            file.set_times(original).unwrap();
-            if ctime(&file.metadata().unwrap()) != ctime(&before) {
-                break;
-            }
-            assert!(
-                start.elapsed().as_secs() < 5,
-                "file change time did not advance"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        fs::File::open(&source)
+            .unwrap()
+            .set_times(fs::FileTimes::new().set_modified(original_time))
+            .unwrap();
         assert!(snapshot
             .verify()
             .unwrap_err()
