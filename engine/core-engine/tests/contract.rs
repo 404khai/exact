@@ -42,26 +42,8 @@ fn host(viewport: Viewport) -> exact_core_engine::HostInputs {
     }
 }
 
-#[test]
-fn a_host_presents_hello_and_can_refuse_its_frozen_revision() {
-    let hello = include_str!("../../../apps/hello/app.contract");
-    let plan = Plan::decode(&contract::compile(hello).unwrap().encode()).unwrap();
-    let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
-    assert_eq!(engine.open("/").unwrap(), "/");
-    let revision = engine.take_revision().unwrap().unwrap();
-    let header = revision.header;
-    let receipt = Acknowledgement::new(header.session, header.revision, header.generation);
-    assert!(engine.take_revision().unwrap().is_none());
-    assert_eq!(engine.refuse(receipt), Verdict::Accepted);
-    let whole = engine.take_revision().unwrap().unwrap();
-    assert!(whole.header.revision > header.revision);
-    assert_eq!(whole.header.whole, 1);
-    assert_eq!(engine.acknowledge(receipt), Verdict::OutOfOrder);
-    let mut scene = Snapshot::default();
-    scene.apply(&whole).unwrap();
-    let node = scene.tables().roots[0];
-    assert_eq!(scene.row::<Text>(node).unwrap().1, "Hello world");
-}
+#[path = "contract/text.rs"]
+mod text;
 
 /// Twelve characters of 3 million points, a size inside the range of a font size: one
 /// line where the offer holds them, and twelve lines, 36 million points and past the
@@ -213,19 +195,16 @@ fn display_prefix_suffix_distinguishes_both_ends_of_the_same_string() {
 
 #[test]
 fn display_includes_distinguishes_substrings_from_list_members() {
-    check_display_swap(
-        r#"component App:
-  state filter = "friends"
-  state tags = ["friend", "work"]
-  action toggle:
-    filter = (filter == "friends" ? "work" : "friends")
-  view:
-    column:
-      view height=24 display=(filter.includes("friend") ? "flex" : "none")
-      view height=36 display=(tags.includes(filter) ? "flex" : "none")
-      button "Toggle" press=toggle
-"#,
-    );
+    check_display_swap(include_str!(
+        "../../core-plan/tests/fixtures/display-includes.contract"
+    ));
+}
+
+#[test]
+fn display_index_of_uses_the_first_utf16_offset_or_list_position() {
+    check_display_swap(include_str!(
+        "../../core-plan/tests/fixtures/display-index-of.contract"
+    ));
 }
 
 fn check_display_swap(source: &str) {
@@ -324,43 +303,8 @@ fn host_bounded_input_drains_in_order_without_effects() {
     assert!(engine.take_cancelled().is_empty());
 }
 
-#[test]
-fn display_empty_guards_reflow_search_and_results_independently() {
-    let plan = contract::compile(
-        r#"component App:
-  state query = "   "
-  state items = ["one"]
-  action edit:
-    query = (query == "   " ? "train" : "   ")
-  action refill:
-    items = (items.isEmpty() ? ["one"] : [])
-  view:
-    column:
-      view height=24 display=(query.trim().isEmpty() ? "flex" : "none")
-      view height=40 display=(items.isEmpty() ? "flex" : "none")
-      button "Edit" press=edit
-      button "Refill" press=refill
-"#,
-    )
-    .unwrap();
-    let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
-    engine.open("/").unwrap();
-    let mut scene = Snapshot::default();
-    let mut check = |engine: &mut exact_core_engine::CoreEngine, y| {
-        let ack = received(engine, &mut scene);
-        assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
-        let root = scene.item(scene.tables().roots[0]).unwrap();
-        let edit = root.children[2];
-        assert_eq!(scene.item(edit).unwrap().node.y, y);
-        (edit, root.children[3])
-    };
-    let (edit, refill) = check(&mut engine, 24.);
-    for (node, y) in [(edit, 0.), (refill, 40.), (edit, 64.), (refill, 24.)] {
-        assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
-        assert_eq!(engine.run(), Verdict::Accepted);
-        assert_eq!(check(&mut engine, y), (edit, refill));
-    }
-}
+#[path = "contract/display_guards.rs"]
+mod display_guards;
 
 #[test]
 fn host_resize_aborts_layout_overflow_and_retries_from_the_committed_viewport() {
