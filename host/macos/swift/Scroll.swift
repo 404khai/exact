@@ -695,6 +695,7 @@ extension SessionView {
   func enqueueMacScroll(_ scroll: SceneScrollView, allowQuiet: Bool, interactive: Bool) {
     let id = scroll.nodeId
     guard views[id] === scroll, let snapshot, let node = snapshot.node(id) else { return }
+    if interactive { editorIdle.activity() }
     // If the currently hovered node lives inside this scroll container, deliver `hover-leave`
     // before scrolling recycles/unmounts the row so app hover state never sticks (`Wave 5d Bug #6`).
     if let hov = hoveredNode, let hovView = views[hov], hovView.isDescendant(of: scroll),

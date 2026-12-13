@@ -623,6 +623,8 @@ grow = [
   [14, "Carry reveal insets in order through direct and worker Mac commands (LLP 1258.001 D3)."],
   [14, "Share the iOS archive colour policy between checking and generating product links (LLP 1252 D2.2)."],
   [5, "Coalesce UIKit scope repaints at layout after child views receive the new appearance (LLP 1258.003 D4)."],
+  [159, "Present nested text and its accessible name on one UIKit label with the existing paragraph attributes (LLP 1186.005 D1)."],
+  [9, "Keep compact search results above the painted sidebar and reset the layer position on expansion (LLP 1263.002)."],
 ]
 
 [[piece]]
@@ -943,6 +945,10 @@ grow = [
   [14, "Use the measured Mac list window on a fast reversal inside the quiet interval (LLP 1190 C10)."],
   [22, "Cover bursts of Mac scroll movement within the fast list buffer and reuse it at both ends (LLP 1190 C10)."],
   [121, "Select the flow and local value checks for block display bindings on plain views (LLP 1190)."],
+  [8, "Reserve space for the first Mac list movement at either opening edge (LLP 1190 C10)."],
+  [11, "Keep extra Mac rows ready without delaying the first refill during acceleration (LLP 1190 C10)."],
+  [18, "Reuse keyed instances when a Mac measurement confirms the mounted window (LLP 1190 C10)."],
+  [-1, "Share field projection and window command recognition with the small Apple core build (LLP 1190 C8)."],
 ]
 
 [[piece]]
@@ -2239,6 +2245,7 @@ grow = [
   [9, "Reveal within each AppKit clip’s unobscured area and carry its native origin to the enclosing clip (LLP 1252 D3)."],
   [21, "Limit Mac descendant placement to changes of origin, parent and native container (LLP 1253.000 D1)."],
   [38, "Give Mac composers the shared Markdown link action and reserve formatting shortcuts while editing (LLP 1253.000 D5)."],
+  [33, "Wait for a quiet interval in the key window before preparing its shared Mac editor (LLP 1258.001 D2.1)."],
 ]
 
 [[piece]]

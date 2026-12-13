@@ -570,6 +570,35 @@ Four further pairs ran the full `mail::ibex_mail_on_appkit` exercise with `EXACT
 
 An eligible window that never edits can still pay the preparation cost. These runs exclude foreground compositing and physical input. The first-key comparison does not establish a launch speedup.
 
+### Switching inboxes during launch on the M5 MacBook Air, 2026-12-13
+
+Sixteen pairs of signed Ibex3 builds alternated order in hidden windows.
+Each fresh process sent Tab 64 times starting as soon as the window
+became key. Each switch waited for the new selection, 200 loaded messages
+and a covered selection in the viewport. The exercise checked sender
+images and subjects in the visible rows before sending the next key.
+
+| Measurement | Fixed delay | Quiet interval |
+| --- | ---: | ---: |
+| Median first switch (ms) | 20.50 | 22.93 |
+| Median of all subsequent switches (ms) | 6.85 | 6.78 |
+| Median of the slowest subsequent switch per run (ms) | 29.40 | 7.31 |
+| Subsequent switches over 16 ms | 16 / 1,008 | 1 / 1,008 |
+| Longest subsequent switch (ms) | 48.00 | 20.20 |
+
+With a fixed delay each run stalled once between switches 12 and 14.
+Waiting for quiet (LLP 1258.001 D2.1) reduced the slowest subsequent
+switch in every pair, by 8.05 to 40.76 ms. The one remaining delay
+occurred on switch 51. The first switch still exceeded 16 ms in every
+run. Its paired median increased by 0.46 ms. This exercise ends before
+idle preparation and excludes display presentation and physical input.
+
+Four separate hidden runs of the full Ibex3 exercise with the quiet
+interval left time for preparation after the opening list keys. Median
+time from ⌘K to first insertion through the next run-loop wait was
+12.99 ms (12.82 to 16.95 ms). All four runs covered the viewport
+and reported no late keys or missed movements.
+
 ### Following keyboard selection on the M5 MacBook Air, 2026-12-13
 
 Four pairs of signed Ibex3 builds alternated order in background windows.
@@ -931,6 +960,21 @@ can be small even at high speed. Core uses the previous lead on the
 first step back within the limits of LLP 1190 C10. This lets AppKit
 recycle the rows leaving the window before the next large step.
 
+The first movement can outrun the initial window. In a 758-point
+viewport with 36-point rows, the usual 43 rows end at 1,548 points.
+A first step of 805.25 points needs coverage through 1,563.25.
+At an opening edge the extra eighth of a viewport in LLP 1190 C10
+brings the count to 45. This costs two rows before the first scroll.
+Exclude this reserve from the quiet interval at the edge. With 50-point
+steps the projected position at 250 is 300, so AppKit reports 250 before
+the clip accelerates to 400. The host still posts the actual position
+without waiting for the worker.
+
+After a refill, Core measures the new rows. If their measured window
+matches the placement and its subscriptions still hold, the worker
+can keep that placement (LLP 1190 C10). AppKit still receives the
+quiet interval for the committed measurements.
+
 A delayed display callback can be followed immediately by another.
 During sustained travel over a viewport per step, Core reserves space for a burst
 within the existing maximum lead (LLP 1190 C10). As the document
@@ -1141,6 +1185,25 @@ from 67 to 68. Mean CPU went from 9.16% in four runs to 10.14% in three.
 All 15 sweeps covered every viewport, delivered all 64 keys and posted
 no scroll reports at idle. The smaller peak during acceleration does
 not establish an improvement in power consumption or display timing.
+
+### First Ibex3 list movement on the 60 Hz M5 MacBook Air, 2026-12-13
+
+Sixteen pairs of signed builds alternated order using the same bundle
+name and a hidden window. At the first display callback with the inbox
+ready, move 805.25 points and check the mounted rows immediately, before
+the worker can reply. Both builds started with the first viewport covered.
+
+| Measurement | Usual window | Opening reserve |
+| --- | ---: | ---: |
+| Complete first movements | 0 / 16 | 16 / 16 |
+| Native views created by the first callback | 321 | 335 |
+| Native views created after five movements | 790 | 790 |
+| Median process CPU through the first sample (ms) | 94.24 | 94.33 |
+
+This measures available rows. The display can receive the worker reply
+before drawing. In two runs with the reserve, the second movement
+arrived within 3.3 ms and exceeded the mounted rows. Both recovered by
+the next callback. The reserve covers only the first movement.
 
 ### Illustrated Ibex3 rows on the 60 Hz M5 MacBook Air, 2026-12-13
 
