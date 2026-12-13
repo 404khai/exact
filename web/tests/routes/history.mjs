@@ -20,22 +20,28 @@ export function historyTests({test,tab}){
   const child=Bun.spawn(['cargo','test','-q','-p','exact-web-routes-check','publish_history_fixture','--','--ignored'],{env:{...process.env,CARGO_INCREMENTAL:'0',EXACT_HISTORY_CASES:temp},stdout:'inherit',stderr:'inherit'});
   assert.equal(await child.exited,0);sites=Object.fromEntries(['dev','release','window','window-release','unframed-dev','unframed-release'].map(mode=>[mode,join(temp,mode)]));return sites;
  }
- async function run(check,mutate=s=>s,mode='dev',cache=false){
-  const sites=await fixture(),base=publication(sites[mode]);
-  const table=JSON.parse(readFileSync(join(sites[mode],'routes.json')));
+ async function run(check,mutate,mode='dev',cache=false){
+  const sites=await fixture(),base=publication(sites[mode],documentFor,mutate);
   const posted=[];
   await siteFor((req,res)=>{
-   if(req.url==='/__outside')return base.handler(req,res);
    if(req.url==='/__add'){posted.push(req.method);res.end('{"quantity":1}');return;}
-   const row=documentFor(table,req.url),html=readFileSync(join(sites[mode],row.document),'utf8');
-   res.setHeader('Content-Type','text/html');
-   res.end(mutate(mode.startsWith('unframed-')?once(html,'https://history.example/add','/__add'):html));
+   base.handler(req,res);
   },async origin=>{
-   const p=await tab({cache});try{await p.navigate(origin+'/');await settle(p);await check(p,origin,posted)}finally{await p.close()}
+   const p=await tab({cache});
+   try{
+    if(mode.startsWith('unframed-'))await p.call('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+      const send=fetch;
+      self.fetch=(url,options)=>send(url==='https://history.example/add'?'/__add':url,options);
+    })()`});
+    await p.navigate(origin+'/');
+    if(mode==='unframed-release')await fixtureReady(p,'the split route is active','!!navigation.currentEntry.getState()?.router');
+    await settle(p);
+    await check(p,origin,posted);
+   }finally{await p.close()}
   });
  }
  const awaited=JSON.parse(readFileSync(new URL('history-awaited.json',import.meta.url)));
- function acceptance(name,check,mode='dev'){test('routed history '+name,async()=>{try{if(awaited.includes(name)){await assert.rejects(()=>run(check,s=>s,mode),e=>e.code==='ERR_ASSERTION');console.info('HISTORY_AWAITED='+name)}else await run(check,s=>s,mode)}finally{if(temp){rmSync(temp,{recursive:true,force:true});temp=sites=null}}},120000)}
+ function acceptance(name,check,mode='dev'){test('routed history '+name,async()=>{try{if(awaited.includes(name)){await assert.rejects(()=>run(check,undefined,mode),e=>e.code==='ERR_ASSERTION');console.info('HISTORY_AWAITED='+name)}else await run(check,undefined,mode)}finally{if(temp){rmSync(temp,{recursive:true,force:true});temp=sites=null}}},120000)}
  async function histories(p,origin){
   for(const reload of [false,true])for(const [name,steps]of table){
    await p.call('Emulation.setDeviceMetricsOverride',{width:reload?1280:375,height:800,deviceScaleFactor:1,mobile:false});
@@ -162,8 +168,8 @@ export function historyTests({test,tab}){
   async 'new navigation supersedes a queued landing'(p){
    await dom(p,"node('push-product').click();node('replace').click()");
    await settle(p);
-   assert.deepEqual(await p.evaluate('[location.pathname,document.activeElement.dataset.testid,focusOptions.length]'),
-    ['/products/b','replacement-title',1],'only the winning visit lands');
+   assert.deepEqual(await p.evaluate('[location.pathname,document.activeElement.dataset.testid,focusTargets]'),
+    ['/products/b','replacement-title',['replacement-title']],'only the winning visit lands');
   },
   async 'query and fragment keep the current focus'(p){
    await navigate(p);
@@ -198,8 +204,12 @@ export function historyTests({test,tab}){
   }
  };
  const counted=async(p,origin,check,posted)=>{
-  await p.evaluate(`window.focusOptions=[];const native=HTMLElement.prototype.focus;
-   HTMLElement.prototype.focus=function(options){if(this.dataset.testid?.endsWith('-title'))focusOptions.push(options);return native.call(this,options)};`);
+  await p.evaluate(`window.focusOptions=[];window.focusTargets=[];const native=HTMLElement.prototype.focus;
+   HTMLElement.prototype.focus=function(options){
+    focusTargets.push(this.dataset.testid??this.dataset.k??this.tagName);
+    if(this.dataset.testid?.endsWith('-title'))focusOptions.push(options);
+    return native.call(this,options);
+   };`);
   await check(p,origin,posted);
   assert.deepEqual(p.errors(),[]);
  };
@@ -211,7 +221,7 @@ export function historyTests({test,tab}){
  const visitCheck='routeTop()!==visit||historyEntry()!==entry||';
  const seeds=[
   ['typed destination excludes a persistent search','active route header',
-   s=>once(s,'const pane=r.querySelector(`','const pane=r.firstElementChild||r.querySelector(`')],
+   s=>once(s,/const pane=((?:\$c\.)?r)\.querySelector\(`/,'const pane=$1.firstElementChild||$1.querySelector(`')],
   ['destination autofocus wins','browser focuses the inserted field',
    s=>once(s,'function routeArrive(visit){','function routeArrive(visit){const requestAnimationFrame=task=>queueMicrotask(task);')],
   ['browser entry keeps the opener across reload','outgoing browser entry stores the opener',
@@ -222,7 +232,7 @@ export function historyTests({test,tab}){
   ['unattended navigation uses browser focus indication','browser alone selects the focus ring',
    s=>once(s,focusCall,'node.focus({preventScroll:true,focusVisible:true});')],
   ['popped pane releases its DOM','retired pane can be collected',
-   s=>once(s,'const heading=pane?.querySelector','r.heldPane=pane;const heading=pane?.querySelector')],
+   s=>once(s,'const heading=pane?.querySelector','document.body.heldPane=pane;const heading=pane?.querySelector')],
   ['a delivered action selects an existing tab without landing','delivered tab selection leaves focus with the browser',
    s=>once(s,'!tabChanged&&traversing!==true&&now.length>=old.length&&',
     'traversing!==true&&(tabChanged||now.length>=old.length)&&')],
