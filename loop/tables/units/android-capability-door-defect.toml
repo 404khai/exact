@@ -1,4 +1,4 @@
-check = "cargo test -p exact-android --test defect_capability_door -- --nocapture"
+check = "cargo test -p exact-android --test apps -- capability_door:: --nocapture"
 hourly_seconds = 3.0
 
 gate = false
@@ -10,4 +10,4 @@ package = "exact-android"
 
 paths = ["android/hybrid", "apps/notes"]
 
-reason = "Verify Android hybrid stale HTTP/flight capability doors and transactional refusal of covered or stale inputs, refusing seeded regressions."
+reason = "On the Android Notes session, reject stale publication tickets, retired HTTP replies and refused presses. Check that the scene and outgoing requests stay unchanged."
