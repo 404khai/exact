@@ -639,6 +639,7 @@ grow = [
   [7, "Let a host reject a single-line fit without shaping a whole message (LLP 1250.001 D1)."],
   [5, "Use the host whitespace rules before the worker metric lookup (LLP 1250.001 D1)."],
   [30, "Refresh window padding on accepted UIKit samples and keep the reader in place during native adjustment (LLP 1245.000 S3)."],
+  [1, "Recognize the bracketed IPv6 loopback host for Apple launch preloads (LLP 1240.005 D3)."],
   [36, "Validate and keep the native range with the offset across Apple scroll callbacks and image sessions (LLP 1172.002 E7)."],
 ]
 
