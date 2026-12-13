@@ -260,17 +260,21 @@ pub(super) fn axes(
 pub(super) fn horizontal_port<const LISTS: bool>(p: &Plan, id: NodesId) -> bool {
     use crate::vocab::StyleId;
     let n = p.node(id);
-    match NodeType::from_wire(n.node_type) {
-        Some(NodeType::ScrollView) => {}
-        Some(NodeType::List) if LISTS && !crate::lists::enabled(p, id) => {}
+    let list = match NodeType::from_wire(n.node_type) {
+        Some(NodeType::ScrollView) => false,
+        Some(NodeType::List) if LISTS => true,
         _ => return false,
-    }
-    if n.bindings
-        .iter()
-        .map(|id| p.binding(id))
-        .any(|b| b.kind == BindingKind::Prop && b.id == PropId::NavigationSplit as u16)
-    {
-        return false;
+    };
+    for b in n.bindings.iter().map(|id| p.binding(id)) {
+        if b.kind != BindingKind::Prop {
+            continue;
+        }
+        if b.id == PropId::NavigationSplit as u16
+            || (b.id == PropId::Virtualized as u16
+                && (!list || crate::literal_value(p, &b) != Some(exact_plan::Value::Bool(false))))
+        {
+            return false;
+        }
     }
     let unique = |key: StyleId| {
         let mut rows = n

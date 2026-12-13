@@ -80,25 +80,6 @@ fn bound_scroll_overflow_requires_a_clipped_horizontal_port() {
             .is_some_and(|s| s.contains("style-binding.computed")),
         "{refused:?}"
     );
-    // The compiler rejects overflow-x on a virtual list. Exercise the wire boundary too.
-    let mut window = compile(&source.replace("list ", "list virtualized=false "));
-    let enabled = window.slots[0].init;
-    window
-        .bindings
-        .to_mut()
-        .iter_mut()
-        .find(|b| {
-            b.kind == exact_plan::BindingKind::Prop
-                && b.id == exact_schema::PropId::Virtualized as u16
-        })
-        .unwrap()
-        .expr = enabled;
-    let missing = admit(&window).unwrap().missing;
-    assert_eq!(
-        missing.get("style-binding.computed"),
-        Some(&1),
-        "{missing:?}"
-    );
     for port in [r#"list listStyle="none""#, "scroll"] {
         let plan = compile(&source.replace(r#"list listStyle="none""#, port));
         let missing = admit(&plan).unwrap().missing;
@@ -125,6 +106,48 @@ fn bound_scroll_overflow_requires_a_clipped_horizontal_port() {
             s.action(exact_plan::ActionsId(0), &[]).unwrap();
             assert_eq!(s.core().computed_style(id).unwrap().overflow, [x, 1]);
         }
+    }
+}
+
+#[test]
+fn bound_scroll_overflow_requires_a_proven_eager_list_even_with_host_controls() {
+    let mut plan = compile(&PORT.replace("list ", "list virtualized=false "));
+    let mut controls = exact_core_link::DYNAMIC;
+    controls.property_mask |= exact_core_plan::CONTROLS;
+    let flag = plan
+        .bindings
+        .iter()
+        .position(|b| {
+            b.kind == exact_plan::BindingKind::Prop
+                && b.id == exact_schema::PropId::Virtualized as u16
+        })
+        .unwrap();
+    let computed = plan
+        .bindings
+        .iter()
+        .find(|b| {
+            b.kind == exact_plan::BindingKind::Style
+                && b.id == exact_kernel_style::StyleId::OverflowX as u16
+        })
+        .unwrap()
+        .expr;
+    assert!(admit(&plan).unwrap().missing.is_empty());
+    assert!(controls.admit(&plan).unwrap().missing.is_empty());
+    // The compiler rejects overflow-x on a virtual list. Exercise the wire boundary too.
+    for expr in [plan.slots[0].init, plan.slots[1].init, computed] {
+        plan.bindings.to_mut()[flag].expr = expr;
+        let wire = exact_plan::Plan::decode(&plan.encode()).unwrap();
+        let missing = controls.admit(&wire).unwrap().missing;
+        assert_eq!(
+            missing.get("style-binding.computed"),
+            Some(&1),
+            "{missing:?}"
+        );
+        let missing = admit(&wire).unwrap().missing;
+        assert!(
+            missing.contains_key("style-binding.computed"),
+            "{missing:?}"
+        );
     }
 }
 
