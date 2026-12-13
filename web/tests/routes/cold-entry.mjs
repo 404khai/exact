@@ -393,16 +393,18 @@ export function coldEntryTests(test, run, deadline) {
     error => error.code === 'ERR_ASSERTION' && error.message.startsWith('handoff visits each'));
   }, deadline);
   test('cold entry keeps its timer after an aborted first navigation', () =>
-    run(async ({page, server, wait}) => {
+    run(async ({page, wait}) => {
       await page.evaluate("navigation.navigate('/#armed').finished");
       await click(page, 'arm');
       await page.evaluate('advanceClock(20)');
       const before = await page.evaluate('matrix.records()');
-      server.hold = true;
+      await page.evaluate("matrix.holdNavigation('push')");
       await click(page, 'detail');
-      assert.equal(await wait(page, "matrix.options.length>0 && location.hash==='#armed'"), true);
+      assert.ok(await wait(page, "matrix.held?.started && matrix.options.length>0 && location.hash==='#armed'"),
+        'the outside listener holds the first link before commit');
       await page.evaluate('navigation.back().finished');
-      server.release();
+      assert.ok(await page.evaluate('matrix.held.signal.aborted'), 'Back cancels the held navigation');
+      await page.evaluate('matrix.held.release()');
       assert.deepEqual(await page.evaluate('matrix.records()'), before, 'the abort preserves the entries');
       await page.evaluate('advanceClock(40)');
       assert.equal(await text(page, 'answer'), '1', 'the cold timer still owns its original deadline');

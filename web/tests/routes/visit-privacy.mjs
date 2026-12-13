@@ -985,27 +985,26 @@ async function coldHandoff({page, frame, wait, server}, derived = false) {
     await click(page, 'copy');
     const records = () => page.evaluate('matrix.records()');
     const before = await records();
-    server.hold = true;
     await page.evaluate(`(() => {
-      const held = new Promise((_, reject) => {
-        matrix.cancelCold = () => reject(new DOMException('aborted cold navigation', 'AbortError'));
-      });
-      navigation.addEventListener('navigate', event => {
-        event.intercept({precommitHandler:()=>held});
-      }, {once:true});
+      matrix.holdNavigation('push');
       const result = navigation.navigate('/detail');
       result.committed.catch(()=>{});
       matrix.coldAttempt = result.finished.then(()=>'finished', error=>error.name);
     })()`);
-    for (let i=0; i<100 && !server.requests.length; i++) await Bun.sleep(10);
-    assert.ok(server.requests.length > 0, 'the browser requested the held cold continuation');
-    await page.evaluate('void matrix.cancelCold()');
+    assert.ok(await wait(page, 'matrix.held?.started'), 'the outside listener holds the cold link before commit');
+    await page.evaluate("matrix.held.release(new DOMException('aborted cold navigation', 'AbortError'))");
     assert.equal(await page.evaluate('matrix.coldAttempt'), 'AbortError');
-    server.release();
     assert.deepEqual(await records(), before, 'an aborted cold handoff preserves each entry record');
     assert.equal(await inputValue(page, 'draft'), value, 'the source edit survives the abort');
+    server.hold = true;
   }
   await click(page, 'detail');
+  if (derived) {
+    for (let i=0; i<100 && !server.requests.includes(server.regions.continuation); i++) await Bun.sleep(10);
+    assert.ok(server.requests.includes(server.regions.continuation), 'the browser requested the held cold continuation');
+    assert.equal(await inputValue(page, 'draft'), value, 'the edit stays live until the continuation arrives');
+    server.release();
+  }
   assert.equal(await wait(page, "matrix.text('live')!==null"), true, 'the continuation mounts the detail');
   assert.equal(await page.evaluate('navigation.currentEntry.sameDocument'), true, 'the link stays in the same document');
   assert.equal(await page.evaluate("matrix.text('live')"), value, 'the continuation receives the live edit');

@@ -79,14 +79,17 @@ function initialize({strip, noApi, seed, countWindow, countRetry, mode}, countRe
     },
     // Only the outside listener can delay a commit. Product options still pass through the probe below.
     intercept,
-    holdBack(phase = 'precommitHandler') {
+    holdBack(phase) {
+      this.holdNavigation('traverse', phase);
+    },
+    holdNavigation(type, phase = 'precommitHandler') {
       let release;
       const open = new Promise((resolve, reject) => {
-        release = failure => failure ? reject(new Error(failure)) : resolve();
+        release = failure => failure ? reject(typeof failure === 'string' ? new Error(failure) : failure) : resolve();
       });
       this.held = null;
       api.addEventListener('navigate', event => {
-        if (event.navigationType !== 'traverse') return;
+        if (event.navigationType !== type) return;
         this.held = {started: false, release, signal: event.signal, target: event.destination.key};
         intercept.call(event, {[phase]: () => {
           this.held.started = true;
