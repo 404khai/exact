@@ -219,7 +219,7 @@ final class SessionView: NSView {
     // Opening can arm mount timers. Anchor them to the live host clock.
     installAppClock(self, raw)
     attachAppTransport(self, raw)
-    if appHandle == nil {
+    if appHandle == nil || macCoreOffMain {
       let opened = openAppSession(self, raw, startURL)
       if !opened {
         presentRefusal(sessionError())
@@ -317,6 +317,7 @@ final class SessionView: NSView {
       viewport.applied(self, session, revision)
       acknowledgeAppHostCommands(self, session, &ack)
       drainAppWindowIntents(self)
+      guard !retired else { return }
       rearmAppClock(self)
       // A measured list can publish a larger window once this revision is acknowledged.
       flushMacButtonSizes(self)
