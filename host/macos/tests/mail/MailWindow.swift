@@ -729,9 +729,55 @@ extension ExactMacAppDelegate {
 
       window.resignKey()
       host.updatePointerTarget(windowPoint: NSPoint(x: -1, y: -1))
+      func showMenu(_ row: Int) {
+        let id = find("thread-\(row)")!
+        guard host.triggerContextMenu(for: id, at: .zero) else { fatalError("missing menu \(row)") }
+        until("menu for \(row)") { !host.lastContextMenuItems.isEmpty }
+        let items = host.lastContextMenuItems
+        guard items.map(\.title) == ["Archive \(row)", "Select thread"],
+          items[0].enabled == (row != 198), items[1].checked == (row == 198)
+        else { fatalError("row \(row) received \(items)") }
+      }
+      let menus = host.menuHostStorage as! MacMenuHost
+      showMenu(198)
+      let earlier = menus.activeContextMenu!
+      precondition(!earlier.items[0].isEnabled && earlier.items[1].state == .on)
+      precondition(host.triggerContextMenu(for: find("avatar-198")!, at: .zero))
+      showMenu(199)
+      showMenu(199)
+      let current = menus.activeContextMenu!
+      precondition(current.items[0].isEnabled && current.items[1].state == .off)
+      earlier.performActionForItem(at: 1)
+      current.performActionForItem(at: 0)
+      until("archive from the menu") { find("thread-199") == nil && text("done") == "1 done" }
+      expect("checked", "0 selected")
+      key("undo_menu", "z", 6)
+      until("restore menu row") { text("done") == "0 done" && find("thread-199") != nil }
+      print("Checked context menu titles, checkmarks, disabled items and archive target")
       key("select_mode", "s", 1)
       until("selection controls") { find("folder") != nil && find("check-199") != nil }
       expect("batch-info", "later unread 10")
+      func rightClick(_ name: String) {
+        guard let view = host.views[find(name)!] else { fatalError("missing view \(name)") }
+        let point = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+        let event = NSEvent.mouseEvent(
+          with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 0,
+          windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1,
+          pressure: 1)!
+        host.rightMouseDown(with: event)
+      }
+      let plain = host.views[find("batch-menu")!]!
+      let plainCenter = NSPoint(x: plain.bounds.midX, y: plain.bounds.midY)
+      precondition(plain.hitTest(plain.convert(plainCenter, to: plain.superview)) == nil)
+      rightClick("batch-info")
+      guard menus.activeContextMenu !== current else { fatalError("missed plain menu target") }
+      until("right click on plain menu target") {
+        host.lastContextMenuItems.first?.title == "Archive 197"
+      }
+      rightClick("secondary")
+      until("parent context handler") { text("aim-result") == "More 196" }
+      precondition(menus.activeContextMenu == nil && host.lastContextMenuItems.isEmpty)
+      print("Checked right click on a plain row and a nested button")
       func checkbox(_ index: Int) -> SceneCheckboxView {
         let name = "check-\(index)"
         guard let id = find(name), let box = host.views[id] as? SceneCheckboxView,
@@ -753,13 +799,17 @@ extension ExactMacAppDelegate {
       precondition(last.button.state == .on, "first click should check the row")
       until("select last thread") { text("checked") == "1 selected" }
       precondition(last.button.state == .on && checkbox(198).button.state == .off)
+      showMenu(199)
+      let beforeScroll = menus.activeContextMenu!
       moveList(to: 0)
       settle()
       until("top checkboxes") { find("check-0") != nil && find("check-199") == nil }
+      beforeScroll.performActionForItem(at: 0)
       let top = checkbox(0)
       precondition(top.button.state == .off)
       top.button.performClick(nil)
       until("select first thread") { text("checked") == "2 selected" }
+      expect("done", "0 done")
       top.button.performClick(nil)
       until("deselect first thread") { text("checked") == "1 selected" }
       precondition(top.button.state == .off)
