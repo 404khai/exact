@@ -556,7 +556,6 @@ async function buildPage(argv, game, place) {
   assert(await count('embed.mjs') <= 150 && await count('host.mjs') + await count('worker.mjs') <= 488 + 2 + 5 + 17 + 2 + 2 + 1 + 2 + 3 + 19, 'embedding source ceiling');
   const publicationRust = await Promise.all(['core/src/publish.rs', 'session/src/publications.rs', 'web/src/bridge.rs'].map(async path => (await readFile(`game/${path}`, 'utf8')).split(/\n#\[cfg\((?:test|all\(test, debug_assertions\))\)\]\nmod /)[0].split('\n').length));
   assert(publicationRust.reduce((a, b) => a + b, 0) <= 711, 'publication production Rust ceiling: 590 + 90 lines, and 31 for names in a sorted list so a page links no hash table');
-  const jsLines = shippedJsLines + buildJsLines;
   // README.md lists the source allowances for delivery, recovery and device input.
   // Opt-in GAMEPAD polling (LLP 1226.002 D4) and dev-only save-first reload bridge (LLP 1229; 0 B in deliveries) add 272 Rust lines, 72 shipped JS lines, and 2 build lines.
   // WebGPU feature negotiation, WASM capability threading, and opt-in EXACT_GPU_TIMESTAMPS deletion gate (LLP 1232.001 D3, D4) add 9 Rust lines, 2 shipped JS lines, and 39 build lines.
@@ -831,17 +830,18 @@ async function buildPage(argv, game, place) {
     else for (const entry of ['./check/host.mjs', './check/worker.mjs']) { const b = await bundleJs(entry, checkSources, { marks: true }), emitted = b.chunks.map(c => c.file); for (const c of b.chunks) { assertMinifiedJs(c.file, c.code, emitted); await writeFile(`${dist}/check/${c.file}`, c.code); } if (entry.endsWith('worker.mjs')) assertWorkerWasmUrl(b.main.code, true); }
   }
   if (!development) await checkOutput(dist, written, commandMarkers);
+  const webgpu = argv.includes('--webgpu') ? await (await import('./tests/held.mjs')).checkDelivery(serve, dist, toolchain.kind, argv[argv.indexOf('--webgpu') + 1]) : undefined;
   if (recording && !records[recordKind]) await writeFile(place.record, place.appended(recordKind, { total: total.brotli, grow: [], ...(tierAllowance ? { tierAllowance } : {}) }));
   const recorded = recordKind && recordedRow(place.records(), recordKind, recordCommand, place.record);
   if (argv.includes('--check') && recorded && !seed) assertRecorded(total.brotli, recorded, recordKind, game.ceiling, 0, place.record);
-  const result = { build: 'plain exports', game: game.name, profile, toolchain: `${toolchain.name} (${toolchain.version})`, seed: seed || null, bytes: total, ceiling: game.ceiling, recorded: recorded ? recorded.total + recorded.grow.reduce((n, g) => n + g.bytes, 0) : null, source: { rustLines, jsLines, shippedJsLines, buildJsLines } };
+  const result = { build: 'plain exports', game: game.name, profile, toolchain: `${toolchain.name} (${toolchain.version})`, seed: seed || null, bytes: total, ceiling: game.ceiling, recorded: recorded ? recorded.total + recorded.grow.reduce((n, g) => n + g.bytes, 0) : null, source: { rustLines, jsLines: shippedJsLines + buildJsLines, shippedJsLines, buildJsLines }, webgpu };
   if (argv.includes('--bytes')) Object.assign(result, byteTable);
   console.log(JSON.stringify(result));
   return { game, dist, description: content?.description };
 }
 
 if (import.meta.main) {
-  if (process.argv.some(arg => arg === '--help' || arg === '-h')) console.log(`usage: bun game/web/build.mjs --game <${Object.keys(games).join(' | ')} | the directory of a page.mjs> [--development] [--toolchain stable|nightly] [--check [--store]] [--bytes] [--record [--record-allowance bytes "reason"]] [--serve]`);
+  if (process.argv.some(arg => arg === '--help' || arg === '-h')) console.log(`usage: bun game/web/build.mjs --game <${Object.keys(games).join(' | ')} | the directory of a page.mjs> [--development] [--toolchain stable|nightly] [--check [--store]] [--webgpu hardware|software] [--bytes] [--record [--record-allowance bytes "reason"]] [--serve]`);
   else {
     const { game, dist } = await build();
     if (process.argv.includes('--serve')) console.log(`${game.title}: http://127.0.0.1:${serve(8000, dist).port}`);
