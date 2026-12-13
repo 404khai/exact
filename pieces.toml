@@ -928,6 +928,7 @@ grow = [
   [44, "Escape transfer text and quoted attributes with bounded output in the evaluator (LLP 1263.003 D1)."],
   [60, "Dispatch captured Mac keys in one shown turn and bound native records before decode and queue admission (LLP 1190 C10)."],
   [132, "Publish Mac pointer targets and dispatch typed pointer events to live handlers (LLP 1190 C10)."],
+  [36, "Emit the returned literal inset of a mixed scalar padding choice in product styles (LLP 1245.000 S3)."],
 ]
 
 [[piece]]
