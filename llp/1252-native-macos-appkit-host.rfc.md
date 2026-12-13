@@ -225,9 +225,9 @@ view between uses. An internal route has no external destination.
 
 Use the route’s published `navigationScroll` target as the primary scroll view. In a viewport session AppKit adjusts that view’s content insets automatically. Other scroll views keep their existing placement, including documents that pad a child explicitly. When the primary view itself pays part of an edge in document padding (LLP 1245.000 S3), use its current `safeAreaInsets` minus that part for content. Add the credited part to `scrollerInsets` so the scrollbar clears the entire band. Restore automatic adjustment when the credit disappears. Revoke the binding on reuse or a change of target. The same credit keeps a pinned section heading below the toolbar once its document padding scrolls out of view (LLP 1263.004 D2).
 
-A change from fixed padding to the same length read from a safe edge can change the credit without publishing a scene. On a successful take with no revision, read the clearance of each mounted primary scroll view again. Use the existing navigation binding and skip unchanged contributions. Apply the same rule on the main thread and on a worker (LLP 1250.001 D3).
+A change from fixed padding to the same length read from a safe edge can change the credit without publishing a scene. On a successful take with no revision, read the clearance of each mounted primary scroll view again. Use the existing navigation binding and skip unchanged contributions. Apply the same rule on the main thread and on a worker (LLP 1250.001 D3). When a direct session accepts changed window insets without a scene, refresh the binding immediately. Skip duplicate, refused and queued samples.
 
-The clip view owns the legal bounds. Its resting origin includes negative leading insets. Report and snap in distances from that origin. Translate back on scripted scrolls and snap settlement. Preserve native elastic scrolling and use the clip view’s own constraint when the document shrinks. Read the used padding and its credit together (LLP 1245.000 S3). Preserve the reading position across a document or credit change. A logical offset already includes the change in native clearance, so shift it only by the remaining movement of the rows. Clamp within the final range and keep a pinned end attached.
+The clip view owns the legal bounds. Its resting origin includes negative leading insets. Report and snap in distances from that origin. Translate back on scripted scrolls and snap settlement. Preserve native elastic scrolling and use the clip view’s own constraint when the document shrinks. Read the used padding and its credit together (LLP 1245.000 S3). Preserve the reading position across a document or credit change. While the document pays for clearance, keep the same row through both AppKit layout and the settled credit update. Shift the logical offset by the change in leading padding plus the change in the clip view’s leading inset. Read that inset from the clip view because the indicator can move independently. An indicator change alone must leave the clip position untouched. A pending document resize still needs the old range to keep the reader at the new end. Let AppKit control the position during live scrolling. Clamp within the final range and keep a pinned end attached.
 
 ### D4. Staged Vertical Slices (`W4`, Hardware-Measured Between Every Slice)
 
@@ -1189,6 +1189,17 @@ Keep the same width and measure each baseline from the top of the actual
 path. This works for large fonts and explicit line heights without
 framing a whole message to draw a short preview.
 
+Creating a framesetter shapes the entire input, even with a short path.
+For a long clamped label, try a prefix before shaping the whole string.
+Budget 64 UTF-16 units per requested line plus two extra lines. Try this
+only for text at least twice that length. Cut before the last space in
+the second half of the budget. Keep the trial frame only if two complete
+lines beyond the clamp fit before the cut and the framed text contains a
+letter without right-to-left runs, direction controls or paragraph breaks.
+Otherwise use the full string. The mail test checks the shaped range for
+medium and long previews, wide labels, unbroken words, neutral prefixes
+and right-to-left paragraphs.
+
 When the last visible line overflows and the author requests an ellipsis,
 let AppKit tighten spacing unless the author sets nonzero letter spacing.
 Give it at least two more shaped lines and two line widths of advances
@@ -1223,6 +1234,27 @@ The median fell in every pair at the two longer lengths. One medium
 batch and all 72 long batches with shorter layout exceeded 1/60 s.
 These timings include normalization and rasterization. They exclude
 worker measurement, layer presentation and physical input.
+
+### Shaping clamped previews on the M5 MacBook Air, 2026-12-13
+
+Repeat the preceding experiment with short paths in both builds.
+A one-second main-thread sample of repeated long batches found
+framesetter creation in 392 of 467 samples inside label updates.
+Sixteen pairs alternated build order. Each length has 144 timed batches
+per build. All 32 runs produced the same digest over the 600 bitmaps.
+
+| UTF-16 units per label | Full shaping median / p95 (ms) | Prefix trial median / p95 (ms) |
+| --- | ---: | ---: |
+| 52–53 | 1.04 / 1.51 | 1.03 / 1.42 |
+| 536–537 | 6.19 / 6.97 | 5.00 / 5.49 |
+| 4,408–4,409 | 24.55 / 27.45 | 5.24 / 5.79 |
+
+The median fell in all 16 pairs for both longer lengths. Long batches
+over 1/60 s fell from 144 to one. The longest remaining batch took
+27.84 ms. The short case had mixed paired results. A separate comparison
+of longer mixed-script labels matched all 2,592 bitmap hashes on each of
+the M5 Ultra at 1× and M5 MacBook Air at 2×. These are offscreen drawing
+measurements. They do not measure input latency or frame presentation.
 
 ### Offscreen CPU comparison on the M5 MacBook Air, 2026-12-12
 

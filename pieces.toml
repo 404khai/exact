@@ -653,6 +653,8 @@ grow = [
   [8, "Use a consistent SDK environment for Mac archive builds across launchers (LLP 1258.002 D2)."],
   [31, "Publish changed AppKit scroll credit on an acknowledged frame with no scene change (LLP 1250.001 D3)."],
   [6, "Let the Mac worker select a shorter Core Text frame for clamped labels (LLP 1250.001 D1)."],
+  [1, "Choose the host measurement path before creating a framesetter for clamped text (LLP 1250.001 D1)."],
+  [30, "Refresh window padding on accepted UIKit samples and keep the reader in place during native adjustment (LLP 1245.000 S3)."],
 ]
 
 [[piece]]
@@ -2303,6 +2305,8 @@ grow = [
   [10, "Reapply primary scroll clearance after an empty take in both Mac session modes (LLP 1252 D3)."],
   [10, "Route Paste and Match Style to the focused Mac editor and restore app shortcuts on blur (LLP 1253.001 D1)."],
   [54, "Bound Mac preview layout and preserve AppKit tightening and text direction (LLP 1252 section 11)."],
+  [27, "Shape a Mac preview prefix when it covers the visible lines and their context (LLP 1252 section 11)."],
+  [8, "Preserve the row through AppKit layout and accepted window inset changes (LLP 1252 D3)."],
 ]
 
 [[piece]]
