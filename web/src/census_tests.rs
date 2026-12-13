@@ -316,6 +316,9 @@ component App:
         .find(|d| d.id == "web.static-required")
         .expect("web.static-required finding");
     let actual = d.actual.as_deref().unwrap_or("");
+    let source = std::fs::read_to_string(app.join("app.contract")).unwrap();
+    let range = d.range.as_ref().unwrap();
+    assert_eq!(&source[range.start..range.end], "background-color");
     assert!(
         actual.starts_with("style `background-color` (binding:"),
         "expected authored style label in actual, got: {actual:?}"

@@ -168,7 +168,9 @@ impl Site<'_> {
                     return Ok(());
                 }
             }
-            return Err(format!("resource style {} projection", b.id));
+            return Err(crate::projection::styles::unsupported(
+                StyleId::from_bit(b.id.into()).expect("validated style"),
+            ));
         }
         if census.pointer.binding(id.0) {
             declared.set(StyleId::from_bit(b.id as u32).expect("validated style"));
