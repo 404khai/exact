@@ -277,7 +277,7 @@ type Reading = {
 }
 component App:
   state count = 0
-  resource reading = readClock() as shape Reading else empty()
+  resource reading = readClock() with count as shape Reading else empty()
   action tick:
     count = count + 1
   task changed key=1:
@@ -285,7 +285,7 @@ component App:
   task frameBeat mount:
     every(frame, tick)
   view:
-    column contextmenu=tick:
+    main contextmenu=tick keyboardgeometrychange=tick:
       text `${count}/${reading.timestamp}`
 "#;
     let mut poll_plan = Plan::decode(&contract::compile(poll_src).unwrap().encode()).unwrap();
@@ -300,7 +300,10 @@ component App:
         exact_plan::generated::ResourcesId(0),
         &exact_plan::Value::record(vec![exact_plan::Value::Number(0.0)]),
     );
-    poll_builder.set_resource_initial_args(exact_plan::generated::ResourcesId(0), &[]);
+    poll_builder.set_resource_initial_args(
+        exact_plan::generated::ResourcesId(0),
+        &[exact_plan::Value::Number(0.0)],
+    );
     poll_builder.module(
         exact_plan::generated::SourcesId(source_index as u32),
         ("fixture", "@fixture/meters"),
@@ -311,15 +314,13 @@ component App:
         "",
         r#"{"takes":[],"default":{"timestamp":0},"poll":{"option":"period","default":5},"samples":{"rate":1000}}"#,
     );
-    poll_builder.set_resource_initial(
-        exact_plan::generated::ResourcesId(0),
-        &exact_plan::Value::Record(vec![exact_plan::Value::Number(0.0)].into()),
-    );
-    poll_builder.set_resource_initial_args(exact_plan::generated::ResourcesId(0), &[]);
     poll_builder.set_resource_reader(exact_plan::generated::ResourcesId(0), true);
     let poll_plan = poll_builder.finish().unwrap();
     let poll_adm = DYNAMIC.admit(&poll_plan).unwrap();
     assert!(poll_adm.missing.is_empty(), "{:?}", poll_adm.missing);
+    for key in ["resources.context", "handlers.event.keyboardgeometrychange"] {
+        assert_eq!(poll_adm.used.get(key), Some(&1), "{key}");
+    }
     keys.extend(
         poll_adm
             .used
@@ -538,7 +539,8 @@ fn each_schema_property_reaches_its_wire_disposition() {
     let schema: serde_json::Value =
         serde_json::from_str(include_str!("../../../kernel/tables/schema.json")).unwrap();
     let (mut carried, mut refused) = (0, vec![]);
-    for row in schema["props"].as_array().unwrap() {
+    let props = schema["props"].as_array().unwrap();
+    for row in props {
         let id = u16::try_from(row["id"].as_u64().unwrap()).unwrap();
         let name = row["name"].as_str().unwrap();
         p.bindings.to_mut()[0].id = id;
@@ -586,7 +588,7 @@ fn each_schema_property_reaches_its_wire_disposition() {
     }
     assert_eq!(
         carried + refused.len() + 16,
-        306 - usize::from(catalog::IMAGE_NODES)
+        props.len() - usize::from(catalog::IMAGE_NODES)
     );
 }
 
