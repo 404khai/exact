@@ -9,49 +9,41 @@ extension SessionView {
   /// traversal (`selectKeyView(following:/preceding:)`, `selectNextKeyView`, `selectPreviousKeyView`).
   /// Never runs during ordinary non-Tab key turns (`W10`: 0 visits on non-Tab keys).
   func rebuildKeyViewLoopIfNeeded() {
-    guard keyViewLoopDirty, let snapshot, let window else { return }
+    guard keyViewLoopDirty, let snapshot, let owner = macInputWindow(self) else { return }
     keyViewLoopDirty = false
     keyLoopRebuildCount += 1
     var focusables: [NSView] = []
     for id in snapshot.order {
-      guard let view = views[id], !view.isHiddenOrHasHiddenAncestor, view.acceptsFirstResponder,
-        let node = snapshot.node(id), node.width > 0 || node.height > 0
+      guard let mounted = workspaceKeyView(self, id) ?? macTabKeyView(views[id]) ?? views[id],
+        let node = snapshot.node(id), node.width > 0, node.height > 0,
+        node.flags & SceneFlag.disabled == 0
       else { continue }
-      if snapshot.inert(id) { continue }
+      let view = isFormControlSceneKind(node.kind) ? macFocusTargetView(mounted) : mounted
+      guard view.window === owner, !view.isHiddenOrHasHiddenAncestor,
+        view.acceptsFirstResponder, !snapshot.inert(id)
+      else { continue }
       focusables.append(view)
     }
-    if focusables.isEmpty {
-      self.nextKeyView = nil
-      return
+    // Link the session before closing the ring to preserve Shift-Tab wraparound.
+    // A child window owns a separate ring with no path back into the document.
+    if owner === window { nextKeyView = focusables.first }
+    for (index, view) in focusables.enumerated() {
+      view.nextKeyView = focusables[(index + 1) % focusables.count]
     }
-    // Link `self.nextKeyView` BEFORE closing the ring so `focusables[0].previousKeyView`
-    // stays `focusables.last` for Shift-Tab wraparound (`Exact2 Trap 16`).
-    self.nextKeyView = focusables[0]
-    for i in 0..<focusables.count {
-      focusables[i].nextKeyView = focusables[(i + 1) % focusables.count]
-    }
-    if window.firstResponder === window {
-      window.makeFirstResponder(self)
+    if owner === window && !focusables.isEmpty && owner.firstResponder === owner {
+      owner.makeFirstResponder(self)
     }
   }
 
   /// Synchronously enqueue any owed `blur` / `focusout` event before processing the next key,
   /// mouse, IME, or Edit-menu command so rapid blur -> keystroke sequences never drop keys (`D3.3`).
   func flushPendingFocusOut() {
-    guard let pending = pendingFocusOutNode else { return }
-    pendingFocusOutNode = nil
-    guard let session, let snapshot, let node = snapshot.node(pending), !snapshot.inert(pending),
-      (node.flags & SceneFlag.disabled) == 0
-    else { return }
-    if (node.flags & SceneFlag.fieldPolicy) != 0 && (node.flags & SceneFlag.fieldBlur) == 0 {
+    guard let pending = fieldFocus, pending.ending else { return }
+    guard snapshot?.node(pending.node)?.generation == pending.generation else {
+      fieldFocus = nil
       return
     }
-    let target = ExactSceneTarget(
-      revision: snapshot.header.revision, node: pending, generation: node.generation)
-    // Native event wire: blur = 5.
-    if postAppNativeEvent(session, target, 5, "", snapshot) {
-      take()
-    }
+    deliverMacNodeFocus(pending.node, focused: false)
   }
 
   /// Resolves hover (`hover-enter = 7`, `hover-leave = 8`) and cursor from one root pointer
@@ -62,18 +54,20 @@ extension SessionView {
     // space (not bounds space)! Convert `windowPoint` into `superview` for `self.hitTest`.
     let inSuper = superview.map { $0.convert(windowPoint, from: nil) } ?? local
     let hit = bounds.contains(local) ? hitTest(inSuper) : nil
-    let nextId: UInt32? = (hit as? SceneBoxView)?.nodeId
+    // A nested action owns the click and cursor. Its row can still own hover.
+    let nextId = appHoverTarget(hit, self)
     let prevId = hoveredNode
     hoveredNode = nextId
 
     if prevId != nextId, let session, let snapshot {
+      var posted = false
       if let prev = prevId, let node = snapshot.node(prev),
         (node.flags & SceneFlag.nativeHover) != 0,
         (node.flags & SceneFlag.disabled) == 0, !snapshot.inert(prev)
       {
         let target = ExactSceneTarget(
           revision: snapshot.header.revision, node: prev, generation: node.generation)
-        if postAppNativeEvent(session, target, 8, "", snapshot) { take() }
+        posted = postAppNativeEvent(session, target, 8, "", snapshot)
       }
       if let next = nextId, let node = snapshot.node(next),
         (node.flags & SceneFlag.nativeHover) != 0,
@@ -81,8 +75,10 @@ extension SessionView {
       {
         let target = ExactSceneTarget(
           revision: snapshot.header.revision, node: next, generation: node.generation)
-        if postAppNativeEvent(session, target, 7, "", snapshot) { take() }
+        if postAppNativeEvent(session, target, 7, "", snapshot) { posted = true }
       }
+      // Keep leave and enter on the same displayed revision.
+      if posted { take() }
     }
 
     if hit is NSTextField || hit is NSTextView {
@@ -100,7 +96,9 @@ extension SessionView {
   }
 
   override func mouseExited(with event: NSEvent) {
-    if let prev = hoveredNode, let session, let snapshot, let node = snapshot.node(prev),
+    let old = hoveredNode
+    hoveredNode = nil
+    if let prev = old, let session, let snapshot, let node = snapshot.node(prev),
       (node.flags & SceneFlag.nativeHover) != 0,
       (node.flags & SceneFlag.disabled) == 0, !snapshot.inert(prev)
     {
@@ -108,7 +106,6 @@ extension SessionView {
         revision: snapshot.header.revision, node: prev, generation: node.generation)
       if postAppNativeEvent(session, target, 8, "", snapshot) { take() }
     }
-    hoveredNode = nil
     currentCursor = .arrow
     currentCursor.set()
   }
@@ -121,7 +118,7 @@ extension SessionView {
     flushPendingFocusOut()
     let local = convert(event.locationInWindow, from: nil)
     let inSuper = superview.map { $0.convert(event.locationInWindow, from: nil) } ?? local
-    let hit = bounds.contains(local) ? hitTest(inSuper) : nil
+    let hit = bounds.contains(local) ? appContextHit(self, inSuper) : nil
     var cur: NSView? = hit
     var targetId: UInt32?
     while let v = cur {
@@ -145,59 +142,14 @@ extension SessionView {
     super.rightMouseDown(with: event)
   }
 
-  /// Dispatches `NativeEvent.contextmenu (18)` on `nodeId` (or nearest listening ancestor), runs
-  /// `take()`, and opens a native `NSMenu` for any bound `Table::ContextMenu` target (`LLP 1258.001` D2).
   @discardableResult
   func triggerContextMenu(for nodeId: UInt32, at localPoint: NSPoint) -> Bool {
-    guard let session, let snapshot else { return false }
-    var handled = false
-    // Walk up to find the nearest live non-inert node with a `contextmenu=` handler or bound `Table::ContextMenu`.
-    var at = Int64(nodeId)
-    var menuOwner: UInt32?
-    var listenerId: UInt32?
-    while at >= 0 {
-      let cur = UInt32(at)
-      if let n = snapshot.node(cur), !snapshot.inert(cur), (n.flags & SceneFlag.disabled) == 0 {
-        if listenerId == nil {
-          listenerId = cur
-        }
-        if macosHasContextMenus && snapshotContextMenuTarget(snapshot, cur) != nil {
-          menuOwner = cur
-          break
-        }
-      }
-      at = snapshot.parent(cur)
-    }
-    if let lid = menuOwner ?? listenerId, let node = snapshot.node(lid),
-      !snapshot.inert(lid), (node.flags & SceneFlag.disabled) == 0
-    {
-      let target = ExactSceneTarget(
-        revision: snapshot.header.revision, node: lid, generation: node.generation)
-      // Native event wire: contextmenu = 18.
-      if postAppNativeEvent(session, target, 18, "", snapshot) {
-        take()
-        handled = true
-      }
-    }
-    if macosHasContextMenus, let latest = self.snapshot, let owner = menuOwner ?? listenerId,
-      let menuId = snapshotContextMenuTarget(latest, owner)
-    {
-      let items = collectAppContextMenuItems(latest, menuId)
-      lastContextMenuItems = items
-      if !items.isEmpty {
-        if !ProcessInfo.processInfo.arguments.contains("--exact-background") {
-          showAppContextMenu(self, items: items, at: localPoint)
-        }
-        return true
-      }
-    }
-    return handled
+    requestAppContextMenu(self, nodeId, localPoint)
   }
 
   /// Deliver real keyboard events (`SceneNativeEvent.key = 6`) from `SessionView` or focused
   /// controls with canonical W3C `key\ncode\nrepeated\ncomposing` payload (`apple/swift/FieldKeys.swift`).
   override func keyDown(with event: NSEvent) {
-    flushPendingFocusOut()
     if dispatchMacKeyEvent(event) { return }
     super.keyDown(with: event)
   }
@@ -209,6 +161,7 @@ extension SessionView {
 
   @discardableResult
   func dispatchMacKeyEvent(_ event: NSEvent) -> Bool {
+    flushPendingFocusOut()
     guard let session, let snapshot else { return false }
     // Intercept Escape (`keyCode == 53`) when a modal dialog is open: trigger `request-close`
     // on the topmost dialog and never leak Escape into background workspace `keydown=` handlers
@@ -226,7 +179,7 @@ extension SessionView {
     //    `SceneTextAreaView` and `SceneBoxView`) before falling back to document order so
     //    field `keydown=` handlers are never shadowed by listening ancestors (`Wave 6a B3`).
     var targetId: UInt32?
-    if let responder = window?.firstResponder as? NSView {
+    if let responder = macInputWindow(self)?.firstResponder as? NSView {
       var cur: NSView? = responder
       while let v = cur {
         if let fid = macFieldNodeId(v), let fNode = snapshot.node(fid),
@@ -276,6 +229,7 @@ extension SessionView {
   }
 
   func performAccessiblePress(_ id: UInt32) -> Bool {
+    flushPendingFocusOut()
     guard let session, let snapshot, let node = snapshot.node(id),
       snapshot.acceptsTarget(id, generation: node.generation),
       node.flags & (SceneFlag.pressable | SceneFlag.disabled) == SceneFlag.pressable
@@ -285,7 +239,6 @@ extension SessionView {
     if node.width <= 0 && node.height <= 0 && !isAppToolbarChromeNode(snapshot, id) {
       return false
     }
-    flushPendingFocusOut()
     // 1. Check dialog invoker or dialog action part first (`apps/apple-alerts`).
     if macosHasDialogs && handleAppDialogPress(self, id, snapshot) {
       return true
@@ -409,6 +362,12 @@ func macKeyCodeToW3C(_ keyCode: UInt16) -> (String?, String) {
 final class ExactWindow: NSWindow {
   weak var sessionView: SessionView?
 
+  override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+    let accepted = super.makeFirstResponder(responder)
+    syncAppEditorKeys(self)
+    return accepted
+  }
+
   override func selectKeyView(following view: NSView) {
     sessionView?.rebuildKeyViewLoopIfNeeded()
     super.selectKeyView(following: view)
@@ -441,5 +400,6 @@ final class ExactWindow: NSWindow {
     super.resignKey()
     // Update visual window key state without blurring logical text-field focus (`LLP 1252` D3.3).
     sessionView?.isWindowKey = false
+    if let sessionView { deactivateAppWindowMenus(sessionView) }
   }
 }

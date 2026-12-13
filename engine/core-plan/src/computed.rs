@@ -53,11 +53,12 @@ pub type TypographyLink = fn(
 /// The explicit columns used by both plan admission and the layout driver.
 #[derive(Clone, Copy)]
 pub struct GridLink {
+    pub guard_in_scope: Option<fn(&Plan, Option<exact_plan::ArmsId>, exact_plan::ArmsId) -> bool>,
     pub configure: fn(
         &Plan,
         Box<dyn exact_core::layout_seam::LayoutDriver>,
     ) -> Result<Box<dyn exact_core::layout_seam::LayoutDriver>, String>,
-    pub columns: fn(&str) -> Option<usize>,
+    pub columns: fn(&Plan, &BindingsRow) -> Option<usize>,
 }
 
 /// All declarations use the scalar layout operands. No parser or mount table is needed.
@@ -188,6 +189,7 @@ pub fn open_style_supported(p: exact_core::style_ir::StylePropId) -> bool {
                 | P::TEXT_ALIGN
                 | P::DIRECTION
                 | P::POINTER_EVENTS
+                | P::SCROLLBAR_WIDTH
                 | P::SCROLL_SNAP_TYPE
                 | P::SCROLL_SNAP_ALIGN
                 | P::ASPECT_RATIO
@@ -230,7 +232,7 @@ pub fn bind_scalar_style(
     })
 }
 
-fn parse_css_number_open(number: &str) -> Option<f64> {
+pub(crate) fn parse_css_number_open(number: &str) -> Option<f64> {
     let unsigned = number.strip_prefix(['+', '-']).unwrap_or(number);
     let (mantissa, exponent) = unsigned.find(['e', 'E']).map_or((unsigned, None), |i| {
         (&unsigned[..i], Some(&unsigned[i + 1..]))
@@ -623,7 +625,7 @@ pub(crate) fn alternatives<const SELECT: u32>(
 /// Whether a closed alternative of a computed style binding is a named text style: what
 /// the generated links ask of each binding, and no product does.
 pub(crate) fn names_style(p: &Plan, b: &BindingsRow, parse: StyleLink) -> bool {
-    alternatives::<0>(p, b, parse).is_some_and(|a| {
+    alternatives::<{ crate::GUARD_CALLS }>(p, b, parse).is_some_and(|a| {
         let mut all = a.numbers.values().chain(a.strings.values());
         all.any(|d| matches!(d, Declaration::Set(v) if v.named_font().is_some()))
     })

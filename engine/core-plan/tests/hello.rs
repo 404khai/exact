@@ -29,6 +29,9 @@ fn real_hello_publishes_its_text_twice() {
     assert_eq!(first(1), first(2));
 }
 
+#[path = "hello/visibility.rs"]
+mod visibility;
+
 #[test]
 fn compiled_layout_reaches_the_scene_with_asymmetric_padding() {
     use exact_core::layout_seam::Constraints;
@@ -695,6 +698,30 @@ fn indefinite_rows_admit_alignment_with_no_cross_axis_effect() {
 }
 
 #[test]
+fn display_prefix_suffix_and_index_of_require_closed_keywords() {
+    for source in [
+        include_str!("fixtures/display-prefix-suffix.contract"),
+        include_str!("fixtures/display-index-of.contract"),
+    ] {
+        let plan = compile(source);
+        assert_eq!(admit(&plan).unwrap().missing, Default::default());
+        assert_eq!(
+            exact_core_plan::guard_calls(&plan),
+            exact_core_plan::GUARD_CALLS
+        );
+        for value in [r#""grid""#, "name"] {
+            let seed = source.replace(r#""none""#, value);
+            let gaps = admit(&compile(&seed)).unwrap().missing;
+            assert_eq!(
+                gaps.get("style-binding.computed"),
+                Some(&2),
+                "{seed}: {gaps:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn display_includes_requires_supported_values_on_both_branches() {
     let source = r#"component App:
   state tags = ["work"]
@@ -824,41 +851,8 @@ fn gap_separates_flex_children_only() {
     assert_eq!((block[2].y, flex[2].y), (10 * 64, 14 * 64));
 }
 
-#[test]
-fn display_empty_guards_require_closed_keywords() {
-    let source = r#"component App:
-  state query = " "
-  action edit(value: string):
-    query = value
-  view:
-    view display=(query.trim().isEmpty() ? "flex" : "none")
-"#;
-    for seed in [
-        source.replace(r#""none""#, r#""grid""#),
-        source.replace(r#""none""#, "query"),
-        source.replace(r#""none""#, "query.trim()"),
-        source.replace("isEmpty()", r#"endsWith("x")"#),
-    ] {
-        let gaps = admit(&compile(&seed)).unwrap().missing;
-        assert_eq!(
-            gaps.get("style-binding.computed"),
-            Some(&1),
-            "{seed}: {gaps:?}"
-        );
-    }
-    for guard in [
-        r#"query.trim() == """#,
-        "query.isEmpty()",
-        "query.trim().isEmpty()",
-    ] {
-        let plan = compile(&source.replace("query.trim().isEmpty()", guard));
-        assert_eq!(admit(&plan).unwrap().missing, Default::default(), "{guard}");
-        assert_eq!(
-            exact_core_plan::guard_calls(&plan),
-            exact_core_plan::GUARD_CALLS
-        );
-    }
-}
+#[path = "hello/display_guards.rs"]
+mod display_guards;
 
 #[test]
 fn layout_depth_boundary_is_admitted_before_boot() {
@@ -944,6 +938,86 @@ fn a_dynamic_duplicate_style_requires_ordered_winners() {
             .err()
             .unwrap()
             .contains("duplicate-computed")
+    );
+}
+
+#[test]
+fn root_font_command_refuses_math_with_a_fixed_rem_basis() {
+    let source = r#"component App:
+  action resize:
+    setRootFontSize(20)
+  view:
+    view width="min(2rem, 100px)"
+"#;
+    let missing = |s: &str| admit(&compile(s)).unwrap().missing;
+    assert!(missing(source).contains_key("value.style.width"));
+    assert!(missing(&source.replace("2rem", "50vw")).is_empty());
+    assert!(missing(&source.replace("  action resize:\n    setRootFontSize(20)\n", "")).is_empty());
+}
+
+#[test]
+fn root_font_command_tracks_the_host_and_rejects_invalid_values() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core::style_ir::BodyFont;
+    use exact_plan::{ActionsId, Value};
+    let p = compile(
+        r#"component App:
+  action pick(size: string):
+    setRootFontSize(size)
+  action fixed:
+    setRootFontSize(22)
+  view:
+    text "Sample"
+"#,
+    );
+    assert_eq!(admit(&p).unwrap().missing, Default::default());
+    let space = Constraints::new(320 * 64, 640 * 64);
+    let mut session = boot(&p, 1, space, exact_core_plan::StyleColumn::Web).unwrap();
+    let roots = [session.reader().node_at(0).unwrap().id];
+    let pick = ActionsId(0);
+    session.action(pick, &[Value::str("135%")]).unwrap();
+    assert_eq!(session.core().body_font().points(), 21.6);
+    assert!(session.commands().is_empty());
+    session.action(pick, &[Value::str("0%")]).unwrap();
+    assert_eq!(session.core().body_font().points(), 21.6);
+    assert!(session.commands().is_empty());
+    assert!(session
+        .journal()
+        .last()
+        .unwrap()
+        .contains(r#"setRootFontSize("0%") refused"#));
+    session.action(ActionsId(1), &[]).unwrap();
+    session
+        .resize_session(&roots, space, BodyFont::from_points(18.).unwrap())
+        .unwrap();
+    session.limits().outcome_records = session.core().outcomes().len();
+    assert!(session
+        .resize_session(&roots, space, BodyFont::from_points(19.).unwrap())
+        .is_err());
+    session.limits().outcome_records = usize::MAX;
+    assert_eq!(session.core().body_font().points(), 22.);
+    session.action(pick, &[Value::str("medium")]).unwrap();
+    assert_eq!(session.core().body_font().points(), 18.);
+    session
+        .resize_session(&roots, space, BodyFont::from_points(19.).unwrap())
+        .unwrap();
+    assert_eq!(session.core().body_font().points(), 19.);
+
+    let mut adapter = exact_core_link::boot_at_with_facts(
+        &p,
+        2,
+        space,
+        "/",
+        0.,
+        exact_core_plan::StyleColumn::Web,
+        None,
+    )
+    .unwrap();
+    adapter.action(pick, &[Value::str("135%")]).unwrap();
+    adapter.action(pick, &[Value::str("0%")]).unwrap();
+    assert_eq!(
+        adapter.drain_commands(),
+        [("setRootFontSize".into(), vec![Value::str("135%")])]
     );
 }
 
@@ -1069,6 +1143,9 @@ fn numeric_grid_lines_admit_literals_and_closed_choices() {
         }
     }
 }
+
+#[path = "hello/grid_columns.rs"]
+mod grid_columns;
 
 #[test]
 fn review_grid_track_limit_counts_axes_separately() {
