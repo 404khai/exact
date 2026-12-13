@@ -479,8 +479,23 @@ private func measureMacLines(
     baseline: clampBaseline(firstBaseline, height: h))
 }
 
+// Preserve the exact spelling that supplies both the pixels and the accessibility label.
+private struct MacLabelText: Hashable {
+  let value: String
+
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.value.utf8.elementsEqual(rhs.value.utf8)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    var text = value
+    text.withUTF8 { hasher.combine(bytes: UnsafeRawBufferPointer($0)) }
+  }
+}
+
 struct MacLabel: Hashable {
-  let text: String
+  fileprivate let source: MacLabelText
+  var text: String { source.value }
   var font: NSFont
   let alignment: NSTextAlignment
   var decoration: UInt32
@@ -561,7 +576,8 @@ final class SceneTextView: NSView {
     let displayed = normalizeMacWhitespace(text, whitespace: whitespace)
     let effectiveClamp = macWhitespaceIsNowrap(whitespace) ? 1 : clamp
     let next = MacLabel(
-      text: displayed, font: font, alignment: alignment, decoration: decoration, spacing: spacing,
+      source: MacLabelText(value: displayed), font: font, alignment: alignment,
+      decoration: decoration, spacing: spacing,
       lineHeight: lineHeight, clamp: effectiveClamp, ellipsis: ellipsis)
     let nextPaint = paint.map(LabelPaint.init)
     if label == next && lightInk == self.lightInk && darkInk == self.darkInk
