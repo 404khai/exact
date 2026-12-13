@@ -1,6 +1,27 @@
 use contract_syntax::migrate::migrate;
 
 #[test]
+fn string_match_default_migrates_with_the_original_subject_and_arms() {
+    let canonical = r#"fn label(s: string) -> string = match s.trim() { case "a" => "else =>", case _ => "other" }
+"#;
+    let legacy = canonical.replace("case _", "else");
+    let error = contract_syntax::parse(&legacy).unwrap_err();
+    assert_eq!(error.id, "syntax-match-default");
+    let start = (error.span.col - 1) as usize;
+    assert_eq!(&legacy[start..(error.span.end_col - 1) as usize], "else");
+    assert_eq!(migrate(&legacy).unwrap(), canonical);
+    assert_eq!(migrate(canonical).unwrap(), canonical);
+
+    let old_function = legacy.replace(") -> string", "): string");
+    let converted = migrate(&old_function).unwrap();
+    assert!(contract_syntax::fmt::semantic_eq(
+        contract_syntax::parse(canonical).unwrap(),
+        contract_syntax::parse(&converted).unwrap(),
+    ));
+    assert!(migrate(&legacy.replace("else => \"other\"", "else => )")).is_err());
+}
+
+#[test]
 fn press_migration_keeps_continued_attributes_on_the_element() {
     for (name, value) in [
         ("color", "\"#111\""),

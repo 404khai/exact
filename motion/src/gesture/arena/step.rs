@@ -192,6 +192,9 @@ impl GestureArena {
                     let old_centroid = self.centroid_of(&prev_bound);
                     let rec = self.recognizers.get_mut(&id).unwrap();
                     rec.bound.insert(key);
+                    if rec.photo_handle && rec.bound.len() == 2 && rec.state == RecState::Possible {
+                        newly_qualified.push(id);
+                    }
                     let bound_copy = rec.bound.clone();
                     let new_centroid = self
                         .centroid_of(&bound_copy)
@@ -249,6 +252,9 @@ impl GestureArena {
                                 *focal = f;
                                 if span >= MIN_PINCH_SPAN {
                                     *anchor_span = Some(span);
+                                    if rec.photo_handle {
+                                        newly_qualified.push(id);
+                                    }
                                 }
                             }
                             tracker.reset();

@@ -203,7 +203,7 @@ extension SessionView {
     func makeBarItem(_ item: ChromeBarItemKey) -> UIBarButtonItem {
       let id = item.id
       let (title, symbol, label) = decodeChromeItemSpec(item.spec)
-      let image = symbol.isEmpty ? nil : UIImage(systemName: symbol)
+      let image = symbolImage(symbol, points: 22)
       let action = UIAction(title: image == nil ? title : "", image: image) { [weak self] _ in
         guard let self, let snap = self.snapshot, let node = snap.node(id),
           snap.acceptsTarget(node.node, generation: node.generation)

@@ -169,6 +169,16 @@ final class SessionView: UIView {
   #if VECTORS
     var vectorCatalogue: VectorCatalogue?
   #endif
+  func symbolImage(_ key: String, points: CGFloat = 17) -> UIImage? {
+    #if VECTORS && IMAGES
+      if let image = vectorCatalogue?.templateImage(
+        key, points: points, scale: max(1, traitCollection.displayScale))
+      {
+        return image
+      }
+    #endif
+    return key.isEmpty ? nil : UIImage(systemName: key, compatibleWith: traitCollection)
+  }
   #if IMAGES
     let imageLoader = ImageLoader()
     var pendingImageSizes: [UInt32: (ExactSceneNaturalImageSize, String)] = [:],
