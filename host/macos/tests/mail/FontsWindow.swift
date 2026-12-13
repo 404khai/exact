@@ -18,6 +18,8 @@ extension ExactMacAppDelegate {
         ("book", resolveMacFont(size: 21, weight: 500, slant: 1, numeric: 0, family: 4).fontName),
         ("digits", resolveMacFont(size: 18, weight: 400, slant: 0, numeric: 1).fontName),
         ("fallback", "FlowSquare-Regular"),
+        ("system", resolveMacFont(size: 13, weight: 425, slant: 0, numeric: 0).fontName),
+        ("stack", resolveMacFont(size: 13, weight: 550, slant: 1, numeric: 0).fontName),
       ] {
         guard let id = find("\(prefix)-\(index)"), let node = host.snapshot?.node(id),
           let label = (host.views[id] as? SceneTextView)?.label

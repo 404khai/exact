@@ -490,6 +490,26 @@ fn only_virtualized_local_lists_select_the_worker_without_a_store() {
     assert!(!links.contains("NSWorkspace.shared.open("));
     assert!(!links.contains("MacCustomFontRegistry"));
     assert!(!links.contains("MacFontSeed"));
+    for (weight, needs_faces) in [
+        ("400", false),
+        ("700", false),
+        ("(i == 0 ? 700 : 400)", false),
+        ("(i == 0 ? 700 : (i == 1 ? 500 : 400))", false),
+        ("425", true),
+        ("(400 + i)", true),
+        ("(i == 0 ? 425 : 501)", true),
+    ] {
+        let weighted = source.replace(
+            "text `Row ${i}`",
+            &format!("text `Row ${{i}}` font-weight={weight}"),
+        );
+        let plan = contract::compile(&weighted).unwrap();
+        let selected = select_for_plan(&plan, &opt, true);
+        let (_, links) = emit_links(&selected);
+        assert!(selected.worker_engine && !selected.font_families);
+        assert_eq!(links.contains("MacFontSeed"), needs_faces, "{weight}");
+        assert!(!links.contains("MacCustomFontRegistry"));
+    }
     let dir = tempfile::tempdir().unwrap();
     let app = dir.path();
     std::fs::create_dir(app.join("assets")).unwrap();
@@ -522,7 +542,8 @@ fn only_virtualized_local_lists_select_the_worker_without_a_store() {
         if family == "ui-rounded" {
             for (weight, expected) in [
                 ("425", vec![400, 425, 700]),
-                ("(i == 0 ? 425 : 500)", vec![]),
+                ("(i == 0 ? 425 : 500)", vec![400, 425, 500, 700]),
+                ("(400 + i)", vec![]),
             ] {
                 let styled = window.replace(
                     "font-family=",
