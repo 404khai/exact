@@ -707,6 +707,7 @@ grow = [
   [141, "Update the identifier on the visible UIKit Back and tab buttons as the controls change (LLP 1172.007 E7)."],
   [57, "Expose each nested UIKit alert action once to automation while retaining its accessible button (LLP 1172.015 E2)."],
   [111, "Keep each accessible item on one automation path through UIKit views, lists and modal containers (LLP 1172.015 E2)."],
+  [232, "Check the possible UIKit controls, roles and popover targets before building the app (LLP 1258.003 D4)."],
 ]
 
 [[piece]]
@@ -1063,6 +1064,7 @@ grow = [
   [4, "Share the literal viewport cover check with the AppKit builder (LLP 1252 D3)."],
   [19, "Scan UTF-8 prefixes in blocks for turn writes and native properties (LLP 1172.005 E12)."],
   [21, "Resolve the navigationBack control inside its route for the UIKit bar (LLP 1172.007 E7)."],
+  [54, "Share popover and string binding checks between the UIKit build and the native engine (LLP 1258.001 D2)."],
 ]
 
 [[piece]]
