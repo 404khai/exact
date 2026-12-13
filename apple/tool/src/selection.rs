@@ -1012,6 +1012,7 @@ pub fn image_roots(symbols: &str) -> Vec<&'static str> {
         "ImageLoader",
         "ImageDecodeScheduler",
         "ImageDiskCache",
+        "ImagePixels",
         "exact_images_clock_shown_create",
         "exact_images_snapshot_source",
     ]

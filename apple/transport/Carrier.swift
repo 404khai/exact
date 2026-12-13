@@ -268,7 +268,8 @@ public final class URLCarrier: NSObject, URLSessionDataDelegate, @unchecked Send
       if allowArbitraryLoads { return true }
       var normalized = host.lowercased()
       while normalized.last == "." { normalized.removeLast() }
-      return normalized == "localhost" || normalized == "127.0.0.1" || normalized == "::1"
+      return normalized == "localhost" || normalized == "127.0.0.1"
+        || normalized == "::1" || normalized == "[::1]"
     }
     private static func decodeExls(
       _ data: Data, planData: Data? = nil
