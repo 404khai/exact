@@ -115,6 +115,25 @@
     precondition(finishedReorderScroll(&scrolling, next: 11) == 10, "lost final scroll on handoff")
     precondition(finishedReorderScroll(&scrolling, next: nil) == 11)
     precondition(finishedReorderScroll(&scrolling, next: nil) == nil)
+    let handle = UIView()
+    let inner = UIScrollView(frame: CGRect(x: 0, y: 0, width: 160, height: 100))
+    handle.addSubview(inner)
+    var down = CGPoint(x: 0, y: 30)
+    precondition(sheetCanBegin(down, over: nil))
+    inner.contentSize = CGSize(width: 160, height: 92)
+    inner.contentInset = UIEdgeInsets(top: 20, left: 0, bottom: 8, right: 0)
+    inner.contentOffset.y = -20
+    precondition(gestureScrollAxes(inner) == 2, "both adjusted insets contribute to travel")
+    precondition(sheetScroll(at: inner, within: handle) === inner)
+    precondition(sheetScroll(at: inner, within: inner) === inner)
+    precondition(sheetCanBegin(down, over: inner))
+    inner.contentOffset.y = -9
+    precondition(!sheetCanBegin(down, over: inner), "a scrolled list owns the pan")
+    inner.contentOffset.y = -20
+    down.y = -30
+    precondition(!sheetCanBegin(down, over: inner), "an upward drag at the top belongs to the list")
+    inner.isScrollEnabled = false
+    precondition(sheetScroll(at: inner, within: handle) == nil)
     print("reorder geometry passed")
   }
 }
