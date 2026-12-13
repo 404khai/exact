@@ -958,7 +958,7 @@ fn emit_checked(
         attrs.push_str(&format!(" data-exact-control=\"{}\"", site.0));
     }
     if census.pointer.marks(site.0) {
-        attrs.push_str(&format!(" data-vp=\"{}\"", site.0));
+        attrs.push_str(&format!(" data-exact-pointer=\"{}\"", site.0));
     }
     if plan.facts.authored_tab_keys.contains(&site.0) {
         attrs.push_str(" data-exact-key=\"\"");

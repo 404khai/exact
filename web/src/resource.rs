@@ -274,7 +274,7 @@ fn nested(
         if census.pointer.marks(id as u32) {
             let marker =
                 shape.map_or_else(|| id.to_string(), |(_, site)| format!("s[{}]", site.level));
-            attrs.push(format!("'data-vp':{marker}"));
+            attrs.push(format!("'data-exact-pointer':{marker}"));
         }
         let mut pin = String::new();
         if boundary && !mode::attached(plan, node_id) {
