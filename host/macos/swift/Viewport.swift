@@ -23,7 +23,7 @@ final class AppViewport {
     opening = false
     last = Sample(
       size: view.bounds.size, font: Float(NSFont.systemFontSize), insets: NSEdgeInsets())
-    fit(view, session)
+    fit(view, cover: openingViewportCover(session))
     observation = view.observe(\.safeAreaInsets) { view, _ in
       // Sample only the settled value in layout. Changing window style can
       // issue several notifications, including intermediate zero insets.
@@ -36,13 +36,12 @@ final class AppViewport {
     if revision.header.whole != 0 || !revision.viewports.isEmpty
       || revision.removals.contains(where: { $0.table == SceneTable.viewportfit.rawValue })
     {
-      fit(view, session)
+      fit(view, cover: exact_session_viewport_cover(session))
     }
   }
 
-  private func fit(_ view: SessionView, _ session: UnsafeMutableRawPointer) {
+  private func fit(_ view: SessionView, cover: Bool) {
     guard let window = view.window else { return }
-    let cover = exact_session_viewport_cover(session)
     guard window.styleMask.contains(.fullSizeContentView) != cover else { return }
     // AppKit lays out synchronously while changing the style mask.
     fitting = true
