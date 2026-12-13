@@ -344,6 +344,38 @@ fn requests_index_inside_a_joined_visit_matches_engine() {
 }
 
 #[test]
+fn pagination_refusal_names_the_feed_before_unread_resources_are_removed() {
+    for (unused, after) in [
+        ("exactTime()", ""),
+        (
+            "exactViewport() as shape Window",
+            "  resource other = read(\"other\") as shape string\n",
+        ),
+    ] {
+        let source = format!(
+            r#"type Window = {{ width: number }}
+source read(after: string) -> string:
+  url "https://requests.example/{{after}}"
+component App:
+  resource unused = {unused}
+  resource feed = read(cursor ?? "first") pages cursor: string next p => none limit 3 as shape string
+{after}  view:
+    text "Ready"
+"#
+        );
+        let (result, out, _dir) = publication(&source);
+        assert_eq!(result.exit_code, 1, "{:?}", result.findings);
+        assert_eq!(result.findings.len(), 1, "{:?}", result.findings);
+        let finding = &result.findings[0];
+        assert_eq!(finding.id, "web.static-required");
+        assert!(finding.message.contains("Declaration feed"), "{finding:?}");
+        assert!(finding.message.contains("cursor support"), "{finding:?}");
+        assert_eq!(finding.range.as_ref().unwrap().line, 6);
+        assert!(!out.exists());
+    }
+}
+
+#[test]
 fn plain_retry_only_reissues_a_failed_request() {
     let source = include_str!("../../apps/web-fixture/requests/resource.contract")
         .replace("  view:", "  action again:\n    retry answer\n  view:")

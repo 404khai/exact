@@ -446,7 +446,7 @@ fn prepare_inner(
             json!({"bytes":manifest_bytes.len()}),
         );
     }
-    admission::account_sources(compiled, map, &app, manifest)?;
+    admission::authored_sources(compiled, map, &app, manifest)?;
     let mut addresses = address_check::diagnostics(compiled, map, &app)
         .map_err(|why| refusal(INPUT, why, "Repair the plan expression or URL template"))?;
     if let Some(last) = addresses.pop() {
