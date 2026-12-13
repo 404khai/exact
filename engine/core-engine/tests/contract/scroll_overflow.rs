@@ -65,14 +65,18 @@ fn bound_scroll_overflow_keeps_the_clip_and_horizontal_position() {
     let plan = contract::compile(
         r#"component App:
   state automatic = true
+  state report = ""
+  action moved(x: number, y: number, event: ScrollEvent):
+    report = `${x}:${y}:${event.scrollLeft}:${event.scrollWidth}:${event.clientWidth}`
   action toggle:
     automatic = !automatic
   view:
     column:
-      list listStyle="none" display="flex" flex-direction="row" width=100 height=40 class=(automatic ? A : B):
+      list listStyle="none" display="flex" flex-direction="row" width=100 height=40 class=(automatic ? A : B) scroll=moved:
         view width=240 height=20 flex-shrink=0
       button "Toggle" press=toggle
       text (automatic ? "Auto" : "Scroll")
+      text report
 
 style A:
   overflow-x="auto"
@@ -101,6 +105,7 @@ style B:
         assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
         let root = scene.item(scene.tables().roots[0]).unwrap();
         let port = root.children[0];
+        let report = root.children[3];
         toggle = Some(root.children[1]);
         assert_eq!(scene.row::<Text>(root.children[2]).unwrap().1, label);
         let list = scene.item(port).unwrap();
@@ -127,5 +132,11 @@ style B:
             panic!("missing scroll position");
         };
         assert_eq!((pos.offset, pos.maximum), (offset, 140.));
+        let ack = received(&mut engine, &mut scene);
+        assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
+        assert_eq!(
+            scene.row::<Text>(report).unwrap().1,
+            format!("{offset}:0:{offset}:240:100")
+        );
     }
 }
