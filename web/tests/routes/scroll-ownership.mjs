@@ -1091,27 +1091,27 @@ export function scrollOwnershipTests({test, afterAll}) {
           const split = readFileSync(join(import.meta.dir, 'scroll-ownership', 'fallback-back.contract'), 'utf8');
           const source = once(once(once(once(split,
             '  home "/"', '  tab home "/"'),
-            'component FallbackBack', '  tab other "/other" render=build\ncomponent FallbackBack'),
-            '  view\n    main', `  action other
+            'component FallbackBack:', '  tab other "/other" render=build\ncomponent FallbackBack:'),
+            '  view:\n    main', `  action other:
     nav = select(nav, "other")
-  action follow(url: string)
-    if url == "/second"
+  action follow(url: string):
+    if url == "/second":
       nav = back(nav)
-    else
+    else:
       nav = go(nav, url)
-  view
-    main navigate=follow`), '      button press=previous', `      row role="tablist"
-        button role="tab" aria-controls="panel-home" testId="home-tab"
+  view:
+    main navigate=follow`), '      button press=previous', `      row role="tablist":
+        button role="tab" aria-controls="panel-home" testId="home-tab":
           text "Home"
-        button role="tab" aria-controls="panel-other" press=other testId="other-tab"
+        button role="tab" aria-controls="panel-other" press=other testId="other-tab":
           text "Other"
       button press=previous`);
-          const stack = '      for visit in stack(nav) key=visit.id\n';
+          const stack = '      for visit in stack(nav) key=visit.id:\n';
           const rows = source.slice(source.indexOf(stack) + stack.length).trimEnd().split('\n');
           writeFileSync(contract, once(source, stack + rows.join('\n'), [
-            '      for tab in nav.tabs key=tab.name',
-            '        column role="tabpanel" id=`panel-${tab.name}` position="absolute" inset=0',
-            '          for visit in tab.stack key=visit.id',
+            '      for tab in nav.tabs key=tab.name:',
+            '        column role="tabpanel" id=`panel-${tab.name}` position="absolute" inset=0:',
+            '          for visit in tab.stack key=visit.id:',
             ...rows.map(row => '    ' + row),
           ].join('\n')));
         } else if (coldRows) {
