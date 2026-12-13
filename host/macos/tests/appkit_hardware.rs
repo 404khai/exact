@@ -1374,6 +1374,7 @@ fn build_window_fixture(
         "Text",
         "Controls",
         "Input",
+        "WindowHit",
     ] {
         if live && source == "Input" {
             compile.arg(mail::window_input(&root, "MailWheelWindow"));

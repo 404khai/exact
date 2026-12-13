@@ -21,13 +21,8 @@ final class MacDragDropHost {
   }
 
   private func target(_ point: NSPoint?, in view: SessionView) -> ExactSceneTarget? {
-    guard let point else { return nil }
-    let local = view.convert(point, from: nil)
-    guard view.bounds.contains(local), view.session != nil, let snapshot = view.snapshot else {
-      return nil
-    }
-    let inSuper = view.superview.map { $0.convert(point, from: nil) } ?? local
-    var hit = view.hitTest(inSuper)
+    guard let point, view.session != nil, let snapshot = view.snapshot else { return nil }
+    var hit = view.contentHit(at: point)
     while let current = hit, current !== view {
       let id: UInt32
       if let field = current as? SceneTextField, field.isEditable, field.isEnabled,
