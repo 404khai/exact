@@ -24,6 +24,7 @@ mod list;
 pub use list::WindowFeedback;
 pub(crate) use list::Windows;
 mod mount;
+mod root_font;
 mod selection;
 pub use selection::{direct, needs_session};
 mod terminal_reload;
@@ -140,13 +141,15 @@ impl<const SELECT: u32> MountedState<SELECT> {
         if SELECT & crate::STATEFUL == 0 {
             return None;
         }
-        self.0.as_deref()?.downcast_ref()
+        let state = self.0.as_deref()?;
+        if const { SELECT & crate::ROOT_FONT != 0 } {
+            Some(&state.downcast_ref::<root_font::WithFont>()?.0)
+        } else {
+            state.downcast_ref()
+        }
     }
     fn as_mut(&mut self) -> Option<&mut State> {
-        if SELECT & crate::STATEFUL == 0 {
-            return None;
-        }
-        self.0.as_deref_mut()?.downcast_mut()
+        Some(self.parts_mut()?.0)
     }
 }
 
@@ -174,6 +177,7 @@ pub(crate) mod rows;
 pub(crate) mod scheduled;
 mod settlement;
 mod splits;
+pub use splits::OwnerBlock;
 mod timers;
 mod turns;
 
@@ -396,8 +400,20 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         id: SlotId,
         size: Option<(f32, f32)>,
     ) -> Result<(), exact_core::CoreVerdict> {
-        self.core.turn(|t| t.set_intrinsic_size(id, size))?;
-        Ok(())
+        self.set_intrinsic_sizes([(id, size)])
+    }
+
+    /// Apply the host's measurements together so layout sees one complete batch.
+    pub fn set_intrinsic_sizes(
+        &mut self,
+        sizes: impl IntoIterator<Item = (SlotId, Option<(f32, f32)>)>,
+    ) -> Result<(), exact_core::CoreVerdict> {
+        self.core.turn(|turn| {
+            for (slot, size) in sizes {
+                turn.set_intrinsic_size(slot, size)?;
+            }
+            Ok(())
+        })
     }
     /// Update adaptive split viewport/hinge geometry and re-apply per-column layout
     /// constraints in a single layout turn (`LLP 1212.003` D1, `P1`). No-op when the plan
@@ -485,6 +501,14 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             .ok()
             .map(|h| h.action)
     }
+    /// Return the authored plan node ID mounted at `slot`, whether static or inside a region.
+    pub fn node_site(&self, slot: SlotId) -> Option<exact_plan::NodesId> {
+        self.occurrence(slot)
+            .map(|(id, _)| exact_plan::NodesId(*id))
+            .or_else(|| self.mounted.node(slot))
+            .or_else(|| self.core.declaration(slot).map(exact_plan::NodesId))
+    }
+
     fn occurrence(&self, id: SlotId) -> Option<&(u32, Context<Value>)> {
         let r = self.state.as_ref()?.region.as_ref()?;
         let key = self.core.repeated_row(id)?.fields().first()?;
