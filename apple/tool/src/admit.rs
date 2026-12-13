@@ -33,14 +33,7 @@ pub(crate) fn ios_links(
     native_hints: bool,
     scene_admission: bool,
 ) -> Result<String, String> {
-    exact_core_link::emit_native_with_colours(
-        plan,
-        images,
-        tier2,
-        native_hints,
-        scene_admission,
-        true,
-    )
+    exact_core_link::emit_uikit(plan, images, tier2, native_hints, scene_admission)
 }
 
 /// Checks whether `plan` is admitted for native iOS without spawning Cargo or Swift.

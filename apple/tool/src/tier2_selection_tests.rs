@@ -331,3 +331,39 @@ fn a_sheet_binds_its_ancestor_and_preserves_each_transition() {
         contract::compile(&source.replace("height 250ms ease-out", "rotate 300ms")).unwrap();
     assert_eq!(style_refusals(&unsupported), vec![(0, "transition")]);
 }
+
+#[test]
+fn layout_transition_keeps_its_own_curve_and_uses_the_final_matching_declaration() {
+    let source = r#"component App:
+  view:
+    column transition="opacity 120ms linear" -exact-layout-transition="1s ease, 400ms cubic-bezier(0.22, 1, 0.36, 1) 45ms":
+      view -exact-layout-transition="none"
+      view -exact-layout-transition="opacity 2s ease"
+"#;
+    let plan = contract::compile(source).unwrap();
+    assert_eq!(style_refusals(&plan), vec![]);
+    exact_core_link::admit_ios(&plan, false).unwrap();
+    crate::admit::ios_links(&plan, false, false, true, true).unwrap();
+    assert!(exact_core_link::emit_native(&plan, false, false, true, true).is_err());
+    assert!(exact_core_link::emit(&plan).is_err());
+    assert!(exact_core_link::emit_appkit(&plan, false, false, true, true).is_err());
+    let rows = exact_core_plan::presentation::resolve(&plan);
+    assert_eq!(rows[0].transitions, 2 | 16);
+    assert_eq!(rows[0].timing[1].duration, 0.12);
+    let t = rows[0].layout;
+    assert_eq!((t.duration, t.curve, t.delay), (0.4, 6, 0.045));
+    assert_eq!([t.x1, t.y1, t.x2, t.y2], [0.22, 1.0, 0.36, 1.0]);
+    assert_eq!(rows[1].transitions, 0);
+    assert_eq!(rows[2].transitions, 0);
+}
+
+#[test]
+fn layout_transition_does_not_silently_drop_dynamic_or_stepped_values() {
+    for value in [r#""400ms steps(2, end)""#, r#"(slow ? "1s ease" : "none")"#] {
+        let source = format!(
+            "component App:\n  state slow = true\n  view:\n    view -exact-layout-transition={value}\n"
+        );
+        let plan = contract::compile(&source).unwrap();
+        assert_eq!(style_refusals(&plan), vec![(0, "layout_transition")]);
+    }
+}
