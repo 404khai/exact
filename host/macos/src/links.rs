@@ -1254,9 +1254,9 @@ func configureMacImageView(
     exact_snapshot_side_text(snapshot.raw, SceneTable.imagesource.rawValue, UInt64(id), $0)
   }}
   let style: ExactSceneImageStyle? = snapshot.row(id, .imagestyle)
-  // Resolve dark mode against `host.isDarkAppearance` while `imgView` is detached on first mount
-  // (`Wave 6b Bug #2`), and forward direct `<image>` borders + snapshot `node.frame.size` (`Wave 6b Bug #5`).
-  let dark = imgView.superview != nil ? macViewIsDark(imgView) : host.isDarkAppearance
+  // A detached image inherits the session's appearance until it has a parent.
+  let drawing = macViewAppearance(imgView.superview == nil ? host : imgView)
+  let dark = drawing.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
   let tint: NSColor? =
     (style?.tint == 1) ? packedNSColor(dark ? (style?.dark ?? 0) : (style?.light ?? 0)) : nil
   let revision = snapshot.header.revision
@@ -1270,12 +1270,13 @@ func configureMacImageView(
   let borderRgba = paint.map {{ dark ? $0.top_dark : $0.top_light }} ?? 0
   let borderColor: CGColor? = (borderWidth > 0 && (borderRgba & 255) != 0) ? packedNSColor(borderRgba).cgColor : nil
   imgView.axHidden = snapshot.isAccessibilityHidden(id)
+  imgView.symbolPaintConfiguration = symbolPaint(style, tint)
   imgView.imageEdges = style?.extend ?? 0
   imgView.applyBoxChrome(
     cornerRadius: cornerRadius, backgroundColor: bgColor, borderWidth: borderWidth,
     borderColor: borderColor)
   imgView.configure(
-    source: source, kind: row?.kind ?? 0, fit: style?.fit ?? 0, tint: tint, dark: dark,
+    source: source, kind: row?.kind ?? 0, fit: style?.fit ?? 0, tint: tint, drawing: drawing, generation: gen,
     label: snapshot.name(id), hintSize: node.frame.size, loader: macWindowImages(host).loader
   ) {{ [weak host] size in
     {status_image}

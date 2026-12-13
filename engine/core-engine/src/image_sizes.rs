@@ -16,6 +16,8 @@ pub struct ImageNodeRow {
     pub extend: u32,
     pub tint: Option<[u32; 2]>,
     pub tint_role: Option<u8>,
+    pub symbol_rendering: u32,
+    pub palette: Option<exact_core_plan::paint::Palette>,
     pub lazy: bool,
 }
 
@@ -293,7 +295,7 @@ where
                                 exact_core_plan::paint::Tint::Pair(pair) => Some(pair),
                                 exact_core_plan::paint::Tint::Role(role) => {
                                     tint_role = Some(role);
-                                    Some([0, 0])
+                                    (img_kind != 2).then_some([0, 0])
                                 }
                                 exact_core_plan::paint::Tint::Current => row.layout.map(|l| {
                                     if l.text.paired_ink() {
@@ -306,7 +308,17 @@ where
                                 }),
                             });
                             let lazy = crate::carried::image_is_lazy(&row.properties);
+                            let (symbol_rendering, colors) = paint
+                                .as_ref()
+                                .map(|p| p.symbol(img_kind))
+                                .unwrap_or_default();
                             images.push(ImageNodeRow {
+                                symbol_rendering,
+                                palette: if colors.is_empty() {
+                                    None
+                                } else {
+                                    paint.as_ref().and_then(|p| p.symbol_palette.clone())
+                                },
                                 node,
                                 kind: img_kind,
                                 source,

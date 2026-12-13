@@ -5,6 +5,8 @@ use crate::vocab::no_std_prelude::*;
 pub enum PaintField {
     Background,
     ObjectFit,
+    SymbolRendering,
+    SymbolPalette,
     Tint,
     Shadows,
     ZIndex,
@@ -53,6 +55,10 @@ pub fn field(name: &str) -> Option<PaintField> {
         Some(PaintField::ZIndex)
     } else if name == "opacity" {
         Some(PaintField::Opacity)
+    } else if name == "symbol_rendering" {
+        Some(PaintField::SymbolRendering)
+    } else if name == "symbol_palette" {
+        Some(PaintField::SymbolPalette)
     } else if name == "object_fit" {
         Some(PaintField::ObjectFit)
     } else if name == "fill" {

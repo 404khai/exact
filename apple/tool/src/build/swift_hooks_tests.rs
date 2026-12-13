@@ -786,10 +786,11 @@ fn box_shadow_transform_hook_is_emitted_only_when_selected() {
 }
 
 #[test]
-fn only_images_requesting_edges_link_the_native_extension() {
+fn images_select_native_extension_and_symbol_colors_independently() {
     for attr in [
         "",
         " decoding=\"sync\"",
+        " -exact-symbol-rendering=\"multicolor\"",
         " -exact-safe-area-extend=\"top start end\"",
     ] {
         let plan = contract::compile(&format!(
@@ -800,9 +801,14 @@ fn only_images_requesting_edges_link_the_native_extension() {
         SwiftHooks {
             images: true,
             image_edges: crate::build::images::uses_edges(&plan),
+            symbol_paint: crate::build::images::uses_symbol_paint(&plan),
             ..SwiftHooks::default()
         }
         .emit(&mut links);
+        assert_eq!(
+            links.contains("nativeSymbolInk"),
+            attr.contains("symbol-rendering")
+        );
         assert_eq!(
             links.contains("UIBackgroundExtensionView()"),
             attr.contains("extend")

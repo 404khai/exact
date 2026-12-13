@@ -8,6 +8,12 @@ use crate::build::SelectedPlan;
 use contract_types::url::{allowed_schemes, UrlSink};
 
 pub(crate) fn emit_optional_host_links(selected: &SelectedPlan, swift: &mut String) {
+    if selected.archive_plan.images && selected.symbol_paint {
+        swift.push_str(exact_scene_images::SYMBOL_INK_SWIFT);
+        swift.push_str(include_str!(
+            "../../../apple/image-pipeline/SymbolPaint.swift"
+        ));
+    }
     if selected.focus_ring_override {
         swift.push_str(
             r#"@MainActor func syncMacFocusRing(_ view: NSView, _ flags: UInt32) {

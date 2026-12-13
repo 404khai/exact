@@ -117,6 +117,8 @@ fn caption_window(output: &str, routes: &str, root: &str) {
             if !open:
               image "symbol:sf/star.fill" font-size=18
           row gap=12:
+            button appearance="auto" press=toggle testId="activity" aria-label="Hike" width=68 height=46:
+              image "symbol:select-fill" font-size=24 -exact-symbol-rendering="palette" -exact-symbol-palette=(open ? "white -exact-system-indigo" : "white -exact-system-red")
             button press=toggle testId="auto":
               image "symbol:sf/map.fill" font-size=18
               text (open ? "Clear trail" : "Trail") font-size=14
@@ -129,6 +131,7 @@ fn caption_window(output: &str, routes: &str, root: &str) {
               image "symbol:sf/map.fill" font-size=18
               text "Trail" font-size=14
           row:
+            image "symbol:select-fill" testId="standalone" width=40 height=40 -exact-symbol-rendering="palette" -exact-symbol-palette="white light-dark(red, blue)"
             button press=toggle testId="unavailable":
               image (open ? "symbol:sf/exact.unavailable" : "symbol:sf/map.fill") font-size=18
               text "Trail" font-size=14

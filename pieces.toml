@@ -304,6 +304,7 @@ grow = [
   [3, "Emit SceneFlag::FieldMultiline for Kind::Field textarea nodes in scene/src/walk.rs (LLP 1245.000 S2)."],
   [2, "Initialize the selected edge mask on synthesized image rows (LLP 1263.001 D2)."],
   [3, "Generate the hyphenation enum beside the paragraph fields (LLP 1172.023.000 R4)."],
+  [58, "Generate the symbol modes and named colors and share the image style constructor (LLP 1172.023.000 R15)."],
 ]
 
 [[piece]]
@@ -611,6 +612,9 @@ grow = [
   [39, "Skip a second window wake after an acknowledged frame when no key is waiting (LLP 1250.001 D3)."],
   [27, "Coalesce UIKit owner samples per pane and validate the latest mount before reading geometry (LLP 1245.000 S3)."],
   [287, "Apply continuous corners, transitions, scale, scroll policies and ancestor drag handles through optional UIKit presenters (LLP 1215.003 and 1245.000)."],
+  [96, "Compose the selected system symbol colors with UIKit image and button faces (LLP 1258.003 D1)."],
+  [4, "Keep the symbol palette on the inner image across safe-area extension remounts (LLP 1263.001 D2)."],
+  [-1, "Share image hook selection for dynamic and resident products (LLP 1258.003 D1)."],
   [6, "Report the compiler byte column for Apple collection refusals and recognize literal IPv6 loopback preloads."],
 ]
 
@@ -916,6 +920,8 @@ grow = [
   [3, "Send the resolved hyphenation value to both the measurer and the scene (LLP 1172.023.000 R4)."],
   [33, "Admit literal outline suppression for AppKit and publish it on the declaring site (LLP 1190 C7 and LLP 1172.023.000 R3)."],
   [10, "Publish the computed Mac field appearance and retain text area content insets (LLP 1190 C4 and LLP 1172.023.000 R3)."],
+  [102, "Retain ordered symbol palettes and foreground roles through linked paint and both image paths (LLP 1258.003 D1)."],
+  [8, "Distinguish resolved palette overrides from unsupported profile choices (LLP 1258.003 D1)."],
 ]
 
 [[piece]]
@@ -2196,6 +2202,8 @@ grow = [
   [31, "Select native focus ring overrides and apply them to the Mac wrapper and its responder (LLP 1252 D3)."],
   [61, "Prepare the unused shared field editor at idle in Mac windows with keyboard focus actions (LLP 1258.001 D2.1)."],
   [78, "Lay out AppKit input cells, editors and text area prompts in the authored content box (LLP 1253.000 D3)."],
+  [27, "Apply the native symbol configuration to AppKit cells and images (LLP 1258.003 D1)."],
+  [19, "Rasterize in the mounted appearance and coalesce unchanged symbol measurements (LLP 1258.003 D1)."],
 ]
 
 [[piece]]
