@@ -85,8 +85,6 @@ extension SessionView {
     revisitAppScrollOrder(self, &dirtyParentViews)
     let detachedRecycled = detachAppRecycledViews(self, recyclePlan)
     if whole {
-      keyListenerIds.removeAll(keepingCapacity: true)
-      keyListenerSet.removeAll(keepingCapacity: true)
       for id in views.keys where snapshot.node(id) == nil {
         if hoveredNode == id { hoveredNode = nil }
         if fieldFocus?.node == id { fieldFocus = nil }
@@ -98,9 +96,6 @@ extension SessionView {
         if hoveredNode == id { hoveredNode = nil }
         if fieldFocus?.node == id { fieldFocus = nil }
         retireAppBoxShadow(self, id)
-        if keyListenerSet.remove(id) != nil {
-          keyListenerIds.removeAll { $0 == id }
-        }
         retireView(id)
       }
     }
@@ -169,21 +164,14 @@ extension SessionView {
       placementIds = Array(placementSet)
     }
 
+    // A layout-only node can own keydown without mounting an AppKit view.
+    syncMacKeyListeners(self, snapshot, revision, touched, removed, !reorderedParents.isEmpty)
     var newlyMountedIds: [UInt32] = []
     let grid = PixelGrid(
       scale: window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2)
 
     for id in whole ? placementIds : Array(touched) {
       guard let node = snapshot.node(id) else { continue }
-      // A layout-only node can own keydown without mounting an AppKit view.
-      let listensKey = (node.flags & SceneFlag.fieldKey) != 0
-      if listensKey {
-        if keyListenerSet.insert(id).inserted {
-          keyListenerIds.append(id)
-        }
-      } else if keyListenerSet.remove(id) != nil {
-        keyListenerIds.removeAll { $0 == id }
-      }
       let tier = routeRoots.contains(id) ? SceneTier.view : snapshot.tier(node)
       if tier == .nothing {
         if let old = views[id] {

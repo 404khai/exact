@@ -1,0 +1,59 @@
+extension ExactMacAppDelegate {
+  @MainActor func exerciseWindow() {
+    applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+    guard let window, let host = sessionView, macCoreOffMain == expectsWorker
+    else { fatalError("missing window or wrong owner") }
+    func find(_ name: String) -> UInt32? { host.testIds.first { $0.value == name }?.key }
+    func text(_ name: String) -> String { find(name).flatMap { host.snapshot?.text($0) } ?? "" }
+    func until(_ label: String, _ ready: () -> Bool) {
+      let deadline = Date().addingTimeInterval(4)
+      while !ready() {
+        if Date() > deadline { fatalError("waiting for \(label), received \(text("log"))") }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+      }
+    }
+    func press(_ name: String, _ state: String, _ value: String) {
+      guard let id = find(name), host.performAccessiblePress(id) else { fatalError(name) }
+      until(value) { text(state) == value }
+    }
+    var expected = ""
+    func send(_ owner: String, focus: String? = nil) {
+      let target = focus.flatMap { find($0) }.flatMap { host.views[$0] }
+      guard focus == nil || target != nil, window.makeFirstResponder(target ?? host)
+      else { fatalError("cannot focus \(focus ?? "window")") }
+      host.keyDown(
+        with: NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: [],
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, characters: "j", charactersIgnoringModifiers: "j", isARepeat: false,
+          keyCode: 38)!)
+      expected += owner
+      until(expected) { text("log").count == expected.count }
+    }
+    until("panes") { find("own") != nil }
+    guard let panel = find("panel"), host.views[panel] == nil else {
+      fatalError("expected a layout-only key listener")
+    }
+    send("I")
+    send("S", focus: "search")
+    send("B", focus: "own")
+    send("I")
+    press("flip", "order", "Restore")
+    send("S")
+    send("I", focus: "inbox")
+    press("pause", "enabled", "Resume")
+    send("I")
+    press("pause", "enabled", "Pause")
+    send("S")
+    press("show", "palette", "Close")
+    send("P")
+    press("show", "palette", "Open")
+    send("S")
+    press("flip", "order", "Swap")
+    send("I")
+    guard text("log") == expected else {
+      fatalError("expected key owners \(expected), got \(text("log"))")
+    }
+    print("Checked key owners \(expected), worker=\(macCoreOffMain)")
+  }
+}
