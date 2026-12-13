@@ -68,40 +68,57 @@ fn relative_percent_offset_uses_the_padded_content_height() {
     tall = true
   view:
     view height=h padding=12 box-sizing="border-box":
-      view position="relative" top=inset height=8
+      view position="relative" top=inset bottom=(tall ? "8px" : "16px") height=8
       button "Grow" press=grow
 "#;
     let plan = contract::compile(source).unwrap();
-    let web = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+    let mut web = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+    web.open("/").unwrap();
     let terminal = source
         .replace("state h = 96", "derive h = tall ? 160 : 96")
         .replace("    h = 160\n", "");
-    let terminal = exact_core_engine::CoreEngine::open_terminal(
-        contract::compile(&terminal).unwrap(),
+    let plan = contract::compile(&terminal).unwrap();
+    let mut terminal = exact_core_engine::CoreEngine::open_terminal(
+        plan.clone(),
         1,
         host(VIEWPORT).platform,
         VIEWPORT,
         exact_core_link::terminal(),
     )
     .unwrap();
+    let initial = terminal
+        .open_terminal_with_surface("/", Default::default())
+        .unwrap();
+    let frame = |engine: &mut exact_core_engine::CoreEngine, scene: &mut Snapshot| {
+        let ack = received(engine, scene);
+        assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
+        let root = scene.item(scene.tables().roots[0]).unwrap();
+        let y = scene.item(root.children[0]).unwrap().node.y;
+        ([root.node.height, y], root.children[1])
+    };
     // The terminal snaps each vertical padding to a 16 px row.
-    for (mut engine, padding) in [(web, 12.), (terminal, 16.)] {
-        engine.open("/").unwrap();
+    for (engine, padding) in [(&mut web, 12.), (&mut terminal, 16.)] {
         let mut scene = Snapshot::default();
         for (height, fraction) in [(96., 0.25), (160., 0.75)] {
-            let ack = received(&mut engine, &mut scene);
-            assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
-            let root = scene.item(scene.tables().roots[0]).unwrap();
-            assert_eq!(root.node.height, height);
-            let y = scene.item(root.children[0]).unwrap().node.y;
-            assert_eq!(y, padding + fraction * (height - 2. * padding));
+            let (actual, node) = frame(engine, &mut scene);
+            assert_eq!(
+                actual,
+                [height, padding + fraction * (height - 2. * padding)]
+            );
             if height == 96. {
-                let node = root.children[1];
                 assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
                 assert_eq!(engine.run(), Verdict::Accepted);
             }
         }
     }
+    let (mut reloaded, _, report) = terminal
+        .reload_terminal_plan(plan, 2, &initial, Default::default())
+        .unwrap();
+    assert_eq!(report.carried_slots, ["tall"]);
+    assert_eq!(
+        frame(&mut reloaded, &mut Snapshot::default()).0,
+        [160., 112.]
+    );
 }
 
 #[test]

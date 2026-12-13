@@ -268,6 +268,7 @@ fn both_vertical_insets_must_survive_refresh_and_terminal_carry() {
                 assert!(a.missing.is_empty(), "{value}: {:?}", a.missing);
                 assert_eq!(a.used.get("layout.computed-offset-basis"), Some(&1));
                 assert!(exact_core_link::emit(&plan).is_ok());
+                assert!(exact_core_link::emit_terminal(&plan).is_ok());
             }
             let direct = compile(&with("gap").replace(
                 "  view:",
