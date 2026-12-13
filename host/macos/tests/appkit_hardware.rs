@@ -1427,6 +1427,7 @@ fn build_window_fixture(
         (chrome, "Chrome"),
         (selected.archive_plan.images, "Images"),
         (selected.vectors, "Vectors"),
+        (selected.custom_fonts, "Fonts"),
         (selected.clock, "Wake"),
     ] {
         if enabled {
