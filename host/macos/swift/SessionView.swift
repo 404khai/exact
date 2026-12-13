@@ -43,8 +43,7 @@ final class SessionView: NSView {
   let sessionId: UInt64
   let isPrimaryWindow: Bool
   let rootedWindow: Bool
-  var keyListenerIds: [UInt32] = []
-  var keyListenerSet: Set<UInt32> = []
+  var keyListeners = MacKeyListeners()
   var isWindowKey = false {
     didSet {
       if oldValue != isWindowKey { publishWindowFocus(self) }
