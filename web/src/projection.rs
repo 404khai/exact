@@ -57,6 +57,7 @@ pub(crate) struct Page {
     pub(crate) view_helpers: crate::expr::Helpers,
     pub viewport_activation: bool,
     pub(crate) has_inline_script: bool,
+    pub(crate) press_haptic: bool,
     pub(crate) window_baked: bool,
     pub viewport_reads: Option<exact_plan_analysis::viewport_reads::Reads>,
     pub root_height: bool,
@@ -528,6 +529,10 @@ pub(crate) fn project_plan<'p>(
         page.html.push_str("</script>");
         page.has_inline_script = true;
     }
+    page.press_haptic = plan.facts.emitted_press_haptic.get();
+    if page.press_haptic && context.census.embed.is_none() {
+        crate::press_haptic::publish(&mut page);
+    }
     if let Some(policy) = &plan.facts.shortcuts {
         crate::shortcuts::publish(policy, &mut page);
     }
@@ -950,8 +955,8 @@ fn emit_checked(
         let tuple = crate::mode::words(plan, runner.view_tuple_at(node.id)).join(" ");
         attrs.push_str(&format!(" data-exact-mode=\"{}\"", escape(&tuple)));
     }
-    if crate::height_drag::target(plan, site) {
-        attrs.push_str(" data-exact-height-target");
+    for marker in nodes::input_markers(plan, site, tag) {
+        attrs.push_str(&format!(" {marker}"));
     }
     if census.control_paint.contains_key(&(site.0 as usize)) {
         attrs.push_str(&format!(" data-exact-control=\"{}\"", site.0));

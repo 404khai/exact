@@ -76,7 +76,7 @@ The [website guide](AUTHORING.md) shows how to publish an app. Each row below gi
 | `-webkit-font-smoothing` | Refused by the CSS projector (-webkit-font-smoothing affects macOS rasterization; this browser comparison cannot qualify it on Linux) |
 | `-exact-content-transition`, `-exact-control-size`, `-exact-corner-style`, `-exact-glass-tint`, `-exact-hit-slop-bottom`, `-exact-hit-slop-left`, `-exact-hit-slop-right`, `-exact-hit-slop-top`, `-exact-hit-slop`, `-exact-hover-effect`, `-exact-safe-area-ignore`, `-exact-safe-area` | Refused by the CSS projector (a native host's behaviour, with no CSS property) |
 | `-exact-scroll-edge-effect`, `-exact-smart-invert`, `-exact-symbol-effect`, `-exact-symbol-palette`, `-exact-symbol-rendering`, `-exact-symbol-value`, `-exact-tint-adjustment` | Refused by the CSS projector (a native host's behaviour, with no CSS property) |
-| `-exact-press-haptic`, `-exact-press-opacity-to`, `-exact-press-opacity` | Refused by the CSS projector (a pressed look the host applies while a press is held) |
+| `-exact-press-opacity-to`, `-exact-press-opacity` | Refused by the CSS projector (a pressed look the host applies while a press is held) |
 | `clip-path`, `font-feature-settings`, `font-variation-settings`, `mask-image`, `position-try-fallbacks`, `shape-outside`, `text-shadow` | Refused by the CSS projector (a structured value needing a dedicated CSS printer and browser cases) |
 | `wrap-flow` | Refused by the CSS projector (absolute exclusions need layout integration; Chrome does not implement wrap-flow) |
 | `vertical-align` | Refused by the CSS projector (inline image and atom paint rows need the paragraph atom projection) |
@@ -88,6 +88,7 @@ The [website guide](AUTHORING.md) shows how to publish an app. Each row below gi
 | `view-timeline` | Refused by the CSS projector (timeline values need an animated target and scroll-driven browser cases), `view-timeline-axis` |
 | `translate` | Refused by the CSS projector (translation needs its pixel and percentage rows combined) |
 | `zoom` | Refused by the CSS projector (zoom is admitted only on WebView, whose navigation and message policy is not projected) |
+| `-exact-press-haptic` | Requests vibration on primary pointer-down on an enabled control when the browser supports it |
 | `line-clamp` | `-webkit-line-clamp` |
 | `animation-delay`, `animation-direction`, `animation-duration`, `animation-fill-mode`, `animation-iteration-count`, `animation-name`, `animation-play-state`, `animation-timing-function` | `animation` |
 | `-exact-tint-color` | `color` |

@@ -502,7 +502,8 @@ pub(crate) const fn disposition(id: StyleId) -> Disposition {
         S::PositionArea => NotYet(POPOVER),
         S::Transition | S::Animation => Print(Text),
         S::ExitAnimation | S::LayoutTransition | S::DragTimeline | S::TranslateVelocity => Behaviour(MOTION),
-        S::PressScale | S::PressOpacity | S::PressOpacityTo | S::PressBackgroundColor | S::PressColor | S::PressCursor | S::PressHaptic => Behaviour(PRESS),
+        S::PressScale | S::PressOpacity | S::PressOpacityTo | S::PressBackgroundColor | S::PressColor | S::PressCursor => Behaviour(PRESS),
+        S::PressHaptic => Print(Keyword),
         S::HoverEffect | S::ScrollEdgeEffect | S::SmartInvert | S::ContentTransition | S::GlassTint | S::TintAdjustment
         | S::ControlSize | S::ControlCornerStyle | S::SymbolRendering | S::SymbolPalette | S::SymbolValue
         | S::SymbolEffect | S::Mode | S::SafeArea
@@ -570,6 +571,7 @@ const fn printed() -> usize {
 /// through a shorthand. Their output names belong to this projection.
 pub(crate) const fn css_name(id: StyleId) -> &'static str {
     match id {
+        StyleId::PressHaptic => return "--exact-press-haptic",
         StyleId::TintColor => return "color",
         StyleId::Rotate => return "rotate",
         StyleId::LineClamp => return "-webkit-line-clamp",
@@ -685,7 +687,12 @@ pub(crate) fn value(
     plan: &crate::plan::Plan,
 ) -> Result<String, String> {
     if !style.mask.has(id) {
-        return Ok("unset".into());
+        return Ok(if id == StyleId::PressHaptic {
+            "none"
+        } else {
+            "unset"
+        }
+        .into());
     }
     if let Some((relative, value)) = style.relative.get(id) {
         let mut out = String::new();
