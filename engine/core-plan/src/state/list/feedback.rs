@@ -592,6 +592,17 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let mut image = Image::<DATA>::new(state, &changes);
         let baked = self.styles.as_ref().and_then(|s| s.values());
         let windows = region.windows();
+        // Measuring the new wrappers often confirms the entire window. No
+        // keys, panel facts or subscriptions change when the same rows and
+        // spacers stand. The core turn still owns refusal and rollback.
+        let confirmed = cfg!(exact_host_appkit)
+            && step == 0.
+            && old.port == next.port
+            && !next.measured_reads.reset
+            && next.measured_reads.toggled.is_empty()
+            && next
+                .children()
+                .is_ok_and(|children| children.into_iter().eq(old.mounted.iter().map(|m| m.child)));
         let mut diagnostic = None;
         let result = self.core.turn(|turn| {
             turn.with_baked_styles(baked, |turn| {
@@ -599,7 +610,17 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                     let mut outer = None;
                     let writes = LocalWrites::new();
                     let changed = BTreeSet::new();
-                    let (change, feedback) = if let Some(windows) = windows {
+                    let (change, feedback) = if confirmed {
+                        let feedback = next.feedback(height, before, handles_start, handles_end)?;
+                        let patch = Patch {
+                            index_turn: Some(armed),
+                            #[cfg(test)]
+                            rendered: 0,
+                            list: next,
+                            live: live.clone(),
+                        };
+                        (FeedbackChange::Window(patch), feedback)
+                    } else if let Some(windows) = windows {
                         let kept = region.rows.as_ref().map(|(_, kept)| kept.as_ref());
                         let mut sites = windows.sites(program, &changed, &writes, kept);
                         sites.scroll(id, next, armed, &self.plan, &mut image)?;
