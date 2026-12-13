@@ -1249,6 +1249,8 @@ fn duo_fold_tab_keeps_the_selected_detail_through_close_and_reopen() {
     }
 }
 
+#[path = "layout_env_1245/grouped.rs"]
+mod grouped;
 #[path = "layout_env_1245/owners.rs"]
 mod owners;
 
@@ -1405,3 +1407,38 @@ mod container_units;
 
 #[path = "layout_env_1245/captions.rs"]
 mod captions;
+
+#[test]
+fn fixed_window_padding_refreshes_credit_without_changing_rows() {
+    use exact_engine_api::InsetViewport;
+
+    let plan = compile(
+        r#"
+component App
+  view
+    main viewport-fit="cover" width="100%" height="100%"
+      scroll testId="port" width="100%" height="100%" box-sizing="border-box" padding-top="max(140px, env(safe-area-inset-top))" padding-bottom="max(90px, env(safe-area-inset-bottom))"
+        column testId="marker" height=1600
+"#,
+    );
+    let viewport = sample_at(402., 874.).viewport();
+    let mut engine = CoreEngine::new(&plan, 1, host(viewport)).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    sync_snapshot(&mut engine, &mut scene);
+    let port = node_id(&mut engine, "port");
+    let revision = scene.header.revision;
+    for (top, bottom) in [(62., 34.), (90., 51.), (74., 39.), (62., 34.), (0., 0.)] {
+        let insets = SafeAreaInsets {
+            top,
+            bottom,
+            ..Default::default()
+        };
+        assert_eq!(engine.resize_with_insets(viewport, insets), Verdict::Idle);
+        assert!(engine.take_revision().unwrap().is_none());
+        let current = engine.scroll_clearance(revision, port).unwrap();
+        assert_eq!((current.padding.top, current.padding.bottom), (140., 90.));
+        assert_eq!(current.credit, insets);
+        assert_eq!(node_frame(&mut engine, &scene, "marker").1, 140.);
+    }
+}

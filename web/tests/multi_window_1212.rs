@@ -534,7 +534,15 @@ component NotFound
             !out.join("index.html").exists(),
             "embed must omit index.html"
         );
-        std::fs::read_to_string(out.join("index.js")).expect("read index.js")
+        let module = std::fs::read_to_string(out.join("index.js")).expect("read index.js");
+        let arena = oxc_allocator::Allocator::default();
+        let parsed = oxc_parser::Parser::new(&arena, &module, oxc_span::SourceType::mjs()).parse();
+        assert!(
+            parsed.diagnostics.is_empty(),
+            "index.js: {:?}",
+            parsed.diagnostics
+        );
+        module
     };
 
     let mem_js = build_embed_site(exact_static_web::EmbedBuild {

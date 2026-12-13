@@ -10,11 +10,16 @@ use exact_scene::{ColourScope, ScopeScheme};
 use exact_scene::{Effect, FieldHints, Gesture, Material};
 #[cfg(exact_canvas_images)]
 use exact_scene::{ImageSource, ImageStyle};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[cfg(exact_native)]
 use crate::material;
-use crate::{Session, FLAG_COVERED, FLAG_DIALOG_ROOT, MAX_SCENE_DEPTH};
+use crate::{
+    Session, AX_VALUE_MAX, AX_VALUE_TAIL_MAGIC, FLAG_AX_CHECKED, FLAG_AX_COLLAPSED,
+    FLAG_AX_EXPANDED, FLAG_AX_HIDDEN, FLAG_AX_INVALID, FLAG_AX_LIVE_ASSERTIVE, FLAG_AX_LIVE_OFF,
+    FLAG_AX_LIVE_POLITE, FLAG_AX_PRESSED, FLAG_AX_SELECTED, FLAG_AX_VALUED, FLAG_COVERED,
+    FLAG_DIALOG_ROOT, MAX_SCENE_DEPTH, NODE_WIRE_FLAGS_MASK,
+};
 
 pub(crate) const MASK_GEOM: u8 = 1 << 0;
 const KIND_VIDEO: u8 = 7;
@@ -27,13 +32,58 @@ pub(crate) const MASK_TEXT_STR: u8 = 1 << 6;
 pub(crate) const MASK_META_STR: u8 = 1 << 7;
 pub(crate) const MASK_ALL: u8 = 0xFF;
 
+#[inline]
+fn child_authored_inert(
+    snapshot: &Snapshot,
+    entry_nodes: &BTreeSet<u32>,
+    id: u32,
+    parent_inert: bool,
+) -> bool {
+    snapshot.item(id).is_some_and(|item| {
+        item.node.flags & flag::AUTHOREDINERT != 0
+            || (parent_inert && (!entry_nodes.contains(&id) || snapshot.authored_inert(id)))
+    })
+}
+
 impl Session {
+    fn rebuild_sent_inert(&mut self) {
+        self.sent_inert.clear();
+        self.sent_entry_nodes.clear();
+        if !self.snapshot.has_authored_inert() {
+            return;
+        }
+        for (e, _) in self.snapshot.entries() {
+            self.sent_entry_nodes.insert(e.node);
+        }
+        let mut stack: Vec<(u32, bool)> = self
+            .snapshot
+            .roots()
+            .iter()
+            .rev()
+            .map(|&id| (id, false))
+            .collect();
+        while let Some((id, parent_inert)) = stack.pop() {
+            let Some(item) = self.snapshot.item(id) else {
+                continue;
+            };
+            let eff =
+                child_authored_inert(&self.snapshot, &self.sent_entry_nodes, id, parent_inert);
+            if eff {
+                self.sent_inert.insert(id);
+            }
+            for &cid in item.children.iter().rev() {
+                stack.push((cid, eff));
+            }
+        }
+    }
+
     pub(crate) fn encode_whole_from_snapshot(&mut self, revision: u64, generation: u32) {
         self.sent_nodes.clear();
         self.sent_children.clear();
         #[cfg(all(exact_native, exact_scene_admission))]
         self.sent_schemes.clear();
         self.cover_roots = self.snapshot.cover_roots().collect();
+        self.rebuild_sent_inert();
         let mut node_ids = Vec::new();
         for id in self.snapshot.all_reading_order() {
             node_ids.push((id, MASK_ALL));
@@ -82,12 +132,14 @@ impl Session {
             .filter(|r| r.table == Table::Node as u32)
             .map(|r| r.key as u32)
             .collect();
+        let mut inert_toggled: BTreeMap<u32, bool> = BTreeMap::new();
         if whole {
             self.sent_nodes.clear();
             self.sent_children.clear();
             #[cfg(all(exact_native, exact_scene_admission))]
             self.sent_schemes.clear();
             self.scrollables.clear();
+            self.rebuild_sent_inert();
             for id in self.snapshot.all_reading_order() {
                 if self
                     .snapshot
@@ -104,9 +156,17 @@ impl Session {
                 }
             }
         } else {
+            let was_inert = !self.sent_inert.is_empty();
             for &id in &removed {
                 self.sent_nodes.remove(&id);
                 self.sent_children.remove(&id);
+                // Preserve prior inert/entry state when a node ID is replaced in place
+                // (`rev.removals` + `rev.nodes`) so the replacement diffs against its previous
+                // inert state and retains modal-entry tracking for untouched descendants.
+                if self.snapshot.item(id).is_none() {
+                    self.sent_inert.remove(&id);
+                    self.sent_entry_nodes.remove(&id);
+                }
                 #[cfg(all(exact_native, exact_scene_admission))]
                 self.sent_schemes.remove(&id);
                 self.scrollables.remove(&id);
@@ -116,6 +176,48 @@ impl Session {
                     self.scrollables.insert(n.node);
                 } else {
                     self.scrollables.remove(&n.node);
+                }
+            }
+            let inert_active = self.snapshot.has_authored_inert() || was_inert;
+            if inert_active {
+                let entries_touched = !rev.entries.is_empty()
+                    || rev.removals.iter().any(|r| r.table == Table::Entry as u32);
+                if entries_touched || !was_inert {
+                    let cur_entries: BTreeSet<u32> = self
+                        .snapshot
+                        .entries()
+                        .into_iter()
+                        .map(|(e, _)| e.node)
+                        .collect();
+                    if was_inert {
+                        for &id in self.sent_entry_nodes.union(&cur_entries) {
+                            if self.snapshot.item(id).is_some() {
+                                let is_inert = self.snapshot.authored_inert(id);
+                                let changed = if is_inert {
+                                    self.sent_inert.insert(id)
+                                } else {
+                                    self.sent_inert.remove(&id)
+                                };
+                                if changed {
+                                    inert_toggled.insert(id, is_inert);
+                                }
+                            }
+                        }
+                    }
+                    self.sent_entry_nodes = cur_entries;
+                }
+                // `Snapshot::apply` requires every reparented node to carry a record in `rev.nodes`
+                // (`E17`), so checking `rev.nodes` catches both flag toggles and moved subtrees.
+                for n in &rev.nodes {
+                    let is_inert = self.snapshot.authored_inert(n.node);
+                    let changed = if is_inert {
+                        self.sent_inert.insert(n.node)
+                    } else {
+                        self.sent_inert.remove(&n.node)
+                    };
+                    if changed {
+                        inert_toggled.insert(n.node, is_inert);
+                    }
                 }
             }
         }
@@ -187,6 +289,40 @@ impl Session {
             }
             for n in &rev.nodes {
                 add_mask(n.node, MASK_GEOM | MASK_CHILDREN);
+            }
+            if !inert_toggled.is_empty() {
+                let mut visited: BTreeSet<u32> = inert_toggled.keys().copied().collect();
+                for (&root, &root_inert) in &inert_toggled {
+                    add_mask(root, MASK_GEOM);
+                    let mut stack = vec![(root, root_inert)];
+                    while let Some((cur, cur_inert)) = stack.pop() {
+                        if let Some(item) = snapshot.item(cur) {
+                            for &cid in &item.children {
+                                if !visited.insert(cid) {
+                                    continue;
+                                }
+                                let cid_inert = child_authored_inert(
+                                    snapshot,
+                                    &self.sent_entry_nodes,
+                                    cid,
+                                    cur_inert,
+                                );
+                                let cid_changed = if cid_inert {
+                                    self.sent_inert.insert(cid)
+                                } else {
+                                    self.sent_inert.remove(&cid)
+                                };
+                                if cid_changed {
+                                    add_mask(cid, MASK_GEOM);
+                                    stack.push((cid, cid_inert));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if self.sent_inert.is_empty() && !snapshot.has_authored_inert() {
+                self.sent_entry_nodes.clear();
             }
             for row in &rev.roles {
                 add_mask(row.node, MASK_GEOM);
@@ -430,6 +566,7 @@ impl Session {
         }
 
         push_u32(&mut buf, node_entries.len() as u32);
+        let mut valued_entries: Vec<(u32, u32)> = Vec::new();
         for &(id, mask) in node_entries {
             let Some(item) = self.snapshot.item(id) else {
                 continue;
@@ -459,23 +596,42 @@ impl Session {
             if mask & MASK_GEOM != 0 {
                 let role = wire_role(self.snapshot.role(id).unwrap_or(Role::None));
                 let parent = self.snapshot.parent(id).unwrap_or(0);
-                let ax = self
+                let (ax, ax_value) = self
                     .snapshot
                     .row::<Authored>(id)
-                    .map_or(0, |(a, _)| a.state);
+                    .map_or((0, 0), |(a, _)| (a.state, a.value));
                 #[cfg(all(exact_native, exact_dialogs))]
                 let is_dialog_root = self.dialogs.hidden_roots.contains(&id);
                 #[cfg(not(all(exact_native, exact_dialogs)))]
                 let is_dialog_root = false;
-                let covered = self.cover_roots.contains(&id);
-                let wire_flags = n.flags
-                    | (u32::from(ax & state::SELECTED != 0) << 20)
-                    | (u32::from(ax & state::CHECKED != 0) << 21)
-                    | (u32::from(ax & state::PRESSED != 0) << 22)
-                    | (u32::from(ax & state::EXPANDED != 0) << 23)
-                    | (u32::from(ax & state::HIDDEN != 0) << 24)
+                let covered = self.cover_roots.contains(&id) || ax & state::DISPLAYNONE != 0;
+                let valued = ax & state::VALUED != 0;
+                let mut wire_flags = (n.flags & NODE_WIRE_FLAGS_MASK)
                     | if covered { FLAG_COVERED } else { 0 }
                     | if is_dialog_root { FLAG_DIALOG_ROOT } else { 0 };
+                for &(src_bit, dst_bit) in &[
+                    (state::SELECTED, FLAG_AX_SELECTED),
+                    (state::CHECKED, FLAG_AX_CHECKED),
+                    (state::PRESSED, FLAG_AX_PRESSED),
+                    (state::EXPANDED, FLAG_AX_EXPANDED),
+                    (state::HIDDEN, FLAG_AX_HIDDEN),
+                    (state::INVALID, FLAG_AX_INVALID),
+                    (state::VALUED, FLAG_AX_VALUED),
+                ] {
+                    if ax & src_bit != 0 {
+                        wire_flags |= dst_bit;
+                    }
+                }
+                if ax & state::LIVEOFF != 0 {
+                    wire_flags |= FLAG_AX_LIVE_OFF;
+                } else if ax & state::LIVEASSERTIVE != 0 {
+                    wire_flags |= FLAG_AX_LIVE_ASSERTIVE;
+                } else if ax & state::LIVEPOLITE != 0 {
+                    wire_flags |= FLAG_AX_LIVE_POLITE;
+                }
+                if ax & state::EXPANDED == 0 && ax & state::COLLAPSED != 0 {
+                    wire_flags |= FLAG_AX_COLLAPSED;
+                }
                 let wire_kind = if n.kind == Kind::Video as u32 {
                     KIND_VIDEO
                 } else {
@@ -500,7 +656,12 @@ impl Session {
                 push_f32(&mut buf, n.y);
                 push_f32(&mut buf, n.width);
                 push_f32(&mut buf, n.height);
-                buf.push(u8::from(covered || self.snapshot.authored_inert(id)));
+                let authored_inert = self.sent_inert.contains(&id);
+                debug_assert_eq!(authored_inert, self.snapshot.authored_inert(id));
+                buf.push(u8::from(covered || authored_inert));
+                if valued {
+                    valued_entries.push((id, ax_value.min(AX_VALUE_MAX)));
+                }
             }
 
             if mask & MASK_PAINT != 0 {
@@ -594,11 +755,9 @@ impl Session {
                 let mut line_height = 0.0f32;
                 let mut text_align = 0u8;
                 #[allow(unused_mut)]
-                let mut tabular_nums = 0u8;
+                let mut text_flags = 0u8;
                 #[allow(unused_mut)]
                 let mut font_family = 0u16;
-                #[allow(unused_mut)]
-                let mut italic = 0u8;
                 #[allow(unused_mut)]
                 let mut opacity = 1.0f32;
                 #[cfg(exact_canvas_images)]
@@ -635,13 +794,11 @@ impl Session {
                         if ts.line_height_set != 0 {
                             line_height = ts.line_height;
                         }
-                        if ts.numeric & 1 != 0 {
-                            tabular_nums = 1;
+                        text_flags = (ts.numeric & 1) as u8 | (u8::from(ts.slant != 0) << 1);
+                        if cfg!(feature = "inline-text") {
+                            text_flags |= ((ts.decoration & 3) as u8) << 2;
                         }
                         font_family = ts.family.min(u32::from(u16::MAX)) as u16;
-                        if ts.slant != 0 {
-                            italic = 1;
-                        }
                     }
                 }
                 #[cfg(exact_native)]
@@ -658,7 +815,7 @@ impl Session {
                 push_u16(&mut buf, font_weight);
                 push_f32(&mut buf, line_height);
                 buf.push(text_align);
-                buf.push(tabular_nums | (italic << 1));
+                buf.push(text_flags);
                 push_f32(&mut buf, opacity);
                 buf.push(object_fit);
                 push_u16(&mut buf, font_family);
@@ -761,8 +918,30 @@ impl Session {
             &self.snapshot,
         );
         let col_rects = self.column_rects();
-        let entry_rows = crate::entries_delta::extract_entries(&self.snapshot, &col_rects);
+        #[cfg(not(exact_native))]
+        let selected_orders = self.engine.selected_tab_orders();
+        #[cfg(exact_native)]
+        let selected_orders = None;
+        #[allow(unused_mut)]
+        let mut entry_rows = crate::entries_delta::extract_entries_with(
+            &self.snapshot,
+            &col_rects,
+            selected_orders,
+            self.snapshot_back_top,
+        );
+        #[cfg(exact_native)]
+        if let Some(top) = entry_rows.iter_mut().find(|r| r.is_back_top) {
+            top.back_guarded = self.snapshot_back_guarded;
+        }
         crate::entries_delta::encode_entries_tail(&mut buf, &entry_rows);
+        if !valued_entries.is_empty() {
+            push_u32(&mut buf, AX_VALUE_TAIL_MAGIC);
+            push_u32(&mut buf, valued_entries.len() as u32);
+            for (id, val) in valued_entries {
+                push_u32(&mut buf, id);
+                push_u32(&mut buf, val);
+            }
+        }
         #[cfg(all(feature = "tier2-text", exact_tier2_text))]
         crate::tier2_text::encode_glyph_lines_tail(
             &mut buf,

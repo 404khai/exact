@@ -532,3 +532,75 @@ fn the_first_expiry_can_belong_to_a_later_submission() {
         .contains("presentation expiry"));
     assert_eq!(h.mount.counts().not_reported, 0);
 }
+
+#[cfg(exact_game_two_contacts)]
+#[test]
+fn each_accepted_down_can_end_when_inputs_and_notices_are_full() {
+    use exact_game_mount::{ContactEdge, UnsentKind};
+    let (mount, handle, t) = script::open_fixture("{}", None, Format::Rgba8Unorm, true).unwrap();
+    let mut h = Host::from_parts(mount, handle, t.clone());
+    h.frame(clock(0, 0, P)).unwrap();
+    let key = |slot: u16, down| E::Key {
+        code: 32 + slot,
+        down,
+    };
+    for slot in [0, 1] {
+        h.handle
+            .contact_input(HostTime(P), key(slot, true), slot as u8, ContactEdge::Begin)
+            .unwrap();
+    }
+    for _ in 0..MAX_INPUTS - 4 {
+        h.post(P, "set 1").unwrap();
+    }
+    assert!(h.post(P, "set 1").is_err());
+    while h.handle.pressure(Level::Nominal, Level::Nominal).is_ok() {}
+    for slot in [1, 0] {
+        assert_eq!(
+            h.handle
+                .contact_input(
+                    HostTime(P),
+                    key(slot, true),
+                    slot as u8,
+                    ContactEdge::Sample
+                )
+                .unwrap_err()
+                .kind,
+            UnsentKind::Capacity
+        );
+        h.handle
+            .contact_input(HostTime(P), key(slot, false), slot as u8, ContactEdge::End)
+            .unwrap();
+    }
+    assert_eq!(
+        h.handle
+            .contact_input(HostTime(P), key(0, false), 0, ContactEdge::End)
+            .unwrap_err()
+            .kind,
+        UnsentKind::Invalid
+    );
+    h.handle.focus(HostTime(P), WallTime(19), false).unwrap();
+    h.frame(clock(P, P, P)).unwrap();
+    let t = t.borrow();
+    let inputs = &t.tape[0].inputs;
+    assert_eq!(inputs.len(), MAX_INPUTS + 1);
+    assert!(matches!(
+        &inputs[MAX_INPUTS - 2..],
+        [
+            Message::Device {
+                event: E::Key {
+                    code: 33,
+                    down: false
+                },
+                ..
+            },
+            Message::Device {
+                event: E::Key {
+                    code: 32,
+                    down: false
+                },
+                ..
+            },
+            Message::Focus(false)
+        ]
+    ));
+}

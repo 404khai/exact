@@ -10,12 +10,15 @@ fn appkit_navigation_scroll_keeps_native_range_and_indicator_clearance() {
     use std::{fs, process::Command};
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("main.swift");
-    let (scroll, _) = include_str!("../swift/Scroll.swift")
-        .split_once("struct MacScrollReport {")
-        .unwrap();
+    let scroll = include_str!("../swift/Scroll.swift");
+    let headers = include_str!("../swift/SectionHeaders.swift");
+    let reveal = include_str!("../swift/Reveal.swift");
     fs::write(
         &source,
-        format!("{scroll}\n{}", include_str!("ScrollInsets.swift")),
+        format!(
+            "{scroll}\n{headers}\n{reveal}\n{}",
+            include_str!("ScrollInsets.swift")
+        ),
     )
     .unwrap();
     let output = Command::new("xcrun")
@@ -47,6 +50,9 @@ fn navigation_scroll_insets_link_only_for_native_viewport_sessions() {
     assert!(!select_for_plan(&plain, &cfg, true).scroll_indicators);
     let mut origin = selected;
     origin.origin = true;
+    assert!(emit_links(&origin)
+        .1
+        .contains("exact_origin_view_scroll_quiet(session, node, lo, hi)"));
     assert!(!emit_links(&origin)
         .1
         .contains("exact_session_scroll_clearance("));
@@ -56,6 +62,9 @@ fn navigation_scroll_insets_link_only_for_native_viewport_sessions() {
 #[test]
 fn image_extension_follows_the_local_title_bar_with_one_bitmap() {
     let cfg = MacosAppConfig::defaults_for("apple-images");
+    let plain = contract::compile("component App\n  view\n    text \"Plain\"\n").unwrap();
+    let (_, links) = emit_links(&select_for_plan(&plain, &cfg, true));
+    assert!(!links.contains("enum ImagePixels"));
     for edges in ["", " -exact-safe-area-extend=\"top start\""] {
         let plan = contract::compile(&format!(
             "component App\n  view\n    image \"symbol:star\"{edges}\n"
@@ -63,6 +72,7 @@ fn image_extension_follows_the_local_title_bar_with_one_bitmap() {
         .unwrap();
         let selected = select_for_plan(&plan, &cfg, true);
         let (_, swift) = emit_links(&selected);
+        assert!(swift.contains("enum ImagePixels"));
         assert_eq!(
             swift.contains("NSBackgroundExtensionView()"),
             !edges.is_empty()
@@ -73,6 +83,7 @@ fn image_extension_follows_the_local_title_bar_with_one_bitmap() {
     std::fs::write(
         &source,
         concat!(
+            include_str!("../../../apple/image-pipeline/ImagePixels.swift"),
             include_str!("../swift/Images.swift"),
             include_str!("../../../apple/image-pipeline/ImageEdges.swift"),
             include_str!("ImageEdges.swift"),

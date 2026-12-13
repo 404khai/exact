@@ -553,6 +553,11 @@ impl<V: crate::ViewStorage> Session<V> {
             if !std::mem::take(&mut rules.due) {
                 return refused.map_or(Ok(()), Err);
             }
+            #[cfg(exact_game_two_contacts)]
+            {
+                let cancels = self.sim_mut().contact_cancellations();
+                self.rules()?.out.extend(cancels);
+            }
             let world = self.sim.as_ref().expect("checked ready").holding();
             self.rules()?.reconcile(world, at, physical);
         }
@@ -662,6 +667,19 @@ impl<V: crate::ViewStorage> Session<V> {
                 DeviceEvent::Button(button, down) => {
                     (MOUSE, RawEvent::PointerButton { button, down })
                 }
+                #[cfg(exact_game_two_contacts)]
+                DeviceEvent::Contact(slot, sample) => {
+                    if s.rules()?.focused && !s.supplied {
+                        let p = s.pointer(sample)?;
+                        s.queue(InputEvent {
+                            at,
+                            player: Player(0),
+                            kind: K::Contact(slot, p),
+                        })?;
+                        s.nudged = true;
+                    }
+                    return Ok(());
+                }
                 DeviceEvent::Pointer(pointer) => (MOUSE, RawEvent::Pointer(s.pointer(pointer)?)),
                 DeviceEvent::PointerLock(on) => {
                     let playing = !s.sim_mut().is_paused() && !s.supplied;
@@ -681,6 +699,11 @@ impl<V: crate::ViewStorage> Session<V> {
                         s.rules()?.locked = false;
                     }
                     s.rules()?.focus(focused, at);
+                    #[cfg(exact_game_two_contacts)]
+                    if !focused && !s.supplied {
+                        let cancels = s.sim_mut().contact_cancellations();
+                        s.rules()?.out.extend(cancels);
+                    }
                     return s.admit();
                 }
                 DeviceEvent::Pad(index, event) => {

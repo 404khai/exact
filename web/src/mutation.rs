@@ -449,6 +449,7 @@ pub(crate) fn script(
         let template = crate::resource::request_mount(&template, plan)?;
         let template = crate::commands::turn_template(plan, &template, popovers)?;
         let template = late_checkpoint(&template, late)?;
+        let template = plan.facts.replies.transport(template, launch)?;
         transaction_with_requests(
             &template,
             local,
@@ -692,9 +693,10 @@ pub(crate) fn script(
     }
     js.push_str(&crate::app_data::esm::runtime(plan));
     js.push_str(&crate::world::runtime(plan));
-    js.push_str(&crate::modules::runtime(plan));
+    js.push_str(&crate::modules::runtime(plan, census));
     js.push_str(&crate::motion::runtime(plan));
     js.push_str(&crate::media::runtime(plan));
+    crate::live_replies::emit(plan, census, &mut js);
     js.push_str(&runtime);
     let omit_dead_each = !development
         && !plan
@@ -1018,6 +1020,7 @@ pub(crate) fn script(
             row_hooks.after_patch,
         )?;
     }
+    dom = plan.facts.replies.patch(dom)?;
     if let Some(rebind) = row_hooks.rebind.take() {
         page.region_edits
             .push(Edit::at(head.len(), &row_hooks.binding, Some(rebind)));
@@ -1144,8 +1147,9 @@ pub(crate) fn script(
         let css_names: std::collections::BTreeMap<_, _> = crate::projection::STYLES
             .iter()
             .filter(|(id, ..)| match id {
-                exact_kernel_style::StyleId::BoxShadow => false,
+                id if crate::provenance::site_css(*id) => false,
                 exact_kernel_style::StyleId::Animation
+                | exact_kernel_style::StyleId::ClipPath
                 | exact_kernel_style::StyleId::Filter
                 | exact_kernel_style::StyleId::Rotate
                 | exact_kernel_style::StyleId::BackdropFilter

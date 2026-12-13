@@ -15,6 +15,8 @@ pub enum DeviceEvent {
     /// A pointer button, and whether it went down.
     Button(PointerButton, bool),
     Pointer(At),
+    #[cfg(exact_game_two_contacts)]
+    Contact(exact_game_core::ContactSlot, At),
     /// Host confirmation of capture or its loss.
     PointerLock(bool),
     /// Relative device units since the previous callback, right and down positive.

@@ -182,6 +182,17 @@ impl World<AppleDeviceEvent> for RenderedWorld {
                         ratio: 1.0,
                         phase,
                     }),
+                    #[cfg(exact_game_two_contacts)]
+                    AppleDeviceEvent::Contact { slot, phase, at } => DeviceEvent::Contact(
+                        slot,
+                        At {
+                            view: VIEW,
+                            at,
+                            origin: [0.0; 2],
+                            ratio: 1.0,
+                            phase,
+                        },
+                    ),
                     AppleDeviceEvent::Action { name, down } => DeviceEvent::Key(name, down),
                     AppleDeviceEvent::PadButton { pad, button, down } => {
                         let button = GamepadButton::ALL
