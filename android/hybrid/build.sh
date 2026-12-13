@@ -210,10 +210,10 @@ echo "[2/6] Building libexact_android.so (aarch64-linux-android, profile=$profil
 cargo run --quiet --manifest-path "$root/Cargo.toml" --profile host-dev \
     -p exact-core-link --bin exact-core-link -- \
     --has-images --has-clock --has-video --has-fonts \
-    --has-font-typography --has-color-scheme --has-dialogs --tier2-text \
+    --has-font-typography --has-color-scheme --has-dialogs --tier2-text --has-paragraphs \
     "$stage/assets/app.plan" > "$stage/plan-flags"
 read -r has_images has_clock has_video has_fonts \
-    has_font_typography has_color_scheme has_dialogs has_tier2 < "$stage/plan-flags"
+    has_font_typography has_color_scheme has_dialogs has_tier2 has_paragraphs < "$stage/plan-flags"
 if [ "$has_fonts" != "1" ] && [ -d "$app_dir/assets/fonts" ] && [ ! -L "$app_dir/assets/fonts" ]; then
     if find "$app_dir/assets/fonts" -maxdepth 4 -type f \( -iname '*.ttf' -o -iname '*.otf' \) -print -quit 2>/dev/null | grep -q .; then
         has_fonts="1"
@@ -246,10 +246,13 @@ fi
 if [ "$has_dialogs" = "1" ]; then
     rustflags="--cfg exact_dialogs $rustflags"
 fi
-cargo_tier2_flags=""
+cargo_text_flags=""
 if [ "$has_tier2" = "1" ]; then
     rustflags="--cfg exact_tier2_text --cfg exact_typography $rustflags"
-    cargo_tier2_flags="--features tier2-text"
+    cargo_text_flags="--features tier2-text"
+fi
+if [ "$has_paragraphs" = "1" ]; then
+    cargo_text_flags="$cargo_text_flags --features inline-text"
 fi
 jni_map_file="$root/target/android/jni.map"
 if [ "$has_dialogs" = "1" ]; then
@@ -350,7 +353,7 @@ if [ "$profile" = "web" ] && [ -n "$sysroot" ] && [ -d "$sysroot/lib/rustlib/src
             RUSTFLAGS="$rustflags -Zunstable-options -C panic=immediate-abort"
         run_locked_cdylib_build "$android_lock" "$stage/unstripped/libexact_android.so" \
             cargo build --manifest-path "$root/Cargo.toml" --profile "$profile" \
-            --config "profile.${profile}.strip=false" -p exact-android $cargo_tier2_flags \
+            --config "profile.${profile}.strip=false" -p exact-android $cargo_text_flags \
             --target aarch64-linux-android --message-format=json-render-diagnostics \
             -Z build-std=std,panic_abort
     )
@@ -362,7 +365,7 @@ else
             RUSTFLAGS="$rustflags"
         run_locked_cdylib_build "$android_lock" "$stage/unstripped/libexact_android.so" \
             cargo build --manifest-path "$root/Cargo.toml" --profile "$profile" \
-            --config "profile.${profile}.strip=false" -p exact-android $cargo_tier2_flags \
+            --config "profile.${profile}.strip=false" -p exact-android $cargo_text_flags \
             --target aarch64-linux-android --message-format=json-render-diagnostics
     )
 fi
@@ -454,6 +457,9 @@ for f in "$root"/android/hybrid/app/src/main/java/exact/android/*.kt; do
     if [ "$has_images" = "1" ] && [ "$base" = "ImageStoreStub.kt" ]; then
         continue
     fi
+    if [ "$has_paragraphs" = "1" ] && [ "$base" = "ParagraphStub.kt" ]; then
+        continue
+    fi
     if [ "$has_tier2" = "1" ] && [ "$base" = "Tier2HostStub.kt" ]; then
         continue
     fi
@@ -491,6 +497,9 @@ if [ "$has_images" = "1" ]; then
     for imf in "$root"/android/hybrid/app/src/main/java/exact/android/images/*.kt; do
         kt_sources="$kt_sources $imf"
     done
+fi
+if [ "$has_paragraphs" = "1" ]; then
+    kt_sources="$kt_sources $root/android/hybrid/app/src/main/java/exact/android/paragraph/Paragraph.kt"
 fi
 if [ "$has_tier2" = "1" ]; then
     for tf in "$root"/android/hybrid/app/src/main/java/exact/android/tier2/*.kt; do

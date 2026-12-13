@@ -27,6 +27,18 @@ fn settle(s: &mut Session, id: SlotId, mut at: f64) {
     panic!("rows did not settle");
 }
 
+fn mounted_rows(s: &Session, id: SlotId) -> Vec<usize> {
+    s.list(id)
+        .unwrap()
+        .mounted
+        .iter()
+        .filter_map(|m| match m.child {
+            Child::Row(i) => Some(i),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
 fn first_clip_step_has_a_bounded_reserve_at_either_mac_list_edge() {
     let source = r#"component App
@@ -47,20 +59,9 @@ fn first_clip_step_has_a_bounded_reserve_at_either_mac_list_edge() {
         for (edge, direction) in [(0., 1.), (904., -1.)] {
             let mut s = boot(&source.replace("listStyle", &format!("{option} listStyle")));
             let id = s.target("window").unwrap();
-            let rows = |s: &Session| {
-                s.list(id)
-                    .unwrap()
-                    .mounted
-                    .iter()
-                    .filter_map(|m| match m.child {
-                        Child::Row(i) => Some(i),
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>()
-            };
-            assert_eq!(rows(&s), [0, 1, 2]);
+            assert_eq!(mounted_rows(&s, id), [0, 1, 2]);
             settle(&mut s, id, edge);
-            let live = rows(&s);
+            let live = mounted_rows(&s, id);
             if cfg!(exact_host_appkit) && option.is_empty() {
                 let start = (edge + direction * 102.) as usize;
                 for i in start / 5..(start + 96).div_ceil(5) {
@@ -79,8 +80,105 @@ fn first_clip_step_has_a_bounded_reserve_at_either_mac_list_edge() {
                 assert_eq!(live.len(), 39, "{option} at {edge}");
             }
             settle(&mut s, id, edge);
-            assert_eq!(rows(&s), live);
+            assert_eq!(mounted_rows(&s, id), live);
         }
+    }
+}
+
+#[test]
+fn compact_jumps_spend_clipped_mac_buffer_on_the_return_side() {
+    let source = r#"component App
+  state seen = false
+  state page = 0
+  action replace
+    page = 1
+  action reached
+    seen = true
+  view
+    list listStyle="none" virtualized=true estimated-item-height=5 height=100 width=120 testId="window"
+      for i in range(200) key=`${page}-${i}`
+        view height=5 testId=`row-${i}`
+"#;
+    for option in [
+        "",
+        "reachstart=reached",
+        "reachend=reached",
+        "scrollFollowEnd=true",
+    ] {
+        let mut s = boot(&source.replace("listStyle", &format!("{option} listStyle")));
+        let id = s.target("window").unwrap();
+        settle(&mut s, id, 0.);
+        let reuse = cfg!(exact_host_appkit) && option.is_empty();
+        for (at, ordinary, shifted) in [
+            (0., 0..27, 0..38),
+            (10., 0..29, 0..38),
+            (900., 175..200, 162..200),
+            (885., 172..200, 162..200),
+        ] {
+            settle(&mut s, id, 450.);
+            let middle = if reuse { 81..119 } else { 85..117 };
+            assert_eq!(mounted_rows(&s, id), middle.collect::<Vec<_>>());
+            settle(&mut s, id, at);
+            let expected = if reuse { shifted } else { ordinary };
+            assert_eq!(
+                mounted_rows(&s, id),
+                expected.collect::<Vec<_>>(),
+                "{option} at {at}"
+            );
+            assert!(s.window_quiet_interval(id).is_none());
+            let live = mounted_rows(&s, id);
+            settle(&mut s, id, at);
+            assert_eq!(mounted_rows(&s, id), live);
+            // Even a subpixel step ends a discontinuous jump.
+            settle(&mut s, id, if at < 450. { at + 0.5 } else { at - 0.5 });
+            assert!(s.list(id).unwrap().jump_buffer.is_none());
+            if option.is_empty() {
+                assert!(s.window_quiet_interval(id).is_some());
+            }
+            assert!(mounted_rows(&s, id).len() >= 40, "{option} at {at}");
+        }
+        if option.is_empty() {
+            // A replacement can move the anchor before the next clip report.
+            settle(&mut s, id, 450.);
+            settle(&mut s, id, 900.);
+            s.action(exact_plan::ActionsId(0), &[]).unwrap();
+            drain(&mut s);
+            assert_eq!(s.window_position(id), Some((0., 900.)));
+            let end = if reuse { 38 } else { 27 };
+            assert_eq!(mounted_rows(&s, id), (0..end).collect::<Vec<_>>());
+            if reuse {
+                // Straddling another row needs 39 slots. The spacer cannot
+                // supply a row view, so use the smaller window.
+                settle(&mut s, id, 451.);
+                assert_eq!(mounted_rows(&s, id), (85..118).collect::<Vec<_>>());
+                settle(&mut s, id, 0.);
+                assert_eq!(mounted_rows(&s, id), (0..32).collect::<Vec<_>>());
+                settle(&mut s, id, 0.);
+                assert_eq!(mounted_rows(&s, id), (0..32).collect::<Vec<_>>());
+            }
+        }
+    }
+}
+
+#[cfg(exact_host_appkit)]
+#[test]
+fn a_measured_zero_height_gap_does_not_spend_a_mac_row_on_a_jump() {
+    let mut s = boot(
+        r#"component App
+  view
+    list listStyle="none" virtualized=true estimated-item-height=5 height=100 width=120 testId="window"
+      for i in range(200) key=i
+        view height=(i == 100 ? 0 : 5) testId=`row-${i}`
+"#,
+    );
+    let id = s.target("window").unwrap();
+    settle(&mut s, id, 0.);
+    settle(&mut s, id, 450.);
+    // The 39 positions still need only 38 rows after measuring the gap.
+    let expected = (81..120).filter(|&i| i != 100).collect::<Vec<_>>();
+    for _ in 0..2 {
+        settle(&mut s, id, 450.);
+        assert_eq!(mounted_rows(&s, id), expected);
     }
 }
 

@@ -285,6 +285,7 @@ pub(super) struct SwiftHooks {
     pub worker_engine: bool,
     pub scroll: bool,
     pub scroll_touch: bool,
+    pub pinned_headers: bool,
     pub viewport: bool,
     pub fold_env: bool,
     pub keyboard_geometry: bool,
@@ -462,9 +463,7 @@ impl SwiftHooks {
                 "UILabel"
             }
         );
-        if self.appearance {
-            let _ = writeln!(out, "typealias SceneScrollBase = {scroll}");
-        }
+        self.emit_scroll_base(out, scroll);
         if self.scroll_touch {
             if self.appearance {
                 out.push_str("extension SceneControl: SceneTapTarget {}\n");
@@ -1118,7 +1117,7 @@ impl SwiftHooks {
             }
             if self.worker_engine {
                 out.push_str(
-                    "@inline(__always) func resolveWorkerCustomFontHook(_ measurer: WorkerCoreTextMeasurer, _ family: UInt32, _ size: CGFloat, _ weight: UInt32, _ slant: UInt32) -> CTFont? { workerCustomFontsHost(for: measurer).resolveCTFont(family: family, size: size, weight: weight, slant: slant) }\n",
+                    "@inline(__always) func resolveWorkerCustomFontHook(_ measurer: WorkerCoreTextMeasurer, _ family: UInt32, _ size: CGFloat, _ weight: UInt32, _ slant: UInt32) -> CTFont? { family >= 3 ? workerCustomFontsHost(for: measurer).resolveCTFont(family: family, size: size, weight: weight, slant: slant) : nil }\n",
                 );
             }
         }

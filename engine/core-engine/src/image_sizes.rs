@@ -654,18 +654,15 @@ where
     }
 
     /// Record one scroll resolved by a companion scene publisher that presented its target.
-    pub fn image_scroll(
-        &mut self,
-        record: Observation,
-        value: Vec<u8>,
-        offset: f64,
-        resolved: bool,
-    ) -> Verdict {
+    pub fn image_scroll(&mut self, record: Observation, value: Vec<u8>, resolved: bool) -> Verdict {
         let mut writes = Vec::new();
         let verdict = if !resolved {
             Verdict::Dropped
         } else {
-            self.report_scroll(record, offset, &mut writes)
+            match exact_engine_api::observation_text(record, &value) {
+                Ok(text) => self.report_scroll(record, text, &mut writes),
+                Err(verdict) => verdict,
+            }
         };
         self.record(
             Cause::Event(Event::Observed { record, value }),

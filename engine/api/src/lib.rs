@@ -32,9 +32,11 @@ pub fn scroll_observation(
     generation: u32,
     target: exact_scene::Target,
     offset: f64,
+    maximum: f64,
     completed: bool,
 ) -> (Observation, Vec<u8>) {
-    let value = offset.to_string().into_bytes();
+    // Keep the native range and its position in the same coalesced observation.
+    let value = format!("{offset}/{maximum}").into_bytes();
     let record = Observation {
         session,
         generation,

@@ -292,6 +292,15 @@ struct MultilineLineHeightMain {
   }
 
   static func main() {
+    // Stack a body and caption across many rows. Rounding each box changes the last baseline.
+    for scale: CGFloat in [3, 2, 1, 3] {
+      UITraitCollection(displayScale: scale).performAsCurrent {
+        let body = measure("Body", fontSize: 17, lineHeight: 25.5, width: 320)
+        let caption = measure("Caption", fontSize: 13, lineHeight: 19.125, width: 320)
+        check(8 * (body.height + caption.height) == 357,
+          "fractional rows at scale \(scale) measured \(8 * (body.height + caption.height))")
+      }
+    }
     naturalHeights()
     groupedParagraphs()
     let paragraph =
@@ -321,7 +330,7 @@ struct MultilineLineHeightMain {
           label.font = font
           label.attributedText = attrStr
           let fit = label.sizeThatFits(CGSize(width: CGFloat(w), height: .greatestFiniteMagnitude))
-          let expectedH = Float(ceil(fit.height))
+          let expectedH = Float(fit.height)
           let expectedW = Float(ceil(fit.width))
           check(
             metrics.height == expectedH,
@@ -397,6 +406,19 @@ fn multiline_line_height_measurement_matches_rendered_label() {
         stdout.contains("MULTILINE_LINE_HEIGHT_MEASURE_PASSED"),
         "missing pass marker in {stdout}"
     );
+
+    let rounded_boxes = tmt_src.replace("return Float(value) }", "return Float(ceil(value)) }");
+    assert_ne!(rounded_boxes, tmt_src);
+    let boxes = tmp.path().join("rounded_boxes");
+    fs::write(&tmt_path, rounded_boxes).unwrap();
+    compile_swift(
+        &[&tm_path, &tmt_path, &typo_path, &ts_path, &harness_path],
+        &boxes,
+    );
+    let failure = run(&boxes)
+        .expect_err("rounding individual line boxes must move the last row")
+        .to_string();
+    assert!(failure.contains("FAIL: fractional rows"), "{failure}");
 
     let whole_points = tmt_src.replace("ceil(value * scale) / scale", "ceil(value)");
     assert_ne!(whole_points, tmt_src);

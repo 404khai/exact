@@ -122,7 +122,7 @@ class ExactActivity : Activity() {
         val density = dm.density
         fonts = ExactFontRegistry(assets)
         scene.tier2.attachFonts(fonts)
-        measurer = TextMeasurer(density, fonts, scene.tier2.createShaper())
+        measurer = PlanTextMeasurer(density, fonts, scene.tier2.createShaper())
 
         // Read initial window bounds and system bar insets immediately so native boot,
         // LaunchSet HTTP preloads, and initial layout overlap with Android window creation.

@@ -116,6 +116,13 @@ component App
   state rows = range(80)
   view
     column width="100%" height="100%"
+      row gap=4 align-items="start"
+        text "One\u{d}Two" testId="normal"
+        text "One\u{d}\nTwo" white-space="nowrap" testId="nowrap"
+        text "One Two" testId="space"
+        text "One \u{d}\n  Two" white-space="pre-line" testId="lines"
+        text "One\u{d}\nTwo" white-space="pre-wrap" testId="wrap"
+        text "One\nTwo" white-space="pre" testId="break"
       list virtualized=true width="100%" height=200 testId="rows"
         for i in rows key=`r${i}`
           row width="100%" height=40 gap=8
@@ -127,6 +134,8 @@ component App
             text "Incoming mail" font-family="ui-serif" font-size=21 font-weight=500 font-style="italic" testId=`book-${i}`
             text "1111111" font-family="Missing Face, system-ui" font-size=18 font-variant-numeric="tabular-nums" testId=`digits-${i}`
             text "ii0" font-family="Tiles, Menlo" font-size=18 testId=`fallback-${i}`
+            text "Reminders" font-weight=425 font-size=13 testId=`system-${i}`
+            text "Primary" font-family="Missing Face, system-ui" font-weight=550 font-style="italic" font-size=13 testId=`stack-${i}`
 "#,
     ).unwrap();
     fs::write(
@@ -379,6 +388,48 @@ fn exercise_pointer(worker: bool) {
     );
 }
 
+#[test]
+#[ignore = "checks the advances of an unstyled system family on an AppKit worker"]
+fn system_label_widths_on_appkit() {
+    exercise_weights(true);
+}
+
+#[test]
+#[ignore = "checks changes of backing scale in a direct AppKit window"]
+fn system_label_widths_on_main() {
+    exercise_weights(false);
+}
+
+fn exercise_weights(worker: bool) {
+    exercise_list_fixture(
+        worker,
+        "Weights",
+        include_str!("weights.contract"),
+        include_str!("WeightsWindow.swift"),
+    );
+}
+
+#[test]
+#[ignore = "checks pinned grouped headings in a worker window"]
+fn section_headers_on_appkit() {
+    exercise_headers(true);
+}
+
+#[test]
+#[ignore = "checks pinned grouped headings with the worker disabled"]
+fn section_headers_on_main() {
+    exercise_headers(false);
+}
+
+fn exercise_headers(worker: bool) {
+    exercise_list_fixture(
+        worker,
+        "Headers",
+        include_str!("headers.contract"),
+        include_str!("HeadersWindow.swift"),
+    );
+}
+
 fn exercise_list_fixture(worker: bool, case: &str, contract: &str, fixture: &str) {
     let name = format!("List{case}");
     let app = tempfile::tempdir().unwrap();
@@ -530,15 +581,15 @@ static inline bool mailSessionSettled(void *session) {
     bridge
 }
 
-// Keep the selected window event override in the path for live input.
-pub(super) fn live_input(root: &Path) -> PathBuf {
+// Keep the selected window's responder overrides in both exercises.
+pub(super) fn window_input(root: &Path, superclass: &str) -> PathBuf {
     let input = root.join("Input.swift");
     let source = include_str!("../../swift/Input.swift");
     let base = "class ExactWindow: NSWindow";
     assert_eq!(source.matches(base).count(), 1);
     fs::write(
         &input,
-        source.replace(base, "class ExactWindow: MailWheelWindow"),
+        source.replace(base, &format!("class ExactWindow: {superclass}")),
     )
     .unwrap();
     input
