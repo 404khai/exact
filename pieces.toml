@@ -2271,6 +2271,7 @@ grow = [
   [33, "Use the window backing scale for text widths and view alignment from startup through screen moves (LLP 1252)."],
   [-52, "Share Swift compilation options and link inputs across Mac development and release builds (LLP 1258.002 D2, D3)."],
   [10, "Reapply primary scroll clearance after an empty take in both Mac session modes (LLP 1252 D3)."],
+  [10, "Route Paste and Match Style to the focused Mac editor and restore app shortcuts on blur (LLP 1253.001 D1)."],
 ]
 
 [[piece]]
