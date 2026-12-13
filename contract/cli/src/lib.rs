@@ -58,6 +58,8 @@ use lowered::{
     compile_path_warned_inline,
 };
 mod manifest;
+mod migrate_styles;
+pub use migrate_styles::migrate_source;
 mod preflight;
 pub use preflight::{preflight, PreflightDiagnostic};
 /// Multi-file preview listing and hostless layout + a11y verification (`LLP 1223.003` D3).
