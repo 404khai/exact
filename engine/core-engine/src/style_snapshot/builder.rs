@@ -149,9 +149,11 @@ impl<'a> Builder<'a> {
         for &sid in owned_slots {
             let s = self.plan.slot(sid);
             if let Ok(v) = self.eval.eval_in(self.plan, s.init, frames) {
-                if let Some(last) = frames.last_mut().and_then(Rc::get_mut) {
-                    last.slots_mut().insert(sid.0, v);
-                }
+                let frame = frames
+                    .last_mut()
+                    .and_then(Rc::get_mut)
+                    .expect("initialize slots before sharing the new arm frame");
+                frame.slots_mut().insert(sid.0, v);
             }
         }
     }
