@@ -921,7 +921,10 @@ at either end and stay quiet in the middle.
 Later movement in the same turn replaces any queued offset, including
 on reversal. Record the reported offset only when the engine accepts
 the post. Recycling the scroll view clears both offsets. Core still
-chooses all mounted rows and the size of the buffer.
+chooses all mounted rows and the size of the buffer. At either end of
+a list, Core can retain rows within the space left by the clipped
+buffer (LLP 1190 C10). Reversing direction can then reuse the same
+views. AppKit reads the quiet interval from the measured rows as usual.
 
 The mail test holds the quiet interval fixed near the end of the list.
 Small steps and a reversal stay quiet. Two successive movements of 0.17
