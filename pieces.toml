@@ -229,6 +229,7 @@ grow = [
   [-3, "Bind stream callbacks to the authored root and repaint retained Markdown when the reader loads."],
   [58, "Report every refused web style at its authored binding in document and live projections."],
   [-33, "Use the same closed route domains for publication, address validation and route hints."],
+  [80, "Resolve a height handle within its mounted drawer and apply that drawer’s selected transition on release."],
 ]
 
 [[piece]]

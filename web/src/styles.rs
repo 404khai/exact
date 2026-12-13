@@ -678,7 +678,15 @@ pub(crate) fn declaration(
     if printer == Printer::Clamp && style.mask.has(id) && text != "none" {
         return Ok(format!("display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:{text};"));
     }
-    Ok(format!("{}:{text};", css_name(id)))
+    let mut css = format!("{}:{text};", css_name(id));
+    if id == StyleId::Transition {
+        if let (Some(drags), RowValue::Transitions(value)) =
+            (crate::height_drag::selected(plan), style.get(id))
+        {
+            drags.choice_declaration(value, &mut css)?;
+        }
+    }
+    Ok(css)
 }
 
 fn motion_style_declaration(style: &StyleProps, id: StyleId) -> Option<String> {
