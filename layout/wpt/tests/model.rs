@@ -55,6 +55,7 @@ struct Resolved {
     css: String,
     reading: String,
     unstyled: bool,
+    only_margins: bool,
     font: FontStyle,
     display: Display,
     writing: Writing,
@@ -117,6 +118,7 @@ fn compute(
                 css: String::new(),
                 reading: String::new(),
                 unstyled: false,
+                only_margins: false,
                 font: parent.map_or(FontStyle::default(), |p| p.font),
                 display: Display::None,
                 writing: parent.map_or(Writing::default(), |p| p.writing),
@@ -159,12 +161,12 @@ fn compute(
             Some("rtl") => Direction::Rtl,
             _ => parent.map_or(Direction::Ltr, |style| style.writing.direction),
         };
-        let mode = match cascade.get("writing-mode") {
-            Some("horizontal-tb") => WritingMode::HorizontalTb,
-            Some("vertical-rl") => WritingMode::VerticalRl,
-            Some("vertical-lr") => WritingMode::VerticalLr,
-            _ => parent.map_or(WritingMode::HorizontalTb, |style| style.writing.mode),
-        };
+        let mode = cascade
+            .get("writing-mode")
+            .and_then(values::writing_mode)
+            .unwrap_or_else(|| {
+                parent.map_or(WritingMode::HorizontalTb, |style| style.writing.mode)
+            });
         let writing = Writing { mode, direction };
         let rules = cascade.physical(writing);
         let br_clear_attr = if name == "br" {
@@ -715,18 +717,8 @@ fn compute(
             reading.push(';');
         }
         reading.push_str(&reading_extras);
-        let has_writing_mode = rules.contains_key("writing-mode");
-        let reading_writing = match mode {
-            WritingMode::HorizontalTb => "horizontal-tb",
-            WritingMode::VerticalRl => "vertical-rl",
-            WritingMode::VerticalLr => "vertical-lr",
-            _ => unreachable!(),
-        };
+        // An unverified Ahem face can change the line strut around vertical inline grids.
         let reading_font = if font.ready(doc) { "Ahem" } else { "serif" };
-        // Preserve `writing-mode` on the reading output; keep `font-family: Ahem` ONLY when
-        // the element actually uses verified Ahem so non-Ahem bodies don't gain a 1px
-        // strut difference when wrapping vertical inline-grids!
-        let _ = (has_writing_mode, reading_writing);
         reading.push_str(&format!(
             "font-family:{reading_font};font-weight:{};float:{};clear:{};text-align:{};unicode-bidi:{};",
             font.weight,
@@ -739,6 +731,7 @@ fn compute(
             css,
             reading,
             unstyled: rules.is_empty(),
+            only_margins: rules.keys().all(|key| key.starts_with("margin-")),
             font,
             display,
             writing,
@@ -1087,6 +1080,7 @@ impl Build<'_, '_, '_> {
         let verified_font = style.font.ready(self.doc);
         let local_scroll =
             node.name == "body" && !maintained_space && self.local_scroll_checks(index);
+        let mut independent_labels = false;
         // An in-flow inline box takes part in its line with its own font's
         // metrics, even when it is empty. Replaced inline elements are atomic inlines.
         if !style.hidden
@@ -1136,9 +1130,13 @@ impl Build<'_, '_, '_> {
                     matches!(child, Child::Text(t) if !css_whitespace(t) || maintained_space)
                 });
                 if has_visible_text {
-                    return Err("font".into());
-                }
-                if !atom_dominates {
+                    independent_labels = node.name == "body"
+                        && computed.text.white_space == WhiteSpace::Normal
+                        && self.independent_label_lines(index);
+                    if !independent_labels {
+                        return Err("font".into());
+                    }
+                } else if !atom_dominates {
                     // Atomic-inline boxes with no sibling text still get a line strut
                     // from their parent. Allow when all inline atoms are self-contained
                     // (`inline-grid`/`inline-flex`/`inline-block`) whose own subtrees
@@ -1165,10 +1163,12 @@ impl Build<'_, '_, '_> {
             match child {
                 Child::Element(id) if self.styles[*id].hidden => hidden.push((children.len(), *id)),
                 Child::Element(id) => children.push(Child::Element(*id)),
-                Child::Text(text) if !style.hidden => match children.last_mut() {
-                    Some(Child::Text(run)) => run.push_str(text),
-                    _ => children.push(Child::Text(text.clone())),
-                },
+                Child::Text(text) if !style.hidden && !independent_labels => {
+                    match children.last_mut() {
+                        Some(Child::Text(run)) => run.push_str(text),
+                        _ => children.push(Child::Text(text.clone())),
+                    }
+                }
                 Child::Text(_) => (),
             }
         }
@@ -1189,7 +1189,8 @@ impl Build<'_, '_, '_> {
             && self.independent_replaced_sizes(index);
         let atomic_gaps = local_scroll || (!maintained_space && self.atomic_gaps(index, &children));
         let body = node.name == "body" && !maintained_space;
-        let local_geometry = body && self.local_geometry_only(index);
+        let local_geometry =
+            body && self.styles[0].unstyled && style.unstyled && self.local_geometry_only(index);
         for (child_index, child) in children.iter().enumerate() {
             while let Some((_, next)) = hidden.next_if(|(position, next)| match child {
                 Child::Element(id) => next < id,

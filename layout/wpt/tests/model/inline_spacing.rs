@@ -56,8 +56,45 @@ pub(super) fn group_sizes_only(
 }
 
 impl Build<'_, '_, '_> {
+    // A label on its own line moves each inline block with its children.
+    // The browser still lays out the labels when checking viewport overflow.
+    pub(super) fn independent_label_lines(&self, body: usize) -> bool {
+        let style = &self.styles[body];
+        let elements = &self.doc.elements;
+        let is_break = |child: &Child| {
+            matches!(*child, Child::Element(i) if elements[i].name == "br"
+                && elements[i].attrs.is_empty() && self.styles[i].unstyled)
+        };
+        // An intrinsically sized body could pass the label's width to a percentage minimum.
+        self.styles[0].unstyled
+            && style.only_margins
+            && style.writing == Writing::default()
+            && !self.checks_sticky_offset
+            && self.local_geometry_only(body)
+            && elements[body].children.split(is_break).all(|line| {
+                let label = line
+                    .iter()
+                    .any(|c| matches!(c, Child::Text(t) if !css_whitespace(t)));
+                line.iter().all(|child| match *child {
+                    Child::Text(_) => true,
+                    Child::Element(i) if self.styles[i].hidden => true,
+                    Child::Element(i) => {
+                        let s = &self.computed[i].style;
+                        !label
+                            && s.display == Display::InlineBlock
+                            && s.position == Position::Relative
+                            && s.size.iter().all(|v| matches!(v, LengthValue::Px(_)))
+                    }
+                })
+            })
+    }
+
     pub(super) fn local_geometry_only(&self, body: usize) -> bool {
-        independent_flow(self.doc, self.styles, body)
+        self.doc.actions.is_empty()
+            && self
+                .styles
+                .iter()
+                .all(|s| !s.positioned && s.float == FloatSide::None)
             && self.before_boxes.iter().all(Option::is_none)
             && crate::compare::only_local_geometry(
                 self.doc,

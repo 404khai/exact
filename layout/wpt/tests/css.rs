@@ -125,6 +125,35 @@ struct RawDeclaration {
     important: bool,
 }
 
+// CSS Writing Modes §3.1 includes legacy SVG aliases. They, sideways modes
+// and CSS-wide keywords must still reach validation even without solver support.
+fn invalid_writing_mode(value: &str) -> bool {
+    let mut input = Parser::new(value);
+    let Ok(keyword) = input.expect_ident_cloned() else {
+        return false;
+    };
+    let keyword = keyword.to_ascii_lowercase();
+    input.is_exhausted()
+        && values::writing_mode(&keyword).is_none()
+        && !matches!(
+            keyword.as_str(),
+            "sideways-rl"
+                | "sideways-lr"
+                | "lr"
+                | "lr-tb"
+                | "rl"
+                | "rl-tb"
+                | "tb"
+                | "tb-rl"
+                | "initial"
+                | "inherit"
+                | "unset"
+                | "revert"
+                | "revert-layer"
+                | "revert-rule"
+        )
+}
+
 struct Declarations;
 impl<'i> DeclarationParser<'i> for Declarations {
     type Declaration = RawDeclaration;
@@ -149,6 +178,7 @@ impl<'i> DeclarationParser<'i> for Declarations {
                 value.eq_ignore_ascii_case("left") || value.eq_ignore_ascii_case("right")
             }
             "position" => value.eq_ignore_ascii_case("-webkit-sticky"),
+            "writing-mode" => invalid_writing_mode(value),
             _ => false,
         };
         let expanded = if invalid {

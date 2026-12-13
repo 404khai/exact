@@ -1,6 +1,6 @@
 directory	selected	matched	differs	unsupported	refused	trapped	matched-sha256
 css/CSS2	18	13	0	5	0	0	3fc1a34dcbc5f5af880ead3de4f7d774f8ecb9feaafcc160a6c09cb3586d08dd
-css/css-align	107	63	0	44	0	0	02abb2490952c6a5f3e44ae4f3cb1cc35e8038801cc73e77ab08df83724dc557
+css/css-align	107	66	0	41	0	0	fc6b8518584a21126a6d587276a5b464a2c816e04d95b5270af51a5892222bbb
 css/css-box	8	8	0	0	0	0	29ee2e2d1c95a7bd161c8574e92f4e9275ac41e4fbafb335b16f3d9c4f33ffff
 css/css-display	0	0	0	0	0	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 css/css-flexbox	235	101	0	134	0	0	2530300b4228dfe1de61568a467db4412c7d86a76e7f0a6cd0b363e9194a0eb8
@@ -84,6 +84,9 @@ css/css-align/blocks/justify-self-vrl-ltr-vrl.html
 css/css-align/blocks/justify-self-vrl-rtl-htb.html
 css/css-align/blocks/justify-self-vrl-rtl-vlr.html
 css/css-align/blocks/justify-self-vrl-rtl-vrl.html
+css/css-align/blocks/safe-justify-self-htb.html
+css/css-align/blocks/safe-justify-self-vlr.html
+css/css-align/blocks/safe-justify-self-vrl.html
 css/css-align/content-distribution/default-overflow-alignment-single-axis-scroll-container.html
 css/css-box/margin-trim/block-container-block-end-last-child-with-border.html
 css/css-box/margin-trim/block-container-block-end-nested-last-child-with-border.html

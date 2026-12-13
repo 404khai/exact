@@ -671,6 +671,16 @@ pub fn margin_trim(value: &str) -> Result<Option<exact_layout_block::BlockMargin
     }
 }
 
+pub fn writing_mode(value: &str) -> Option<exact_layout::WritingMode> {
+    use exact_layout::WritingMode;
+    Some(match value {
+        "horizontal-tb" => WritingMode::HorizontalTb,
+        "vertical-lr" => WritingMode::VerticalLr,
+        "vertical-rl" => WritingMode::VerticalRl,
+        _ => return None,
+    })
+}
+
 fn validate(name: &str, value: &str) -> Result<(), String> {
     let words = words(value);
     let valid = match name {
@@ -680,7 +690,7 @@ fn validate(name: &str, value: &str) -> Result<(), String> {
         ),
         "position" => one_of(value, "static relative absolute fixed sticky"),
         "writing-mode" => {
-            if !matches!(value, "horizontal-tb" | "vertical-rl" | "vertical-lr") {
+            if writing_mode(value).is_none() {
                 return Err("writing mode".into());
             }
             true

@@ -262,6 +262,16 @@ mod seeds {
                 ),
                 "fails",
             ),
+            same(
+                "label-above-inline-block",
+                simple(
+                    "",
+                    r#"Label<br><div style="display:inline-block;position:relative;width:40px;height:575px">
+                        <div id="t" style="width:50px;justify-self:safe end" data-offset-x="0"></div>
+                    </div>"#,
+                ),
+                "fails",
+            ),
             // The canvases fit on one line only if the space is lost. With
             // the space, the second line extends beyond the 600px viewport.
             same(
