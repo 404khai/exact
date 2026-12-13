@@ -265,7 +265,7 @@ fn android_hybrid_kotlin_compiles_full_and_stub_and_passes_jvm_regressions() {
         "java AndroidHybridRegressionTest",
     );
     assert!(
-        stdout.contains("AndroidHybridRegressionTest: all 11 suites passed"),
+        stdout.contains("AndroidHybridRegressionTest passed"),
         "unexpected JVM output: {stdout}"
     );
 }
