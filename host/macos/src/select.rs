@@ -229,6 +229,8 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
             .any(|h| h.event == exact_plan::EventKind::Contextmenu);
     let tooltips = plan_uses_prop(plan, PropId::Title);
     let menus = plan_uses_prop(plan, PropId::MenuPlacement)
+        || plan_uses_prop(plan, PropId::MenuRemove)
+        || plan_uses_prop(plan, PropId::MenuKeys)
         || plan_uses_prop(plan, PropId::AccessibilityKeyShortcuts);
     let shortcuts = plan_uses_prop(plan, PropId::AccessibilityKeyShortcuts);
     let dialogs = selection::alerts(plan) || dialog_commands || context_popover;
