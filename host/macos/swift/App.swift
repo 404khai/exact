@@ -9,6 +9,7 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
   private var started = false
   private var sigtermSource: DispatchSourceSignal?
   var windowRegistryStorage: AnyObject?
+  var keptWindow = MacKeptWindow()
   var appHandle: UnsafeMutableRawPointer?
   var planData: Data = Data()
   var mainMenuControllerStorage: AnyObject?
@@ -131,7 +132,7 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-    true
+    !keptWindow.active
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

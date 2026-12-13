@@ -30,6 +30,7 @@ pub const DEFAULT_WINDOW: WindowConfig = WindowConfig {
     height: 640.0,
     min_width: 320.0,
     min_height: 240.0,
+    keep_running: false,
 };
 
 /// Window size and minimum constraints parsed from `app.json` (`host.macos.window`).
@@ -41,6 +42,8 @@ pub struct WindowConfig {
     pub min_width: f64,
     #[serde(rename = "minHeight")]
     pub min_height: f64,
+    #[serde(rename = "keepRunning", default)]
+    pub keep_running: bool,
 }
 
 impl WindowConfig {
@@ -226,6 +229,11 @@ impl MacosAppConfig {
                 }
                 if let Some(v) = win.get("minHeight").and_then(|v| v.as_f64()) {
                     w.min_height = v;
+                }
+                if let Some(value) = win.get("keepRunning") {
+                    w.keep_running = value
+                        .as_bool()
+                        .ok_or("host.macos.window.keepRunning must be true or false")?;
                 }
                 config.window = w;
             }
