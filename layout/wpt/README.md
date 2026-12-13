@@ -115,6 +115,15 @@ refuse lost matches by name, and the ordinary replay names new matches.
   Only the named logical box properties map to physical properties. The root
   must have zero margin and retain normal placement in the initial containing
   block. [CSS Values 4 §10](https://www.w3.org/TR/css-values-4/#calc-notation)
+- **Named grid lines.** Track lists retain line names and `repeat()` in the
+  browser reading. For placement, the grid solver numbers lines before
+  `auto-fit` collapses empty tracks. Adjacent copies share an edge and each
+  case-sensitive name counts once on that edge. A named automatic repeat
+  requires a size known before child placement, either a pixel size or an
+  automatic block size with a pixel limit. The grid must have a block,
+  flow-root or inline-block parent. Positioned grids outside the flow, aspect
+  ratios and unresolved box constraints are refused.
+  [CSS Grid 2 §7.2.3](https://www.w3.org/TR/css-grid-2/#repeat-notation)
 - **Scripts.** The pinned `testharness.js`, `testharnessreport.js`, and
   `check-layout-th.js` must load in that order before a check. A literal checker
   sequence can run at the end of the body, from the body's load event, or inside a
@@ -155,6 +164,17 @@ refuse lost matches by name, and the ordinary replay names new matches.
   Both browser documents retain the spaces and must fit the viewport.
   [CSS 2 §9.4.2](https://www.w3.org/TR/CSS22/visuren.html#inline-formatting) ·
   [CSS 2 §10.3.9–10](https://www.w3.org/TR/CSS22/visudet.html#inlineblock-width)
+- **Offsets inside floated grids.** An unstyled paragraph of plain text can
+  move following floats without changing their local geometry. The solver
+  can leave the paragraph text unmeasured when every following box is a
+  relatively positioned grid float with a fixed inline size. The checker
+  may observe border-box sizes on a grid or its direct children and child
+  offsets relative to that grid. The root, body and any empty blocks before
+  the paragraph must be unstyled. All use the default writing mode. Generated
+  boxes, absolute or fixed positioning and scripted mutations exclude this case.
+  Both browser documents keep the paragraph and must fit the viewport.
+  [CSS 2 §9.5](https://www.w3.org/TR/CSS22/visuren.html#floats) ·
+  [CSSOM View §7](https://www.w3.org/TR/cssom-view-1/#extensions-to-the-htmlelement-interface)
 - **Forced breaks.** Unstyled `br` between nonempty Ahem text runs emits the
   text engine's forced-break item. The parent is a left-to-right block or
   inline-block with normal white space and only alternating text and breaks
