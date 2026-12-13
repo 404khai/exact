@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 /// Off-main `CoreEngine` worker C header declarations (`LLP 1250.001`, `P2`, `P9`).
-pub(crate) const WORKER_ENGINE_C_HEADER: &str = "\
+pub const WORKER_ENGINE_C_HEADER: &str = "\
 typedef void *(*ExactWorkerCtxCreate)(void);\n\
 typedef void (*ExactWorkerCtxDrop)(void *);\n\
 typedef void (*ExactWorkerStyledMeasure)(void *, const ExactSceneMeasureRun *, size_t, const ExactSceneMeasureParagraph *, const uint8_t *, size_t, float, ExactSceneMetrics *);\n\
@@ -381,6 +381,12 @@ mod tests {
         let release_plain = super::super::launch_hooks(false, false, false, false, false);
         assert!(release_plain.contains("typealias LaunchAppDelegate = UIResponder"));
         assert!(!release_plain.contains("TransportAppDelegate"));
+        assert!(
+            release_plain.contains("func observeLaunchForeground(_ screen: ScreenController) {}")
+        );
+        // Leave the foreground hook to `LaunchObservation.swift` when launch marks are on
+        let marked = super::super::launch_hooks(true, false, true, false, true);
+        assert!(!marked.contains("observeLaunchForeground"));
 
         let mut deliv = String::new();
         SwiftHooks {

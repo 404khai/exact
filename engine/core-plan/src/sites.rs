@@ -257,13 +257,54 @@ pub(super) fn axes(
 
 // Scroll input takes the horizontal extent of a flex row. A literal hidden Y
 // keeps the published clip on both axes for either scrolling X keyword.
-pub(super) fn horizontal_port<const SELECT: u32>(p: &Plan, id: NodesId) -> bool {
+pub(super) fn horizontal_port<const LISTS: bool>(p: &Plan, id: NodesId) -> bool {
     use crate::vocab::StyleId;
     let n = p.node(id);
     match NodeType::from_wire(n.node_type) {
         Some(NodeType::ScrollView) => {}
-        Some(NodeType::List) if SELECT & crate::LISTS != 0 && !crate::lists::enabled(p, id) => {}
+        Some(NodeType::List) if LISTS && !crate::lists::enabled(p, id) => {}
         _ => return false,
+    }
+    if n.bindings
+        .iter()
+        .map(|id| p.binding(id))
+        .any(|b| b.kind == BindingKind::Prop && b.id == PropId::NavigationSplit as u16)
+    {
+        return false;
+    }
+    let unique = |key: StyleId| {
+        let mut rows = n
+            .bindings
+            .iter()
+            .map(|id| p.binding(id))
+            .filter(|b| b.kind == BindingKind::Style && b.id == key as u16);
+        let row = rows.next()?;
+        rows.next().is_none().then_some(row)
+    };
+    let Some(binding) = unique(StyleId::OverflowX) else {
+        return false;
+    };
+    let Some(arms) = crate::code::string_choice(p, &binding) else {
+        return false;
+    };
+    // A decoded binding can be shared with a node outside the slot's owning arm.
+    let mut scoped = true;
+    crate::code::Scan::default().walk(p.code(binding.expr), |step| {
+        if step.op == Opcode::LoadSlot {
+            let id = exact_plan::SlotsId(step.operand as u32);
+            let slot = p.slot(id);
+            scoped &= slot.owner.is_none() && !slot.late && p.route_hold_slot() != Some(id);
+        } else if step.op == Opcode::LoadDerive {
+            scoped = false;
+        }
+    });
+    let unthemed = |word| crate::theme::any_token(p, word).is_none();
+    if !scoped
+        || !arms
+            .iter()
+            .all(|&(_, word)| matches!(word, "auto" | "scroll") && unthemed(word))
+    {
+        return false;
     }
     [
         (StyleId::Display, "flex"),
@@ -272,15 +313,9 @@ pub(super) fn horizontal_port<const SELECT: u32>(p: &Plan, id: NodesId) -> bool 
     ]
     .into_iter()
     .all(|(key, word)| {
-        let mut rows = n
-            .bindings
-            .iter()
-            .map(|id| p.binding(id))
-            .filter(|b| b.kind == BindingKind::Style && b.id == key as u16);
-        rows.next()
+        unique(key)
             .and_then(|b| crate::direct(p.code(b.expr), Opcode::Str))
-            .is_some_and(|id| p.str(StrId(id)) == word)
-            && rows.next().is_none()
+            .is_some_and(|id| p.str(StrId(id)) == word && unthemed(word))
     })
 }
 

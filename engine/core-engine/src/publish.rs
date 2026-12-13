@@ -129,17 +129,7 @@ where
         #[cfg(not(exact_native))]
         {
             let next = self.delta(false)?;
-            let revision = next.as_ref().map(|r| r.header.revision);
-            let session = self.session.as_mut().expect("a booted session");
-            session
-                .taken(&mut self.view.status, revision)
-                .map_err(|e| format!("freeze published core epoch: {e:?}"))?;
-            if ROUTES {
-                self.view.covered.forget();
-            }
-            if EDITS && revision.is_some() {
-                session.release_records();
-            }
+            self.freeze_revision(next.as_ref())?;
             Ok(next)
         }
     }
@@ -161,19 +151,13 @@ where
         let based = allowed && self.view.last.is_some();
         let (change, structural, stacking) =
             self.view.pending_projection::<EDITS>(core, &numbers, based);
-        // Fast direct structural delta path for `exact_native` (`LLP 1250.003` D1):
-        // when no native navigation bar/dialog overlays or live IME composition text modify
-        // side tables, publish `built.native_change()` directly against the acknowledged base
-        // and install in place — avoiding BOTH `last.clone()` AND `projection.tables.clone()`
-        // AND O(N_scene) `Producer::make` `placed()` BTreeMap rebuilds!
-        let direct_native_fast = based
-            && structural
+        let direct = based
             && self.view.scene.based()
             && !self.view.sites.navigation
             && !self.view.sites.dialogs
-            && !self.receiver.has_composing()
+            && !self.receiver.needs_text_comparison()
             && self.view.last.as_ref().is_some_and(|l| l.nav.is_none());
-        if direct_native_fast {
+        if direct && structural {
             if let (Some(change), Some(last), Some(fresh_stacking)) =
                 (change, self.view.last.as_ref(), stacking)
             {
@@ -249,11 +233,7 @@ where
                     #[cfg(not(exact_core_no_std))]
                     self.bind_dialog_revision(next.as_ref());
                     self.view.numbers = numbers;
-                    let revision = next.as_ref().map(|r| r.header.revision);
-                    let session = self.session.as_mut().expect("a booted session");
-                    session
-                        .taken(&mut self.view.status, revision)
-                        .map_err(|e| format!("freeze published core epoch: {e:?}"))?;
+                    self.freeze_revision(next.as_ref())?;
                     if ROUTES {
                         self.view.covered.forget();
                     }
@@ -263,12 +243,7 @@ where
             // Fall through to full re-classification if `structure()` returned `None`.
             return self.walk_native(false);
         }
-        if allowed
-            && !structural
-            && !self.view.sites.navigation
-            && !self.view.sites.dialogs
-            && self.view.last.as_ref().is_some_and(|l| l.nav.is_none())
-        {
+        if direct {
             if let (Some(change), Some(last)) = (change.as_ref(), &self.view.last) {
                 let mut staged_numbers = self.view.numbers.clone();
                 if let Some(mut staged) = self.view.sites.update_in_place(
@@ -298,11 +273,7 @@ where
                         },
                     )?;
                     self.view.numbers = staged_numbers;
-                    let revision = next.as_ref().map(|r| r.header.revision);
-                    let session = self.session.as_mut().expect("a booted session");
-                    session
-                        .taken(&mut self.view.status, revision)
-                        .map_err(|e| format!("freeze published core epoch: {e:?}"))?;
+                    self.freeze_revision(next.as_ref())?;
                     return Ok(next);
                 }
             }
@@ -410,8 +381,6 @@ where
         };
         #[cfg(not(exact_core_no_std))]
         self.resolve_dialog_commands(&numbers);
-        #[cfg(not(exact_core_no_std))]
-        self.resolve_host_commands(&numbers);
         #[allow(unused_mut)]
         let mut next = self.view.scene.walked(tables)?;
         #[cfg(not(target_os = "android"))]
@@ -441,9 +410,35 @@ where
         };
         #[cfg(not(exact_core_no_std))]
         self.bind_dialog_revision(next.as_ref());
+        self.view.numbers = numbers;
+        self.view.last = Some(projection);
+        self.freeze_revision(next.as_ref())?;
+        if ROUTES {
+            self.view.covered.forget();
+        }
+        self.receiver.retire(retired);
+        Ok(next)
+    }
+
+    pub(super) fn freeze_revision(&mut self, next: Option<&Revision>) -> Result<(), String> {
+        let session = self.session.as_mut().expect("a booted session");
+        session
+            .taken(&mut self.view.status, next.map(|r| r.header.revision))
+            .map_err(|e| format!("freeze published core epoch: {e:?}"))?;
+        #[cfg(not(exact_native))]
+        {
+            if ROUTES {
+                self.view.covered.forget();
+            }
+            // Release the record pools while the take still pays for the size of this revision.
+            if EDITS && next.is_some() {
+                session.release_records();
+            }
+        }
         #[cfg(not(exact_core_no_std))]
         if const { SELECT & exact_core_plan::HOST_COMMANDS != 0 } {
-            if let Some(rev) = next.as_ref() {
+            self.resolve_host_commands();
+            if let Some(rev) = next {
                 let h = rev.header;
                 let ack = exact_scene::Acknowledgement::new(h.session, h.revision, h.generation);
                 let cmds = core::mem::take(&mut self.window.resolved_host_commands);
@@ -452,18 +447,7 @@ where
                 }
             }
         }
-        self.view.numbers = numbers;
-        self.view.last = Some(projection);
-        let revision = next.as_ref().map(|r| r.header.revision);
-        let session = self.session.as_mut().expect("a booted session");
-        session
-            .taken(&mut self.view.status, revision)
-            .map_err(|e| format!("freeze published core epoch: {e:?}"))?;
-        if ROUTES {
-            self.view.covered.forget();
-        }
-        self.receiver.retire(retired);
-        Ok(next)
+        Ok(())
     }
 
     /// A revision built from the pending delta's rows: from the rows it updates when it only

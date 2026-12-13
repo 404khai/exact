@@ -1,0 +1,131 @@
+use super::{host, received, sample, Engine, Event, Snapshot, Text, Verdict, VIEWPORT};
+
+#[test]
+fn zero_list_padding_preserves_row_width_and_scroll_extent_in_a_flex_row() {
+    use exact_engine_api::{Cause, ScrollMotion};
+    let plan = contract::compile(
+        r#"component App:
+  state padded = false
+  action toggle:
+    padded = !padded
+  view:
+    row:
+      list listStyle="none" width=120 height=48 box-sizing="border-box" padding-left=(padded ? "4px" : "0%") padding-right=(padded ? "8px" : "0%") overflow-y="auto":
+        for i in range(4) key=i:
+          view height=24
+      button "Toggle" press=toggle
+"#,
+    )
+    .unwrap();
+    let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    let mut check = |engine: &mut exact_core_engine::CoreEngine, x, width| {
+        let ack = received(engine, &mut scene);
+        assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
+        let root = scene.item(scene.tables().roots[0]).unwrap();
+        let list = scene.item(root.children[0]).unwrap();
+        let toggle = scene.item(root.children[1]).unwrap();
+        assert_eq!((list.node.width, toggle.node.x), (120., 120.));
+        assert_eq!(list.children.len(), 4);
+        for &id in list.children.iter() {
+            let row = &scene.item(id).unwrap().node;
+            assert_eq!((row.x, row.width), (x, width));
+        }
+        let end = Event::Scroll {
+            node: list.node.node,
+            motion: ScrollMotion::End,
+            position: None,
+        };
+        assert_eq!(engine.post(end), Verdict::Queued);
+        assert_eq!(engine.run(), Verdict::Accepted);
+        let Cause::Event(Event::Scroll {
+            position: Some(pos),
+            ..
+        }) = engine.turns(0).last().unwrap().cause
+        else {
+            panic!("missing scroll position");
+        };
+        assert_eq!((pos.offset, pos.maximum), (48., 48.));
+        toggle.node.node
+    };
+    check(&mut engine, 0., 120.);
+    assert_eq!(engine.resize(sample(237.)), Verdict::Accepted);
+    let node = check(&mut engine, 0., 120.);
+    for (x, width) in [(4., 108.), (0., 120.)] {
+        assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+        assert_eq!(engine.run(), Verdict::Accepted);
+        check(&mut engine, x, width);
+    }
+}
+
+#[test]
+fn bound_scroll_overflow_keeps_the_clip_and_horizontal_position() {
+    use exact_engine_api::{Cause, ScrollMotion};
+    let plan = contract::compile(
+        r#"component App:
+  state automatic = true
+  action toggle:
+    automatic = !automatic
+  view:
+    column:
+      list listStyle="none" display="flex" flex-direction="row" width=100 height=40 class=(automatic ? A : B):
+        view width=240 height=20 flex-shrink=0
+      button "Toggle" press=toggle
+      text (automatic ? "Auto" : "Scroll")
+
+style A:
+  overflow-x="auto"
+  overflow-y="hidden"
+
+style B:
+  overflow-x="scroll"
+  overflow-y="hidden"
+"#,
+    )
+    .unwrap();
+    let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    let mut toggle = None;
+    for (label, motion, offset) in [
+        ("Auto", ScrollMotion::End, 140.),
+        ("Scroll", ScrollMotion::By(-25.), 115.),
+        ("Auto", ScrollMotion::By(10.), 125.),
+    ] {
+        if let Some(node) = toggle {
+            assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+            assert_eq!(engine.run(), Verdict::Accepted);
+        }
+        let ack = received(&mut engine, &mut scene);
+        assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
+        let root = scene.item(scene.tables().roots[0]).unwrap();
+        let port = root.children[0];
+        toggle = Some(root.children[1]);
+        assert_eq!(scene.row::<Text>(root.children[2]).unwrap().1, label);
+        let list = scene.item(port).unwrap();
+        assert_ne!(list.node.flags & exact_scene::flag::SCROLLS, 0);
+        let clip = scene.row::<exact_scene::ClipRect>(port).unwrap().0;
+        assert_eq!(
+            (clip.x, clip.y, clip.width, clip.height),
+            (0., 0., 100., 40.)
+        );
+        let child = &scene.item(list.children[0]).unwrap().node;
+        assert_eq!((child.width, child.height), (240., 20.));
+        let scroll = Event::Scroll {
+            node: port,
+            motion,
+            position: None,
+        };
+        assert_eq!(engine.post(scroll), Verdict::Queued);
+        assert_eq!(engine.run(), Verdict::Accepted);
+        let Cause::Event(Event::Scroll {
+            position: Some(pos),
+            ..
+        }) = engine.turns(0).last().unwrap().cause
+        else {
+            panic!("missing scroll position");
+        };
+        assert_eq!((pos.offset, pos.maximum), (offset, 140.));
+    }
+}

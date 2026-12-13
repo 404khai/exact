@@ -7,6 +7,7 @@ mod define;
 mod snapshot;
 pub use admit::{admit_bundle_with_origins, BundleSource, ExportClause};
 pub use define::{define_args, PublicEnv};
+pub use snapshot::watch_hoisted_inputs;
 
 use exact_js_admit::GrantedCapabilities;
 use serde::{Deserialize, Serialize};
@@ -19,7 +20,6 @@ use std::{env, fmt, fs};
 pub const TOOLS_DIR_ENV: &str = "EXACT_TS_TOOLS_DIR";
 pub const TOOLS_CACHE_SUBDIR: &str = "esbuild-0.28.2-tsc-7.0.2";
 pub const TARGET_ECMASCRIPT_EDITION: &str = "es2020";
-pub const FETCH_TOOLS_COMMAND: &str = "exact toolchain install ts-tools";
 pub const BUNDLE_FILENAME: &str = "app.bundle.mjs";
 pub const MANIFEST_FILENAME: &str = "app.bundle.json";
 pub const BYTECODE_FILENAME: &str = "app.ibc";
@@ -45,14 +45,7 @@ impl Tools {
                     .or_else(|| var("USERPROFILE"))
                     .map(|h| PathBuf::from(h).join(".cache").join(&rel))
             })
-            .ok_or_else(|| {
-                BuildError::new(
-                    "contract-ts-tools-missing",
-                    format!(
-                        "neither `{TOOLS_DIR_ENV}` nor `HOME` is set; run `{FETCH_TOOLS_COMMAND}`"
-                    ),
-                )
-            })?;
+            .ok_or_else(|| missing_tools("no cache directory"))?;
         Self::resolve_in(&dir)
     }
 
@@ -61,20 +54,22 @@ impl Tools {
             let path = dir.join(name).with_extension(env::consts::EXE_EXTENSION);
             path.canonicalize().ok().filter(|path| path.is_file())
         };
-        match (
-            executable("bin/esbuild"),
-            executable("lib/tsc").or_else(|| executable("bin/tsc")),
-        ) {
-            (Some(bundler), Some(checker)) => Ok(Self { bundler, checker }),
-            (bundler, _) => {
-                let name = if bundler.is_none() { "esbuild" } else { "tsc" };
-                Err(BuildError::new("contract-ts-tools-missing", format!(
-                    "TypeScript native tool `{name}` unavailable under {}; run `{FETCH_TOOLS_COMMAND}` or set `{TOOLS_DIR_ENV}`",
-                    dir.display()
-                )))
-            }
-        }
+        let missing =
+            |name: &str| missing_tools(&format!("missing {name} under {}", dir.display()));
+        Ok(Self {
+            bundler: executable("bin/esbuild").ok_or_else(|| missing("bin/esbuild"))?,
+            checker: executable("lib/tsc")
+                .or_else(|| executable("bin/tsc"))
+                .ok_or_else(|| missing("lib/tsc or bin/tsc"))?,
+        })
     }
+}
+
+fn missing_tools(reason: &str) -> BuildError {
+    BuildError::new(
+        "contract-ts-tools-missing",
+        format!("{reason}; set `{TOOLS_DIR_ENV}` to the TypeScript tools directory"),
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -224,7 +219,32 @@ pub fn build_with_public_env(
     public_env: &PublicEnv,
     output: &ToolOutput<'_>,
 ) -> Result<BuiltBundle, BuildError> {
-    let snapshot = snapshot::copy(req)?;
+    build_snapshot(tools, req, public_env, output, None)
+}
+
+/// Opt in to one application-level installation per package, searching the
+/// app and then its ancestors. Other build paths retain their explicit root.
+pub fn build_with_hoisted_packages(req: &BuildRequest<'_>) -> Result<BuiltBundle, BuildError> {
+    build_snapshot(
+        &Tools::resolve()?,
+        req,
+        &PublicEnv::default(),
+        &|command| command.output(),
+        Some(snapshot::PackageRoots::default()),
+    )
+}
+
+fn build_snapshot(
+    tools: &Tools,
+    req: &BuildRequest<'_>,
+    public_env: &PublicEnv,
+    output: &ToolOutput<'_>,
+    mut roots: Option<snapshot::PackageRoots>,
+) -> Result<BuiltBundle, BuildError> {
+    let snapshot = match &mut roots {
+        Some(roots) => snapshot::copy_hoisted(req, roots)?,
+        None => snapshot::copy(req)?,
+    };
     let stage = snapshot.path().canonicalize()?;
     let entry = snapshot::input(&stage, req.entry_file)?;
     let source = fs::read_to_string(&entry)?;
@@ -236,7 +256,7 @@ pub fn build_with_public_env(
             skip_typecheck: true,
         });
     let checker = (!skip)
-        .then(|| check::types(&tools.checker, &stage, req, &source, output))
+        .then(|| check::types(&tools.checker, &stage, req, &source, output, roots.as_ref()))
         .transpose()?;
     bundle(tools, &stage, req, public_env, grants, checker, output)
 }
@@ -306,10 +326,12 @@ fn bundle(
             .arg(format!("./{}", req.entry_file))
             .args([
                 "--bundle",
+                "--minify-syntax",
                 "--format=esm",
                 "--platform=neutral",
                 "--main-fields=module,main",
                 "--sourcemap=external",
+                "--sources-content=false",
                 "--metafile=meta.json",
                 "--tsconfig-raw={}",
             ])
@@ -443,18 +465,17 @@ fn tool_digest(
     let raw = String::from_utf8_lossy(&out.stdout);
     let version = raw.trim().trim_start_matches("Version ");
     if !out.status.success() || version.is_empty() {
-        return Err(BuildError::new(
-            "contract-ts-tools-missing",
-            format!(
-                "cannot identify `{name}` at {}; run `{FETCH_TOOLS_COMMAND}`",
-                binary.display()
-            ),
-        ));
+        return Err(missing_tools(&format!(
+            "cannot identify `{name}` at {}",
+            binary.display()
+        )));
     }
+    let mut hash = Sha256::new();
+    std::io::copy(&mut fs::File::open(binary)?, &mut hash)?;
     Ok(ToolDigest {
         name: name.into(),
         version: version.into(),
-        sha256: sha256_hex(&fs::read(binary)?),
+        sha256: format!("{:x}", hash.finalize()),
     })
 }
 

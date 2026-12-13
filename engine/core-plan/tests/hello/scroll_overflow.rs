@@ -1,0 +1,164 @@
+use super::{admit, boot, compile};
+
+const PORT: &str = r#"component App:
+  state automatic = true
+  state mode = "auto"
+  action toggle:
+    automatic = !automatic
+  view:
+    list listStyle="none" display="flex" flex-direction="row" width=100 height=40 overflow-x=(automatic ? "auto" : "scroll") overflow-y="hidden":
+      view width=240 height=20 flex-shrink=0
+"#;
+
+#[test]
+fn bound_scroll_overflow_requires_a_clipped_horizontal_port() {
+    let source = PORT;
+    for (from, to) in [
+        (r#""scroll""#, r#""visible""#),
+        (r#""scroll""#, r#""clip""#),
+        (r#""scroll""#, "mode"),
+        (r#"overflow-y="hidden""#, r#"overflow-y="visible""#),
+        (r#"flex-direction="row""#, r#"flex-direction="column""#),
+        (r#"display="flex""#, r#"display="block""#),
+        (r#"list listStyle="none""#, "view"),
+    ] {
+        let plan = compile(&source.replace(from, to));
+        let missing = admit(&plan).unwrap().missing;
+        assert_eq!(
+            missing.get("style-binding.computed"),
+            Some(&1),
+            "{to}: {missing:?}"
+        );
+    }
+    for (name, value) in [
+        ("auto", "visible"),
+        ("scroll", "hidden"),
+        ("row", "column"),
+        ("flex", "block"),
+        ("hidden", "visible"),
+    ] {
+        let mut builder = exact_plan::builder::PlanBuilder::from_plan(compile(source));
+        builder.theme_token(name, "", value, 1, &[]);
+        let missing = admit(&builder.finish().unwrap()).unwrap().missing;
+        assert_eq!(
+            missing.get("style-binding.computed"),
+            Some(&1),
+            "{name}: {missing:?}"
+        );
+    }
+    let mut late = compile(source);
+    late.slots[0].late = true;
+    let missing = admit(&late).unwrap().missing;
+    assert_eq!(
+        missing.get("style-binding.computed"),
+        Some(&1),
+        "{missing:?}"
+    );
+    let mut scoped =
+        compile(&source.replace("      view width", "      if true:\n        view width"));
+    scoped.slots[0].owner = Some(scoped.regions[0].arms.iter().next().unwrap());
+    let wire = exact_plan::Plan::decode(&scoped.encode()).unwrap();
+    let missing = admit(&wire).unwrap().missing;
+    assert_eq!(
+        missing.get("style-binding.computed"),
+        Some(&1),
+        "{missing:?}"
+    );
+    let refused = exact_core_link::boot_at_with_facts(
+        &wire,
+        1,
+        Default::default(),
+        "/",
+        0.0,
+        exact_core_plan::StyleColumn::Web,
+        None,
+    )
+    .err();
+    assert!(
+        refused
+            .as_deref()
+            .is_some_and(|s| s.contains("style-binding.computed")),
+        "{refused:?}"
+    );
+    // The compiler rejects overflow-x on a virtual list. Exercise the wire boundary too.
+    let mut window = compile(&source.replace("list ", "list virtualized=false "));
+    let enabled = window.slots[0].init;
+    window
+        .bindings
+        .to_mut()
+        .iter_mut()
+        .find(|b| {
+            b.kind == exact_plan::BindingKind::Prop
+                && b.id == exact_schema::PropId::Virtualized as u16
+        })
+        .unwrap()
+        .expr = enabled;
+    let missing = admit(&window).unwrap().missing;
+    assert_eq!(
+        missing.get("style-binding.computed"),
+        Some(&1),
+        "{missing:?}"
+    );
+    for port in [r#"list listStyle="none""#, "scroll"] {
+        let plan = compile(&source.replace(r#"list listStyle="none""#, port));
+        let missing = admit(&plan).unwrap().missing;
+        assert!(missing.is_empty(), "{port}: {missing:?}");
+        exact_core_link::emit(&plan).unwrap();
+        let mut stripped = exact_core_link::DYNAMIC;
+        stripped.clips = Some(exact_core_plan::CLIPS);
+        let missing = stripped.admit(&plan).unwrap().missing;
+        assert_eq!(
+            missing.get("style-binding.computed"),
+            Some(&1),
+            "{missing:?}"
+        );
+        let mut s = boot(
+            &plan,
+            1,
+            Default::default(),
+            exact_core_plan::StyleColumn::Web,
+        )
+        .unwrap();
+        let id = s.reader().node_at(0).unwrap().id;
+        assert_eq!(s.core().computed_style(id).unwrap().overflow, [3, 1]);
+        for x in [2, 3] {
+            s.action(exact_plan::ActionsId(0), &[]).unwrap();
+            assert_eq!(s.core().computed_style(id).unwrap().overflow, [x, 1]);
+        }
+    }
+}
+
+#[test]
+fn bound_scroll_overflow_excludes_a_second_writer_with_host_controls() {
+    use exact_kernel_style::StyleId;
+    let mut plan = compile(PORT);
+    let mut rows: Vec<_> = plan
+        .nodes
+        .get(0)
+        .unwrap()
+        .bindings
+        .iter()
+        .map(|id| plan.binding(id))
+        .collect();
+    let mut hidden = rows
+        .iter()
+        .find(|b| b.kind == exact_plan::BindingKind::Style && b.id == StyleId::OverflowY as u16)
+        .copied()
+        .unwrap();
+    hidden.id = StyleId::OverflowX as u16;
+    rows.push(hidden);
+    plan.nodes.to_mut()[0].bindings = exact_plan::BindingsRange {
+        start: plan.bindings.len() as u32,
+        len: rows.len() as u32,
+    };
+    plan.bindings.to_mut().extend(rows);
+    let wire = exact_plan::Plan::decode(&plan.encode()).unwrap();
+    let mut controls = exact_core_link::DYNAMIC;
+    controls.property_mask |= exact_core_plan::CONTROLS;
+    let missing = controls.admit(&wire).unwrap().missing;
+    assert_eq!(
+        missing.get("style-binding.computed"),
+        Some(&1),
+        "{missing:?}"
+    );
+}

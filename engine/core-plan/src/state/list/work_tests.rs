@@ -429,6 +429,25 @@ fn a_refused_body_or_membership_change_restores_the_shared_index() {
 }
 
 #[test]
+fn moving_the_first_row_does_not_allocate_for_every_row_it_passes() {
+    let plan = contract::compile(DOC).unwrap();
+    let cost = |distance| {
+        let mut s = crate::boot(&plan, 1, Constraints::new(120 * 64, 96 * 64)).unwrap();
+        s.action(ActionsId(0), &[numbers(0..10_000)]).unwrap();
+        let mut rows: Vec<_> = (0..10_000).map(|i| Value::Number(f64::from(i))).collect();
+        rows[..distance].rotate_left(1);
+        let next = Value::list(rows);
+        sample(&mut s, |s| {
+            s.action(ActionsId(0), &[next]).unwrap();
+            0
+        })[4]
+    };
+    let short = cost(2_000);
+    let long = cost(10_000);
+    assert!(long <= short + 65_536, "{short} vs {long}");
+}
+
+#[test]
 fn keyed_membership_edits_and_a_width_change_bound_work_at_each_length() {
     let source = DOC
         .replace("width=120", "width=(taller ? 80 : 120)")
@@ -453,31 +472,18 @@ fn keyed_membership_edits_and_a_width_change_bound_work_at_each_length() {
             settle(&mut session, id, offset);
             let mut keys: Vec<_> = (0..n).collect();
             // Removing the first visible key chooses its first surviving successor.
-            let anchor = match kind {
-                "reverse" => {
-                    keys.reverse();
-                    mid
-                }
-                "move" => {
-                    let key = keys.remove(mid);
-                    keys.insert(1, key);
-                    mid
-                }
-                "filter-half" => {
-                    keys.retain(|k| k % 2 != 0);
-                    mid + 1
-                }
+            let anchor = mid + usize::from(matches!(kind, "filter-half" | "remove"));
+            match kind {
+                "reverse" => keys.reverse(),
+                "move" => keys[1..=mid].rotate_right(1),
+                "filter-half" => keys.retain(|k| k % 2 != 0),
                 "remove" => {
                     keys.remove(mid);
-                    mid + 1
                 }
-                "insert" => {
-                    keys.insert(mid, n);
-                    mid
-                }
-                "width" => mid,
+                "insert" => keys.insert(mid, n),
+                "width" => {}
                 _ => unreachable!(),
-            };
+            }
             let pos = keys.iter().position(|k| *k == anchor).unwrap();
             let size = keys.len();
             let argument = Value::list(keys.into_iter().map(|k| Value::Number(k as f64)).collect());
@@ -1412,3 +1418,76 @@ fn row_charge_rejects_overflow_and_keeps_the_exact_limit() {
 
 mod ordered_turns_tests;
 mod streaming_tests;
+
+#[test]
+fn scrolling_after_paging_does_not_copy_the_page() {
+    let plan = contract::compile(DOC).unwrap();
+    let mut s = crate::boot(&plan, 1, Constraints::new(120 * 64, 96 * 64)).unwrap();
+    let id = s.target("list").unwrap();
+    s.action(ActionsId(0), &[numbers(0..100)]).unwrap();
+    settle(&mut s, id, 720.);
+    s.action(ActionsId(0), &[numbers(0..40_000)]).unwrap();
+    let bytes = sample(&mut s, |s| settle(s, id, 744.)[0])[4];
+    assert!(bytes <= 524288, "{bytes} bytes");
+    assert_eq!(s.window_position(id).unwrap().0, 744.);
+}
+
+#[test]
+fn quiet_band_checks_the_applied_height_after_a_highlight_change() {
+    for (height, quiet) in [("24", true), ("(taller ? 25 : 24)", false)] {
+        let row = format!(
+            r#"view height={height} background-color=(taller ? "-exact-fill" : "-exact-background")"#
+        );
+        let doc = DOC.replace("view height=(taller ? 25 : 24)", &row);
+        let p = Plan::decode(&contract::compile(&doc).unwrap().encode()).unwrap();
+        let mut s = crate::boot(&p, 1, Constraints::new(120 * 64, 96 * 64)).unwrap();
+        let id = s.target("list").unwrap();
+        s.action(ActionsId(0), &[numbers(0..200)]).unwrap();
+        settle(&mut s, id, 0.);
+        let original = s.window_quiet_interval(id).unwrap();
+        s.action(ActionsId(1), &[]).unwrap();
+        assert!(s.window_remeasures(id));
+        assert_eq!(s.window_quiet_interval(id), quiet.then_some(original));
+    }
+}
+
+#[test]
+fn quiet_band_returns_when_a_small_step_leaves_a_jump_landing() {
+    let p = Plan::decode(&contract::compile(DOC).unwrap().encode()).unwrap();
+    let mut s = crate::boot(&p, 1, Constraints::new(120 * 64, 96 * 64)).unwrap();
+    let id = s.target("list").unwrap();
+    s.action(ActionsId(0), &[numbers(0..200)]).unwrap();
+    settle(&mut s, id, 0.);
+    settle(&mut s, id, 960.);
+    assert!(s.window_quiet_interval(id).is_none());
+    settle(&mut s, id, 984.);
+    let (lo, hi) = s.window_quiet_interval(id).expect("resumed movement");
+    assert!(lo < 984. && hi > 984.);
+}
+
+#[test]
+fn painting_a_row_does_not_copy_its_unchanged_child_strings() {
+    let allocations = |len| {
+        // Use a shared value so the bracket counts placement, not literal construction.
+        let doc = DOC
+            .replace("  state taller", &format!("  state label = \"{}\"\n  state taller", "x".repeat(len)))
+            .replace(
+                "view height=(taller ? 25 : 24)",
+                "view height=24 background-color=(taller ? \"-exact-fill\" : \"-exact-background\")\n          text label",
+            );
+        let p = Plan::decode(&contract::compile(&doc).unwrap().encode()).unwrap();
+        let mut s = crate::boot(&p, 1, Constraints::new(120 * 64, 96 * 64)).unwrap();
+        let id = s.target("list").unwrap();
+        s.action(ActionsId(0), &[numbers(0..200)]).unwrap();
+        settle(&mut s, id, 0.);
+        let expected = rows(&s, id);
+        let (_, bytes) = super::super::work_tests::allocation_work(|| {
+            s.action(ActionsId(1), &[]).unwrap();
+        });
+        assert_eq!(rows(&s, id), expected);
+        (bytes, expected.len())
+    };
+    let (short, count) = allocations(8);
+    let (long, _) = allocations(2048);
+    assert!(long <= short + 512, "{short} to {long} in {count} rows");
+}
