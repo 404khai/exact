@@ -498,6 +498,7 @@ grow = [
   [377, "Mount one Info controller in the native inspector or sheet and report its placement (LLP 1263.001 D1)."],
   [41, "Release accepted menu requests once AppKit acknowledges the updated frame (LLP 1258.001 D2 and LLP 1252 section 8)."],
   [89, "Visit Table::Reorder rows through exact_snapshot_visit_reorders and its generated exact_images_snapshot_visit_reorders export so exact_gesture_reorder_sync_snapshot never casts opaque snapshot pointers across crate boundaries (LLP 1215.004, P9, P11, P12)."],
+  [23, "Transfer the window font environment to the Apple worker (LLP 1250.001 D1 and LLP 1252 section 8)."],
 ]
 
 [[piece]]
@@ -1929,6 +1930,7 @@ grow = [
   [17, "Select the worker reader entry points only for list windows with local HTML (LLP 1250.001 D3 and LLP 1253.002)."],
   [42, "Resolve right clicks and validate context menu actions against live row owners (LLP 1258.001 D2 and LLP 1252 section 8)."],
   [22, "Read and open the current external link on demand in AppKit (LLP 1252 D3 and section 8)."],
+  [156, "Match worker font selection to AppKit drawing and cache window faces (LLP 1250.001 D1 and LLP 1252 section 8)."],
 ]
 
 [[piece]]
