@@ -117,6 +117,19 @@ fn display_length_guard_requires_closed_supported_alternatives() {
 }
 
 #[test]
+fn display_length_guard_needs_one_writer_even_with_host_controls() {
+    super::grid_columns::check_one_writer(
+        r#"component App:
+  state query = "shown"
+  view:
+    view display="flex":
+      view display=(query.length > 0 ? "flex" : "none")
+"#,
+        exact_kernel_style::StyleId::Display,
+    );
+}
+
+#[test]
 fn display_length_guard_checks_inactive_keywords_against_the_theme() {
     use exact_core_plan::StyleColumn;
     for (query, inactive) in [("", "flex"), ("shown", "none")] {

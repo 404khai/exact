@@ -744,7 +744,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     let mut bindings = Vec::with_capacity(p.bindings.len());
     let grid_guard = styles.and_then(|unit| unit.grid?.guard_in_scope);
     let mut refused_layout = 0;
-    let mut duplicate_grid = false;
+    let mut duplicate_layout = false;
     let mut need_typography = styles.and_then(|unit| unit.typography).is_none();
     let mut need_stacking = SELECT & links.property_mask & PAINT_ORDER == 0;
     let (mut missing_typography, mut missing_stacking) = (false, false);
@@ -1248,25 +1248,34 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             if SELECT & BOUND_STYLE != 0
                 && bindings[id.0 as usize].3
                 && b.kind == BindingKind::Style
-                && b.id == crate::vocab::StyleId::GridTemplateColumns as u16
             {
-                duplicate_grid = duplicate_grid
-                    || n.bindings.iter().any(|other| {
+                let grid = b.id == crate::vocab::StyleId::GridTemplateColumns as u16;
+                if (grid || b.id == crate::vocab::StyleId::Display as u16)
+                    && n.bindings.iter().any(|other| {
                         let row = p.binding(other);
                         other != id && row.kind == b.kind && row.id == b.id
-                    });
-                // A wire binding may be shared by nodes in different arms.
-                scan.walk(p.code(b.expr), |step| {
-                    if step.op == Opcode::LoadSlot {
-                        let owner = p.slot(SlotsId(step.operand as u32)).owner;
-                        if owner
-                            .is_some_and(|id| !grid_guard.is_some_and(|check| check(p, n.arm, id)))
-                        {
-                            site(AdmissionSite::Binding(id), "style-binding.computed");
-                            refused_layout += 1;
+                    })
+                {
+                    site(
+                        AdmissionSite::Binding(id),
+                        "style-binding.duplicate-computed",
+                    );
+                    duplicate_layout = true;
+                }
+                if grid {
+                    // A wire binding may be shared by nodes in different arms.
+                    scan.walk(p.code(b.expr), |step| {
+                        if step.op == Opcode::LoadSlot {
+                            let owner = p.slot(SlotsId(step.operand as u32)).owner;
+                            if owner.is_some_and(|id| {
+                                !grid_guard.is_some_and(|check| check(p, n.arm, id))
+                            }) {
+                                site(AdmissionSite::Binding(id), "style-binding.computed");
+                                refused_layout += 1;
+                            }
                         }
-                    }
-                });
+                    });
+                }
             }
             if let Some(translate::Binding::Paint(paint::PaintField::Border(side), is_current)) =
                 bindings[id.0 as usize].2
@@ -1362,7 +1371,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         |key| mapped(key.into(), 1),
     );
     for (key, &n) in &a.used {
-        if (duplicate_grid && key == "style-binding.duplicate-computed")
+        if (duplicate_layout && key == "style-binding.duplicate-computed")
             || !links.supports::<DATA>(key, &lookup, p.router.is_some())
         {
             a.missing.insert(key.clone(), n);
