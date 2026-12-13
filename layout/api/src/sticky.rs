@@ -20,7 +20,8 @@ pub struct StickyConstraint {
     pub port: [U; 4],
     /// Top, right, bottom, left; an automatic side imposes no constraint.
     pub insets: [Option<U>; 4],
-    pub direction: Direction,
+    /// The containing block determines which inset yields on each axis.
+    pub writing: Writing,
 }
 
 impl StickyConstraint {
@@ -46,16 +47,17 @@ impl StickyConstraint {
             pull + push
         };
         let [top, right, bottom, left] = self.insets;
+        let [reverse_x, reverse_y] = self.writing.reversed_physical_axes();
         LayoutPoint {
-            x: axis(0, scroll.x, left, right, self.direction == Direction::Rtl),
-            y: axis(1, scroll.y, top, bottom, false),
+            x: axis(0, scroll.x, left, right, reverse_x),
+            y: axis(1, scroll.y, top, bottom, reverse_y),
         }
     }
 }
 
 #[derive(Clone, Copy)]
 struct Context {
-    direction: Direction,
+    writing: Writing,
     scroller: Option<NodeKey>,
     port: [U; 4],
     limits: [U; 4],
@@ -92,7 +94,7 @@ impl<T: LayoutTree> LayoutJob<T> {
         }
         let viewport = [ZERO, ZERO, viewport.width, viewport.height];
         let initial = Context {
-            direction: tree.style(accepted.node).writing.direction,
+            writing: tree.style(accepted.node).writing,
             scroller: None,
             port: viewport,
             limits: viewport,
@@ -146,12 +148,12 @@ impl<T: LayoutTree> LayoutJob<T> {
                         limits: [x + l, y + t, right - r, bottom - b],
                         port: context.port,
                         insets,
-                        direction: context.direction,
+                        writing: context.writing,
                     },
                 );
                 context.nested_sticky = true;
             }
-            context.direction = style.writing.direction;
+            context.writing = style.writing;
             if style.establishes_columns() {
                 context.excluded = Some("sticky-columns");
             }

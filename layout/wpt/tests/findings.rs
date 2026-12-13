@@ -105,6 +105,29 @@ fn sticky_offsets_respect_alignment_and_the_viewport() {
     );
 }
 
+#[test]
+fn opposing_sticky_insets_yield_at_the_containing_blocks_logical_end() {
+    for (mode, direction, x, y) in [
+        ("vertical-rl", "ltr", 20, 40),
+        ("vertical-lr", "rtl", 40, 20),
+        ("vertical-rl", "rtl", 20, 20),
+        ("vertical-lr", "ltr", 40, 40),
+        ("horizontal-tb", "rtl", 20, 40),
+        ("horizontal-tb", "ltr", 40, 40),
+    ] {
+        for child in ["", "writing-mode:horizontal-tb;direction:ltr"] {
+            let page = format!(
+                r#"<div id="t" style="position:relative;overflow:hidden;
+                writing-mode:{mode};direction:{direction};width:100px;height:100px">
+                <div style="position:sticky;left:40px;right:40px;top:40px;bottom:40px;
+                    width:40px;height:40px;{child}" data-offset-x="{x}" data-offset-y="{y}"></div>
+                </div>"#
+            );
+            admit(&page, CHECK);
+        }
+    }
+}
+
 pub(crate) const STICKY_GRID: &str = r#"<style>
     #item { position: sticky; position: -WEBKIT-STICKY !important; top: 40px; height: 20px }
     </style><div style="overflow:auto;width:200px;height:100px">
