@@ -885,8 +885,9 @@ fn emit_checked(
     } else {
         crate::css_sheet::dynamic_style_ids(plan, site.0 as usize, tag, &census.pointer)
     };
+    let share = crate::css_sheet::can_share_class(plan, site, census);
     let split_prefix = !census.development
-        && census.css_sheet.enabled
+        && share
         && !excluded.is_empty()
         && crate::css_sheet::can_hoist_prefix(plan, site.0 as usize, tag, &census.pointer);
     let (body_css, dyn_css) = styles(
@@ -1311,9 +1312,7 @@ fn emit_checked(
             .push_str(&styles::html_css(&dyn_css, styles::HtmlCss::Attribute));
         page.html.push('"');
     } else if !css.is_empty() {
-        if census.css_sheet.enabled
-            && crate::css_sheet::can_hoist_site(plan, site.0 as usize, tag, &census.pointer)
-        {
+        if share && crate::css_sheet::can_hoist_site(plan, site.0 as usize, tag, &census.pointer) {
             page.html.push_str(&census.css_sheet.html_attr(&css));
         } else {
             let css = styles::html_css(&css, styles::HtmlCss::Attribute);
