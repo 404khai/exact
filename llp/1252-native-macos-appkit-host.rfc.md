@@ -107,7 +107,8 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
 
 1. **Lazy `nextKeyView` Tab-loop rebuild (hooked at AppKit's actual traversal entry points):**
    - Set `window.autorecalculatesKeyViewLoop = false` and set `window.initialFirstResponder = sessionView` at attach time so AppKit never builds an implicit loop on first key.
-   - Mark `keyViewLoopDirty = true` **only** when a focusable node is added/removed/reordered or its `inert`/`disabled`/`focusable`/`modal` state changes (never on text, colour, or highlight edits).
+   - Invalidate the cached order when controls move, appear, disappear or change focus eligibility. Compare focus and editing flags and crossings between empty and positive sizes on changed nodes. When an ancestor gains or loses `inert`, refresh its descendants even through layout-only groups. The scene publishes the flag on the ancestor and each native control holds its own enabled state. Text, colour and highlight edits alone keep the cached order.
+   - `list_fields_on_appkit` and `list_fields_on_main` check the links in both directions and the editor AppKit selects. Each eligibility change defers a single rebuild until traversal. An ordinary letter key leaves the order intact.
    - Rebuild the closed `nextKeyView` cycle only for sequential focus traversal. Prepare it when an editor receives `insertTab:` or `insertBacktab:` because AppKit checks the next valid view before calling the window. The window also prepares the cycle for `selectKeyView(following:)`, `selectKeyView(preceding:)`, `selectNextKeyView(_:)` and `selectPreviousKeyView(_:)`, covering Full Keyboard Access and VoiceOver traversal. Fieldbook checks the first Tab from title to tags. The mail composer checks both directions between To and Cc.
    - Walk the snapshot's modal-aware reading order (`exact_snapshot_order`, `scene/src/read.rs:316` — which already handles open modal sheets escaping inert ancestors!) once top-down, carrying `inert`/`hidden` in O(N) with zero ancestor re-walks.
    - **Work law (`W10`):** Non-Tab key turns (`j`, `k`, `x`, `F13`, typing) execute **`0`** key-view-loop visits (`keyLoopRebuilds == 0`), verified by a counted test at 100 and 1,000 rows.
@@ -123,6 +124,10 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
    - **One owner thread (main thread in Slice 1, matching iOS `SessionView`):** All `exact_session_*`, `exact_carrier_*`, `exact_session_font_ref`, scroll reports, and input posts run strictly on the main actor / main `DispatchQueue` (with `URLCarrier`'s `wire` queue performing network I/O asynchronously and posting completions back onto the main queue — never concurrently touching the session handle, `P2`/`P12`).
    - **Field blur ordering:** Record the field and generation when AppKit ends editing. Enqueue its blur before the next focus, key, shortcut, press or text input, or on the next main loop turn if idle. Drop the pending blur when the field retires. A window losing key status preserves logical focus. No input waits for an engine round trip (P2, LLP 1253.000 D3).
    - **AppKit field-editor IME fencing:** Because an active `NSTextField` delegates typing to `window.fieldEditor(true, for: field)` (`field.currentEditor() as? NSTextView`), Slice 1b's `SceneField` checks `editor.hasMarkedText()` on `currentEditor()`, holds programmatic `stringValue` writes in `pendingValue` while composing (and preserves `editor.selectedRange` across echoing revisions), and calls `editor.inputContext?.discardMarkedText()` before `editor.unmarkText()` when committing composition on chords or blur.
+   - Foreground windows start from AppKit's launch notification and use its event loop. With `--exact-background`, start once and drive timers, main queue work and control requests with the main run loop. A launch notification may never arrive without an active console login. Ignore a late notification.
+   - Keep a background window deferred and offscreen. Lay out its content at the requested size. Ordering it behind other windows can constrain it to the screen and wait for the desktop's text services. `cached_window_menus_follow_the_current_plan` checks the initial content size. `nested_buttons_survive_row_background_changes` checks a scripted resize, hit testing and a median below five seconds for five launches through report delivery and exit.
+   - A probe requires `--exact-probe <report.json>`. An optional `--exact-snapshot-png <image.png>` uses a distinct path. Check the paths before running the script. Replace the PNG atomically, then replace the report atomically so readers can use the new report as the completion signal. A capture or write failure leaves the previous report intact. Print a diagnostic and keep interactive sessions open. With `--exact-exit-after-probe`, remove the control socket and exit with status 1. Metal pixel availability remains a separate field under LLP 1258.000 D3. `seeded_probe_failures_do_not_claim_a_capture` checks invalid destinations and a successful capture.
+   - **Standard menu commands** use the root's optional `-exact-menu-remove` and `-exact-menu-keys` settings while an Exact window is key (LLP 1253.001 D1). Both are literals in the app bundle.
    - **Keyboard & shortcuts:** In Slice 1a/1b, standard `App` (`⌘Q`), `Edit` (`⌘A/X/C/V/Z`), and `Window` (`⌘W/M`) commands use AppKit's native responder-chain `NSMenuItemValidation` (automatically reflecting active text selection and key-window state without needing a revision). Authored Contract shortcuts + custom top-level menus enter in Slice 2 alongside a typed `scene.json` projection (no dead shortcut code in Slice 1, `P9`), answered in O(1) from a root `[KeyChord: [UInt32]]` map inside `SessionView.performKeyEquivalent(with:)` before AppKit walks the view tree.
 
 4. **Layer-backed bitmap-free AppKit views + `Revision::replaces` recycling + responsive scrolling safety:**
@@ -516,6 +521,21 @@ The AppKit tests `mail::list_video_on_appkit` and
 `mail::list_video_on_main` decode a bundled clip, play and pause it,
 scroll to another clip and remove the list. They retain each departed
 view to check its player directly, including at shutdown.
+
+`host.macos.window.keepRunning` is a boolean that defaults to false.
+With this setting enabled or a status item placed, Close and `hideWindow()`
+hide the primary window and keep its session. Refuse `hideWindow()` otherwise.
+A bare `focus()` restores the issuing window and clears its pending Dock
+reopen. A launch action can hide the window before its first presentation.
+On a Dock reopen request, bring the hidden primary window forward once,
+even if another window is visible. Leave later requests to AppKit. Closing
+an auxiliary window still retires its session. Quit still reviews unsaved
+work. Stamp the setting in the bundle so a reused development host uses
+the current manifest. Release builds omit the reopen callback by default.
+
+`choosing_a_pickup_location` checks two close and reopen cycles and Quit.
+The list window tests check that the scrolled inbox and a second window
+keep their state when the primary is hidden and a third window closes.
 
 A multi-window list has one worker per window and one shared application
 (LLP 1212.003 D1). AppKit can open or reuse a destination even when the

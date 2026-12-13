@@ -43,8 +43,7 @@ final class SessionView: NSView {
   let sessionId: UInt64
   let isPrimaryWindow: Bool
   let rootedWindow: Bool
-  var keyListenerIds: [UInt32] = []
-  var keyListenerSet: Set<UInt32> = []
+  var keyListeners = MacKeyListeners()
   var isWindowKey = false {
     didSet {
       if oldValue != isWindowKey { publishWindowFocus(self) }
@@ -95,11 +94,13 @@ final class SessionView: NSView {
   // A close intent can arrive inside take(). Finish that borrow before freeing the engine.
   func retireWindow() {
     retired = true
+    retireMacStatusItems(self)
     callsStorage = nil
     DispatchQueue.main.async { [self] in teardownForTermination() }
   }
 
   func teardownForTermination() {
+    retireMacStatusItems(self)
     cancelAppScrollReports(self)
     recipientHistoryStorage = nil
     cancelAppClock(self)
@@ -158,7 +159,7 @@ final class SessionView: NSView {
     // Standard macOS Back shortcut `⌘[` when router is active.
     if macosHasRouter,
       event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-      event.charactersIgnoringModifiers == "["
+      event.charactersIgnoringModifiers == "[", appMenuAllowsBack(self)
     {
       if performNavigationBack() { return true }
     }
@@ -296,9 +297,8 @@ final class SessionView: NSView {
     pumpMacCalls(self)
     defer { if macCoreOffMain { pumpAppTransport(self) } }
     rearmAppClock(self)
-    // Always drain `postMessage(cmd, "world")`, window intents (`openWindow`/`closeWindow`),
-    // and command-only host commands (`setScheme`/`focus`/`blur`) BEFORE checking whether this
-    // turn produced a visual scene revision (`Wave 6d B1`, `LLP 1258.001` D2/D3).
+    // Host commands wait for acknowledgement only when their turn has a new scene.
+    // A window intent can retire this session before either path (LLP 1258.001 D2/D3).
     drainMacWorldCommands(self)
     drainAppWindowIntents(self)
     guard !retired else { return }
@@ -348,9 +348,10 @@ final class SessionView: NSView {
     }
   }
 
-  /// Applies ordered host commands (`1 = setScheme`, `2 = focus(node)`, `3 = blur`, `LLP 1258.001` D3).
+  /// Apply host commands in action order after their scene is accepted (LLP 1258.001 D3).
   func applyMacHostCommands(_ commands: [(UInt32, UInt32)]) {
     for (kind, arg) in commands {
+      guard !retired else { return }
       switch kind {
       case 1:
         let scheme = UInt8(truncatingIfNeeded: arg)
@@ -374,7 +375,7 @@ final class SessionView: NSView {
         _ = owner?.makeFirstResponder(owner === window ? self : nil)
         if let prevId { deliverMacNodeFocus(prevId, focused: false) }
       default:
-        break
+        applyMacWindowCommand(self, kind, arg)
       }
     }
   }
@@ -452,6 +453,7 @@ final class SessionView: NSView {
     // In headless/scripted probe runs, fail loudly and exit non-zero instead of hanging
     // indefinitely when session creation or opening is refused (`Wave 2 B2`).
     if ProcessInfo.processInfo.arguments.contains("--exact-exit-after-probe") {
+      stopMacControlServer(self)
       fflush(stderr)
       exit(1)
     }
@@ -470,27 +472,59 @@ final class SessionView: NSView {
   /// `request-close:<testId>`, `bench-press:<testId>:<count>`) executed asynchronously across
   /// main-queue turns so `URLCarrier` deliveries and timers dispatch naturally (`Wave 4c B6`).
   private func emitProbeIfRequested() {
-    guard isPrimaryWindow, let outPath = probeArgument("--exact-probe") else { return }
+    guard isPrimaryWindow else { return }
+    let args = ProcessInfo.processInfo.arguments
+    guard
+      args.contains("--exact-probe") || args.contains("--exact-exit-after-probe")
+        || args.contains("--exact-snapshot-png")
+    else { return }
+    func destination(_ flag: String) -> URL? {
+      guard let path = probeArgument(flag), !path.isEmpty, !path.hasPrefix("--") else { return nil }
+      return URL(fileURLWithPath: path)
+    }
+    guard let report = destination("--exact-probe") else {
+      return presentRefusal("provide --exact-probe <report.json>")
+    }
+    let png = destination("--exact-snapshot-png")
+    if args.contains("--exact-snapshot-png") {
+      guard let png else {
+        return presentRefusal("provide --exact-snapshot-png <image.png>")
+      }
+      let directory = report.deletingLastPathComponent()
+      let volume = try? directory.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+      // Resolving the full path can leave directory aliases intact until the file exists.
+      func outputPath(_ url: URL) -> String {
+        let parent = url.deletingLastPathComponent().resolvingSymlinksInPath()
+        return parent.appendingPathComponent(url.lastPathComponent).path
+      }
+      let reportPath = outputPath(report)
+      let imagePath = outputPath(png)
+      if reportPath == imagePath
+        || (volume?.volumeSupportsCaseSensitiveNames != true
+          && reportPath.caseInsensitiveCompare(imagePath) == .orderedSame)
+      {
+        return presentRefusal("provide distinct --exact-probe and --exact-snapshot-png paths")
+      }
+    }
     if let script = probeArgument("--exact-script") {
       runProbeScriptAsync(script) { [weak self] scriptMetrics in
-        self?.finishProbeEmission(outPath: outPath, scriptMetrics: scriptMetrics)
+        self?.finishProbeEmission(report: report, png: png, scriptMetrics: scriptMetrics)
       }
     } else {
-      finishProbeEmission(outPath: outPath, scriptMetrics: [:])
+      finishProbeEmission(report: report, png: png, scriptMetrics: [:])
     }
   }
 
   private func finishProbeEmission(
-    outPath: String, scriptMetrics: [String: Any], deadline: DispatchTime = .now() + 1.5
+    report: URL, png: URL?, scriptMetrics: [String: Any], deadline: DispatchTime = .now() + 1.5
   ) {
-    let snapshotPath = probeArgument("--exact-snapshot-png")
     // Image completions need the main queue. A nested run loop cannot drain it.
-    if snapshotPath != nil, DispatchTime.now() < deadline,
+    if png != nil, DispatchTime.now() < deadline,
       macImagesPending(self) || macWorldsPendingSnapshot(self)
     {
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in
         self?.finishProbeEmission(
-          outPath: outPath, scriptMetrics: scriptMetrics, deadline: deadline)
+          report: report, png: png, scriptMetrics: scriptMetrics, deadline: deadline)
       }
       return
     }
@@ -552,8 +586,13 @@ final class SessionView: NSView {
     if let transportMetrics = appTransportProbeMetrics(self) {
       payload["transport"] = transportMetrics
     }
-    if let snapshotPath {
-      let worldCaptured = captureSnapshotPNG(to: snapshotPath)
+    if let png {
+      let worldCaptured: Bool
+      do {
+        worldCaptured = try captureSnapshotPNG(to: png)
+      } catch {
+        return presentRefusal("could not save --exact-snapshot-png, choose a writable PNG path")
+      }
       if macWorldsMounted(self) {
         payload["world_snapshot_captured"] = worldCaptured
         if !worldCaptured {
@@ -563,8 +602,12 @@ final class SessionView: NSView {
         }
       }
     }
-    if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) {
-      try? data.write(to: URL(fileURLWithPath: outPath))
+    // A reader can use the report as the signal that the requested PNG is ready.
+    do {
+      let data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
+      try data.write(to: report, options: .atomic)
+    } catch {
+      return presentRefusal("could not save --exact-probe, choose a writable JSON path")
     }
     if ProcessInfo.processInfo.arguments.contains("--exact-exit-after-probe") {
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
@@ -582,8 +625,7 @@ final class SessionView: NSView {
   /// visual/pixel verification (`P16`). Flushes every `wantsUpdateLayer` descendant first so
   /// cached CoreText `CGImage`s, `CAShapeLayer`s, `fillLayer`s, and dev Metal world still layers
   /// are populated before capture. Returns whether mounted Metal worlds supplied pixels.
-  @discardableResult
-  private func captureSnapshotPNG(to path: String) -> Bool {
+  private func captureSnapshotPNG(to url: URL) throws -> Bool {
     layoutSubtreeIfNeeded()
     displayIfNeeded()
     var preparedWorlds: [NSView] = []
@@ -617,11 +659,14 @@ final class SessionView: NSView {
       for w in preparedWorlds { cleanupMacWorldSnapshot(w) }
       if prevBg == nil { layer?.backgroundColor = nil }
     }
-    guard let rep = bitmapImageRepForCachingDisplay(in: bounds) else { return false }
-    cacheDisplay(in: bounds, to: rep)
-    if let png = rep.representation(using: .png, properties: [:]) {
-      try? png.write(to: URL(fileURLWithPath: path))
+    guard let rep = bitmapImageRepForCachingDisplay(in: bounds) else {
+      throw CocoaError(.fileWriteUnknown)
     }
+    cacheDisplay(in: bounds, to: rep)
+    guard let png = rep.representation(using: .png, properties: [:]) else {
+      throw CocoaError(.fileWriteUnknown)
+    }
+    try png.write(to: url, options: .atomic)
     return anyWorldFound && allWorldsCaptured && macWorldSnapshotSupported()
   }
 

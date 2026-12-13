@@ -2144,8 +2144,8 @@
         "scroll-restamps-target"
       ],
       "infrastructure": false,
-      "find": "    for (_, id, report) in placed.sorted(by: { $0.0 < $1.0 }) {\n      guard let scroll = report.view, views[id] === scroll else { continue }\n      var target = report.target\n      sent = true\n",
-      "replace": "    for (_, id, report) in placed.sorted(by: { $0.0 < $1.0 }) {\n      guard let scroll = report.view,\n        views[id] === scroll || seeded(\"scroll-ignores-replaced-view\")\n      else { continue }\n      var target = report.target\n      #if DEVELOPMENT\n        if seeded(\"scroll-restamps-target\"), let snapshot = snapshot {\n          target.revision = snapshot.header.revision\n        }\n        if seeded(\"reports-only-at-end\"), report.offset < mainAxis(scroll).maximum - 0.5 {\n          continue\n        }\n        if seeded(\"reports-reset-offset\") {\n          _ = postScroll(session, report.session, report.publicationGeneration, &target, 0)\n        }\n      #endif\n      sent = true\n"
+      "find": "    for (_, id, report) in placed.sorted(by: { $0.0 < $1.0 }) {\n      guard let scroll = report.view, views[id] === scroll else { continue }\n      var target = report.target\n      var offset = report.offset\n",
+      "replace": "    for (_, id, report) in placed.sorted(by: { $0.0 < $1.0 }) {\n      guard let scroll = report.view,\n        views[id] === scroll || seeded(\"scroll-ignores-replaced-view\")\n      else { continue }\n      var target = report.target\n      #if DEVELOPMENT\n        if seeded(\"scroll-restamps-target\"), let snapshot = snapshot {\n          target.revision = snapshot.header.revision\n        }\n        if seeded(\"reports-only-at-end\"), report.offset < mainAxis(scroll).maximum - 0.5 {\n          continue\n        }\n        if seeded(\"reports-reset-offset\") {\n          _ = postScroll(session, report.session, report.publicationGeneration, &target, 0, false)\n        }\n      #endif\n      var offset = report.offset\n"
     },
     {
       "file": "Reports.swift",
@@ -2153,8 +2153,8 @@
         "uses-core-scroll-target"
       ],
       "infrastructure": false,
-      "find": "    #if RESIDENT\n      return exact_host_scrolled(session, identity, publicationGeneration, &target, offset)\n    #elseif IMAGE_REPORTS\n      return exact_images_scrolled(session, identity, &target, offset)\n    #else\n      return exact_session_scrolled(session, identity, publicationGeneration, &target, offset)\n    #endif\n  }\n",
-      "replace": "    #if RESIDENT\n      if argument(\"--host-seed\") != \"uses-core-scroll-target\" {\n        return exact_host_scrolled(session, identity, publicationGeneration, &target, offset)\n      }\n    #elseif IMAGE_REPORTS\n      if !seeded(\"uses-core-scroll-target\") {\n        return exact_images_scrolled(session, identity, &target, offset)\n      }\n    #endif\n    return exact_session_scrolled(session, identity, publicationGeneration, &target, offset)\n  }\n"
+      "find": "    #if RESIDENT\n      return exact_host_scrolled(\n        session, identity, publicationGeneration, &target, offset, completed)\n    #elseif IMAGE_REPORTS\n      return exact_images_scrolled(session, identity, &target, offset, completed)\n    #else\n      return exact_session_scrolled(\n        session, identity, publicationGeneration, &target, offset, completed)\n    #endif\n  }\n",
+      "replace": "    #if RESIDENT\n      if argument(\"--host-seed\") != \"uses-core-scroll-target\" {\n        return exact_host_scrolled(\n        session, identity, publicationGeneration, &target, offset, completed)\n      }\n    #elseif IMAGE_REPORTS\n      if !seeded(\"uses-core-scroll-target\") {\n        return exact_images_scrolled(session, identity, &target, offset, completed)\n      }\n    #endif\n    return exact_session_scrolled(\n        session, identity, publicationGeneration, &target, offset, completed)\n  }\n"
     },
     {
       "file": "Snap.swift",

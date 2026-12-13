@@ -199,6 +199,44 @@ fn document_cost(result: &exact_op::Envelope, name: &str) {
 mod pages;
 
 #[test]
+fn paginated_requests_keep_their_cursor_after_unread_host_facts_are_removed() {
+    for (unused, after, releases) in [
+        ("exactTime()", "", &[0, 2][..]),
+        (
+            "exactViewport() as shape Window",
+            "  resource other = read(\"other\") when feed.length == 2 else empty()\n",
+            &[0, 2, 3],
+        ),
+    ] {
+        let source = format!(
+            r#"type Window = {{ width: number }}
+source read(after: string) -> string:
+  url "https://requests.example/{{after}}"
+component App:
+  resource unused = {unused}
+  resource feed = read(cursor ?? "first")
+    pages cursor: string
+    next p => some(p)
+    limit 3
+{after}  action advance:
+    more feed
+  view:
+    column:
+      text feed.join(",") testId="state"
+      button "More" press=advance testId="more"
+"#
+        );
+        let steps = json!([
+            {"deliver":0,"body":"next"},
+            {"press":"more"},
+            {"deliver":1,"body":"last"}
+        ]);
+        let frames = compare_page_dependencies(&source, steps, &[], releases);
+        assert_eq!(frames[3]["state"], "next,last");
+    }
+}
+
+#[test]
 fn paginated_requests_distinguish_signed_zero_in_the_query_key() {
     let steps = json!([
         {"press":"flip"},

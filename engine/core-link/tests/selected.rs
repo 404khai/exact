@@ -339,13 +339,19 @@ fn generated_mask(p: &Plan) -> u32 {
 #[test]
 fn scroll_actions_and_hidden_text_select_independent_links() {
     use exact_core_plan::{HIDDEN_TEXT, SCROLL_ACTIONS};
-    for (scroll, callback) in [(false, ""), (true, " scroll=moved")] {
+    for (scroll, callback) in [
+        (false, ""),
+        (true, " scroll=moved"),
+        (true, " scrollend=settled"),
+    ] {
         for (hidden, visibility) in [(false, ""), (true, r#" visibility="hidden""#)] {
             let source = format!(
                 r#"component App
   state y = 0
   action moved(x: number, v: number, e: ScrollEvent)
     y = v
+  action settled
+    y = 1
   view
     scroll height=100{callback}
       view height=200

@@ -956,12 +956,18 @@ pub fn style_refusals_for_tier(plan: &exact_plan::Plan, tier2: bool) -> Vec<(u32
         .collect()
 }
 
-/// A list's window and edges read the offset UIKit's scroll views report (LLP 1172.005 E2):
-/// an app with no list carries no report.
+/// Lists read offsets for windowing and edges. Plain scrollers need reports
+/// only for authored callbacks (LLP 1172.005 E2).
 pub fn reports(plan: &exact_plan::Plan) -> bool {
     plan.nodes
         .iter()
         .any(|n| n.node_type == NodeType::List as u8)
+        || plan.handlers.iter().any(|handler| {
+            matches!(
+                handler.event,
+                exact_plan::EventKind::Scroll | exact_plan::EventKind::Scrollend
+            )
+        })
 }
 /// Select a native wake handler when the engine can report a deadline.
 pub fn clock(plan: &exact_plan::Plan) -> bool {

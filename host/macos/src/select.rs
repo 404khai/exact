@@ -25,6 +25,7 @@ pub struct SelectedPlan {
     pub scroll: bool,
     pub viewport: bool,
     pub window_focus: bool,
+    pub keep_running: bool,
     pub image_edges: bool,
     pub field: bool,
     pub recipient_fields: bool,
@@ -42,6 +43,8 @@ pub struct SelectedPlan {
     pub test_identifiers: bool,
     pub router: bool,
     pub menus: bool,
+    pub dock: bool,
+    pub status_items: bool,
     pub tooltips: bool,
     pub dialogs: bool,
     pub dialog_commands: bool,
@@ -49,6 +52,7 @@ pub struct SelectedPlan {
     pub context_menus: bool,
     pub multi_window: bool,
     pub host_commands: bool,
+    pub window_commands: bool,
     pub nav_chrome: bool,
     pub hrefs: bool,
     pub material: bool,
@@ -68,6 +72,10 @@ pub struct SelectedPlan {
 }
 
 impl SelectedPlan {
+    pub(crate) fn collects_menu_rows(&self) -> bool {
+        self.native_hints && (self.context_menus || (self.status_items && self.dialogs))
+    }
+
     pub fn segmented_controls(&self) -> bool {
         self.tab_strips || self.radio_strips
     }
@@ -196,6 +204,28 @@ fn plan_uses_window_links(plan: &Plan) -> bool {
     })
 }
 
+fn plan_uses_menu_placement(plan: &Plan, token: &str) -> bool {
+    plan.bindings.iter().any(|binding| {
+        if binding.kind != exact_plan::BindingKind::Prop
+            || binding.id != PropId::MenuPlacement as u16
+        {
+            return false;
+        }
+        let Some(value) = selection::literal_string(plan, binding.expr) else {
+            return true;
+        };
+        // A custom title can itself contain a placement token.
+        let (before, after) = match value.split_once("menu(") {
+            Some((head, title)) => (head, title.split_once(')').map_or("", |(_, tail)| tail)),
+            None => (value, ""),
+        };
+        before
+            .split_whitespace()
+            .chain(after.split_whitespace())
+            .any(|id| id == token)
+    })
+}
+
 fn plan_uses_prop(plan: &Plan, prop: PropId) -> bool {
     plan.bindings
         .iter()
@@ -229,6 +259,8 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
             .any(|h| h.event == exact_plan::EventKind::Contextmenu);
     let tooltips = plan_uses_prop(plan, PropId::Title);
     let menus = plan_uses_prop(plan, PropId::MenuPlacement)
+        || plan_uses_prop(plan, PropId::MenuRemove)
+        || plan_uses_prop(plan, PropId::MenuKeys)
         || plan_uses_prop(plan, PropId::AccessibilityKeyShortcuts);
     let shortcuts = plan_uses_prop(plan, PropId::AccessibilityKeyShortcuts);
     let dialogs = selection::alerts(plan) || dialog_commands || context_popover;
@@ -375,6 +407,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         scroll_indicators: selection::scroll_indicators(plan),
         scroll,
         viewport,
+        keep_running: config.window.keep_running,
         window_focus: plan
             .resources
             .iter()
@@ -402,6 +435,8 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         test_identifiers,
         router,
         menus,
+        dock: menus && plan_uses_menu_placement(plan, "dock"),
+        status_items: menus && plan_uses_menu_placement(plan, "status"),
         tooltips,
         dialogs,
         dialog_commands,
@@ -409,6 +444,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         context_menus,
         multi_window,
         host_commands,
+        window_commands: exact_core_link::plan_uses_window_commands(plan),
         nav_chrome,
         hrefs,
         material,
@@ -465,6 +501,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         scroll: true,
         viewport: true,
         window_focus: true,
+        keep_running: true,
         image_edges: true,
         field: true,
         recipient_fields: true,
@@ -482,6 +519,8 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         test_identifiers: true,
         router: true,
         menus: true,
+        dock: true,
+        status_items: true,
         tooltips: true,
         dialogs: true,
         dialog_commands: true,
@@ -489,6 +528,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         context_menus: true,
         multi_window: true,
         host_commands: true,
+        window_commands: true,
         nav_chrome: true,
         hrefs: true,
         material: true,

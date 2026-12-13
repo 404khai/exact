@@ -11,6 +11,11 @@ impl StyledPlatform for Fixed {
 }
 
 fn boot(source: &str) -> (CoreEngine, u32) {
+    let (engine, scroll) = boot_report(source);
+    (engine, scroll.node)
+}
+
+fn boot_report(source: &str) -> (CoreEngine, exact_scene::Observation) {
     let plan = contract::compile(source).unwrap();
     let host = HostInputs {
         viewport: Viewport {
@@ -39,7 +44,23 @@ fn boot(source: &str) -> (CoreEngine, u32) {
     }) else {
         panic!("list node not found");
     };
-    (engine, list_node)
+    let node = rev.nodes.iter().find(|n| n.node == list_node).unwrap();
+    for (event, flag) in [
+        (" scroll=", exact_scene::flag::SCROLLCHANGES),
+        (" scrollend=", exact_scene::flag::SCROLLCOMPLETION),
+    ] {
+        assert_eq!(node.flags & flag != 0, source.contains(event), "{event}");
+    }
+    let record = exact_scene::Observation {
+        session: h.session,
+        revision: h.revision,
+        generation: h.generation,
+        node: list_node,
+        node_generation: node.generation,
+        kind: exact_scene::Observed::Scroll as u32,
+        ..Default::default()
+    };
+    (engine, record)
 }
 
 fn scroll_and_take(engine: &mut CoreEngine, node: u32, motion: ScrollMotion) -> Option<Revision> {
@@ -415,4 +436,153 @@ fn scroll_actions_use_logical_numeric_keys_when_recycling_rows() {
             turn.writes
         );
     }
+}
+
+fn report(
+    engine: &mut CoreEngine,
+    mut record: exact_scene::Observation,
+    offset: &str,
+    phase: exact_scene::Phase,
+) -> Verdict {
+    let value = offset.as_bytes().to_vec();
+    record.value_count = value.len() as u32;
+    record.phase = phase as u32;
+    assert_eq!(
+        engine.post(Event::Observed { record, value }),
+        Verdict::Queued
+    );
+    engine.run()
+}
+
+#[test]
+fn scrollend_observes_the_final_scroll_before_resolving_bound_arguments() {
+    use exact_scene::Phase::{Cancelled, Changed, Completed};
+    let src = VIRTUAL_LIST
+        .replace(
+            "  view",
+            r#"  state seen = 0
+  state result = ""
+  state ends = 0
+  action moved(x: number, y: number)
+    seen = y
+  action settled(visit: number)
+    result = `${visit}:${seen}:${ends + 1}`
+    ends = ends + 1
+  view"#,
+        )
+        .replace("list id=", "list scroll=moved scrollend=settled(7) id=");
+    let (mut engine, scroll) = boot_report(&src);
+    assert_eq!(
+        report(&mut engine, scroll, "40", Changed),
+        Verdict::Accepted
+    );
+    let writes = engine.turns(0).pop().unwrap().writes;
+    assert_eq!(writes.len(), 1);
+    assert_eq!(
+        report(&mut engine, scroll, "42", Cancelled),
+        Verdict::Accepted
+    );
+    assert!(engine.turns(0).pop().unwrap().writes.is_empty());
+    let mut retired = scroll;
+    retired.node_generation += 1;
+    assert_eq!(
+        report(&mut engine, retired, "44", Completed),
+        Verdict::Dropped
+    );
+    assert_eq!(
+        report(&mut engine, scroll, "NaN", Completed),
+        Verdict::Dropped
+    );
+    for (phase, offset, expected) in [
+        (Completed, "82", "7:82:1"),
+        (Changed, "90", ""),
+        (Completed, "90", "7:90:2"),
+    ] {
+        assert_eq!(
+            report(&mut engine, scroll, offset, phase),
+            Verdict::Accepted
+        );
+        let writes = engine.turns(0).pop().unwrap().writes;
+        if expected.is_empty() {
+            assert_eq!(writes.len(), 1);
+        } else {
+            assert!(
+                writes.iter().any(|w| w.value.contains(expected)),
+                "{writes:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn scrollend_without_scroll_keeps_plain_scrolling_quiet() {
+    let (mut engine, scroll) = boot_report(
+        r#"component App
+  state ends = 0
+  action settled
+    ends = ends + 1
+  view
+    scroll height=100 testId="list" scrollend=settled
+      column height=400 flex-shrink=0
+        text `Ends ${ends}`
+"#,
+    );
+    assert_eq!(
+        engine.scroll_quiet_interval(scroll.node),
+        Some((f64::NEG_INFINITY, f64::INFINITY))
+    );
+    // The host can coalesce a complete excursion back to its starting point.
+    assert_eq!(
+        report(&mut engine, scroll, "0", exact_scene::Phase::Completed),
+        Verdict::Accepted
+    );
+    assert_eq!(engine.turns(0).pop().unwrap().writes.len(), 1);
+    let h = engine.take_revision().unwrap().unwrap().header;
+    // A new publication can be in flight while the same scroller is still displayed.
+    assert_eq!(
+        report(&mut engine, scroll, "1", exact_scene::Phase::Completed),
+        Verdict::Accepted
+    );
+    assert_eq!(
+        engine.acknowledge(Acknowledgement::new(h.session, h.revision, h.generation)),
+        Verdict::Accepted
+    );
+    assert_eq!(
+        report(&mut engine, scroll, "2", exact_scene::Phase::Completed),
+        Verdict::Dropped
+    );
+}
+
+#[test]
+fn scrollend_horizontal_favorites_read_the_last_position_for_the_bound_visit() {
+    let (mut engine, scroll) = boot_report(
+        r#"component App
+  state left = 0
+  state landing = ""
+  action moved(visit: number, x: number, y: number)
+    left = x
+  action settled(visit: number)
+    landing = `${visit}:${left}`
+  view
+    column width="100%" height="100%"
+      scroll width=240 height=100 overflow-x="auto" overflow-y="hidden" testId="list" scroll=moved(17) scrollend=settled(17)
+        row width=720 height=40 flex-shrink=0
+          text "Favorites"
+"#,
+    );
+    assert_eq!(
+        report(&mut engine, scroll, "53", exact_scene::Phase::Changed),
+        Verdict::Accepted
+    );
+    assert_eq!(
+        report(&mut engine, scroll, "271", exact_scene::Phase::Completed),
+        Verdict::Accepted
+    );
+    assert!(engine
+        .turns(0)
+        .pop()
+        .unwrap()
+        .writes
+        .iter()
+        .any(|w| w.value.contains("17:271")));
 }
