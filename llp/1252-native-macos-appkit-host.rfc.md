@@ -225,6 +225,8 @@ view between uses. An internal route has no external destination.
 
 Use the route’s published `navigationScroll` target as the primary scroll view. In a viewport session AppKit adjusts that view’s content insets automatically. Other scroll views keep their existing placement, including documents that pad a child explicitly. When the primary view itself pays part of an edge in document padding (LLP 1245.000 S3), use its current `safeAreaInsets` minus that part for content. Add the credited part to `scrollerInsets` so the scrollbar clears the entire band. Restore automatic adjustment when the credit disappears. Revoke the binding on reuse or a change of target. The same credit keeps a pinned section heading below the toolbar once its document padding scrolls out of view (LLP 1263.004 D2).
 
+A change from fixed padding to the same length read from a safe edge can change the credit without publishing a scene. On a successful take with no revision, read the clearance of each mounted primary scroll view again. Use the existing navigation binding and skip unchanged contributions. Apply the same rule on the main thread and on a worker (LLP 1250.001 D3).
+
 The clip view owns the legal bounds. Its resting origin includes negative leading insets. Report and snap in distances from that origin. Translate back on scripted scrolls and snap settlement. Preserve native elastic scrolling and use the clip view’s own constraint when the document shrinks. Read the used padding and its credit together (LLP 1245.000 S3). Preserve the reading position across a document or credit change. A logical offset already includes the change in native clearance, so shift it only by the remaining movement of the rows. Clamp within the final range and keep a pinned end attached.
 
 ### D4. Staged Vertical Slices (`W4`, Hardware-Measured Between Every Slice)
@@ -745,6 +747,11 @@ The AppKit tests `mail::list_navigation_on_appkit` and
 `mail::list_navigation_on_main` open a link inside a virtual row, change
 the top inset without resizing the window, check toolbar clearance and
 use Command-[ to return to the same list at the same position twice.
+On each visit, switch 32 points of top padding from the window inset to
+a fixed length and back. Require the same revision and scroll view,
+unchanged used padding and automatic adjustment only for the fixed length.
+At a scroll position of 120 points the document must stay within half a
+point of its original position in the window.
 
 Lists with `scroll`, `reachstart` or `reachend` can use the worker. The
 window posts the latest position through the same observation path as

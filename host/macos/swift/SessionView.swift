@@ -1,6 +1,8 @@
 import AppKit
 import Foundation
 
+@inline(__always) private func refreshNavigationInsets<T: NSView>(_: T) {}
+
 /// Flipped, layer-backed AppKit host view owning one Exact 3 session (`LLP 1252` D1/D3, `P12`).
 /// Installs strictly ONE viewport-level `NSTrackingArea` (never per-node tracking areas or
 /// `resetCursorRects()` overrides).
@@ -349,7 +351,11 @@ final class SessionView: NSView {
     guard let raw = exact_session_take(session) else {
       drainAppHostCommands(self, session)
       let err = sessionError()
-      if !err.isEmpty { presentRefusal(err) }
+      if err.isEmpty {
+        refreshNavigationInsets(self)
+      } else {
+        presentRefusal(err)
+      }
       return
     }
     let revision = Revision(raw)

@@ -3,6 +3,9 @@ routes nav:
   detail "/detail"
 component App:
   state covered = false
+  state fixed = false
+  action toggle:
+    fixed = !fixed
   state rows = range(80)
   action follow(url: string):
     nav = push(nav, url)
@@ -26,6 +29,8 @@ component App:
           column navigationKey=`${e.id}` position="absolute" inset=0 navigationBar="auto" navigationScroll="conversation" testId="detail":
             header:
               h1 "Conversation"
-            scroll id="conversation" testId="contents" width=320 height=200 padding-top="env(safe-area-inset-top)":
+            scroll id="conversation" testId="contents" width=320 height=200 padding-top=(fixed ? "32px" : "env(safe-area-inset-top)"):
               column height=600:
                 text "Message body" testId="body"
+                button press=toggle testId="toggle":
+                  text "Change padding"

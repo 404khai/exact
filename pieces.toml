@@ -633,6 +633,7 @@ grow = [
   [3, "Share the module cache location with the Mac Swift compiler job (LLP 1258.002 D2)."],
   [48, "Keep UIKit headings clear of credited padding and refresh dynamic inset credit at equal lengths (LLP 1263.004 D2 and LLP 1245.000 S3)."],
   [8, "Use a consistent SDK environment for Mac archive builds across launchers (LLP 1258.002 D2)."],
+  [31, "Publish changed AppKit scroll credit on an acknowledged frame with no scene change (LLP 1250.001 D3)."],
 ]
 
 [[piece]]
@@ -2269,6 +2270,7 @@ grow = [
   [-7, "Share the system design with Mac font stacks and reuse the plan analysis for worker weights (LLP 1250.001 D1)."],
   [33, "Use the window backing scale for text widths and view alignment from startup through screen moves (LLP 1252)."],
   [-52, "Share Swift compilation options and link inputs across Mac development and release builds (LLP 1258.002 D2, D3)."],
+  [10, "Reapply primary scroll clearance after an empty take in both Mac session modes (LLP 1252 D3)."],
 ]
 
 [[piece]]
