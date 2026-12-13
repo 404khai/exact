@@ -1,7 +1,8 @@
 //! Inline element-local CSS values at the authored style rows in their scope.
 mod css;
 
-use contract_syntax::{Attr, Expr, File, Node, Span, SyntaxError};
+use contract_syntax::lex_raw::{scan_raw, RawKind};
+use contract_syntax::{Attr, Expr, File, Node, Span, SyntaxError, TemplatePart};
 use css::Scope;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -9,7 +10,11 @@ use std::ops::Range;
 /// Migrate retired syntax and scoped style values in one file.
 pub fn migrate_source(source: &str) -> Result<String, Vec<SyntaxError>> {
     let migrated = contract_syntax::migrate::migrate(source)?;
-    if !migrated.contains("--") {
+    if !migrated.contains("--")
+        || !scan_raw(&migrated)
+            .iter()
+            .any(|t| t.kind == RawKind::Ident && t.text(&migrated).starts_with("--"))
+    {
         return Ok(migrated);
     }
     match inline(&migrated) {
@@ -63,7 +68,6 @@ fn inline(migrated: &str) -> Result<Option<String>, SyntaxError> {
 // authored location when the token is unique or a repeated declaration
 // kept its position among declarations. Otherwise label the converted site.
 fn original_location(before: &str, after: &str, mut error: SyntaxError) -> SyntaxError {
-    use contract_syntax::lex_raw::{scan_raw, RawKind};
     let at = error.span;
     let old = scan_raw(before);
     let new = scan_raw(after);
@@ -112,6 +116,18 @@ fn property_name(name: &str) -> &str {
     name.split_once(' ').map_or(name, |(_, row)| row)
 }
 
+fn literal(expr: &Expr) -> Option<&str> {
+    match expr {
+        Expr::Str(s, _) => Some(s),
+        Expr::Template(parts, _) => match parts.as_slice() {
+            [] => Some(""),
+            [TemplatePart::Text(s)] => Some(s),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 struct Editor<'a> {
     source: &'a str,
     file: &'a File,
@@ -147,10 +163,15 @@ impl<'a> Editor<'a> {
             .ok_or_else(|| manual(attr.span, "move this declaration onto its element"))?;
         let mut start = self.range(attr.span).start;
         let mut end = self.range(*end).end;
-        if self.source[start..end].contains('\n') {
+        let declaration = &self.source[start..end];
+        if declaration.contains("//")
+            && scan_raw(declaration)
+                .iter()
+                .any(|t| t.kind == RawKind::Comment)
+        {
             return Err(manual(
                 attr.span,
-                "keep the declaration on one line to retain its comments",
+                "move the comment outside the declaration before inlining its value",
             ));
         }
         let leading = self.source[..start].trim_end_matches([' ', '\t']).len();
@@ -239,14 +260,19 @@ impl<'a> Editor<'a> {
     }
 
     fn expression(&mut self, e: &Expr, scopes: &[Scope<'_>]) -> Result<(), SyntaxError> {
-        match e {
-            Expr::Str(text, span) => {
-                let value = css::resolve(text, scopes, false, &mut self.remaining).map_err(|why| manual(*span, why))?;
-                if value.changed {
-                    let range = self.range(*span);
-                    self.edits.push((range, serde_json::to_string(&value.text).expect("string is JSON")));
-                }
+        if let Some(text) = literal(e) {
+            let span = e.span();
+            let value = css::resolve(text, scopes, false, &mut self.remaining)
+                .map_err(|why| manual(span, why))?;
+            if value.changed {
+                self.edits.push((
+                    self.range(span),
+                    serde_json::to_string(&value.text).expect("string is JSON"),
+                ));
             }
+            return Ok(());
+        }
+        match e {
             Expr::Ternary(_, yes, no, _) | Expr::Match { some: yes, none: no, .. } => {
                 self.expression(yes, scopes)?;
                 self.expression(no, scopes)?;
@@ -268,9 +294,9 @@ fn define<'a>(
 ) -> Result<(), SyntaxError> {
     let mut pending = BTreeMap::new();
     for a in attrs {
-        let text = match &a.value {
-            Expr::Str(text, _) => text.clone(),
-            Expr::Number(value, _) => value.to_string(),
+        let text = match (literal(&a.value), &a.value) {
+            (Some(text), _) => text.to_owned(),
+            (_, Expr::Number(value, _)) => value.to_string(),
             _ => {
                 return Err(manual(
                     a.span,

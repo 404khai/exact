@@ -281,6 +281,11 @@ fn scoped_properties_keep_source_trivia_and_unrelated_design_reads() {
     assert!(after.contains("text \"été\" color=\"red\"\r\n"));
     assert!(after.ends_with("text \"outside\" color=\"var(--ink)\"\r\n"));
     assert_eq!(after.matches('\n').count(), after.matches("\r\n").count());
+    let multiline = "component App:\n  view:\n    column --ink=(\n      `red`\n    ):\n      text \"x\" color=`var(--ink)`\n";
+    assert_eq!(
+        contract::migrate_source(multiline).unwrap(),
+        "component App:\n  view:\n    column:\n      text \"x\" color=\"red\"\n"
+    );
 }
 
 #[test]
