@@ -341,7 +341,7 @@ fn exercise_list_fixture(worker: bool, case: &str, contract: &str, fixture: &str
         dir.join("app.json"),
         serde_json::json!({
             "app":{"name":name,"id":format!("org.example.{}",name.to_lowercase())},
-            "host":{"macos":{"workerEngine":worker}}
+            "host":{"macos":{"workerEngine":worker,"window":{"keepRunning":case == "Windows"}}}
         })
         .to_string(),
     )

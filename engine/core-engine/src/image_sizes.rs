@@ -633,6 +633,14 @@ where
         })
     }
 
+    /// A companion can still show the old frame after an action covers or removes a scroller.
+    pub fn image_scroll_visible(&self, node: u32, generation: u32) -> bool {
+        self.session
+            .as_ref()
+            .and_then(|session| session.shown_target(&self.view.numbers, node, generation))
+            .is_some_and(|id| !self.covers(id, node))
+    }
+
     /// Record one scroll resolved by a companion scene publisher that presented its target.
     pub fn image_scroll(
         &mut self,
@@ -645,14 +653,7 @@ where
         let verdict = if !resolved {
             Verdict::Dropped
         } else {
-            self.dispatch(
-                &mut Event::Scroll {
-                    node: record.node,
-                    motion: ScrollMotion::Offset(offset),
-                    position: None,
-                },
-                &mut writes,
-            )
+            self.report_scroll(record, offset, &mut writes)
         };
         self.record(
             Cause::Event(Event::Observed { record, value }),

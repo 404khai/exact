@@ -46,7 +46,7 @@ final class SessionView: NSView {
   var keyListeners = MacKeyListeners()
   var isWindowKey = false {
     didSet {
-      if oldValue != isWindowKey { publishWindowFocus(self) }
+      if oldValue != isWindowKey { publishWindowPage(self) }
     }
   }
 
@@ -94,11 +94,13 @@ final class SessionView: NSView {
   // A close intent can arrive inside take(). Finish that borrow before freeing the engine.
   func retireWindow() {
     retired = true
+    retireMacStatusItems(self)
     callsStorage = nil
     DispatchQueue.main.async { [self] in teardownForTermination() }
   }
 
   func teardownForTermination() {
+    retireMacStatusItems(self)
     cancelAppScrollReports(self)
     recipientHistoryStorage = nil
     cancelAppClock(self)
@@ -229,7 +231,7 @@ final class SessionView: NSView {
     } else {
       _ = exact_session_run(raw)
     }
-    if isWindowKey { publishWindowFocus(self) }
+    if isWindowKey { publishWindowPage(self) }
     if isPrimaryWindow {
       startMacControlServerIfRequested(self)
     }
@@ -248,7 +250,7 @@ final class SessionView: NSView {
       presentRefusal(sessionError())
       return
     }
-    if isWindowKey { publishWindowFocus(self) }
+    if isWindowKey { publishWindowPage(self) }
     startMacControlServerIfRequested(self)
     take()
   }
@@ -295,9 +297,8 @@ final class SessionView: NSView {
     pumpMacCalls(self)
     defer { if macCoreOffMain { pumpAppTransport(self) } }
     rearmAppClock(self)
-    // Always drain `postMessage(cmd, "world")`, window intents (`openWindow`/`closeWindow`),
-    // and command-only host commands (`setScheme`/`focus`/`blur`) BEFORE checking whether this
-    // turn produced a visual scene revision (`Wave 6d B1`, `LLP 1258.001` D2/D3).
+    // Host commands wait for acknowledgement only when their turn has a new scene.
+    // A window intent can retire this session before either path (LLP 1258.001 D2/D3).
     drainMacWorldCommands(self)
     drainAppWindowIntents(self)
     guard !retired else { return }
@@ -315,6 +316,7 @@ final class SessionView: NSView {
     do {
       try apply(revision)
       _ = acknowledgeAppRevision(self, session, &ack)
+      settleMacAccessory(self)
       viewport.applied(self, session, revision)
       acknowledgeAppHostCommands(self, session, &ack)
       drainAppWindowIntents(self)
@@ -347,9 +349,10 @@ final class SessionView: NSView {
     }
   }
 
-  /// Applies ordered host commands (`1 = setScheme`, `2 = focus(node)`, `3 = blur`, `LLP 1258.001` D3).
+  /// Apply host commands in action order after their scene is accepted (LLP 1258.001 D3).
   func applyMacHostCommands(_ commands: [(UInt32, UInt32)]) {
     for (kind, arg) in commands {
+      guard !retired else { return }
       switch kind {
       case 1:
         let scheme = UInt8(truncatingIfNeeded: arg)
@@ -373,7 +376,7 @@ final class SessionView: NSView {
         _ = owner?.makeFirstResponder(owner === window ? self : nil)
         if let prevId { deliverMacNodeFocus(prevId, focused: false) }
       default:
-        break
+        applyMacWindowCommand(self, kind, arg)
       }
     }
   }

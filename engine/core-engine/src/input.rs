@@ -1092,7 +1092,7 @@ where
         }
     }
 
-    /// Single-pass ordered host command drain (`setScheme`, `focus`, `blur`) gated behind
+    /// Single-pass ordered host command drain gated behind
     /// `SELECT & HOST_COMMANDS != 0` so `apps/hello` pays `+0 B` (`LLP 1258.001` D3, `P9`).
     #[cfg(not(exact_core_no_std))]
     pub(super) fn collect_host_commands(&mut self) {
@@ -1102,18 +1102,15 @@ where
         let Some(session) = self.session.as_mut() else {
             return;
         };
-        let drained =
-            session.drain_matching_commands(|name| matches!(name, "setScheme" | "focus" | "blur"));
-        if drained.is_empty() {
-            return;
-        }
+        let drained = session.drain_matching_commands(|name| {
+            matches!(name, "setScheme" | "focus" | "blur")
+                || (cfg!(exact_host_appkit) && exact_core_plan::appkit_command(name))
+        });
         let session_id = self.view.scene.session();
         for (name, args) in drained {
-            match name.as_str() {
-                "setScheme" => {
-                    let Some(raw) = args.first().and_then(Value::as_str) else {
-                        continue;
-                    };
+            let command = match (name.as_str(), args.as_slice()) {
+                ("setScheme", [arg, ..]) => {
+                    let Some(raw) = arg.as_str() else { continue };
                     let scheme = match raw.trim().to_ascii_lowercase().as_str() {
                         "light" => 1u8,
                         "dark" => 2u8,
@@ -1125,28 +1122,30 @@ where
                     } else {
                         self.window.local_app_scheme = scheme;
                     }
-                    self.window
-                        .pending_host_commands
-                        .push(PendingHostCommand::SetScheme(scheme));
+                    PendingHostCommand::SetScheme(scheme)
                 }
-                "focus" => {
-                    if let Some(id) = args
-                        .first()
-                        .and_then(Value::as_str)
-                        .filter(|s| !s.is_empty())
-                    {
-                        self.window
-                            .pending_host_commands
-                            .push(PendingHostCommand::FocusId(id.to_owned()));
-                    }
+                ("focus", [arg, ..]) => {
+                    let Some(id) = arg.as_str().filter(|s| !s.is_empty()) else {
+                        continue;
+                    };
+                    PendingHostCommand::Focus(id.to_owned())
                 }
-                "blur" => {
-                    self.window
-                        .pending_host_commands
-                        .push(PendingHostCommand::Blur);
+                ("focus", []) if cfg!(exact_host_appkit) => PendingHostCommand::FocusWindow,
+                ("blur", _) => PendingHostCommand::Blur,
+                ("hideWindow", []) => PendingHostCommand::HideWindow,
+                ("exitFullscreen", []) => PendingHostCommand::ExitFullscreen,
+                ("setWindowOpacity", [Value::Number(value)]) => {
+                    // Refuse before rounding a value just outside the range back into it.
+                    let opacity = if (0.0..=1.0).contains(value) {
+                        *value as f32
+                    } else {
+                        f32::NAN
+                    };
+                    PendingHostCommand::SetWindowOpacity(opacity.to_bits())
                 }
-                _ => {}
-            }
+                _ => continue,
+            };
+            self.window.pending_host_commands.push(command);
         }
     }
 
@@ -1164,7 +1163,7 @@ where
         }
         let has_focus = pending
             .iter()
-            .any(|c| matches!(c, PendingHostCommand::FocusId(_)));
+            .any(|c| matches!(c, PendingHostCommand::Focus(_)));
         let by_id = if has_focus {
             let numbers = &self.view.numbers;
             let mut map = alloc::collections::BTreeMap::new();
@@ -1195,23 +1194,21 @@ where
             alloc::collections::BTreeMap::new()
         };
         for cmd in pending {
-            match cmd {
-                PendingHostCommand::SetScheme(s) => {
-                    self.window
-                        .resolved_host_commands
-                        .push(HostCommand::SetScheme(s));
+            let command = match cmd {
+                PendingHostCommand::SetScheme(s) => HostCommand::SetScheme(s),
+                PendingHostCommand::Focus(id) => {
+                    let Some(&node) = by_id.get(&id) else {
+                        continue;
+                    };
+                    HostCommand::Focus(node)
                 }
-                PendingHostCommand::FocusId(id) => {
-                    if let Some(&node) = by_id.get(&id) {
-                        self.window
-                            .resolved_host_commands
-                            .push(HostCommand::Focus(node));
-                    }
-                }
-                PendingHostCommand::Blur => {
-                    self.window.resolved_host_commands.push(HostCommand::Blur);
-                }
-            }
+                PendingHostCommand::Blur => HostCommand::Blur,
+                PendingHostCommand::FocusWindow => HostCommand::FocusWindow,
+                PendingHostCommand::HideWindow => HostCommand::HideWindow,
+                PendingHostCommand::SetWindowOpacity(bits) => HostCommand::SetWindowOpacity(bits),
+                PendingHostCommand::ExitFullscreen => HostCommand::ExitFullscreen,
+            };
+            self.window.resolved_host_commands.push(command);
         }
     }
 

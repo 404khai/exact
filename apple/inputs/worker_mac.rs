@@ -178,8 +178,12 @@ pub(super) fn apply_window(
             core.refresh_meta();
             result
         }
-        WindowEvent::Focus(focused) if exact_apple_session::PAGE_LINKED => {
-            match core.loaded.engine.set_window_focus(focused) {
+        WindowEvent::Page {
+            focused,
+            kept,
+            restores,
+        } if exact_apple_session::PAGE_LINKED => {
+            match core.loaded.engine.set_window_page(focused, kept, restores) {
                 Verdict::Accepted => core.run(),
                 other => other,
             }
@@ -197,16 +201,21 @@ pub(super) fn apply_window(
 /// The caller owns this live worker session on the main thread.
 #[cfg(exact_host_appkit)]
 #[no_mangle]
-pub unsafe extern "C" fn exact_worker_window_focus(raw: *mut c_void, focused: bool) -> i32 {
+pub unsafe extern "C" fn exact_worker_window_page(
+    raw: *mut c_void,
+    focused: bool,
+    kept: bool,
+    restores: u16,
+) -> i32 {
     let session = &mut *raw.cast::<WorkerSession>();
     let Some(worker) = &session.worker else {
         return 0;
     };
-    match worker.set_window_focus(focused) {
+    match worker.set_window_page(focused, kept, restores) {
         Ok(_) => 1,
         Err(Verdict::QueueFull) => -1,
         Err(error) => {
-            session.error = format!("window focus refused ({error:?})");
+            session.error = format!("window page refused ({error:?})");
             0
         }
     }
@@ -316,7 +325,7 @@ impl WorkerCore {
 /// # Safety
 /// Main owns the worker session. The receiver only copies updates during the call.
 /// Kind zero carries a dialog command (request zero) or a close decision.
-/// Kinds 1 to 3 are host commands. Kind 4 releases a context menu request.
+/// Kinds 1 to 3 and 5 to 8 are host commands. Kind 4 releases a context menu request.
 #[cfg(exact_native)]
 #[no_mangle]
 pub unsafe extern "C" fn exact_worker_take_window_updates(

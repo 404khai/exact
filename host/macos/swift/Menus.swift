@@ -116,6 +116,7 @@ func macMenuPlacement(_ raw: String) -> (title: String?, startsSection: Bool, do
   if let custom { return (custom, separator, dock) }
   let id = parts.first { $0 != "dock" && $0 != "separator" } ?? ""
   switch id {
+  case "status": return (nil, false, false)
   case "app", "about": return ("", separator, dock)
   case "file", "edit", "view", "go", "window", "help": return (id.capitalized, separator, dock)
   default: return dock ? (nil, false, true) : nil
@@ -134,6 +135,7 @@ struct MacProjectedMenuItem: Equatable {
   let startsSection: Bool
   let toolTip: String?
   var inDock = false
+  var inStatusBar: Bool { menuTitle == nil && !inDock }
   var isDefaultSettings = false
 
   func sameCommand(as other: Self) -> Bool {
@@ -249,6 +251,7 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
   }
 
   var commands = MacProjectionIndex<Command>()
+  var statusStorage: AnyObject?
   private(set) var shortcutIndex: [MacKeyChord: [UInt32]] = [:]
   private(set) var projectedItems: [MacProjectedMenuItem] = []
   private var installedTopLevelItems: [NSMenuItem] = []
