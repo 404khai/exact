@@ -611,6 +611,7 @@ grow = [
   [39, "Skip a second window wake after an acknowledged frame when no key is waiting (LLP 1250.001 D3)."],
   [27, "Coalesce UIKit owner samples per pane and validate the latest mount before reading geometry (LLP 1245.000 S3)."],
   [287, "Apply continuous corners, transitions, scale, scroll policies and ancestor drag handles through optional UIKit presenters (LLP 1215.003 and 1245.000)."],
+  [6, "Report the compiler byte column for Apple collection refusals and recognize literal IPv6 loopback preloads."],
 ]
 
 [[piece]]

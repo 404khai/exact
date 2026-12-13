@@ -1006,13 +1006,7 @@ fn apple_ios_host_lifecycle_safety_and_parity_contracts_hold() {
     assert!(glass.contains("func resetRecycledMaterialView(_ id: UInt32, _ view: UIView)"));
     assert!(glass.contains("retire(id, restoringTo: view, on: self, removingNode: false)"));
     assert!(glass.contains("func prepareButtonMaterial(_ id: UInt32)"));
-    let prep_pos = apply
-        .find("prepareButtonMaterialHook(self, id)")
-        .expect("prepareButtonMaterialHook in ApplierApply");
-    let ctrl_pos = apply
-        .find("controlFace(id)")
-        .expect("controlFace in ApplierApply");
-    assert!(prep_pos < ctrl_pos);
+    assert!(apply.contains("prepareButtonMaterialHook(self, id)\n    controlFace(id)"));
 
     // 3. TabBarHost: detach nav on rebuild, selectedTabIndex fallback, iOS 18.0-18.3 disabled,
     // unique UISearchTab guard, releaseAccessory cleanup, and multi-column contentSafeRect.
