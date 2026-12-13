@@ -1267,7 +1267,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             #[cfg(not(exact_core_no_std))]
             if b.kind == BindingKind::Style
                 && b.id == exact_schema::StyleId::TransformOrigin as u16
-                && (appkit || !presentation::scale_origin(p, &n, &b))
+                && (host == AdmissionHost::AppKit || !presentation::scale_origin(p, &n, &b))
             {
                 mapped("value.style.transform_origin".into(), 1);
             }

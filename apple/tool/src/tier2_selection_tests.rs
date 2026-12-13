@@ -478,7 +478,8 @@ fn uikit_scale_origin_selects_the_transform_presenter() {
     assert!(exact_apple_stamp::classify::uikit_style_refusals(&plan).is_empty());
     exact_core_link::admit_ios(&plan, false).unwrap();
     let emitted =
-        exact_core_link::emit_native_with_colours(&plan, false, false, true, true, true).unwrap();
+        exact_core_link::emit_uikit(&plan, false, false, true, true).unwrap();
+    assert!(exact_core_link::emit_native(&plan, false, false, true, true).is_err());
     assert!(exact_core_link::emit(&plan).is_err());
     assert!(exact_core_link::emit_appkit(&plan, false, false, true, true).is_err());
     let arguments = [0, 50_f32.to_bits()];

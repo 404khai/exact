@@ -406,7 +406,7 @@ private final class PresentationPolicy {
         } else if row.transitions & 8 != 0 {
           update(keys[5], layer.bounds.height, row.height_timing)
           update(keys[6], layer.position.y, row.height_timing)
-      }
+        }
       }
       previous[id] = values
     }
