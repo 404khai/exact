@@ -1349,6 +1349,7 @@ grow = [
     [91, "Count the final held frame's render passes, draws and instanced inputs for native reports and test mixed direct and indirect commands (LLP 1232.007 D2)."],
     [6, "Verify and display each shot's render workload alongside its freshly captured PNG in game inspect (LLP 1232.007 D2)."],
     [8, "Reject shot names that would share output files before inspection starts (LLP 1232.007 D2)."],
+    [5, "Report conflicting Cargo settings together before standalone game creation or an engine move seeds the lock."],
 ]
 
 [[piece]]
