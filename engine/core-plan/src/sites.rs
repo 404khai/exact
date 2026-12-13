@@ -42,7 +42,7 @@ impl Site {
         p: &Plan,
         id: exact_plan::NodesId,
         styles: Option<crate::StyleLink>,
-        clips: Option<crate::ClipUnit>,
+        clips: Option<&'static crate::ClipUnit>,
     ) -> Self {
         let node = p.node(id);
         Self {
@@ -273,7 +273,7 @@ pub fn bound_overflow(p: &Plan, b: &exact_plan::BindingsRow) -> bool {
 
 /// The clipped axes through the product's clip link; a node that needs none clips nothing.
 pub(super) fn axes(
-    clips: Option<crate::ClipUnit>,
+    clips: Option<&'static crate::ClipUnit>,
     p: &Plan,
     n: &exact_plan::NodesRow,
 ) -> [bool; 2] {

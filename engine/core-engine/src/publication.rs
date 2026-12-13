@@ -14,7 +14,7 @@ mod structure;
 
 pub(super) struct Sites<const SELECT: u32> {
     authored: Vec<(Kind, Site)>,
-    clips: Option<exact_core_plan::ClipUnit>,
+    clips: Option<&'static exact_core_plan::ClipUnit>,
     columns: Option<&'static exact_core_plan::ColumnLink>,
     #[cfg(exact_native)]
     native: Option<&'static exact_core_plan::native_tables::NativeTables>,

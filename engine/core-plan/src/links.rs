@@ -266,15 +266,17 @@ pub struct ClipUnit {
     pub horizontal_port: Option<fn(&Plan, exact_plan::NodesId) -> bool>,
     pub axes: fn(&Plan, &exact_plan::NodesRow) -> [bool; 2],
 }
-pub const CLIPS: ClipUnit = ClipUnit {
+pub const CLIPS: &ClipUnit = &ClipUnit {
     axes: sites::clip_axes,
     horizontal_port: None,
 };
 
-pub const fn bound_clips<const LISTS: bool>() -> ClipUnit {
-    ClipUnit {
-        horizontal_port: Some(sites::horizontal_port::<LISTS>),
-        ..CLIPS
+pub const fn bound_clips<const LISTS: bool>() -> &'static ClipUnit {
+    const {
+        &ClipUnit {
+            horizontal_port: Some(sites::horizontal_port::<LISTS>),
+            ..*CLIPS
+        }
     }
 }
 

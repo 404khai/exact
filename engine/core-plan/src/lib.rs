@@ -113,7 +113,7 @@ pub struct Links {
     /// Present exactly when the plan has a keyed region.
     pub regions: Option<RegionLinks>,
     /// Present exactly when the plan has a scroll view or an overflow declaration.
-    pub clips: Option<ClipUnit>,
+    pub clips: Option<&'static ClipUnit>,
     /// Present for a resource, declared fetch, or action that sends.
     pub data: Option<&'static SourceLinks>,
     pub fetches: Option<exact_core_data::FetchLink>,
@@ -347,7 +347,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
 ) -> Result<Admission, String> {
     #[cfg(exact_native)]
     let native_tables = links.native.map_or(0, |unit| unit.mask());
-    let controls = SELECT & links.property_mask & CONTROLS != 0;
+    let controls = || SELECT & links.property_mask & CONTROLS != 0;
     let (shape, styles, clips) = (
         links.selected_regions::<SELECT>(p).map(|r| r.shape),
         links.styles,
@@ -491,7 +491,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             }
             if i.op == exact_plan::Opcode::Command {
                 let name = p.str(i.string.unwrap());
-                if !controls || name == support::ROOT_FONT_COMMAND {
+                if !controls() || name == support::ROOT_FONT_COMMAND {
                     mapped(format!("command.{name}"), 1);
                 }
             }
@@ -563,7 +563,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             let kind = sources.kind(p.str(r.source));
             mapped(format!("resource.{kind}"), 1);
             mapped(format!("completion.{kind}"), 1);
-            if p.str(p.type_(r.ty).name) == "Entry" && !controls {
+            if p.str(p.type_(r.ty).name) == "Entry" && !controls() {
                 mapped("resources.entry".into(), 1);
             }
         }
@@ -723,7 +723,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         };
         if let Some(reason) = unlinked {
             mapped(reason.into(), 1);
-            if controls && bound_overflow(p, &b) {
+            if controls() && bound_overflow(p, &b) {
                 binding_site(id, "style-binding.computed");
                 refused_layout += 1;
             }
@@ -891,7 +891,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                                     | exact_core::style_ir::StylePropId::OVERFLOW_X
                             )
                         )
-                        && controls
+                        && controls()
                     {
                         binding_site(id, "style-binding.computed");
                         refused_layout += 1;
@@ -1089,7 +1089,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         let form_control = sites::form_control(p, &n).is_some();
         sites::timed_progress(p, &n, &mut mapped);
         let button_box = sites::button_box(p, &n);
-        if name == Some("Control") && !button && !progress && !form_control && !controls {
+        if name == Some("Control") && !button && !progress && !form_control && !controls() {
             mapped("layout.control-metrics".into(), 1);
         }
         for h in n.handlers.iter().map(|id| p.handler(id)) {
@@ -1286,7 +1286,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     );
     for (key, &n) in &a.used {
         if (duplicate_grid && key == "style-binding.duplicate-computed")
-            || !links.supports::<DATA>(key, &lookup, p.router.is_some(), controls)
+            || !links.supports::<DATA>(key, &lookup, p.router.is_some(), controls())
         {
             a.missing.insert(key.clone(), n);
         }
