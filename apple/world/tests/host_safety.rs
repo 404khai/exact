@@ -357,6 +357,13 @@ fn greybox_controller_disconnect_releases_only_its_controls_through_the_c_abi() 
                     _ => {}
                 }
             }
+            #[cfg(exact_game_two_contacts)]
+            {
+                let contacts = sim.contact_cancellations().len();
+                if contacts > 0 {
+                    return Some(format!(r#"{{"jump":{jump},"contacts":{contacts}}}"#));
+                }
+            }
             Some(format!(
                 r#"{{"jump":{jump},"act":{act},"moving":{moving}}}"#
             ))
@@ -406,6 +413,21 @@ fn greybox_controller_disconnect_releases_only_its_controls_through_the_c_abi() 
         assert!(exact_world_gamepad_button(handle, 7, 0, true, 0.));
         assert!(exact_world_key_usage(handle, 0x08, false, 0.));
         expect(r#"{"jump":true,"act":false,"moving":false}"#);
+        #[cfg(exact_game_two_contacts)]
+        {
+            use exact_apple_world::ffi::{exact_world_contact, exact_world_set_focus};
+            let down = |slot| exact_world_contact(handle, slot, 0, 10., 20., 0.);
+            assert!(down(0) && down(1));
+            expect(r#"{"jump":true,"contacts":2}"#);
+            assert!(exact_world_gamepad_left(handle, 7, 0.));
+            expect(r#"{"jump":false,"contacts":2}"#);
+            assert!(exact_world_set_focus(handle, false));
+            assert!(!down(0));
+            expect(r#"{"jump":false,"act":false,"moving":false}"#);
+            assert!(exact_world_set_focus(handle, true));
+            assert!(down(0) && down(1));
+            expect(r#"{"jump":false,"contacts":2}"#);
+        }
         exact_world_close(handle);
     }
 }
