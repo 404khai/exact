@@ -382,6 +382,71 @@ fn invalid_writing_modes_preserve_logical_sizes() {
 }
 
 #[test]
+fn labels_can_set_the_intrinsic_width_of_the_body() {
+    refuse(
+        r#"<body style="width:max-content">A long introductory label<br>
+            <div id="t" style="display:inline-block;position:relative;width:40px;height:40px;min-width:100%"
+              data-expected-width="40"></div>"#,
+        CHECK,
+        "font",
+    );
+}
+
+#[test]
+fn block_justify_self_keeps_offsets_local_across_labelled_lines() {
+    let page = r#"<style>
+        body { margin:0 }
+        .row { position:relative; display:inline-block; width:40px; height:40px }
+        .item { width:50px; height:50px; justify-self:safe end }
+        </style>
+        First row<br><div class="row"><div class="item" data-offset-x="0"></div></div>
+        <br>Second row<br><div class="row" style="writing-mode:vertical-rl">
+          <div class="item" style="justify-self:unsafe end;writing-mode:horizontal-tb" data-offset-y="-10"></div>
+        </div>"#;
+    let check = "<script>checkLayout('.item')</script>";
+    let run = fixture(page, check, crate::seeds::HARNESS);
+    assert!(matches!(run.outcome, Outcome::Matched), "{:?}", run.outcome);
+    assert_eq!((run.reading.elements, run.reading.expectations), (2, 2));
+    assert!(run.html.unwrap().contains("Second row<br"));
+    let rtl = page
+        .replace("position:relative", "position:relative;direction:rtl")
+        .replace(r#"data-offset-x="0""#, r#"data-offset-x="-10""#)
+        .replace(r#"data-offset-y="-10""#, r#"data-offset-y="0""#);
+    admit(&rtl, check);
+    let changed = page.replace("unsafe end", "safe end");
+    assert!(matches!(
+        fixture(&changed, check, crate::seeds::HARNESS).outcome,
+        Outcome::Differs(d) if d.attribute == "data-offset-y" && d.got == "0"
+    ));
+    for dependent in [
+        page.replace("position:relative", "position:static"),
+        page.replace("width:40px", "width:auto"),
+        page.replace("data-offset-x", "data-expected-client-width"),
+        page.replace("margin:0", "white-space:nowrap"),
+        page.replace("First row<br>", "First row"),
+        page.replace("Second row", "<span>Second row</span>"),
+        page.replace("justify-self:safe end", "position:absolute"),
+        page.replace("justify-self:safe end", "float:left"),
+        page.replace("First row", "<div></div>First row"),
+        page.replace(
+            "data-offset-x=\"0\"></div>",
+            "data-offset-x=\"0\">text</div>",
+        ),
+        page.replace(
+            "</style>",
+            ".row::before { content:''; display:block }</style>",
+        ),
+    ] {
+        refuse(&dependent, check, "font");
+    }
+    refuse(
+        page,
+        "<script>document.body.style.width='200px';checkLayout('.item')</script>",
+        "font",
+    );
+}
+
+#[test]
 fn seeded_invalid_align_self_preserves_the_cascade() {
     admit(
         r#"<style>#t { align-self:center }</style>

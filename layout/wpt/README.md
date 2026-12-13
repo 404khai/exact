@@ -158,6 +158,16 @@ refuse lost matches by name, and the ordinary replay names new matches.
   Both browser documents retain the spaces and must fit the viewport.
   [CSS 2 §9.4.2](https://www.w3.org/TR/CSS22/visuren.html#inline-formatting) ·
   [CSS 2 §10.3.9–10](https://www.w3.org/TR/CSS22/visudet.html#inlineblock-width)
+- **Block alignment between labels.** Plain text on a separate line can move
+  a fixed-size inline-block without changing a child's offset from it.
+  The root must be unstyled and the body may have only margins in the
+  default writing mode. Unstyled `br` elements separate label lines from rows
+  of relatively positioned inline-blocks with fixed pixel dimensions.
+  The same restrictions on local geometry, floats, generated boxes and
+  scripts apply. The solver leaves the labels unmeasured. Both browser
+  documents keep them for viewport checks.
+  [CSS Align 3 §4.4](https://www.w3.org/TR/css-align-3/#overflow-values) ·
+  [CSS Align 3 §6.1.1](https://www.w3.org/TR/css-align-3/#justify-block)
 - **Forced breaks.** Unstyled `br` between nonempty Ahem text runs emits the
   text engine's forced-break item. The parent is a left-to-right block or
   inline-block with normal white space and only alternating text and breaks

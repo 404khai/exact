@@ -51,6 +51,7 @@ struct Resolved {
     css: String,
     reading: String,
     unstyled: bool,
+    only_margins: bool,
     font: FontStyle,
     display: Display,
     writing: Writing,
@@ -112,6 +113,7 @@ fn compute(
                 css: String::new(),
                 reading: String::new(),
                 unstyled: false,
+                only_margins: false,
                 font: parent.map_or(FontStyle::default(), |p| p.font),
                 display: Display::None,
                 writing: parent.map_or(Writing::default(), |p| p.writing),
@@ -714,6 +716,7 @@ fn compute(
             css,
             reading,
             unstyled: rules.is_empty(),
+            only_margins: rules.keys().all(|key| key.starts_with("margin-")),
             font,
             display,
             writing,
@@ -1223,6 +1226,7 @@ impl Build<'_, '_, '_> {
             WhiteSpace::Pre | WhiteSpace::PreWrap | WhiteSpace::PreLine | WhiteSpace::BreakSpaces
         );
         let verified_font = style.font.ready(self.doc);
+        let mut independent_labels = false;
         // An in-flow inline box takes part in its line with its own font's
         // metrics, even when it is empty. Replaced inline elements are atomic inlines.
         if !style.hidden
@@ -1270,9 +1274,13 @@ impl Build<'_, '_, '_> {
                     matches!(child, Child::Text(t) if !css_whitespace(t) || maintained_space)
                 });
                 if has_visible_text {
-                    return Err("font".into());
-                }
-                if !atom_dominates {
+                    independent_labels = node.name == "body"
+                        && computed.text.white_space == WhiteSpace::Normal
+                        && self.independent_label_lines(index);
+                    if !independent_labels {
+                        return Err("font".into());
+                    }
+                } else if !atom_dominates {
                     // Atomic-inline boxes with no sibling text still get a line strut
                     // from their parent. Allow when all inline atoms are self-contained
                     // (`inline-grid`/`inline-flex`/`inline-block`) whose own subtrees
@@ -1298,10 +1306,12 @@ impl Build<'_, '_, '_> {
             match child {
                 Child::Element(id) if self.styles[*id].hidden => self.node(*id, Some(key))?,
                 Child::Element(id) => children.push(Child::Element(*id)),
-                Child::Text(text) if !style.hidden => match children.last_mut() {
-                    Some(Child::Text(run)) => run.push_str(text),
-                    _ => children.push(Child::Text(text.clone())),
-                },
+                Child::Text(text) if !style.hidden && !independent_labels => {
+                    match children.last_mut() {
+                        Some(Child::Text(run)) => run.push_str(text),
+                        _ => children.push(Child::Text(text.clone())),
+                    }
+                }
                 Child::Text(_) => (),
             }
         }
