@@ -2405,6 +2405,7 @@ grow = [
   [28, "Scan Mac labels for mandatory breaks in both measurement paths (LLP 1252 section 11)."],
   [73, "Size the Mac preview by width and reuse its layout for measurement (LLP 1252 section 11)."],
   [155, "Recheck AppKit spring destinations through control reuse (LLP 1263.003 D2)."],
+  [20, "Keep dropped text in the AppKit draft until the field commits and recheck the destination through pasteboard delivery (LLP 1253.000 D3, LLP 1263.003 D2)."],
 ]
 
 [[piece]]
