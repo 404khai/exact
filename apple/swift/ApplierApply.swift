@@ -721,6 +721,7 @@ extension SessionView {
     accessCustom.remove(id)
     if let view = views[id] {
       containerAccess.remove(ObjectIdentifier(view))
+      bindSpringLink(self, view, nil)
       detachGestureBridge(id)
       retireVideo(self, view)
       retireNativeView(self, view)
@@ -927,6 +928,7 @@ extension SessionView {
         (views[id], view.tag) = (view, Int(id))
       }
       updateHover(view, n)
+      bindSpringLink(self, view, n)
       if !skipAccess { syncAccess(view, id, n, snapshot) }
     }
     style(id)

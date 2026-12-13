@@ -125,6 +125,7 @@ Transitions:
   - `next_expr: code` (bytecode `(page, prev_cursor_opt) -> option<cursor>`)
   - `max_pages: u32`
 - **Opcodes:** `Opcode::MoreResource(u32)`, `Opcode::RetryResource(u32)`, `Opcode::HasMoreResource(u32)`, `Opcode::CappedResource(u32)`, `Opcode::PendingMoreResource(u32)`, `Opcode::FailedMoreResource(u32)`, `Opcode::FailureMoreResource(u32)`.
+- The plan generator packs opcode names into one string in wire order. Diagnostics use byte offsets to avoid a pointer per opcode in the device executable.
 - The loader and the engine each enforce their own table mask. They share the bytecode checker when they agree on page support. Each page instruction must name a resource with a `resource_pages` row.
 - The engine derives page table names from `paginated_extension` in the format schema. Only products that select pagination and link its data handler admit those tables. This keeps their metadata out of the support table shared by all products.
 - **Native Engine (`engine/core-data/src/pages.rs`):** Follows `members::Family`'s pay-for-use `Box<dyn Any>` + `PAGINATED` const-generic bit so plans without paginated resources link zero pagination code (`P9`). Propagates request abort on generation bump when the host carrier supports cancellation (`P14`).

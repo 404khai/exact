@@ -8,6 +8,21 @@ fn table() -> serde_json::Value {
 }
 
 #[test]
+fn opcode_diagnostics_use_the_declared_wire_names() {
+    let schema = table();
+    let opcodes = schema["opcodes"].as_array().unwrap();
+    assert_eq!(opcodes.len(), exact_plan::Opcode::ALL.len());
+    for (byte, row) in opcodes.iter().enumerate() {
+        let op = exact_plan::Opcode::from_wire(byte as u8).unwrap();
+        assert_eq!(
+            format!("{op:?}"),
+            row["name"].as_str().unwrap(),
+            "opcode {byte}"
+        );
+    }
+}
+
+#[test]
 fn prose_edits_at_every_depth_preserve_the_generated_digest() {
     let mut value = table();
     assert_eq!(
