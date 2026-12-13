@@ -1370,6 +1370,7 @@ grow = [
     [3, "Enable the four optional page exports and polling for Grey box (LLP 1226.002 D3)."],
     [4, "Emit the gamepad snapshot descriptor from its Rust record in the Grey box page schema (LLP 1226.002 D3)."],
     [-4, "Use one fallible binding table and the unit axis default for Grey Box controls (LLP 1226.002 D3)."],
+    [-18, "Refresh the spatial index from one list of marked rows in the query buffer (LLP 1183.000 C5)."],
 ]
 
 [[piece]]
