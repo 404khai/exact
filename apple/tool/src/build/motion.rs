@@ -41,7 +41,8 @@ pub(super) fn emit_effect_hooks(out: &mut String, hooks: &SwiftHooks) {
     match (hooks.motion, hooks.gestures) {
         (true, true) => out.push_str(include_str!("../../../motion/GestureMotion.swift")),
         (true, false) => out.push_str(
-            "@inline(__always) func gestureMotionPose(_: SessionView, _: UInt32) -> (transform: MotionRestTransform, alpha: CGFloat)? { nil }\n",
+            "@inline(__always) func gestureMotionTarget(_: SessionView, _: UInt32) -> MotionRestTransform? { nil }\n\
+             @inline(__always) func gestureMotionPose(_: SessionView, _: UInt32) -> (transform: MotionRestTransform, alpha: CGFloat)? { nil }\n",
         ),
         (false, true) => out.push_str(
             "@inline(__always) func gestureMotionVisual(_: SessionView?, _: UInt64, _: ExactGestureBridge.Sample) -> (CATransform3D, CGFloat)? { nil }\n",

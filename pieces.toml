@@ -917,6 +917,7 @@ grow = [
   [16, "Match outer shadows to the press curve and release moving channels across all three layers (LLP 1172.012 E1)."],
   [1, "Share the vector sites used for paragraph promotion with UIKit rotation preflight (LLP 1172.012 E1)."],
   [408, "Admit and present route-owned link menus with current checkmarks. LLP 1245.000 S4."],
+  [31, "Compare declared transform channels independently of live gesture samples (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

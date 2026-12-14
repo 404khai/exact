@@ -158,7 +158,7 @@ final class MotionHost: NSObject {
       if var anim = animStates[id] {
         let hadTransform = anim.committedPose.hasTransform
         let size = targetBoundsSize(for: id, view: session.views[id], on: session)
-        let rest = restingTransform(for: id, size: size, on: session)
+        let rest = authoredTransform(for: id, size: size, on: session)
         updateRestingTransform(rest, in: &anim)
         animStates[id] = anim
         if anim.committedPose.hasTransform {
@@ -1043,7 +1043,7 @@ final class MotionHost: NSObject {
     }
     let restEffect = (snapshot.row(id, .effect) as ExactSceneEffect?)?.opacity
     let restBgPair = restingBackgroundPair(for: id, on: session)
-    let resting = restingTransform(for: id, size: size, on: session)
+    let resting = authoredTransform(for: id, size: size, on: session)
 
     flushElapsedEnterSpecs(for: id, on: session)
 

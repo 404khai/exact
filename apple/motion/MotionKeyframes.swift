@@ -690,12 +690,33 @@ extension MotionHost: AppleKeyframeTracks {
     return .zero
   }
 
+  // A spring sample is a presentation value. Only a change to its authored
+  // target can supersede a completed keyframe on the same channel.
+  func authoredTransform(
+    for id: UInt32, size: CGSize, on session: SessionView
+  ) -> MotionRestTransform {
+    guard var box = boxTransform(for: id, size: size, on: session) else {
+      return gestureMotionTarget(session, id) ?? MotionRestTransform()
+    }
+    // A gesture encodes a planar rotation as signed degrees around positive z.
+    if box.axisX == 0 && box.axisY == 0 {
+      box.angle = box.zDegrees
+      box.axisZ = 1
+    }
+    return box
+  }
+
   func restingTransform(
     for id: UInt32, size: CGSize, on session: SessionView
   ) -> MotionRestTransform {
-    guard let tr: ExactSceneTransform = session.snapshot?.row(id, .transform) else {
-      return gestureMotionPose(session, id)?.transform ?? MotionRestTransform()
-    }
+    boxTransform(for: id, size: size, on: session)
+      ?? gestureMotionPose(session, id)?.transform ?? MotionRestTransform()
+  }
+
+  private func boxTransform(
+    for id: UInt32, size: CGSize, on session: SessionView
+  ) -> MotionRestTransform? {
+    guard let tr: ExactSceneTransform = session.snapshot?.row(id, .transform) else { return nil }
     let dx = CGFloat(tr.tx) + CGFloat(tr.tx_pct) * 0.01 * size.width
     let dy = CGFloat(tr.ty) + CGFloat(tr.ty_pct) * 0.01 * size.height
     return MotionRestTransform(

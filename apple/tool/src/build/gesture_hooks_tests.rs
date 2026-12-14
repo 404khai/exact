@@ -73,6 +73,7 @@ fn gesture_samples_and_motion_channels_link_only_together() {
         }
         .emit(&mut links);
         assert_eq!(links.contains("func gestureMotionPose("), motion);
+        assert_eq!(links.contains("func gestureMotionTarget("), motion);
         assert_eq!(links.contains("func gestureMotionVisual("), gestures);
         assert_eq!(
             links.contains("GestureSessionHost.sample("),
