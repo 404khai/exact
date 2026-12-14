@@ -717,8 +717,8 @@ impl Forest {
             keep.charge_outer(p, prefix.len())?;
         }
         let next = arm.0 as usize;
-        if self.scoped {
-            frame.context = live.enter_in(
+        frame.context = if self.scoped {
+            live.enter_in(
                 previous,
                 writes,
                 context,
@@ -740,8 +740,10 @@ impl Forest {
                     }
                     Ok(core::mem::take(&mut frame.initializing))
                 },
-            )?;
-        }
+            )?
+        } else {
+            context.clone()
+        };
         let context = frame.context.clone();
         // The enclosing frames are recorded only for a render that keeps nested regions.
         let link = hook.is_some().then(|| Link {

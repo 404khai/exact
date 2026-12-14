@@ -5,11 +5,16 @@ fn window_in_component(plan: &mut exact_plan::Plan) -> exact_plan::Plan {
     // The compiler inlines components containing a list. Give the retained
     // component the inactive list's window policy on the wire.
     let owner = plan.component_def(plan.component_uses[0].def).arm;
-    let nodes = plan.nodes.to_mut();
-    let body = nodes
+    let body = plan
+        .nodes
         .iter()
         .position(|n| n.arm == Some(owner) && n.parent.is_none())
         .unwrap();
+    install_window(plan, body)
+}
+
+fn install_window(plan: &mut exact_plan::Plan, body: usize) -> exact_plan::Plan {
+    let nodes = plan.nodes.to_mut();
     let list = nodes
         .iter()
         .position(|n| n.node_type == exact_schema::NodeType::List as u8)
@@ -20,6 +25,90 @@ fn window_in_component(plan: &mut exact_plan::Plan) -> exact_plan::Plan {
     nodes[list].bindings = original.bindings;
     nodes[list].node_type = original.node_type;
     exact_plan::Plan::decode(&plan.encode()).unwrap()
+}
+
+#[test]
+fn a_stateless_branch_preserves_the_captured_label_of_its_window() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_plan::StyleColumn;
+    use exact_plan::{ActionsId, RegionKind};
+
+    let source = r#"component App:
+  state word = "old"
+  state extra = false
+  action edit:
+    word = "new"
+  view:
+    column:
+      Panel(query=word):
+        view height=8
+      if extra:
+        Panel(query="")
+        list virtualized=true listStyle="none" width=160 height=96 estimated-item-height=24 testId="port":
+          for t in range(1) key=t:
+            view height=24
+component Panel(query: string):
+  slot
+  view:
+    column:
+      children
+      if query.length > 0:
+        view:
+          for k in range(100) key=k:
+            text query height=24 testId=`label-${k}`
+"#;
+    let tabbed = source.replacen(
+        "    column:",
+        r#"    column navigationKey="none" navigationBack="back" position="relative":
+      column position="static" role="tabpanel" id="panel" height=0:
+        view height=0"#,
+        1,
+    );
+    for (source, panels) in [(source, 0), (tabbed.as_str(), 1)] {
+        let mut plan = contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
+        assert_eq!(exact_core_plan::tab_panels(&plan), panels);
+        assert!(plan.slots.iter().all(|s| s.owner.is_none()));
+        assert!(plan.nodes.iter().all(|n| n.handlers.is_empty()));
+        let fills: Vec<_> = plan
+            .component_use_frames
+            .iter()
+            .filter(|f| f.slot_arm.is_some())
+            .map(|f| plan.component_use(f.use_id).arm)
+            .collect();
+        assert_eq!(fills, [None]);
+        let port = plan
+            .regions
+            .iter()
+            .find(|r| {
+                r.kind == RegionKind::Each
+                    && r.parent.is_some_and(|n| {
+                        plan.node(n).node_type != exact_schema::NodeType::List as u8
+                    })
+            })
+            .unwrap()
+            .parent
+            .unwrap();
+        let wire = install_window(&mut plan, port.0 as usize);
+        exact_core_link::emit(&wire).unwrap();
+        let space = Constraints::new(320 * 64, 640 * 64);
+        let mut live = boot(&wire, 1, space, StyleColumn::Web).unwrap();
+        let first = live.target("label-0").unwrap();
+        assert!(live.target("label-99").is_none());
+        assert_eq!(live.reader().get(first).unwrap().text, "old");
+        live.action(ActionsId(0), &[]).unwrap();
+        assert_eq!(
+            live.reader().get(first).unwrap().text,
+            "new",
+            "{panels} panels"
+        );
+        while let Some(revision) = live.take_revision() {
+            live.acknowledge(revision.epoch).unwrap();
+        }
+        live.report_window(live.target("port").unwrap(), 2400.)
+            .unwrap();
+        let last = live.target("label-99").unwrap();
+        assert_eq!(live.reader().get(last).unwrap().text, "new");
+    }
 }
 
 #[test]
