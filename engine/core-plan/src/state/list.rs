@@ -635,7 +635,10 @@ impl List {
                 && !self
                     .site
                     .context
-                    .same_component_props(&site.context, rows::identical))
+                    .same_component_props(&site.context, |a, b| {
+                        // Formatting can rebuild equal text on every parent render.
+                        rows::identical(a, b) || a.is_str() && a.as_str() == b.as_str()
+                    }))
             || site.frames.iter().zip(&self.site.frames).any(|(a, b)| {
                 a.index != b.index
                     || match (&a.value, &b.value) {

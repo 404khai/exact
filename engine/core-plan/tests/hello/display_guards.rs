@@ -974,7 +974,7 @@ fn window_fill_uses_the_latest_captured_argument_on_edit_and_scroll() {
     status = "started"
   view:
     column:
-      Panel(query=word)
+      Panel(query=`Current value is ${word}`)
       text status testId="status"
       if extra:
         Panel(query="")
@@ -1009,13 +1009,17 @@ component Wrapper:
     let first = live.target("label-0").unwrap();
     let text =
         |s: &exact_core_plan::Session, id| s.reader().get(id).unwrap().text.try_string().unwrap();
-    assert_eq!(text(&live, first), "old");
+    assert_eq!(text(&live, first), "Current value is old");
     assert!(live.target("label-99").is_none());
     let before = live.core().table_work().read().rows_rendered;
     live.action(exact_plan::ActionsId(1), &[]).unwrap();
     assert_eq!(text(&live, live.target("status").unwrap()), "started");
     // Only the port and its status label belong to the enclosing render.
-    assert!(live.core().table_work().read().rows_rendered - before <= 2);
+    let rendered = live.core().table_work().read().rows_rendered - before;
+    assert!(
+        rendered <= 2,
+        "{rendered} nodes rendered for a status change"
+    );
     live.action(exact_plan::ActionsId(0), &[]).unwrap();
     let edited = text(&live, first);
     while let Some(r) = live.take_revision() {
@@ -1023,7 +1027,10 @@ component Wrapper:
     }
     live.report_window(port, 2400.).unwrap();
     let last = live.target("label-99").unwrap();
-    assert_eq!([edited, text(&live, last)], ["new", "new"]);
+    assert_eq!(
+        [edited, text(&live, last)],
+        ["Current value is new", "Current value is new"]
+    );
 }
 
 #[test]
