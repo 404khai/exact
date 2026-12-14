@@ -663,3 +663,50 @@ component App
         }
     }
 }
+
+#[cfg(exact_native)]
+#[test]
+fn empty_reorder_target_tracks_the_first_slot_through_safe_area_changes() {
+    let plan = compile(
+        r#"
+component App
+  state rows = range(1)
+  state empty = range(0)
+  state dropped = ""
+  action drop(item: string, before: option<string>, event: ReorderEvent)
+    dropped = item
+  view
+    main viewport-fit="cover" width="100%" height="100%"
+      list id="todo" testId="todo" virtualized=true reorderGroup="board" reorderdrop=drop listStyle="none" estimated-item-height=40 height=180 width="100%" box-sizing="border-box" border-top-width=3 border-top-color="red" border-top-style="solid" padding-top=12 padding-bottom=7
+        for i in rows key=`r${i}`
+          row height=40 testId="first"
+            box reorderFor="todo" width=24 height=24
+      list id="done" testId="done" virtualized=true reorderGroup="board" reorderdrop=drop listStyle="none" estimated-item-height=40 height=180 width="100%" box-sizing="border-box" border-top-width=3 border-top-color="red" border-top-style="solid" padding-top="max(12px, env(safe-area-inset-top))" padding-bottom=7
+        for i in empty key=`r${i}`
+          row height=40
+            box reorderFor="done" width=24 height=24
+"#,
+    );
+    let mut sample = sample_at(360., 400.);
+    let mut inputs = host(sample.viewport());
+    inputs.column = Column::Ios;
+    let mut engine = CoreEngine::new(&plan, 1, inputs).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    sync_snapshot(&mut engine, &mut scene);
+    let list = node_id(&mut engine, "done");
+    let wrapper = scene.parent(node_id(&mut engine, "first")).unwrap();
+    // The populated list stays fixed. Only the empty destination reads the moving edge.
+    for (top, expected) in [(0., 15.), (64.5, 67.5), (96., 99.), (0., 15.)] {
+        sample.safe_area.top = top;
+        let verdict = engine.resize_with_sample(sample);
+        assert!(matches!(verdict, Verdict::Accepted | Verdict::Idle));
+        sync_snapshot(&mut engine, &mut scene);
+        let record = &scene.row::<exact_scene::Reorder>(list).unwrap().0;
+        assert_eq!(record.index, 0);
+        assert_eq!(record.first_y, expected);
+        assert_eq!(scene.item(wrapper).unwrap().node.y, 15.);
+        assert_eq!(engine.resize_with_sample(sample), Verdict::Idle);
+        assert!(engine.take_revision().unwrap().is_none());
+    }
+}

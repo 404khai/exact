@@ -77,25 +77,72 @@ pub fn may_check_offset(doc: &Document<'_>, include: impl Fn(usize) -> bool) -> 
     })
 }
 
+pub fn only_float_sizes(doc: &Document<'_>, body: usize, floated: impl Fn(usize) -> bool) -> bool {
+    only_local_geometry(
+        doc,
+        |index| {
+            std::iter::once(index)
+                .chain(ancestors(doc, index))
+                .any(|i| doc.elements[i].parent == Some(body) && floated(i))
+        },
+        |_| false,
+    )
+}
+
 /// Local offsets require the parent and child to move together. Client sizes
 /// can depend on the pixel-snapped origin even then.
 pub fn only_local_geometry(
     doc: &Document<'_>,
-    size: impl Fn(usize) -> bool,
-    offset_parent: impl Fn(usize) -> bool,
+    local_size: impl Fn(usize) -> bool,
+    local_parent: impl Fn(usize) -> bool,
 ) -> bool {
-    doc.actions.is_empty()
-        && doc.checked.iter().flatten().all(|&i| {
-            let node = &doc.elements[i];
-            ATTRIBUTES.iter().all(|&(name, metric)| {
-                !node.attrs.contains_key(name)
-                    || match metric {
-                        Metric::OffsetSize(_) | Metric::Bounds(_) => size(i),
-                        Metric::Offset(_) => node.parent.is_some_and(&offset_parent),
-                        _ => false,
-                    }
-            })
+    let local = |i: usize| {
+        let node = &doc.elements[i];
+        ATTRIBUTES.iter().all(|&(name, metric)| {
+            !node.attrs.contains_key(name)
+                || match metric {
+                    Metric::OffsetSize(_) | Metric::Bounds(_) => local_size(i),
+                    Metric::Offset(_) => node.parent.is_some_and(&local_parent),
+                    _ => false,
+                }
         })
+    };
+    if doc.actions.is_empty() {
+        doc.checked.iter().flatten().copied().all(local)
+    } else {
+        // Scripted visits are collected during replay. Check every possible
+        // target up front and require the expectations to stay unchanged.
+        !doc.actions.iter().any(|action| {
+            matches!(
+                action,
+                crate::mutations::ScriptAction::SetDataAttr { .. }
+                    | crate::mutations::ScriptAction::SetViewportSize { .. }
+            )
+        }) && (0..doc.elements.len()).all(local)
+    }
+}
+
+/// The DOM is in preorder and `leaf` has no element children. A client
+/// dimension can depend on its snapped origin, unlike a border-box size.
+pub fn only_later_sizes(doc: &Document<'_>, leaf: usize) -> bool {
+    doc.elements.iter().enumerate().all(|(i, node)| {
+        ATTRIBUTES.iter().all(|&(name, metric)| {
+            (i > leaf && matches!(metric, Metric::OffsetSize(_) | Metric::Bounds(_)))
+                || !node.attrs.contains_key(name)
+        })
+    })
+}
+
+/// A vertical translation of a body child can change its snapped client
+/// height. Descendants snap both axes relative to their own parent.
+pub fn only_local_client_sizes(doc: &Document<'_>, body: usize) -> bool {
+    doc.elements.iter().enumerate().all(|(i, node)| {
+        ATTRIBUTES.iter().all(|&(name, metric)| {
+            !node.attrs.contains_key(name)
+                || (i > body && matches!(metric, Metric::Client(0)))
+                || (i > body && node.parent != Some(body) && matches!(metric, Metric::Client(1)))
+        })
+    })
 }
 
 #[derive(Clone, Debug)]
@@ -524,6 +571,36 @@ fn unsupported_overflow(laid: &LaidOut, frames: &HashMap<NodeKey, BoxGeometry>, 
         let start = o.x.to_f64().min(0.) - margin_bound(laid, margin[3], widest);
         past_end || (rtl && frame.origin[0] + start < 0.)
     })
+}
+
+pub fn width_difference(
+    doc: &Document<'_>,
+    nodes: &[NodeKey],
+    hidden: &[bool],
+    laid: &LaidOut,
+    id: &str,
+) -> Result<f64, String> {
+    let mut matches = doc
+        .elements
+        .iter()
+        .enumerate()
+        .filter(|(_, element)| element.attrs.get("id").is_some_and(|value| value == id));
+    let (index, element) = matches.next().ok_or("script")?;
+    let style = laid.job.tree().style(nodes[index]);
+    if matches.next().is_some()
+        || matches!(element.name.as_str(), "html" | "body")
+        || hidden[index]
+        || style.display != Display::Block
+        || style.overflow != [Overflow::Scroll; 2]
+    {
+        return Err("script".into());
+    }
+    let frames = frames(laid);
+    let read = |metric| observe(doc, nodes, hidden, laid, &frames, index, metric);
+    match (read(Metric::OffsetSize(0)), read(Metric::Client(0))) {
+        (Actual::Number(offset), Actual::Number(client)) => Ok(offset - client),
+        _ => Err("script".into()),
+    }
 }
 
 fn observe(

@@ -2647,6 +2647,10 @@
           "u32"
         ],
         [
+          "first_y",
+          "f32"
+        ],
+        [
           "text",
           "str"
         ]
@@ -4214,8 +4218,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 68,
-  "admission_version": 69,
+  "native_version": 70,
+  "admission_version": 71,
   "field_traits": {
     "content": [
       [
@@ -4780,8 +4784,8 @@
   },
   "vector_version": 147,
   "typography_vector_version": 148,
-  "native_vector_version": 153,
-  "admission_vector_version": 154,
+  "native_vector_version": 155,
+  "admission_vector_version": 156,
   "vector_kinds": [
     {
       "name": "Svg",

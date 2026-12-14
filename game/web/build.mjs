@@ -139,18 +139,31 @@ export function assertHeard(game, names, exports) {
   assert(!registered || exports.includes('sound_new'), `${game} registers sound (exact_game_audio::list()) and its wasm exports no sound hook, so it would play nothing; fix: add exact_game_web_sound::export!(<the game's sounds>); beside exact_game_web::export!`);
   return registered;
 }
-export function assertKindCeilings(kinds, allow = {}, wasm) {
-  const orderedLimit = allow.ordered ?? 12_000, ordered = kinds['ordered map']?.bytes ?? 0;
-  assert(ordered <= orderedLimit, `ordered map function bodies are ${ordered} bytes; the ceiling is ${orderedLimit}`);
-  const sortLimit = allow.sort ?? 9_000, sorts = kinds['slice sort']?.bytes ?? 0;
-  assert(sorts <= sortLimit, `slice sort function bodies are ${sorts} bytes; the ceiling is ${sortLimit}`);
-  const floatLimit = allow.float ?? 0, floats = kinds['float formatting']?.bytes ?? 0;
-  if (floats <= floatLimit) return;
+function floatFormattingHint(wasm, functions) {
   const panic = 'min > max, or either was NaN';
-  const hint = wasm?.includes(Buffer.from(panic))
-    ? `Found Rust clamp panic text "${panic}". fix: check f32::clamp or f64::clamp with runtime bounds. Use assert!(min <= max, "invalid bounds") and compare the value to each bound as in game/web/README.md`
-    : 'fix: check format!, assert!, assert_eq! and panic! for float arguments. Use static messages in release Wasm or format the values on the host';
-  assert.fail(`float formatting function bodies are ${floats} bytes; the ceiling is ${floatLimit}. ${hint}`);
+  const clamp = functions.find(f => /^(?:core::)?(?:<f32>|<f64>|f32|f64|f32::<impl f32>|f64::<impl f64>)::clamp(?:$|::h[0-9a-f]+$)/.test(f.name));
+  const clues = [];
+  if (wasm?.includes(Buffer.from(panic))) clues.push(`Found Rust clamp panic text "${panic}".`);
+  if (clamp) clues.push(`Linked ${clamp.name} (${clamp.bytes} bytes).`);
+  const format = 'check format!, assert!, assert_eq! and panic! for float arguments. Use static messages in release Wasm or format the values on the host';
+  if (!clues.length) return `fix: ${format}`;
+  return `${clues.join(' ')} fix: check f32::clamp or f64::clamp with runtime bounds. Use assert!(min <= max, "invalid bounds") and compare the value to each bound as in game/web/README.md. Also ${format}`;
+}
+export function assertKindCeilings(kinds, allow = {}, wasm, functions = []) {
+  const errors = [];
+  for (const [kind, limit, hint] of [
+    ['ordered map', allow.ordered ?? 12_000, 'fix: replace the standard ordered map with the shared engine index'],
+    ['slice sort', allow.sort ?? 9_000, 'fix: check sort_unstable_by_key and sort_by_key. For small bounded lists, try ordered insertion or reuse a sorted index. Preserve tie order where required'],
+    ['float formatting', allow.float ?? 0],
+  ]) {
+    const bytes = kinds[kind]?.bytes ?? 0;
+    if (bytes <= limit) continue;
+    errors.push(`${kind} function bodies are ${bytes} bytes; the ceiling is ${limit}. ${hint ?? floatFormattingHint(wasm, functions)}`);
+    const largest = functions.filter(f => functionKind(f.name) === kind)
+      .sort((a, b) => b.bytes - a.bytes).slice(0, 3);
+    for (const f of largest) errors.push(`  ${f.bytes} bytes  ${f.name}`);
+  }
+  if (errors.length) assert.fail(errors.join('\n'));
 }
 export const refusalSources = game => [
   ['game/data/src/refusal.rs', 8], ['game/session/src/refusal.rs', 77], ['game/2d/src/refusal.rs', 38],
@@ -465,8 +478,8 @@ export function assertNoDevelopmentLooks(bytes) {
 }
 export function assertCompilerLinks(bytes, { game, kind, sidecar = {}, heard = false, mixer = false }) {
   const accounting = inspectWasm(bytes), { names, kinds } = functionsOf(accounting), links = ledger(bytes, accounting, names);
+  assertKindCeilings(kinds, mixer ? {} : game.allowances?.[kind], bytes, links.functions);
   assertNoOrderedMap(links.functions);
-  assertKindCeilings(kinds, mixer ? {} : game.allowances?.[kind], bytes);
   assertNothingDescriptive(names, bytes);
   assertNoDevelopmentLooks(bytes);
   if (!game.devices || mixer) assertNoDeviceRules(game.name, names);
@@ -562,26 +575,7 @@ async function buildPage(argv, game, place) {
   const publicationRust = await Promise.all(['core/src/publish.rs', 'session/src/publications.rs', 'web/src/bridge.rs'].map(async path => (await readFile(`game/${path}`, 'utf8')).split(/\n#\[cfg\((?:test|all\(test, debug_assertions\))\)\]\nmod /)[0].split('\n').length));
   assert(publicationRust.reduce((a, b) => a + b, 0) <= 711, 'publication production Rust ceiling: 590 + 90 lines, and 31 for names in a sorted list so a page links no hash table');
   const jsLines = shippedJsLines + buildJsLines;
-  // README.md lists the source allowances for delivery, recovery and device input.
-  // Opt-in GAMEPAD polling (LLP 1226.002 D4) and dev-only save-first reload bridge (LLP 1229; 0 B in deliveries) add 272 Rust lines, 72 shipped JS lines, and 2 build lines.
-  // WebGPU feature negotiation, WASM capability threading, and opt-in EXACT_GPU_TIMESTAMPS deletion gate (LLP 1232.001 D3, D4) add 9 Rust lines, 2 shipped JS lines, and 39 build lines.
-  // Opt-in EXACT_GPU_COMPUTE detection and feature-absent equality gate (LLP 1232.002 D5; 0 B on non-compute deliveries) add 28 build lines.
-  // Development timestamp opt-out (`game.timestamps === false` / `--no-timestamps`) propagates EXACT_GPU_TIMESTAMPS into dev ring.mjs (7 build lines).
-  // Opt-in OS_TEXT OffscreenCanvas 2D bridge, compute staged/custom-hook exports, and deletion-equivalence gate (0 B when unused) add 31 Rust lines, 256 shipped JS lines, and 7 build lines.
-  // Page render scale controls (`maxPixelRatio`, `renderScale`, live `renderScale(...)`) add 19 shipped JS lines and 2 build comment lines. The embed handle’s named messages, cancellation fence and live scale add 12 shipped JS lines.
-  // Re-queuing a session's unprocessed events before a recoverable refusal (#355) adds 10 Rust lines and 1 build comment line.
-  // The shared native page and bridge schema generator adds 67 Rust lines including validation and this build comment (LLP 1183.011 B8).
-  // Unlocked wheel input adds 13 Rust and 4 shipped JS lines. The shared source filter and this note add 5 build lines. Virtual controls add 17 Rust, 73 shipped JS and 4 build lines. Preserving queued releases adds 3 Rust lines and queuing callbacks saves 5 (LLP 1183.008 F5).
-  // Sharing one checked description between page assets and looks, with separate Cargo manifests for standalone games, adds 3 build lines.
-  // Publishing the current bake and reporting its bytes separately from the page adds 14 build lines.
-  // The content lock covers the build through publication, including the checker output and constants, in 5 build lines.
-  // Verifying the bake list and asset bytes against the files on disk adds 10 build lines.
-  // Checking the content exports that page startup calls adds 10 build lines.
-  // Running native and Wasm Cargo in the directory checked for standalone configuration adds 2 build lines.
-  // Refusing a pictured page without its asset directory adds 3 build lines.
-  // Checking for the directory a development look export requires adds 2 build lines.
-  // Checking the startup protocol of both the page and its alternate Wasm module adds 5 build lines.
-  // Sharing the checker and Cargo runner in game/dev/content.mjs removes 36 build lines.
+  // See the source allowances in README.md for the contributions to these three limits.
   const ceilings = [946 + 685 + 120 + 120 + 14 + 118 + 13 + 76 + 20 + 122 + 272 + 9 + 31 + 10 + 30 + 37 + 13 + 17 + 3 - 5, 402 + 175 + 45 + 236 + 21 + 35 + 3 + 86 + 215 + 1 + 6 + 1 + 28 + 27 + 14 + 9 + 7 + 3 + 6 + 2 + 49 + 24 + 2 + 68 + 20 + 30 + 17 + 3 + 6 + 72 + 2 + 256 + 19 + 12 + 4 + 73, 511 + 9 + 5 + 4 + 5 + 6 + 45 + 1 + 1 + 8 - 1 + 1 + 6 + 6 + 2 + 6 + 40 + 1 + 10 + 4 + 16 + 3 + 1 + 6 + 14 + 3 + 2 + 1 + 3 + 1 + 1 + 1 + 3 + 1 + 3 + 2 + 2 + 1 + 2 + 39 + 28 + 7 + 7 + 2 + 1 + 6 + 5 + 3 + 14 + 5 + 10 + 10 + 2 + 3 + 2 + 5 - 36 + 4];
   assert(rustLines <= ceilings[0] && shippedJsLines <= ceilings[1] && buildJsLines <= ceilings[2], `source ceiling: Rust ${rustLines}/${ceilings[0]}, shipped JS ${shippedJsLines}/${ceilings[1]}, build.mjs ${buildJsLines}/${ceilings[2]}`);
   assertToolchainsAgree(await readFile('loop/tables/units/engine-game-miri.toml', 'utf8'), await readFile('tools/browser/cargo-check.mjs', 'utf8'));
@@ -785,8 +779,9 @@ async function buildPage(argv, game, place) {
     if (!development) assertNoRefusalSentences(mixerWasm);
     await writeFile(`${dist}/mixer.wasm`, mixerWasm); files.push('mixer.wasm');
     const counted = inspectWasm(mixerNamed), { names: demangled, kinds: mixerKinds } = functionsOf(counted);
-    if (!development) assertKindCeilings(mixerKinds, {}, mixerWasm);
-    mixer = { module: plain ? 'mixer_plain' : 'mixer', functionBodies: mixerKinds, functions: counted.functions.map((f, i) => ({ name: demangled[i], bytes: f.bytes })).sort((a, b) => b.bytes - a.bytes).slice(0, 20) };
+    const functions = counted.functions.map((f, i) => ({ name: demangled[i], bytes: f.bytes }));
+    if (!development) assertKindCeilings(mixerKinds, {}, mixerWasm, functions);
+    mixer = { module: plain ? 'mixer_plain' : 'mixer', functionBodies: mixerKinds, functions: functions.sort((a, b) => b.bytes - a.bytes).slice(0, 20) };
   }
   if (argv.includes('--seed-home-path')) await writeFile(`${dist}/fixture.wasm`, Buffer.concat([wasm, Buffer.from(homedir())]));
   if (game.embed) {
@@ -797,9 +792,10 @@ async function buildPage(argv, game, place) {
   const onRefusal = { file: 'refusals.json', ...sizes(await readFile(`${dist}/refusals.json`)) };
   const bytes = await Promise.all(files.map(async file => ({ file, ...sizes(await readFile(`${dist}/${file}`)) }))), total = summed(bytes);
   const accounting = inspectWasm(named), { names, kinds } = functionsOf(accounting);
-  if (!development) assertKindCeilings(kinds, game.allowances?.[toolchain.kind], wasm);
+  const wasmLedger = ledger(named, accounting, names);
+  if (!development) assertKindCeilings(kinds, game.allowances?.[toolchain.kind], wasm, wasmLedger.functions);
   const recordKind = recordKindFor(game, toolchain.kind);
-  const ledgerKind = !game.own && toolchain.kind && (game.record?.[toolchain.kind] ?? `${game.name}-${toolchain.kind}`), wasmLedger = ledger(named, accounting, names);
+  const ledgerKind = !game.own && toolchain.kind && (game.record?.[toolchain.kind] ?? `${game.name}-${toolchain.kind}`);
   const recordCommand = place.command ?? `bun game/web/build.mjs --game ${game.own ? JSON.stringify(game.dir) : game.name}${argv.includes('--store') ? ' --check --store' : ''}${toolchain.name === NIGHTLY ? '' : ` --toolchain ${toolchain.name}`} --record`;
   const recording = argv.includes('--record') && recordKind && !seed;
   const records = place.records();

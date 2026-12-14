@@ -26,4 +26,4 @@ path = "src/main.rs"
 
 [[bin]]
 name = "exact-toolchain-publish"
-path = "src/publish.rs"
+path = "src/publish_main.rs"

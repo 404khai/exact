@@ -77,6 +77,18 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
     let minHeight = (winDict["minHeight"] as? NSNumber)?.doubleValue ?? 240
 
     let contentRect = NSRect(x: 0, y: 0, width: width, height: height)
+    func makeView() -> SessionView {
+      SessionView(
+        planData: planData, startURL: startURL, frame: contentRect,
+        appHandle: appHandle, sessionId: 1, isPrimary: true, rooted: true)
+    }
+    // The store can open while AppKit builds the window. The engine needs
+    // the attached view's backing scale and safe area before it can open.
+    let earlyView = macOpensStore ? makeView() : nil
+    if let earlyView, !startMacCalls(earlyView, planData) {
+      NSApp.terminate(nil)
+      return
+    }
     let win = ExactWindow(
       contentRect: contentRect,
       styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -102,9 +114,7 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
     win.autorecalculatesKeyViewLoop = false
     win.center()
 
-    let view = SessionView(
-      planData: planData, startURL: startURL, frame: contentRect,
-      appHandle: appHandle, sessionId: 1, isPrimary: true, rooted: true)
+    let view = earlyView ?? makeView()
     view.autoresizingMask = [.width, .height]
     if let explicitAppearance = win.appearance {
       view.appearance = explicitAppearance
