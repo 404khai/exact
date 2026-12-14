@@ -9,7 +9,7 @@
 
 use contract_lower::{style_names::STYLE_NAMES, tags::AttrTarget};
 use cssparser::{Parser, ParserInput, Token};
-use exact_kernel_style::style::env::{Edge, KEYBOARD_BOTTOM, LOCAL_PREFIX};
+use exact_kernel_style::style::env::{Edge, Region, KEYBOARD_BOTTOM, LOCAL_PREFIX};
 use exact_kernel_style::{Dimension, RowValue, StyleId, StyleMask, StyleProps};
 use std::borrow::Cow;
 
@@ -29,7 +29,7 @@ pub(crate) fn html_css(css: &str, context: HtmlCss) -> Cow<'_, str> {
 #[derive(Default)]
 struct LengthReads {
     percent: bool,
-    local_inset: bool,
+    local_inset: u32,
     container: bool,
     invalid: Option<String>,
 }
@@ -68,12 +68,17 @@ impl LengthReads {
                                 .and_then(Edge::from_name)
                                 .is_some() =>
                         {
-                            self.local_inset = true;
+                            self.local_inset |= 1;
                             None
                         }
-                        Ok(name) => Some(format!(
-                            "unmapped custom property {name}; use a declared token or an Exact local inset"
-                        )),
+                        Ok(name) => {
+                            if let Some((region, edge)) = name.strip_prefix('-').and_then(Region::from_name) {
+                                self.local_inset |= region_bit(region, edge);
+                                None
+                            } else {
+                                Some(format!("unmapped custom property {name}; use a declared token or an Exact local inset"))
+                            }
+                        }
                         Err(_) => Some("var() needs a custom property name".into()),
                     };
                     if self.invalid.is_none() {
@@ -87,7 +92,12 @@ impl LengthReads {
     }
 }
 
-pub(crate) fn reads_local_inset(css: &str) -> bool {
+// Bit zero selects the ordinary owner rules. Other bits request a region alias.
+fn region_bit(region: Region, edge: Edge) -> u32 {
+    2 << (region as u8 * 4 + edge as u8)
+}
+
+pub(crate) fn reads_local_inset(css: &str) -> u32 {
     LengthReads::of(css).local_inset
 }
 
@@ -141,17 +151,26 @@ fn comparison_css(
     if reads.container {
         plan.facts.container_units.set(true);
     }
-    if reads.local_inset {
-        plan.facts.local_insets.set(true);
+    if reads.local_inset != 0 {
+        let selected = &plan.facts.local_insets;
+        selected.set(selected.get() | reads.local_inset);
     }
     Ok(css)
 }
 
-pub(crate) fn local_insets(css: &mut String, selector: &str) {
+pub(crate) fn local_insets(css: &mut String, selector: &str, selected: u32) {
     use std::fmt::Write;
     write!(css, "{selector}{{").unwrap();
     for edge in Edge::ALL.map(Edge::name) {
         write!(css, "{LOCAL_PREFIX}{edge}:env(safe-area-inset-{edge});").unwrap();
+    }
+    for region in Region::ALL {
+        for edge in Edge::ALL {
+            if selected & region_bit(region, edge) != 0 {
+                let name = edge.name();
+                write!(css, "-{}{name}:var({LOCAL_PREFIX}{name});", region.prefix()).unwrap();
+            }
+        }
     }
     write!(css, "{KEYBOARD_BOTTOM}:env(keyboard-inset-height,0px);}}").unwrap();
 }

@@ -86,12 +86,20 @@ extension SessionView {
     let rtl = content.effectiveUserInterfaceLayoutDirection == .rightToLeft
     let left = Float(rtl ? minimum.trailing : minimum.leading)
     let right = Float(rtl ? minimum.leading : minimum.trailing)
+    func submit(_ keyboard: UnsafePointer<Float>?) -> Int32 {
+      if usesOwnerRegions(self) {
+        var regions = FoldHost.sampleRegions(of: content)
+        return exact_session_update_controller_regions(
+          session, id, &report, left, right, keyboard, &regions)
+      }
+      return exact_session_update_controller(session, id, &report, left, right, keyboard)
+    }
     let result: Int32
     if usesOwnerKeyboard(self) {
       var depth = Float(self.ownerKeyboardDepth(content))
-      result = exact_session_update_controller(session, id, &report, left, right, &depth)
+      result = submit(&depth)
     } else {
-      result = exact_session_update_controller(session, id, &report, left, right, nil)
+      result = submit(nil)
     }
     if result < 0 { self.refuse(self.sessionError()) }
     if result > 0 { self.take() }
@@ -100,4 +108,5 @@ extension SessionView {
   }
 }
 
+@inline(__always) private func usesOwnerRegions<T: UIView>(_: T) -> Bool { false }
 @inline(__always) private func usesOwnerKeyboard<T: UIView>(_: T) -> Bool { false }

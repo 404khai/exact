@@ -159,6 +159,8 @@ typedef struct {
     bool present;
     float edges[5][4];
 } ExactLayoutRegions;
+// Submit a controller's regions in the same placement report as its safe area.
+int32_t exact_session_update_controller_regions(void *, ExactContentOwnerId, const ExactOwnerSample *, float, float, const float *, const ExactLayoutRegions *);
 typedef struct {
     float width;
     float height;

@@ -192,7 +192,7 @@ pub(crate) struct Facts {
     pub(crate) has_press_haptic: OnceCell<bool>,
     pub(crate) emitted_press_haptic: Cell<bool>,
     pub(crate) transition_css: Cell<bool>,
-    pub(crate) local_insets: Cell<bool>,
+    pub(crate) local_insets: Cell<u32>,
     pub(crate) container_units: Cell<bool>,
     pub(crate) transactional: OnceCell<bool>,
     pub(crate) keyed_resources: OnceCell<bool>,

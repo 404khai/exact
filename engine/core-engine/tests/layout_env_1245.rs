@@ -1290,6 +1290,8 @@ mod text_size;
 
 #[path = "layout_env_1245/grouped.rs"]
 mod grouped;
+#[path = "layout_env_1245/local_regions.rs"]
+mod local_regions;
 #[path = "layout_env_1245/owners.rs"]
 mod owners;
 

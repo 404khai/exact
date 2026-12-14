@@ -531,6 +531,14 @@ impl Calc {
             .and_then(env::Edge::from_name)
         {
             Node::Env(EnvTerm::Local(edge))
+        } else if let Some((region, edge)) = name.strip_prefix('-').and_then(env::Region::from_name)
+        {
+            self.owner_read = true;
+            match self.mode {
+                Mode::Owner => Node::Env(EnvTerm::LocalRegion(region, edge)),
+                Mode::WithoutKeyboard => Node::Env(EnvTerm::Local(edge)),
+                _ => return why(p, refusal::VAR),
+            }
         } else if name.as_ref() == env::KEYBOARD_BOTTOM {
             self.owner_read = true;
             match self.mode {

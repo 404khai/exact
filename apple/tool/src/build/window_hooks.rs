@@ -310,6 +310,7 @@ pub(crate) struct OwnerPolicy {
     pub enabled: bool,
     pub keep_height: bool,
     pub owner_keyboard: bool,
+    pub regions: bool,
     pub inspector: bool,
     pub search_detail: bool,
     pub inset_padding: bool,
@@ -330,8 +331,12 @@ pub(crate) fn owner_policy(plan: &exact_plan::Plan) -> OwnerPolicy {
         })
         .and_then(|b| crate::selection::literal_string(plan, b.expr));
     use exact_schema::StyleId::{self, PaddingBottom, PaddingLeft, PaddingRight, PaddingTop};
+    let region = exact_kernel_style::style::env::reads_local_region;
+    let regions = crate::selection::style_reads(plan, |_, _, s| region(s));
     let reads_local = |s: &str| {
-        s.contains("--exact-safe-area-inset-") || s.contains("--exact-keyboard-inset-bottom")
+        s.contains("--exact-safe-area-inset-")
+            || s.contains("--exact-keyboard-inset-bottom")
+            || region(s)
     };
     let reads_window = |s: &str| s.contains("env(safe-area-inset-");
     let local = crate::selection::style_reads(plan, |_, _, s| reads_local(s));
@@ -365,6 +370,7 @@ pub(crate) fn owner_policy(plan: &exact_plan::Plan) -> OwnerPolicy {
                 }));
     OwnerPolicy {
         enabled: widget.is_some() || local || owner_keyboard,
+        regions,
         routed,
         owner_keyboard,
         inspector,
@@ -436,6 +442,9 @@ pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
     }
     if owner && hooks.window_host && hooks.owner.routed {
         out.push_str("@MainActor func usesOwnerViewport(_ view: SessionView) -> Bool { true }\n");
+    }
+    if hooks.owner.regions && hooks.window_host {
+        out.push_str("@MainActor func usesOwnerRegions(_ view: SessionView) -> Bool { true }\n");
     }
     if hooks.owner.owner_keyboard && hooks.window_host {
         out.push_str(
