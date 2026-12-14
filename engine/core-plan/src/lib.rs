@@ -242,7 +242,7 @@ impl Links {
                 .or_else(|| {
                     (appkit
                         && SELECT & self.property_mask & HOST_COMMANDS != 0
-                        && (key == "command.scrollIntoView" || key.strip_prefix("command.").is_some_and(appkit_command)))
+                        && (matches!(key, "command.scrollIntoView" | "command.share") || key.strip_prefix("command.").is_some_and(appkit_command)))
                     .then_some(Lower::Metadata)
                 })
                 .or_else(|| {

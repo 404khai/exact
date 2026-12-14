@@ -805,7 +805,9 @@ fn emit_for(
         property_mask |= exact_core_plan::COMPONENTS;
     }
     if plan_uses_host_commands(p)
-        || (host == AdmissionHost::AppKit && admission.used.contains_key("command.scrollIntoView"))
+        || (host == AdmissionHost::AppKit
+            && (admission.used.contains_key("command.scrollIntoView")
+                || admission.used.contains_key("command.share")))
     {
         property_mask |= exact_core_plan::HOST_COMMANDS;
     }
