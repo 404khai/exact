@@ -186,7 +186,10 @@ impl LayoutJob {
                         || obs.questions.is_empty()
                         || !self.tree.contains(parent)
                         || self.tree.style(node).display == Display::None
-                        || marks.queued.contains(&parent);
+                        || marks.queued.contains(&parent)
+                        // A flex parent may consume sizing keywords that are
+                        // invalid when this child is asked as a root.
+                        || self.tree.has_unread_keywords(node);
                     (!refused).then_some(parent)
                 });
                 let parent_and_questions = match isolated {
