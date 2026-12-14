@@ -138,6 +138,16 @@ pub(super) fn derive_order<const DATA: bool, const SELECT: u32>(
     Ok((order.finish().ok_or("derives.cycle")?, dependent_joins))
 }
 
+/// Derive indices in settlement order, including dependencies through resources.
+pub fn derive_evaluation_order(plan: &exact_plan::Plan) -> Result<Vec<usize>, &'static str> {
+    if plan.derives.len() < 2 {
+        return Ok((0..plan.derives.len()).collect());
+    }
+    let (mut order, _) = derive_order::<true, { crate::PAGINATED }>(plan, false)?;
+    order.retain(|&i| i < plan.derives.len());
+    Ok(order)
+}
+
 /// Resource indices in the order used to settle a validated plan. Hosts can
 /// evaluate gates in this order while releasing work in declaration order.
 pub fn resource_evaluation_order(plan: &exact_plan::Plan) -> Result<Vec<usize>, &'static str> {

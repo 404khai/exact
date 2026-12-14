@@ -68,8 +68,8 @@ pub use clock_arm::PostedInputs;
 pub use development::{Compiled, Declaration, Detail, Exclusion, Place, SelectionMount};
 #[cfg(not(exact_core_no_std))]
 pub use exact_core_plan::{
-    app_sources, back_guards_required, dialog_commands_required, has_app_sources, never_wakes,
-    resource_evaluation_order, ActionHook,
+    app_sources, back_guards_required, derive_evaluation_order, dialog_commands_required,
+    has_app_sources, never_wakes, resource_evaluation_order, ActionHook,
 };
 pub use exact_engine_api::DEFAULT_VIEWPORT;
 #[cfg(all(exact_canvas_draw, feature = "canvas-draw", not(exact_core_no_std)))]
