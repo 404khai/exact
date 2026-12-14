@@ -1321,7 +1321,8 @@ fn build_at(
             vectors,
             native_hints,
             typography,
-            images,
+            // Vector companions publish the image catalogue even without an Image site.
+            images || companion,
             own.is_tier2(),
         );
         fs::write(out.join("Scene.h"), scene_h).map_err(|e| e.to_string())?;
