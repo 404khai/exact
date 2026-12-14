@@ -69,9 +69,29 @@ fn mounted_press(source: &str) -> (SelectedSession, Target) {
     (session, target)
 }
 
+// Exercise the same exports as the captured host, including catalogue builds.
+fn commands(session: &mut SelectedSession, ack: Option<Acknowledgement>) -> Vec<(u32, u32)> {
+    use captured::both::{
+        exact_session_acknowledge_host_commands, exact_session_take_host_commands,
+    };
+    unsafe extern "C" fn receive(ctx: *mut c_void, kind: u32, arg: u32) {
+        (*ctx.cast::<Vec<(u32, u32)>>()).push((kind, arg));
+    }
+    let raw = (session as *mut SelectedSession).cast();
+    let mut received = Vec::new();
+    let ctx = (&mut received as *mut Vec<(u32, u32)>).cast();
+    let count = unsafe {
+        match ack {
+            Some(shown) => exact_session_acknowledge_host_commands(raw, &shown, ctx, Some(receive)),
+            None => exact_session_take_host_commands(raw, ctx, Some(receive)),
+        }
+    };
+    assert_eq!(count as usize, received.len());
+    received
+}
+
 #[test]
 fn command_only_editor_press_requests_a_take_without_a_scene_change() {
-    use exact_core_engine::HostCommand;
     let (mut session, target) = mounted_press(
         r#"component App
   action edit
@@ -98,12 +118,8 @@ fn command_only_editor_press_requests_a_take_without_a_scene_change() {
     press(raw, &shown, &target);
     run_press(raw);
     assert!(session.take().is_none());
-    let engine = &mut session.engine().unwrap().engine;
-    assert_eq!(
-        engine.take_host_commands(),
-        [HostCommand::Focus(editor), HostCommand::Blur]
-    );
-    assert!(engine.take_host_commands().is_empty());
+    assert_eq!(commands(&mut session, None), [(2, editor), (3, 0)]);
+    assert!(commands(&mut session, None).is_empty());
 }
 
 fn mount_editor() -> (SelectedSession, Acknowledgement) {
@@ -142,7 +158,6 @@ fn refused_editor_revision_discards_focus() {
 
 #[test]
 fn mounted_editor_focus_waits_for_the_matching_acknowledgement() {
-    use exact_core_engine::HostCommand;
     let (mut session, ack) = mount_editor();
     let stale = Acknowledgement::new(ack.session, ack.revision - 1, ack.generation);
     let raw = (&mut session as *mut SelectedSession).cast();
@@ -156,19 +171,10 @@ fn mounted_editor_focus_waits_for_the_matching_acknowledgement() {
     else {
         panic!("new editor is mounted")
     };
-    assert!(loaded.engine.take_host_commands().is_empty());
-    assert!(loaded
-        .engine
-        .take_acknowledged_host_commands(stale)
-        .is_empty());
-    assert_eq!(
-        loaded.engine.take_acknowledged_host_commands(ack),
-        [HostCommand::Focus(editor)]
-    );
-    assert!(loaded
-        .engine
-        .take_acknowledged_host_commands(ack)
-        .is_empty());
+    assert!(commands(&mut session, None).is_empty());
+    assert!(commands(&mut session, Some(stale)).is_empty());
+    assert_eq!(commands(&mut session, Some(ack)), [(2, editor)]);
+    assert!(commands(&mut session, Some(ack)).is_empty());
 }
 
 fn check_captured_retention(steps: u64, expected: u64, prepare: impl FnOnce(&mut SelectedSession)) {

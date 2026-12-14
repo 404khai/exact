@@ -43,6 +43,8 @@ pub enum HostCommand<Id = u32, Target = u32> {
     Reveal(Target, RevealPosition),
     /// A refused request still occupies its place in the ordered drain.
     Share(Option<Box<ShareRequest<Id>>>),
+    /// Named scroll view and signed x/y distances as finite float bits.
+    ScrollBy(Id, [u32; 2]),
 }
 
 #[cfg(not(exact_core_no_std))]

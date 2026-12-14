@@ -926,6 +926,7 @@ grow = [
   [13, "Check hyphenation selection for labels and the alternate glyph renderer (LLP 1258.003 D4)."],
   [74, "Keep path segments together in pre-wrapped labels and check measurement, reuse and inline offsets (LLP 1258.003 D4)."],
   [245, "Offer embedded photos and ordered files from native Apple links (LLP 1263.003 D1)."],
+  [166, "Reveal scene elements inside native scroll views and verify shared command delivery for catalogue and plan-specific builds (LLP 1258.001 D3)."],
   [23, "Resolve presented editors against the current window and mounted view for keyboard delivery and dismissal (LLP 1263.002 D1–D2)."],
   [67, "Carry the paint rank of a viewless wrapper to its mounted siblings and check their tap order (LLP 1172.023.000 R15)."],
   [95, "Draw padded text and links inside their content boxes and exercise inset changes on cached labels (LLP 1172.004 E3)."],
@@ -967,6 +968,7 @@ grow = [
   [43, "Publish native controls beside the top page once and respect covered navigation. LLP 1263."],
   [6, "Preserve the resolved heading face through optional typography and check semantic headings against UIKit (LLP 1172.004 E8)."],
   [22, "Use the same breaks in pre-wrapped identifiers for native text layout and selection (LLP 1258.003 D4)."],
+  [96, "Move UIKit scroll views from their native offset and check both axes and inset limits (LLP 1172.002 E7 and LLP 1258.001 D3)."],
 ]
 
 [[piece]]
@@ -1485,6 +1487,8 @@ grow = [
   [164, "Check all mounts with the shared ancestor walk and publish selectable paragraphs. LLP 1263."],
   [17, "Read settled scene boxes in a development action before any host takes a revision (LLP 1172.025 A8)."],
   [94, "Link a returned position calculation and evaluate its live term inside sums and comparisons (LLP 1263.000 D4)."],
+  [42, "Route element reveals to UIKit while retaining virtual list seeks and their order (LLP 1258.001 D3)."],
+  [24, "Resolve relative UIKit scroll commands in order against the projected scene (LLP 1172.002 E7 and LLP 1258.001 D3)."],
 ]
 
 [[piece]]

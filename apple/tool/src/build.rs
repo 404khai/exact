@@ -600,10 +600,8 @@ fn build_at(
         let reloadable = resident.is_some() || dynamic_core;
         image_load =
             images && ((resident.is_some() && !canvas) || images::plan_uses_image_load(&plan));
-        accessibility =
-            resident.is_some() || dynamic_core || crate::selection::accessibility(&plan);
-        test_identifiers =
-            resident.is_some() || dynamic_core || crate::selection::test_identifiers(&plan);
+        accessibility = reloadable || crate::selection::accessibility(&plan);
+        test_identifiers = reloadable || crate::selection::test_identifiers(&plan);
         visual_effects |= crate::selection::visual_effects(&plan);
         snap |= crate::selection::snap(&plan);
         if visual_effects {
@@ -626,12 +624,12 @@ fn build_at(
             sources.push(root().join("apple/swift/Head.swift"));
         }
         hrefs |= crate::selection::hrefs(&plan);
-        let owner = swift_hooks::owner_policy(&plan);
+        let mut owner = swift_hooks::owner_policy(&plan);
+        owner.element_scroll = (owner.element_scroll || reloadable) && !canvas && origin.is_none();
         let fold_env = owner.enabled || resident.is_some() || crate::selection::fold_env(&plan);
         viewport |= crate::selection::viewport(&plan) || fold_env;
-        let search = resident.is_some() || dynamic_core || crate::selection::header_search(&plan);
-        let bar_menus =
-            resident.is_some() || dynamic_core || !crate::admit::bar_menu_nodes(&plan).is_empty();
+        let search = reloadable || crate::selection::header_search(&plan);
+        let bar_menus = reloadable || !crate::admit::bar_menu_nodes(&plan).is_empty();
         own.bar_menus = bar_menus;
         nav_chrome |= bar_menus
             || search
@@ -668,19 +666,18 @@ fn build_at(
             dialogs.map_or((false, false), |dialog| (dialog.commands, dialog.guards));
         alerts |= dialog_commands || crate::selection::alerts(&plan);
         accessibility |= alerts;
-        let all_fields = resident.is_some() || dynamic_core;
         let share = sharing::uses_share(&plan);
         if share && (canvas || origin.is_some()) {
             return Err("Sharing requires the captured UIKit session".into());
         }
-        let share = share || (all_fields && !canvas && origin.is_none());
-        let field_commands = all_fields || exact_core_link::plan_uses_field_commands(&plan);
-        field = all_fields || crate::selection::native(&plan, "Field");
+        let share = share || (reloadable && !canvas && origin.is_none());
+        let field_commands = reloadable || exact_core_link::plan_uses_field_commands(&plan);
+        field = reloadable || crate::selection::native(&plan, "Field");
         keyboard_host = field || fold_env || native_views;
-        let padded_fields = field && (all_fields || crate::selection::field_insets(&plan));
-        let textarea = field && (all_fields || crate::selection::textarea(&plan));
+        let padded_fields = field && (reloadable || crate::selection::field_insets(&plan));
+        let textarea = field && (reloadable || crate::selection::textarea(&plan));
         captured_inputs::add_editor_sources(&mut sources, keyboard_host, padded_fields, textarea);
-        field_policy = all_fields || crate::selection::field_policy(&plan);
+        field_policy = reloadable || crate::selection::field_policy(&plan);
         let resident_submit = resident.is_some() && !canvas;
         let field_submit = resident_submit
             || canvas_product.map_or_else(
@@ -710,7 +707,7 @@ fn build_at(
                     .iter()
                     .any(|handler| handler.event == exact_plan::EventKind::Hover);
         }
-        field_input = all_fields
+        field_input = reloadable
             || field_change
             || crate::selection::field_handles(&plan, exact_plan::EventKind::Input);
         gestures = swift_hooks::needs_gesture_bridge(&plan);
@@ -728,7 +725,7 @@ fn build_at(
             &mut sources,
             &plan,
             field && origin.is_none(),
-            all_fields || canvas_field_events,
+            reloadable || canvas_field_events,
             native_interactions || canvas_field_events || native_views || image_load,
         );
         native_hints |= crate::selection::native_hints(&plan)
@@ -760,8 +757,7 @@ fn build_at(
         if (development || simulator) && app == "apple-alerts" {
             sources.push(root().join("apple/tool/tests/alerts/Checks.swift"));
         }
-        let paragraphs =
-            resident.is_some() || dynamic_core || crate::selection::inline_paragraphs(&plan);
+        let paragraphs = reloadable || crate::selection::inline_paragraphs(&plan);
         typography |= paragraphs
             || crate::selection::typography(&plan)
             || native_hints
@@ -798,8 +794,8 @@ fn build_at(
             || native_tab_bar
             || crate::selection::appearance(&plan);
         let plan_paints = crate::selection::emits_paint(&plan);
-        box_paint = plan_paints || resident.is_some() || dynamic_core || notes_checks;
-        routed_paint = navigation && (resident.is_some() || dynamic_core || plan_paints);
+        box_paint = plan_paints || reloadable || notes_checks;
+        routed_paint = navigation && (reloadable || plan_paints);
         text_styles = canvas
             || resident.is_some()
             || dynamic_core
@@ -814,18 +810,18 @@ fn build_at(
             let links = crate::selection::required_links(&bytes)?;
             links.requests.is_some() || links.transport.is_some()
         };
-        reports = resident.is_some() || dynamic_core || crate::selection::reports(&plan);
-        scroll = resident.is_some() || dynamic_core || crate::selection::native(&plan, "Scroll");
+        reports = reloadable || crate::selection::reports(&plan);
+        scroll = reloadable || crate::selection::native(&plan, "Scroll");
         if origin.is_some() && !(text_styles && (scroll || reports)) {
             return Err(
                 "origin qualification requires the captured styled scrolling constructor".into(),
             );
         }
-        clock = resident.is_some() || dynamic_core || crate::selection::clock(&plan);
+        clock = reloadable || crate::selection::clock(&plan);
         image_reports = companion && resident.is_none() && reports;
         selected_inputs = if canvas {
             None
-        } else if resident.is_some() || dynamic_core {
+        } else if reloadable {
             Some(captured_inputs::CapturedInputs {
                 clock: true,
                 shown: true,
@@ -857,6 +853,7 @@ fn build_at(
             app_dir,
         ) && resident.is_none()
             && origin.is_none()
+            && !owner.element_scroll
             && !canvas
             && !companion
             && !viewport
@@ -1001,7 +998,7 @@ fn build_at(
             }
         }
         heading = navigation || crate::selection::heading(&plan);
-        button = resident.is_some() || dynamic_core || crate::selection::native(&plan, "Button");
+        button = reloadable || crate::selection::native(&plan, "Button");
         let scroll_touch =
             scroll && (button || hrefs || crate::selection::native(&plan, "Pressable"));
         if reports {
@@ -1017,15 +1014,15 @@ fn build_at(
         if button {
             sources.push(root().join("apple/swift/Button.swift"));
         }
-        if share {
-            sharing::emit(
-                selected_inputs.expect("sharing selects captured input"),
-                field && field_commands,
-                &mut sources,
-                &mut header,
-                &mut registry,
-            );
-        }
+        sharing::emit(
+            selected_inputs,
+            field && field_commands,
+            share,
+            owner.element_scroll,
+            &mut sources,
+            &mut header,
+            &mut registry,
+        );
         if field {
             captured_inputs::emit_field_entries(
                 &mut sources,
@@ -1041,7 +1038,7 @@ fn build_at(
                     image_queue_probe: simulator
                         && matches!(action, BuildAction::LinkImageFieldProbe),
                     commands: field_commands,
-                    autofocus: all_fields || crate::selection::autofocus(&plan),
+                    autofocus: reloadable || crate::selection::autofocus(&plan),
                     secure: canvas_product.map_or_else(
                         || resident.is_some() || crate::selection::secure_field_text(&plan),
                         |product| product.secure_field,

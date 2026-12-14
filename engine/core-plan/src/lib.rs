@@ -236,8 +236,8 @@ impl Links {
             support::lookup_for(key, uikit, appkit)
                 .filter(|rule| {
                     (host == AdmissionHost::UIKit || !matches!(rule, Lower::Paint(id) if matches!(exact_schema::StyleId::from_bit(u32::from(*id)), Some(exact_schema::StyleId::PressHaptic | exact_schema::StyleId::Filter))))
-                        && (appkit || (!matches!(rule, Lower::Style(p) if p.scroll_spacing())
-                        && !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16)))
+                        && (appkit || uikit || !matches!(rule, Lower::Style(p) if p.scroll_spacing()))
+                        && (appkit || !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16))
                 })
                 .or_else(|| {
                     (host == AdmissionHost::UIKit
@@ -254,7 +254,9 @@ impl Links {
                 .or_else(|| {
                     (SELECT & self.property_mask & HOST_COMMANDS != 0
                         && ((host != AdmissionHost::Portable && key == "command.share")
-                            || (appkit && (key == "command.scrollIntoView" || key.strip_prefix("command.").is_some_and(appkit_command)))))
+                            || ((appkit || uikit) && key == "command.scrollIntoView")
+                            || (uikit && key == "command.scrollBy")
+                            || (appkit && key.strip_prefix("command.").is_some_and(appkit_command))))
                     .then_some(Lower::Metadata)
                 })
                 .or_else(|| {
