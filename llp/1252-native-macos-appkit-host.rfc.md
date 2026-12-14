@@ -1508,6 +1508,22 @@ twice the offer after subtracting trailing whitespace on each line,
 reuse that frame for the visible metrics. Otherwise check the fit
 as for a one-line title.
 
+For a single run with wrapping enabled and a positive clamp, the direct
+session and worker use the same Core Text measurement. A one-line label
+without mandatory breaks keeps its intrinsic advance up to the available
+width. If it overflows, use the full offer. A word break can fall short
+of the room AppKit needs to tighten the title and place the ellipsis.
+
+Measure height and baseline from the visible lines. A fallback font in
+the first line can change both, while one beyond the clamp must change
+neither. For one-line titles, try a frame first if the first 64 UTF-8
+bytes contain non-ASCII text. This bounds the cost of choosing which
+measurement to try. On the line path reuse an overflowing line only
+when it has one glyph run. For mixed runs use the visible frame.
+Both label width windows compare metrics with Core Text for fitting
+and truncated titles, fixed and natural heights, letter spacing,
+preserved breaks and fallback fonts before and after the clamp.
+
 When the last visible line overflows and the author requests an ellipsis,
 let AppKit tighten spacing unless the author sets nonzero letter spacing.
 Give it at least two more shaped lines. Cut at a Core Text line boundary
@@ -1770,6 +1786,32 @@ and input. All 16 launches produced the same digest over 560 bitmaps.
 At each of 1× and 2×, a separate comparison matched 864 bitmaps and
 preserved width, height and baseline bits for 1,152 inputs per path.
 Compare each of the worker and direct paths with its own prior output.
+
+### Clamped label measurements on the M5 MacBook Air, 2026-12-13
+
+Across 1,152 inputs the two paths disagreed on 148 widths, 24 heights
+and 288 baselines. Some labels had more than one difference. Sharing
+the measurement reduced the number of differing inputs from 392 to
+zero on both the M5 Air and the M5 Ultra. The comparison varied
+message, width, spacing, clamp, line height and whitespace. The label
+width windows separately compare both paths with Core Text.
+
+Twelve pairs of signed background launches alternated order on the Air.
+Each launch timed seven batches of 100 distinct labels per workload,
+discarding the first. Measure CPU inside the worker measurer on one
+thread, including cache misses and excluding drawing and presentation.
+
+| Median ms per 100 labels | Prior | Shared |
+| --- | ---: | ---: |
+| Short | 0.277 | 0.281 |
+| Truncated | 1.167 | 1.184 |
+| Long title | 5.192 | 5.199 |
+| Mixed Arabic and Latin title | 2.881 | 3.383 |
+| Two-line preview | 6.928 | 6.918 |
+
+Mixed titles took longer in all twelve pairs. With 13-point system
+text and a visible Arabic fallback, the measured line needed 17 points
+of natural height. The nominal font alone gave it 16.
 
 ### Writing Ibex3 replies on the M5 MacBook Air, 2026-12-13
 

@@ -56,7 +56,78 @@ extension ExactMacAppDelegate {
     }
   #endif
 
+  @MainActor private func checkClampedLabels() {
+    #if TEST_WORKER_ENGINE
+      let worker = WorkerCoreTextMeasurer()
+    #endif
+    let offer: CGFloat = 93.5
+    let font = NSFont.systemFont(ofSize: 13)
+    let subject = "Hello Review the next release with the team."
+    for (text, clamp) in [
+      (subject, 1), ("Hello", 1), ("العنوان " + subject, 1),
+      (subject + subject + " العنوان", 1),
+      ("١٢٣\nمتابعة\n" + subject, 2), ("日本語\n" + subject, 2),
+      ("Hello\n" + subject, 1), (subject + "\n日本語", 2),
+    ] {
+      for spacing: CGFloat in [0, 0.25] {
+        let bytes = Array(text.utf8)
+        var run = ExactSceneMeasureRun()
+        run.style.size = 13
+        run.style.weight = 400
+        run.style.spacing = Float(spacing)
+        run.text_count = UInt32(bytes.count)
+        var para = ExactSceneMeasureParagraph()
+        para.clamp = UInt32(clamp)
+        para.whitespace = SceneKernelWhiteSpace.preline.rawValue
+        var attrs: [NSAttributedString.Key: Any] = [.font: font]
+        if spacing != 0 { attrs[.kern] = spacing }
+        let label = NSAttributedString(string: text, attributes: attrs)
+        let path = CGPath(rect: CGRect(x: 0, y: 0, width: offer, height: 500), transform: nil)
+        let frame = CTFramesetterCreateFrame(
+          CTFramesetterCreateWithAttributedString(label),
+          CFRange(location: 0, length: 0), path, nil)
+        let lines = CTFrameGetLines(frame) as! [CTLine]
+        for height: CGFloat in [0, 16] {
+          para.strut.line_height_set = height == 0 ? 0 : 1
+          para.strut.line_height = Float(height)
+          var w: CGFloat = 0
+          var h: CGFloat = 0
+          var baseline: CGFloat = 0
+          for (i, line) in lines.prefix(clamp).enumerated() {
+            var a: CGFloat = 0
+            var d: CGFloat = 0
+            var l: CGFloat = 0
+            w = max(w, CGFloat(CTLineGetTypographicBounds(line, &a, &d, &l)))
+            h += height > 0 ? height : ceil(a + d + l)
+            if i == 0 { baseline = a + (height > 0 ? (height - a - d) / 2 : 0) }
+          }
+          if clamp == 1 && !text.contains("\n") {
+            let line = CTLineCreateWithAttributedString(label)
+            w = min(offer, CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)))
+          }
+          let expected = [Float(min(w, offer)), Float(h), Float(baseline)]
+          bytes.withUnsafeBufferPointer { buffer in
+            withUnsafePointer(to: &run) { r in
+              #if TEST_WORKER_ENGINE
+                let measured = worker.measure(.init(start: r, count: 1), para, buffer, Float(offer))
+              #else
+                var measured = ExactSceneMetrics()
+                measureStyledTextMac(
+                  r, 1, &para, buffer.baseAddress, buffer.count, Float(offer), &measured)
+              #endif
+              let actual = [measured.width, measured.height, measured.baseline]
+              if actual != expected {
+                fatalError("\(text) clamp \(clamp) measured \(actual), expected \(expected)")
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
   @MainActor func exerciseWindow() {
+    checkClampedLabels()
     #if TEST_WORKER_ENGINE
       checkPreviewMeasurements()
     #endif
