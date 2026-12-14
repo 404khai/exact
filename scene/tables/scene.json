@@ -2762,6 +2762,16 @@
           "u32"
         ],
         [
+          "title_weight",
+          "u32",
+          [0, 1000],
+          "Heading's own font weight, or zero for the platform title font."
+        ],
+        [
+          "subtitle",
+          "u32"
+        ],
+        [
           "title",
           "str"
         ]
@@ -4537,8 +4547,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 84,
-  "admission_version": 85,
+  "native_version": 86,
+  "admission_version": 87,
   "field_traits": {
     "content": [
       [
@@ -5121,8 +5131,8 @@
   },
   "vector_version": 147,
   "typography_vector_version": 148,
-  "native_vector_version": 169,
-  "admission_vector_version": 170,
+  "native_vector_version": 171,
+  "admission_vector_version": 172,
   "vector_kinds": [
     {
       "name": "Svg",
