@@ -38,6 +38,25 @@ private final class SeparatorAdjustment {
   }
 }
 
+// UIKit does not always forward accessibilityIncrement and accessibilityDecrement
+// to the block properties. Own those methods on the splitter itself. Look up the
+// binding at dispatch so reuse and reset cannot leave a captured target behind.
+private final class SeparatorBox: PlatformBox {
+  private var binding: SeparatorAdjustment? {
+    objc_getAssociatedObject(self, SeparatorAdjustment.key) as? SeparatorAdjustment
+  }
+  override func accessibilityIncrement() { binding?.step(true) }
+  override func accessibilityDecrement() { binding?.step(false) }
+}
+
+@MainActor
+func separatorViewType(_ session: SessionView, _ id: UInt32, _ type: UIView.Type) -> UIView.Type {
+  if #available(iOS 17.0, *), type == PlatformBox.self, session.snapshot?.role(id) == .separator {
+    return SeparatorBox.self
+  }
+  return type
+}
+
 @MainActor
 func syncSeparatorHook(_ session: SessionView, _ view: UIView, _ id: UInt32, _ reset: Bool) {
   let key = SeparatorAdjustment.key
@@ -50,7 +69,7 @@ func syncSeparatorHook(_ session: SessionView, _ view: UIView, _ id: UInt32, _ r
   else {
     if previous != nil {
       view.accessibilityTraits.remove(.adjustable)
-      if #available(iOS 17.0, *) {
+      if #available(iOS 17.0, *), !(view is SeparatorBox) {
         view.accessibilityIncrementBlock = nil
         view.accessibilityDecrementBlock = nil
       }
@@ -67,6 +86,7 @@ func syncSeparatorHook(_ session: SessionView, _ view: UIView, _ id: UInt32, _ r
     }
     let action = SeparatorAdjustment(session, view, id, node.generation)
     objc_setAssociatedObject(view, key, action, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    if view is SeparatorBox { return }
     view.accessibilityIncrementBlock = { [weak action] in action?.step(true) }
     view.accessibilityDecrementBlock = { [weak action] in action?.step(false) }
   }

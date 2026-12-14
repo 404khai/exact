@@ -1,6 +1,8 @@
 import Foundation
 import UIKit
 
+typealias PlatformBox = UIView
+
 enum SceneTable: UInt32 {
   case authored = 1
   case covered = 2
@@ -148,12 +150,14 @@ struct AccessObsMain {
   @available(iOS 17.0, *)
   static func checkSeparator() {
     let host = SessionView()
-    let view = UIView()
     let scene = host.snapshot!
     let flags = SceneFlag.focusable | SceneFlag.fieldKey
     let valued = SceneState.valued | SceneState.vertical
     scene.nodes[7] = ExactSceneNode(node: 7, generation: 3, flags: flags)
+    check(separatorViewType(host, 7, UILabel.self) == UILabel.self, "replaced native label")
+    check(separatorViewType(host, 7, PlatformBox.self) == PlatformBox.self, "replaced ordinary box")
     scene.roles[7] = .separator
+    let view = separatorViewType(host, 7, PlatformBox.self).init()
     scene.texts[7] = "Resize sidebar"
     scene.authoredRows[7] = ExactSceneAuthored(
       node: 7, role: SceneRole.separator.rawValue, state: valued, value: 250_000)
@@ -212,6 +216,10 @@ struct AccessObsMain {
     scene.authoredRows[7]?.state = valued
     host.presentAccess(view, 7)
     host.resetRecycledAccess(7, view)
+    host.keys.removeAll()
+    up()
+    down()
+    check(host.keys.isEmpty, "recycled splitter delivered a key")
     check(
       view.accessibilityValue == nil
         && !view.accessibilityTraits.contains(.adjustable), "adjustment survived recycling")

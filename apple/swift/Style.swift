@@ -49,7 +49,7 @@ final class SceneControl: UIControl {
     bounds.inset(by: slop).contains(point)
   }
 }
-final class SceneBox: UIView {
+class SceneBox: UIView {
   weak var host: SessionView?
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     sceneHit(self, point, event)

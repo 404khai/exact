@@ -876,6 +876,7 @@ extension SessionView {
         type = selectType
       }
       #if ACCESSIBILITY
+        type = separatorViewType(self, id, type)
         if let progress = progressType(n) { type = progress }
         if recreatesOnState(id) { remove(id) }
       #endif
@@ -1268,6 +1269,10 @@ private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView, keepingDispla
 @inline(__always) private func retainDepartingDialogLayers<T: UIView>(
   _: T, replaced _: [UInt32], animated _: Bool
 ) {}
+
+@inline(__always) private func separatorViewType<T: UIView>(_: T, _: UInt32, _ type: UIView.Type)
+  -> UIView.Type
+{ type }
 
 @inline(__always) private func foregroundTextType<T: UIView>(_: T, _: UInt32, _ type: UIView.Type)
   -> UIView.Type
