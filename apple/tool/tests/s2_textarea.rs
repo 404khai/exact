@@ -223,7 +223,7 @@ final class ShownAuthority {
   let raw = OpaquePointer(bitPattern: 0x100)!
 }
 struct ShownTarget {
-  let target: ExactSceneTarget
+  var target: ExactSceneTarget
   let authority = ShownAuthority()
 }
 struct NativeTarget {
@@ -246,7 +246,7 @@ func exact_session_field_edit_queued(
   _ session: UnsafeMutableRawPointer, _ id: UInt32, _ generation: UInt32
 ) -> Bool { false }
 
-var g_posted_texts: [(UInt32, String)] = []
+var g_posted_texts: [(ExactSceneTarget, String)] = []
 var g_posted_focus: [(UInt32, SceneNativeEvent)] = []
 
 func postFieldText(
@@ -255,7 +255,7 @@ func postFieldText(
   _ capture: FieldCapture, _ queued: UnsafeMutablePointer<Bool>
 ) -> Bool {
   let text = bytes.map { String(decoding: UnsafeBufferPointer(start: $0, count: count), as: UTF8.self) } ?? ""
-  g_posted_texts.append((target.pointee.node, text))
+  g_posted_texts.append((target.pointee, text))
   queued.pointee = true
   return true
 }
@@ -451,7 +451,7 @@ struct TextAreaProbeMain {
     area.text = "Line 1\nLine 2\nLine 3"
     host.textViewDidChange(area)
     check(
-      g_posted_texts.last?.0 == 2 && g_posted_texts.last?.1 == "Line 1\nLine 2\nLine 3",
+      g_posted_texts.last?.0.node == 2 && g_posted_texts.last?.1 == "Line 1\nLine 2\nLine 3",
       "textarea edit must post full multiline string; got \(g_posted_texts)"
     )
     host.textViewDidEndEditing(area)
@@ -524,12 +524,26 @@ struct TextAreaProbeMain {
     changeArea.text = "Initial\nEdited"
     host.textViewDidChange(changeArea)
     check(g_posted_texts.count == countBefore, "change-only textarea must defer post until blur")
+    s.header.revision += 1
     host.textViewDidEndEditing(changeArea)
     check(
-      g_posted_texts.count == countBefore + 1 && g_posted_texts.last?.0 == 3
+      g_posted_texts.count == countBefore + 1 && g_posted_texts.last?.0.node == 3
+        && g_posted_texts.last?.0.revision == s.header.revision
         && g_posted_texts.last?.1 == "Initial\nEdited",
       "change-only textarea must flush draft on blur; got \(g_posted_texts)"
     )
+
+    for replace in [false, true] {
+      host.textViewDidBeginEditing(changeArea)
+      changeArea.text += "!"
+      host.textViewDidChange(changeArea)
+      check(host.textInputChangeDraftPending(UInt32(3)), "draft must exist before the scene changes")
+      s.header.revision += 1
+      if replace { s.nodes[3]?.generation += 1 } else { s.inertIds.insert(3) }
+      host.textViewDidEndEditing(changeArea)
+      check(g_posted_texts.count == countBefore + 1, "inert and replaced fields must drop drafts")
+      s.inertIds.remove(3)
+    }
 
     // 7. Row recycling cleanup via shared resetRecycledInput clears SceneTextArea state.
     host.resetRecycledInput(3, changeArea)
