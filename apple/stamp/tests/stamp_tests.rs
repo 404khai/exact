@@ -964,6 +964,37 @@ fn collect_bundled_fonts_enforces_component_symlink_confinement() {
 }
 
 #[test]
+fn seeded_svg_root_refuses_an_axis_from_another_rotation() {
+    use exact_apple_stamp::classify::uikit_style_refusals;
+    use exact_plan::{builder::PlanBuilder, BindingKind, Plan, Value};
+    use exact_schema::StyleId;
+
+    let source = r##"component App:
+  state turned = false
+  view:
+    svg viewBox="0 0 10 10" width="10" height="10" rotate=(turned ? "y 90deg" : "none"):
+      path d="M0 0 L10 10" stroke="#000" stroke-width=2
+"##;
+    let plan = contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
+    let mut builder = PlanBuilder::from_plan(plan);
+    let other = builder.constant(&Value::str("x 90deg"));
+    let mut plan = builder.finish().unwrap();
+    assert!(uikit_style_refusals(&plan).is_empty());
+    let axis = plan
+        .bindings
+        .to_mut()
+        .iter_mut()
+        .find(|b| b.kind == BindingKind::Style && b.id == StyleId::RotateAxis as u16)
+        .unwrap();
+    axis.expr = other;
+    let decoded = Plan::decode(&plan.encode()).unwrap();
+    assert_eq!(
+        uikit_style_refusals(&decoded),
+        [(0, "rotate"), (0, "rotate_axis")]
+    );
+}
+
+#[test]
 fn ancestry_and_vector_sites_cross_compiled_once_component_and_arm_boundaries() {
     let source = r##"component App:
   state show = true
