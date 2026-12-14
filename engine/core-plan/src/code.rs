@@ -623,7 +623,7 @@ mod scalar {
 
     pub(crate) fn scalar_choice(p: &Plan, arm: Option<ArmsId>, b: &BindingsRow) -> bool {
         matches!(
-            result(p, arm, b, &mut BTreeSet::new(), 0),
+            result(p, arm, b, None, &mut BTreeSet::new(), 0),
             Some(Kind::Number | Kind::String)
         )
     }
@@ -634,12 +634,33 @@ mod scalar {
         plan: &Plan,
         arm: Option<ArmsId>,
         b: &BindingsRow,
+        expected: Option<TypesId>,
         seen: &mut BTreeSet<(u32, usize)>,
         depth: usize,
     ) -> Option<Kind> {
         if depth == super::MAX_CHOICE_DEPTH {
             return None;
         }
+        let mut checked_input = |owner, op, id| {
+            let ty = input_type(plan, owner, op, id)?;
+            if op == Op::LoadDerive && seen.insert((id, depth)) {
+                let inner = BindingsRow {
+                    expr: super::domain::alternative_body(plan, id)?,
+                    ..*b
+                };
+                // Settled derives run outside the use site's item and component frames.
+                let row = plan.type_(ty);
+                if result(plan, None, &inner, Some(ty), seen, depth + 1)? != row.kind {
+                    return None;
+                }
+                if row.kind == Kind::String && !row.fields.is_empty() {
+                    super::binding_closed_values(plan, &inner, |v| {
+                        v.conforms(plan, ty).then_some(())
+                    })?;
+                }
+            }
+            Some(ty)
+        };
         let mut stack = Vec::new();
         let mut joins = BTreeMap::new();
         let mut falls_through = true;
@@ -660,28 +681,36 @@ mod scalar {
                 Op::Str => Kind::String,
                 Op::Number if f64::from_bits(arg).is_finite() => Kind::Number,
                 Op::LoadSlot | Op::LoadDerive => {
-                    let id = arg as u32;
-                    let ty = input_type(plan, arm, step.op, id)?;
+                    let ty = checked_input(arm, step.op, arg as u32)?;
                     let row = plan.type_(ty);
-                    if step.op == Op::LoadDerive && seen.insert((id, depth)) {
-                        let inner = BindingsRow {
-                            expr: super::domain::alternative_body(plan, id)?,
-                            ..*b
-                        };
-                        // Settled derives run outside the use site's item and component frames.
-                        if result(plan, None, &inner, seen, depth + 1)? != row.kind {
-                            return None;
-                        }
-                        if row.kind == Kind::String && !row.fields.is_empty() {
-                            super::binding_closed_values(plan, &inner, |v| {
-                                v.conforms(plan, ty).then_some(())
-                            })?;
-                        }
+                    if matches!(row.kind, Kind::List | Kind::Option) && Some(ty) != expected {
+                        return None;
                     }
                     row.kind
                 }
                 Op::LoadItem | Op::LoadBound | Op::LoadIndex => {
-                    frame_kind(plan, arm, step.op, arg)?
+                    frame_input(plan, arm, step.op, arg, &mut checked_input)?
+                }
+                Op::List | Op::Some | Op::None => {
+                    let ty = expected?;
+                    let row = plan.type_(ty);
+                    let count = match (step.op, row.kind) {
+                        (Op::List, Kind::List) => arg,
+                        (Op::Some, Kind::Option) => 1,
+                        (Op::None, Kind::Option) => 0,
+                        _ => return None,
+                    };
+                    let item = plan.type_(row.elem?);
+                    if stack.len() as u64 != count
+                        || plan.list_length_violation(ty, stack.len()).is_some()
+                        || !matches!(item.kind, Kind::Bool | Kind::Number | Kind::String)
+                        || !item.fields.is_empty()
+                        || stack.iter().any(|k| *k != item.kind)
+                    {
+                        return None;
+                    }
+                    stack.clear();
+                    row.kind
                 }
                 Op::Neg if stack.last() == Some(&Kind::Number) => continue,
                 Op::Not if stack.last() == Some(&Kind::Bool) => continue,
@@ -722,15 +751,32 @@ mod scalar {
                 }
                 _ => return None,
             };
-            if !matches!(kind, Kind::Bool | Kind::Number | Kind::String) {
-                return None;
+            // A list or option can only be the subject's result, never an operand.
+            match kind {
+                Kind::Bool | Kind::Number | Kind::String => {}
+                Kind::List | Kind::Option if stack.is_empty() && expected.is_some() => {}
+                _ => return None,
             }
             stack.push(kind);
         }
         None
     }
 
+    // Selection only needs to know what a successfully settled subject can publish.
+    // Admission also checks the subject body before trusting its declared type.
     pub(crate) fn frame_kind(p: &Plan, arm: Option<ArmsId>, op: Op, depth: u64) -> Option<Kind> {
+        frame_input(p, arm, op, depth, |owner, op, id| {
+            input_type(p, owner, op, id)
+        })
+    }
+
+    fn frame_input(
+        p: &Plan,
+        arm: Option<ArmsId>,
+        op: Op,
+        depth: u64,
+        input: impl FnOnce(Option<ArmsId>, Op, u32) -> Option<TypesId>,
+    ) -> Option<Kind> {
         let source = crate::lists::guard_source::<true>(p, arm, depth, op == Op::LoadBound)?;
         if op == Op::LoadIndex {
             return Some(Kind::Number);
@@ -738,7 +784,7 @@ mod scalar {
         let body = p.code(source.subject);
         for load in [Op::LoadSlot, Op::LoadDerive] {
             if let Some(id) = crate::direct(body, load) {
-                let row = p.type_(input_type(p, source.arm, load, id)?);
+                let row = p.type_(input(source.arm, load, id)?);
                 return match (op, row.kind) {
                     (Op::LoadItem, Kind::List) | (Op::LoadBound, Kind::Option) => {
                         Some(p.type_(row.elem?).kind)

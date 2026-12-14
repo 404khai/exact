@@ -660,6 +660,7 @@ fn uikit_rotation_and_scale_select_box_fallback_for_optional_rows_only() {
     for (subject, fallback) in [
         (r#"["pan", "tap"]"#, false),
         ("fixed", false),
+        ("filtered", false),
         ("optional", true),
     ] {
         for style in ["scale=2", r#"rotate=(turned ? "30deg" : "none")"#] {
@@ -668,6 +669,7 @@ fn uikit_rotation_and_scale_select_box_fallback_for_optional_rows_only() {
   state turned = true
   state fixed = ["pan", "tap"]
   state optional = [some("pan"), none]
+  derive filtered = fixed.filter(name => name != "")
   view:
     column:
       for spec, i in {subject} key=i:

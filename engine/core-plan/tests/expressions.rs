@@ -625,6 +625,70 @@ fn uikit_rotation_uses_the_returned_list_to_type_an_item() {
 }
 
 #[test]
+fn uikit_rotation_checks_derived_items_and_match_payloads_before_mount() {
+    use exact_plan::{asm::Asm, builder::PlanBuilder, Opcode};
+    for (list, source, body) in [
+        (
+            true,
+            r#"first ? ["Left"] : ["Right"]"#,
+            r#"for name in visible key=name:
+        text name rotate=(name < "Z" ? "90deg" : "none")"#,
+        ),
+        (
+            false,
+            r#"first ? some("Left") : none"#,
+            r#"match visible:
+        some(name):
+          text name rotate=(name < "Z" ? "90deg" : "none")
+        none:
+          text "Empty""#,
+        ),
+    ] {
+        let p = contract::compile(&format!(
+            r#"component App:
+  state first = true
+  derive source = {source}
+  derive visible = source
+  view:
+    column:
+      {body}
+"#
+        ))
+        .unwrap();
+        assert_eq!(p.code(p.regions[0].subject)[0], Opcode::LoadDerive as u8);
+        assert_eq!(p.derives.len(), 2);
+        exact_core_link::admit_ios(&p, false).unwrap();
+        exact_core_link::emit_uikit(&p, false, false, true, false).unwrap();
+        let wrap = |a: &mut Asm| {
+            if list {
+                a.list(1);
+            } else {
+                a.simple(Opcode::Some);
+            }
+        };
+        for inactive in [false, true] {
+            let mut builder = PlanBuilder::from_plan(p.clone());
+            let mut a = Asm::new();
+            let (other, end) = (a.label(), a.label());
+            if inactive {
+                a.load_slot(SlotsId(0))
+                    .jump_if_false(other)
+                    .str(builder.str("Left"));
+                wrap(&mut a);
+                a.jump(end).place(other);
+            }
+            a.number(42.);
+            wrap(&mut a);
+            a.place(end);
+            let expr = builder.code(a);
+            let mut invalid = builder.finish().unwrap();
+            invalid.derives[0].body = expr;
+            refuse_rotation(&invalid);
+        }
+    }
+}
+
+#[test]
 fn uikit_rotation_requires_a_well_typed_derived_choice() {
     let mut p = contract::compile(
         r#"component App:
