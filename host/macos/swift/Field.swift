@@ -18,6 +18,12 @@ import Foundation
   paste.keyEquivalentModifierMask = [.command, .option]
 }
 
+// The engine stores the exact UTF-8 spelling. Swift String equality also
+// accepts canonically equivalent text with different bytes and edit offsets.
+func sameMacFieldValue(_ lhs: String, _ rhs: String) -> Bool {
+  lhs.utf8.elementsEqual(rhs.utf8)
+}
+
 // A refresh owns only the settings the app changed. A newly attached shared
 // editor takes all five from its field, independent of its previous owner.
 struct MacWritingSettings: Equatable {
@@ -217,14 +223,14 @@ final class SceneTextField: NSTextField, NSTextFieldDelegate {
 
   func applyControlledValue(_ value: String) {
     if isComposing {
-      pendingValue = value == lastAuthoredValue ? nil : value
+      pendingValue = sameMacFieldValue(value, lastAuthoredValue) ? nil : value
       return
     }
     pendingValue = nil
-    guard value != lastAuthoredValue else { return }
+    guard !sameMacFieldValue(value, lastAuthoredValue) else { return }
     lastAuthoredValue = value
     if let editor = activeEditor {
-      if editor.string == value { return }
+      if sameMacFieldValue(editor.string, value) { return }
       let prevSel = editor.selectedRange()
       writingValue = true
       editor.string = value
@@ -232,7 +238,7 @@ final class SceneTextField: NSTextField, NSTextFieldDelegate {
       let clampedLen = min(prevSel.length, (value as NSString).length - clampedLoc)
       editor.setSelectedRange(NSRange(location: clampedLoc, length: max(0, clampedLen)))
       writingValue = false
-    } else if stringValue != value {
+    } else if !sameMacFieldValue(stringValue, value) {
       writingValue = true
       stringValue = value
       writingValue = false
@@ -315,7 +321,7 @@ final class SceneTextField: NSTextField, NSTextFieldDelegate {
     if let pending = pendingValue {
       pendingValue = nil
       applyControlledValue(pending)
-    } else if finalText != lastAuthoredValue {
+    } else if !sameMacFieldValue(finalText, lastAuthoredValue) {
       lastAuthoredValue = finalText
       host?.deliverFieldText(nodeId: nodeId, value: finalText)
     }
@@ -524,13 +530,13 @@ class SceneTextAreaView: NSTextView {
 
   func applyControlledValue(_ value: String) {
     if hasMarkedText() {
-      pendingValue = value == lastAuthoredValue ? nil : value
+      pendingValue = sameMacFieldValue(value, lastAuthoredValue) ? nil : value
       return
     }
     pendingValue = nil
-    guard value != lastAuthoredValue else { return }
+    guard !sameMacFieldValue(value, lastAuthoredValue) else { return }
     lastAuthoredValue = value
-    if editSource == value {
+    if sameMacFieldValue(editSource, value) {
       syncPlaceholderVisibility()
       return
     }
@@ -588,7 +594,7 @@ class SceneTextAreaView: NSTextView {
       if let pending = pendingValue {
         pendingValue = nil
         applyControlledValue(pending)
-      } else if (changeOnly || composing) && editSource != lastAuthoredValue {
+      } else if (changeOnly || composing) && !sameMacFieldValue(editSource, lastAuthoredValue) {
         lastAuthoredValue = editSource
         host?.deliverFieldText(nodeId: nodeId, value: lastAuthoredValue)
       }
@@ -718,9 +724,9 @@ final class SceneSecureTextField: NSSecureTextField, NSTextFieldDelegate {
   }
 
   func applyControlledValue(_ value: String) {
-    guard value != lastAuthoredValue else { return }
+    guard !sameMacFieldValue(value, lastAuthoredValue) else { return }
     lastAuthoredValue = value
-    if stringValue != value {
+    if !sameMacFieldValue(stringValue, value) {
       writingValue = true
       stringValue = value
       writingValue = false
@@ -779,7 +785,7 @@ final class SceneSecureTextField: NSSecureTextField, NSTextFieldDelegate {
 
   func controlTextDidEndEditing(_ obj: Notification) {
     let finalText = stringValue
-    if changeOnly && finalText != lastAuthoredValue {
+    if changeOnly && !sameMacFieldValue(finalText, lastAuthoredValue) {
       lastAuthoredValue = finalText
       host?.deliverFieldText(nodeId: nodeId, value: finalText)
     }
@@ -811,7 +817,7 @@ extension MacTextDraft {
   func commitDraft(to host: SessionView, id: UInt32) -> Bool {
     let value = draftText
     let previous = lastAuthoredValue
-    guard value != previous else { return true }
+    guard !sameMacFieldValue(value, previous) else { return true }
     lastAuthoredValue = value
     if host.deliverFieldText(nodeId: id, value: value) { return true }
     lastAuthoredValue = previous
