@@ -295,7 +295,7 @@ fn an_or_gate_holds_its_negated_condition_in_its_other_way() {
 fn cold_transport_selection_agrees_across_publication_modes_at_the_boundary() {
     const SOURCE: &str = include_str!("../../apps/web-fixture/delivery-turn/startup/app.contract");
     let split = SOURCE
-        .find("            if visit.name == \"other\" and marks != 0\n")
+        .find("            if visit.name == \"other\" && marks != 0:\n")
         .unwrap();
     let (shell, panels) = SOURCE.split_at(split);
     let sections: Vec<_> = panels.split_inclusive(" : `Marked ${marks}`)\n").collect();
@@ -316,9 +316,18 @@ fn cold_transport_selection_agrees_across_publication_modes_at_the_boundary() {
             let result = crate::build(&request);
             assert_eq!(result.exit_code, 0, "{development}: {:?}", result.findings);
             ["index.html", "routes/1.html", "other/index.html"].map(|file| {
-                std::fs::read_to_string(request.out.join(file))
-                    .unwrap()
-                    .contains("function startupBoundary(activate)")
+                const STARTUP: &str = "function startupBoundary(activate)";
+                let html = std::fs::read_to_string(request.out.join(file)).unwrap();
+                let mut count = html.matches(STARTUP).count();
+                for tag in html.split("<script defer src=\"/").skip(1) {
+                    let (path, attributes) = tag.split_once('"').unwrap();
+                    let script = std::fs::read_to_string(request.out.join(path)).unwrap();
+                    let digest = crate::chunk_api::inline_digest(script.as_bytes());
+                    assert!(attributes.starts_with(&format!(" integrity=\"sha256-{digest}\"")));
+                    count += script.matches(STARTUP).count();
+                }
+                assert!(count <= 1, "{file} installs {count} startup boundaries");
+                count == 1
             })
         });
         eprintln!("{count} panels, {size} rows: {selected:?}");

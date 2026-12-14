@@ -23,6 +23,7 @@ struct Reader {
     key: Vec<usize>,
     field: Vec<usize>,
     resource: exact_plan::StrId,
+    text: Code,
 }
 
 #[derive(Default)]
@@ -75,6 +76,7 @@ impl Readers {
         let mut authored = Authored {
             map,
             files: BTreeMap::new(),
+            live: replies.live && !crate::static_pages::has_static_pages(plan),
         };
         for (site, node) in plan.nodes.iter().enumerate() {
             let Ok(Some(text)) = text_binding(plan, NodesId(site as u32)) else {
@@ -92,7 +94,7 @@ impl Readers {
                     let mutable = !slots.is_disjoint(crate::active::writable(plan));
                     let in_each =
                         frames(plan, node.arm).any(|id| plan.region(id).kind == RegionKind::Each);
-                    if !in_each && replies.live && !crate::static_pages::has_static_pages(plan) {
+                    if !in_each && authored.live {
                         replies.select_reader(site, text.expr);
                         continue;
                     }
@@ -125,15 +127,22 @@ impl Readers {
     }
 
     pub(crate) fn check_baked(
-        &self,
+        &mut self,
         plan: &Plan,
+        replies: &mut crate::live_replies::Replies,
         map: &contract::SourceMap,
         app: &Path,
     ) -> Result<(), Box<exact_diag::Diagnostic>> {
-        for (&site, reader) in &self.readers {
-            if answer(plan, reader).is_none() {
+        // Keep baked rows on the parser-free path, even with the opt-in.
+        let live = replies.live && !crate::static_pages::has_static_pages(plan);
+        for (site, reader) in self
+            .readers
+            .extract_if(.., |_, reader| answer(plan, reader).is_none())
+        {
+            if !live {
                 return Err(refusal(site, "resource answer is not baked", map, app));
             }
+            replies.select_reader(site, reader.text);
         }
         Ok(())
     }
@@ -146,6 +155,7 @@ impl Readers {
 struct Authored<'a> {
     map: &'a contract::SourceMap,
     files: BTreeMap<PathBuf, File>,
+    live: bool,
 }
 
 impl Authored<'_> {
@@ -179,6 +189,7 @@ impl Authored<'_> {
             .map
             .region(region.0 as usize)
             .ok_or("list has no authored field path")?;
+        let live = self.live;
         let Some((
             component,
             Node::Each {
@@ -193,12 +204,12 @@ impl Authored<'_> {
             return Err("list has no authored field path".into());
         };
         let name = written_root(list);
-        if component
+        let prop = component
             .props
             .iter()
             .chain(&component.injects)
-            .any(|prop| Some(prop.name.as_str()) == name)
-        {
+            .any(|prop| Some(prop.name.as_str()) == name);
+        if prop && !live {
             return Err("list comes from a component property".into());
         }
         if let Some(derive) = component
@@ -208,7 +219,7 @@ impl Authored<'_> {
         {
             return Err(derive_refusal(&derive.name));
         }
-        if resource && written_path(list).is_none() {
+        if resource && !prop && written_path(list).is_none() {
             return Err("list is not a direct resource field path".into());
         }
         if written_path(key) != Some(var) {
@@ -300,7 +311,7 @@ fn inspect(
         return Err("list is nested in another loop".into());
     }
     let code = loop_row.subject;
-    let Some((base, list)) = path(plan, code) else {
+    let Some((base, list)) = list_path(plan, code, authored.live) else {
         return Err(if ops(plan, code).any(|op| op.op == Opcode::Filter) {
             "list passes through a filter"
         } else {
@@ -341,6 +352,7 @@ fn inspect(
             key,
             field,
             resource: plan.resources[index].name,
+            text,
         }),
         _ => Err("list is not a direct resource field path".into()),
     }
@@ -370,8 +382,24 @@ fn fields(steps: &mut std::iter::Peekable<impl Iterator<Item = Instruction>>) ->
     path
 }
 
+// A forwarded list has one compiler-generated derive per component boundary.
+// Follow only direct field projections through these captures.
+fn list_path(plan: &Plan, code: Code, forward: bool) -> Option<(Instruction, Vec<usize>)> {
+    let (mut base, mut fields) = path(plan, code)?;
+    while forward && base.op == Opcode::LoadDerive {
+        let derive = &plan.derives[base.args[0] as usize];
+        if !plan.str(derive.name).starts_with("@argument:") {
+            break;
+        }
+        let (parent, mut prefix) = path(plan, derive.body)?;
+        prefix.extend(fields);
+        (base, fields) = (parent, prefix);
+    }
+    Some((base, fields))
+}
+
 fn answer(plan: &Plan, reader: &Reader) -> Option<(exact_plan::StrId, Vec<usize>)> {
-    let (base, fields) = path(plan, plan.region(reader.region).subject)?;
+    let (base, fields) = list_path(plan, plan.region(reader.region).subject, true)?;
     if base.op != Opcode::LoadDerive {
         return None;
     }
