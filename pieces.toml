@@ -411,6 +411,7 @@ grow = [
   [13, "Read the first text baseline when the linked scene typography reports it."],
   [854, "Generate the scene wire format and validate native keyframe data in Rust and Swift (LLP 1172.012 E1)."],
   [1, "Exercise native pointer targets in the full scene fixture used by incremental apply tests (LLP 1172.023.000 R6)."],
+  [13, "Share the incoming node index across validation and store only changed parent links (LLP 1172.023.000 R6)."],
 ]
 
 [[piece]]
