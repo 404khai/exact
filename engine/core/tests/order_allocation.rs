@@ -252,6 +252,22 @@ fn a_position_label_reservation_can_refuse_after_an_insertion() {
 
 #[cfg(debug_assertions)]
 #[test]
+fn order_walk_removes_a_row_once_per_order() {
+    use exact_core::keyed::KeyedEdit;
+    let (mut s, p) = common::mount(true);
+    common::apply(&mut s, p, (0..12).map(|i| common::insert(i, i)).collect());
+    common::settle(&mut s);
+    let before = s.collection(p).unwrap().order().clone();
+    let id = before.select_logical(11).unwrap();
+    let start = s.order_counters(p).tree_steps;
+    common::apply(&mut s, p, vec![KeyedEdit::Delete(id)]);
+    assert_eq!(s.order_counters(p).tree_steps - start, 2);
+    assert_eq!(before.select_logical(11), Ok(id));
+    assert_eq!(s.collection(p).unwrap().order().len(), 11);
+}
+
+#[cfg(debug_assertions)]
+#[test]
 fn a_turn_copies_each_shared_order_path_only_on_its_first_write() {
     use exact_core::keyed::KeyedEdit;
     let mut first_write = None;
