@@ -1436,9 +1436,6 @@ fn reorder_viewport_tracks_the_native_row_during_inset_changes() {
         .split_once("private let gestureSessionAssocKey")
         .unwrap()
         .0;
-    let tmp = tempfile::tempdir().unwrap();
-    let harness = tmp.path().join("List.swift");
-    let bin = tmp.path().join("list");
     let probe = include_str!("gestures/ReorderViewport.swift");
     let recognizer = src
         .split_once("final class ExactReorderRecognizer:")
@@ -1447,7 +1444,27 @@ fn reorder_viewport_tracks_the_native_row_during_inset_changes() {
     let reset = &recognizer[recognizer.find("override func reset()").unwrap()
         ..recognizer.find("  func gestureRecognizer(").unwrap()];
     let probe = probe.replace("// Recognizer reset implementation", reset);
-    fs::write(&harness, format!("{geometry}\n{probe}")).unwrap();
+    check_gesture_probe(geometry, &probe, "reorder geometry passed");
+}
+
+#[test]
+fn pan_reports_incremental_window_points_and_one_release() {
+    let src = include_str!("../../transform/TransformHost.swift");
+    let start = src.find("final class ScrollPolicyPan:").unwrap();
+    let end = src.find("private final class PresentationPolicy").unwrap();
+    let gate = src[start..end].trim_end().trim_end_matches("@MainActor");
+    check_gesture_probe(
+        &format!("import UIKit\n@MainActor {gate}"),
+        include_str!("gestures/Pan.swift"),
+        "incremental pan passed",
+    );
+}
+
+fn check_gesture_probe(source: &str, probe: &str, success: &str) {
+    let tmp = tempfile::tempdir().unwrap();
+    let harness = tmp.path().join("List.swift");
+    let bin = tmp.path().join("list");
+    fs::write(&harness, format!("{source}\n{probe}")).unwrap();
     let out = Command::new("xcrun")
         .args([
             "swiftc",
@@ -1477,5 +1494,5 @@ fn reorder_viewport_tracks_the_native_row_during_inset_changes() {
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    assert!(String::from_utf8_lossy(&result.stdout).contains("reorder geometry passed"));
+    assert!(String::from_utf8_lossy(&result.stdout).contains(success));
 }

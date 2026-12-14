@@ -208,6 +208,14 @@ impl Links {
         self.target_lookup::<SELECT>(AdmissionHost::CURRENT)
     }
 
+    // A hostless native scene run can explicitly request the iOS column.
+    fn uikit_scene(self, host: AdmissionHost) -> bool {
+        host == AdmissionHost::UIKit
+            || (cfg!(exact_native)
+                && host == AdmissionHost::Portable
+                && self.style_column == Some(StyleColumn::Ios))
+    }
+
     fn target_lookup<const SELECT: u32>(
         self,
         host: AdmissionHost,
@@ -222,6 +230,7 @@ impl Links {
                 .or_else(|| {
                     (host == AdmissionHost::UIKit && matches!(key, "style.rotate" | "style.rotate_axis" | "style.layout_transition")).then_some(Lower::Metadata)
                 })
+                .or_else(|| (self.uikit_scene(host) && key == "handlers.event.pan").then_some(Lower::Metadata))
                 .or_else(|| {
                     (appkit && matches!(key,
                         "handlers.event.pointerdown" | "handlers.event.pointermove" | "handlers.event.pointerup"))
@@ -790,7 +799,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     let mut need_stacking = SELECT & links.property_mask & PAINT_ORDER == 0;
     let (mut missing_typography, mut missing_stacking) = (false, false);
     #[cfg(exact_native)]
-    let mut native_required = 0;
+    let mut native_required = native_tables::handlers(p);
     for (index, b) in p.bindings.iter().enumerate() {
         let id = exact_plan::BindingsId(index as u32);
         let mut mapped = |key: String, count| {
@@ -1267,12 +1276,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             #[cfg(not(exact_core_no_std))]
             if b.kind == BindingKind::Style && b.id == exact_schema::StyleId::TransformOrigin as u16
             {
-                // A hostless native scene run can explicitly request the iOS column.
-                let uikit = host == AdmissionHost::UIKit
-                    || (cfg!(exact_native)
-                        && host == AdmissionHost::Portable
-                        && links.style_column == Some(StyleColumn::Ios));
-                if !uikit || !presentation::scale_origin(p, &n, &b) {
+                if !links.uikit_scene(host) || !presentation::scale_origin(p, &n, &b) {
                     mapped("value.style.transform_origin".into(), 1);
                 }
             }

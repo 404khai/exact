@@ -4620,6 +4620,10 @@
     [
       "pointer-up",
       27
+    ],
+    [
+      "pan",
+      29
     ]
   ],
   "native_field_events": [],
