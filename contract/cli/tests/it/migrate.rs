@@ -85,6 +85,39 @@ component App:
 }
 
 #[test]
+fn a_multiline_match_ends_before_the_next_action() {
+    let src = r#"component App
+  state n = 0
+  derive v = (n == 0 ? 2 : match [1].at(0) {
+    case some(x) => x,
+    case none => 0 })
+  action inc
+    if n == 0
+      n = 1
+    else if n == 1
+      n = 2
+  view
+    button press=inc
+      text (v == 2 ? "Go" : "Stop")
+"#;
+    let nested = src.replace(
+        "=> x,",
+        r#"=> match ["}"].at(0) {
+      case some(_) => x,
+      case none => 1 },"#,
+    );
+    for input in [src, &nested] {
+        let control = contract::migrate_source(&input.replace("0 })", "0\n  })")).unwrap();
+        let after = contract::migrate_source(input).unwrap();
+        assert_eq!(contract::migrate_source(&after).unwrap(), after);
+        assert_eq!(
+            contract::compile(&after).unwrap().encode(),
+            contract::compile(&control).unwrap().encode()
+        );
+    }
+}
+
+#[test]
 fn retired_spellings_are_not_cut_off_at_the_diagnostic_limit() {
     let app = App::new("many-retired");
     let mut src = "component App\n".to_string();
