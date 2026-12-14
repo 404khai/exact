@@ -973,6 +973,7 @@ component Panel(flag: bool):
     // Only the supplied argument runs. The placeholder would require an unrelated loop.
     plan.derives[shown].unsettled = true;
     let prop = plan.component_defs[0].props.start as usize;
+    let placeholder = plan.derives[prop].body;
     plan.derives[prop].body = plan
         .regions
         .iter()
@@ -993,6 +994,15 @@ component Panel(flag: bool):
     plan.component_defs[1].props.len = 0;
     plan.component_uses[1].args.len = 0;
     let wire = Plan::decode(&plan.encode()).unwrap();
+    reject_display(&wire);
+    assert!(exact_core_link::emit(&wire).is_err());
+
+    // When every call omits the prop, its declared placeholder is still not a value.
+    plan.derives[prop].body = placeholder;
+    plan.component_uses[0].def = exact_plan::ComponentDefsId(1);
+    plan.component_uses[0].args.len = 0;
+    let wire = Plan::decode(&plan.encode()).unwrap();
+    assert!(super::boot(&wire, 1, Default::default(), StyleColumn::Web).is_err());
     reject_display(&wire);
     assert!(exact_core_link::emit(&wire).is_err());
 }

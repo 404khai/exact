@@ -1269,6 +1269,7 @@ grow = [
   [8, "Generate product links for the slot fill and nested component fixtures (LLP 1190)."],
   [-11, "Replay a fill directly from its caller’s frames without a separate fill flag (LLP 1190)."],
   [3, "Keep direct style updates on leaf rows when a stateless slot fill captures its caller (LLP 1190)."],
+  [-1, "Check all declared props against the callers of their body (LLP 1190)."],
 ]
 
 [[piece]]

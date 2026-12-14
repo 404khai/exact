@@ -135,10 +135,9 @@ fn caller_inputs(p: &Plan) -> (Vec<Vec<GuardInput>>, Vec<usize>) {
     // to that body would fall through to its placeholder.
     let mut order = order.finish().unwrap_or_default();
     order.retain(|&i| {
-        inputs[i].is_empty()
-            || p.derives[i]
-                .owner
-                .is_some_and(|id| inputs[i].len() == calls[id.0 as usize])
+        p.derives[i].owner.is_none_or(|owner| {
+            inputs[i].len() == calls[owner.0 as usize] || p.component_prop(i as u32).is_none()
+        })
     });
     (inputs, order)
 }
@@ -225,7 +224,7 @@ pub fn display_in_scope<const COMPONENTS: bool>(
     };
     let derives = scope.derives.get_or_insert_with(|| {
         let mut ready = vec![Unavailable; p.derives.len()];
-        let callers = (COMPONENTS && p.component_uses.iter().any(|u| u.args.len != 0))
+        let callers = (COMPONENTS && p.component_defs.iter().any(|d| d.props.len != 0))
             .then(|| caller_inputs(p));
         let order = callers.as_ref().map_or(scope.order, |(_, ids)| ids);
         for &i in order {
