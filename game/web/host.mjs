@@ -13,7 +13,7 @@ export async function open(canvas, options = {}) {
   const pending = new Map(), held = new Set(), contacts = new Map(), abort = new AbortController();
   const buttons = BRIDGE && new Set();
   const sends = BRIDGE && new Map();
-  let sequence = 0, failed = false, suspended = false, facts, media, closing;
+  let sequence = 0, failed = false, suspended = false, facts, media, closing, onFrame;
   const mountClose = EMBED && { ready: false };
   const report = reason => options.onError ? options.onError(reason) : console.error(reason);
   const request = (type, data = {}, transfer = []) => new Promise((resolve, reject) => {
@@ -29,10 +29,10 @@ export async function open(canvas, options = {}) {
     finally { acknowledge?.(); }
     report(reason);
   };
-  let onFrame;
+  const reportFrames = /* PAGE_FRAME_RATE */ false;
   worker.onmessage = ({ data }) => {
     try { data = record(data.type, data); } catch (error) { failure(String(error)); return; }
-    if (MARKS && data.type === 'frameStats') return closing || failed || onFrame?.(data.value);
+    if (reportFrames && data.type === 'frameStats') return closing || failed || onFrame?.(data.value);
     if (BRIDGE && data.type === 'inputTaken') { for (const id of sends.keys()) if (id <= data.through) sends.delete(id); return; }
     if (BRIDGE && data.type === 'published') {
       try {
@@ -170,7 +170,7 @@ export async function open(canvas, options = {}) {
       },
     } : {}),
     ...(LOOKS ? { looks: bytes => request('looks', { bytes: [...bytes] }) } : {}),
-    ...(MARKS ? { onFrame(listener) {
+    ...(reportFrames ? { onFrame(listener) {
       if (listener !== null && typeof listener !== 'function') fail('invalid frame listener; fix: pass a function or null');
       onFrame = listener;
       return request('watchFrames', { value: !!listener });

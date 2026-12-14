@@ -97,7 +97,7 @@ const pace = now => {
   } else { pacedNow = now; locked = false; }
   return lastNow = now, pacedNow;
 };
-const stopCallback = () => { MARKS && meter?.reset(); lastNow = undefined; locked = false; if (callback !== undefined) cancelAnimationFrame(callback); callback = undefined; };
+const stopCallback = () => { meter?.reset(); lastNow = undefined; locked = false; if (callback !== undefined) cancelAnimationFrame(callback); callback = undefined; };
 const fail = async error => {
   if (failed || stopped) return; failed = true; stopCallback();
   if (!stopped && pointer && wasm?.panicked(pointer)) error = poisoned();
@@ -111,7 +111,7 @@ const pollReplies = () => {
   OS_TEXT && rawReplies instanceof Uint8Array && wasm?.replies && (put(rawReplies), invoke('replies'));
   if (replies.some(r => r.body.name === 'DeviceLost')) { recovering = true; return null; }
   for (const r of replies) if (['Refused', 'Fault'].includes(r.body.name)) throw Error(r.body.reason ?? r.body.refusal.reason);
-  MARKS && meter?.read(replies);
+  meter?.read(replies);
   return replies;
 };
 const drain = async (full = fullDrain) => {
@@ -312,7 +312,7 @@ async function dispatch(data) {
     case 'barrier': return;
     // Test message seam.
     default:
-      if (MARKS && data.type === 'watchFrames') {
+      if (/* PAGE_FRAME_RATE */ false && data.type === 'watchFrames') {
         meter = data.value ? frameMeter(value => postMessage(record('frameStats', { value }))) : null;
         return;
       }

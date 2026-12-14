@@ -41,7 +41,7 @@ describe('the seed table', () => {
 });
 
 describe('the protocol and its owners', () => {
-  const development = ['development', 'watchFrames', 'frameStats'];
+  const diagnostics = { development: ['development'], frames: ['watchFrames', 'frameStats'] };
   const table = { start: { id: 'integer' }, sound: { id: 'integer', value: 'any', '@capability': 'sound' } };
   test('a page carries the messages no capability owns and those of its capabilities', () => {
     assert.deepEqual(protocolOf(table), { start: { id: 'integer' } });
@@ -51,13 +51,13 @@ describe('the protocol and its owners', () => {
     const all = JSON.parse(await readFile('game/web/messages.json', 'utf8'));
     assertMessagesCovered(all);
     const base = Object.keys(all).filter(name => !all[name]['@capability']);
-    const ran = { '': base, sound: ['sound'], bridge: ['published', 'publishedAck', 'inputTaken'], looks: ['looks'], development, devices: ['device', 'rebind'], pointerLock: ['pointerWanted'] };
+    const ran = { '': base, sound: ['sound'], bridge: ['published', 'publishedAck', 'inputTaken'], looks: ['looks'], ...diagnostics, devices: ['device', 'rebind'], pointerLock: ['pointerWanted'] };
     assertMessagesRun(all, ran);
     const chime = { ...all, chime: { id: 'integer', '@capability': 'sound' } };
     assert.throws(() => assertMessagesRun(chime, ran), /messages no page ran: chime/);
     assert.throws(() => assertMessagesRun(all, { ...ran, '': [...base, 'sound'], sound: [] }), /messages no page ran: sound/);
-    for (const name of development) {
-      const missing = { ...ran, development: development.filter(message => message !== name) };
+    for (const [owner, names] of Object.entries(diagnostics)) for (const name of names) {
+      const missing = { ...ran, [owner]: names.filter(message => message !== name) };
       assert.throws(() => assertMessagesRun(all, missing), new RegExp(`messages no page ran: ${name};`));
     }
     assert.throws(() => assertMessagesRun(all, { ...ran, pointerLock: [] }), /messages no page ran: pointerWanted/);
@@ -67,7 +67,7 @@ describe('the protocol and its owners', () => {
   test('a capability run by the check of a game is named with that check, which runs it and holds the law', async () => {
     const all = JSON.parse(await readFile('game/web/messages.json', 'utf8'));
     const base = Object.keys(all).filter(name => !all[name]['@capability']);
-    const fixtures = { '': base, sound: ['sound'], bridge: ['published', 'publishedAck', 'inputTaken'], looks: ['looks'], development };
+    const fixtures = { '': base, sound: ['sound'], bridge: ['published', 'publishedAck', 'inputTaken'], looks: ['looks'], ...diagnostics };
     assertMessagesRun(all, fixtures, Object.keys(RUN_BY_A_GAME));
     // Seed: the fixture check without the names of what a game's check runs.
     assert.throws(() => assertMessagesRun(all, fixtures), /messages no page ran: device, pointerWanted, rebind/);

@@ -1127,7 +1127,7 @@ describe('delivery JavaScript bundling and minification', () => {
       assert(table.files.some(f => f.file === 'ring/ring.mjs'), 'development ships ring/ring.mjs');
       assert(table.files.some(f => f.file === 'wire.mjs'), 'development ships wire.mjs');
       const sources = { './host.mjs': await readFile('game/web/host.mjs', 'utf8'), './worker.mjs': await readFile('game/web/worker.mjs', 'utf8') };
-      pageSeams(sources, await selectGame(['--game', 'drift']));
+      pageSeams(sources, { ...await selectGame(['--game', 'drift']), frameRate: true });
       sources['./host.mjs'] = sources['./host.mjs'].replace('    firstFrame:', "    development: (topic, bytes) => request('development', { topic, bytes: [...bytes] }),\n    firstFrame:");
       assert.equal(await readFile(join(dev.dir, 'host.mjs'), 'utf8'), marked(soundGate(sources['./host.mjs'].replace('/* BRIDGE_IMPORTS */', ''), false)));
       assert.equal(await readFile(join(dev.dir, 'ring/ring.mjs'), 'utf8'), (await readFile('gpu/ring/ring.mjs', 'utf8')).replaceAll('EXACT_GPU_TIMESTAMPS', 'true'));

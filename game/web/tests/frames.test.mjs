@@ -2,18 +2,27 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'bun:test';
 import { compile, gameWorker, turns } from './lifecycle-cases.mjs';
-import { protocolOf } from '../build.mjs';
+import { bundleJs, protocolOf } from '../build.mjs';
+import { pageSeams } from '../pages.mjs';
 
 const read = file => readFile('game/web/' + file, 'utf8');
-const source = await read('worker.mjs'), refusalSource = await read('refusal.mjs');
+const source = await read('worker.mjs'), host = await read('host.mjs'), refusalSource = await read('refusal.mjs');
+const meter = await read('../dev/frames.mjs');
 const table = JSON.parse(await read('messages.json'));
-const record = compile(await read('record.mjs'), { messages: protocolOf(table, ['development']) }, 'record');
+const messages = protocolOf(table, ['frames']);
+const record = compile(await read('record.mjs'), { messages }, 'record');
 const picture = submission => ({ submission, body: { name: 'Presentation' } });
 const pass = (submission, pass, nanos) => ({ submission, body: { name: 'PassTime', pass, nanos } });
 
-async function check(worker) {
+function page(frameRate) {
+  const pair = { './host.mjs': host, './worker.mjs': source };
+  pageSeams(pair, { keys: {}, startText: '{}', frameRate });
+  return pair;
+}
+
+async function check(worker, development) {
   let now = 0, batch = [];
-  const h = gameWorker(worker, { refusalSource, env: { MARKS: true, performance: { now: () => now, mark() {} } } });
+  const h = gameWorker(worker, { refusalSource, env: { MARKS: development, performance: { now: () => now, mark() {} } } });
   h.device.pending = () => batch.length > 0;
   h.device.poll = () => batch.splice(0);
   const reports = () => h.messages.filter(m => m.type === 'frameStats').map(m => record(m.type, m).value);
@@ -36,40 +45,66 @@ async function check(worker) {
   await tick(1010, pass(5n, 0, null), picture(6n));
   assert.equal(reports().length, 1);
   const [sample] = reports();
-  assert.deepEqual(sample.intervals, [100, 200, 200]);
-  assert.equal(sample.frames, 3);
-  assert.equal(sample.fps, 6);
-  assert.deepEqual(sample.passes, { 0: 1, 1: 2 });
-  assert.equal(sample.gpuMs, 3);
-  assert.equal(sample.gpuFrames, 1);
+  const rate = { frames: 3, fps: 6 };
+  assert.deepEqual(sample, development ? {
+    ...rate, intervals: [100, 200, 200], passes: { 0: 1, 1: 2 }, gpuMs: 3, gpuFrames: 1,
+  } : rate);
+  await tick(1510, picture(7n), picture(8n));
+  assert.equal(reports()[1].fps, 4, 'both pictures share the poll and the previous window endpoint');
   await request('suspend', true);
   await request('suspend', false);
-  await tick(5000, picture(7n));
-  assert.equal(reports().length, 1);
-  await tick(5500, picture(8n));
-  assert.equal(reports()[1].gpuMs, null);
-  await request('watchFrames', false);
-  await tick(6000, picture(9n));
-  await tick(6500, picture(10n));
+  await tick(5000, picture(9n));
   assert.equal(reports().length, 2);
+  await tick(5500, picture(10n));
+  if (development) assert.equal(reports()[2].gpuMs, null);
+  else assert.deepEqual(reports()[2], { frames: 1, fps: 2 });
+  await request('watchFrames', false);
+  await tick(6000, picture(11n));
+  await tick(6500, picture(12n));
+  assert.equal(reports().length, 3);
+  await request('watchFrames', true);
+  await tick(9000, picture(13n));
+  await request('clock', 'held');
+  await request('clock', 'live');
+  await tick(10000, picture(14n));
+  assert.equal(reports().length, 3);
+  h.raw.destroy();
+  await turns();
+  assert.equal(h.recovered(), 1);
+  await tick(15000, picture(15n));
+  assert.equal(reports().length, 3);
+  await tick(15500, picture(16n));
+  assert.equal(reports()[3].fps, 2);
   await h.stop();
 }
 
-test('development reports only worker pictures and joins late GPU replies by submission', async () => {
-  const meter = await read('../dev/frames.mjs');
-  await check(meter + source);
-  for (const [from, to] of [["'Presentation'", "'Committed'"], ['1e6', '1e3'], ['meter?.reset()', 'undefined']]) {
-    const seeded = (meter + source).replace(from, to);
-    assert.notEqual(seeded, meter + source);
-    await assert.rejects(check(seeded), assert.AssertionError);
+for (const development of [false, true]) {
+  test(development ? 'development joins late GPU replies by submission' : 'delivery counts only worker pictures and sends only the rate', async () => {
+    const worker = meter + page(true)['./worker.mjs'];
+    await check(worker, development);
+    const seeds = [["'Presentation'", "'Committed'"], ['meter?.reset()', 'undefined'], ['< 500', '< 250']];
+    if (development) seeds.push(['1e6', '1e3']);
+    for (const [from, to] of seeds) {
+      const seeded = worker.replace(from, to);
+      assert.notEqual(seeded, worker);
+      await assert.rejects(check(seeded, development), assert.AssertionError);
+    }
+  });
+}
+
+test('subscribing to frame rates never enables development commands or timing collection', async () => {
+  assert(!Object.hasOwn(messages, 'development'));
+  for (const name of ['frameStats', 'watchFrames']) {
+    assert(Object.hasOwn(messages, name));
+    assert(!Object.hasOwn(protocolOf(table), name));
   }
-  assert(!Object.hasOwn(protocolOf(table), 'frameStats'));
-  assert(!Object.hasOwn(protocolOf(table), 'watchFrames'));
+  const { main } = await bundleJs('./frames.mjs', { './frames.mjs': meter });
+  assert.match(main.code, /Presentation/);
+  assert.doesNotMatch(main.code, /Map|PassTime|gpuMs|intervals|nanos|MARKS/);
 });
 
-test('the host forwards reports only to its current development listener', async () => {
-  const source = (await read('host.mjs')).replace('PAGE_KEYS_SETUP', 'const keys = {};');
-  for (const development of [true, false]) {
+test('the host forwards samples only to an active listener on a page that opts in', async () => {
+  for (const [development, enabled] of [[true, true], [false, true], [false, false]]) {
     let worker;
     const requests = [];
     class Worker {
@@ -87,8 +122,8 @@ test('the host forwards reports only to its current development listener', async
       ResizeObserver: class { observe() {} disconnect() {} },
     };
     const canvas = Object.assign(new EventTarget(), { getBoundingClientRect: () => ({ width: 100, height: 50 }), transferControlToOffscreen: () => ({}) });
-    const game = await compile(source, env, 'open')(canvas);
-    if (development) {
+    const game = await compile(page(enabled)['./host.mjs'], env, 'open')(canvas);
+    if (enabled) {
       assert.throws(() => game.onFrame(true), /fix: pass a function or null/);
       const samples = [];
       const report = () => worker.onmessage({ data: record('frameStats', { value: { fps: 15 } }) });

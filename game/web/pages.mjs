@@ -79,6 +79,7 @@ function notAlone(object, text) {
 export async function readPage(dir) {
   const file = `${dir}/page.mjs`, text = await readFile(file, 'utf8'), page = (await import(resolve(file))).default ?? {};
   for (const [field, form] of Object.entries(FIELDS)) assert(page[field] !== undefined || (field === 'keys' && page.devices), `${file} has no ${field}; fix: add ${field}: ${form}`);
+  if (page.frameRate !== undefined) assert(typeof page.frameRate === 'boolean', `${file}'s frameRate must be boolean. Set frameRate to true to offer game.onFrame on the delivered page.`);
   if (page.devices !== undefined) assert(page.devices === true && page.tier === 'whole' && page.keys === undefined && page.store === undefined && page.embed === undefined, `${file} plays by its game's own bindings (devices), which the whole-game tier alone has and which replace the table of keys; fix: write devices: true with tier: 'whole' and no keys (a store or an embedding beside them is not built yet)`);
   assert(typeof page.tier === 'string' && Object.hasOwn(TIERS, page.tier), `${file} names the tier ${JSON.stringify(page.tier)}; fix: name one of ${Object.keys(TIERS).join(', ')}`);
   const manifest = `${dir}/Cargo.toml`, toml = await Bun.file(manifest).exists() && Bun.TOML.parse(await readFile(manifest, 'utf8')), beside = toml && toml.package?.name;
@@ -122,7 +123,7 @@ export function pageSeams(sources, game) {
   listen(document, 'resume', () => { frozen = false; visibility(); });\n  ` + setup;
   if (game.away) seams.push(['./host.mjs', 'const resting = () => suspended || document.hidden;', 'const resting = () => suspended || document.hidden || frozen;'], ['./host.mjs', "listen(document, 'visibilitychange', () => { if (document.hidden) release(); request('suspend', { value: resting() }).catch(failure); });\n  if (document.hidden || workerOptions.hidden) await request('suspend', { value: document.hidden });", "ready = true; await request('suspend', { value: resting() });"]);
   seams.push(...deviceSeams(sources, game));
-  for (const [id, seam, text] of [...['./host.mjs', './worker.mjs'].map(id => [id, /\bLOOKS\b/g, String(!!game.looks)]), ...seams]) {
+  for (const [id, seam, text] of [...['./host.mjs', './worker.mjs'].flatMap(id => [[id, /\bLOOKS\b/g, String(!!game.looks)], [id, '/* PAGE_FRAME_RATE */ false', String(!!game.frameRate)]]), ...seams]) {
     if (typeof seam === 'string') assert.equal(sources[id].split(seam).length, 2, `${id} holds no single ${seam}; fix: write the seam once`);
     sources[id] = sources[id].replace(seam, () => text);
   }
