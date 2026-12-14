@@ -1,9 +1,32 @@
 import UIKit
 
 extension SessionView {
+  // Resolve relative movement against UIKit's live offset, including any
+  // earlier commands in this batch. Insets extend the reachable range.
+  private func scrollElement(_ batch: ArraySlice<(UInt32, UInt32)>) {
+    guard batch.count == 3, let (tag, id) = batch.first, tag == 53,
+      let (xTag, x) = batch.dropFirst().first, xTag == 54, let (yTag, y) = batch.last, yTag == 55,
+      let snapshot, let target = snapshot.node(id), target.flags & SceneFlag.scrolls != 0,
+      !snapshot.inert(id), let scroll = views[id] as? UIScrollView, !scroll.isHidden,
+      scroll.window != nil
+    else { return }
+    let dx = CGFloat(Float(bitPattern: x))
+    let dy = CGFloat(Float(bitPattern: y))
+    guard dx.isFinite, dy.isFinite else { return }
+    let current = scroll.contentOffset
+    let inset = scroll.adjustedContentInset
+    let width = scroll.contentSize.width - scroll.bounds.width
+    let height = scroll.contentSize.height - scroll.bounds.height
+    let next = CGPoint(
+      x: max(-inset.left, min(current.x + dx, width + inset.right)),
+      y: max(-inset.top, min(current.y + dy, height + inset.bottom)))
+    if next != current { scroll.setContentOffset(next, animated: false) }
+  }
+
   // Insets precede their reveal in the acknowledged batch. Looking up the scene
   // parents also supports a target that UIKit paints without a separate view.
   func revealElement(_ batch: ArraySlice<(UInt32, UInt32)>) {
+    if batch.last?.0 == 55 { return scrollElement(batch) }
     guard let (kind, id) = batch.last, let snapshot, let target = snapshot.node(id),
       !snapshot.inert(id)
     else { return }

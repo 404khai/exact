@@ -631,7 +631,7 @@ fn build_at(
         }
         hrefs |= crate::selection::hrefs(&plan);
         let mut owner = swift_hooks::owner_policy(&plan);
-        owner.element_reveal = (owner.element_reveal || reloadable) && !canvas && origin.is_none();
+        owner.element_scroll = (owner.element_scroll || reloadable) && !canvas && origin.is_none();
         let fold_env = owner.enabled || resident.is_some() || crate::selection::fold_env(&plan);
         viewport |= crate::selection::viewport(&plan) || fold_env;
         let search = resident.is_some() || dynamic_core || crate::selection::header_search(&plan);
@@ -849,7 +849,7 @@ fn build_at(
             app_dir,
         ) && resident.is_none()
             && origin.is_none()
-            && !owner.element_reveal
+            && !owner.element_scroll
             && !canvas
             && !companion
             && !viewport
@@ -1011,7 +1011,7 @@ fn build_at(
         }
         let field_commands =
             field && (all_fields || exact_core_link::plan_uses_field_commands(&plan));
-        if owner.element_reveal {
+        if owner.element_scroll {
             sources.push(root().join("apple/swift/Reveal.swift"));
             if !field_commands {
                 captured_inputs::emit_commands(

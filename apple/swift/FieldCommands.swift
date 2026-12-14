@@ -28,20 +28,22 @@ extension SessionView {
       guard session == owner else { return true }
       let (kind, argument) = command
       switch kind {
-      case 2:
-        explicit = true
-        focusEditor(argument)
-      case 3:
-        explicit = true
-        if let window, window.isKeyWindow, !window.isHidden,
-          let input = KeyboardHost.firstResponder(in: window),
-          KeyboardHost.owns(input, in: self)
-        {
-          _ = input.endEditing(false)
-        }
-      case 16...47:
+      #if FIELD
+        case 2:
+          explicit = true
+          focusEditor(argument)
+        case 3:
+          explicit = true
+          if let window, window.isKeyWindow, !window.isHidden,
+            let input = KeyboardHost.firstResponder(in: window),
+            KeyboardHost.owns(input, in: self)
+          {
+            _ = input.endEditing(false)
+          }
+      #endif
+      case 16...47, 55:
         revealElement(commands[start...index])
-      case 48...52:
+      case 48...54:
         continue
       default:
         break

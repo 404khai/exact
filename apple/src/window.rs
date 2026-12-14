@@ -1047,11 +1047,18 @@ pub use exact_core_engine::HostCommand;
 /// Shared by the direct, captured and worker presenters (LLP 1258.001 D3).
 #[doc(hidden)]
 pub fn host_command_wire(command: HostCommand) -> impl Iterator<Item = (u32, u32)> {
-    let mut edges = None;
+    let mut rest = [0; 4];
+    let mut len = 0;
     let first = match command {
         HostCommand::RevealInsets(node, values) => {
-            edges = Some(values);
+            rest = values.map(|v| v as u32);
+            len = 4;
             (48, node)
+        }
+        HostCommand::ScrollBy(node, [x, y]) => {
+            rest[..2].copy_from_slice(&[x, y]);
+            len = 2;
+            (53, node)
         }
         HostCommand::SetScheme(v) => (1, u32::from(v)),
         HostCommand::Focus(node) => (2, node),
@@ -1076,12 +1083,28 @@ pub fn host_command_wire(command: HostCommand) -> impl Iterator<Item = (u32, u32
         }
     };
     core::iter::once(first).chain(
-        edges
-            .into_iter()
-            .flatten()
+        rest.into_iter()
+            .take(len)
             .enumerate()
-            .map(|(i, value)| (49 + i as u32, value as u32)),
+            .map(move |(i, value)| (first.0 + 1 + i as u32, value)),
     )
+}
+
+#[test]
+fn relative_scroll_wire_keeps_the_node_and_both_fractional_deltas_together() {
+    let [x, y] = [23.5, -0.25].map(f32::to_bits);
+    let commands = [
+        HostCommand::Focus(9),
+        HostCommand::ScrollBy(u32::MAX, [x, y]),
+        HostCommand::Blur,
+    ];
+    assert!(commands.into_iter().flat_map(host_command_wire).eq([
+        (2, 9),
+        (53, u32::MAX),
+        (54, x),
+        (55, y),
+        (3, 0),
+    ]));
 }
 
 mod controller;

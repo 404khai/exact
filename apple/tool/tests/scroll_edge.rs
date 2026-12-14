@@ -475,6 +475,21 @@ func commit(
   UIEdgeInsets(top: 6, left: 0, bottom: 0, right: 0)
 }
 
+// A scroll-only plan links the command drain without fields or KeyboardHost.
+typealias ReceiveCommand = @convention(c) (UnsafeMutableRawPointer?, UInt32, UInt32) -> Void
+@MainActor var pendingScroll: [(UInt32, UInt32)] = []
+@MainActor func takeFieldCommands(
+  _: UnsafeMutableRawPointer, _ buffer: UnsafeMutableRawPointer, _ receive: ReceiveCommand
+) -> UInt32 {
+  defer { pendingScroll.removeAll() }
+  for (kind, bits) in pendingScroll { receive(buffer, kind, bits) }
+  return UInt32(pendingScroll.count)
+}
+func acknowledgeFieldCommands(
+  _: UnsafeMutableRawPointer, _: inout ExactSceneAcknowledgement, _: UnsafeMutableRawPointer,
+  _: ReceiveCommand
+) -> UInt32 { 0 }
+
 @main
 struct ScrollEdgeProbe {
   @MainActor
@@ -648,6 +663,26 @@ struct ScrollEdgeProbe {
     require(scrollA.contentOffset.y == 250, "end at the trailing content inset")
     session.revealElement([(28, 999)])
     require(scrollA.contentOffset.y == 250, "a missing target leaves the scroll position alone")
+    func move(_ id: UInt32, _ dx: Float, _ dy: Float) {
+      session.revealElement([(53, id), (54, dx.bitPattern), (55, dy.bitPattern)])
+    }
+    scrollA.contentSize.width = 800
+    pendingScroll = [
+      (53, 10), (54, Float(12).bitPattern), (55, Float(-40).bitPattern),
+      (53, 10), (54, Float(18).bitPattern), (55, Float(16).bitPattern),
+    ]
+    require(!session.applyFieldCommands(session.session!, nil), "scroll commands stole focus")
+    require(scrollA.contentOffset == CGPoint(x: 30, y: 226), "relative movements accumulate in order")
+    move(14, 10, 10)
+    move(999, 10, 10)
+    move(10, 20, .nan)
+    session.revealElement([(53, 10), (55, Float(5).bitPattern)])
+    require(scrollA.contentOffset == CGPoint(x: 30, y: 226), "invalid movement changed the scroll view")
+    move(10, 9999, 9999)
+    require(scrollA.contentOffset.x == 800 - scrollA.bounds.width
+      && scrollA.contentOffset.y == 1210 - scrollA.bounds.height, "trailing clamping")
+    move(10, -9999, -9999)
+    require(scrollA.contentOffset == CGPoint(x: 0, y: -14), "leading clamping")
 
     // 8. SessionView.dispose() -> closeScrollEdgeHost resets active views and detaches host (P12)
     test_scene_set_scroll_edge(10, 1)
@@ -845,6 +880,7 @@ fn compile_real_session_probe(dir: &Path, name: &str, host_swift: &Path) -> Path
         root().join("apple/swift/ApplierApply.swift"),
         root().join("apple/swift/Snapshot.swift"),
         root().join("apple/swift/Reports.swift"),
+        root().join("apple/swift/FieldCommands.swift"),
         root().join("apple/swift/Reveal.swift"),
         root().join("apple/swift/RowRecycle.swift"),
         host_swift.to_path_buf(),

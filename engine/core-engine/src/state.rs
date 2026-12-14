@@ -30,6 +30,8 @@ pub enum HostCommand<Id = u32, Target = u32> {
     /// Top, right, bottom and left in layout units for the following aligned reveal.
     RevealInsets(Target, [i32; 4]),
     Reveal(Target, RevealPosition),
+    /// Named scroll view and signed x/y distances as finite float bits.
+    ScrollBy(Id, [u32; 2]),
 }
 
 #[cfg(not(exact_core_no_std))]

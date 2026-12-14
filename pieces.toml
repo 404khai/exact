@@ -876,6 +876,7 @@ grow = [
   [245, "Offer embedded photos and ordered files from native Apple links (LLP 1263.003 D1)."],
   [166, "Reveal scene elements inside native scroll views and verify shared command delivery for catalogue and plan-specific builds (LLP 1258.001 D3)."],
   [23, "Resolve presented editors against the current window and mounted view for keyboard delivery and dismissal (LLP 1263.002 D1–D2)."],
+  [96, "Move UIKit scroll views from their native offset and check both axes and inset limits (LLP 1172.002 E7 and LLP 1258.001 D3)."],
 ]
 
 [[piece]]
@@ -1285,6 +1286,7 @@ grow = [
   [28, "Publish photo paths and names together on the drag offer (LLP 1263.003 D1)."],
   [42, "Route element reveals to UIKit while retaining virtual list seeks and their order (LLP 1258.001 D3)."],
   [79, "Publish independent list edits in native windows with dialogs and context menus (LLP 1250.003 D1)."],
+  [24, "Resolve relative UIKit scroll commands in order against the projected scene (LLP 1172.002 E7 and LLP 1258.001 D3)."],
 ]
 
 [[piece]]

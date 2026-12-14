@@ -33,7 +33,7 @@ pub use fonts::{
 };
 pub use predicates::{
     plan_uses_accent_color, plan_uses_color_scheme, plan_uses_colour_roles, plan_uses_dialogs,
-    plan_uses_element_reveal, plan_uses_field_commands, plan_uses_host_commands, plan_uses_hrefs,
+    plan_uses_element_scroll, plan_uses_field_commands, plan_uses_host_commands, plan_uses_hrefs,
     plan_uses_images, plan_uses_material, plan_uses_native_tab_bar, plan_uses_native_views,
     plan_uses_open_window, plan_uses_paragraphs, plan_uses_refresh, plan_uses_scroll_edge,
     plan_uses_set_scheme, plan_uses_standalone_translate, plan_uses_vectors, plan_uses_video,
@@ -806,7 +806,7 @@ fn emit_for(
         property_mask |= exact_core_plan::COMPONENTS;
     }
     if plan_uses_host_commands(p)
-        || (host == AdmissionHost::UIKit && plan_uses_element_reveal(p))
+        || (host == AdmissionHost::UIKit && plan_uses_element_scroll(p))
         || (host == AdmissionHost::AppKit && admission.used.contains_key("command.scrollIntoView"))
     {
         property_mask |= exact_core_plan::HOST_COMMANDS;
