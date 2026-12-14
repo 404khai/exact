@@ -184,7 +184,26 @@ fn lazy_input(plan: &Plan, id: u32) -> bool {
     crate::expr::capture_thunk(plan, derive) || read_may_refuse(plan, id)
 }
 
+#[derive(Default)]
+pub(crate) struct BodyChecks {
+    read: std::cell::OnceCell<bool>,
+    candidate: std::cell::OnceCell<bool>,
+}
+
+/// Cache only checks of the declared body. Route selection still decides if it validates.
+fn checks<'a>(plan: &'a Plan, id: u32) -> &'a BodyChecks {
+    &plan.facts.derive_checks.get_or_init(|| {
+        (0..plan.derives.len())
+            .map(|_| BodyChecks::default())
+            .collect()
+    })[id as usize]
+}
+
 pub(crate) fn read_may_refuse(plan: &Plan, id: u32) -> bool {
+    *checks(plan, id).read.get_or_init(|| check_read(plan, id))
+}
+
+fn check_read(plan: &Plan, id: u32) -> bool {
     let derive = &plan.derives[id as usize];
     let body = derive.body;
     let ops = crate::active::walk(plan, vec![body]);
@@ -593,7 +612,7 @@ pub(crate) fn route_validators(plan: &Plan) -> Vec<u32> {
             d.owner.is_none()
                 && !d.unsettled
                 && page_derive(plan, id as usize).is_none()
-                && validation_candidate(plan, d.body)
+                && candidate(plan, id)
                 && !validator_disjoint_on_route(plan, id)
         })
         .collect()
@@ -628,7 +647,13 @@ pub(crate) fn validates(plan: &Plan, id: u32) -> bool {
             }
         }
     }
-    validation_candidate(plan, d.body)
+    candidate(plan, id)
+}
+
+fn candidate(plan: &Plan, id: u32) -> bool {
+    *checks(plan, id)
+        .candidate
+        .get_or_init(|| validation_candidate(plan, plan.derives[id as usize].body))
 }
 
 pub(crate) fn string_checks(plan: &Plan, body: Code) -> bool {
