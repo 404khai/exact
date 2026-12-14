@@ -237,13 +237,6 @@ fn rewrite_declarations_and_blocks_slate(
 
         // Inside multi-line `(...)` or `[...]`: preserve verbatim, tracking delimiter depth.
         if paren_depth > 0 || bracket_depth > 0 {
-            if brace_stack
-                .last()
-                .is_some_and(|&(_, k)| k == BraceKind::KeepBraced)
-                && code_trimmed.starts_with('}')
-            {
-                brace_stack.pop();
-            }
             let (dp, db) = line_paren_bracket_delta(code_part);
             paren_depth = (paren_depth + dp).max(0);
             bracket_depth = (bracket_depth + db).max(0);
@@ -282,8 +275,6 @@ fn rewrite_declarations_and_blocks_slate(
                         continue;
                     }
                 }
-            } else if ends_with_record_update_open_brace(code_trimmed) {
-                brace_stack.push((indent, BraceKind::KeepBraced));
             }
             out.push_str(raw_line);
             out.push('\n');
@@ -402,10 +393,12 @@ fn rewrite_declarations_and_blocks_slate(
             if code_trimmed.starts_with('}') {
                 brace_stack.pop();
             }
-            if code_trimmed.ends_with('{') {
+            let (dp, db) = line_paren_bracket_delta(code_part);
+            // Inside (...) or [...] the whole expression stays verbatim, including
+            // any match or record braces that close on the last expression line.
+            if dp <= 0 && db <= 0 && code_trimmed.ends_with('{') {
                 brace_stack.push((indent, BraceKind::KeepBraced));
             }
-            let (dp, db) = line_paren_bracket_delta(code_part);
             paren_depth = (paren_depth + dp).max(0);
             bracket_depth = (bracket_depth + db).max(0);
             out.push_str(raw_line);
