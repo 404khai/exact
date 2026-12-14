@@ -122,12 +122,11 @@ func measureStyledTextMac(
   let arena = UnsafeBufferPointer(start: bytes, count: byteCount)
   let p = paragraph.pointee
   let lineHeight: CGFloat? = p.strut.line_height_set == 0 ? nil : CGFloat(p.strut.line_height)
-  let clamp = Int(p.clamp)
   let whitespace = p.whitespace
-  let nowrap = macWhitespaceIsNowrap(whitespace)
-  let effectiveWidth = nowrap ? Float.infinity : width
+  let clamp = macWhitespaceIsNowrap(whitespace) ? 1 : Int(p.clamp)
+  let effectiveWidth = macWhitespaceWraps(whitespace) ? width : Float.infinity
 
-  if runBuf.count == 1 && (runBuf[0].style.spacing == 0 || clamp > 0) {
+  if runBuf.count == 1 {
     let run = runBuf[0]
     let font =
       resolveMacCustomFont(
@@ -169,7 +168,7 @@ func measureStyledTextMac(
   }
   out.pointee = measureAttributedMac(
     composed, font: leadFont, width: effectiveWidth, lineHeight: lineHeight,
-    clamp: nowrap ? 1 : clamp)
+    clamp: clamp)
 }
 
 private func sliceUTF8(
@@ -227,11 +226,11 @@ func collapseWhitespace(_ input: String, preservingLines: Bool = false) -> Strin
 
 // Core Text breaks on the Unicode newline set. Scan normalized UTF-8 so a long
 // single line needs no Character iteration or conversion to UTF-16.
-func macNeedsTextFrame(_ text: String, tabs: Bool) -> Bool {
+private func macNeedsTextFrame(_ text: String) -> Bool {
   if let needsFrame = text.utf8.withContiguousStorageIfAvailable({ bytes in
     for i in bytes.indices {
       switch bytes[i] {
-      case 9 where tabs, 10...13:
+      case 9...13:
         return true
       case 0xC2 where i + 1 < bytes.count && bytes[i + 1] == 0x85:
         return true
@@ -247,7 +246,7 @@ func macNeedsTextFrame(_ text: String, tabs: Bool) -> Bool {
   }) {
     return needsFrame
   }
-  return text.rangeOfCharacter(from: .newlines) != nil || (tabs && text.utf8.contains(9))
+  return text.rangeOfCharacter(from: .newlines) != nil || text.utf8.contains(9)
 }
 
 func clampBaseline(_ value: CGFloat, height: Float) -> Float {
@@ -258,7 +257,7 @@ private func macPreviewPrefix(_ text: NSAttributedString, width: CGFloat, clamp:
   -> NSAttributedString?
 {
   guard clamp > 0, text.length >= 128 * (clamp + 2), width.isFinite, width > 0 else { return nil }
-  // Estimate only how much to try. Core Text must still show two complete lines beyond the clamp.
+  // Estimate only how much to try. Core Text must still confirm overflow and direction.
   var units = 64
   if let font = text.attribute(.font, at: 0, effectiveRange: nil),
     CFGetTypeID(font as CFTypeRef) == CTFontGetTypeID()
@@ -326,13 +325,14 @@ func macTextFit(
 
   // A prefix can rule out a fit. Only the full line may establish one.
   let line = CTLineCreateWithAttributedString(part)
-  let advance = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
-  if advance - CTLineGetTrailingWhitespaceWidth(line) > 2 * width,
-    macStableDirection([line][...], text: part.string as NSString)
-  {
-    return .line(line)
-  }
+  if macLineOverflows(line, width: width, text: part.string as NSString) { return .line(line) }
   return .line(CTLineCreateWithAttributedString(text))
+}
+
+private func macLineOverflows(_ line: CTLine, width: CGFloat, text: NSString) -> Bool {
+  let advance = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+  return advance - CTLineGetTrailingWhitespaceWidth(line) > 2 * width
+    && macStableDirection([line][...], text: text)
 }
 
 private func macPreviewLineHeight(_ text: NSAttributedString, _ height: CGFloat?)
@@ -375,10 +375,17 @@ private func macLayoutFrame(
 }
 
 private func macPreviewLayout(
-  _ part: NSAttributedString, width: CGFloat, clamp: Int, maximum: CGFloat
+  _ part: NSAttributedString, width: CGFloat, clamp: Int, maximum: CGFloat,
+  leadingClip: Bool = false
 ) -> (CTFrame, CGFloat)? {
   let trial = macLayoutFrame(part, width: width, clamp: clamp, maximum: maximum)
   let lines = CTFrameGetLines(trial.0) as! [CTLine]
+  // A left-aligned clipped line needs horizontal context in place of hidden lines.
+  if leadingClip, clamp == 1, lines.count == 1, let line = lines.first,
+    macLineOverflows(line, width: width, text: part.string as NSString)
+  {
+    return trial
+  }
   guard lines.count >= clamp + 2,
     lines.count > clamp + 2 || CTFrameGetVisibleStringRange(trial.0).length < part.length,
     macPreviewHasContext(lines, clamp: clamp, text: part.string as NSString)
@@ -387,11 +394,13 @@ private func macPreviewLayout(
 }
 
 func macTextFrame(
-  _ text: NSAttributedString, width: CGFloat, clamp: Int, maximum: CGFloat = 100_000
+  _ text: NSAttributedString, width: CGFloat, clamp: Int, maximum: CGFloat = 100_000,
+  leadingClip: Bool = false
 ) -> (CTFrame, CGFloat) {
   // A framesetter shapes its entire input before seeing the path.
   if let part = macPreviewPrefix(text, width: width, clamp: clamp),
-    let trial = macPreviewLayout(part, width: width, clamp: clamp, maximum: maximum)
+    let trial = macPreviewLayout(
+      part, width: width, clamp: clamp, maximum: maximum, leadingClip: leadingClip)
   {
     return trial
   }
@@ -465,7 +474,7 @@ func measureMacLabel(
   if spacing != 0 { attrs[kCTKernAttributeName] = CGFloat(spacing) }
   let label =
     CFAttributedStringCreate(nil, text as CFString, attrs as CFDictionary)! as NSAttributedString
-  let mandatory = macNeedsTextFrame(text, tabs: true)
+  let mandatory = macNeedsTextFrame(text)
   let title = clamp == 1 && width.isFinite && width > 0 && !mandatory
   // A taller fallback face may appear only in the hidden tail. Go straight
   // to the frame for titles likely to use more than one glyph run.
@@ -576,6 +585,7 @@ struct MacLabel: Hashable {
   var spacing: Float
   let lineHeight: CGFloat?
   let clamp: Int
+  let clips: Bool
   let ellipsis: Bool
 }
 
@@ -652,7 +662,9 @@ final class SceneTextView: NSView {
     let next = MacLabel(
       source: MacLabelText(value: displayed), font: font, alignment: alignment,
       decoration: decoration, spacing: spacing,
-      lineHeight: lineHeight, clamp: effectiveClamp, ellipsis: ellipsis)
+      lineHeight: lineHeight, clamp: effectiveClamp,
+      clips: !macWhitespaceWraps(whitespace) && !(ellipsis && effectiveClamp == 1),
+      ellipsis: ellipsis)
     let nextPaint = paint.map(LabelPaint.init)
     if label == next && lightInk == self.lightInk && darkInk == self.darkInk
       && hasInk == hasAuthoredInk && boxPaint == nextPaint
@@ -692,6 +704,7 @@ final class SceneTextView: NSView {
   private func makeAttributed(_ label: MacLabel, _ color: CGColor) -> NSAttributedString {
     let style = NSMutableParagraphStyle()
     style.alignment = label.alignment
+    if label.clips { style.lineBreakMode = .byClipping }
     if let lh = label.lineHeight {
       style.minimumLineHeight = lh
       style.maximumLineHeight = lh
@@ -821,7 +834,9 @@ final class SceneTextView: NSView {
     let clamp = label.clamp
     let alignment = label.alignment
     let ellipsis = label.ellipsis
-    let (frame, pathHeight) = macTextFrame(resolvedAttr, width: max(1, bounds.width), clamp: clamp)
+    let (frame, pathHeight) = macTextFrame(
+      resolvedAttr, width: max(1, bounds.width), clamp: clamp,
+      leadingClip: label.clips && (alignment == .left || alignment == .natural))
     let lines = CTFrameGetLines(frame) as! [CTLine]
     let limit = clamp > 0 ? min(clamp, lines.count) : lines.count
     var origins = [CGPoint](repeating: .zero, count: lines.count)

@@ -12,6 +12,14 @@ component App:
   state edge = 0
   state surface = "None"
   state denied: string[] = ["43"]
+  state hovered = "None"
+  state preview = "None"
+  action enter(tile: string):
+    hovered = tile
+  action aim(e: DragEvent):
+    preview = `${hovered} ${e.items.length} ${members.length}`
+  action leave:
+    preview = "Left"
   action collect(tile: string, e: DragEvent):
     surface = tile
     members = members.concat(e.items.map((it) => it.data))
@@ -69,12 +77,13 @@ component App:
               view width="100%" height=220 position="relative":
                 link href="/detail" drop=collect("Behind") dropAccept="x-exact/landmark" width="100%" height=220:
                   text "Covered link"
-                scroll drop=collect("Rear") dropAccept="x-exact/landmark" dropReject=denied position="absolute" inset=0 background-color="#eeeeee":
+                scroll drop=collect("Rear") dragenter=enter("Rear") dragover=aim dragleave=leave dropAccept="x-exact/landmark" dropReject=denied position="absolute" inset=0 background-color="#eeeeee":
                   text "Drop here" height=32
                   view height=440
-                view drop=collect("Front") dropAccept="x-exact/landmark" dropReject=members position="absolute" top=0 right=16 width=184 height=184 border-radius=92 overflow="hidden" background-color="#aaccff":
+                view drop=collect("Front") dragenter=enter("Front") dragover=aim dragleave=leave dropAccept="x-exact/landmark" dropReject=members position="absolute" top=0 right=16 width=184 height=184 border-radius=92 overflow="hidden" background-color="#aaccff":
                   text "Round tile"
               text `Receiver ${surface}`
               text `Members ${members.join(",")}`
               text `Location ${dropX} ${edge}`
               text `Tile phases ${phases}`
+              text `Preview ${preview}`

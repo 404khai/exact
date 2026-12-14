@@ -56,19 +56,24 @@ extension ExactMacAppDelegate {
     }
   #endif
 
-  @MainActor private func checkClampedLabels() {
+  @MainActor private func checkLabelMeasurements() {
     #if TEST_WORKER_ENGINE
       let worker = WorkerCoreTextMeasurer()
     #endif
     let offer: CGFloat = 93.5
     let font = NSFont.systemFont(ofSize: 13)
     let subject = "Hello Review the next release with the team."
-    for (text, clamp) in [
-      (subject, 1), ("Hello", 1), ("العنوان " + subject, 1),
-      (subject + subject + " العنوان", 1),
-      ("١٢٣\nمتابعة\n" + subject, 2), ("日本語\n" + subject, 2),
-      ("Hello\n" + subject, 1), (subject + "\n日本語", 2),
+    for (text, clamp, mode): (String, Int, SceneKernelWhiteSpace) in [
+      (subject + "\nOK", 0, .pre), (subject, 0, .nowrap),
+      ("العنوان " + subject, 0, .normal), (subject, 0, .normal),
+      ("٠١٢\n日本語\nHello", 0, .preline), ("One\tTwo\tThree\nOK", 0, .prewrap),
+      (subject + "\nOK", 0, .prewrap), (subject + "\nOK", 2, .pre),
+      (subject, 1, .preline), ("Hello", 1, .preline), ("العنوان " + subject, 1, .preline),
+      (subject + subject + " العنوان", 1, .preline),
+      ("١٢٣\nمتابعة\n" + subject, 2, .preline), ("日本語\n" + subject, 2, .preline),
+      ("Hello\n" + subject, 1, .preline), (subject + "\n日本語", 2, .preline),
     ] {
+      let unwrapped = mode == .pre || mode == .nowrap
       for spacing: CGFloat in [0, 0.25] {
         let bytes = Array(text.utf8)
         var run = ExactSceneMeasureRun()
@@ -78,9 +83,14 @@ extension ExactMacAppDelegate {
         run.text_count = UInt32(bytes.count)
         var para = ExactSceneMeasureParagraph()
         para.clamp = UInt32(clamp)
-        para.whitespace = SceneKernelWhiteSpace.preline.rawValue
+        para.whitespace = mode.rawValue
         var attrs: [NSAttributedString.Key: Any] = [.font: font]
         if spacing != 0 { attrs[.kern] = spacing }
+        if unwrapped {
+          let style = NSMutableParagraphStyle()
+          style.lineBreakMode = .byClipping
+          attrs[.paragraphStyle] = style
+        }
         let label = NSAttributedString(string: text, attributes: attrs)
         let path = CGPath(rect: CGRect(x: 0, y: 0, width: offer, height: 500), transform: nil)
         let frame = CTFramesetterCreateFrame(
@@ -93,7 +103,7 @@ extension ExactMacAppDelegate {
           var w: CGFloat = 0
           var h: CGFloat = 0
           var baseline: CGFloat = 0
-          for (i, line) in lines.prefix(clamp).enumerated() {
+          for (i, line) in lines.prefix(clamp == 0 ? lines.count : clamp).enumerated() {
             var a: CGFloat = 0
             var d: CGFloat = 0
             var l: CGFloat = 0
@@ -105,7 +115,7 @@ extension ExactMacAppDelegate {
             let line = CTLineCreateWithAttributedString(label)
             w = min(offer, CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)))
           }
-          let expected = [Float(min(w, offer)), Float(h), Float(baseline)]
+          let expected = [Float(unwrapped ? w : min(w, offer)), Float(h), Float(baseline)]
           bytes.withUnsafeBufferPointer { buffer in
             withUnsafePointer(to: &run) { r in
               #if TEST_WORKER_ENGINE
@@ -127,13 +137,14 @@ extension ExactMacAppDelegate {
   }
 
   @MainActor func exerciseWindow() {
-    checkClampedLabels()
+    checkLabelMeasurements()
     #if TEST_WORKER_ENGINE
       checkPreviewMeasurements()
     #endif
     applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
     guard let window, let host = sessionView else { fatalError("missing list") }
     func find(_ name: String) -> UInt32? { host.testIds.first { $0.value == name }?.key }
+    var top: CGFloat = 1
     func check(_ heavy: Bool, _ scale: CGFloat) {
       let deadline = Date().addingTimeInterval(10)
       while find("caption").flatMap({ host.snapshot?.text($0) }) != (heavy ? "Regular" : "Heavy") {
@@ -144,6 +155,31 @@ extension ExactMacAppDelegate {
       guard let snapshot = host.snapshot, let bar = find("bar"), let title = find("title-0"),
         macCoreOffMain == expectsWorker
       else { fatalError("missing labels or worker") }
+      guard let chip = host.views[find("chip")!], let edge = host.views[find("edge")!],
+        chip.superview === host.views[find("panel")!]
+      else { fatalError("missing nested button") }
+      let button = chip.convert(chip.bounds, to: host)
+      let divider = edge.convert(edge.bounds, to: host)
+      let start: CGFloat = heavy ? 4.5 : 4.25
+      func pixel(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
+      guard button.minX == pixel(start), button.maxX == pixel(start + 40.25),
+        button.maxX == divider.minX, divider.width == 1, button.minY == pixel(top + 3.25)
+      else {
+        fatalError(
+          "nested button at \(scale)x moved=\(heavy) has frame \(button) with divider at \(divider.minX), offset \(top)"
+        )
+      }
+      guard let icon = host.views[find("plus")!] as? SceneVectorView,
+        let shape = icon.layer?.sublayers?.first?.sublayers?.compactMap({ $0 as? CAShapeLayer })
+          .first
+      else { fatalError("missing vector shape") }
+      guard shape.contentsScale == scale else {
+        fatalError("vector drawn at \(shape.contentsScale)x for \(scale)x")
+      }
+      guard let symbol = host.views[find("star")!] as? SceneImageView,
+        let bitmap = symbol.currentImage, bitmap.width == Int(scale * 24),
+        bitmap.height == bitmap.width
+      else { fatalError("wrong symbol resolution at \(scale)x") }
       let labels = snapshot.children(bar)
       precondition(labels.count == 24)
       let available: CGFloat = heavy ? 357 : 2200
@@ -185,10 +221,23 @@ extension ExactMacAppDelegate {
       }
     }
     check(false, 2)
+    for offset: CGFloat in [1.25, 2.25] {
+      top = offset
+      let before = host.snapshot!.header.revision
+      precondition(host.performAccessiblePress(find("chip")!))
+      let deadline = Date().addingTimeInterval(5)
+      while host.snapshot!.header.revision == before && Date() < deadline {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+      }
+      check(false, 2)
+    }
     let size = host.bounds.size
     func move(_ scale: CGFloat, _ heavy: Bool) {
       let before = host.snapshot!.header.revision
       window.testScale = scale
+      for name in ["plus", "star"] {
+        host.views[find(name)!]!.viewDidChangeBackingProperties()
+      }
       host.viewDidChangeBackingProperties()
       let deadline = Date().addingTimeInterval(5)
       while host.snapshot!.header.revision == before && Date() < deadline {
@@ -204,5 +253,9 @@ extension ExactMacAppDelegate {
     move(1, true)
     move(2, true)
     move(1, true)
+    precondition(host.performAccessiblePress(find("switch")!))
+    check(false, 1)
+    precondition(host.performAccessiblePress(find("switch")!))
+    check(true, 1)
   }
 }
