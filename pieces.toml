@@ -443,6 +443,7 @@ grow = [
   [40, "Generate image-free SVG headers and pin scene IDs for scroll edges and motion across Apple catalogues (LLP 1236.000 D3)."],
   [8, "Share entry coverage with the Android Back preview (LLP 1212.003 D3)."],
   [56, "Index changed scene listings together and retain matching child links at both ends (LLP 1172.023.000 R6)."],
+  [7, "Generate typography edge and trim cases from the kernel enums (LLP 1172.001 E11)."],
 ]
 
 [[piece]]
@@ -482,6 +483,7 @@ grow = [
   [4, "Admit an explicit literal break-word for native Apple word wrapping (LLP 1258.003 D4)."],
   [7, "Limit authored overflow wrapping and suppressed hyphenation to native labels (LLP 1258.003 D4)."],
   [10, "Validate the deployment requirement once for stamped and linked iOS bundles. LLP 1242 D3."],
+  [31, "Limit text box trimming to paragraphs drawn by a single label (LLP 1172.001 E11)."],
 ]
 
 [[piece]]
@@ -981,6 +983,7 @@ grow = [
   [19, "Use the app minimum for Swift compilation, linking and bundle metadata. LLP 1242 D3."],
   [34, "Expose the visible inspector before the overlapping detail in UIKit automation. LLP 1263."],
   [3, "Ignore document metadata when checking for a stable native menu anchor. LLP 1172.007."],
+  [94, "Trim native label measurements and restore the full lines before painting, including when the style clears (LLP 1172.001 E11)."],
 ]
 
 [[piece]]
@@ -1503,6 +1506,7 @@ grow = [
   [24, "Resolve relative UIKit scroll commands in order against the projected scene (LLP 1172.002 E7 and LLP 1258.001 D3)."],
   [-5, "Share queue admission and clock validation for scroll observations and ordinary events (LLP 1250.001 D2)."],
   [14, "Lower text box trim and inherited edge styles into each measured paragraph (LLP 1186.000)."],
+  [2, "Publish the two resolved text box ordinals for native typography (LLP 1172.001 E11)."],
 ]
 
 [[piece]]

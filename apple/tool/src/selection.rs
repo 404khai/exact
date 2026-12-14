@@ -1,5 +1,5 @@
 use crate::Result;
-use exact_apple_stamp::classify::has_heading;
+use exact_apple_stamp::classify::{container_nodes, has_heading};
 use exact_engine_origin::{notebook_write_stamps, ClockEntries, CollectionLinks};
 use exact_plan::collection::{Admission, CollectionPlan};
 use exact_schema::{NodeType, PropId};
@@ -553,15 +553,6 @@ fn selects_style(
     })
 }
 
-fn container_nodes(plan: &exact_plan::Plan) -> impl Iterator<Item = exact_plan::NodesId> + '_ {
-    plan.nodes
-        .iter()
-        .filter_map(|node| node.parent)
-        .chain(plan.regions.iter().filter_map(|region| region.parent))
-        .chain(plan.component_uses.iter().filter_map(|u| u.parent))
-        .chain(plan.component_slots.iter().filter_map(|sl| sl.parent))
-}
-
 /// A text container needs the styled measurer even when its runs use the default font.
 pub(crate) fn inline_paragraphs(plan: &exact_plan::Plan) -> bool {
     container_nodes(plan).any(|parent| plan.node(parent).node_type == NodeType::Text as u8)
@@ -828,7 +819,8 @@ pub(crate) fn style_refusals_for_product(
                 .filter(|b| b.kind == exact_plan::BindingKind::Style)
                 .filter_map(move |b| {
                     let id = b.id as u32;
-                    let conflicts = id == StyleId::Hyphens as u32
+                    let conflicts = (id == StyleId::Hyphens as u32
+                        || id == StyleId::TextBoxTrim as u32)
                         && !promoted.is_empty()
                         && (parents.contains(&(i as u32))
                             || ancestor_nodes(plan, n.parent, n.arm)
@@ -1038,10 +1030,14 @@ fn names_role(plan: &exact_plan::Plan, code: exact_plan::Code, roles: &[String])
     false
 }
 
-/// The worker's line breaker does not apply the label's hyphenation factor.
+/// The worker does not use the label's hyphenation or trim its line boxes.
 pub fn requires_label_breaks(plan: &exact_plan::Plan) -> bool {
     plan.bindings.iter().any(|b| {
-        b.kind == exact_plan::BindingKind::Style && b.id == exact_schema::StyleId::Hyphens as u16
+        b.kind == exact_plan::BindingKind::Style
+            && matches!(
+                exact_schema::StyleId::from_bit(b.id.into()),
+                Some(exact_schema::StyleId::Hyphens | exact_schema::StyleId::TextBoxTrim)
+            )
     })
 }
 

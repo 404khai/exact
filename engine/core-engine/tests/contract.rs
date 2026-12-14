@@ -1242,6 +1242,21 @@ fn text_box_trim_follows_the_paragraph_and_inherits_only_the_edge() {
         for (name, expected) in [("badge", h), ("plain", 24.)] {
             let id = find(&mut engine, name).unwrap();
             assert_eq!(scene.item(id).unwrap().node.height, expected, "{name}");
+            #[cfg(exact_typography)]
+            {
+                let row = scene.row::<exact_scene::TextStyle>(id).unwrap().0;
+                let trim = if name == "badge" {
+                    TextBoxTrim::TrimBoth
+                } else {
+                    TextBoxTrim::None
+                };
+                let edge = if h == 10. {
+                    TextBoxEdge::Ex
+                } else {
+                    TextBoxEdge::CapAlphabetic
+                };
+                assert_eq!((row.trim, row.edge), (trim as u32, edge as u32));
+            }
         }
         let node = find(&mut engine, "swap").unwrap();
         assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
