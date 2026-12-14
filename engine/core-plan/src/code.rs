@@ -663,16 +663,22 @@ mod scalar {
         };
         let mut stack = Vec::new();
         let mut joins = BTreeMap::new();
+        // Short-circuit guards save their left Boolean until the deciding arm
+        // uses or drops it. Both paths must return to the same local scope.
+        let mut locals = 0u64;
         let mut falls_through = true;
         let mut ops = instructions(plan.code(b.expr));
         while let Some(step) = ops.next() {
             let step = step.ok()?;
-            let incoming: Option<Option<Kind>> = joins.remove(&step.pc);
+            let incoming: Option<(Option<Kind>, u64)> = joins.remove(&step.pc);
             if !falls_through {
+                let (value, depth) = incoming?;
                 stack.clear();
-                stack.extend(incoming?);
+                stack.extend(value);
+                locals = depth;
                 falls_through = true;
-            } else if incoming.is_some_and(|ty| ty.as_slice() != stack) {
+            } else if incoming.is_some_and(|(ty, depth)| ty.as_slice() != stack || depth != locals)
+            {
                 return None;
             }
             let arg = step.args[0];
@@ -690,6 +696,15 @@ mod scalar {
                 }
                 Op::LoadItem | Op::LoadBound | Op::LoadIndex => {
                     frame_input(plan, arm, step.op, arg, &mut checked_input)?
+                }
+                Op::BindLocal if stack.pop()? == Kind::Bool => {
+                    locals += 1;
+                    continue;
+                }
+                Op::LoadLocal if arg < locals => Kind::Bool,
+                Op::DropLocal => {
+                    locals = locals.checked_sub(1)?;
+                    continue;
                 }
                 Op::List | Op::Some | Op::None => {
                     let ty = expected?;
@@ -735,9 +750,10 @@ mod scalar {
                         }
                         _ => return None,
                     };
+                    let state = (target, locals);
                     if joins
-                        .insert(arg as usize, target)
-                        .is_some_and(|ty| ty != target)
+                        .insert(arg as usize, state)
+                        .is_some_and(|incoming| incoming != state)
                     {
                         return None;
                     }
@@ -745,7 +761,9 @@ mod scalar {
                 }
                 Op::Return => {
                     return match stack.as_slice() {
-                        [kind] if joins.is_empty() && ops.next().is_none() => Some(*kind),
+                        [kind] if locals == 0 && joins.is_empty() && ops.next().is_none() => {
+                            Some(*kind)
+                        }
                         _ => None,
                     };
                 }

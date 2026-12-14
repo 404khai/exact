@@ -418,6 +418,43 @@ component Panel:
         }
 
         #[test]
+        fn uikit_rotation_tracks_short_circuit_inputs_when_the_active_guard_changes() {
+            let (mut engine, mut scene) = open_ios(
+                r#"component App:
+  state enabled = false
+  state turned = false
+  action enable:
+    enabled = !enabled
+  action turn:
+    turned = !turned
+  view:
+    column:
+      button "Enable" press=enable testId="enable"
+      button "Turn" press=turn testId="turn"
+      text "Both" testId="both" rotate=(enabled && turned ? "90deg" : "none")
+      text "Either" testId="either" rotate=(enabled || turned ? "30deg" : "none")
+"#,
+            );
+            let [enable, turn, both, either] =
+                ["enable", "turn", "both", "either"].map(|id| find_by_test_id(&mut engine, id));
+            assert!(rotation(&scene, both).is_none() && rotation(&scene, either).is_none());
+            for (node, and, or) in [
+                (turn, false, true),
+                (enable, true, true),
+                (turn, false, true),
+                (enable, false, false),
+                (enable, false, true),
+                (turn, true, true),
+            ] {
+                assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+                assert_eq!(engine.run(), Verdict::Accepted);
+                apply_next(&mut engine, &mut scene);
+                assert_eq!(rotation(&scene, both), and.then_some(([0., 0., 1.], 90.)));
+                assert_eq!(rotation(&scene, either), or.then_some(([0., 0., 1.], 30.)));
+            }
+        }
+
+        #[test]
         fn uikit_rotation_selects_numeric_degrees_and_resets_a_gesture() {
             let (mut engine, mut scene) = open_ios(
                 r#"component App:

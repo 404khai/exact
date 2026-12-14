@@ -1376,6 +1376,7 @@ grow = [
   [4, "Check the rotation that wins on each photo ancestor (LLP 1172.012 E1)."],
   [275, "Validate menu ownership in each mounted entry and publish nested invocations. LLP 1245.000 S4."],
   [-4, "Borrow host node numbers for in-place edits and dialog targets (LLP 1250.003 D1)."],
+  [16, "Check Boolean locals and their scope across short-circuit rotation guards (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

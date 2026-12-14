@@ -445,6 +445,48 @@ fn refuse_rotation(plan: &Plan) {
 }
 
 #[test]
+fn uikit_rotation_accepts_short_circuit_guards_and_checks_each_local() {
+    use exact_plan::{bytecode::instructions, Opcode};
+    for op in ["&&", "||"] {
+        let mut plan = contract::compile(&format!(
+            r#"component App:
+  state enabled = true
+  state turned = false
+  view:
+    view rotate=(enabled {op} turned ? "90deg" : "none")
+"#
+        ))
+        .unwrap();
+        exact_core_link::admit_ios(&plan, false).unwrap();
+        exact_core_link::emit_uikit(&plan, false, false, true, false).unwrap();
+        let expr = plan
+            .bindings
+            .iter()
+            .find(exact_core_plan::presentation::rotates)
+            .unwrap()
+            .expr;
+        let reads = instructions(plan.code(expr))
+            .map(Result::unwrap)
+            .filter(|i| i.op == Opcode::LoadLocal)
+            .map(|i| expr.offset as usize + i.pc + 1)
+            .collect::<Vec<_>>();
+        assert_eq!(reads.len(), 2);
+        for offset in reads {
+            plan.code.to_mut()[offset] = 1;
+            refuse_rotation(&plan);
+            plan.code.to_mut()[offset] = 0;
+        }
+        let drop = instructions(plan.code(expr))
+            .map(Result::unwrap)
+            .filter(|i| i.op == Opcode::DropLocal)
+            .last()
+            .unwrap();
+        plan.code.to_mut()[expr.offset as usize + drop.pc] = Opcode::Not as u8;
+        refuse_rotation(&plan);
+    }
+}
+
+#[test]
 fn uikit_rotation_checks_the_guard_at_the_mounted_node() {
     use exact_plan::Opcode;
     let p = contract::compile(
