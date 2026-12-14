@@ -725,6 +725,29 @@ fn uikit_rotation_checks_both_paths_to_a_decision() {
     refuse_rotation(&p);
 }
 
+const LITERAL_ROTATION: exact_core_plan::Links = exact_core_plan::Links {
+    styles: Some(&exact_core_plan::StyleUnit {
+        paint: Some(const { &exact_core_plan::paint::BOUND.with_rotation::<false, false>() }),
+        ..*exact_core_link::DYNAMIC.styles.unwrap()
+    }),
+    ..exact_core_link::DYNAMIC
+};
+
+#[test]
+fn uikit_links_the_photo_path_check_only_for_photo_handles() {
+    let source = PHOTO
+        .replace("component Photo:", "component App:")
+        .replace(r#""Caption""#, r#""Caption" rotate="30deg""#);
+    let p = contract::compile(&source).unwrap();
+    let product = exact_core_link::emit_uikit(&p, false, false, true, false).unwrap();
+    let missing = LITERAL_ROTATION
+        .admit_on(exact_core_plan::AdmissionHost::UIKit, &p, |_, _| {})
+        .unwrap()
+        .missing;
+    assert_eq!(missing.get("style.value-unlinked"), Some(&1));
+    assert!(product.contains(".with_rotation::<false, true>()"));
+}
+
 #[test]
 fn uikit_paint_checks_only_the_transforms_in_the_product() {
     use exact_core_link::DYNAMIC;
@@ -732,13 +755,6 @@ fn uikit_paint_checks_only_the_transforms_in_the_product() {
     const WITHOUT_TRANSFORMS: Links = Links {
         styles: Some(&StyleUnit {
             paint: Some(&paint::BOUND),
-            ..*DYNAMIC.styles.unwrap()
-        }),
-        ..DYNAMIC
-    };
-    const LITERAL_ROTATION: Links = Links {
-        styles: Some(&StyleUnit {
-            paint: Some(const { &paint::BOUND.with_rotation::<false>() }),
             ..*DYNAMIC.styles.unwrap()
         }),
         ..DYNAMIC
@@ -784,7 +800,7 @@ fn uikit_paint_checks_only_the_transforms_in_the_product() {
         }
         for choices in [false, true] {
             assert_eq!(
-                product.contains(&format!(".with_rotation::<{choices}>()")),
+                product.contains(&format!(".with_rotation::<{choices}, false>()")),
                 rotation == Some(choices),
                 "{style}"
             );

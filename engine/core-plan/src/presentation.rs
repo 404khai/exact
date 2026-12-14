@@ -45,18 +45,22 @@ pub fn rotates(b: &BindingsRow) -> bool {
 pub(crate) struct RotationChecks {
     pub binding: fn(&Plan, &BindingsRow) -> bool,
     pub node: fn(&Plan, &NodesRow) -> bool,
-    pub photo: fn(&Plan, NodesId) -> Option<(NodesId, BindingsId)>,
+    pub photo: Option<fn(&Plan, NodesId) -> Option<(NodesId, BindingsId)>>,
 }
 
 impl crate::paint::PaintUnit {
     /// A choice of another paint property does not need the rotation guard checker.
-    pub const fn with_rotation<const CHOICES: bool>(mut self) -> Self {
+    pub const fn with_rotation<const CHOICES: bool, const PHOTO: bool>(mut self) -> Self {
         self.rotation = Some(
             &const {
                 RotationChecks {
                     binding: |p, b| rotation_choices::<CHOICES>(p, b, false).is_some(),
                     node: rotation_on_node::<CHOICES>,
-                    photo: photo_rotation::<CHOICES>,
+                    photo: if PHOTO {
+                        Some(photo_rotation::<CHOICES>)
+                    } else {
+                        None
+                    },
                 }
             },
         );

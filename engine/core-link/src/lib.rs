@@ -191,7 +191,7 @@ const IMAGE_ROWS: u32 = BOUND_ROWS | exact_core_plan::IMAGES;
 
 const fn loader_paint<const ROWS: u32>() -> paint::PaintUnit {
     paint::dynamic_bound_with::<ROWS>()
-        .with_rotation::<true>()
+        .with_rotation::<true, true>()
         .with_scale_origin()
 }
 
@@ -911,6 +911,7 @@ fn style_entries(
     let mut bound_paint = false;
     let mut open_paint = false;
     let mut rotation = None;
+    let mut photo = false;
     let mut scale_origin = false;
     // A declaration that can name a text style: the product links the styles' reader.
     let mut named = false;
@@ -926,6 +927,7 @@ fn style_entries(
         }
         named |= exact_core_plan::names_text_style(p, &b, base_links);
         if b.kind != exact_plan::BindingKind::Style {
+            photo |= b.id == exact_kernel_style::PropId::TransformDragFor as u16;
             styled |= b.kind == exact_plan::BindingKind::Prop
                 && b.id == exact_kernel_style::PropId::FontShorthand as u16;
             continue;
@@ -1376,7 +1378,7 @@ fn style_entries(
             (_, false, _) => format!("fixed_with::<{selection}>()"),
         };
         if let Some(choices) = rotation {
-            write!(unit, ".with_rotation::<{choices}>()").unwrap();
+            write!(unit, ".with_rotation::<{choices}, {photo}>()").unwrap();
         }
         if scale_origin {
             unit.push_str(".with_scale_origin()");

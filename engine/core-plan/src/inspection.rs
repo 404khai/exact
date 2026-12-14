@@ -1026,18 +1026,23 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             let b = p.binding(id);
             let location = AdmissionSite::NodeBinding(exact_plan::NodesId(i as u32), id);
             #[cfg(not(exact_core_no_std))]
-            if b.kind == BindingKind::Prop
-                && b.id == exact_schema::PropId::TransformDragFor as u16
-                && uikit
-            {
-                if let Some((node, angle)) =
-                    rotations.and_then(|check| (check.photo)(p, exact_plan::NodesId(i as u32)))
-                {
-                    site(
-                        AdmissionSite::NodeBinding(node, angle),
-                        "value.style.rotate",
-                    );
-                    mapped("value.style.rotate".into(), 1);
+            if let Some(check) = rotations.filter(|_| {
+                uikit
+                    && b.kind == BindingKind::Prop
+                    && b.id == exact_schema::PropId::TransformDragFor as u16
+            }) {
+                let failure = match check.photo {
+                    Some(photo) => photo(p, exact_plan::NodesId(i as u32)).map(|(node, angle)| {
+                        (
+                            AdmissionSite::NodeBinding(node, angle),
+                            "value.style.rotate",
+                        )
+                    }),
+                    None => Some((location, "style.value-unlinked")),
+                };
+                if let Some((at, key)) = failure {
+                    site(at, key);
+                    mapped(key.into(), 1);
                 }
             }
             #[cfg(not(exact_core_no_std))]

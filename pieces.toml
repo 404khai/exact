@@ -1350,6 +1350,7 @@ grow = [
   [1, "Use item and payload types to select the box presenter only when a gesture can be absent (LLP 1172.012 E1)."],
   [3, "Keep missing rotation presenters and conflicting pivots visible with host controls (LLP 1172.012 E1)."],
   [52, "Share the mounted ancestor walk across photo admission and UIKit product selection (LLP 1172.012 E1)."],
+  [11, "Select the photo ancestor check only alongside rotation and a named photo drag (LLP 1172.012 E1)."],
 ]
 
 [[piece]]
