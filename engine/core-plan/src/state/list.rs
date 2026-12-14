@@ -68,6 +68,8 @@ pub(crate) struct List {
     subject_needs_call: bool,
     subject_enclosing: bool,
     row_enclosing: Cell<bool>,
+    lazy_arguments: bool,
+    row_reads_lazy: Cell<bool>,
     body_reads: BTreeSet<usize>,
     measured_reads: MeasuredReads,
     bytes: usize,
@@ -252,15 +254,28 @@ pub(crate) struct Realized {
 }
 
 impl Realized {
+    fn mounted<'a>(
+        &'a self,
+        old: &'a List,
+    ) -> impl Iterator<Item = (&'a BTreeSet<usize>, Option<&'a crate::tabs::Facts>)> {
+        let mut kept = None;
+        self.children.iter().map(move |(_, key, fresh)| {
+            if let Some(row) = fresh {
+                return (&row.reads, row.panels.as_deref());
+            }
+            let rows = kept.get_or_insert_with(|| {
+                old.mounted
+                    .iter()
+                    .map(|m| (old.key(m.child), m))
+                    .collect::<BTreeMap<_, _>>()
+            });
+            let row = rows[key];
+            (&row.reads, row.panels.as_deref())
+        })
+    }
+
     pub(crate) fn panel_facts<'a>(&'a self, old: &'a List) -> Vec<&'a crate::tabs::Facts> {
-        let kept: BTreeMap<_, _> = old.mounted.iter().map(|m| (old.key(m.child), m)).collect();
-        self.children
-            .iter()
-            .filter_map(|(_, key, fresh)| match fresh {
-                Some(row) => row.panels.as_deref(),
-                None => kept.get(key)?.panels.as_deref(),
-            })
-            .collect()
+        self.mounted(old).filter_map(|(_, facts)| facts).collect()
     }
 
     pub(crate) fn count_superseded(&self, work: &exact_core::table_work::TableWork) {
@@ -472,6 +487,9 @@ impl List {
         let index = SizeIndex::new(options.estimate).map_err(corrupt)?;
         let mut list = List {
             subject_needs_call: invalidation::membership_needs_call(p, &site),
+            lazy_arguments: site
+                .call
+                .is_some_and(|id| !exact_core_regions::template::component_scope(p, id).captured),
             site,
             options,
             items: Default::default(),
@@ -490,6 +508,7 @@ impl List {
             subject_props: Default::default(),
             subject_enclosing: false,
             row_enclosing: Cell::new(false),
+            row_reads_lazy: Cell::new(false),
             body_reads: Default::default(),
             measured_reads: Default::default(),
             bytes: 0,

@@ -43,13 +43,27 @@ enum Pending {
 }
 
 impl Pending {
-    fn caller_reads<'a>(&'a self, old: Option<&'a Window>) -> Option<&'a BTreeSet<usize>> {
+    fn subscribe_caller(&self, old: Option<&Window>, reads: &mut BTreeSet<usize>) {
         let list = match self {
             Self::New(window, _) => &window.list,
             Self::Edit(edit, _) => &edit.next,
             Self::Kept(..) => &old.expect("kept window").list,
         };
-        list.subject_needs_call.then_some(&list.subject)
+        if list.subject_needs_call {
+            reads.extend(&list.subject);
+        }
+        // A row condition can select a lazy argument for the first time on
+        // the next edit. The caller must see the inputs of the current rows.
+        if !list.lazy_arguments {
+            return;
+        }
+        if let Self::Edit(_, realized) = self {
+            for (cells, _) in realized.mounted(&old.expect("edited window").list) {
+                reads.extend(cells);
+            }
+        } else {
+            reads.extend(&list.body_reads);
+        }
     }
 
     fn bytes(&self) -> usize {
@@ -276,10 +290,8 @@ impl Sole for Sites<'_> {
         }
         let (pending, preview) = result?;
         let old = previous_id.and_then(|id| self.windows.get(id));
-        if let Some(inputs) = pending.caller_reads(old) {
-            if let Some(reads) = scope.reads() {
-                reads.extend(inputs);
-            }
+        if let Some(reads) = scope.reads() {
+            pending.subscribe_caller(old, reads);
         }
         #[cfg(test)]
         self.windows

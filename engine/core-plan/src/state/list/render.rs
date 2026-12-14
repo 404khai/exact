@@ -115,21 +115,26 @@ impl List {
                 };
                 // A measurement can outlive its mounted row. Remember enclosing reads
                 // on the staged list even after the reading row leaves the window.
-                let mut r = if self.site.frames.is_empty() || self.row_enclosing.get() {
-                    render(scope)?
-                } else {
+                let watch_items = !self.site.frames.is_empty() && !self.row_enclosing.get();
+                let watch_props = self.lazy_arguments && !self.row_reads_lazy.get();
+                let mut r = if watch_items || watch_props {
                     window_inputs(
                         &self.site.context,
                         scope,
                         &|read| match read {
-                            // A lazy expression can read a caller's item outside this observer.
-                            WindowRead::Prop(id)
-                                if self.site.context.component_prop(id).is_some()
-                                    || self.site.literal_argument(p, id) => {}
-                            _ => self.row_enclosing.set(true),
+                            WindowRead::Prop(id) => {
+                                if self.site.context.component_prop(id).is_none()
+                                    && !self.site.literal_argument(p, id)
+                                {
+                                    self.row_reads_lazy.set(true);
+                                }
+                            }
+                            WindowRead::Enclosing => self.row_enclosing.set(true),
                         },
                         render,
                     )?
+                } else {
+                    render(scope)?
                 };
                 if let Some(theme) = program.theme {
                     (theme.rows)(p, &mut r.nodes)

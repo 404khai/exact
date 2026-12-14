@@ -75,13 +75,14 @@ impl List {
             }
         }
         let props_changed = !p.component_defs.is_empty() && !old.same_component_props(new, same);
-        if !moved && !props_changed {
-            return EnclosingChange::Same;
-        }
-        if props_changed || self.row_enclosing.get() {
+        // A sibling or another row may have evaluated the argument first.
+        // The cache hit supplies the value without repeating its cell reads.
+        if self.row_reads_lazy.get() || props_changed || moved && self.row_enclosing.get() {
             EnclosingChange::Rows
-        } else {
+        } else if moved {
             EnclosingChange::Context
+        } else {
+            EnclosingChange::Same
         }
     }
 
