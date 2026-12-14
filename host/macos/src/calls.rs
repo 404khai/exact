@@ -121,7 +121,9 @@ pub(crate) fn emit(
             "@inline(__always) func macEditsSettled(_ host: SessionView) -> Bool { true }\n",
         );
     }
-    let calls = selected.archive_plan.ibex_carrier || selected.archive_plan.mac_store.is_some();
+    let store = selected.archive_plan.mac_store.is_some();
+    swift.push_str(&format!("let macOpensStore = {store}\n"));
+    let calls = selected.archive_plan.ibex_carrier || store;
     if calls {
         header.push_str("bool exact_mac_calls_idle(void *);\n");
         swift.push_str(
@@ -193,7 +195,11 @@ pub(crate) fn emit(
     };
     header.push_str(&format!("bool {pump}(void *, void *);\n"));
     swift.push_str(&format!("let pumpMacSessionCalls = {pump}\n"));
-    swift.push_str("func startMacCalls(_ host: SessionView, _ plan: Data) -> Bool {\n");
+    swift.push_str(
+        r#"func startMacCalls(_ host: SessionView, _ plan: Data) -> Bool {
+  if host.callsStorage is MacCalls { return true }
+"#,
+    );
     if selected.archive_plan.ibex_carrier {
         swift.push_str(
             r#"  guard let bytes = (NSApp.delegate as? ExactMacAppDelegate)?.macDeliveryIbc else {
@@ -205,7 +211,7 @@ pub(crate) fn emit(
     } else {
         swift.push_str("  let bytes = Data()\n");
     }
-    if selected.archive_plan.mac_store.is_some() {
+    if store {
         swift.push_str(
             r#"  guard let id = Bundle.main.bundleIdentifier,
     let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first

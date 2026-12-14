@@ -2469,6 +2469,7 @@ grow = [
   [18, "Use the live AppKit window hit across toolbar changes for pointer and drag input (LLP 1252 D3, LLP 1263.003 D2)."],
   [77, "Keep keystrokes in their Mac window until the first worker scene establishes focus (LLP 1258.001 D2.1)."],
   [28, "Wait for local Mac script actions and app replies before reading the next target or reporting the scene (LLP 1252 D3)."],
+  [16, "Start a native Mac store while AppKit builds the first window and reuse its worker at boot (LLP 1252 D6)."],
 ]
 
 [[piece]]
