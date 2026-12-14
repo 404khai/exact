@@ -291,6 +291,82 @@ struct MultilineLineHeightMain {
     }
   }
 
+  // Compare the last opaque row of the label with a Core Text line placed
+  // directly at the expected baseline. Both have the same raster scale.
+  static func inkBottom(_ label: UILabel, _ scale: CGFloat, baseline: CGFloat? = nil) -> CGFloat {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = scale
+    format.preferredRange = .standard
+    let image = UIGraphicsImageRenderer(size: label.bounds.size, format: format).image { renderer in
+      if let baseline {
+        let context = renderer.cgContext
+        context.translateBy(x: 0, y: baseline)
+        context.scaleBy(x: 1, y: -1)
+        context.textMatrix = .identity
+        context.textPosition = .zero
+        let text = NSAttributedString(string: "H", attributes: [.font: label.font!])
+        CTLineDraw(CTLineCreateWithAttributedString(text), context)
+      } else {
+        label.drawText(in: label.bounds)
+      }
+    }.cgImage!
+    let data = image.dataProvider!.data!
+    let bytes = CFDataGetBytePtr(data)!
+    for y in (0..<image.height).reversed() {
+      let row = bytes + y * image.bytesPerRow
+      if (0..<image.width).contains(where: { row[$0 * 4 + 3] >= 128 }) {
+        return CGFloat(y + 1) / scale
+      }
+    }
+    return 0
+  }
+
+  // CSS computes an explicit line's baseline in logical pixels. The display
+  // scale affects rasterization, but not the layout of the next line.
+  static func explicitBaselines() {
+    for (size, height): (CGFloat, CGFloat) in [(14.875, 21.25), (17, 25.5), (13, 19.125), (24, 23), (33, 51)] {
+      let font = UIFont.systemFont(ofSize: size)
+      let ascent = CTFontGetAscent(font as CTFont).rounded()
+      let descent = CTFontGetDescent(font as CTFont).rounded()
+      let above = ascent + floor((height - ascent - descent) / 2)
+      for scale: CGFloat in [1, 2, 3] {
+        UITraitCollection(displayScale: scale).performAsCurrent {
+          let m = measure("H", fontSize: Float(size), lineHeight: Float(height), width: 100)
+          check(m.height == Float(height) && m.baseline == Float(above),
+            "explicit line size \(size) height \(height) scale \(scale) got \(m.baseline), expected \(above)")
+          let attributes = lineAttributes(font, height, .left)
+          let native = UILabel()
+          let style = NSMutableParagraphStyle()
+          style.minimumLineHeight = height
+          style.maximumLineHeight = height
+          let expected = NSAttributedString(string: "H", attributes: [
+            .font: font, .paragraphStyle: style,
+            .baselineOffset: height - CTFontGetDescent(font as CTFont) - above,
+          ])
+          for label: UILabel in [native, PlainTypographyLabel(), TypographyLabel()] {
+            label.bounds = CGRect(x: 0, y: 0, width: 100, height: height)
+            label.font = font
+            label.numberOfLines = 0
+            label.textColor = .black
+            label.attributedText = label === native
+              ? expected : NSAttributedString(string: "H", attributes: attributes)
+            if label === native { continue }
+            let bottom = inkBottom(label, scale)
+            let reference = inkBottom(label, scale, baseline: above)
+            // UIKit snaps the text rect to the display grid. Require exact
+            // agreement with UIKit and at most one raster row from Core Text.
+            check(bottom == inkBottom(native, scale) && reference > 0
+              && abs(bottom - reference) * scale <= 1.001,
+              "baseline ink height \(height) size \(size) scale \(scale) got \(bottom), expected \(reference)")
+          }
+          let offset = (attributes[.baselineOffset] as? NSNumber)?.doubleValue ?? .nan
+          check(abs(height - CTFontGetDescent(font as CTFont) - offset - above) < 0.001,
+            "drawn baseline disagrees with measured baseline at \(height)")
+        }
+      }
+    }
+  }
+
   static func main() {
     // Stack a body and caption across many rows. Rounding each box changes the last baseline.
     for scale: CGFloat in [3, 2, 1, 3] {
@@ -301,6 +377,7 @@ struct MultilineLineHeightMain {
           "fractional rows at scale \(scale) measured \(8 * (body.height + caption.height))")
       }
     }
+    explicitBaselines()
     naturalHeights()
     groupedParagraphs()
     let paragraph =
@@ -313,7 +390,10 @@ struct MultilineLineHeightMain {
         let lh = fontSize * mult
         let lhCG = CGFloat(lh)
         let attrs = lineAttributes(font, lhCG, .natural, .byWordWrapping, 0, .leftToRight)
-        let expectedBaselineOffset = (lhCG - font.ascender + font.descender) / 2
+        let ascent = CTFontGetAscent(font as CTFont).rounded()
+        let descent = CTFontGetDescent(font as CTFont)
+        let above = ascent + floor((lhCG - ascent - descent.rounded()) / 2)
+        let expectedBaselineOffset = lhCG - descent - above
         let actualOffset = (attrs[.baselineOffset] as? CGFloat) ?? .nan
         check(
           abs(actualOffset - expectedBaselineOffset) < 0.001,
@@ -340,7 +420,7 @@ struct MultilineLineHeightMain {
             metrics.width == expectedW,
             "width mismatch fs=\(fontSize) mult=\(mult) w=\(w): measured=\(metrics.width) labelFit=\(expectedW)"
           )
-          let expectedBase = clampBaseline(font.ascender + expectedBaselineOffset, height: expectedH)
+          let expectedBase = clampBaseline(above, height: expectedH)
           check(
             abs(metrics.baseline - expectedBase) < 0.001,
             "baseline mismatch fs=\(fontSize) mult=\(mult) w=\(w): got=\(metrics.baseline) exp=\(expectedBase)"
@@ -406,6 +486,23 @@ fn multiline_line_height_measurement_matches_rendered_label() {
         stdout.contains("MULTILINE_LINE_HEIGHT_MEASURE_PASSED"),
         "missing pass marker in {stdout}"
     );
+
+    let split_leading = typo_src.replace(
+        "floor((height + font.ascender.rounded() + font.descender.rounded()) / 2)",
+        "(height + font.ascender + font.descender) / 2",
+    );
+    assert_ne!(split_leading, typo_src);
+    let fractional = tmp.path().join("fractional");
+    fs::write(&typo_path, split_leading).unwrap();
+    compile_swift(
+        &[&tm_path, &tmt_path, &typo_path, &ts_path, &harness_path],
+        &fractional,
+    );
+    let failure = run(&fractional)
+        .expect_err("fractional half-leading must shift the first baseline")
+        .to_string();
+    assert!(failure.contains("FAIL: explicit line"), "{failure}");
+    fs::write(&typo_path, &typo_src).unwrap();
 
     let rounded_boxes = tmt_src.replace("return Float(value) }", "return Float(ceil(value)) }");
     assert_ne!(rounded_boxes, tmt_src);
