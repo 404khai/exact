@@ -889,6 +889,7 @@ grow = [
   [25, "Encode the ordered sharing request for both AppKit presenters. LLP 1258.001 D3."],
   [349, "Share pictures in UIKit from the owning controller and reuse the Apple request decoder. LLP 1263.001 D3."],
   [372, "Present a flat navigation menu with UIKit and check the supported shape. LLP 1245.000 S4."],
+  [70, "Keep native grouped rows in mixed UIKit text products. LLP 1258.003 D4."],
 ]
 
 [[piece]]
@@ -1313,6 +1314,7 @@ grow = [
   [-1, "Select sharing on both Apple hosts in the existing command drain. LLP 1263.001 D3."],
   [-6, "Borrow published row positions when pairing native list changes (LLP 1250.003 D1)."],
   [167, "Bind native menu actions to the current route and test reused ids. LLP 1245.000 S4."],
+  [144, "Select a measured label per paragraph and test inherited changes. LLP 1258.003 D4."],
 ]
 
 [[piece]]
