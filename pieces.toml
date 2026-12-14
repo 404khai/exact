@@ -2278,6 +2278,7 @@ grow = [
   [22, "Carry the linked calculation and its finite px term in one size operand (LLP 1263.000 D4)."],
   [13, "Validate item alignment and track changes in computed layout (LLP 1190 C7)."],
   [5, "Read parent links directly and check that keyed traversal skips layout output (LLP 1190 C3)."],
+  [72, "Reuse a completed keyed style calculation after checking its inputs in one tree walk (LLP 1190 C4)."],
 ]
 
 [[piece]]
