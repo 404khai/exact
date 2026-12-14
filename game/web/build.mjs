@@ -34,13 +34,11 @@ export function selectToolchain(argv, env) {
   if (/^nightly(-\d{4}-\d{2}-\d{2})?$/.test(name ?? '')) return { name, nightly: true, kind: 'nightly' };
   throw Error(`toolchain ${JSON.stringify(name ?? '')} is neither stable nor a nightly; ${named}`);
 }
-export function toolchainEnv(toolchain, env) {
-  const { RUSTUP_TOOLCHAIN: _, ...native } = env;
+export function toolchainEnv(toolchain, { RUSTUP_TOOLCHAIN: _, ...native }) {
   return { native, wasm: toolchain.nightly ? { ...native, RUSTUP_TOOLCHAIN: toolchain.name } : native };
 }
-export function assertSeed(seed, known) {
+export const assertSeed = (seed, known) =>
   assert(known.includes(seed), `--seed ${JSON.stringify(seed ?? '')} names no seeded failure; fix: name one of ${known.join(', ')}`);
-}
 export function assertToolchainsAgree(miriUnit, cargoCheck) {
   const miri = miriUnit.match(/rustup run (nightly-[\d-]+) /)?.[1], web = cargoCheck.match(/WEB_TOOLCHAIN = '([^']+)'/)?.[1];
   assert.deepEqual({ miri, web }, { miri: NIGHTLY, web: NIGHTLY }, `the pinned nightly differs; fix: name ${NIGHTLY} in all three, or move all three together`);
