@@ -797,7 +797,7 @@ fn emit_checked(
     let (tag, namespace) = if let Some(custom_tag) = native_view {
         (custom_tag, nodes::HTML)
     } else {
-        nodes::element(kind, node.props).map_err(needs)?
+        nodes::element(plan, kind, node.props).map_err(needs)?
     };
     let tag = match node.is_inline_run() {
         true => nodes::inline_run(tag, node.props.str(PropId::Href).is_some()),
@@ -1354,7 +1354,7 @@ fn emit_checked(
             .filter(|s| s.starts_with("symbol:"))
         {
             page.html
-                .push_str(&props::symbol(source).map_err(unsupported)?.1);
+                .push_str(&props::symbol(plan, source).map_err(unsupported)?.1);
         }
     }
     if nodes::is_void(tag) {

@@ -10,6 +10,7 @@ import { once } from './support/differential.mjs';
 
 import { tooltipContent, tooltipFixture } from './support/tooltip-content.mjs';
 import { shortcutHints } from './support/shortcut-hints.mjs';
+import { functionIcons } from './support/forma-icons.mjs';
 import { appShortcuts } from './support/app-shortcuts.mjs';
 
 for (const engine of ['chromium','firefox']) for (const dev of [false,true]) {
@@ -702,6 +703,8 @@ test('keyboard records preserve native defaults except for handled shortcuts', a
     expect(await read(page, 'count')).toBe('12');
   });
 });
+
+test('a function selects declared SVG artwork on startup and after a press', () => functionIcons(build, visit));
 
 test('numeric styles reject unknown units and keep the last valid width', async () => {
   const source = readFileSync(join(import.meta.dir, 'numeric-lengths.contract.in'), 'utf8');
