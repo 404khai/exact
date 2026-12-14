@@ -91,13 +91,7 @@ pub struct DisplayScope<'p> {
     pub(super) plan: &'p Plan,
     pub(super) order: &'p [usize],
     pub(super) derives: Option<Vec<Readiness>>,
-    pub(super) in_window: Option<fn(&Plan, Option<ArmsId>) -> bool>,
-}
-
-pub(super) fn in_window(p: &Plan, arm: Option<ArmsId>) -> bool {
-    guard_frames::<true>(p, arm)
-        .filter_map(|(id, _)| p.region(p.arm(id).region).parent)
-        .any(|n| crate::lists::enabled(p, n))
+    pub(super) windows: Vec<Option<exact_plan::NodesId>>,
 }
 
 type GuardInput = (Option<ArmsId>, exact_plan::Code);
@@ -196,7 +190,7 @@ pub fn display_in_scope<const COMPONENTS: bool>(
                     let derive = (step.op == Opcode::LoadDerive).then(|| derives[index]);
                     // A direct slot read can use the captured value. Nested evaluation
                     // also checks the owner's position in the live frame chain.
-                    if scope.in_window.is_some()
+                    if !scope.windows.is_empty()
                         && (nested || derive.is_some())
                         && p.is_component_region(p.arm(owner).region)
                     {
@@ -216,7 +210,7 @@ pub fn display_in_scope<const COMPONENTS: bool>(
         }
         if COMPONENTS
             && matches!(ready, Component | CallerOnly)
-            && scope.in_window.is_some_and(|check| check(p, arm))
+            && arm.is_some_and(|a| scope.windows.get(a.0 as usize).is_some_and(Option::is_some))
         {
             return Unavailable;
         }

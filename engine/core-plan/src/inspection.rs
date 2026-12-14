@@ -414,11 +414,16 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         order: &order,
         derives: None,
         // Mount selects windows from SELECT even when a controls host masks them.
-        in_window: (SELECT & BOUND_STYLE != 0
-            && SELECT & COMPONENTS != 0
+        windows: if SELECT & COMPONENTS != 0
             && SELECT & WINDOWS != 0
-            && display_scope.is_some())
-        .then_some(display_scope::in_window),
+            && !p.component_defs.is_empty()
+            && (!p.component_slots.is_empty()
+                || (SELECT & BOUND_STYLE != 0 && display_scope.is_some()))
+        {
+            lists::window_arms(p, theme::contextual(links))
+        } else {
+            Vec::new()
+        },
     };
     let grid_guard = styles.and_then(|unit| unit.grid?.guard_in_scope);
     let mut refused_layout = 0;
@@ -1248,9 +1253,20 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         a.count("style-binding.computed".into(), refused_layout, false);
     }
     if const { SELECT & WINDOWS != 0 && SELECT & COMPONENTS != 0 } {
-        let slots = lists::window_slots(p);
-        if slots != 0 {
-            a.count("list.window-slot".into(), slots, false);
+        for slot in p.component_slots.iter() {
+            let Some(list) = slot
+                .arm
+                .and_then(|a| scope.windows.get(a.0 as usize).copied().flatten())
+            else {
+                continue;
+            };
+            if p.component_use_frames
+                .iter()
+                .any(|f| f.slot_arm.is_some() && p.component_use(f.use_id).def == slot.def)
+            {
+                site(AdmissionSite::Node(list), "list.window-slot");
+                a.count("list.window-slot".into(), 1, false);
+            }
         }
     }
     // Only unproved children count as missing. The generator also needs the proved uses.

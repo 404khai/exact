@@ -701,18 +701,46 @@ fn row_geometry(
     }
 }
 
-// A window starts each row without the slot link of the enclosing call.
-// Calls made inside the row create their own links and can render fills.
-pub(super) fn window_slots(p: &Plan) -> usize {
-    p.component_slots
-        .iter()
-        .filter(|slot| {
-            crate::display_scope::in_window(p, slot.arm)
-                && p.component_use_frames.iter().any(|frame| {
-                    frame.slot_arm.is_some() && p.component_use(frame.use_id).def == slot.def
-                })
-        })
-        .count()
+/// The keyed regions for which mount installs a window renderer.
+pub(crate) fn window_regions(
+    p: &Plan,
+    contextual: bool,
+) -> impl Iterator<Item = (u32, NodesId)> + '_ {
+    p.regions.iter().enumerate().filter_map(move |(i, row)| {
+        let id = row.parent?;
+        (enabled(p, id) && !(contextual && fallback_eager(p, id))).then_some((i as u32, id))
+    })
+}
+
+// Rows replay their nested arms and any fills supplied there. A component
+// called in a row starts a new call, so its own outlets have a live slot link.
+pub(super) fn window_arms(p: &Plan, contextual: bool) -> Vec<Option<NodesId>> {
+    let mut pending: Vec<_> = window_regions(p, contextual)
+        .flat_map(|(i, list)| p.regions[i as usize].arms.iter().map(move |a| (a, list)))
+        .collect();
+    if pending.is_empty() {
+        return Vec::new();
+    }
+    let mut children = vec![Vec::new(); p.arms.len()];
+    for r in p.regions.iter() {
+        if let Some(parent) = r.arm {
+            children[parent.0 as usize].extend(r.arms.iter());
+        }
+    }
+    for f in p.component_use_frames.iter() {
+        if let (Some(parent), Some(fill)) = (p.component_use(f.use_id).arm, f.slot_arm) {
+            children[parent.0 as usize].push(fill);
+        }
+    }
+    let mut windows = vec![None; p.arms.len()];
+    while let Some((arm, list)) = pending.pop() {
+        let i = arm.0 as usize;
+        if windows[i].is_none() {
+            windows[i] = Some(list);
+            pending.extend(children[i].iter().map(|&a| (a, list)));
+        }
+    }
+    windows
 }
 
 pub(super) fn inspect<const SELECT: u32>(

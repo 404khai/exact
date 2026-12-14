@@ -984,20 +984,10 @@ impl Windows {
     }
 
     pub(in crate::state) fn new(
-        p: &Plan,
+        regions: BTreeSet<u32>,
         sources: usize,
         select: Option<crate::tabs::WindowLink>,
     ) -> Self {
-        let regions = p
-            .regions
-            .iter()
-            .enumerate()
-            .filter_map(|(i, r)| {
-                r.parent
-                    .filter(|&id| crate::lists::enabled(p, id))
-                    .map(|_| i as u32)
-            })
-            .collect();
         Self {
             regions,
             registry: Registry::default(),

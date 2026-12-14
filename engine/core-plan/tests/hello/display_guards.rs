@@ -1153,10 +1153,7 @@ component Tile(word: string):
     }
 }
 
-#[test]
-fn display_window_cannot_drop_a_callers_slot_fill() {
-    use exact_core_plan::{StyleColumn, CONTROLS, WINDOWS};
-    let source = r#"component App:
+const WINDOW_OUTLET: &str = r#"component App:
   state query = "hello"
   state extra = false
   view:
@@ -1177,7 +1174,12 @@ component Panel:
         view width=160 height=24:
           children
 "#;
-    let mut plan = contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
+
+#[test]
+fn display_window_cannot_drop_a_callers_slot_fill() {
+    use exact_core_plan::{StyleColumn, CONTROLS, WINDOWS};
+    let mut plan =
+        contract::compile_at_tier(WINDOW_OUTLET, contract::ComponentTier::Frames).unwrap();
     assert_eq!(plan.component_slots.len(), 1);
     super::boot(&plan, 1, Default::default(), StyleColumn::Web).unwrap();
     exact_core_link::emit(&plan).unwrap();
@@ -1185,8 +1187,20 @@ component Panel:
     for mask in [u32::MAX, !WINDOWS] {
         let mut host = exact_core_link::dynamic(StyleColumn::Web);
         host.property_mask = (host.property_mask | CONTROLS) & mask;
-        let gaps = host.admit(&wire).unwrap().missing;
+        let mut sites = Vec::new();
+        let gaps = host
+            .admit_with_sites(&wire, |site, key| {
+                if key == "list.window-slot" {
+                    sites.push(site);
+                }
+            })
+            .unwrap()
+            .missing;
         assert_eq!(gaps.get("list.window-slot"), Some(&1), "{gaps:?}");
+        assert!(
+            matches!(sites.as_slice(), [exact_core_plan::AdmissionSite::Node(id)]
+            if wire.node(*id).node_type == exact_schema::NodeType::List as u8)
+        );
     }
     let error = super::boot(&wire, 1, Default::default(), StyleColumn::Web)
         .err()
@@ -1196,4 +1210,72 @@ component Panel:
         "{error}"
     );
     assert!(exact_core_link::emit(&wire).is_err());
+}
+
+#[test]
+fn display_window_checks_all_callers_of_a_shared_fill() {
+    let nested = WINDOW_OUTLET.replace(
+        "          children",
+        r#"          Wrapper():
+            children
+          Wrapper()
+component Wrapper:
+  slot
+  view:
+    view:
+      children"#,
+    );
+    let mut plan = contract::compile_at_tier(&nested, contract::ComponentTier::Frames).unwrap();
+    let outlet = plan
+        .component_slots
+        .iter()
+        .find(|s| plan.str(plan.component_def(s.def).name) == "Panel")
+        .unwrap();
+    let fill = outlet.arm.unwrap();
+    let mut shared = plan
+        .component_use_frames
+        .iter()
+        .find(|f| f.slot_arm == Some(fill))
+        .unwrap()
+        .clone();
+    let def = plan.component_use(shared.use_id).def;
+    let (other, _) = plan
+        .component_uses
+        .iter()
+        .enumerate()
+        .find(|(i, u)| u.def == def && *i != shared.use_id.0 as usize)
+        .unwrap();
+    shared.use_id = exact_plan::ComponentUsesId(other as u32);
+    plan.component_use_frames.push(shared);
+    let mut eager = exact_plan::Plan::decode(&plan.encode()).unwrap();
+    exact_core_link::emit(&eager).unwrap();
+    let wire = window_in_component(&mut eager);
+    let gaps = admit(&wire).unwrap().missing;
+    assert_eq!(gaps.get("list.window-slot"), Some(&1), "{gaps:?}");
+    assert!(exact_core_link::emit(&wire).is_err());
+}
+
+#[test]
+fn display_window_allows_an_outlet_when_development_renders_the_list_eagerly() {
+    use exact_core_plan::StyleColumn;
+    let padded = WINDOW_OUTLET
+        .replace("virtualized=true", "virtualized=true padding=4")
+        .replace(
+            "width=160 height=24:",
+            "width=160 height=24 testId=`item-${k}`:",
+        );
+    let mixed = padded.replace("component Panel:", r#"        list virtualized=true listStyle="none" width=160 height=96 estimated-item-height=24:
+          for t in range(1) key=t:
+            view height=24
+component Panel:"#);
+    for source in [padded, mixed] {
+        let mut plan = contract::compile_at_tier(&source, contract::ComponentTier::Frames).unwrap();
+        let wire = window_in_component(&mut plan);
+        let host = exact_core_link::development(&wire, StyleColumn::Web, false);
+        let gaps = host.admit(&wire).unwrap().missing;
+        assert!(gaps.is_empty(), "{gaps:?}");
+        let live =
+            exact_core_plan::boot_selected(&wire, 1, Default::default(), "/", 0., host).unwrap();
+        assert!(live.target("item-99").is_some());
+    }
 }
