@@ -591,6 +591,16 @@ pub(super) fn transform_row(
         .unwrap_or(1.0);
     let [mut tx, mut ty] = paint.and_then(|p| p.translate).unwrap_or_default();
     let mut policy = policy;
+    if let Some(paint) = paint {
+        // Keep the same policy and keys. The next change starts at the model
+        // value reached during direct manipulation, including a reversal.
+        if paint.skip_transition[0] {
+            policy.timing = Default::default();
+        }
+        if paint.skip_transition[1] {
+            policy.layout = Default::default();
+        }
+    }
     if let Some([x, y]) = paint.and_then(|p| p.scale_origin) {
         // Scaling around P with a centre-anchored layer adds (P - centre) * (1 - scale).
         tx += x * (1. - scale);

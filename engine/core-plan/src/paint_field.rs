@@ -17,6 +17,7 @@ pub enum PaintField {
     TranslatePercent,
     TranslateZ,
     Scale,
+    Transition,
     TransformOrigin,
     ColorScheme,
     AccentColor,
@@ -77,6 +78,8 @@ pub fn field(name: &str) -> Option<PaintField> {
         Some(PaintField::TranslateZ)
     } else if name == "transform_origin" {
         Some(PaintField::TransformOrigin)
+    } else if matches!(name, "transition" | "layout_transition") {
+        Some(PaintField::Transition)
     } else if name == "scale" {
         Some(PaintField::Scale)
     } else if name == "color_scheme" {

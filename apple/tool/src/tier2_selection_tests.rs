@@ -381,6 +381,27 @@ fn a_sheet_binds_its_ancestor_and_preserves_each_transition() {
 }
 
 #[test]
+fn transition_gates_are_baked_per_binding_on_uikit() {
+    let plan = contract::compile(r#"component App:
+  state dragging = false
+  view:
+    column:
+      view transition="none"
+      view transition="opacity 100ms linear"
+      view opacity=(dragging ? 0.7 : 1) transition=(dragging ? "none" : "opacity 100ms linear") -exact-layout-transition=(dragging ? "none" : "120ms ease")
+"#).unwrap();
+    assert!(style_refusals(&plan).is_empty());
+    assert!(exact_apple_stamp::classify::uikit_style_refusals(&plan).is_empty());
+    crate::admit::ios_links(&plan, false, false, true, true).unwrap();
+    let emitted = exact_core_link::emit_uikit(&plan, false, false, true, true).unwrap();
+    for gate in ["skip_transition(false)", "skip_transition(true)"] {
+        assert!(emitted.contains(gate), "missing {gate}");
+    }
+    assert!(exact_core_link::emit_native(&plan, false, false, true, true).is_err());
+    assert!(exact_core_link::emit_appkit(&plan, false, false, true, true).is_err());
+}
+
+#[test]
 fn layout_transition_keeps_its_own_curve_and_uses_the_final_matching_declaration() {
     let source = r#"component App:
   view:
@@ -407,8 +428,11 @@ fn layout_transition_keeps_its_own_curve_and_uses_the_final_matching_declaration
 }
 
 #[test]
-fn layout_transition_does_not_silently_drop_dynamic_or_stepped_values() {
-    for value in [r#""400ms steps(2, end)""#, r#"(slow ? "1s ease" : "none")"#] {
+fn layout_transition_rejects_competing_lists_and_stepped_values() {
+    for value in [
+        r#""400ms steps(2, end)""#,
+        r#"(slow ? "1s ease" : "200ms linear")"#,
+    ] {
         let source = format!(
             "component App:\n  state slow = true\n  view:\n    view -exact-layout-transition={value}\n"
         );

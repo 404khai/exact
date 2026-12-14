@@ -465,3 +465,66 @@ fn scale_origin_tracks_the_mounted_border_box() {
     apply_next(&mut engine, &mut snapshot);
     assert_eq!(row(&snapshot, panel).tx, -60.);
 }
+
+#[test]
+fn transition_gates_keep_the_current_pose_for_release() {
+    let plan = contract::compile(r#"component App:
+  state dragging = false
+  action move(dx: number, dy: number):
+    dragging = dx != 0 || dy != 0
+  action toggle:
+    dragging = !dragging
+  view:
+    column:
+      button "Toggle" testId="trigger" press=toggle
+      view testId="panel" pan=move width=(dragging ? 220 : 100) height=80 opacity=(dragging ? 0.7 : 1) translate=(dragging ? "31px 0px" : "100px 0px") transition=(dragging ? "none" : "translate 220ms ease-out, opacity 100ms linear") -exact-layout-transition=(dragging ? "none" : "300ms ease-in")
+      for name in ["badge", "peer"] key=name:
+        view testId=name width=12 height=12 scale=(dragging ? 1.2 : 1)
+          transition=(dragging == (name == "badge") ? "scale 450ms ease-in" : "none")
+          -exact-layout-transition=(dragging ? "none" : "180ms ease")
+"#).unwrap();
+    let host = HostInputs {
+        column: StyleColumn::Ios,
+        platform: Box::new(FixedMeasure),
+        viewport: Viewport {
+            width: 390.,
+            height: 844.,
+            font: 16.,
+        },
+    };
+    let mut engine = CoreEngine::new(plan, 1, host).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    apply_next(&mut engine, &mut scene);
+    let mut find = |name: &str| match engine
+        .sync(Question::Find {
+            test_id: name.into(),
+        })
+        .unwrap()
+    {
+        Answered::Node(Some(id)) => id,
+        _ => panic!("missing {name}"),
+    };
+    let trigger = find("trigger");
+    let panel = find("panel");
+    let badge = find("badge");
+    let peer = find("peer");
+    for drag in [false, true, false] {
+        let row = scene.row::<exact_scene::Transform>(panel).unwrap().0;
+        let scale = scene.row::<exact_scene::Transform>(badge).unwrap().0;
+        assert_eq!(row.transitions, 2 | 4 | 16);
+        assert_eq!(row.touch_action, 4);
+        assert_eq!(row.tx, if drag { 31. } else { 100. });
+        assert_eq!(row.translate_timing.duration, if drag { 0. } else { 0.22 });
+        assert_eq!(row.opacity_timing.duration, if drag { 0. } else { 0.1 });
+        assert_eq!(row.layout_timing.duration, if drag { 0. } else { 0.3 });
+        let other = scene.row::<exact_scene::Transform>(peer).unwrap().0;
+        assert_eq!(scale.scale_timing.duration, if drag { 0.45 } else { 0. });
+        assert_eq!(other.scale_timing.duration, if drag { 0. } else { 0.45 });
+        assert_eq!(scale.layout_timing.duration, if drag { 0. } else { 0.18 });
+        assert_eq!(other.layout_timing, scale.layout_timing);
+        assert_eq!(engine.post(Event::Press { node: trigger }), Verdict::Queued);
+        assert_eq!(engine.run(), Verdict::Accepted);
+        apply_next(&mut engine, &mut scene);
+    }
+}

@@ -215,16 +215,17 @@ impl Links {
         host: AdmissionHost,
     ) -> impl Fn(&str) -> Option<Lower> {
         let appkit = host == AdmissionHost::AppKit;
+        let uikit = native_tables::uikit_scene(host, self.style_column);
         move |key| {
-            support::lookup(key)
+            support::lookup_for(key, uikit)
                 .filter(|rule| {
                     appkit || (!matches!(rule, Lower::Style(p) if p.scroll_spacing())
                         && !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16))
                 })
                 .or_else(|| {
-                    (host == AdmissionHost::UIKit && matches!(key, "style.rotate" | "style.rotate_axis" | "style.layout_transition")).then_some(Lower::Metadata)
+                    (host == AdmissionHost::UIKit && matches!(key, "style.rotate" | "style.rotate_axis")).then_some(Lower::Metadata)
                 })
-                .or_else(|| (native_tables::uikit_scene(host, self.style_column) && key == "handlers.event.pan").then_some(Lower::Metadata))
+                .or_else(|| (uikit && key == "handlers.event.pan").then_some(Lower::Metadata))
                 .or_else(|| {
                     (appkit && matches!(key,
                         "handlers.event.pointerdown" | "handlers.event.pointermove" | "handlers.event.pointerup"))
@@ -826,10 +827,10 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         }
         let rule = *rule;
         #[cfg(not(exact_core_no_std))]
-        if host == AdmissionHost::UIKit
+        if native_tables::uikit_scene(host, links.style_column)
             && matches!(
-                key.as_str(),
-                "style.rotate" | "style.rotate_axis" | "style.layout_transition"
+                key.strip_prefix("style."),
+                Some("rotate" | "rotate_axis" | "layout_transition" | "transition")
             )
             && !presentation::carries(p, &b)
         {
