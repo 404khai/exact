@@ -1046,7 +1046,7 @@ impl<const SELECT: u32> Sites<SELECT> {
             .filter(|s| !s.is_empty())
         {
             Some(href) => {
-                crate::native::publish_drag_offer(node, &row.properties, sides)?;
+                crate::native::publish_drag_offer(node, &row.properties, sides, &self.plan, site)?;
                 let external = !href.starts_with('/') || href.starts_with("//");
                 if external
                     && !href.split_once(':').is_some_and(|(scheme, _)| {

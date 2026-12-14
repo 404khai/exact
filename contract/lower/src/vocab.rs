@@ -153,6 +153,8 @@ pub const CONTEXTUAL: &[(&str, &str)] = &[
     ("markup", "`text` or `textarea`"),
     ("draggable", "`link` with `href` and `dataTransfer`"),
     ("dataTransfer", "`link` with `href` and `draggable`"),
+    ("dragstart", "a draggable `link` with `dataTransfer`"),
+    ("dragend", "a draggable `link` with `dataTransfer`"),
     // @ref LLP 1098 D1, D2 — the media session's, `media::check_session`.
     ("metadata", "`audio` or `video`"),
     ("seekbackward", "an `audio` or `video` with `metadata=`"),

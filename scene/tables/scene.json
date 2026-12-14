@@ -3645,6 +3645,22 @@
           "u32"
         ],
         [
+          "drag_start",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ],
+        [
+          "drag_end",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ],
+        [
           "payload",
           "str"
         ]
@@ -4951,6 +4967,14 @@
     [
       "pan",
       29
+    ],
+    [
+      "drag-start",
+      30
+    ],
+    [
+      "drag-end",
+      31
     ]
   ],
   "native_field_events": [],

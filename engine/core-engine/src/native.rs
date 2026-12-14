@@ -477,6 +477,8 @@ pub(super) fn publish_drag_offer(
     node: u32,
     props: &Properties,
     sides: &mut Sides,
+    plan: &exact_core_plan::PlanRef,
+    site: Site,
 ) -> Result<(), String> {
     if props.flag(PropId::Draggable as u16) != Some(true) {
         return Ok(());
@@ -496,9 +498,20 @@ pub(super) fn publish_drag_offer(
     let type_end = append(PropId::TransferType)?;
     append(PropId::TransferData)?;
     if html_end > 0 {
+        let (mut start, mut end) = (0, 0);
+        if site.declaration != exact_core_plan::lists::VIEW {
+            let declaration = plan.node(exact_plan::NodesId(site.declaration));
+            for id in declaration.handlers.iter() {
+                match plan.handler(id).event {
+                    exact_plan::EventKind::Dragstart => start = 1,
+                    exact_plan::EventKind::Dragend => end = 1,
+                    _ => {}
+                }
+            }
+        }
         insert(
             sides,
-            exact_scene::DragOffer::new(node, plain_end, html_end, type_end),
+            exact_scene::DragOffer::new(node, plain_end, html_end, type_end, start, end),
             payload,
         );
     }

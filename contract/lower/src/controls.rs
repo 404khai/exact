@@ -66,10 +66,12 @@ pub(crate) fn check_link_interactions(
     tag: &str,
     attrs: &[contract_syntax::Attr],
 ) -> Result<(), LowerError> {
-    if let Some(a) = attrs
-        .iter()
-        .find(|a| matches!(a.name.as_str(), "draggable" | "dataTransfer"))
-    {
+    if let Some(a) = attrs.iter().find(|a| {
+        matches!(
+            a.name.as_str(),
+            "draggable" | "dataTransfer" | "dragstart" | "dragend"
+        )
+    }) {
         if tag != "link"
             || !["href", "draggable", "dataTransfer"]
                 .iter()
