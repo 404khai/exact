@@ -58,9 +58,12 @@ pub(super) fn push_admission_missing(
 pub(super) fn locate(
     ctx: &AdmissionContext<'_>,
     mut diag: Diagnostic,
-    ranges: Vec<(String, Range)>,
+    mut ranges: Vec<(String, Range)>,
     text_lines: &mut Vec<String>,
 ) -> Diagnostic {
+    // An imported file may use a different path prefix than the entry on Windows.
+    // Pick the primary site using the same names we print.
+    ranges.sort_unstable_by(|(a, x), (b, y)| (a, x.start, x.end).cmp(&(b, y.start, y.end)));
     let mut ranges = ranges.into_iter();
     if let Some((file, range)) = ranges.next() {
         text_lines.push(format!(

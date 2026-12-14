@@ -1396,6 +1396,7 @@ dependencies = [
  "exact-plan",
  "exact-schema",
  "exact-session",
+ "exact-session-api",
  "exact-session-host",
  "exact-session-host-engine",
  "exact-session-ios",

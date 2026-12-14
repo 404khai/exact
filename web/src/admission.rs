@@ -15,6 +15,10 @@ use crate::{
 /// Check a saved or unsaved Contract entry with the release web publisher.
 pub fn check_source(entry: &Path, source: &str) -> Vec<Diagnostic> {
     let app = entry.parent().unwrap_or(Path::new("."));
+    // The publisher uses a canonical root. The overlay itself may not exist on disk.
+    let root = app.canonicalize().unwrap_or_else(|_| app.to_owned());
+    let path = entry.file_name().map(|name| root.join(name));
+    let entry = path.as_deref().unwrap_or(entry);
     let mut session = contract::CompileSession::new();
     session.set_contract_overlay(entry, source);
     let compiled = match session.compile_path_mapped_with_omissions(entry, false) {
@@ -22,12 +26,12 @@ pub fn check_source(entry: &Path, source: &str) -> Vec<Diagnostic> {
         Err(errors) => {
             return errors
                 .into_iter()
-                .map(|e| compile_refusal(e, entry, app))
+                .map(|e| compile_refusal(e, entry, &root))
                 .collect()
         }
     };
     let options = crate::Build {
-        app: app.to_owned(),
+        app: root.clone(),
         out: Default::default(),
         development: false,
         fragment: None,
@@ -40,7 +44,6 @@ pub fn check_source(entry: &Path, source: &str) -> Vec<Diagnostic> {
 
     // Published provenance includes the app directory. The check API returns
     // paths within the app, including sources supplied by an editor overlay.
-    let root = app.canonicalize().unwrap_or_else(|_| app.to_owned());
     let parent = root.parent().unwrap_or(&root);
     let sources: std::collections::BTreeMap<_, _> = compiled
         .1
