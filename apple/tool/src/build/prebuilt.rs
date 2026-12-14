@@ -1141,7 +1141,7 @@ pub(super) fn stamp_with_session<'a>(
         resident::Resident::check(session, app)?;
     }
     let haptics = haptics::Patterns::for_plan(app, &manifest.json, &plan)?;
-    let (surfaces, vector_data) = resident::admit(&plan, &map, app, data_app)?;
+    let (surfaces, vector_data) = resident::admit(&plan, &map, app, data_app, None)?;
     let output = output()?;
     let drawers = surfaces.drawers;
     let bytes = plan.encode();

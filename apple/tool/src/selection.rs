@@ -218,8 +218,6 @@ macro_rules! names {
 apple_links!(names);
 
 mod canvas;
-#[cfg(test)]
-use canvas::stage_drawing_worker;
 pub(crate) use canvas::{app_canvas, app_drawers_requested, resident_canvas, CanvasSelection};
 #[cfg(test)]
 pub(crate) use canvas::{canvas, drawing_worker};

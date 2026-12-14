@@ -34,7 +34,7 @@ pub(crate) fn app_canvas(
 }
 
 pub(crate) fn canvas(plan: &exact_plan::Plan, app: &std::path::Path) -> Result<Vec<String>> {
-    let selected = canvas_selection(plan, app, false)?;
+    let selected = canvas_selection(plan, app, false, None)?;
     if selected.refusals.is_empty() {
         Ok(selected.drawers)
     } else if selected.refusals.len() == 1 && selected.single_refusal.is_some() {
@@ -53,51 +53,21 @@ pub(crate) fn canvas(plan: &exact_plan::Plan, app: &std::path::Path) -> Result<V
 pub(crate) fn resident_canvas(
     plan: &exact_plan::Plan,
     app: &std::path::Path,
+    target: Option<&std::path::Path>,
 ) -> Result<CanvasSelection> {
-    canvas_selection(plan, app, true)
+    canvas_selection(plan, app, true, target)
 }
 
-pub(crate) fn drawing_worker(app: &std::path::Path) -> Result<std::path::PathBuf> {
-    crate::raise_open_file_limit();
-    let Some(target) = std::env::var_os("EXACT_HOURLY_PRIVATE_TARGET") else {
-        return Ok(exact_engine_carrier::built_drawing(app)?);
-    };
-    let worker = stage_drawing_worker(app, std::path::Path::new(&target))?;
-    Ok(exact_engine_carrier::built_drawing(&worker)?)
-}
-
-pub(super) fn stage_drawing_worker(
+pub(crate) fn drawing_worker(
     app: &std::path::Path,
-    target: &std::path::Path,
+    target: Option<&std::path::Path>,
 ) -> Result<std::path::PathBuf> {
-    use sha2::{Digest, Sha256};
-    use std::{fs, os::unix::fs::symlink};
-
-    let app = app.canonicalize().map_err(|error| error.to_string())?;
-    let data = app
-        .join("data")
-        .canonicalize()
-        .map_err(|error| error.to_string())?;
-    let key = Sha256::new()
-        .chain_update(app.as_os_str().as_encoded_bytes())
-        .chain_update([0])
-        .chain_update(data.as_os_str().as_encoded_bytes())
-        .finalize();
-    let worker = target.join("canvas-workers").join(format!("{key:x}"));
-    fs::create_dir_all(&worker).map_err(|error| error.to_string())?;
-    let linked_data = worker.join("data");
-    if let Err(error) = symlink(&data, &linked_data) {
-        if error.kind() != std::io::ErrorKind::AlreadyExists
-            || fs::read_link(&linked_data).as_ref().ok() != Some(&data)
-        {
-            return Err(format!(
-                "link Canvas worker data at {}: {error}",
-                linked_data.display()
-            )
-            .into());
-        }
+    crate::raise_open_file_limit();
+    let hourly = std::env::var_os("EXACT_HOURLY_PRIVATE_TARGET");
+    match target.or_else(|| hourly.as_deref().map(std::path::Path::new)) {
+        Some(target) => Ok(exact_engine_carrier::built_drawing_in(app, target)?),
+        None => Ok(exact_engine_carrier::built_drawing(app)?),
     }
-    Ok(worker)
 }
 
 /// A Canvas surface is 2D when the app data source registers its name.
@@ -105,6 +75,7 @@ fn canvas_selection(
     plan: &exact_plan::Plan,
     app: &std::path::Path,
     resident: bool,
+    target: Option<&std::path::Path>,
 ) -> Result<CanvasSelection> {
     let mut names = std::collections::BTreeSet::new();
     let mut surfaces = Vec::new();
@@ -139,7 +110,7 @@ fn canvas_selection(
         if !app.join("data/Cargo.toml").is_file() {
             return Err("no data/Cargo.toml crate in app directory".into());
         }
-        let worker = drawing_worker(app)?;
+        let worker = drawing_worker(app, target)?;
         let output = tool_command(worker)
             .current_dir(app)
             .arg("--drawers")
