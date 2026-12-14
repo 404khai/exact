@@ -318,6 +318,7 @@ grow = [
   [-1, "Resolve UIKit refusals through the authored property or style binding"],
   [5, "Use UIKit admission when checking a Contract for iOS (LLP 1172.012)."],
   [4, "Point contextual style findings to the binding on the refused node (LLP 1258.003 D4)."],
+  [54, "Locate every refused UIKit control alongside engine findings and report each authored style once (LLP 1258.003 D4)."],
 ]
 
 [[piece]]
@@ -726,6 +727,7 @@ grow = [
   [56, "Present authored alerts and announce grouped error text at the requested priority (LLP 1209.005)."],
   [36, "Retain the applied padding deductions for UIKit reorder edges only when the plan needs both (LLP 1245.000 S3)."],
   [2, "Carry the first insertion position through the existing snapshot visitor (LLP 1215.004)."],
+  [19, "Share native kind selection and control refusals between the iOS check and build (LLP 1258.003 D4)."],
 ]
 
 [[piece]]

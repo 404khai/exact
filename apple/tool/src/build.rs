@@ -332,7 +332,11 @@ fn build_at(
             crate::recorded_canvas::check_plan(&compiled.0)
                 .map_err(|error| Failure::finding(error, &fix))?;
         }
-        let mut refusals = crate::selection::kind_refusals(&compiled.0, has_canvas || has_world);
+        let mut refusals: Vec<_> =
+            crate::selection::kind_refusals(&compiled.0, has_canvas || has_world)
+                .into_iter()
+                .map(|r| format!("{}. {}", r.description, r.guidance.trim_end_matches('.')))
+                .collect();
         if has_canvas && exact_apple_stamp::vectors::needed(&compiled.0) {
             refusals.push(
                 "this Canvas 2D catalogue has no Svg companion; separate those compositions".into(),
