@@ -1335,6 +1335,7 @@ grow = [
   [2, "Register boxes promoted out of a caption in table order (LLP 1186.000 S12)."],
   [9, "Match borrowed list keys once and retain each match through placement (LLP 1250.003 D1)."],
   [125, "Resolve linear backgrounds at link time and publish typed stops. LLP 1263."],
+  [5, "Walk mounted subtrees with one pending stack and retire dropped slots in order (LLP 1190 C3)."],
 ]
 
 [[piece]]
@@ -2317,6 +2318,7 @@ grow = [
   [13, "Validate item alignment and track changes in computed layout (LLP 1190 C7)."],
   [5, "Read parent links directly and check that keyed traversal skips layout output (LLP 1190 C3)."],
   [72, "Reuse a completed keyed style calculation after checking its inputs in one tree walk (LLP 1190 C4)."],
+  [18, "Keep the counted order path in the cursor and reuse sibling storage (LLP 1190 C3)."],
 ]
 
 [[piece]]
