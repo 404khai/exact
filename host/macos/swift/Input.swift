@@ -62,7 +62,24 @@ extension SessionView {
     let hit = contentHit(at: windowPoint)
     if let motion { pointerInput.moved(self, motion, hit) }
     // A nested action owns the click and cursor. Its row can still own hover.
-    let nextId = appHoverTarget(hit, self)
+    updateHover(appHoverTarget(hit, self))
+    if let cursor = pointerInput.cursor(hit) {
+      currentCursor = cursor
+    } else if hit == nil {
+      // Leave the cursor of a toolbar or another window alone.
+      currentCursor = .arrow
+      return
+    } else if hit is NSTextField || hit is NSTextView {
+      currentCursor = .iBeam
+    } else if let box = hit as? SceneBoxView, box.isPressable && !box.isDisabled {
+      currentCursor = .pointingHand
+    } else {
+      currentCursor = .arrow
+    }
+    currentCursor.set()
+  }
+
+  private func updateHover(_ nextId: UInt32?) {
     let prevId = hoveredNode
     hoveredNode = nextId
 
@@ -87,43 +104,25 @@ extension SessionView {
       // Keep leave and enter on the same displayed revision.
       if posted { take() }
     }
-
-    if let cursor = pointerInput.cursor(hit) {
-      currentCursor = cursor
-    } else if hit == nil {
-      // Leave the cursor of a toolbar or another window alone.
-      currentCursor = .arrow
-      return
-    } else if hit is NSTextField || hit is NSTextView {
-      currentCursor = .iBeam
-    } else if let box = hit as? SceneBoxView, box.isPressable && !box.isDisabled {
-      currentCursor = .pointingHand
-    } else {
-      currentCursor = .arrow
-    }
-    currentCursor.set()
   }
 
   override func mouseMoved(with event: NSEvent) {
+    guard isWindowKey else { return }
     updatePointerTarget(windowPoint: event.locationInWindow, motion: event)
   }
 
-  override func mouseExited(with event: NSEvent) {
-    let old = hoveredNode
-    hoveredNode = nil
-    if let prev = old, let session, let snapshot, let node = snapshot.node(prev),
-      (node.flags & SceneFlag.nativeHover) != 0,
-      (node.flags & SceneFlag.disabled) == 0, !snapshot.inert(prev)
-    {
-      let target = ExactSceneTarget(
-        revision: snapshot.header.revision, node: prev, generation: node.generation)
-      if postAppNativeEvent(session, target, 8, "", snapshot) { take() }
-    }
+  func leavePointer() {
+    updateHover(nil)
     currentCursor = pointerInput.cursor(nil) ?? .arrow
-    currentCursor.set()
+  }
+
+  override func mouseExited(with event: NSEvent) {
+    leavePointer()
+    if isWindowKey { currentCursor.set() }
   }
 
   override func cursorUpdate(with event: NSEvent) {
+    guard isWindowKey else { return }
     updatePointerTarget(windowPoint: event.locationInWindow)
   }
 

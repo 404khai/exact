@@ -181,6 +181,8 @@ loop that would wait for physical input on a Mac with a graphical login.
 
 Start a window hit at the top of the AppKit view hierarchy in window coordinates. A toolbar can take the point before the next scene moves the underlying control. For hover, cursor, context menus, pointer capture and text drops, use the hit only if it belongs to the session view. An uncovered control can accept input inside additional safe-area padding. A safe-area rectangle cannot decide which view owns the point.
 
+When the window loses key status, end the drag and the hover independently. Send one leave to the live hover owner and clear the local cursor without setting the cursor in another window. Ignore late motion and cursor updates while inactive. The pointer exercises check the leave count and the next entry after reactivation.
+
 A primary mouse press captures the nearest enabled listener under the pointer. A nested button owns its press. Keep the original view, node and generation through layout changes. Coordinates use points from the top left of the target and the session view. Keep the captured cursor while dragging. A literal `cursor="col-resize"` on a clear divider uses the horizontal resize cursor.
 
 Deliver the latest motion at the next display callback, or on the next main queue turn for a hidden window. Flush any remaining motion before release. Losing key status ends a live drag once. Removal or reuse of the view invalidates capture. Deliver release to a live capture even if a toolbar has covered the point. A button press also requires that the button still owns the hit inside its hit bounds and that the pointer moved at most four points from the start. Apply the same hit check to a drag at its original mouse-down point and to spring loading at the current point (LLP 1263.003 D1 and D2).
@@ -1367,6 +1369,22 @@ that sort for vertically separated rows whose labels and clipped images
 stay inside the row. Exclude images that extend into a safe area. A row may
 have hover actions and a context menu. Hover waits for settlement and
 a context click can reach only one row when hit areas are disjoint.
+
+While the sort is deferred, use the same ordered views for a binary
+search by vertical position. Ask at most one row for the actual hit.
+The document takes gaps. A pinned header can move independently of a
+revision, so exclude it from deferral. The AppKit navigation test compares
+hits with native traversal at 32 and 256 rows, counts row visits and
+checks that overlapping rows regain normal hit testing on a revision
+or when the gesture ends.
+
+In the hidden Ibex3 mailbox on an M5 Air, 45 mounted rows included 20
+fully visible rows. Each sample hit those 20 centers through the window
+24 times. Eight launches each alternated the two paths over 14 pairs with
+the same views. Median main thread CPU per hit was 19.46 microseconds
+with ordinary traversal and 2.45 with the ordered rows. Every hit reached
+the same row. The comparison covers hit testing while an order is
+available and excludes sorting, physical input and display presentation.
 
 Sort immediately for vertical hit slop, pressable or focusable rows,
 key or pointer handlers, controls, overhang, overlap, shadows, material,

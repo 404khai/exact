@@ -17,6 +17,29 @@ final class FlippedDocumentView: NSView {
   fileprivate var pendingOrder: [NSView]?
   override var isFlipped: Bool { true }
 
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    guard let rows = pendingOrder else { return super.hitTest(point) }
+    // deferOrder proved that no two rows can take the same vertical point.
+    // Keep AppKit's clip coordinates and let the row decide the actual hit.
+    let local = convert(point, from: superview)
+    guard !isHidden, bounds.contains(local) else { return nil }
+    var lo = 0
+    var hi = rows.count
+    while lo < hi {
+      let mid = (lo + hi) / 2
+      let row = rows[mid]
+      let frame = row.frame
+      if local.y < frame.minY {
+        hi = mid
+      } else if local.y >= frame.maxY {
+        lo = mid + 1
+      } else {
+        return row.hitTest(local) ?? self
+      }
+    }
+    return self
+  }
+
   // Sorting rebuilds the layer tree. Hover waits for settlement, and a context
   // click has only one possible owner when row hit areas are disjoint.
   func deferOrder(_ desired: [NSView]) -> Bool {
@@ -27,7 +50,8 @@ final class FlippedDocumentView: NSView {
     var bottom = -CGFloat.infinity
     for child in desired {
       guard type(of: child) == SceneBoxView.self, let row = child as? SceneBoxView,
-        !row.isPressable, !row.isFocusableNode, !row.listensKey, !row.pointerTarget.listens,
+        !row.headerFace.pinned, !row.isPressable, !row.isFocusableNode, !row.listensKey,
+        !row.pointerTarget.listens,
         row.hitSlop.top <= 0, row.hitSlop.bottom <= 0,
         row.layer?.zPosition == 0, row.layer?.shadowOpacity == 0,
         row.frame.minY >= bottom,
