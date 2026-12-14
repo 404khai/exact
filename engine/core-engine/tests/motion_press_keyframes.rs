@@ -828,6 +828,7 @@ component Panel:
       if shown:
         text "Arrow" testId="arrow" rotate=(turned ? "x 45deg" : "y 90deg")
         view gesture="pan" testId="pan" rotate=(turned ? "30deg" : "none")
+        view gesture="pan" testId="fixed" rotate="5deg"
 "#,
             );
             let [turn, show, edit, label] =
@@ -838,12 +839,12 @@ component Panel:
                 apply_next(&mut engine, &mut scene);
             }
             let arrow = find_by_test_id(&mut engine, "arrow");
-            let pan = find_by_test_id(&mut engine, "pan");
             assert_eq!(rotation(&scene, arrow), Some(([1., 0., 0.], 45.)));
-            assert_eq!(
-                scene.row::<exact_scene::Gesture>(pan).unwrap().0.rotate,
-                30.
-            );
+            let angles = ["pan", "fixed"].map(|id| {
+                let node = find_by_test_id(&mut engine, id);
+                scene.row::<exact_scene::Gesture>(node).unwrap().0.rotate
+            });
+            assert_eq!(angles, [30., 5.]);
             assert_eq!(engine.post(Event::Press { node: edit }), Verdict::Queued);
             assert_eq!(engine.run(), Verdict::Accepted);
             let delta = engine.take_revision().unwrap().unwrap();
