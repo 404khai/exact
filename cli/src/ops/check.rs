@@ -266,7 +266,12 @@ pub fn run(request: &Request) -> Outcome {
             } else {
                 exact_core_link::dynamic_images(column)
             };
-            let admission = links.admit_with_sites(&plan, |id, key| {
+            let admission_host = if host == "ios" && !preview {
+                exact_core_plan::AdmissionHost::UIKit
+            } else {
+                exact_core_plan::AdmissionHost::CURRENT
+            };
+            let admission = links.admit_on(admission_host, &plan, |id, key| {
                 admission_sites
                     .entry(key.to_owned())
                     .or_default()

@@ -93,6 +93,7 @@ impl LayoutDriver for MockDriver {
                             overflow_width: 6400 - 2 * b,
                             overflow_height: h - b,
                             overflow_bottom: h - b,
+                            padding: [0; 4],
                         })
                     }),
                 })?;

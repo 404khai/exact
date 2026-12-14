@@ -33,10 +33,14 @@ pub(crate) fn emit_with_updates(
 func workerLabelText(_ owner: WorkerCoreTextMeasurer, _ text: String, _ whitespace: UInt32) -> String? {
   normalizeMacWhitespace(text, whitespace: whitespace)
 }
+func workerNeedsTextFrame(_: WorkerCoreTextMeasurer, _ text: String) -> Bool {
+  macNeedsTextFrame(text, tabs: false)
+}
 func workerLineForFit(
-  _: WorkerCoreTextMeasurer, _ text: CFAttributedString, _ width: CGFloat, _ clamp: Int
-) -> CTLine {
-  macLineForFit(text as NSAttributedString, width: width, clamp: clamp)
+  _: WorkerCoreTextMeasurer, _ text: CFAttributedString, _ width: CGFloat, _ clamp: Int,
+  _ lineHeight: CGFloat?
+) -> MacTextFit {
+  macTextFit(text as NSAttributedString, width: width, clamp: clamp, lineHeight: lineHeight)
 }
 func workerTextFrame(
   _: WorkerCoreTextMeasurer, _ text: CFAttributedString, _ width: CGFloat, _ clamp: Int

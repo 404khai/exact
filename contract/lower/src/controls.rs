@@ -62,6 +62,23 @@ fn canonical_type_expr(value: &Expr) -> Option<Expr> {
     }
 }
 
+pub(crate) fn check_spring_link(
+    tag: &str,
+    attrs: &[contract_syntax::Attr],
+) -> Result<(), LowerError> {
+    let Some(request) = attrs.iter().find(|a| a.name == "springload") else {
+        return Ok(());
+    };
+    if tag != "link" || !attrs.iter().any(|a| a.name == "href") {
+        return err(
+            "lower-attr-tag",
+            "use springload on a link with an href",
+            request.span,
+        );
+    }
+    Ok(())
+}
+
 pub(crate) fn check_search_results(
     tag: &str,
     parent: Option<&str>,

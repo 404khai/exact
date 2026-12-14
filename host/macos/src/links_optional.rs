@@ -90,6 +90,14 @@ pub(crate) fn emit_optional_host_links(
         );
     }
     if selected.viewport && !selected.origin {
+        let opening = if selected.worker_engine {
+            selected.opening_cover.to_string()
+        } else {
+            "exact_session_viewport_cover(session)".to_owned()
+        };
+        swift.push_str(&format!(
+            "func openingViewportCover(_ session: UnsafeMutableRawPointer) -> Bool {{ {opening} }}\n"
+        ));
         swift.push_str(include_str!("../swift/Viewport.swift"));
     } else {
         swift.push_str(
@@ -507,6 +515,14 @@ extension SessionView {
         );
     }
 
+    if selected.spring_links && selected.hrefs && selected.native_hints {
+        swift.push_str(include_str!("../swift/SpringLinks.swift"));
+    } else {
+        swift.push_str(
+            "typealias AppSceneControl = SceneControlView\n\
+             @inline(__always) func bindSpringLink(_ view: SceneControlView, _ node: ExactSceneNode, _ snapshot: Snapshot) {}\n",
+        );
+    }
     if selected.hrefs && selected.native_hints {
         swift.push_str(
             &r#"struct AppExternalLinks {

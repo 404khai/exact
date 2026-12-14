@@ -71,7 +71,6 @@ struct Resolved {
     track_lists: [Option<String>; 4],
     abspos_align_self: Option<String>,
     abspos_justify_self: Option<String>,
-    inner_auto_overflow: [bool; 2],
     replaced: Option<ReplacedInfo>,
     authored_aspect_ratio: Option<String>,
     svg_child: bool,
@@ -85,8 +84,6 @@ pub struct Case {
     pub reading: crate::reading::Styles,
     /// The root or the body is right-to-left, so the viewport can scroll leftward.
     pub rtl: bool,
-    /// Inner boxes using `overflow: auto` that must not overflow their scrollport.
-    pub auto_overflow: Vec<(NodeKey, [bool; 2])>,
     pub shaper: Ahem,
     pub area: &'static str,
 }
@@ -135,7 +132,6 @@ fn compute(
                 track_lists: [None, None, None, None],
                 abspos_align_self: None,
                 abspos_justify_self: None,
-                inner_auto_overflow: [false; 2],
                 replaced: None,
                 authored_aspect_ratio: None,
                 svg_child: true,
@@ -650,15 +646,10 @@ fn compute(
         if scrollbar_gutter_stable && !scrollbar_width_none {
             return Err("scrollbar geometry".into());
         }
-        let mut inner_auto_overflow = [false; 2];
         if name == "html" {
             root_overflow = overflow;
         } else if name != "body" || root_overflow != [Overflow::Visible; 2] {
             let computed = Overflow::computed_pair(overflow);
-            if computed[0] == Overflow::Auto || computed[1] == Overflow::Auto {
-                inner_auto_overflow =
-                    [computed[0] == Overflow::Auto, computed[1] == Overflow::Auto];
-            }
             if computed[0] == computed[1] {
                 match computed[0] {
                     Overflow::Hidden => emit("overflow", "hidden"),
@@ -747,7 +738,6 @@ fn compute(
             track_lists,
             abspos_align_self,
             abspos_justify_self,
-            inner_auto_overflow,
             replaced,
             authored_aspect_ratio,
             svg_child: false,
@@ -785,6 +775,13 @@ pub fn convert_with_overrides(
         let parent = parent_id.map(|id| &computed[id]);
         let mut style = parity::compute(&styles[index].css, parent, &mut tree.calc)
             .map_err(|reason| format!("style adapter {reason}"))?;
+        if style.style.position == Position::Sticky
+            && (matches!(doc.elements[index].name.as_str(), "html" | "body")
+                || matches!(styles[index].display, Display::Inline | Display::Contents)
+                || style.style.margin.contains(&LengthValue::Auto))
+        {
+            return Err("sticky placement".into());
+        }
         if doc.inline_call
             && matches!(doc.elements[index].name.as_str(), "html" | "body")
             && !matches!(
@@ -897,6 +894,9 @@ pub fn convert_with_overrides(
     let mut glyphs = BTreeMap::new();
     let mut add = Build {
         doc,
+        checks_sticky_offset: crate::compare::may_check_offset(doc, |i| {
+            !styles[i].hidden && computed[i].style.position == Position::Sticky
+        }),
         styles: &styles,
         computed: &computed,
         before_boxes: &before_boxes,
@@ -930,14 +930,6 @@ pub fn convert_with_overrides(
             && (style.writing.direction == Direction::Rtl
                 || style.writing.mode == WritingMode::VerticalRl)
     });
-    let auto_overflow = styles
-        .iter()
-        .enumerate()
-        .filter(|(_, style)| {
-            !style.hidden && (style.inner_auto_overflow[0] || style.inner_auto_overflow[1])
-        })
-        .map(|(i, style)| (nodes[i], style.inner_auto_overflow))
-        .collect();
     Ok(Case {
         tree,
         nodes,
@@ -948,7 +940,6 @@ pub fn convert_with_overrides(
             before: before_reading,
         },
         rtl,
-        auto_overflow,
         area,
         shaper: Ahem::new(glyphs),
     })
@@ -956,6 +947,7 @@ pub fn convert_with_overrides(
 
 struct Build<'a, 'doc, 'font> {
     doc: &'a Document<'doc>,
+    checks_sticky_offset: bool,
     styles: &'a [Resolved],
     computed: &'a [parity::Computed],
     before_boxes: &'a [Option<(parity::Computed, String)>],
@@ -1199,7 +1191,9 @@ impl Build<'_, '_, '_> {
                     }
                 }
             }
-            if has_inline_box {
+            // Even an empty atom shares a line with its parent's strut.
+            // Floats and wrapping can turn its height into a horizontal shift.
+            if has_inline_box || (has_inline_atom && self.checks_sticky_offset) {
                 return Err("font".into());
             }
             if has_inline_atom && !line_height_zero {
@@ -1259,6 +1253,10 @@ impl Build<'_, '_, '_> {
                         && self.doc.elements[*id].name == "br"
                         && self.styles[*id].clear == ClearSide::None =>
                 {
+                    // A zero-height separator omits the break's line box.
+                    if self.checks_sticky_offset {
+                        return Err("br context".into());
+                    }
                     let bkey = self.tree.insert(
                         Some(key),
                         BoxStyle {

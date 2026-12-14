@@ -2,10 +2,11 @@ import ObjectiveC.runtime
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
-// Row coordinates are relative to the document. Measure travel from the
-// adjusted top and start the usable viewport at that same edge.
+// Measure travel from the adjusted top, even when a parent obscures it.
 @MainActor
-private func reorderViewport(_ v: UIView, in root: UIView, _ out: UnsafeMutablePointer<Double>)
+private func reorderViewport(
+  _ v: UIView, in root: UIView, _ out: UnsafeMutablePointer<Double>, credit: UIEdgeInsets = .zero
+)
   -> Bool
 {
   let r = v.convert(v.bounds, to: root)
@@ -15,18 +16,83 @@ private func reorderViewport(_ v: UIView, in root: UIView, _ out: UnsafeMutableP
   let height = r.height - inset.top - inset.bottom
   let extent = scroll?.contentSize.height ?? r.height
   guard height.isFinite, extent.isFinite else { return false }
-  let left = max(0, inset.left)
-  let right = max(0, inset.right)
-  guard inset.left.isFinite, inset.right.isFinite else { return false }
-  out[0] = Double(r.minX + left)
-  out[1] = Double(r.minY + inset.top)
-  out[2] = Double(max(0, r.width - left - right))
-  out[3] = Double(max(0, height))
+  // Only the visible part can receive a drop or drive edge scrolling.
+  // Parent scroll offsets are already included in the conversion to root.
+  let top = r.minY + inset.top
+  // Padding scrolls away. Restore its credit only at the visible edges.
+  var left = r.minX + max(0, inset.left + credit.left)
+  var right = r.maxX - max(0, inset.right + credit.right)
+  var upper = max(r.minY, top + credit.top)
+  var lower = r.maxY - max(0, inset.bottom + credit.bottom)
+  guard inset.left.isFinite, inset.right.isFinite, !v.isHidden else { return false }
+  var ancestor = v.superview
+  while let parent = ancestor {
+    if parent.isHidden { return false }
+    if parent.clipsToBounds {
+      let clip = parent.convert(parent.bounds, to: root)
+      left = max(left, clip.minX)
+      right = min(right, clip.maxX)
+      upper = max(upper, clip.minY)
+      lower = min(lower, clip.maxY)
+    }
+    if parent === root { break }
+    ancestor = parent.superview
+  }
+  out[0] = Double(left)
+  out[1] = Double(upper)
+  out[2] = Double(max(0, right - left))
+  out[3] = Double(max(0, lower - upper))
   out[4] = Double(offset.y + inset.top)
   out[5] = Double(max(0, extent - height))
   out[6] = Double(max(extent, r.height))
   out[7] = Double(r.minX - offset.x)
+  out[8] = Double(upper - top)
   return true
+}
+
+@MainActor
+private func gestureScrollAxes(_ scroll: UIScrollView) -> UInt32 {
+  guard scroll.isScrollEnabled else { return 0 }
+  let inset = scroll.adjustedContentInset
+  let horizontal = scroll.contentSize.width + inset.left + inset.right > scroll.bounds.width + 0.5
+  let vertical = scroll.contentSize.height + inset.top + inset.bottom > scroll.bounds.height + 0.5
+  let h: UInt32 = horizontal || (scroll.bounces && scroll.alwaysBounceHorizontal) ? 1 : 0
+  let v: UInt32 = vertical || (scroll.bounces && scroll.alwaysBounceVertical) ? 2 : 0
+  return h | v
+}
+
+@MainActor
+private func sheetScroll(at touched: UIView?, within root: UIView?) -> UIScrollView? {
+  guard let root else { return nil }
+  var current = touched
+  while let view = current {
+    if let scroll = view as? UIScrollView, gestureScrollAxes(scroll) & 2 != 0 { return scroll }
+    if view === root { break }
+    current = view.superview
+  }
+  return nil
+}
+
+@MainActor
+private func sheetCanBegin(_ velocity: CGPoint, over scroll: UIScrollView?) -> Bool {
+  guard abs(velocity.y) > abs(velocity.x) else { return false }
+  guard let scroll else { return true }
+  return velocity.y > 0 && scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 0.5
+}
+
+@MainActor
+private func resizeHeightDrag(_ layer: CALayer, to height: CGFloat, pinnedBottom: Bool) {
+  guard layer.bounds.height != height else { return }
+  func fixedEdge() -> CGPoint {
+    let bounds = layer.bounds
+    let point = CGPoint(x: bounds.midX, y: pinnedBottom ? bounds.maxY : bounds.minY)
+    return layer.convert(point, to: layer.superlayer)
+  }
+  let before = fixedEdge()
+  layer.bounds.size.height = height
+  let after = fixedEdge()
+  layer.position = CGPoint(
+    x: layer.position.x + before.x - after.x, y: layer.position.y + before.y - after.y)
 }
 
 @MainActor
@@ -330,7 +396,8 @@ final class GestureSessionHost {
           if let s = v as? UIScrollView, p.pointee.reported.insert(lid).inserted {
             p.pointee.sv.reorderEnqueueScroll(s, interactive: false)
           }
-          return reorderViewport(v, in: p.pointee.sv, out)
+          let sv = p.pointee.sv
+          return reorderViewport(v, in: sv, out, credit: reorderCredit(sv, lid))
         }
       },
       { ptr, hid, disabled in
@@ -406,7 +473,7 @@ final class GestureSessionHost {
       return MainActor.assumeIsolated {
         let sv = Unmanaged<SessionView>.fromOpaque(ptr).takeUnretainedValue()
         guard let list = sv.views[lid] else { return false }
-        return reorderViewport(list, in: sv, out)
+        return reorderViewport(list, in: sv, out, credit: reorderCredit(sv, lid))
       }
     }
     reorderContact.retireIfLost(valid)?.interruptReorder()
@@ -794,20 +861,6 @@ final class ExactGestureBridge: UIGestureRecognizer, UIGestureRecognizerDelegate
     return chain
   }
 
-  private func descendantScroll(for touch: UITouch) -> UIScrollView? {
-    guard let root = view else { return nil }
-    var cur = touch.view
-    while let v = cur, v !== root {
-      if let scroll = v as? UIScrollView,
-        scroll.contentSize.height > scroll.bounds.height + 0.5
-      {
-        return scroll
-      }
-      cur = v.superview
-    }
-    return nil
-  }
-
   private func edgeDistances(for point: CGPoint) -> (Double, Double) {
     guard let window = view?.window else { return (.infinity, .infinity) }
     let left = max(0.0, Double(point.x))
@@ -827,7 +880,7 @@ final class ExactGestureBridge: UIGestureRecognizer, UIGestureRecognizerDelegate
       steppedAny = true
       let winPt = touch.location(in: window)
       let rawPt: CGPoint
-      if let view = visual, let parent = view.superview {
+      if handoffBounds == nil, let view = visual, let parent = view.superview {
         if phase == 0 && dragOriginCenter == nil { dragOriginCenter = view.center }
         let anchor = dragOriginCenter ?? view.center
         let p = touch.location(in: parent)
@@ -841,7 +894,7 @@ final class ExactGestureBridge: UIGestureRecognizer, UIGestureRecognizerDelegate
       var skipStep = false
       if let (minDetent, _) = handoffBounds {
         if phase == 0 {
-          if let scroll = descendantScroll(for: touch) {
+          if let scroll = sheetScroll(at: touch.view, within: view) {
             handoffScroll = scroll
             handoffLastY = feedY
             handoffConsumedY = 0
@@ -944,9 +997,8 @@ final class ExactGestureBridge: UIGestureRecognizer, UIGestureRecognizerDelegate
     guard let raw = hostSession.raw, let scroll = other.view as? UIScrollView,
       scroll.panGestureRecognizer === other
     else { return 0 }
-    let h: UInt32 = scroll.contentSize.width > scroll.bounds.width + 0.5 ? 1 : 0
-    let v: UInt32 = scroll.contentSize.height > scroll.bounds.height + 0.5 ? 2 : 0
-    return (h | v) == 0 ? 0 : exact_gesture_scroll_arbitration(raw, primaryGestureId, h | v)
+    let axes = gestureScrollAxes(scroll)
+    return axes == 0 ? 0 : exact_gesture_scroll_arbitration(raw, primaryGestureId, axes)
   }
 
   func gestureRecognizer(
@@ -1066,10 +1118,11 @@ final class ExactHeightDrag: UIPanGestureRecognizer, UIGestureRecognizerDelegate
   weak var session: GestureSessionHost?
   let node: UInt64
   let depth: UInt32
+  private weak var touchedScroll: UIScrollView?
   private weak var sheet: UIView?
   private weak var paint: CALayer?
+  private var pinnedBottom = false
   private var start: CGFloat = 0
-  private var shown: CGFloat = 0
 
   init(_ session: GestureSessionHost, _ node: UInt64, _ depth: UInt32) {
     self.session = session
@@ -1081,9 +1134,13 @@ final class ExactHeightDrag: UIPanGestureRecognizer, UIGestureRecognizerDelegate
     addTarget(self, action: #selector(step))
   }
 
+  func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    touchedScroll = sheetScroll(at: touch.view, within: view)
+    return true
+  }
+
   func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-    let v = velocity(in: nil)
-    return abs(v.y) > abs(v.x)
+    sheetCanBegin(velocity(in: view?.window), over: touchedScroll)
   }
 
   func gestureRecognizer(
@@ -1092,15 +1149,13 @@ final class ExactHeightDrag: UIPanGestureRecognizer, UIGestureRecognizerDelegate
 
   private func display(_ height: CGFloat) {
     guard let sheet else { return }
-    let change = height - sheet.bounds.height
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    sheet.bounds.size.height = height
-    sheet.center.y += change / 2
-    paint?.bounds.size.height = height
-    paint?.position.y += change / 2
+    resizeHeightDrag(sheet.layer, to: height, pinnedBottom: pinnedBottom)
+    if let paint, paint !== sheet.layer {
+      resizeHeightDrag(paint, to: height, pinnedBottom: pinnedBottom)
+    }
     CATransaction.commit()
-    shown = height
   }
 
   func cancelHold() {
@@ -1118,23 +1173,25 @@ final class ExactHeightDrag: UIPanGestureRecognizer, UIGestureRecognizerDelegate
     }
     switch state {
     case .began:
+      guard let row = host.snapshot?.node(id) else { return }
+      pinnedBottom = row.flags & SceneFlag.heightDragPinnedBottom != 0
       sheet = target
       paint = host.reorderPaintLayer(id)
       start = target.bounds.height
-      shown = start
-      setTranslation(.zero, in: nil)
+      display(max(0, start - translation(in: target.window).y))
     case .changed:
       guard target === sheet else {
         cancelHold()
         return
       }
-      display(max(0, start - translation(in: nil).y))
+      display(max(0, start - translation(in: target.window).y))
     case .ended:
       guard target === sheet else {
         cancelHold()
         return
       }
-      let payload = "\(Double(shown)),\(Double(-velocity(in: nil).y))"
+      let height = max(0, start - translation(in: target.window).y)
+      let payload = "\(Double(height)),\(Double(-velocity(in: target.window).y))"
       cancelHold()
       session?.onCommit?(node, SceneNativeEvent.heightrelease.rawValue, payload)
     case .cancelled, .failed: cancelHold()

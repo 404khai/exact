@@ -692,25 +692,39 @@ fn worker_timer_wake_survives_epoch_alignment_and_concurrent_events() {
 
         let wake_at = (when + 20.0).ceil();
         HOST_MS.store(wake_at as usize, Ordering::Relaxed);
-        let mut ran = false;
-        assert!(exact_worker_wake(session, arm_ptr, wake_at, &mut ran));
-        assert!(ran);
-        crate::captured::exact_armed_deadline_release(arm_ptr);
+        let fire = |arm| {
+            let mut queued = false;
+            assert!(exact_worker_wake(session, arm, wake_at, &mut queued));
+            assert!(queued);
+        };
+        fire(arm_ptr);
 
-        // Drain revisions until both tap and timer tick are observed, with no worker error.
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let mut saw_both = false;
-        while Instant::now() < deadline {
-            let rev = wait_revision(session, &wake);
-            if revision_texts(&rev).iter().any(|t| t == "ticks:1 taps:1") {
-                saw_both = true;
-                break;
-            }
+        let rev = wait_revision(session, &wake);
+        let texts = revision_texts(&rev);
+        if texts.iter().any(|text| text == "ticks:0 taps:1") {
+            // A tap committed before the clock advanced retires the old arm even
+            // when the deadline stays put. Rearm on that revision as the host does.
+            let mut next = ptr::null_mut();
+            let mut at = 0.0;
+            assert!(exact_worker_deadline(
+                session,
+                wake_at,
+                &mut at,
+                &mut leeway,
+                &mut next,
+            ));
+            assert_eq!(at, when);
+            assert!(!crate::captured::exact_armed_deadline_same(arm_ptr, next));
+            fire(next);
+            crate::captured::exact_armed_deadline_release(next);
         }
-        assert!(
-            saw_both,
-            "expected both tap and timer tick to commit cleanly"
-        );
+        crate::captured::exact_armed_deadline_release(arm_ptr);
+        if !texts.iter().any(|text| text == "ticks:1 taps:1") {
+            let next = wait_revision(session, &wake);
+            assert!(revision_texts(&next)
+                .iter()
+                .any(|text| text == "ticks:1 taps:1"));
+        }
         let mut err_len = 0;
         let err_ptr = exact_worker_error(session, &mut err_len);
         let err = std::str::from_utf8(slice::from_raw_parts(err_ptr, err_len)).unwrap();

@@ -845,7 +845,7 @@ fn generate_catalogue(table: &Value, suffix: &str, colours: bool) {
     let mut rust = format!("pub const SCHEMA: u32 = {version};\n");
     let mut c = String::from("#pragma once\n#include <stdint.h>\n");
     let mut swift = format!(
-        "// Generated from scene/tables/scene.json.\nimport CoreGraphics\nimport Foundation\n#if canImport(UIKit)\nimport UIKit\n#elseif canImport(AppKit)\nimport AppKit\n#endif\nlet sceneSchema: UInt32 = {version}\n"
+        "// Generated from scene/tables/scene.json.\n#if canImport(CoreGraphics)\nimport CoreGraphics\n#endif\nimport Foundation\n#if canImport(UIKit)\nimport UIKit\n#elseif canImport(AppKit)\nimport AppKit\n#endif\nlet sceneSchema: UInt32 = {version}\n"
     );
     let records = [("Tier", "tiers"), ("Role", "roles"), ("Presentation", "presentations")];
     let tables = [("Host", "hosts"), ("Kind", "kinds"), ("Table", "tables"), ("Phase", "phases")];

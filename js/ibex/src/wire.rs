@@ -19,7 +19,6 @@ use ibex_vm::object::{
     alloc_array, alloc_object_with_proto, array_get, array_has, array_len, array_push,
     get_prop_result, prototype_of, put_own_prop_unchecked,
 };
-use ibex_vm::string::heap_string_to_rust;
 use ibex_vm::Vm;
 
 const MAX_DEPTH: usize = 64;
@@ -795,14 +794,11 @@ fn write_reply_string(
     out.check_additional(5usize.saturating_add(units as usize))?;
     // Borrow only after charging the VM. Growing the reply cannot move the VM heap.
     let (raw, wide, _, _) = unsafe { ibex_vm::string::string_parts(&vm.heap, ptr) };
-    if !wide && raw.is_ascii() {
-        return out.write_utf8(raw);
+    if wide {
+        out.write_utf16(raw)
+    } else {
+        out.write_latin1(raw)
     }
-    if wide && out.try_utf16(raw) {
-        return Ok(());
-    }
-    let text = unsafe { heap_string_to_rust(&vm.heap, ptr) };
-    out.write_utf8(text.as_bytes())
 }
 
 fn write_js_value(
