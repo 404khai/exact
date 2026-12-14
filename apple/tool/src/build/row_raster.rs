@@ -211,7 +211,10 @@ pub(super) fn emit_row_raster_hooks(
              \x20     done(loaded.image.cgImage)\n\
              \x20   case .failure(let error):\n\
              \x20     let cancelled = (error as? URLError)?.code == .cancelled || (error as NSError).code == NSURLErrorCancelled\n\
-             \x20     if !cancelled { NSLog(\"Exact refused image: %@; check the source and response\", error.localizedDescription) }\n\
+             \x20     if !cancelled {\n\
+             \x20       view?.reportImageFailure(id: asset.nodeId, generation: asset.nodeGeneration, kind: asset.kind, source: asset.name)\n\
+             \x20       NSLog(\"Exact refused image: %@; check the source and response\", error.localizedDescription)\n\
+             \x20     }\n\
              \x20   }\n\
              \x20 }\n\
              \x20 if asset.kind == 0, let url = URL(string: asset.name) {\n\

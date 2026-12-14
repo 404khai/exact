@@ -37,24 +37,76 @@ pub(super) fn attach_sources(sources: &mut Vec<PathBuf>, image_load: bool) {
     }
 }
 
-/// Whether the plan binds a `load` handler on any `<image>` node (`P9`).
-pub fn plan_uses_image_load(plan: &exact_plan::Plan) -> bool {
-    plan.nodes.iter().any(|node| {
-        node.node_type == exact_schema::NodeType::Image as u8
-            && node
-                .handlers
-                .iter()
-                .any(|handler| plan.handler(handler).event == exact_plan::EventKind::Load)
-    })
+/// Select the callbacks separately. An app that handles only failures
+/// should not queue a native event for every decoded image.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct ImageEvents {
+    load: bool,
+    error: bool,
 }
 
-/// Opt-in `Links.swift` hooks for `<image load=...>` (`P9`, `P12`).
-pub(super) const IMAGE_LOAD_HOOKS: &str = "\
+impl ImageEvents {
+    pub(super) fn select(plan: &exact_plan::Plan, images: bool, all: bool) -> Self {
+        let mut hooks = Self::default();
+        if !images {
+            return hooks;
+        }
+        if all {
+            return Self {
+                load: true,
+                error: true,
+            };
+        }
+        for node in plan
+            .nodes
+            .iter()
+            .filter(|node| node.node_type == exact_schema::NodeType::Image as u8)
+        {
+            for handler in node.handlers.iter() {
+                match plan.handler(handler).event {
+                    exact_plan::EventKind::Load => hooks.load = true,
+                    exact_plan::EventKind::Error => hooks.error = true,
+                    _ => {}
+                }
+            }
+        }
+        hooks
+    }
+
+    pub(super) fn any(self) -> bool {
+        self.load || self.error
+    }
+
+    pub(super) fn emit(self, out: &mut String) {
+        if !self.any() {
+            return;
+        }
+        out.push_str(IMAGE_LOAD_HOOKS);
+        if self.load {
+            out.push_str(IMAGE_LOADED);
+        }
+        if self.error {
+            out.push_str(IMAGE_FAILED);
+        }
+    }
+}
+
+/// Whether a plan needs the image result coordinator.
+pub fn plan_uses_image_load(plan: &exact_plan::Plan) -> bool {
+    ImageEvents::select(plan, true, false).any()
+}
+
+const IMAGE_LOAD_HOOKS: &str = "\
 @MainActor @inline(__always) func syncImageLoadSourceHook(_ view: SessionView, _ id: UInt32, _ generation: UInt32, _ kind: UInt32, _ source: String) { ImageLoadHost.syncSource(view, id: id, generation: generation, kind: kind, source: source) }
-@MainActor @inline(__always) func notifyImageLoadedHook(_ view: SessionView, _ id: UInt32, _ generation: UInt32, _ kind: UInt32, _ source: String, _ imageView: UIView?) { ImageLoadHost.notifyLoaded(view, id: id, generation: generation, kind: kind, source: source, view: imageView) }
 @MainActor @inline(__always) func resetImageLoadHook(_ view: SessionView, _ id: UInt32) { ImageLoadHost.reset(view, id: id) }
 @MainActor @inline(__always) func resumeImageLoadHost(_ view: SessionView) { ImageLoadHost.resume(view) }
 @MainActor @inline(__always) func closeImageLoadHost(_ view: SessionView) { ImageLoadHost.detach(from: view) }
+";
+const IMAGE_LOADED: &str = "\
+@MainActor @inline(__always) func notifyImageLoadedHook(_ view: SessionView, _ id: UInt32, _ generation: UInt32, _ kind: UInt32, _ source: String, _ imageView: UIView?) { ImageLoadHost.notify(view, id: id, generation: generation, kind: kind, source: source, view: imageView, event: .load) }
+";
+const IMAGE_FAILED: &str = "\
+@MainActor @inline(__always) func notifyImageFailedHook(_ view: SessionView, _ id: UInt32, _ generation: UInt32, _ kind: UInt32, _ source: String, _ imageView: UIView?) { ImageLoadHost.notify(view, id: id, generation: generation, kind: kind, source: source, view: imageView, event: .imageerror) }
 ";
 
 pub(super) fn refresh_assets(bundle: &Path, app_dir: &Path, copy: bool) -> Result<()> {
@@ -141,6 +193,46 @@ mod tests {
                 .unwrap_err()
                 .to_string()
                 .contains("restore exactly one"));
+        }
+    }
+
+    #[test]
+    fn image_results_link_only_the_selected_callbacks() {
+        for (binding, load, error) in [
+            ("", false, false),
+            ("load=done", true, false),
+            ("error=failed", false, true),
+            ("load=done error=failed", true, true),
+        ] {
+            let source = format!(
+                r#"component App:
+  state status = ""
+  action done:
+    status = "loaded"
+  action failed(message: string):
+    status = message
+  view:
+    column:
+      image "symbol:star" {binding}
+      text status
+"#
+            );
+            let plan = contract::compile(&source).unwrap();
+            let hooks = ImageEvents::select(&plan, true, false);
+            let mut out = String::new();
+            hooks.emit(&mut out);
+            assert_eq!(out.contains("func notifyImageLoadedHook("), load);
+            assert_eq!(out.contains("func notifyImageFailedHook("), error);
+            assert_eq!(out.contains("ImageLoadHost"), load || error);
+            assert!(!ImageEvents::select(&plan, false, true).any());
+            assert!(ImageEvents::select(&plan, true, true).error);
+            if error {
+                assert!(
+                    CapturedInputs::for_plan(&plan, false, false, false, false)
+                        .unwrap()
+                        .shown
+                );
+            }
         }
     }
 }

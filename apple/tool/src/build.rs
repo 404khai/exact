@@ -477,7 +477,7 @@ fn build_at(
     let (mut test_identifiers, mut accessibility_hidden, mut prompt_fields) = (false, false, false);
     let (mut vectors, mut delivery_json, mut sdui, mut auth) = (false, None, false, None);
     let mut video = false;
-    let mut image_load = false;
+    let mut image_events = images::ImageEvents::default();
     let mut native_views = false;
     let mut select_control = false;
     let mut material = false;
@@ -601,8 +601,7 @@ fn build_at(
         image_control_hit =
             images && (resident.is_some() || crate::selection::image_control_hit(&plan));
         let reloadable = resident.is_some() || dynamic_core;
-        image_load =
-            images && ((resident.is_some() && !canvas) || images::plan_uses_image_load(&plan));
+        image_events = images::ImageEvents::select(&plan, images, resident.is_some() && !canvas);
         accessibility = reloadable || crate::selection::accessibility(&plan);
         test_identifiers = reloadable || crate::selection::test_identifiers(&plan);
         visual_effects |= crate::selection::visual_effects(&plan);
@@ -729,7 +728,7 @@ fn build_at(
             &plan,
             field && origin.is_none(),
             reloadable || canvas_field_events,
-            native_interactions || canvas_field_events || native_views || image_load,
+            native_interactions || canvas_field_events || native_views || image_events.any(),
         );
         native_hints |= crate::selection::native_hints(&plan)
             || padded_fields
@@ -753,7 +752,7 @@ fn build_at(
             || refresh
             || motion
             || native_tab_bar
-            || image_load;
+            || image_events.any();
         if alerts {
             sources.push(root().join("apple/swift/Dialogs.swift"));
         }
@@ -865,7 +864,7 @@ fn build_at(
             && !gestures
             && !video
             && !native_views
-            && !image_load
+            && !image_events.any()
             && !select_control
             && !share
             && !material
@@ -963,7 +962,7 @@ fn build_at(
             registry += &image_swift;
         }
         if images {
-            images::attach_sources(&mut sources, image_load);
+            images::attach_sources(&mut sources, image_events.any());
         }
         if resident.is_none() && selected_inputs.is_some() && origin.is_none() && !worker_engine {
             let measure_type = if text_styles {
@@ -1136,7 +1135,7 @@ fn build_at(
             images,
             image_edges: images && (reloadable || images::uses_edges(&plan)),
             symbol_paint: images && (reloadable || images::uses_symbol_paint(&plan)),
-            image_load,
+            image_events,
             video,
             native_views,
             select_control,
@@ -1412,7 +1411,7 @@ fn build_at(
             auth: auth.as_deref(),
             own: &own,
             images,
-            image_load,
+            image_load: image_events.any(),
             video,
             native_views,
             select_control,

@@ -222,7 +222,7 @@ final class SceneImageView: UIImageView {
             source)
         }
         natural = image?.size ?? .zero
-        if natural.width > 0 && natural.height > 0 { onNatural?(natural) }
+        if !source.isEmpty { onNatural?(image == nil ? nil : natural) }
       }
     }
     #if COLOUR_SCOPES
@@ -297,6 +297,10 @@ final class SceneImageView: UIImageView {
         if self.fit == 5 { self.updateMode() }
         self.onNatural?(loaded.natural)
       case .failure(let error):
+        guard (error as? URLError)?.code != .cancelled,
+          (error as NSError).code != NSURLErrorCancelled
+        else { return }
+        self.onNatural?(nil)
         #if DEVELOPMENT
           self.loadFailure = error.localizedDescription
         #endif
@@ -314,6 +318,8 @@ final class SceneImageView: UIImageView {
     } else if kind == 1 {
       if let (key, ticket) = assetInterest { loader.cancelAsset(key, ticket) }
       assetInterest = loader.loadAsset(source, pixels: size, priority: loadPriority, done: finish)
+    } else if kind == 0 {
+      onNatural?(nil)
     }
   }
   #if DEVELOPMENT

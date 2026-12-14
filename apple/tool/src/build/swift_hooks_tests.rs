@@ -816,8 +816,8 @@ fn keyboard_host_hooks_are_absent_by_default_and_emitted_only_by_use() {
 }
 
 #[test]
-fn image_load_hooks_are_emitted_only_for_images_binding_load_handler() {
-    // P9: apps with images (or iframe load=) that do NOT bind load= on <image> stay at 0 B.
+fn image_load_hooks_ignore_iframes_and_unbound_images() {
+    // An iframe load handler must not pull in image callbacks.
     let plain_image = contract::compile(
         "component App\n  view\n    column\n      image \"symbol:star\" aria-label=\"Star\"\n",
     )
@@ -861,7 +861,7 @@ fn image_load_hooks_are_emitted_only_for_images_binding_load_handler() {
     let mut wired_links = String::new();
     SwiftHooks {
         images: true,
-        image_load: true,
+        image_events: crate::build::images::ImageEvents::select(&image_with_load, true, false),
         ..SwiftHooks::default()
     }
     .emit(&mut wired_links);
@@ -870,7 +870,7 @@ fn image_load_hooks_are_emitted_only_for_images_binding_load_handler() {
     assert!(wired_links.contains("func resetImageLoadHook("));
     assert!(wired_links.contains("func resumeImageLoadHost("));
     assert!(wired_links.contains("func closeImageLoadHost("));
-    assert!(wired_links.contains("ImageLoadHost.notifyLoaded("));
+    assert!(wired_links.contains("ImageLoadHost.notify("));
 }
 
 #[test]

@@ -266,7 +266,7 @@ pub(super) struct SwiftHooks {
     pub drag_links: bool,
     pub local_drops: bool,
     pub images: bool,
-    pub image_load: bool,
+    pub image_events: super::images::ImageEvents,
     pub image_edges: bool,
     pub symbol_paint: bool,
     pub video: bool,
@@ -1136,9 +1136,7 @@ impl SwiftHooks {
         if self.image_edges {
             out.push_str(super::images::IMAGE_EDGES);
         }
-        if self.image_load {
-            out.push_str(super::images::IMAGE_LOAD_HOOKS);
-        }
+        self.image_events.emit(out);
         if self.worker_engine {
             out.push_str(row_raster::WORKER_ENGINE_HOOKS);
         }
