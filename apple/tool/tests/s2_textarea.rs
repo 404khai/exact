@@ -306,6 +306,8 @@ final class SessionView: UIView {
   func applyFieldInsets(_ field: UITextField, _ id: UInt32) {}
   func listensToFieldEdits() -> Bool { true }
   func refuse(_ msg: String) {}
+  func rememberFloatingSearch(_ field: UITextField) {}
+  func preserveSearchFont(_ field: UITextField, _ scene: Snapshot, _ id: UInt32) -> Bool { false }
   func sessionError() -> String { "err" }
   func runPosted(shown: Bool = false) {}
   func platformFont(_ id: UInt32) -> UIFont {

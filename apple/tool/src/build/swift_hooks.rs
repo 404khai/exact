@@ -689,6 +689,9 @@ impl SwiftHooks {
         self.emit_row_recycle_hooks(out);
         if !(self.scroll && self.viewport) {
             out.push_str("  @inline(__always) func locateScrollInset(_ id: UInt32, under parent: UIView) {}\n");
+            out.push_str(
+                "  @inline(__always) func rememberFloatingSearch(_ field: UITextField) {}\n",
+            );
         }
         if !(self.scene_admission_acceptance && self.viewport) {
             out.push_str("  @inline(__always) func captureViewportFrame(_ revision: UInt64) {}\n");
