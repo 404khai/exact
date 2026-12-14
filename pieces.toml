@@ -883,6 +883,7 @@ grow = [
   [2, "Share native timing construction between the two Apple hosts (LLP 1172.012 E1)."],
   [34, "Keep Mac geometry changes with the worker frame they produce (LLP 1252 D3)."],
   [17, "Share Apple keyframe timing and interpolation with AppKit (LLP 1172.012 E4)."],
+  [25, "Encode the ordered sharing request for both AppKit presenters. LLP 1258.001 D3."],
 ]
 
 [[piece]]
@@ -1303,6 +1304,7 @@ grow = [
   [7, "Remove departing nodes from the projection in one batch (LLP 1250.003 D1)."],
   [6, "Classify Mac transition gates as paint and refuse unsupported timing lists (LLP 1252 D3)."],
   [2, "Allow membership checks to choose entry and exit animations (LLP 1190)."],
+  [81, "Resolve sharing sources on the acknowledged scene in the existing command drain. LLP 1258.001 D3."],
 ]
 
 [[piece]]
@@ -2793,6 +2795,7 @@ grow = [
   [97, "Validate native Back from the presented Mac header without rebuilding its toolbar (LLP 1252 D3)."],
   [30, "Prepare the first closed Mac dialog glass at idle or on opening (LLP 1253.000 D7 and LLP 1258.001 D2.2)."],
   [58, "Keep table cells, nested items and numbering distinct when pasting HTML into the Mac editor (LLP 1253.000 D6)."],
+  [119, "Capture scene pictures and anchor the native sharing picker in the input window. LLP 1258.001 D3."],
 ]
 
 [[piece]]

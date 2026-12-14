@@ -212,3 +212,34 @@ fn mac_mounts_select_their_own_transition_gate() {
         );
     }
 }
+
+#[test]
+fn sharing_requires_an_appkit_picker_only_when_used() {
+    let app = tempfile::tempdir().unwrap();
+    let plan = contract::compile(
+        r##"component App:
+  action sendPicture:
+    share(title="Mountain", text="Look", url="https://example.org/", files=["#hero"])
+  view:
+    column:
+      text "Photo" id="hero"
+      button press=sendPicture:
+        text "Send"
+"##,
+    )
+    .unwrap();
+    admit_plan(&plan, app.path(), false).unwrap();
+    let plain = contract::compile("component App:\n  view:\n    text \"Hi\"\n").unwrap();
+    for emit in [exact_core_link::emit_uikit, exact_core_link::emit_native] {
+        assert!(emit(&plan, true, true, true, true)
+            .unwrap_err()
+            .contains("command.share"));
+    }
+    let config = MacosAppConfig::defaults_for("Share");
+    for release in [false, true] {
+        for (plan, expected) in [(&plan, true), (&plain, false)] {
+            let (_, swift) = emit_links(&select_for_plan(plan, &config, release));
+            assert_eq!(swift.contains("NSSharingServicePicker"), expected);
+        }
+    }
+}
