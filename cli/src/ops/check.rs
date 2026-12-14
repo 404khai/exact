@@ -1,6 +1,7 @@
 //! `exact check`: multi-file Contract compiler diagnostics with `exact fix`-compatible
 //! structured edits and P15 editor grammar generation (`LLP 1209.009` D3, `LLP 1223.003` D2).
 
+use exact_core_plan::AdmissionHost;
 use exact_diag::{ids, Applicability, Diagnostic, FileEdit, Fix, Id, Range, Replacement};
 use exact_op::{Outcome, Request};
 use serde_json::{json, Value};
@@ -266,10 +267,11 @@ pub fn run(request: &Request) -> Outcome {
             } else {
                 exact_core_link::dynamic_images(column)
             };
-            let admission_host = if host == "ios" && !preview {
-                exact_core_plan::AdmissionHost::UIKit
-            } else {
-                exact_core_plan::AdmissionHost::CURRENT
+            let admission_host = match host {
+                "macos" => AdmissionHost::AppKit,
+                "ios" => AdmissionHost::UIKit,
+                "android" => AdmissionHost::Portable,
+                _ => AdmissionHost::CURRENT,
             };
             let admission = links.admit_on(admission_host, &plan, |id, key| {
                 admission_sites

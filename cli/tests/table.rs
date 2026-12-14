@@ -50,6 +50,35 @@ fn migration_checklist_inspects_the_named_project_without_writing() {
 }
 
 #[test]
+fn macos_check_uses_appkit_for_pointer_handlers_and_text_fields() {
+    let app = br#"component App:
+  state x = 0
+  action track(e: PointerEvent):
+    x = e.clientX
+  view:
+    column pointerdown=track:
+      input aria-label="Query" caret-color="AccentColor" outline="none"
+"#;
+    let files: Files = &[("app.contract", app)];
+    let (mac, _) = run("exact check macos", files);
+    assert_eq!(mac.verdict, Verdict::Pass, "{:?}", mac.findings);
+    for cmd in ["exact check android", "exact check ios"] {
+        let (other, _) = run(cmd, files);
+        for (key, line) in [("handlers.event.pointerdown", 6), ("style.caret_color", 7)] {
+            assert!(
+                other
+                    .findings
+                    .iter()
+                    .any(|f| f.actual.as_deref() == Some(key)
+                        && f.range.as_ref().is_some_and(|range| range.line == line)),
+                "{cmd}: {:?}",
+                other.findings
+            );
+        }
+    }
+}
+
+#[test]
 fn ios_check_locates_each_unpresented_control_alongside_engine_refusals() {
     let app = br#"component App:
   view:
