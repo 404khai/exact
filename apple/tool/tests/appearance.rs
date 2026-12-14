@@ -701,6 +701,7 @@ final class SessionView: UIView {
         check(CATransform3DEqualToTransform(box.layer.transform, outgoing),
               "releasing the transform reset the pose")
         s.transform = nil
+        layers[id] = CALayer()
         let gesture = GestureProbe(self, id)
         gesture.sampleAndApply(now: 1)
         let pose = CGAffineTransform(rotationAngle: -.pi / 4).scaledBy(x: 2, y: 2)
@@ -735,6 +736,7 @@ final class SessionView: UIView {
         check(box.alpha == 0.375 && gesture.paintLayer?.opacity == 0.375,
               "detaching the gesture reset the opacity")
         s.effects.removeValue(forKey: id)
+        layers.removeValue(forKey: id)
 
         // A border can add a paint layer without changing the view's transform.
         var node = ExactSceneNode()
@@ -753,6 +755,21 @@ final class SessionView: UIView {
         s.paint = nil
         style(id)
         check(layers[id] == nil && box.transform == pose, "removing paint changed the pose")
+
+        // Style runs before the old gesture departs or its recognizer is replaced.
+        s.transform = nil
+        for removed in [true, false] {
+            let old = GestureProbe(self, id)
+            old.sampleAndApply(now: 2)
+            s.paint = border
+            style(id)
+            check(layers[id]?.affineTransform() == pose, "the border missed the gesture pose")
+            old.close(returningTo: removed ? self : nil)
+            check(box.transform == .identity && layers[id]?.affineTransform() == .identity &&
+                  layers[id]?.opacity == 1, "the new border kept a retired gesture pose")
+            s.paint = nil
+            style(id)
+        }
 
         // An action can remove a transition on its very first movement.
         row.touch_action = 4 | 8

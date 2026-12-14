@@ -1,6 +1,10 @@
 /// Supply samples at the gesture input boundary and let the UIKit presenter own the layers.
 pub(crate) fn swift() -> String {
-    let input = r#"@MainActor final class GestureInput {
+    let input = r#"extension SessionView {
+    func reorderPaintLayer(_ id: UInt32) -> CALayer? { layers[id] }
+}
+
+@MainActor final class GestureInput {
     weak var sessionView: SessionView?
     let shadow = CALayer()
     var raw: GestureInput? { self }
@@ -15,13 +19,14 @@ pub(crate) fn swift() -> String {
     let targetDepth: UInt32 = 0
     weak var view: UIView?
     var visual: UIView? { view }
-    var paintLayer: CALayer? = CALayer()
+    weak var paintLayer: CALayer?
     var handoffScroll: UIScrollView?
     var dragOriginCenter: CGPoint?
     var lastTime = 0.0, currentTy = 0.0, reorderOffsetY = 0.0
     init(_ host: SessionView, _ id: UInt32) {
         nodeId = UInt64(id)
         view = host.views[id]
+        paintLayer = host.reorderPaintLayer(id)
         hostSession.sessionView = host
     }
 

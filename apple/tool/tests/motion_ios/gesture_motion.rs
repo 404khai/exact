@@ -55,7 +55,6 @@ pub(super) fn checks() -> String {
     }}
   }}
 
-  gesture.paintLayer = paintLayer
   // Removing the gesture can return to identity without publishing a box row.
   for angle: Float in [0, 45] {{
     session.gesture = gesture

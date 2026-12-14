@@ -775,11 +775,16 @@ final class ExactGestureBridge: UIGestureRecognizer, UIGestureRecognizerDelegate
 
   func close(returningTo host: SessionView? = nil) {
     (handoffScroll, dragOriginCenter) = (nil, nil)
+    let id = UInt32(nodeId)
+    // Style may have created or recycled the paint layer earlier in this revision.
+    if targetDepth == 0, let owner = hostSession.sessionView, let view {
+      paintLayer = owner.views[id] === view ? owner.reorderPaintLayer(id) : nil
+    }
     // A live box applies its matrix later in this revision. Resetting opacity
     // to one in the meantime would expose a fully opaque frame.
     let snapshot = targetDepth == 0 ? host?.snapshot : nil
-    let box: ExactSceneTransform? = snapshot?.row(UInt32(nodeId), .transform)
-    let effect: ExactSceneEffect? = snapshot?.row(UInt32(nodeId), .effect)
+    let box: ExactSceneTransform? = snapshot?.row(id, .transform)
+    let effect: ExactSceneEffect? = snapshot?.row(id, .effect)
     setVisual(box == nil ? CATransform3DIdentity : nil, alpha: CGFloat(effect?.opacity ?? 1))
     hostSession.releaseTouches(ownedBy: self, cancelAt: max(lastTime, CACurrentMediaTime()))
     hostSession.unregister(self)
