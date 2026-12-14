@@ -2769,6 +2769,7 @@ grow = [
   [3, "Decide Mac popover reopens before changing the presented stack or focus (LLP 1258.001 D2)."],
   [33, "Keep Mac alert responses with the opening and action that AppKit presented (LLP 1258.001 D2.2)."],
   [-16, "Share Mac dialog cleanup and release replaced presentations before placing views (LLP 1258.001 D2)."],
+  [6, "Bind a Mac dialog button press to the opening that received it (LLP 1258.001 D2)."],
 ]
 
 [[piece]]

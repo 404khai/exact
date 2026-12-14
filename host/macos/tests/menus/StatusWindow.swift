@@ -205,6 +205,22 @@ extension ExactMacAppDelegate {
       else { fatalError("a stale alert dismissed the replacement") }
       dialogs.dismissDialog(id, notifyClose: false)
     }
+    let editor = find("editor")
+    dialogs.showDialog(editor, invoker: source)
+    let countBeforeReopen = dialogs.presentedCount
+    press("reopen")
+    guard dialogs.openDialogIds == [editor], !host.views[editor]!.isHidden,
+      dialogs.presentedCount == countBeforeReopen + 1, scene.text(counts) == "1/5"
+    else {
+      fatalError(
+        "reopen left \(dialogs.openDialogIds), \(dialogs.presentedCount - countBeforeReopen) new presentations and \(scene.text(counts))"
+      )
+    }
+    dialogs.dismissDialog(editor, notifyClose: false)
+    press("flash")
+    guard dialogs.openDialogIds.isEmpty, dialogs.presentedCount == countBeforeReopen + 2,
+      scene.text(counts) == "1/6"
+    else { fatalError("open followed by close left the sheet up or lost a close") }
     window.close()
     guard host.retired, current.items.isEmpty else { fatalError("leaked status items") }
   }
