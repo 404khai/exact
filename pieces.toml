@@ -858,6 +858,7 @@ grow = [
   [108, "Render the foreground ink of selected UIKit labels at display scale and share their Core Image context within the session."],
   [115, "Offer text and HTML at lift, keep the typed id local and share hit checks with spring navigation (LLP 1263.003 D1)."],
   [2, "Keep combined UIKit product refusals in the admission module and reserve the build entry point for orchestration."],
+  [17, "Decode a held link offer once for either Apple host (LLP 1263.003 D1)."],
 ]
 
 [[piece]]
@@ -2699,6 +2700,7 @@ grow = [
   [16, "Start a native Mac store while AppKit builds the first window and reuse its worker at boot (LLP 1252 D6)."],
   [46, "Refuse unsupported press styles and keyframe animations before building an AppKit product (LLP 1172.012 E1)."],
   [3, "Clear Mac row appearance and accessibility once and preserve default visibility during recycling (LLP 1252 D3)."],
+  [129, "Lift the current AppKit link at the original window hit and retain the offer across navigation (LLP 1263.003 D1, LLP 1252 D3)."],
 ]
 
 [[piece]]

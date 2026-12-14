@@ -23,7 +23,7 @@ component App:
               list virtualized=true listStyle="none" width=240 height=240 estimated-item-height=96:
                 for i in rows key=`r${i}`:
                   row height=96:
-                    link href="/detail" springload=true testId=`link-${i}` width=240 height=96:
+                    link href="/detail" springload=true draggable=true dataTransfer=DataTransfer(text="Landmark", html="<b>Landmark</b>", type="x-exact/landmark", data=`${i}`) testId=`link-${i}` width=240 height=96:
                       text `Collection ${i}`
         if e.name == "detail":
           column navigationKey=`${e.id}` position="absolute" inset=0 navigationBar="auto":

@@ -701,6 +701,7 @@ extension SessionView {
         enabled: !disabled && !inert, hidden: axHidden)
 
       if let control = box as? SceneControlView {
+        bindDragLink(control, node, snapshot)
         bindSpringLink(control, node, snapshot)
         syncMacChoice(control, snapshot)
         control.onPress = { [weak self] in
