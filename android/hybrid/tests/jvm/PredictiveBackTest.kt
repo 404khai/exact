@@ -58,6 +58,7 @@ object PredictiveBackTest {
         backGuarded: Boolean = false,
         isPlaceholder: Boolean = false,
         isBackTop: Boolean = false,
+        isBackIncoming: Boolean = false,
     ) = SceneEntry(
         visit = visit,
         nodeId = nodeId,
@@ -72,6 +73,7 @@ object PredictiveBackTest {
         backGuarded = backGuarded,
         isPlaceholder = isPlaceholder,
         isBackTop = isBackTop,
+        isBackIncoming = isBackIncoming,
     )
 
     private fun buildPushedStackScene(
@@ -122,7 +124,7 @@ object PredictiveBackTest {
         scene.nodes[3] = home
         scene.nodes[4] = detail
         scene.nodes[5] = field
-        val eHome = entry(visit = 10L, nodeId = 3, order = homeOrder, backGuarded = homeBackGuarded)
+        val eHome = entry(visit = 10L, nodeId = 3, order = homeOrder, backGuarded = homeBackGuarded, isBackIncoming = !backGuarded)
         val eDetail = entry(visit = 20L, nodeId = 4, order = detailOrder, backGuarded = backGuarded, isBackTop = true)
         scene.entries.add(eHome)
         scene.entries.add(eDetail)
@@ -244,7 +246,7 @@ object PredictiveBackTest {
             nodes[11] = SceneNode(11).apply { parentId = 1; width = 520f; height = 600f; flags = FLAG_COVERED }
             nodes[12] = SceneNode(12).apply { parentId = 1; width = 520f; height = 600f }
             val e0 = entry(visit = 99L, nodeId = 10, order = 0, colX = 0f, colW = 320f, column = 0)
-            val e1 = entry(visit = 2L, nodeId = 11, order = 0, colX = 320f, colW = 520f, column = 1)
+            val e1 = entry(visit = 2L, nodeId = 11, order = 0, colX = 320f, colW = 520f, column = 1, isBackIncoming = true)
             val e2 = entry(visit = 3L, nodeId = 12, order = 1, colX = 320f, colW = 520f, column = 1, isBackTop = true)
             entries.add(e0); entries.add(e1); entries.add(e2)
             entryByNode[10] = e0; entryByNode[11] = e1; entryByNode[12] = e2
@@ -264,7 +266,7 @@ object PredictiveBackTest {
             nodes[13] = SceneNode(13).apply { parentId = 1; width = 400f; height = 800f }
             entries.add(entry(visit = 1L, nodeId = 10, order = 0, modalGroup = 0))
             entries.add(entry(visit = 9L, nodeId = 11, order = 0, modalGroup = 10))
-            entries.add(entry(visit = 10L, nodeId = 12, order = 1, modalGroup = 10))
+            entries.add(entry(visit = 10L, nodeId = 12, order = 1, modalGroup = 10, isBackIncoming = true))
             entries.add(entry(visit = 19L, nodeId = 13, order = 0, modalGroup = 20, isBackTop = true))
         }
         val nestedTarget = ExactPredictiveBack.resolveStackTarget(nestedModals)
@@ -279,7 +281,7 @@ object PredictiveBackTest {
             nodes[11] = SceneNode(11).apply { parentId = 1; width = 400f; height = 800f; flags = FLAG_COVERED }
             nodes[12] = SceneNode(12).apply { parentId = 1; width = 400f; height = 800f }
             entries.add(entry(visit = 1L, nodeId = 10, order = 0, modalGroup = 0))
-            entries.add(entry(visit = 9L, nodeId = 11, order = 0, modalGroup = 10))
+            entries.add(entry(visit = 9L, nodeId = 11, order = 0, modalGroup = 10, isBackIncoming = true))
             entries.add(entry(visit = 19L, nodeId = 12, order = 0, modalGroup = 20, isBackTop = true))
         }
         requireEquals(11, ExactPredictiveBack.resolveStackTarget(twoModalRoots)?.primaryIncomingNodeId, "two modal roots at order=0 reveal lower modal")
@@ -291,8 +293,8 @@ object PredictiveBackTest {
             nodes[10] = SceneNode(10).apply { parentId = 1; width = 320f; height = 600f; flags = FLAG_COVERED }
             nodes[11] = SceneNode(11).apply { parentId = 1; width = 520f; height = 600f; flags = FLAG_COVERED }
             nodes[12] = SceneNode(12).apply { parentId = 1; width = 840f; height = 600f }
-            entries.add(entry(visit = 1L, nodeId = 10, order = BACK_GUARDED_ORDER_BIT or 0, colX = 0f, colW = 320f, column = 0, modalGroup = 0, backGuarded = true))
-            entries.add(entry(visit = 2L, nodeId = 11, order = 0, colX = 320f, colW = 520f, column = 1, modalGroup = 0))
+            entries.add(entry(visit = 1L, nodeId = 10, order = BACK_GUARDED_ORDER_BIT or 0, colX = 0f, colW = 320f, column = 0, modalGroup = 0, backGuarded = true, isBackIncoming = true))
+            entries.add(entry(visit = 2L, nodeId = 11, order = 0, colX = 320f, colW = 520f, column = 1, modalGroup = 0, isBackIncoming = true))
             entries.add(entry(visit = 9L, nodeId = 12, order = 0, outlet = 2, modalGroup = 10, isBackTop = true))
         }
         val modalSplitTarget = ExactPredictiveBack.resolveStackTarget(modalOverSplit)
@@ -473,7 +475,9 @@ object PredictiveBackTest {
         // Suppressed under reduced motion or open dialog; direct invoke still succeeds (> 0L).
         requireEquals(false, ctrl.onStarted(scene, 0, 200f, reducedMotion = true, hasOpenDialog = false), "reduced motion skips")
         requireEquals(false, ctrl.isActive, "idle under reduced motion")
-        requireTrue(ctrl.onInvoked() > 0L) { "reduced-motion invoke still dispatches Native.back" }
+        val rmInitTok = ctrl.onInvoked()
+        requireTrue(rmInitTok > 0L) { "reduced-motion invoke still dispatches Native.back" }
+        ctrl.onCommitSettled(rmInitTok, scene, hasOpenDialog = false, nowMs = 900L)
         // Open-dialog onStarted fences releasing the gesture so it cannot fire unqualified Activity Back.
         requireEquals(false, ctrl.onStarted(scene, 0, 200f, reducedMotion = false, hasOpenDialog = true), "open dialog skips")
         requireEquals(0L, ctrl.onInvoked(), "releasing swipe begun while dialog open is fenced")
@@ -507,14 +511,21 @@ object PredictiveBackTest {
             nodes[6] = third
             nodes[2]!!.children = intArrayOf(3, 4, 6)
             val eThird = entry(visit = 30L, nodeId = 6, order = 2, isBackTop = true)
-            entries[1] = entries[1].copy(isBackTop = false)
+            entries[0] = entries[0].copy(isBackIncoming = false)
+            entries[1] = entries[1].copy(isBackTop = false, isBackIncoming = true)
+            entryByNode[3] = entries[0]
             entryByNode[4] = entries[1]
             entries.add(eThird)
             entryByNode[6] = eThird
         }
         requireEquals(true, ctrl.onSceneUpdated(pushedAnother, hasOpenDialog = false), "async push clears preview")
         requireEquals(0L, ctrl.onInvoked(), "releasing invalidated swipe returns 0L to fence out Native.back")
-        requireTrue(ctrl.onInvoked() > 0L) { "subsequent direct Back invocation (3-button / keyboard) is not fenced" }
+        val directTok = ctrl.onInvoked()
+        requireTrue(directTok > 0L) { "subsequent direct Back invocation (3-button / keyboard) is not fenced" }
+        requireEquals(ExactPredictiveBack.Phase.COMMITTING, ctrl.phase, "direct Back enters COMMITTING fence")
+        requireEquals(0L, ctrl.onInvoked(), "duplicate direct Back blocked while COMMITTING")
+        ctrl.onCommitSettled(directTok, pushedAnother, hasOpenDialog = false, nowMs = 1500L)
+        requireEquals(ExactPredictiveBack.Phase.IDLE, ctrl.phase, "direct Back settles back to IDLE")
 
         // Commit handshake Case A: normal pop clears preview on scene update without snap-back.
         requireEquals(true, ctrl.onStarted(scene, 0, 300f, reducedMotion = false, hasOpenDialog = false), "start for pop")
@@ -727,8 +738,8 @@ object PredictiveBackTest {
             nodes[10] = SceneNode(10).apply { parentId = 1; width = 400f; height = 800f; flags = FLAG_COVERED }
             nodes[20] = SceneNode(20).apply { parentId = 1; x = 400f; width = 400f; height = 800f; flags = FLAG_COVERED }
             nodes[30] = SceneNode(30).apply { parentId = 1; width = 800f; height = 800f }
-            val a = entry(visit = 1L, nodeId = 10, order = 0, outlet = 1, column = 0)
-            val b = entry(visit = 2L, nodeId = 20, order = 0, outlet = 2, column = 0)
+            val a = entry(visit = 1L, nodeId = 10, order = 0, outlet = 1, column = 0, isBackIncoming = true)
+            val b = entry(visit = 2L, nodeId = 20, order = 0, outlet = 2, column = 0, isBackIncoming = true)
             val m = entry(visit = 3L, nodeId = 30, order = 0, outlet = 1, modalGroup = 4, isBackTop = true)
             entries.add(a); entries.add(b); entries.add(m)
             entryByNode[10] = a; entryByNode[20] = b; entryByNode[30] = m
@@ -749,8 +760,8 @@ object PredictiveBackTest {
             nodes[12] = SceneNode(12).apply { parentId = 1; width = 440f; height = 800f; flags = FLAG_COVERED }
             nodes[20] = SceneNode(20).apply { parentId = 1; width = 900f; height = 800f }
             val c0 = entry(visit = 1L, nodeId = 10, order = 0, outlet = 1, colX = 0f, colW = 0f, column = 0)
-            val c1 = entry(visit = 2L, nodeId = 11, order = 0, outlet = 1, colX = 0f, colW = 440f, column = 1)
-            val c2 = entry(visit = 3L, nodeId = 12, order = 0, outlet = 1, colX = 460f, colW = 440f, column = 2)
+            val c1 = entry(visit = 2L, nodeId = 11, order = 0, outlet = 1, colX = 0f, colW = 440f, column = 1, isBackIncoming = true)
+            val c2 = entry(visit = 3L, nodeId = 12, order = 0, outlet = 1, colX = 460f, colW = 440f, column = 2, isBackIncoming = true)
             val mod = entry(visit = 4L, nodeId = 20, order = 0, outlet = 1, modalGroup = 5, isBackTop = true)
             entries.add(c0); entries.add(c1); entries.add(c2); entries.add(mod)
             entryByNode[10] = c0; entryByNode[11] = c1; entryByNode[12] = c2; entryByNode[20] = mod
@@ -782,6 +793,10 @@ object PredictiveBackTest {
         val rmTok = ctrl.onInvoked()
         requireTrue(rmTok > 0L) { "reduced-motion swipe still commits" }
         requireEquals(20L, ctrl.lastInvokedExpectedVisit, "reduced-motion swipe carries visit fence to owner")
+        requireEquals(ExactPredictiveBack.Phase.COMMITTING, ctrl.phase, "reduced-motion commit holds COMMITTING fence")
+        requireEquals(0L, ctrl.onInvoked(), "duplicate Back refused during reduced-motion COMMITTING")
+        ctrl.onCommitSettled(rmTok, scene, hasOpenDialog = false, nowMs = 3000L)
+        requireEquals(ExactPredictiveBack.Phase.IDLE, ctrl.phase, "reduced-motion commit settles to IDLE")
 
         // Mid-swipe push under reduced motion invalidates the invisible swipe.
         requireEquals(false, ctrl.onStarted(scene, 0, 200f, reducedMotion = true, hasOpenDialog = false), "start rm 2")
@@ -789,7 +804,9 @@ object PredictiveBackTest {
             nodes[4]!!.flags = FLAG_COVERED
             nodes[6] = SceneNode(6).apply { parentId = 2; width = 412f; height = 800f }
             nodes[2]!!.children = intArrayOf(3, 4, 6)
-            entries[1] = entries[1].copy(isBackTop = false)
+            entries[0] = entries[0].copy(isBackIncoming = false)
+            entries[1] = entries[1].copy(isBackTop = false, isBackIncoming = true)
+            entryByNode[3] = entries[0]
             entryByNode[4] = entries[1]
             val eC = entry(visit = 30L, nodeId = 6, order = 2, isBackTop = true)
             entries.add(eC); entryByNode[6] = eC
@@ -797,12 +814,37 @@ object PredictiveBackTest {
         ctrl.onSceneUpdated(pushedC, hasOpenDialog = false)
         requireEquals(0L, ctrl.onInvoked(), "invisible reduced-motion swipe invalidated by async push")
 
-        // 5. Render-conflict visual drop preserves expectedVisit.
+        // 5. Render-conflict visual drop preserves expectedVisit and COMMITTING fence.
         requireEquals(true, ctrl.onStarted(scene, 0, 200f, reducedMotion = false, hasOpenDialog = false), "start conflict")
         ctrl.suppressVisualPreviewKeepSwipe()
         requireEquals(false, ctrl.isActive, "visual preview cleared")
-        requireTrue(ctrl.onInvoked() > 0L) { "conflict swipe commits with fence" }
+        val conflictTok = ctrl.onInvoked()
+        requireTrue(conflictTok > 0L) { "conflict swipe commits with fence" }
         requireEquals(20L, ctrl.lastInvokedExpectedVisit, "conflict swipe keeps visit 20 fence")
+        ctrl.onCommitSettled(conflictTok, scene, hasOpenDialog = false, nowMs = 3100L)
+
+        // Render conflict during COMMITTING drops visual preview WITHOUT releasing the commit fence,
+        // and preserves a queued second swipe across unrelated deltas until the first pop lands.
+        requireEquals(true, ctrl.onStarted(pushedC, 0, 200f, reducedMotion = false, hasOpenDialog = false), "start for commit conflict")
+        ctrl.onProgressed(0.7f, 0, 220f)
+        val commitConflictTok = ctrl.onInvoked()
+        requireTrue(commitConflictTok > 0L) { "commit issued" }
+        requireEquals(false, ctrl.onStarted(pushedC, 0, 200f, reducedMotion = false, hasOpenDialog = false), "queue second swipe before suppression")
+        ctrl.suppressVisualPreviewKeepSwipe()
+        requireEquals(false, ctrl.isActive, "visual preview dropped during COMMITTING")
+        requireEquals(ExactPredictiveBack.Phase.COMMITTING, ctrl.phase, "COMMITTING phase preserved after visual suppression")
+        // Unrelated delta with pushedC still on top must NOT invalidate the queued second swipe.
+        ctrl.onSceneUpdated(pushedC, hasOpenDialog = false)
+        requireEquals(ExactPredictiveBack.Phase.COMMITTING, ctrl.phase, "unrelated delta keeps targetless COMMITTING")
+        // Once the first pop lands on scene (visit 20), releasing the queued second swipe commits visit 20.
+        ctrl.onSceneUpdated(scene, hasOpenDialog = false)
+        requireEquals(ExactPredictiveBack.Phase.IDLE, ctrl.phase, "popped visit clears targetless COMMITTING")
+        val queuedAfterSuppressTok = ctrl.onInvoked()
+        requireTrue(queuedAfterSuppressTok > 0L) { "queued second swipe survives targetless COMMITTING unrelated delta" }
+        requireEquals(20L, ctrl.lastInvokedExpectedVisit, "queued second swipe stays fenced to successor 20")
+        requireEquals(0L, ctrl.onInvoked(), "direct Back stays blocked during targetless COMMITTING")
+        ctrl.onCommitSettled(queuedAfterSuppressTok, scene, hasOpenDialog = false, nowMs = 3200L)
+        requireEquals(ExactPredictiveBack.Phase.IDLE, ctrl.phase, "commit fence releases on settlement")
 
         // 6. Quick second swipe during COMMITTING fences to the known successor visit (not unqualified!).
         requireEquals(true, ctrl.onStarted(pushedC, 0, 200f, reducedMotion = false, hasOpenDialog = false), "start first swipe")
@@ -815,6 +857,59 @@ object PredictiveBackTest {
         val secondTok = ctrl.onInvoked()
         requireTrue(secondTok > 0L) { "quick second swipe commits once successor visit 20 lands" }
         requireEquals(20L, ctrl.lastInvokedExpectedVisit, "second swipe stays visit-fenced to successor 20")
+        ctrl.onCommitSettled(secondTok, scene, hasOpenDialog = false, nowMs = 3300L)
+
+        // 6b. Second swipe released BEFORE first pop's delta arrives: stale first-commit target
+        //     must NOT prematurely release COMMITTING protection when B's delta (or an unrelated
+        //     C delta) arrives; COMMITTING holds until B actually pops (A lands) or settles.
+        val homeOnlyScene = buildPushedStackScene().apply {
+            val eHome = entry(visit = 10L, nodeId = 3, order = 0, isBackTop = false)
+            entries.clear()
+            entries.add(eHome)
+            entryByNode.clear()
+            entryByNode[3] = eHome
+            nodes[3]!!.flags = 0
+            nodes.remove(4)
+            nodes[2]!!.children = intArrayOf(3)
+        }
+        requireEquals(true, ctrl.onStarted(pushedC, 0, 200f, reducedMotion = false, hasOpenDialog = false), "6b start C swipe")
+        ctrl.onProgressed(0.7f, 0, 220f)
+        val cTok = ctrl.onInvoked()
+        requireTrue(cTok > 0L) { "6b commit C" }
+        requireEquals(false, ctrl.onStarted(pushedC, 0, 200f, reducedMotion = false, hasOpenDialog = false), "6b start queued B swipe")
+        // Release second swipe BEFORE B's delta arrives!
+        val bTok = ctrl.onInvoked()
+        requireTrue(bTok > cTok) { "6b queued B swipe releases before C delta" }
+        requireEquals(20L, ctrl.lastInvokedExpectedVisit, "6b B swipe fenced to 20")
+        requireEquals(ExactPredictiveBack.Phase.COMMITTING, ctrl.phase, "6b still COMMITTING")
+        // Unrelated delta while still on C must keep COMMITTING active.
+        ctrl.onSceneUpdated(pushedC, hasOpenDialog = false)
+        requireEquals(ExactPredictiveBack.Phase.COMMITTING, ctrl.phase, "6b unrelated C delta keeps COMMITTING")
+        requireEquals(0L, ctrl.onInvoked(), "6b duplicate direct Back blocked while still on C")
+        // First pop's delta lands on B (visit 20): COMMITTING must STILL stay active for B!
+        ctrl.onSceneUpdated(scene, hasOpenDialog = false)
+        requireEquals(ExactPredictiveBack.Phase.COMMITTING, ctrl.phase, "6b B delta must NOT release B's COMMITTING protection")
+        requireEquals(0L, ctrl.onInvoked(), "6b duplicate direct Back blocked while B's commit is pending")
+        // Second pop's delta lands on A (visit 10, backTopVisit == -1): COMMITTING now releases cleanly.
+        ctrl.onSceneUpdated(homeOnlyScene, hasOpenDialog = false)
+        requireEquals(ExactPredictiveBack.Phase.IDLE, ctrl.phase, "6b A delta releases B's COMMITTING cleanly")
+
+        // 6c. Temporary loss of drawable geometry during visual COMMITTING keeps COMMITTING active.
+        requireEquals(true, ctrl.onStarted(pushedC, 0, 200f, reducedMotion = false, hasOpenDialog = false), "6c start C swipe")
+        ctrl.onProgressed(0.6f, 0, 220f)
+        val geomTok = ctrl.onInvoked()
+        requireTrue(geomTok > 0L) { "6c commit C" }
+        pushedC.nodes[6]!!.height = 0f
+        try {
+            ctrl.onSceneUpdated(pushedC, hasOpenDialog = false)
+        } finally {
+            pushedC.nodes[6]!!.height = 800f
+        }
+        requireEquals(ExactPredictiveBack.Phase.COMMITTING, ctrl.phase, "6c collapsed outgoing height preserves COMMITTING")
+        requireEquals(null, ctrl.target, "6c visual preview dropped cleanly")
+        requireEquals(0L, ctrl.onInvoked(), "6c duplicate direct Back blocked while collapsed C commits")
+        ctrl.onCommitSettled(geomTok, scene, hasOpenDialog = false, nowMs = 3350L)
+        requireEquals(ExactPredictiveBack.Phase.IDLE, ctrl.phase, "6c settles cleanly")
 
         // Quick second swipe is fenced if a dialog opens before release.
         requireEquals(true, ctrl.onStarted(pushedC, 0, 200f, reducedMotion = false, hasOpenDialog = false), "start first swipe 2")
@@ -846,8 +941,10 @@ object PredictiveBackTest {
         requireEquals(true, ctrl.onCommitTimeout(timeoutTok), "live commit timeout exits COMMITTING")
         requireEquals(ExactPredictiveBack.Phase.IDLE, ctrl.phase, "visual preview cleared on timeout")
         requireEquals(0L, ctrl.onInvoked(), "held second swipe stays fenced (returns 0L, never UNSET_VISIT)")
-        requireTrue(ctrl.onInvoked() > 0L) { "subsequent direct 3-button Back succeeds" }
+        val direct3BtnTok = ctrl.onInvoked()
+        requireTrue(direct3BtnTok > 0L) { "subsequent direct 3-button Back succeeds" }
         requireEquals(ExactPredictiveBack.UNSET_VISIT, ctrl.lastInvokedExpectedVisit, "direct 3-button Back uses UNSET_VISIT (-1L)")
+        ctrl.onCommitSettled(direct3BtnTok, pushedC, hasOpenDialog = false, nowMs = 3400L)
 
         // 8. Smooth 120ms SETTLING_COMMIT survives depth-2 -> depth-1 callback unregister!
         requireEquals(true, ctrl.onStarted(scene, 0, 250f, reducedMotion = false, hasOpenDialog = false), "start for commit exit")
@@ -899,8 +996,8 @@ object PredictiveBackTest {
             nodes[10] = SceneNode(10).apply { parentId = 1; width = 400f; height = 800f; flags = FLAG_COVERED }
             nodes[20] = SceneNode(20).apply { parentId = 1; x = 400f; width = 400f; height = 800f; flags = FLAG_COVERED }
             nodes[30] = SceneNode(30).apply { parentId = 1; width = 800f; height = 800f }
-            val a = entry(visit = 1L, nodeId = 10, order = 0, colX = 0f, colW = 400f, column = 0)
-            val b = entry(visit = 2L, nodeId = 20, order = 0, colX = 400f, colW = 400f, column = 1)
+            val a = entry(visit = 1L, nodeId = 10, order = 0, colX = 0f, colW = 400f, column = 0, isBackIncoming = true)
+            val b = entry(visit = 2L, nodeId = 20, order = 0, colX = 400f, colW = 400f, column = 1, isBackIncoming = true)
             val m = entry(visit = 3L, nodeId = 30, order = 0, modalGroup = 4, isBackTop = true)
             entries.add(a); entries.add(b); entries.add(m)
             entryByNode[10] = a; entryByNode[20] = b; entryByNode[30] = m
@@ -1119,7 +1216,7 @@ object PredictiveBackTest {
             nodes[4] = SceneNode(4).apply { parentId = 1; width = 412f; height = 800f; flags = FLAG_COVERED }
             nodes[5] = SceneNode(5).apply { parentId = 1; width = 412f; height = 800f }
             val h = entry(visit = 10L, nodeId = 3, order = 0)
-            val d = entry(visit = 20L, nodeId = 4, order = 1)
+            val d = entry(visit = 20L, nodeId = 4, order = 1, isBackIncoming = true)
             val e = entry(visit = 30L, nodeId = 5, order = 2, isBackTop = true)
             entries.add(h); entries.add(d); entries.add(e)
             entryByNode[3] = h; entryByNode[4] = d; entryByNode[5] = e
@@ -1140,8 +1237,8 @@ object PredictiveBackTest {
         requireEquals(false, nonTopSheet.onStarted(0, reducedMotion = false, dismissable = false), "non-topmost sheet onStarted invalidates")
         requireEquals(0L, nonTopSheet.onInvoked(), "non-topmost swipe stays fenced on release")
 
-        // 16. An unmounted intermediate non-modal visit (nodeId=0, outlet=0) between mounted A and C
-        //     must win predecessor ranking so C never wrongly reveals covered A or predicts A.
+        // 16. An unmounted intermediate non-modal visit (nodeId=0, outlet=0) emits no isBackIncoming
+        //     from the engine, so C never reveals covered A or predicts A as singleIncomingVisit.
         val unmountedMidStack = SceneState().apply {
             roots = intArrayOf(1)
             nodes[1] = SceneNode(1).apply { width = 412f; height = 800f; children = intArrayOf(10, 30) }
@@ -1156,6 +1253,46 @@ object PredictiveBackTest {
         val midStackTarget = ExactPredictiveBack.resolveStackTarget(unmountedMidStack)!!
         requireEquals(0, midStackTarget.incomingNodeIds.size, "unmounted intermediate non-modal blocks revealing A")
         requireEquals(ExactPredictiveBack.UNSET_VISIT, midStackTarget.singleIncomingVisit, "unmounted intermediate suppresses successor prediction")
+
+        // 17. Inspector dismiss_group projection: engine marks base A (not dismissed M1) as isBackIncoming,
+        //     so resolveStackTarget previews A and sets singleIncomingVisit = A.visit.
+        val inspectorGroup = SceneState().apply {
+            roots = intArrayOf(1)
+            nodes[1] = SceneNode(1).apply {
+                width = 412f
+                height = 800f
+                children = intArrayOf(10, 20, 30)
+            }
+            nodes[10] = SceneNode(10).apply {
+                parentId = 1
+                width = 412f
+                height = 800f
+                flags = FLAG_COVERED
+            }
+            nodes[20] = SceneNode(20).apply {
+                parentId = 1
+                width = 412f
+                height = 800f
+                flags = FLAG_COVERED
+            }
+            nodes[30] = SceneNode(30).apply {
+                parentId = 1
+                width = 412f
+                height = 800f
+            }
+            val a = entry(visit = 1L, nodeId = 10, order = 0, modalGroup = 0, isBackIncoming = true)
+            val m1 = entry(visit = 2L, nodeId = 20, order = 1, modalGroup = 5)
+            val insp = entry(visit = 3L, nodeId = 30, order = 2, modalGroup = 5, isBackTop = true)
+            entries.add(a)
+            entries.add(m1)
+            entries.add(insp)
+            entryByNode[10] = a
+            entryByNode[20] = m1
+            entryByNode[30] = insp
+        }
+        val inspTarget = ExactPredictiveBack.resolveStackTarget(inspectorGroup)!!
+        requireEquals(10, inspTarget.primaryIncomingNodeId, "inspector dismiss_group previews base A")
+        requireEquals(1L, inspTarget.singleIncomingVisit, "inspector dismiss_group fences second swipe to base A")
     }
 
     private fun assertEngineWireParity(
@@ -1246,6 +1383,24 @@ object PredictiveBackTest {
                     if (corrupt.nodeId != 0) strippedMarker.entryByNode[corrupt.nodeId] = corrupt
                 }
                 requireEquals(null, ExactPredictiveBack.resolveStackTarget(strippedMarker), "missing isBackTop must return null")
+
+                if (expectedIncoming.isNotEmpty()) {
+                    val strippedIncoming = SceneState()
+                    strippedIncoming.roots = scene.roots
+                    strippedIncoming.nodes.putAll(scene.nodes)
+                    for (e in scene.entries) {
+                        val corrupt = e.copy(isBackIncoming = false)
+                        strippedIncoming.entries.add(corrupt)
+                        if (corrupt.nodeId != 0) strippedIncoming.entryByNode[corrupt.nodeId] = corrupt
+                    }
+                    var failedIncoming = false
+                    try {
+                        assertEngineWireParity(name, strippedIncoming, expectedVisit, expectedOutNode, expectedGuarded, expectedIncoming)
+                    } catch (_: AssertionError) {
+                        failedIncoming = true
+                    }
+                    requireTrue(failedIncoming) { "W1 stripped isBackIncoming mutation on $name must fail assertEngineWireParity" }
+                }
                 seededCaught = true
             }
             verified++

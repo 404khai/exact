@@ -681,8 +681,25 @@ where
     }
 
     /// Drain all currently queued events (used by wrapper engines that drain before sync).
+    /// Drops any dispatch-fenced input fail-closed (`P13`) because raw `Vec<Event>` cannot carry
+    /// fence metadata across the transfer.
     pub fn take_posted_events(&mut self) -> Vec<Event> {
-        self.back_fences.1.clear();
+        #[cfg(exact_back_fence_active)]
+        if !self.back_fences.1.is_empty() {
+            let base = self.back_fences.0;
+            let fenced = core::mem::take(&mut self.back_fences.1);
+            return self
+                .queue
+                .drain(..)
+                .enumerate()
+                .filter(|&(i, _)| {
+                    !fenced
+                        .iter()
+                        .any(|&(k, _)| k == base.wrapping_add(i as u64))
+                })
+                .map(|(_, item)| item.event)
+                .collect();
+        }
         self.queue.drain(..).map(|item| item.event).collect()
     }
 

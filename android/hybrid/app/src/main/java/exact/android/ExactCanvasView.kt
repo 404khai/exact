@@ -293,13 +293,14 @@ class ExactCanvasView(
     fun onPredictiveBackInvoked(): Long {
         if (!ExactPredictiveBack.ENABLED) return -1L
         pbRender?.stepRunnable?.let { removeCallbacks(it) }
-        val pb = predictiveBack ?: return -1L
+        val pb = ensurePredictiveBack()
         val token = pb.onInvoked()
-        if (!pb.isActive) {
+        if (pb.phase == ExactPredictiveBack.Phase.COMMITTING) {
+            if (token > 0L) scheduleCommitSafetyTimer(token)
+            if (!pb.isActive) pbRender?.discardExitSnapshot()
+        } else if (!pb.isActive) {
             clearCommitSafetyTimer()
             pbRender?.discardExitSnapshot()
-        } else if (pb.phase == ExactPredictiveBack.Phase.COMMITTING && token > 0L) {
-            scheduleCommitSafetyTimer(token)
         }
         notifyPredictiveBackTransform()
         invalidate()

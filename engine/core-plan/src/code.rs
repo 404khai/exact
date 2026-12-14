@@ -711,7 +711,7 @@ pub(crate) fn string_choice<'a>(
     Some([literal(*yes, *left)?, literal(*no, *right)?])
 }
 
-pub(crate) fn closed_values(
+pub fn closed_values(
     p: &exact_plan::Plan,
     b: &exact_plan::BindingsRow,
     add: impl FnMut(exact_plan::Value) -> Option<()>,
@@ -740,6 +740,23 @@ pub(crate) fn guard_call(b: &exact_plan::BindingsRow, op: Opcode, function: u64)
             .any(|&(style, call)| style == b.id && Stdlib::from_wire(function as u8) == Some(call))
 }
 
+/// Returns the direct static literal [`exact_plan::Value`] of a binding expression (matching
+/// `translate::Binding` / `BoxStyle::inspect`), or `None` for computed expressions.
+pub fn binding_literal_value(
+    p: &exact_plan::Plan,
+    b: &exact_plan::BindingsRow,
+) -> Option<exact_plan::Value> {
+    if p.code(b.expr) == [Opcode::None as u8, Opcode::Return as u8] {
+        return Some(exact_plan::Value::Option(None));
+    }
+    let value = Scan::default().literal(p.code(b.expr)).ok()?;
+    Some(match value {
+        Value::Bool(v) => exact_plan::Value::Bool(v),
+        Value::Number(n) => exact_plan::Value::Number(n),
+        Value::Str(id) => exact_plan::Value::str(p.str(id)),
+    })
+}
+
 /// Visits every closed [`exact_plan::Value`] outcome a binding can produce (following
 /// `LoadDerive` and `LoadSlot`), or returns `None` when the expression is open or backed by
 /// persisted/late/mutated/host-supplied state (`P13`).
@@ -748,15 +765,8 @@ pub fn binding_closed_values(
     b: &exact_plan::BindingsRow,
     mut add: impl FnMut(exact_plan::Value) -> Option<()>,
 ) -> Option<()> {
-    if p.code(b.expr) == [Opcode::None as u8, Opcode::Return as u8] {
-        return add(exact_plan::Value::Option(None));
-    }
-    if let Ok(value) = Scan::default().literal(p.code(b.expr)) {
-        return add(match value {
-            Value::Bool(v) => exact_plan::Value::Bool(v),
-            Value::Number(n) => exact_plan::Value::Number(n),
-            Value::Str(id) => exact_plan::Value::str(p.str(id)),
-        });
+    if let Some(value) = binding_literal_value(p, b) {
+        return add(value);
     }
     domain::values::<0>(p, b, true, true, add)
 }

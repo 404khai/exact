@@ -438,6 +438,7 @@ grow = [
   [37, "Generate repeated stop records and matching layout readers. LLP 1263."],
   [24, "Check transparent clip owners and clip-only updates on Apple hosts (LLP 1172.023.000 R15)."],
   [40, "Generate image-free SVG headers and pin scene IDs for scroll edges and motion across Apple catalogues (LLP 1236.000 D3)."],
+  [8, "Share entry coverage with the Android Back preview (LLP 1212.003 D3)."],
 ]
 
 [[piece]]
@@ -2577,6 +2578,9 @@ grow = [
   [853, "Resolve Android colour roles from the current system palette and update any affected nodes (LLP 1095)."],
   [203, "Apply the selected translations and dispatch links through the Android session (LLP 1215.005)."],
   [1, "Keep the existing origin for Android reorder lists (LLP 1215.004)."],
+  [274, "Harden Android dynamic colour invalidation, top-down AccentColorText/field/Glass/platform-accent contrast, in-place scope replacement, button-symbol tinting, and literal-only fail-closed guards (LLP 1095, LLP 1115.001)."],
+  [192, "Project incoming visits and captured column bounds into the Android Back preview and fence commits (LLP 1212.003 D3)."],
+  [-38, "Read coverage from the scene entry index without building synthetic revisions (LLP 1212.003 D3)."],
 ]
 
 [[piece]]

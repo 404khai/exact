@@ -21,8 +21,8 @@ pub mod baked;
 pub use code::{derive_evaluation_order, resource_evaluation_order};
 mod code;
 pub use code::{
-    binding_closed_values, closed_string_words, closed_words, display_toggles, literal_numbers,
-    optional_displays,
+    binding_closed_values, binding_literal_value, closed_string_words, closed_values, closed_words,
+    display_toggles, literal_numbers, optional_displays,
 };
 mod computed;
 pub mod paint;

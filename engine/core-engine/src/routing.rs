@@ -535,7 +535,7 @@ where
         })
     }
 
-    #[cfg(all(exact_native, not(exact_core_no_std)))]
+    #[cfg(not(exact_core_no_std))]
     pub(super) fn inspected_detail(&self, top: u64) -> Option<u64> {
         self.live_inspector()
             .filter(|i| i.visit == top)
@@ -774,12 +774,27 @@ where
             .or_else(|| self.tab_return().map(|(visit, _)| visit))
     }
 
+    /// Visit ids removed if `Event::Back` fires right now, including live inspector
+    /// `dismiss_group` truncation (`LLP 1212.003` D3). A `--back-to-first-tab` root switch
+    /// has no predecessor on the selected stack and pops no visits.
+    #[cfg(not(exact_core_no_std))]
+    pub fn back_popped_visits(&self) -> Vec<u64> {
+        let Some((r, v)) = ROUTES.then(|| self.session.as_ref()?.route()).flatten() else {
+            return Vec::new();
+        };
+        let dismiss_root = r
+            .back_top_visit(v)
+            .and_then(|top| self.inspected_detail(top));
+        r.back_popped_visits(v, dismiss_root)
+    }
+
     /// Queue an Android-fenced `Event::Back`: checked inside `run()` immediately before dispatch
     /// (after auth-fence sync and due timer work) against pending `showModal` commands and, when
     /// `expected_visit` is `Some`, against the live top visit. Plain `post(Event::Back)` (used by
     /// hosts whose native stack pops before notifying the engine) is unaffected.
-    #[cfg(not(exact_core_no_std))]
+    #[cfg(exact_back_fence_active)]
     pub fn post_back_fenced(&mut self, expected_visit: Option<u64>) -> Verdict {
+        self.back_fences.2 = Verdict::Idle;
         let v = ROUTES
             .then(|| self.post(Event::Back))
             .unwrap_or(Verdict::Dropped);
@@ -789,19 +804,69 @@ where
         v
     }
 
+    /// Fail-closed fallback when `--cfg exact_back_fence` / `exact_dialogs` is not linked (`P9`, `P13`):
+    /// syncs auth fences first, refuses Back when a dialog show is pending or prior inputs / armed
+    /// deadlines sit ahead of it, and checks the live top visit when `expected_visit` is given.
+    #[cfg(all(not(exact_core_no_std), not(exact_back_fence_active)))]
+    pub fn post_back_fenced(&mut self, expected_visit: Option<u64>) -> Verdict {
+        if !ROUTES {
+            return Verdict::Dropped;
+        }
+        self.sync_auth_fence();
+        #[cfg(exact_native)]
+        if self.has_pending_dialog_show() {
+            return Verdict::Dropped;
+        }
+        if !self.queue.is_empty() || self.deadline().is_some() {
+            return Verdict::Dropped;
+        }
+        if let Some(want) = expected_visit {
+            if self.back_top_visit() != Some(want) {
+                return Verdict::Dropped;
+            }
+        }
+        self.post(Event::Back)
+    }
+
+    /// Dispatch verdict of the most recent input processed by `run()`, independent of any
+    /// unrelated due-timer refusal returned in the same turn.
+    #[cfg(exact_back_fence_active)]
+    pub fn last_dispatch_verdict(&self) -> Verdict {
+        self.back_fences.2
+    }
+
     /// Fence the most recently queued input against pending `showModal` commands at dispatch time
     /// (used by Android light-dismiss `RequestClose` so a due timer opening a stacked dialog drops
     /// the dismissal before invoking `cancel`).
-    #[cfg(all(exact_native, not(exact_core_no_std)))]
+    #[cfg(all(exact_native, exact_back_fence_active))]
     pub fn fence_last_queued_for_dialog(&mut self) {
         self.push_queue_fence(None);
     }
 
-    #[cfg(not(exact_core_no_std))]
+    #[cfg(exact_back_fence_active)]
     fn push_queue_fence(&mut self, expected_visit: Option<u64>) {
         if let Some(len) = self.queue.len().checked_sub(1) {
             let seq = self.back_fences.0.wrapping_add(len as u64);
             self.back_fences.1.push((seq, expected_visit));
+        }
+    }
+
+    #[cfg(exact_back_fence_active)]
+    pub(super) fn advance_back_fence_on_pop(&mut self) -> Option<Option<u64>> {
+        self.back_fences.2 = Verdict::Idle;
+        if !self.back_fences.1.is_empty() {
+            let seq = self.back_fences.0;
+            self.back_fences.0 = seq.wrapping_add(1);
+            while self.back_fences.1.first().is_some_and(|&(k, _)| k < seq) {
+                self.back_fences.1.remove(0);
+            }
+            self.back_fences
+                .1
+                .first()
+                .is_some_and(|&(k, _)| k == seq)
+                .then(|| self.back_fences.1.remove(0).1)
+        } else {
+            None
         }
     }
 

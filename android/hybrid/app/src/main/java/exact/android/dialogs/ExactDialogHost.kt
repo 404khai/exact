@@ -319,32 +319,33 @@ internal class ExactDialogHost(
     }
 
     private var hostPaused: Boolean = false
+    private var awaitingRecoverySync: Boolean = false
 
     fun onPausePredictiveBack() {
         hostPaused = true
         for (held in presented.values) {
             detachBackHandler(held)
-            if (!held.isAlert && held.predictiveBackTransformed) resetSheetPredictiveBackVisuals(held)
+            if (!held.isAlert && (held.predictiveBackTransformed || held.lastDimAmount != DEFAULT_SHEET_DIM)) {
+                resetSheetPredictiveBackVisuals(held)
+            }
         }
     }
 
     fun onResumePredictiveBack() {
         hostPaused = false
-        if (Build.VERSION.SDK_INT < 33) return
+        if (awaitingRecoverySync || Build.VERSION.SDK_INT < 33) return
         for (held in presented.values) {
             if (held.dialog.isShowing && held.backCallback == null) attachBackHandler(held)
         }
     }
 
     fun cancelPredictiveBackImmediate() {
+        awaitingRecoverySync = true
         for (held in presented.values) {
-            if (held.isAlert) continue
-            held.cancelRunnable?.let { held.sheetCard?.removeCallbacks(it) }
-            held.cancelRunnable = null
-            val pb = held.predictiveBack
-            val wasActive = pb?.isActive == true
-            pb?.invalidateActiveSwipe()
-            if (wasActive || held.predictiveBackTransformed) resetSheetPredictiveBackVisuals(held)
+            detachBackHandler(held)
+            if (!held.isAlert && (held.predictiveBackTransformed || held.lastDimAmount != DEFAULT_SHEET_DIM)) {
+                resetSheetPredictiveBackVisuals(held)
+            }
         }
     }
 
@@ -502,6 +503,7 @@ internal class ExactDialogHost(
     }
 
     fun sync(darkMode: Boolean) {
+        awaitingRecoverySync = false
         val themeChanged = pendingThemeRebuild || darkMode != lastDarkMode
         pendingThemeRebuild = false
         lastDarkMode = darkMode
@@ -577,6 +579,9 @@ internal class ExactDialogHost(
                         updateAlert(held, spec, darkMode)
                     } else {
                         updateSheet(held, spec, darkMode)
+                    }
+                    if (!hostPaused && held.dialog.isShowing && held.backCallback == null) {
+                        attachBackHandler(held)
                     }
                 }
             }
@@ -672,6 +677,8 @@ internal class ExactDialogHost(
                 if (event.action == KeyEvent.ACTION_UP &&
                     !event.isCanceled &&
                     event.repeatCount == 0 &&
+                    !hostPaused &&
+                    !awaitingRecoverySync &&
                     presented[record.spec.node] === record
                 ) {
                     if (record.spec.closedby != 0 &&
@@ -699,9 +706,9 @@ internal class ExactDialogHost(
     }
 
     private fun attachBackHandler(record: PresentedDialog) {
-        if (hostPaused || Build.VERSION.SDK_INT < 33 || presented[record.spec.node] !== record) return
+        if (hostPaused || awaitingRecoverySync || Build.VERSION.SDK_INT < 33) return
+        if (record.backCallback != null || presented[record.spec.node] !== record || !specs.containsKey(record.spec.node)) return
         val dialog = record.dialog
-        detachBackHandler(record)
         val gen = ++record.backCallbackGen
         val cb: OnBackInvokedCallback = if (!record.isAlert && record.sheetCard != null && Build.VERSION.SDK_INT >= 34) {
                     val pb = record.predictiveBack ?: SheetPredictiveBackState().also { record.predictiveBack = it }
@@ -776,8 +783,9 @@ internal class ExactDialogHost(
         try {
             dialog.onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
             record.backCallback = cb
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
             record.backCallback = null
+            android.util.Log.w("Exact", "dialog back callback registration failed", e)
         }
     }
 
