@@ -93,14 +93,14 @@ where
         };
         let drained = session.drain_matching_commands(|name| {
             matches!(name, "setScheme" | "focus" | "blur")
+                || (cfg!(any(exact_host_appkit, target_os = "ios")) && name == "share")
                 || (cfg!(exact_host_appkit)
-                    && (matches!(name, "scrollIntoView" | "share")
-                        || exact_core_plan::appkit_command(name)))
+                    && (name == "scrollIntoView" || exact_core_plan::appkit_command(name)))
         });
         let session_id = self.view.scene.session();
         for (name, args) in drained {
             let command = match (name.as_str(), args.as_slice()) {
-                ("share", args) if cfg!(exact_host_appkit) => {
+                ("share", args) if cfg!(any(exact_host_appkit, target_os = "ios")) => {
                     let node = origin.and_then(|slot| {
                         self.view
                             .numbers

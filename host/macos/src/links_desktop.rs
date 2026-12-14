@@ -10,6 +10,7 @@ pub(crate) fn emit_desktop_links(selected: &SelectedPlan, header: &mut String, s
     emit_form_control_links(selected, swift);
     emit_box_shadow_links(selected, swift);
     if selected.share {
+        swift.push_str(include_str!("../../../apple/swift/ShareRequest.swift"));
         swift.push_str(include_str!("../swift/Share.swift"));
     } else {
         swift.push_str(
