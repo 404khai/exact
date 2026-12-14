@@ -984,69 +984,10 @@ fn style_rounded_corner_clipping_on_scene_scroll_and_box_with_w1_seed() {
     );
 }
 
-const CHROME_BAR_ITEMS_HARNESS: &str = r##"
-import Foundation
-import UIKit
-
-enum SceneTable: UInt32 {
-  case chrome = 1
-  case chromeitem = 2
-  case covered = 3
-  case paint = 4
-}
-
-struct ExactScenePaint {
-  var background_light: UInt32 = 0x0000ffff
-  var background_dark: UInt32 = 0xff0000ff
-  var top_left_x: Float = 18
-  var top_left_y: Float = 18
-  var top_right_x: Float = 18
-  var top_right_y: Float = 18
-  var bottom_right_x: Float = 18
-  var bottom_right_y: Float = 18
-  var bottom_left_x: Float = 18
-  var bottom_left_y: Float = 18
-}
-
-struct ExactSceneEntry {
-  var visit: UInt64
-  var node: UInt32
-  var outlet: UInt32
-  var column: UInt32
-}
-
+const CHROME_BAR_ITEMS_HARNESS: &str = concat!(
+    include_str!("navigation/BarItemScene.swift"),
+    r##"
 @MainActor func barMenu(_ host: SessionView, _ id: UInt32, _ item: UIBarButtonItem) -> UIMenu? { nil }
-
-struct ExactSceneChrome {
-  var node: UInt32
-  var bar: UInt32
-  var mode: UInt32
-  var large: UInt32
-  var scroll: UInt32
-  var header: UInt32
-  var back: UInt32 = 0
-}
-
-struct ExactSceneChromeItem {
-  var node: UInt32
-  var route: UInt32
-  var header: UInt32
-  var ordinal: UInt32
-  var flags: UInt32
-}
-
-struct ExactSceneCovered {
-  var node: UInt32
-  var whole: UInt32
-}
-
-enum SceneKind: UInt32 { case button, field, box, image, text }
-
-struct ExactSceneNode {
-  var kind = SceneKind.button.rawValue
-  var node: UInt32
-  var generation: UInt32
-}
 
 final class FakeSideStore {
   var texts: [UInt64: String] = [:]
@@ -1121,6 +1062,7 @@ final class SessionView: UIView {
   let modals = FakeModals()
   var entriesByOutlet: [UInt32: [ExactSceneEntry]] = [:]
   var pressed: [(UInt32, UInt32)] = []
+  var glassItems = Set<UInt32>()
 
   func packedColour(_ light: UInt32, _ dark: UInt32) -> UIColor {
     light == 0x0000ffff ? .blue : .red
@@ -1137,6 +1079,8 @@ final class SessionView: UIView {
     pressed.append((node, generation))
   }
 }
+
+@MainActor func barHasGlass(_ host: SessionView, _ id: UInt32) -> Bool { host.glassItems.contains(id) }
 
 @main
 @MainActor
@@ -1255,6 +1199,15 @@ struct ChromeBarItemsMain {
     session.applyNavigationChrome(changed: false, coverage: [], itemRoutes: [20])
     let profile = detailVC.navigationItem.leftBarButtonItem!
     let placeholder = profile.image
+    if #available(iOS 26, *) {
+      check(profile.hidesSharedBackground, "plain badge gained a glass background")
+      session.glassItems.insert(22)
+      refreshChromeBadges(session, [22], [])
+      check(!profile.sharesBackground && !profile.hidesSharedBackground, "badge needs its own glass")
+      check(profile.image === placeholder, "changing glass should reuse the badge image")
+      let neighbour = detailVC.navigationItem.rightBarButtonItem!
+      check(neighbour.sharesBackground && !neighbour.hidesSharedBackground, "the next item lost its group")
+    }
     check(placeholder?.size == CGSize(width: 36, height: 36) && (profile.title ?? "").isEmpty,
       "a loading badge became a text button")
     check(profile.accessibilityLabel == "Profile" && placeholder?.renderingMode == .alwaysOriginal,
@@ -1302,6 +1255,11 @@ struct ChromeBarItemsMain {
     snap.paints.removeValue(forKey: 25)
     refreshChromeBadges(session, [25], [22])
     check(profile.image == nil && profile.title == "Profile", "removed badge retained a stale image")
+    if #available(iOS 26, *) {
+      session.glassItems.remove(22)
+      refreshChromeBadges(session, [22], [])
+      check(profile.sharesBackground && !profile.hidesSharedBackground, "removed glass left a separate item")
+    }
     profile.primaryAction?.performWithSender(nil, target: nil)
     check(session.pressed.last?.0 == 22, "badge action lost its node")
 
@@ -1317,7 +1275,8 @@ struct ChromeBarItemsMain {
     exit(0)
   }
 }
-"##;
+"##
+);
 
 #[test]
 fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
@@ -1403,6 +1362,21 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
             "case .scaleAspectFill: factor = max",
             "case .scaleAspectFill: factor = min",
             "photo lost its circle or cover crop",
+        ),
+        (
+            "let hides = face != nil && !glass",
+            "let hides = false",
+            "plain badge gained a glass background",
+        ),
+        (
+            "let glass = barHasGlass(host, id)",
+            "let glass = false",
+            "badge needs its own glass",
+        ),
+        (
+            "item.sharesBackground = !glass",
+            "item.sharesBackground = false",
+            "removed glass left a separate item",
         ),
         (
             "guard old?.face != face else { return }",
