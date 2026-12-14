@@ -1307,6 +1307,7 @@ grow = [
   [16, "Keep lazy window membership subscribed through the caller that evaluates its arguments (LLP 1190)."],
   [1, "Check whether every caller captures a prop before requiring the component frame on scroll (LLP 1190)."],
   [51, "Index sparse component frames for template traversal and reuse caller facts across display guards (LLP 1190)."],
+  [4, "Keep the window row renderer and its read tracking together in a list submodule (LLP 1190)."],
 ]
 
 [[piece]]
