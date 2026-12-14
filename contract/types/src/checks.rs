@@ -1339,6 +1339,16 @@ fn check_surface(a: &Attr, scope: &Scope, shapes: &Shapes) -> Result<Vec<Ty>, Ty
 
 /// One element attribute's value.
 pub(super) fn check_attr(a: &Attr, scope: &Scope, shapes: &Shapes) -> Result<(), TypeError> {
+    if let ("dataTransfer", Expr::Call(name, args, _)) = (a.name.as_str(), &a.value) {
+        if name == "DataTransfer" {
+            for field in args {
+                if let Expr::NamedArg(_, value, _) = field {
+                    infer(value, scope, shapes)?;
+                }
+            }
+            return Ok(());
+        }
+    }
     if a.name == "class" {
         // `class=Name` names a `style`, resolved at lowering; `class=(cond ?
         // A : B)` chooses between two, and only its condition is typed here.

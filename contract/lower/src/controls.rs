@@ -62,10 +62,26 @@ fn canonical_type_expr(value: &Expr) -> Option<Expr> {
     }
 }
 
-pub(crate) fn check_spring_link(
+pub(crate) fn check_link_interactions(
     tag: &str,
     attrs: &[contract_syntax::Attr],
 ) -> Result<(), LowerError> {
+    if let Some(a) = attrs
+        .iter()
+        .find(|a| matches!(a.name.as_str(), "draggable" | "dataTransfer"))
+    {
+        if tag != "link"
+            || !["href", "draggable", "dataTransfer"]
+                .iter()
+                .all(|name| attrs.iter().filter(|a| a.name == *name).count() == 1)
+        {
+            return err(
+                "lower-attr-tag",
+                "use draggable and dataTransfer together on a link with an href",
+                a.span,
+            );
+        }
+    }
     let Some(request) = attrs.iter().find(|a| a.name == "springload") else {
         return Ok(());
     };

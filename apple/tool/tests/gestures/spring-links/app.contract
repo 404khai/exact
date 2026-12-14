@@ -29,6 +29,8 @@ component App:
                     text "Plain"
                   link href="/detail" springload=(count == 0) aria-label="Collections" flex=1 height=76:
                     text "Collections"
+                link href="/detail" draggable=true dataTransfer=DataTransfer(text="Sierra", html="<b>Sierra</b>", type="x-exact/landmark", data="42") aria-label="Card" height=68:
+                  text "Lift this place"
         if e.name == "detail":
           column navigationKey=`${e.id}` position="absolute" inset=0 navigationBar="auto":
             header:
