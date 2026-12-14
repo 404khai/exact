@@ -1168,6 +1168,15 @@ struct ChromeBarItemsMain {
     // Detail route (node 20) has header (node 21) -> [leading 22, trailing 23 ("Restore"), trailing 24 (gear)]
     let headerView = UIView()
     session.views[21] = headerView
+    let child = UIView()
+    session.setContainerElements(headerView, [child], forAutomation: false)
+    func automationChildren() -> [Any] {
+      fatalError("a build without test identifiers traversed automation children")
+    }
+    session.setAutomationElements(headerView, automationChildren())
+    check((headerView.accessibilityElements?.first as? UIView) === child, "VoiceOver must keep its child")
+    check(session.identifiedContainer(21, forAutomation: true, children: automationChildren) == nil,
+          "a build without test identifiers must omit automation markers")
     snap.kids[21] = [22, 23, 24]
     snap.chromes[20] = ExactSceneChrome(node: 20, bar: 0, mode: 0, large: 0, scroll: 0, header: 21)
     snap.covered[21] = ExactSceneCovered(node: 21, whole: 1)
@@ -1321,7 +1330,12 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
     fs::write(&chrome_path, &chrome_src).unwrap();
     fs::write(&harness_path, CHROME_BAR_ITEMS_HARNESS).unwrap();
     let badge_path = repo_root().join("apple/swift/ChromeBadge.swift");
-    compile_swift(&[&chrome_path, &badge_path, &harness_path], &[], &bin);
+    let identifiers = repo_root().join("apple/swift/NoTestIdentifiers.swift");
+    compile_swift(
+        &[&chrome_path, &badge_path, &identifiers, &harness_path],
+        &[],
+        &bin,
+    );
 
     let seeded_chrome = chrome_src.replacen(
         "applyChromeBarItems(c, routeNode: entry.node, chrome: r, in: s)",
@@ -1336,7 +1350,7 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
     let seeded_bin = tmp.path().join("chrome_bar_items_seed");
     fs::write(&seeded_path, &seeded_chrome).unwrap();
     compile_swift(
-        &[&seeded_path, &badge_path, &harness_path],
+        &[&seeded_path, &badge_path, &identifiers, &harness_path],
         &[],
         &seeded_bin,
     );
@@ -1409,7 +1423,11 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
         assert_eq!(badge_src.matches(from).count(), 1, "{from}");
         let mutation = tmp.path().join("BadgeSeed.swift");
         fs::write(&mutation, badge_src.replace(from, to)).unwrap();
-        compile_swift(&[&chrome_path, &mutation, &harness_path], &[], &seeded_bin);
+        compile_swift(
+            &[&chrome_path, &mutation, &identifiers, &harness_path],
+            &[],
+            &seeded_bin,
+        );
         let result = run_on_sim(&sim, &seeded_bin);
         let error = String::from_utf8_lossy(&result.stderr);
         assert!(

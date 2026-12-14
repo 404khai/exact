@@ -207,18 +207,14 @@ extension SessionView {
           active.insert(row.back)
           cache.backByNode[row.back] = ChromeBarCache.BackBinding(
             controller: c, routeNode: entry.node)
-          #if TEST_IDENTIFIERS
-            views[row.back]?.accessibilityIdentifier = nil
-          #endif
+          projectBackTestIdentifier(row.back, native: true)
         }
       }
       let routes = Set(entries.map(\.node))
       for (id, binding) in cache.backByNode
       where routes.contains(binding.routeNode) && !active.contains(id) {
         cache.backByNode.removeValue(forKey: id)
-        #if TEST_IDENTIFIERS
-          views[id]?.accessibilityIdentifier = testIdentifier(id)
-        #endif
+        projectBackTestIdentifier(id, native: false)
       }
     #endif
     return hidden
@@ -249,11 +245,7 @@ extension SessionView {
       if let backNode = chrome?.back, cache.backByNode[backNode]?.controller === controller,
         let node = s.node(backNode)
       {
-        #if TEST_IDENTIFIERS
-          let identifier = testIdentifier(backNode).flatMap { $0.isEmpty ? nil : $0 }
-        #else
-          let identifier: String? = nil
-        #endif
+        let identifier = testIdentifier(backNode).flatMap { $0.isEmpty ? nil : $0 }
         let disabled = node.flags & SceneFlag.disabled != 0
         backKey =
           disabled || identifier != nil
@@ -309,11 +301,7 @@ extension SessionView {
       trailingRows.sort { $0.1.ordinal < $1.1.ordinal }
     }
     func itemKey(_ id: UInt32, _ row: ExactSceneChromeItem) -> ChromeBarItemKey {
-      #if TEST_IDENTIFIERS
-        let tid = testIdentifier(id)
-      #else
-        let tid: String? = nil
-      #endif
+      let tid = testIdentifier(id)
       return ChromeBarItemKey(
         id: id, flags: row.flags, spec: chromeItemSpec(id),
         testId: (tid?.isEmpty == false) ? tid : nil)

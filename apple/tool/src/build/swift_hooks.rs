@@ -674,13 +674,6 @@ impl SwiftHooks {
             out.push_str("  @inline(__always) func presentDocumentTitle() {}\n");
             out.push_str("  @inline(__always) func updateDocumentTitle(whole: Bool, rootsChanged: Bool, reordered: [UInt32], revision: Revision) {}\n");
         }
-        if !self.test_identifiers {
-            out.push_str(
-                "  @inline(__always) func testIdentifier(_ id: UInt32) -> String? { nil }\n",
-            );
-            out.push_str("  @inline(__always) func updateTestIdentifier(_ id: UInt32) {}\n");
-            out.push_str("  @inline(__always) func syncTestIdentifiers(_ session: UnsafeMutableRawPointer) {}\n");
-        }
         if !self.accessibility {
             out.push_str("  @inline(__always) func presentAccess(_ view: UIView, _ id: UInt32, inert: @autoclosure () -> Bool? = nil) {}\n");
             out.push_str("  @inline(__always) func announceModal() {}\n");
@@ -947,6 +940,8 @@ impl SwiftHooks {
             } else {
                 out.push_str(include_str!("../../../swift/AutomationList.swift"));
             }
+        } else {
+            out.push_str(include_str!("../../../swift/NoTestIdentifiers.swift"));
         }
         if self.appearance {
             let surface = if self.scroll || self.notes_acceptance {

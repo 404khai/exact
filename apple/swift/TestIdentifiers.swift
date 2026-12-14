@@ -14,11 +14,21 @@ struct TestIdentifiers {
   var names: [UInt32: (slot: UInt32, value: String)] = [:]
   #if !ACCESSIBILITY
     var markers: [UInt32: (generation: UInt32, element: UIAccessibilityElement)] = [:]
+
+    mutating func clearMarker(_ id: UInt32) {
+      if !markers.isEmpty { markers[id] = nil }
+    }
+  #else
+    @inline(__always) func clearMarker(_ id: UInt32) {}
   #endif
 }
 
 extension SessionView {
   func testIdentifier(_ id: UInt32) -> String? { testIdentifiers.names[id]?.value }
+
+  func projectBackTestIdentifier(_ id: UInt32, native: Bool) {
+    views[id]?.accessibilityIdentifier = native ? nil : testIdentifier(id)
+  }
 
   private func viewTestIdentifier(_ id: UInt32, _ identifier: String?) -> String? {
     #if NAV_CHROME
@@ -40,8 +50,8 @@ extension SessionView {
       updateChromeBarItemTestIdentifier(id, published)
     #endif
     updateTabBarTestIdentifierHook(self, id, published)
-    let identifier = viewTestIdentifier(id, published)
     guard let view = views[id] else { return }
+    let identifier = viewTestIdentifier(id, published)
     guard view.accessibilityIdentifier != identifier else { return }
     view.accessibilityIdentifier = identifier
     if identifier == nil && snapshot?.role(id) == SceneRole.none {
@@ -71,9 +81,7 @@ extension SessionView {
       : testIdentifiers.slots.updateValue(id, forKey: slot)
     if let previous, previous != id || bytes == nil, testIdentifiers.names[previous]?.slot == slot {
       testIdentifiers.names[previous] = nil
-      #if !ACCESSIBILITY
-        testIdentifiers.markers[previous] = nil
-      #endif
+      testIdentifiers.clearMarker(previous)
       updateTestIdentifier(previous)
     }
     guard let bytes else { return }
@@ -87,6 +95,12 @@ extension SessionView {
     else { return false }
     return role == .list || role == .listitem
   }
+  func setAutomationElements(
+    _ container: NSObject, _ children: @autoclosure () -> [Any]?, modal: NSObject? = nil
+  ) {
+    setContainerElements(container, children(), forAutomation: true, modal: modal)
+  }
+
   func setContainerElements(
     _ container: NSObject, _ children: [Any]?, forAutomation: Bool, modal: NSObject? = nil
   ) {
@@ -105,9 +119,7 @@ extension SessionView {
     guard forAutomation, #available(iOS 17.0, *) else { return nil }
     guard let identifier = testIdentifier(id) else { return nil }
     if let view = views[id] {
-      #if !ACCESSIBILITY
-        if !testIdentifiers.markers.isEmpty { testIdentifiers.markers[id] = nil }
-      #endif
+      testIdentifiers.clearMarker(id)
       return [view] + children()
     }
     #if ACCESSIBILITY
