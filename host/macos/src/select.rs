@@ -52,6 +52,7 @@ pub struct SelectedPlan {
     pub dock: bool,
     pub status_items: bool,
     pub tooltips: bool,
+    pub tab_indices: bool,
     pub dialogs: bool,
     pub dialog_commands: bool,
     pub shortcuts: bool,
@@ -306,6 +307,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
             .iter()
             .any(|h| h.event == exact_plan::EventKind::Contextmenu);
     let tooltips = plan_uses_prop(plan, PropId::Title);
+    let tab_indices = plan_uses_prop(plan, PropId::TabIndex);
     let menus = plan_uses_prop(plan, PropId::MenuPlacement)
         || plan_uses_prop(plan, PropId::MenuRemove)
         || plan_uses_prop(plan, PropId::MenuKeys)
@@ -388,6 +390,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         || text_input_has(PropId::Type)
         || menus
         || tooltips
+        || tab_indices
         || scene_admission
         || dialogs
         || form_controls
@@ -588,6 +591,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         dock: menus && plan_uses_menu_placement(plan, "dock"),
         status_items: menus && plan_uses_menu_placement(plan, "status"),
         tooltips,
+        tab_indices,
         dialogs,
         dialog_commands,
         shortcuts,
@@ -698,6 +702,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         dock: true,
         status_items: true,
         tooltips: true,
+        tab_indices: true,
         dialogs: true,
         dialog_commands: true,
         shortcuts: true,

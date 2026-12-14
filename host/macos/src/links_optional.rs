@@ -140,6 +140,26 @@ pub(crate) fn emit_optional_host_links(
 @inline(__always) func paintMacChoice(_ view: SceneControlView, _ layer: CALayer, _ pressed: Bool) {}
 "#);
     }
+    if selected.tab_indices {
+        swift.push_str(
+            r#"let macHasTabRanks = true
+func macTabRank(_ snapshot: Snapshot, _ id: UInt32) -> Int64 {
+  let row: ExactSceneTabIndex? = snapshot.row(id, .tabindex)
+  return row?.rank ?? 0
+}
+func macTabRanksChanged(_ revision: Revision) -> Bool {
+  !revision.tab_indices.isEmpty || revision.removals.contains { $0.table == SceneTable.tabindex.rawValue }
+}
+"#,
+        );
+    } else {
+        swift.push_str(
+            r#"let macHasTabRanks = false
+@inline(__always) func macTabRank(_ snapshot: Snapshot, _ id: UInt32) -> Int64 { 0 }
+@inline(__always) func macTabRanksChanged(_ revision: Revision) -> Bool { false }
+"#,
+        );
+    }
     if selected.tooltips {
         swift.push_str(
             r#"func macHasTitle(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
