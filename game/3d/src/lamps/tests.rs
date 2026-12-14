@@ -127,7 +127,7 @@ fn spot_interpolates_in_cosines_and_emits_only_forward() {
 }
 
 #[test]
-fn nearby_hit_keeps_its_direction_and_the_spots_full_inner_cone() {
+fn spot_keeps_full_intensity_inside_the_inner_cone_at_close_range() {
     use core::f32::consts::{FRAC_PI_2, FRAC_PI_3};
     let spot = Spot::new([1., 0.5, 0.25], 2., 4., FRAC_PI_3, FRAC_PI_2);
     let offset = -Vec3::Y * 0.001;
