@@ -171,6 +171,13 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
      and enabled state of a box. Write only the properties that change.
      When recycling, immediately restore the native group role, empty
      name and identifier and enabled state. Reset hidden state too.
+     For controls in plans with choices, clear selection and remove the
+     native value before assigning the next role. An unchecked radio
+     button reports false. A plain button has no value. Remember direct
+     selection and value assignments on the control, including values
+     of a different type. The tab window checks both radio states, a
+     direct assignment and reuse as a plain button. Applying an unchanged
+     choice reads and writes neither native property.
      A default row can then reuse those values without another write.
      Compare identifiers and box and image labels by their exact UTF-8.
      Two canonically equivalent spellings can have different glyphs.

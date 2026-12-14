@@ -2821,6 +2821,7 @@ grow = [
   [33, "Reuse matching system fonts while updating Mac labels, links and buttons (LLP 1252 section 8)."],
   [59, "Recognize layout pans and deliver window deltas and release speed on Mac pointer capture (LLP 1215.003 D3 and LLP 1252)."],
   [2, "Keep the UIKit menu reader out of AppKit archives. LLP 1245.000 S4."],
+  [29, "Clear recycled Mac choice state without querying unchanged controls (LLP 1252 D3)."],
 ]
 
 [[piece]]
