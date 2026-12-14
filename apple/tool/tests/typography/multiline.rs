@@ -224,6 +224,43 @@ struct MultilineLineHeightMain {
     return out
   }
 
+  static func preformattedPath() {
+    let view = SessionView()
+    let label = TypographyLabel()
+    label.font = .systemFont(ofSize: 16)
+    let first = NSAttributedString(string: "🌏/", attributes: [.foregroundColor: UIColor.red])
+    let second = NSAttributedString(string: "a/ b/人/\n/", attributes: [.foregroundColor: UIColor.blue])
+    let runs = NSMutableAttributedString(attributedString: first)
+    runs.append(second)
+    let layout = prewrappedLayout(runs)
+    check(layout.string == "🌏/\u{2060}a/ b/人/\n/", "path boundary or hard break")
+    check(layout.attribute(.foregroundColor, at: first.length + 1, effectiveRange: nil) as? UIColor == .blue,
+      "path projection lost the next run's attributes")
+    check(runs.string == first.string + second.string, "projection changed the inline source")
+    let path = "  SDK_DIR=/data/test/.sdk/versions/node/bin/node/start"
+    let size = CGSize(width: 236, height: 500)
+    let prewrap = SceneKernelWhiteSpace.prewrap.rawValue
+    view.snapshot?.style.line_height_set = 1
+    view.snapshot?.style.line_height = 25
+    for whitespace in [prewrap, SceneKernelWhiteSpace.normal.rawValue, prewrap] {
+      view.snapshot?.style.whitespace = whitespace
+      view.applyTypography(label, 1, text: path)
+      let expected = whitespace == prewrap ? path : String(path.dropFirst(2))
+      check(label.accessibilityLabel == expected, "path changed in VoiceOver")
+      let raw = measure(path, fontSize: 16, lineHeight: 25, width: Float(size.width),
+        whitespace: whitespace)
+      let reference = UILabel()
+      reference.numberOfLines = 0
+      let wrapped = whitespace == prewrap ? expected.replacingOccurrences(of: "/", with: "/\u{2060}") : expected
+      reference.attributedText = NSAttributedString(string: wrapped,
+        attributes: lineAttributes(label.font, 25, .natural))
+      let fit = reference.sizeThatFits(size).height
+      check(label.attributedText?.string == expected, "layout characters escaped into the label")
+      check(abs(CGFloat(raw.height) - fit) < 1, "path height measured \(raw.height), expected \(fit)")
+      check(abs(label.sizeThatFits(size).height - fit) < 1, "the displayed path wraps differently")
+    }
+  }
+
   static func groupedParagraphs() {
     let view = SessionView()
     let label = TypographyLabel()
@@ -302,6 +339,7 @@ struct MultilineLineHeightMain {
       }
     }
     naturalHeights()
+    preformattedPath()
     groupedParagraphs()
     let paragraph =
       "Drag the handle or list to move the sheet between three stops. At the top, dragging down lowers the sheet; dragging up expands it before scrolling. Grab it while settling to interrupt."
