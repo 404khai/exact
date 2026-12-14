@@ -1,6 +1,8 @@
 #[path = "common/encode.rs"]
 mod encode;
 mod models;
+#[path = "models/packing.rs"]
+mod packing;
 #[path = "models/skin.rs"]
 mod skin;
 

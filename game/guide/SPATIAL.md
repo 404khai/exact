@@ -289,6 +289,21 @@ fn draw_wall(pass: &mut Pass<'_>, [near, far]: &[Batch; 2], distant: bool) {
 
 The renderer packs the whole list into 16-bit indices when its largest index is at most 65,535. In this example the distant list adds 12 bytes. The same ranges work with 32-bit indices.
 
+## Pack static meshes for delivery
+
+If a game embeds many rigid models, try packing each bake separately. Lantern Isle's crate has 1,008 vertices but only 15 distinct values on each position axis. The [runnable example](../asset-bake/tests/models/packing.rs) reduces its 42,600-byte bake to 10,132 bytes before compression. Run it from the repository root to compare every restored byte with the glTF bake.
+
+```sh
+cargo test --locked --manifest-path game/Cargo.toml -p exact-game-asset-bake --test gltf packing -- --nocapture
+```
+
+1. **At build time**, pass the rigid record from `gltf::bake` to `pack`. Read each four-byte vertex field as a separate column of little-endian words. Using bits as keys keeps `-0.0` distinct from `0.0`. Vertices that share a position keep their own colours, normals and UVs.
+2. **Keep the face order.** For each triangle `(a, b, c)`, store `(a − previous_a, b − a, c − a)` with wrapping `u32` subtraction. Start with `previous_a = 0` for each model. One repeating triangle pattern takes one dictionary entry even when its first vertex changes.
+3. **Pack each column independently.** Assign slots in first-use order. Up to 256 entries take one byte per slot, up to 65,535 take two. Skip the dictionary when it would grow the column or overflow the count. Store wrapping differences between consecutive values and between consecutive slots, low bytes together, then the next byte of each difference. This groups repeated bytes for Brotli.
+4. **At load time**, look up just the requested model's packed range and original length in the game's own index. Give `restore` that slice and a destination of the original length. It reconstructs the record and calls `ModelRecord::read`. Keep the destination alive while the model borrows it. For a separate collision hull, give its columns their own range so a physics load can skip the render mesh.
+
+Use this layout inside a game-owned archive. The asset catalogue still names the original records. Keep the original when packing costs more. Compare the compressed delivery including reader code, peak memory and time to first draw on the target. Reading an unpacked record directly needs no reconstruction buffer.
+
 ## Make a 3D scene look great
 
 Every lit-3D feature is opt-in so a game pays only for what it enables:
