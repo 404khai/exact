@@ -221,14 +221,18 @@ impl Links {
         host: AdmissionHost,
     ) -> impl Fn(&str) -> Option<Lower> {
         let appkit = host == AdmissionHost::AppKit;
+        let uikit = host == AdmissionHost::UIKit
+            || (cfg!(exact_native)
+                && host == AdmissionHost::Portable
+                && self.style_column == Some(StyleColumn::Ios));
         move |key| {
-            support::lookup(key)
+            support::lookup_for(key, uikit)
                 .filter(|rule| {
                     appkit || (!matches!(rule, Lower::Style(p) if p.scroll_spacing())
                         && !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16))
                 })
                 .or_else(|| {
-                    (host == AdmissionHost::UIKit && matches!(key, "style.rotate" | "style.rotate_axis" | "style.layout_transition")).then_some(Lower::Metadata)
+                    (host == AdmissionHost::UIKit && matches!(key, "style.rotate" | "style.rotate_axis")).then_some(Lower::Metadata)
                 })
                 .or_else(|| (self.uikit_scene(host) && key == "handlers.event.pan").then_some(Lower::Metadata))
                 .or_else(|| {
@@ -833,7 +837,10 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
         if host == AdmissionHost::UIKit
             && matches!(
                 key.as_str(),
-                "style.rotate" | "style.rotate_axis" | "style.layout_transition"
+                "style.rotate"
+                    | "style.rotate_axis"
+                    | "style.layout_transition"
+                    | "style.transition"
             )
             && !presentation::carries(p, &b)
         {

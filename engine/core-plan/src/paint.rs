@@ -78,6 +78,8 @@ pub struct PaintInputs<'a> {
     pub translate_percent: Option<[f32; 2]>,
     pub translate_z: Option<f32>,
     pub scale: Option<f32>,
+    /// An authored none cancels playback without discarding the latest pose.
+    pub skip_transition: [bool; 2],
     /// Position of the authored pivot relative to the centre of the mounted box.
     pub scale_origin: Option<[f32; 2]>,
     pub color_scheme: Option<u8>,
@@ -335,6 +337,13 @@ impl PaintOp {
             },
         }
     }
+    pub fn skip_transition(layout: bool) -> Self {
+        Self {
+            field: PaintField::Transition,
+            value: PaintValue::Fit(layout.into()),
+            apply: |out, [layout, _], _, _| out.skip_transition[usize::from(layout != 0)] = true,
+        }
+    }
     pub fn scale(bits: u32) -> Self {
         Self {
             field: PaintField::Scale,
@@ -450,6 +459,7 @@ impl Op {
                     | PaintField::TranslatePercent
                     | PaintField::TranslateZ
                     | PaintField::Scale
+                    | PaintField::Transition
                     | PaintField::TransformOrigin
                     | PaintField::ColorScheme
                     | PaintField::AccentColor

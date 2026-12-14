@@ -1,4 +1,4 @@
-//! Literal UIKit policies are resolved once per plan. Dynamic scale, opacity and
+//! UIKit timings are resolved once per plan and gated per mounted row. Dynamic scale, opacity and
 //! dimensions continue to come from the mounted row, including in keyed lists.
 use crate::sites::{enclosing, literal_prop};
 use exact_motion::{Easing, Property, TimingFunction, Transition, TransitionProperty, Transitions};
@@ -153,6 +153,27 @@ impl Presentation {
             };
             self.rotation = Some(rotation);
             return Some(());
+        }
+        if matches!(id, StyleId::Transition | StyleId::LayoutTransition)
+            && crate::direct(plan.code(b.expr), Opcode::Str).is_none()
+        {
+            // Compile one timing list per declaration. Each mounted instance
+            // chooses between the list and none without parsing on a drag.
+            let mut list = None;
+            crate::code::guarded_values::<{ u32::MAX }>(plan, b, |value| {
+                let text = value.as_str()?.trim();
+                if text != "none" {
+                    if list.as_deref().is_some_and(|old| old != text) {
+                        return None;
+                    }
+                    list = Some(text.to_owned());
+                }
+                Some(())
+            })?;
+            return self.transition(
+                list.as_deref().unwrap_or("none"),
+                id == StyleId::LayoutTransition,
+            );
         }
         let text = plan.str(StrId(crate::direct(plan.code(b.expr), Opcode::Str)?));
         match id {
