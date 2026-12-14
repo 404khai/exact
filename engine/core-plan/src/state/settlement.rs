@@ -608,21 +608,11 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                 } else {
                     None
                 };
-                let outer = windows.filter(|_| !locals.is_empty()).map(|windows| {
-                    locals
-                        .iter()
-                        .filter(|(address, _)| windows.write_owner(address).is_none())
-                        .map(|(address, values)| (address.clone(), values.clone()))
-                        .collect()
-                });
-                let outer = outer.as_ref().unwrap_or(&locals);
-                let touched = match &region.rows {
-                    Some((k, rows)) => {
-                        !outer.is_empty() || (k.fns.reads_any)(rows.as_ref(), &changed)
-                    }
-                    None => !outer.is_empty() || changed.iter().any(|id| region.reads.contains(id)),
+                let reads_changed = match &region.rows {
+                    Some((k, rows)) => (k.fns.reads_any)(rows.as_ref(), &changed),
+                    None => changed.iter().any(|id| region.reads.contains(id)),
                 };
-                if touched || windows.is_some() {
+                if reads_changed || !locals.is_empty() || windows.is_some() {
                     let mut image = Image::<DATA>::new(state, &candidate.changes);
                     image.questions = Some(&questions);
                     let base = region.links.kept.map(|links| rows::Program {
@@ -655,15 +645,16 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                             region.rows.as_ref().map(|(_, kept)| kept.as_ref()),
                         ))
                     });
-                    if let Some(sites) = &sites {
-                        sites.borrow_mut().prepare_budget(turn.table_work());
-                    }
+                    let outer = sites
+                        .as_ref()
+                        .map(|sites| sites.borrow_mut().prepare_turn(turn.table_work()));
+                    let outer = outer.as_ref().unwrap_or(&locals);
                     let program = base.map(|mut program| {
                         program.hook = sites.as_ref().map(|sites| sites as &dyn rows::WindowHook);
                         program
                     });
                     let whole;
-                    if touched {
+                    if reads_changed || !outer.is_empty() {
                         let kept = match (&region.rows, &program) {
                             (Some((k, rows)), Some(program)) => (k.fns.turn)(
                                 rows.as_ref(),

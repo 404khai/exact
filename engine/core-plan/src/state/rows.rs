@@ -1,10 +1,11 @@
 //! A keyed region that is the root's only content, rendered and kept one occurrence at a
 //! time (LLP 1190 C9.2). Each occurrence keeps the item it rendered, the cells it read,
 //! the bytes it charged and its rows' slots. A turn renders the occurrences whose reads,
-//! item or local state changed and places only their rows; an unchanged occurrence keeps
-//! its rows, bindings and receipt, and is not visited. A keyed region that is a node's
-//! only content inside an occurrence is kept the same way, with the frames that enclose
-//! it, so that a change it alone reads renders only its own changed occurrences.
+//! item or local state changed and places only their rows. Other occurrences keep their
+//! rows, bindings and receipts. A nested keyed region that is a node's only content can
+//! replay its enclosing items independently, including in a caller's slot fill. Ordinary
+//! rows that need a panel gate or a component call render with their parent. List
+//! windows render separately.
 use super::*;
 pub(in crate::state) mod readers;
 #[cfg(exact_core_no_std)]
@@ -262,8 +263,8 @@ struct Nest<'a> {
     nest: bool,
 }
 impl Sole for Nest<'_> {
-    fn keeps(&self, _: &Plan, region: u32, inside_gate: bool) -> bool {
-        self.nest && !inside_gate || self.keeps_window(region)
+    fn keeps(&self, _: &Plan, region: u32, needs_parent: bool) -> bool {
+        self.nest && !needs_parent || self.keeps_window(region)
     }
 
     fn keeps_window(&self, region: u32) -> bool {
@@ -275,6 +276,7 @@ impl Sole for Nest<'_> {
     fn tracks_owned(&self) -> bool {
         false
     }
+    fn entered_fill(&self) {}
     fn panel_facts(&mut self, _: Box<dyn Any>) {}
     fn collects_panel_facts(&self) -> bool {
         false

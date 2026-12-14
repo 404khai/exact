@@ -3,7 +3,7 @@ layout.depth	A chain of 129 visible View nodes fits format 6 and exceeds the dep
 census.fixture-inventory	web/tests/clock-tabs.contract boots in the runner suite outside the app tree	Declare repository-wide standalone fixture roots and compile each with its test's entry mode.
 admission.validation-decodes	For 8 and 64 shared two-instruction bindings, repeating Plan::validate leaves the observed 32 and 256 scan decodes unchanged	Expose per-invocation instruction counts from the format-6 validator and include them in the admission bound and repeated-validation seed.
 derives.computed-or-scoped	A root at-read derive directly requests a row item or index	Provide a lexical owner for the row read.
-style-binding.computed	An open string domain, a contextual colour, an unrepresented font operand or a box value outside the solver’s operand domain	Prove the value domain and carry every result through publication.
+style-binding.computed	An open string domain, a contextual colour, an unrepresented font operand, a box value outside the solver’s domain or a display guard with unavailable inputs.	Prove and publish every result. Keep guard inputs in scope and initialized at every use, including when a window replays a row.
 regions.container	A retained region has no shared layout container. A list provides a scroll container and a virtual window requires one outer keyed loop.	Supply a shared parent with a layout kind, or move the loop directly into the list.
 regions.arm-shape	An arm contains a node with no selected layout kind or a region kind without a mapped branch schedule	Link the node or branch lowering.
 regions.arm-bindings	An arm uses a binding the retained row cannot publish	Implement its typed field and host publication.
@@ -80,6 +80,7 @@ list.collapsing-margin	A list's vertical margins can collapse through one or mor
 list.percentage-box	A percentage flex basis, horizontal flex padding or percentage corner can resolve against a different list box or rounded dimension.	Give these list lengths in points.
 list.window-axis	A window has a flex, grid or changing display. Its index measures vertical block rows.	Use a vertical block list.
 list.window-insets	A window declares nonzero padding or gaps between rows. These change the position at which the port meets the rows.	Put the spacing inside the measured row.
+list.window-slot	A windowed row renders children supplied to a component outside the window.	Use an eager list or create the component call inside each row.
 list.window-policy	A window requests another start, end following, an alternate estimate axis or pinned membership.	Use the default scroll origin and retained-row policy, or select the host collection implementation.
 list.grouped-cells	Two list declarations in one plan ask for native grouped-cell presentation.	Use the ungrouped cell style or select a grouped-cell host.
 list.estimate	The row estimate is computed, nonfinite or nonpositive.	Give the list a finite positive literal height estimate.

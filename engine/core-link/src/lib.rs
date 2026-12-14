@@ -97,6 +97,7 @@ pub use style::parse as parse_style;
 const DYNAMIC_STYLES: StyleUnit = StyleUnit {
     borders: Some(exact_core_plan::read_border),
     block: Some(exact_core_plan::unsupported_blocks::<true>),
+    display_scope: Some(exact_core_plan::display_in_scope::<true>),
     grid: Some(grid::LINK),
     math: Some(style::math::attach),
     font_math: Some(style::math::resolve_font),
@@ -144,7 +145,8 @@ pub const DYNAMIC: Links = Links {
     styles: Some(&DYNAMIC_STYLES),
     routes: Some(ROUTES),
     regions: Some(exact_core_plan::delivering(
-        exact_core_plan::tab_regions_with::<IMAGE_ROWS>().with_descriptions(),
+        exact_core_plan::tab_regions_with::<{ IMAGE_ROWS | exact_core_plan::COMPONENTS }>()
+            .with_descriptions(),
         |program, p, region, scope, kept| {
             exact_core_plan::delivered_tabs(program, p, region, scope, kept, |p, region| {
                 Some(delivered(p).find(|fed| fed.0 == region)?.1)
@@ -294,7 +296,7 @@ pub fn admit_ios(plan: &Plan, with_images: bool) -> Result<Admission, String> {
     let admission = links
         .with_clipboard_writer(exact_core_plan::clipboard_writer_required(plan))
         .admit_on(AdmissionHost::UIKit, plan, |_, _| {})?;
-    admission.require_supported()?;
+    exact_core_plan::require_supported::<{ u32::MAX }>(&admission)?;
     Ok(admission)
 }
 
@@ -500,7 +502,7 @@ fn emit_for(
         host == AdmissionHost::UIKit && exact_core_plan::clipboard_writer_required(p);
     base_links = base_links.with_clipboard_writer(clipboard_writer);
     let admission = base_links.admit_on(host, p, |_, _| {})?;
-    admission.require_supported()?;
+    exact_core_plan::require_supported::<{ u32::MAX }>(&admission)?;
     if native_target.and_then(|t| t.scene_admission).is_none()
         && exact_core_plan::uses_text_selection(p)
     {
@@ -588,14 +590,14 @@ fn emit_for(
     // selects those, in its table and in each link that walks a node's style bindings.
     let unread = exact_core_plan::unread_rows(p);
     let choices = style_choices(p);
-    let uses_images = with_images && admission.used.contains_key("node.Image");
-    let rows = unread
-        | (choices & exact_core_plan::GUARD_CALLS)
-        | if uses_images {
-            exact_core_plan::IMAGES
-        } else {
-            0
-        };
+    let has_components = !p.component_defs.is_empty();
+    let mut rows = unread | (choices & exact_core_plan::GUARD_CALLS);
+    if with_images && admission.used.contains_key("node.Image") {
+        rows |= exact_core_plan::IMAGES;
+    }
+    if has_components {
+        rows |= exact_core_plan::COMPONENTS;
+    }
     // The keyed regions that match at the places of a fetched list, and the resources they
     // read, are named here, in the decoder and the occurrences: a plan that has none selects
     // neither, and no product decides which it has.
@@ -607,7 +609,6 @@ fn emit_for(
         .iter()
         .enumerate()
         .any(|(i, _)| !p.is_component_region(exact_plan::RegionsId(i as u32)));
-    let has_components = !p.component_defs.is_empty();
     let regions = if !has_non_component_regions && !has_components {
         None
     } else if panels {
@@ -789,9 +790,6 @@ fn emit_for(
     }) {
         property_mask |= exact_core_plan::SCROLL_ACTIONS;
     }
-    if uses_images {
-        property_mask |= exact_core_plan::IMAGES;
-    }
     if delivers {
         property_mask |= exact_core_plan::DELIVERED;
     }
@@ -817,9 +815,6 @@ fn emit_for(
     }
     if p.uses_components_format() {
         property_mask |= exact_core_plan::DECODE_COMPONENTS;
-    }
-    if has_components {
-        property_mask |= exact_core_plan::COMPONENTS;
     }
     if plan_uses_host_commands(p)
         || (host == AdmissionHost::AppKit && admission.used.contains_key("command.scrollIntoView"))
@@ -904,6 +899,7 @@ fn style_entries(
     let mut borders = false;
     let (grid_choices, mut baked) = exact_core_plan::grid_style_links(p);
     let mut bound_block = false;
+    let mut bound_display = false;
     let mut table_choices = BTreeSet::new();
     let mut computed = grid_choices;
     let mut open_scalar = false;
@@ -1224,6 +1220,11 @@ fn style_entries(
             }
             continue;
         };
+        if id == exact_kernel_style::StyleId::Display {
+            let block = forms.iter().any(|(v, _)| v.as_str() == Some("block"));
+            bound_block |= block;
+            bound_display |= !block;
+        }
         computed |= !paint;
         paints |= paint;
         bound_paint |= paint;
@@ -1233,8 +1234,6 @@ fn style_entries(
             painted_edges.insert(b.id);
         }
         for (v, d) in forms {
-            bound_block |=
-                id == exact_kernel_style::StyleId::Display && v.as_str() == Some("block");
             if !baked
                 && !p.regions.is_empty()
                 && style_operand(id)
@@ -1281,6 +1280,12 @@ fn style_entries(
     } else {
         named
     };
+    let components = !p.component_defs.is_empty();
+    let display_scope = if bound_display {
+        format!("Some(exact_core_plan::display_in_scope::<{components}>)")
+    } else {
+        "None".into()
+    };
     let block = if bound_block {
         let optional = choices & exact_core_plan::OPTIONAL_DISPLAY != 0;
         format!("Some(exact_core_plan::unsupported_blocks::<{optional}>)")
@@ -1288,7 +1293,7 @@ fn style_entries(
         "None".into()
     };
     let mut out =
-        format!("Some(&exact_core_plan::StyleUnit {{ block: {block}, borders: {borders}, {named}");
+        format!("Some(&exact_core_plan::StyleUnit {{ block: {block}, display_scope: {display_scope}, borders: {borders}, {named}");
     // A unit whose every literal is a column's has no arm to read the value.
     let value = if arms.is_empty() && !open_scalar {
         "_"
@@ -1409,9 +1414,9 @@ fn style_entries(
         out.push_str("None");
     } else {
         let guard = if grid_choices {
-            "Some(exact_core_plan::grid_guard_in_scope)"
+            format!("Some(exact_core_plan::grid_guard_in_scope::<{components}>)")
         } else {
-            "None"
+            "None".into()
         };
         let install = if terminal_surface {
             "exact_core_layout::terminal::install_grid_templates"

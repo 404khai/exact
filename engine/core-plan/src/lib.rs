@@ -410,6 +410,8 @@ mod style_selection;
 use style_selection::{binding_name, ordinal};
 pub(crate) use terminal::style as terminal_style;
 
+mod display_scope;
+pub use display_scope::{display_in_scope, DisplayScope};
 mod inspection;
 use inspection::inspect_selected;
 pub use native_tables::{is_refresh_owner, node_binds_refreshing};
