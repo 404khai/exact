@@ -389,7 +389,10 @@ pub(crate) fn validation(plan: &Plan) -> Result<(String, String, String), String
     let mut boot = String::new();
     let mut boot_ranges = false;
     let mut ranges = BTreeMap::<usize, Vec<usize>>::new();
-    for (id, derive) in plan.derives.iter().enumerate() {
+    // Validation keys are settlement ranks; dN and work counters still use authored IDs.
+    let ids = exact_core_engine::derive_evaluation_order(plan)?;
+    for (rank, &id) in ids.iter().enumerate() {
+        let derive = &plan.derives[id];
         if derive.owner.is_some() || derive.unsettled {
             continue;
         }
@@ -406,7 +409,7 @@ pub(crate) fn validation(plan: &Plan) -> Result<(String, String, String), String
                 }
                 for slot in edits {
                     let index = slots(plan).binary_search(slot).map_err(|_| "derive slot")?;
-                    ranges.entry(index).or_default().push(id);
+                    ranges.entry(index).or_default().push(rank);
                 }
             }
         } else if validates(plan, id as u32) {
@@ -415,14 +418,17 @@ pub(crate) fn validation(plan: &Plan) -> Result<(String, String, String), String
             }
             let invoke = call(plan, id as u32, &Scope::default())?;
             boot.push_str(&format!("{invoke};"));
-            eager.push(id);
+            eager.push(rank);
         }
     }
     if !boot_ranges {
         boot.clear();
     }
     if ranges.is_empty() {
-        let checks = eager.iter().map(|id| format!("d{id}('');")).collect();
+        let checks = eager
+            .iter()
+            .map(|&rank| format!("d{}('');", ids[rank]))
+            .collect();
         return Ok((String::new(), checks, boot));
     }
     let row = ranges
@@ -437,7 +443,7 @@ pub(crate) fn validation(plan: &Plan) -> Result<(String, String, String), String
         .chain(eager.iter().copied())
         .collect::<BTreeSet<_>>()
         .into_iter()
-        .map(|id| format!("{id}:d{id}"))
+        .map(|rank| format!("{rank}:d{}", ids[rank]))
         .collect::<Vec<_>>()
         .join(",");
     let edge = if plan.facts.development {
