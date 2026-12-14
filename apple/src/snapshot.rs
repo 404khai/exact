@@ -601,9 +601,73 @@ pub unsafe extern "C" fn exact_snapshot_visit_reorders(
 #[no_mangle]
 pub unsafe extern "C" fn exact_snapshot_title(raw: *const c_void, count: *mut usize) -> *const u8 {
     let h = &*raw.cast::<Held>();
-    let title = h.scene.document_title(h.ensure_order());
+    let title = h.scene.document_title(|| h.ensure_order());
     *count = title.map_or(0, str::len);
     title.map_or(ptr::null(), str::as_ptr)
+}
+
+#[cfg(all(test, exact_scene_admission))]
+#[test]
+fn only_tied_active_titles_need_reading_order() {
+    use exact_scene::{Acknowledgement, DocumentTitle, Item, Producer, Tables};
+
+    let mut producer = Producer::new(1, 1).unwrap();
+    let mut held = Held::default();
+    let mut check = |children: [u32; 2], titles: &[u32], inert: u32, expected: &str, tie: bool| {
+        let mut tables = Tables {
+            roots: vec![1],
+            ..Tables::default()
+        };
+        for node in [1, children[0], children[1]] {
+            let flags = if node == inert {
+                exact_scene::flag::AUTHOREDINERT
+            } else {
+                0
+            };
+            tables.items.push(Item {
+                node: Node {
+                    node,
+                    generation: 1,
+                    flags,
+                    ..Node::default()
+                },
+                children: if node == 1 { children.to_vec() } else { vec![] },
+            });
+        }
+        for &id in titles {
+            tables
+                .sides
+                .titles
+                .insert(u64::from(id), (DocumentTitle::new(id), id.to_string()));
+        }
+        let revision = producer.next(tables).unwrap().unwrap();
+        let mut count = 0;
+        unsafe {
+            let raw = ptr::from_mut(&mut held).cast();
+            assert!(exact_snapshot_apply(raw, ptr::from_ref(&revision).cast()));
+            let title = exact_snapshot_title(raw, &mut count);
+            if expected.is_empty() {
+                assert!(title.is_null());
+                assert_eq!(count, 0);
+            } else {
+                assert!(!title.is_null());
+                assert_eq!(
+                    core::slice::from_raw_parts(title, count),
+                    expected.as_bytes()
+                );
+            }
+        }
+        assert_eq!(held.order_ready.get(), tie, "titles {titles:?}");
+        producer
+            .acknowledge(&Acknowledgement::new(1, revision.header.revision, 1))
+            .unwrap();
+    };
+    check([3, 2], &[], 0, "", false);
+    check([3, 2], &[1], 0, "1", false);
+    check([3, 2], &[1, 3], 0, "3", false);
+    check([3, 2], &[1, 2, 3], 0, "2", true);
+    check([2, 3], &[1, 2, 3], 0, "3", true);
+    check([2, 3], &[1, 2, 3], 3, "2", false);
 }
 
 /// # Safety

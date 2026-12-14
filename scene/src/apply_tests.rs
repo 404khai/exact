@@ -337,6 +337,7 @@ pub(super) fn populate_all_sides_for_node(
                 crate::motion::encode_base64_wire(&[], &[]).unwrap(),
             ),
         );
+        sides.pointer_targets.insert(key, (PointerTarget::new(node, 1, 0, 1), "pointer".into()));
         sides.viewports.insert(key, (ViewportFit { node, cover: 0 }, String::new()));
         sides.covered.insert(key, (Covered { node, whole: 0 }, String::new()));
     }
