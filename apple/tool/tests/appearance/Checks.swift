@@ -1,14 +1,31 @@
 import UIKit
-final class ReferenceSnap:NSObject,UIScrollViewDelegate {
-    var mode=0
-    func scrollViewWillEndDragging(_ scrollView:UIScrollView,withVelocity velocity:CGPoint,targetContentOffset:UnsafeMutablePointer<CGPoint>){
-        if mode==2{return}
-        let projected=targetContentOffset.pointee.x
-        let candidates:[CGFloat]=[0,min(300,max(200,projected)),600]
-        var nearest=candidates[0]
-        for p in candidates.dropFirst() {if abs(p-projected)<abs(nearest-projected) || (abs(p-projected)==abs(nearest-projected) && p<nearest){nearest=p}}
-        if mode==0 || abs(nearest-projected)<=100 {targetContentOffset.pointee.x=nearest}
+
+final class ReferenceSnap: NSObject, UIScrollViewDelegate {
+  var mode = 0
+  func scrollViewWillEndDragging(
+    _ scrollView: UIScrollView, withVelocity velocity: CGPoint,
+    targetContentOffset: UnsafeMutablePointer<CGPoint>
+  ) {
+    if mode == 2 { return }
+    let projected = targetContentOffset.pointee.x
+    // With padding the viewing interval is 12...297. The second
+    // card starts at 194 after its margin, the third at 600.
+    let candidates: [CGFloat] =
+      mode == 0
+      ? [0, min(300, max(200, projected)), 600]
+      : [0, min(303, max(182, projected)), min(600, max(588, projected))]
+    var nearest = candidates[0]
+    for p in candidates.dropFirst() {
+      if abs(p - projected) < abs(nearest - projected)
+        || (abs(p - projected) == abs(nearest - projected) && p < nearest)
+      {
+        nearest = p
+      }
     }
+    if mode == 0 || abs(nearest - projected) <= 95 {
+      targetContentOffset.pointee.x = nearest
+    }
+  }
 }
 final class AppearanceChecks {
     weak var host:SessionView?
@@ -115,12 +132,12 @@ final class AppearanceChecks {
         let original = scroll.contentInset
         scroll.contentInset = UIEdgeInsets(top: 0, left: 12, bottom: 0, right: 28)
         scroll.layoutIfNeeded()
-        // The middle card covers offsets 188...328. The last one covers 588...628.
-        // The proximity threshold is one third of the remaining 260 points.
+        // The middle card covers 188...328 without authored spacing.
+        // In stage 1 it covers 170...331 with a proximity limit of 245 / 3.
         let probes: [(CGFloat, CGFloat)] =
           stage == 0
           ? [(320, 320), (360, 328), (650, 628)]
-          : stage == 1 ? [(96, 96), (106, 188)] : [(360, 360)]
+          : stage == 1 ? [(88, 88), (89, 170)] : [(360, 360)]
         for (x, expected) in probes {
           var actual = CGPoint(x: x, y: 9)
           host.scrollViewWillEndDragging(scroll, withVelocity: .zero, targetContentOffset: &actual)
