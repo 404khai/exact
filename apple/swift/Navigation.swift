@@ -291,7 +291,7 @@ extension SessionView: UINavigationControllerDelegate, UISheetPresentationContro
           worked("navigation-stack", outlet)
         #endif
         if pushes.contains(outlet), let destination = stack.last {
-          pushAnimated(destination, on: nav)
+          pushAnimated(destination, groups[outlet]?.last, on: nav)
           continue
         }
         nav.setViewControllers(stack, animated: false)
@@ -344,7 +344,15 @@ extension SessionView: UINavigationControllerDelegate, UISheetPresentationContro
     }
     return presenter
   }
-  private func pushAnimated(_ destination: UIViewController, on nav: UINavigationController) {
+  private func pushAnimated(
+    _ destination: UIViewController, _ entry: ExactSceneEntry?, on nav: UINavigationController
+  ) {
+    #if NAV_CHROME
+      // A sheet can keep the smaller subtitle font UIKit chose when the push began.
+      if let entry, let snapshot {
+        projectChromeTitle(destination, entry.node, in: snapshot, on: nav.navigationBar)
+      }
+    #endif
     withAnimationsEnabled {
       nav.pushViewController(destination, animated: true)
       // UIKit starts the push during layout. Restoring suppression first cuts to the destination.
@@ -578,7 +586,7 @@ extension SessionView: UINavigationControllerDelegate, UISheetPresentationContro
           stack.dropLast().elementsEqual(nav.viewControllers),
           current.viewIfLoaded?.window != nil, nav.visibleViewController === current
         {
-          self.pushAnimated(destination, on: nav)
+          self.pushAnimated(destination, item.entries.last, on: nav)
         } else if liveModal, let outgoing = nav.topViewController, !stack.isEmpty,
           let layer = outgoing.viewIfLoaded?.layer, self.departingLayers.contains(layer),
           stack.count + 1 == nav.viewControllers.count,
@@ -1169,8 +1177,7 @@ extension SessionView: UINavigationControllerDelegate, UISheetPresentationContro
       }
       nav.view.frame = convert(frame, to: target)
       #if APPEARANCE
-        let outletZ = CGFloat(
-          (snapshot?.row(outlet, .paintorder) as ExactScenePaintOrder?)?.rank ?? 0)
+        let outletZ = snapshot.map { mountedRank(outlet, $0) } ?? 0
         if nav.view.layer.zPosition != outletZ { nav.view.layer.zPosition = outletZ }
       #endif
       nav.view.layoutIfNeeded()

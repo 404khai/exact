@@ -484,6 +484,7 @@ impl Session {
     }
 
     /// Active outlet-local split column rectangles for `entries_delta` publication.
+    #[cfg(any(exact_back_fence, not(target_os = "android")))]
     pub(crate) fn column_rects(&self) -> Vec<exact_route::ColumnRect> {
         self.engine.column_rects()
     }
@@ -875,6 +876,7 @@ component App
                 selected: true,
                 back_guarded: false,
                 is_back_top: false,
+                is_back_incoming: false,
             },
             EntryDeltaRow {
                 visit: PLACEHOLDER_VISIT_BIT | 1,
@@ -889,6 +891,7 @@ component App
                 selected: true,
                 back_guarded: false,
                 is_back_top: true,
+                is_back_incoming: false,
             },
             EntryDeltaRow {
                 visit: 2,
@@ -903,6 +906,7 @@ component App
                 selected: false,
                 back_guarded: false,
                 is_back_top: false,
+                is_back_incoming: false,
             },
         ];
         assert!(!predictive_back_enabled(&only_root_and_ph));

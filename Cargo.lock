@@ -1243,6 +1243,7 @@ dependencies = [
  "exact-session-host",
  "exact-store-file-host",
  "exact-vector",
+ "getrandom 0.3.4",
  "libc",
  "png",
  "ring",
@@ -1399,6 +1400,7 @@ dependencies = [
  "exact-plan",
  "exact-schema",
  "exact-session",
+ "exact-session-api",
  "exact-session-host",
  "exact-session-host-engine",
  "exact-session-ios",
@@ -1811,8 +1813,13 @@ dependencies = [
  "exact-data-seam",
  "exact-engine-api",
  "exact-logic-abi",
+ "getrandom 0.4.4",
+ "miow",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "toml",
 ]
 
 [[package]]
@@ -4325,7 +4332,7 @@ dependencies = [
 [[package]]
 name = "ibex-aot"
 version = "0.1.0"
-source = "git+https://github.com/expo/ibex3?branch=main#1ec0528b8922331e64402e7c0fe683586442eb5b"
+source = "git+https://github.com/expo/ibex3?branch=main#a4d78d04cab14dcc9f7a0d2ebc5b7ea76ba072f2"
 dependencies = [
  "ibex-bc",
  "libc",
@@ -4334,7 +4341,7 @@ dependencies = [
 [[package]]
 name = "ibex-bc"
 version = "0.1.0"
-source = "git+https://github.com/expo/ibex3?branch=main#1ec0528b8922331e64402e7c0fe683586442eb5b"
+source = "git+https://github.com/expo/ibex3?branch=main#a4d78d04cab14dcc9f7a0d2ebc5b7ea76ba072f2"
 dependencies = [
  "cc",
  "ibex-value",
@@ -4343,7 +4350,7 @@ dependencies = [
 [[package]]
 name = "ibex-compile"
 version = "0.1.0"
-source = "git+https://github.com/expo/ibex3?branch=main#1ec0528b8922331e64402e7c0fe683586442eb5b"
+source = "git+https://github.com/expo/ibex3?branch=main#a4d78d04cab14dcc9f7a0d2ebc5b7ea76ba072f2"
 dependencies = [
  "ibex-bc",
  "ibex-value",
@@ -4358,7 +4365,7 @@ dependencies = [
 [[package]]
 name = "ibex-heap"
 version = "0.1.0"
-source = "git+https://github.com/expo/ibex3?branch=main#1ec0528b8922331e64402e7c0fe683586442eb5b"
+source = "git+https://github.com/expo/ibex3?branch=main#a4d78d04cab14dcc9f7a0d2ebc5b7ea76ba072f2"
 dependencies = [
  "ibex-value",
  "libc",
@@ -4367,7 +4374,7 @@ dependencies = [
 [[package]]
 name = "ibex-seam"
 version = "0.1.0"
-source = "git+https://github.com/expo/ibex3?branch=main#1ec0528b8922331e64402e7c0fe683586442eb5b"
+source = "git+https://github.com/expo/ibex3?branch=main#a4d78d04cab14dcc9f7a0d2ebc5b7ea76ba072f2"
 dependencies = [
  "cc",
  "ibex-heap",
@@ -4378,7 +4385,7 @@ dependencies = [
 [[package]]
 name = "ibex-standalone"
 version = "0.1.0"
-source = "git+https://github.com/expo/ibex3?branch=main#1ec0528b8922331e64402e7c0fe683586442eb5b"
+source = "git+https://github.com/expo/ibex3?branch=main#a4d78d04cab14dcc9f7a0d2ebc5b7ea76ba072f2"
 dependencies = [
  "flate2",
  "futures-util",
@@ -4415,7 +4422,7 @@ dependencies = [
 [[package]]
 name = "ibex-ts"
 version = "0.1.0"
-source = "git+https://github.com/expo/ibex3?branch=main#1ec0528b8922331e64402e7c0fe683586442eb5b"
+source = "git+https://github.com/expo/ibex3?branch=main#a4d78d04cab14dcc9f7a0d2ebc5b7ea76ba072f2"
 dependencies = [
  "ibex-compile",
  "oxc_allocator",
@@ -4428,12 +4435,12 @@ dependencies = [
 [[package]]
 name = "ibex-value"
 version = "0.1.0"
-source = "git+https://github.com/expo/ibex3?branch=main#1ec0528b8922331e64402e7c0fe683586442eb5b"
+source = "git+https://github.com/expo/ibex3?branch=main#a4d78d04cab14dcc9f7a0d2ebc5b7ea76ba072f2"
 
 [[package]]
 name = "ibex-vm"
 version = "0.1.0"
-source = "git+https://github.com/expo/ibex3?branch=main#1ec0528b8922331e64402e7c0fe683586442eb5b"
+source = "git+https://github.com/expo/ibex3?branch=main#a4d78d04cab14dcc9f7a0d2ebc5b7ea76ba072f2"
 dependencies = [
  "cc",
  "ibex-bc",
@@ -4444,7 +4451,7 @@ dependencies = [
 [[package]]
 name = "ibex-web-core"
 version = "0.1.0"
-source = "git+https://github.com/expo/ibex3?branch=main#1ec0528b8922331e64402e7c0fe683586442eb5b"
+source = "git+https://github.com/expo/ibex3?branch=main#a4d78d04cab14dcc9f7a0d2ebc5b7ea76ba072f2"
 dependencies = [
  "aes",
  "flate2",
@@ -4464,7 +4471,7 @@ dependencies = [
 [[package]]
 name = "ibex-web-data"
 version = "0.1.0"
-source = "git+https://github.com/expo/ibex3?branch=main#1ec0528b8922331e64402e7c0fe683586442eb5b"
+source = "git+https://github.com/expo/ibex3?branch=main#a4d78d04cab14dcc9f7a0d2ebc5b7ea76ba072f2"
 
 [[package]]
 name = "icu_calendar"
@@ -5171,6 +5178,15 @@ checksum = "20521a903f02b0a573cd6840e9d0a5a0cc043d361fe924092cd70f8556cc9c4a"
 dependencies = [
  "libc",
  "wasi",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "miow"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "536bfad37a309d62069485248eeaba1e8d9853aaf951caaeaed0585a95346f08"
+dependencies = [
  "windows-sys 0.61.2",
 ]
 

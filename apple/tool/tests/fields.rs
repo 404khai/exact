@@ -25,6 +25,20 @@ fn field_fixture_compiles_and_selects_hints() {
 }
 
 #[test]
+fn text_content_edges_select_the_native_catalogue_only_on_the_text() {
+    let selected = |body: &str| {
+        let plan = contract::compile(&format!("component App:\n  view:\n    {body}\n")).unwrap();
+        exact_apple_tool::selection::native_hints(&plan)
+    };
+    assert!(!selected(r#"text "Caption""#));
+    assert!(!selected("column padding=12:\n      text \"Caption\""));
+    assert!(selected(r#"text "Caption" padding-top=12"#));
+    assert!(selected(
+        r#"text "Caption" border-style="solid" border-left-width=2"#
+    ));
+}
+
+#[test]
 fn padding_alone_selects_the_native_field_insets() {
     let fixture = |padding: &str| {
         contract::compile(&format!(
@@ -114,6 +128,7 @@ fn the_queue_question_immediately_follows_the_take_entry() {
     let guard = concat!(
         "guard acknowledgement == nil, let session = session else {\n",
         "      drainHapticCommands(self)\n",
+        "      drainClipboardWrites(self)\n",
         "      rearmWakeIfClock()\n",
         "      return\n",
         "    }"

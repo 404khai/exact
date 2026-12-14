@@ -1330,24 +1330,23 @@ impl<const SELECT: u32> Sites<SELECT> {
             side(sides, exact_scene::Heading::new(node, level, size, weight));
         }
         let is_markdown = kind == Kind::Text && crate::carried::markdown(&row.properties);
-        if let Some(text) = fields.text {
-            let transform = (kind == Kind::Text)
-                .then(|| computed_style.as_deref().map_or(0, |s| s.text_transform()))
-                .unwrap_or(0);
-            let text = if transform != 0 {
-                exact_core::style_ir::apply_text_transform(&text, transform).into_owned()
-            } else {
-                text
-            };
-            #[cfg(not(exact_core_no_std))]
-            let text = if is_markdown {
-                exact_markdown::pieces(&text)
-                    .into_iter()
-                    .map(|p| p.text)
-                    .collect::<String>()
-            } else {
-                text
-            };
+        if let Some(mut text) = fields.text {
+            if kind == Kind::Text {
+                let transform = computed_style.as_deref().map_or(0, |s| s.text_transform());
+                if transform != 0 {
+                    text =
+                        exact_core::style_ir::apply_text_transform(&text, transform).into_owned();
+                }
+                #[cfg(not(exact_core_no_std))]
+                if is_markdown {
+                    text = crate::carried::markdown_text(&text);
+                }
+                #[cfg(exact_typography)]
+                if let Some(row) = extended {
+                    let hyphens = crate::viewport::paragraph_hyphens(row.typography.hyphens);
+                    text = hyphens.shown(text.into()).into_owned();
+                }
+            }
             let record = Text::new(node);
             #[cfg(exact_native)]
             let record = crate::submit::text_record(self, site, record);
@@ -1360,16 +1359,14 @@ impl<const SELECT: u32> Sites<SELECT> {
             }
         }
         if let Some(text) = fields.typography {
-            // A missing font row asks the host for its default, which an app can override.
+            // Android draws text on a canvas and needs the size layout measured.
+            // Native headings keep their own size, even with an app-defined root.
+            let resolved = (cfg!(all(exact_native, target_os = "android")) && kind == Kind::Text)
+                || (SELECT & exact_core_plan::ROOT_FONT != 0 && self.root_font);
             let size = text.font.or_else(|| {
-                if SELECT & exact_core_plan::ROOT_FONT != 0
-                    && self.root_font
-                    && fields.heading.is_none()
-                {
-                    row.layout.map(|layout| layout.text.size(layout.font_size))
-                } else {
-                    None
-                }
+                row.layout
+                    .filter(|_| resolved && fields.heading.is_none())
+                    .map(|layout| layout.text.size(layout.font_size))
             });
             if let Some(font) = size {
                 side(sides, Font::new(node, font));

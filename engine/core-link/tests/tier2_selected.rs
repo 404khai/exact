@@ -560,6 +560,30 @@ fn inline_paragraphs_select_android_spans_without_promoting_plain_text() {
 }
 
 #[test]
+fn local_region_variables_keep_their_edge_and_owner() {
+    let source = r#"
+component App
+  view
+    column padding-top="calc(var(--exact-safe-area-corners-inset-top, 0px) + 24px)" padding-left="max(16px, var(--exact-layout-margins-inset-left))"
+      text "Drawer"
+"#;
+    let emit = |src: &str| exact_core_link::emit(&contract::compile(src).unwrap()).unwrap();
+    let reads =
+        |s: &str| s.contains("Op::LocalRegion(0, 0)") && s.contains("Op::LocalRegion(1, 3)");
+    assert!(reads(&emit(source)));
+    for mutant in [
+        source.replace(
+            "var(--exact-safe-area-corners-inset-top, 0px)",
+            "env(-exact-safe-area-corners-inset-top)",
+        ),
+        source.replace("layout-margins-inset-left", "layout-margins-inset-right"),
+    ] {
+        assert!(!reads(&emit(&mutant)));
+    }
+    assert!(contract::compile(&source.replace("inset-left", "inset-leading")).is_err());
+}
+
+#[test]
 fn pull_offset_preserves_the_selected_container_and_window_math() {
     let plan = contract::compile(
         r#"
@@ -579,9 +603,48 @@ component App
 }
 
 #[test]
+fn physical_edges_select_only_returned_window_and_local_calculations() {
+    let plan = contract::compile(
+        r#"
+fn header(gap: number) -> string = `max(${gap}px, var(--exact-safe-area-inset-top, 0px))`
+component App:
+  state gap = 16
+  state label = ""
+  view:
+    view position="absolute" right=`min(${gap}px, env(safe-area-inset-right))` bottom=header(gap) top=(`calc(env(safe-area-inset-bottom) + ${gap}px)` == label ? gap : 0)
+"#,
+    ).unwrap();
+    let links = exact_core_link::emit_tier2(&plan).unwrap();
+    assert!(
+        links.contains("Op::Min(") && links.contains("Op::Max("),
+        "{links}"
+    );
+    assert!(
+        links.contains("Op::LocalInset(0)") && links.contains("Op::Env(1,"),
+        "{links}"
+    );
+    assert_eq!(links.matches("Op::InputPx").count(), 2);
+    assert!(!links.contains("Op::Env(2,"));
+}
+
+#[test]
+fn a_partial_position_calculation_does_not_select_a_reader() {
+    let source = r#"
+component App:
+  state gap = 12
+  state suffix = ""
+  view:
+    view position="absolute" top=`calc(env(safe-area-inset-top) + ${gap}px)${suffix}`
+"#;
+    let links = exact_core_link::emit_tier2(&contract::compile(source).unwrap()).unwrap();
+    assert!(!links.contains("Op::InputPx"));
+    assert!(!links.contains("enable_insets"));
+}
+
+#[test]
 fn pull_offset_accepts_one_finite_css_number_only() {
     let term = |text: &str| {
-        exact_core_plan::math_px(&exact_plan::Value::str(text), "calc(50cqh - ", true)
+        exact_core_plan::math_px(&exact_plan::Value::str(text), "calc(50cqh - ", "px)", true)
             .map(f64::from_le_bytes)
     };
     assert_eq!(term("calc(50cqh - 0px)").map(f64::to_bits), Some(0));
@@ -650,4 +713,31 @@ fn item_alignment_shares_center_but_only_align_self_allows_auto() {
     );
     assert!(!P::JUSTIFY_ITEMS.scroll_spacing());
     assert!(!P::JUSTIFY_ITEMS.scroll_margin());
+}
+
+#[test]
+fn static_links_keep_constant_box_templates_from_helpers() {
+    let p = contract::compile(r#"fn gapSize(lo: number, hi: number) -> string = `clamp(${lo}px, calc(100vh - 16rem - 160px), ${hi}px)`
+component App:
+  state width = 12
+  view:
+    column width="100%" height="100%":
+      text "First" margin-top=gapSize(8, 20)
+      text "Second" margin-top=gapSize(12, 40)
+      text "Live" margin-top=gapSize(width, 48)
+"#).unwrap();
+    for links in [exact_core_link::emit(&p), exact_core_link::emit_tier2(&p)] {
+        let links = links.unwrap();
+        assert!(
+            links.contains("MATH_TABLE"),
+            "the scalar parser cannot read a clamp"
+        );
+        for expected in [
+            "clamp(8px, calc(100vh - 16rem - 160px), 20px)",
+            "clamp(12px, calc(100vh - 16rem - 160px), 40px)",
+        ] {
+            assert!(links.contains(expected), "missing {expected}");
+        }
+        assert!(!links.contains("clamp(12px, calc(100vh - 16rem - 160px), 48px)"));
+    }
 }

@@ -69,10 +69,12 @@ pub struct Settings {
     /// array of its own; one unless stated.
     pub keepers: Option<u32>,
     pub group: Option<String>,
+    /// The line that requests packed samples, for a refusal beside a non-WAV.
+    pub pack_pcm: Option<u32>,
 }
 
-pub const SETTINGS: [&str; 8] = [
-    "grid", "rect", "filter", "tiles", "glyphs", "keepers", "group", "aseprite",
+pub const SETTINGS: [&str; 9] = [
+    "grid", "rect", "filter", "tiles", "glyphs", "keepers", "group", "aseprite", "pack-pcm",
 ];
 
 /// The game's manifest: a layer's size, the default sampling, the layers each
@@ -179,10 +181,7 @@ fn args(line: &[Tok], shape: &str, counts: &[usize]) -> Result<Vec<i64>, Fault> 
             Tok::Str(_) => return Err(wrong()),
         }
     }
-    match counts.contains(&out.len()) {
-        true => Ok(out),
-        false => Err(wrong()),
-    }
+    counts.contains(&out.len()).then_some(out).ok_or_else(wrong)
 }
 
 fn unsigned(v: i64) -> Result<u32, Fault> {
@@ -299,6 +298,15 @@ pub fn settings(text: &str) -> Result<Settings, Vec<(u32, Fault)>> {
                 s.group = Some(g.clone());
                 Ok(())
             }
+            (Tok::Word(w), []) if w == "pack-pcm" && s.pack_pcm.is_none() => {
+                s.pack_pcm = Some(n);
+                Ok(())
+            }
+            (Tok::Word(w), _) if w == "pack-pcm" => Err(Fault::new(
+                "A-setting",
+                "duplicate or malformed `pack-pcm`".into(),
+                "write `pack-pcm` once on a line of its own",
+            )),
             (Tok::Word(w), rest) if w == "keepers" => args(rest, "keepers N", &[1]).and_then(|a| {
                 let most = exact_game_asset::KEPT.len() as i64;
                 if !(1..=most).contains(&a[0]) {
@@ -336,10 +344,7 @@ pub fn settings(text: &str) -> Result<Settings, Vec<(u32, Fault)>> {
             "`keepers` counts the producers that keep a picture whole, and this one is not".into();
         faults.push((keepers, Fault::new("A-setting", message, fix)));
     }
-    match faults.is_empty() {
-        true => Ok(s),
-        false => Err(faults),
-    }
+    faults.is_empty().then_some(s).ok_or(faults)
 }
 
 /// The game's manifest, or each line's refusal.
@@ -376,8 +381,5 @@ pub fn manifest(text: &str) -> Result<Manifest, Vec<(u32, Fault)>> {
             Fault::new("A-setting", format!("a layer of {} pixels", m.layer), fix),
         ));
     }
-    match faults.is_empty() {
-        true => Ok(m),
-        false => Err(faults),
-    }
+    faults.is_empty().then_some(m).ok_or(faults)
 }

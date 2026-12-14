@@ -63,12 +63,14 @@ pub(super) fn host_finding(
     message: String,
     key: Option<String>,
     hint: Option<String>,
-    ranges: Vec<(String, Range)>,
+    mut ranges: Vec<(String, Range)>,
     text_lines: &mut Vec<String>,
 ) -> Diagnostic {
     let mut diag = Diagnostic::new(ids::CHECK_FINDING, message);
     diag.actual = key;
     diag.expected = hint;
+    // Compare the displayed paths so a Windows prefix cannot change the primary site.
+    ranges.sort_unstable_by(|(a, x), (b, y)| (a, x.start, x.end).cmp(&(b, y.start, y.end)));
     let mut ranges = ranges.into_iter();
     if let Some((file, range)) = ranges.next() {
         text_lines.push(format!(
@@ -318,16 +320,17 @@ fn style_id_by_key(name: &str) -> Option<StyleId> {
 }
 
 pub(super) fn rel_display(cwd: &Path, file: &str) -> String {
-    let p = Path::new(file);
-    if let Ok(rel) = p.strip_prefix(cwd) {
-        return rel.to_string_lossy().to_string();
-    }
-    if let (Ok(canon_cwd), Ok(canon_p)) = (cwd.canonicalize(), p.canonicalize()) {
-        if let Ok(rel) = canon_p.strip_prefix(&canon_cwd) {
-            return rel.to_string_lossy().to_string();
-        }
-    }
-    file.to_string()
+    let relative = |path: &Path, dir: &Path| {
+        let rel = path.strip_prefix(dir).ok()?;
+        Some(
+            rel.to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/"),
+        )
+    };
+    let path = Path::new(file);
+    relative(path, cwd)
+        .or_else(|| relative(&path.canonicalize().ok()?, &cwd.canonicalize().ok()?))
+        .unwrap_or_else(|| file.to_string())
 }
 
 fn span_to_range(

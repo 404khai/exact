@@ -54,6 +54,28 @@ fn seeded_unlinked_colour_roles_plan_fails_closed_without_exact_dynamic_colours_
             "apps/shop colour refusal should name --cfg exact_dynamic_colours, got: {shop_err}"
         );
     }
+
+    // Shipping literal-only apps and literal-border fixtures boot and produce deltas cleanly under
+    // both `--cfg exact_no_scene_colours` and plain literal builds.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    for rel in ["apps/hello/app.contract", "apps/notes/app.contract"] {
+        let app_plan = contract::compile_path(&root.join(rel)).unwrap().encode();
+        let mut sess =
+            Session::boot(&app_plan, 1, vp, SafeAreaInsets::default(), FixedMeasure).unwrap();
+        assert!(sess.take_and_acknowledge_delta().is_some(), "{rel} delta");
+    }
+    let border_plan = contract::compile(
+        "component App\n  view\n    column color=\"#112233\" border-top-width=1 border-top-style=\"solid\"\n      text \"Hi\"\n",
+    )
+    .unwrap()
+    .encode();
+    let mut border_sess =
+        Session::boot(&border_plan, 1, vp, SafeAreaInsets::default(), FixedMeasure).unwrap();
+    assert!(border_sess.take_and_acknowledge_delta().is_some());
 }
 
 #[cfg(all(exact_dynamic_colours, not(all(exact_native, exact_scene_admission))))]
@@ -1222,6 +1244,219 @@ mod dynamic_colour_tests {
         assert_eq!(
             sym.text_color, 0xFF18_1D18,
             "symbol: image must resolve symbol_tint (CanvasText -> onSurface), ignoring -exact-tint-color"
+        );
+    }
+
+    #[cfg(all(exact_native, exact_scene_admission))]
+    #[test]
+    fn opaque_overlay_above_translucent_accent_yields_high_contrast_ink() {
+        // An opaque or high-alpha white overlay above either a translucent `#000000AA` or opaque
+        // `#000000` AccentColor ancestor hides the dark accent fill; AccentColorText must contrast
+        // against the visible white overlay (black ink) and update incrementally when the overlay
+        // colour flips.
+        const APP: &str = r##"component App
+  state lightOverlay = false
+  action flip
+    lightOverlay = !lightOverlay
+  view
+    column width="100%" height="100%" background-color="#FFFFFF" accent-color="#000000AA"
+      button "Flip" testId="flip-ov" press=flip
+      column background-color="AccentColor"
+        column background-color="#FFFFFF"
+          text "OpaquePaint" testId="opaque-paint" color="AccentColorText"
+        column backgroundMaterial="glass" -exact-glass-tint="#FFFFFF"
+          text "OpaqueGlass" testId="opaque-glass" color="AccentColorText"
+      column accent-color="#000000" background-color="AccentColor"
+        column background-color="AccentColorText" testId="bg-act"
+          text "SelfAct" testId="self-act" color="AccentColorText"
+        column background-color="#FFFFFF"
+          text "OpaqueAccentOpaqueOverlay" testId="oa-opaque" color="AccentColorText"
+          column background-color="AccentColorText" testId="nested-act-bg"
+            text "NestedAct" testId="nested-act-txt" color="AccentColorText"
+        column background-color="#FFFFFFD8"
+          text "OpaqueAccentTransOverlay" testId="oa-trans" color="AccentColorText"
+        column background-color=(lightOverlay ? "#FFFFFF" : "#000000")
+          text "OpaqueAccentFlip" testId="oa-flip" color="AccentColorText"
+      column accent-color="auto" background-color="AccentColor"
+        column background-color="#FFFFFF"
+          text "PlatformAccentOverlay" testId="plat-ov" color="AccentColorText"
+      column accent-color="light-dark(#000000, #FFFFFF)" color-scheme="light" background-color="AccentColor"
+        column color-scheme="dark" background-color="#000000"
+          text "CrossScheme" testId="cross-scheme" color="AccentColorText"
+      column accent-color="#00000000" background-color="AccentColor" backgroundMaterial="glass" -exact-glass-tint="#000000"
+        text "GlassTransparentRole" testId="glass-trans-role" color="AccentColorText"
+"##;
+        let plan = contract::compile(APP).unwrap().encode();
+        let mut session = Session::boot(
+            &plan,
+            1,
+            viewport(),
+            SafeAreaInsets::default(),
+            FixedMeasure,
+        )
+        .unwrap();
+        let forest = sample_forest_palette_words();
+        assert!(session.set_dynamic_palette(&forest).unwrap());
+
+        let mut mirror = Mirror::default();
+        let d0 = session.take_and_acknowledge_delta().unwrap().to_vec();
+        mirror.apply(&d0);
+
+        assert_eq!(
+            mirror.nodes[&mirror.by_test_id("opaque-paint").unwrap()].text_color,
+            0xFF00_0000,
+            "opaque white paint overlay over translucent AccentColor must yield black ink"
+        );
+        assert_eq!(
+            mirror.nodes[&mirror.by_test_id("opaque-glass").unwrap()].text_color,
+            0xFF00_0000,
+            "opaque white glass overlay over translucent AccentColor must yield black ink"
+        );
+        assert_eq!(
+            mirror.nodes[&mirror.by_test_id("bg-act").unwrap()].background,
+            0xFFFF_FFFF,
+            "background-color=AccentColorText inside opaque black AccentColor must not self-invert"
+        );
+        assert_eq!(
+            mirror.nodes[&mirror.by_test_id("self-act").unwrap()].text_color,
+            0xFF00_0000,
+            "AccentColorText text inside AccentColorText white background must yield black ink"
+        );
+        assert_eq!(
+            mirror.nodes[&mirror.by_test_id("nested-act-bg").unwrap()].background,
+            0xFF00_0000,
+            "AccentColorText background over white overlay must resolve black"
+        );
+        assert_eq!(
+            mirror.nodes[&mirror.by_test_id("nested-act-txt").unwrap()].text_color,
+            0xFFFF_FFFF,
+            "AccentColorText text inside black AccentColorText background must resolve white"
+        );
+        assert_eq!(
+            mirror.nodes[&mirror.by_test_id("cross-scheme").unwrap()].text_color,
+            0xFFFF_FFFF,
+            "cross color-scheme dark #000000 overlay over light-dark AccentColor must yield white ink"
+        );
+        assert_eq!(
+            mirror.nodes[&mirror.by_test_id("glass-trans-role").unwrap()].text_color,
+            0xFFFF_FFFF,
+            "transparent AccentColor with dark Glass fallback must yield white ink"
+        );
+        assert_eq!(
+            mirror.nodes[&mirror.by_test_id("plat-ov").unwrap()].text_color,
+            0xFF00_0000,
+            "opaque white overlay over platform forest Primary AccentColor must yield black ink"
+        );
+        assert_eq!(
+            mirror.nodes[&mirror.by_test_id("oa-opaque").unwrap()].text_color,
+            0xFF00_0000,
+            "opaque white overlay over opaque black AccentColor must yield black ink"
+        );
+        assert_eq!(
+            mirror.nodes[&mirror.by_test_id("oa-trans").unwrap()].text_color,
+            0xFF00_0000,
+            "high-alpha white overlay over opaque black AccentColor must yield black ink"
+        );
+        assert_eq!(
+            mirror.nodes[&mirror.by_test_id("oa-flip").unwrap()].text_color,
+            0xFFFF_FFFF,
+            "black overlay over opaque black AccentColor yields white ink"
+        );
+
+        let flip_id = mirror.by_test_id("flip-ov").unwrap();
+        assert!(session.press(
+            mirror.revision,
+            flip_id,
+            mirror.nodes[&flip_id].generation,
+            10,
+        ));
+        let d1 = session.take_and_acknowledge_delta().unwrap().to_vec();
+        mirror.apply(&d1);
+        assert_eq!(
+            mirror.nodes[&mirror.by_test_id("oa-flip").unwrap()].text_color,
+            0xFF00_0000,
+            "incremental flip to white overlay over opaque black AccentColor must yield black ink"
+        );
+    }
+
+    #[cfg(all(exact_native, exact_scene_admission, exact_canvas_images))]
+    #[test]
+    fn native_button_symbol_honors_semantic_and_literal_tint_over_inherited_color() {
+        // Native button caption symbols publish `-exact-tint-color` through `ImageStyle`:
+        // - semantic role -> `ImageStyle.symbol_ink` (tracks dynamic accent-color changes)
+        // - literal tint  -> `ImageStyle.tint` (must not be clobbered by inherited `color` role)
+        // - AccentColorText -> tracks ancestor backdrop changes incrementally
+        const APP: &str = r##"component App
+  state alt = false
+  action flip
+    alt = !alt
+  view
+    column width="100%" height="100%" color="CanvasText" accent-color=(alt ? "#FF2D55" : "#0A84FF")
+      button testId="flip-btn" press=flip
+        image "symbol:star" testId="btn-accent" font-size=20 -exact-tint-color="AccentColor"
+        text "Flip"
+      button testId="lit-btn" press=flip
+        image "symbol:heart" testId="btn-literal" font-size=20 -exact-tint-color="#FF0055"
+        text "Lit"
+      column background-color=(alt ? "#000000" : "#FFFFFF") accent-color="#00000020"
+        column background-color="AccentColor"
+          button testId="contrast-btn" press=flip
+            image "symbol:star" testId="btn-contrast" font-size=20 -exact-tint-color="AccentColorText"
+            text "Contrast"
+"##;
+        let plan = contract::compile(APP).unwrap().encode();
+        let mut session = Session::boot(
+            &plan,
+            1,
+            viewport(),
+            SafeAreaInsets::default(),
+            FixedMeasure,
+        )
+        .unwrap();
+        let forest = sample_forest_palette_words();
+        assert!(session.set_dynamic_palette(&forest).unwrap());
+
+        let mut mirror = Mirror::default();
+        let d0 = session.take_and_acknowledge_delta().unwrap().to_vec();
+        mirror.apply(&d0);
+
+        let flip = mirror.by_test_id("flip-btn").unwrap();
+        assert_eq!(
+            mirror.nodes[&flip].kind,
+            exact_scene::Kind::Button as u8,
+            "button with symbol + text caption must lower as native Kind::Button"
+        );
+        let accent_sym = mirror.by_test_id("btn-accent").unwrap();
+        let literal_sym = mirror.by_test_id("btn-literal").unwrap();
+        let contrast_sym = mirror.by_test_id("btn-contrast").unwrap();
+        assert_eq!(
+            mirror.nodes[&accent_sym].text_color, 0xFF0A_84FF,
+            "native button symbol semantic -exact-tint-color must resolve ImageStyle.symbol_ink"
+        );
+        assert_eq!(
+            mirror.nodes[&literal_sym].text_color, 0xFFFF_0055,
+            "native button symbol literal -exact-tint-color must not be overwritten by inherited CanvasText"
+        );
+        assert_eq!(
+            mirror.nodes[&contrast_sym].text_color, 0xFF00_0000,
+            "native button symbol AccentColorText over light backdrop must yield black ink"
+        );
+
+        assert!(session.press(mirror.revision, flip, mirror.nodes[&flip].generation, 10));
+        let d1 = session.take_and_acknowledge_delta().unwrap().to_vec();
+        let a1 = mirror.apply(&d1);
+        assert!(!a1.whole, "incremental update after accent/backdrop flip");
+        assert_eq!(
+            mirror.nodes[&accent_sym].text_color, 0xFFFF_2D55,
+            "native button symbol ImageStyle.symbol_ink must invalidate on accent-color change"
+        );
+        assert_eq!(
+            mirror.nodes[&literal_sym].text_color, 0xFFFF_0055,
+            "native button symbol literal tint stays unchanged across accent flip"
+        );
+        assert_eq!(
+            mirror.nodes[&contrast_sym].text_color, 0xFFFF_FFFF,
+            "native button symbol AccentColorText must invalidate to white over dark backdrop"
         );
     }
 }

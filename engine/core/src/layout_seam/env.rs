@@ -216,6 +216,22 @@ impl LayoutRegions {
         Ok(())
     }
 
+    /// Convert a region report to layout units without losing fractional points.
+    pub fn units(&self) -> Option<[[i32; 4]; 5]> {
+        if !self.present {
+            return None;
+        }
+        let mut bands = [[0; 4]; 5];
+        for (band, edges) in bands.iter_mut().zip(self.edges) {
+            *band = LayoutEnv {
+                safe_area: edges,
+                ..Default::default()
+            }
+            .safe_area_units()?;
+        }
+        Some(bands)
+    }
+
     /// Return the four `[top, right, bottom, left]` insets for `region` (`0..5`) when
     /// `present` is true, otherwise fall back to `safe_area`.
     pub fn edges_or(&self, region: u8, safe_area: [f32; 4]) -> [f32; 4] {

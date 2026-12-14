@@ -432,6 +432,11 @@ fn eager_percentage_height_cannot_trust_restored_state() {
 
 #[test]
 fn eager_percentage_height_checks_the_guard_at_each_site() {
+    const LINKS: exact_core_plan::Links = exact_core_plan::Links {
+        property_mask: exact_core_link::DYNAMIC.property_mask & !exact_core_plan::COMPONENTS,
+        ..exact_core_link::DYNAMIC
+    };
+    let links = LINKS.in_column(exact_core_plan::StyleColumn::Web);
     for (basis, height) in [
         ("(full ? 64 : 32)", r#""100%""#),
         ("64", r#"(full ? "100%" : "0%")"#),
@@ -455,6 +460,10 @@ fn eager_percentage_height_checks_the_guard_at_each_site() {
             plan.slots[0].late = late;
             let wire = exact_plan::Plan::decode(&plan.encode()).unwrap();
             let gaps = admit(&wire).unwrap().missing;
+            let selected = links
+                .admit_linked::<true, { LINKS.selection() }>(&wire)
+                .unwrap();
+            assert_eq!(selected.missing, gaps);
             assert_eq!(
                 gaps.get("list.row-percentage-height"),
                 Some(&1),

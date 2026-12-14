@@ -72,13 +72,19 @@ impl StyledPlatform for PlatformStyledMeasure {
             trim: p.text_box_trim as u32,
             edge: p.text_box_edge as u32,
         };
+        use exact_scene::text::AxisOffer::{Definite, MaxContent, MinContent};
+        use exact_schema::WhiteSpace::{Nowrap, Pre};
         let width = match r.width {
-            exact_scene::text::AxisOffer::Definite(w) => w,
-            exact_scene::text::AxisOffer::MinContent => 0.,
-            exact_scene::text::AxisOffer::MaxContent => f32::INFINITY,
+            Definite(0.) => 0.,
+            Definite(w) => w,
+            MinContent if matches!(p.white_space, Nowrap | Pre) => f32::INFINITY,
+            // Existing callbacks see zero. UIKit uses the sign to distinguish
+            // min-content from a definite zero without changing the callback.
+            MinContent => -0.,
+            MaxContent => f32::INFINITY,
         };
         #[cfg(exact_apple_canvas)]
-        let width = if r.width == exact_scene::text::AxisOffer::MinContent {
+        let width = if r.width == MinContent {
             let mut unwrapped = paragraph;
             unwrapped.whitespace = exact_schema::WhiteSpace::Pre as u32;
             unwrapped.clamp = 0;

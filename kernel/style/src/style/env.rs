@@ -721,6 +721,15 @@ pub const LOCAL_PREFIX: &str = "--exact-safe-area-inset-";
 /// The keyboard overlap remaining at the reading box's bottom edge.
 pub const KEYBOARD_BOTTOM: &str = "--exact-keyboard-inset-bottom";
 
+/// A controller region has the document region's name with one extra dash.
+pub fn reads_local_region(text: &str) -> bool {
+    text.match_indices("--exact-").any(|(start, _)| {
+        Region::ALL
+            .iter()
+            .any(|r| text[start + 1..].starts_with(r.prefix()))
+    })
+}
+
 pub(super) fn term(inner: &str) -> Result<Dimension, EnvRefusal> {
     let inner = inner.trim();
     let body = inner

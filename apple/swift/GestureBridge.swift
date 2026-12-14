@@ -283,6 +283,25 @@ final class GestureSessionHost {
     for (node, wire, payload) in items { onCommit(node, wire, payload) }
   }
 
+  func reconcilePhoto(_ node: UInt64) {
+    guard let bridge = bridges[node], let id = UInt32(exactly: node),
+      let generation = sessionView?.snapshot?.node(id)?.generation
+    else { return }
+    // Queue behind runPosted. A release can keep the same authored transform,
+    // in which case the scene delta has no style change for this bridge.
+    DispatchQueue.main.async { [weak self, weak bridge] in
+      guard let self, let bridge, self.bridges[node] === bridge, let host = self.sessionView,
+        let view = bridge.view, host.views[id] === view,
+        host.snapshot?.node(id)?.generation == generation, !self.hasActiveTouches(for: bridge)
+      else { return }
+      if bridge.targetDepth == 0 {
+        host.gestureFace(id)
+      } else {
+        bridge.syncPhoto(in: host)
+      }
+    }
+  }
+
   func observeStyle(nodeId: UInt64, prop: UInt32, x: Double, y: Double, now: Double) {
     if let raw, exact_gesture_observe_style(raw, nodeId, prop, x, y, now) { setDisplayLink(true) }
   }

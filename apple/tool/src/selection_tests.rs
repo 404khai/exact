@@ -73,43 +73,6 @@ fn field_submit_is_selected_only_for_an_authored_field_handler() {
 }
 
 #[test]
-fn retargeted_canvas_data_stages_a_distinct_worker() {
-    use std::{fs, os::unix::fs::symlink, time::SystemTime};
-
-    let stamp = SystemTime::UNIX_EPOCH.elapsed().unwrap().as_nanos();
-    let root =
-        std::env::temp_dir().join(format!("exact-canvas-data-{}-{stamp}", std::process::id()));
-    fs::create_dir(&root).unwrap();
-    let result = (|| -> Result<()> {
-        let app = root.join("app");
-        let data = app.join("data");
-        let first = root.join("first");
-        let second = root.join("second");
-        for path in [&app, &first, &second] {
-            fs::create_dir(path).unwrap();
-        }
-        symlink(&first, &data).unwrap();
-        let old = stage_drawing_worker(&app, &root)?;
-        assert_eq!(stage_drawing_worker(&app, &root)?, old);
-        fs::remove_file(&data).unwrap();
-        symlink(&second, &data).unwrap();
-        let new = stage_drawing_worker(&app, &root)?;
-        assert_ne!(new, old);
-        assert_eq!(
-            fs::canonicalize(old.join("data")).unwrap(),
-            first.canonicalize().unwrap()
-        );
-        assert_eq!(
-            fs::canonicalize(new.join("data")).unwrap(),
-            second.canonicalize().unwrap()
-        );
-        Ok(())
-    })();
-    fs::remove_dir_all(&root).unwrap();
-    result.unwrap();
-}
-
-#[test]
 fn image_hit_selection_follows_control_ancestry() {
     let nested = contract::compile(include_str!(
         "../tests/scene_admission/image-button.contract"

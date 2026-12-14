@@ -31,7 +31,7 @@ pub(super) fn boot_admitted<const DATA: bool, const SELECT: u32, const CARRY: bo
         .unwrap_or([space.width as f32 / 64., space.height as f32 / 64.]);
     let insets = inputs.insets;
     let initial_env = inputs.layout_env;
-    let viewport_sample = initial_env.as_ref().map_or_else(
+    let mut viewport_sample = initial_env.as_ref().map_or_else(
         || exact_core_data::viewport::Sample {
             points,
             safe_area: [
@@ -43,6 +43,11 @@ pub(super) fn boot_admitted<const DATA: bool, const SELECT: u32, const CARRY: bo
             ..exact_core_data::viewport::Sample::from_points(points)
         },
         exact_core_data::viewport::Sample::from_env,
+    );
+    viewport_sample.preferences = inputs.viewport_preferences;
+    let viewport_sample = viewport_sample.with_host_body(
+        crate::AdmissionHost::CURRENT.uikit_viewport(links.style_column),
+        inputs.body.points(),
     );
     let mut session = Session {
         plan: plan.clone(),
@@ -656,13 +661,12 @@ fn stateful<const DATA: bool, const SELECT: u32, const CARRY: bool>(
             .kept
             .and_then(|k| Some((k, (k.rows)(program.as_ref())?)))
             .filter(|_| !windowed || direct);
-        let windows = if const { SELECT & crate::WINDOWS != 0 } {
-            let any_window = p.nodes.iter().enumerate().any(|(i, _)| {
-                let id = exact_plan::NodesId(i as u32);
-                crate::lists::enabled(p, id) && !(contextual && crate::lists::fallback_eager(p, id))
-            });
-            (any_window && !direct)
-                .then(|| Windows::new(p, state.graph.clock_source() + 1, window_link))
+        let windows = if const { SELECT & crate::WINDOWS != 0 } && !direct {
+            let regions: BTreeSet<_> = crate::lists::window_regions(p, contextual)
+                .map(|(i, _)| i)
+                .collect();
+            (!regions.is_empty())
+                .then(|| Windows::new(regions, state.graph.clock_source() + 1, window_link))
         } else {
             None
         };

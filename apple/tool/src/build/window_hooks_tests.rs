@@ -143,6 +143,10 @@ fn development_templates_link_the_native_effects_a_stamped_plan_can_use() {
     let selectable =
         contract::compile("component App:\n  view:\n    text \"Entry\" user-select=\"text\"\n")
             .unwrap();
+    let grouped = contract::compile(
+        "component App:\n  view:\n    column user-select=\"text\":\n      text \"One\"\n      text \"Two\"\n",
+    )
+    .unwrap();
     let painted = contract::compile(r#"component App:
   view:
     column rotate="45deg" background-image="linear-gradient(to top, #000000 0%, #ffffff 100%)" box-shadow="0px 2px 3px #000000":
@@ -150,6 +154,8 @@ fn development_templates_link_the_native_effects_a_stamped_plan_can_use() {
 "#).unwrap();
     let files = [
         "SelectableParagraph.swift",
+        "TextSelection.swift",
+        "TextSelectionLayout.swift",
         "NativeGradient.swift",
         "UIKitGradient.swift",
         "BoxShadowHost.swift",
@@ -176,7 +182,9 @@ fn development_templates_link_the_native_effects_a_stamped_plan_can_use() {
         readers(&selectable, false, false, false),
         ["SelectableParagraph.swift"]
     );
-    assert_eq!(readers(&painted, false, false, false), files[1..]);
+    assert_eq!(readers(&grouped, false, false, false), files[1..3]);
+    assert!(readers(&grouped, true, false, false).is_empty());
+    assert_eq!(readers(&painted, false, false, false), files[3..]);
     assert_eq!(readers(&plain, false, true, false), files);
     assert_eq!(readers(&plain, false, false, true), files);
     assert!(readers(&painted, true, false, false).is_empty());

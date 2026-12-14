@@ -2,14 +2,19 @@
 
 `python3 toolchain/pack.py DIRECTORY` builds a clean commit with the pinned Rust
 and prepares three archives in a directory origin under the home directory.
-The supported pack targets are `x86_64-unknown-linux-gnu` and
-`aarch64-apple-darwin`. The command builds for its host and names an unsupported
-host in its refusal. On macOS, packing verifies that `exact-bootstrap`,
-`bin/exact`, and `bin/bun` each include an `arm64` Mach-O slice, link only
-`/usr/lib/` and `/System/Library/Frameworks/`, and pass `codesign --verify --strict`. For the Linux bootstrap, set `CC_x86_64_unknown_linux_musl`
-to a C compiler that targets x86-64 musl. With Zig, set it to a wrapper that
-drops `--target=x86_64-unknown-linux-musl` and invokes
-`zig cc -target x86_64-linux-musl` with the remaining arguments. Entries, ownership,
+The packer builds for its host on Linux x86-64 or ARM64, Apple Silicon, and
+Windows x64. On macOS it verifies that `exact-bootstrap`, `bin/exact`, and
+`bin/bun` each include an ARM64 Mach-O slice, link only
+`/usr/lib/` and `/System/Library/Frameworks/`, and pass `codesign --verify --strict`.
+
+On Linux the core uses GNU libc and the static bootstrap uses musl for the
+same architecture. Install the matching Rust musl target and set
+`CC_aarch64_unknown_linux_musl` or `CC_x86_64_unknown_linux_musl` to a C
+compiler for that target, such as the host's `musl-gcc`. With Zig, use a
+wrapper that drops the Rust target argument and passes the matching
+`-target aarch64-linux-musl` or `-target x86_64-linux-musl` to `zig cc`.
+
+Entries, ownership,
 timestamps, modes and gzip metadata are fixed. Two packs of the same
 prepared artifacts have identical bytes.
 `pack.json` records raw tar, compressed and per-file sizes. Individual gzip
@@ -214,8 +219,9 @@ still run the verified cache, and the bootstrap names the cached pin.
 ## Hourly publication
 
 Set `COMMIT` to the integrated revision and `PACK_DIR` to its packing directory.
-Pack in the Linux x86-64 build environment with the public pin and make the
-complete pack available to the hourly machine. The private key stays in
+Pack with the public pin on the target developer host and give each target
+its own pack directory and release stream. Make the complete pack available
+to the hourly machine. The private key stays in
 `SIGNING_KEY` on the hourly machine. Set `PUBLISHER` to its pinned
 `exact-toolchain-publish` executable. `STATIC_DIR` is the existing directory
 the HTTPS host serves. `EXPECTED_HEAD` is the SHA-256 of the head currently

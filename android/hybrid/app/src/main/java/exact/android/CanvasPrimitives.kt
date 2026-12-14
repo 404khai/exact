@@ -96,7 +96,7 @@ internal class CanvasPrimitives(
         val symbol = caption.symbol
         val face = caption.face ?: symbol ?: return
         fun tint(part: SceneNode): Int {
-            val color = if (part.textColor != 0) part.textColor else fallbackInk
+            val color = if (part.hasTextColor) part.textColor else fallbackInk
             val alpha = (color ushr 24) * (if (node.isDisabled) 0.38f else 1f)
             return (alpha.roundToInt() shl 24) or (color and 0xffffff)
         }
@@ -122,7 +122,8 @@ internal class CanvasPrimitives(
         if (symbol != null) {
             val x = if (caption.leading) left else left + textWidth + spacing
             canvas.translate(x, (hPx - size) / 2)
-            symbols.draw(canvas, symbol.imageUrl, tint(symbol), size, size)
+            val symTint = tint(symbol)
+            if ((symTint ushr 24) != 0) symbols.draw(canvas, symbol.imageUrl, symTint, size, size)
         }
         canvas.restoreToCount(save)
     }

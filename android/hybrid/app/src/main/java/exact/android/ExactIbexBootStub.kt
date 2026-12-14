@@ -17,21 +17,17 @@ internal object ExactIbexBoot {
         savedNav: ByteArray?,
         plan: ByteArray,
         keptBytes: ByteArray?,
-        initW: Float,
-        initH: Float,
-        bootTop: Float,
-        bootRight: Float,
-        bootBottom: Float,
-        bootLeft: Float,
+        window: ExactActivity.WindowSample,
         measurer: TextMeasurer,
         waker: AuthFenceWaker,
     ): Long {
+        val (width, height, font, top, right, bottom, left) = window
         val created = if (sharedApp != 0L) {
             try {
                 Native.createInApp(
                     sharedApp, sidArg, primaryArg, rootedArg, initialUrl,
                     savedNav, keptBytes,
-                    initW, initH, 16f, bootTop, bootRight, bootBottom, bootLeft,
+                    width, height, font, top, right, bottom, left,
                     measurer, waker,
                 )
             } catch (_: UnsatisfiedLinkError) {
@@ -45,17 +41,17 @@ internal object ExactIbexBoot {
             return try {
                 Native.createWithKept(
                     plan, keptBytes,
-                    initW, initH, 16f, bootTop, bootRight, bootBottom, bootLeft,
+                    width, height, font, top, right, bottom, left,
                     measurer,
                 )
             } catch (_: UnsatisfiedLinkError) {
                 Native.create(
-                    plan, initW, initH, 16f, bootTop, bootRight, bootBottom, bootLeft, measurer,
+                    plan, width, height, font, top, right, bottom, left, measurer,
                 )
             }
         }
         return Native.create(
-            plan, initW, initH, 16f, bootTop, bootRight, bootBottom, bootLeft, measurer,
+            plan, width, height, font, top, right, bottom, left, measurer,
         )
     }
 }

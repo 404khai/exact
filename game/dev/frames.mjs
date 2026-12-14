@@ -1,29 +1,32 @@
-// A Presentation follows a commit with a picture. Timestamp readbacks can arrive
-// in a later poll, so keep them with their submission until the sample closes.
+// A Presentation follows a commit with a picture. Only development joins late timings by submission.
 export function frameMeter(report) {
-  let last, start;
-  const frames = new Map();
-  function reset() {
-    start = last = undefined;
-    frames.clear();
+  let last, start, count = 0;
+  const frames = MARKS ? new Map() : null;
+  function reset(at) {
+    start = last = at;
+    count = 0;
+    frames?.clear();
   }
   function read(replies) {
     for (const { submission, body } of replies) {
       if (body.name !== 'Presentation') continue;
       const now = performance.now();
-      if (last !== undefined) frames.set(submission, { interval: now - last, passes: [] });
-      start ??= now;
+      if (last !== undefined) frames?.set(submission, { interval: now - last, passes: [] });
+      if (start === undefined) start = now;
+      else count++;
       last = now;
     }
-    for (const { submission, body } of replies) {
+    if (MARKS) for (const { submission, body } of replies) {
       if (body.name === 'PassTime') frames.get(submission)?.passes.push(body);
     }
-    if (!frames.size || last - start < 500) return;
-    const elapsed = last - start;
-    start = last;
+    if (!count || last - start < 500) return;
+    report({ frames: count, fps: count * 1000 / (last - start), ...(MARKS ? details() : {}) });
+    reset(last);
+  }
+  function details() {
     const intervals = Array.from(frames.values(), frame => frame.interval);
-    let gpuFrames = 0, total = 0;
     const passes = {};
+    let gpuFrames = 0, total = 0;
     for (const frame of frames.values()) {
       if (!frame.passes.length || frame.passes.some(p => p.nanos === null)) continue;
       gpuFrames++;
@@ -34,8 +37,7 @@ export function frameMeter(report) {
       }
     }
     for (const pass in passes) passes[pass] /= gpuFrames;
-    report({ frames: frames.size, fps: frames.size * 1000 / elapsed, intervals, gpuFrames, gpuMs: gpuFrames ? total / gpuFrames : null, passes });
-    frames.clear();
+    return { intervals, gpuFrames, gpuMs: gpuFrames ? total / gpuFrames : null, passes };
   }
   return { read, reset };
 }

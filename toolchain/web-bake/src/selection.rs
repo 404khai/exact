@@ -111,6 +111,39 @@ impl Compiler {
         }
     }
 
+    fn wasm_command(&self, root: &Path, directory: &Path, target: &Path) -> Command {
+        // Absolute Windows verbatim paths make Cargo include the app location in crate metadata.
+        let manifest = directory
+            .strip_prefix(root)
+            .unwrap_or(directory)
+            .join("Cargo.toml");
+        let mut cargo = self.cargo();
+        let verb = match self {
+            Compiler::Packed { .. } => "rustc",
+            Compiler::Checkout => "build",
+        };
+        cargo
+            .current_dir(root)
+            .args([
+                verb,
+                "--release",
+                "--target",
+                "wasm32-unknown-unknown",
+                "--manifest-path",
+            ])
+            .arg(manifest)
+            .env("CARGO_TARGET_DIR", target)
+            .env("CARGO_INCREMENTAL", "0")
+            .env_remove("CARGO_ENCODED_RUSTFLAGS")
+            .env("RUSTFLAGS", "-C link-arg=--max-memory=67108864");
+        if let Compiler::Packed { libs, .. } = self {
+            let mut plan = std::ffi::OsString::from("exact_plan=");
+            plan.push(libs.join("libexact_plan.rlib"));
+            cargo.args(["--", "--extern"]).arg(plan).arg("-L").arg(libs);
+        }
+        cargo
+    }
+
     fn metadata(&self, manifest: &Path) -> Result<Metadata, Refusal> {
         let bytes = run(self
             .cargo()
@@ -424,26 +457,30 @@ fn project(
     .to_string())
 }
 
-fn build_manifest(root: &Path, directory: &Path) -> PathBuf {
-    // An absolute verbatim Windows path makes Cargo's crate metadata depend on the app location.
-    directory
-        .strip_prefix(root)
-        .unwrap_or(directory)
-        .join("Cargo.toml")
-}
-
 #[test]
 fn generated_manifest_argument_survives_app_relocation() {
     let temp = tempfile::tempdir().unwrap();
     let base = temp.path().canonicalize().unwrap();
+    let compiler = Compiler::Packed {
+        bin: base.join("bin"),
+        libs: base.join("libs"),
+    };
     let relative = Path::new(".exact/web-bake/exact-web-bake/crate/key");
     let shared = base.join("shared target");
     for root in [base.join("app"), base.join("moved app")] {
-        assert_eq!(
-            build_manifest(&root, &root.join(relative)),
-            relative.join("Cargo.toml")
-        );
-        assert_eq!(build_manifest(&root, &shared), shared.join("Cargo.toml"));
+        for (directory, expected) in [
+            (root.join(relative), relative),
+            (shared.clone(), shared.as_path()),
+        ] {
+            let cargo = compiler.wasm_command(&root, &directory, &base);
+            assert_eq!(cargo.get_current_dir(), Some(root.as_path()));
+            let manifest = cargo
+                .get_args()
+                .skip_while(|arg| *arg != "--manifest-path")
+                .nth(1)
+                .unwrap();
+            assert_eq!(Path::new(manifest), expected.join("Cargo.toml"));
+        }
     }
 }
 
@@ -555,31 +592,7 @@ strip = true
     if let Some(resolution) = resolution {
         write_if_changed(&directory.join("Cargo.lock"), &resolution).map_err(build_error)?;
     }
-    let mut cargo = compiler.cargo();
-    let verb = match &compiler {
-        Compiler::Packed { .. } => "rustc",
-        Compiler::Checkout => "build",
-    };
-    cargo
-        .current_dir(&root)
-        .args([
-            verb,
-            "--release",
-            "--target",
-            "wasm32-unknown-unknown",
-            "--manifest-path",
-        ])
-        .arg(build_manifest(&root, &directory))
-        .env("CARGO_TARGET_DIR", &target)
-        .env("CARGO_INCREMENTAL", "0")
-        .env_remove("CARGO_ENCODED_RUSTFLAGS")
-        .env("RUSTFLAGS", "-C link-arg=--max-memory=67108864");
-    if let Compiler::Packed { libs, .. } = &compiler {
-        let mut plan = std::ffi::OsString::from("exact_plan=");
-        plan.push(libs.join("libexact_plan.rlib"));
-        cargo.args(["--", "--extern"]).arg(plan).arg("-L").arg(libs);
-    }
-    run(&mut cargo)?;
+    run(&mut compiler.wasm_command(&root, &directory, &target))?;
     let path = target
         .join("wasm32-unknown-unknown/release")
         .join(format!("{crate_name}.wasm"));

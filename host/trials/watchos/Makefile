@@ -27,7 +27,8 @@ test: prepare
 
 prepare:
 	mkdir -p $(out)
-	cargo build --locked -p exact-apple-session -p contract --message-format=json-render-diagnostics > $(out)/build.jsonl
+	cargo build --locked -p contract
+	cargo rustc --locked -p exact-apple-session --lib --crate-type staticlib --message-format=json-render-diagnostics > $(out)/build.jsonl
 	python3 -c "$$copy_scene"
 
 # Separate the build-std cache so it cannot invalidate the host compiler's proc macros.
@@ -35,7 +36,7 @@ simulator: prepare
 	mkdir -p $(app)
 	target/debug/contract build "$(entry)" -o $(out)/watch.plan
 	cp $(out)/watch.plan $(app)/watch.plan
-	WATCHOS_DEPLOYMENT_TARGET=26.0 RUSTC_BOOTSTRAP=1 cargo build --locked \
+	WATCHOS_DEPLOYMENT_TARGET=26.0 RUSTC_BOOTSTRAP=1 cargo rustc --locked --lib --crate-type staticlib \
 		-Zbuild-std=std,panic_abort --target-dir $(out)/rust --target $(target) -p exact-apple-session
 	xcrun --sdk watchsimulator swiftc -target arm64-apple-watchos26.0-simulator \
 		$(driver) $(src)/WatchApp.swift \

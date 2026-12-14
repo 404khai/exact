@@ -40,21 +40,39 @@ pub fn migrate(src: &str) -> Result<String, Vec<SyntaxError>> {
     if let Err(mut partial) = parsed {
         partial.errors.retain(|e| !is_retired(e.id));
         if !partial.errors.is_empty() {
+            if needs_slate {
+                crate::fmt_slate::authored_errors(src, &mut partial.errors);
+            }
             return Err(partial.errors);
         }
     }
-    let mut after = apply_edits(source, edits);
+    let mut repairs = crate::fmt_slate::Boundaries::default();
+    let corrected = apply_edits_with(source, edits, |out, input| repairs.mark(out, input));
+    let authored = |mut errors: Vec<SyntaxError>| {
+        if corrected != source {
+            repairs.restore_errors(source, &corrected, &mut errors);
+        }
+        if needs_slate {
+            crate::fmt_slate::authored_errors(src, &mut errors);
+        }
+        errors
+    };
+    // A press conflict names its declaration before canonical formatting moves it.
+    let file = crate::parse(&corrected).map_err(|e| authored(vec![e]))?;
+    let after = press::rewrite(&corrected, &file).map_err(authored)?;
     if needs_slate {
-        after = crate::fmt::format(&after).map_err(|e| vec![e])?;
+        return crate::fmt::format(&crate::parser::shorten_optional_types(after))
+            .map_err(|e| vec![e]);
     }
-    // Finish expression repairs before moving their source into state parts.
-    let file = crate::parse(&after).map_err(|e| vec![e])?;
-    after = press::rewrite(&after, &file)?;
     crate::parse(&after).map_err(|e| vec![e])?;
     Ok(after)
 }
 
-fn apply_edits(src: &str, edits: Vec<Edit>) -> String {
+pub(crate) fn apply_edits(src: &str, edits: Vec<Edit>) -> String {
+    apply_edits_with(src, edits, |_, _| {})
+}
+
+fn apply_edits_with(src: &str, edits: Vec<Edit>, mut boundary: impl FnMut(usize, usize)) -> String {
     if edits.is_empty() {
         return src.to_string();
     }
@@ -68,10 +86,18 @@ fn apply_edits(src: &str, edits: Vec<Edit>) -> String {
         .map(|e| (offset(e.start, false), offset(e.end, true), e.text))
         .collect();
     edits.sort_by_key(|(start, end, _)| (*start, *end));
-    let mut after = src.to_string();
-    for (start, end, text) in edits.into_iter().rev() {
-        after.replace_range(start..end, &text);
+    let mut after = String::with_capacity(src.len());
+    let mut copied = 0;
+    boundary(0, 0);
+    for (start, end, text) in edits {
+        after.push_str(&src[copied..start]);
+        boundary(after.len(), start);
+        after.push_str(&text);
+        boundary(after.len(), end);
+        copied = end;
     }
+    after.push_str(&src[copied..]);
+    boundary(after.len(), src.len());
     after
 }
 

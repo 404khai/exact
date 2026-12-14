@@ -1066,14 +1066,23 @@ fn path_call(
     Some(format!("path({}){query}", args.join(", ")))
 }
 
-/// Expand the compiler's `path()` call to the ordinary template/roster AST.
-/// Numbers use `toString` before the shared segment validator/encoder.
-pub fn expand_path(
-    args: &[Expr],
+/// Keep the encoder separate from authored calls, which can resolve to app functions.
+pub enum PathPart<'a> {
+    /// Literal path or query punctuation and names.
+    Text(String),
+    /// A value subject to route segment validation and encoding.
+    Segment(&'a Expr),
+    /// A value encoded as a URI component.
+    Query(&'a Expr),
+}
+
+/// Check the declared parameters and return the parts in URL order.
+pub fn expand_path<'a>(
+    args: &'a [Expr],
     span: Span,
     scope: &Scope,
     shapes: &Shapes,
-) -> Result<Expr, TypeError> {
+) -> Result<Vec<PathPart<'a>>, TypeError> {
     let unknown = || TypeError {
         id: "route-unknown",
         message: "`path()` needs a known route name and its exact parameter count".into(),
@@ -1133,6 +1142,10 @@ pub fn expand_path(
         .iter()
         .find(|r| &r.name == name)
         .ok_or_else(unknown)?;
+    // Keep a static path as one literal so the runner never joins its segments.
+    if args.len() == 1 {
+        return Ok(vec![PathPart::Text(route.pattern.clone())]);
+    }
     let check_route_kind =
         |declared_kind: &contract_syntax::RouteParamKindAst, arg_ty: &Ty| -> bool {
             use contract_syntax::RouteParamKindAst;
@@ -1148,28 +1161,19 @@ pub fn expand_path(
                 RouteParamKindAst::Enum(_) => arg_ty.is_string() || matches!(arg_ty, Ty::Enum(_)),
             }
         };
-    let stringify_arg = |arg: &Expr, arg_ty: Ty| -> Result<Expr, TypeError> {
-        match arg_ty {
-            ty if ty.is_string() => Ok(arg.clone()),
-            Ty::Id(_, contract_syntax::IdCarrier::String) => Ok(arg.clone()),
-            Ty::Id(_, contract_syntax::IdCarrier::Number) => {
-                Ok(Expr::Call("formatId".into(), vec![arg.clone()], arg.span()))
-            }
-            Ty::Number | Ty::Bool | Ty::Enum(_) => {
-                Ok(Expr::Call("toString".into(), vec![arg.clone()], arg.span()))
-            }
-            ty => err(
-                "type-argument",
-                format!("`path()` expects a string, number, bool, enum, or `Id<T>`, given `{ty}`"),
-                arg.span(),
-            ),
-        }
+    let check_arg = |arg: &Expr, ty: Ty| match ty {
+        Ty::String | Ty::Id(..) | Ty::Number | Ty::Bool | Ty::Enum(_) => Ok(()),
+        _ => err(
+            "type-argument",
+            format!("`path()` expects a string, number, bool, enum, or `Id<T>`, given `{ty}`"),
+            arg.span(),
+        ),
     };
     let mut values = positional.into_iter();
     let mut parts = Vec::new();
     for (i, segment) in route.pattern.split('/').enumerate() {
         if i > 0 {
-            parts.push(TemplatePart::Text("/".into()));
+            parts.push(PathPart::Text("/".into()));
         }
         if let Some(param_name) = segment.strip_prefix(':') {
             let arg = values.next().expect("arity checked");
@@ -1189,14 +1193,10 @@ pub fn expand_path(
                     );
                 }
             }
-            let value = stringify_arg(arg, arg_ty)?;
-            parts.push(TemplatePart::Expr(Expr::Call(
-                "encodeRouteSegment".into(),
-                vec![value],
-                arg.span(),
-            )));
+            check_arg(arg, arg_ty)?;
+            parts.push(PathPart::Segment(arg));
         } else if !segment.is_empty() {
-            parts.push(TemplatePart::Text(segment.into()));
+            parts.push(PathPart::Text(segment.into()));
         }
     }
     if !named.is_empty() {
@@ -1249,17 +1249,13 @@ pub fn expand_path(
                     );
                 }
             }
-            let value = stringify_arg(qval, arg_ty)?;
+            check_arg(qval, arg_ty)?;
             let sep = if idx == 0 { "?" } else { "&" };
-            parts.push(TemplatePart::Text(format!("{sep}{qname}=")));
-            parts.push(TemplatePart::Expr(Expr::Call(
-                "encodeURIComponent".into(),
-                vec![value],
-                qval.span(),
-            )));
+            parts.push(PathPart::Text(format!("{sep}{qname}=")));
+            parts.push(PathPart::Query(qval));
         }
     }
-    Ok(Expr::Template(parts, span))
+    Ok(parts)
 }
 
 /// Every query read in the app's executable expressions, before route selection.

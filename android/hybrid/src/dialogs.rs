@@ -689,9 +689,7 @@ impl crate::Session {
             && !self.snapshot.inert(id)
         {
             let _ = self.post_native_dialog_event(
-                revision,
-                id,
-                gen,
+                exact_scene::Target::new(revision, id, gen),
                 NativeEvent::Close,
                 0,
                 false,
@@ -700,18 +698,14 @@ impl crate::Session {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn post_native_dialog_event(
         &mut self,
-        revision: u64,
-        node: u32,
-        generation: u32,
+        target: exact_scene::Target,
         kind: exact_scene::NativeEvent,
         request: u64,
         fence_pending_dialog: bool,
         now_ms: u64,
     ) -> bool {
-        let target = exact_scene::Target::new(revision, node, generation);
         let ev = exact_engine_api::Event::Native {
             target,
             kind,
@@ -722,8 +716,8 @@ impl crate::Session {
         if exact_engine_api::ShownInputs::post_shown(
             &mut self.engine,
             identity,
-            revision,
-            generation,
+            target.revision,
+            target.generation,
             exact_engine_api::ShownInput::from(ev),
         ) != exact_engine_api::Verdict::Queued
         {
@@ -732,9 +726,10 @@ impl crate::Session {
         if fence_pending_dialog {
             self.engine.fence_last_queued_for_dialog();
         }
-        let v = self.drain_engine();
+        let _ = self.drain_engine();
+        let accepted = self.engine.last_dispatch_verdict() == exact_engine_api::Verdict::Accepted;
         self.pump_loader(now_ms);
-        v == exact_engine_api::Verdict::Accepted
+        accepted
     }
 
     pub(crate) fn try_press_dialog(
@@ -748,9 +743,7 @@ impl crate::Session {
             DialogPressAction::Ordinary => None,
             DialogPressAction::AlertAction { owner } => {
                 let ok = self.post_native_dialog_event(
-                    revision,
-                    node,
-                    generation,
+                    exact_scene::Target::new(revision, node, generation),
                     NativeEvent::Activate,
                     0,
                     false,
@@ -765,9 +758,7 @@ impl crate::Session {
             }
             DialogPressAction::Invoker { target, command } => {
                 let ok = self.post_native_dialog_event(
-                    revision,
-                    node,
-                    generation,
+                    exact_scene::Target::new(revision, node, generation),
                     NativeEvent::Activate,
                     0,
                     false,
@@ -829,18 +820,13 @@ impl crate::Session {
         self.dialogs.next_request += 1;
         let req_id = self.dialogs.next_request;
         let rev = self.snapshot.header.revision;
-        if !self.post_native_dialog_event(
-            rev,
-            id,
-            gen,
+        let _ = self.post_native_dialog_event(
+            exact_scene::Target::new(rev, id, gen),
             NativeEvent::RequestClose,
             req_id,
             fence_pending_dialog,
             now_ms,
-        ) {
-            self.dialogs.pending_tail_sync = true;
-            return false;
-        }
+        );
         let decision = self.engine.native_decision();
         if decision.request == req_id
             && decision.node == id
@@ -884,9 +870,7 @@ impl crate::Session {
             return false;
         }
         let ok = self.post_native_dialog_event(
-            revision,
-            action_node,
-            generation,
+            exact_scene::Target::new(revision, action_node, generation),
             exact_scene::NativeEvent::Activate,
             0,
             false,
@@ -920,7 +904,6 @@ impl crate::Session {
                 .last()
                 .is_none_or(|&(id, _)| id != dialog_node);
             if not_top || self.dialogs.has_pending_open() || self.engine.has_pending_dialog_show() {
-                self.dialogs.pending_tail_sync = true;
                 return false;
             }
             self.request_close_dialog(dialog_node, Some(generation), true, now_ms)

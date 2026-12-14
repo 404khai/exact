@@ -508,9 +508,19 @@ impl Snapshot {
         Ok(())
     }
 
+    /// Covered content roots for a proposed set of retained entries. Predictive Back
+    /// uses the same outlet, tab and modal rules as an applied revision.
+    pub fn covered_entry_roots(entries: impl IntoIterator<Item = Entry>) -> Ids {
+        let mut scene = Self::default();
+        for entry in entries {
+            scene.sides.entries.insert(entry.visit, (entry, String::new()));
+        }
+        scene.cover();
+        scene.covered
+    }
+
     /// In each outlet only the top entry takes input; the content of the others is covered.
     /// When the selected top has no outlet yet, its previous content stays inert until placement.
-    #[cfg(test)]
     pub(crate) fn cover(&mut self) {
         self.clear_navigation();
         if self.sides.entries.is_empty() {
@@ -522,6 +532,7 @@ impl Snapshot {
             &self.sides.entries,
             &mut self.covered,
             &mut self.modals,
+            #[cfg(test)]
             false,
         );
         #[cfg(any(exact_core_no_std, all(target_os = "ios", not(exact_native))))]

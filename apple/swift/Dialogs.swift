@@ -23,8 +23,13 @@ final class DialogHost: NSObject, UIAdaptivePresentationControllerDelegate {
       else { return }
       DialogHost.scheduleAlertActionDeduplication(alert)
     }
+    private func identifierAction(_ id: UInt32, _ action: UIAlertAction?) {
+      identifierActions[id] = action
+      if action != nil { setTestIdentifier(id, host?.testIdentifier(id)) }
+    }
     private func clearIdentifierActions() { identifierActions.removeAll() }
   #else
+    @inline(__always) private func identifierAction(_: UInt32, _: UIAlertAction?) {}
     @inline(__always) private func clearIdentifierActions() {}
   #endif
   var actionShapes: [UInt32: [String]] = [:]
@@ -367,10 +372,7 @@ final class DialogHost: NSObject, UIAdaptivePresentationControllerDelegate {
           handler { target, close in self?.deliverAlert(target, then: close) == true }
         }
         action.isEnabled = actionEnabled(part.node, in: s, host: host)
-        #if TEST_IDENTIFIERS
-          identifierActions[part.node] = action
-          setTestIdentifier(part.node, host.testIdentifier(part.node))
-        #endif
+        identifierAction(part.node, action)
         alert.addAction(action)
       }
       #if FIELD
@@ -497,9 +499,7 @@ final class DialogHost: NSObject, UIAdaptivePresentationControllerDelegate {
     handlers = handlers.filter { key, _ in
       let part: ExactSceneDialogPart? = s.row(key, .dialogpart)
       let live = part?.part == 4
-      #if TEST_IDENTIFIERS
-        if !live { identifierActions.removeValue(forKey: key) }
-      #endif
+      if !live { identifierAction(key, nil) }
       return live
     }
     reconcilePresented()

@@ -9,12 +9,12 @@ use crate::vocab::no_std_prelude::*;
 use alloc::rc::Rc;
 use core::{
     any::Any,
-    cell::RefCell,
+    cell::{Cell, RefCell},
     ops::{Bound, Range},
 };
 use exact_core::keyed::tree::{self, Node, Placed};
 use exact_core::Directory;
-use exact_core_regions::template::{address, within, Keyed, SoleSite};
+use exact_core_regions::template::{address, window_inputs, within, Keyed, SoleSite, WindowRead};
 use exact_plan::{strings::MAX_STRING, NodesId};
 
 mod feedback;
@@ -23,7 +23,9 @@ pub(crate) use forest::Windows;
 mod generations;
 mod invalidation;
 pub use feedback::WindowFeedback;
+use invalidation::EnclosingChange;
 mod nodes;
+mod render;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Child {
@@ -62,6 +64,9 @@ pub(crate) struct List {
     duplicates: bool,
     index: Rc<RefCell<SizeIndex>>,
     subject: BTreeSet<usize>,
+    subject_props: BTreeSet<u32>,
+    subject_enclosing: bool,
+    row_enclosing: Cell<bool>,
     body_reads: BTreeSet<usize>,
     measured_reads: MeasuredReads,
     bytes: usize,
@@ -352,6 +357,7 @@ const FNS: rows::Fns = rows::Fns {
             node: String::new(),
             frames: Vec::new(),
             context: Context::default(),
+            call: None,
         };
         let (nodes, list) = List::new(site, program, p, scope, previous, writes, live, MAX_STRING)?;
         Ok((nodes, Box::new(list)))
@@ -441,77 +447,6 @@ impl exact_core_regions::template::Kept for Standing<'_> {
     }
 }
 
-/// A window row's render: the panel facts it collects, and the shared allowance left to
-/// it, which each charge spends as it is made.
-struct WindowReads {
-    facts: Option<Rc<crate::tabs::Facts>>,
-    left: usize,
-    region: u32,
-}
-
-impl exact_core_regions::template::Sole for WindowReads {
-    fn keeps(&self, _: &Plan, _: u32, _: bool) -> bool {
-        false
-    }
-
-    fn tracks_owned(&self) -> bool {
-        true
-    }
-
-    fn collects_panel_facts(&self) -> bool {
-        true
-    }
-
-    fn panel_facts(&mut self, facts: Box<dyn Any>) {
-        self.facts = Some(Rc::new(*facts.downcast().expect("window row panel facts")));
-    }
-
-    fn keeps_window(&self, _: u32) -> bool {
-        false
-    }
-    fn selects_panels(&self) -> bool {
-        false
-    }
-
-    fn begin(&mut self) {}
-    fn charge_outer(&mut self, _: &Plan, bytes: usize) -> Result<(), Trap> {
-        self.left = self
-            .left
-            .checked_sub(bytes)
-            .ok_or_else(|| Trap::ValueTooLarge { pc: 0 }.at(ReadSite::Region(self.region)))?;
-        Ok(())
-    }
-    fn release_outer(&mut self, bytes: usize) {
-        self.left = self.left.saturating_add(bytes);
-    }
-    fn placed(&mut self, _: &str, _: SlotId) -> bool {
-        false
-    }
-    fn replaced(&mut self, _: &[SlotId]) {}
-    fn retiring(&mut self, _: &[SlotId]) {}
-    fn before_kept(
-        &mut self,
-        _: &Plan,
-        _: SlotId,
-        _: &mut dyn Scope,
-        _: &Turn<'_>,
-    ) -> Result<(), Trap> {
-        Ok(())
-    }
-
-    fn render(
-        &mut self,
-        _: &exact_core_regions::template::Forest,
-        _: SoleSite,
-        _: &Plan,
-        _: &mut dyn Scope,
-        _: &LocalWrites<Value>,
-        _: &mut Instances<Value>,
-    ) -> Result<(Vec<Node<Value>>, usize), Trap> {
-        unreachable!("window reads keep no nested region")
-    }
-}
-
 impl List {
     fn prime(&mut self, turn: &Turn<'_>, parent: SlotId) {
         self.placed(turn, parent);
@@ -557,6 +492,9 @@ impl List {
             compare_unchanged: false,
             index: Rc::new(RefCell::new(index)),
             subject: Default::default(),
+            subject_props: Default::default(),
+            subject_enclosing: false,
+            row_enclosing: Cell::new(false),
             body_reads: Default::default(),
             measured_reads: Default::default(),
             bytes: 0,
@@ -636,35 +574,6 @@ impl List {
         )
     }
 
-    fn enclosing_changed(&self, site: &SoleSite) -> bool {
-        site.frames.len() != self.site.frames.len()
-            || site.frames.iter().zip(&self.site.frames).any(|(a, b)| {
-                a.index != b.index
-                    || match (&a.value, &b.value) {
-                        (Some(a), Some(b)) => !rows::identical(a, b),
-                        (None, None) => false,
-                        _ => true,
-                    }
-            })
-    }
-
-    fn enclosing_reads(
-        &self,
-        mut reads: impl Iterator<Item = usize>,
-        writes: &LocalWrites<Value>,
-    ) -> bool {
-        reads.any(|slot| {
-            self.site
-                .context
-                .owner_slot(slot as u32)
-                .is_some_and(|(address, _)| {
-                    writes
-                        .get(address)
-                        .is_some_and(|slots| slots.contains_key(&(slot as u32)))
-                })
-        })
-    }
-
     fn prepare(
         &self,
         site: Option<SoleSite>,
@@ -675,16 +584,17 @@ impl List {
         writes: &LocalWrites<Value>,
     ) -> Result<PreparedList, Trap> {
         let mut next = self.clone();
-        let enclosing_changed = site
+        let change = site
             .as_ref()
-            .is_some_and(|site| self.enclosing_changed(site));
+            .map_or(EnclosingChange::Same, |site| self.enclosing_change(p, site));
+        let enclosing_changed = change.refreshes_rows();
         if let Some(site) = site {
             next.site = site;
         }
         let body_changed = enclosing_changed
             || self.body_reads_any(changed)
             || !writes.is_empty() && next.enclosing_reads(self.body_cells(), writes);
-        let subject_changed = enclosing_changed
+        let subject_changed = change == EnclosingChange::Membership
             || !self.subject.is_disjoint(changed)
             || !writes.is_empty() && next.enclosing_reads(self.subject.iter().copied(), writes);
         let index_turn = (subject_changed || body_changed).then(|| IndexTurn::arm(self));
@@ -829,11 +739,23 @@ impl List {
         let (found, mut visits) = {
             let index = geometry.borrow();
             let kept = Standing(self, &index, Default::default());
-            let found =
-                exact_core_regions::template::window_subject(&self.site.context, scope, |scope| {
-                    program.occurrences(p, self.site.region, scope, &kept)
-                })?;
-            (found, kept.2.get())
+            let props = RefCell::new(BTreeSet::new());
+            let enclosing = Cell::new(false);
+            let found = window_inputs(
+                &self.site.context,
+                scope,
+                &|read| match read {
+                    WindowRead::Prop(id) => {
+                        props.borrow_mut().insert(id);
+                    }
+                    WindowRead::Enclosing => enclosing.set(true),
+                },
+                |scope| program.occurrences(p, self.site.region, scope, &kept),
+            )?;
+            let visits = kept.2.get();
+            self.subject_props = props.into_inner();
+            self.subject_enclosing = enclosing.get();
+            (found, visits)
         };
         if let Some(reads) = scope.reads() {
             self.subject = reads.clone();
@@ -1171,53 +1093,6 @@ impl List {
             return Err(Trap::ValueTooLarge { pc: 0 }.at(ReadSite::Region(self.site.region)));
         }
         Ok(bytes)
-    }
-
-    fn render(
-        &self,
-        child: Child,
-        program: &rows::Program<'_>,
-        p: &Plan,
-        scope: &mut dyn Scope,
-        previous: &Instances<Value>,
-        writes: &LocalWrites<Value>,
-        live: &mut Instances<Value>,
-        left: usize,
-    ) -> Result<RenderedChild, Trap> {
-        let mut window = WindowReads {
-            facts: None,
-            left,
-            region: self.site.region,
-        };
-        let (children, reads, bytes) = match child {
-            Child::Space(..) => (vec![], Default::default(), 0),
-            Child::Row(i) => {
-                let mut r = (program.links.occurrence)(
-                    program.program,
-                    p,
-                    self.site.region,
-                    &self.site.path,
-                    &self.site.context,
-                    scope,
-                    previous,
-                    writes,
-                    live,
-                    self.row(i),
-                    i,
-                    &mut Some(&mut window),
-                )?;
-                if let Some(theme) = program.theme {
-                    (theme.rows)(p, &mut r.nodes)
-                }
-                (r.nodes, r.reads, r.bytes)
-            }
-        };
-        Ok(RenderedChild {
-            node: nodes::view(self, child, children),
-            reads,
-            bytes,
-            panels: window.facts,
-        })
     }
 
     fn realize(

@@ -31,7 +31,7 @@ fn accept(reads: u64, expected: u64) -> Result<(), String> {
     }
 }
 
-#[cfg(exact_host_appkit)]
+#[cfg(any(exact_host_appkit, target_os = "ios"))]
 #[test]
 fn reveal_spacing_follows_the_new_style_and_stays_with_its_command() {
     let plan = contract::compile(

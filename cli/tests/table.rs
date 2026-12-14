@@ -125,7 +125,7 @@ component Panel:
         text "Fade"
       box animation="none":
         text "Still"
-      text "Notes" user-select="text"
+      button "Notes" user-select="text"
       box animation=(busy ? "show 200ms linear" : "shrink 250ms linear"):
         text "Enter"
       box -exact-exit-animation="shrink 200ms linear forwards":
@@ -187,7 +187,7 @@ fn ios_check_locates_each_unpresented_control_alongside_engine_refusals() {
       input type="date" aria-label="Start"
       input type="file" aria-label="Attachment"
       input type="date" aria-label="End"
-      text "Notes" user-select="text"
+      button "Notes" user-select="text"
 "#;
     let (out, _) = run("exact check ios", &[("app.contract", app)]);
     let uses = |key| finding_sites(&out, key);
@@ -214,7 +214,7 @@ fn ios_check_locates_repeated_roles_and_a_popover_alongside_engine_refusals() {
         text("Second")
       column(id="help", popover="auto"):
         text("Help")
-      text("Notes", user-select="text")
+      button("Notes", user-select="text")
 "#;
     let (out, _) = run("exact check ios", &[("app.contract", app)]);
     let lines = |key: &str| {
@@ -455,7 +455,11 @@ fn every_verb_passes_with_an_envelope_its_schema_accepts() {
         let (envelope, _scratch) = run(line, files);
         let verb = envelope.verb.clone().unwrap();
         covered.insert(verb.clone());
-        if envelope.verdict != Verdict::Pass || envelope.exit_code != 0 {
+        if cfg!(not(unix)) && verb == "test" {
+            assert_eq!(envelope.verdict, Verdict::Usage);
+            assert_eq!(envelope.exit_code, Verdict::Usage.exit_code());
+            assert_eq!(envelope.findings[0].id, "cli.host-unsupported");
+        } else if envelope.verdict != Verdict::Pass || envelope.exit_code != 0 {
             failures.push(format!(
                 "`{line}`: {:?}\n{:#?}",
                 envelope.verdict, envelope.findings
@@ -609,6 +613,15 @@ fn build_macos_dmg_and_sign_identity_refusal_matrix_and_plan_contract() {
     // `--plan` dry-run with `--dmg` passes with schema-valid null packaging fields and `distributable: false`.
     let (plan, _) = run("exact build macos --release --dmg --plan", app);
     assert_eq!(plan.verdict, Verdict::Pass, "{:#?}", plan.findings);
+    if !cfg!(target_os = "macos") {
+        assert_eq!(
+            plan.result.get("build_mode"),
+            Some(&serde_json::Value::Null)
+        );
+        let (build, _) = run("exact build macos --release --unsigned", app);
+        assert_ne!(build.verdict, Verdict::Pass);
+        assert!(build.findings[0].message.contains("Xcode"));
+    }
     assert_eq!(plan.result["dmg"], serde_json::Value::Null);
     assert_eq!(plan.result["dsym_archive"], serde_json::Value::Null);
     assert_eq!(plan.result["symbol_archive"], serde_json::Value::Null);
@@ -622,7 +635,7 @@ fn build_macos_dmg_and_sign_identity_refusal_matrix_and_plan_contract() {
     // `exact check <host>` reports plan-admission refusals with source ranges across ios/macos/android.
     let unsupported: &[(&str, &[u8])] = &[(
         "app.contract",
-        b"component App:\n  view:\n    text \"Hello\" user-select=\"text\"\n",
+        b"component App:\n  view:\n    button \"Hello\" user-select=\"text\"\n",
     )];
     for cmd in [
         "exact check ios app.contract",
@@ -882,6 +895,7 @@ fn ios_style_findings_locate_only_refused_declarations() {
       text "Plain" user-select="none"
       text "Selectable" user-select="text"
       button "Act" user-select="none"
+      button "Second" user-select="text"
 "#;
     let (out, _) = run("exact check ios", &[("app.contract", app)]);
     let finding = out
@@ -898,8 +912,8 @@ fn ios_style_findings_locate_only_refused_declarations() {
     assert_eq!(
         locations,
         [
-            (5, b"user-select".as_slice()),
-            (6, b"user-select".as_slice())
+            (6, b"user-select".as_slice()),
+            (7, b"user-select".as_slice())
         ]
     );
 }
@@ -1067,20 +1081,27 @@ component App:
     exact_macos::build::compile_app_plan(&app.0).unwrap();
 }
 
-#[cfg(target_os = "macos")]
 #[test]
-fn macos_source_and_reader_refusals_are_findings() {
+fn macos_reader_refuses_remote_frames_on_every_developer_host() {
     let files: Files = &[(
         "app.contract",
         b"component App:\n  view:\n    iframe \"https://example.invalid\" sandbox=\"\"\n",
     )];
     let (check, _) = run("exact check macos --strict", files);
-    let (build, _) = run("exact build macos --release --profile direct", files);
     assert_eq!(check.verdict, Verdict::Findings);
-    assert_eq!(build.verdict, check.verdict);
-    assert_eq!(build.findings[0].message, check.findings[0].message);
+    assert_eq!(check.findings[0].id, "check.finding");
     assert!(check.findings[0].message.contains("iframe"));
+    #[cfg(target_os = "macos")]
+    {
+        let (build, _) = run("exact build macos --release --profile direct", files);
+        assert_eq!(build.verdict, check.verdict);
+        assert_eq!(build.findings[0].message, check.findings[0].message);
+    }
+}
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_source_refusals_are_findings() {
     let invalid: Files = &[(
         "app.contract",
         include_bytes!("../../diag/fixtures/check.finding/input/app.contract"),

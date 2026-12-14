@@ -2,6 +2,31 @@
 // The first source includes the fragment, the second omits or replaces it.
 pub const CASES: &[(&str, &str, &str, &str)] = &[
     (
+        "notice-inset",
+        r#"fn phone(gap: number) -> string = `calc(env(safe-area-inset-top) + ${gap}px)`
+fn tablet(gap: number) -> string = `max(${gap}px, env(safe-area-inset-top))`
+component App:
+  state seen = false
+  state pane = false
+  state gap = 16
+  action show:
+    seen = true
+  action switchPane:
+    pane = !pane
+  action shift:
+    gap = -7.375
+  view:
+    main viewport-fit="cover" position="relative" width="100%" height="100%":
+      button "Show" testId="show" press=show
+      button "Switch" testId="switch" press=switchPane
+      button "Shift" testId="shift" press=shift
+      if seen:
+        view testId="notice" position="absolute" top=(pane ? tablet(gap) : phone(gap)) left=`calc(env(safe-area-inset-left) - ${gap}px)` width=48 height=44
+"#,
+        "${gap}",
+        "10",
+    ),
+    (
         "route-colour",
         r#"routes nav:
   tab home "/"
@@ -43,6 +68,22 @@ component App:
 "#,
         "${pull}",
         "0",
+    ),
+    (
+        "responsive-leading",
+        r#"component App:
+  state capped = true
+  action toggle:
+    capped = !capped
+  view:
+    column font-size=11 line-height="min(0.875rem, 16px, 4vw)":
+      text "Count" testId="axis"
+      text "Fixed" testId="fixed" line-height="13px"
+      text "Bound" testId="bound" line-height=(capped ? "min(0.875rem, 16px, 4vw)" : "12px")
+      button "Toggle" press=toggle testId="flip"
+"#,
+        "min(0.875rem, 16px, 4vw)",
+        "14px",
     ),
     (
         "responsive-font",
