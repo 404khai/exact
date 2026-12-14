@@ -271,6 +271,29 @@ fn worker_windows_only_buffer_opening_keys_when_the_plan_can_use_them() {
 }
 
 #[test]
+fn tab_ranks_link_only_for_plans_with_a_tab_index() {
+    let config = MacosAppConfig::defaults_for("Order");
+    for (attr, ranked) in [
+        ("", false),
+        (r#"outline="none""#, false),
+        ("tabindex=-1", true),
+        ("tabindex=3", true),
+        ("tabindex=(first ? 1 : 0)", true),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App:\n  state first = true\n  view:\n    button {attr}:\n      text \"Go\"\n"
+        ))
+        .unwrap();
+        let selected = select_for_plan(&plan, &config, true);
+        let (_, swift) = emit_links(&selected);
+        assert_eq!(swift.contains("ExactSceneTabIndex"), ranked, "{attr}");
+        assert!(!ranked || selected.native_hints);
+        exact_core_link::emit_appkit(&plan, false, false, selected.native_hints, false)
+            .unwrap_or_else(|error| panic!("{attr}: {error}"));
+    }
+}
+
+#[test]
 fn only_authored_mac_focus_rings_select_the_override() {
     let config = MacosAppConfig::defaults_for("Focus");
     for (node, expected) in [

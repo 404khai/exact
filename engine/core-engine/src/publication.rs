@@ -1280,9 +1280,14 @@ impl<const SELECT: u32> Sites<SELECT> {
         }
         #[cfg(exact_native)]
         if let Some(carried) = row.properties.carried() {
-            if let Some(exact_core::scene_delta::columns::Value::Str(help)) =
-                carried.get(PropId::Title as u16)
-            {
+            use exact_core::scene_delta::columns::Value;
+            #[cfg(exact_host_appkit)]
+            if let Some(Value::Int(rank)) = carried.get(PropId::TabIndex as u16) {
+                if *rank != 0 {
+                    side(sides, exact_scene::TabIndex::new(node, *rank));
+                }
+            }
+            if let Some(Value::Str(help)) = carried.get(PropId::Title as u16) {
                 let help = help.try_string().map_err(fault)?;
                 if !help.is_empty() {
                     insert(sides, exact_scene::AdvisoryTitle::new(node), help);
@@ -1290,7 +1295,7 @@ impl<const SELECT: u32> Sites<SELECT> {
             }
             let text = |id: PropId| {
                 match carried.get(id as u16) {
-                    Some(exact_core::scene_delta::columns::Value::Str(s)) => s.try_string().ok(),
+                    Some(Value::Str(s)) => s.try_string().ok(),
                     _ => None,
                 }
                 .unwrap_or_default()

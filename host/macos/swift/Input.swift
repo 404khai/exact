@@ -11,6 +11,35 @@ extension SessionView {
     return isFormControlSceneKind(kind) ? macFocusTargetView(view) : view
   }
 
+  private func eligibleKeyView(_ id: UInt32, in snapshot: Snapshot, owner: NSWindow) -> NSView? {
+    guard let node = snapshot.node(id), node.width > 0, node.height > 0,
+      node.flags & SceneFlag.disabled == 0,
+      let view = sequentialKeyView(id, kind: node.kind), view.acceptsFirstResponder,
+      view.window === owner, !view.isHiddenOrHasHiddenAncestor
+    else { return nil }
+    return view
+  }
+
+  // An explicitly focused negative rank has no link in the closed loop. Resume
+  // at its reading-order neighbour and let AppKit validate the destination.
+  func traversalOrigin(_ view: NSView, forward: Bool) -> NSView {
+    guard macHasTabRanks, let snapshot, let owner = macInputWindow(self),
+      let id = activeFocusedMacNodeId(),
+      macTabRank(snapshot, id) < 0,
+      view === owner.firstResponder || view === eligibleKeyView(id, in: snapshot, owner: owner)
+    else { return view }
+    let order = snapshot.order
+    guard let current = order.firstIndex(of: id) else { return view }
+    for step in 1..<order.count {
+      let other = order[(current + (forward ? step : order.count - step)) % order.count]
+      guard let target = eligibleKeyView(other, in: snapshot, owner: owner),
+        macTabRank(snapshot, other) >= 0, target.canBecomeKeyView
+      else { continue }
+      return (forward ? target.previousKeyView : target.nextKeyView) ?? view
+    }
+    return view
+  }
+
   /// Rebuilds the closed `nextKeyView` cycle strictly when AppKit requests sequential focus
   /// traversal (`selectKeyView(following:/preceding:)`, `selectNextKeyView`, `selectPreviousKeyView`).
   /// Never runs during ordinary non-Tab key turns (`W10`: 0 visits on non-Tab keys).
@@ -19,14 +48,23 @@ extension SessionView {
     keyViewLoopDirty = false
     keyLoopRebuildCount += 1
     var focusables: [NSView] = []
+    var ranked: [(rank: Int64, view: NSView)] = []
     // The scene's reading order already excludes inert and covered subtrees.
     for id in snapshot.order {
-      guard let node = snapshot.node(id), node.width > 0, node.height > 0,
-        node.flags & SceneFlag.disabled == 0,
-        let view = sequentialKeyView(id, kind: node.kind), view.acceptsFirstResponder,
-        view.window === owner, !view.isHiddenOrHasHiddenAncestor
-      else { continue }
-      focusables.append(view)
+      guard let view = eligibleKeyView(id, in: snapshot, owner: owner) else { continue }
+      let rank = macTabRank(snapshot, id)
+      if rank > 0 {
+        ranked.append((rank, view))
+      } else if rank == 0 {
+        focusables.append(view)
+      } else if view.nextKeyView != nil {
+        view.nextKeyView = nil
+      }
+    }
+    if !ranked.isEmpty {
+      // Stable sorting keeps document order for equal ranks.
+      ranked.sort { $0.rank < $1.rank }
+      focusables.insert(contentsOf: ranked.map(\.view), at: 0)
     }
     // Link the session before closing the ring to preserve Shift-Tab wraparound.
     // A child window owns a separate ring with no path back into the document.
@@ -389,12 +427,12 @@ final class ExactWindow: NSWindow {
 
   override func selectKeyView(following view: NSView) {
     sessionView?.rebuildKeyViewLoopIfNeeded()
-    super.selectKeyView(following: view)
+    super.selectKeyView(following: sessionView?.traversalOrigin(view, forward: true) ?? view)
   }
 
   override func selectKeyView(preceding view: NSView) {
     sessionView?.rebuildKeyViewLoopIfNeeded()
-    super.selectKeyView(preceding: view)
+    super.selectKeyView(preceding: sessionView?.traversalOrigin(view, forward: false) ?? view)
   }
 
   override func selectNextKeyView(_ sender: Any?) {

@@ -4099,6 +4099,24 @@
       }
     },
     {
+      "name": "TabIndex",
+      "rows": "tab_indices",
+      "feature": "native",
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "rank",
+          "i64"
+        ]
+      ]
+    },
+    {
       "name": "ColourRoles",
       "rows": "colour_roles",
       "sparse_extension": true,
@@ -4806,8 +4824,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 98,
-  "admission_version": 99,
+  "native_version": 100,
+  "admission_version": 101,
   "field_traits": {
     "content": [
       [
@@ -5423,8 +5441,8 @@
   },
   "vector_version": 147,
   "typography_vector_version": 148,
-  "native_vector_version": 183,
-  "admission_vector_version": 184,
+  "native_vector_version": 185,
+  "admission_vector_version": 186,
   "vector_kinds": [
     {
       "name": "Svg",

@@ -13,6 +13,9 @@ component App:
   state paused = false
   action pause:
     paused = !paused
+  state ranked = false
+  action reorder:
+    ranked = !ranked
   state editing = false
   action edit:
     editing = !editing
@@ -80,3 +83,13 @@ component App:
                   text "Change padding"
                 button press=hold testId="hold":
                   text "Use minimum padding"
+            row height=36:
+              button press=reorder tabindex=(ranked ? 2 : 0) testId="reorder":
+                text "Order"
+              button press=previous tabindex=-1 outline="none" testId="inline-back":
+                text "Back"
+              button press=pause tabindex=(ranked ? 1 : 0) testId="first":
+                text "Pause"
+              button press=edit tabindex=(ranked ? 2 : 0) testId="last":
+                text "Edit"
+            text (ranked ? "Ranked" : "Natural") testId="order"

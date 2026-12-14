@@ -223,7 +223,8 @@ fn refresh_is_append_only_preserving_base_table_ids_across_all_catalogues() {
     assert_eq!(pos("KeyframeAnim"), 58);
     assert_eq!(pos("LinearGradient"), 59);
     assert_eq!(pos("TextSelection"), 60);
-    assert_eq!(pos("ColourRoles"), 61);
+    assert_eq!(pos("TabIndex"), 61);
+    assert_eq!(pos("ColourRoles"), 62);
 
     let first_sparse = tables
         .iter()
