@@ -687,7 +687,7 @@ impl<const SELECT: u32> Sites<SELECT> {
     pub(super) fn update_in_place(
         &self,
         core: &exact_core_plan::paint::Reader<'_>,
-        numbers: &mut NodeNumbers,
+        numbers: &NodeNumbers,
         last: &Projection,
         updates: Vec<exact_core::scene_delta::TextNode>,
         navigation: bool,
@@ -709,7 +709,12 @@ impl<const SELECT: u32> Sites<SELECT> {
         };
         let mut fresh = exact_scene::Sides::default();
         for (at, row) in changes {
-            let node = numbers.number(&reader, row.id).map_err(fault)?;
+            let held = &last.tables.items[at];
+            let node = held.node.node;
+            // Only an existing mount can keep its number without staging a new one.
+            if reader.number(row.id) != Some(node) || numbers.held(row.id) != Some(node) {
+                return Ok(None);
+            }
             // A keyed row, a back action or an entry's node is the structural builder's.
             let entries = &last.tables.sides.entries;
             if navigation && (navigates(&row) || last.keyed.holds(node))
@@ -719,7 +724,6 @@ impl<const SELECT: u32> Sites<SELECT> {
             {
                 return Ok(None);
             }
-            let held = &last.tables.items[at];
             // The record reads only whether the node has children; its children stay.
             let stand_in = held.children.first().map_or(Vec::new(), |&c| vec![c]);
             let host = HostRow::update(node, row, stand_in).map_err(fault)?;

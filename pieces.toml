@@ -1327,6 +1327,7 @@ grow = [
   [75, "Publish ranges of created list rows in preorder and check edits across moved subtrees (LLP 1250.003 D1)."],
   [-5, "Borrow staged items when publishing native changes (LLP 1250.003 D1)."],
   [275, "Validate menu ownership in each mounted entry and publish nested invocations. LLP 1245.000 S4."],
+  [-4, "Borrow host node numbers for in-place edits and dialog targets (LLP 1250.003 D1)."],
 ]
 
 [[piece]]
