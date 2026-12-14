@@ -11,6 +11,7 @@ pub(crate) struct Work {
     pub retirement_searches: usize,
     pub entry_reads: usize,
     pub parent_reads: usize,
+    pub listings: usize,
     pub parent_writes: usize,
     /// Keys compared while testing visits against the change's entry removals.
     pub removal_probes: usize,

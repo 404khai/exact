@@ -354,7 +354,14 @@ impl crate::Lowerer<'_> {
         fonts: &[FontUse],
         scope: &Scope,
     ) -> Result<(), LowerError> {
-        check_style_value(&self.cx, a, rows, ty, fonts, scope, &self.types.shapes)
+        let check = |attr: &Attr| {
+            check_style_value(&self.cx, attr, rows, ty, fonts, scope, &self.types.shapes)
+        };
+        check(a)?;
+        if matches!(rows.first(), Some(StyleId::RowGap | StyleId::ColumnGap)) && ty.is_string() {
+            self.check_gap_results(a, check)?;
+        }
+        Ok(())
     }
 }
 pub(crate) fn check_style_value(
@@ -490,13 +497,14 @@ fn style_value(
             }
             // @ref LLP 1081 D5 — `--exact-*` names are the web host's own,
             // but for the safe area an author reads (LLP 1123 D9).
-            let read = ["top", "right", "bottom", "left"]
-                .map(|edge| format!("{}{edge}", exact_kernel_style::style::env::LOCAL_PREFIX));
-            let others = read.iter().fold(
-                v.replace(exact_kernel_style::style::env::KEYBOARD_BOTTOM, ""),
-                |v, name| v.replace(name, ""),
-            );
-            if others.to_ascii_lowercase().contains("--exact-") {
+            if v.to_ascii_lowercase()
+                .match_indices("--exact-")
+                .any(|(i, _)| {
+                    let suffix = &v[i + 2..];
+                    let end = suffix.find(|c: char| !c.is_alphanumeric() && c != '-' && c != '_');
+                    !crate::var_tokens::host_property(&suffix[..end.unwrap_or(suffix.len())])
+                })
+            {
                 return err(
                     "lower-attr-value",
                     format!("`--exact-*` names are the host's own; write the author's `-exact-` name: `{}=\"{v}\"`", a.name),

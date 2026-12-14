@@ -1,6 +1,55 @@
 use contract_syntax::migrate::migrate;
 
 #[test]
+fn slate_format_distinguishes_optional_types_from_comparisons() {
+    let source = r#"fn empty(values: option<number>[], handle: option<action(string)>) -> option<number> = none
+
+component App:
+  state option = 1
+  state limit = 2
+  state count = 3
+  state floor = 0
+  state selected: option<number> = none
+  derive shown = option<limit && count>floor
+  view:
+    text `${option<limit && count>floor ? "yes" : "no"}`
+"#;
+    let expected = source
+        .replace(" -> option<number>", " -> number?")
+        .replace("selected: option<number>", "selected: number?");
+    let canonical = contract_syntax::fmt_slate::format_slate(&expected).unwrap();
+    let actual = contract_syntax::fmt_slate::format_slate(source).unwrap();
+    assert_eq!(actual, canonical);
+    assert!(actual.contains("option<number>[]"));
+    assert!(actual.contains("option<action(string)>"));
+    let legacy = source.replace(" && ", " and ");
+    assert_eq!(migrate(&legacy).unwrap(), canonical);
+}
+
+#[test]
+fn template_migration_treats_test_step_names_as_expression_operands() {
+    let canonical = r#"component App:
+  state open = true
+  state old = false
+  action flip:
+    open = !old
+  view:
+    text `é and \${open and old} ${open && !old} ${open ? `nested ${open || old}` : "} and"}`
+"#;
+    let legacy = canonical
+        .replace("open = !old", "open = not old")
+        .replace("open && !old", "open and not old")
+        .replace("open || old", "open or old");
+    contract_syntax::parse(canonical).unwrap();
+    assert_eq!(migrate(&legacy).unwrap(), canonical);
+    assert_eq!(migrate(canonical).unwrap(), canonical);
+    let property = "after \"flip\" \"flips open\":\n  expect state open == not old\n";
+    assert!(contract_syntax::fmt_slate::format_slate(property)
+        .unwrap()
+        .contains("expect state open == not old"));
+}
+
+#[test]
 fn string_match_default_migrates_with_the_original_subject_and_arms() {
     let canonical = r#"fn label(s: string) -> string = match s.trim() { case "a" => "else =>", case _ => "other" }
 "#;
@@ -572,4 +621,66 @@ fn list_projection_handles_a_final_attribute_without_a_newline() {
         migrate(src).unwrap(),
         src.trim_end_matches(" appearance=\"auto\"")
     );
+}
+
+#[test]
+fn migration_refusals_locate_the_authored_expressions() {
+    let source = "// original\r\nshape Meal\r\n  label: string\r\n\r\ncomponent First\r\n  view\r\n    text \"été\" color=(1 + )\r\n\r\ncomponent Second\r\n  view\r\n    text \"été\" color=(1 + )\r\n";
+    let errors = migrate(source).unwrap_err();
+    let positions: Vec<_> = errors
+        .iter()
+        .map(|e| (e.id, e.span.line, e.span.col, e.span.end_col))
+        .collect();
+    let col = (source.lines().nth(6).unwrap().find(')').unwrap() + 1) as u32;
+    assert_eq!(
+        positions,
+        [
+            ("syntax-expected-expression", 7, col, col + 1),
+            ("syntax-expected-expression", 11, col, col + 1)
+        ]
+    );
+
+    let source = "shape Item\n  id: string\ncomponent App\n  state on = true\n  derive invalid = not on and )\n";
+    let error = migrate(source).unwrap_err().remove(0);
+    let col = (source.lines().last().unwrap().find(')').unwrap() + 1) as u32;
+    assert_eq!(
+        (error.span.line, error.span.col, error.span.end_col),
+        (5, col, col + 1)
+    );
+}
+
+#[test]
+fn migrated_shape_fields_and_enum_variants_keep_their_source_ranges() {
+    for (source, token) in [
+        (
+            "shape Meal\n  name: string\n  cost: [wrong]\n  served: bool\n",
+            "[",
+        ),
+        ("enum Course\n  Starter\n  Main(!)\n  Dessert\n", "!"),
+        (
+            "enum Course // menu\n  Starter\n  Main(!)\n  Dessert\n",
+            "!",
+        ),
+    ] {
+        let error = migrate(source).unwrap_err().remove(0);
+        let col = (source.lines().nth(2).unwrap().find(token).unwrap() + 1) as u32;
+        assert_eq!(
+            (error.span.line, error.span.col, error.span.end_col),
+            (3, col, col + 1),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn press_migration_refuses_the_conflicting_paint_in_the_authored_file() {
+    let body = "component App\n  view\n    column opacity=length([1]) -exact-press-color=\"red\"\n      :active\n        color=\"blue\"\n      text \"x\"\n";
+    for prefix in ["", "shape Meal\n  title: string\n"] {
+        let source = format!("{prefix}{body}");
+        let error = migrate(&source).unwrap_err().remove(0);
+        assert_eq!(error.id, "syntax-migrate-press");
+        let row = prefix.lines().count() + 2;
+        let col = source.lines().nth(row).unwrap().find("-exact").unwrap() as u32 + 1;
+        assert_eq!((error.span.line, error.span.col), (row as u32 + 1, col));
+    }
 }

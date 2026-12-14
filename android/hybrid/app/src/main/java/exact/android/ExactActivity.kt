@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
@@ -47,6 +48,7 @@ class ExactActivity : Activity() {
     private val deadlineWake = DeadlineWake(owner, { sessionHandle }, { nowMs() }) { drainOwner() }
     private val deferredUiCallbacks = ArrayDeque<DeferredUiCallback>(8)
     private var ownerSettleWaiters: ArrayList<OwnerSettleWaiter>? = null
+    private var lastIssuedFlightSeq: Long = 0L
     private var consecutiveDecodeFailures: Int = 0
     @Volatile private var activityDestroyed: Boolean = false
     private lateinit var httpTransport: HttpTransport
@@ -88,11 +90,11 @@ class ExactActivity : Activity() {
     private var insetBottomDp: Float = 0f
     private var insetLeftDp: Float = 0f
     private var keyboardDp = 0f
-    private data class WindowSample(
-        val width: Float, val height: Float, val top: Float, val right: Float,
+    internal data class WindowSample(
+        val width: Float, val height: Float, val font: Float, val top: Float, val right: Float,
         val bottom: Float, val left: Float, val keyboard: Float,
     )
-    private var lastWindow = WindowSample(0f, 0f, 0f, 0f, 0f, 0f, 0f)
+    private lateinit var lastWindow: WindowSample
     private var darkMode = false
     private var activityResumed = false
 
@@ -157,10 +159,6 @@ class ExactActivity : Activity() {
         }
         val initialWindow = sampleWindow(initW, initH)
         lastWindow = initialWindow
-        val bootTop = insetTopDp
-        val bootRight = insetRightDp
-        val bootBottom = insetBottomDp
-        val bootLeft = insetLeftDp
         val bootDark = darkMode
         val appHost = application as? ExactAppHost
         val launchSpec = resolveLaunchIntent(intent, savedInstanceState, appHost)
@@ -232,8 +230,7 @@ class ExactActivity : Activity() {
             val keptBytes = if (primaryArg && !rootedArg) keptStore.read() else null
             val h = ExactIbexBoot.createSessionHandle(
                 assets, sharedApp, sidArg, primaryArg, rootedArg, initialUrl, savedNav,
-                plan, keptBytes, initW, initH, bootTop, bootRight, bootBottom, bootLeft,
-                measurer, waker,
+                plan, keptBytes, initialWindow, measurer, waker,
             )
             if (h != 0L) {
                 if (owner.isClosed()) {
@@ -749,37 +746,34 @@ class ExactActivity : Activity() {
                 },
                 onInvoked = {
                     if (gen != backCallbackGen || !backCallbackRegistered) return@create
-                    if (::dialogHost.isInitialized && dialogHost.hasOpenDialog()) {
-                        canvasView.cancelPredictiveBackImmediate(clearGestureFence = true)
-                        return@create
-                    }
-                    val token = canvasView.onPredictiveBackInvoked()
-                    if (token == 0L) return@create
-                    val expectedVisit = canvasView.lastPredictiveBackExpectedVisit()
-                    owner.execute {
-                        val h = sessionHandle
-                        if (h != 0L) {
-                            Native.back(h, nowMs(), expectedVisit)
-                        }
-                        drainOwnerAndNotifyUi {
-                            canvasView.onPredictiveBackCommitSettled(
-                                token,
-                                ::dialogHost.isInitialized && dialogHost.hasOpenDialog(),
-                            )
-                        }
-                    }
+                    dispatchInvokedBack()
                 },
             )
         }
         return OnBackInvokedCallback {
             if (gen != backCallbackGen || !backCallbackRegistered) return@OnBackInvokedCallback
-            if (::dialogHost.isInitialized && dialogHost.hasOpenDialog()) return@OnBackInvokedCallback
-            owner.execute {
-                val h = sessionHandle
-                if (h != 0L) {
-                    Native.back(h, nowMs(), ExactPredictiveBack.UNSET_VISIT)
-                    drainOwner()
-                }
+            dispatchInvokedBack()
+        }
+    }
+
+    private fun dispatchInvokedBack() {
+        if (::dialogHost.isInitialized && dialogHost.hasOpenDialog()) {
+            canvasView.cancelPredictiveBackImmediate(clearGestureFence = true)
+            return
+        }
+        val token = canvasView.onPredictiveBackInvoked()
+        if (token == 0L) return
+        val expectedVisit = canvasView.lastPredictiveBackExpectedVisit()
+        owner.execute {
+            val h = sessionHandle
+            if (h != 0L) {
+                Native.back(h, nowMs(), expectedVisit)
+            }
+            drainOwnerAndNotifyUi {
+                canvasView.onPredictiveBackCommitSettled(
+                    token,
+                    ::dialogHost.isInitialized && dialogHost.hasOpenDialog(),
+                )
             }
         }
     }
@@ -841,7 +835,9 @@ class ExactActivity : Activity() {
             if (darkChanged) canvasView.isDarkMode = nextDark
             canvasView.invalidate()
         }
-        window.decorView.setBackgroundColor(themeState.surfaceArgb(nextDark))
+        if (!windowBgCleared) {
+            window.decorView.setBackgroundColor(themeState.surfaceArgb(nextDark))
+        }
         if (::dialogHost.isInitialized) {
             dialogHost.onThemeChanged(nextDark)
         }
@@ -871,6 +867,7 @@ class ExactActivity : Activity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        maybeResize(lastWindow.width, lastWindow.height)
         val nextDark = isNightMode(newConfig)
         val paletteChanged = themeState.updateFrom(this)
         applyThemeUpdate(nextDark, paletteChanged)
@@ -894,13 +891,7 @@ class ExactActivity : Activity() {
             super.onBackPressed()
             return
         }
-        owner.execute {
-            val h = sessionHandle
-            if (h != 0L) {
-                Native.back(h, nowMs(), ExactPredictiveBack.UNSET_VISIT)
-                drainOwner()
-            }
-        }
+        dispatchInvokedBack()
     }
 
     // A plan without `viewport-fit="cover"` is laid out inside the system bars, as on iOS:
@@ -915,7 +906,7 @@ class ExactActivity : Activity() {
     private fun resizeSession(h: Long) {
         val z = sized
         val bottom = Native.resizeWindow(
-            h, z.width, z.height, 16f, z.top, z.right, z.bottom, z.left, z.keyboard, nowMs(),
+            h, z.width, z.height, z.font, z.top, z.right, z.bottom, z.left, z.keyboard, nowMs(),
         )
         if (inSafeArea && bottom.isFinite()) runOnUiThread { padSafeArea(z.copy(bottom = bottom)) }
     }
@@ -949,9 +940,12 @@ class ExactActivity : Activity() {
         rootLayout.setPadding(0, 0, 0, 0)
     }
 
-    private fun sampleWindow(width: Float, height: Float) = WindowSample(
-        width, height, insetTopDp, insetRightDp, insetBottomDp, insetLeftDp, keyboardDp,
-    )
+    private fun sampleWindow(width: Float, height: Float): WindowSample {
+        val dm = resources.displayMetrics
+        // Android 14+ converts sp on a curve. The session takes the resulting size in dp.
+        val font = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16f, dm) / dm.density
+        return WindowSample(width, height, font, insetTopDp, insetRightDp, insetBottomDp, insetLeftDp, keyboardDp)
+    }
 
     private fun maybeResize(widthDp: Float, heightDp: Float) {
         val sample = sampleWindow(widthDp, heightDp)
@@ -1035,7 +1029,7 @@ class ExactActivity : Activity() {
                 if (!activityDestroyed) onUiSettled()
             }
         } else {
-            val targetSeq = if (outcome == DrainOutcome.DELTA) curInFlight else curInFlight + 1L
+            val targetSeq = if (outcome == DrainOutcome.DELTA) curInFlight else maxOf(curInFlight, lastIssuedFlightSeq) + 1L
             val list = ownerSettleWaiters ?: ArrayList<OwnerSettleWaiter>(2).also { ownerSettleWaiters = it }
             list.add(OwnerSettleWaiter(targetSeq, followUpAllowed = true, action = onUiSettled))
         }
@@ -1046,6 +1040,7 @@ class ExactActivity : Activity() {
         if (h == 0L) return DrainOutcome.IDLE
         val delta = Native.takeDelta(h)
         val flightSeq = if (delta != null) Native.inFlightSeq(h) else 0L
+        if (flightSeq > lastIssuedFlightSeq) lastIssuedFlightSeq = flightSeq
         val err = Native.lastError(h)
         if (err.isNotEmpty()) {
             android.util.Log.w("Exact", "session error: $err")

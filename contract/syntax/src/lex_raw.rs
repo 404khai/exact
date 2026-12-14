@@ -54,6 +54,14 @@ pub struct RawToken {
 }
 
 impl RawToken {
+    /// Skip spacing and comments when locating adjacent syntax for edits.
+    pub fn is_trivia(self) -> bool {
+        matches!(
+            self.kind,
+            RawKind::Whitespace | RawKind::Newline | RawKind::Comment
+        )
+    }
+
     /// Exact source slice covered by this raw token.
     pub fn text<'a>(self, src: &'a str) -> &'a str {
         &src[self.start as usize..self.end as usize]

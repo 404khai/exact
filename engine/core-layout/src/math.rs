@@ -7,7 +7,7 @@ use super::*;
 use crate::no_std_prelude::*;
 use exact_core::{
     layout_seam::{FontCalculation, LayoutEnv},
-    style_ir::{ComputedStyle, StyleValue},
+    style_ir::{BodyFont, ComputedStyle, StyleValue},
 };
 pub use exact_layout::{
     AuthoredPercentage, CalcExpression, CalcFunction, CalcId, CalcOperator, CalcValue, LengthValue,
@@ -24,9 +24,12 @@ pub type MathResolver =
 /// immutable even when one expression combines both kinds of inset.
 pub struct MathEnv<'a> {
     document: &'a LayoutEnv,
-    add_px: f64,
-    font: Option<(f32, f32, &'a Cell<FontCalculation>)>,
+    input_px: f64,
+    root_font: f32,
+    font: Option<(f32, &'a Cell<FontCalculation>)>,
     local: [i32; 5],
+    regional: Option<&'a [[i32; 4]; 5]>,
+    extension: [i32; 4],
     container: [Option<i32>; 2],
     read: Option<&'a Cell<InsetReads>>,
 }
@@ -35,9 +38,12 @@ impl<'a> From<&'a LayoutEnv> for MathEnv<'a> {
     fn from(document: &'a LayoutEnv) -> Self {
         Self {
             document,
-            add_px: 0.,
+            input_px: 0.,
+            root_font: BodyFont::default().points(),
             font: None,
             local: [0; 5],
+            regional: None,
+            extension: [0; 4],
             container: [None; 2],
             read: None,
         }
@@ -57,12 +63,14 @@ impl core::ops::Deref for MathEnv<'_> {
 struct InsetReads {
     window: u8,
     local_edges: u8,
+    region_credit: [i32; 4],
+    regional: bool,
     container: bool,
 }
 
 impl MathEnv<'_> {
     fn viewport_length(&self, axis: ViewportAxis, amount: f64) -> f64 {
-        if let Some((_, _, reads)) = self.font {
+        if let Some((_, reads)) = self.font {
             reads.set(FontCalculation {
                 reads_viewport: true,
                 ..reads.get()
@@ -72,18 +80,17 @@ impl MathEnv<'_> {
     }
 
     fn rem(&self, amount: f64) -> f64 {
-        let root = self.font.map_or(16., |(root, _, reads)| {
+        if let Some((_, reads)) = self.font {
             reads.set(FontCalculation {
                 reads_root: true,
                 ..reads.get()
             });
-            root
-        });
-        f64::from(root) * amount
+        }
+        f64::from(self.root_font) * amount
     }
 
     fn font_percent(&self, amount: f64) -> Option<f64> {
-        let (_, parent, reads) = self.font?;
+        let (parent, reads) = self.font?;
         reads.set(FontCalculation {
             reads_parent: true,
             ..reads.get()
@@ -120,6 +127,23 @@ impl MathEnv<'_> {
         self.depth(edge)
     }
 
+    fn region_depth(&self, region: u8, edge: u8) -> Option<f64> {
+        let edge = usize::from(edge);
+        let extension = *self.extension.get(edge)?;
+        let value = match self.regional {
+            Some(bands) => (bands.get(usize::from(region))?[edge] - extension).max(0),
+            None if region < 5 => 0,
+            None => return None,
+        };
+        if let Some(read) = self.read {
+            let mut sources = read.get();
+            sources.region_credit[edge] = sources.region_credit[edge].max(value);
+            sources.regional = true;
+            read.set(sources);
+        }
+        Some(f64::from(value) / 64.)
+    }
+
     fn depth(&self, edge: u8) -> Option<f64> {
         if let Some(read) = self.read {
             let mut sources = read.get();
@@ -148,6 +172,8 @@ pub enum ViewportAxis {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MathOp {
     Auto,
+    /// One finite px value supplied by the mounted binding.
+    InputPx,
     Points(f32),
     Percent(f32),
     Number(f64),
@@ -161,6 +187,8 @@ pub enum MathOp {
     Container(ViewportAxis, f64),
     EnvInset(u8),
     LocalInset(u8),
+    /// A region clipped to this box by the nearest content owner.
+    LocalRegion(u8, u8),
     KeyboardBottom,
     /// `env(-exact-<region>-inset-<edge>)`: `(region 0..5, edge 0..4)`.
     Region(u8, u8),
@@ -252,6 +280,7 @@ fn pick_f64(a: f64, b: f64, max: bool) -> f64 {
 fn eval_scalar(ops: &[MathOp], idx: u16, env: &MathEnv<'_>) -> Option<f64> {
     let op = *ops.get(usize::from(idx))?;
     match op {
+        MathOp::InputPx => Some(env.input_px),
         MathOp::Px(v) | MathOp::Number(v) => Some(v),
         MathOp::Points(v) => Some(f64::from(v)),
         MathOp::Rem(v) => Some(env.rem(v)),
@@ -260,6 +289,7 @@ fn eval_scalar(ops: &[MathOp], idx: u16, env: &MathEnv<'_>) -> Option<f64> {
         MathOp::ViewportF64(axis, n) => Some(env.viewport_length(axis, n)),
         MathOp::Env(edge, plus) => Some(env.window_edge(edge)? + f64::from(plus)),
         MathOp::LocalInset(edge) => env.edge_depth(edge),
+        MathOp::LocalRegion(region, edge) => env.region_depth(region, edge),
         MathOp::KeyboardBottom => env.depth(4),
         MathOp::EnvInset(edge) => Some(env.window_edge(edge)?),
         MathOp::Region(region, edge) => Some(f64::from(env.regions.inset_or(
@@ -329,7 +359,8 @@ pub fn eval_font_ops(
     };
     let reads = Cell::new(FontCalculation::default());
     let env = MathEnv {
-        font: Some((root_font, parent, &reads)),
+        root_font,
+        font: Some((parent, &reads)),
         ..MathEnv::from(&document)
     };
     let points = narrow_px(eval_scalar(ops, root, &env)?).max(0.);
@@ -364,6 +395,7 @@ fn linear_px(px: f64) -> CalcValue {
 fn eval_calc(ops: &[MathOp], idx: u16, env: &MathEnv<'_>) -> Option<CalcValue> {
     let op = *ops.get(usize::from(idx))?;
     match op {
+        MathOp::InputPx => Some(linear_px(env.input_px)),
         MathOp::Px(v) => Some(linear_px(v)),
         MathOp::Points(v) => Some(linear_px(f64::from(v))),
         MathOp::Percent(p) => Some(CalcValue::Linear(CalcExpression {
@@ -377,7 +409,7 @@ fn eval_calc(ops: &[MathOp], idx: u16, env: &MathEnv<'_>) -> Option<CalcValue> {
             percent: AuthoredPercentage::from_basis_points(0),
         })),
         MathOp::Number(v) => Some(CalcValue::Number(v)),
-        MathOp::Rem(v) => Some(linear_px(16.0 * v)),
+        MathOp::Rem(v) => Some(linear_px(env.rem(v))),
         MathOp::Viewport(axis, n) => Some(linear_px(
             f64::from(vp_basis(axis, env.viewport)) * f64::from(n) / 100.0,
         )),
@@ -387,6 +419,7 @@ fn eval_calc(ops: &[MathOp], idx: u16, env: &MathEnv<'_>) -> Option<CalcValue> {
         )),
         MathOp::Env(edge, plus) => Some(linear_px(env.window_edge(edge)? + f64::from(plus))),
         MathOp::LocalInset(edge) => Some(linear_px(env.edge_depth(edge)?)),
+        MathOp::LocalRegion(region, edge) => Some(linear_px(env.region_depth(region, edge)?)),
         MathOp::KeyboardBottom => Some(linear_px(env.depth(4)?)),
         MathOp::EnvInset(edge) => Some(linear_px(env.window_edge(edge)?)),
         MathOp::Region(region, edge) => Some(linear_px(f64::from(env.regions.inset_or(
@@ -483,9 +516,6 @@ pub fn eval_ops<'a>(
 ) -> Option<LengthValue> {
     let env = &env.into();
     let op = *ops.get(usize::from(root))?;
-    if env.add_px != 0. {
-        return expression(ops, root, env, signed, intern_calc);
-    }
     match op {
         MathOp::Auto => Some(LengthValue::Auto),
         MathOp::Points(v) => clamp_px(v, signed),
@@ -551,7 +581,7 @@ pub fn eval_ops<'a>(
     }
 }
 
-// Include the last term before narrowing a length or clamping a size.
+// Evaluate all terms before narrowing a length or clamping a size.
 fn expression(
     ops: &[MathOp],
     root: u16,
@@ -561,14 +591,9 @@ fn expression(
 ) -> Option<LengthValue> {
     let calc = eval_calc(ops, root, env)?;
     if !calc.reads_basis() {
-        let v = narrow_px(eval_scalar(ops, root, env)? + env.add_px);
+        let v = narrow_px(eval_scalar(ops, root, env)?);
         return clamp_px(v, signed);
     }
-    let calc = if env.add_px == 0. {
-        calc
-    } else {
-        CalcValue::binary(CalcOperator::Add, calc, linear_px(env.add_px)).ok()?
-    };
     let val = if signed {
         calc
     } else {
@@ -595,20 +620,34 @@ pub fn eval_table<'a>(
     eval_ops(table.ops, root, env, signed, intern_calc)
 }
 
+// Only drivers with a box calculation need to retain and roll back its root.
+pub(super) struct BoxMath {
+    resolve: MathResolver,
+    pub root: BodyFont,
+    pub before: Option<BodyFont>,
+}
+
 /// Attach a CSS math/environment length resolver to a `CoreLayoutDriver` or terminal driver.
 /// Non-core custom drivers (e.g. test doubles) are returned unchanged.
 pub fn with_math(
     mut driver: Box<dyn LayoutDriver>,
     resolver: MathResolver,
 ) -> Result<Box<dyn LayoutDriver>, String> {
+    let linked = || {
+        Box::new(BoxMath {
+            resolve: resolver,
+            root: BodyFont::default(),
+            before: None,
+        })
+    };
     if let Some(inner) =
         (&mut *driver as &mut dyn core::any::Any).downcast_mut::<CoreLayoutDriver>()
     {
-        inner.math = Some(resolver);
+        inner.math = Some(linked());
     } else if let Some(term) = (&mut *driver as &mut dyn core::any::Any)
         .downcast_mut::<crate::terminal::TerminalLayoutDriver>()
     {
-        term.0.math = Some(resolver);
+        term.0.math = Some(linked());
     }
     Ok(driver)
 }
@@ -638,13 +677,13 @@ impl CoreLayoutDriver {
 
     pub(super) fn resolve_before_extension(
         &mut self,
-        (id, add_px): (u32, f64),
+        (id, input_px): (u32, f64),
         signed: bool,
         initial: LengthValue,
         padding: Option<usize>,
         by: [i32; 4],
     ) -> Result<(LengthValue, i32), CoreFault> {
-        let resolver = self.math.ok_or(CoreFault::MalformedStyle)?;
+        let math = self.math.as_deref().ok_or(CoreFault::MalformedStyle)?;
         let vp = [
             self.viewport_space.width as f32 / 64.,
             self.viewport_space.height as f32 / 64.,
@@ -671,9 +710,8 @@ impl CoreLayoutDriver {
         };
         let read = Cell::new(InsetReads::default());
         let slot = self.math_slot;
-        let mut local = slot
-            .and_then(|s| self.observations.as_ref()?.readers.get(&s).copied())
-            .unwrap_or_default();
+        let reader = slot.and_then(|s| self.observations.as_ref()?.readers.get(&s));
+        let mut local = reader.map(|r| r.insets).unwrap_or_default();
         if by != [0; 4] {
             for i in 0..4 {
                 local[i] = (local[i] - by[i]).max(0);
@@ -684,14 +722,17 @@ impl CoreLayoutDriver {
             .and_then(|s| self.observations.as_ref()?.queries.get(&s).map(|q| q.size))
             .unwrap_or_default();
         let input = MathEnv {
-            add_px,
+            input_px,
             container,
             document: &env,
+            root_font: math.root.points(),
             font: None,
             local,
+            regional: reader.and_then(|r| r.regions.as_deref()),
+            extension: by,
             read: Some(&read),
         };
-        let resolved = resolver(id, input, signed, &mut |val| {
+        let resolved = (math.resolve)(id, input, signed, &mut |val| {
             self.job.intern_calc_value(val)
         });
         let sources = read.get();
@@ -699,9 +740,9 @@ impl CoreLayoutDriver {
             let slot = slot.ok_or(CoreFault::InvalidPlan)?;
             self.observe_query(slot);
         }
-        if sources.local_edges != 0 {
+        if sources.local_edges != 0 || sources.regional {
             let slot = slot.ok_or(CoreFault::InvalidPlan)?;
-            self.observe_reader(slot);
+            self.observe_reader(slot, sources.regional);
         }
         let mut limit = 0;
         if let Some(edge) = padding {
@@ -711,6 +752,8 @@ impl CoreLayoutDriver {
             if sources.local_edges & (1 << edge) != 0 {
                 limit = limit.max(local[edge]);
             }
+            // The part beyond the safe band is an ordinary layout margin.
+            limit = limit.max(sources.region_credit[edge].min(local[edge]));
             if edge == 2 && sources.local_edges & (1 << 4) != 0 {
                 limit = limit.max(local[4]);
             }
@@ -744,6 +787,35 @@ impl CoreLayoutDriver {
             },
         };
         self.update_env(&env)
+    }
+
+    pub(crate) fn commit_math(&mut self) {
+        if let Some(math) = &mut self.math {
+            math.before = None;
+        }
+    }
+
+    pub(crate) fn rollback_math(&mut self) {
+        if let Some(math) = &mut self.math {
+            if let Some(root) = math.before.take() {
+                math.root = root;
+            }
+        }
+    }
+
+    pub(crate) fn update_root_font(&mut self, root: BodyFont) -> Result<bool, CoreFault> {
+        let Some(math) = &mut self.math else {
+            return Ok(false);
+        };
+        if math.root == root {
+            return Ok(false);
+        }
+        if self.txn_active {
+            math.before.get_or_insert(math.root);
+        }
+        math.root = root;
+        self.restyle_math_nodes()?;
+        Ok(true)
     }
 
     pub(crate) fn update_env(&mut self, next: &LayoutEnv) -> Result<(), CoreFault> {

@@ -7,6 +7,16 @@ mod dynamic_style;
 #[path = "../../core-link/src/grid.rs"]
 mod grid;
 
+#[test]
+fn the_uikit_viewport_follows_the_presenter_even_with_shared_web_metrics() {
+    let web = Some(StyleColumn::Web);
+    let ios = Some(StyleColumn::Ios);
+    assert!(AdmissionHost::UIKit.uikit_viewport(web));
+    assert!(AdmissionHost::Portable.uikit_viewport(ios));
+    assert!(!AdmissionHost::Portable.uikit_viewport(web));
+    assert!(!AdmissionHost::AppKit.uikit_viewport(ios));
+}
+
 /// The dynamic loader's links, for this crate's own tests.
 pub(crate) const DYNAMIC: Links = Links {
     product: None,
@@ -32,6 +42,7 @@ pub(crate) const DYNAMIC: Links = Links {
     styles: Some(&StyleUnit {
         borders: Some(exact_core::layout_seam::read_border),
         block: Some(unsupported_blocks::<true>),
+        display_scope: Some(display_in_scope::<true>),
         grid: Some(grid::LINK),
         offsets: Some(&OFFSET_BASES),
         math: Some(dynamic_style::math::attach),
@@ -72,6 +83,29 @@ pub(crate) fn boot(plan: &Plan, session_id: u64, space: Constraints) -> Result<S
 fn hello() -> Plan {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/hello/app.contract");
     Plan::decode(&contract::compile_path(&path).unwrap().encode()).unwrap()
+}
+
+#[test]
+fn list_seeks_leave_element_reveals_in_order_with_field_commands() {
+    let plan = contract::compile(
+        "component App:\n  state count = 0\n  view:\n    text `Count ${count}`\n",
+    )
+    .unwrap();
+    let mut session = boot(&plan, 1, Constraints::new(640, 640)).unwrap();
+    let command = |name: &str, n: usize| (name.to_owned(), vec![Value::Number(0.); n]);
+    let focus = command("focus", 1);
+    let reveal = command("scrollIntoView", 4);
+    let seek = command("scrollIntoView", 7);
+    let blur = command("blur", 0);
+    session.restore_commands(vec![
+        focus.clone(),
+        seek.clone(),
+        reveal.clone(),
+        blur.clone(),
+    ]);
+    let seeks = session.drain_command_overloads(|name, n| name == "scrollIntoView" && n == 7);
+    assert_eq!(seeks, [seek]);
+    assert_eq!(session.drain_commands(), [focus, reveal, blur]);
 }
 
 #[test]
@@ -479,6 +513,8 @@ component App:
         }
         if host != AdmissionHost::AppKit {
             assert!(expected.remove("style.caret_color"));
+        }
+        if host == AdmissionHost::Portable {
             for edge in ["top", "right", "bottom", "left"] {
                 assert!(expected.remove(&format!("style.scroll_margin_{edge}")));
                 assert!(expected.remove(&format!("style.scroll_padding_{edge}")));

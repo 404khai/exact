@@ -23,7 +23,7 @@ fn seeded_checkpoint_requires_each_save_and_restore_once() {
     let kept = crate::routes::InstanceSlots::select(&plan, true, true).unwrap();
     let slots = crate::routes::InstanceSlots::default();
     for writes in [false, true] {
-        let template = super::host::request_template(include_str!("mutation.js"), writes);
+        let template = super::host::request_template(include_str!("mutation.js"), writes, true);
         let wire = |source: &str| super::checkpoint(source, true, Some(&slots));
         let installed = wire(&template).unwrap();
         assert!(installed.contains(",instances:structuredClone(routeLocals)};"));
@@ -107,10 +107,14 @@ fn a_deferred_publication_with_a_fetch_row_keeps_delivery_helpers() {
 
 #[test]
 fn seeded_resource_delivery_keeps_replies_without_a_mutation_queue() {
-    let emit = |writes| super::host::request_template(include_str!("mutation.js"), writes);
+    let emit = |writes| super::host::request_template(include_str!("mutation.js"), writes, true);
     let resources = emit(false);
     let mutations = emit(true);
-    for runtime in [&resources, &mutations] {
+    let direct = super::host::request_template(include_str!("mutation.js"), true, false);
+    assert!(direct.contains("function send("));
+    assert!(direct.contains("function land(){return verdict='Accepted';}"));
+    assert!(!direct.contains("turn(m.then)"));
+    for runtime in [&resources, &mutations, &direct] {
         for shared in [
             "function release(",
             "function deliver(",

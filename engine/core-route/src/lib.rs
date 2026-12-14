@@ -735,9 +735,7 @@ impl Routes {
         (name.as_str()? == tab.as_str()? && tab.as_str()? != first).then_some((integer(id)?, first))
     }
 
-    /// Borrowed visit id at the top of the selected stack when its depth exceeds 1,
-    /// matching `exact_route::back()` without cloning the router value.
-    pub fn back_top_visit(&self, value: &Value) -> Option<u64> {
+    fn current_stack(value: &Value) -> Option<&[Value]> {
         let [tab, Value::List(tabs), _] = fields(value)? else {
             return None;
         };
@@ -746,9 +744,37 @@ impl Routes {
             let [name, Value::List(stack)] = fields(held)? else {
                 return None;
             };
-            (name.as_str()? == tab && stack.len() > 1)
-                .then(|| fields(stack.last()?)?.first().and_then(integer))?
+            (name.as_str()? == tab).then_some(stack.as_slice())
         })
+    }
+    /// Borrowed visit id at the top of the selected stack when its depth exceeds 1,
+    /// matching `exact_route::back()` without cloning the router value.
+    pub fn back_top_visit(&self, value: &Value) -> Option<u64> {
+        let stack = Self::current_stack(value)?;
+        (stack.len() > 1).then(|| fields(stack.last()?)?.first().and_then(integer))?
+    }
+    /// Borrowed visit ids removed by `CoreEngine::back` on the selected stack, matching
+    /// `exact_route::back` (top entry when depth > 1) or `exact_route::dismiss_group`
+    /// when `dismiss_root` names a live inspector's detail root above the tab root.
+    pub fn back_popped_visits(&self, value: &Value, dismiss_root: Option<u64>) -> Vec<u64> {
+        let Some(stack) = Self::current_stack(value) else {
+            return Vec::new();
+        };
+        let visit_of = |e: &Value| fields(e)?.first().and_then(integer);
+        let start = if let Some(root) = dismiss_root {
+            let Some(pos) = stack.iter().rposition(|e| visit_of(e) == Some(root)) else {
+                return Vec::new();
+            };
+            if pos == 0 {
+                return Vec::new();
+            }
+            pos
+        } else if stack.len() > 1 {
+            stack.len() - 1
+        } else {
+            return Vec::new();
+        };
+        stack[start..].iter().filter_map(visit_of).collect()
     }
     /// The spelling `spell` gives a router value's reading, `None` for a value that reads
     /// as no router. `spell` is a function of the router alone, so the value last read

@@ -65,7 +65,7 @@ pub(crate) fn uikit_scene(host: crate::AdmissionHost, column: Option<crate::Styl
 
 pub(crate) fn handlers(plan: &Plan) -> u8 {
     #[cfg(not(exact_core_no_std))]
-    if crate::presentation::hears_pan(plan) {
+    if crate::presentation::hears_pan(plan) || crate::uses_selection_group(plan) {
         return PRESENTATION;
     }
     let _ = plan;

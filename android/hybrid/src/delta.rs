@@ -112,8 +112,8 @@ impl Session {
         self.sent_children.clear();
         #[cfg(all(exact_native, exact_scene_admission))]
         self.sent_scopes.clear();
-        #[cfg(all(exact_dynamic_colours, exact_native, exact_scene_admission))]
-        self.dynamic_colours.accent_text_nodes.clear();
+        #[cfg(exact_dynamic_colours)]
+        self.dynamic_colours.clear_accent_text();
         self.cover_roots = self.snapshot.cover_roots().collect();
         self.rebuild_sent_inert();
         let mut node_ids = Vec::new();
@@ -121,11 +121,11 @@ impl Session {
             node_ids.push((id, MASK_ALL));
             #[cfg(all(exact_native, exact_scene_admission))]
             material::record_whole_scope(&self.snapshot, id, &mut self.sent_scopes);
-            #[cfg(all(exact_dynamic_colours, exact_native, exact_scene_admission))]
+            #[cfg(exact_dynamic_colours)]
             dynamic_colours::record_whole_accent_text(
                 &self.snapshot,
                 id,
-                &mut self.dynamic_colours.accent_text_nodes,
+                &mut self.dynamic_colours,
             );
         }
         #[allow(unused_mut)]
@@ -167,13 +167,15 @@ impl Session {
             .map(|r| r.key as u32)
             .collect();
         let mut inert_toggled: BTreeMap<u32, bool> = BTreeMap::new();
+        #[cfg(all(exact_native, exact_scene_admission))]
+        let had_sent_scopes = !whole && !self.sent_scopes.is_empty();
         if whole {
             self.sent_nodes.clear();
             self.sent_children.clear();
             #[cfg(all(exact_native, exact_scene_admission))]
             self.sent_scopes.clear();
-            #[cfg(all(exact_dynamic_colours, exact_native, exact_scene_admission))]
-            self.dynamic_colours.accent_text_nodes.clear();
+            #[cfg(exact_dynamic_colours)]
+            self.dynamic_colours.clear_accent_text();
             self.scrollables.clear();
             self.rebuild_sent_inert();
             for id in self.snapshot.all_reading_order() {
@@ -186,11 +188,11 @@ impl Session {
                 }
                 #[cfg(all(exact_native, exact_scene_admission))]
                 material::record_whole_scope(&self.snapshot, id, &mut self.sent_scopes);
-                #[cfg(all(exact_dynamic_colours, exact_native, exact_scene_admission))]
+                #[cfg(exact_dynamic_colours)]
                 dynamic_colours::record_whole_accent_text(
                     &self.snapshot,
                     id,
-                    &mut self.dynamic_colours.accent_text_nodes,
+                    &mut self.dynamic_colours,
                 );
             }
         } else {
@@ -198,15 +200,15 @@ impl Session {
             for &id in &removed {
                 self.sent_nodes.remove(&id);
                 self.sent_children.remove(&id);
-                // Preserve prior inert/entry state when a node ID is replaced in place
+                // Preserve prior inert/entry/scope state when a node ID is replaced in place
                 // (`rev.removals` + `rev.nodes`) so the replacement diffs against its previous
-                // inert state and retains modal-entry tracking for untouched descendants.
+                // state and retains tracking for untouched descendants.
                 if self.snapshot.item(id).is_none() {
                     self.sent_inert.remove(&id);
                     self.sent_entry_nodes.remove(&id);
+                    #[cfg(all(exact_native, exact_scene_admission))]
+                    self.sent_scopes.remove(&id);
                 }
-                #[cfg(all(exact_native, exact_scene_admission))]
-                self.sent_scopes.remove(&id);
                 self.scrollables.remove(&id);
             }
             for n in &rev.nodes {
@@ -389,16 +391,33 @@ impl Session {
                 add_mask(row.node, MASK_PAINT);
             }
             #[cfg(all(exact_native, exact_scene_admission))]
+            let need_scope_reparent =
+                had_sent_scopes || !self.sent_scopes.is_empty() || !rev.scopes.is_empty();
+            #[cfg(any(exact_dynamic_colours, all(exact_native, exact_scene_admission)))]
             let reparented_roots = {
                 let mut moved: Vec<u32> = Vec::new();
-                if !self.sent_nodes.is_empty() {
+                #[cfg(exact_dynamic_colours)]
+                let has_accent_text = !self.dynamic_colours.accent_text_nodes.is_empty();
+                #[cfg(not(exact_dynamic_colours))]
+                let has_accent_text = false;
+                #[cfg(all(exact_native, exact_scene_admission))]
+                let track_scopes = need_scope_reparent;
+                #[cfg(not(all(exact_native, exact_scene_admission)))]
+                let track_scopes = false;
+                if !self.sent_nodes.is_empty() && (track_scopes || has_accent_text) {
                     let root_count = (rev.header.roots as usize).min(rev.children.len());
+                    let prev_roots_set: Option<std::collections::HashSet<u32>> =
+                        (self.roots.len() > 8).then(|| self.roots.iter().copied().collect());
                     for &r in &rev.children[..root_count] {
-                        if let Some(item) = snapshot.item(r) {
-                            if self.sent_nodes.get(&r) == Some(&item.node.generation)
-                                && !self.roots.contains(&r)
-                            {
-                                moved.push(r);
+                        let was_root = match &prev_roots_set {
+                            Some(set) => set.contains(&r),
+                            None => self.roots.contains(&r),
+                        };
+                        if !was_root {
+                            if let Some(item) = snapshot.item(r) {
+                                if self.sent_nodes.get(&r) == Some(&item.node.generation) {
+                                    moved.push(r);
+                                }
                             }
                         }
                     }
@@ -410,8 +429,16 @@ impl Session {
                         if prev == Some(item.children.as_slice()) {
                             continue;
                         }
+                        let prev_set: Option<std::collections::HashSet<u32>> = prev
+                            .filter(|p| p.len() > 8)
+                            .map(|p| p.iter().copied().collect());
                         for &c in &item.children {
-                            if prev.is_some_and(|p| p.contains(&c)) {
+                            let retained = match (&prev_set, prev) {
+                                (Some(set), _) => set.contains(&c),
+                                (None, Some(p)) => p.contains(&c),
+                                (None, None) => false,
+                            };
+                            if retained {
                                 continue;
                             }
                             if let Some(c_item) = snapshot.item(c) {
@@ -426,12 +453,19 @@ impl Session {
             };
             #[cfg(all(exact_dynamic_colours, exact_native, exact_scene_admission))]
             let mut scope_changed: Vec<u32> = Vec::new();
+            #[cfg(all(exact_dynamic_colours, not(all(exact_native, exact_scene_admission))))]
+            let scope_changed: [u32; 0] = [];
             #[cfg(all(exact_native, exact_scene_admission))]
             {
+                let scope_reparent = if need_scope_reparent {
+                    reparented_roots.as_slice()
+                } else {
+                    &[]
+                };
                 let inv = material::collect_scope_invalidations(
                     snapshot,
                     rev,
-                    &reparented_roots,
+                    scope_reparent,
                     &mut self.sent_scopes,
                 );
                 #[cfg(exact_dynamic_colours)]
@@ -451,18 +485,14 @@ impl Session {
                     }
                 }
             }
-            #[cfg(all(exact_dynamic_colours, exact_native, exact_scene_admission))]
+            #[cfg(exact_dynamic_colours)]
             for id in dynamic_colours::collect_role_invalidations(
                 snapshot,
                 rev,
                 &scope_changed,
                 &reparented_roots,
-                &mut self.dynamic_colours.accent_text_nodes,
+                &mut self.dynamic_colours,
             ) {
-                add_mask(id, MASK_PAINT | MASK_TEXT_STYLE);
-            }
-            #[cfg(all(exact_dynamic_colours, not(all(exact_native, exact_scene_admission))))]
-            for id in dynamic_colours::collect_role_invalidations(rev) {
                 add_mask(id, MASK_PAINT | MASK_TEXT_STYLE);
             }
             #[cfg(exact_canvas_images)]
@@ -851,7 +881,7 @@ impl Session {
                         &mut bl,
                     );
                 }
-                if bg == 0 && n.kind == Kind::Field as u32 {
+                if (bg & 0xFF) == 0 && n.kind == Kind::Field as u32 {
                     #[cfg(exact_dynamic_colours)]
                     let fallback = self.dynamic_colours.palette.map(|p| {
                         dynamic_colours::argb_to_rgba(
@@ -1100,23 +1130,50 @@ impl Session {
             &mut self.prev_gesture_styles,
             &self.snapshot,
         );
-        let col_rects = self.column_rects();
-        #[cfg(not(exact_native))]
-        let selected_orders = self.engine.selected_tab_orders();
-        #[cfg(exact_native)]
-        let selected_orders = None;
-        #[allow(unused_mut)]
-        let mut entry_rows = crate::entries_delta::extract_entries_with(
-            &self.snapshot,
-            &col_rects,
-            selected_orders,
-            self.snapshot_back_top,
-        );
-        #[cfg(exact_native)]
-        if let Some(top) = entry_rows.iter_mut().find(|r| r.is_back_top) {
-            top.back_guarded = self.snapshot_back_guarded;
+        #[cfg(any(exact_back_fence, not(target_os = "android")))]
+        if !self.snapshot.entries().is_empty() {
+            #[cfg(not(exact_native))]
+            let selected_orders = self.snapshot_selected_orders.clone();
+            #[cfg(exact_native)]
+            let selected_orders = None;
+            let mut entry_rows = crate::entries_delta::extract_entries_with(
+                &self.snapshot,
+                &self.snapshot_col_rects,
+                selected_orders,
+                self.snapshot_back_top,
+            );
+            #[cfg(all(exact_native, exact_dialogs))]
+            for r in &mut entry_rows {
+                if r.node_id != 0 && self.dialogs.hidden_roots.contains(&r.node_id) {
+                    r.is_back_top = false;
+                }
+            }
+            #[cfg(exact_native)]
+            if let Some(top) = entry_rows.iter_mut().find(|r| r.is_back_top) {
+                top.back_guarded = self.snapshot_back_guarded;
+            }
+            #[cfg(exact_native)]
+            let tabbed = self
+                .snapshot
+                .entries()
+                .iter()
+                .any(|(e, _)| e.stack().is_some());
+            #[cfg(not(exact_native))]
+            let tabbed = self.snapshot_selected_orders.is_some();
+            crate::entries_delta::mark_back_incoming(
+                &mut entry_rows,
+                &self.snapshot_back_popped,
+                &self.snapshot_col_rects,
+                tabbed,
+            );
+            #[cfg(all(exact_native, exact_dialogs))]
+            for r in &mut entry_rows {
+                if r.node_id != 0 && self.dialogs.hidden_roots.contains(&r.node_id) {
+                    r.is_back_incoming = false;
+                }
+            }
+            crate::entries_delta::encode_entries_tail(&mut buf, &entry_rows);
         }
-        crate::entries_delta::encode_entries_tail(&mut buf, &entry_rows);
         if !valued_entries.is_empty() {
             push_u32(&mut buf, AX_VALUE_TAIL_MAGIC);
             push_u32(&mut buf, valued_entries.len() as u32);

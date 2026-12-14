@@ -48,12 +48,14 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?
   private func activityLocation(_ activity: NSUserActivity) -> String? {
     if let raw = activity.userInfo?["exactUrl"] as? String, !raw.isEmpty { return raw }
-    if let web = activity.webpageURL {
-      let path = web.path.isEmpty ? "/" : web.path
-      if let query = web.query, !query.isEmpty { return "\(path)?\(query)" }
-      return path
-    }
-    return nil
+    guard let web = activity.webpageURL,
+      let parts = URLComponents(url: web, resolvingAgainstBaseURL: true)
+    else { return nil }
+    var path = parts.percentEncodedPath
+    if path.isEmpty { path = "/" }
+    if let query = parts.percentEncodedQuery, !query.isEmpty { path += "?\(query)" }
+    if let fragment = parts.percentEncodedFragment, !fragment.isEmpty { path += "#\(fragment)" }
+    return path
   }
   // A launch by URL carries it here, never to scene(_:openURLContexts:).
   func scene(
@@ -410,10 +412,8 @@ final class ScreenController: LaunchScreen {
       @inline(__always)
       func baseAccessibility(_ root: UInt32?, forAutomation: Bool) -> [Any] {
         guard let snapshot else { return [] }
-        #if TEST_IDENTIFIERS
-          // Viewless identifiers must not intercept their controls in the flat list either.
-          var markers = [UIAccessibilityElement]()
-        #endif
+        // Viewless identifiers must not intercept their controls in the flat list either.
+        var markers = [UIAccessibilityElement]()
         let content = snapshot.order.compactMap { id -> Any? in
           if let root {
             var at = Int64(id)
@@ -425,17 +425,13 @@ final class ScreenController: LaunchScreen {
             if let view = views[id], isNativeViewHook(self, view) {
               return view
             }
-            #if TEST_IDENTIFIERS
-              let entry = identifiedContainer(id, forAutomation: forAutomation, children: { [] })?
-                .first
-              if let marker = entry as? UIAccessibilityElement {
-                markers.append(marker)
-                return nil
-              }
-              return entry
-            #else
+            let entry = identifiedContainer(id, forAutomation: forAutomation, children: { [] })?
+              .first
+            if let marker = entry as? UIAccessibilityElement {
+              markers.append(marker)
               return nil
-            #endif
+            }
+            return entry
           }
           if let view = views[id] { return view }
           guard let (parent, frame) = placement(id) else {
@@ -446,11 +442,7 @@ final class ScreenController: LaunchScreen {
           #else
             let element = UIAccessibilityElement(accessibilityContainer: parent)
           #endif
-          #if TEST_IDENTIFIERS
-            element.accessibilityIdentifier = testIdentifier(id) ?? String(id)
-          #else
-            element.accessibilityIdentifier = String(id)
-          #endif
+          element.accessibilityIdentifier = testIdentifier(id) ?? String(id)
           element.accessibilityLabel = snapshot.name(id)
           element.accessibilityTraits = snapshot.role(id).traits
           element.accessibilityFrameInContainerSpace =
@@ -458,9 +450,7 @@ final class ScreenController: LaunchScreen {
               && frame.size.height.isFinite ? frame : .zero
           return element
         }
-        #if TEST_IDENTIFIERS
-          if !markers.isEmpty { return content + markers }
-        #endif
+        if !markers.isEmpty { return content + markers }
         return content
       }
     #endif

@@ -182,6 +182,7 @@ fn canvas_resident_defines_follow_plan_status_and_inert() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn canvas_archives_use_the_snapshot_with_a_workspace_wrapper_configured() {
     use std::{env, process::Command};

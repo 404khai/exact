@@ -24,7 +24,7 @@ mod layout_step;
 mod media_session;
 mod midi;
 mod migration;
-pub(crate) use migration::{attribute_value_end, parsed_with_edits};
+pub(crate) use migration::{attribute_value_end, parsed_with_edits, shorten_optional_types};
 mod names;
 pub use names::is_reserved;
 use names::unique_attrs;
@@ -175,6 +175,7 @@ struct Parser<'src> {
     free: Vec<(String, SyntaxError, Vec<crate::migrate::Edit>, bool)>,
     retired: Vec<SyntaxError>,
     edits: Vec<crate::migrate::Edit>,
+    canonical_option_edits: Option<Vec<crate::migrate::Edit>>,
     /// Method calls (`s.trim()`, `xs.length`): refused at the end of the file
     /// when it declares a `fn`, shape or action of that name, which the
     /// rewritten call would reach where TypeScript's method never would

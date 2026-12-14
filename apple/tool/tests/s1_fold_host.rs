@@ -208,7 +208,7 @@ fn compile_with_bridge(dir: &Path, sdk: &str, files: &[&Path], out_bin: &Path) {
     let stubs_c = dir.join("stubs.c");
     fs::write(
         &stubs_c,
-        r#"
+        concat!(r#"
 #define NATIVE_HINTS 1
 #include "Session.h"
 #include <string.h>
@@ -233,41 +233,7 @@ int32_t exact_session_resize_placed(void *s, const ExactViewportSample *sample, 
     return 1;
 }
 
-static ExactOwnerSample g_owner;
-static int g_owner_calls;
-static int g_second_calls;
-int probe_second_calls(void) { return g_second_calls; }
-static float g_owner_keyboard = -1;
-float probe_owner_keyboard(void) { return g_owner_keyboard; }
-static bool g_cover = true;
-void probe_contain(void) { g_cover = false; }
-void probe_cover(void) { g_cover = true; }
-int probe_owner_calls(void) { return g_owner_calls; }
-ExactOwnerSample probe_owner(void) { return g_owner; }
-int32_t exact_session_update_owner(void *s, ExactContentOwnerId id, const ExactOwnerSample *sample) {
-    if (!sample || id.generation != 2) return -1;
-    if (id.node == 8 && sample->width == 220) {
-        g_second_calls++;
-        return 1;
-    }
-    if (id.node != 7) return -1;
-    g_owner = *sample;
-    g_owner_calls++;
-    return sample->cover ? 0 : 1;
-}
-int32_t exact_session_update_owner_with_keyboard(void *s, ExactContentOwnerId id, const ExactOwnerSample *sample, float keyboard) {
-    g_owner_keyboard = keyboard;
-    return exact_session_update_owner(s, id, sample);
-}
-static float g_min_left = -1, g_min_right = -1;
-float probe_min_left(void) { return g_min_left; }
-float probe_min_right(void) { return g_min_right; }
-int32_t exact_session_update_controller(void *s, ExactContentOwnerId id, const ExactOwnerSample *sample, float left, float right, const float *keyboard) {
-    g_min_left = left;
-    g_min_right = right;
-    g_owner_keyboard = keyboard ? *keyboard : -1;
-    return exact_session_update_owner(s, id, sample);
-}
+"#, include_str!("navigation/OwnerProbe.c"), r#"
 bool exact_session_viewport_cover(void *s) {
     (void)s;
     return g_cover;
@@ -288,7 +254,7 @@ void probe_set_column_rects(const ExactColumnRect *cols, size_t count) {
 int probe_sample_calls(void) { return g_sample_calls; }
 int probe_insets_calls(void) { return g_insets_calls; }
 ExactViewportSample probe_last_sample(void) { return g_last_sample; }
-"#,
+"#),
     )
     .unwrap();
     let stubs_o = dir.join("stubs.o");
@@ -333,6 +299,7 @@ float probe_owner_keyboard(void);
 float probe_min_left(void);
 float probe_min_right(void);
 ExactOwnerSample probe_owner(void);
+ExactLayoutRegions probe_regions(void);
 int probe_insets_calls(void);
 ExactViewportSample probe_last_sample(void);
 "#,
@@ -460,6 +427,7 @@ struct ProbeSnapshot {
   (host.subviews.first { $0 is SessionView } as? SessionView)?.observed
 }
 @MainActor func usesOwnerKeyboard(_ view: SessionView) -> Bool { true }
+@MainActor func usesOwnerRegions(_ view: SessionView) -> Bool { true }
 @MainActor func acceptsOwner(_ view: SessionView, _ route: UInt32) -> Bool { route == 1 }
 func bindLinkDestination(_: SessionView, _: UIView) {}
 @MainActor func sceneContentDidLayoutHook(_ view: SessionView, _ content: UIView) {
@@ -937,6 +905,15 @@ struct FoldHostProbeMain {
     let owner = probe_owner()
     check(owner.cover == 0 && owner.width == 390 && owner.height == 844, "owner allocation")
     check(owner.safe_area.top == 106 && owner.safe_area.bottom == 34 && owner.safe_area.left == 20 && owner.safe_area.right == 10, "owner edges")
+    if #available(iOS 26.0, *) {
+      content.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 37, bottom: 0, trailing: 53)
+      view.scheduleOwnerReport(content)
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+      let actual = probe_regions()
+      let expected = content.edgeInsets(for: .margins())
+      check(actual.present && actual.edges.1.1 == Float(expected.right) &&
+        actual.edges.1.3 == Float(expected.left), "wrong controller regions")
+    }
     let minimum = controller.systemMinimumLayoutMargins
     let rtl = content.effectiveUserInterfaceLayoutDirection == .rightToLeft
     check(probe_min_left() == Float(rtl ? minimum.trailing : minimum.leading) &&
@@ -1320,6 +1297,8 @@ struct FoldHostProbeMain {
     let embedded = SessionView(frame: CGRect(x:0, y:59, width:390, height:751))
     kbHost.addSubview(embedded)
     embedded.snapshot?.header.revision = 9
+    // Mount under the new owner so UIKit drops the previous controller’s safe area.
+    embedded.addSubview(port)
     embedded.views[11] = port
     embedded.locateScrollInset(11, under: embedded)
     // The placed-session report already deducted the 34-point host gap.
@@ -1360,6 +1339,7 @@ struct FoldHostProbeMain {
       && port.contentOffset.y == 900, "guarded pop changed the outgoing list before detachment")
     check(view.scrollInsets.applied.isEmpty && view.scrollInsets.routes.isEmpty,
       "outgoing list left a contribution on a reusable id")
+    headerSearchOrigin()
     movingTitle()
     FoldHost.detach(from: view)
     print("S1_FOLD_HOST_SIM_PASSED")
@@ -1380,6 +1360,14 @@ fn fold_host_and_viewport_verify_regions_segments_and_w1_seeds_on_simulator_1245
         );
     let fold_src = fs::read_to_string(root.join("apple/swift/FoldHost.swift")).unwrap();
     let vp_src = fs::read_to_string(root.join("apple/swift/Viewport.swift")).unwrap();
+    let search = include_str!("../../swift/HeaderSearch.swift")
+        .split_once("\n#if SCROLL && VIEWPORT\n")
+        .unwrap()
+        .1
+        .split_once("\n  @MainActor\n  private func headerSearchOrigin")
+        .unwrap()
+        .0;
+    let probe = include_str!("navigation/HeaderSearchOrigin.swift");
     let (geometry, _) = include_str!("../../swift/GestureBridge.swift")
         .split_once("@MainActor\nprivate func resizeHeightDrag")
         .unwrap();
@@ -1388,7 +1376,9 @@ fn fold_host_and_viewport_verify_regions_segments_and_w1_seeds_on_simulator_1245
     let app_path = tmp.path().join("App.swift");
     let fold_path = tmp.path().join("FoldHost.swift");
     let vp_path = tmp.path().join("Viewport.swift");
-    let owner_path = root.join("apple/swift/ContentOwners.swift");
+    let owner_path = tmp.path().join("ContentOwners.swift");
+    let owners = include_str!("../../swift/ContentOwners.swift");
+    fs::write(&owner_path, owners).unwrap();
     let harness_path = tmp.path().join("Harness.swift");
     let bin = tmp.path().join("s1_fold_host_bin");
 
@@ -1400,7 +1390,7 @@ fn fold_host_and_viewport_verify_regions_segments_and_w1_seeds_on_simulator_1245
     let hinge = source.ends_with("FoldHinge.swift");
     fs::write(
         &harness_path,
-        format!("{geometry}\n{FOLD_HOST_HARNESS}\nprivate let hasHingeSDK = {hinge}\n"),
+        format!("{geometry}\n{FOLD_HOST_HARNESS}\n{search}\n{probe}\nprivate let hasHingeSDK = {hinge}\n"),
     )
     .unwrap();
     let compile = |fold: &Path, out: &Path| {
@@ -1446,6 +1436,15 @@ fn fold_host_and_viewport_verify_regions_segments_and_w1_seeds_on_simulator_1245
     fs::write(&seed_horiz_path, &seeded_horiz).unwrap();
     compile(&seed_horiz_path, &seed_horiz_bin);
 
+    let wrong = owners.replace(
+        "FoldHost.sampleRegions(of: content)",
+        "FoldHost.sampleRegions(of: self)",
+    );
+    assert_ne!(owners, wrong);
+    fs::write(&owner_path, wrong).unwrap();
+    let window_bin = tmp.path().join("window_regions");
+    compile(&fold_path, &window_bin);
+
     let Some(sim) = acquire_duo_or_ios_simulator() else {
         eprintln!("no iOS Simulator runtime available; verified compilation only");
         return;
@@ -1464,6 +1463,10 @@ fn fold_host_and_viewport_verify_regions_segments_and_w1_seeds_on_simulator_1245
         "S1 FoldHost simulator probe failed:\nstatus={:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
         res.status
     );
+
+    let wrong = run_on_sim(&sim, &window_bin);
+    assert!(!wrong.status.success());
+    assert!(String::from_utf8_lossy(&wrong.stderr).contains("wrong controller regions"));
 
     let res_reg = run_on_sim(&sim, &seed_reg_bin);
     assert!(

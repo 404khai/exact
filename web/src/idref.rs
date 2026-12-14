@@ -38,9 +38,8 @@ pub(crate) fn site_scope(
     parent: Option<exact_plan::NodesId>,
     arm: Option<exact_plan::ArmsId>,
 ) -> Scope {
-    parent_arms(plan, parent, arm)
-        .last()
-        .map(|a| Scope::at_arm(plan, *a))
+    arm.or_else(|| parent.and_then(|node| crate::projection::enclosing_arm(plan, node)))
+        .map(|a| Scope::at_arm(plan, a))
         .unwrap_or_default()
 }
 pub(crate) fn repeated_site(plan: &crate::plan::Plan, site: usize) -> bool {

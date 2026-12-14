@@ -81,7 +81,7 @@ fn a_carrier_build_starts_under_a_raised_open_file_limit() {
     let (soft, target) = soft_open_file_limit();
     assert_eq!(soft, 256);
     let missing = std::env::temp_dir().join("exact-no-such-app");
-    assert!(crate::selection::drawing_worker(&missing).is_err());
+    assert!(crate::selection::drawing_worker(&missing, None).is_err());
     assert_eq!(soft_open_file_limit().0, target);
 }
 
@@ -231,3 +231,26 @@ mod suspension_image_carrier;
 mod suspension_publication;
 #[path = "../../inputs/suspension_reply_fixture_tests.rs"]
 mod suspension_reply_fixture;
+
+#[cfg(unix)]
+pub(crate) use std::os::unix::fs::symlink as link_directory;
+
+#[cfg(windows)]
+pub(crate) fn link_directory(
+    target: impl AsRef<Path>,
+    link: impl AsRef<Path>,
+) -> std::io::Result<()> {
+    let output = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command",
+            "New-Item -ItemType Junction -Path $env:EXACT_TEST_LINK -Value $env:EXACT_TEST_TARGET -ErrorAction Stop | Out-Null"])
+        .env("EXACT_TEST_LINK", link.as_ref())
+        .env("EXACT_TEST_TARGET", target.as_ref())
+        .output()?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        ))
+    }
+}

@@ -834,18 +834,14 @@ fn pid_alive(pid: u32) -> bool {
 }
 
 fn open_browser(url: &str) {
-    #[cfg(target_os = "macos")]
-    let cmd = ("open", vec![url]);
-    #[cfg(target_os = "linux")]
-    let cmd = ("xdg-open", vec![url]);
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    let cmd: (&str, Vec<&str>) = ("", vec![]);
-
-    if cmd.0.is_empty() {
-        return;
-    }
-    let _ = Command::new(cmd.0)
-        .args(cmd.1)
+    let command = match std::env::consts::OS {
+        "macos" => "open",
+        "linux" => "xdg-open",
+        "windows" => "explorer.exe",
+        _ => return,
+    };
+    let _ = Command::new(command)
+        .arg(url)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

@@ -1127,3 +1127,57 @@ fn apple_ios_host_lifecycle_safety_and_parity_contracts_hold() {
         "alongsideTransition: nil, completion: { _ in DispatchQueue.main.async { finishOnce() } }"
     ));
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn scene_activity_preserves_url_components_and_window_precedence() {
+    let delegate = include_str!("../swift/App.swift");
+    let start = delegate.find("private func activityLocation(").unwrap();
+    let end = start + delegate[start..].find("\n  }\n").unwrap() + "\n  }".len();
+    let method = &delegate[start..end];
+    let probe = r#"
+import Foundation
+struct Scene {
+  METHOD
+  func check() {
+    let activity = NSUserActivity(activityType: NSUserActivityTypeBrowsingWeb)
+    print(activityLocation(activity) ?? "none")
+    for url in [
+      "https://example.org/workflows/r#job-j",
+      "https://example.org/a%20b/%3F%23/%2F/?q=a%2Bb%20c#part%202",
+      "https://example.org?x=1&x=2#top",
+      "https://example.org",
+    ] {
+      activity.webpageURL = URL(string: url)
+      print(activityLocation(activity) ?? "none")
+    }
+    activity.userInfo = ["exactUrl": "/window?x=2#state"]
+    print(activityLocation(activity) ?? "none")
+  }
+}
+Scene().check()
+"#;
+    let result = std::process::Command::new("xcrun")
+        .args(["swift", "-e", &probe.replace("METHOD", method)])
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(result.stdout)
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>(),
+        [
+            "none",
+            "/workflows/r#job-j",
+            "/a%20b/%3F%23/%2F/?q=a%2Bb%20c#part%202",
+            "/?x=1&x=2#top",
+            "/",
+            "/window?x=2#state",
+        ]
+    );
+}

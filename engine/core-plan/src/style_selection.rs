@@ -153,9 +153,12 @@ pub fn plain_text_style(p: &Plan, node: &exact_plan::NodesRow, b: &BindingsRow) 
 }
 
 fn plain_label(p: &Plan, node: &exact_plan::NodesRow) -> bool {
-    use crate::vocab::{NodeType, PropId};
-    node.node_type == NodeType::Text as u8
-        && node.handlers.len == 0
+    node.node_type == crate::vocab::NodeType::Text as u8 && passive(p, node)
+}
+
+fn passive(p: &Plan, node: &exact_plan::NodesRow) -> bool {
+    use crate::vocab::PropId;
+    node.handlers.len == 0
         && !node.bindings.iter().any(|id| {
             let prop = p.binding(id);
             prop.kind == BindingKind::Prop
@@ -175,6 +178,44 @@ pub fn selection_binding(p: &Plan, b: &BindingsRow) -> bool {
 
 pub fn uses_text_selection(p: &Plan) -> bool {
     p.bindings.iter().any(|b| selection_binding(p, &b))
+}
+
+/// A single paragraph uses the native text view. Only an enclosing box
+/// needs an interaction shared by several labels.
+pub fn uses_selection_group(p: &Plan) -> bool {
+    uses_text_selection(p)
+        && p.nodes
+            .iter()
+            .any(|n| selection_boundary(p, &n) == Some(true))
+}
+
+pub fn selectable_group(p: &Plan, id: exact_plan::NodesId, b: &BindingsRow) -> bool {
+    if !selection_binding(p, b) {
+        return false;
+    }
+    let node = p.node(id);
+    node.node_type == crate::vocab::NodeType::View as u8
+        && passive(p, &node)
+        && (p.nodes.iter().any(|n| n.parent == Some(id))
+            || p.regions.iter().any(|r| r.parent == Some(id))
+            || p.component_uses.iter().any(|r| r.parent == Some(id))
+            || p.component_slots.iter().any(|r| r.parent == Some(id)))
+}
+
+/// Explicit exclusions and inner groups stop traversal. A selectable
+/// paragraph already has its own native presenter.
+pub(super) fn selection_boundary(p: &Plan, node: &exact_plan::NodesRow) -> Option<bool> {
+    node.bindings.iter().find_map(|id| {
+        let b = p.binding(id);
+        if b.kind != BindingKind::Style || b.id != crate::vocab::StyleId::UserSelect as u16 {
+            return None;
+        }
+        if literal_none(p, &b) {
+            return Some(false);
+        }
+        (node.node_type == crate::vocab::NodeType::View as u8 && selection_binding(p, &b))
+            .then_some(true)
+    })
 }
 
 /// Whether a native text row should present a read-only selectable paragraph.
@@ -216,32 +257,18 @@ fn grid_binding(b: &BindingsRow) -> bool {
 }
 
 /// Whether a grid or list binding can read the frame that owns its guard.
-pub fn grid_guard_in_scope(
+pub fn grid_guard_in_scope<const COMPONENTS: bool>(
     p: &Plan,
-    mut arm: Option<exact_plan::ArmsId>,
+    arm: Option<exact_plan::ArmsId>,
     owner: exact_plan::ArmsId,
 ) -> bool {
-    for _ in 0..=exact_plan::MAX_SITE_DEPTH {
-        let Some(id) = arm else { return false };
-        // A slot fill renders in its caller's frame. Its carrier has no state.
-        let mut fills = p.component_use_frames.iter().filter(|f| f.slot_arm == arm);
-        if let Some(fill) = fills.next() {
-            if fills.next().is_some() || p.component_defs.iter().any(|d| d.arm == id) {
-                return false;
-            }
-            arm = p.component_use(fill.use_id).arm;
-        } else if id == owner {
-            // Only framed uses run the component's slot initializers.
-            return p.component_uses.iter().enumerate().all(|(i, u)| {
-                p.component_def(u.def).arm != owner
-                    || p.def_frame(u.def).is_some()
-                    || p.use_frame(exact_plan::ComponentUsesId(i as u32)).is_some()
-            });
-        } else {
-            arm = p.region(p.arm(id).region).arm;
-        }
+    if COMPONENTS {
+        crate::display_scope::guard_in_scope(p, arm, owner)
+    } else {
+        p.component_defs.is_empty()
+            && p.frame_cut(arm, Some(owner))
+                .is_some_and(|depth| depth as usize <= exact_plan::MAX_SITE_DEPTH)
     }
-    false
 }
 
 /// Whether the plan has a bound grid choice and whether it needs a mounted

@@ -14,7 +14,7 @@ use crate::release::{
 };
 use crate::{digest, hex, refuse, Result, ALLOWED_PARTS, LIMIT};
 #[cfg(unix)]
-use crate::{io, release::sync_after_replace, trust_bridge};
+use crate::{io, release::sync_after_replace};
 use exact_trust::{
     encode_envelope, key_id, parse_envelope, sha256_bytes, sha256_hex, verify_release,
     verify_root_chain, verify_root_self_signature, Ed25519Verifier, RingEd25519Verifier,
@@ -657,17 +657,12 @@ fn load_readonly_trust_anchor(anchor: &Path, now: u64) -> Result<TrustState> {
         ));
     }
     if meta.is_dir() {
-        #[cfg(windows)]
-        return Err(refuse(
-            "toolchain.unsupported-host",
-            "Windows cannot read enrolled app state. Pass the root file as the catalog anchor",
-        ));
-        #[cfg(unix)]
-        return trust_bridge::load_state_readonly(anchor)?.ok_or_else(|| {
+        let app = crate::local::open_app_dir(anchor)?;
+        return crate::trust_state::load_state(&app)?.ok_or_else(|| {
             refuse(
                 "toolchain.trust-refused",
                 format!(
-                    "no enrolled trust state in `{}`; run exact-bootstrap trust-root or pass --trust-root",
+                    "no enrolled trust state in `{}`; use an enrolled app directory or pass --trust-root",
                     anchor.display()
                 ),
             )
@@ -1193,3 +1188,7 @@ pub fn targets_digest(targets_bytes: &[u8]) -> [u8; 32] {
 #[cfg(all(test, unix))]
 #[path = "catalog_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "catalog_anchor_tests.rs"]
+mod anchor_tests;

@@ -181,8 +181,12 @@ struct ExactSceneNode {
 final class Snapshot {
   var nodes: [UInt32: ExactSceneNode] = [:]
   func node(_ id: UInt32) -> ExactSceneNode? { nodes[id] }
-  func row<T>(_ id: UInt32, _ table: SceneTable) -> T? { nil }
-  func parent(_ id: UInt32) -> Int64 { -1 }
+  var ranks: [UInt32: ExactScenePaintOrder] = [:]
+  var parents: [UInt32: Int64] = [:]
+  func row<T>(_ id: UInt32, _ table: SceneTable) -> T? {
+    table == .paintorder ? ranks[id] as? T : nil
+  }
+  func parent(_ id: UInt32) -> Int64 { parents[id] ?? -1 }
   func children(_ id: UInt32) -> [UInt32] { [] }
 }
 final class SessionView: UIView {
@@ -252,6 +256,36 @@ struct StyleHitTestMain {
     let hit4 = host.hitTest(CGPoint(x: 60, y: 60), with: nil)
     check(hit4 === negative, "all zero zPosition must prefer later subview; got tag=\(hit4?.tag ?? -1)")
 
+    // Two transparent wrappers have no UIView. The nested input must paint
+    // with the positioned wrapper above the earlier sibling and take its tap.
+    let scene = host.snapshot!
+    scene.nodes[1] = ExactSceneNode(node: 1, flags: 0, frame: elevated.frame)
+    scene.nodes[2] = ExactSceneNode(node: 2, flags: 0, frame: lower.frame)
+    host.views = [1: elevated, 2: lower]
+    scene.parents = [2: 3, 3: 4]
+    scene.ranks = [1: .init(node: 1, rank: 1), 4: .init(node: 4, rank: 1)]
+    host.paintOrderNodes = [1, 4]
+    host.style(1)
+    host.style(2)
+    check(lower.layer.zPosition == 1, "positioned wrapper lost its paint rank")
+    check(host.hitTest(CGPoint(x: 60, y: 60), with: nil) === lower, "nested input lost its tap")
+    let backing = CALayer()
+    host.layers[2] = backing
+    host.applyPaintOrder(2, scene)
+    check(backing.zPosition == 1, "backing layer lost its paint rank")
+    host.views[3] = UIView()
+    host.applyPaintOrder(2, scene)
+    check(lower.layer.zPosition == 0 && backing.zPosition == 0, "rank crossed a mounted parent")
+    host.views[3] = nil
+    scene.ranks[2] = .init(node: 2, rank: -2)
+    host.paintOrderNodes.insert(2)
+    host.style(2)
+    check(lower.layer.zPosition == -2, "explicit child rank changed")
+    scene.ranks = [:]
+    host.paintOrderNodes.removeAll()
+    host.style(2)
+    check(lower.layer.zPosition == 0, "removed rank survived")
+
     print("STYLE_ZPOSITION_HITTEST_PASSED")
     exit(0)
   }
@@ -307,6 +341,9 @@ fn style_hittest_respects_layer_zposition_and_refuses_unsorted_seed() {
         "W1 seed anchor must exist in Style.swift"
     );
     let seeded_bin = compile(tmp.path(), &seeded_src, "style_hit_seeded");
+    let lost = style_src.replacen("node = parent", "return 0", 1);
+    assert_ne!(lost, style_src);
+    let flattened = compile(tmp.path(), &lost, "style_flattened");
 
     let Some(sim) = acquire_simulator() else {
         eprintln!("no simulator runtime; verified compilation only");
@@ -318,6 +355,12 @@ fn style_hittest_respects_layer_zposition_and_refuses_unsorted_seed() {
     assert!(
         res.status.success() && stdout.contains("STYLE_ZPOSITION_HITTEST_PASSED"),
         "style hitTest failed:\nstdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+    let failure = run_on_sim(&sim, &flattened);
+    assert!(
+        !failure.status.success()
+            && String::from_utf8_lossy(&failure.stderr)
+                .contains("positioned wrapper lost its paint rank")
     );
     let seeded_res = run_on_sim(&sim, &seeded_bin);
     assert!(

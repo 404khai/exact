@@ -74,7 +74,7 @@ pub(crate) struct ActivationOutput {
     document_handlers: BTreeMap<String, BTreeSet<&'static str>>,
     emitted_handlers: usize,
     root_height: bool,
-    local_insets: bool,
+    local_insets: u32,
     paired_paint: bool,
     input: bool,
     events_multiple: bool,
@@ -100,7 +100,7 @@ pub(crate) struct ActivationOutput {
     embed_non_doc_fact: bool,
     dynamic_setter_fact: bool,
     transition_css_fact: bool,
-    local_insets_fact: bool,
+    local_insets_fact: u32,
     container_units: bool,
     emitted_press_haptic: bool,
     scoped_dialog_fact: bool,
@@ -386,7 +386,7 @@ fn apply_output(plan: &Plan, page: &mut Page, census: &mut Census, out: &Activat
         .set(plan.facts.transition_css.get() || out.transition_css_fact);
     plan.facts
         .local_insets
-        .set(plan.facts.local_insets.get() || out.local_insets_fact);
+        .set(plan.facts.local_insets.get() | out.local_insets_fact);
     if out.container_units {
         plan.facts.container_units.set(true);
     }

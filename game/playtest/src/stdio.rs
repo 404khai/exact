@@ -498,7 +498,8 @@ pub fn base64_encode(input: &[u8]) -> String {
 /// Standard RFC 4648 base64 decoder refusing invalid characters or lengths.
 pub fn base64_decode(input: &str) -> Result<Vec<u8>, PlaytestError> {
     let bytes: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
-    if !bytes.len().is_multiple_of(4) {
+    let (quads, tail) = bytes.as_chunks::<4>();
+    if !tail.is_empty() {
         return Err(PlaytestError::InputRefused("invalid base64 length".into()));
     }
     let val = |c: u8| -> Result<u8, PlaytestError> {
@@ -513,8 +514,8 @@ pub fn base64_decode(input: &str) -> Result<Vec<u8>, PlaytestError> {
             )),
         }
     };
-    let mut out = Vec::with_capacity((bytes.len() / 4) * 3);
-    for chunk in bytes.chunks_exact(4) {
+    let mut out = Vec::with_capacity(quads.len() * 3);
+    for chunk in quads {
         let a = val(chunk[0])?;
         let b = val(chunk[1])?;
         out.push((a << 2) | (b >> 4));

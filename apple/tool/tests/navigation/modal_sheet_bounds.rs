@@ -33,7 +33,13 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-const MODAL_BOUNDS_HARNESS: &str = include_str!("ModalBoundsHarness.swift");
+const MODAL_BOUNDS_HARNESS: &str = concat!(
+    include_str!("../../../swift/FitSheet.swift"),
+    "\n",
+    include_str!("../../../swift/AutomationList.swift"),
+    "\nfunc isSceneContentPublisher(_ view: UIView) -> Bool { view is SceneContent }\n",
+    include_str!("ModalBoundsHarness.swift")
+);
 
 fn build_probe_app(
     dir: &Path,
@@ -369,7 +375,13 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
     fs::write(&nav_path, &nav_src).unwrap();
     fs::write(&modal_path, &modal_src).unwrap();
     fs::write(&content_path, &scene_content_src).unwrap();
+    let identifiers = fs::read_to_string(swift_dir.join("TestIdentifiers.swift")).unwrap();
+    let start = identifiers
+        .find("func accessibilityContainerView(")
+        .unwrap();
+    let lookup = identifiers[start..].split_once("\n}").unwrap().0;
     let inspector = fs::read_to_string(swift_dir.join("Inspector.swift")).unwrap();
+    let inspector = format!("@MainActor\n{lookup}\n}}\n{inspector}");
     fs::write(
         &harness_path,
         format!("{MODAL_BOUNDS_HARNESS}\n{inspector}"),
@@ -407,6 +419,7 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
             ],
         )
     };
+    let flat_seed = collapse_seed("flat-seed", "return [panel] + content", "return content")?;
     let merge_seed = collapse_seed("merge-seed", "setViewController(detail, for: .compact)", "")?;
     let late_seed = collapse_seed(
         "late-seed",
@@ -606,6 +619,11 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
             assert!(
                 collapse.is_empty(),
                 "inspector collapse failures: {collapse:?}"
+            );
+            let flat = run_probe(&mut device, &flat_seed, &["--only=collapse"])?;
+            assert!(
+                flat.iter().any(|f| f == "flat inspector automation"),
+                "flat inspector escaped the automation check: {flat:?}"
             );
             let merged = run_probe(&mut device, &merge_seed, &["--only=collapse"])?;
             assert!(

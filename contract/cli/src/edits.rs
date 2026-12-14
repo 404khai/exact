@@ -417,6 +417,25 @@ fn fixes_for_error_with_hole(
         }
     }
 
+    if error.id == "lower-level-without-heading" {
+        if let Some((at, _)) = range.filter(|&(start, end)| &text[start..end] == "aria-level") {
+            let role = if needs_argument_comma(&text[..at]) {
+                "role=\"heading\", "
+            } else {
+                "role=\"heading\" "
+            };
+            return vec![single_edit_fix(
+                "Mark this element as a heading",
+                FixApplicability::PossiblyWrong,
+                file_display,
+                text,
+                at,
+                at,
+                role,
+            )];
+        }
+    }
+
     // 8. `lower-list-virtualized`: insert `virtualized=true` on `list`.
     if error.id == "lower-list-virtualized" {
         if let Some((start, end)) = range {
@@ -442,26 +461,7 @@ fn fixes_for_error_with_hole(
     }
 
     // 9. `PossiblyWrong` suggestions (never auto-applied).
-    if error.id == "lower-level-without-heading" {
-        if let Some((_, end)) = range {
-            let rest = &text[end..];
-            let args = rest.trim_start_matches([' ', '\t']);
-            let (at, role) = if args.starts_with('(') {
-                (end + rest.len() - args.len() + 1, "role=\"heading\", ")
-            } else {
-                (end, " role=\"heading\"")
-            };
-            fixes.push(single_edit_fix(
-                "Mark this element as a heading",
-                FixApplicability::PossiblyWrong,
-                file_display,
-                text,
-                at,
-                at,
-                role,
-            ));
-        }
-    } else if error.id == "syntax-no-out-member" {
+    if error.id == "syntax-no-out-member" {
         if let Some((start, end)) = range {
             let (ts, te, tok) = ident_at(text, start, end);
             if tok == "out" {
@@ -1256,6 +1256,20 @@ fn rewrite_exact_idiom(
         }
     }
     None
+}
+
+fn needs_argument_comma(prefix: &str) -> bool {
+    use contract_syntax::lex_raw::scan_raw;
+
+    // A line comment can hide the delimiter only across a line break.
+    let prev = prefix.trim_end_matches([' ', '\t']);
+    if !prev.ends_with(['\n', '\r']) {
+        return prev.ends_with([',', '(']);
+    }
+    scan_raw(prefix)
+        .into_iter()
+        .rfind(|t| !t.is_trivia())
+        .is_some_and(|t| matches!(t.text(prefix), "," | "("))
 }
 
 fn insert_virtualized_attr(text: &str, start: usize, end: usize) -> Option<(usize, String)> {

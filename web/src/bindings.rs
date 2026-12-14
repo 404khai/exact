@@ -208,6 +208,7 @@ pub(crate) fn selection_by(plan: &Plan, controls: fn(&Plan) -> bool) -> (bool, b
 }
 pub(crate) fn scoped(plan: &Plan) -> bool {
     plan.facts.cold_region.is_none()
+        && !crate::binding_elide::passive_lists(plan)
         && plan.facts.binding_graph.get()
         && (plan.slots.iter().any(|s| s.owner.is_some())
             || plan.regions.iter().any(|r| {
@@ -430,6 +431,7 @@ fn version_inputs(
     }
     let mut router = navigation && plan.router.is_some();
     let mut pending = codes;
+    let mut derives = BTreeSet::new();
     let mut seen = BTreeSet::new();
     while let Some(code) = pending.pop() {
         if !seen.insert((code.offset, code.len)) {
@@ -437,8 +439,21 @@ fn version_inputs(
         }
         for i in exact_plan::bytecode::instructions(plan.code(code)).map(Result::unwrap) {
             let id = i.args[0] as u32;
-            if i.op == Opcode::LoadDerive && !crate::derive::validates(plan, id) {
-                pending.push(plan.derives[id as usize].body);
+            if i.op == Opcode::LoadDerive {
+                if !derives.insert(id) {
+                    continue;
+                }
+                let body = plan.derives[id as usize].body;
+                if !crate::derive::validates(plan, id) {
+                    pending.push(body);
+                } else if kind != Version::Resource
+                    || crate::active::walk(plan, vec![body])
+                        .iter()
+                        .any(|i| uses_resource(i.op))
+                {
+                    values.insert(crate::derive::call(plan, id, scope)?);
+                }
+                continue;
             }
             if kind != Version::Membership {
                 for (operand, id) in i.op.operands().iter().zip(i.args) {
@@ -450,21 +465,10 @@ fn version_inputs(
                     }
                 }
             }
-            if kind == Version::Resource {
-                match i.op {
-                    op if uses_resource(op) => {}
-                    Opcode::LoadDerive
-                        if crate::derive::validates(plan, id)
-                            && crate::active::walk(plan, vec![plan.derives[id as usize].body])
-                                .iter()
-                                .any(|i| uses_resource(i.op)) => {}
-                    _ => continue,
-                }
+            if kind == Version::Resource && !uses_resource(i.op) {
+                continue;
             }
             let value = match i.op {
-                Opcode::LoadDerive if crate::derive::validates(plan, id) => {
-                    crate::derive::call(plan, id, scope)?
-                }
                 Opcode::LoadSlot if plan.router.is_some_and(|r| r.0 == id) => {
                     router = true;
                     continue;

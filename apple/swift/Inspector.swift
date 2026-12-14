@@ -180,6 +180,28 @@ private final class DetailSplit: UISplitViewController, UISplitViewControllerDel
   return nil
 }
 
+// The detail scroller can extend behind the inspector. Let UIKit traverse
+// the inspector first, keeping the native bars ahead of both columns.
+@MainActor func inspectorAutomation(
+  _ host: SessionView, _ content: [Any], container: @MainActor (NSObject) -> UIView?
+) -> [Any] {
+  // A modal can scope the list to a single element. Keep it scoped.
+  guard content.count > 1, let (nav, entry) = inspectorChrome(host),
+    host.entryByNode[entry.node]?.visit == entry.visit,
+    let panel = nav.viewIfLoaded, panel.window != nil,
+    content.contains(where: {
+      ($0 as? NSObject).flatMap(container)?.isDescendant(of: panel) == true
+    })
+  else { return content }
+  var ancestor: UIView? = panel
+  while let view = ancestor, view !== host {
+    if view.isHidden || view.accessibilityElementsHidden || view.alpha <= 0.01 { return content }
+    ancestor = view.superview
+  }
+  guard ancestor === host else { return content }
+  return [panel] + content
+}
+
 @MainActor func syncInspector(_ host: SessionView, _ entries: [ExactSceneEntry]) -> UInt64? {
   guard #available(iOS 26.0, *) else { return nil }
   let info = entries.first { $0.presentation == ScenePresentation.inspector.rawValue }

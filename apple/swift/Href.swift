@@ -1,7 +1,7 @@
 import UIKit
 
 final class LinkTextControl: UIControl {
-  let label = UILabel()
+  let label = PlatformLabel()
   override func layoutSubviews() {
     super.layoutSubviews()
     if label.superview == nil { addSubview(label) }

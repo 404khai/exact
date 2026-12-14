@@ -89,11 +89,13 @@ const void *exact_snapshot_row(const void *, uint32_t, uint64_t);
 uint64_t exact_snapshot_node_table_mask(const void *, uint32_t);
 bool exact_snapshot_accepts_target(const void *, uint32_t, uint32_t);
 
+// Max-content passes +infinity. Min-content passes negative zero for a
+// wrapping label. A definite zero stays positive.
 typedef void (*ExactStyledMeasure)(const ExactSceneMeasureRun *, size_t, const ExactSceneMeasureParagraph *, const uint8_t *, size_t, float, ExactSceneMetrics *);
 void *exact_session_create_styled(const uint8_t *, size_t, uint64_t, float, float, float, ExactStyledMeasure, void *);
 void *exact_session_create_styled_in_app(void *, uint64_t, bool, bool, float, float, float, ExactStyledMeasure, void *, const uint8_t *, size_t, void *, void (*)(void *), void (*)(void *));
 
-#if defined(IMAGES) || defined(VECTORS)
+#if defined(IMAGES)
 bool exact_images_sizes(void *, const ExactSceneNaturalImageSize *, size_t, const uint8_t *, size_t);
 const uint8_t *exact_images_snapshot_source(const void *, uint32_t, size_t *);
 #endif
@@ -159,6 +161,8 @@ typedef struct {
     bool present;
     float edges[5][4];
 } ExactLayoutRegions;
+// Submit a controller's regions in the same placement report as its safe area.
+int32_t exact_session_update_controller_regions(void *, ExactContentOwnerId, const ExactOwnerSample *, float, float, const float *, const ExactLayoutRegions *);
 typedef struct {
     float width;
     float height;
@@ -167,6 +171,7 @@ typedef struct {
     ExactLayoutRegions regions;
     float keyboard_height;
     ExactViewportFold fold;
+    uint32_t preferences;
 } ExactViewportSample;
 typedef struct {
     uint32_t column;

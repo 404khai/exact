@@ -23,6 +23,10 @@ use windows::{entered, identity, open_optional};
 #[cfg(windows)]
 pub(crate) use windows::{regular, root};
 
+pub(crate) fn open_app_dir(path: &Path) -> Result<File> {
+    directory(CWD, path).map_err(|error| refuse("toolchain.app-invalid", error.reason))
+}
+
 #[cfg(unix)]
 pub fn directory(parent: impl Parent, name: &Path) -> Result<File> {
     openat(

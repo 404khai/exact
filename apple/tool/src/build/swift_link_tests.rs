@@ -1,3 +1,4 @@
+use super::super::swift_hooks::SwiftHooks;
 use super::entitle_simulator_native_views;
 use std::path::Path;
 
@@ -43,4 +44,43 @@ fn native_view_entitlements_skip_non_native_device_and_account_origin_builds() {
         );
     }
     assert!(!out.path().join("Keychain.entitlements").exists());
+}
+
+#[test]
+fn ios_deployment_target_agrees_with_the_bundle_minimum() {
+    use super::deployment_target;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = contract::Manifest::read(dir.path()).unwrap();
+    let host = (super::prebuilt::TRIPLE.to_string(), "16.0".to_string());
+    assert_eq!(deployment_target(true, None).unwrap(), host);
+    assert_eq!(deployment_target(true, Some(&app)).unwrap(), host);
+    app.json["host"] = serde_json::json!({"ios": {"minimumOS": "17.1.2"}});
+    for (simulator, suffix) in [(true, "-simulator"), (false, "")] {
+        let (triple, minimum) = deployment_target(simulator, Some(&app)).unwrap();
+        assert_eq!(minimum, "17.1.2");
+        assert_eq!(triple, format!("arm64-apple-ios17.1.2{suffix}"));
+    }
+    for invalid in ["15.9", "17.0-simulator", "", "17.0.0.1"] {
+        app.json["host"]["ios"]["minimumOS"] = invalid.into();
+        assert!(deployment_target(true, Some(&app)).is_err(), "{invalid}");
+    }
+}
+
+#[test]
+fn video_retirement_forwards_the_departure_only_when_video_is_linked() {
+    let applier = include_str!("../../../swift/ApplierApply.swift");
+    assert!(applier.contains("retireVideo(self, view, keepingDisplay: departing)"));
+    for video in [false, true] {
+        let mut out = String::new();
+        SwiftHooks {
+            video,
+            ..SwiftHooks::default()
+        }
+        .emit(&mut out);
+        let hook = out.lines().find(|line| line.contains("func retireVideo("));
+        assert_eq!(hook.is_some(), video);
+        if let Some(hook) = hook {
+            assert!(hook.contains("view.retireVideoView(child, keepingDisplay: keepingDisplay)"));
+        }
+    }
 }

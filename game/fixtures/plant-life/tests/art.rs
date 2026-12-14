@@ -140,9 +140,9 @@ fn native_startup_uses_one_store_of_selected_records() {
     let bake = support::art::generate(None, dir);
     let wire = build_dual_family_bundle(&bake).unwrap().encode().unwrap();
     let bundle = AssetBundle::decode(&wire).unwrap();
-    // Leave about 2 MiB above the measured cost of each family (LLP 1226.001 D3).
+    // Allow startup but refuse a second copy of the selected records (LLP 1226.001 D3).
     for (caps, limit) in [
-        (Capabilities::TEXTURE_COMPRESSION_ASTC, 21 << 20),
+        (Capabilities::TEXTURE_COMPRESSION_ASTC, 19 << 20),
         (Capabilities::default(), 26 << 20),
     ] {
         let family = bundle.select(caps).unwrap();

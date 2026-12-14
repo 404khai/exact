@@ -82,8 +82,7 @@ pub(super) fn select_opt_in_hosts(
         sources.push(root().join("apple/native-views/NativeViewHost.swift"));
         sources.extend(app_native_sources);
     }
-    let uses_select = exact_core_link::plan_uses_select(plan);
-    let select_control = !canvas && (resident || dynamic_core || uses_select);
+    let select_control = crate::selection::select_control(plan, canvas, resident || dynamic_core);
     if select_control {
         sources.push(root().join("apple/swift/Select.swift"));
     }
@@ -154,6 +153,21 @@ pub(super) fn select_opt_in_hosts(
     })
 }
 
+/// Resident templates and the reference executable have no per-app deployment target.
+pub(super) fn deployment_target(
+    simulator: bool,
+    app: Option<&contract::Manifest>,
+) -> Result<(String, String)> {
+    const FLOOR: &str = "16.0";
+    let minimum_os = match app {
+        Some(manifest) => exact_apple_stamp::plist::minimum_os(manifest, Some(FLOOR))
+            .map_err(|error| error.to_string())?,
+        None => FLOOR.into(),
+    };
+    let suffix = if simulator { "-simulator" } else { "" };
+    Ok((format!("arm64-apple-ios{minimum_os}{suffix}"), minimum_os))
+}
+
 pub(super) struct SwiftLinkInputs<'a> {
     pub clipboard_writer: bool,
     pub app: &'a str,
@@ -166,6 +180,7 @@ pub(super) struct SwiftLinkInputs<'a> {
     pub sdk_name: &'a str,
     pub sdk: &'a str,
     pub triple: &'a str,
+    pub minimum_os: &'a str,
     pub swift_cache_root: &'a Path,
     pub archive_root: &'a Path,
     pub options: Options,
@@ -848,7 +863,7 @@ fn link_and_finalize(
             sites_symbol: sites_symbol.as_str(),
         },
     )?;
-    let opts = publication::plist_options(
+    let mut opts = publication::plist_options(
         ctx.identifier,
         "Hello",
         ctx.images,
@@ -857,6 +872,7 @@ fn link_and_finalize(
         ctx.app_fonts.to_vec(),
     )
     .with_app_names(ctx.manifest);
+    opts.minimum_os = ctx.minimum_os.to_owned();
     let plist = ctx
         .own
         .named(exact_apple_stamp::plist::render_info_plist(&opts));

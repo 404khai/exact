@@ -55,6 +55,7 @@ extension SessionView {
           domain: "entry rows need the router adapter; select navigation at build", code: 1)
       }
     #endif
+    defer { refreshTextSelection(self) }
     let whole = revision.header.whole != 0
     #if ACCESSIBILITY_HIDDEN
       let (projectHidden, projectUnmountedHidden) = hiddenProjection(snapshot, revision)
@@ -595,6 +596,7 @@ extension SessionView {
         }
       #endif
       applyTextAreaGate(self, view, enabled: enabled, node: n)
+      applyTextSelection(self, id, view, enabled)
       let inertValue = effectiveInert(id)
       #if ACCESSIBILITY_HIDDEN
         projectHidden(id, effectiveInert)
@@ -629,6 +631,7 @@ extension SessionView {
       applyNavigationChrome(
         changed: chromeChanged, coverage: coverage, itemRoutes: itemRoutes, gates: gates,
         nodesRemoved: !removed.isEmpty)
+      if !chromeChanged { refreshChromeTitles(touched) }
       refreshChromeBadges(self, touched, ancestors)
     #endif
     #if VIEWPORT
@@ -740,6 +743,7 @@ extension SessionView {
       bindDragLink(self, view, nil)
       bindLinkMenu(self, view, nil)
       detachGestureBridge(id)
+      retireTextSelection(self, view)
       retireVideo(self, view, keepingDisplay: departing)
       retireNativeView(self, view)
       retireMaterial(self, id, view, keepingDisplay: departing)
@@ -774,14 +778,14 @@ extension SessionView {
     #endif
   }
   func platformFont(_ id: UInt32) -> UIFont {
-    let body = bodyFont ?? .preferredFont(forTextStyle: .body, compatibleWith: traitCollection)
-    bodyFont = body
     if let heading = headingFont(id) {
       return resolveFontFamilyHook(self, id, styledFont(id, heading))
     }
+    let body = bodyFont ?? .preferredFont(forTextStyle: .body, compatibleWith: traitCollection)
+    bodyFont = body
     let size = snapshot?.font(id) ?? Float(body.pointSize)
-    let base = styledFont(id, size == Float(body.pointSize) ? body : body.withSize(CGFloat(size)))
-    return resolveFontFamilyHook(self, id, base)
+    let base = bodyTextFont(self, body, size)
+    return resolveFontFamilyHook(self, id, styledFont(id, base))
   }
   private func syncAccess(
     _ view: UIView, _ id: UInt32, _ n: ExactSceneNode, _ s: Snapshot, inert: Bool? = nil
@@ -825,7 +829,7 @@ extension SessionView {
     #else
       let tier = n.tier
     #endif
-    let shownTier = tier
+    let shownTier = textSelectionTier(self, id, tier)
     switch shownTier {
     case .nothing:
       remove(id)
@@ -1182,6 +1186,9 @@ extension SessionView {
         }
         frameLayer(layer, frame)
       }
+      // Updates may precede their parent. At mount all view boundaries
+      // are known, including a wrapper that just changed tier or rank.
+      if ordering || tail || moved, let snapshot { applyPaintOrder(id, snapshot) }
       mountBoxShadowHook(self, id)
       if framing { syncTransformHook(self, id) }
     #endif
@@ -1287,3 +1294,15 @@ private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView, keepingDispla
   -> UIView.Type
 { type }
 @inline(__always) private func applyForegroundBlur<T: UIView>(_: T, _: UInt32) {}
+
+@inline(__always) private func bodyTextFont<T: UIView>(_: T, _ body: UIFont, _ size: Float)
+  -> UIFont
+{
+  size == Float(body.pointSize) ? body : body.withSize(CGFloat(size))
+}
+@inline(__always) private func textSelectionTier<T: UIView, U>(_: T, _: UInt32, _ tier: U) -> U {
+  tier
+}
+@inline(__always) private func applyTextSelection<T: UIView>(_: T, _: UInt32, _: UIView, _: Bool) {}
+@inline(__always) private func retireTextSelection<T: UIView>(_: T, _: UIView) {}
+@inline(__always) private func refreshTextSelection<T: UIView>(_: T) {}

@@ -314,6 +314,13 @@ pub(super) fn populate_all_sides_for_node(
         );
         sides.drop_targets.insert(key, (DropTarget::new(node, 4, 1, 1, 1), "link".into()));
         sides.press_cues.insert(key, (PressCue::new(node, 1), String::new()));
+        sides.text_selections.insert(key, (TextSelection::new(node, 1), String::new()));
+        let mut ramp = GradientRamp { count: 2, ..Default::default() };
+        ramp.stops[0] = GradientStop::new(0., 0xff000000);
+        ramp.stops[1] = GradientStop::new(1., 0xffffffff);
+        sides
+            .gradients
+            .insert(key, (LinearGradient::new(node, 0., 0., 1., 0., ramp, ramp), String::new()));
         sides.foreground_blurs.insert(key, (ForegroundBlur::new(node, 3.), String::new()));
         sides.scroll_edges.insert(key, (ScrollEdge::new(node, 1, 0, 0, 0), String::new()));
         sides
@@ -678,11 +685,19 @@ fn scroll_edge_appends_without_shifting_existing_catalogue_discriminants() {
     let admission = crate::ADMISSION_HEADERS[0].1;
     assert!(admission.contains("case `documenttitle` = 40"), "DocumentTitle shifted in admission");
     assert!(admission.contains("case `colourscope` = 41"), "ColourScope shifted in admission");
-    assert!(admission.contains("case `scrolledge` = 47"), "ScrollEdge missing at 47 in admission");
+    assert!(admission.contains("case `scrolledge` = 51"), "ScrollEdge missing at 51 in admission");
     let native_tier2 = crate::TIER2_HEADERS[2].1;
     assert!(native_tier2.contains("case `glyphlines` = 41"), "GlyphLines shifted in native-tier2");
     assert!(
-        native_tier2.contains("case `scrolledge` = 46"),
-        "ScrollEdge missing at 46 in native-tier2"
+        native_tier2.contains("case `scrolledge` = 50"),
+        "ScrollEdge missing at 50 in native-tier2"
     );
+    let vectors = crate::VECTORS_HEADERS[3].1;
+    assert!(vectors.contains("case `vectorpaint` = 42\n"));
+    assert!(vectors.contains("case `scrolledge` = 52\n"));
+    assert!(vectors.contains("case `keyframeanim` = 55\n"));
+    let vectors_tier2 = crate::TIER2_VECTORS_HEADERS[3].1;
+    assert!(vectors_tier2.contains("case `glyphlines` = 44\n"));
+    assert!(vectors_tier2.contains("case `scrolledge` = 53\n"));
+    assert!(vectors_tier2.contains("case `keyframeanim` = 56\n"));
 }

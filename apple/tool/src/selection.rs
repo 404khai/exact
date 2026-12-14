@@ -219,10 +219,10 @@ apple_links!(names);
 
 mod canvas;
 #[cfg(test)]
-use canvas::stage_drawing_worker;
+pub(crate) use canvas::canvas;
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) use canvas::drawing_worker;
 pub(crate) use canvas::{app_canvas, app_drawers_requested, resident_canvas, CanvasSelection};
-#[cfg(test)]
-pub(crate) use canvas::{canvas, drawing_worker};
 
 pub fn literal_string(plan: &exact_plan::Plan, expr: exact_plan::Code) -> Option<&str> {
     use exact_plan::{Opcode, StrId};
@@ -497,6 +497,7 @@ pub fn native_hints(plan: &exact_plan::Plan) -> bool {
         || field_insets(plan)
         || exact_core_plan::uses_text_selection(plan)
         || exact_core_link::plan_uses_gradient(plan)
+        || fields::content_insets(plan, exact_schema::NodeType::Text)
         || exact_core_link::plan_uses_foreground_blur(plan)
         || press_haptics(plan)
         || authored_native_hints(plan)
@@ -617,6 +618,11 @@ fn native_kind(
         None
     };
     exact_scene_images::kind_of_schema(ty, control)
+}
+
+/// Whether this UIKit product links `Select.swift`.
+pub(crate) fn select_control(plan: &exact_plan::Plan, canvas: bool, all_controls: bool) -> bool {
+    !canvas && (all_controls || exact_core_link::plan_uses_select(plan))
 }
 
 /// Select Swift sources with the complete catalogue. The base catalogue omits Image.
@@ -1232,11 +1238,27 @@ pub fn keyboard_geometry(plan: &exact_plan::Plan) -> bool {
         .any(|h| h.event == exact_plan::EventKind::Keyboardgeometrychange)
 }
 
+/// Preferences need reports on trait changes even at a fixed window size.
+pub fn viewport_preferences(plan: &exact_plan::Plan) -> bool {
+    plan.resources.iter().any(|res| {
+        plan.str(res.source) == "exactViewport"
+            && plan.type_(res.ty).fields.iter().any(|id| {
+                matches!(
+                    plan.str(plan.field(id).name),
+                    "prefersReducedMotion"
+                        | "prefersReducedTransparency"
+                        | "prefersContrast"
+                        | "prefersColorScheme"
+                )
+            })
+    })
+}
+
 /// Opt-in foldable posture & layout-region sampling selection (`LLP 1245.000` S1, `P9`).
 ///
 /// Select sampling for split routes, viewport fields and styles that read fold geometry.
 pub fn fold_env(plan: &exact_plan::Plan) -> bool {
-    if !plan.route_splits.is_empty() || keyboard_geometry(plan) {
+    if !plan.route_splits.is_empty() || keyboard_geometry(plan) || viewport_preferences(plan) {
         return true;
     }
     let reads_viewport_fold = plan.resources.iter().any(|res| {

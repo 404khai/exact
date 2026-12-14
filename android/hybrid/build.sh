@@ -276,8 +276,13 @@ fi
 if [ "$has_dialogs" = "1" ]; then
     rustflags="--cfg exact_dialogs $rustflags"
 fi
+if [ "$has_predictive_back" = "1" ]; then
+    rustflags="--cfg exact_back_fence $rustflags"
+fi
 if [ "$has_colour_roles" = "1" ]; then
     rustflags="--cfg exact_dynamic_colours $rustflags"
+else
+    rustflags="--cfg exact_no_scene_colours $rustflags"
 fi
 if [ "$has_transforms" = "1" ]; then
     rustflags="--cfg exact_transforms $rustflags"
@@ -370,8 +375,11 @@ fi
 if [ "$has_tier2" = "1" ]; then
     link_cfg="$link_cfg --cfg exact_tier2_text --cfg exact_typography"
 fi
+if [ "$has_colour_roles" != "1" ]; then
+    link_cfg="$link_cfg --cfg exact_no_scene_colours"
+fi
 # shellcheck disable=SC2086
-CARGO_TARGET_DIR="$root/target/android/core-link-${has_images}-${has_vectors}-${has_tier2}-${has_fonts}-${has_font_typography}-${has_scene_admission}" RUSTFLAGS="$link_cfg" \
+CARGO_TARGET_DIR="$root/target/android/core-link-${has_images}-${has_vectors}-${has_tier2}-${has_fonts}-${has_font_typography}-${has_scene_admission}-${has_colour_roles}" RUSTFLAGS="$link_cfg" \
 cargo run --quiet --manifest-path "$root/Cargo.toml" --profile host-dev \
     -p exact-core-link --bin exact-core-link -- \
     "$stage/assets/app.plan" "$stage/core-links.rs" $link_extra_flags

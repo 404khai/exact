@@ -1878,6 +1878,11 @@
       "name": "ClipRect",
       "rows": "clips",
       "presented": true,
+      "raises": {
+        "uikit": "View",
+        "painted": "Nothing",
+        "android": "Nothing"
+      },
       "key": [
         "node"
       ],
@@ -2770,6 +2775,16 @@
         ],
         [
           "back",
+          "u32"
+        ],
+        [
+          "title_weight",
+          "u32",
+          [0, 1000],
+          "Heading's own font weight, or zero for the platform title font."
+        ],
+        [
+          "subtitle",
           "u32"
         ],
         [
@@ -4040,6 +4055,34 @@
       }
     },
     {
+      "name": "TextSelection",
+      "rows": "text_selections",
+      "feature": "native",
+      "presented": true,
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "enabled",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ]
+      ],
+      "raises": {
+        "uikit": "View",
+        "painted": "Nothing",
+        "android": "Nothing"
+      }
+    },
+    {
       "name": "ColourRoles",
       "rows": "colour_roles",
       "sparse_extension": true,
@@ -4212,6 +4255,14 @@
       "isolation",
       "overflow_x",
       "overflow_y",
+      "scroll_padding_top",
+      "scroll_padding_right",
+      "scroll_padding_bottom",
+      "scroll_padding_left",
+      "scroll_margin_top",
+      "scroll_margin_right",
+      "scroll_margin_bottom",
+      "scroll_margin_left",
       "appearance",
       "line_height",
       "line_clamp",
@@ -4739,8 +4790,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 86,
-  "admission_version": 87,
+  "native_version": 92,
+  "admission_version": 93,
   "field_traits": {
     "content": [
       [
@@ -5352,8 +5403,8 @@
   },
   "vector_version": 147,
   "typography_vector_version": 148,
-  "native_vector_version": 171,
-  "admission_vector_version": 172,
+  "native_vector_version": 177,
+  "admission_vector_version": 178,
   "vector_kinds": [
     {
       "name": "Svg",

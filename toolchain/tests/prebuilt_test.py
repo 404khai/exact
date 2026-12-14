@@ -5,7 +5,6 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-import platform
 import re
 import shutil
 import signal
@@ -37,15 +36,6 @@ def pack_module():
     return module
 
 
-def expected_target():
-    system, machine = platform.system(), platform.machine()
-    if (system, machine) == ("Linux", "x86_64"):
-        return "x86_64-unknown-linux-gnu"
-    if (system, machine) == ("Darwin", "arm64"):
-        return "aarch64-apple-darwin"
-    raise AssertionError(f"unsupported prebuilt acceptance host: {system} {machine}")
-
-
 def timed(label, argv, **kwargs):
     start = time.monotonic()
     result = subprocess.run(argv, capture_output=True, text=True, timeout=90, **kwargs)
@@ -63,7 +53,7 @@ def examine_pack(pack):
     assert (record["commit"], record["tree"]) == (revision, tree), record
     assert json.loads((pack / "commits" / f"{revision}.json").read_bytes()) == record
     bootstrap = pack / "exact-bootstrap"
-    assert record["target"] == expected_target()
+    assert record["target"] == pack_module().build_targets()[0], record["target"]
     assert record["reproducible"]
     assert sha(bootstrap.read_bytes()) == record["bootstrap_sha256"]
     assert bootstrap.stat().st_size == record["bootstrap_bytes"]

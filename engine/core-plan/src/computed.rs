@@ -42,6 +42,9 @@ pub struct StyleUnit {
     pub borders: Option<exact_core::layout_seam::BorderReader>,
     /// Check flow and slot scope only for bindings that can select block layout.
     pub block: Option<BlockGuard>,
+    /// Each node that binds display must be able to read the guard's inputs.
+    pub display_scope:
+        Option<fn(&mut crate::DisplayScope<'_>, &exact_plan::NodesRow, &BindingsRow) -> bool>,
     pub grid: Option<GridLink>,
     pub offsets: Option<&'static crate::OffsetLink>,
     pub math: Option<TypographyLink>,
@@ -79,6 +82,7 @@ pub struct GridLink {
 pub const SCALAR_STYLES: StyleUnit = StyleUnit {
     borders: None,
     block: None,
+    display_scope: None,
     grid: None,
     offsets: None,
     math: None,
@@ -101,8 +105,7 @@ impl StyleUnit {
         match value {
             StyleValue::Inset(_) if self.insets.is_none() => Some("style.inset-unlinked"),
             StyleValue::Math(_)
-                if prop == exact_core::style_ir::StylePropId::FONT_SIZE
-                    && (self.font_math.is_none() || self.insets.is_none()) =>
+                if prop.font_math() && (self.font_math.is_none() || self.insets.is_none()) =>
             {
                 Some("style.font-calculation-unlinked")
             }
@@ -345,9 +348,9 @@ pub(crate) fn parse_translate_parts_open(text: &str) -> Option<([f32; 2], [f32; 
     Some(([x, y], [px, py], z))
 }
 
-/// Read just the last px term of a linked size, leaving all host inputs live.
-pub fn math_px(value: &Value, prefix: &str, subtract: bool) -> Option<[u8; 8]> {
-    let word = value.as_str()?.strip_prefix(prefix)?.strip_suffix("px)")?;
+/// Read one px term between the exact delimiters linked for this declaration.
+pub fn math_px(value: &Value, prefix: &str, suffix: &str, subtract: bool) -> Option<[u8; 8]> {
+    let word = value.as_str()?.strip_prefix(prefix)?.strip_suffix(suffix)?;
     let px = parse_css_number_open(word)?;
     let offset = if subtract { -px } else { px };
     // Both spellings of zero must compare equal in the retained style.
