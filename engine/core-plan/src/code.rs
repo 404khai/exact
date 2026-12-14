@@ -682,8 +682,12 @@ mod scalar {
                     row.kind
                 }
                 Op::LoadItem | Op::LoadBound | Op::LoadIndex => {
-                    let source =
-                        crate::lists::guard_source(plan, arm, arg, step.op == Op::LoadBound)?;
+                    let source = crate::lists::guard_source::<true>(
+                        plan,
+                        arm,
+                        arg,
+                        step.op == Op::LoadBound,
+                    )?;
                     if step.op == Op::LoadIndex {
                         Kind::Number
                     } else {

@@ -39,6 +39,15 @@ pub struct Forest {
     initializers: Vec<Vec<(SlotsId, Body)>>,
     scoped: bool,
 }
+
+/// A slot fill can read a caller's item or payload only when the arm saves it.
+pub fn captures_arm_context(p: &Plan) -> bool {
+    p.slots.iter().any(|s| s.owner.is_some())
+        || p.nodes
+            .iter()
+            .any(|n| n.arm.is_some() && !n.handlers.is_empty())
+}
+
 type Lower = fn(&[u8]) -> Result<Body, String>;
 /// Where a branch renders: its region, which arm, the path of its site and its key.
 #[derive(Clone, Copy)]
@@ -569,17 +578,13 @@ impl Template {
                     .collect::<Result<Vec<_>, String>>()
             })
             .collect::<Result<Vec<_>, String>>()?;
-        let scoped = initializers.iter().any(|v| !v.is_empty())
-            || p.nodes
-                .iter()
-                .any(|n| n.arm.is_some() && !n.handlers.is_empty());
         Ok(Forest {
             tree: self.tree,
             nodes,
             regions,
             use_args,
             initializers,
-            scoped,
+            scoped: captures_arm_context(p),
         })
     }
 }

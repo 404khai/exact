@@ -219,6 +219,51 @@ fn uikit_rotation_checks_item_access_at_each_use() {
 }
 
 #[test]
+fn uikit_rotation_follows_the_item_frame_of_a_slot_fill() {
+    let source = r#"component App:
+  state on = false
+  action toggle:
+    on = !on
+  view:
+    column:
+      for name in ["Left", "Right"] key=name:
+        button name press=toggle
+        Panel():
+          text name rotate=(name == "Left" ? "90deg" : "none")
+        Panel():
+          text name rotate=(name == "Right" ? "-45deg" : "none")
+component Panel:
+  slot
+  view:
+    view:
+      children
+"#;
+    let compile =
+        |source| contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
+    let p = compile(source);
+    let mut wire = Plan::decode(&p.encode()).unwrap();
+    assert_eq!(wire.component_use_frames.len(), 2);
+    assert!(wire.component_use_frames[0].slot_arm.is_some());
+    exact_core_link::admit_ios(&wire, false).unwrap();
+    exact_core_link::emit_uikit(&wire, false, false, true, false).unwrap();
+    let mut shadowed = wire.component_use_frames[0].clone();
+    shadowed.use_id = wire.component_use_frames[1].use_id;
+    wire.component_use_frames.push(shadowed);
+    exact_core_link::admit_ios(&wire, false).unwrap();
+    wire.component_use_frames.pop();
+    let mut frame = wire.component_use_frames[0].clone();
+    let mut caller = wire.component_use(frame.use_id).clone();
+    caller.arm = None;
+    caller.parent = Some(exact_plan::NodesId(0));
+    caller.order = 1;
+    frame.use_id = exact_plan::ComponentUsesId(wire.component_uses.len() as u32);
+    wire.component_uses.push(caller);
+    wire.component_use_frames.push(frame);
+    refuse_rotation(&wire);
+    refuse_rotation(&compile(&source.replace(" press=toggle", "")));
+}
+
+#[test]
 fn uikit_rotation_uses_the_returned_list_to_type_an_item() {
     let p = contract::compile(
         r#"component App:

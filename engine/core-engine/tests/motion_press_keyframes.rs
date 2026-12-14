@@ -306,6 +306,49 @@ mod native_projection {
         }
 
         #[test]
+        fn uikit_rotation_in_a_slot_fill_changes_with_its_callers_item() {
+            let plan = contract::compile_at_tier(
+                r#"component App:
+  state turned = false
+  action toggle:
+    turned = !turned
+  view:
+    column:
+      for name in ["Left", "Right"] key=name:
+        Panel():
+          text name testId=name rotate=(turned == (name == "Left") ? "90deg" : "none")
+        Panel():
+          button "Turn" press=toggle testId=`${name}-turn`
+component Panel:
+  slot
+  view:
+    view:
+      children
+"#,
+                contract::ComponentTier::Frames,
+            )
+            .unwrap();
+            assert_eq!(plan.component_use_frames.len(), 2);
+            let host = HostInputs {
+                viewport: exact_engine_api::DEFAULT_VIEWPORT,
+                platform: Box::new(FixedMeasure),
+                column: StyleColumn::Ios,
+            };
+            let mut engine = CoreEngine::new(&plan, 1, host).unwrap();
+            let mut scene = Snapshot::default();
+            engine.open("/").unwrap();
+            apply_next(&mut engine, &mut scene);
+            let [turn, left, right] =
+                ["Left-turn", "Left", "Right"].map(|s| find_by_test_id(&mut engine, s));
+            let pose = Some(([0., 0., 1.], 90.));
+            assert_eq!([left, right].map(|n| rotation(&scene, n)), [None, pose]);
+            assert_eq!(engine.post(Event::Press { node: turn }), Verdict::Queued);
+            assert_eq!(engine.run(), Verdict::Accepted);
+            apply_next(&mut engine, &mut scene);
+            assert_eq!([left, right].map(|n| rotation(&scene, n)), [pose, None]);
+        }
+
+        #[test]
         fn uikit_rotation_preserves_literal_axes_and_the_planar_gesture_sign() {
             let (mut engine, scene) = open_ios(
                 r#"component App:

@@ -356,21 +356,35 @@ fn layout_length(v: &Value) -> Option<f64> {
     (n >= 0. && units == f64::from(units as i32) && n == f64::from(n as f32)).then_some(n)
 }
 
-pub(crate) fn guard_source(
+pub(crate) fn guard_source<const FILLS: bool>(
     p: &Plan,
     mut arm: Option<ArmsId>,
-    depth: u64,
+    mut depth: u64,
     bound: bool,
 ) -> Option<&exact_plan::RegionsRow> {
-    for level in 0..=exact_plan::MAX_SITE_DEPTH {
+    for _ in 0..=exact_plan::MAX_SITE_DEPTH {
         let id = arm?;
         let source = p.arm(id).region;
         let region = p.region(source);
-        if level as u64 == depth {
-            // Component frames have no match payload, item or index, regardless of the carrier kind.
-            if p.is_component_region(source) {
+        if (FILLS || depth == 0) && p.is_component_region(source) {
+            // CallerScope restores the caller without pushing an item frame.
+            // A shared fill has no single subject to type its item against.
+            if !FILLS || !exact_core_regions::template::captures_arm_context(p) {
                 return None;
             }
+            let mut frames = p.component_use_frames.iter().filter(|frame| {
+                frame.slot_arm == arm
+                    && p.use_frame(frame.use_id)
+                        .is_some_and(|first| core::ptr::eq(first, *frame))
+            });
+            let frame = frames.next()?;
+            if frames.next().is_some() || p.component_defs.iter().any(|d| d.arm == id) {
+                return None;
+            }
+            arm = p.component_use(frame.use_id).arm;
+            continue;
+        }
+        if depth == 0 {
             // Only the some arm carries a match payload. A loop carries an item and index.
             let carries = if bound {
                 region.kind == RegionKind::Match && region.arms.start == id.0
@@ -380,6 +394,7 @@ pub(crate) fn guard_source(
             return carries.then_some(region);
         }
         arm = region.arm;
+        depth -= 1;
     }
     None
 }
@@ -405,8 +420,10 @@ fn local_values(p: &Plan, site: NodesId, b: &BindingsRow, allows: impl Fn(&Value
         | Opcode::BindLocal
         | Opcode::DropLocal => scoped = false,
         Opcode::LoadBound | Opcode::LoadItem | Opcode::LoadIndex => {
+            // List geometry depends on the row's own arm chain.
             scoped &=
-                guard_source(p, p.node(site).arm, i.operand, i.op == Opcode::LoadBound).is_some();
+                guard_source::<false>(p, p.node(site).arm, i.operand, i.op == Opcode::LoadBound)
+                    .is_some();
         }
         Opcode::LoadSlot => {
             let slot = SlotsId(i.operand as u32);
