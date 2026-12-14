@@ -889,6 +889,12 @@ component Panel(flag: bool):
     assert!(super::boot(&wire, 1, Default::default(), StyleColumn::Web).is_err());
     reject_display(&wire);
     assert!(exact_core_link::emit(&wire).is_err());
+
+    // A body with no calls still cannot use the placeholder to prove a guard.
+    plan.component_uses.clear();
+    let wire = Plan::decode(&plan.encode()).unwrap();
+    reject_display(&wire);
+    assert!(exact_core_link::emit(&wire).is_err());
 }
 
 #[test]

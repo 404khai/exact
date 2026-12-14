@@ -163,7 +163,8 @@ fn caller_inputs(p: &Plan) -> (Vec<Vec<GuardInput>>, Vec<usize>) {
     order.retain(|&i| {
         i >= p.derives.len()
             || p.derives[i].owner.is_none_or(|owner| {
-                inputs[i].len() == calls[owner.0 as usize] || p.component_prop(i as u32).is_none()
+                (!inputs[i].is_empty() && inputs[i].len() == calls[owner.0 as usize])
+                    || p.component_prop(i as u32).is_none()
             })
     });
     (inputs, order)

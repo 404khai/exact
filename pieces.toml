@@ -1289,6 +1289,7 @@ grow = [
   [16, "Share the component call requirement between row replay and display admission (LLP 1190)."],
   [7, "Track the frame a slot fill captures separately from the call a window must replay (LLP 1190)."],
   [2, "Reuse mounted rows when a captured text argument is rebuilt with equal content (LLP 1190)."],
+  [1, "Require an actual argument before treating a declared display prop as available (LLP 1190)."],
 ]
 
 [[piece]]
