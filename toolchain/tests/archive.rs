@@ -1,5 +1,11 @@
+#[cfg(windows)]
+#[path = "support/junction.rs"]
+mod junction;
+#[path = "support/lookup.rs"]
+mod lookup;
 use exact_toolchain::*;
 use flate2::{Compression, GzBuilder};
+use lookup::{core_entry, core_name};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -23,8 +29,7 @@ impl Tree {
                 Err(e) => panic!("{}: {e}", path.display()),
             })
             .unwrap();
-        std::fs::create_dir_all(path.join("input/bin")).unwrap();
-        std::fs::write(path.join("input/bin/exact"), b"prepared executable").unwrap();
+        lookup::stage(&path.join("input").join(core_entry()));
         Self(path)
     }
     fn pack(&self) -> Pack {
@@ -93,7 +98,7 @@ fn manifest() -> Manifest {
         commit: "a".repeat(40),
         target: TARGET.into(),
         files: BTreeMap::from([(
-            "bin/exact".into(),
+            core_entry().into(),
             File {
                 sha256: digest(b"ok"),
                 bytes: 2,
@@ -183,7 +188,7 @@ fn seeded_wrong_hash() {
     let tree = Tree::new();
     let hash = "0".repeat(64);
     let (url, server) = serve(
-        archive(&manifest(), &[("bin/exact", b"ok", b'0')]),
+        archive(&manifest(), &[(core_entry(), b"ok", b'0')]),
         hash.clone(),
     );
     assert_eq!(
@@ -194,14 +199,14 @@ fn seeded_wrong_hash() {
 }
 #[test]
 fn seeded_truncated_archive() {
-    let mut bytes = archive(&manifest(), &[("bin/exact", b"ok", b'0')]);
+    let mut bytes = archive(&manifest(), &[(core_entry(), b"ok", b'0')]);
     bytes.truncate(bytes.len() - 5);
     refused(bytes, "toolchain.archive-truncated");
 }
 #[test]
 fn seeded_manifest_file_mismatch() {
     refused(
-        archive(&manifest(), &[("bin/exact", b"NO", b'0')]),
+        archive(&manifest(), &[(core_entry(), b"NO", b'0')]),
         "toolchain.manifest-mismatch",
     );
 }
@@ -235,7 +240,7 @@ fn seeded_manifest_fields() {
         sha256,
         bytes,
         executable,
-    } = files["bin/exact"].clone();
+    } = files[core_entry()].clone();
     assert_eq!(component, Component::Core);
     assert!(parts.is_empty());
     let mut seeds = vec![];
@@ -264,28 +269,28 @@ fn seeded_manifest_fields() {
     m.files.clear();
     seeds.push(m);
     let mut m = good.clone();
-    m.files.get_mut("bin/exact").unwrap().sha256 = format!("{sha256}0");
+    m.files.get_mut(core_entry()).unwrap().sha256 = format!("{sha256}0");
     seeds.push(m);
     let mut m = good.clone();
-    m.files.get_mut("bin/exact").unwrap().bytes = bytes + 1;
+    m.files.get_mut(core_entry()).unwrap().bytes = bytes + 1;
     seeds.push(m);
     let mut m = good.clone();
-    m.files.get_mut("bin/exact").unwrap().executable = !executable;
+    m.files.get_mut(core_entry()).unwrap().executable = !executable;
     seeds.push(m);
     for m in seeds {
         refused(
-            archive(&m, &[("bin/exact", b"ok", b'0')]),
+            archive(&m, &[(core_entry(), b"ok", b'0')]),
             "toolchain.manifest-mismatch",
         );
     }
     refused(
-        archive(&good, &[("bin/exact", b"ok", b'0'), ("extra", b"x", b'0')]),
+        archive(&good, &[(core_entry(), b"ok", b'0'), ("extra", b"x", b'0')]),
         "toolchain.manifest-mismatch",
     );
     refused(
         archive(
             &good,
-            &[("bin/exact", b"ok", b'0'), ("bin/exact", b"ok", b'0')],
+            &[(core_entry(), b"ok", b'0'), (core_entry(), b"ok", b'0')],
         ),
         "toolchain.manifest-mismatch",
     );
@@ -299,7 +304,7 @@ fn seeded_cache_tamper_is_refused_without_execution() {
     let fetch = tree.fetch(&p.hash, url);
     let installed = install(&fetch).unwrap();
     server.join().unwrap();
-    std::fs::write(installed.directory.join("bin/exact"), "changed").unwrap();
+    std::fs::write(installed.directory.join(core_entry()), "changed").unwrap();
     assert_eq!(
         install(&fetch).unwrap_err().code,
         "toolchain.manifest-mismatch"
@@ -330,13 +335,20 @@ fn seeded_pin_shape_and_missing_pin() {
 #[test]
 fn seeded_pack_link_and_missing_executable() {
     let tree = Tree::new();
-    std::os::unix::fs::symlink("/etc/passwd", tree.0.join("input/link")).unwrap();
+    let input = tree.0.join("input");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("bin", input.join("link")).unwrap();
+    #[cfg(windows)]
+    junction::create(&input, "bin");
     assert_eq!(
         pack(&tree.pack()).unwrap_err().code,
         "toolchain.unsafe-path"
     );
-    std::fs::remove_file(tree.0.join("input/link")).unwrap();
-    std::fs::remove_file(tree.0.join("input/bin/exact")).unwrap();
+    #[cfg(unix)]
+    std::fs::remove_file(input.join("link")).unwrap();
+    #[cfg(windows)]
+    std::fs::remove_dir(input.join("link")).unwrap();
+    std::fs::remove_file(tree.0.join("input").join(core_entry())).unwrap();
     assert_eq!(
         pack(&tree.pack()).unwrap_err().code,
         "toolchain.manifest-mismatch"
@@ -355,7 +367,7 @@ fn archive_contains_exactly_one_exact_executable() {
         1
     );
     for name in ["exact-session", "exact-static-web"] {
-        std::fs::write(tree.0.join("input/bin").join(name), b"duplicate engine").unwrap();
+        lookup::stage(&tree.0.join("input/bin").join(name));
         assert_eq!(
             pack(&tree.pack()).unwrap_err().code,
             "toolchain.extra-executable"
@@ -381,9 +393,12 @@ fn seeded_incomplete_install_has_no_completion_marker() {
 }
 
 fn javascript(tree: &Tree) -> Packed {
-    let root = tree.0.join("javascript/bin");
-    std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(root.join("bun"), b"javascript runtime").unwrap();
+    lookup::stage(
+        &tree
+            .0
+            .join("javascript")
+            .join(component_entry(Component::Javascript, TARGET)),
+    );
     let mut p = tree.pack();
     p.directory = tree.0.join("javascript");
     pack_component(&p, Component::Javascript, BTreeMap::new()).unwrap()
@@ -524,7 +539,10 @@ fn only_a_used_part_is_fetched_from_the_real_origin() {
     .unwrap();
     server.join().unwrap();
     assert_eq!(installed.len(), 2);
-    assert!(installed["javascript"].directory.join("bin/bun").is_file());
+    assert!(installed["javascript"]
+        .directory
+        .join(component_entry(Component::Javascript, TARGET))
+        .is_file());
     assert!(installed["browser"]
         .directory
         .join("session/web/helper.mjs")
@@ -684,7 +702,7 @@ fn seeded_same_size_edit_is_refused_by_full_verification() {
     let fetch = tree.fetch(&p.hash, url);
     let installed = install(&fetch).unwrap();
     server.join().unwrap();
-    let file = installed.directory.join("bin/exact");
+    let file = installed.directory.join(core_entry());
     let old = std::fs::metadata(&file).unwrap().modified().unwrap();
     let n = std::fs::metadata(&file).unwrap().len() as usize;
     std::fs::write(&file, vec![b'x'; n]).unwrap();
@@ -785,18 +803,21 @@ fn explicit_verification_rehashes_the_archive() {
 #[test]
 fn hourly_origin_retains_complete_records_and_shared_parts() {
     let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pack_test.py");
-    assert!(std::process::Command::new("python3")
-        .arg(script)
-        .status()
-        .unwrap()
-        .success());
+    assert!(
+        std::process::Command::new(if cfg!(windows) { "python" } else { "python3" })
+            .arg(script)
+            .status()
+            .unwrap()
+            .success()
+    );
 }
 
 #[test]
 fn seeded_missing_or_unknown_manifest_fields_are_refused() {
     let mut base = serde_json::to_value(manifest()).unwrap();
     base["parts"] = serde_json::json!({"javascript":{"sha256":"a".repeat(64),"archive_bytes":1}});
-    for pointer in ["", "/files/bin~1exact", "/parts/javascript"] {
+    let core_file = format!("/files/{}", core_entry().replace('/', "~1"));
+    for pointer in ["", &core_file, "/parts/javascript"] {
         let keys: Vec<String> = base
             .pointer(pointer)
             .unwrap()
@@ -813,7 +834,7 @@ fn seeded_missing_or_unknown_manifest_fields_are_refused() {
                 .unwrap()
                 .remove(&key);
             refused(
-                archive(&seed, &[("bin/exact", b"ok", b'0')]),
+                archive(&seed, &[(core_entry(), b"ok", b'0')]),
                 "toolchain.manifest-mismatch",
             );
         }
@@ -824,7 +845,7 @@ fn seeded_missing_or_unknown_manifest_fields_are_refused() {
             .unwrap()
             .insert("unknown".into(), serde_json::json!(true));
         refused(
-            archive(&seed, &[("bin/exact", b"ok", b'0')]),
+            archive(&seed, &[(core_entry(), b"ok", b'0')]),
             "toolchain.manifest-mismatch",
         );
     }
@@ -892,10 +913,6 @@ fn held(bytes: Vec<u8>, expected: String) -> Held {
     }
 }
 fn packed_runnable(tree: &Tree) -> (Packed, Vec<u8>) {
-    use std::os::unix::fs::PermissionsExt;
-    let exact = tree.0.join("input/bin/exact");
-    std::fs::write(&exact, b"#!/bin/sh\nexit 0\n").unwrap();
-    std::fs::set_permissions(&exact, std::fs::Permissions::from_mode(0o755)).unwrap();
     let p = pack(&tree.pack()).unwrap();
     let bytes = std::fs::read(tree.pack().origin.join(format!("{}.tar.gz", p.hash))).unwrap();
     (p, bytes)
@@ -948,7 +965,7 @@ fn two_processes_install_one_pin_at_once() {
             .arg(&app)
             .arg(&origin.url)
             .arg(&fetch.cache)
-            .args(["--", "version"])
+            .args(["--", core_name()])
             .stderr(std::process::Stdio::piped())
             .spawn()
             .unwrap()
@@ -1012,13 +1029,10 @@ fn a_crashed_attempts_stage_is_swept_by_age() {
     let young = fetch.cache.join(format!(".{}.1.0.stage", "c".repeat(64)));
     for stage in [&stale, &young] {
         std::fs::create_dir_all(stage.join("bin")).unwrap();
-        std::fs::write(stage.join("bin/exact"), b"half written").unwrap();
+        std::fs::write(stage.join(core_entry()), b"half written").unwrap();
     }
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 3600);
-    std::fs::File::open(&stale)
-        .unwrap()
-        .set_times(std::fs::FileTimes::new().set_modified(old))
-        .unwrap();
+    std::fs::set_times(&stale, std::fs::FileTimes::new().set_modified(old)).unwrap();
     let (url, server) = serve(bytes, p.hash.clone());
     install(&Fetch {
         origin: url,
@@ -1027,7 +1041,7 @@ fn a_crashed_attempts_stage_is_swept_by_age() {
     .unwrap();
     server.join().unwrap();
     assert!(!stale.exists(), "a stale stage survived the next install");
-    assert!(young.join("bin/exact").is_file());
+    assert!(young.join(core_entry()).is_file());
 }
 #[test]
 fn two_trees_created_at_once_are_distinct() {
