@@ -69,6 +69,7 @@ export function gameWorker(source, options = {}) {
   }); } });
   const device = {
     generation: () => { if (freed) throw Error('released device'); return generation; }, capabilities: () => 0, lost: () => loss.promise,
+    prewarm() {},
     hold() {}, attach: async () => { if (options.earlyLoss) { options.earlyLoss = false; dead = true; loss.resolve(); } }, resize: async () => {},
     submit_bytes() { submits++; uploads++; uploaded = true; if (delayed) waiting = begin('upload'); },
     free() { raw.destroy(); }, pending: () => !!waiting || dead,
