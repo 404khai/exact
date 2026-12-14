@@ -362,8 +362,10 @@ impl<'a> Sites<'a> {
             .iter()
             .copied()
             .chain(old.list.body_cells());
-        let refresh_rows =
-            enclosing_write && (old.live.binds() || old.list.enclosing_reads(reads, self.writes));
+        let change = old.list.enclosing_change(p, &site);
+        let update_site = enclosing_write || change == EnclosingChange::Context;
+        let refresh_rows = update_site && old.live.binds()
+            || enclosing_write && old.list.enclosing_reads(reads, self.writes);
         // A panel the render asks for inside the window is a write below its node. A window
         // at the region's root stands for the rows themselves, whose facts it previews.
         let local = self.writes.keys().any(|key| below(&site.node, key))
@@ -375,7 +377,7 @@ impl<'a> Sites<'a> {
         if !(previews || (panels && site.node.is_empty()))
             && !refresh_rows
             && !local
-            && old.list.enclosing_change(p, &site) == EnclosingChange::Same
+            && !change.refreshes_rows()
             && !old.list.reads_any(self.changed)
         {
             // The selection reads the rows' retained facts through the hook.
@@ -384,7 +386,7 @@ impl<'a> Sites<'a> {
                 let authored = crate::lists::cells::authored(self.program.program);
                 crate::tabs::kept_window(authored, &site.node, rows);
             }
-            let site = enclosing_write.then_some(site);
+            let site = update_site.then_some(site);
             return Ok((Pending::Kept(old.list.bytes, site), Vec::new()));
         }
         let mut inside = self.writes.clone();

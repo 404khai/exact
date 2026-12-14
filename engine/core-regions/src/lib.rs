@@ -68,7 +68,7 @@ pub(crate) struct Item<'a> {
     context: exact_core::keyed::instances::Context<Value>,
     initializing: BTreeMap<u32, Value>,
     track_owned: bool,
-    track_prop: Option<&'a mut dyn FnMut(u32)>,
+    track: Option<&'a dyn Fn(template::WindowRead)>,
 }
 impl<'a> Item<'a> {
     fn row(outer: &'a mut dyn Scope, region: Option<u32>, value: &'a Value, index: usize) -> Self {
@@ -80,8 +80,18 @@ impl<'a> Item<'a> {
             context: Default::default(),
             initializing: BTreeMap::new(),
             track_owned: false,
-            track_prop: None,
+            track: None,
         }
+    }
+
+    fn forwards_payload(&self) -> bool {
+        if self.region.is_some() {
+            return false;
+        }
+        if let Some(record) = self.track {
+            record(template::WindowRead::Enclosing);
+        }
+        true
     }
 }
 impl Scope for Item<'_> {
@@ -96,10 +106,8 @@ impl Scope for Item<'_> {
             Some(value) => Some(value.clone()),
             None => self.outer.component_prop(plan, derive, pc, depth)?,
         };
-        if value.is_some() {
-            if let Some(record) = &mut self.track_prop {
-                record(derive);
-            }
+        if let (Some(_), Some(record)) = (&value, self.track) {
+            record(template::WindowRead::Prop(derive));
         }
         Ok(value)
     }
@@ -152,7 +160,7 @@ impl Scope for Item<'_> {
         self.outer.refuse(intent, message)
     }
     fn bound(&self, depth: u16, pc: usize) -> Result<Value, Trap> {
-        if self.region.is_none() {
+        if self.forwards_payload() {
             return self.outer.bound(depth, pc);
         }
         if depth == 0 {
@@ -165,7 +173,7 @@ impl Scope for Item<'_> {
         }
     }
     fn item(&self, depth: u16, pc: usize) -> Result<Value, Trap> {
-        if self.region.is_none() {
+        if self.forwards_payload() {
             return self.outer.item(depth, pc);
         }
         if depth == 0 {
@@ -181,7 +189,7 @@ impl Scope for Item<'_> {
         self.outer.reads()
     }
     fn index(&self, depth: u16, pc: usize) -> Result<Value, Trap> {
-        if self.region.is_none() {
+        if self.forwards_payload() {
             return self.outer.index(depth, pc);
         }
         if depth == 0 {
@@ -386,7 +394,7 @@ impl Region {
                     context: Default::default(),
                     initializing: BTreeMap::new(),
                     track_owned: false,
-                    track_prop: None,
+                    track: None,
                 },
                 budget,
                 hook,

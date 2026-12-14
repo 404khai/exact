@@ -363,18 +363,24 @@ pub(crate) fn within_tracking<T>(
                 context: e.context.clone(),
                 initializing: Default::default(),
                 track_owned,
-                track_prop: None,
+                track: None,
             };
             within_tracking(rest, &mut item, track_owned, f)
         }
     }
 }
 
-/// Collect dependencies on values in frames enclosing a window's subject.
-pub fn window_subject<T>(
+/// Inputs supplied by a window's caller outside the ordinary cell subscriptions.
+pub enum WindowRead {
+    Prop(u32),
+    Enclosing,
+}
+
+/// Observe reads that cross the window boundary without adding a lexical frame.
+pub fn window_inputs<T>(
     context: &Context<Value>,
     scope: &mut dyn Scope,
-    track_prop: &mut dyn FnMut(u32),
+    record: &dyn Fn(WindowRead),
     f: impl FnOnce(&mut dyn Scope) -> T,
 ) -> T {
     f(&mut super::Item {
@@ -385,7 +391,7 @@ pub fn window_subject<T>(
         context: context.clone(),
         initializing: Default::default(),
         track_owned: true,
-        track_prop: Some(track_prop),
+        track: Some(record),
     })
 }
 
@@ -942,7 +948,7 @@ impl Forest {
                     context: Default::default(),
                     initializing: Default::default(),
                     track_owned: false,
-                    track_prop: None,
+                    track: None,
                 };
                 return eval_nested_when(rest, indices, fields, p, &mut inner, emit);
             }

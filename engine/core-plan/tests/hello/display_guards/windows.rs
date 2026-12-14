@@ -629,3 +629,153 @@ component Panel:"#);
         assert!(live.target("item-99").is_some());
     }
 }
+
+#[test]
+fn window_in_an_argument_free_component_keeps_an_unread_outer_item() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_plan::StyleColumn;
+    use exact_plan::ActionsId;
+
+    let source = r#"component App:
+  state word = "old"
+  state extra = false
+  action edit:
+    word = "new"
+  view:
+    column:
+      for group, i in [word] key=i:
+        text group testId="group"
+        Panel()
+      if extra:
+        Panel()
+        list virtualized=true listStyle="none" width=160 height=96 estimated-item-height=24 testId="port":
+          for t in range(1) key=t:
+            view height=24
+component Panel:
+  view:
+    view:
+      for k in range(100) key=k:
+        text `row-${k}` height=24 testId=`label-${k}`
+"#;
+    for (size, reads_outer) in [(100, true), (100, false), (10_000, false)] {
+        let source = source.replace("range(100)", &format!("range({size})"));
+        let mut plan = contract::compile_at_tier(&source, contract::ComponentTier::Frames).unwrap();
+        assert_eq!(plan.component_defs.len(), 1);
+        let mut wire = window_in_component(&mut plan);
+        if reads_outer {
+            // A decoded text binding can read past the row and the component carrier.
+            let row = wire
+                .regions
+                .iter()
+                .find(|r| {
+                    r.parent.is_some_and(|id| {
+                        wire.node(id).node_type == exact_schema::NodeType::List as u8
+                    })
+                })
+                .unwrap()
+                .arms
+                .iter()
+                .next();
+            let b = wire
+                .nodes
+                .iter()
+                .find(|n| n.arm == row)
+                .unwrap()
+                .bindings
+                .iter()
+                .find(|id| {
+                    wire.binding(*id).kind == exact_plan::BindingKind::Prop
+                        && wire.binding(*id).id == exact_kernel_style::PropId::Text as u16
+                })
+                .unwrap();
+            let mut body = exact_plan::asm::Asm::new();
+            body.load_item(2);
+            let mut builder = exact_plan::builder::PlanBuilder::from_plan(wire);
+            let code = builder.code(body);
+            wire = builder.finish().unwrap();
+            wire.bindings.to_mut()[b.0 as usize].expr = code;
+            wire = exact_plan::Plan::decode(&wire.encode()).unwrap();
+        }
+        exact_core_link::emit(&wire).unwrap();
+        let space = Constraints::new(320 * 64, 640 * 64);
+        let mut live = boot(&wire, 1, space, StyleColumn::Web).unwrap();
+        let first = live.target("label-0").unwrap();
+        assert!(live.target("label-99").is_none());
+        let original = if reads_outer { "old" } else { "row-0" };
+        assert_eq!(live.reader().get(first).unwrap().text, original);
+        let before = live.core().table_work().read();
+        live.action(ActionsId(0), &[]).unwrap();
+        let after = live.core().table_work().read();
+        assert_eq!(
+            live.reader()
+                .get(live.target("group").unwrap())
+                .unwrap()
+                .text,
+            "new"
+        );
+        assert_eq!(live.target("label-0"), Some(first));
+        let edited = if reads_outer { "new" } else { "row-0" };
+        assert_eq!(live.reader().get(first).unwrap().text, edited);
+        if !reads_outer {
+            let rendered = after.rows_rendered - before.rows_rendered;
+            assert!(
+                rendered <= 2,
+                "{rendered} nodes rendered for an unread outer item"
+            );
+        }
+        assert_eq!(after.rows_visited - before.rows_visited, 0);
+        while let Some(rev) = live.take_revision() {
+            live.acknowledge(rev.epoch).unwrap();
+        }
+        live.report_window(live.target("port").unwrap(), 2400.)
+            .unwrap();
+        let last = live.target("label-99").unwrap();
+        let text = if reads_outer { "new" } else { "row-99" };
+        assert_eq!(live.reader().get(last).unwrap().text, text);
+    }
+}
+
+#[test]
+fn window_item_dependencies_survive_outer_edits() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_plan::StyleColumn;
+    use exact_plan::ActionsId;
+
+    let source = r#"component App:
+  state word = "old"
+  action edit:
+    word = "new"
+  view:
+    column:
+      for group, index in [word] key=index:
+        list virtualized=true listStyle="none" width=160 height=96 estimated-item-height=24 testId="port":
+          for k in range(100) key=k:
+            text (k == 99 ? group : "fixed") height=24 testId=`label-${k}`
+"#;
+    let space = Constraints::new(320 * 64, 640 * 64);
+    let run = |source: &str, starts_with_one| {
+        let plan = contract::compile(source).unwrap();
+        let mut live = boot(&plan, 1, space, StyleColumn::Web).unwrap();
+        let first = live.target("label-0").unwrap();
+        assert_eq!(live.target("label-1").is_none(), starts_with_one);
+        live.action(ActionsId(0), &[]).unwrap();
+        assert!(live.target("label-1").is_some());
+        (live, first)
+    };
+    let subject = source.replace("range(100)", r#"(group == "old" ? [0] : [0, 1])"#);
+    let (live, first) = run(&subject, true);
+    assert_eq!(live.target("label-0"), Some(first));
+    let (live, first) = run(&source.replace("key=k", "key=`${group}-${k}`"), false);
+    assert_ne!(live.target("label-0").unwrap(), first);
+
+    let (mut live, first) = run(source, false);
+    assert_eq!(live.target("label-0"), Some(first));
+    assert!(live.target("label-99").is_none());
+    while let Some(r) = live.take_revision() {
+        live.acknowledge(r.epoch).unwrap();
+    }
+    live.report_window(live.target("port").unwrap(), 2400.)
+        .unwrap();
+    let last = live.target("label-99").unwrap();
+    assert_eq!(live.reader().get(last).unwrap().text, "new");
+}

@@ -3,11 +3,35 @@ use super::*;
 #[derive(PartialEq, Eq)]
 pub(super) enum EnclosingChange {
     Same,
+    Context,
     Rows,
     Membership,
 }
 
+impl EnclosingChange {
+    pub(super) fn refreshes_rows(&self) -> bool {
+        matches!(self, Self::Membership | Self::Rows)
+    }
+}
+
 impl List {
+    pub(super) fn enclosing_reads(
+        &self,
+        mut reads: impl Iterator<Item = usize>,
+        writes: &LocalWrites<Value>,
+    ) -> bool {
+        reads.any(|slot| {
+            self.site
+                .context
+                .owner_slot(slot as u32)
+                .is_some_and(|(address, _)| {
+                    writes
+                        .get(address)
+                        .is_some_and(|slots| slots.contains_key(&(slot as u32)))
+                })
+        })
+    }
+
     pub(super) fn enclosing_change(&self, p: &Plan, site: &SoleSite) -> EnclosingChange {
         let moved = site.frames.len() != self.site.frames.len()
             || site.frames.iter().zip(&self.site.frames).any(|(a, b)| {
@@ -18,7 +42,7 @@ impl List {
                         _ => true,
                     }
             });
-        if moved {
+        if moved && self.subject_enclosing {
             return EnclosingChange::Membership;
         }
         // Formatting can rebuild equal text on every parent render.
@@ -26,7 +50,8 @@ impl List {
             |a: &Value, b: &Value| rows::identical(a, b) || a.is_str() && a.as_str() == b.as_str();
         let old = &self.site.context;
         let new = &site.context;
-        if p.component_defs.is_empty() || old.same_component_props(new, same) {
+        let props_changed = !p.component_defs.is_empty() && !old.same_component_props(new, same);
+        if !moved && !props_changed {
             return EnclosingChange::Same;
         }
         // A lazy argument may depend on any caller input. Captured arguments can
@@ -37,7 +62,11 @@ impl List {
                 _ => return EnclosingChange::Membership,
             }
         }
-        EnclosingChange::Rows
+        if props_changed || self.row_enclosing.get() {
+            EnclosingChange::Rows
+        } else {
+            EnclosingChange::Context
+        }
     }
 
     /// Invalidate only the mounted rows that read a changed cell when a strict subset

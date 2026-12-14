@@ -9,12 +9,12 @@ use crate::vocab::no_std_prelude::*;
 use alloc::rc::Rc;
 use core::{
     any::Any,
-    cell::RefCell,
+    cell::{Cell, RefCell},
     ops::{Bound, Range},
 };
 use exact_core::keyed::tree::{self, Node, Placed};
 use exact_core::Directory;
-use exact_core_regions::template::{address, within, Keyed, SoleSite};
+use exact_core_regions::template::{address, window_inputs, within, Keyed, SoleSite, WindowRead};
 use exact_plan::{strings::MAX_STRING, NodesId};
 
 mod feedback;
@@ -64,6 +64,8 @@ pub(crate) struct List {
     index: Rc<RefCell<SizeIndex>>,
     subject: BTreeSet<usize>,
     subject_props: BTreeSet<u32>,
+    subject_enclosing: bool,
+    row_enclosing: Cell<bool>,
     body_reads: BTreeSet<usize>,
     measured_reads: MeasuredReads,
     bytes: usize,
@@ -553,6 +555,9 @@ impl List {
             index: Rc::new(RefCell::new(index)),
             subject: Default::default(),
             subject_props: Default::default(),
+            subject_enclosing: false,
+            // Fills can read their caller's captured item without going through the row.
+            row_enclosing: Cell::new(!p.component_slots.is_empty()),
             body_reads: Default::default(),
             measured_reads: Default::default(),
             bytes: 0,
@@ -632,23 +637,6 @@ impl List {
         )
     }
 
-    fn enclosing_reads(
-        &self,
-        mut reads: impl Iterator<Item = usize>,
-        writes: &LocalWrites<Value>,
-    ) -> bool {
-        reads.any(|slot| {
-            self.site
-                .context
-                .owner_slot(slot as u32)
-                .is_some_and(|(address, _)| {
-                    writes
-                        .get(address)
-                        .is_some_and(|slots| slots.contains_key(&(slot as u32)))
-                })
-        })
-    }
-
     fn prepare(
         &self,
         site: Option<SoleSite>,
@@ -662,7 +650,7 @@ impl List {
         let change = site
             .as_ref()
             .map_or(EnclosingChange::Same, |site| self.enclosing_change(p, site));
-        let enclosing_changed = change != EnclosingChange::Same;
+        let enclosing_changed = change.refreshes_rows();
         if let Some(site) = site {
             next.site = site;
         }
@@ -814,17 +802,22 @@ impl List {
         let (found, mut visits) = {
             let index = geometry.borrow();
             let kept = Standing(self, &index, Default::default());
-            let mut props = BTreeSet::new();
-            let found = exact_core_regions::template::window_subject(
+            let props = RefCell::new(BTreeSet::new());
+            let enclosing = Cell::new(false);
+            let found = window_inputs(
                 &self.site.context,
                 scope,
-                &mut |id| {
-                    props.insert(id);
+                &|read| match read {
+                    WindowRead::Prop(id) => {
+                        props.borrow_mut().insert(id);
+                    }
+                    WindowRead::Enclosing => enclosing.set(true),
                 },
                 |scope| program.occurrences(p, self.site.region, scope, &kept),
             )?;
             let visits = kept.2.get();
-            self.subject_props = props;
+            self.subject_props = props.into_inner();
+            self.subject_enclosing = enclosing.get();
             (found, visits)
         };
         if let Some(reads) = scope.reads() {
@@ -1178,20 +1171,34 @@ impl List {
         let (children, reads, bytes) = match child {
             Child::Space(..) => (vec![], Default::default(), 0),
             Child::Row(i) => {
-                let mut r = (program.links.occurrence)(
-                    program.program,
-                    p,
-                    self.site.region,
-                    &self.site.path,
-                    &self.site.context,
-                    scope,
-                    previous,
-                    writes,
-                    live,
-                    self.row(i),
-                    i,
-                    &mut Some(&mut window),
-                )?;
+                let mut render = |scope: &mut dyn Scope| {
+                    (program.links.occurrence)(
+                        program.program,
+                        p,
+                        self.site.region,
+                        &self.site.path,
+                        &self.site.context,
+                        scope,
+                        previous,
+                        writes,
+                        live,
+                        self.row(i),
+                        i,
+                        &mut Some(&mut window),
+                    )
+                };
+                // A measurement can outlive its mounted row. Remember enclosing reads
+                // on the staged list even after the reading row leaves the window.
+                let mut r = if self.site.frames.is_empty() || self.row_enclosing.get() {
+                    render(scope)?
+                } else {
+                    window_inputs(
+                        &self.site.context,
+                        scope,
+                        &|_| self.row_enclosing.set(true),
+                        render,
+                    )?
+                };
                 if let Some(theme) = program.theme {
                     (theme.rows)(p, &mut r.nodes)
                 }

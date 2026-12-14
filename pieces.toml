@@ -1297,6 +1297,7 @@ grow = [
   [12, "Share the component capture rule across display admission and row replay (LLP 1190)."],
   [6, "Propagate unavailable inputs through later initializers of the same arm (LLP 1190)."],
   [1, "Pass the enclosing component context through stateless branches in both renderers (LLP 1190)."],
+  [45, "Record enclosing item reads separately for window membership and mounted rows (LLP 1190)."],
 ]
 
 [[piece]]
