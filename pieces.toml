@@ -1310,6 +1310,7 @@ grow = [
   [4, "Keep the window row renderer and its read tracking together in a list submodule (LLP 1190)."],
   [17, "Record a fill in the window that renders it so unrelated outlets leave rows reusable (LLP 1190)."],
   [15, "Distinguish a literal argument from a lazy read of an enclosing item in a window row (LLP 1190)."],
+  [8, "Keep call classification and component entry together for both renderers (LLP 1190)."],
 ]
 
 [[piece]]
