@@ -384,6 +384,7 @@ grow = [
   [2, "Report every distinct authored call for command refusals from the host as well as the engine."],
   [-25, "Share packed-core optional part installation across CLI operations."],
   [1, "Preview typed record-copy repairs with the project import policy (LLP 1249)."],
+  [42, "Serve live web edits on Windows, report unavailable session commands and normalize source paths across developer hosts (LLP 1209.002 D1)."],
 ]
 
 [[piece]]
