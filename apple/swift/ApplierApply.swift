@@ -627,6 +627,7 @@ extension SessionView {
       var itemRoutes = removedChromeItemRoutes
       for row in revision.chrome_items { itemRoutes.insert(row.route) }
       applyNavigationChrome(changed: chromeChanged, coverage: coverage, itemRoutes: itemRoutes)
+      if !chromeChanged { refreshChromeTitles(touched) }
       refreshChromeBadges(self, touched, ancestors)
     #endif
     #if VIEWPORT

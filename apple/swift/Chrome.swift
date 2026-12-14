@@ -23,6 +23,91 @@ private struct ChromeBarSignature: Equatable {
   let trailing: [ChromeBarItemKey]
 }
 
+// Keep title styling local to the item. A controller can outlive the heading
+// that supplied its font, or change between transparent and standard edges.
+@MainActor
+private final class ChromeTitle {
+  weak var controller: UIViewController?
+  private let saved: [UINavigationBarAppearance?]
+  private var weight: UInt32 = 0
+  private var transparent = false
+  private(set) var subtitle: UInt32 = 0
+
+  init(_ controller: UIViewController) {
+    self.controller = controller
+    let item = controller.navigationItem
+    saved = [
+      item.standardAppearance, item.compactAppearance, item.scrollEdgeAppearance,
+      item.compactScrollEdgeAppearance,
+    ]
+  }
+
+  func apply(_ row: ExactSceneChrome?, in scene: Snapshot, traits: UITraitCollection) {
+    let previous = subtitle
+    subtitle = row?.subtitle ?? 0
+    if subtitle != 0 || previous != 0 { updateSubtitle(in: scene) }
+    #if TEXT_STYLES
+      let next = row?.title_weight ?? 0
+    #else
+      let next: UInt32 = 0
+    #endif
+    let clear = row?.mode == 2
+    if next != weight || clear != transparent {
+      weight = next
+      transparent = clear
+      updateAppearance(traits)
+    }
+  }
+
+  func updateSubtitle(in scene: Snapshot) {
+    #if os(iOS)
+      if #available(iOS 26.0, *), let item = controller?.navigationItem {
+        let raw = subtitle == 0 ? "" : scene.text(subtitle)
+        let text = raw.components(separatedBy: CharacterSet(charactersIn: " \t\n\r"))
+          .filter { !$0.isEmpty }.joined(separator: " ")
+        let value = text.isEmpty ? nil : text
+        if item.subtitle != value { item.subtitle = value }
+      }
+    #endif
+  }
+
+  func updateAppearance(_ traits: UITraitCollection) {
+    guard let controller else { return }
+    let item = controller.navigationItem
+    let bar = controller.navigationController?.navigationBar
+    func face(_ index: Int, _ base: UINavigationBarAppearance?) -> UINavigationBarAppearance? {
+      let clear = index >= 2 && transparent
+      if !clear && weight == 0 { return saved[index] }
+      let appearance: UINavigationBarAppearance
+      if clear {
+        appearance = UINavigationBarAppearance()
+        appearance.configureWithTransparentBackground()
+      } else {
+        let original =
+          saved[index] ?? base ?? bar?.standardAppearance ?? UINavigationBarAppearance()
+        appearance = original.copy()
+      }
+      #if TEXT_STYLES
+        if weight != 0 {
+          func font(_ style: UIFont.TextStyle) -> UIFont {
+            let size = UIFont.preferredFont(forTextStyle: style, compatibleWith: traits).pointSize
+            return .systemFont(ofSize: size, weight: textWeight(weight))
+          }
+          appearance.titleTextAttributes[.font] = font(.headline)
+          #if !os(tvOS)
+            appearance.largeTitleTextAttributes[.font] = font(.largeTitle)
+          #endif
+        }
+      #endif
+      return appearance
+    }
+    item.standardAppearance = face(0, bar?.standardAppearance)
+    item.compactAppearance = face(1, bar?.compactAppearance)
+    item.scrollEdgeAppearance = face(2, bar?.scrollEdgeAppearance)
+    item.compactScrollEdgeAppearance = face(3, bar?.compactScrollEdgeAppearance)
+  }
+}
+
 @MainActor
 private final class ChromeBarCache {
   private struct Entry {
@@ -34,6 +119,7 @@ private final class ChromeBarCache {
     var routeNode: UInt32
   }
   private var entries: [ObjectIdentifier: Entry] = [:]
+  var titles: [ObjectIdentifier: ChromeTitle] = [:]
   var itemsByNode: [UInt32: UIBarButtonItem] = [:]
   var routeOfItem: [UInt32: UInt32] = [:]
   var backByNode: [UInt32: BackBinding] = [:]
@@ -60,6 +146,8 @@ private final class ChromeBarCache {
     for id in Array(itemsByNode.keys) where !isLiveNode(id) {
       itemsByNode.removeValue(forKey: id)
       routeOfItem.removeValue(forKey: id)
+    }
+    titles = titles.filter { key, title in title.controller != nil && liveControllers.contains(key)
     }
     backByNode = backByNode.filter { id, binding in
       isLiveNode(id)
@@ -323,6 +411,30 @@ extension SessionView {
     controller.navigationItem.rightBarButtonItems =
       sig.trailing.isEmpty ? nil : sig.trailing.reversed().map { makeBarItem($0) }
   }
+  private func applyChromeTitle(_ c: UIViewController, _ row: ExactSceneChrome?, in scene: Snapshot)
+  {
+    let key = ObjectIdentifier(c)
+    let prior = ChromeBarCache.attached(to: self)?.titles[key]
+    let styled = row.map { $0.mode == 2 || $0.subtitle != 0 || $0.title_weight != 0 } ?? false
+    guard styled || prior != nil else { return }
+    let title = prior.flatMap { $0.controller === c ? $0 : nil } ?? ChromeTitle(c)
+    title.apply(row, in: scene, traits: traitCollection)
+    ChromeBarCache.ensure(on: self).titles[key] = styled ? title : nil
+  }
+
+  func refreshChromeTitles(_ touched: Set<UInt32>?) {
+    guard let cache = ChromeBarCache.attached(to: self), let scene = snapshot else { return }
+    for title in cache.titles.values {
+      if let touched {
+        if title.subtitle != 0 && touched.contains(title.subtitle) {
+          title.updateSubtitle(in: scene)
+        }
+      } else {
+        title.updateAppearance(traitCollection)
+      }
+    }
+  }
+
   func applyModalChrome() {
     guard let s = snapshot else { return }
     for modalGroup in modalEntryGroups() {
@@ -349,15 +461,7 @@ extension SessionView {
       c.navigationItem.largeTitleDisplayMode = r?.large == 1 ? .always : .never
       let scroll = r.flatMap { $0.scroll != 0 ? views[$0.scroll] as? UIScrollView : nil }
       c.setContentScrollView(scroll, for: .top)
-      if r?.mode == 2 {
-        let clear = UINavigationBarAppearance()
-        clear.configureWithTransparentBackground()
-        c.navigationItem.scrollEdgeAppearance = clear
-        c.navigationItem.compactScrollEdgeAppearance = clear
-      } else {
-        c.navigationItem.scrollEdgeAppearance = nil
-        c.navigationItem.compactScrollEdgeAppearance = nil
-      }
+      applyChromeTitle(c, r, in: s)
       applyChromeBarItems(c, routeNode: entry.node, chrome: r, in: s)
     }
     if let group, deferPendingModalBarHidden(self, group: group, hidden: hidden) { return }
@@ -386,15 +490,7 @@ extension SessionView {
             $0.scroll != 0 || zeroIsView ? views[$0.scroll] as? UIScrollView : nil
           }
           c.setContentScrollView(scroll, for: .top)
-          if r?.mode == 2 {
-            let clear = UINavigationBarAppearance()
-            clear.configureWithTransparentBackground()
-            c.navigationItem.scrollEdgeAppearance = clear
-            c.navigationItem.compactScrollEdgeAppearance = clear
-          } else {
-            c.navigationItem.scrollEdgeAppearance = nil
-            c.navigationItem.compactScrollEdgeAppearance = nil
-          }
+          applyChromeTitle(c, r, in: s)
           applyChromeBarItems(c, routeNode: entry.node, chrome: r, in: s)
         }
         if col != 0 || !deferPendingNavigationBarHidden(self, outlet: outlet, hidden: hidden) {

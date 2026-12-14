@@ -1004,6 +1004,8 @@ struct ExactSceneChrome {
   var scroll: UInt32
   var header: UInt32
   var back: UInt32 = 0
+  var title_weight: UInt32 = 0
+  var subtitle: UInt32 = 0
 }
 
 struct ExactSceneChromeItem {
@@ -1058,6 +1060,8 @@ func exact_snapshot_side_text(
 }
 
 final class Snapshot {
+  var subtitles: [UInt32: String] = [:]
+  func text(_ id: UInt32) -> String { subtitles[id] ?? "" }
   let store = FakeSideStore()
   var raw: UnsafeMutableRawPointer? { Unmanaged.passUnretained(store).toOpaque() }
   var kids: [UInt32: [UInt32]] = [:]
@@ -1161,6 +1165,8 @@ struct ChromeBarItemsMain {
     session.applyNavigationChrome(changed: true, coverage: [21])
     check(headerView.isHidden, "authored header view must be hidden when covered by native bar")
     check(detailVC.title == "Detail", "native title must match header heading")
+
+    checkTitles(session, nav.navigationBar, detailVC.navigationItem)
 
     // Leading item supplements Back button.
     check(detailVC.navigationItem.leftItemsSupplementBackButton, "leading items must supplement Back button")
@@ -1298,9 +1304,18 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
     let bin = tmp.path().join("chrome_bar_items");
 
     fs::write(&chrome_path, &chrome_src).unwrap();
-    fs::write(&harness_path, CHROME_BAR_ITEMS_HARNESS).unwrap();
+    let title_checks = include_str!("navigation/BarTitles.swift");
+    fs::write(
+        &harness_path,
+        format!("{CHROME_BAR_ITEMS_HARNESS}\n{title_checks}"),
+    )
+    .unwrap();
     let badge_path = repo_root().join("apple/swift/ChromeBadge.swift");
-    compile_swift(&[&chrome_path, &badge_path, &harness_path], &[], &bin);
+    compile_swift(
+        &[&chrome_path, &badge_path, &harness_path],
+        &["TEXT_STYLES"],
+        &bin,
+    );
 
     let seeded_chrome = chrome_src.replacen(
         "applyChromeBarItems(c, routeNode: entry.node, chrome: r, in: s)",
@@ -1316,7 +1331,7 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
     fs::write(&seeded_path, &seeded_chrome).unwrap();
     compile_swift(
         &[&seeded_path, &badge_path, &harness_path],
-        &[],
+        &["TEXT_STYLES"],
         &seeded_bin,
     );
 
@@ -1342,6 +1357,41 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
             || seeded_err.contains("expected 1 leading item"),
         "unexpected Chrome bar items seed stderr: {seeded_err}"
     );
+    for (from, to, failure) in [
+        (
+            "let next = row?.title_weight ?? 0",
+            "let next: UInt32 = 0",
+            "inline heading lost its weight",
+        ),
+        (
+            "touched.contains(title.subtitle)",
+            "false",
+            "subtitle update lost nonbreaking space",
+        ),
+        (
+            "let clear = index >= 2 && transparent",
+            "let clear = false",
+            "styled edge stopped being transparent",
+        ),
+    ] {
+        if from == "touched.contains(title.subtitle)" && !stdout.contains("CHROME_NATIVE_SUBTITLE")
+        {
+            continue;
+        }
+        assert_eq!(chrome_src.matches(from).count(), 1);
+        fs::write(&seeded_path, chrome_src.replace(from, to)).unwrap();
+        compile_swift(
+            &[&seeded_path, &badge_path, &harness_path],
+            &["TEXT_STYLES"],
+            &seeded_bin,
+        );
+        let result = run_on_sim(&sim, &seeded_bin);
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && error.contains(failure),
+            "title seed {from:?}: {error}"
+        );
+    }
     let badge_src = fs::read_to_string(badge_path).unwrap();
     for (from, to, failure) in [
         (
@@ -1388,7 +1438,11 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
         assert_eq!(badge_src.matches(from).count(), 1, "{from}");
         let mutation = tmp.path().join("BadgeSeed.swift");
         fs::write(&mutation, badge_src.replace(from, to)).unwrap();
-        compile_swift(&[&chrome_path, &mutation, &harness_path], &[], &seeded_bin);
+        compile_swift(
+            &[&chrome_path, &mutation, &harness_path],
+            &["TEXT_STYLES"],
+            &seeded_bin,
+        );
         let result = run_on_sim(&sim, &seeded_bin);
         let error = String::from_utf8_lossy(&result.stderr);
         assert!(
