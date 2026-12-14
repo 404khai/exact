@@ -28,6 +28,11 @@ pub enum AdmissionHost {
 }
 
 impl AdmissionHost {
+    // UIKit shares web metrics. A portable host can request iOS layout in a test.
+    pub(crate) fn uikit_viewport(self, column: Option<crate::StyleColumn>) -> bool {
+        self == Self::UIKit || (self == Self::Portable && column == Some(crate::StyleColumn::Ios))
+    }
+
     pub const CURRENT: Self = if cfg!(exact_host_appkit) {
         Self::AppKit
     } else if cfg!(target_os = "ios") {

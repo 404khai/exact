@@ -926,6 +926,7 @@ grow = [
   [38, "Capture the same route's resting list when a floating search field gains focus before UIKit removes safe-area clearance (LLP 1263.002 D2)."],
   [372, "Present a flat navigation menu with UIKit and check the supported shape. LLP 1245.000 S4."],
   [70, "Keep native grouped rows in mixed UIKit text products. LLP 1258.003 D4."],
+  [65, "Sample UIKit appearance and accessibility changes only for documents requesting viewport preferences (LLP 1245.000 S1)."],
   [59, "Reuse unchanged AppKit worker identifiers and store changed names together (LLP 1250.001 D3)."],
   [1, "Select native dialog commands and Back guards before opening each app window. LLP 1172.023.000 section 9."],
   [66, "Give the visible Back button sole ownership of the route guard and reflect disabled changes. LLP 1172.007 E7."],
@@ -1319,6 +1320,8 @@ grow = [
   [129, "Keep independent timing gates on mounted rows and verify the drag and release values (LLP 1172.012 E1, E4)."],
   [47, "Select UIKit layout transitions and carry independent frame timing and cubic curves (LLP 1215.003)."],
   [53, "Publish the padding clip on a native view with platform children and cover all four overflow cases (LLP 1172.008 E4)."],
+  [115, "Sample the iOS accessibility text category on launch and resize with tests for pinned roots and refused turns (LLP 1172.015 E5)."],
+  [11, "Select the live UIKit viewport independently of the typography column and test both shared and portable metrics (LLP 1172.015 E5)."],
   [60, "Anchor a visible row across vertical padding changes, lay out opposing insets and report native display mode."],
   [52, "Carry the declared rotation axis and angle to the UIKit presenter and gesture row (LLP 1172.012)."],
   [45, "Carry explicit tabindex focus and test splitter orientation, focus and range normalization (LLP 1209.005)."],
@@ -1378,6 +1381,7 @@ grow = [
   [47, "Link fixed box math and insets from closed helper templates (LLP 1190)."],
   [167, "Bind native menu actions to the current route and test reused ids. LLP 1245.000 S4."],
   [144, "Select a measured label per paragraph and test inherited changes. LLP 1258.003 D4."],
+  [32, "Carry viewport preference bits through boot and settlement, and project live appearance and accessibility preferences (LLP 1245.000 S1)."],
   [1, "Admit string conversion in a closed display guard. LLP 1190 C7."],
   [6, "Distinguish a disabled route Back control from an absent one and share guard selection. LLP 1172.023.000 section 9."],
   [75, "Publish ranges of created list rows in preorder and check edits across moved subtrees (LLP 1250.003 D1)."],
@@ -2395,6 +2399,7 @@ grow = [
   [15, "Reuse row positions and rendered counts when editing child orders (LLP 1190 C3)."],
   [11, "Accept finite linked position calculations on the four physical edges (LLP 1263.000 D4)."],
   [7, "Pass the current body font to the layout driver at install and on resize (LLP 1186.000 S13.1)."],
+  [3, "Supply initial viewport preferences independently of layout geometry (LLP 1245.000 S1)."],
 ]
 
 [[piece]]
