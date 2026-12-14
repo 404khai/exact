@@ -339,9 +339,10 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             }
         }
     }
-    if code::derive_order::<DATA, SELECT>(p, false).is_err() {
-        mapped("derives.cycle".into(), 1);
-    }
+    let (order, _) = code::derive_order::<DATA, SELECT>(p, false).unwrap_or_else(|reason| {
+        mapped(reason.into(), 1);
+        Default::default()
+    });
     if !p.component_defs.is_empty()
         && (SELECT & COMPONENTS == 0 || links.property_mask & COMPONENTS == 0)
     {
@@ -407,6 +408,18 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         None
     };
     let mut has_block = false;
+    let display_scope = styles.and_then(|unit| unit.display_scope);
+    let mut scope = DisplayScope {
+        plan: p,
+        order: &order,
+        derives: None,
+        // Mount selects windows from SELECT even when a controls host masks them.
+        in_window: (SELECT & BOUND_STYLE != 0
+            && SELECT & COMPONENTS != 0
+            && SELECT & WINDOWS != 0
+            && display_scope.is_some())
+        .then_some(display_scope::in_window),
+    };
     let grid_guard = styles.and_then(|unit| unit.grid?.guard_in_scope);
     let mut refused_layout = 0;
     let binding_gap = |paint: bool, closed: bool| {
@@ -662,7 +675,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     if let Some(gap) = environment_gap.filter(|_| closed) {
                         mapped(gap.into(), 1);
                     }
-                    // Display needs a closed choice even when the host masks a compiled guard.
+                    // A controls host cannot supply guard calls that it masks.
                     let masked = SELECT & GUARD_CALLS != 0
                         && links.property_mask & GUARD_CALLS == 0
                         && style == Some(P::DISPLAY)
@@ -1085,13 +1098,18 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             let CheckedBinding {
                 computed,
                 themed_display,
+                block_choice,
                 ..
             } = bindings[id.0 as usize];
             if SELECT & BOUND_STYLE != 0 && computed && b.kind == BindingKind::Style {
                 let grid = b.id == crate::vocab::StyleId::GridTemplateColumns as u16;
                 let display = b.id == crate::vocab::StyleId::Display as u16;
-                // Keyed rows also resolve other theme names before publishing their fields.
-                if themed_display && in_region(n) {
+                // The block reader checks its own narrower set of root guards and theme names.
+                if display
+                    && block_choice.is_none()
+                    && ((themed_display && in_region(n))
+                        || !display_scope.is_some_and(|check| check(&mut scope, &n, &b)))
+                {
                     site(location, "style-binding.computed");
                     refused_layout += 1;
                 }

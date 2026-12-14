@@ -194,30 +194,10 @@ fn grid_binding(b: &BindingsRow) -> bool {
 /// Whether a grid or list binding can read the frame that owns its guard.
 pub fn grid_guard_in_scope(
     p: &Plan,
-    mut arm: Option<exact_plan::ArmsId>,
+    arm: Option<exact_plan::ArmsId>,
     owner: exact_plan::ArmsId,
 ) -> bool {
-    for _ in 0..=exact_plan::MAX_SITE_DEPTH {
-        let Some(id) = arm else { return false };
-        // A slot fill renders in its caller's frame. Its carrier has no state.
-        let mut fills = p.component_use_frames.iter().filter(|f| f.slot_arm == arm);
-        if let Some(fill) = fills.next() {
-            if fills.next().is_some() || p.component_defs.iter().any(|d| d.arm == id) {
-                return false;
-            }
-            arm = p.component_use(fill.use_id).arm;
-        } else if id == owner {
-            // Only framed uses run the component's slot initializers.
-            return p.component_uses.iter().enumerate().all(|(i, u)| {
-                p.component_def(u.def).arm != owner
-                    || p.def_frame(u.def).is_some()
-                    || p.use_frame(exact_plan::ComponentUsesId(i as u32)).is_some()
-            });
-        } else {
-            arm = p.region(p.arm(id).region).arm;
-        }
-    }
-    false
+    crate::display_scope::guard_in_scope(p, arm, owner, None)
 }
 
 /// Whether the plan has a bound grid choice and whether it needs a mounted

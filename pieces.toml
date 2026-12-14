@@ -1264,6 +1264,7 @@ grow = [
   [32, "Carry a live draggable link offer in the native scene (LLP 1263.003 D1)."],
   [1, "Retain the latest local state for rows first reached on scroll (LLP 1190)."],
   [16, "Render nested components and slot fills with the caller’s enclosing items and arguments (LLP 1190)."],
+  [310, "Check the scope and initialization of each display input, including callback locals and component arguments (LLP 1190)."],
 ]
 
 [[piece]]

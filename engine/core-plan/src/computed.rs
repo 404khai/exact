@@ -41,6 +41,9 @@ pub struct StyleUnit {
     pub borders: Option<exact_core::layout_seam::BorderReader>,
     /// Check flow and slot scope only for bindings that can select block layout.
     pub block: Option<BlockGuard>,
+    /// Each node that binds display must be able to read the guard's inputs.
+    pub display_scope:
+        Option<fn(&mut crate::DisplayScope<'_>, &exact_plan::NodesRow, &BindingsRow) -> bool>,
     pub grid: Option<GridLink>,
     pub offsets: Option<&'static crate::OffsetLink>,
     pub math: Option<TypographyLink>,
@@ -78,6 +81,7 @@ pub struct GridLink {
 pub const SCALAR_STYLES: StyleUnit = StyleUnit {
     borders: None,
     block: None,
+    display_scope: None,
     grid: None,
     offsets: None,
     math: None,

@@ -211,6 +211,36 @@ fn display_nested_rows_keep_component_arguments_and_slot_fills() {
 }
 
 #[test]
+fn only_a_bound_display_links_the_scope_check() {
+    const WITH: Links = include!(concat!(env!("OUT_DIR"), "/display-length.with.rs"));
+    const COLOUR: Links = include!(concat!(env!("OUT_DIR"), "/colour.links.rs"));
+    const NO_SCOPE: Links = Links {
+        styles: Some(&exact_core_plan::StyleUnit {
+            display_scope: None,
+            ..*WITH.styles.unwrap()
+        }),
+        ..WITH
+    };
+    assert!(COLOUR.styles.unwrap().display_scope.is_none());
+    assert!(WITH.styles.unwrap().display_scope.is_some());
+    let plan = Plan::decode(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/display-length.plan"
+    )))
+    .unwrap();
+    let missing = NO_SCOPE
+        .in_column(StyleColumn::Web)
+        .admit_linked::<{ WITH.data.is_some() }, { WITH.selection() }>(&plan)
+        .unwrap()
+        .missing;
+    assert_eq!(
+        missing.get("style-binding.computed"),
+        Some(&1),
+        "{missing:?}"
+    );
+}
+
+#[test]
 fn display_guards_accept_only_the_keyword_in_the_generated_plan() {
     use exact_kernel_style::{PropId, StyleId};
     use exact_plan::BindingKind;

@@ -96,6 +96,7 @@ pub use style::parse as parse_style;
 const DYNAMIC_STYLES: StyleUnit = StyleUnit {
     borders: Some(exact_core_plan::read_border),
     block: Some(exact_core_plan::unsupported_blocks::<true>),
+    display_scope: Some(exact_core_plan::display_in_scope::<true>),
     grid: Some(grid::LINK),
     math: Some(style::math::attach),
     font_math: Some(style::math::resolve_font),
@@ -885,6 +886,7 @@ fn style_entries(
     let mut borders = false;
     let (grid_choices, mut baked) = exact_core_plan::grid_style_links(p);
     let mut bound_block = false;
+    let mut bound_display = false;
     let mut table_choices = BTreeSet::new();
     let mut computed = grid_choices;
     let mut open_scalar = false;
@@ -1167,6 +1169,11 @@ fn style_entries(
             }
             continue;
         };
+        if id == exact_kernel_style::StyleId::Display {
+            let block = forms.iter().any(|(v, _)| v.as_str() == Some("block"));
+            bound_block |= block;
+            bound_display |= !block;
+        }
         computed |= !paint;
         paints |= paint;
         bound_paint |= paint;
@@ -1176,8 +1183,6 @@ fn style_entries(
             painted_edges.insert(b.id);
         }
         for (v, d) in forms {
-            bound_block |=
-                id == exact_kernel_style::StyleId::Display && v.as_str() == Some("block");
             if !baked
                 && !p.regions.is_empty()
                 && style_operand(id)
@@ -1224,6 +1229,12 @@ fn style_entries(
     } else {
         named
     };
+    let display_scope = if bound_display {
+        let components = !p.component_defs.is_empty();
+        format!("Some(exact_core_plan::display_in_scope::<{components}>)")
+    } else {
+        "None".into()
+    };
     let block = if bound_block {
         let optional = choices & exact_core_plan::OPTIONAL_DISPLAY != 0;
         format!("Some(exact_core_plan::unsupported_blocks::<{optional}>)")
@@ -1231,7 +1242,7 @@ fn style_entries(
         "None".into()
     };
     let mut out =
-        format!("Some(&exact_core_plan::StyleUnit {{ block: {block}, borders: {borders}, {named}");
+        format!("Some(&exact_core_plan::StyleUnit {{ block: {block}, display_scope: {display_scope}, borders: {borders}, {named}");
     // A unit whose every literal is a column's has no arm to read the value.
     let value = if arms.is_empty() && !open_scalar {
         "_"

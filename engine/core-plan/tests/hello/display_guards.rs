@@ -198,6 +198,8 @@ fn display_length_guard_refuses_length_tokens_before_the_keyword_is_parsed() {
         };
         let number = themed(2, "12");
         assert!(admit(&number).unwrap().missing.is_empty());
+        let links = exact_core_link::linked_styles(&number).unwrap();
+        assert!(!links.contains(r#""12""#), "{links}");
         exact_core_link::emit(&number).unwrap();
         let length = themed(1, "12px");
         reject_display(&length);
@@ -378,5 +380,765 @@ component Panel(query: string, mode: string):
         plan.bindings.to_mut()[display].expr = expr;
         let wire = Plan::decode(&plan.encode()).unwrap();
         reject_display(&wire);
+    }
+}
+
+fn component_free_links() -> exact_core_plan::Links {
+    use exact_core_link::DYNAMIC;
+    use exact_core_plan::{display_in_scope, StyleUnit};
+    const STYLES: StyleUnit = StyleUnit {
+        display_scope: Some(display_in_scope::<false>),
+        ..*DYNAMIC.styles.unwrap()
+    };
+    exact_core_plan::Links {
+        styles: Some(&STYLES),
+        ..DYNAMIC
+    }
+}
+
+#[test]
+fn display_length_guard_checks_the_frame_of_each_read() {
+    use exact_core_plan::{StyleColumn, CONTROLS};
+    use exact_plan::Plan;
+    let mut plan = compile(
+        r#"component App:
+  state query = "shown"
+  view:
+    view:
+      if true:
+        view
+      view display=(query.length > 1 && query.length < 8 ? "flex" : "none")
+"#,
+    );
+    let column = StyleColumn::Web;
+    super::boot(&plan, 1, Default::default(), column).unwrap();
+    plan.slots[0].owner = Some(plan.regions[0].arms.iter().next().unwrap());
+    let (index, outside) = plan
+        .nodes
+        .iter()
+        .enumerate()
+        .find(|(_, n)| n.parent.is_some() && n.arm.is_none())
+        .unwrap();
+    let shared = outside.bindings;
+    let inside = plan.nodes.iter().position(|n| n.arm.is_some()).unwrap();
+    // The first use can read the slot. Caching that answer by binding
+    // would let the sibling outside the arm read it too.
+    assert!(inside < index);
+    plan.nodes.to_mut()[inside].bindings = shared;
+    let wire = Plan::decode(&plan.encode()).unwrap();
+    let binding = shared.iter().next().unwrap();
+    let key = "style-binding.computed";
+    let links = exact_core_link::dynamic(column);
+    let mut controls = links;
+    controls.property_mask |= CONTROLS;
+    for links in [links, controls, component_free_links()] {
+        let mut sites = Vec::new();
+        let gaps = links
+            .admit_with_binding_sites(&wire, |id, reason| {
+                if reason == key {
+                    sites.push(id);
+                }
+            })
+            .unwrap()
+            .missing;
+        assert_eq!(gaps.get(key), Some(&1), "{gaps:?}");
+        assert_eq!(sites, [binding]);
+    }
+    let boot = super::boot(&wire, 1, Default::default(), column).err();
+    assert!(boot.as_deref().is_some_and(|s| s.contains(key)), "{boot:?}");
+    assert!(exact_core_link::emit(&wire).is_err());
+
+    let mut local = wire;
+    local.nodes.to_mut()[index].bindings.len = 0;
+    assert!(component_free_links()
+        .admit(&local)
+        .unwrap()
+        .missing
+        .is_empty());
+    super::boot(&local, 1, Default::default(), column).unwrap();
+    exact_core_link::emit(&local).unwrap();
+}
+
+#[test]
+fn display_length_guard_checks_derived_inputs_in_their_own_frame() {
+    let mut plan = compile(
+        r#"component App:
+  state query = "shown"
+  derive shown = query.length > 0
+  derive choice = shown ? "flex" : "none"
+  view:
+    view:
+      if true:
+        view display=choice
+"#,
+    );
+    assert!(admit(&plan).unwrap().missing.is_empty());
+    let mut late = plan.clone();
+    late.slots[0].late = true;
+    for at_read in [false, true] {
+        late.derives[0].unsettled = at_read;
+        reject_display(&exact_plan::Plan::decode(&late.encode()).unwrap());
+    }
+    late.derives[1].unsettled = true;
+    super::boot(
+        &late,
+        1,
+        Default::default(),
+        exact_core_plan::StyleColumn::Web,
+    )
+    .unwrap();
+
+    // The view runs inside the arm, but both derives run at the root.
+    plan.slots[0].owner = Some(plan.regions[0].arms.iter().next().unwrap());
+    let wire = exact_plan::Plan::decode(&plan.encode()).unwrap();
+    reject_display(&wire);
+    assert!(exact_core_link::emit(&wire).is_err());
+}
+
+#[test]
+fn display_length_guard_reads_the_caller_in_a_slot_fill() {
+    let mut plan = contract::compile_at_tier(
+        r#"component App:
+  view:
+    column:
+      for item in range(2) key=item:
+        Panel()
+        Panel()
+component Panel:
+  state query = "shown"
+  view:
+    Wrapper():
+      view display=(query.length > 0 ? "flex" : "none")
+component Wrapper:
+  slot
+  view:
+    view:
+      children
+"#,
+        contract::ComponentTier::Frames,
+    )
+    .unwrap();
+    let fill = plan
+        .component_use_frames
+        .iter()
+        .find_map(|u| u.slot_arm)
+        .unwrap();
+    assert!(plan.slots[0].owner.is_some());
+    assert_ne!(plan.slots[0].owner, Some(fill));
+    super::boot(
+        &plan,
+        1,
+        Default::default(),
+        exact_core_plan::StyleColumn::Web,
+    )
+    .unwrap();
+    let links = exact_core_link::emit(&plan).unwrap();
+    assert!(links.contains("display_in_scope::<true>"));
+    let mut themed = exact_plan::builder::PlanBuilder::from_plan(plan.clone());
+    themed.theme_entry("none", "", "#123456");
+    let conflict = themed.finish().unwrap();
+    let missing = admit(&conflict).unwrap().missing;
+    assert_eq!(
+        missing.get("style-binding.computed"),
+        Some(&2),
+        "{missing:?}"
+    );
+    assert!(exact_core_link::emit(&conflict).is_err());
+    plan.slots[0].owner = Some(fill);
+    reject_display(&exact_plan::Plan::decode(&plan.encode()).unwrap());
+}
+
+#[test]
+fn display_length_guard_needs_the_frame_reader_for_component_state() {
+    let mut plan = contract::compile_at_tier(
+        r#"component App:
+  view:
+    column:
+      Panel()
+      Panel()
+component Panel:
+  state query = "shown"
+  view:
+    view display=(query.length > 0 ? "flex" : "none")
+"#,
+        contract::ComponentTier::Frames,
+    )
+    .unwrap();
+    assert!(plan.slots[0].owner.is_some());
+    assert!(admit(&plan).unwrap().missing.is_empty());
+    let gaps = component_free_links().admit(&plan).unwrap().missing;
+    assert_eq!(gaps.get("style-binding.computed"), Some(&1), "{gaps:?}");
+    plan.component_def_frames.clear();
+    plan.component_use_frames.clear();
+    let wire = exact_plan::Plan::decode(&plan.encode()).unwrap();
+    reject_display(&wire);
+}
+
+#[test]
+fn display_length_guard_reads_a_late_slot_through_a_direct_alias() {
+    use exact_core_plan::StyleColumn;
+    for guard in ["alias.length > 0", "alias.isEmpty()"] {
+        let source = format!(
+            r#"component App:
+  state query = "a"
+  derive alias = query
+  view:
+    view display=({guard} ? "flex" : "none")
+"#
+        );
+        let late = |s: &str| {
+            let mut plan = compile(s);
+            plan.slots[0].late = true;
+            exact_plan::Plan::decode(&plan.encode()).unwrap()
+        };
+        let alias = late(&source);
+        super::boot(&alias, 1, Default::default(), StyleColumn::Web).unwrap();
+        exact_core_link::emit(&alias).unwrap();
+        let settled = late(
+            &source
+                .replace(guard, "visible")
+                .replace("  view:", &format!("  derive visible = {guard}\n  view:")),
+        );
+        reject_display(&settled);
+        assert!(exact_core_link::emit(&settled).is_err());
+    }
+}
+
+#[test]
+fn display_length_guard_requires_the_named_row_or_match_input() {
+    use exact_plan::{Opcode, Plan};
+    for source in [
+        include_str!("../fixtures/display-length-row.contract"),
+        include_str!("../fixtures/display-length-fill.contract"),
+    ] {
+        let plan = compile(source);
+        let expr = plan
+            .bindings
+            .iter()
+            .find(|b| {
+                b.kind == exact_plan::BindingKind::Style
+                    && plan.code(b.expr)[0] == Opcode::LoadItem as u8
+            })
+            .unwrap()
+            .expr;
+        super::boot(
+            &plan,
+            1,
+            Default::default(),
+            exact_core_plan::StyleColumn::Web,
+        )
+        .unwrap();
+        for (op, depth) in [
+            (Opcode::LoadItem, 1),
+            (Opcode::LoadIndex, 1),
+            (Opcode::LoadBound, 0),
+            (Opcode::LoadParam, 0),
+            (Opcode::LoadLocal, 0),
+        ] {
+            let mut changed = plan.clone();
+            let start = expr.offset as usize;
+            changed.code.to_mut()[start..start + 3].copy_from_slice(&[op as u8, depth, 0]);
+            let wire = Plan::decode(&changed.encode()).unwrap();
+            reject_display(&wire);
+            assert!(exact_core_link::emit(&wire).is_err());
+        }
+    }
+}
+
+fn display_expression(plan: &exact_plan::Plan) -> exact_plan::Code {
+    plan.bindings
+        .iter()
+        .find(|b| {
+            b.kind == exact_plan::BindingKind::Style
+                && b.id == exact_kernel_style::StyleId::Display as u16
+                && plan.code(b.expr)[0] != exact_plan::Opcode::Str as u8
+        })
+        .unwrap()
+        .expr
+}
+
+fn instruction_offset(
+    plan: &exact_plan::Plan,
+    expr: exact_plan::Code,
+    op: exact_plan::Opcode,
+) -> usize {
+    let mut reader = exact_plan::bytes::Reader::new(plan.code(expr));
+    loop {
+        let pc = reader.position();
+        if exact_core_eval::instruction(&mut reader).unwrap().0 == op {
+            return expr.offset as usize + pc;
+        }
+    }
+}
+
+#[test]
+fn display_length_guard_reads_locals_only_while_bound() {
+    use exact_core_plan::StyleColumn;
+    use exact_plan::{Opcode, Plan};
+    let row = include_str!("../fixtures/display-length-row.contract");
+    for (guard, op, index) in [
+        ("visible(query)", Opcode::LoadLocal, 1u16),
+        ("query.length > 0 && query.length < 3", Opcode::LoadLocal, 1),
+        (
+            r#"[query].filter((v, i) => v != "" && i == 0).length > 0"#,
+            Opcode::LoadLocal,
+            2,
+        ),
+        // The callback's item and index have gone out of scope by the time
+        // the second condition reads the enclosing row.
+        (
+            r#"[query].filter((v, i) => v != "").length > 0 && name.length > 0"#,
+            Opcode::LoadItem,
+            0,
+        ),
+    ] {
+        let mut plan = compile(&format!(
+            "fn visible(q: string) -> bool = q.length > 0\n{}",
+            row.replace("name.length > 0", guard)
+        ));
+        super::boot(&plan, 1, Default::default(), StyleColumn::Web).unwrap();
+        exact_core_link::emit(&plan).unwrap();
+        let pc = instruction_offset(&plan, display_expression(&plan), op);
+        plan.code.to_mut()[pc] = Opcode::LoadLocal as u8;
+        plan.code.to_mut()[pc + 1..pc + 3].copy_from_slice(&index.to_le_bytes());
+        let wire = Plan::decode(&plan.encode()).unwrap();
+        reject_display(&wire);
+        assert!(exact_core_link::emit(&wire).is_err());
+    }
+}
+
+#[test]
+fn display_length_guard_balances_callback_locals() {
+    use exact_plan::{Opcode, Plan};
+    let row = include_str!("../fixtures/display-length-row.contract");
+    for guard in [
+        r#"[query].filter((v, i) => !(v == "")).length > 0"#,
+        r#"[query].filter((v, i) => !false).length > 0"#,
+        r#"[query].filter((v, i) => (i == 0 ? !(v == "") : false)).length > 0"#,
+        r#"[query].filter((v, i) => [v].filter((x, j) => !(x == "") && j == i).length > 0).length > 0"#,
+        r#"[query].map((v, i) => !!(v == "")).length > 0"#,
+        r#"[query].map((v, i) => [v].map((x, j) => !(x == ""))).length > 0"#,
+    ] {
+        let (plan, expr) = if guard.contains(".map(") {
+            let source = row.replace("  view:", &format!("  derive shown = {guard}\n  view:"));
+            let plan = compile(&source.replace("name.length > 0", "shown"));
+            let body = plan.derives[0].body;
+            (plan, body)
+        } else {
+            let plan = compile(&row.replace("name.length > 0", guard));
+            let expr = display_expression(&plan);
+            (plan, expr)
+        };
+        super::boot(
+            &plan,
+            1,
+            Default::default(),
+            exact_core_plan::StyleColumn::Web,
+        )
+        .unwrap();
+        exact_core_link::emit(&plan).unwrap();
+        let pc = instruction_offset(&plan, expr, Opcode::Not);
+        for op in [Opcode::DropLocal, Opcode::BindLocal] {
+            let mut changed = plan.clone();
+            changed.code.to_mut()[pc] = op as u8;
+            if op == Opcode::DropLocal && changed.code[pc + 1] == Opcode::Not as u8 {
+                // Restoring the depth cannot make dropping the index legal.
+                changed.code.to_mut()[pc + 1] = Opcode::BindLocal as u8;
+            }
+            let wire = Plan::decode(&changed.encode()).unwrap();
+            reject_display(&wire);
+            assert!(exact_core_link::emit(&wire).is_err());
+        }
+    }
+}
+
+#[test]
+fn display_length_guard_requires_callbacks_to_finish_even_without_parameter_reads() {
+    use exact_plan::{Opcode, Plan};
+    for method in ["map", "filter"] {
+        let mut plan = compile(&format!(
+            r#"component App:
+  state query = "a"
+  derive shown = [query].{method}((v, i) => !false).length > 0
+  view:
+    view display=(shown ? "flex" : "none")
+"#,
+        ));
+        super::boot(
+            &plan,
+            1,
+            Default::default(),
+            exact_core_plan::StyleColumn::Web,
+        )
+        .unwrap();
+        exact_core_link::emit(&plan).unwrap();
+        let pc = instruction_offset(&plan, plan.derives[0].body, Opcode::Not);
+        plan.code.to_mut()[pc] = Opcode::Return as u8;
+        let wire = Plan::decode(&plan.encode()).unwrap();
+        reject_display(&wire);
+        assert!(exact_core_link::emit(&wire).is_err());
+    }
+}
+
+#[test]
+fn display_length_guard_reads_the_matching_enclosing_frame() {
+    let source = r#"component App:
+  state query = some("visible")
+  view:
+    column:
+      for name, i in ["visible"] key=i:
+        match query:
+          some(value):
+            view display=(value.length > 0 ? "flex" : "none")
+          none:
+            view display=(name.length > 0 ? "flex" : "none")
+"#;
+    for input in ["value.length", "name.length", "i"] {
+        let plan = compile(&source.replace("value.length", input));
+        super::boot(
+            &plan,
+            1,
+            Default::default(),
+            exact_core_plan::StyleColumn::Web,
+        )
+        .unwrap();
+        exact_core_link::emit(&plan).unwrap();
+    }
+
+    let mut plan = compile(source);
+    let display = |op| {
+        plan.bindings
+            .iter()
+            .enumerate()
+            .find(|(_, b)| {
+                b.kind == exact_plan::BindingKind::Style && plan.code(b.expr)[0] == op as u8
+            })
+            .unwrap()
+    };
+    let (_, some) = display(exact_plan::Opcode::LoadBound);
+    let (none, _) = display(exact_plan::Opcode::LoadItem);
+    plan.bindings.to_mut()[none].expr = some.expr;
+    reject_display(&exact_plan::Plan::decode(&plan.encode()).unwrap());
+}
+
+#[test]
+fn display_length_guard_checks_each_argument_in_its_callers_frame() {
+    use exact_plan::Plan;
+
+    for (relay, argument) in [(false, "query"), (false, "alias"), (true, "alias")] {
+        let mut source = r#"component App:
+  state query = "available"
+  derive alias = query
+  view:
+    column:
+      Panel(query="fixed")
+      Panel(query=alias)
+component Panel(query: string):
+  view:
+    view display=(query.length > 0 ? "flex" : "none")
+"#
+        .replace("query=alias", &format!("query={argument}"));
+        if relay {
+            source = source.replace("      Panel(", "      Relay(");
+            source.push_str(
+                r#"component Relay(query: string):
+  view:
+    column:
+      Panel(query=query)
+      Panel(query="fixed")
+"#,
+            );
+        }
+        let mut plan = contract::compile_at_tier(&source, contract::ComponentTier::Frames).unwrap();
+        assert_eq!(plan.component_defs.len(), if relay { 2 } else { 1 });
+        super::boot(
+            &plan,
+            1,
+            Default::default(),
+            exact_core_plan::StyleColumn::Web,
+        )
+        .unwrap();
+        exact_core_link::emit(&plan).unwrap();
+        plan.slots[0].owner = Some(plan.component_defs[0].arm);
+        let wire = Plan::decode(&plan.encode()).unwrap();
+        reject_display(&wire);
+        assert!(exact_core_link::emit(&wire).is_err());
+    }
+}
+
+#[test]
+fn display_length_guard_needs_the_callers_frame_for_a_derive_in_a_fill() {
+    use exact_core_plan::StyleColumn;
+    for (guard, inner, needs_frame) in [
+        ("query.length > 0", "ok", false),
+        ("ok", "ok", true),
+        ("nested", "query.length > 0", false),
+        ("nested", "ok", true),
+    ] {
+        let source = format!(
+            r#"component App:
+  view:
+    column:
+      Panel(query="a")
+      Panel(query="")
+component Panel(query: string):
+  derive ok = query.length > 0
+  derive nested = {inner}
+  view:
+    column:
+      if true:
+        Wrapper():
+          view display=({guard} ? "flex" : "none")
+component Wrapper:
+  slot
+  view:
+    view:
+      children
+"#
+        );
+        let mut plan = contract::compile_at_tier(&source, contract::ComponentTier::Frames).unwrap();
+        if guard == "nested" {
+            // Move the alias into the conditional arm. Its owner is available
+            // even when the derive it reads needs a missing component frame.
+            let arm = plan
+                .component_use_frames
+                .iter()
+                .find_map(|f| {
+                    f.slot_arm
+                        .map(|_| plan.component_use(f.use_id).arm.unwrap())
+                })
+                .unwrap();
+            let i = plan
+                .derives
+                .iter()
+                .position(|d| plan.str(d.name) == "nested")
+                .unwrap();
+            plan.derives[i].owner = Some(arm);
+        }
+        let mut plan = exact_plan::Plan::decode(&plan.encode()).unwrap();
+        super::boot(&plan, 1, Default::default(), StyleColumn::Web).unwrap();
+        exact_core_link::emit(&plan).unwrap();
+
+        let caller = plan
+            .component_uses
+            .iter()
+            .find(|u| u.args.len != 0)
+            .unwrap()
+            .def;
+        plan.component_def_frames.retain(|f| f.def != caller);
+        plan.component_use_frames.retain(|f| f.slot_arm.is_some());
+        let wire = exact_plan::Plan::decode(&plan.encode()).unwrap();
+        if needs_frame {
+            reject_display(&wire);
+            assert!(exact_core_link::emit(&wire).is_err());
+        } else {
+            super::boot(&wire, 1, Default::default(), StyleColumn::Web).unwrap();
+            exact_core_link::emit(&wire).unwrap();
+        }
+    }
+}
+
+#[test]
+fn display_length_guard_follows_argument_timing_and_ignores_the_placeholder() {
+    use exact_core_plan::StyleColumn;
+    use exact_plan::{Opcode, Plan};
+
+    let mut plan = compile(
+        r#"component App:
+  state query = "a"
+  derive shown = query.length > 0
+  view:
+    column:
+      Panel(flag=shown)
+      Panel(flag=false)
+      for item, i in [true, false] key=i:
+        if item:
+          text "row"
+component Panel(flag: bool):
+  view:
+    view display=(flag ? "flex" : "none")
+"#,
+    );
+    let shown = plan
+        .derives
+        .iter()
+        .position(|d| plan.str(d.name) == "shown")
+        .unwrap();
+    assert!(!plan.derives[shown].unsettled);
+    plan.slots[0].late = true;
+    let wire = Plan::decode(&plan.encode()).unwrap();
+    reject_display(&wire);
+    assert!(exact_core_link::emit(&wire).is_err());
+
+    // Only the supplied argument runs. The placeholder would require an unrelated loop.
+    plan.derives[shown].unsettled = true;
+    let prop = plan.component_defs[0].props.start as usize;
+    plan.derives[prop].body = plan
+        .regions
+        .iter()
+        .find(|r| plan.code(r.subject)[0] == Opcode::LoadItem as u8)
+        .unwrap()
+        .subject;
+    let wire = Plan::decode(&plan.encode()).unwrap();
+    super::boot(&wire, 1, Default::default(), StyleColumn::Web).unwrap();
+    exact_core_link::emit(&wire).unwrap();
+
+    // A second definition can reuse the body. Its caller must also supply the prop.
+    assert_eq!(plan.component_defs.len(), 1);
+    plan.component_defs.push(plan.component_defs[0].clone());
+    plan.component_uses[1].def = exact_plan::ComponentDefsId(1);
+    let wire = Plan::decode(&plan.encode()).unwrap();
+    super::boot(&wire, 1, Default::default(), StyleColumn::Web).unwrap();
+    exact_core_link::emit(&wire).unwrap();
+    plan.component_defs[1].props.len = 0;
+    plan.component_uses[1].args.len = 0;
+    let wire = Plan::decode(&plan.encode()).unwrap();
+    reject_display(&wire);
+    assert!(exact_core_link::emit(&wire).is_err());
+}
+
+#[test]
+fn display_length_guard_accepts_a_prop_computed_before_a_fill() {
+    let mut plan = contract::compile_at_tier(
+        r#"component App:
+  view:
+    column:
+      Panel(query="a")
+      Panel(query="")
+component Panel(query: string):
+  derive ok = query.length > 0
+  view:
+    column:
+      Relay(visible=ok)
+component Relay(visible: bool):
+  view:
+    column:
+      Wrapper():
+        view display=(visible ? "flex" : "none")
+component Wrapper:
+  slot
+  view:
+    view:
+      children
+"#,
+        contract::ComponentTier::Frames,
+    )
+    .unwrap();
+    let panel = plan
+        .component_uses
+        .iter()
+        .find(|u| u.arm.is_none())
+        .unwrap()
+        .def;
+    plan.component_def_frames.retain(|f| f.def != panel);
+    plan.component_use_frames
+        .retain(|f| plan.component_uses[f.use_id.0 as usize].def != panel);
+    let wire = exact_plan::Plan::decode(&plan.encode()).unwrap();
+    super::boot(
+        &wire,
+        1,
+        Default::default(),
+        exact_core_plan::StyleColumn::Web,
+    )
+    .unwrap();
+    exact_core_link::emit(&wire).unwrap();
+}
+
+fn window_in_component(plan: &mut exact_plan::Plan) -> exact_plan::Plan {
+    // The compiler inlines components containing a list. Give the retained
+    // component the inactive list's window policy on the wire.
+    let owner = plan.component_def(plan.component_uses[0].def).arm;
+    let nodes = plan.nodes.to_mut();
+    let body = nodes
+        .iter()
+        .position(|n| n.arm == Some(owner) && n.parent.is_none())
+        .unwrap();
+    let list = nodes
+        .iter()
+        .position(|n| n.node_type == exact_schema::NodeType::List as u8)
+        .unwrap();
+    let original = nodes[body].clone();
+    nodes[body].bindings = nodes[list].bindings;
+    nodes[body].node_type = nodes[list].node_type;
+    nodes[list].bindings = original.bindings;
+    nodes[list].node_type = original.node_type;
+    exact_plan::Plan::decode(&plan.encode()).unwrap()
+}
+
+#[test]
+fn display_window_requires_inputs_that_survive_scroll() {
+    use exact_core_plan::StyleColumn;
+    use exact_plan::Plan;
+
+    let source = r#"component App:
+  state extra = false
+  view:
+    column:
+      Panel(query="hello")
+      if extra:
+        Panel(query="")
+        list virtualized=true listStyle="none" width=160 height=96 estimated-item-height=24:
+          for t in range(1) key=t:
+            view height=24
+component Panel(query: string):
+  view:
+    view:
+      for k in range(100) key=k:
+        view width=160 height=24:
+          view height=12 display=(query.length > 0 ? "flex" : "none")
+"#;
+    let panel = "component Panel(query: string):";
+    let local = source.replace(panel, &format!("{panel}\n  state word = \"hi\""));
+    let derived = local.replace(
+        "  state word = \"hi\"",
+        "  state word = \"hi\"\n  derive ok = word.length > 0",
+    );
+    let forwarded = source.replace(
+        "          view height=12 display=(query.length > 0 ?",
+        r#"          Tile(word=query)
+          Tile(word=query)
+component Tile(word: string):
+  view:
+    view height=12 display=(word.length > 0 ?"#,
+    );
+    for (source, replayable) in [
+        (source.to_owned(), false),
+        (local.clone(), false),
+        (
+            derived.replace("display=(query.length > 0", "display=(ok"),
+            false,
+        ),
+        (forwarded, false),
+        (source.replace("query.length", "[k].length"), true),
+        (local.replace("query.length", "word.length"), true),
+    ] {
+        let mut plan = contract::compile_at_tier(&source, contract::ComponentTier::Frames).unwrap();
+        exact_core_link::emit(&plan).unwrap();
+        let owner = plan.component_def(plan.component_uses[0].def).arm;
+        let wire = window_in_component(&mut plan);
+        if replayable {
+            super::boot(&wire, 1, Default::default(), StyleColumn::Web).unwrap();
+            exact_core_link::emit(&wire).unwrap();
+        } else {
+            reject_display(&wire);
+            assert!(exact_core_link::emit(&wire).is_err());
+            let mut host = exact_core_link::dynamic(StyleColumn::Web);
+            host.property_mask |= exact_core_plan::CONTROLS;
+            host.property_mask &= !exact_core_plan::WINDOWS;
+            let gaps = host.admit(&wire).unwrap().missing;
+            assert_eq!(gaps.get("style-binding.computed"), Some(&1), "{gaps:?}");
+            assert!(
+                exact_core_plan::boot_selected(&wire, 1, Default::default(), "/", 0., host)
+                    .is_err()
+            );
+        }
+        if let Some(i) = plan.derives.iter().position(|d| plan.str(d.name) == "ok") {
+            // Even a row-owned derive needs the component frame to reach its slot.
+            let row = plan.regions.iter().find(|r| r.arm == Some(owner)).unwrap();
+            plan.derives[i].owner = row.arms.iter().next();
+            let wire = Plan::decode(&plan.encode()).unwrap();
+            reject_display(&wire);
+            assert!(exact_core_link::emit(&wire).is_err());
+        }
     }
 }
