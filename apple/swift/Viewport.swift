@@ -174,6 +174,9 @@ import UIKit
         scrollInsets.applied[id] = next == .init() ? nil : next
         next.replace(old, on: scroll)
         guard next.content != old.content || padding != old.padding else { continue }
+        let searchY =
+          terms.keyboard.bottom > 0 && content.bottom > old.content.bottom
+          ? takeSearchOrigin(self, id, scroll) : nil
         // Leave a live pull or momentum with UIKit, including elastic offsets.
         guard !scroll.isTracking, !scroll.isDragging, !scroll.isDecelerating else { continue }
         let after = scroll.adjustedContentInset
@@ -186,12 +189,14 @@ import UIKit
           if end { return max(low, high) }
           return max(low, min(high, value))
         }
+        let origin = position.bottom ? searchY : nil
         let restored = CGPoint(
           x: resolve(
             offset.x + (padding.left - old.padding.left), position.left, position.right,
             -after.left, scroll.contentSize.width + after.right - scroll.bounds.width),
           y: resolve(
-            offset.y + (padding.top - old.padding.top), position.top, position.bottom,
+            (origin ?? offset.y) + (padding.top - old.padding.top), position.top,
+            position.bottom && origin == nil,
             -after.top, scroll.contentSize.height + after.bottom - scroll.bounds.height))
         if restored != scroll.contentOffset { scroll.contentOffset = restored }
       }
@@ -400,6 +405,9 @@ private func sendViewportSample<T: UIView>(
 @inline(__always) private func scrollTermsHook<T: UIView>(
   _: T, _: UInt64, _: UInt32
 ) -> ExactScrollTerms? { nil }
+@inline(__always) private func takeSearchOrigin<T: UIView>(
+  _: T, _: UInt32, _: UIScrollView
+) -> CGFloat? { nil }
 @inline(__always) private func setHeaderCredit<T: UIScrollView>(_: T, _: CGFloat) {}
 @inline(__always) func usesScrollPadding<T: UIView>(_: T) -> Bool { false }
 @inline(__always) private func scrollPaddingHook<T: UIView>(

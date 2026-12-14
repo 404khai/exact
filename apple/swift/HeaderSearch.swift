@@ -10,6 +10,9 @@ private final class SearchEvents: NSObject, UISearchBarDelegate, UISearchControl
   var generation: UInt32 = 0
 
   weak var editor: UISearchTextField?
+  #if SCROLL && VIEWPORT
+    var origin: SearchListOrigin?
+  #endif
   private var cancellation: UInt64 = 0
   private var cancelled = false
   // UIKit can empty its field before dismissal. Only an unbound field
@@ -75,7 +78,18 @@ private final class SearchEvents: NSObject, UISearchBarDelegate, UISearchControl
     guard let host = current(bar), host.textInputPermitsEdit(bar.searchTextField) else {
       return false
     }
-    return (host as UITextFieldDelegate).textFieldShouldBeginEditing?(bar.searchTextField) ?? true
+    let begin =
+      (host as UITextFieldDelegate).textFieldShouldBeginEditing?(bar.searchTextField) ?? true
+    #if SCROLL && VIEWPORT
+      origin = nil
+      if begin, let item: ExactSceneChromeItem = host.snapshot?.row(id, .chromeitem),
+        let port = host.chrome(item.route)?.scroll, port != 0,
+        let scroll = host.views[port] as? UIScrollView
+      {
+        origin = SearchListOrigin(scroll)
+      }
+    #endif
+    return begin
   }
 
   func searchBarTextDidBeginEditing(_ bar: UISearchBar) {
@@ -85,6 +99,9 @@ private final class SearchEvents: NSObject, UISearchBarDelegate, UISearchControl
   }
 
   func searchBarTextDidEndEditing(_ bar: UISearchBar) {
+    #if SCROLL && VIEWPORT
+      origin = nil
+    #endif
     current(bar)?.textInputDidEnd(bar.searchTextField)
   }
 
@@ -95,6 +112,9 @@ private final class SearchEvents: NSObject, UISearchBarDelegate, UISearchControl
   }
 
   func searchBar(_ bar: UISearchBar, textDidChange text: String) {
+    #if SCROLL && VIEWPORT
+      origin = nil
+    #endif
     guard !cancelled, let host = current(bar) else { return }
     if host.fieldValues[id] == nil, bar.searchTextField.markedTextRange == nil { draft = text }
     observeCommit(bar)
@@ -146,6 +166,36 @@ private final class SearchEvents: NSObject, UISearchBarDelegate, UISearchControl
     _ = (host as UITextFieldDelegate).textFieldShouldReturn?(bar.searchTextField)
   }
 }
+
+#if SCROLL && VIEWPORT
+  // The search editor is in native chrome, outside the list. UIKit may
+  // clamp the list as the bar moves, before reporting keyboard clearance.
+  @MainActor
+  private struct SearchListOrigin {
+    weak var scroll: UIScrollView?
+    let size: CGSize
+    let y: CGFloat
+
+    init?(_ view: UIScrollView) {
+      guard !view.isTracking, !view.isDragging, !view.isDecelerating,
+        ViewportScrollInsets.Position(view).bottom
+      else { return nil }
+      scroll = view
+      size = view.contentSize
+      y = view.contentOffset.y
+    }
+  }
+
+  @MainActor
+  func takeSearchOrigin(_ host: SessionView, _ id: UInt32, _ scroll: UIScrollView) -> CGFloat? {
+    guard let route = host.scrollInsets.routes[id] ?? nil, let entry = host.entryByNode[route],
+      let search = host.controllers[entry.visit]?.navigationItem.searchController as? HeaderSearch,
+      let origin = search.events.origin, origin.scroll === scroll
+    else { return nil }
+    search.events.origin = nil
+    return origin.size == scroll.contentSize ? origin.y : nil
+  }
+#endif
 
 @MainActor
 private final class HeaderSearch: UISearchController {
