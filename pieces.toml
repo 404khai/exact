@@ -879,6 +879,7 @@ grow = [
   [23, "Resolve presented editors against the current window and mounted view for keyboard delivery and dismissal (LLP 1263.002 D1–D2)."],
   [30, "Route editable hits through the scene and expose the mounted search editor outside the navigation bar (LLP 1263.002 D1)."],
   [36, "Keep viewless identifiers available while UIKit targets the controls inside their frames (LLP 1172.015 E1)."],
+  [57, "Continue opaque fit sheet fills through the native safe area and verify selection and repainting (LLP 1245.000 S3)."],
 ]
 
 [[piece]]

@@ -860,6 +860,15 @@ fn fit_sheet_keeps_owner_and_refreshes_its_measurement_only_on_selected_routes()
     hooks.emit(&mut output);
     assert!(output.contains("refreshFitDetents") && output.contains("invalidateDetents()"));
     assert!(output.contains("[3] as [UInt32]") && output.contains("Bool { route != 0 }"));
+    assert!(!output.contains("paintFitSheet"));
+    hooks.appearance = true;
+    output.clear();
+    hooks.emit(&mut output);
+    assert!(output.contains("paintFitSheet") && output.contains("applyFitSheetGround"));
+    hooks.route_detents.pop();
+    output.clear();
+    hooks.emit(&mut output);
+    assert!(!output.contains("paintFitSheet"));
 }
 
 #[test]
