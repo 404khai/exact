@@ -58,6 +58,7 @@ final class SessionView: NSView {
         openingKeys.cancel()
         shortcutInput.cancel()
         pointerInput.end(self)
+        leavePointer()
       }
       if isWindowKey && !oldValue { prepareMacShortcutEditor(self) }
       if oldValue != isWindowKey { publishWindowPage(self) }

@@ -8,6 +8,11 @@ struct MacPointerTarget {
 }
 func macClippedRowImage(_ view: NSView) -> Bool { false }
 final class SceneBoxView: NSView {
+  var visits = 0
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    visits += 1
+    return super.hitTest(point)
+  }
   var headerFace = MacHeaderFace()
   let isPressable = false, isFocusableNode = false, listensKey = false
   let pointerTarget = MacPointerTarget()
@@ -85,7 +90,7 @@ struct AppEditorIdle {
 final class SessionView {
   var rowCount = 0
   var editorIdle = AppEditorIdle()
-  let rowRecycleAllowed = false
+  var rowRecycleAllowed = false
   var scrollReportsStorage: AnyObject?
   var hoveredNode: UInt32?
   var snapshot: Snapshot? = Snapshot()
@@ -109,6 +114,55 @@ func snapMacScrollTarget(_ host: SessionView, _ id: UInt32, _ view: NSView, _ po
   -> CGPoint
 {
   CGPoint(x: 0, y: 100)
+}
+
+@MainActor private func checkMovingRowHits() {
+  let host = SessionView()
+  host.rowRecycleAllowed = true
+  let scroll = SceneScrollView(nodeId: 2, frame: NSMakeRect(0, 0, 200, 160))
+  scroll.host = host
+  let doc = scroll.flippedDoc
+  for count in [32, 256] {
+    doc.subviews = []
+    let rows = (0..<count).map { index in
+      SceneBoxView(frame: NSMakeRect(0, CGFloat(index * 32), 160, 30))
+    }
+    doc.setFrameSize(NSSize(width: 200, height: count * 32))
+    for row in rows.reversed() {
+      row.wantsLayer = true
+      doc.addSubview(row)
+    }
+    let index = count - 3
+    let y = rows[index].frame.minY
+    scroll.contentView.scroll(to: NSPoint(x: 0, y: y - 65))
+    let points = [
+      NSPoint(x: 10, y: y - 1), NSPoint(x: 10, y: y), NSPoint(x: 10, y: y + 29.5),
+      NSPoint(x: 10, y: y + 30), NSPoint(x: 180, y: y), NSPoint(x: -1, y: y),
+    ].map { doc.convert($0, to: doc.superview) }
+    let expected = points.map { doc.hitTest($0) }
+    precondition(expected[1] === rows[index] && expected[2] === rows[index])
+    scroll.isLiveScrolling = true
+    rows[0].headerFace.pinned = true
+    precondition(!doc.deferOrder(rows), "a pinned heading can move during a gesture")
+    rows[0].headerFace.pinned = false
+    precondition(doc.deferOrder(rows))
+    for (point, target) in zip(points, expected) {
+      for row in rows { row.visits = 0 }
+      precondition(doc.hitTest(point) === target, "changed native row hit")
+      let visits = rows.reduce(0) { $0 + $1.visits }
+      precondition(visits <= 1, "walked \(visits) of \(count) rows during a live scroll")
+    }
+    var dirty = [ObjectIdentifier: NSView]()
+    host.scrollReports.revisitOrder(&dirty)
+    let original = rows[0].frame
+    rows[0].frame = rows[index].frame
+    precondition(doc.hitTest(points[1]) === rows[0], "stale order during a revision")
+    rows[0].frame = original
+    precondition(doc.deferOrder(rows))
+    scroll.isLiveScrolling = false
+    rows[0].frame = rows[index].frame
+    precondition(doc.hitTest(points[1]) === rows[0], "stale order after settlement")
+  }
 }
 
 @MainActor func checkHeaderTransfer() {
@@ -307,6 +361,7 @@ class RecordingScrollView: NSScrollView {
 
 MainActor.assumeIsolated {
   NSApplication.shared.setActivationPolicy(.accessory)
+  checkMovingRowHits()
   checkMeasuredListEnd()
   let frame = NSMakeRect(100, 100, 600, 400)
   let window = NSWindow(
