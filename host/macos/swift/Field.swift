@@ -18,12 +18,6 @@ import Foundation
   paste.keyEquivalentModifierMask = [.command, .option]
 }
 
-// The engine stores the exact UTF-8 spelling. Swift String equality also
-// accepts canonically equivalent text with different bytes and edit offsets.
-func sameMacFieldValue(_ lhs: String, _ rhs: String) -> Bool {
-  lhs.utf8.elementsEqual(rhs.utf8)
-}
-
 // A refresh owns only the settings the app changed. A newly attached shared
 // editor takes all five from its field, independent of its previous owner.
 struct MacWritingSettings: Equatable {
@@ -345,6 +339,20 @@ final class SceneTextField: NSTextField, NSTextFieldDelegate {
   }
 }
 
+@MainActor final class MacFieldViews {
+  var scroll: SceneTextAreaScroll?
+  var recipients: AnyObject?
+}
+
+extension SessionView {
+  var fieldViews: MacFieldViews {
+    if let views = fieldStorage as? MacFieldViews { return views }
+    let views = MacFieldViews()
+    fieldStorage = views
+    return views
+  }
+}
+
 /// Multiline `textarea` backed by `NSScrollView` + `NSTextView` on TextKit 2 (never overrides
 /// `draw(_:)`) with its own per-editor `UndoManager` and explicit `undo:`/`redo:` (`Exact2 Trap 14`).
 class SceneTextAreaView: NSTextView {
@@ -363,7 +371,7 @@ class SceneTextAreaView: NSTextView {
   var pendingValue: String?
   var lastAuthoredValue: String = ""
   var changeOnly = false
-  private let placeholderField = NSTextField(labelWithString: "")
+  fileprivate var placeholderField: NSTextField?
   private var contentEdges: NSEdgeInsets?
 
   override var textContainerOrigin: NSPoint {
@@ -411,6 +419,10 @@ class SceneTextAreaView: NSTextView {
     isVerticallyResizable = true
     isHorizontallyResizable = false
     autoresizingMask = [.width]
+  }
+
+  private func makePlaceholder() -> NSTextField {
+    let placeholderField = NSTextField(labelWithString: "")
     placeholderField.setAccessibilityElement(false)
     placeholderField.isEditable = false
     placeholderField.isSelectable = false
@@ -420,10 +432,20 @@ class SceneTextAreaView: NSTextView {
     placeholderField.lineBreakMode = .byWordWrapping
     placeholderField.maximumNumberOfLines = 0
     placeholderField.isHidden = true
-    addSubview(placeholderField)
+    return placeholderField
   }
 
   func applyPlaceholder(_ text: String, colour: NSColor?) {
+    guard !text.isEmpty else {
+      if let placeholderField, placeholderField.superview != nil {
+        placeholderField.removeFromSuperview()
+        placeholderField.stringValue = ""
+      }
+      return
+    }
+    let placeholderField = self.placeholderField ?? makePlaceholder()
+    self.placeholderField = placeholderField
+    if placeholderField.superview == nil { addSubview(placeholderField) }
     if placeholderField.stringValue != text { placeholderField.stringValue = text }
     let dark =
       superview != nil ? macViewIsDark(self) : (host?.isDarkAppearance ?? macViewIsDark(self))
@@ -438,7 +460,8 @@ class SceneTextAreaView: NSTextView {
   }
 
   func syncPlaceholderVisibility() {
-    let show = string.isEmpty && !placeholderField.stringValue.isEmpty
+    guard let placeholderField, placeholderField.superview != nil else { return }
+    let show = string.isEmpty
     if placeholderField.isHidden != !show { placeholderField.isHidden = !show }
     if show {
       let padX = textContainerOrigin.x + (textContainer?.lineFragmentPadding ?? 5)
@@ -618,23 +641,47 @@ extension NSTextView {
   }
 }
 
+// The engine stores the exact UTF-8 spelling. Swift String equality also
+// accepts canonically equivalent text with different bytes and edit offsets.
+func sameMacFieldValue(_ lhs: String, _ rhs: String) -> Bool {
+  lhs.utf8.elementsEqual(rhs.utf8)
+}
+
 final class SceneTextAreaScroll: NSScrollView {
-  let textArea: SceneTextAreaView
+  // Mounted scroll views always have a document. AppKit can still ask
+  // about layout and accessibility while the empty shell is parked.
+  var textArea: SceneTextAreaView { documentView as! SceneTextAreaView }
+  private var sparePlaceholder: NSTextField?
 
   override func isAccessibilityElement() -> Bool {
-    textArea.isAccessibilityElement() && super.isAccessibilityElement()
+    documentView?.isAccessibilityElement() == true && super.isAccessibilityElement()
   }
 
   override func accessibilityChildren() -> [Any]? {
-    textArea.isAccessibilityElement() ? super.accessibilityChildren() : []
+    documentView?.isAccessibilityElement() == true ? super.accessibilityChildren() : []
   }
 
   var writingSettings: MacWritingSettings? {
     didSet { writingSettings?.apply(to: textArea, replacing: oldValue) }
   }
 
-  init(nodeId: UInt32, frame: NSRect = .zero) {
-    self.textArea = MacAreaView(nodeId: nodeId, frame: frame)
+  static func mount(_ id: UInt32, in host: SessionView) -> (NSView, Bool) {
+    let views = host.fieldViews
+    let parked = views.scroll
+    views.scroll = nil
+    parked?.prepareForReuse()
+    let scroll = parked ?? SceneTextAreaScroll(frame: .zero)
+    let editor = MacAreaView(nodeId: id, frame: .zero)
+    editor.host = host
+    editor.placeholderField = scroll.sparePlaceholder
+    scroll.sparePlaceholder = nil
+    scroll.documentView = editor
+    scroll.contentView.scroll(to: .zero)
+    scroll.needsLayout = true
+    return (scroll, parked != nil)
+  }
+
+  override init(frame: NSRect) {
     super.init(frame: frame)
     wantsLayer = true
     drawsBackground = true
@@ -642,7 +689,6 @@ final class SceneTextAreaScroll: NSScrollView {
     borderType = .bezelBorder
     hasVerticalScroller = true
     autohidesScrollers = true
-    documentView = textArea
   }
 
   required init?(coder: NSCoder) {
@@ -653,15 +699,26 @@ final class SceneTextAreaScroll: NSScrollView {
   // detachment during reparenting keeps the same mounted field.
   override func viewDidMoveToSuperview() {
     super.viewDidMoveToSuperview()
-    if superview == nil, textArea.host?.views[textArea.nodeId] !== self,
-      textArea.isContinuousSpellCheckingEnabled
-    {
-      textArea.isContinuousSpellCheckingEnabled = false
-    }
+    guard superview == nil, let editor = documentView as? SceneTextAreaView,
+      let host = editor.host, host.views[editor.nodeId] !== self
+    else { return }
+    if editor.isContinuousSpellCheckingEnabled { editor.isContinuousSpellCheckingEnabled = false }
+    editor.host = nil
+    sparePlaceholder = editor.placeholderField
+    editor.placeholderField = nil
+    sparePlaceholder?.removeFromSuperview()
+    sparePlaceholder?.stringValue = ""
+    documentView = nil
+    writingSettings = nil
+    nextKeyView = nil
+    appearance = nil
+    setAccessibilityIdentifier("")
+    if host.session != nil { host.fieldViews.scroll = self }
   }
 
   override func layout() {
     super.layout()
+    guard let textArea = documentView as? SceneTextAreaView else { return }
     let clipSize = contentView.bounds.size
     if clipSize.width > 0 && clipSize.height > 0 {
       textArea.minSize = NSSize(width: 0, height: clipSize.height)
