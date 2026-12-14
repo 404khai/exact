@@ -19,6 +19,52 @@ fn compile_ios_plan(source: &str) -> (tempfile::TempDir, exact_plan::Plan) {
 }
 
 #[test]
+fn select_uses_the_native_control_catalogue_during_admission() {
+    let (dir, plan) = compile_ios_plan(
+        r#"component App:
+  state sort = "a"
+  action choose(v: string):
+    sort = v
+  view:
+    select value=sort change=choose aria-label="Sort":
+      option "A" value="a"
+      option "B" value="b"
+"#,
+    );
+    assert!(exact_core_link::plan_uses_select(&plan));
+    admit_ios_plan(&plan, dir.path(), false).unwrap();
+    check_ios_plan(&plan, dir.path(), false, false).unwrap();
+
+    // A product without the opt-in presenter must still fail at this node.
+    let mut refusals = Vec::new();
+    let canvas = crate::selection::select_control(&plan, true, false);
+    check_uikit_nodes(&plan, canvas, &mut refusals);
+    assert_eq!(refusals.len(), 1);
+    assert_eq!(
+        refusals[0].key.as_deref(),
+        Some("host.ios.unpresented-control.select")
+    );
+    assert_eq!(refusals[0].nodes, [NodesId(0)]);
+
+    let (dir, mixed) = compile_ios_plan(
+        r#"component App:
+  view:
+    main:
+      select aria-label="Sort":
+        option "A" value="a"
+      row role="article":
+        text "Read"
+"#,
+    );
+    let rejected = admit_ios_plan(&mixed, dir.path(), false).unwrap_err();
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(
+        rejected[0].key.as_deref(),
+        Some("host.ios.unpresented-role.article")
+    );
+}
+
+#[test]
 fn refuses_uikit_unpresented_aria_roles_and_admits_presented_roles() {
     let (dir, alert_plan) = compile_ios_plan(
         "component App:\n  view:\n    main:\n      row(role=\"alert\"):\n        text(\"Failed\")\n",

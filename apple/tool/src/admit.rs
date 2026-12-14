@@ -252,7 +252,8 @@ pub fn check_ios_plan(
         }
     }
 
-    check_uikit_nodes(plan, &mut refusals);
+    let select_control = crate::selection::select_control(plan, canvas, false);
+    check_uikit_nodes(plan, select_control, &mut refusals);
     if !check_links {
         return refusals.is_empty().then_some(()).ok_or(refusals);
     }
@@ -263,6 +264,7 @@ pub fn check_ios_plan(
         || crate::selection::colour_scopes(plan)
         || exact_core_link::plan_uses_set_scheme(plan);
     let native_hints = crate::selection::native_hints(plan)
+        || select_control
         || plan
             .bindings
             .iter()
@@ -303,7 +305,7 @@ pub fn check_ios_plan(
     refusals.is_empty().then_some(()).ok_or(refusals)
 }
 
-fn check_uikit_nodes(plan: &Plan, refusals: &mut Vec<IosAdmissionRefusal>) {
+fn check_uikit_nodes(plan: &Plan, select_control: bool, refusals: &mut Vec<IosAdmissionRefusal>) {
     // UIKit (`Host::Uikit`) does not present certain form controls, ARIA roles (`scene/tables/scene.json`),
     // or non-alertdialog popover roots/commands (`engine/core-plan/src/native_tables.rs`).
     // Refuse them at `exact check ios` before launch (`P11`, `P13`, `P15`).
@@ -332,6 +334,7 @@ fn check_uikit_nodes(plan: &Plan, refusals: &mut Vec<IosAdmissionRefusal>) {
         };
         let control = node.node_type == NodeType::Control as u8;
         let mut control_refused_here = control && catalogued.contains(&node_id);
+        let mut native_role = None;
         if control && !control_refused_here {
             let has_value_or_start = last_prop(plan, &node, PropId::Value).is_some()
                 || last_prop(plan, &node, PropId::Start).is_some();
@@ -350,7 +353,14 @@ fn check_uikit_nodes(plan: &Plan, refusals: &mut Vec<IosAdmissionRefusal>) {
                         has_value_or_start,
                     )
                     .and_then(|c| exact_scene::kind_of_schema(NodeType::Control, Some(c)))
-                    .is_some_and(|k| k.presented(exact_scene::Host::Uikit));
+                    .is_some_and(|k| {
+                        // Select and its implicit role live in the native catalogue.
+                        if k == exact_scene::Kind::Select && select_control {
+                            native_role = Some(k.role());
+                            return true;
+                        }
+                        k.presented(exact_scene::Host::Uikit)
+                    });
                     if presented {
                         true
                     } else {
@@ -379,7 +389,10 @@ fn check_uikit_nodes(plan: &Plan, refusals: &mut Vec<IosAdmissionRefusal>) {
             if let Some(ref rb) = role_binding {
                 let closed = exact_core_plan::closed_string_words(plan, rb, |raw| {
                     match exact_scene::Role::authored(raw) {
-                        Ok(Some(role)) if !role.presented(exact_scene::Host::Uikit) => {
+                        Ok(Some(role))
+                            if Some(role) != native_role
+                                && !role.presented(exact_scene::Host::Uikit) =>
+                        {
                             let name = role.name();
                             refuse(
                                 format!("host.ios.unpresented-role.{name}"),
