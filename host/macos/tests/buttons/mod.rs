@@ -8,8 +8,11 @@ fn repainting_a_mounted_container_leaves_its_children_in_place() {
     fs::write(
         root.join("app.contract"),
         r##"component Panel:
+  state shifted = false
   state tinted = false
   state count = 100
+  action shift:
+    shifted = true
   action tint:
     tinted = !tinted
   action expand:
@@ -20,7 +23,9 @@ fn repainting_a_mounted_container_leaves_its_children_in_place() {
         text "More"
       button testId="tint" press=tint:
         text (tinted ? "Reset" : "Color")
-      column width=300 height=800 background-color=(tinted ? "#234567" : "#e1e1e1"):
+      button testId="shift" press=shift:
+        text (shifted ? "Moved" : "Move")
+      column width=300 height=800 margin-left=(shifted ? 1 : 0) background-color=(tinted ? "#234567" : "#e1e1e1"):
         for i in range(count) key=i:
           box width=120 height=1 background-color="#555555"
 "##,
@@ -29,14 +34,23 @@ fn repainting_a_mounted_container_leaves_its_children_in_place() {
     let output = workspace_root().join("target/macos-container-paint");
     let app = build_app(root, &release_in(output)).unwrap();
     let mut work = Vec::new();
-    for (script, rows) in [("press:tint", 100), ("press:expand;press:tint", 800)] {
+    for (script, rows, caption) in [
+        ("press:tint", 100, "Reset"),
+        ("press:expand;press:tint", 800, "Reset"),
+        ("press:shift", 100, "Moved"),
+        ("press:expand;press:shift", 800, "Moved"),
+    ] {
         let report =
             run_with_probe_and_script(&app.executable, &root.join("paint.json"), Some(script));
-        assert!(probe_texts(&report).contains(&"Reset"));
+        assert!(probe_texts(&report).contains(&caption));
         assert!(report["view_count"].as_u64().unwrap() >= rows);
         work.push(report["last_apply_placements"].as_u64().unwrap());
     }
-    assert_eq!(work, [2, 2], "only the button and the panel need placement");
+    assert_eq!(
+        work,
+        [2, 2, 2, 2],
+        "only the button and the panel need placement"
+    );
 }
 
 #[test]

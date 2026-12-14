@@ -908,6 +908,10 @@ and `mail::system_label_widths_on_main` check all 24 widths and origins
 against the drawn fonts in a wide row and a narrow wrapping row after a
 weight change. They check italic text on either side of a system face
 transition and alternate 1× and 2× without resizing the viewport.
+The scale change can arrive as a partial revision. Align every mounted
+view to the new grid even when its layout box did not change. The same
+windows check a nested button and its adjoining divider after fractional
+moves and scale changes (LLP 1253.000 D1).
 
 A virtualized inbox can display local HTML messages in a WebKit reader.
 The worker selects the document for the displayed frame and receives
@@ -952,6 +956,21 @@ Core commits all changed sizes in one layout turn. It records dimensions
 only after that turn succeeds, keeps one generation per image node and
 discards entries when their nodes leave the scene or change generation.
 An unchanged batch makes no layout turn.
+
+Draw system symbols into a bitmap at the destination window's scale.
+An implicit AppKit context can choose the primary display instead.
+Use the scene size until attachment and the pixel-aligned bounds once
+placed. Recheck the scale on attachment and backing changes. Keep the
+symbol's natural size in points. For SVG, update the scale of the
+container, groups and shapes in place, preserving the baked paths.
+
+Reuse the current symbol while its source, size, scale, appearance,
+tint and paint mode match. An opaque monochrome tint preserves the
+symbol mask, so a new tint can use the displayed bitmap. After a
+translucent tint, draw the symbol again to restore the original mask.
+Apply tint through the alpha of the source for both raster images and
+symbols. A transparent tint leaves no visible pixels. Recycle clears
+the bitmap and its drawing state.
 
 The Mac loader shares ImageIO decoding with the Apple remote image
 loader (LLP 1240.003 D4). Choose the thumbnail limit after accounting
@@ -1425,8 +1444,12 @@ normal and nowrap text, a carriage return or CRLF between words
 becomes one space. Pre-line keeps the break and trims the spaces
 around it. Pre and pre-wrap keep spacing and convert line endings to
 LF. Return the original string when its UTF-8 bytes need no changes.
-The font fixture compares label text and dimensions with equivalent
-spaces and line breaks in direct and worker sessions.
+Measure pre and nowrap at intrinsic width. Clip each line at the
+available edge. Pre starts a new line only at an explicit break.
+Nowrap displays one line. Include clipping in the bitmap key so a
+change between pre-wrap and pre redraws identical text. The list font
+windows compare the second line with a standalone line after a long
+first line and check that switching back restores the wrapped pixels.
 
 After whitespace handling, compare and hash the exact UTF-8 bytes
 for label updates, row bitmaps and measured text (LLP 1250.001 D1).
@@ -1480,8 +1503,9 @@ Japanese, Chinese and Korean text without spaces to use a short trial.
 An unbroken word still requires the full string. The two list font
 tests compare the visible line ranges and advances with a full frame.
 
-The estimate decides only how much text to try. Keep the trial frame
-only if two complete lines beyond the clamp fit before the cut.
+The estimate decides only how much text to try. For wrapped text keep
+the trial frame only if two complete lines beyond the clamp fit before
+the cut.
 A line feed or paragraph separator ends the paragraph and fixes its
 direction. If the last visible paragraph continues beyond the frame,
 check its direction independently of earlier paragraphs. Require a letter
@@ -1507,6 +1531,28 @@ fixed line height. If the advances in the accepted frame exceed
 twice the offer after subtracting trailing whitespace on each line,
 reuse that frame for the visible metrics. Otherwise check the fit
 as for a one-line title.
+
+For a clipped single line aligned left or naturally, the same proof
+of overflow and stable left-to-right direction allows drawing the
+prefix. Keep the full width for centered and right-aligned lines.
+For a one-line ellipsis, use wrapped lines to bound the tail supplied
+to AppKit. Only the first line is visible.
+
+Direct and worker sessions share Core Text measurement for nonempty
+single runs. A wrapping label clamped to one line without mandatory
+breaks keeps its intrinsic advance up to the available width. If it
+overflows, use the full offer. A word break can fall short of the
+room AppKit needs to tighten the title and place the ellipsis.
+
+Measure height and baseline from the visible lines. A fallback font in
+the first line can change both, while one beyond the clamp must change
+neither. For one-line titles, try a frame first if the first 64 UTF-8
+bytes contain non-ASCII text. This bounds the cost of choosing which
+measurement to try. On the line path reuse an overflowing line only
+when it has one glyph run. For mixed runs use the visible frame.
+Both label width windows compare metrics with Core Text for fitting
+and truncated titles, fixed and natural heights, letter spacing,
+preserved breaks and fallback fonts before and after the clamp.
 
 When the last visible line overflows and the author requests an ellipsis,
 let AppKit tighten spacing unless the author sets nonzero letter spacing.
@@ -1770,6 +1816,82 @@ and input. All 16 launches produced the same digest over 560 bitmaps.
 At each of 1× and 2×, a separate comparison matched 864 bitmaps and
 preserved width, height and baseline bits for 1,152 inputs per path.
 Compare each of the worker and direct paths with its own prior output.
+
+### Clamped label measurements on the M5 MacBook Air, 2026-12-13
+
+Across 1,152 inputs the two paths disagreed on 148 widths, 24 heights
+and 288 baselines. Some labels had more than one difference. Sharing
+the measurement reduced the number of differing inputs from 392 to
+zero on both the M5 Air and the M5 Ultra. The comparison varied
+message, width, spacing, clamp, line height and whitespace. The label
+width windows separately compare both paths with Core Text.
+
+Twelve pairs of signed background launches alternated order on the Air.
+Each launch timed seven batches of 100 distinct labels per workload,
+discarding the first. Measure CPU inside the worker measurer on one
+thread, including cache misses and excluding drawing and presentation.
+
+| Median ms per 100 labels | Prior | Shared |
+| --- | ---: | ---: |
+| Short | 0.277 | 0.281 |
+| Truncated | 1.167 | 1.184 |
+| Long title | 5.192 | 5.199 |
+| Mixed Arabic and Latin title | 2.881 | 3.383 |
+| Two-line preview | 6.928 | 6.918 |
+
+Mixed titles took longer in all twelve pairs. With 13-point system
+text and a visible Arabic fallback, the measured line needed 17 points
+of natural height. The nominal font alone gave it 16.
+
+### Line breaks and clipping on the M5 MacBook Air, 2026-12-13
+
+Compare width, height and baseline for 16 strings at four widths,
+three clamps, two spacings, two line heights and five whitespace
+modes. Of 3,840 offers, the direct and worker sessions disagreed on
+1,064 before sharing all single-run measurements and none afterward.
+The two width windows also check each path against Core Text.
+
+Eight pairs of signed background launches alternated order. Each
+launch drew seven batches of 20 labels at 280 by 34 points with
+13-point system text and 16-point line height. Discard the first batch.
+The medians measure main-thread CPU to update the layers offscreen.
+
+| Median ms per 20 labels | Prior | Shared |
+| --- | ---: | ---: |
+| Long title with ellipsis | 3.293 | 3.327 |
+| Long clipped title | 1.412 | 1.445 |
+| Two explicit lines, pre | 0.871 | 0.805 |
+| Same text, pre-wrap | 0.858 | 0.857 |
+| Short label | 0.469 | 0.478 |
+
+The long titles contained 120 repetitions of a short sentence.
+Clipping cost more in all eight pairs. Pre took less time in all
+eight. Only clipped titles and pre changed pixels. In two more pairs
+all five sets of bitmaps matched full-string clipping at double scale.
+
+### System symbols on the M5 MacBook Air, 2026-12-13
+
+Eight pairs of signed background launches alternated order. Each
+updated 80 image views with eight 24-point system symbols at each
+scale. Discard the first of seven batches. The table reports median
+main-thread CPU in milliseconds at double scale, excluding display.
+
+| Update | Prior | Window scale and reuse |
+| --- | ---: | ---: |
+| Same symbols and tint | 10.360 | 0.023 |
+| Change tint | 10.376 | 0.681 |
+| Replace every symbol | 10.531 | 9.411 |
+
+Each case improved in all eight pairs. At single scale the prior build
+still produced 48-pixel images on the Air. On a desktop Mac with
+single-scale output it always produced 24 pixels. In one desktop run
+replacing every symbol at double scale cost 10.48 ms for 48 pixels
+instead of 9.82 ms for 24 pixels.
+
+The updated desktop Mac and Air matched all 48 bitmap samples across
+both scales. The AppKit width windows alternate the reported backing
+scale and check the system bitmap and SVG shape layer. The image test
+checks bitmap reuse, tint opacity, paint changes and recycling.
 
 ### Writing Ibex3 replies on the M5 MacBook Air, 2026-12-13
 

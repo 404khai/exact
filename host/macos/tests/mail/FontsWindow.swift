@@ -52,6 +52,7 @@ extension ExactMacAppDelegate {
     check(0)
     let list = find("rows")!
     let scroll = host.views[list] as! SceneScrollView
+    checkWrapping(in: scroll.flippedDoc)
     checkSpelling(in: scroll.flippedDoc)
     checkPreviewBreaks()
     checkParagraphPreviews()
@@ -176,6 +177,57 @@ extension ExactMacAppDelegate {
         precondition(p.x == q.x && height - p.y == fullHeight - q.y)
       }
     }
+  }
+
+  @MainActor private func checkWrapping(in document: NSView) {
+    let view = SceneTextView(frame: NSRect(x: 0, y: 0, width: 40, height: 32))
+    document.addSubview(view)
+    defer { view.removeFromSuperview() }
+    func draw(
+      _ text: String, _ mode: SceneKernelWhiteSpace, ellipsis: Bool = false, height: CGFloat? = 16
+    ) -> Data {
+      view.configure(
+        text: text, font: .systemFont(ofSize: 13), lightInk: 0x0000_00ff, darkInk: 0x0000_00ff,
+        hasInk: true, alignment: .left, decoration: 0, spacing: 0, lineHeight: height,
+        clamp: ellipsis ? 1 : 0, ellipsis: ellipsis, whitespace: mode.rawValue)
+      view.updateLayer()
+      let image = view.layer!.contents as! CGImage
+      precondition(view.accessibilityLabel() == text)
+      return image.dataProvider!.data! as Data
+    }
+    let first = "The first line extends beyond the column."
+    let message = first + "\nOK"
+    let wrapped = draw(message, .prewrap)
+    let clipped = draw(message, .pre)
+    guard clipped != wrapped else { fatalError("pre wrapped the long first line") }
+    let second = draw("\nOK", .prewrap)
+    precondition(clipped.count == second.count)
+    let half = second.count / 2
+    guard second.suffix(half).contains(where: { $0 != 0 }),
+      clipped.suffix(half) == second.suffix(half)
+    else { fatalError("missing second preformatted line") }
+    precondition(draw(message, .prewrap) == wrapped)
+    precondition(draw(first, .nowrap).prefix(half) == clipped.prefix(half))
+    let title = String(repeating: first + " ", count: 100) + "Done"
+    for tail in ["", "مرحبا", "漢字", "🛠️"] {
+      guard draw(title + tail, .nowrap) == draw(title + tail, .pre),
+        draw(title + tail, .nowrap, height: nil) == draw(title + tail, .pre, height: nil)
+      else {
+        fatalError("clipping changed visible glyphs before \(tail)")
+      }
+    }
+    precondition(draw(title, .nowrap, ellipsis: true) == draw(title, .normal, ellipsis: true))
+    let style = NSMutableParagraphStyle()
+    style.lineBreakMode = .byClipping
+    style.alignment = .left
+    let label = NSAttributedString(
+      string: title,
+      attributes: [.font: NSFont.systemFont(ofSize: 13), .paragraphStyle: style])
+    let full = macTextFrame(label, width: 40, clamp: 1).0
+    precondition(CTFrameGetStringRange(full).length == label.length)
+    let frame = macTextFrame(label, width: 40, clamp: 1, leadingClip: true).0
+    let units = CTFrameGetStringRange(frame).length
+    guard units <= 192 else { fatalError("shaped \(units) units for a clipped title") }
   }
 
   @MainActor private func checkSpelling(in document: NSView) {
