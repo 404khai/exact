@@ -12,6 +12,8 @@ pub struct Sample {
     pub safe_area: [f32; 4],
     pub keyboard_height: f32,
     pub fold: ViewportFold,
+    /// Only iOS maps the host body font to a Dynamic Type category.
+    pub ios_accessibility_text_size: Option<bool>,
 }
 
 impl Default for Sample {
@@ -21,12 +23,24 @@ impl Default for Sample {
 }
 
 impl Sample {
+    pub fn with_host_body(mut self, ios: bool, points: f32) -> Self {
+        // The first accessibility category uses a 28 point preferred body font.
+        self.ios_accessibility_text_size = ios.then_some(points >= 28.);
+        self
+    }
+
+    pub fn resize(&mut self, next: Self, host: f32) -> Option<Self> {
+        let next = next.with_host_body(self.ios_accessibility_text_size.is_some(), host);
+        (*self != next).then(|| core::mem::replace(self, next))
+    }
+
     pub const fn from_points(points: [f32; 2]) -> Self {
         Self {
             points,
             safe_area: [0.0; 4],
             keyboard_height: 0.0,
             fold: ViewportFold::continuous(),
+            ios_accessibility_text_size: None,
         }
     }
 
@@ -36,6 +50,7 @@ impl Sample {
             safe_area: env.safe_area,
             keyboard_height: env.keyboard_height,
             fold: env.fold,
+            ios_accessibility_text_size: None,
         }
     }
 }
@@ -128,7 +143,7 @@ pub fn project(plan: &Plan, ty: TypesId, sample: &Sample) -> Option<Value> {
                 "update" => Value::str("fast"),
                 "accessibilityTextSize" => {
                     if plan.type_(field.ty).kind == TypeKind::Bool {
-                        Value::Bool(false)
+                        Value::Bool(sample.ios_accessibility_text_size.unwrap_or(false))
                     } else if plan.type_(field.ty).kind == TypeKind::Number {
                         Value::Number(1.0)
                     } else {

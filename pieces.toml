@@ -1239,6 +1239,7 @@ grow = [
   [125, "Select the scroll policy for layout pans and test bounded incremental input and release ownership (LLP 1215.003 D1)."],
   [129, "Keep independent timing gates on mounted rows and verify the drag and release values (LLP 1172.012 E1, E4)."],
   [47, "Select UIKit layout transitions and carry independent frame timing and cubic curves (LLP 1215.003)."],
+  [115, "Sample the iOS accessibility text category on launch and resize with tests for pinned roots and refused turns (LLP 1172.015 E5)."],
   [60, "Anchor a visible row across vertical padding changes, lay out opposing insets and report native display mode."],
   [52, "Carry the declared rotation axis and angle to the UIKit presenter and gesture row (LLP 1172.012)."],
   [45, "Carry explicit tabindex focus and test splitter orientation, focus and range normalization (LLP 1209.005)."],
