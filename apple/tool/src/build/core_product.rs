@@ -53,6 +53,7 @@ pub(super) struct Selected {
     ibex_carrier: bool,
     worker_haptics: bool,
     clipboard_writer: bool,
+    pub(super) bar_menus: bool,
     links: Option<String>,
 }
 
@@ -172,6 +173,7 @@ impl Selected {
             ibex_carrier: false,
             worker_haptics: false,
             clipboard_writer: false,
+            bar_menus: false,
             links: None,
         }
     }
@@ -421,6 +423,7 @@ impl Selected {
             ibex_carrier: self.ibex_carrier,
             worker_haptics: self.worker_haptics,
             clipboard_writer: self.clipboard_writer,
+            bar_menus: self.bar_menus,
             mac_store: None,
             mac_store_sources: Vec::new(),
         }
@@ -663,6 +666,9 @@ fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>)
     }
     if let Some(links) = links {
         flags.extend(["--cfg", SELECTS]);
+        if plan.bar_menus {
+            flags.extend(["--cfg", "exact_bar_menus"]);
+        }
         if plan.uses_no_std() {
             flags.extend(["--cfg", NO_STD]);
         }
@@ -694,6 +700,8 @@ fn dynamic_recipe(
         SELECTS,
         "--cfg",
         DYNAMIC,
+        "--cfg",
+        "exact_bar_menus",
     ];
     catalogue_flags(&mut flags, catalogue, catalogue.ends_with("-images"));
     for &cfg in extra_cfgs {
@@ -777,6 +785,7 @@ pub struct CoreArchivePlan {
     pub ibex_carrier: bool,
     pub worker_haptics: bool,
     pub clipboard_writer: bool,
+    pub bar_menus: bool,
     pub mac_store: Option<PathBuf>,
     /// Names of app calls routed to the native store.
     pub mac_store_sources: Vec<String>,

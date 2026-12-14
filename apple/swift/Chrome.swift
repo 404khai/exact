@@ -38,6 +38,23 @@ private final class ChromeBarCache {
   var routeOfItem: [UInt32: UInt32] = [:]
   var backByNode: [UInt32: BackBinding] = [:]
 
+  func sharingButton(_ id: UInt32, window: UIWindow) -> (UIViewController, UIBarButtonItem)? {
+    guard let item = itemsByNode[id] else { return nil }
+    for entry in entries.values {
+      guard let controller = entry.controller, controller.viewIfLoaded?.window === window,
+        let nav = controller.navigationController, nav.topViewController === controller,
+        !nav.isNavigationBarHidden
+      else { continue }
+      let bar = controller.navigationItem
+      if bar.leftBarButtonItems?.contains(item) == true
+        || bar.rightBarButtonItems?.contains(item) == true
+      {
+        return (controller, item)
+      }
+    }
+    return nil
+  }
+
   func signature(for controller: UIViewController) -> ChromeBarSignature? {
     guard let entry = entries[ObjectIdentifier(controller)], entry.controller === controller else {
       return nil
@@ -167,6 +184,9 @@ extension SessionView {
     #endif
     return hidden
   }
+  func sharingBarItem(_ id: UInt32, in window: UIWindow) -> (UIViewController, UIBarButtonItem)? {
+    ChromeBarCache.attached(to: self)?.sharingButton(id, window: window)
+  }
   var projectedBarItems: [UInt32: UIBarButtonItem] {
     ChromeBarCache.attached(to: self)?.itemsByNode ?? [:]
   }
@@ -279,6 +299,12 @@ extension SessionView {
         self.dispatchPress(node.node, generation: node.generation, snapshot: snap)
       }
       let barButton = UIBarButtonItem(primaryAction: action)
+      if let menu = barMenu(self, id, barButton) {
+        barButton.primaryAction = nil
+        barButton.title = image == nil ? title : nil
+        barButton.image = image
+        barButton.menu = menu
+      }
       if image == nil && title.isEmpty && !label.isEmpty {
         barButton.title = label
       }

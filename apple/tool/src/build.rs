@@ -162,6 +162,7 @@ pub mod prebuilt;
 mod publication;
 pub use publication::build_app_with_launch_audit;
 mod scene_headers;
+mod sharing;
 mod swift_hooks;
 mod swift_link;
 pub use paths::{build_scroll_only_automation_seed, fold_sdk_source};
@@ -648,7 +649,11 @@ fn build_at(
         let fold_env = owner.enabled || resident.is_some() || crate::selection::fold_env(&plan);
         viewport |= crate::selection::viewport(&plan) || fold_env;
         let search = resident.is_some() || dynamic_core || crate::selection::header_search(&plan);
-        nav_chrome |= search
+        let bar_menus =
+            resident.is_some() || dynamic_core || !crate::admit::bar_menu_nodes(&plan).is_empty();
+        own.bar_menus = bar_menus;
+        nav_chrome |= bar_menus
+            || search
             || crate::selection::navigation_chrome(&plan)
             || native_tab_bar
             || (owner.enabled && owner.routed);
@@ -680,6 +685,12 @@ fn build_at(
         alerts |= dialog_commands || crate::selection::alerts(&plan);
         accessibility |= alerts;
         let all_fields = resident.is_some() || dynamic_core;
+        let share = sharing::uses_share(&plan);
+        if share && (canvas || origin.is_some()) {
+            return Err("Sharing requires the captured UIKit session".into());
+        }
+        let share = share || (all_fields && !canvas && origin.is_none());
+        let field_commands = all_fields || exact_core_link::plan_uses_field_commands(&plan);
         field = all_fields || crate::selection::native(&plan, "Field");
         keyboard_host = field || fold_env || native_views;
         let padded_fields = field && (all_fields || crate::selection::field_insets(&plan));
@@ -872,6 +883,7 @@ fn build_at(
             && !native_views
             && !image_load
             && !select_control
+            && !share
             && !material
             && !box_shadow
             && !scroll_edge
@@ -1021,6 +1033,15 @@ fn build_at(
         if button {
             sources.push(root().join("apple/swift/Button.swift"));
         }
+        if share {
+            sharing::emit(
+                selected_inputs.expect("sharing selects captured input"),
+                field && field_commands,
+                &mut sources,
+                &mut header,
+                &mut registry,
+            );
+        }
         if field {
             captured_inputs::emit_field_entries(
                 &mut sources,
@@ -1035,7 +1056,7 @@ fn build_at(
                     completion: crate::selection::field_completion(&plan),
                     image_queue_probe: simulator
                         && matches!(action, BuildAction::LinkImageFieldProbe),
-                    commands: all_fields || exact_core_link::plan_uses_field_commands(&plan),
+                    commands: field_commands,
                     autofocus: all_fields || crate::selection::autofocus(&plan),
                     secure: canvas_product.map_or_else(
                         || resident.is_some() || crate::selection::secure_field_text(&plan),
@@ -1223,6 +1244,13 @@ fn build_at(
         has_acceptance = hooks.has_acceptance();
         hooks.select_header_search(search && origin.is_none(), &mut sources);
         hooks.select_chrome_badges(nav_chrome, &mut sources);
+        if nav_chrome {
+            if bar_menus && alerts {
+                sources.push(root().join("apple/swift/BarMenu.swift"));
+            } else {
+                registry += "@MainActor @inline(__always) func barMenu(_ host: SessionView, _ id: UInt32, _ item: UIBarButtonItem) -> UIMenu? { nil }\n";
+            }
+        }
         hooks.pinned_headers = appearance
             && (dynamic_core || ordinary_resident || crate::selection::pinned_headers(&plan));
         if hooks.pinned_headers {

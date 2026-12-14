@@ -162,6 +162,31 @@ fn an_acknowledgement_of_a_replaced_revision_is_refused_by_name() {
 }
 
 #[test]
+fn presentation_reports_the_first_kind_before_roles_even_with_a_drawer() {
+    let mut revision = Revision {
+        nodes: vec![
+            Node { kind: Kind::Canvas as u32, node: 9, ..Node::default() },
+            Node { kind: u32::MAX, node: 7, ..Node::default() },
+        ],
+        roles: vec![Authored::new(9, u32::MAX, 0, 0)],
+        ..Revision::default()
+    };
+    let check = |result: Refusal, name: &str, node: u32| {
+        assert_eq!(
+            result.unwrap_err(),
+            format!("appkit does not present {name} (node {node}); see scene/tables/scene.json")
+        );
+    };
+    let unknown = "a value outside the scene's table";
+    check(revision.presentable(Host::Appkit), "Canvas", 9);
+    check(revision.presentable_with_canvas(Host::Appkit), unknown, 7);
+    revision.nodes.pop();
+    check(revision.presentable_with_canvas(Host::Appkit), unknown, 9);
+    revision.nodes[0].kind = Kind::Text as u32;
+    check(revision.presentable(Host::Appkit), unknown, 9);
+}
+
+#[test]
 fn only_uikit_with_a_canvas_drawer_admits_a_canvas() {
     let mut fixture = Revision {
         nodes: vec![Node { kind: Kind::Canvas as u32, node: 4, ..Node::default() }],
@@ -196,8 +221,8 @@ fn appkit_host_inherits_uikit_and_presents_desktop_controls_while_uikit_refuses(
     assert!(Role::Switch.presented(Host::Appkit) && !Role::Switch.presented(Host::Uikit));
     assert!(Role::Slider.presented(Host::Appkit) && !Role::Slider.presented(Host::Uikit));
     assert!(Role::Dialog.presented(Host::Appkit) && !Role::Dialog.presented(Host::Uikit));
-    assert!(Role::Menu.presented(Host::Appkit) && !Role::Menu.presented(Host::Uikit));
-    assert!(Role::Menuitem.presented(Host::Appkit) && !Role::Menuitem.presented(Host::Uikit));
+    assert!(Role::Menu.presented(Host::Appkit) && Role::Menu.presented(Host::Uikit));
+    assert!(Role::Menuitem.presented(Host::Appkit) && Role::Menuitem.presented(Host::Uikit));
     // Tiers match UIKit 1:1 (preventing Rust/Swift drift).
     for kind in [Kind::Box, Kind::Text, Kind::Button, Kind::Checkbox, Kind::Switch, Kind::Range] {
         assert_eq!(kind.tier(Host::Appkit, 0), kind.tier(Host::Uikit, 0));
@@ -320,7 +345,7 @@ fn projected_change(producer: &mut Producer, base: &mut Box<Tables>, value: &str
             &[],
             text(value).sides,
             vec![],
-            |held, _| assert_eq!(*held, before),
+            |held, _| assert_eq!(held.as_ref(), &before),
             |projection, rows, removed| {
                 assert!(removed.is_empty());
                 projection.sides = rows;

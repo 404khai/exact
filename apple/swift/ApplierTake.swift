@@ -99,11 +99,9 @@ extension SessionView {
       }
       #if FIELD
         settleFields(queuedEdits)
-        if error.isEmpty {
-          fieldCompletionInputsDrained(postedRuns)
-          applyFieldCommands(session, nil)
-        }
+        if error.isEmpty { fieldCompletionInputsDrained(postedRuns) }
       #endif
+      if error.isEmpty { applyFieldCommands(session, nil) }
       return
     }
     #if CANVAS
