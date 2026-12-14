@@ -1,3 +1,6 @@
+import Metal
+import QuartzCore
+
 extension ExactMacAppDelegate {
   @MainActor func exerciseWindow() {
     applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
@@ -61,6 +64,135 @@ extension ExactMacAppDelegate {
         else { fatalError("scale \(scale) left \(left) right \(right)") }
       }
     }
+    func checkMotion() {
+      guard let cover = view("cover")?.layer, let pivot = view("pivot")?.layer,
+        let slide = view("slide")?.layer,
+        let reverse = host.testIds.first(where: { $0.value == "third" }),
+        let resize = host.testIds.first(where: { $0.value == "resize" }),
+        let stop = host.testIds.first(where: { $0.value == "stop" })
+      else { fatalError("missing motion views") }
+      // The background window has no screen compositor. Attach the real
+      // AppKit layer tree to an offscreen Core Animation destination.
+      var root = cover
+      while let parent = root.superlayer { root = parent }
+      let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+        pixelFormat: .bgra8Unorm, width: Int(root.bounds.width), height: Int(root.bounds.height),
+        mipmapped: false)
+      descriptor.usage = [.renderTarget, .shaderRead, .shaderWrite]
+      guard let texture = MTLCreateSystemDefaultDevice()?.makeTexture(descriptor: descriptor) else {
+        fatalError("missing offscreen render target")
+      }
+      let renderer = CARenderer(mtlTexture: texture)
+      renderer.layer = root
+      renderer.bounds = root.bounds
+      // Advance the layer tree explicitly so a busy worker cannot run out
+      // the 350 ms transition before the resize and reversal reach AppKit.
+      let speed = root.speed
+      let offset = root.timeOffset
+      root.speed = 0
+      root.timeOffset = 1
+      defer {
+        renderer.layer = nil
+        root.timeOffset = offset
+        root.speed = speed
+      }
+      func present() {
+        CATransaction.flush()
+        renderer.beginFrame(atTime: CACurrentMediaTime(), timeStamp: nil)
+        renderer.addUpdate(renderer.bounds)
+        renderer.render()
+        renderer.endFrame()
+      }
+      present()
+      let key = "exact.transform.scale.x"
+      let keys = [
+        key, "exact.transform.scale.y", "exact.position.x", "exact.position.y", "exact.opacity",
+      ]
+      func idle() -> Bool {
+        keys.allSatisfy { cover.animation(forKey: $0) == nil && pivot.animation(forKey: $0) == nil }
+      }
+      let id = host.testIds.first { $0.value == "cover" }!.key
+      precondition(idle())
+      precondition(host.performAccessiblePress(toggle.key))
+      wait("expanded model") { abs(pivot.affineTransform().a - 1) < 0.01 }
+      if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        precondition(idle())
+      } else {
+        guard let scale = cover.animation(forKey: key) as? CABasicAnimation,
+          abs(scale.duration - 0.35) < 0.001
+        else { fatalError("missing cover transition") }
+        for name in keys {
+          guard let animation = pivot.animation(forKey: name) as? CABasicAnimation,
+            animation.beginTime == scale.beginTime, animation.duration == scale.duration
+          else {
+            fatalError("pivot clock \(name), keys \(String(describing: pivot.animationKeys()))")
+          }
+        }
+        guard
+          let move = slide.animation(forKey: "exact.transform.translation.x") as? CABasicAnimation,
+          abs(move.duration - 0.7) < 0.001, move.beginTime == scale.beginTime,
+          let delta = move.fromValue as? NSNumber, delta.doubleValue == -60,
+          let centre = slide.animation(forKey: "exact.position.x") as? CABasicAnimation,
+          centre.duration == scale.duration, (centre.fromValue as? NSNumber)?.doubleValue == 20
+        else {
+          fatalError(
+            "combined scale and translation clocks \(String(describing: slide.animationKeys()))")
+        }
+        root.timeOffset += 0.12
+        wait("intermediate pivot") {
+          present()
+          guard let face = pivot.presentation(), let corner = cover.presentation() else {
+            return false
+          }
+          let s = face.affineTransform().a
+          guard s > 0.55 && s < 0.96 else { return false }
+          guard abs(corner.position.x - cover.position.x) < 0.5,
+            abs(corner.position.y - cover.position.y) < 0.5,
+            abs(corner.affineTransform().a - s) < 0.02
+          else {
+            fatalError(
+              "cover moved \(corner.position) vs \(cover.position), scale \(corner.affineTransform().a) vs \(s)"
+            )
+          }
+          precondition(abs(face.position.x + 120 * s - pivot.position.x - 120) < 1)
+          precondition(abs(face.position.y + 100 * s - pivot.position.y - 100) < 1)
+          precondition(face.opacity > 0.25 && face.opacity < 1)
+          guard let moving = slide.presentation() else { return false }
+          let matrix = moving.affineTransform()
+          let translated = moving.position.x + 40 * matrix.a + matrix.tx - slide.position.x - 40
+          guard abs(matrix.a - s) < 0.02, translated > -60, translated < -30 else {
+            fatalError(
+              "combined motion \(matrix) at \(moving.position), displacement \(translated)")
+          }
+          return true
+        }
+      }
+      precondition(host.performAccessiblePress(resize.key))
+      wait("resized pivot") { pivot.bounds.width == 240 }
+      present()
+      if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        guard let face = pivot.presentation() else { fatalError("missing resized presentation") }
+        let error = face.position.x + 240 * face.affineTransform().a - pivot.position.x - 240
+        guard abs(error) < 1 else { fatalError("pivot drift on resize: \(error)") }
+        precondition(pivot.animation(forKey: key) == nil)
+        precondition(pivot.animation(forKey: "exact.opacity") != nil)
+      }
+      precondition(host.performAccessiblePress(reverse.key))
+      wait("reverse model") { abs(pivot.affineTransform().a - 0.5) < 0.01 }
+      if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        guard let animation = cover.animation(forKey: key) as? CABasicAnimation,
+          let value = animation.fromValue as? NSNumber, value.doubleValue > 0.5,
+          value.doubleValue < 1
+        else { fatalError("reversal did not start at the displayed scale") }
+      }
+      precondition(host.performAccessiblePress(stop.key))
+      wait("cancelled playback") {
+        let row: ExactSceneTransform? = host.snapshot?.row(id, .transform)
+        return row?.scale_timing.duration == 0 && idle() && pivot.bounds.width == 120
+          && slide.animation(forKey: "exact.transform.translation.x") == nil
+      }
+      checkCover(0.5)
+    }
     let clip = port.contentView
     let original = host.additionalSafeAreaInsets
     var offset: CGFloat = 0
@@ -92,6 +224,7 @@ extension ExactMacAppDelegate {
       else { fatalError(describe()) }
       checkCover(0.5)
       if offset == 0 {
+        checkMotion()
         precondition(host.performAccessiblePress(toggle.key))
         checkCover(1)
         precondition(host.performAccessiblePress(toggle.key))

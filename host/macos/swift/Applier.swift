@@ -105,6 +105,7 @@ extension SessionView {
         }
       }
     }
+    let transitions = MacTransitions(self, snapshot, revision)
     restoreMacScaleVisibility(self, snapshot, revision)
     accessibilityRoots += try snapshot.apply(revision)
     let changedRoots = routeRoots.update(self, snapshot, revision)
@@ -303,6 +304,7 @@ extension SessionView {
     if macosHasRouter {
       syncEntryVisibility(in: snapshot)
     }
+    transitions.apply(self, snapshot)
     syncAppMenuCommands(
       self, snapshot, revision, whole: whole, changed: touched, removed: removed,
       reordered: !reorderedParents.isEmpty)

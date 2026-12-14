@@ -1,4 +1,4 @@
-//! UIKit timings are resolved once per plan and gated per mounted row. Dynamic scale, opacity and
+//! Apple timings are resolved once per plan and gated per mounted row. Dynamic scale, opacity and
 //! dimensions continue to come from the mounted row, including in keyed lists.
 use crate::sites::{enclosing, literal_prop};
 use exact_motion::{Easing, Property, TimingFunction, Transition, TransitionProperty, Transitions};
@@ -206,6 +206,12 @@ pub fn carries(plan: &Plan, binding: &BindingsRow) -> bool {
     binding.kind == BindingKind::Style
         && (binding.id == StyleId::Scale as u16
             || (selects(binding) && Presentation::default().style(plan, binding).is_some()))
+}
+
+/// AppKit plays scale, opacity and translation on the backing layer.
+pub(crate) fn appkit_transition(plan: &Plan, binding: &BindingsRow) -> bool {
+    let mut policy = Presentation::default();
+    policy.style(plan, binding).is_some() && policy.transitions & !0b111 == 0
 }
 
 /// A gesture node uses its gesture row for transforms. Its affine matrix has no x or y axis rotation.

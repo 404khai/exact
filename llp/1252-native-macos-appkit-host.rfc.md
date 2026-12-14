@@ -17,7 +17,8 @@
 | `1252/single-archive-shared-selector` | One shared Apple Core-product selector (reused by both `apple/tool` and `host/macos/`, `P11`) resolves `(target_triple, sdk, piece, catalogue, cfgs, scene_headers, links_bridge)` and links strictly **one** primary staticlib archive (`session`, `shown`, `inputs`, or `transport` — never two copies of `exact-apple-session`), wiring captured `exact_clock_shown_scroll_quiet` (`apple/inputs/captured.rs`) directly to `CoreEngine::scroll_quiet_interval` under `exact_core_product` (D1, D2). | `cargo test -p exact-macos --test hostless single_archive_recipe_selector_matches_plan_capabilities_and_no_std_hello` | holds |
 | `1252/package-target` | The builder and checker use the macOS package target (D2). | `cargo test -p exact-cli --test table macos_checks_keyboard_overlay_support_for_the_window_host` | holds |
 | `1252/check-scroll` | The checker accepts AppKit scroll padding and margins (D2). | `cargo test -p exact-cli --test table macos_check_recognizes_native_scroll_padding_and_margins` | holds |
-| `1252/scale-origin` | D3 uses the scene transform for immediate scales around a literal pivot. Only plans with a nontrivial scale or translation link the placement code. | `cargo test -p exact-macos --test select mac_scale_pivot` | holds |
+| `1252/scale-origin` | D3 places a view around its literal pivot. Select playback separately from immediate transforms. | `cargo test -p exact-macos --test select mac_scale_pivot` | holds |
+| `1252/transition` | D3 keeps the scaled corner fixed on presented frames, reverses from the displayed pose, runs independent translation and opacity clocks, and stops at the model values on `none`. | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
 | `1252/collection-sides` | A change to the safe sides of a covering window changes column count while preserving the vertical reading position, zero horizontal travel and the cover’s drawing and hit area (D3). | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
 | `1252/navigation-scroll` | A named primary scroll view keeps its first row and indicator clear of window chrome once. Its resting position reports zero (D3). | `cargo test -p exact-macos --test navigation_insets appkit_navigation_scroll_keeps_native_range_and_indicator_clearance` | holds |
 | `1252/appkit-safe-area` | A cover window reports the content view’s safe area when the toolbar changes at fixed size (D3). | `cargo test -p exact-macos --test appkit_hardware appkit_reports_title_and_toolbar_bands_at_fixed_size` | holds |
@@ -200,8 +201,28 @@ A negative uniform scale turns both axes by half a turn. Hide a zero-scale
 subtree to keep it out of hit testing. Consult the previous scene when
 restoring visibility. A transform removal restores ordinary placement.
 A literal pivot cannot share the translation channel with another transform
-or a gesture. Refuse a timed pivot until the scale and its correction can
-run on the same clock.
+or a gesture.
+
+#### Transition playback
+
+Use the same Core Animation timing functions as UIKit (LLP 1172.012 E1).
+Each instance selects one fixed transition list or `none`. Admit positive
+scale, opacity and two-dimensional translation for playback. Reject lists
+with unsupported properties or timing functions. Scale changes through
+zero or inversion take effect immediately.
+
+Capture the previous values only for affected views. After placement, add
+the scale correction to the new layer position and let authored translation
+use its own timing. A change to the column or safe area alone starts no
+animation. When the box changes size, settle its scale and pivot correction
+together while opacity and translation continue. Start a reversal at the
+presentation layer. Cancel playback on
+`none`, reduced motion or identity change. A recycled view inherits no
+animation. The release host has no per-frame callback for this work.
+
+The background window test gives the AppKit layer tree a Core Animation
+renderer backed by an offscreen Metal texture. It samples the presented
+geometry while the model already holds its destination.
 
 #### Nested wheel gestures
 

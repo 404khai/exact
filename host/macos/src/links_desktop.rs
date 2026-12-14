@@ -24,6 +24,23 @@ pub(crate) fn emit_desktop_links(selected: &SelectedPlan, header: &mut String, s
 "#,
         );
     }
+    if selected.transitions {
+        swift.push_str(include_str!(
+            "../../../apple/transform/TransitionTiming.swift"
+        ));
+        swift.push_str(include_str!("../swift/Transitions.swift"));
+    } else {
+        swift.push_str(
+            r#"
+struct MacTransitions {
+  @inline(__always) init(_ host: SessionView, _ snapshot: Snapshot, _ revision: Revision) {}
+  @inline(__always) func apply(_ host: SessionView, _ snapshot: Snapshot) {}
+  @inline(__always) static func reset(_ view: NSView) {}
+  @inline(__always) static func settleScale(_ view: NSView) {}
+}
+"#,
+        );
+    }
     emit_shortcut_and_context_menu_links(selected, swift);
     emit_multi_window_and_host_command_links(selected, header, swift);
 }

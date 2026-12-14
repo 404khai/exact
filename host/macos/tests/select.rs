@@ -157,3 +157,34 @@ fn mac_scale_pivot_uses_the_native_transform_and_only_links_when_needed() {
         }
     }
 }
+
+#[test]
+fn mac_mounts_select_their_own_transition_gate() {
+    let config = MacosAppConfig::defaults_for("Cover");
+    let source = r#"component App:
+  state still = false
+  view:
+    view width=200 height=120 scale=0.5 transform-origin="0 0" transition=(still ? "none" : "scale 350ms ease")
+"#;
+    let plan = contract::compile(source).unwrap();
+    let code = exact_core_link::emit_appkit(&plan, false, false, true, true).unwrap();
+    assert!(code.contains("skip_transition(false)"));
+    let base = source.split(" transition=").next().unwrap();
+    let immediate = contract::compile(base).unwrap();
+    let off = contract::compile(&format!("{base} transition=\"none\"\n")).unwrap();
+    for (p, enabled) in [(&plan, true), (&immediate, false), (&off, false)] {
+        let (_, links) = emit_links(&select_for_plan(p, &config, true));
+        assert_eq!(links.contains("scale_timing"), enabled);
+    }
+    for bad in [
+        "height 200ms ease",
+        "scale 1s, height 250ms",
+        "scale 1s steps(3)",
+    ] {
+        let plan = contract::compile(&source.replace("scale 350ms ease", bad)).unwrap();
+        assert!(
+            exact_core_link::emit_appkit(&plan, false, false, true, true).is_err(),
+            "{bad}"
+        );
+    }
+}
