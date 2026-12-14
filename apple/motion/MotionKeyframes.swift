@@ -660,7 +660,7 @@ extension MotionHost: AppleKeyframeTracks {
     for id: UInt32, size: CGSize, on session: SessionView
   ) -> MotionRestTransform {
     guard let tr: ExactSceneTransform = session.snapshot?.row(id, .transform) else {
-      return MotionRestTransform()
+      return gestureMotionPose(session, id) ?? MotionRestTransform()
     }
     let dx = CGFloat(tr.tx) + CGFloat(tr.tx_pct) * 0.01 * size.width
     let dy = CGFloat(tr.ty) + CGFloat(tr.ty_pct) * 0.01 * size.height

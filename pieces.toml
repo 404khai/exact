@@ -890,6 +890,7 @@ grow = [
   [14, "Apply the sampled rotation to outer shadow layers only in products with both presenters (LLP 1172.012 E1)."],
   [2, "Check both rotation fields together before generating UIKit links (LLP 1172.012 E1)."],
   [5, "Give the same rotation repair in target preflight and product diagnostics (LLP 1172.012 E1)."],
+  [45, "Compose UIKit press feedback with live gesture samples and retain the angle on release (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

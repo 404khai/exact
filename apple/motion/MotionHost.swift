@@ -497,7 +497,12 @@ final class MotionHost: NSObject {
     CATransaction.commit()
   }
 
-  // MARK: - Part A: Tactile Press Feedback
+  func pressScale(for id: UInt32) -> CGFloat {
+    guard let state = pressStates[id], state.isPressed,
+      state.row.flags & MotionPressFlag.hasScale != 0
+    else { return 1 }
+    return CGFloat(state.row.scale)
+  }
 
   private func syncPress(_ id: UInt32, on session: SessionView) {
     guard let snapshot = session.snapshot,
@@ -642,12 +647,7 @@ final class MotionHost: NSObject {
     if row.flags & MotionPressFlag.hasScale != 0 {
       let size = targetBoundsSize(for: id, view: view, on: session)
       let restTransform = restingTransform(for: id, size: size, on: session)
-      let base: CATransform3D
-      if let committed, committed.hasTransform {
-        base = makeTransform(for: committed, restTransform: restTransform)
-      } else {
-        base = baseTransform(for: id, on: session)
-      }
+      let base = makeTransform(for: committed ?? MotionPose(), restTransform: restTransform)
       let s = CGFloat(row.scale)
       let target = pressed ? CATransform3DScale(base, s, s, 1) : base
       let oldViewT = view.layer.presentation()?.transform ?? view.layer.transform

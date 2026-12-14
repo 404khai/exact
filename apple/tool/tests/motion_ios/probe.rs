@@ -636,11 +636,17 @@ final class SessionView: UIView {{
   var paintCache: [ObjectIdentifier: (ExactScenePaint, CGSize, Int)] = [:]
   var departingLayers: Set<CALayer> = []
   var shadowTransforms: [UInt32: CATransform3D] = [:]
+  var gesturePoses: [UInt32: MotionRestTransform] = [:]
   var activateCount = 0
 
   @objc func onActivate(_ sender: UIControl) {{
     activateCount += 1
   }}
+}}
+
+@MainActor @inline(__always)
+func gestureMotionPose(_ view: SessionView, _ id: UInt32) -> MotionRestTransform? {{
+  view.gesturePoses[id]
 }}
 
 @MainActor @inline(__always)
@@ -801,6 +807,23 @@ func runProbe() {{
   triggerEvent(control, .touchCancel)
   check(abs(control.layer.transform.m12 - 2) < 0.001 && abs(paintLayer.transform.m12 - 2) < 0.001,
     "cancel restores rotation and scale on both layers")
+  snap.transforms.removeValue(forKey: btnId)
+  session.gesturePoses[btnId] = MotionRestTransform(offset: CGPoint(x: 7, y: 9), scale: 2, angle: -90)
+  triggerEvent(control, .touchDown)
+  let held = control.layer.transform
+  check(abs(held.m12 + 1.9) < 0.001 && abs(held.m41 - 7) < 0.001,
+    "the press scales the current gesture pose")
+  let whileHeld = MotionHost.attached(to: session)!.pressScale(for: btnId)
+  check(abs(whileHeld - 0.95) < 0.001, "a gesture sample keeps the press scale")
+  session.gesturePoses[btnId]?.angle = 90
+  triggerEvent(control, .touchUpOutside)
+  check(MotionHost.attached(to: session)?.pressScale(for: btnId) == 1,
+    "a gesture sample after release uses the resting scale")
+  check(abs(control.layer.transform.m12 - 2) < 0.001 && abs(paintLayer.transform.m12 - 2) < 0.001,
+    "release uses the latest gesture angle on both layers")
+  check(abs((session.shadowTransforms[btnId]?.m12 ?? 0) - 2) < 0.001,
+    "the shadow follows the gesture on release")
+  session.gesturePoses.removeValue(forKey: btnId)
   snap.transforms[btnId] = newTr
 
   // --- 2. Row Recycling cleans BOTH view.layer AND paintLayer + evicts paintCache ---

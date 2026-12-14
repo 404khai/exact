@@ -185,6 +185,13 @@ final class GestureSessionHost {
 
   func register(_ bridge: ExactGestureBridge) { bridges[bridge.nodeId] = bridge }
 
+  static func sample(in view: SessionView, for id: UInt32) -> ExactGestureBridge.Sample? {
+    guard let host = objc_getAssociatedObject(view, gestureSessionAssocKey) as? GestureSessionHost,
+      let bridge = host.bridges[UInt64(id)], bridge.targetDepth == 0
+    else { return nil }
+    return bridge.sample(now: CACurrentMediaTime())
+  }
+
   func unregister(_ bridge: ExactGestureBridge) {
     if bridges[bridge.nodeId] === bridge { bridges.removeValue(forKey: bridge.nodeId) }
     if let raw { exact_gesture_detach_node(raw, bridge.nodeId) }
@@ -807,20 +814,38 @@ final class ExactGestureBridge: UIGestureRecognizer, UIGestureRecognizerDelegate
     if ownsSession { hostSession.close() }
   }
 
-  @discardableResult
-  fileprivate func sampleAndApply(now: Double) -> Bool {
-    guard let raw = hostSession.raw, view != nil else { return false }
+  struct Sample {
+    let offset: CGPoint
+    let scale: CGFloat
+    let angle: CGFloat
+    let alpha: CGFloat
+    let height: CGFloat
+    let active: Bool
+  }
+
+  fileprivate func sample(now: Double) -> Sample? {
+    guard let raw = hostSession.raw, view != nil else { return nil }
     var vals = [Double](repeating: 0.0, count: 6)
     let active = exact_gesture_sample_transform(raw, nodeId, now, &vals)
     currentTy = vals[1]
-    let transform = CGAffineTransform(
-      translationX: CGFloat(vals[0]), y: CGFloat(vals[1] + reorderOffsetY)
+    return Sample(
+      offset: CGPoint(x: vals[0], y: vals[1] + reorderOffsetY), scale: CGFloat(vals[2]),
+      angle: CGFloat(vals[3]), alpha: CGFloat(min(1.0, max(0.0, vals[4]))),
+      height: CGFloat(vals[5]), active: active
     )
-    .rotated(by: CGFloat(vals[3] * .pi / 180.0))
-    .scaledBy(x: CGFloat(vals[2]), y: CGFloat(vals[2]))
-    setVisual(transform, alpha: CGFloat(min(1.0, max(0.0, vals[4]))))
-    if let view, vals[5].isFinite, vals[5] >= 0 {
-      let h = CGFloat(vals[5])
+  }
+
+  @discardableResult
+  fileprivate func sampleAndApply(now: Double) -> Bool {
+    guard let pose = sample(now: now) else { return false }
+    let press = targetDepth == 0 ? gesturePressScale(hostSession.sessionView, nodeId) : 1
+    let scale = pose.scale * press
+    let transform = CGAffineTransform(translationX: pose.offset.x, y: pose.offset.y)
+      .rotated(by: pose.angle * .pi / 180.0)
+      .scaledBy(x: scale, y: scale)
+    setVisual(transform, alpha: pose.alpha)
+    if let view, pose.height.isFinite, pose.height >= 0 {
+      let h = pose.height
       let dh = h - view.bounds.size.height
       if dh != 0 {
         hostSession.noAnim {
@@ -831,7 +856,7 @@ final class ExactGestureBridge: UIGestureRecognizer, UIGestureRecognizerDelegate
         }
       }
     }
-    return active
+    return pose.active
   }
 
   private func ancestorHitChain() -> [UInt64] {
