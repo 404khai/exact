@@ -18,6 +18,13 @@ builds, tests and native builds use stable. On a nightly a panic is a trap: the
 page reports `E0003` once and the loop stops. A refusal a capability raises keeps
 its sentence there: the capability writes its receipt before the trap.
 
+A page build requires at least 15 GiB free on each volume that holds
+Cargo targets, intermediate files, content bake outputs or the delivery
+directory (`GAME_WEB_DIST` when set). For a new directory the build checks
+the nearest existing parent. A low-space error names the destination,
+the path checked and the available GiB. Free space on that volume before
+retrying. Removing build files on another disk cannot help.
+
 Delivery builds run the pinned optimizer, the release's own `wasm-opt` 133, from
 `.cache/exact3/binaryen/version_133` under the home directory (or the directory
 `EXACT3_BINARYEN` names):
@@ -80,6 +87,10 @@ gzip's depend on the zlib a Bun is built with, so gzip is printed and not held.
 These are contributions to the line limits in `build.mjs`. The build column
 includes the comments counted when each allowance was set. The host and
 worker also have a combined limit, checked again in [the embed tests](tests/embed.test.mjs).
+The combined limit starts at 488 lines. It includes another 2 for suspension
+and gesture retries, 5 for device bindings, 17 for startup and frame pacing,
+2 for input timestamps, 2 for GPU features, 1 for gamepad polling, 2 for
+pointer capture, 3 for text and 19 for render scale.
 
 | What the lines cover | Rust | Shipped JS | Build script |
 |---|---:|---:|---:|
