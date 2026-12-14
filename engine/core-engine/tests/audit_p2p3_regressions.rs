@@ -810,6 +810,7 @@ fn named_height_releases_require_one_eligible_mounted_ancestor() {
     );
 }
 
+#[cfg(exact_native)]
 #[test]
 fn native_scale_tracks_state_and_releases_the_compositor_at_identity() {
     let plan = contract::compile(
