@@ -416,6 +416,7 @@ grow = [
   [13, "Share the incoming node index across validation and store only changed parent links (LLP 1172.023.000 R6)."],
   [32, "Borrow the native projection for complete comparisons and keep a queued walk’s base (LLP 1172.023.000 R7)."],
   [33, "Check the smaller set of keys when removing node rows after validation (LLP 1172.023.000 R6)."],
+  [-1, "Share presentation checks and look up diagnostic names only on refusal (LLP 1172.023.000 R1 and R7)."],
 ]
 
 [[piece]]
