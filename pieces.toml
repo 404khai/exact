@@ -442,6 +442,7 @@ grow = [
   [35, "Bake SVG-only Forma icons into the optional UIKit vector catalogue (LLP 1177.019)."],
   [14, "Check rotation against the gesture presenter’s affine transform (LLP 1172.012)."],
   [38, "Classify the clipboard grant, argument count and per-app writer before stamping a UIKit app."],
+  [3, "Report the clipboard grant for a callable write in the iOS build plan (LLP 1172.008)."],
 ]
 
 [[piece]]
