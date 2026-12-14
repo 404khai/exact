@@ -271,35 +271,28 @@ impl Gpu {
         color_only: bool,
         samples: SampleCount,
     ) -> PipelineDesc {
-        let over = BlendComponent {
-            src: BlendFactor::SrcAlpha,
-            dst: BlendFactor::OneMinusSrcAlpha,
+        use BlendFactor::{One, OneMinusSrcAlpha, SrcAlpha, Zero};
+        let add = |src, dst| BlendComponent {
+            src,
+            dst,
             operation: BlendOp::Add,
         };
-        let alpha = BlendComponent {
-            src: BlendFactor::One,
-            ..over.clone()
-        };
         let blend = match pipeline.blend {
-            Blend::Alpha if !self.fault(RenderFault::BlendIgnored) => {
-                Some(BlendState { color: over, alpha })
-            }
-            Blend::Add if !self.fault(RenderFault::BlendIgnored) => Some(BlendState {
-                color: BlendComponent {
-                    src: BlendFactor::SrcAlpha,
-                    dst: BlendFactor::One,
-                    operation: BlendOp::Add,
-                },
-                alpha: BlendComponent {
-                    src: if self.fault(RenderFault::AddAlphaChanges) {
-                        BlendFactor::One
-                    } else {
-                        BlendFactor::Zero
-                    },
-                    dst: BlendFactor::One,
-                    operation: BlendOp::Add,
-                },
+            Blend::Alpha if !self.fault(RenderFault::BlendIgnored) => Some(BlendState {
+                color: add(SrcAlpha, OneMinusSrcAlpha),
+                alpha: add(One, OneMinusSrcAlpha),
             }),
+            Blend::Add if !self.fault(RenderFault::BlendIgnored) => {
+                let src = if self.fault(RenderFault::AddAlphaChanges) {
+                    One
+                } else {
+                    Zero
+                };
+                Some(BlendState {
+                    color: add(SrcAlpha, One),
+                    alpha: add(src, One),
+                })
+            }
             _ => None,
         };
         let targets = match pipeline.role {
