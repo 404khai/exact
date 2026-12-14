@@ -271,7 +271,7 @@ fn select_is_admitted_and_unpresented_form_controls_are_refused_at_build_time() 
     assert!(!native(&checkbox_plan, "Button"));
     let refusals = kind_refusals(&checkbox_plan, false);
     assert!(
-        refusals.iter().any(|r| r.contains("Checkbox")),
+        refusals.iter().any(|r| r.description.contains("Checkbox")),
         "unpresented Checkbox must fail closed at build time (P13): {refusals:?}"
     );
 }

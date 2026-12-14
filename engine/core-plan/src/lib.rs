@@ -312,7 +312,7 @@ impl Links {
         mut site: impl FnMut(exact_plan::BindingsId, &str),
     ) -> Result<Admission, String> {
         self.admit_with_sites(p, |row, key| {
-            if let AdmissionSite::Binding(id) = row {
+            if let AdmissionSite::Binding(id) | AdmissionSite::NodeBinding(_, id) = row {
                 site(id, key);
             }
         })

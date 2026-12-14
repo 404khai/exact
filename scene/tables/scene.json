@@ -1125,7 +1125,11 @@
       "presented": [
         "appkit"
       ],
-      "uikit_refusal": "Checkbox (`input type=\"checkbox\"`). Use a `button` with `aria-pressed` or add UIKit Checkbox presentation."
+      "uikit_refusal": {
+        "key": "host.ios.unpresented-control.checkbox",
+        "description": "Checkbox (`input type=\"checkbox\"`)",
+        "guidance": "Use a `button` with `aria-pressed` or add UIKit Checkbox presentation."
+      }
     },
     {
       "name": "Switch",
@@ -1146,7 +1150,11 @@
       "presented": [
         "appkit"
       ],
-      "uikit_refusal": "Switch (`role=\"switch\"` control). Use a `button role=\"switch\"` or add UIKit Switch presentation."
+      "uikit_refusal": {
+        "key": "host.ios.unpresented-control.Switch",
+        "description": "Switch (`role=\"switch\"` control)",
+        "guidance": "Use a `button role=\"switch\"` or add UIKit Switch presentation."
+      }
     },
     {
       "name": "Radio",
@@ -1165,7 +1173,11 @@
         "android": "Nothing"
       },
       "presented": [],
-      "uikit_refusal": "Radio (`input type=\"radio\"`). Use `button` controls or add UIKit Radio presentation."
+      "uikit_refusal": {
+        "key": "host.ios.unpresented-control.radio",
+        "description": "Radio (`input type=\"radio\"`)",
+        "guidance": "Use `button` controls or add UIKit Radio presentation."
+      }
     },
     {
       "name": "Select",
@@ -1206,7 +1218,11 @@
       "presented": [
         "appkit"
       ],
-      "uikit_refusal": "Range (`input type=\"range\"`). Add UIKit UISlider presentation or remove the range control."
+      "uikit_refusal": {
+        "key": "host.ios.unpresented-control.range",
+        "description": "Range (`input type=\"range\"`)",
+        "guidance": "Add UIKit UISlider presentation or remove the range control."
+      }
     },
     {
       "name": "File",
@@ -1225,7 +1241,11 @@
         "android": "Nothing"
       },
       "presented": [],
-      "uikit_refusal": "File (`input type=\"file\"`). Add UIKit document picker presentation or remove the file input."
+      "uikit_refusal": {
+        "key": "host.ios.unpresented-control.file",
+        "description": "File (`input type=\"file\"`)",
+        "guidance": "Add UIKit document picker presentation or remove the file input."
+      }
     },
     {
       "name": "Date",
@@ -1244,7 +1264,11 @@
         "android": "Nothing"
       },
       "presented": [],
-      "uikit_refusal": "Date (`input type=\"date\"`). Add UIKit UIDatePicker presentation or remove the date input."
+      "uikit_refusal": {
+        "key": "host.ios.unpresented-control.date",
+        "description": "Date (`input type=\"date\"`)",
+        "guidance": "Add UIKit UIDatePicker presentation or remove the date input."
+      }
     },
     {
       "name": "Time",
@@ -1263,7 +1287,11 @@
         "android": "Nothing"
       },
       "presented": [],
-      "uikit_refusal": "Time (`input type=\"time\"`). Add UIKit UIDatePicker presentation or remove the time input."
+      "uikit_refusal": {
+        "key": "host.ios.unpresented-control.time",
+        "description": "Time (`input type=\"time\"`)",
+        "guidance": "Add UIKit UIDatePicker presentation or remove the time input."
+      }
     },
     {
       "name": "DateTimeLocal",
@@ -1282,7 +1310,11 @@
         "android": "Nothing"
       },
       "presented": [],
-      "uikit_refusal": "DateTimeLocal (`input type=\"datetime-local\"`). Add UIKit UIDatePicker presentation or remove the datetime input."
+      "uikit_refusal": {
+        "key": "host.ios.unpresented-control.datetime-local",
+        "description": "DateTimeLocal (`input type=\"datetime-local\"`)",
+        "guidance": "Add UIKit UIDatePicker presentation or remove the datetime input."
+      }
     },
     {
       "name": "Progress",
@@ -1325,7 +1357,11 @@
       "from": [
         "Canvas"
       ],
-      "uikit_refusal": "Canvas. Add a UIKit surface and renderer or remove the Canvas.",
+      "uikit_refusal": {
+        "key": "host.ios.unpresented-canvas",
+        "description": "Canvas",
+        "guidance": "Add a UIKit surface and renderer or remove the Canvas."
+      },
       "uikit_drawer": true,
       "uikit_gpu_children_only": {
         "selection": "resident with a registered Canvas 2D drawer",

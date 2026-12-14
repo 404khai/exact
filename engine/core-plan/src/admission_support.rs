@@ -78,5 +78,6 @@ pub enum AdmissionSite {
     ModuleSource(exact_plan::StrId),
     Send(exact_plan::StrId),
     Binding(exact_plan::BindingsId),
+    NodeBinding(exact_plan::NodesId, exact_plan::BindingsId),
     Resource(exact_plan::ResourcesId),
 }

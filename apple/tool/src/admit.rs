@@ -15,6 +15,7 @@ pub struct IosAdmissionRefusal {
     pub key: Option<String>,
     pub message: String,
     pub guidance: Option<String>,
+    pub nodes: Vec<exact_plan::NodesId>,
 }
 
 /// Maps well-known refused admission keys to concrete author guidance (`LLP 1258.003` D4.3).
@@ -158,8 +159,19 @@ pub fn admit_ios_plan(
     app_dir: &Path,
     is_origin: bool,
 ) -> Result<(), Vec<IosAdmissionRefusal>> {
+    check_ios_plan(plan, app_dir, is_origin, true)
+}
+
+/// Run UIKit presentation checks even when shared engine admission already refused the plan.
+pub fn check_ios_plan(
+    plan: &Plan,
+    app_dir: &Path,
+    is_origin: bool,
+    check_links: bool,
+) -> Result<(), Vec<IosAdmissionRefusal>> {
     let manifest = contract::Manifest::read(app_dir).map_err(|message| {
         vec![IosAdmissionRefusal {
+            nodes: Vec::new(),
             key: None,
             message,
             guidance: Some("repair app.json before checking iOS".into()),
@@ -168,20 +180,30 @@ pub fn admit_ios_plan(
     let mut refusals = Vec::new();
     if let Err(message) = crate::build::haptics::Patterns::for_plan(app_dir, &manifest.json, plan) {
         refusals.push(IosAdmissionRefusal {
+            nodes: Vec::new(),
             key: Some("apple.haptics".into()),
             message,
             guidance: Some("check the cue and bundle-relative resource paths in app.json".into()),
         });
     }
     let tier2 = !is_origin && crate::selection::needs_tier2_text(plan);
-    let canvas = crate::selection::app_drawers_requested(plan, app_dir, false)
-        && !manifest
-            .json
-            .get("worlds")
-            .and_then(|v| v.as_object())
-            .is_some_and(|worlds| !worlds.is_empty());
+    let has_world = manifest
+        .json
+        .get("worlds")
+        .and_then(|v| v.as_object())
+        .is_some_and(|worlds| !worlds.is_empty());
+    let canvas = !has_world && crate::selection::app_drawers_requested(plan, app_dir, false);
+    for r in crate::selection::kind_refusals(plan, canvas || has_world) {
+        refusals.push(IosAdmissionRefusal {
+            key: Some(r.key),
+            message: format!("UIKit cannot present {}. {}", r.description, r.guidance),
+            guidance: Some(r.guidance),
+            nodes: r.nodes,
+        });
+    }
     for (site, name) in crate::selection::style_refusals_for_product(plan, tier2, canvas) {
         refusals.push(IosAdmissionRefusal {
+            nodes: Vec::new(),
             key: Some(format!("host.ios.node.{site}.style.{name}")),
             message: format!("UIKit cannot present {name} on plan node {site}"),
             guidance: Some(if name.ends_with("DragFor") {
@@ -192,6 +214,24 @@ pub fn admit_ios_plan(
         });
     }
     if is_origin {
+        return refusals.is_empty().then_some(()).ok_or(refusals);
+    }
+    if exact_core_link::plan_uses_native_views(plan) {
+        if let Err(err) = crate::build::native_views::select(plan, app_dir, false, false) {
+            refusals.push(IosAdmissionRefusal {
+                nodes: Vec::new(),
+                key: Some("host.ios.native-views.missing-module".into()),
+                message: err,
+                guidance: Some(
+                    "add `modules/apple/*.swift` defining an `ExactModule` subclass and `let exactModule: ExactModule.Type = ...`"
+                        .into(),
+                ),
+            });
+        }
+    }
+
+    check_uikit_nodes(plan, &mut refusals);
+    if !check_links {
         return refusals.is_empty().then_some(()).ok_or(refusals);
     }
     let vectors = crate::selection::native(plan, "Svg");
@@ -223,33 +263,54 @@ pub fn admit_ios_plan(
         || exact_core_link::plan_uses_refresh(plan)
         || crate::selection::viewport(plan);
 
-    if exact_core_link::plan_uses_native_views(plan) {
-        if let Err(err) = crate::build::native_views::select(plan, app_dir, false, false) {
-            refusals.push(IosAdmissionRefusal {
-                key: Some("host.ios.native-views.missing-module".into()),
-                message: err,
-                guidance: Some(
-                    "add `modules/apple/*.swift` defining an `ExactModule` subclass and `let exactModule: ExactModule.Type = ...`"
-                        .into(),
-                ),
-            });
-        }
+    if let Err(err) = ios_links(plan, images, tier2, native_hints, scene_admission) {
+        let raw = err.to_string();
+        let (key, guidance) = format_refusal_guidance(&raw);
+        let message = match &guidance {
+            Some(hint) => format!("exact-core-link did not admit plan whole: {raw}; fix: {hint}"),
+            None => format!("exact-core-link did not admit plan whole: {raw}"),
+        };
+        refusals.push(IosAdmissionRefusal {
+            nodes: Vec::new(),
+            key,
+            message,
+            guidance,
+        });
     }
 
+    refusals.is_empty().then_some(()).ok_or(refusals)
+}
+
+fn check_uikit_nodes(plan: &Plan, refusals: &mut Vec<IosAdmissionRefusal>) {
     // UIKit (`Host::Uikit`) does not present certain form controls, ARIA roles (`scene/tables/scene.json`),
     // or non-alertdialog popover roots/commands (`engine/core-plan/src/native_tables.rs`).
     // Refuse them at `exact check ios` before launch (`P11`, `P13`, `P15`).
     let mut alert_popover_targets = None;
-    let mut refused_control = false;
-    let mut refused_popover = false;
-    let mut refused_invalid_role = false;
-    let mut refused_unproven_role = false;
-    let mut refused_roles = BTreeSet::new();
+    // A control already identified by the scene catalogue has more specific guidance.
+    let catalogued: BTreeSet<_> = refusals
+        .iter()
+        .flat_map(|r| r.nodes.iter().copied())
+        .collect();
     for (idx, node) in plan.nodes.iter().enumerate() {
         let node_id = NodesId(idx as u32);
         let role_binding = last_prop(plan, &node, PropId::AccessibilityRole);
-        let mut control_refused_here = false;
-        if node.node_type == NodeType::Control as u8 {
+        let mut refuse = |key: String, message: String, guidance: &str| {
+            if let Some(r) = refusals.iter_mut().find(|r| r.key.as_ref() == Some(&key)) {
+                if r.nodes.last() != Some(&node_id) {
+                    r.nodes.push(node_id);
+                }
+            } else {
+                refusals.push(IosAdmissionRefusal {
+                    key: Some(key),
+                    message,
+                    guidance: Some(guidance.into()),
+                    nodes: vec![node_id],
+                });
+            }
+        };
+        let control = node.node_type == NodeType::Control as u8;
+        let mut control_refused_here = control && catalogued.contains(&node_id);
+        if control && !control_refused_here {
             let has_value_or_start = last_prop(plan, &node, PropId::Value).is_some()
                 || last_prop(plan, &node, PropId::Start).is_some();
             let is_switch = role_binding
@@ -280,140 +341,87 @@ pub fn admit_ios_plan(
             };
             if !type_ok {
                 control_refused_here = true;
-                if !refused_control {
-                    refused_control = true;
-                    let kind_name = if is_switch {
-                        "Switch".to_owned()
-                    } else {
-                        bad_type.unwrap_or_else(|| "checkbox".to_owned())
-                    };
-                    refusals.push(IosAdmissionRefusal {
-                        key: Some(format!("host.ios.unpresented-control.{kind_name}")),
-                        message: format!(
-                            "iOS (UIKit) does not yet present native `{kind_name}` form controls"
-                        ),
-                        guidance: Some(
-                            "use a styled pressable toggle/control or target `macos` / `web`"
-                                .into(),
-                        ),
-                    });
-                }
+                let kind_name = if is_switch {
+                    "Switch".to_owned()
+                } else {
+                    bad_type.unwrap_or_else(|| "checkbox".to_owned())
+                };
+                refuse(
+                    format!("host.ios.unpresented-control.{kind_name}"),
+                    format!("iOS (UIKit) does not yet present native `{kind_name}` form controls"),
+                    "use a styled pressable toggle/control or target `macos` / `web`",
+                );
             }
         }
         if !control_refused_here {
             if let Some(ref rb) = role_binding {
                 let closed = exact_core_plan::closed_string_words(plan, rb, |raw| {
                     match exact_scene::Role::authored(raw) {
-                        Ok(Some(role)) => {
-                            if !role.presented(exact_scene::Host::Uikit)
-                                && refused_roles.insert(role.name())
-                            {
-                                let name = role.name();
-                                let guidance = format!(
-                                    "remove `role=\"{name}\"` or use a UIKit-presented role from `scene/tables/scene.json`"
-                                );
-                                refusals.push(IosAdmissionRefusal {
-                                    key: Some(format!("host.ios.unpresented-role.{name}")),
-                                    message: format!(
-                                        "iOS (UIKit) does not present `role=\"{name}\"` (see `scene/tables/scene.json`)"
-                                    ),
-                                    guidance: Some(guidance),
-                                });
-                            }
+                        Ok(Some(role)) if !role.presented(exact_scene::Host::Uikit) => {
+                            let name = role.name();
+                            refuse(
+                                format!("host.ios.unpresented-role.{name}"),
+                                format!("iOS (UIKit) does not present `role=\"{name}\"` (see `scene/tables/scene.json`)"),
+                                &format!("remove `role=\"{name}\"` or use a UIKit-presented role from `scene/tables/scene.json`"),
+                            );
                         }
-                        Ok(None) => {}
-                        Err(err) => {
-                            if !refused_invalid_role {
-                                refused_invalid_role = true;
-                                refusals.push(IosAdmissionRefusal {
-                                    key: Some("host.ios.invalid-role".into()),
-                                    message: format!(
-                                        "iOS (UIKit) refuses invalid `role=\"{raw}\"`: {err}"
-                                    ),
-                                    guidance: Some(
-                                        "use a valid UIKit-presented role from `scene/tables/scene.json`"
-                                            .into(),
-                                    ),
-                                });
-                            }
-                        }
+                        Ok(_) => {}
+                        Err(err) => refuse(
+                            "host.ios.invalid-role".into(),
+                            format!("iOS (UIKit) refuses invalid `role=\"{raw}\"`: {err}"),
+                            "use a valid UIKit-presented role from `scene/tables/scene.json`",
+                        ),
                     }
                 });
-                if !closed && !refused_unproven_role {
-                    refused_unproven_role = true;
-                    refusals.push(IosAdmissionRefusal {
-                        key: Some("host.ios.unproven-role".into()),
-                        message: "iOS (UIKit) requires a closed set of known `role` values at admission".into(),
-                        guidance: Some(
-                            "use a literal or closed conditional of UIKit-presented roles from `scene/tables/scene.json`"
-                                .into(),
-                        ),
-                    });
-                }
-            }
-        }
-        if !refused_popover {
-            let has_popover = last_prop(plan, &node, PropId::Popover).is_some();
-            let is_alertdialog = role_binding
-                .as_ref()
-                .is_some_and(|b| all_closed_words(plan, b, is_alertdialog_role));
-            let unpresented_popover_root = uikit_refuses_popover_root(has_popover, is_alertdialog);
-            let mut unpresented_popover_cmd = false;
-            if let Some(cmd_b) = last_prop(plan, &node, PropId::Command) {
-                let closed = exact_core_plan::closed_string_words(plan, &cmd_b, |cmd| {
-                    unpresented_popover_cmd |= is_popover_command(cmd);
-                });
                 if !closed {
-                    unpresented_popover_cmd = true;
+                    refuse(
+                        "host.ios.unproven-role".into(),
+                        "iOS (UIKit) requires a closed set of known `role` values at admission".into(),
+                        "use a literal or closed conditional of UIKit-presented roles from `scene/tables/scene.json`",
+                    );
                 }
             }
-            let unpresented_popover_target =
-                if let Some(pt_b) = last_prop(plan, &node, PropId::Popovertarget) {
-                    let has_commandfor = last_prop(plan, &node, PropId::Commandfor).is_some();
-                    let action_is_hide = last_prop(plan, &node, PropId::Popovertargetaction)
-                        .is_some_and(|b| all_closed_words(plan, &b, is_popover_hide_action));
-                    let targets = alert_popover_targets
-                        .get_or_insert_with(|| collect_alertdialog_popover_targets(plan));
-                    let target_ok = node_scope(plan, node_id).is_some_and(|(b_root, b_arms)| {
-                        all_closed_words(plan, &pt_b, |target| {
-                            targets.iter().any(|(id, (r_root, r_arms))| {
-                                id == target && *r_root == b_root && b_arms.ends_with(r_arms)
-                            })
-                        })
-                    });
-                    !uikit_admits_popover_close(has_commandfor, action_is_hide, target_ok)
-                } else {
-                    false
-                };
-            if unpresented_popover_root || unpresented_popover_cmd || unpresented_popover_target {
-                refused_popover = true;
-                refusals.push(IosAdmissionRefusal {
-                    key: Some("host.ios.unpresented-popover".into()),
-                    message: "popover commands are not presented by UIKit".into(),
-                    guidance: Some(
-                        "use a `<dialog>` with `command=\"show-modal\"` / `\"close\"` or a native `<select>` menu"
-                            .into(),
-                    ),
-                });
+        }
+        let has_popover = last_prop(plan, &node, PropId::Popover).is_some();
+        let is_alertdialog = role_binding
+            .as_ref()
+            .is_some_and(|b| all_closed_words(plan, b, is_alertdialog_role));
+        let unpresented_popover_root = uikit_refuses_popover_root(has_popover, is_alertdialog);
+        let mut unpresented_popover_cmd = false;
+        if let Some(cmd_b) = last_prop(plan, &node, PropId::Command) {
+            let closed = exact_core_plan::closed_string_words(plan, &cmd_b, |cmd| {
+                unpresented_popover_cmd |= is_popover_command(cmd);
+            });
+            if !closed {
+                unpresented_popover_cmd = true;
             }
         }
+        let unpresented_popover_target =
+            if let Some(pt_b) = last_prop(plan, &node, PropId::Popovertarget) {
+                let has_commandfor = last_prop(plan, &node, PropId::Commandfor).is_some();
+                let action_is_hide = last_prop(plan, &node, PropId::Popovertargetaction)
+                    .is_some_and(|b| all_closed_words(plan, &b, is_popover_hide_action));
+                let targets = alert_popover_targets
+                    .get_or_insert_with(|| collect_alertdialog_popover_targets(plan));
+                let target_ok = node_scope(plan, node_id).is_some_and(|(b_root, b_arms)| {
+                    all_closed_words(plan, &pt_b, |target| {
+                        targets.iter().any(|(id, (r_root, r_arms))| {
+                            id == target && *r_root == b_root && b_arms.ends_with(r_arms)
+                        })
+                    })
+                });
+                !uikit_admits_popover_close(has_commandfor, action_is_hide, target_ok)
+            } else {
+                false
+            };
+        if unpresented_popover_root || unpresented_popover_cmd || unpresented_popover_target {
+            refuse(
+                    "host.ios.unpresented-popover".into(),
+                    "popover commands are not presented by UIKit".into(),
+                    "use a `<dialog>` with `command=\"show-modal\"` / `\"close\"` or a native `<select>` menu",
+                );
+        }
     }
-
-    if let Err(err) = ios_links(plan, images, tier2, native_hints, scene_admission) {
-        let raw = err.to_string();
-        let (key, guidance) = format_refusal_guidance(&raw);
-        let message = match &guidance {
-            Some(hint) => format!("exact-core-link did not admit plan whole: {raw}; fix: {hint}"),
-            None => format!("exact-core-link did not admit plan whole: {raw}"),
-        };
-        refusals.push(IosAdmissionRefusal {
-            key,
-            message,
-            guidance,
-        });
-    }
-
-    refusals.is_empty().then_some(()).ok_or(refusals)
 }
 
 #[cfg(test)]
