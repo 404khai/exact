@@ -153,23 +153,7 @@ fn numeric_css(
         }
         Ok(format!("({css}+';')"))
     } else {
-        use crate::projection::styles::{disposition, Disposition, Printer};
-        let signed = matches!(
-            id,
-            Left | Right
-                | Top
-                | Bottom
-                | Scale
-                | MarginLeft
-                | MarginRight
-                | MarginTop
-                | MarginBottom
-                | LetterSpacing
-                | TextIndent
-                | Order
-                | ZIndex
-        );
-        let printer = disposition(id);
+        let signed = matches!(id, Left | Right | Top | Bottom | Scale);
         let (number, unit) = match value.template.as_deref() {
             Some(template) if length => {
                 let unit = match template.shape.as_str() {
@@ -187,14 +171,7 @@ fn numeric_css(
                 };
                 (template.slots[0].as_str(), unit)
             }
-            _ if matches!(id, FlexGrow | FlexShrink | Scale)
-                || matches!(printer, Disposition::Print(Printer::Number)) =>
-            {
-                (value.js.as_str(), "")
-            }
-            _ if matches!(printer, Disposition::Print(Printer::Percent)) => {
-                (value.js.as_str(), "%")
-            }
+            _ if matches!(id, FlexGrow | FlexShrink | Scale) => (value.js.as_str(), ""),
             _ => (value.js.as_str(), "px"),
         };
         Ok(format!("({css}+{}+'{unit};')", checked(number, signed)))

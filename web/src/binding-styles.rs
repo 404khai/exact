@@ -202,8 +202,7 @@ impl Site<'_> {
             return link_color_fallback(census, styles, link_ink);
         }
         let mut color_scope = scope.clone();
-        color_scope.numeric_style =
-            numeric(b).or_else(|| crate::component_factories::numeric_style(plan, b, scope));
+        color_scope.numeric_style = numeric(b);
         let length = crate::bindings::length(b);
         color_scope.string_choices = length || style == StyleId::BackgroundColor;
         color_scope.optional_style = true;
@@ -259,7 +258,11 @@ impl Site<'_> {
             };
             Ok(quote(&css))
         };
-        let css = if let Some(value) = (style == StyleId::Transition)
+        let css = if let Some(dyn_css) =
+            crate::component_factories::dynamic_numeric_style(plan, b, scope)?
+        {
+            dyn_css
+        } else if let Some(value) = (style == StyleId::Transition)
             .then(|| crate::bindings::fixed_value(plan, b.expr))
             .flatten()
         {
