@@ -219,7 +219,9 @@ apple_links!(names);
 mod canvas;
 pub(crate) use canvas::{app_canvas, app_drawers_requested, resident_canvas, CanvasSelection};
 #[cfg(test)]
-pub(crate) use canvas::{canvas, drawing_worker};
+pub(crate) use canvas::canvas;
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) use canvas::drawing_worker;
 
 pub fn literal_string(plan: &exact_plan::Plan, expr: exact_plan::Code) -> Option<&str> {
     use exact_plan::{Opcode, StrId};

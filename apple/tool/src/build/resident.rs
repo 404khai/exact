@@ -312,7 +312,7 @@ mod tests {
         };
         let result = (|| -> Result<()> {
             fs::copy(fixture.join("app.json"), dir.join("app.json")).map_err(|e| e.to_string())?;
-            std::os::unix::fs::symlink(fixture.join("data"), dir.join("data"))
+            crate::tests::link_directory(fixture.join("data"), dir.join("data"))
                 .map_err(|e| e.to_string())?;
             let contract_path = dir.join("app.contract");
 

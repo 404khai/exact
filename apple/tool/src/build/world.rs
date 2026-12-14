@@ -10,10 +10,6 @@ pub(super) fn header() -> &'static str {
     include_str!("../../../world/include/exact_world.h")
 }
 
-pub(super) fn snapshot_header() -> &'static str {
-    include_str!("../../../world/include/exact_world_snapshot.h")
-}
-
 pub(super) fn swift_source(root: &Path) -> PathBuf {
     root.join("apple/world/swift/WorldView.swift")
 }
@@ -705,7 +701,9 @@ fn isolate_symbols(
     }
     let mut declared = header().to_owned();
     if snapshot_capture {
-        declared.push_str(snapshot_header());
+        declared.push_str(include_str!(
+            "../../../world/include/exact_world_snapshot.h"
+        ));
     }
     if two_contacts {
         declared.push_str(contact_header());

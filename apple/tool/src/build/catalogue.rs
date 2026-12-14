@@ -1,4 +1,5 @@
 use super::*;
+use crate::tool_command;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, process::Command};
 
@@ -12,16 +13,12 @@ mod inputs;
 #[path = "catalogue_recipe_runner.rs"]
 mod recipe_runner;
 
-pub(super) fn declared_build_environment(name: &str) -> bool {
-    inputs::declared_build_environment(name)
-}
+include!("catalogue_recipe.rs");
 
 #[path = "catalogue_store.rs"]
 mod store;
 
 const SKELIOS: &str = "target/skelios";
-pub(super) const RELEASE_CONFIG: &str = "toolchain/device/release.toml";
-pub(super) const REMAP_WRAPPER: &str = "toolchain/device/remap-rustc";
 const PRIVATE_STAMP: &str = "private";
 
 pub(super) fn root_manifest_input(bytes: &[u8]) -> Result<String> {
@@ -49,14 +46,6 @@ fn fixture_directory(name: &str) -> PathBuf {
     root()
         .join(target)
         .join(format!("{name}-{}", std::process::id()))
-}
-
-pub(super) fn target(simulator: bool) -> &'static str {
-    if simulator {
-        "aarch64-apple-ios-sim"
-    } else {
-        "aarch64-apple-ios"
-    }
 }
 
 fn names(simulator: bool) -> (&'static str, &'static str, &'static str) {
@@ -514,43 +503,6 @@ fn run_catalogue_command(
         );
     }
     run_recipe_command(workspace, command, program, args)
-}
-
-pub(super) fn run_recipe_command(
-    workspace: &Path,
-    command: std::process::Command,
-    program: &str,
-    args: &[String],
-) -> Result<String> {
-    let output = run_recipe_output(workspace, command, program, args)?;
-    Ok(String::from_utf8_lossy(&output.stdout).trim().into())
-}
-
-fn run_recipe_output(
-    workspace: &Path,
-    mut command: std::process::Command,
-    program: &str,
-    args: &[String],
-) -> Result<std::process::Output> {
-    let output = command
-        .current_dir(workspace)
-        .args(args)
-        .output()
-        .map_err(|error| {
-            Failure::environment(format!(
-                "cannot start {program}: {error}; check the pinned toolchain"
-            ))
-        })?;
-    if !output.status.success() {
-        return Err(Failure::Internal(format!(
-            "{program} {} refused ({}):\n{}\n{}",
-            args.join(" "),
-            output.status,
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        )));
-    }
-    Ok(output)
 }
 
 /// The configuration files Cargo reports it discovered, from its `cargo::context` (Cargo 1.100+)
@@ -1292,14 +1244,6 @@ pub(super) fn host_recipes() -> Result<Vec<(Command, Vec<String>)>> {
     let target = metadata["target_directory"].as_str();
     let target = target.ok_or("Cargo named no target directory")?;
     host_commands(&root(), target)
-}
-
-/// What `input-check` reads, where Cargo's records of the host recipes put it.
-#[derive(Debug, PartialEq)]
-pub struct HostInputs {
-    pub check: PathBuf,
-    pub session: PathBuf,
-    pub development: PathBuf,
 }
 
 pub fn prepare_host() -> Result<HostInputs> {

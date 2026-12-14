@@ -882,6 +882,7 @@ grow = [
   [36, "Keep viewless identifiers available while UIKit targets the controls inside their frames (LLP 1172.015 E1)."],
   [2, "Share native timing construction between the two Apple hosts (LLP 1172.012 E1)."],
   [34, "Keep Mac geometry changes with the worker frame they produce (LLP 1252 D3)."],
+  [34, "Keep Apple plan admission available on Windows and direct native archive builds to a Mac (LLP 1209.002 D1)."],
 ]
 
 [[piece]]
