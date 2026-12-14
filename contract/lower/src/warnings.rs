@@ -268,12 +268,22 @@ fn kids(node: &Node) -> &[Node] {
     }
 }
 
+// Document metadata contributes no box to a route or its bar.
+fn metadata(node: &Node) -> bool {
+    matches!(node, Node::Element { tag, .. } if crate::tags::tag(tag).is_some_and(|t| t.node_type.is_metadata()))
+}
+
+fn after_metadata(nodes: &[Node]) -> &[Node] {
+    &nodes[nodes.iter().take_while(|node| metadata(node)).count()..]
+}
+
 /// The `header`s that may be a route's first child: its first node, or the
 /// first node of a branch of the `if`s and `match`es it opens with, each
 /// of which may yield nothing and leave the next to be first.
 fn first_headers<'a>(children: &'a [Node], out: &mut Vec<&'a Node>) {
     for node in children {
         match node {
+            node if metadata(node) => continue,
             Node::When {
                 then, otherwise, ..
             } => {

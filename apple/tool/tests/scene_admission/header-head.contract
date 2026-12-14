@@ -10,6 +10,7 @@ component App:
       main navigationBack="back":
         for entry in stack(nav) key=entry.id:
           column navigationKey=`${entry.id}` navigationBar=bar:
+            head title="History"
             header:
               h1 "Bar heading"
               head title="Document title"

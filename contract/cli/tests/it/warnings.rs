@@ -234,6 +234,7 @@ fn a_back_control_the_bar_stands_for_or_a_route_with_no_bar_is_not_warned() {
         // In the route's first `header`, which is the bar: UIKit's Back
         // button stands for it, and it is not drawn.
         (NAMED, "", in_header.clone()),
+        (NAMED, "", format!("head title=\"History\"\n{in_header}")),
         // The route says it has no bar: its own Back is the only one.
         (NAMED, "navigationBar=\"none\"", BACK.to_string()),
         // A sheet is the first route of its own stack: no system Back.
@@ -1311,6 +1312,8 @@ fn a_header_a_box_below_its_route_is_named_with_the_repair() {
     };
     let nested = src("column flex=1", "");
     assert_eq!(warned(&nested), [(NESTED.to_string(), 12)]);
+    let with_head = src("column flex=1\n      head title=\"Home\"", "");
+    assert_eq!(warned(&with_head), [(NESTED.to_string(), 13)]);
     let (_, warnings) = contract::compile_warned(&nested);
     assert!(
         warnings[0].message.contains("inside the `column` that is")
