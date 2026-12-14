@@ -234,3 +234,9 @@ pub fn plan_uses_paragraphs(p: &Plan) -> bool {
         .chain(p.component_slots.iter().filter_map(|slot| slot.parent))
         .any(|id| p.node(id).node_type == exact_kernel_style::generated::NodeType::Text as u8)
 }
+
+/// Whether `p` declares any inline `<svg>` vector node (`vectors.bin`).
+pub fn plan_uses_vectors(p: &Plan) -> bool {
+    let svg = exact_kernel_style::generated::NodeType::Svg as u8;
+    p.nodes.iter().any(|n| n.node_type == svg)
+}

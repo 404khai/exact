@@ -227,43 +227,11 @@ class ExactActivity : Activity() {
             val sharedApp = appHost?.sharedAppHandle(plan) ?: 0L
             appHandle = sharedApp
             val keptBytes = if (primaryArg && !rootedArg) keptStore.read() else null
-            val h = if (sharedApp != 0L) {
-                try {
-                    Native.createInApp(
-                        sharedApp,
-                        sidArg,
-                        primaryArg,
-                        rootedArg,
-                        initialUrl,
-                        savedNav,
-                        keptBytes,
-                        initW,
-                        initH,
-                        16f,
-                        bootTop,
-                        bootRight,
-                        bootBottom,
-                        bootLeft,
-                        measurer,
-                        waker,
-                    )
-                } catch (_: UnsatisfiedLinkError) {
-                    0L
-                }
-            } else {
-                0L
-            }.let { created ->
-                if (created != 0L) created
-                else if (keptBytes != null) {
-                    try {
-                        Native.createWithKept(plan, keptBytes, initW, initH, 16f, bootTop, bootRight, bootBottom, bootLeft, measurer)
-                    } catch (_: UnsatisfiedLinkError) {
-                        Native.create(plan, initW, initH, 16f, bootTop, bootRight, bootBottom, bootLeft, measurer)
-                    }
-                } else {
-                    Native.create(plan, initW, initH, 16f, bootTop, bootRight, bootBottom, bootLeft, measurer)
-                }
-            }
+            val h = ExactIbexBoot.createSessionHandle(
+                assets, sharedApp, sidArg, primaryArg, rootedArg, initialUrl, savedNav,
+                plan, keptBytes, initW, initH, bootTop, bootRight, bootBottom, bootLeft,
+                measurer, waker,
+            )
             if (h != 0L) {
                 if (owner.isClosed()) {
                     Native.destroy(h)
@@ -306,13 +274,14 @@ class ExactActivity : Activity() {
         images = ImageStore(this, assets, httpTransport, preloadCache::rewriteOrigin) {
             canvasView.postOnAnimation(flushImagesRunnable)
         }
+        val vectors = ExactVectorRenderer(assets).also { it.attach(scene) }
 
         rootLayout = FrameLayout(this)
         canvasView = ExactCanvasView(
             context = this,
             scene = scene,
             measurer = measurer,
-            images = images,
+            images = images, vectors = vectors,
             onPress = ::dispatchPressOnOwner,
             onScrollReport = { nodeId, offsetY -> dispatchScrollReportOnOwner(canvasView, nodeId, offsetY) },
             onGestureCommit = { rev, node, gen, wireKind, payload ->
@@ -375,7 +344,7 @@ class ExactActivity : Activity() {
             activity = this,
             scene = scene,
             measurer = measurer,
-            images = images,
+            images = images, vectors = vectors,
             owner = owner,
             handleProvider = { sessionHandle },
             nowMsProvider = ::nowMs,

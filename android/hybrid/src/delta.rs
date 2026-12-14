@@ -23,6 +23,8 @@ use crate::{
 
 pub(crate) const MASK_GEOM: u8 = 1 << 0;
 const KIND_VIDEO: u8 = 7;
+#[cfg(exact_vectors)]
+const KIND_SVG: u8 = 8;
 pub(crate) const MASK_PAINT: u8 = 1 << 1;
 pub(crate) const MASK_TEXT_STYLE: u8 = 1 << 2;
 pub(crate) const MASK_CLIP: u8 = 1 << 3;
@@ -644,6 +646,8 @@ impl Session {
                         k if k == Kind::Scroll as u32 => 5,
                         #[cfg(exact_canvas_images)]
                         k if k == Kind::Image as u32 => 6,
+                        #[cfg(exact_vectors)]
+                        k if k == Kind::Svg as u32 => KIND_SVG,
                         _ => 0,
                     }
                 };
@@ -967,6 +971,17 @@ impl Session {
             &self.snapshot,
             &node_entries,
             &mut self.live_videos,
+        );
+        #[cfg(exact_vectors)]
+        crate::vectors::encode_vector_tail(
+            &mut buf,
+            whole,
+            _rev,
+            &self.snapshot,
+            node_entries,
+            host_dark,
+            ignore_colour_scope,
+            &mut self.live_vectors,
         );
         #[cfg(all(exact_native, exact_dialogs))]
         {

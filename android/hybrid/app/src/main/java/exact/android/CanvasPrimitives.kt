@@ -23,6 +23,7 @@ import kotlin.math.roundToInt
 internal class CanvasPrimitives(
     private val density: Float,
     val measurer: TextMeasurer,
+    private val vectors: ExactVectorRenderer,
 ) {
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val rectFillPaint = Paint().apply { style = Paint.Style.FILL }
@@ -59,6 +60,9 @@ internal class CanvasPrimitives(
         if (node.kind == KIND_IMAGE && node.imageUrl.startsWith("exact-vec:") && node.width > 0f && node.height > 0f) {
             if ((node.textColor ushr 24) != 0) return node.textColor
             if (node.textColor == 0) return fallbackInk
+        }
+        if (node.kind == KIND_SVG && node.width > 0f && node.height > 0f) {
+            return vectors.currentColorOf(node.id, fallbackInk, 0xFF0F172A.toInt(), 0xFFF8FAFC.toInt())
         }
         if (depth < MAX_SCENE_DEPTH) {
             for (id in node.children) {

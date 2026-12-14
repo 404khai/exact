@@ -84,6 +84,10 @@ fn from_plan(
     refuse_unlinked_video(plan)?;
     #[cfg(all(not(exact_core_product), not(exact_dialogs)))]
     refuse_unlinked_dialogs(plan)?;
+    #[cfg(all(not(exact_core_product), not(exact_vectors)))]
+    if exact_core_link::plan_uses_vectors(plan) {
+        return Err("inline SVG requires --cfg exact_vectors on Android".into());
+    }
     let host = HostInputs {
         viewport,
         platform,
@@ -130,4 +134,65 @@ pub(crate) fn boot_in_app(
     engine.set_rooted(rooted);
     engine.attach_app(app, is_primary, wake);
     Ok(engine)
+}
+
+#[cfg(feature = "ibex-carrier")]
+pub(crate) fn open_ibc_carrier(
+    engine: &CoreEngine,
+    ibc: Option<Vec<u8>>,
+) -> Result<Option<exact_core_engine::ibex_carrier::IbexAppCarrier>, String> {
+    let needs_ibc = exact_core_plan::has_app_sources(engine.plan());
+    match ibc {
+        Some(bytes) if bytes.is_empty() => Err("empty app.ibc bytecode is not allowed".into()),
+        Some(bytes) => Ok(Some(
+            engine
+                .open_ibex_carrier(bytes, exact_js_api::EngineConfig::default())
+                .map_err(|e| format!("open_ibex_carrier: {e}"))?,
+        )),
+        None if needs_ibc => {
+            Err("plan declares app sources but app.ibc bytecode was not provided".into())
+        }
+        None => Ok(None),
+    }
+}
+
+#[cfg(not(feature = "ibex-carrier"))]
+pub(crate) fn refuse_unlinked_ibc(engine: &CoreEngine, ibc: Option<Vec<u8>>) -> Result<(), String> {
+    if ibc.is_some() {
+        return Err("app.ibc requires exact-android built with --features ibex-carrier".into());
+    }
+    if exact_core_plan::has_app_sources(engine.plan()) {
+        return Err(
+            "plan declares app sources and requires exact-android built with --features ibex-carrier"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+#[cfg(feature = "ibex-carrier")]
+pub(crate) fn pump_loader_with_ibex<T: exact_loader::Transport>(
+    engine: &mut CoreEngine,
+    loader: &mut exact_loader::Loader<<CoreEngine as exact_engine_api::Engine>::Capability>,
+    transport: &mut T,
+    ibex: &mut Option<exact_core_engine::ibex_carrier::IbexAppCarrier>,
+    now_ms: u64,
+) {
+    const MAX_PUMP_ROUNDS: usize = 16;
+    for round in 0..MAX_PUMP_ROUNDS {
+        let _ = engine.sync_auth_fence();
+        let _ = loader.pump(engine, transport, now_ms);
+        let progressed = ibex.as_mut().is_some_and(|carrier| {
+            let (verdicts, fenced) =
+                exact_core_engine::ibex_carrier::drive_ibex_calls_with_fence(engine, carrier);
+            !verdicts.is_empty() || fenced
+        });
+        if !progressed {
+            break;
+        }
+        if round + 1 == MAX_PUMP_ROUNDS {
+            let _ = engine.sync_auth_fence();
+            let _ = loader.pump(engine, transport, now_ms);
+        }
+    }
 }

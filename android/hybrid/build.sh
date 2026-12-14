@@ -155,6 +155,7 @@ if [ -n "$world_game" ]; then
 fi
 clang="$ndk/toolchains/llvm/prebuilt/$ndk_host/bin/aarch64-linux-android${api_level}-clang"
 strip_bin="$ndk/toolchains/llvm/prebuilt/$ndk_host/bin/llvm-strip"
+ar_bin="$ndk/toolchains/llvm/prebuilt/$ndk_host/bin/llvm-ar"
 
 kotlinc="${KOTLINC:-/Applications/Android Studio.app/Contents/plugins/Kotlin/kotlinc/bin/kotlinc}"
 if [ ! -x "$kotlinc" ] && [ -x "$HOME/.local/kotlinc/bin/kotlinc" ]; then
@@ -216,11 +217,25 @@ echo "[2/6] Building libexact_android.so (aarch64-linux-android, profile=$profil
 # Decode the plan once. The answers follow the query order.
 cargo run --quiet --manifest-path "$root/Cargo.toml" --profile host-dev \
     -p exact-core-link --bin exact-core-link -- \
-    --has-images --has-clock --has-video --has-fonts \
+    --has-images --has-clock --has-app-sources --has-video --has-vectors --has-fonts \
     --has-font-typography --has-color-scheme --has-dialogs --has-routes --tier2-text --has-paragraphs \
     "$stage/assets/app.plan" > "$stage/plan-flags"
-read -r has_images has_clock has_video has_fonts \
+read -r has_images has_clock has_ibc has_video has_vectors has_fonts \
     has_font_typography has_color_scheme has_dialogs has_routes has_tier2 has_paragraphs < "$stage/plan-flags"
+rm -f "$stage/assets/app.bundle.json" "$stage/assets/app.bundle.mjs" "$stage/assets"/.app.*.exact-publication.lock
+if [ "$has_ibc" = "1" ]; then
+    if [ ! -s "$stage/assets/app.ibc" ]; then
+        echo "error: app sources require nonempty assets/app.ibc" >&2
+        exit 1
+    fi
+else
+    rm -f "$stage/assets/app.ibc"
+fi
+if [ "$has_vectors" = "1" ]; then
+    cargo run --quiet --offline --manifest-path "$root/Cargo.toml" --profile host-dev \
+        -p exact-android-tool --bin exact-android-tool -- \
+        bake-vectors "$stage/assets/app.plan" "$stage/assets/vectors.bin" >/dev/null
+fi
 has_predictive_back="0"
 if [ "$has_routes" = "1" ]; then
     has_predictive_back="1"
@@ -257,6 +272,14 @@ fi
 if [ "$has_dialogs" = "1" ]; then
     rustflags="--cfg exact_dialogs $rustflags"
 fi
+vector_cfg=""
+if [ "$has_vectors" = "1" ]; then
+    vector_cfg="--cfg exact_vectors"
+    if [ "$has_images" = "1" ]; then
+        vector_cfg="$vector_cfg --cfg exact_vector_images"
+    fi
+    rustflags="$vector_cfg $rustflags"
+fi
 cargo_feature_flags=""
 if [ "$back_to_first_tab" = "1" ]; then
     cargo_feature_flags="--features back-to-first-tab"
@@ -268,28 +291,30 @@ fi
 if [ "$has_paragraphs" = "1" ]; then
     cargo_feature_flags="$cargo_feature_flags --features inline-text"
 fi
+if [ "$has_ibc" = "1" ]; then
+    cargo_feature_flags="$cargo_feature_flags --features ibex-carrier"
+fi
 jni_map_file="$root/target/android/jni.map"
 if [ "$has_dialogs" = "1" ]; then
     jni_map_file="$root/target/android/jni-dialogs.map"
-    cat > "$stage/jni.map" <<'MAP'
-{
-  global:
-    Java_exact_android_Native_*;
-    Java_exact_android_DialogNative_*;
-  local:
-    *;
-};
-MAP
-else
-    cat > "$stage/jni.map" <<'MAP'
-{
-  global:
-    Java_exact_android_Native_*;
-  local:
-    *;
-};
-MAP
 fi
+if [ "$has_ibc" = "1" ]; then
+    jni_map_file="${jni_map_file%.map}-ibc.map"
+fi
+{
+    echo "{"
+    echo "  global:"
+    echo "    Java_exact_android_Native_*;"
+    if [ "$has_dialogs" = "1" ]; then
+        echo "    Java_exact_android_DialogNative_*;"
+    fi
+    if [ "$has_ibc" = "1" ]; then
+        echo "    Java_exact_android_IbexNative_*;"
+    fi
+    echo "  local:"
+    echo "    *;"
+    echo "};"
+} > "$stage/jni.map"
 if ! cmp -s "$stage/jni.map" "$jni_map_file" 2>/dev/null; then
     mv "$stage/jni.map" "$jni_map_file"
 fi
@@ -307,6 +332,7 @@ fi
 # links no native table and the product refuses every plan with a native property at
 # boot. Each selection builds in its own directory, apart from the other host builds' flags.
 link_cfg="--cfg exact_native"
+if [ -n "$vector_cfg" ]; then link_cfg="$link_cfg $vector_cfg"; fi
 if [ "$has_images" = "1" ]; then
     link_cfg="$link_cfg --cfg exact_typography --cfg exact_canvas_images"
 fi
@@ -320,7 +346,7 @@ if [ "$has_tier2" = "1" ]; then
     link_cfg="$link_cfg --cfg exact_tier2_text --cfg exact_typography"
 fi
 # shellcheck disable=SC2086
-CARGO_TARGET_DIR="$root/target/android/core-link-${has_images}-${has_tier2}-${has_fonts}-${has_font_typography}-${has_color_scheme}" RUSTFLAGS="$link_cfg" \
+CARGO_TARGET_DIR="$root/target/android/core-link-${has_images}-${has_vectors}-${has_tier2}-${has_fonts}-${has_font_typography}-${has_color_scheme}" RUSTFLAGS="$link_cfg" \
 cargo run --quiet --manifest-path "$root/Cargo.toml" --profile host-dev \
     -p exact-core-link --bin exact-core-link -- \
     "$stage/assets/app.plan" "$stage/core-links.rs" $link_extra_flags
@@ -339,6 +365,7 @@ if [ "$profile" = "web" ] && [ -n "$sysroot" ] && [ -d "$sysroot/lib/rustlib/src
         export RUSTC_BOOTSTRAP=1 \
             CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$clang" \
             CC_aarch64_linux_android="$clang" \
+            AR_aarch64_linux_android="$ar_bin" \
             RUSTFLAGS="$rustflags -Zunstable-options -C panic=immediate-abort"
         run_locked_cdylib_build "$android_lock" "$stage/unstripped/libexact_android.so" "$links" \
             cargo build --manifest-path "$root/Cargo.toml" --profile "$profile" \
@@ -351,6 +378,7 @@ else
         # shellcheck disable=SC2086
         export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$clang" \
             CC_aarch64_linux_android="$clang" \
+            AR_aarch64_linux_android="$ar_bin" \
             RUSTFLAGS="$rustflags"
         run_locked_cdylib_build "$android_lock" "$stage/unstripped/libexact_android.so" "$links" \
             cargo build --manifest-path "$root/Cargo.toml" --profile "$profile" \
@@ -458,6 +486,12 @@ for f in "$root"/android/hybrid/app/src/main/java/exact/android/*.kt; do
     if [ "$has_clock" = "1" ] && [ "$base" = "DeadlineWakeStub.kt" ]; then
         continue
     fi
+    if [ "$has_vectors" = "1" ] && [ "$base" = "ExactVectorRendererStub.kt" ]; then
+        continue
+    fi
+    if [ "$has_ibc" = "1" ] && [ "$base" = "ExactIbexBootStub.kt" ]; then
+        continue
+    fi
     if [ "$has_video" = "1" ] && [ "$base" = "ExactVideoHostStub.kt" ]; then
         continue
     fi
@@ -477,6 +511,12 @@ if [ "$has_clock" = "1" ]; then
 fi
 if [ "$has_video" = "1" ]; then
     kt_sources="$kt_sources $root/android/hybrid/app/src/main/java/exact/android/video/ExactVideoHost.kt"
+fi
+if [ "$has_ibc" = "1" ]; then
+    kt_sources="$kt_sources $root/android/hybrid/app/src/main/java/exact/android/ibex/ExactIbexBoot.kt"
+fi
+if [ "$has_vectors" = "1" ]; then
+    kt_sources="$kt_sources $root/android/hybrid/app/src/main/java/exact/android/vectors/ExactVectorRenderer.kt"
 fi
 if [ "$has_dialogs" = "1" ]; then
     kt_sources="$kt_sources $root/android/hybrid/app/src/main/java/exact/android/dialogs/ExactDialogHost.kt $root/android/hybrid/app/src/main/java/exact/android/dialogs/SheetPredictiveBackState.kt"
@@ -535,7 +575,7 @@ if any(os.getenv(k) for k in ("JAVACMD", "JAVA_OPTS", "JAVA_TOOL_OPTIONS", "_JAV
 
 recipe = root / "android/hybrid"
 key = sha256()
-for path in [recipe / "build.sh", recipe / "app/proguard-rules.pro", java, modules,
+for path in [recipe / "build.sh", recipe / "app/proguard-rules.pro", recipe / "app/proguard-ibex.pro", java, modules,
              kotlin, *sorted(libs.glob("*.jar")), *map(Path, inputs)]:
     key.update(os.fsencode(path) + b"\0")
     digest = sha256()
@@ -598,11 +638,12 @@ else
 
     (cd "$stage/classes" && zip -q -r "$stage/app-classes.jar" .)
     if [ -f "$r8_jar" ]; then
-        java -cp "$r8_jar" com.android.tools.r8.R8 \
-            --release \
-            --min-api "$api_level" \
-            --lib "$android_jar" \
-            --pg-conf "$root/android/hybrid/app/proguard-rules.pro" \
+        set -- --release --min-api "$api_level" --lib "$android_jar" \
+            --pg-conf "$root/android/hybrid/app/proguard-rules.pro"
+        if [ "$has_ibc" = "1" ]; then
+            set -- "$@" --pg-conf "$root/android/hybrid/app/proguard-ibex.pro"
+        fi
+        java -cp "$r8_jar" com.android.tools.r8.R8 "$@" \
             --output "$stage/dex" \
             "$stage/app-classes.jar" \
             "$kotlin_stdlib"
@@ -670,6 +711,8 @@ fi
     --manifest "$stage/AndroidManifest.xml" \
     -A "$stage/assets" \
     -0 .plan \
+    -0 .ibc \
+    -0 .bin \
     -0 .shaders \
     -0 .assets \
     -0 .name \
