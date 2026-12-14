@@ -315,6 +315,7 @@ grow = [
   [1, "Refuse source actions without a browser transfer implementation (LLP 1263.003 D1)."],
   [1, "Refuse local drop destinations without browser delivery (LLP 1263.003 D1)."],
   [2, "Reject link lift styling until browser drag delivery exists (LLP 1263.003 D1)."],
+  [4, "Emit printable styles with fixed inputs as markup and select the filter writer when an action can change its value"],
 ]
 
 [[piece]]
