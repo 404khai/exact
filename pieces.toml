@@ -882,6 +882,7 @@ grow = [
   [36, "Keep viewless identifiers available while UIKit targets the controls inside their frames (LLP 1172.015 E1)."],
   [2, "Share native timing construction between the two Apple hosts (LLP 1172.012 E1)."],
   [34, "Keep Mac geometry changes with the worker frame they produce (LLP 1252 D3)."],
+  [17, "Share Apple keyframe timing and interpolation with AppKit (LLP 1172.012 E4)."],
 ]
 
 [[piece]]
@@ -1303,6 +1304,7 @@ grow = [
   [27, "Resolve repeated Mac list declarations once per session plan (LLP 1250.003 D1)."],
   [7, "Remove departing nodes from the projection in one batch (LLP 1250.003 D1)."],
   [6, "Classify Mac transition gates as paint and refuse unsupported timing lists (LLP 1252 D3)."],
+  [2, "Allow membership checks to choose entry and exit animations (LLP 1190)."],
 ]
 
 [[piece]]
@@ -2217,6 +2219,7 @@ grow = [
   [59, "Group horizontal baselines across writing modes and preserve intrinsic contributions on grid tracks (LLP 1186.000 S6.8)."],
   [4, "Check cross-axis stretch on the flex fast path and during incremental reuse (LLP 1186.000 S5.5)."],
   [24, "Resolve intrinsic ratio-only leaf sizes against a definite offer, including positioned stretch and inline margins (LLP 1186.000 S3.3, S5.3)."],
+  [11, "Reuse box dependencies for local width flags and count length scans on measured rows (LLP 1186.001 Wave 8A)."],
 ]
 
 [[piece]]
@@ -2787,6 +2790,11 @@ grow = [
   [135, "Select native layout playback for retained Mac boxes and settle host geometry changes immediately (LLP 1252 D3)."],
   [12, "Reset native Mac accessibility on reuse and skip unchanged identifier and label writes (LLP 1252 D3)."],
   [-10, "Share the required Swift files between AppKit builds and window exercises (LLP 1252 D1)."],
+  [277, "Select opacity tracks and retire exiting Mac views before playback completes (LLP 1252 D3)."],
+  [38, "Reuse detached regular and clear glass backdrops within one Mac session (LLP 1253.000 D7)."],
+  [97, "Validate native Back from the presented Mac header without rebuilding its toolbar (LLP 1252 D3)."],
+  [30, "Prepare the first closed Mac dialog glass at idle or on opening (LLP 1253.000 D7 and LLP 1258.001 D2.2)."],
+  [58, "Keep table cells, nested items and numbering distinct when pasting HTML into the Mac editor (LLP 1253.000 D6)."],
 ]
 
 [[piece]]
