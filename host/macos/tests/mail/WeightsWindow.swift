@@ -56,19 +56,24 @@ extension ExactMacAppDelegate {
     }
   #endif
 
-  @MainActor private func checkClampedLabels() {
+  @MainActor private func checkLabelMeasurements() {
     #if TEST_WORKER_ENGINE
       let worker = WorkerCoreTextMeasurer()
     #endif
     let offer: CGFloat = 93.5
     let font = NSFont.systemFont(ofSize: 13)
     let subject = "Hello Review the next release with the team."
-    for (text, clamp) in [
-      (subject, 1), ("Hello", 1), ("العنوان " + subject, 1),
-      (subject + subject + " العنوان", 1),
-      ("١٢٣\nمتابعة\n" + subject, 2), ("日本語\n" + subject, 2),
-      ("Hello\n" + subject, 1), (subject + "\n日本語", 2),
+    for (text, clamp, mode): (String, Int, SceneKernelWhiteSpace) in [
+      (subject + "\nOK", 0, .pre), (subject, 0, .nowrap),
+      ("العنوان " + subject, 0, .normal), (subject, 0, .normal),
+      ("٠١٢\n日本語\nHello", 0, .preline), ("One\tTwo\tThree\nOK", 0, .prewrap),
+      (subject + "\nOK", 0, .prewrap), (subject + "\nOK", 2, .pre),
+      (subject, 1, .preline), ("Hello", 1, .preline), ("العنوان " + subject, 1, .preline),
+      (subject + subject + " العنوان", 1, .preline),
+      ("١٢٣\nمتابعة\n" + subject, 2, .preline), ("日本語\n" + subject, 2, .preline),
+      ("Hello\n" + subject, 1, .preline), (subject + "\n日本語", 2, .preline),
     ] {
+      let unwrapped = mode == .pre || mode == .nowrap
       for spacing: CGFloat in [0, 0.25] {
         let bytes = Array(text.utf8)
         var run = ExactSceneMeasureRun()
@@ -78,9 +83,14 @@ extension ExactMacAppDelegate {
         run.text_count = UInt32(bytes.count)
         var para = ExactSceneMeasureParagraph()
         para.clamp = UInt32(clamp)
-        para.whitespace = SceneKernelWhiteSpace.preline.rawValue
+        para.whitespace = mode.rawValue
         var attrs: [NSAttributedString.Key: Any] = [.font: font]
         if spacing != 0 { attrs[.kern] = spacing }
+        if unwrapped {
+          let style = NSMutableParagraphStyle()
+          style.lineBreakMode = .byClipping
+          attrs[.paragraphStyle] = style
+        }
         let label = NSAttributedString(string: text, attributes: attrs)
         let path = CGPath(rect: CGRect(x: 0, y: 0, width: offer, height: 500), transform: nil)
         let frame = CTFramesetterCreateFrame(
@@ -93,7 +103,7 @@ extension ExactMacAppDelegate {
           var w: CGFloat = 0
           var h: CGFloat = 0
           var baseline: CGFloat = 0
-          for (i, line) in lines.prefix(clamp).enumerated() {
+          for (i, line) in lines.prefix(clamp == 0 ? lines.count : clamp).enumerated() {
             var a: CGFloat = 0
             var d: CGFloat = 0
             var l: CGFloat = 0
@@ -105,7 +115,7 @@ extension ExactMacAppDelegate {
             let line = CTLineCreateWithAttributedString(label)
             w = min(offer, CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)))
           }
-          let expected = [Float(min(w, offer)), Float(h), Float(baseline)]
+          let expected = [Float(unwrapped ? w : min(w, offer)), Float(h), Float(baseline)]
           bytes.withUnsafeBufferPointer { buffer in
             withUnsafePointer(to: &run) { r in
               #if TEST_WORKER_ENGINE
@@ -127,7 +137,7 @@ extension ExactMacAppDelegate {
   }
 
   @MainActor func exerciseWindow() {
-    checkClampedLabels()
+    checkLabelMeasurements()
     #if TEST_WORKER_ENGINE
       checkPreviewMeasurements()
     #endif

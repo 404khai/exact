@@ -213,9 +213,9 @@ final class WorkerCoreTextMeasurer {
       }
 
       let ctFont = resolveFont(run.style)
-      if clamp > 0, !nowrap, !preserveNoWrap,
-        let measured = workerClampedLabel(
-          self, text, ctFont, run.style.spacing, CGFloat(measureWidth), clamp, fixedLH)
+      if let measured = workerSingleLabel(
+        self, text, ctFont, run.style.spacing, nowrap ? .infinity : CGFloat(measureWidth), clamp,
+        fixedLH)
       {
         storeCache(cacheKey, measured)
         return measured
@@ -233,7 +233,7 @@ final class WorkerCoreTextMeasurer {
       }
       let result: ExactSceneMetrics
       // Single-line CTLine fast path when no embedded newline and either nowrap, clamp==1, or fits in width.
-      if !workerNeedsTextFrame(self, text) {
+      if !text.contains("\n") {
         let attrStr = CFAttributedStringCreate(
           kCFAllocatorDefault, text as CFString, attrs as CFDictionary)!
         let line = CTLineCreateWithAttributedString(attrStr)
@@ -466,11 +466,7 @@ func measureWorkerCoreText(
   _: T, _: String, _: UInt32
 ) -> String? { nil }
 
-@inline(__always) private func workerNeedsTextFrame<T: AnyObject>(_: T, _ text: String) -> Bool {
-  text.contains("\n")
-}
-
-@inline(__always) private func workerClampedLabel<T: AnyObject>(
+@inline(__always) private func workerSingleLabel<T: AnyObject>(
   _: T, _: String, _: CTFont, _: Float, _: CGFloat, _: Int, _: CGFloat?
 ) -> ExactSceneMetrics? { nil }
 
