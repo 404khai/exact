@@ -181,6 +181,7 @@ pub(crate) struct Facts {
     pub(crate) changing_mode: OnceCell<bool>,
     pub(crate) window_pins: OnceCell<bool>,
     pub(crate) list_windows: OnceCell<BTreeMap<usize, crate::list_window::Window>>,
+    pub(crate) outlet_key: OnceCell<Option<exact_plan::Code>>,
     pub(crate) ink_boundaries: OnceCell<Result<Vec<crate::mode::Ink>, String>>,
     pub(crate) live_style_choice: bool,
     pub(crate) live_length: bool,
