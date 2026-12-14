@@ -623,3 +623,37 @@ fn an_equal_public_text_write_needs_no_allocation() {
         })
         .unwrap();
 }
+
+#[test]
+fn walking_an_order_uses_no_heap_stack() {
+    let mut tree = CountedOrderTree::default();
+    for n in [0, 1, 32, 33, 528, 1024] {
+        for i in tree.len()..n {
+            tree.insert_at(i, SlotId::initial(i), i % 3).unwrap();
+        }
+        let mut cursor = tree.iter();
+        for i in 0..n {
+            assert_eq!(cursor.len(), (n - i) as usize);
+            assert_eq!(cursor.next(), Some(SlotId::initial(i)));
+        }
+        assert_eq!(cursor.len(), 0);
+        assert_eq!(cursor.next(), None);
+        for copy in [false, true] {
+            // Count requests without reaching a refusal inside the iterator.
+            REQUEST.set(Some((0, usize::MAX)));
+            let expected = (0..n).map(SlotId::initial);
+            let matches = if copy {
+                tree.iter().collect::<Vec<_>>().into_iter().eq(expected)
+            } else {
+                tree.iter().eq(expected)
+            };
+            let (_, left) = REQUEST.replace(None).unwrap();
+            assert!(matches);
+            assert_eq!(
+                usize::MAX - left > 0,
+                copy && n != 0,
+                "{n} rows, copy={copy}"
+            );
+        }
+    }
+}
