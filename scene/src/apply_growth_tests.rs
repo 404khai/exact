@@ -232,6 +232,46 @@ fn appending_a_leaf_does_not_read_its_ancestor_chain() {
 }
 
 #[test]
+fn retiring_a_list_checks_only_the_rows_of_a_sparse_table() {
+    let (mut reads, mut seeded) = ([0; 3], [0; 3]);
+    for (i, width) in SIZES.into_iter().enumerate() {
+        let mut base = Snapshot { header: header(1, 1), roots: vec![1], ..Snapshot::default() };
+        base.put_item(node_item(1, 1, 0., 0, (2..=width).collect()));
+        for id in 2..=width {
+            base.put_item(node_item(id, 1, 0., 0, vec![]));
+            base.parents.insert(id, 1);
+        }
+        for node in [2, width / 2, width] {
+            let label = Label { node, ..Label::default() };
+            base.sides.labels.insert(node.into(), (label, format!("row {node}")));
+        }
+        // One key returns at a new generation. Its old label still leaves.
+        let root = node_item(1, 1, 0., 0, vec![2, width]);
+        let new = node_item(2, 2, 0., 0, vec![]);
+        let removed = (2..width)
+            .map(|id| Removal::new(base.item(id).unwrap().node.key(), Table::Node as u32))
+            .collect();
+        let delta = encode(header(2, 0), &[1], &[&root, &new], &Sides::default(), removed).unwrap();
+        let mut refused = delta.clone();
+        refused.removals.push(Removal::new(2, Table::Label as u32));
+        let mut unchanged = base.clone();
+        assert!(unchanged.apply(&refused).is_err());
+        assert_eq!(unchanged.tables(), base.tables());
+
+        let (after, work) = apply_edit(&base, &delta, ApplySeed::None);
+        let (reference, extra) = apply_edit(&base, &delta, ApplySeed::CloneReference);
+        assert_eq!(after.tables(), reference.tables());
+        assert_eq!(after.sides.labels.len(), 1);
+        assert_eq!(after.sides.labels[&u64::from(width)].1, format!("row {width}"));
+        assert_eq!(after.item(2), Some(&new));
+        reads[i] = work.side_rows;
+        seeded[i] = extra.side_rows;
+    }
+    assert_eq!(reads, [3; 3]);
+    assert!(assert_growth(seeded, 3).unwrap_err().contains("exceed bound"));
+}
+
+#[test]
 fn sheet_boundary_survives_the_first_and_last_inert_flag() {
     let mut root = node_item(1, 1, 0., 0, vec![2, 3]);
     let sheet = node_item(2, 1, 0., flag::PRESSABLE, vec![]);

@@ -381,7 +381,7 @@ fn a_sheet_binds_its_ancestor_and_preserves_each_transition() {
 }
 
 #[test]
-fn transition_gates_are_baked_per_binding_on_uikit() {
+fn transition_gates_are_baked_per_binding_on_apple_hosts() {
     let plan = contract::compile(r#"component App:
   state dragging = false
   view:
@@ -393,12 +393,15 @@ fn transition_gates_are_baked_per_binding_on_uikit() {
     assert!(style_refusals(&plan).is_empty());
     assert!(exact_apple_stamp::classify::uikit_style_refusals(&plan).is_empty());
     crate::admit::ios_links(&plan, false, false, true, true).unwrap();
-    let emitted = exact_core_link::emit_uikit(&plan, false, false, true, true).unwrap();
-    for gate in ["skip_transition(false)", "skip_transition(true)"] {
-        assert!(emitted.contains(gate), "missing {gate}");
+    for emitted in [
+        exact_core_link::emit_uikit(&plan, false, false, true, true).unwrap(),
+        exact_core_link::emit_appkit(&plan, false, false, true, true).unwrap(),
+    ] {
+        for gate in ["skip_transition(false)", "skip_transition(true)"] {
+            assert!(emitted.contains(gate), "missing {gate}");
+        }
     }
     assert!(exact_core_link::emit_native(&plan, false, false, true, true).is_err());
-    assert!(exact_core_link::emit_appkit(&plan, false, false, true, true).is_err());
 }
 
 #[test]
@@ -415,7 +418,7 @@ fn layout_transition_keeps_its_own_curve_and_uses_the_final_matching_declaration
     crate::admit::ios_links(&plan, false, false, true, true).unwrap();
     assert!(exact_core_link::emit_native(&plan, false, false, true, true).is_err());
     assert!(exact_core_link::emit(&plan).is_err());
-    assert!(exact_core_link::emit_appkit(&plan, false, false, true, true).is_err());
+    exact_core_link::emit_appkit(&plan, false, false, true, true).unwrap();
     let rows = exact_core_plan::presentation::resolve(&plan);
     let [(0, row)] = rows.as_ref() else {
         panic!("only the mounted box should carry a layout transition: {rows:?}");
@@ -438,6 +441,7 @@ fn layout_transition_rejects_competing_lists_and_stepped_values() {
         );
         let plan = contract::compile(&source).unwrap();
         assert_eq!(style_refusals(&plan), vec![(0, "layout_transition")]);
+        assert!(exact_core_link::emit_appkit(&plan, false, false, true, true).is_err());
     }
 }
 
@@ -506,9 +510,11 @@ fn uikit_scale_origin_selects_the_transform_presenter() {
     let emitted = exact_core_link::emit_uikit(&plan, false, false, true, true).unwrap();
     assert!(exact_core_link::emit_native(&plan, false, false, true, true).is_err());
     assert!(exact_core_link::emit(&plan).is_err());
-    assert!(exact_core_link::emit_appkit(&plan, false, false, true, true).is_err());
+    let mac = exact_core_link::emit_appkit(&plan, false, false, true, true).unwrap();
     let arguments = [0, 50_f32.to_bits()];
     assert!(emitted.contains(&format!("PaintOp::transform_origin({arguments:?}, 3)")));
+
+    assert!(mac.contains(&format!("PaintOp::transform_origin({arguments:?}, 3)")));
 
     for replacement in [
         r#"(wide ? "left" : "right")"#,
@@ -518,6 +524,10 @@ fn uikit_scale_origin_selects_the_transform_presenter() {
         r#""right" gesture="swipe(both, knee=28, commit=56, resistance=0.2)""#,
     ] {
         let bad = contract::compile(&source.replace(r#""left center""#, replacement)).unwrap();
+        assert!(
+            exact_core_link::emit_appkit(&bad, false, false, true, true).is_err(),
+            "{replacement}"
+        );
         let refused = vec![(0, "transform_origin")];
         assert!(
             exact_core_link::admit_ios(&bad, false).is_err(),

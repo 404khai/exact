@@ -126,3 +126,89 @@ component App:
     assert!(links.contains("as? LinkSource"));
     assert!(links.contains("registerForDraggedTypes"));
 }
+
+#[test]
+fn mac_scale_pivot_uses_the_native_transform_and_only_links_when_needed() {
+    let config = MacosAppConfig::defaults_for("Cover");
+    for (style, expected) in [
+        (r#"scale=(small ? 0.5 : 1) transform-origin="0 0""#, true),
+        ("scale=1", false),
+        (r#"scale=0.5"#, true),
+        (r#"translate="10% 5%""#, true),
+        ("", false),
+    ] {
+        let source = format!("component App:\n  state small = true\n  view:\n    view width=180 height=120 {style}\n");
+        let plan = contract::compile(&source).unwrap();
+        let admission = exact_core_link::dynamic_images(exact_core_plan::StyleColumn::Web)
+            .admit_appkit(&plan)
+            .unwrap();
+        assert!(
+            admission.missing.is_empty(),
+            "{style}: {:?}",
+            admission.missing
+        );
+        for release in [false, true] {
+            let selected = select_for_plan(&plan, &config, release);
+            let (_, links) = emit_links(&selected);
+            assert_eq!(links.contains("ExactSceneTransform"), expected, "{style}");
+            if expected {
+                assert!(selected.native_hints);
+            }
+        }
+    }
+}
+
+#[test]
+fn mac_mounts_select_their_own_transition_gate() {
+    let config = MacosAppConfig::defaults_for("Cover");
+    let source = r#"component App:
+  state still = false
+  view:
+    view width=200 height=120 scale=0.5 transform-origin="0 0" transition=(still ? "none" : "scale 350ms ease")
+"#;
+    let plan = contract::compile(source).unwrap();
+    let code = exact_core_link::emit_appkit(&plan, false, false, true, true).unwrap();
+    assert!(code.contains("skip_transition(false)"));
+    let layout = source
+        .replace(
+            "scale=0.5 transform-origin=\"0 0\" transition=",
+            "-exact-layout-transition=",
+        )
+        .replace("scale 350ms ease", "-exact-spring(438.6, 41.9, 1)");
+    let spring = contract::compile(&layout).unwrap();
+    let code = exact_core_link::emit_appkit(&spring, false, false, true, true).unwrap();
+    assert!(code.contains("skip_transition(true)"));
+    let selection = select_for_plan(&spring, &config, true);
+    assert!(selection.layout_transitions);
+    let (_, links) = emit_links(&selection);
+    assert!(links.contains("layout_timing"));
+    let stepped =
+        contract::compile(&layout.replace("-exact-spring(438.6, 41.9, 1)", "1s steps(3)")).unwrap();
+    assert!(exact_core_link::emit_appkit(&stepped, false, false, true, true).is_err());
+    let base = source.split(" transition=").next().unwrap();
+    let immediate = contract::compile(base).unwrap();
+    let off = contract::compile(&format!("{base} transition=\"none\"\n")).unwrap();
+    let fixed = contract::compile(&format!("{base} -exact-layout-transition=\"none\"\n")).unwrap();
+    for (p, enabled) in [
+        (&plan, true),
+        (&immediate, false),
+        (&off, false),
+        (&fixed, false),
+    ] {
+        let selection = select_for_plan(p, &config, true);
+        assert!(!selection.layout_transitions);
+        let (_, links) = emit_links(&selection);
+        assert_eq!(links.contains("scale_timing"), enabled);
+    }
+    for bad in [
+        "height 200ms ease",
+        "scale 1s, height 250ms",
+        "scale 1s steps(3)",
+    ] {
+        let plan = contract::compile(&source.replace("scale 350ms ease", bad)).unwrap();
+        assert!(
+            exact_core_link::emit_appkit(&plan, false, false, true, true).is_err(),
+            "{bad}"
+        );
+    }
+}

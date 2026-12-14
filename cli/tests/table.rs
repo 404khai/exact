@@ -115,10 +115,17 @@ component Panel:
       button -exact-press-opacity=1:
         text "Inert"
       box animation="show 200ms linear forwards":
-        text "Move"
+        text "Fade"
       box animation="none":
         text "Still"
       text "Notes" user-select="text"
+      box animation=(busy ? "show 200ms linear" : "shrink 250ms linear"):
+        text "Enter"
+      box -exact-exit-animation="shrink 200ms linear forwards":
+        text "Exit"
+
+keyframes shrink:
+  to scale=0.5
 "#;
     let entry = b"use Panel from \"./Panel.contract\"\ncomponent App:\n  view:\n    Panel()\n";
     let (out, _) = run(
@@ -133,7 +140,7 @@ component Panel:
     assert_eq!(uses("host.macos.press-feedback"), [("Panel.contract", 21)]);
     assert_eq!(
         uses("host.macos.keyframe-animations"),
-        [("Panel.contract", 25)]
+        [("Panel.contract", 30), ("Panel.contract", 32)]
     );
     assert_eq!(uses("value.style.user_select"), [("Panel.contract", 29)]);
     assert_eq!(out.result["errors"], 4, "{:?}", out.findings);

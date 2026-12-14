@@ -636,6 +636,7 @@ pub(crate) fn attach_effect_hosts(
     for (enabled, path) in [
         (box_shadow, "apple/shadow/BoxShadowHost.swift"),
         (transform, "apple/transform/TransformHost.swift"),
+        (transform, "apple/transform/TransitionTiming.swift"),
         (scroll_edge, "apple/scroll-edge/ScrollEdgeHost.swift"),
     ] {
         if enabled {

@@ -10,6 +10,28 @@ private final class RangeProbeClip: NSClipView {
 private final class RecycledBox: SceneBoxView {
   var appearanceWrites = 0
   var visibilityWrites = 0
+  var identifierReads = 0
+  override func accessibilityIdentifier() -> String {
+    identifierReads += 1
+    return super.accessibilityIdentifier()
+  }
+  var accessibilityWrites: [String] = []
+  override func setAccessibilityRole(_ value: NSAccessibility.Role?) {
+    accessibilityWrites.append("role")
+    super.setAccessibilityRole(value)
+  }
+  override func setAccessibilityLabel(_ value: String?) {
+    accessibilityWrites.append("label")
+    super.setAccessibilityLabel(value)
+  }
+  override func setAccessibilityIdentifier(_ value: String?) {
+    accessibilityWrites.append("identifier")
+    super.setAccessibilityIdentifier(value)
+  }
+  override func setAccessibilityEnabled(_ value: Bool) {
+    accessibilityWrites.append("enabled")
+    super.setAccessibilityEnabled(value)
+  }
   override var appearance: NSAppearance? {
     didSet { appearanceWrites += 1 }
   }
@@ -99,6 +121,40 @@ private final class RecycledBox: SceneBoxView {
       "recycled row wrote appearance \(box.appearanceWrites) times and default visibility \(box.visibilityWrites) times"
     )
   }
+  box.syncAccessibility(role: .button, label: "Prior", identifier: "before", enabled: false)
+  recycle(box)
+  guard box.accessibilityRole() == .group, box.accessibilityLabel()?.isEmpty != false,
+    box.isAccessibilityEnabled(), !box.isAccessibilityElement()
+  else { fatalError("recycled box still exposes the old native role, label or enabled state") }
+  box.accessibilityWrites = []
+  box.identifierReads = 0
+  box.syncAccessibility(role: .group, label: "", identifier: "", enabled: true)
+  recycle(box)
+  // Only the assertion in recycle reads the native identifier.
+  guard box.identifierReads == 1 else {
+    fatalError("native identifier reads \(box.identifierReads)")
+  }
+  guard box.accessibilityWrites.isEmpty else {
+    fatalError("unchanged accessibility writes on reuse \(box.accessibilityWrites)")
+  }
+  for name in ["é", "e\u{301}"] {
+    box.accessibilityWrites = []
+    box.syncAccessibility(role: .group, label: name, identifier: "", enabled: true)
+    guard box.accessibilityWrites == ["label"],
+      box.accessibilityLabel()?.utf8.elementsEqual(name.utf8) == true
+    else { fatalError("wrong writes for changed label \(box.accessibilityWrites)") }
+  }
+  for identifier in ["é", "e\u{301}"] {
+    box.accessibilityWrites = []
+    box.syncAccessibility(role: .group, label: "e\u{301}", identifier: identifier, enabled: true)
+    guard box.accessibilityWrites == ["identifier"],
+      box.axIdentifier.utf8.elementsEqual(identifier.utf8),
+      box.accessibilityIdentifier().utf8.elementsEqual(identifier.utf8)
+    else { fatalError("wrong writes for changed identifier \(box.accessibilityWrites)") }
+  }
+  recycle(box)
+  box.setAccessibilityIdentifier("external")
+  recycle(box)
   for view in [SceneTextView(frame: .zero), NSView(frame: .zero)] {
     view.appearance = NSAppearance(named: .aqua)
     view.setAccessibilityIdentifier("prior")

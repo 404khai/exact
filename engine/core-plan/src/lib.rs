@@ -233,7 +233,7 @@ impl Links {
         let appkit = host == AdmissionHost::AppKit;
         let uikit = native_tables::uikit_scene(host, self.style_column);
         move |key| {
-            support::lookup_for(key, uikit)
+            support::lookup_for(key, uikit, appkit)
                 .filter(|rule| {
                     (host == AdmissionHost::UIKit || !matches!(rule, Lower::Paint(id) if matches!(exact_schema::StyleId::from_bit(u32::from(*id)), Some(exact_schema::StyleId::PressHaptic | exact_schema::StyleId::Filter))))
                         && (appkit || (!matches!(rule, Lower::Style(p) if p.scroll_spacing())

@@ -473,6 +473,13 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         {
             mapped(format!("value.{key}"), 1);
         }
+        #[cfg(not(exact_core_no_std))]
+        if host == AdmissionHost::AppKit
+            && matches!(key.as_str(), "style.transition" | "style.layout_transition")
+            && !presentation::appkit_transition(p, &b)
+        {
+            mapped(format!("value.{key}"), 1);
+        }
         let style = rule.and_then(Lower::style);
         // A style row nothing lowers asks no style link of its product.
         let unread = matches!(rule, Some(Lower::Metadata));
@@ -1023,7 +1030,8 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             #[cfg(not(exact_core_no_std))]
             if b.kind == BindingKind::Style && b.id == exact_schema::StyleId::TransformOrigin as u16
             {
-                if !native_tables::uikit_scene(host, links.style_column)
+                if !(host == AdmissionHost::AppKit
+                    || native_tables::uikit_scene(host, links.style_column))
                     || !presentation::scale_origin(p, &n, &b)
                 {
                     let key = String::from("value.style.transform_origin");

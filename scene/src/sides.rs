@@ -137,19 +137,50 @@ fn refusal(table: Table, key: u64, removal: bool) -> String {
     }
 }
 
+impl Sides {
+    /// Remove the rows of departing nodes before installing their replacements.
+    /// Returns the number of candidate keys examined across node tables.
+    pub fn remove_nodes(&mut self, gone: &Ids) -> usize {
+        if gone.is_empty() {
+            return 0;
+        }
+        struct Retire<'a> {
+            sides: &'a mut Sides,
+            gone: &'a Ids,
+            reads: usize,
+        }
+        impl Visit for Retire<'_> {
+            fn side<R: Side>(&mut self) {
+                if !R::BY_NODE {
+                    return;
+                }
+                let held = R::of_mut(self.sides);
+                if held.is_empty() {
+                    return;
+                }
+                if held.len() < self.gone.len() {
+                    held.retain(|&key, _| {
+                        self.reads += 1;
+                        !self.gone.contains(&(key as u32))
+                    });
+                } else {
+                    for &node in self.gone {
+                        self.reads += 1;
+                        held.remove(&u64::from(node));
+                    }
+                }
+            }
+        }
+        let mut retire = Retire { sides: self, gone, reads: 0 };
+        each_side(&mut retire);
+        retire.reads
+    }
+}
+
 impl Pass<'_> {
     #[inline(always)]
     fn table<R: Side>(&mut self, commit: bool) {
         let (held, incoming, table) = (R::of_mut(self.held), R::of_mut(self.rows), R::TABLE);
-        if commit && R::BY_NODE && !held.is_empty() {
-            for &g in self.gone {
-                #[cfg(any(test, exact_canvas_measure))]
-                {
-                    *self.touched += 1;
-                }
-                held.remove(&u64::from(g));
-            }
-        }
         if self.removal_mask & (1u64 << table as u32) != 0 {
             for r in self.removals.iter().filter(|r| r.table == table as u32) {
                 #[cfg(any(test, exact_canvas_measure))]

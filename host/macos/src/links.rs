@@ -1290,7 +1290,7 @@ func configureMacImageView(
       width: Float(size.width), height: Float(size.height), source_offset: 0, source_count: 0)
     macWindowImages(host).report(record, source: source, to: host)
   }}
-  imgView.setAccessibilityIdentifier(testId ?? "")
+  imgView.syncMacIdentifier(testId ?? "")
   return true
 }}
 "#

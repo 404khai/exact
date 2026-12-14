@@ -230,6 +230,11 @@ impl Snapshot {
         #[cfg(test)]
         let entry_changes =
             NavigationChanges { keep_empty_top: seed == ApplySeed::KeepEmptyTop, ..entry_changes };
+        let _removed_reads = self.sides.remove_nodes(gone);
+        #[cfg(any(test, exact_canvas_measure))]
+        {
+            touched += _removed_reads;
+        }
         pass(
             &mut self.sides,
             &mut rows,

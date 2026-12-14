@@ -420,6 +420,7 @@ grow = [
   [1, "Exercise native pointer targets in the full scene fixture used by incremental apply tests (LLP 1172.023.000 R6)."],
   [13, "Share the incoming node index across validation and store only changed parent links (LLP 1172.023.000 R6)."],
   [32, "Borrow the native projection for complete comparisons and keep a queued walk’s base (LLP 1172.023.000 R7)."],
+  [33, "Check the smaller set of keys when removing node rows after validation (LLP 1172.023.000 R6)."],
 ]
 
 [[piece]]
@@ -893,6 +894,9 @@ grow = [
   [23, "Resolve presented editors against the current window and mounted view for keyboard delivery and dismissal (LLP 1263.002 D1–D2)."],
   [30, "Route editable hits through the scene and expose the mounted search editor outside the navigation bar (LLP 1263.002 D1)."],
   [36, "Keep viewless identifiers available while UIKit targets the controls inside their frames (LLP 1172.015 E1)."],
+  [2, "Share native timing construction between the two Apple hosts (LLP 1172.012 E1)."],
+  [34, "Keep Mac geometry changes with the worker frame they produce (LLP 1252 D3)."],
+  [17, "Share Apple keyframe timing and interpolation with AppKit (LLP 1172.012 E4)."],
 ]
 
 [[piece]]
@@ -1311,6 +1315,11 @@ grow = [
   [-3, "Keep the identity and item of each created node in splice order (LLP 1250.003 D1)."],
   [34, "Prove every eager block row percentage against each fixed parent height on the layout grid (LLP 1190)."],
   [62, "Move native side tables through publication and check storage reuse on install (LLP 1250.003 D1)."],
+  [6, "Admit immediate AppKit pivots while retaining the timed scale refusal (LLP 1252 D3)."],
+  [27, "Resolve repeated Mac list declarations once per session plan (LLP 1250.003 D1)."],
+  [7, "Remove departing nodes from the projection in one batch (LLP 1250.003 D1)."],
+  [6, "Classify Mac transition gates as paint and refuse unsupported timing lists (LLP 1252 D3)."],
+  [2, "Allow membership checks to choose entry and exit animations (LLP 1190)."],
 ]
 
 [[piece]]
@@ -2225,6 +2234,7 @@ grow = [
   [59, "Group horizontal baselines across writing modes and preserve intrinsic contributions on grid tracks (LLP 1186.000 S6.8)."],
   [4, "Check cross-axis stretch on the flex fast path and during incremental reuse (LLP 1186.000 S5.5)."],
   [24, "Resolve intrinsic ratio-only leaf sizes against a definite offer, including positioned stretch and inline margins (LLP 1186.000 S3.3, S5.3)."],
+  [11, "Reuse box dependencies for local width flags and count length scans on measured rows (LLP 1186.001 Wave 8A)."],
 ]
 
 [[piece]]
@@ -2288,6 +2298,8 @@ grow = [
   [18, "Retire a declared row in child order and clear its rendered children together (LLP 1190 C3)."],
   [22, "Carry the linked calculation and its finite px term in one size operand (LLP 1263.000 D4)."],
   [13, "Validate item alignment and track changes in computed layout (LLP 1190 C7)."],
+  [5, "Read parent links directly and check that keyed traversal skips layout output (LLP 1190 C3)."],
+  [72, "Reuse a completed keyed style calculation after checking its inputs in one tree walk (LLP 1190 C4)."],
 ]
 
 [[piece]]
@@ -2790,6 +2802,13 @@ grow = [
   [33, "Keep Mac alert responses with the opening and action that AppKit presented (LLP 1258.001 D2.2)."],
   [-16, "Share Mac dialog cleanup and release replaced presentations before placing views (LLP 1258.001 D2)."],
   [6, "Bind a Mac dialog button press to the opening that received it (LLP 1258.001 D2)."],
+  [91, "Place, collapse and restore scaled native views using the scene transform and split column origin (LLP 1252 D3)."],
+  [158, "Use the backing layer for scale, opacity and translation playback with interruptible pivots (LLP 1252 D3)."],
+  [135, "Select native layout playback for retained Mac boxes and settle host geometry changes immediately (LLP 1252 D3)."],
+  [12, "Reset native Mac accessibility on reuse and skip unchanged identifier and label writes (LLP 1252 D3)."],
+  [-10, "Share the required Swift files between AppKit builds and window exercises (LLP 1252 D1)."],
+  [277, "Select opacity tracks and retire exiting Mac views before playback completes (LLP 1252 D3)."],
+  [38, "Reuse detached regular and clear glass backdrops within one Mac session (LLP 1253.000 D7)."],
 ]
 
 [[piece]]
