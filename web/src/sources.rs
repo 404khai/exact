@@ -19,6 +19,13 @@ mod viewport_rows;
 use viewport_rows::platform_wire;
 pub(crate) use viewport_rows::{platform_row, preserve_viewport_rows, viewport_admit};
 
+/// A fixed view with no handlers or gates asks once and only renders on reply.
+pub(crate) fn can_reask(plan: &Plan) -> bool {
+    !plan.handlers.is_empty()
+        || !plan.regions.is_empty()
+        || plan.resources.iter().any(|row| !row.gate.is_empty())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Form {
     Scalar(&'static str),

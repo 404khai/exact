@@ -191,8 +191,13 @@ fn mapped_style_choices_stay_with_their_node_in_both_profiles() {
         let (plan, map) =
             contract::SourceMap::compile_path_capturing(&app.app.join("app.contract"), capture)
                 .unwrap();
-        let (sites, choices) =
-            sites(&crate::plan::Plan::new(&plan), &map.unwrap(), &app.app).unwrap();
+        let (sites, choices) = sites(
+            &crate::plan::Plan::new(&plan),
+            &map.unwrap(),
+            &app.app,
+            matches!(capture, CaptureSites::Selection),
+        )
+        .unwrap();
         assert!(sites[0].get("selections").is_none());
         assert!(sites[1]["selections"]["opacity"]["candidates"].is_array());
         assert!(sites[2].get("selections").is_none());

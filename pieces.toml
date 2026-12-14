@@ -321,6 +321,7 @@ grow = [
   [60, "Read row keys and the mounted shared caller from the same browser occurrence path."],
   [8, "Select the mounted caller reader only for development publications with shared uses."],
   [5, "Specialize cold slot writes and caret handling and reuse committed timer keys on wake."],
+  [10, "Classify fixed resource requests and retain only the inputs used by mounted style choices."],
 ]
 
 [[piece]]
