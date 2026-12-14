@@ -917,6 +917,7 @@ grow = [
     [68, "Serve authored HTTP fixtures by URL prefix and method and retain the requests for test assertions."],
     [130, "Read hostless box measurements from one settled scene and apply authored viewport sizes and comparisons."],
     [5, "Name the page resource when a state wait reads its tail status (LLP 1262)."],
+    [33, "Check that an authored data wait accepts fetch replies without advancing the virtual clock (LLP 1172.025.000 §1.1)."],
 ]
 
 [[piece]]
