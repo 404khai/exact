@@ -1,3 +1,11 @@
+private final class CaptionControl: SceneControlView {
+  var reads = 0
+  override func isAccessibilitySelected() -> Bool {
+    reads += 1
+    return super.isAccessibilitySelected()
+  }
+}
+
 extension ExactMacAppDelegate {
   @MainActor func exerciseWindow() {
     NSApp.appearance = NSAppearance(named: .aqua)
@@ -48,7 +56,7 @@ extension ExactMacAppDelegate {
       return view
     }
     func checkCaptionUpdates() {
-      let button = SceneControlView(nodeId: 0, frame: trail.bounds)
+      let button = CaptionControl(nodeId: 0, frame: trail.bounds)
       let owner = NSWindow(
         contentRect: button.bounds, styleMask: [.titled], backing: .buffered, defer: false)
       owner.contentView = button
@@ -83,6 +91,11 @@ extension ExactMacAppDelegate {
       update("Walk", font, nil, false, redraw: true)
       update("Walk", font, ink, false, redraw: true)
       update("Walk", NSFont.boldSystemFont(ofSize: 14), ink, false, redraw: true)
+      button.resetForRecycle(newId: 1)
+      guard !button.isAccessibilitySelected() else { fatalError("reused button remained selected") }
+      button.reads = 0
+      let next = button.applyNativeButton(title: "Next", font: font, ink: nil, drawBezel: true)
+      precondition(!next.selectedBezel && next.cell.isBordered && button.reads == 0)
     }
     checkCaptionUpdates()
     let required = face(auto).cell.cellSize

@@ -618,6 +618,13 @@ class SceneControlView: MacChoiceBox {
   var onPress: (() -> Void)?
   private var pressed = false
   private var face: MacButtonFace?
+  private(set) var choiceSelected = false
+
+  // Native selection also affects the bezel of an ordinary button.
+  override func setAccessibilitySelected(_ value: Bool) {
+    choiceSelected = value
+    super.setAccessibilitySelected(value)
+  }
 
   override init(nodeId: UInt32, frame: NSRect = .zero) {
     super.init(nodeId: nodeId, frame: frame)
@@ -639,7 +646,7 @@ class SceneControlView: MacChoiceBox {
   func applyNativeButton(
     title: String, font: NSFont, ink: ExactSceneTextColour?, drawBezel: Bool
   ) -> MacButtonFace {
-    let selected = drawBezel && isAccessibilitySelected()
+    let selected = drawBezel && choiceSelected
     let bordered = drawBezel && !selected
     if let face, face.selectedBezel == selected, face.cell.isBordered == bordered,
       face.cell.isHighlighted == pressed, face.cell.font == font,
@@ -731,6 +738,7 @@ class SceneControlView: MacChoiceBox {
     bindDragLink(self, nil, nil)
     onPress = nil
     pressed = false
+    if choiceSelected { setAccessibilitySelected(false) }
     clearNativeButton()
     isPressable = true
     isFocusableNode = true
