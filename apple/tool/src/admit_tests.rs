@@ -35,16 +35,23 @@ fn select_uses_the_native_control_catalogue_during_admission() {
     admit_ios_plan(&plan, dir.path(), false).unwrap();
     check_ios_plan(&plan, dir.path(), false, false).unwrap();
 
-    // A product without the opt-in presenter must still fail at this node.
-    let mut refusals = Vec::new();
-    let canvas = crate::selection::select_control(&plan, true, false);
-    check_uikit_nodes(&plan, canvas, &mut refusals);
+    let (_dir, canvas) = compile_ios_plan(
+        r##"component App:
+  view:
+    main:
+      select aria-label="Sort":
+        option "A" value="a"
+      canvas surface=rectangle(20,"#14954a") width=40 height=32
+"##,
+    );
+    let drawers = crate::root().join("apple/tool/tests/canvas/resident");
+    let refusals = admit_ios_plan(&canvas, &drawers, false).unwrap_err();
     assert_eq!(refusals.len(), 1);
     assert_eq!(
         refusals[0].key.as_deref(),
         Some("host.ios.unpresented-control.select")
     );
-    assert_eq!(refusals[0].nodes, [NodesId(0)]);
+    assert_eq!(refusals[0].nodes, [NodesId(1)]);
 
     let (dir, mixed) = compile_ios_plan(
         r#"component App:

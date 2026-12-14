@@ -616,9 +616,9 @@ fn native_kind(
     exact_scene_images::kind_of_schema(ty, control)
 }
 
-/// The select presenter needs both the native catalogue and its UIKit source.
-pub(crate) fn select_control(plan: &exact_plan::Plan, canvas: bool, all: bool) -> bool {
-    !canvas && (all || exact_core_link::plan_uses_select(plan))
+/// Whether this UIKit product links `Select.swift`.
+pub(crate) fn select_control(plan: &exact_plan::Plan, canvas: bool, all_controls: bool) -> bool {
+    !canvas && (all_controls || exact_core_link::plan_uses_select(plan))
 }
 
 /// Select Swift sources with the complete catalogue. The base catalogue omits Image.

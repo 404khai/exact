@@ -536,7 +536,7 @@ fn check_uikit_nodes(plan: &Plan, select_control: bool, refusals: &mut Vec<IosAd
         };
         let control = node.node_type == NodeType::Control as u8;
         let mut control_refused_here = control && catalogued.contains(&node_id);
-        let mut native_role = None;
+        let mut is_select = false;
         if control && !control_refused_here {
             let has_value_or_start = last_prop(plan, &node, PropId::Value).is_some()
                 || last_prop(plan, &node, PropId::Start).is_some();
@@ -557,9 +557,9 @@ fn check_uikit_nodes(plan: &Plan, select_control: bool, refusals: &mut Vec<IosAd
                     .and_then(|c| exact_scene::kind_of_schema(NodeType::Control, Some(c)))
                     .is_some_and(|k| {
                         // Select and its implicit role live in the native catalogue.
-                        if k == exact_scene::Kind::Select && select_control {
-                            native_role = Some(k.role());
-                            return true;
+                        if k == exact_scene::Kind::Select {
+                            is_select = true;
+                            return select_control;
                         }
                         k.presented(exact_scene::Host::Uikit)
                     });
@@ -589,11 +589,17 @@ fn check_uikit_nodes(plan: &Plan, select_control: bool, refusals: &mut Vec<IosAd
         }
         if !control_refused_here {
             if let Some(ref rb) = role_binding {
+                let presented = |role: exact_scene::Role| {
+                    if role == exact_scene::Kind::Select.role() {
+                        is_select
+                    } else {
+                        role.presented(exact_scene::Host::Uikit)
+                    }
+                };
                 let closed = exact_core_plan::closed_string_words(plan, rb, |raw| {
                     match exact_scene::Role::authored(raw) {
                         Ok(Some(role))
-                            if (Some(role) != native_role
-                                && !role.presented(exact_scene::Host::Uikit))
+                            if !presented(role)
                                 || (matches!(
                                     role,
                                     exact_scene::Role::Menu
