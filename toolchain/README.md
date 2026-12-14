@@ -30,6 +30,12 @@ The packer checks the host commands and pins the compiler archive's digest
 and compressed size in both core and the release record. A core-only install
 downloads zero compiler bytes.
 
+Include Cargo, the host's `rust-lld` and the
+`wasm32-unknown-unknown` standard library to publish the optional `web-bake`
+part. The packer uses the staged compiler to build the target plan libraries
+and packages them with the native evaluator. Hello and TypeScript-only apps
+fetch neither part.
+
 The core contains one Exact executable, `bin/exact`, the generated reference and
 unchanged hello and notes examples. `exact --static-web build APP --out DIRECTORY`
 runs the existing static builder. `exact --session APP DIRECTORY` starts the

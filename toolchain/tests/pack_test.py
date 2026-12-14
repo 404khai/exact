@@ -714,6 +714,38 @@ class ExternalParts(unittest.TestCase):
                     part = record["parts"]["managed-rust"]
                     self.assertEqual(pins["managed-rust"], {"sha256": part["hash"], "archive_bytes": part["archive_bytes"]})
 
+    def test_wasm_sysroot_selects_host_evaluator_and_only_target_libraries(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            compiler = root / "managed"
+            target = "aarch64-apple-darwin"
+            run = lambda: pack.build_web_bake(compiler, target, root / "bootstrap", ["cargo", "build"], {})
+            self.assertIsNone(run())
+            std = compiler / "rust/lib/rustlib" / pack.WASM_TARGET / "lib"
+            std.mkdir(parents=True)
+            (std / "libstd-pin.rlib").touch()
+            with self.assertRaisesRegex(SystemExit, "toolchain.web-bake-incomplete"):
+                run()
+            for relative in ("bin/cargo", f"lib/rustlib/{target}/bin/rust-lld"):
+                binary = compiler / "rust" / relative
+                binary.parent.mkdir(parents=True)
+                binary.touch(mode=0o755)
+            directory = root / "target" / pack.WASM_TARGET / "web"
+            plan = directory / "libexact_plan.rlib"
+            dep = directory / "deps/libexact_num-pin.rlib"
+            files = [str(p) for p in (plan, dep, root / "target/web/libserde.rlib", plan.with_suffix(".rmeta"))]
+            msg = json.dumps({"reason": "compiler-artifact", "filenames": files})
+            with patch.object(pack, "ROOT", root), patch.object(pack, "command") as verify, \
+                    patch.object(pack.subprocess, "run"), patch.object(pack.subprocess, "check_output", return_value=msg) as build:
+                helper, libraries = run()
+                verify.assert_called_once_with(str(root / "bootstrap"), "verify-payload", "managed-rust", target, str(compiler))
+                self.assertEqual(libraries, [plan, dep])
+                self.assertEqual(helper, root / "target" / target / "release/exact-web-bake")
+                self.assertEqual(build.call_args.kwargs["env"]["RUSTC"], str(compiler / "rust/bin/rustc"))
+                build.return_value = json.dumps({"reason": "build-finished"})
+                with self.assertRaisesRegex(SystemExit, "Cargo did not report"):
+                    run()
+
     def test_parse_cli_version_label_validates_semver(self):
         hourly, selected, ext, ver, _ = pack.parse_cli(["/tmp/origin", "--version", "1.2.3-rc.1"])
         self.assertFalse(hourly)

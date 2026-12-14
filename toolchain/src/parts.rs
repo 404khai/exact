@@ -10,6 +10,7 @@ pub fn parts_for(usage: Use) -> &'static [&'static str] {
         Use::Hostless => &[],
         Use::WebBuild => &[],
         Use::WebMotion => &["web-motion"],
+        Use::WebBake => &["managed-rust", "web-bake"],
         Use::Browser => &["javascript", "browser"],
         Use::IosDeviceStamp => &["ios-dev-host"],
         Use::IosSimStamp => &["ios-sim-host"],
@@ -138,7 +139,7 @@ pub fn install_parts(
 pub fn part_directories(f: &Fetch, core: &Manifest) -> BTreeMap<String, PathBuf> {
     core.parts
         .iter()
-        .filter(|(name, _)| name.as_str() != "web-motion")
+        .filter(|(name, _)| !matches!(name.as_str(), "web-motion" | "web-bake"))
         .filter(|(_, p)| {
             let directory = f.cache.join(&p.sha256);
             let absent = std::fs::symlink_metadata(&directory).is_err_and(|e| e.kind() == NotFound);

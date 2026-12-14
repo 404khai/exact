@@ -323,6 +323,8 @@ grow = [
   [5, "Specialize cold slot writes and caret handling and reuse committed timer keys on wake."],
   [10, "Classify fixed resource requests and retain only the inputs used by mounted style choices."],
   [13, "Read the pinned gesture module when publishing from a packed CLI."],
+  [35, "Install the evaluator and managed compiler when a published plan selects app Rust data."],
+  [5, "Select the verified linker from the same managed compiler as rustc."],
 ]
 
 [[piece]]
@@ -1669,6 +1671,8 @@ grow = [[64, "Enroll a distributor root through the bootstrap, preserve trust fl
   [58, "Check Windows command and DLL image roles and expose the managed compiler from its archive entry (LLP 1214.002 D2)."],
   [22, "Validate the host Cargo command and executable modes in published compiler packs (LLP 1209.002 D1)."],
   [40, "Select the portable web gesture module and install command parts through a shared core context."],
+  [82, "Build selected Rust web data offline with the pinned compiler and prebuilt target plan libraries."],
+  [19, "Verify the managed WebAssembly linker for the declared developer host."],
 ]
 
 [[piece]]

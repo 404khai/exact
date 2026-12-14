@@ -154,6 +154,31 @@ pub fn verify_directory(
     Ok(())
 }
 
+fn managed_command(rel: &str, target: &str) -> bool {
+    let windows = target == Target::WindowsX64.tag();
+    let matches = |name: &str| {
+        if windows {
+            rel.eq_ignore_ascii_case(name)
+        } else {
+            rel == name
+        }
+    };
+    if matches(crate::component_entry(Component::ManagedRust, target))
+        || matches(if windows {
+            "rust/bin/cargo.exe"
+        } else {
+            "rust/bin/cargo"
+        })
+    {
+        return true;
+    }
+    let linker = if windows { "rust-lld.exe" } else { "rust-lld" };
+    rel.rsplit('/')
+        .next()
+        .is_some_and(|file| file.eq_ignore_ascii_case(linker))
+        && matches(&format!("rust/lib/rustlib/{target}/bin/{linker}"))
+}
+
 fn verify_walk(
     component: Component,
     root: &Path,
@@ -278,26 +303,26 @@ fn verify_walk(
                     *verified_mobile += 1;
                 }
             }
-            Component::Core | Component::Javascript | Component::ManagedRust => {
+            Component::Core
+            | Component::Javascript
+            | Component::WebBake
+            | Component::ManagedRust => {
                 let windows = target == Target::WindowsX64.tag();
                 let is_bin = if component == Component::ManagedRust {
+                    managed_command(rel, target)
+                } else if component == Component::WebBake {
                     rel == crate::component_entry(component, target)
-                        || if windows {
-                            rel.eq_ignore_ascii_case("rust/bin/cargo.exe")
-                        } else {
-                            rel == "rust/bin/cargo"
-                        }
                 } else {
                     rel.starts_with("bin/")
                 };
-                if component == Component::ManagedRust
+                if matches!(component, Component::ManagedRust | Component::WebBake)
                     && is_bin
                     && strict_host
                     && !crate::archive_executable(&path, &meta, target)
                 {
                     return Err(bad(
                         rel,
-                        "managed Rust command lacks executable permission",
+                        "toolchain command lacks executable permission",
                         "stage the executable with its execute bits set",
                     ));
                 }
