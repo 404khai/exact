@@ -401,13 +401,17 @@ fn photo_rotation<const CHOICES: bool>(
     ancestor_nodes(plan, Some(handle), None)
         .into_iter()
         .find_map(|node| {
-            plan.node(node).bindings.iter().find_map(|id| {
-                let b = plan.binding(id);
-                (b.kind == BindingKind::Style
-                    && b.id == StyleId::Rotate as u16
-                    && rotation_choices::<CHOICES>(plan, &b, false) == Some(true))
-                .then_some((node, id))
-            })
+            let (id, angle) = plan
+                .node(node)
+                .bindings
+                .iter()
+                .filter_map(|id| {
+                    let b = plan.binding(id);
+                    (b.kind == BindingKind::Style && b.id == StyleId::Rotate as u16)
+                        .then_some((id, b))
+                })
+                .last()?;
+            (rotation_choices::<CHOICES>(plan, &angle, false) == Some(true)).then_some((node, id))
         })
 }
 

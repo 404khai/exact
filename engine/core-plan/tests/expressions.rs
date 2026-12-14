@@ -214,6 +214,39 @@ fn check_photo_mounts(p: &Plan, allowed: bool) {
 }
 
 #[test]
+fn uikit_photo_drag_checks_the_winning_literal_rotation() {
+    for (first, last, allowed) in [
+        ("30deg", "none", true),
+        ("x 30deg", "0deg", true),
+        ("none", "30deg", false),
+    ] {
+        let source = PHOTO
+            .replace("component Photo:", "component App:")
+            .replace(r#"id="photo""#, &format!(r#"id="photo" rotate="{first}""#))
+            .replace(r#""Caption""#, &format!(r#""Caption" rotate="{last}""#));
+        let mut p = contract::compile(&source).unwrap();
+        let target = p
+            .node(exact_plan::NodesId(1))
+            .bindings
+            .iter()
+            .map(|id| p.binding(id));
+        let pair = p
+            .node(exact_plan::NodesId(3))
+            .bindings
+            .iter()
+            .map(|id| p.binding(id))
+            .filter(exact_core_plan::presentation::rotates);
+        let rows: Vec<_> = target.chain(pair).collect();
+        p.nodes.to_mut()[1].bindings = exact_plan::BindingsRange {
+            start: p.bindings.len() as u32,
+            len: rows.len() as u32,
+        };
+        p.bindings.to_mut().extend(rows);
+        check_photo_mounts(&Plan::decode(&p.encode()).unwrap(), allowed);
+    }
+}
+
+#[test]
 fn uikit_rotation_checks_every_mount_of_a_photo() {
     for angle in ["0deg", "30deg"] {
         let source = format!(
