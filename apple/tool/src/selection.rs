@@ -755,6 +755,38 @@ pub(crate) fn style_refusals_for_product(
 ) -> Vec<(u32, &'static str)> {
     use exact_schema::StyleId;
     let vectors = vector_sites(plan);
+    // An unrelated promotion can coexist with a native row. A promotion
+    // inherited by the row or introduced within its content cannot.
+    let mut promoted = std::collections::BTreeSet::new();
+    let mut parents = std::collections::BTreeSet::new();
+    if tier2 && requires_label_breaks(plan) {
+        promoted.extend(
+            exact_core_plan::tier2_text_promotions(plan, &vectors)
+                .into_iter()
+                .map(|p| p.node),
+        );
+        // A different paragraph may already have linked the glyph renderer.
+        // An unresolved wrap or alignment can select it later in this row.
+        for (i, node) in plan.nodes.iter().enumerate() {
+            if !vectors.contains(&(i as u32))
+                && node.bindings.iter().map(|id| plan.binding(id)).any(|b| {
+                    b.kind == exact_plan::BindingKind::Style
+                        && matches!(
+                            StyleId::from_bit(b.id.into()),
+                            Some(StyleId::OverflowWrap | StyleId::TextAlign)
+                        )
+                        && exact_core_plan::direct(plan.code(b.expr), exact_plan::Opcode::Str)
+                            .is_none()
+                })
+            {
+                promoted.insert(i as u32);
+            }
+        }
+        for &site in &promoted {
+            parents
+                .extend(ancestor_nodes(plan, Some(exact_plan::NodesId(site)), None).map(|id| id.0));
+        }
+    }
     plan.nodes
         .iter()
         .enumerate()
@@ -762,6 +794,7 @@ pub(crate) fn style_refusals_for_product(
         .flat_map(|(i, n)| {
             let gesture = exact_apple_stamp::gesture::has_gesture(plan, &n);
             let reorder_handle = has_reorder_handle(plan, &n);
+            let (parents, promoted) = (&parents, &promoted);
             let competing_pan = n
                 .handlers
                 .iter()
@@ -787,8 +820,14 @@ pub(crate) fn style_refusals_for_product(
                 .filter(|b| b.kind == exact_plan::BindingKind::Style)
                 .filter_map(move |b| {
                     let id = b.id as u32;
-                    let (name, carried) =
-                        exact_apple_stamp::classify::uikit_node_style(plan, &n, &b, gesture, tier2);
+                    let conflicts = id == StyleId::Hyphens as u32
+                        && !promoted.is_empty()
+                        && (parents.contains(&(i as u32))
+                            || ancestor_nodes(plan, n.parent, n.arm)
+                                .any(|id| promoted.contains(&id.0)));
+                    let (name, carried) = exact_apple_stamp::classify::uikit_node_style(
+                        plan, &n, &b, gesture, conflicts,
+                    );
                     if canvas && !gesture && id == StyleId::Scale as u32 {
                         return Some((i as u32, name));
                     }

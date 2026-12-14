@@ -889,7 +889,7 @@ pub fn uikit_node_style(
     node: &exact_plan::NodesRow,
     binding: &exact_plan::BindingsRow,
     gesture: bool,
-    tier2: bool,
+    glyph_conflict: bool,
 ) -> (&'static str, bool) {
     let id = binding.id.into();
     let (name, carried, heading_only, _) =
@@ -898,7 +898,7 @@ pub fn uikit_node_style(
         || crate::gesture::presentation_style(plan, binding, gesture)
         || exact_core_plan::presentation::scale_origin(plan, node, binding)
         || exact_scene::uikit_style(id).is_some_and(|r| r.1)
-        || native_row_default(plan, binding, tier2)
+        || native_row_default(plan, binding, glyph_conflict)
         || exact_core_plan::plain_text_style(plan, node, binding) == Some(true)
         || exact_core_plan::visibility::carried(plan, node, binding)
         || (heading_only && has_heading(plan, node));
@@ -928,7 +928,7 @@ pub fn uikit_style_refusals(plan: &Plan) -> Vec<(u32, &'static str)> {
 
 /// A grouped card can clear its shape in the shared Apple column. Standard
 /// rows use UILabel word wrapping and the platform's automatic hyphenation.
-pub fn native_row_default(plan: &Plan, b: &exact_plan::BindingsRow, tier2: bool) -> bool {
+pub fn native_row_default(plan: &Plan, b: &exact_plan::BindingsRow, glyph_conflict: bool) -> bool {
     use exact_schema::{metrics, MetricValue, StyleId};
     if b.written || b.kind != BindingKind::Style {
         return false;
@@ -945,7 +945,7 @@ pub fn native_row_default(plan: &Plan, b: &exact_plan::BindingsRow, tier2: bool)
             )
         }),
         Some(StyleId::OverflowWrap) => value == "break-word",
-        Some(StyleId::Hyphens) => !tier2 && value == "auto",
+        Some(StyleId::Hyphens) => !glyph_conflict && value == "auto",
         _ => false,
     }
 }
