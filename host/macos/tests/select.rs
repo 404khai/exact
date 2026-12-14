@@ -135,6 +135,10 @@ fn mac_scale_pivot_uses_the_native_transform_and_only_links_when_needed() {
         ("scale=1", false),
         (r#"scale=0.5"#, true),
         (r#"translate="10% 5%""#, true),
+        (
+            r#"background-color=(small ? "red" : "blue") transition="background-color 350ms ease""#,
+            true,
+        ),
         ("", false),
     ] {
         let source = format!("component App:\n  state small = true\n  view:\n    view width=180 height=120 {style}\n");

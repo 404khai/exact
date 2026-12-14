@@ -918,6 +918,7 @@ grow = [
   [1, "Share the vector sites used for paragraph promotion with UIKit rotation preflight (LLP 1172.012 E1)."],
   [408, "Admit and present route-owned link menus with current checkmarks. LLP 1245.000 S4."],
   [31, "Compare declared transform channels independently of live gesture samples (LLP 1172.012 E1)."],
+  [105, "Animate the current native background after UIKit paints. LLP 1172.012 E4."],
 ]
 
 [[piece]]
@@ -1380,6 +1381,9 @@ grow = [
   [16, "Check Boolean locals and their scope across short-circuit rotation guards (LLP 1172.012 E1)."],
   [1, "Preserve a signed numeric item or match payload when checking rotation (LLP 1172.012 E1)."],
   [-7, "Identify a result arm by its join instead of recognizing literal shapes twice (LLP 1172.012 E1)."],
+  [8, "Resolve and gate background timing separately from layout. LLP 1172.012 E4."],
+  [2, "Register boxes promoted out of a caption in table order (LLP 1186.000 S12)."],
+  [9, "Match borrowed list keys once and retain each match through placement (LLP 1250.003 D1)."],
 ]
 
 [[piece]]
@@ -2295,6 +2299,8 @@ grow = [
   [4, "Check cross-axis stretch on the flex fast path and during incremental reuse (LLP 1186.000 S5.5)."],
   [24, "Resolve intrinsic ratio-only leaf sizes against a definite offer, including positioned stretch and inline margins (LLP 1186.000 S3.3, S5.3)."],
   [11, "Reuse box dependencies for local width flags and count length scans on measured rows (LLP 1186.001 Wave 8A)."],
+  [34, "Track the new generation of reused layout slots and check rollback through two replacements (LLP 1186 section 3.4)."],
+  [1, "Keep intrinsic sizing keywords with their consuming flex parent (LLP 1186 section 3.4)."],
 ]
 
 [[piece]]
@@ -2877,6 +2883,7 @@ grow = [
   [59, "Recognize layout pans and deliver window deltas and release speed on Mac pointer capture (LLP 1215.003 D3 and LLP 1252)."],
   [2, "Keep the UIKit menu reader out of AppKit archives. LLP 1245.000 S4."],
   [29, "Clear recycled Mac choice state without querying unchanged controls (LLP 1252 D3)."],
+  [53, "Track background timing through deferred AppKit paint and reuse. LLP 1172.012 E4."],
 ]
 
 [[piece]]

@@ -24,6 +24,8 @@ pub struct Presentation {
     pub timing: [TransitionTiming; 4],
     /// Bit 4 governs the box independently of CSS property transitions.
     pub layout: TransitionTiming,
+    /// Bit 6 animates the native layer that paints the background.
+    pub background: TransitionTiming,
     /// A handle carries the distance to its ancestor, never a global id.
     pub depth: u32,
     pub photo: bool,
@@ -187,6 +189,11 @@ impl Presentation {
                 TransitionProperty::Property(Property::Opacity) => 1,
                 TransitionProperty::Property(Property::Translate) => 2,
                 TransitionProperty::Property(Property::Height) => 3,
+                TransitionProperty::Property(Property::BackgroundColor) => {
+                    self.background = Self::timing(row)?;
+                    self.transitions |= 64;
+                    continue;
+                }
                 _ => return None,
             };
             // As in Transitions::matching, the last declaration for a property wins.
@@ -291,7 +298,7 @@ pub fn carries(plan: &Plan, binding: &BindingsRow) -> bool {
             || (resolves_policy(binding) && Presentation::default().style(plan, binding).is_some()))
 }
 
-/// AppKit plays layout, scale, opacity and translation on the backing layer.
+/// AppKit plays layout, scale, opacity, translation and background color on native layers.
 pub(crate) fn transition_supported(
     plan: &Plan,
     binding: &BindingsRow,
@@ -299,7 +306,7 @@ pub(crate) fn transition_supported(
 ) -> bool {
     let mut policy = Presentation::default();
     policy.style(plan, binding).is_some()
-        && (host != crate::AdmissionHost::AppKit || policy.transitions & !(16 | 0b111) == 0)
+        && (host != crate::AdmissionHost::AppKit || policy.transitions & !(64 | 16 | 0b111) == 0)
 }
 
 fn drag(plan: &Plan, handle: NodesId, photo: bool) -> Option<(NodesId, u32)> {

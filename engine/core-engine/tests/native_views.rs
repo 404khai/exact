@@ -477,7 +477,7 @@ fn transition_gates_keep_the_current_pose_for_release() {
   view:
     column:
       button "Toggle" testId="trigger" press=toggle
-      view testId="panel" pan=move width=(dragging ? 220 : 100) height=80 opacity=(dragging ? 0.7 : 1) translate=(dragging ? "31px 0px" : "100px 0px") transition=(dragging ? "none" : "translate 220ms ease-out, opacity 100ms linear") -exact-layout-transition=(dragging ? "none" : "300ms ease-in")
+      view testId="panel" pan=move width=(dragging ? 220 : 100) height=80 opacity=(dragging ? 0.7 : 1) translate=(dragging ? "31px 0px" : "100px 0px") transition=(dragging ? "none" : "translate 220ms ease-out, opacity 100ms linear, background-color 350ms ease") -exact-layout-transition=(dragging ? "none" : "300ms ease-in")
       for name in ["badge", "peer"] key=name:
         view testId=name width=12 height=12 scale=(dragging ? 1.2 : 1)
           transition=(dragging == (name == "badge") ? "scale 450ms ease-in" : "none")
@@ -512,7 +512,8 @@ fn transition_gates_keep_the_current_pose_for_release() {
     for drag in [false, true, false] {
         let row = scene.row::<exact_scene::Transform>(panel).unwrap().0;
         let scale = scene.row::<exact_scene::Transform>(badge).unwrap().0;
-        assert_eq!(row.transitions, 2 | 4 | 16);
+        assert_eq!(row.transitions, 2 | 4 | 16 | 64);
+        assert_eq!(row.background_timing.duration, if drag { 0. } else { 0.35 });
         assert_eq!(row.touch_action, 4);
         assert_eq!(row.tx, if drag { 31. } else { 100. });
         assert_eq!(row.translate_timing.duration, if drag { 0. } else { 0.22 });

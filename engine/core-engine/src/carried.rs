@@ -595,6 +595,7 @@ pub(super) fn transform_row(
         // value reached during direct manipulation, including a reversal.
         if paint.skip_transition[0] {
             policy.timing = Default::default();
+            policy.background = Default::default();
         }
         if paint.skip_transition[1] {
             policy.layout = Default::default();
@@ -657,6 +658,7 @@ pub(super) fn transform_row(
         policy.timing[2],
         policy.timing[3],
         policy.layout,
+        policy.background,
     ))
 }
 
