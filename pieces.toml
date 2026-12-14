@@ -1378,6 +1378,7 @@ grow = [
   [-4, "Borrow host node numbers for in-place edits and dialog targets (LLP 1250.003 D1)."],
   [16, "Check Boolean locals and their scope across short-circuit rotation guards (LLP 1172.012 E1)."],
   [1, "Preserve a signed numeric item or match payload when checking rotation (LLP 1172.012 E1)."],
+  [-7, "Identify a result arm by its join instead of recognizing literal shapes twice (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

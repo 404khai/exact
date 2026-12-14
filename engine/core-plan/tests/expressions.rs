@@ -528,6 +528,24 @@ fn uikit_rotation_types_signed_literal_items_and_payloads() {
 }
 
 #[test]
+fn uikit_rotation_keeps_all_nested_numeric_alternatives() {
+    for (expression, angles) in [
+        ("a ? 15 : (b ? 30 : 0)", &[15, 30, 0][..]),
+        ("a ? -15 : (b ? 30 : 0)", &[-15, 30, 0]),
+        ("a && b ? (c ? -15 : 45) : (b ? 30 : 0)", &[-15, 45, 30, 0]),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App:\n  state a = false\n  state b = true\n  state c = true\n  view:\n    view rotate=({expression})\n"
+        )).unwrap();
+        exact_core_link::admit_ios(&plan, false).unwrap();
+        let product = exact_core_link::emit_uikit(&plan, false, false, true, false).unwrap();
+        for &angle in angles {
+            assert!(product.contains(&format!("n.to_bits() == {}", f64::from(angle).to_bits())));
+        }
+    }
+}
+
+#[test]
 fn uikit_rotation_checks_the_guard_at_the_mounted_node() {
     use exact_plan::Opcode;
     let p = contract::compile(

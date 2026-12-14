@@ -476,6 +476,34 @@ component Panel:
         }
 
         #[test]
+        fn uikit_rotation_replays_nested_numeric_alternatives() {
+            let (mut engine, mut scene) = open_ios(
+                r#"component App:
+  state a = true
+  state b = false
+  action first:
+    a = !a
+  action second:
+    b = !b
+  view:
+    column:
+      button "First" press=first testId="first"
+      button "Second" press=second testId="second"
+      text "Arrow" testId="arrow" rotate=(a ? -30 : (b ? 30 : 0))
+"#,
+            );
+            let [first, second, arrow] =
+                ["first", "second", "arrow"].map(|id| find_by_test_id(&mut engine, id));
+            assert_eq!(rotation(&scene, arrow), Some(([0., 0., 1.], -30.)));
+            for (node, degrees) in [(first, None), (second, Some(30.)), (first, Some(-30.))] {
+                assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+                assert_eq!(engine.run(), Verdict::Accepted);
+                apply_next(&mut engine, &mut scene);
+                assert_eq!(rotation(&scene, arrow), degrees.map(|d| ([0., 0., 1.], d)));
+            }
+        }
+
+        #[test]
         fn uikit_rotation_selects_numeric_degrees_and_resets_a_gesture() {
             let (mut engine, mut scene) = open_ios(
                 r#"component App:

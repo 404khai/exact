@@ -325,19 +325,19 @@ mod domain {
             }
             return Some(());
         }
-        // Short-circuit guards may jump before the decision with a literal or derived arm.
-        let conditional = steps
-            .array_windows()
-            .position(|&[test, (_, op, arg), skip, tail]| {
-                test.1 == Opcode::JumpIfFalse
-                    && test.2 == tail.0
-                    && skip.1 == Opcode::Jump
-                    && skip.2 == join
-                    && (op == Opcode::LoadDerive || literal(p, op, arg).is_some())
-            })
-            .or_else(|| steps.iter().position(|s| s.1 == Opcode::JumpIfFalse))?;
-        let (guard, tail) = steps.split_at(conditional);
-        let ((decision, _, other), rest) = tail.split_first()?;
+        // The first jump to this join ends the true arm. Short-circuit guards
+        // and nested choices have earlier joins, regardless of each arm's length.
+        let end = steps
+            .iter()
+            .position(|&(_, op, target)| op == Opcode::Jump && target == join)?;
+        let (before, tail) = steps.split_at(end);
+        let (&(skip, _, _), no) = tail.split_first()?;
+        let start = no.first()?.0;
+        let conditional = before
+            .iter()
+            .position(|&(_, op, target)| op == Opcode::JumpIfFalse && target == start)?;
+        let (guard, tail) = before.split_at(conditional);
+        let ((decision, _, other), yes) = tail.split_first()?;
         // A predicate may compute local values and branch within itself. Every branch
         // must finish at the final decision before either literal arm can be read.
         if guard.is_empty()
@@ -409,12 +409,6 @@ mod domain {
             if p.type_(p.slot(SlotsId(*slot as u32)).ty).kind != exact_plan::TypeKind::Bool {
                 return None;
             }
-        }
-        let otherwise = rest.binary_search_by_key(other, |s| s.0).ok()?;
-        let (yes, no) = rest.split_at(otherwise);
-        let (&(skip, op, end), yes) = yes.split_last()?;
-        if op != Opcode::Jump || end != join {
-            return None;
         }
         branch::<SELECT>(p, row, yes, skip, values, seen, depth + 1)?;
         branch::<SELECT>(p, row, no, join, values, seen, depth + 1)
