@@ -246,7 +246,13 @@ struct MultilineLineHeightMain {
       view.snapshot?.style.whitespace = whitespace
       view.applyTypography(label, 1, text: path)
       let expected = whitespace == prewrap ? path : String(path.dropFirst(2))
-      check(label.accessibilityLabel == expected, "path changed in VoiceOver")
+      // UIKit synthesizes an accessibility label in a running app, but can
+      // return nil for a bare simulator process. Compare the same environment
+      // with an unmodified label and always check the public text.
+      let spoken = UILabel()
+      spoken.text = expected
+      check(label.text == expected, "layout characters escaped into the text")
+      check(label.accessibilityLabel == spoken.accessibilityLabel, "path changed in VoiceOver")
       let raw = measure(path, fontSize: 16, lineHeight: 25, width: Float(size.width),
         whitespace: whitespace)
       let reference = UILabel()
