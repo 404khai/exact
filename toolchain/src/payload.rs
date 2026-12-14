@@ -282,9 +282,25 @@ fn verify_walk(
                 let windows = target == Target::WindowsX64.tag();
                 let is_bin = if component == Component::ManagedRust {
                     rel == crate::component_entry(component, target)
+                        || if windows {
+                            rel.eq_ignore_ascii_case("rust/bin/cargo.exe")
+                        } else {
+                            rel == "rust/bin/cargo"
+                        }
                 } else {
                     rel.starts_with("bin/")
                 };
+                if component == Component::ManagedRust
+                    && is_bin
+                    && strict_host
+                    && !crate::archive_executable(&path, &meta, target)
+                {
+                    return Err(bad(
+                        rel,
+                        "managed Rust command lacks executable permission",
+                        "stage the executable with its execute bits set",
+                    ));
+                }
                 if is_bin && (strict_host || windows || has_native_magic(&bytes)) {
                     if windows
                         && path

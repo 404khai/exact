@@ -317,6 +317,26 @@ fn real_host_bootstrap_binary_passes_payload_verification() {
         String::from_utf8_lossy(&verify_ok.stderr)
     );
 
+    let managed = root.join("managed");
+    let compiler = managed.join("rust/bin/rustc");
+    fs::create_dir_all(compiler.parent().unwrap()).unwrap();
+    fs::write(&compiler, &bytes).unwrap();
+    fs::set_permissions(&compiler, fs::Permissions::from_mode(0o644)).unwrap();
+    let verify_compiler = || {
+        exact_toolchain::payload::verify_directory(
+            Component::ManagedRust,
+            &managed,
+            exact_toolchain::TARGET,
+            true,
+        )
+    };
+    assert_eq!(
+        verify_compiler().unwrap_err().code,
+        "toolchain.payload-invalid"
+    );
+    fs::set_permissions(&compiler, fs::Permissions::from_mode(0o755)).unwrap();
+    verify_compiler().unwrap();
+
     // A shell script staged in bin/exact must be refused by verify-payload.
     stage(root);
     let verify_bad = Command::new(BOOTSTRAP)

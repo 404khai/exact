@@ -47,6 +47,12 @@ fn seeded_windows_pack_requires_verified_exe_entries() {
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(file.with_file_name("runtime.dll"), dll).unwrap();
         fs::write(&file, pe).unwrap();
+        if component == Component::ManagedRust {
+            let cargo = file.with_file_name("cargo.exe");
+            fs::write(&cargo, dll).unwrap();
+            assert_eq!(pack().unwrap_err().code, "toolchain.payload-invalid");
+            fs::write(&cargo, pe).unwrap();
+        }
         let packed = pack().expect("Windows pack");
         let archive = fs::read(request.origin.join(format!("{}.tar.gz", packed.hash))).unwrap();
         let (manifest, _) = crate::unpack(&archive, &packed.hash, &request.target).unwrap();
