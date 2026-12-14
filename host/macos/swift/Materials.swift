@@ -106,6 +106,7 @@ func isAppBackdropSubview(_ view: NSView) -> Bool {
 struct MacGlassBackdrops {
   fileprivate var regular: MacMaterialView?
   fileprivate var clear: MacMaterialView?
+  fileprivate weak var deferredDialog: SceneBoxView?
 
   fileprivate mutating func take(_ material: MacMaterial) -> MacMaterialView? {
     guard case .glass(let transparent, _) = material else { return nil }
@@ -115,6 +116,20 @@ struct MacGlassBackdrops {
     }
     defer { regular = nil }
     return regular
+  }
+}
+
+extension SessionView {
+  // A show command can arrive before the window goes idle, without a new scene.
+  func prepareDialogGlass(_ opening: UInt32? = nil) {
+    guard let box = glassBackdrops.deferredDialog, opening == nil || opening == box.nodeId else {
+      return
+    }
+    glassBackdrops.deferredDialog = nil
+    let id = box.nodeId
+    guard views[id] === box, let snapshot, opening != nil || isClosedAppDialog(self, id, snapshot)
+    else { return }
+    applyAppMaterialOnBox(box, id, snapshot, self, closed: false)
   }
 }
 
@@ -132,7 +147,7 @@ struct MacGlassBackdrops {
 }
 
 @MainActor func applyAppMaterialOnBox(
-  _ box: SceneBoxView, _ id: UInt32, _ snapshot: Snapshot, _ host: SessionView
+  _ box: SceneBoxView, _ id: UInt32, _ snapshot: Snapshot, _ host: SessionView, closed: Bool
 ) {
   guard let row: ExactSceneMaterial = snapshot.row(id, .material) else {
     removeAppMaterialFromBox(box, savingFor: host)
@@ -158,6 +173,17 @@ struct MacGlassBackdrops {
   guard let material = macBackdrop(row) else {
     removeAppMaterialFromBox(box, savingFor: host)
     return
+  }
+  // Only the first closed glass dialog can use the editor's existing idle turn.
+  if #available(macOS 26.0, *), closed, AppEditorIdle.enabled, case .glass = material {
+    if host.firstFrameTime == nil && host.glassBackdrops.deferredDialog == nil {
+      host.glassBackdrops.deferredDialog = box
+    }
+    if host.glassBackdrops.deferredDialog === box,
+      box.subviews.first.map(isAppBackdropSubview) != true
+    {
+      return
+    }
   }
   let background: MacMaterialView
   if let mounted = box.subviews.first as? MacMaterialView {

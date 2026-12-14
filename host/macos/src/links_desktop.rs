@@ -766,6 +766,7 @@ func createAppSessionInApp(
     if selected.prepare_editor {
         swift.push_str(
             r#"struct AppEditorIdle {
+  static let enabled = true
   var pending: MacEditorWait?
   func activity() { pending?.postpone() }
 }
@@ -807,6 +808,7 @@ final class MacEditorWait {
         else { return }
         // Initialize cursor services without attaching the editor or moving focus.
         editor.setSelectedRange(NSRange(location: 0, length: 0))
+        host.prepareDialogGlass()
       }
       CFRunLoopAddObserver(CFRunLoopGetMain(), idle, .defaultMode)
     }
@@ -817,6 +819,7 @@ final class MacEditorWait {
     } else {
         swift.push_str(
             r#"struct AppEditorIdle {
+  static let enabled = false
   @inline(__always) func activity() {}
 }
 @inline(__always) func prepareMacShortcutEditor(_ host: SessionView) {}

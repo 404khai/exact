@@ -11,6 +11,22 @@
     return backdrop.subviews.first
   }
 
+  func checkHelp(
+    _ host: SessionView, _ find: (String) -> UInt32?, open: Bool, deferred: Bool = false
+  ) {
+    guard #available(macOS 26.0, *) else { return }
+    let box = host.views[find("shortcuts")!]!
+    precondition(box.isHidden == !open)
+    let effect = backdrop("shortcuts", host, find)
+    if deferred {
+      precondition(effect == nil, "built help glass before the first rows")
+      return
+    }
+    guard let glass = effect as? NSGlassEffectView else { fatalError("missing help glass") }
+    precondition(glass.bounds.size == box.bounds.size)
+    precondition(glass.cornerRadius == 18 && glass.style == .regular && glass.tintColor == nil)
+  }
+
   mutating func check(
     _ mode: String, _ cycle: Int, _ host: SessionView, _ find: (String) -> UInt32?
   ) {

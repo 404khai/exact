@@ -763,12 +763,10 @@ extension SessionView {
       box.needsDisplay = true
 
       // Hide closed `<dialog>` subtrees until opened by `MacDialogHost`.
-      if macosHasDialogs && isClosedAppDialog(self, id, snapshot) {
-        box.isHidden = true
-      }
-
+      let closed = macosHasDialogs && isClosedAppDialog(self, id, snapshot)
+      if closed { box.isHidden = true }
       if macosHasMaterial {
-        applyAppMaterialOnBox(box, id, snapshot, self)
+        applyAppMaterialOnBox(box, id, snapshot, self, closed: closed)
       }
       applyAppBoxShadow(box, id, snapshot, self)
 
