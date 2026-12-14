@@ -189,10 +189,29 @@ f = { path = "../f" }
 ignored = { path = "../ignored" }
 "#;
     let deps: Vec<String> = manifest_path_deps(manifest)
+        .unwrap()
         .into_iter()
         .map(|p| p.to_string_lossy().into_owned())
         .collect();
     assert_eq!(deps, vec!["../a", "../b", "../c", "../d", "../e", "../f"]);
+}
+
+#[test]
+fn carrier_inputs_use_cargos_paths_with_literal_and_escaped_names() {
+    let tree = Path::new(r"checkout with a backslash\win");
+    let manifest = "[patch.crates-io]\ncrate_a = {path='vendor/a'}\n";
+    let data = tree.join("app with spaces").join("data");
+    let carrier = carrier_manifest(&data, "my-data", tree, manifest).unwrap();
+    let parsed = carrier.parse::<toml::Table>().unwrap();
+    let deps = &parsed["dependencies"];
+    assert_eq!(Path::new(deps["app-data"]["path"].as_str().unwrap()), data);
+    assert_eq!(
+        Path::new(deps["exact-engine-carrier"]["path"].as_str().unwrap()),
+        tree.join("engine/carrier")
+    );
+    let generated = patches(manifest, tree).unwrap();
+    let actual = manifest_path_deps(&generated).unwrap();
+    assert_eq!(actual, [tree.join("vendor/a")], "{generated}");
 }
 
 #[test]

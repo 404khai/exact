@@ -54,17 +54,9 @@ fn build(app: &Path, drawing: bool) -> Result<PathBuf, String> {
         };
         let root_manifest =
             std::fs::read_to_string(tree.join("Cargo.toml")).map_err(|e| e.to_string())?;
-        let carrier = tree.join("engine/carrier");
-        let (data_path, carrier_path) = (data.display(), carrier.display());
         write(
             "Cargo.toml",
-            &format!(
-                "[package]\nname = \"exact-carrier\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n\n\
-                 [[bin]]\nname = \"exact-carrier\"\npath = \"main.rs\"\n\n\
-                 [dependencies]\napp-data = {{ path = \"{data_path}\", package = \"{package}\" }}\n\
-                 exact-engine-carrier = {{ path = \"{carrier_path}\" }}\n\n[workspace]\n\n{}",
-                patches(&root_manifest, &tree)?
-            ),
+            &carrier_manifest(&data, &package, &tree, &root_manifest)?,
         )?;
         let serve = if drawing { "serve_drawing" } else { "serve" };
         write(
@@ -117,12 +109,34 @@ fn build(app: &Path, drawing: bool) -> Result<PathBuf, String> {
     })
 }
 
+fn carrier_manifest(
+    data: &Path,
+    package: &str,
+    tree: &Path,
+    manifest: &str,
+) -> Result<String, String> {
+    let data_path = toml_path(data)?;
+    let carrier_path = toml_path(&tree.join("engine/carrier"))?;
+    let package = toml::Value::String(package.to_owned());
+    Ok(format!(
+        "[package]\nname = \"exact-carrier\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n\n\
+                 [[bin]]\nname = \"exact-carrier\"\npath = \"main.rs\"\n\n\
+                 [dependencies]\napp-data = {{ path = {data_path}, package = {package} }}\n\
+                 exact-engine-carrier = {{ path = {carrier_path} }}\n\n[workspace]\n\n{}",
+        patches(manifest, tree)?
+    ))
+}
+
+fn toml_path(path: &Path) -> Result<toml::Value, String> {
+    toml::Value::try_from(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 fn build_cached(
     root: &Path,
     dir: &Path,
     compile: impl FnOnce(&Path, &Path) -> Result<PathBuf, String>,
 ) -> Result<PathBuf, String> {
-    let exe = dir.join("carrier");
+    let exe = dir.join(format!("carrier{}", std::env::consts::EXE_SUFFIX));
     if exe.is_file() {
         return Ok(exe);
     }
@@ -186,13 +200,13 @@ pub fn drawing_module(app: &Path) -> Result<(PathBuf, String, String), String> {
 
 /// The package a manifest names.
 fn package(manifest: &str) -> Option<String> {
-    let section = manifest.split("[package]").nth(1)?;
-    let section = section.split("\n[").next()?;
-    let line = section
-        .lines()
-        .find(|l| l.trim_start().starts_with("name"))?;
-    let name = line.split('"').nth(1)?;
-    Some(name.to_string())
+    manifest
+        .parse::<toml::Table>()
+        .ok()?
+        .get("package")?
+        .get("name")?
+        .as_str()
+        .map(str::to_owned)
 }
 
 /// The one unit struct the crate's library implements `DataSource` for.
@@ -214,20 +228,25 @@ fn source(lib: &str) -> Result<String, String> {
 /// The tree's `[patch.crates-io]` section, if any, with its paths made absolute,
 /// so that the carrier compiles the crates the session did.
 pub fn patches(manifest: &str, tree: &Path) -> Result<String, String> {
-    let header = "[patch.crates-io]";
-    let found = manifest.matches(header).count();
-    if found == 0 {
+    let mut root = manifest.parse::<toml::Table>().map_err(|e| e.to_string())?;
+    let Some(mut registry) = root
+        .get_mut("patch")
+        .and_then(toml::Value::as_table_mut)
+        .and_then(|patch| patch.remove("crates-io"))
+    else {
         return Ok(String::new());
+    };
+    let entries = registry
+        .as_table_mut()
+        .ok_or("Cargo requires a table for crates.io patches")?;
+    for (_, patch) in entries.iter_mut() {
+        if let Some(path) = patch.get_mut("path") {
+            *path =
+                toml_path(&tree.join(path.as_str().ok_or("Cargo patch paths must be strings")?))?;
+        }
     }
-    if found > 1 {
-        return Err(format!(
-            "the tree's Cargo.toml has {found} `{header}` sections, not one"
-        ));
-    }
-    let section = manifest.split(header).nth(1).unwrap_or_default();
-    let section = section.split("\n[").next().unwrap_or_default();
-    let tree = format!("path = \"{}/", tree.display());
-    Ok(format!("{header}{}\n", section.replace("path = \"", &tree)))
+    let patches = BTreeMap::from([("patch", BTreeMap::from([("crates-io", registry)]))]);
+    toml::to_string(&patches).map_err(|e| e.to_string())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -261,7 +280,7 @@ fn carrier_digest(
             let manifest =
                 String::from_utf8(bytes).map_err(|e| format!("{}: {e}", path.display()))?;
             let patch = patches(&manifest, tree)?;
-            roots.extend(manifest_path_deps(&patch));
+            roots.extend(manifest_path_deps(&patch)?);
         }
     }
     hash_crate_graph(&mut hash, &roots)?;
@@ -389,7 +408,9 @@ fn hash_crate_graph(hash: &mut Sha256, roots: &[PathBuf]) -> Result<(), String> 
         let manifest_path = dir.join("Cargo.toml");
         let manifest = std::fs::read_to_string(&manifest_path)
             .map_err(|e| format!("{}: {e}", manifest_path.display()))?;
-        for rel in manifest_path_deps(&manifest) {
+        for rel in manifest_path_deps(&manifest)
+            .map_err(|e| format!("{}: {e}", manifest_path.display()))?
+        {
             let dep = dir.join(&rel);
             let canonical = dep
                 .canonicalize()
@@ -463,158 +484,34 @@ fn hash_dir(
 }
 
 /// Local path dependencies declared in build-time dependency or patch sections of a Cargo manifest.
-fn manifest_path_deps(manifest: &str) -> Vec<PathBuf> {
-    let mut deps = Vec::new();
-    let mut active = false;
-    for raw in manifest.lines() {
-        let line = strip_toml_comment(raw).trim();
-        if line.is_empty() {
-            continue;
-        }
-        if line.starts_with("[[") {
-            active = false;
-            continue;
-        }
-        if line.starts_with('[') && line.ends_with(']') {
-            active = is_build_dep_section(&line[1..line.len() - 1]);
-            continue;
-        }
-        if active {
-            extract_path_values(line, &mut deps);
-        }
-    }
-    deps
-}
-
-fn strip_toml_comment(line: &str) -> &str {
-    let bytes = line.as_bytes();
-    let mut i = 0;
-    let mut quote = 0u8;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if quote == 0 {
-            if b == b'#' {
-                return &line[..i];
-            }
-            if b == b'"' || b == b'\'' {
-                quote = b;
-            }
-        } else if b == b'\\' && quote == b'"' {
-            i += 1;
-        } else if b == quote {
-            quote = 0;
-        }
-        i += 1;
-    }
-    line
-}
-
-fn is_build_dep_section(header: &str) -> bool {
-    let mut segments = Vec::new();
-    let bytes = header.as_bytes();
-    let mut start = 0;
-    let mut i = 0;
-    let mut quote = 0u8;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if quote == 0 {
-            if b == b'.' {
-                segments.push(header[start..i].trim().trim_matches(['"', '\'']));
-                start = i + 1;
-            } else if b == b'"' || b == b'\'' {
-                quote = b;
-            }
-        } else if b == b'\\' && quote == b'"' {
-            i += 1;
-        } else if b == quote {
-            quote = 0;
-        }
-        i += 1;
-    }
-    segments.push(header[start..].trim().trim_matches(['"', '\'']));
-    match segments.as_slice() {
-        ["dependencies" | "build-dependencies"]
-        | ["dependencies" | "build-dependencies", _]
-        | ["target", _, "dependencies" | "build-dependencies"]
-        | ["target", _, "dependencies" | "build-dependencies", _] => true,
-        ["patch", ..] => true,
-        _ => false,
-    }
-}
-
-fn extract_path_values(line: &str, out: &mut Vec<PathBuf>) {
-    let bytes = line.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if b == b'"' || b == b'\'' {
-            let quote = b;
-            i += 1;
-            while i < bytes.len() {
-                if quote == b'"' && bytes[i] == b'\\' {
-                    i += 2;
-                    continue;
-                }
-                if bytes[i] == quote {
-                    i += 1;
-                    break;
-                }
-                i += 1;
-            }
-            continue;
-        }
-        let boundary = i == 0 || matches!(bytes[i - 1], b' ' | b'\t' | b'{' | b',' | b'.');
-        if boundary && line[i..].starts_with("path") {
-            let mut j = i + 4;
-            while j < bytes.len() && matches!(bytes[j], b' ' | b'\t') {
-                j += 1;
-            }
-            if j < bytes.len() && bytes[j] == b'=' {
-                j += 1;
-                while j < bytes.len() && matches!(bytes[j], b' ' | b'\t') {
-                    j += 1;
-                }
-                if let Some((value, next)) = parse_toml_string(line, j) {
-                    out.push(PathBuf::from(value));
-                    i = next;
-                    continue;
-                }
+fn manifest_path_deps(manifest: &str) -> Result<Vec<PathBuf>, String> {
+    let manifest = manifest.parse::<toml::Table>().map_err(|e| e.to_string())?;
+    let mut paths = Vec::new();
+    let mut add = |deps: &toml::Table| {
+        paths.extend(
+            deps.values()
+                .filter_map(|dep| dep.get("path")?.as_str().map(PathBuf::from)),
+        );
+    };
+    let targets = manifest
+        .get("target")
+        .and_then(toml::Value::as_table)
+        .into_iter()
+        .flat_map(|targets| targets.values())
+        .filter_map(toml::Value::as_table);
+    for section in std::iter::once(&manifest).chain(targets) {
+        for name in ["dependencies", "build-dependencies"] {
+            if let Some(deps) = section.get(name).and_then(toml::Value::as_table) {
+                add(deps);
             }
         }
-        i += 1;
     }
-}
-
-fn parse_toml_string(line: &str, start: usize) -> Option<(String, usize)> {
-    let bytes = line.as_bytes();
-    let &quote = bytes.get(start)?;
-    if quote == b'\'' {
-        let end = line[start + 1..].find('\'')? + start + 1;
-        return Some((line[start + 1..end].to_owned(), end + 1));
-    }
-    if quote != b'"' {
-        return None;
-    }
-    let mut out = String::new();
-    let mut chars = line[start + 1..].char_indices();
-    while let Some((offset, ch)) = chars.next() {
-        match ch {
-            '"' => return Some((out, start + 1 + offset + 1)),
-            '\\' => {
-                let (_, escaped) = chars.next()?;
-                match escaped {
-                    '"' => out.push('"'),
-                    '\\' => out.push('\\'),
-                    'n' => out.push('\n'),
-                    'r' => out.push('\r'),
-                    't' => out.push('\t'),
-                    other => out.push(other),
-                }
-            }
-            other => out.push(other),
+    if let Some(patches) = manifest.get("patch").and_then(toml::Value::as_table) {
+        for registry in patches.values().filter_map(toml::Value::as_table) {
+            add(registry);
         }
     }
-    None
+    Ok(paths)
 }
 
 struct Sha256 {
@@ -840,9 +737,13 @@ mod tests {
         let manifest =
             "[a]\n[patch.crates-io]\ncrate_a = { path = \"vendor/crate_a\" }\n\n[profile.release]\n";
         let made = patches(manifest, Path::new("/t")).unwrap();
+        let table = made.parse::<toml::Table>().unwrap();
+        assert_eq!(table.len(), 1);
         assert_eq!(
-            made,
-            "[patch.crates-io]\ncrate_a = { path = \"/t/vendor/crate_a\" }\n\n"
+            table["patch"]["crates-io"]["crate_a"]["path"]
+                .as_str()
+                .map(Path::new),
+            Some(Path::new("/t/vendor/crate_a"))
         );
         assert_eq!(patches("[a]\n", Path::new("/t")).unwrap(), "");
         assert!(patches("[patch.crates-io]\n[patch.crates-io]\n", Path::new("/t")).is_err());
