@@ -1135,7 +1135,7 @@ grow = [
   [239, "Check a relative offset against the root height and both insets while preserving display keywords and theme alias precedence (LLP 1190)."],
   [7, "Select the vector renderer for inline SVG nodes (LLP 1115.003)."],
   [46, "Drive precompiled app calls and coordinate replies across shared windows (LLP 1208)."],
-  [148, "Select standalone translations and resolve external links against the current window (LLP 1215.005)."],
+  [146, "Select standalone translations and resolve external links against the current window (LLP 1215.005)."],
   [314, "Select platform colour roles from the values a plan can produce and preserve scoped paint (LLP 1095)."],
 ]
 
@@ -2234,7 +2234,7 @@ grow = [
   [353, "Send SVG paint changes to the Android renderer and select it at build time (LLP 1115.003)."],
   [346, "Load precompiled app bytecode and drive calls from the Android session (LLP 1208)."],
   [853, "Resolve Android colour roles from the current system palette and update any affected nodes (LLP 1095)."],
-  [279, "Apply the selected translations and dispatch links through the Android session (LLP 1215.005)."],
+  [203, "Apply the selected translations and dispatch links through the Android session (LLP 1215.005)."],
 ]
 
 [[piece]]
