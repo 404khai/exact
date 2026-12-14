@@ -9,6 +9,20 @@ pub(crate) fn emit_desktop_links(selected: &SelectedPlan, header: &mut String, s
     emit_video_and_world_links(selected, swift);
     emit_form_control_links(selected, swift);
     emit_box_shadow_links(selected, swift);
+    if selected.fades {
+        swift.push_str(exact_scene::MOTION_SWIFT);
+        swift.push_str(include_str!("../../../apple/motion/KeyframeTracks.swift"));
+        swift.push_str(include_str!("../swift/Fades.swift"));
+    } else {
+        swift.push_str(
+            r#"
+struct MacFades {
+  @inline(__always) func retire(_ host: SessionView, _ snapshot: Snapshot, _ removed: [UInt32], _ whole: Bool, _ recycled: (UInt32) -> Bool) {}
+  @inline(__always) func apply(_ host: SessionView, _ snapshot: Snapshot, _ updates: [UInt32]) {}
+}
+"#,
+        );
+    }
     if selected.transform {
         swift.push_str(include_str!("../swift/Transform.swift"));
     } else {
@@ -24,6 +38,30 @@ pub(crate) fn emit_desktop_links(selected: &SelectedPlan, header: &mut String, s
 "#,
         );
     }
+    if selected.layout_transitions && selected.worker_engine {
+        header.push_str("bool exact_worker_frame_resized(void *);\n");
+        swift.push_str(
+            r#"
+@MainActor struct MacLayoutViewport {
+  static let enabled = true
+  func changed(_ host: SessionView) -> Bool {
+    host.placementScale != host.textScale || (host.session.map(exact_worker_frame_resized) ?? false)
+  }
+}
+"#,
+        );
+    } else if selected.layout_transitions {
+        swift.push_str(include_str!("../swift/LayoutViewport.swift"));
+    } else {
+        swift.push_str(
+            r#"
+struct MacLayoutViewport {
+  static let enabled = false
+  @inline(__always) func changed(_ host: SessionView) -> Bool { false }
+}
+"#,
+        );
+    }
     if selected.transitions {
         swift.push_str(include_str!(
             "../../../apple/transform/TransitionTiming.swift"
@@ -34,6 +72,7 @@ pub(crate) fn emit_desktop_links(selected: &SelectedPlan, header: &mut String, s
             r#"
 struct MacTransitions {
   @inline(__always) init(_ host: SessionView, _ snapshot: Snapshot, _ revision: Revision) {}
+  @inline(__always) mutating func placing(_ host: SessionView, _ snapshot: Snapshot, _ id: UInt32) {}
   @inline(__always) func apply(_ host: SessionView, _ snapshot: Snapshot) {}
   @inline(__always) static func reset(_ view: NSView) {}
   @inline(__always) static func settleScale(_ view: NSView) {}

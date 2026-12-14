@@ -37,9 +37,9 @@ extension MacImageLoader {
     let parent = NSView(frame: view.frame)
     parent.addSubview(view)
     var reports: [CGSize] = []
-    func configure(_ scale: CGFloat, _ tint: NSColor = .red) {
+    func configure(_ scale: CGFloat, _ tint: NSColor = .red, label: String = "Star") {
       view.configure(
-        source: "sf/star.fill", kind: 2, fit: 2, tint: tint, label: "Star",
+        source: "sf/star.fill", kind: 2, fit: 2, tint: tint, label: label,
         scale: scale, loader: loader, onNatural: { if let size = $0 { reports.append(size) } })
       view.layout()
     }
@@ -80,7 +80,16 @@ extension MacImageLoader {
     view.symbolPaintConfiguration = nil
     configure(2)
     precondition(pixels() == red, "symbol kept the old paint mode")
+    view.setAccessibilityIdentifier("star")
+    for name in ["é", "e\u{301}"] {
+      configure(2, label: name)
+      guard view.accessibilityLabel()?.utf8.elementsEqual(name.utf8) == true else {
+        fatalError("symbol retained the previous label spelling")
+      }
+    }
     view.resetForRecycle(newId: 8)
+    precondition(view.accessibilityLabel() == nil && view.accessibilityIdentifier() == "")
+    precondition(!view.isAccessibilityElement())
     configure(2, .blue)
     precondition(pixels() == blue && reports.count == 2, "recycled symbol kept its previous state")
   }

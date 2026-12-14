@@ -622,7 +622,11 @@ fn exercise_mail(ibex: bool) {
         &app,
         &out,
         "MailBench",
-        include_str!("MailWindow.swift"),
+        concat!(
+            include_str!("MailMaterials.swift"),
+            "\n",
+            include_str!("MailWindow.swift")
+        ),
         visible,
     );
     // Each step depends on the preceding local turn, including the app reply to Tab.
@@ -885,6 +889,11 @@ fn exercise_collection_sides(worker: bool) {
         worker,
         "Collection",
         r#"
+keyframes appear:
+  from opacity=0
+keyframes vanish:
+  to opacity=0
+
 routes nav:
   home "/" split width=280 minWidth=800:
     detail "/detail"
@@ -921,6 +930,12 @@ component Cards:
   state step = 0
   state still = false
   state wide = false
+  state swapped = false
+  state visible = false
+  action fade:
+    visible = !visible
+  action reorder:
+    swapped = !swapped
   action resize:
     wide = true
   action toggle:
@@ -941,6 +956,29 @@ component Cards:
       view width=80 height=40 background-color="red" testId="slide" scale=(step == 1 ? 1 : 0.5) translate=(step == 1 ? "60px 0px" : "0px 0px") transition=(still ? "none" : "scale 350ms ease, translate 700ms linear")
       button "Stop" press=stop testId="stop"
       button "Resize" press=resize testId="resize"
+      button "Reorder" press=reorder testId="reorder"
+      view width="100%" height=60 background-color="gray" testId="fluid" -exact-layout-transition="300ms ease"
+      view width=160 height=70 background-color="gray" testId="tray":
+        column width=60 height=25 margin-left=(wide ? 40 : 0):
+          view width=50 height=25 background-color="blue" testId="nested" -exact-layout-transition="300ms ease"
+        view width=(wide ? 100 : 50) height=25 background-color="blue" testId="percent"
+          translate=(wide ? "50% 0px" : "0% 0px") transition="translate 300ms linear"
+          -exact-layout-transition="300ms linear"
+        view width=(wide ? 100 : 50) height=15 background-color="red" testId="immediate"
+          translate=(wide ? "50% 0px" : "0% 0px") transition="translate 300ms linear"
+          -exact-layout-transition=(wide ? "none" : "300ms linear")
+        if visible:
+          view position="absolute" left=5 top=3 width=90 height=40 background-color="green" opacity=0.8 testId="badge":
+            animation=(still ? "none" : "appear 200ms ease both")
+            -exact-exit-animation=(still ? "none" : "vanish 350ms ease both")
+            view position="absolute" top=0 right=0 width=30 height=14 background-color="red" testId="stripe"
+            button "Remove" press=fade testId="removeBadge" width=40 height=35
+      button "Fade" testId="fade" press=fade
+      row width=160 height=55:
+        for name in (swapped ? ["lake", "park"] : ["park", "lake"]) key=name:
+          view testId=name width=(wide ? 75 : 60) height=(wide ? 50 : 40) background-color="blue"
+            scale=(name == "lake" && swapped ? 0.5 : 1) transition="scale 350ms ease"
+            -exact-layout-transition=(still ? "none" : "-exact-spring(438.6, 41.9, 1)")
 "#,
         include_str!("CollectionWindow.swift"),
     );

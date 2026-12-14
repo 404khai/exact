@@ -55,6 +55,7 @@ extension SessionView {
         _ = postAppNativeEvent(session, hTarget, 8, "", snapshot)
       }
     }
+    var transitions = MacTransitions(self, snapshot, revision)
     var focusTopologyChanged = whole || !removed.isEmpty
     var inertRoots: [UInt32] = []
     var accessibilityRoots: [UInt32] = []
@@ -95,6 +96,7 @@ extension SessionView {
           }
         }
         guard let before else { continue }
+        if before.generation != row.generation { transitions.placing(self, snapshot, row.node) }
         let changed = before.flags ^ row.flags
         if changed & SceneFlag.authoredInert != 0 { inertRoots.append(row.node) }
         if changed & focusFlags != 0
@@ -105,9 +107,9 @@ extension SessionView {
         }
       }
     }
-    let transitions = MacTransitions(self, snapshot, revision)
     restoreMacScaleVisibility(self, snapshot, revision)
     accessibilityRoots += try snapshot.apply(revision)
+    fades.retire(self, snapshot, removed, whole) { appRowRecycleContainsOld(recyclePlan, $0) }
     let changedRoots = routeRoots.update(self, snapshot, revision)
     refreshShownAuthority(session!, snapshot)
     if macosHasDialogs {
@@ -264,6 +266,7 @@ extension SessionView {
       }
       let (targetParent, frame, absOrigin) = placement(id, in: snapshot)
       let snapped = grid.snapRect(frame, origin: absOrigin)
+      if !whole { transitions.placing(self, snapshot, id) }
       var attachedOrMoved = false
       if view.superview !== targetParent {
         if let oldParent = view.superview {
@@ -305,6 +308,7 @@ extension SessionView {
       syncEntryVisibility(in: snapshot)
     }
     transitions.apply(self, snapshot)
+    fades.apply(self, snapshot, updates)
     syncAppMenuCommands(
       self, snapshot, revision, whole: whole, changed: touched, removed: removed,
       reordered: !reorderedParents.isEmpty)
@@ -350,6 +354,9 @@ extension SessionView {
   private func retireView(_ id: UInt32) {
     guard let view = views.removeValue(forKey: id) else { return }
     retireMacVideo(view)
+    if macosHasMaterial, let box = view as? SceneBoxView {
+      removeAppMaterialFromBox(box, savingFor: self)
+    }
     view.removeFromSuperview()
   }
 
@@ -720,7 +727,7 @@ extension SessionView {
         alignment: alignment, decoration: clampInfo.decoration, spacing: clampInfo.spacing,
         lineHeight: lh, clamp: effectiveClamp, ellipsis: clampInfo.overflow == 1,
         whitespace: clampInfo.whitespace, paint: paint)
-      textView.setAccessibilityIdentifier(testIds[id] ?? "")
+      textView.syncMacIdentifier(testIds[id] ?? "")
       return
     }
 
@@ -761,7 +768,7 @@ extension SessionView {
       }
 
       if macosHasMaterial {
-        applyAppMaterialOnBox(box, id, snapshot)
+        applyAppMaterialOnBox(box, id, snapshot, self)
       }
       applyAppBoxShadow(box, id, snapshot, self)
 

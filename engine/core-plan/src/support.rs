@@ -86,11 +86,12 @@ pub(crate) fn named(field: Field) -> Option<&'static str> {
     SUPPORT.iter().find(own)?.0.strip_prefix("prop.")
 }
 
-/// Both Apple hosts read per-mount gates. Rotation and layout transitions use UIKit.
+/// Both Apple hosts read per-mount gates for property and layout transitions.
 pub(crate) fn lookup_for(key: &str, uikit: bool, appkit: bool) -> Option<Lower> {
     match key {
         "style.transition" if !uikit && !appkit => Some(Metadata),
-        "style.layout_transition" | "style.rotate" | "style.rotate_axis" if !uikit => None,
+        "style.layout_transition" if !uikit && !appkit => None,
+        "style.rotate" | "style.rotate_axis" if !uikit => None,
         _ => lookup(key),
     }
 }

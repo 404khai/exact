@@ -104,6 +104,156 @@ extension ExactMacAppDelegate {
         renderer.endFrame()
       }
       present()
+      guard let park = view("park"), let lake = view("lake"), let card = park.layer,
+        let other = lake.layer,
+        let reorder = host.testIds.first(where: { $0.value == "reorder" })
+      else { fatalError("missing favorites") }
+      guard let fluid = view("fluid")?.layer,
+        let fid = host.testIds.first(where: { $0.value == "fluid" })?.key,
+        let policy: ExactSceneTransform = host.snapshot?.row(fid, .transform),
+        policy.layout_timing.duration > 0
+      else { fatalError("missing fluid layout timing") }
+      let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+      guard let tray = view("tray")?.layer,
+        let fade = host.testIds.first(where: { $0.value == "fade" })
+      else { fatalError("missing fade control") }
+      func ghost() -> CALayer? {
+        tray.sublayers?.first { $0.name == "exact.exit" }
+      }
+      precondition(host.performAccessiblePress(fade.key))
+      wait("appearing badge") { view("badge")?.layer != nil }
+      guard let badge = view("badge"), let face = badge.layer,
+        let remove = host.testIds.first(where: { $0.value == "removeBadge" })
+      else { fatalError("missing badge") }
+      let opacityKey = "exact.keyframe.0.opacity"
+      // Check both final fills with Reduce Motion regardless of the
+      // preference on this Mac. Only an explicitly different end needs a hold.
+      guard let snapshot = host.snapshot,
+        let bid = host.testIds.first(where: { $0.value == "badge" })?.key
+      else { fatalError("missing badge identity") }
+      let wire = stringBytes {
+        exact_snapshot_side_text(snapshot.raw, SceneTable.keyframeanim.rawValue, UInt64(bid), $0)
+      }
+      guard let spec = MotionWire.decode(wire), let appear = spec.enter.first,
+        let vanish = spec.exit.first
+      else { fatalError("missing badge tracks") }
+      let sample = CALayer()
+      sample.opacity = 0.8
+      host.fades.play(appear, sample, opacityKey, 0, true, false, 1)
+      precondition(sample.animation(forKey: opacityKey) == nil, "redundant final fill")
+      host.fades.play(vanish, sample, opacityKey, 0, true, false, 1)
+      let hold = sample.animation(forKey: opacityKey) as? CABasicAnimation
+      precondition(hold?.fromValue as? Float == 0 && hold?.toValue as? Float == 0)
+      let entry = face.animation(forKey: opacityKey) as? CAKeyframeAnimation
+      guard reduced ? entry == nil : abs((entry?.duration ?? 0) - 0.2) < 0.001
+      else { fatalError("missing opacity animation on entry") }
+      root.timeOffset += 0.05
+      present()
+      let sampled = face.presentation()?.opacity
+      let initial = fluid.bounds.width
+      let saved = host.additionalSafeAreaInsets
+      var shifted = saved
+      shifted.right = 84
+      for insets in [shifted, saved] {
+        host.additionalSafeAreaInsets = insets
+        // A pending worker frame can be presented before the new layout
+        // reaches the worker. Reading it must not consume the inset change.
+        if expectsWorker { _ = host.layoutViewport.changed(host) }
+        wait("safe area reflow") {
+          insets.right == 84 ? fluid.bounds.width > initial + 20 : fluid.bounds.width == initial
+        }
+        present()
+        guard let frame = fluid.presentation(), abs(frame.bounds.width - fluid.bounds.width) < 0.5,
+          fluid.animation(forKey: "exact.layout.bounds.size.width") == nil
+        else { fatalError("safe area must update presented width immediately") }
+      }
+      let start = park.frame
+      let target = lake.frame
+      guard let liveOpacity = face.presentation()?.opacity else { fatalError("no visible badge") }
+      if !reduced {
+        guard let sampled, abs(sampled - liveOpacity) < 0.01,
+          liveOpacity > 0.2, liveOpacity < 0.4, badge === view("badge"),
+          face.animation(forKey: opacityKey)?.beginTime == entry?.beginTime
+        else { fatalError("entry restarted or jumped during reflow") }
+      }
+      guard let stripe = view("stripe"), stripe.convert(stripe.bounds, to: badge).minY == 0 else {
+        fatalError("missing top stripe")
+      }
+      let livePosition = face.position
+      precondition(host.performAccessiblePress(remove.key))
+      wait("departing badge") { view("badge") == nil && view("removeBadge") == nil }
+      precondition(badge.superview == nil && host.views[remove.key] == nil)
+      present()
+      if reduced {
+        precondition(ghost() == nil)
+      } else {
+        guard let exit = ghost(), exit.position == livePosition,
+          let image = exit.contents as! CGImage?,
+          let red = NSBitmapImageRep(cgImage: image).colorAt(
+            x: image.width * 4 / 5, y: image.height / 6)?.usingColorSpace(.deviceRGB),
+          red.redComponent > 0.8, red.greenComponent < 0.2,
+          let green = NSBitmapImageRep(cgImage: image).colorAt(
+            x: image.width * 4 / 5, y: image.height * 5 / 6)?.usingColorSpace(.deviceRGB),
+          green.alphaComponent > 0.95, green.greenComponent > 0.3, green.redComponent < 0.2,
+          let from = exit.presentation()?.opacity, abs(from - liveOpacity) < 0.02
+        else { fatalError("missing snapshot or opacity jumped on exit") }
+        root.timeOffset += 0.15
+        present()
+        guard let halfway = exit.presentation()?.opacity, halfway > 0, halfway < from
+        else { fatalError("no intermediate exit") }
+        let paused = root.timeOffset
+        let base = root.beginTime
+        root.beginTime = CACurrentMediaTime() - paused
+        root.timeOffset = 0
+        root.speed = 1
+        wait("exit cleanup") {
+          present()
+          return ghost() == nil
+        }
+        root.speed = 0
+        root.beginTime = base
+        root.timeOffset = paused + 0.25
+      }
+      let layoutKey = "exact.layout.position.x"
+      precondition(start.minX < target.minX && card.animation(forKey: layoutKey) == nil)
+      precondition(host.performAccessiblePress(reorder.key))
+      wait("first reorder \(park.frame) \(lake.frame)") {
+        view("park") === park && view("lake") === lake && park.frame == target
+          && lake.frame == start.insetBy(dx: 15, dy: 10)
+      }
+      if reduced {
+        precondition(card.animation(forKey: layoutKey) == nil)
+      } else {
+        guard let spring = card.animation(forKey: layoutKey) as? CASpringAnimation,
+          abs(spring.stiffness - 438.6) < 0.01, abs(spring.damping - 41.9) < 0.01,
+          spring.mass == 1
+        else { fatalError("missing favorite spring \(String(describing: card.animationKeys()))") }
+        root.timeOffset += 0.07
+        present()
+        guard let live = card.presentation()?.position.x, live > start.minX + 1,
+          live < target.minX - 1
+        else { fatalError("missing intermediate favorite position") }
+        guard let face = other.presentation() else { fatalError("missing scaled favorite") }
+        let edge = face.position.x
+        let scale = face.affineTransform().a
+        guard scale > 0.5 && scale < 1,
+          abs(edge + 30 * scale - (start.midX + target.minX - live)) < 0.5
+        else { fatalError("scale moved the spring centre") }
+        precondition(host.performAccessiblePress(reorder.key))
+        wait("reversed favorites") { park.frame == start && lake.frame == target }
+        // An older worker frame can be snapped to a new display scale
+        // before the frame with updated text metrics is ready.
+        let previousScale = host.placementScale
+        precondition(!host.layoutViewport.changed(host))
+        host.placementScale = previousScale == 1 ? 2 : 1
+        guard host.layoutViewport.changed(host) else { fatalError("animated backing scale") }
+        host.placementScale = previousScale
+        present()
+        guard let reversed = card.presentation(), abs(reversed.position.x - live) < 0.5,
+          let peer = other.presentation(), abs(peer.position.x - edge) < 0.5,
+          abs(peer.affineTransform().a - scale) < 0.01
+        else { fatalError("jump on reversing the favorite spring") }
+      }
       let key = "exact.transform.scale.x"
       let keys = [
         key, "exact.transform.scale.y", "exact.position.x", "exact.position.y", "exact.opacity",
@@ -167,15 +317,42 @@ extension ExactMacAppDelegate {
           return true
         }
       }
+      guard let nested = view("nested"), nested.superview === view("tray"),
+        let percent = view("percent")?.layer
+      else { fatalError("expected an unmounted layout parent") }
+      let origin = nested.frame.minX
+      let left = percent.position.x
       precondition(host.performAccessiblePress(resize.key))
       wait("resized pivot") { pivot.bounds.width == 240 }
       present()
       if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        guard nested.frame.minX == origin + 40,
+          let start = nested.layer?.presentation(), abs(start.position.x - origin) < 0.5,
+          let resized = percent.presentation(),
+          abs(resized.position.x + resized.affineTransform().tx - left) < 0.5
+        else {
+          fatalError(
+            "nested \(nested.frame) displayed \(String(describing: nested.layer?.presentation()?.position.x)) percent \(String(describing: percent.presentation()?.position.x)) tx \(String(describing: percent.presentation()?.affineTransform().tx)) expected \(left)"
+          )
+        }
+        guard let immediate = view("immediate")?.layer?.presentation(),
+          immediate.bounds.width == 100,
+          abs(immediate.position.x + immediate.affineTransform().tx - left) < 0.5
+        else { fatalError("immediate box must translate against its destination width") }
         guard let face = pivot.presentation() else { fatalError("missing resized presentation") }
         let error = face.position.x + 240 * face.affineTransform().a - pivot.position.x - 240
         guard abs(error) < 1 else { fatalError("pivot drift on resize: \(error)") }
         precondition(pivot.animation(forKey: key) == nil)
         precondition(pivot.animation(forKey: "exact.opacity") != nil)
+        precondition(park.bounds.size == CGSize(width: 75, height: 50))
+        root.timeOffset += 0.05
+        present()
+        guard let nestedX = nested.layer?.presentation()?.position.x,
+          nestedX > origin, nestedX < origin + 40
+        else { fatalError("no intermediate placement under layout parent") }
+        guard let box = card.presentation()?.bounds, box.width > 60, box.width < 75,
+          box.height > 40, box.height < 50
+        else { fatalError("no intermediate favorite size") }
       }
       precondition(host.performAccessiblePress(reverse.key))
       wait("reverse model") { abs(pivot.affineTransform().a - 0.5) < 0.01 }
@@ -191,6 +368,16 @@ extension ExactMacAppDelegate {
         return row?.scale_timing.duration == 0 && idle() && pivot.bounds.width == 120
           && slide.animation(forKey: "exact.transform.translation.x") == nil
       }
+      precondition(host.performAccessiblePress(fade.key))
+      wait("immediate badge") { view("badge")?.layer != nil }
+      present()
+      precondition(view("badge")?.layer?.animation(forKey: opacityKey) == nil)
+      precondition(host.performAccessiblePress(fade.key))
+      wait("immediate removal") { view("badge") == nil }
+      present()
+      precondition(ghost() == nil)
+      precondition(park.bounds.width == 60 && card.animation(forKey: layoutKey) == nil)
+      precondition(card.animation(forKey: "exact.layout.bounds.size.width") == nil)
       checkCover(0.5)
     }
     let clip = port.contentView
@@ -222,6 +409,9 @@ extension ExactMacAppDelegate {
         (abs(frame(third).minY - frame(first).minY) <= 0.5) == (count == 3),
         view("first") === first, view("port") === port
       else { fatalError(describe()) }
+      guard let fluid = view("fluid")?.layer, abs(fluid.bounds.width - width) <= 1,
+        !(fluid.animationKeys() ?? []).contains(where: { $0.hasPrefix("exact.layout.") })
+      else { fatalError("safe area triggered authored layout motion") }
       checkCover(0.5)
       if offset == 0 {
         checkMotion()

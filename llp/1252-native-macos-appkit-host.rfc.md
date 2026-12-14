@@ -18,9 +18,12 @@
 | `1252/package-target` | The builder and checker use the macOS package target (D2). | `cargo test -p exact-cli --test table macos_checks_keyboard_overlay_support_for_the_window_host` | holds |
 | `1252/check-scroll` | The checker accepts AppKit scroll padding and margins (D2). | `cargo test -p exact-cli --test table macos_check_recognizes_native_scroll_padding_and_margins` | holds |
 | `1252/scale-origin` | D3 places a view around its literal pivot. Select playback separately from immediate transforms. | `cargo test -p exact-macos --test select mac_scale_pivot` | holds |
+| `1252/opacity-keyframes` | D3 keeps a fade continuous through a safe-area change and removes the interactive view before its exit finishes. | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
+| `1252/layout-motion` | D3 moves retained cards with a native spring. Reversing during scale preserves their presented edges. Safe-area changes place the grid immediately. | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
 | `1252/transition` | D3 keeps the scaled corner fixed on presented frames, reverses from the displayed pose, runs independent translation and opacity clocks, and stops at the model values on `none`. | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
 | `1252/collection-sides` | A change to the safe sides of a covering window changes column count while preserving the vertical reading position, zero horizontal travel and the cover’s drawing and hit area (D3). | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
 | `1252/navigation-scroll` | A named primary scroll view keeps its first row and indicator clear of window chrome once. Its resting position reports zero (D3). | `cargo test -p exact-macos --test navigation_insets appkit_navigation_scroll_keeps_native_range_and_indicator_clearance` | holds |
+| `1252/header-back` | D3 keeps Back disabled in an editor and preserves the toolbar and reading position. | `cargo test -p exact-macos --test appkit_hardware mail::list_navigation_on_ -- --ignored --test-threads=1` | holds |
 | `1252/appkit-safe-area` | A cover window reports the content view’s safe area when the toolbar changes at fixed size (D3). | `cargo test -p exact-macos --test appkit_hardware appkit_reports_title_and_toolbar_bands_at_fixed_size` | holds |
 | `1252/appkit-work-laws-and-input-safety` | The AppKit presenter enforces four structural performance and input invariants: (1) lazy `nextKeyView` rebuild hooked at AppKit's native traversal entry points (`NSWindow.selectKeyView(following:/preceding:)` / `selectNextKeyView` / `selectPreviousKeyView` with `autorecalculatesKeyViewLoop = false` and explicit `initialFirstResponder`, O(N) top-down inert propagation, zero rebuilds on non-Tab key turns); (2) zero per-node `NSTrackingArea`s and zero per-node `resetCursorRects()` overrides (one viewport-level tracking area with `.cursorUpdate` + published-snapshot hit-testing refreshed on mouse move, revision apply, and scroll rest); (3) synchronous owed-`focusout` flush at the single session input funnel before any subsequent key/pointer/IME/paste/shortcut input, plus AppKit field-editor (`currentEditor() as? NSTextView`) `hasMarkedText()` composition & selection fencing; and (4) layer-backed views (`wantsUpdateLayer = true`, zero `draw(_:)` bitmaps on uniform painted boxes) paired with `Revision::replaces` subtree recycling on both scroll and full-dataset swaps, verified by counted work laws at 8× size ratio (`W10`) and W1 seeded negative controls (D3). | `cargo test -p exact-macos --test hostless seeded_macos_swift_source_contract_enforces_perf_and_ownership_laws` | holds |
 | `1252/slice1a-real-macos-bundle-and-floor` | `exact build macos` (preserving `--plan` side-effect-free classification and `operations.toml` output schema) produces an atomic, ad-hoc-signed `aarch64-apple-darwin` `.app` bundle for `apps/hello` (including `no_std` release link proof) and interactive Slice 1a apps (`apps/apple-appearance`, `apps/apple-text`), verified outside the process on macOS (`P16`), with packaged zip size, cold/warm launch (`exact_process_start` to first frame), and memory at rest recorded alongside a minimal AppKit floor binary (`host/macos/bench/floor.swift`, `LLP 1158.003`) before Slice 1b opens (D4, D5). | `cargo test -p exact-macos --test hostless seeded_manifest_and_plist_validation_refuses_bad_bounds_and_escapes_xml` | holds |
@@ -60,6 +63,9 @@ Bringing up a fast, native macOS AppKit host requires solving three concrete pre
 ### D1. Crate Boundary (`host/macos/`) & Shared Single-Archive Selector (`P9`, `P11`)
 
 1. **Standalone `host/macos/` outside `apple/swift/`:**
+   - Share one list of required Swift files across release builds, development
+     builds and signed window exercises. A window exercise substitutes its
+     entry and, when needed, its input source in that list.
    - Keeps `apple/swift/` completely untouched (`apple/ratchets.toml` `applier_lines = 8500` / `swift_lines = 13500`, `apple/tests/source_contract.rs` `<= 568` `#if`s, `<= 53` flags, `240` `seed_patches.json` anchors, and iOS `apps/hello` `apple/ledger.toml` all remain at `+0 B`).
    - Adding `"host/macos"` to root `Cargo.toml` and updating `scene/build.rs` triggers a one-time iOS resident cache-key roll (because `apple/tool/src/build/prebuilt.rs:465-468,639` hashes root `Cargo.toml`, `Cargo.lock`, and dependency roots); every subsequent edit inside `host/macos/` leaves the iOS resident and prebuilt catalogue keys completely untouched.
 2. **One shared Core-product archive selector (`P11`):**
@@ -157,16 +163,21 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
      them in sibling order. Each position is visited a bounded number of
      times even when every entering child has a different shape.
      Restore opacity and visibility only when they differ from their defaults.
-     A view that resets its own appearance and accessibility identifier does
-     that work once. Clear both in the shared path for form controls and
-     other views without that reset. The scroll test counts the writes on
-     a visible row and checks hidden, dimmed views with old identifiers.
-   - **Accessibility updates.** For a mounted box, compare the role,
-     enabled and hidden states and the exact UTF-8 of the label and
-     identifier before writing to AppKit. Two canonically equivalent
-     spellings can have different glyphs. After recycling, apply the
-     first update even if every value is a default. Native buttons
-     follow LLP 1258.003 D1 for the accessible name.
+     Clear an assigned appearance and identifier once. Form controls and
+     other views without their own reset use the shared path. Boxes, text
+     and images remember identifier assignments, including direct writes.
+     Compare the assigned bytes without querying AppKit on every update.
+   - **Accessibility updates.** Install the initial role, label, identifier
+     and enabled state of a box. Write only the properties that change.
+     When recycling, immediately restore the native group role, empty
+     name and identifier and enabled state. Reset hidden state too.
+     A default row can then reuse those values without another write.
+     Compare identifiers and box and image labels by their exact UTF-8.
+     Two canonically equivalent spellings can have different glyphs.
+     The scroll window counts native reads and writes through reuse
+     and checks the reset before the next row arrives. The image test
+     changes the spelling of a symbol label and checks it after reuse.
+     Native buttons follow LLP 1258.003 D1 for the accessible name.
    - **Inherited accessibility.** A change to `aria-hidden` updates the
      mounted descendants of that node, even through layout-only parents.
      Recheck a retained subtree when it moves between parents. The snapshot
@@ -203,6 +214,40 @@ restoring visibility. A transform removal restores ordinary placement.
 A literal pivot cannot share the translation channel with another transform
 or a gesture.
 
+#### Back in a native header
+
+When one presented stack can go back, its visible header may name the
+Back control in the route’s `Chrome` row (LLP 1172.023.000 R10).
+Use it to validate the existing toolbar item. A disabled control, an
+inert header or an open dialog blocks the command. A state change alone
+keeps the same item and scroll position, even when another toolbar
+action appears. Check the state again on input so the keyboard and the
+button agree. During text composition the first invocation confirms
+the marked text and stays on the page. That edit can disable Back.
+Refuse another invocation until that field’s edit settles, even if
+focus moves in the meantime.
+
+The control’s identifier invokes native Back. The router still dispatches
+the action. The covered header does not become a content hit target.
+Keep the router’s existing selection for modal routes and for windows
+where several outlets could go back.
+
+#### Opacity keyframes
+
+Select the shared Apple track builder only for a plan that uses keyframes.
+Check every choice at admission. AppKit accepts opacity tracks. Keep the
+clock with the mounted layer and generation across a move, a change of
+exit instructions or a new safe area. Removing the declaration clears
+the track. Reduce Motion skips playback and retains a requested final fill.
+
+On removal, discard input and accessibility with the native view. For a
+visible exit, capture the layer once at up to 2048 pixels per side. Match
+the layer’s effective vertical orientation, including flips inherited
+from its ancestors. Place the image at its presented pose and start from the displayed opacity.
+Keep it in the same parent so clipping and scrolling still apply. Skip
+recycled views and descendants whose parent also leaves. Core Animation
+removes the image on completion. No display callback drives the fade.
+
 #### Transition playback
 
 Use the same Core Animation timing functions as UIKit (LLP 1172.012 E1).
@@ -219,6 +264,26 @@ together while opacity and translation continue. Start a reversal at the
 presentation layer. Cancel playback on
 `none`, reduced motion or identity change. A recycled view inherits no
 animation. The release host has no per-frame callback for this work.
+
+A mounted view can independently select `-exact-layout-transition`.
+Animate its local position and bounds between completed placements (LLP
+1172.012 E4). Insertions and changes of parent start at the new frame.
+Capture the retained views that placement moves, including a card whose
+layout-only parent moved. Compute percentage translation against the
+starting size during box playback. The box clock already accounts for
+the size change. Use the new box for input throughout playback. When a moving card scales
+about its centre, remove the live scale correction from its displayed
+displacement before reversing the two clocks. Switching the layout timing
+to `none` settles the box without stopping property transitions.
+
+A direct window compares the content view’s size, safe area and backing
+scale across placements. Both modes settle a change of pixel grid on
+the placement that uses it. The worker marks the frame produced by a geometry
+change. Reading an older frame cannot consume a newer resize. Clear the
+mark if no frame is due and none awaits acknowledgement. A host change
+places the affected cards immediately. A retained card whose ancestor moves keeps
+its local coordinates. The host reads no intermediate frame to lay out
+the next one.
 
 The background window test gives the AppKit layer tree a Core Animation
 renderer backed by an offscreen Metal texture. It samples the presented

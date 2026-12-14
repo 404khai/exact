@@ -260,6 +260,19 @@ pub fn publish_fields<V: Clone>(
     same: Same<V>,
     publish: impl Fn(Field, &mut Turn<'_>, SlotId, Option<&V>) -> Result<(), CoreFault> + Copy,
 ) -> Result<(), CoreFault> {
+    publish_from(turn, id, None, fields, previous, next, same, publish)
+}
+
+fn publish_from<V: Clone>(
+    turn: &mut Turn<'_>,
+    id: SlotId,
+    peer: Option<SlotId>,
+    fields: Fields<V>,
+    previous: &Instances<V>,
+    next: &mut Instances<V>,
+    same: Same<V>,
+    publish: impl Fn(Field, &mut Turn<'_>, SlotId, Option<&V>) -> Result<(), CoreFault> + Copy,
+) -> Result<(), CoreFault> {
     let old = Some(previous.fields(id)).filter(|f| !f.is_empty());
     let style = |field: Field| matches!(field, Field::Style(..) | Field::Border { .. });
     let mut start = 0;
@@ -283,7 +296,7 @@ pub fn publish_fields<V: Clone>(
             Ok(())
         };
         if run.len() > 1 {
-            turn.with_style_run(id, apply)?;
+            turn.with_style_run(id, peer, apply)?;
         } else {
             apply(turn)?;
         }
@@ -379,6 +392,8 @@ fn descend<V: Clone>(
     publish: impl Fn(Field, &mut Turn<'_>, SlotId, Option<&V>) -> Result<(), CoreFault> + Copy,
     mut owned: Option<impl FnMut(&str, SlotId) -> bool>,
 ) -> Result<(), CoreFault> {
+    // One recent slot per bucket for this walk only. A collision costs a miss.
+    let mut peers = [None; 16];
     while let Some((parent, mut nodes)) = pending.pop() {
         if Some(parent) == region {
             turn.table_work()
@@ -403,9 +418,14 @@ fn descend<V: Clone>(
             .collect();
         for (id, node) in ids.into_iter().zip(nodes) {
             let Node {
-                fields, children, ..
+                declaration,
+                fields,
+                children,
+                ..
             } = node;
-            publish_fields(turn, id, fields, previous, next, same, publish)?;
+            let at = declaration as usize % peers.len();
+            publish_from(turn, id, peers[at], fields, previous, next, same, publish)?;
+            peers[at] = Some(id);
             if let Some(owned) = &mut owned {
                 if owns(turn, parent, id, owned)? {
                     continue;

@@ -212,6 +212,21 @@ child. An unchanged block needs no cascade. A bad operand refuses the
 turn, including the earlier declarations. The pending block belongs
 only to the turn and the slot being published.
 
+A keyed tree walk keeps the last published slot in each of sixteen
+buckets indexed by declaration. A changed block may reuse that slot's
+computed style only if both slots are live and their layout kind,
+style program, selector state, inline operands and inherited inputs
+match. The slots must share a parent or their parents must share the
+same computed style. A collision can cost a miss. Each box still
+updates its own subscriptions, descendants, geometry and undo record.
+The walk discards the slot references when it ends.
+
+The repeated row test changes one height and then restores it. At
+both 12 and 120 rows, the first row, each height change and the last
+child need four cascades in total. Distinct widths need one per row.
+Separate checks cover stale slots, different programs, inherited
+colors, hover and rollback.
+
 First touch appends a slot to a turn-local list for its column. Settlement compares the final node, text, style, geometry or membership with its committed value and emits only net changes. A geometry receipt can add a record without an authored-field write. The producer takes these records directly through `exact-scene`. There is one revision in flight. An O(1) pending flag distinguishes publishable output, an empty take and a take blocked on acknowledgement. An empty or blocked take visits zero rows post-ingestion (streaming body comparisons remain accounted inside C9's ingestion subphase), publishes zero bytes and issues zero wakes. Presenter refusal after publication requests a whole snapshot under the existing host contract.
 
 A format-6 mounted node keeps its authored role, test identifier, semantic tag, navigation key, back action, bar mode, named scroll target, element identifier, accessibility label, heading level and input value with its committed text. A bound property subscribes to the cells read by its expression. The node delta carries the settled properties with the node. A property-bearing edit sets the high bit of the node tag and appends a 16-bit little-endian field mask and the present fields in mask order after layout and before the splice. Role and level are unsigned 32-bit integers. Strings are length-prefixed UTF-8. The role also retains its authored token list for host selection and exact heading semantics. A subsequent edit replaces the property set on that node.
@@ -410,6 +425,8 @@ The panel and its direct children stay in normal flow. They may omit `position` 
 The format-6 style link lowers each proved alternative through the current binding bridge and its kernel style parser before mount. The generated link supplies the typed answers for that plan. The session retains paint and parsed constants together only when its plan needs them. A mounting or settlement turn borrows the constants while it publishes its fields. A computed binding selects its evaluator at link time and its declaration on each edit. An invalid alternative clears the row and records its diagnostic in the successful turn. Admission refuses an open domain or a parsed operand the scene cannot represent.
 
 A `display` guard may test a string’s prefix with `startsWith`, its suffix with `endsWith`, or a substring or list member with `includes`. It may also compare the result of `indexOf` with a number. The first match gives a zero-based UTF-16 offset in a string or an element index in a list. A miss gives −1. These calls read only their arguments. Admission checks every possible display keyword before the guard runs. The product must link both the guard and its evaluator body.
+
+An `animation` or `-exact-exit-animation` guard may use `includes` to test membership. A returning favorite can select an entrance while the other rows stay still. Both choices must pass the same track checks as a literal animation (`macos_plays_opacity_keyframes_only_when_selected`).
 
 A direct `display` binding can read a root string slot that an action toggles between literal keywords. The action compares that slot with a string and assigns one of two strings to the same slot. Admission checks both jump targets, the initial value and every writer. A product selects this check only for a binding that needs it. In `display_slot_toggle_selects_the_conditional_store_proof`, the button below a 24-point panel moves from 24 to 0 and back to 24 points over two presses. Removing the selection bit refuses the plan.
 

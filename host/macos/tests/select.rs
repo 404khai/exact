@@ -169,11 +169,35 @@ fn mac_mounts_select_their_own_transition_gate() {
     let plan = contract::compile(source).unwrap();
     let code = exact_core_link::emit_appkit(&plan, false, false, true, true).unwrap();
     assert!(code.contains("skip_transition(false)"));
+    let layout = source
+        .replace(
+            "scale=0.5 transform-origin=\"0 0\" transition=",
+            "-exact-layout-transition=",
+        )
+        .replace("scale 350ms ease", "-exact-spring(438.6, 41.9, 1)");
+    let spring = contract::compile(&layout).unwrap();
+    let code = exact_core_link::emit_appkit(&spring, false, false, true, true).unwrap();
+    assert!(code.contains("skip_transition(true)"));
+    let selection = select_for_plan(&spring, &config, true);
+    assert!(selection.layout_transitions);
+    let (_, links) = emit_links(&selection);
+    assert!(links.contains("layout_timing"));
+    let stepped =
+        contract::compile(&layout.replace("-exact-spring(438.6, 41.9, 1)", "1s steps(3)")).unwrap();
+    assert!(exact_core_link::emit_appkit(&stepped, false, false, true, true).is_err());
     let base = source.split(" transition=").next().unwrap();
     let immediate = contract::compile(base).unwrap();
     let off = contract::compile(&format!("{base} transition=\"none\"\n")).unwrap();
-    for (p, enabled) in [(&plan, true), (&immediate, false), (&off, false)] {
-        let (_, links) = emit_links(&select_for_plan(p, &config, true));
+    let fixed = contract::compile(&format!("{base} -exact-layout-transition=\"none\"\n")).unwrap();
+    for (p, enabled) in [
+        (&plan, true),
+        (&immediate, false),
+        (&off, false),
+        (&fixed, false),
+    ] {
+        let selection = select_for_plan(p, &config, true);
+        assert!(!selection.layout_transitions);
+        let (_, links) = emit_links(&selection);
         assert_eq!(links.contains("scale_timing"), enabled);
     }
     for bad in [
