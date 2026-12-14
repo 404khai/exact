@@ -2743,6 +2743,7 @@ grow = [
   [44, "Send AppKit hover changes and exits to the held link (LLP 1263.003 D2)."],
   [50, "Clip styled drag previews at the AppKit window content edge (LLP 1263.003 D1)."],
   [19, "Defer viewport sampling during native scene application (LLP 1252 D3)."],
+  [-17, "Share single-line field styles and inset native address tokens on Mac (LLP 1253.000 D3 and D4)."],
 ]
 
 [[piece]]

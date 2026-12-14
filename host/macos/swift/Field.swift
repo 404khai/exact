@@ -62,10 +62,12 @@ struct MacWritingSettings: Equatable {
 ) {
   let bare = node.flags & SceneFlag.fieldBare != 0
   let edges = macFieldInsets(snapshot, node.node)
+  let restoreNative: Bool
   if let field = view as? NSTextField {
+    restoreNative = !bare && !field.isBezeled
     if field.isBezeled == bare {
       field.isBezeled = !bare
-      if bare { field.isBordered = false } else { field.bezelStyle = .roundedBezel }
+      if bare { field.isBordered = false }
       field.drawsBackground = !bare
     }
     if let cell = field.cell as? MacInsetCell, !NSEdgeInsetsEqual(cell.edges, edges) {
@@ -74,12 +76,22 @@ struct MacWritingSettings: Equatable {
       field.needsLayout = true
     }
   } else if let scroll = view as? SceneTextAreaScroll {
+    restoreNative = !bare && scroll.borderType == .noBorder
     let border: NSBorderType = bare ? .noBorder : .bezelBorder
     if scroll.borderType != border {
       scroll.borderType = border
       scroll.drawsBackground = !bare
     }
     scroll.textArea.applyContentBox(edges, bare: bare)
+  } else {
+    return
+  }
+  // A pooled field can return with a native bezel after a painted draft.
+  if restoreNative, let layer = view.layer {
+    layer.backgroundColor = nil
+    layer.cornerRadius = 0
+    layer.borderWidth = 0
+    layer.borderColor = nil
   }
   guard bare else { return }
   let paint: ExactScenePaint? = snapshot.row(node.node, .paint)
@@ -96,7 +108,37 @@ struct MacWritingSettings: Equatable {
 }
 
 extension NSTextField {
-  fileprivate func alignMacEditor() {
+  func applyPlaceholder(_ text: String, colour: NSColor?, dark: Bool = false) {
+    if !text.isEmpty {
+      let resolved: NSColor
+      if let colour {
+        resolved = colour
+      } else if !isBezeled && !isBordered {
+        // Unbezeled custom-styled `NSTextField` renders plain `placeholderString` at near-full
+        // foreground contrast; supply a muted adaptive placeholder colour matching `SceneTextAreaView`
+        // (`Wave 4b B5`).
+        resolved =
+          dark
+          ? NSColor(srgbRed: 0.62, green: 0.65, blue: 0.71, alpha: 0.78)
+          : NSColor(srgbRed: 0.45, green: 0.47, blue: 0.52, alpha: 0.78)
+      } else {
+        if placeholderAttributedString != nil { placeholderAttributedString = nil }
+        if placeholderString != text { placeholderString = text }
+        return
+      }
+      let attrs: [NSAttributedString.Key: Any] = [
+        .foregroundColor: resolved,
+        .font: font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize),
+      ]
+      let next = NSAttributedString(string: text, attributes: attrs)
+      if placeholderAttributedString != next { placeholderAttributedString = next }
+    } else {
+      if placeholderAttributedString != nil { placeholderAttributedString = nil }
+      if placeholderString != "" { placeholderString = "" }
+    }
+  }
+
+  func alignMacEditor() {
     // AppKit retains the clip installed at selection time across padding
     // changes. Resize it in place so marked text and selection stay intact.
     guard !isBezeled, let cell = cell as? MacInsetCell,
@@ -107,7 +149,7 @@ extension NSTextField {
   }
 }
 
-@MainActor private protocol MacInsetCell: NSTextFieldCell {
+@MainActor protocol MacInsetCell: NSTextFieldCell {
   var edges: NSEdgeInsets { get set }
 }
 
@@ -245,37 +287,6 @@ final class SceneTextField: NSTextField, NSTextFieldDelegate {
       deferredAlignment = align
     } else if alignment != align {
       alignment = align
-    }
-  }
-
-  func applyPlaceholder(_ text: String, colour: NSColor?) {
-    if !text.isEmpty {
-      let resolved: NSColor
-      if let colour {
-        resolved = colour
-      } else if !isBezeled && !isBordered {
-        // Unbezeled custom-styled `NSTextField` renders plain `placeholderString` at near-full
-        // foreground contrast; supply a muted adaptive placeholder colour matching `SceneTextAreaView`
-        // (`Wave 4b B5`).
-        let dark = host?.isDarkAppearance ?? macViewIsDark(self)
-        resolved =
-          dark
-          ? NSColor(srgbRed: 0.62, green: 0.65, blue: 0.71, alpha: 0.78)
-          : NSColor(srgbRed: 0.45, green: 0.47, blue: 0.52, alpha: 0.78)
-      } else {
-        if placeholderAttributedString != nil { placeholderAttributedString = nil }
-        if placeholderString != text { placeholderString = text }
-        return
-      }
-      let attrs: [NSAttributedString.Key: Any] = [
-        .foregroundColor: resolved,
-        .font: font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize),
-      ]
-      let next = NSAttributedString(string: text, attributes: attrs)
-      if placeholderAttributedString != next { placeholderAttributedString = next }
-    } else {
-      if placeholderAttributedString != nil { placeholderAttributedString = nil }
-      if placeholderString != "" { placeholderString = "" }
     }
   }
 
@@ -798,37 +809,6 @@ final class SceneSecureTextField: NSSecureTextField, NSTextFieldDelegate {
       writingValue = true
       stringValue = value
       writingValue = false
-    }
-  }
-
-  func applyPlaceholder(_ text: String, colour: NSColor?) {
-    if !text.isEmpty {
-      let resolved: NSColor
-      if let colour {
-        resolved = colour
-      } else if !isBezeled && !isBordered {
-        // Unbezeled custom-styled `NSTextField` renders plain `placeholderString` at near-full
-        // foreground contrast; supply a muted adaptive placeholder colour matching `SceneTextAreaView`
-        // (`Wave 4b B5`).
-        let dark = host?.isDarkAppearance ?? macViewIsDark(self)
-        resolved =
-          dark
-          ? NSColor(srgbRed: 0.62, green: 0.65, blue: 0.71, alpha: 0.78)
-          : NSColor(srgbRed: 0.45, green: 0.47, blue: 0.52, alpha: 0.78)
-      } else {
-        if placeholderAttributedString != nil { placeholderAttributedString = nil }
-        if placeholderString != text { placeholderString = text }
-        return
-      }
-      let attrs: [NSAttributedString.Key: Any] = [
-        .foregroundColor: resolved,
-        .font: font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize),
-      ]
-      let next = NSAttributedString(string: text, attributes: attrs)
-      if placeholderAttributedString != next { placeholderAttributedString = next }
-    } else {
-      if placeholderAttributedString != nil { placeholderAttributedString = nil }
-      if placeholderString != "" { placeholderString = "" }
     }
   }
 
