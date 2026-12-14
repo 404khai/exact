@@ -704,6 +704,7 @@ pub(super) fn inspect<const SELECT: u32>(
     p: &Plan,
     id: NodesId,
     links: crate::Links,
+    host: crate::AdmissionHost,
     count: &mut impl FnMut(String, AdmissionSite),
 ) {
     let n = p.node(id);
@@ -764,10 +765,13 @@ pub(super) fn inspect<const SELECT: u32>(
         count("list.nested-window".into(), AdmissionSite::Node(id));
     }
     if !crate::theme::contextual(links) {
+        // UIKit tracks vertical padding in the size index even with shared web
+        // metrics. Hostless layout tests can request the iOS column directly.
+        let uikit = host == crate::AdmissionHost::UIKit
+            || (host == crate::AdmissionHost::Portable
+                && links.style_column == Some(crate::StyleColumn::Ios));
         for (site, b) in binding_sites(p, id) {
-            // UIKit's window geometry carries vertical padding through the
-            // size index and corrects the scroll anchor as insets change.
-            let vertical = links.style_column == Some(crate::StyleColumn::Ios)
+            let vertical = uikit
                 && b.kind == BindingKind::Style
                 && matches!(
                     StyleId::from_bit(u32::from(b.id)),
