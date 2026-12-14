@@ -304,6 +304,15 @@ cargo test --locked --manifest-path game/Cargo.toml -p exact-game-asset-bake --t
 
 Use this layout inside a game-owned archive. The asset catalogue still names the original records. Keep the original when packing costs more. Compare the compressed delivery including reader code, peak memory and time to first draw on the target. Reading an unpacked record directly needs no reconstruction buffer.
 
+To measure your own rigid `.glb` files, use the same asset root as the game. Picture handles depend on paths relative to that root. Give an absolute path because Cargo runs the test in the crate directory.
+
+```sh
+EXACT_MODEL_CORPUS=/path/to/assets cargo test --locked --manifest-path game/Cargo.toml \
+  -p exact-game-asset-bake --test gltf external_models_bake -- --ignored --exact --nocapture
+```
+
+`CORPUS_PACKING` counts each distinct baked model once and reports raw and packed bytes before compression. The test checks every restored record against its bake after timing the import. Pictures and the archive index are outside both totals.
+
 ## Make a 3D scene look great
 
 Every lit-3D feature is opt-in so a game pays only for what it enables:

@@ -382,6 +382,7 @@ fn external_models_bake() {
             layers[(e.size[0].ilog2() - 8) as usize].max(e.layer + 1);
     }
     println!("CORPUS_LAYERS {layers:?}");
+    packing::report(&baked);
     if let Some(output) = output {
         std::fs::write(output.join("catalogue"), &baked.catalogue).unwrap();
         std::fs::write(output.join("ledger"), &baked.ledger).unwrap();

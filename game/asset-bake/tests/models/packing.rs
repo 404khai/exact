@@ -161,20 +161,39 @@ fn restore<'a>(bytes: &[u8], out: &'a mut [u8]) -> Option<ModelRecord<'a>> {
     ModelRecord::read(out).ok()
 }
 
+fn checked_pack(record: &[u8]) -> Vec<u8> {
+    let packed = pack(record);
+    let mut out = vec![0; record.len()];
+    restore(&packed, &mut out).unwrap();
+    assert!(out == record, "restored model differs from its bake");
+    packed
+}
+
+// Run after both timed bakes. Shared records count once, and pictures keep their own budget.
+pub(super) fn report(baked: &exact_game_asset_bake::Baked) {
+    let (mut models, mut raw, mut packed) = (0, 0, 0);
+    for (_, record) in &baked.records {
+        if record[4] == exact_game_asset::Kind::Model as u8 {
+            models += 1;
+            raw += record.len();
+            packed += checked_pack(record).len();
+        }
+    }
+    println!("CORPUS_PACKING models={models} raw={raw} packed={packed}");
+}
+
 #[test]
 fn the_crate_round_trips_every_byte() {
     let source = include_bytes!("../../../fixtures/lantern-isle/art/crate.gltf");
     let baked = exact_game_asset_bake::gltf::bake(source, "crate.gltf").unwrap();
-    let packed = pack(&baked.record);
-    let mut out = vec![0; baked.record.len()];
-    restore(&packed, &mut out).unwrap();
-    assert_eq!(out, baked.record);
+    let packed = checked_pack(&baked.record);
     println!(
         "Packed the crate from {} to {} bytes",
-        out.len(),
+        baked.record.len(),
         packed.len()
     );
-    assert!(packed.len() < out.len() / 2);
+    assert!(packed.len() < baked.record.len() / 2);
+    let mut out = vec![0; baked.record.len()];
     assert!(restore(&packed[..packed.len() - 1], &mut out).is_none());
     let mut bad = packed;
     bad[5] = 2;
