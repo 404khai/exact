@@ -169,6 +169,7 @@ pub(crate) struct Facts {
     pub(crate) changing_slots: OnceCell<BTreeSet<u32>>,
     pub(crate) length_stops: OnceCell<crate::bindings::stops::Stops>,
     pub(crate) fixed_values: RefCell<BTreeMap<(u32, u32), Option<exact_plan::Value>>>,
+    pub(crate) derive_checks: OnceCell<Vec<crate::derive::BodyChecks>>,
     pub(crate) validation_writes: OnceCell<BTreeSet<u32>>,
     /// Whether any reachable code does arithmetic (`resource::guarded`).
     pub(crate) guarded: OnceCell<bool>,
