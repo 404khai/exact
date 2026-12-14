@@ -1247,6 +1247,12 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
     if refused_layout != 0 {
         a.count("style-binding.computed".into(), refused_layout, false);
     }
+    if const { SELECT & WINDOWS != 0 && SELECT & COMPONENTS != 0 } {
+        let slots = lists::window_slots(p);
+        if slots != 0 {
+            a.count("list.window-slot".into(), slots, false);
+        }
+    }
     // Only unproved children count as missing. The generator also needs the proved uses.
     if zero_minima != 0 {
         a.count(POSITIONED_VIEWPORT_GEOMETRY.into(), zero_minima, true);

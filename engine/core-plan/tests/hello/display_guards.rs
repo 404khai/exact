@@ -1142,3 +1142,48 @@ component Tile(word: string):
         }
     }
 }
+
+#[test]
+fn display_window_cannot_drop_a_callers_slot_fill() {
+    use exact_core_plan::{StyleColumn, CONTROLS, WINDOWS};
+    let source = r#"component App:
+  state query = "hello"
+  state extra = false
+  view:
+    column:
+      Panel():
+        view height=12 display=(query.length > 0 ? "flex" : "none")
+      if extra:
+        Panel():
+          view height=8
+        list virtualized=true listStyle="none" width=160 height=96 estimated-item-height=24:
+          for t in range(1) key=t:
+            view height=24
+component Panel:
+  slot
+  view:
+    view:
+      for k in range(100) key=k:
+        view width=160 height=24:
+          children
+"#;
+    let mut plan = contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
+    assert_eq!(plan.component_slots.len(), 1);
+    super::boot(&plan, 1, Default::default(), StyleColumn::Web).unwrap();
+    exact_core_link::emit(&plan).unwrap();
+    let wire = window_in_component(&mut plan);
+    for mask in [u32::MAX, !WINDOWS] {
+        let mut host = exact_core_link::dynamic(StyleColumn::Web);
+        host.property_mask = (host.property_mask | CONTROLS) & mask;
+        let gaps = host.admit(&wire).unwrap().missing;
+        assert_eq!(gaps.get("list.window-slot"), Some(&1), "{gaps:?}");
+    }
+    let error = super::boot(&wire, 1, Default::default(), StyleColumn::Web)
+        .err()
+        .unwrap();
+    assert!(
+        error.contains("list.window-slot") && error.contains("eager list"),
+        "{error}"
+    );
+    assert!(exact_core_link::emit(&wire).is_err());
+}

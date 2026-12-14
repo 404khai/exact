@@ -701,6 +701,20 @@ fn row_geometry(
     }
 }
 
+// A window starts each row without the slot link of the enclosing call.
+// Calls made inside the row create their own links and can render fills.
+pub(super) fn window_slots(p: &Plan) -> usize {
+    p.component_slots
+        .iter()
+        .filter(|slot| {
+            crate::display_scope::in_window(p, slot.arm)
+                && p.component_use_frames.iter().any(|frame| {
+                    frame.slot_arm.is_some() && p.component_use(frame.use_id).def == slot.def
+                })
+        })
+        .count()
+}
+
 pub(super) fn inspect<const SELECT: u32>(
     p: &Plan,
     id: NodesId,
@@ -788,7 +802,14 @@ pub(super) fn inspect<const SELECT: u32>(
     }
 }
 
-pub(super) fn repair(missing: &crate::Counts, reason: &mut String) {
+pub(super) fn repair<const SELECT: u32>(missing: &crate::Counts, reason: &mut String) {
+    if SELECT & crate::WINDOWS != 0
+        && SELECT & crate::COMPONENTS != 0
+        && missing.contains_key("list.window-slot")
+    {
+        reason
+            .push_str(". Use an eager list when a row renders the enclosing component’s children");
+    }
     for (key, repair) in [
         ("list.window-unlinked", "Regenerate the product links with the virtual-window entry"),
         (
