@@ -5,13 +5,16 @@
 
 use crate::{build::select_for_plan, MacosAppConfig};
 pub use exact_apple_tool::admit::format_refusal_guidance;
+use exact_core_plan::AdmissionSite;
 use exact_plan::Plan;
+use std::collections::BTreeSet;
 use std::path::Path;
 
 /// One structured macOS target admission refusal with actionable guidance.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MacosAdmissionRefusal {
     pub key: Option<String>,
+    pub sites: BTreeSet<AdmissionSite>,
     pub message: String,
     pub guidance: Option<String>,
 }
@@ -25,7 +28,9 @@ pub fn admit_collection(compiled: &contract::CompiledCollection) -> Result<(), S
 /// Structured macOS refusal for plans declaring pull-to-refresh (`refresh=` / `refreshing=`),
 /// since macOS has no `UIRefreshControl` presenter (`P11`).
 fn pull_to_refresh_refusal(plan: &Plan) -> Option<MacosAdmissionRefusal> {
-    exact_core_link::plan_uses_refresh(plan).then(|| MacosAdmissionRefusal {
+    let sites: BTreeSet<_> = exact_core_link::refresh_sites(plan).collect();
+    (!sites.is_empty()).then(|| MacosAdmissionRefusal {
+        sites,
         key: Some("host.macos.pull-to-refresh".into()),
         message:
             "macOS native host does not yet present pull-to-refresh (`refresh=` / `refreshing=`)"
@@ -49,8 +54,12 @@ pub(crate) fn refuse_pull_to_refresh(plan: &Plan) -> Result<(), String> {
 /// Returns structured refusals for motion features not yet presented by the macOS AppKit host.
 pub(crate) fn motion_refusals(plan: &Plan) -> Vec<MacosAdmissionRefusal> {
     let mut out = Vec::new();
-    if exact_core_link::plan_uses_press_feedback(plan) {
+    let sites: BTreeSet<_> = exact_core_link::press_feedback_bindings(plan)
+        .map(AdmissionSite::Binding)
+        .collect();
+    if !sites.is_empty() {
         out.push(MacosAdmissionRefusal {
+            sites,
             key: Some("host.macos.press-feedback".into()),
             message:
                 "macOS native host does not yet present tactile press feedback (`Table::PressFeedback`)"
@@ -61,8 +70,12 @@ pub(crate) fn motion_refusals(plan: &Plan) -> Vec<MacosAdmissionRefusal> {
             ),
         });
     }
-    if exact_core_link::plan_uses_animations(plan) {
+    let sites: BTreeSet<_> = exact_core_link::animation_bindings(plan)
+        .map(AdmissionSite::Binding)
+        .collect();
+    if !sites.is_empty() {
         out.push(MacosAdmissionRefusal {
+            sites,
             key: Some("host.macos.keyframe-animations".into()),
             message:
                 "macOS native host does not yet present CSS keyframe animations (`Table::KeyframeAnim`)"
@@ -96,6 +109,16 @@ pub fn admit_plan(
     app_dir: &Path,
     is_origin: bool,
 ) -> Result<(), Vec<MacosAdmissionRefusal>> {
+    check_macos_plan(plan, app_dir, is_origin, true)
+}
+
+/// Check AppKit presentation even when shared engine diagnostics already explain a link refusal.
+pub fn check_macos_plan(
+    plan: &Plan,
+    app_dir: &Path,
+    is_origin: bool,
+    check_links: bool,
+) -> Result<(), Vec<MacosAdmissionRefusal>> {
     let mut refusals = Vec::new();
     let validation = MacosAppConfig::load(app_dir).and_then(|config| {
         config.validate_workspace(plan)?;
@@ -105,6 +128,7 @@ pub fn admit_plan(
     });
     let config = validation.map_err(|message| {
         vec![MacosAdmissionRefusal {
+            sites: BTreeSet::new(),
             key: None,
             message,
             guidance: None,
@@ -116,7 +140,7 @@ pub fn admit_plan(
     let motion = motion_refusals(plan);
     let has_motion_refusal = !motion.is_empty();
     refusals.extend(motion);
-    if !is_origin {
+    if check_links && !is_origin {
         let selected = select_for_plan(plan, &config, false);
         if let Err(err) = exact_core_link::emit_appkit(
             plan,
@@ -134,6 +158,7 @@ pub fn admit_plan(
                 None => format!("exact-core-link did not admit plan whole: {raw}"),
             };
             refusals.push(MacosAdmissionRefusal {
+                sites: BTreeSet::new(),
                 key,
                 message,
                 guidance,

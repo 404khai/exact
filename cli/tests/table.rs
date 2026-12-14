@@ -65,17 +65,78 @@ fn macos_check_uses_appkit_for_pointer_handlers_and_text_fields() {
     for cmd in ["exact check android", "exact check ios"] {
         let (other, _) = run(cmd, files);
         for (key, line) in [("handlers.event.pointerdown", 6), ("style.caret_color", 7)] {
-            assert!(
-                other
-                    .findings
-                    .iter()
-                    .any(|f| f.actual.as_deref() == Some(key)
-                        && f.range.as_ref().is_some_and(|range| range.line == line)),
-                "{cmd}: {:?}",
-                other.findings
+            assert_eq!(
+                finding_sites(&other, key),
+                [("app.contract", line)],
+                "{cmd}"
             );
         }
     }
+}
+
+fn finding_sites<'a>(out: &'a Envelope, key: &str) -> Vec<(&'a str, usize)> {
+    let finding = out
+        .findings
+        .iter()
+        .find(|f| f.actual.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("missing {key}: {:?}", out.findings));
+    finding
+        .range
+        .iter()
+        .chain(finding.related.iter().map(|loc| &loc.range))
+        .map(|r| (r.file.as_str(), r.line))
+        .collect::<Vec<_>>()
+}
+
+#[test]
+fn macos_check_locates_refresh_and_active_motion_alongside_engine_refusals() {
+    let panel = br#"keyframes show:
+  from opacity=0
+  to opacity=1
+
+component Panel:
+  state busy = false
+  action load:
+    busy = true
+  view:
+    column:
+      scroll(
+        height=120,
+        refresh=load,
+      ):
+        text "First"
+      scroll(
+        height=120,
+        refreshing=busy,
+      ):
+        text "Second"
+      button -exact-press-opacity=0.7:
+        text "Press"
+      button -exact-press-opacity=1:
+        text "Inert"
+      box animation="show 200ms linear forwards":
+        text "Move"
+      box animation="none":
+        text "Still"
+      text "Notes" user-select="text"
+"#;
+    let entry = b"use Panel from \"./Panel.contract\"\ncomponent App:\n  view:\n    Panel()\n";
+    let (out, _) = run(
+        "exact check macos",
+        &[("app.contract", entry), ("Panel.contract", panel)],
+    );
+    let uses = |key| finding_sites(&out, key);
+    assert_eq!(
+        uses("host.macos.pull-to-refresh"),
+        [("Panel.contract", 13), ("Panel.contract", 18)]
+    );
+    assert_eq!(uses("host.macos.press-feedback"), [("Panel.contract", 21)]);
+    assert_eq!(
+        uses("host.macos.keyframe-animations"),
+        [("Panel.contract", 25)]
+    );
+    assert_eq!(uses("value.style.user_select"), [("Panel.contract", 29)]);
+    assert_eq!(out.result["errors"], 4, "{:?}", out.findings);
 }
 
 #[test]
@@ -89,19 +150,7 @@ fn ios_check_locates_each_unpresented_control_alongside_engine_refusals() {
       text "Notes" user-select="text"
 "#;
     let (out, _) = run("exact check ios", &[("app.contract", app)]);
-    let uses = |key: &str| {
-        let finding = out
-            .findings
-            .iter()
-            .find(|f| f.actual.as_deref() == Some(key))
-            .unwrap_or_else(|| panic!("missing {key}: {:?}", out.findings));
-        finding
-            .range
-            .iter()
-            .chain(finding.related.iter().map(|loc| &loc.range))
-            .map(|r| (r.file.as_str(), r.line))
-            .collect::<Vec<_>>()
-    };
+    let uses = |key| finding_sites(&out, key);
     assert_eq!(
         uses("host.ios.unpresented-control.date"),
         [("app.contract", 4), ("app.contract", 6)]
