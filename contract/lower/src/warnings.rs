@@ -164,7 +164,7 @@ pub(crate) fn with_text_styles(
     out.extend(parts::summary_card_in_list(checked));
     // @ref LLP 1121 D8 — a node's own state part it never meets.
     states::dead(&root.view, &mut out);
-    performance_now(root, &checked.file.fns, &mut out);
+    performance_now(root, checked.file, &mut out);
     sounds::undeclared(checked, &mut out);
     geometry::unnamed(checked, &mut out);
     navigation_back::unnamed(checked, &mut out);
@@ -524,65 +524,25 @@ impl Clock<'_> {
     }
 }
 
-/// The states an assignment computes from themselves (`mark = performanceNow() - mark`).
-fn self_assigned(body: &[Stmt], out: &mut BTreeSet<String>) {
-    for s in body {
-        match s {
-            Stmt::Assign { target, expr, .. } => {
-                let mut read = Vec::new();
-                screens::idents(expr, &mut read);
-                if read.contains(target) {
-                    out.insert(target.clone());
-                }
-            }
-            Stmt::If {
-                then, otherwise, ..
-            } => {
-                self_assigned(then, out);
-                self_assigned(otherwise, out);
-            }
-            Stmt::Match { some, none, .. } => {
-                self_assigned(&some.1, out);
-                self_assigned(none, out);
-            }
-            Stmt::MatchArms { arms, .. } => {
-                for arm in arms {
-                    self_assigned(&arm.body, out);
-                }
-            }
-            Stmt::Call { body, .. } => self_assigned(body, out),
-            Stmt::Let { .. }
-            | Stmt::Command { .. }
-            | Stmt::Send { .. }
-            | Stmt::Refresh { .. }
-            | Stmt::More { .. }
-            | Stmt::Retry { .. } => {}
-        }
-    }
-}
-
-/// Each state a statement list assigns, with what it may assign, and its `let`s.
-fn assigned(
+fn visit_clock_statements(
     clock: &Clock<'_>,
     body: &[Stmt],
     locals: &mut Vec<(String, Kinds)>,
-    out: &mut BTreeMap<String, Kinds>,
+    visit: &mut impl FnMut(&Stmt, &[(String, Kinds)]),
 ) {
     let scope = locals.len();
     for s in body {
+        visit(s, locals);
         match s {
             Stmt::Let { name, expr, .. } => {
                 let kinds = clock.kinds(expr, locals, 4);
                 locals.push((name.clone(), kinds));
             }
-            Stmt::Assign { target, expr, .. } => {
-                *out.entry(target.clone()).or_default() |= clock.kinds(expr, locals, 4);
-            }
             Stmt::If {
                 then, otherwise, ..
             } => {
-                assigned(clock, then, locals, out);
-                assigned(clock, otherwise, locals, out);
+                visit_clock_statements(clock, then, locals, visit);
+                visit_clock_statements(clock, otherwise, locals, visit);
             }
             Stmt::Match {
                 subject,
@@ -592,9 +552,9 @@ fn assigned(
             } => {
                 let kinds = clock.kinds(subject, locals, 4);
                 locals.push((some.0.clone(), kinds));
-                assigned(clock, &some.1, locals, out);
+                visit_clock_statements(clock, &some.1, locals, visit);
                 locals.pop();
-                assigned(clock, none, locals, out);
+                visit_clock_statements(clock, none, locals, visit);
             }
             Stmt::MatchArms { subject, arms, .. } => {
                 let kinds = clock.kinds(subject, locals, 4);
@@ -605,74 +565,14 @@ fn assigned(
                             locals.push((b.clone(), kinds));
                         }
                     }
-                    assigned(clock, &arm.body, locals, out);
+                    visit_clock_statements(clock, &arm.body, locals, visit);
                     locals.truncate(mark);
                 }
             }
-            Stmt::Call { body, .. } => assigned(clock, body, locals, out),
-            Stmt::Command { .. }
-            | Stmt::Send { .. }
-            | Stmt::Refresh { .. }
-            | Stmt::More { .. }
-            | Stmt::Retry { .. } => {}
-        }
-    }
-    locals.truncate(scope);
-}
-
-/// Every argument a `send` gives a source that may be a mark.
-fn sent(
-    clock: &Clock<'_>,
-    body: &[Stmt],
-    locals: &mut Vec<(String, Kinds)>,
-    out: &mut Vec<(Span, String)>,
-) {
-    let scope = locals.len();
-    for s in body {
-        match s {
-            Stmt::Let { name, expr, .. } => {
-                let kinds = clock.kinds(expr, locals, 4);
-                locals.push((name.clone(), kinds));
-            }
-            Stmt::Send { source, args, .. } => {
-                for a in args.iter().filter(|a| clock.mark(a, locals, 4)) {
-                    out.push((a.span(), source.clone()));
-                }
-            }
-            Stmt::If {
-                then, otherwise, ..
-            } => {
-                sent(clock, then, locals, out);
-                sent(clock, otherwise, locals, out);
-            }
-            Stmt::Match {
-                subject,
-                some,
-                none,
-                ..
-            } => {
-                let kinds = clock.kinds(subject, locals, 4);
-                locals.push((some.0.clone(), kinds));
-                sent(clock, &some.1, locals, out);
-                locals.pop();
-                sent(clock, none, locals, out);
-            }
-            Stmt::MatchArms { subject, arms, .. } => {
-                let kinds = clock.kinds(subject, locals, 4);
-                for arm in arms {
-                    let mark = locals.len();
-                    for b in arm.pattern.bindings() {
-                        if b != "_" {
-                            locals.push((b.clone(), kinds));
-                        }
-                    }
-                    sent(clock, &arm.body, locals, out);
-                    locals.truncate(mark);
-                }
-            }
-            Stmt::Call { body, .. } => sent(clock, body, locals, out),
+            Stmt::Call { body, .. } => visit_clock_statements(clock, body, locals, visit),
             Stmt::Assign { .. }
             | Stmt::Command { .. }
+            | Stmt::Send { .. }
             | Stmt::Refresh { .. }
             | Stmt::More { .. }
             | Stmt::Retry { .. } => {}
@@ -681,21 +581,90 @@ fn sent(
     locals.truncate(scope);
 }
 
-fn collect_action_call_args(nodes: &[Node], out: &mut BTreeMap<String, Vec<Vec<Expr>>>) {
+#[derive(Default)]
+struct ClockCall<'a> {
+    args: &'a [Expr],
+    scope: Vec<(&'a str, &'a Node)>,
+}
+
+impl ClockCall<'_> {
+    fn argument_kinds(&self, clock: &Clock<'_>, arity: usize) -> Vec<Kinds> {
+        let mut locals = Vec::new();
+        for &(name, node) in &self.scope {
+            let kinds = match node {
+                Node::Let { value, .. } | Node::Match { subject: value, .. } => {
+                    clock.kinds(value, &locals, 4)
+                }
+                Node::Each { var, list, .. } if var == name => clock.kinds(list, &locals, 4),
+                Node::Each { .. } => CONST,
+                _ => UNSEEN,
+            };
+            locals.push((name.to_owned(), kinds));
+        }
+        (0..arity)
+            .map(|i| {
+                self.args
+                    .get(i)
+                    .map_or(UNSEEN, |arg| clock.kinds(arg, &locals, 4))
+            })
+            .collect()
+    }
+}
+
+fn collect_action_call_args<'a>(
+    nodes: &'a [Node],
+    scope: &mut Vec<(&'a str, &'a Node)>,
+    out: &mut BTreeMap<&'a str, Vec<ClockCall<'a>>>,
+) {
     for node in nodes {
         if let Node::Element { attrs, .. } = node {
-            for attr in attrs {
-                if contract_types::is_handler(&attr.name, &attr.value) {
-                    if let Expr::Call(name, args, _) = &attr.value {
-                        if !args.is_empty() {
-                            out.entry(name.clone()).or_default().push(args.clone());
-                        }
-                    }
-                }
+            for attr in attrs
+                .iter()
+                .filter(|a| contract_types::is_handler(&a.name, &a.value))
+            {
+                let (name, args) = match &attr.value {
+                    Expr::Ident(name, _) => (name, &[][..]),
+                    Expr::Call(name, args, _) => (name, args.as_slice()),
+                    _ => continue,
+                };
+                out.entry(name).or_default().push(ClockCall {
+                    args,
+                    scope: if args.is_empty() {
+                        Vec::new()
+                    } else {
+                        scope.clone()
+                    },
+                });
             }
         }
-        for list in node.child_lists() {
-            collect_action_call_args(list, out);
+        for (list, binds) in node.scoped_child_lists() {
+            let parent = scope.len();
+            scope.extend(binds.iter().map(|name| (name, node)));
+            collect_action_call_args(list, scope, out);
+            scope.truncate(parent);
+        }
+    }
+}
+
+fn visit_clock_entries(
+    clock: &Clock<'_>,
+    entries: &[(&contract_syntax::Action, &[ClockCall<'_>])],
+    mut visit: impl FnMut(&Stmt, &[(String, Kinds)]),
+) {
+    for &(action, bindings) in entries {
+        let mut seen = BTreeSet::new();
+        for binding in bindings {
+            let kinds = binding.argument_kinds(clock, action.params.len());
+            if bindings.len() > 1 && !seen.insert(kinds.clone()) {
+                continue;
+            }
+            let mut locals = action
+                .params
+                .iter()
+                .zip(kinds)
+                .map(|(param, kinds)| (param.name.clone(), kinds))
+                .collect();
+            visit_clock_statements(clock, &action.body, &mut locals, &mut visit);
         }
     }
 }
@@ -708,13 +677,16 @@ fn collect_action_call_args(nodes: &[Node], out: &mut BTreeMap<String, Vec<Vec<E
 /// laps of `0-5:0-41`). A span, one reading less another (or less an
 /// anchor the compiler cannot see, sample's `transport.anchorAt`), is kept as
 /// it is.
-fn performance_now(root: &contract_syntax::Component, fns: &[FnDecl], out: &mut Vec<LowerError>) {
+fn performance_now(root: &Component, file: &contract_syntax::File, out: &mut Vec<LowerError>) {
+    if root.persist.is_empty() && root.mutations.is_empty() {
+        return;
+    }
     // Every state and derive starts unresolved (no kinds), so what reads one
     // waits for it: a derive of the origin read before it resolves gives
     // nothing, not a guess it keeps.
     let names = root.states.iter().chain(&root.derives);
     let mut clock = Clock {
-        fns,
+        fns: &file.fns,
         names: names.map(|b| (b.name.clone(), 0)).collect(),
     };
     // What each grows to, round by round, from what is assigned to it, until
@@ -723,63 +695,86 @@ fn performance_now(root: &contract_syntax::Component, fns: &[FnDecl], out: &mut 
     // its placeholder (`state start = 0`), only a reading there counting,
     // unless an assignment computes the state from itself, whose first run
     // reads that number; one never assigned is its initial value.
-    // Collect curried action arguments passed at event handler sites (including
-    // child component `@capture:N:I` parameters) so a prop carrying `time.epochAtZero`
-    // propagates `EPOCH` into lifted child actions instead of falling back to `UNSEEN`.
-    let mut call_args: BTreeMap<String, Vec<Vec<Expr>>> = BTreeMap::new();
-    collect_action_call_args(&root.view, &mut call_args);
-    let action_locals = |clock: &Clock<'_>, a: &contract_syntax::Action| -> Vec<(String, Kinds)> {
-        let Some(sites) = call_args.get(&a.name) else {
-            return Vec::new();
-        };
-        let mut out = Vec::new();
-        for (idx, param) in a.params.iter().enumerate() {
-            let mut kinds = 0u8;
-            let mut saw = false;
-            for args in sites {
-                if let Some(arg) = args.get(idx) {
-                    kinds |= clock.kinds(arg, &[], 4);
-                    saw = true;
-                }
-            }
-            if saw && kinds != 0 {
-                out.push((param.name.clone(), kinds));
-            }
-        }
-        out
-    };
-    let mut targets = BTreeMap::new();
+    let mut targets = BTreeSet::new();
     let mut selfish = BTreeSet::new();
-    for a in &root.actions {
-        let mut locals = action_locals(&clock, a);
-        assigned(&clock, &a.body, &mut locals, &mut targets);
-        self_assigned(&a.body, &mut selfish);
+    let mut inlined = BTreeSet::new();
+    for action in &root.actions {
+        visit_clock_statements(
+            &clock,
+            &action.body,
+            &mut Vec::new(),
+            &mut |stmt, _| match stmt {
+                Stmt::Assign { target, expr, .. } => {
+                    targets.insert(target.clone());
+                    let mut read = Vec::new();
+                    screens::idents(expr, &mut read);
+                    if read.contains(target) {
+                        selfish.insert(target.clone());
+                    }
+                }
+                Stmt::Call { action, .. } => {
+                    inlined.insert(action.clone());
+                }
+                _ => {}
+            },
+        );
+    }
+
+    let mut sites = BTreeMap::new();
+    collect_action_call_args(&root.view, &mut Vec::new(), &mut sites);
+    let host_actions = root.tools.iter().map(|tool| tool.action.0.as_str()).chain(
+        file.modules
+            .iter()
+            .filter_map(|module| module.handler.as_deref()),
+    );
+    for name in host_actions {
+        sites.entry(name).or_default().push(ClockCall::default());
+    }
+    // A statement call already contains its callee's body and parameter bindings.
+    // Check a separate body for each external binding, keeping its arguments together.
+    let unbound = &[ClockCall::default()][..];
+    let mut entries = Vec::new();
+    for action in &root.actions {
+        let bindings = if action.params.is_empty() {
+            unbound
+        } else if let Some(args) = sites.get(action.name.as_str()) {
+            args.as_slice()
+        } else if inlined.contains(&action.name) {
+            continue;
+        } else {
+            unbound
+        };
+        entries.push((action, bindings));
     }
     let rounds = (clock.names.len() + 1) * ALL.len();
     for _ in 0..rounds {
         let mut names = clock.names.clone();
         for s in &root.states {
-            let placeholder = targets.contains_key(&s.name) && !selfish.contains(&s.name);
+            let placeholder = targets.contains(&s.name) && !selfish.contains(&s.name);
             let kept = if placeholder { TIME } else { !0 };
             *names.entry(s.name.clone()).or_default() |= clock.kinds(&s.expr, &[], 4) & kept;
         }
         for d in &root.derives {
             *names.entry(d.name.clone()).or_default() |= clock.kinds(&d.expr, &[], 4);
         }
-        for a in &root.actions {
-            let mut locals = action_locals(&clock, a);
-            assigned(&clock, &a.body, &mut locals, &mut names);
-        }
+        visit_clock_entries(&clock, &entries, |stmt, locals| {
+            if let Stmt::Assign { target, expr, .. } = stmt {
+                *names.entry(target.clone()).or_default() |= clock.kinds(expr, locals, 4);
+            }
+        });
         if names == clock.names {
             break;
         }
         clock.names = names;
     }
     let mut found = Vec::new();
-    for a in &root.actions {
-        let mut locals = action_locals(&clock, a);
-        sent(&clock, &a.body, &mut locals, &mut found);
-    }
+    visit_clock_entries(&clock, &entries, |stmt, locals| {
+        if let Stmt::Send { source, args, .. } = stmt {
+            for arg in args.iter().filter(|a| clock.mark(a, locals, 4)) {
+                found.push((arg.span(), source.clone()));
+            }
+        }
+    });
     // A persisted state outlives the launch as a source's copy does (D5).
     for s in root.states.iter().filter(|s| root.persists(&s.name)) {
         if clock.names.get(&s.name).is_some_and(|k| k & TIME != 0) {
