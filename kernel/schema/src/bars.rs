@@ -43,8 +43,10 @@ pub mod fact {
     pub const LINK: u32 = 1 << 14;
     /// A plain box (`View`) that may wrap or separate bar items.
     pub const BOX: u32 = 1 << 15;
+    /// Plain text that can supply a native subtitle after the heading.
+    pub const PLAIN_TEXT: u32 = 1 << 16;
     /// Heading `aria-level` (1..=6) shift; 0 when unspecified (ARIA default 2).
-    pub const LEVEL: u32 = 16;
+    pub const LEVEL: u32 = 17;
 
     /// Borrowed node attributes needed to compute navigation bar facts without
     /// constructing `StyleProps` or `PropList`.
@@ -91,6 +93,10 @@ pub mod fact {
         };
         [
             (heading, HEADING),
+            (
+                a.node_type == Some(NodeType::Text) && a.role.is_none() && !a.has_href,
+                PLAIN_TEXT,
+            ),
             (
                 a.node_type == Some(NodeType::TextInput) && a.control_type == Some("search"),
                 SEARCH,
@@ -159,6 +165,8 @@ pub struct HeaderShape<N> {
     /// Its one heading: the bar's title. None for a header with no heading,
     /// whose bar has no title.
     pub heading: Option<N>,
+    /// The first visible text after the heading outside an item.
+    pub subtitle: Option<N>,
     /// The heading's level: 1 is the screen's own title (UIKit's large
     /// title), any other an inline one; 0 with no heading.
     pub level: u32,
@@ -221,6 +229,7 @@ pub fn holds_heading<T: Tree>(tree: &T, node: T::Node) -> bool {
 
 struct Walk<N> {
     headings: Vec<N>,
+    subtitle: Option<N>,
     unplaced: bool,
     leading: Vec<N>,
     trailing: Vec<N>,
@@ -268,6 +277,9 @@ impl<N: Copy + PartialEq> Walk<N> {
             } else if facts & fact::STATUS != 0 && !holds_heading(tree, child) {
                 self.place(child);
             } else {
+                if !self.headings.is_empty() && facts & fact::PLAIN_TEXT != 0 {
+                    self.subtitle.get_or_insert(child);
+                }
                 self.unplaced |= facts & fact::BOX == 0;
                 self.walk(tree, child, back_is_platforms);
             }
@@ -288,6 +300,7 @@ pub fn header_shape<T: Tree>(
     }
     let mut walk = Walk {
         headings: Vec::new(),
+        subtitle: None,
         unplaced: false,
         leading: Vec::new(),
         trailing: Vec::new(),
@@ -320,6 +333,7 @@ pub fn header_shape<T: Tree>(
     Some(HeaderShape {
         header,
         heading,
+        subtitle: walk.subtitle,
         level,
         leading: walk.leading,
         trailing: walk.trailing,

@@ -246,6 +246,8 @@ struct ExactSceneChrome {
   var scroll: UInt32
   var header: UInt32
   var back: UInt32
+  var title_weight: UInt32 = 0
+  var subtitle: UInt32 = 0
 }
 
 struct ExactSceneChromeItem {
@@ -326,6 +328,7 @@ func stringBytes(_ read: (UnsafeMutablePointer<Int>) -> UnsafePointer<UInt8>?) -
 }
 
 final class Snapshot {
+  func text(_ id: UInt32) -> String { "" }
   let store = TextStore()
   var raw: UnsafeMutableRawPointer { Unmanaged.passUnretained(store).toOpaque() }
   var chromes: [UInt32: ExactSceneChrome] = [:]

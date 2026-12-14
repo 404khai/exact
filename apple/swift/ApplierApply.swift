@@ -629,6 +629,7 @@ extension SessionView {
       applyNavigationChrome(
         changed: chromeChanged, coverage: coverage, itemRoutes: itemRoutes, gates: gates,
         nodesRemoved: !removed.isEmpty)
+      if !chromeChanged { refreshChromeTitles(touched) }
       refreshChromeBadges(self, touched, ancestors)
     #endif
     #if VIEWPORT

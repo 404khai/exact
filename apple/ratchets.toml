@@ -8,7 +8,8 @@ applier_lines = 15000
 # The full Swift host also covers keyboard layout, gesture delivery and scroll reporting.
 # One step covers the share presenter and bar menus. Device product byte ceilings live in apple/ledger.toml.
 # One step covers native link context menus and their shared action reader.
-swift_lines = 21000
+# One step covers navigation title updates, module menus and live viewport preferences.
+swift_lines = 21500
 
 [device.hello]
 owed = 3781968
