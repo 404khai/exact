@@ -283,8 +283,23 @@ pub(super) const DELIVERY_MARKERS: [&str; 3] = ["/*delivery{*/", "/*}else{*/", "
 
 #[cfg(test)]
 pub(crate) fn transaction_template(source: &str, local: bool) -> Checked<String> {
+    test_transaction(source, local, true)
+}
+
+#[cfg(test)]
+pub(crate) fn plan_transaction(plan: &Plan) -> String {
+    test_transaction(
+        include_str!("mutation.js"),
+        false,
+        !crate::resource::sources::read_only(plan),
+    )
+    .unwrap()
+}
+
+#[cfg(test)]
+fn test_transaction(source: &str, local: bool, writes: bool) -> Checked<String> {
     transaction_with_requests(
-        &reply_recovery(&request_template(source, true), true, false)?,
+        &reply_recovery(&request_template(source, writes), true, false)?,
         local,
         false,
         None,

@@ -255,16 +255,16 @@ fn spent(
     } else {
         "scan(true);schedule();"
     };
-    let release = if !recovery || reuse && scan.is_empty() && clock.is_empty() {
+    // Replaying the failure through the ordinary turn also releases the
+    // queued writes and timers it makes ready. A read never needs a scan.
+    let release = if !recovery || reuse {
         format!("{scan}{clock}release();verdict='Accepted';")
-    } else if reuse {
-        format!("if(!retry){{{scan}{clock}}}release();verdict='Accepted';")
     } else {
         format!("if(!retry){{{scan}{clock}release();}}verdict='Accepted';")
     };
     let preserve_refresh =
         recovery && reuse && plan.mutations.iter().any(|m| !m.refreshes.is_empty());
-    if recovery {
+    if recovery && !reuse {
         runtime = replace_once(
             &runtime,
             "function turn(body){",
@@ -443,7 +443,8 @@ pub(crate) fn read_only(plan: &Plan) -> bool {
 }
 
 fn retry_turn(plan: &Plan) -> bool {
-    !plan.resource_pages.is_empty() || (plan.facts.covered_regions.get() && !plan.fetches.is_empty())
+    !plan.resource_pages.is_empty()
+        || (plan.facts.covered_regions.get() && !plan.fetches.is_empty())
 }
 
 pub(crate) fn wire(
@@ -620,51 +621,8 @@ fn wire_unhandled_failure_log(plan: &Plan, mut runtime: String) -> Checked<Strin
 }
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn seeded_keyed_resource_hooks_require_exactly_one_anchor() {
-        let plan = contract::compile(include_str!(
-            "../../apps/web-fixture/src3-items/app.contract"
-        ))
-        .unwrap();
-        let plan = crate::plan::Plan::new(&plan);
-        let runtime = crate::mutation::full_transaction();
-        let wire = |runtime| super::wire(&plan, runtime, &Default::default(), false, false);
-        assert!(!wire(runtime.clone())
-            .unwrap()
-            .contains("mutation.due=sample()"));
-        for anchor in [
-            "function gates(){",
-            super::GATES_END,
-            "else{const mutation=mutations[entry.mutation];",
-            "};const result=turn(apply(",
-        ] {
-            for replacement in [String::new(), anchor.repeat(2)] {
-                assert!(wire(runtime.replace(anchor, &replacement)).is_err());
-            }
-        }
-    }
-    #[test]
-    fn seeded_source_runtime_hooks_refuse_missing_text() {
-        let plan =
-            contract::compile(include_str!("../../apps/web-fixture/sources/app.contract")).unwrap();
-        let plan = crate::plan::Plan::new(&plan);
-        let runtime = crate::mutation::full_transaction();
-        let wire = |runtime| super::wire(&plan, runtime, &Default::default(), false, false);
-        assert!(wire(runtime.clone()).is_ok());
-        for hook in [
-            "release();scan(true);verdict='Accepted';",
-            "forced.clear();scan(false);verdict=",
-            "}schedule();return verdict;",
-            "turn(apply({failure:['error',turn.error.message,'']}))",
-            "function scalar(",
-            "function snapshot(",
-        ] {
-            assert!(runtime.contains(hook));
-            assert!(wire(runtime.replace(hook, "missing")).is_err(), "{hook}");
-        }
-    }
-}
+#[path = "sources_tests.rs"]
+mod tests;
 
 /// Every request carrier has one admission row. Secrets require a session store.
 #[derive(Clone, Copy, Debug)]

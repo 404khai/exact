@@ -1468,9 +1468,11 @@ fn route_turn(plan: &Plan, mut runtime: String, visit: bool, local: bool) -> Che
 
 #[path = "mutation_host.rs"]
 mod host;
-use host::{checkpoint, host_runtime, local_request_rows, reply_recovery, transaction_with_requests};
+use host::{
+    checkpoint, host_runtime, local_request_rows, reply_recovery, transaction_with_requests,
+};
 #[cfg(test)]
-pub(crate) use host::{full_transaction, transaction_template};
+pub(crate) use host::{full_transaction, plan_transaction, transaction_template};
 #[cfg(test)]
 use host::{host_reply, DELIVERY_MARKERS};
 

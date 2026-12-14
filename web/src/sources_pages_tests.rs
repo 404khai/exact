@@ -732,12 +732,15 @@ component App:
         .extend(["batch".into(), "detail".into()]);
     let runtime = super::super::wire(
         &plan,
-        crate::mutation::full_transaction(),
+        crate::mutation::plan_transaction(&plan),
         &Default::default(),
         false,
         false,
     )
     .unwrap();
+    assert!(runtime.contains("function pageGate("));
+    assert!(!runtime.contains("mutation.due=sample()"));
+    assert!(!runtime.contains("scan("));
     let runtime = esm::wire(&plan, runtime, true).unwrap();
     let dispatch = &runtime[runtime.find("function resourceKey(").unwrap()
         ..runtime.find("function schedule(").unwrap()];
@@ -819,7 +822,7 @@ component App:
         .extend(["batch".into(), "read".into()]);
     let runtime = super::super::wire(
         &plan,
-        crate::mutation::full_transaction(),
+        crate::mutation::plan_transaction(&plan),
         &Default::default(),
         false,
         false,
@@ -927,7 +930,7 @@ component App:
     let row = esm::resource_row(&plan, &plan.resources[1]).unwrap();
     let runtime = super::super::wire(
         &plan,
-        crate::mutation::full_transaction(),
+        crate::mutation::plan_transaction(&plan),
         &Default::default(),
         false,
         false,
