@@ -578,6 +578,9 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
             missing.iter().any(|f| f.contains("missing native push")),
             "{missing:?}"
         );
+        // The drag uses a synthetic presenter. Start the real sheet checks with a fresh root.
+        let drag = run_probe(&mut device, &control, &["--only=sheet_drag"])?;
+        assert!(drag.is_empty(), "sheet drag failures: {drag:?}");
         let interactive = run_probe(&mut device, &control, &["--only=interactive"])?;
         assert!(
             interactive.is_empty(),

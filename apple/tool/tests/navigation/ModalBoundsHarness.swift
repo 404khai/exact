@@ -279,7 +279,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       writeReport(failures: failures)
       return
     }
-    if shouldRun("present") {
+    if shouldRun("sheet_drag") && !shouldRun("present") {
       // A resize can request attachment before a sheet drag settles.
       let snap = Snapshot()
       var requested = sheet
@@ -356,6 +356,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       check(host.modals.navigation[2]?.isModalInPresentation == true, "the new guard was not restored")
       host.modals.retire(keeping: [])
       await drainPendingMainTurns()
+      writeReport(failures: failures)
+      return
     }
     if shouldRun("interactive") && !shouldRun("present") {
       let snap = Snapshot()
