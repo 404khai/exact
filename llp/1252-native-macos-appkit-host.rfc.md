@@ -263,6 +263,17 @@ snapshot and apply the same scheme check as a press. Only a mounted,
 accessible link in a live session can supply a URL. Keep no URL on the
 view between uses. An internal route has no external destination.
 
+#### Scroll snapping
+
+When a gesture settles, use the snap areas of that scroll view in the
+accepted scene (LLP 1253.000 D1). Clamp each interval to the native
+range. Keep an offset inside an interval and otherwise choose the
+nearest endpoint, breaking ties toward the lower offset. Proximity
+snapping reaches up to one third of the port length. Leave an axis
+without targets alone. The worker and main-thread scroll action tests
+check separate strips, ties, removed and resized targets, intervals
+wider than the port and proximity.
+
 #### Navigation scrolling
 
 Use the route’s published `navigationScroll` target as the primary scroll view. In a viewport session AppKit adjusts that view’s content insets automatically. Other scroll views keep their existing placement, including documents that pad a child explicitly. When the primary view itself pays part of an edge in document padding (LLP 1245.000 S3), use its current `safeAreaInsets` minus that part for content. Add the credited part to `scrollerInsets` so the scrollbar clears the entire band. Restore automatic adjustment when the credit disappears. Revoke the binding on reuse or a change of target. The same credit keeps a pinned section heading below the toolbar once its document padding scrolls out of view (LLP 1263.004 D2).
