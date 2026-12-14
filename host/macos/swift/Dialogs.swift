@@ -333,6 +333,7 @@ final class MacDialogHost {
       lastDismissal = nil
       let anchorView = invoker.flatMap { host.views[$0] } ?? host
       openPopovers[dialogId] = popover
+      host.prepareDialogGlass(dialogId)
       content.isHidden = false
       present(opening)
       if ProcessInfo.processInfo.arguments.contains("--exact-background") {
@@ -394,6 +395,7 @@ final class MacDialogHost {
     sheetWin.title = spec.title
     sheetWin.appearance = parentWin.appearance ?? host.appearance ?? parentWin.effectiveAppearance
     openSheets[dialogId] = sheetWin
+    host.prepareDialogGlass(dialogId)
     present(opening)
     if background && !(sheetWin is NSPanel) {
       // Present the modal `<dialog>` centered over a dimmed backdrop scrim inside `SessionView`

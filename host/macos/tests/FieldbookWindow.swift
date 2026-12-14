@@ -140,6 +140,10 @@ extension ExactMacAppDelegate {
     }
     if find("editor-body") == nil {
       capture("light")
+      if #available(macOS 26.0, *), background {
+        let dialog = host.views[find("new-entry-sheet")!]!
+        precondition(dialog.isHidden && dialog.subviews.first.map(isAppBackdropSubview) != true)
+      }
       let first = openPanel()
       let parentResponder = window.firstResponder
       func keyEvent(_ owner: NSWindow, _ code: UInt16, _ string: String) -> NSEvent {
