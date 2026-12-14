@@ -1014,6 +1014,18 @@ have a normal display timestamp interval. The next timestamp can jump
 even when the next callback arrives immediately. Start a new sample for
 the scroll, excluding the key sequence from both peaks and counts.
 
+### Frame deadlines on the 60 Hz M5 MacBook Air, 2026-12-13
+
+A separate test ran the Mac wake code with a screen display link and
+120 consecutive deadlines at 60 Hz. A hidden window supplied a visible
+occlusion state. Eight pairs alternated which version ran first. Each
+run delivered all deadlines. Reusing a link across deadlines reduced
+subscriptions per run from 120 to one. Median main-thread CPU per run
+fell from 19.16 to 11.16 ms. Four intervals between wakes exceeded
+25 ms with separate links and five with reuse. This isolates the wake
+code from application work and does not measure visible frame rate.
+The mailbox replay drives its own display link independently.
+
 ### Display callback delays on the 60 Hz M5 MacBook Air, 2026-12-13
 
 Six pairs of signed, hidden Ibex3 runs exercised the same 400 positions
@@ -1030,6 +1042,15 @@ waiting in a display status query before the display link called the
 fixture. The mailbox plan runs without frame-paced wakes. These hidden
 measurements do not establish the cause of every gap or the timing of a
 physical scroll.
+
+Eight signed, hidden runs compared Ibex3 with a separate AppKit process
+on the same screen. Both recorded callback entry times on the same
+monotonic clock. The AppKit process also ran an 8 ms timer on its main
+loop and another on a background queue. Of 3,200 mailbox intervals,
+nine callback gaps exceeded 25 ms. Eight overlapped a display callback
+gap over 25 ms in the other process. None overlapped a timer gap over
+25 ms. The longest mailbox callback gap was 31.04 ms. No mailbox
+display timestamp gap exceeded 25 ms. All scroll positions were covered.
 
 Two foreground runs of the signed Ibex3 mailbox used 20.04% and 20.88%
 of one core over 400 steps each. One of 800 intervals took 33.33 ms
