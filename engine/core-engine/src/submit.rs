@@ -7,6 +7,18 @@ use exact_scene::{flag, Text};
 #[cfg(exact_native)]
 use exact_schema::{NodeType, PropId};
 
+/// Classification of a shown press target against live session state for external `href` dispatch.
+#[cfg(exact_native)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExternalHrefOutcome {
+    /// Target is live, interactive, and carries an external `href` destination.
+    External(String),
+    /// Target is stale, auth-fenced, disabled, inert, or `pointer-events="none"`.
+    Blocked,
+    /// Target is live and eligible and does not carry an external `href`.
+    NotExternal,
+}
+
 pub(super) struct Receiver {
     pub(super) epoch: reply_authority::ReplyEpoch,
     pub captured: bool,
@@ -305,6 +317,92 @@ where
         }
     }
 
+    /// Sync any pending auth fence, validate `target` against live session state (including
+    /// unpublished dirty mutations on routed and unrouted plans), and return the authoritative
+    /// external `href` destination if present.
+    #[cfg(exact_native)]
+    pub fn live_external_href(&mut self, target: Target) -> ExternalHrefOutcome {
+        if self.sync_auth_fence() {
+            return ExternalHrefOutcome::Blocked;
+        }
+        let Some(id) = self.displayed(target, exact_scene::Snapshot::accepts_target) else {
+            return ExternalHrefOutcome::Blocked;
+        };
+        let Some(session) = self.session.as_ref() else {
+            return ExternalHrefOutcome::Blocked;
+        };
+        let reader = session.reader();
+        if self.view.slot_disabled(&reader, id)
+            || self.view.slot_inert(&reader, id)
+            || reader
+                .extended(id)
+                .is_some_and(|ext| ext.interactive == Some(false))
+        {
+            return ExternalHrefOutcome::Blocked;
+        }
+        let Some(row) = reader.get(id) else {
+            return ExternalHrefOutcome::Blocked;
+        };
+        if let Some(dest) = row
+            .properties
+            .owned(exact_core::scene_delta::StringProperty::Href)
+            .ok()
+            .flatten()
+            .filter(|s| !s.is_empty())
+        {
+            if !dest.starts_with('/') || dest.starts_with("//") {
+                return ExternalHrefOutcome::External(dest);
+            }
+        }
+        ExternalHrefOutcome::NotExternal
+    }
+
+    #[cfg(exact_native)]
+    pub(super) fn validate_refresh_input(
+        &self,
+        target: Option<Target>,
+        request: u64,
+        value: &str,
+    ) -> Option<Verdict> {
+        if request != 0 || !value.is_empty() {
+            return Some(Verdict::AppRefused);
+        }
+        if let Some(target) = target {
+            let held = self.view.scene.snapshot().header.revision;
+            if target.revision == 0 || (held != 0 && target.revision > held) {
+                return Some(Verdict::Dropped);
+            }
+        }
+        None
+    }
+
+    #[cfg(exact_native)]
+    pub(super) fn dispatch_native_refresh(
+        &mut self,
+        target: Target,
+        request: u64,
+        value: &str,
+        writes: &mut Vec<Write>,
+    ) -> Verdict {
+        if let Some(verdict) = self.validate_refresh_input(Some(target), request, value) {
+            return verdict;
+        }
+        let Some(id) = self.live_native_slot(target, true) else {
+            return Verdict::Dropped;
+        };
+        let accepts = self.session.as_ref().is_some_and(|s| {
+            self.view
+                .sites
+                .site(s.core(), id)
+                .is_some_and(|(k, _)| k == Kind::Scroll)
+                && s.handler(id, exact_plan::EventKind::Refresh).is_some()
+        });
+        if !accepts {
+            return Verdict::Dropped;
+        }
+        self.deliver_action(id, exact_plan::EventKind::Refresh, None, writes)
+    }
+
     /// Dispatch an input already checked against a companion scene publisher.
     pub fn dispatch_published_shown(
         &mut self,
@@ -325,6 +423,9 @@ where
         }
         if !self.queue.is_empty() {
             return Verdict::OutOfOrder;
+        }
+        if matches!(event, Event::Shown { .. }) {
+            return Verdict::Dropped;
         }
         #[cfg(exact_native)]
         match &event {
@@ -351,7 +452,12 @@ where
                 self.record(Cause::Event(Event::Submit { target }), verdict, writes);
                 return verdict;
             }
-            Event::Native { kind, value, .. } => {
+            Event::Native {
+                target: native_target,
+                kind,
+                request,
+                value,
+            } => {
                 if *kind == exact_scene::NativeEvent::Key {
                     if !self.view.key_receiver_installed {
                         return Verdict::AppRefused;
@@ -366,6 +472,16 @@ where
                 ) && !self.view.sites.hover
                 {
                     return Verdict::AppRefused;
+                }
+                if *kind == exact_scene::NativeEvent::Refresh {
+                    if let Some(verdict) =
+                        self.validate_refresh_input(Some(target), *request, value)
+                    {
+                        return verdict;
+                    }
+                    if *native_target != target {
+                        return Verdict::Dropped;
+                    }
                 }
             }
             _ => {}
@@ -410,6 +526,15 @@ where
             } if value.len() > MAX_NATIVE_KEY_BYTES => {
                 return Verdict::AppRefused;
             }
+            #[cfg(exact_native)]
+            Event::Native {
+                kind: exact_scene::NativeEvent::Refresh,
+                request,
+                ref value,
+                ..
+            } if self.validate_refresh_input(None, request, value).is_some() => {
+                return Verdict::AppRefused;
+            }
             Event::Observed { record, .. } => {
                 if record.kind != exact_scene::Observed::Composition as u32 {
                     return Verdict::AppRefused;
@@ -444,6 +569,22 @@ where
         let is_shown = is_shown || matches!(event, Event::Native { .. });
         if !captured && self.receiver.captured && is_shown {
             return Err(Verdict::WrongSession);
+        }
+        #[cfg(exact_native)]
+        if !captured {
+            if let Event::Native {
+                target,
+                kind: exact_scene::NativeEvent::Refresh,
+                ..
+            } = &event
+            {
+                if self
+                    .navigable(*target, exact_scene::NativeEvent::Refresh)
+                    .is_none()
+                {
+                    return Err(Verdict::Dropped);
+                }
+            }
         }
         let Event::Shown {
             revision,
@@ -492,6 +633,7 @@ where
                         | exact_scene::NativeEvent::TransformGeometry
                         | exact_scene::NativeEvent::DoubleTap
                         | exact_scene::NativeEvent::LongPress
+                        | exact_scene::NativeEvent::Pan
                         | exact_scene::NativeEvent::PanRelease
                         | exact_scene::NativeEvent::ReorderDrop
                         | exact_scene::NativeEvent::Contextmenu
@@ -500,6 +642,7 @@ where
                         | exact_scene::NativeEvent::Load
                         | exact_scene::NativeEvent::Message
                         | exact_scene::NativeEvent::Submit
+                        | exact_scene::NativeEvent::Refresh
                 ) || field_event(kind);
                 if revision != target.revision
                     || generation != target.generation

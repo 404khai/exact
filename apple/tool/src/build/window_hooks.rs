@@ -387,6 +387,9 @@ pub(crate) fn owner_policy(plan: &exact_plan::Plan) -> OwnerPolicy {
 }
 
 pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
+    if !hooks.chrome_badges {
+        no_chrome_badges(out);
+    }
     if hooks.owner.scroll_indicators || hooks.resident || (hooks.development && hooks.scroll) {
         out.push_str(r#"@MainActor func applyScrollIndicators(_ view: UIView, _ node: ExactSceneNode) {
   guard node.flags & SceneFlag.scrolls != 0, let scroll = view as? UIScrollView else { return }
@@ -542,7 +545,21 @@ pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
     }
 }
 
+fn no_chrome_badges(out: &mut String) {
+    out.push_str(
+        "@MainActor @inline(__always) func projectChromeBadge(_ host: SessionView, _ id: UInt32, _ item: UIBarButtonItem) {}\n\
+         @MainActor @inline(__always) func refreshChromeBadges(_ host: SessionView, _ touched: Set<UInt32>?, _ ancestors: Set<UInt32>?) {}\n",
+    );
+}
+
 impl super::SwiftHooks {
+    pub(crate) fn select_chrome_badges(&mut self, chrome: bool, sources: &mut Vec<PathBuf>) {
+        self.chrome_badges = chrome && self.appearance;
+        if self.chrome_badges {
+            sources.push(crate::root().join("apple/swift/ChromeBadge.swift"));
+        }
+    }
+
     pub(super) fn emit_scroll_base(&self, out: &mut String, scroll: &str) {
         if !self.appearance {
             return;
@@ -588,4 +605,34 @@ impl super::SwiftHooks {
             );
         }
     }
+}
+
+pub const SCROLL_EDGE_HOOKS: &str = "\
+@MainActor @inline(__always) func scrollEdgeFaceHook(_ view: SessionView, _ id: UInt32) { view.syncScrollEdgeFace(id) }\n\
+@MainActor @inline(__always) func retireScrollEdgeHook(_ view: SessionView, _ id: UInt32, _ child: UIView?, _ departing: Bool) { view.retireScrollEdge(id, child, keepingDisplay: departing) }\n\
+@MainActor @inline(__always) func resetRecycledScrollEdge(_ view: SessionView, _ id: UInt32, _ child: UIView) { view.resetRecycledScrollEdgeView(id, child) }\n\
+@MainActor @inline(__always) func closeScrollEdgeHost(_ view: SessionView) { view.detachScrollEdgeHost() }\n";
+
+pub(crate) fn attach_effect_hosts(
+    plan: &exact_plan::Plan,
+    canvas: bool,
+    resident: bool,
+    dynamic_core: bool,
+    uses_transform: bool,
+    sources: &mut Vec<PathBuf>,
+) -> (bool, bool, bool) {
+    let box_shadow = !canvas && (resident || exact_core_link::plan_uses_box_shadow(plan));
+    let transform = !canvas && (resident || uses_transform);
+    let scroll_edge =
+        !canvas && (resident || dynamic_core || exact_core_link::plan_uses_scroll_edge(plan));
+    for (enabled, path) in [
+        (box_shadow, "apple/shadow/BoxShadowHost.swift"),
+        (transform, "apple/transform/TransformHost.swift"),
+        (scroll_edge, "apple/scroll-edge/ScrollEdgeHost.swift"),
+    ] {
+        if enabled {
+            sources.push(crate::root().join(path));
+        }
+    }
+    (box_shadow, transform, scroll_edge)
 }

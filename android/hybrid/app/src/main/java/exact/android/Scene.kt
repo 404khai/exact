@@ -19,6 +19,8 @@ const val KIND_FIELD = 4
 const val KIND_SCROLL = 5
 const val KIND_IMAGE = 6
 const val KIND_VIDEO = 7
+const val KIND_SVG = 8
+const val VECTOR_TAIL_MAGIC = 0x45585643
 
 const val FLAG_PRESSABLE = 1 shl 0
 const val FLAG_EDITABLE = 1 shl 1
@@ -117,22 +119,6 @@ const val MASK_META_STR = 1 shl 7
 
 const val ENTRIES_TAIL_MAGIC = 0x454E5452
 
-data class SceneEntry(
-    val visit: Long,
-    val nodeId: Int,
-    val outlet: Int,
-    val colX: Float,
-    val colW: Float,
-    val order: Int,
-    val modalGroup: Int,
-    val column: Int,
-    val presentation: Int,
-    val selected: Boolean,
-    val backGuarded: Boolean,
-    val isPlaceholder: Boolean,
-    val isBackTop: Boolean = false,
-)
-
 class SceneNode(var id: Int) {
     var generation: Int = 0
     var kind: Int = KIND_BOX
@@ -159,10 +145,12 @@ class SceneNode(var id: Int) {
     var radiusBL: Float = 0f
 
     var textColor: Int = 0
+    val hasTextColor: Boolean get() = (textFlags and 16) != 0
     var fontSize: Float = 0f
     var fontWeight: Int = 400
     var fontFamily: Int = 0
     var textFlags: Int = 0
+    val isPointerNone: Boolean get() = (textFlags and 32) != 0
     val italic: Boolean get() = (textFlags and 2) != 0
     var lineHeight: Float = 0f
     var textAlign: Int = 0
@@ -289,28 +277,14 @@ class SceneNode(var id: Int) {
     }
 }
 
-class ReorderSlotMeta(
-    val rowNode: Int,
-    val logicalIndex: Int,
-    val key: String,
-)
-
-class ReorderListMeta(
-    val node: Int,
-    val listId: String,
-    val group: String,
-    val totalCount: Int,
-    val slots: ArrayList<ReorderSlotMeta> = ArrayList(16),
-)
-
-class ReorderHandleMeta(
-    val handleNode: Int,
-    val rowNode: Int,
-    val listNode: Int,
-    val disabled: Boolean,
+private class SavedScroll(
+    val gen: Int,
+    val x: Float,
+    val y: Float,
 )
 
 class SceneState {
+    internal val transforms = ExactTransforms()
     var revision: Long = 0L
     var generation: Int = 0
     var roots: IntArray = SceneNode.EMPTY_INTS
@@ -350,6 +324,9 @@ class SceneState {
     var videoClearHook: ((Boolean) -> Unit)? = null
     var dialogTailHook: ((ByteBuffer) -> Unit)? = null
     var dialogClearHook: (() -> Unit)? = null
+    var vectorTailHook: ((ByteBuffer, (Int) -> Unit) -> Unit)? = null
+    var vectorClearHook: (() -> Unit)? = null
+    var vectorRemoveHook: ((Int) -> Unit)? = null
 
     private val dirtyVisual = ArrayList<Int>(64)
     private val dirtyPos = ArrayList<Int>(64)
@@ -408,6 +385,8 @@ class SceneState {
         tier2.clear()
         videoClearHook?.invoke(hardReset)
         dialogClearHook?.invoke()
+        vectorClearHook?.invoke()
+        transforms.clear()
     }
 
     fun applyDelta(bytes: ByteArray) {
@@ -447,11 +426,25 @@ class SceneState {
         if (stateChanged != null && stateChanged.isNotEmpty()) stateChanged.clear()
         axTopologyChanged = !trackAx || whole || removedCount != 0 || !oldRoots.contentEquals(roots)
 
+        var savedScrolls: HashMap<Int, SavedScroll>? = null
         if (whole) {
+            if (scrollableIds.isNotEmpty()) {
+                val renewedSet = if (renewedIds.isNotEmpty()) renewedIds.toHashSet() else null
+                for (sid in scrollableIds) {
+                    if (renewedSet != null && renewedSet.contains(sid)) continue
+                    val prev = nodes[sid] ?: continue
+                    if (prev.scrollX != 0f || prev.scrollY != 0f) {
+                        val map = savedScrolls ?: HashMap<Int, SavedScroll>(scrollableIds.size).also { savedScrolls = it }
+                        map[sid] = SavedScroll(prev.generation, prev.scrollX, prev.scrollY)
+                    }
+                }
+            }
             clearNodes(hardReset = false)
         } else {
             for (id in removedIds) {
                 val old = nodes.remove(id)
+                vectorRemoveHook?.invoke(id)
+                if (transforms.removeNode(id)) gesturesChanged = true
                 tier2.removeNode(id)
                 if (editableIds.remove(id)) editableChanged = true
                 if (trackAx) _liveRegionIds?.remove(id)
@@ -747,6 +740,12 @@ class SceneState {
             if (oldParent != node.parentId) parentsChanged = true
             if (node.isScrollable) {
                 if (scrollableIds.add(id) || oldParent != node.parentId) scrollableTopologyChanged = true
+                savedScrolls?.get(id)?.let { saved ->
+                    if (saved.gen == node.generation) {
+                        node.scrollX = saved.x
+                        node.scrollY = saved.y
+                    }
+                }
                 val prevScrollX = node.scrollX
                 val prevScrollY = node.scrollY
                 node.scrollX = node.scrollX.coerceIn(0f, node.maxScrollX)
@@ -1078,6 +1077,8 @@ class SceneState {
         }
         tier2.applyTail(buf, this) { nid -> markEnclosingRowDirty(nid) }
         videoTailHook?.invoke(buf)
+        vectorTailHook?.invoke(buf) { nid -> markEnclosingRowDirty(nid) }
+        if (transforms.applyTail(buf, this)) rebuildGestureAncestors()
         dialogTailHook?.invoke(buf)
         check(buf.remaining() == 0) { "trailing ${buf.remaining()} unconsumed delta bytes" }
     }
@@ -1093,6 +1094,7 @@ class SceneState {
     private fun rebuildGestureAncestors() {
         gestureAncestors.clear()
         for (gid in gestureNodeIds) markAncestors(gid)
+        transforms.forEachNodeId { markAncestors(it) }
         for (id in motionIds) {
             val m = nodes[id]?.motion ?: continue
             if (m.hasTransform || m.kind != 0) markAncestors(id)
@@ -1333,7 +1335,7 @@ class SceneState {
             val rootNode = nodes[rootOverride] ?: return false
             if (chain[topIdx] != rootOverride) return false
             val rootColX = columnOf(rootOverride)?.colX ?: 0f
-            parentMatrix.preTranslate(-rootNode.x - rootColX, -rootNode.y)
+            parentMatrix.preTranslate(-rootNode.x - rootColX - transforms.dx(rootNode), -rootNode.y - transforms.dy(rootNode))
         }
         for (i in topIdx downTo 0) {
             val childId = chain[i]
@@ -1365,7 +1367,7 @@ class SceneState {
             val curH = gt.heightOr(cur.height)
             parentAlpha *= cur.opacity * (gt?.opacity ?: 1f)
             if (parentAlpha <= 0f) return false
-            parentMatrix.preTranslate(cur.x + (columnOf(childId)?.colX ?: 0f) + (gt?.tx ?: 0f), cur.y + (gt?.ty ?: 0f))
+            parentMatrix.preTranslate(cur.x + (columnOf(childId)?.colX ?: 0f) + transforms.dx(cur) + (gt?.tx ?: 0f), cur.y + transforms.dy(cur) + (gt?.ty ?: 0f))
             if (gt != null) {
                 if (gt.rotateDeg != 0f) parentMatrix.preRotate(gt.rotateDeg, cur.width * 0.5f, curH * 0.5f)
                 if (gt.scale != 1f) parentMatrix.preScale(gt.scale, gt.scale, cur.width * 0.5f, curH * 0.5f)
@@ -1434,7 +1436,7 @@ class SceneState {
         } else {
             Matrix(parentMatrix)
         }
-        nodeMatrix.preTranslate(n.x + (column?.colX ?: 0f) + (gt?.tx ?: 0f), n.y + (gt?.ty ?: 0f))
+        nodeMatrix.preTranslate(n.x + (column?.colX ?: 0f) + transforms.dx(n) + (gt?.tx ?: 0f), n.y + transforms.dy(n) + (gt?.ty ?: 0f))
         if (gt != null) {
             if (gt.rotateDeg != 0f) nodeMatrix.preRotate(gt.rotateDeg, n.width * 0.5f, effH * 0.5f)
             if (gt.scale != 1f) nodeMatrix.preScale(gt.scale, gt.scale, n.width * 0.5f, effH * 0.5f)

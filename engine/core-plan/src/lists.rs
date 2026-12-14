@@ -228,6 +228,93 @@ fn fixed_height(p: &Plan, id: NodesId) -> bool {
     style(p, id, StyleId::Height).is_some_and(|b| every_value(p, &b, |v| fixed(v).is_some()))
 }
 
+fn block_binding(p: &Plan, id: NodesId, b: &BindingsRow) -> bool {
+    if b.kind == BindingKind::Prop {
+        return !option(b, PropId::SemanticTag)
+            && !option(b, PropId::Popover)
+            && !option(b, PropId::NavigationKey)
+            && !option(b, PropId::NavigationSplit);
+    }
+    b.id != StyleId::Display as u16 || local_values(p, id, b, |v| v.as_str() == Some("block"))
+}
+
+fn flow_block(p: &Plan, id: NodesId) -> bool {
+    matches!(
+        NodeType::from_wire(p.node(id).node_type),
+        Some(NodeType::View | NodeType::List)
+    ) && !enabled(p, id)
+        && bindings(p, id).all(|b| {
+            if b.kind == BindingKind::Style {
+                match StyleId::from_bit(b.id.into()) {
+                    Some(StyleId::SafeArea) => return false,
+                    Some(StyleId::PositionType) => {
+                        return local_values(p, id, &b, |v| {
+                            matches!(v.as_str(), Some("static" | "relative"))
+                        })
+                    }
+                    _ => {}
+                }
+            }
+            block_binding(p, id, &b)
+        })
+}
+
+// A border style alone can consume the default width inside the declared height.
+fn exact_block_height(p: &Plan, id: NodesId) -> bool {
+    use StyleId::*;
+    let in_flow = match crate::sites::enclosing(p, id) {
+        Some(outer) => flow_block(p, outer),
+        // A component body or slot fill can mount in a flex container without a declared parent.
+        None => p.node(id).arm.is_none(),
+    };
+    if !in_flow || !flow_block(p, id) {
+        return false;
+    }
+    let mut definite = false;
+    for b in bindings(p, id).filter(|b| b.kind == BindingKind::Style) {
+        match StyleId::from_bit(b.id.into()) {
+            Some(Height) if local_values(p, id, &b, |v| layout_length(v).is_some()) => {
+                definite = true
+            }
+            Some(
+                Height | MinHeight | MaxHeight | PaddingTop | PaddingBottom | BorderWidthTop
+                | BorderWidthBottom | BorderStyleTop | BorderStyleBottom,
+            ) => return false,
+            _ => {}
+        }
+    }
+    definite
+}
+
+fn absolute(v: &Value) -> bool {
+    v.as_str().is_none_or(|s| !s.contains('%'))
+}
+
+// Zero and the full height resolve exactly even when the basis is an odd number of units.
+fn eager_height_value(v: &Value) -> bool {
+    use exact_core::style_ir::literal::basis_points;
+    let percent = v
+        .as_str()
+        .and_then(|s| s.strip_suffix('%'))
+        .filter(|s| crate::computed::parse_css_number_open(s).is_some());
+    layout_length(v).is_some() || matches!(percent.and_then(basis_points), Some(0 | 10_000))
+}
+
+fn exact_eager_height(p: &Plan, id: NodesId) -> bool {
+    use StyleId::*;
+    p.node(id).node_type == NodeType::View as u8
+        && flow_block(p, id)
+        && crate::sites::enclosing(p, id).is_some_and(|parent| exact_block_height(p, parent))
+        // An implied limit can clamp a full height between grid points.
+        && bindings(p, id)
+            .filter(|b| b.kind == BindingKind::Style)
+            .all(|b| match StyleId::from_bit(b.id.into()) {
+                Some(Height) => local_values(p, id, &b, eager_height_value),
+                Some(MinHeight | MaxHeight) => local_values(p, id, &b, |v| layout_length(v).is_some()),
+                _ => true,
+            })
+}
+
 fn indefinite_flex_row(p: &Plan, id: NodesId) -> bool {
     style(p, id, StyleId::Display)
         .is_some_and(|b| !every_value(p, &b, |v| v.as_str() != Some("flex")))
@@ -261,20 +348,24 @@ fn single_row_template(p: &Plan, port: NodesId) -> Result<(ArmsId, NodesId), &'s
     Ok((arm, NodesId(index as u32)))
 }
 
-fn positive_layout_length(v: &Value) -> bool {
-    v.as_number()
-        .or_else(|| crate::computed::parse_css_number_open(v.as_str()?.strip_suffix("px")?))
-        .is_some_and(|n| {
-            let units = n * 64.;
-            n > 0. && units == f64::from(units as i32) && n == f64::from(n as f32)
-        })
+fn layout_length(v: &Value) -> Option<f64> {
+    let n = v
+        .as_number()
+        .or_else(|| crate::computed::parse_css_number_open(v.as_str()?.strip_suffix("px")?))?;
+    let units = n * 64.;
+    (n >= 0. && units == f64::from(units as i32) && n == f64::from(n as f32)).then_some(n)
 }
 
 fn guard_frame(p: &Plan, mut arm: Option<ArmsId>, depth: u64, bound: bool) -> bool {
     for level in 0..=exact_plan::MAX_SITE_DEPTH {
         let Some(id) = arm else { return false };
-        let region = p.region(p.arm(id).region);
+        let source = p.arm(id).region;
+        let region = p.region(source);
         if level as u64 == depth {
+            // Component frames have no match payload, item or index, regardless of the carrier kind.
+            if p.is_component_region(source) {
+                return false;
+            }
             // Only the some arm carries a match payload. A loop carries an item and index.
             return if bound {
                 region.kind == RegionKind::Match && region.arms.start == id.0
@@ -324,7 +415,8 @@ fn local_values(p: &Plan, site: NodesId, b: &BindingsRow, allows: impl Fn(&Value
     });
     let minimum = b.id == StyleId::MinWidth as u16;
     scoped
-        && crate::code::binding_values::<0>(p, b, minimum, |v| accepted(&v).then_some(())).is_some()
+        && crate::code::binding_values::<0>(p, b, minimum, false, |v| accepted(&v).then_some(()))
+            .is_some()
 }
 
 fn keyed_min_width(p: &Plan, port: NodesId) -> bool {
@@ -342,24 +434,17 @@ fn keyed_min_width(p: &Plan, port: NodesId) -> bool {
     {
         return false;
     }
-    let block = |id| {
-        bindings(p, id).all(|b| {
-            if b.kind == BindingKind::Prop {
-                return !option(&b, PropId::SemanticTag)
-                    && !option(&b, PropId::Popover)
-                    && !option(&b, PropId::NavigationKey)
-                    && !option(&b, PropId::NavigationSplit);
-            }
-            b.id != Display as u16 || local_values(p, id, &b, |v| v.as_str() == Some("block"))
-        })
-    };
+    let block = |id| bindings(p, id).all(|b| block_binding(p, id, &b));
     if !block(port) || !block(row) {
         return false;
     }
     let mut positive = false;
     for b in bindings(p, row).filter(|b| b.kind == BindingKind::Style) {
         match StyleId::from_bit(b.id.into()) {
-            Some(MinWidth) if b.written && local_values(p, row, &b, positive_layout_length) => {
+            Some(MinWidth)
+                if b.written
+                    && local_values(p, row, &b, |v| layout_length(v).is_some_and(|n| n > 0.)) =>
+            {
                 positive = true
             }
             Some(PositionType) if local_values(p, row, &b, |v| v.as_str() == Some("static")) => {}
@@ -417,7 +502,6 @@ fn box_shape(p: &Plan, id: NodesId, window: bool, count: &mut impl FnMut(String,
         let name = key.name();
         let zero =
             |v: &Value| fixed(v) == Some(0.) || matches!(v.as_str(), Some("auto" | "0" | "0%"));
-        let absolute = |v: &Value| v.as_str().is_none_or(|s| !s.contains('%'));
         let corner = |v: &Value| fixed(v).is_some() || v.as_str() == Some("0%");
         let root_list = parent.is_none();
         let flex_basis = |v: &Value| absolute(v) || zero(v);
@@ -507,7 +591,7 @@ fn full_strip_height(
                     return false;
                 }
             }
-            positive_layout_length(v)
+            layout_length(v).is_some_and(|n| n > 0.)
                 || matches!(
                     styles.and_then(|s| (s.parse)(p, &b, v)),
                     Some(crate::Declaration::Set(
@@ -551,7 +635,6 @@ fn row_geometry(
             let Some(key) = StyleId::from_bit(b.id.into()) else {
                 continue;
             };
-            let absolute = |v: &Value| v.as_str().is_none_or(|s| !s.contains('%'));
             let inset = |v: &Value| {
                 if v.as_str() != Some("0%") {
                     return absolute(v);
@@ -591,7 +674,8 @@ fn row_geometry(
                                 || key == StyleId::Height
                                     && v.as_str() == Some("100%")
                                     && full_strip_height(p, port, id, styles)
-                        }) =>
+                        })
+                        && (key != StyleId::Height || !exact_eager_height(p, id)) =>
                 {
                     "list.row-percentage-height"
                 }
@@ -749,7 +833,7 @@ pub(super) fn repair(missing: &crate::Counts, reason: &mut String) {
         ),
         (
             "list.row-percentage-height",
-            "Use fixed height bounds or height 100% through definite boxes in a horizontal flex strip",
+            "Use fixed height bounds or height 100% through definite boxes in a horizontal flex strip. For 0% or 100% height on a block view, give its block parent a fixed height on the layout grid. Keep the parent in block flow without vertical padding, borders or height limits",
         ),
         (
             "list.row-percentage-inset",

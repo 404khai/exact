@@ -15,7 +15,7 @@ mod structure;
 
 pub(super) struct Sites<const SELECT: u32> {
     authored: Vec<(Kind, Site)>,
-    clips: Option<exact_core_plan::ClipUnit>,
+    clips: Option<&'static exact_core_plan::ClipUnit>,
     columns: Option<&'static exact_core_plan::ColumnLink>,
     #[cfg(exact_native)]
     native: Option<&'static exact_core_plan::native_tables::NativeTables>,
@@ -41,6 +41,8 @@ pub(super) struct Sites<const SELECT: u32> {
     #[cfg(exact_native)]
     pub submit: bool,
     #[cfg(exact_native)]
+    pub native_views: bool,
+    #[cfg(exact_native)]
     pub field_policy: bool,
     #[cfg(exact_native)]
     pub hover: bool,
@@ -52,6 +54,8 @@ pub(super) struct Sites<const SELECT: u32> {
     pub snap: bool,
     #[cfg(exact_native)]
     pub reorder: bool,
+    #[cfg(exact_native)]
+    pub refresh: bool,
     /// Seed: an update in place fails after its first rebuilt row.
     #[cfg(test)]
     pub refuse_after_row: bool,
@@ -164,6 +168,8 @@ impl<const SELECT: u32> Sites<SELECT> {
             #[cfg(exact_native)]
             submit: false,
             #[cfg(exact_native)]
+            native_views: _uses.contains_key("node.NativeView"),
+            #[cfg(exact_native)]
             field_policy: [
                 "handlers.event.submit",
                 "handlers.event.focus",
@@ -182,9 +188,10 @@ impl<const SELECT: u32> Sites<SELECT> {
                 && (_uses.contains_key("style.scroll_snap_type")
                     || _uses.contains_key("style.scroll_snap_align")),
             #[cfg(exact_native)]
-            reorder: _uses.contains_key("handlers.event.reorderdrop")
-                || _uses.contains_key("prop.reorderFor")
-                || _uses.contains_key("prop.reorderGroup"),
+            reorder: crate::carried::uses_reorder(_uses),
+            #[cfg(exact_native)]
+            refresh: _uses.contains_key("handlers.event.refresh")
+                || _uses.contains_key("prop.refreshing"),
             #[cfg(test)]
             refuse_after_row: false,
             #[cfg(test)]
@@ -766,10 +773,7 @@ impl<const SELECT: u32> Sites<SELECT> {
         }
         // The comparison's order: items in preorder, removals by table, then key.
         staged.items.sort_by_key(|(at, _)| *at);
-        let mut order = Order(Vec::new());
-        exact_scene::each_side(&mut order);
-        let rank = |table: u32| order.0.iter().position(|&t| t == table);
-        staged.removals.sort_by_key(|r| (rank(r.table), r.key));
+        helpers::sort_removals(&mut staged.removals);
         Ok(Some(staged))
     }
 
@@ -937,11 +941,12 @@ impl<const SELECT: u32> Sites<SELECT> {
         crate::native::present::<SELECT>(
             sides,
             node,
+            kind,
             row,
             computed_style.as_deref(),
             paint.as_ref(),
             presentation,
-        );
+        )?;
         #[cfg(all(exact_native, exact_scene_admission))]
         crate::native::record_colour_scope(sides, node, paint.as_ref());
         #[cfg(exact_canvas_images)]
@@ -1107,6 +1112,8 @@ impl<const SELECT: u32> Sites<SELECT> {
                 insert(sides, exact_scene::Shortcut::new(node), chords);
             }
         }
+        #[cfg(exact_native)]
+        self.publish_refresh(sides, node, kind, site.declaration, &row.properties);
         if row.layout.is_some_and(|l| l.display == Display::None) {
             state.0 |= exact_scene::state::DISPLAYNONE;
         }
@@ -1120,6 +1127,8 @@ impl<const SELECT: u32> Sites<SELECT> {
                 state.1 = scaled;
             }
         }
+        #[cfg(exact_native)]
+        crate::native::press_feedback(sides, node, flags, paint.as_ref());
         let item = Node::new(node, generation, kind as u32, flags, x, y, width, height);
         if site.clips || flags & exact_scene::flag::SCROLLS != 0 {
             publish_overflow::<SELECT>(sides, &host, site.clips, extended, &item)?;
@@ -1465,13 +1474,6 @@ impl Staged {
             crate::carried::remove_table_key(&mut producer_tables.sides, r.table, r.key);
         }
         crate::carried::merge_sides_both(&mut last.tables.sides, &mut producer_tables.sides, rows);
-    }
-}
-/// The side tables in the order every revision builder visits them.
-struct Order(Vec<u32>);
-impl exact_scene::Visit for Order {
-    fn side<R: exact_scene::Side>(&mut self) {
-        self.0.push(R::TABLE as u32);
     }
 }
 

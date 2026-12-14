@@ -947,6 +947,32 @@ component App
 }
 
 #[test]
+fn bar_faces_need_both_native_chrome_and_box_paint() {
+    for (chrome, appearance, selected) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (true, true, true),
+    ] {
+        let mut hooks = SwiftHooks {
+            appearance,
+            ..Default::default()
+        };
+        let mut sources = vec![];
+        hooks.select_chrome_badges(chrome, &mut sources);
+        let mut out = String::new();
+        hooks.emit(&mut out);
+        assert_eq!(
+            sources.iter().any(|p| p.ends_with("ChromeBadge.swift")),
+            selected
+        );
+        for name in ["func projectChromeBadge(", "func refreshChromeBadges("] {
+            assert_eq!(out.contains(name), !selected);
+        }
+    }
+}
+
+#[test]
 fn only_header_candidates_link_pinning() {
     for (style, selected) in [
         ("", false),
@@ -1262,4 +1288,102 @@ fn reorder_reads_applied_credit_only_with_scroll_padding() {
         assert_eq!(out.contains("let edges: UIEdgeInsets"), active);
         assert_eq!(out.contains("struct ReorderClearance:"), scroll && viewport);
     }
+}
+
+#[path = "pan_tests.rs"]
+mod pan;
+
+#[test]
+fn container_automation_hooks_prune_all_uiview_containers_and_support_scroll_only_seed() {
+    let mut plain = String::new();
+    SwiftHooks::default().emit(&mut plain);
+    assert!(!plain.contains("containerAutomationList"));
+    assert!(!plain.contains("viewlessAutomationList"));
+    assert!(!plain.contains("rootAutomationList"));
+    assert!(!plain.contains("automationList"));
+
+    let mut prod = String::new();
+    SwiftHooks {
+        test_identifiers: true,
+        scene_content: true,
+        scroll: true,
+        ..Default::default()
+    }
+    .emit(&mut prod);
+    assert!(prod.contains("extension UIView {\n  func rootAutomationList("));
+    assert!(prod.contains(
+        "@MainActor\n@inline(__always)\nfunc containerAutomationList(_ view: UIView, _ elements: [Any]) -> [Any]"
+    ));
+    assert!(prod.contains("func viewlessAutomationList("));
+    assert!(prod.contains("view is SceneContent"));
+    assert!(
+        !prod.contains("func automationList("),
+        "production builds must not emit unused AutomationScroll.swift"
+    );
+
+    let mut seed_scroll = String::new();
+    SwiftHooks {
+        test_identifiers: true,
+        scene_content: true,
+        scroll: true,
+        scroll_only_automation_seed: true,
+        ..Default::default()
+    }
+    .emit(&mut seed_scroll);
+    assert!(seed_scroll.contains("extension UIView {\n  func rootAutomationList("));
+    assert!(seed_scroll.contains("view is SceneContent"));
+    assert!(seed_scroll.contains(
+        "@available(iOS 17.0, *) @MainActor @inline(__always) func containerAutomationList(_ view: UIView, _ elements: [Any]) -> [Any] { isSceneContentPublisher(view) ? view.automationList(elements) : elements }"
+    ));
+    assert!(!seed_scroll.contains("viewlessAutomationList"));
+    assert!(seed_scroll.contains("func automationList(_ elements: [Any]) -> [Any] {\n"));
+
+    let mut seed_no_scroll = String::new();
+    SwiftHooks {
+        test_identifiers: true,
+        scroll: false,
+        scroll_only_automation_seed: true,
+        ..Default::default()
+    }
+    .emit(&mut seed_no_scroll);
+    assert!(
+        seed_no_scroll.contains("func isSceneContentPublisher(_ view: UIView) -> Bool { false }")
+    );
+    assert!(seed_no_scroll.contains(
+        "@available(iOS 17.0, *) @MainActor @inline(__always) func containerAutomationList(_ view: UIView, _ elements: [Any]) -> [Any] { isSceneContentPublisher(view) ? view.automationList(elements) : elements }"
+    ));
+    assert!(!seed_no_scroll.contains("viewlessAutomationList"));
+    assert!(seed_no_scroll.contains(
+        "@inline(__always) func automationList(_ elements: [Any]) -> [Any] { elements }"
+    ));
+}
+
+#[path = "scroll_hooks_tests.rs"]
+mod scroll;
+
+#[test]
+fn motion_hooks_are_emitted_only_when_selected() {
+    let mut plain = String::new();
+    SwiftHooks::default().emit(&mut plain);
+    assert!(!plain.contains("syncMotionApplyHook"));
+    assert!(!plain.contains("restoreExitOrderHook"));
+    assert!(!plain.contains("MotionHost"));
+    assert!(!plain.contains("CATransform3DIsIdentity"));
+
+    let mut wired = String::new();
+    SwiftHooks {
+        motion: true,
+        ..SwiftHooks::default()
+    }
+    .emit(&mut wired);
+    assert!(wired.contains("func syncMotionApplyHook("));
+    assert!(wired.contains("func restoreExitOrderHook("));
+    assert!(wired.contains("func reapplyMotionTransformsHook("));
+    assert!(wired.contains("func prepareExitMotionHook("));
+    assert!(wired.contains("func retireMotionHook("));
+    assert!(wired.contains("func resetRecycledMotion("));
+    assert!(wired.contains("func resetPooledLayerMotion("));
+    assert!(wired.contains("func refreshMotionAppearanceHook("));
+    assert!(wired.contains("func closeMotionHost("));
+    assert!(wired.contains("CATransform3DIsIdentity(v.layer.transform)"));
 }

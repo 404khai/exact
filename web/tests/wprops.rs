@@ -15,6 +15,10 @@ fn build(source: &str) -> (tempfile::TempDir, exact_op::Envelope) {
 }
 
 fn build_mode(source: &str, development: bool) -> (tempfile::TempDir, exact_op::Envelope) {
+    publish(app_fixture(source), development)
+}
+
+fn app_fixture(source: &str) -> tempfile::TempDir {
     let temp = tempfile::tempdir().unwrap();
     let app = temp.path().join("app");
     std::fs::create_dir(&app).unwrap();
@@ -24,8 +28,12 @@ fn build_mode(source: &str, development: bool) -> (tempfile::TempDir, exact_op::
     )
     .unwrap();
     std::fs::write(app.join("app.contract"), source).unwrap();
+    temp
+}
+
+fn publish(temp: tempfile::TempDir, development: bool) -> (tempfile::TempDir, exact_op::Envelope) {
     let result = exact_static_web::build(&exact_static_web::Build {
-        app,
+        app: temp.path().join("app"),
         out: temp.path().join("site"),
         development,
         fragment: None,
@@ -217,6 +225,48 @@ fn wprops_named_portable_symbols_publish_only_their_art() {
         std::fs::write(out, html).unwrap();
     }
 }
+#[test]
+fn wprops_function_choices_resolve_app_icons_and_sf_names() {
+    let temp = app_fixture(
+        r#"fn choose(n: number) -> string = n == 25 ? "symbol:icon.day" : "symbol:sf/moon.stars.fill"
+type Viewport = { width: number, prefersReducedMotion: bool }
+component App:
+  resource viewport = exactViewport() as shape Viewport
+  state n = 25
+  action grow:
+    n = 75
+  view:
+    column width=viewport.width:
+      image choose(n) width=100 height=30 testId="art"
+      button "Grow" press=grow
+"#,
+    );
+    let app = temp.path().join("app");
+    std::fs::write(
+        app.join("app.forma"),
+        r#"forma Sky
+icons
+  icon.day = icon(sf "sunrise.fill", svg "day.svg")
+  icon.night = icon(sf "moon.stars.fill", svg "night.svg")
+"#,
+    )
+    .unwrap();
+    std::fs::create_dir(app.join("assets")).unwrap();
+    let paths = [("day", "M2 2H22V22H2Z"), ("night", "M12 2L22 22H2Z")];
+    for (name, path) in paths {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{path}"/></svg>"#
+        );
+        std::fs::write(app.join(format!("assets/{name}.svg")), svg).unwrap();
+    }
+    let (temp, result) = publish(temp, false);
+    assert_eq!(result.exit_code, 0, "{:?}", result.findings);
+    let html = std::fs::read_to_string(temp.path().join("site/index.html")).unwrap();
+    for (_, path) in paths {
+        assert!(html.contains(path), "{path}");
+    }
+}
+
 #[test]
 fn wprops_live_symbol_rows_publish() {
     let source = include_str!("../../apps/web-fixture/wprops/symbols-live.contract");

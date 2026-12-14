@@ -112,7 +112,11 @@ pub(crate) fn inline_run(tag: &str, href: bool) -> &str {
     }
 }
 
-pub(crate) fn element(kind: NodeType, props: &PropList) -> Result<(&str, &str), String> {
+pub(crate) fn element<'a>(
+    plan: &exact_plan::Plan,
+    kind: NodeType,
+    props: &'a PropList,
+) -> Result<(&'a str, &'static str), String> {
     super::props::editor_scope(kind == NodeType::Control, props.contains(PropId::Editable))?;
     let Disposition::Element(tag, ns) = disposition(kind) else {
         let why = match disposition(kind) {
@@ -121,13 +125,12 @@ pub(crate) fn element(kind: NodeType, props: &PropList) -> Result<(&str, &str), 
         };
         return Err(format!("{kind:?} projection: {why}"));
     };
-    if kind == NodeType::Image
-        && props
-            .str(PropId::ImageSource)
-            .is_some_and(|s| s.starts_with("symbol:"))
-    {
-        super::props::symbol(props.str(PropId::ImageSource).unwrap())?;
-        return Ok(("svg", SVG));
+    if kind == NodeType::Image {
+        let source = props.str(PropId::ImageSource).unwrap_or_default();
+        if source.starts_with("symbol:") {
+            super::props::symbol(plan, source)?;
+            return Ok(("svg", SVG));
+        }
     }
     if kind == NodeType::Control {
         let control =
@@ -551,16 +554,14 @@ pub(crate) fn plan_element_in(
             props.set(id, "".into());
         }
         if id == PropId::ImageSource {
+            let mut symbol = None;
             if let Ok(crate::lowering::Body {
                 value: crate::lowering::Expr::Text(value),
                 ..
             }) = crate::lowering::lower(plan, b.expr)
             {
-                if value.starts_with("symbol:") {
-                    props.set(id, value.into());
-                }
+                symbol = value.starts_with("symbol:").then_some(value);
             } else if let Some(scope) = scope {
-                let mut symbol = None;
                 let mut other_source = false;
                 let choices = crate::expr::finite(plan, b.expr, scope, &mut |value| {
                     if let Some(name) = value.as_str().filter(|s| s.starts_with("symbol:")) {
@@ -570,14 +571,14 @@ pub(crate) fn plan_element_in(
                     }
                     Ok(String::new())
                 });
-                if let Some(name) = symbol {
-                    if choices.is_err() || other_source {
-                        return Err(
-                            "Use separate image nodes for symbol and browser URL sources".into(),
-                        );
-                    }
-                    props.set(id, name.into());
+                if symbol.is_some() && (choices.is_err() || other_source) {
+                    return Err(
+                        "Use separate image nodes for symbol and browser URL sources".into(),
+                    );
                 }
+            }
+            if let Some(source) = symbol {
+                props.set(id, source.into());
             }
         }
         if matches!(id, PropId::Type | PropId::SemanticTag) {
@@ -619,7 +620,7 @@ pub(crate) fn plan_element_in(
     } else {
         kind
     };
-    let (tag, ns) = element(kind, &props)?;
+    let (tag, ns) = element(plan, kind, &props)?;
     Ok((tag.into(), if ns == SVG { SVG } else { HTML }))
 }
 

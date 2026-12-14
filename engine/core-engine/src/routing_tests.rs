@@ -869,6 +869,27 @@ component App:
           column id=`found-${e.id}` flex=1 testId="results":
             text "Matches"
 "#;
+    // A result controller can allocate less than the row's declared height.
+    let row = source
+        .replace("  view:", "  state automatic = true\n  view:")
+        .replace(
+            "column id=`found-${e.id}` flex=1",
+            r#"scroll id=`found-${e.id}` display="flex" flex-direction="row" width=100 height=40 flex-shrink=0 overflow-x=(automatic ? "auto" : "scroll") overflow-y="hidden""#,
+        )
+        .replace(r#"text "Matches""#, "view width=240 height=20 flex-shrink=0");
+    let plan = contract::compile(&row).unwrap();
+    let inputs = crate::failure_tests::test_host(Viewport {
+        width: 320.,
+        height: 640.,
+        font: 16.,
+    });
+    let error = CoreEngine::new(&plan, 7, inputs).err();
+    assert!(
+        error
+            .as_deref()
+            .is_some_and(|e| e.contains("style-binding.computed")),
+        "{error:?}"
+    );
     for (selector, paired) in [("`found-${e.id}`", true), ("\"found-outside\"", false)] {
         let plan = contract::compile(&source.replace(
             "aria-controls=`found-${e.id}`",
@@ -1103,6 +1124,60 @@ component App:
         h.apply(&Op::Take);
         h.apply(&Op::Present);
     }
+}
+
+#[cfg(exact_native)]
+#[test]
+fn chrome_back_binds_authored_navigation_back_control() {
+    let source = r#"routes nav:
+  home "/"
+  detail "/detail"
+
+component App:
+  action show:
+    nav = push(nav, path("detail"))
+  action goBack:
+    nav = back(nav)
+  view:
+    main navigationBack="back" width="100%" height="100%":
+      for e in stack(nav) key=e.id:
+        if e.name == "home":
+          column navigationKey=`${e.id}` navigationBar="none":
+            button press=show testId="open":
+              text "Open"
+        if e.name == "detail":
+          column navigationKey=`${e.id}` navigationBar="auto":
+            button id="back" press=goBack testId="authored-back":
+              text "Previous"
+"#;
+    let plan = contract::compile(source).unwrap();
+    let (mut h, _) = host(&plan);
+    let home_chrome: Vec<_> = h
+        .scene
+        .all_reading_order()
+        .into_iter()
+        .filter_map(|id| h.scene.row::<exact_scene::Chrome>(id).map(|(c, _)| *c))
+        .collect();
+    assert_eq!(home_chrome.len(), 1);
+    assert_eq!(home_chrome[0].back, 0, "home has no id=\"back\" control");
+
+    h.apply(&Op::Press("open"));
+    assert!(h.apply(&Op::Take).starts_with("taken"));
+    assert!(h.apply(&Op::Present).contains("Accepted"));
+
+    let Ok(Answered::Node(Some(back_node))) = h.engine.sync(Question::Find {
+        test_id: "authored-back".into(),
+    }) else {
+        panic!("expected authored-back node");
+    };
+    let detail_chrome = h
+        .scene
+        .all_reading_order()
+        .into_iter()
+        .filter_map(|id| h.scene.row::<exact_scene::Chrome>(id).map(|(c, _)| *c))
+        .find(|c| c.back != 0)
+        .expect("detail route Chrome row must bind navigationBack control");
+    assert_eq!(detail_chrome.back, back_node);
 }
 
 #[cfg(exact_native)]

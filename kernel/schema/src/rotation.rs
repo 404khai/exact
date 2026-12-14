@@ -32,8 +32,14 @@ pub fn parse(text: &str) -> Option<([f32; 3], f32)> {
             };
             Some((axis, angle(a)?))
         }
-        [x, y, z, a] => {
-            let v = [x, y, z].map(|n| exact_num::parse_f32(n).ok().filter(|n| n.is_finite()));
+        [first, second, third, last] => {
+            // Four bare numbers use the existing axis-first order.
+            let (axis, a) = if exact_num::parse_f32(first).is_ok() {
+                ([first, second, third], last)
+            } else {
+                ([second, third, last], first)
+            };
+            let v = axis.map(|n| exact_num::parse_f32(n).ok().filter(|n| n.is_finite()));
             let [Some(x), Some(y), Some(z)] = v else {
                 return None;
             };

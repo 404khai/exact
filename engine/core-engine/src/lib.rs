@@ -23,6 +23,7 @@ pub mod app;
 #[cfg(not(exact_core_no_std))]
 pub use app::{ExactApp, NavSnapshot, WindowWaker, NAV_SNAPSHOT_SCHEMA};
 mod border;
+pub use border::inset_rgba;
 mod carried;
 #[cfg(not(exact_core_no_std))]
 mod clock_arm;
@@ -68,7 +69,7 @@ pub use development::{Compiled, Declaration, Detail, Exclusion, Place, Selection
 #[cfg(not(exact_core_no_std))]
 pub use exact_core_plan::{
     app_sources, back_guards_required, dialog_commands_required, has_app_sources, never_wakes,
-    ActionHook,
+    resource_evaluation_order, ActionHook,
 };
 pub use exact_engine_api::DEFAULT_VIEWPORT;
 #[cfg(all(exact_canvas_draw, feature = "canvas-draw", not(exact_core_no_std)))]
@@ -120,6 +121,8 @@ pub use routing::checked as session_routes;
 mod sites;
 #[cfg(not(exact_core_no_std))]
 mod submit;
+#[cfg(all(exact_native, not(exact_core_no_std)))]
+pub use submit::ExternalHrefOutcome;
 #[cfg(not(exact_core_no_std))]
 mod terminal_companion;
 #[cfg(not(exact_core_no_std))]
@@ -1184,6 +1187,26 @@ where
             self.closed = None;
         }
         true
+    }
+}
+
+impl<const EDITS: bool, const ROUTES: bool, const SELECT: u32> Calls
+    for CoreEngine<true, EDITS, ROUTES, SELECT>
+{
+    fn take_calls(&mut self) -> Vec<Call<Self::Capability>> {
+        let calls = self
+            .session
+            .as_mut()
+            .map_or_else(Vec::new, |s| s.take_calls());
+        calls
+            .into_iter()
+            .map(|issued| Call {
+                capability: self.capability(issued.capability),
+                target: issued.call.target,
+                source: issued.call.source,
+                args: issued.call.args,
+            })
+            .collect()
     }
 }
 

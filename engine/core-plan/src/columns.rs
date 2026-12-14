@@ -154,14 +154,26 @@ fn flags(
     flags: u32,
     [focusable, disabled]: [u32; 2],
 ) -> u32 {
-    let [focus, off] = catalog::FLAGS.map(|prop| properties.flag(prop));
+    let Some(set) = properties.carried() else {
+        return flags;
+    };
+    let [focus, off] = catalog::FLAGS.map(|prop| set.get(prop));
+    // A negative tabindex still allows explicit focus. An authored
+    // focusable setting wins over the implication from tabindex.
+    let has_index = || {
+        matches!(
+            set.get(exact_schema::PropId::TabIndex as u16),
+            Some(Value::Int(_))
+        )
+    };
     let flags = match focus {
-        Some(true) => flags | focusable,
-        Some(false) => flags & !focusable,
-        None => flags,
+        Some(Value::Bool(true)) => flags | focusable,
+        Some(Value::Bool(false)) => flags & !focusable,
+        None if has_index() => flags | focusable,
+        _ => flags,
     };
     match off {
-        Some(true) => flags | disabled,
+        Some(Value::Bool(true)) => flags | disabled,
         _ => flags,
     }
 }

@@ -10,7 +10,6 @@ use crate::projection::props::idref::IdText;
 use crate::resource::{guarded, quote, slots, transactional};
 use exact_plan::bytecode::instructions;
 use exact_plan::{Code, Opcode, Stdlib, TypeKind, TypesId, Value};
-use std::collections::BTreeMap;
 
 #[path = "expr_alternatives.rs"]
 mod alternatives;
@@ -25,12 +24,13 @@ pub(crate) use finite_eval::DeriveFacts;
 mod printer;
 #[path = "expr_script.rs"]
 mod scripts;
+pub(crate) use analysis::{capture_thunk, constant, id_text, indexed, navigation_hints};
 use analysis::{hint_values, reused, Navigation};
-pub(crate) use analysis::{indexed, navigation_hints};
 pub(crate) use calls::{can_refuse as call_can_refuse, check as call_check, CallCheck};
 use printer::{call, literal, merge_entries, optional_result};
 pub(crate) use printer::{
-    conditional, event_arguments, fold_function, primitive, primitive_arity, print,
+    conditional, event_arguments, fold_function, page_read, primitive, primitive_arity, print,
+    request_expr,
 };
 pub(crate) use scripts::{finite_helper, script, SCRIPT_START};
 
@@ -96,7 +96,9 @@ pub(crate) const fn opcode(op: Opcode) -> Disposition {
         O::FailureResource => Lowered("resources[i].failure"),
         O::LoadParam | O::StoreSlot | O::Send | O::Refresh | O::PendingMutation | O::FailedMutation
         | O::FailureMutation => Elsewhere(ACTION),
-        O::CurrentResource => Refused("the page's resource keeps no record of the call arguments its value answers"),
+        O::HasMoreResource | O::CappedResource | O::FailedMoreResource | O::PendingMoreResource
+        | O::FailureMoreResource | O::MoreResource | O::RetryResource
+        | O::CurrentResource => Elsewhere("the paginated source schedule and its host differential"),
         O::Command => Elsewhere("the declared browser command table, released after commit"),
         O::NativeProps => Refused(NATIVE),
     }
@@ -166,6 +168,7 @@ pub(crate) struct Scope {
     pub turns: bool,
     pub(crate) gesture: bool,
     pub(crate) ordered: bool,
+    pub(crate) page: bool,
     pub(crate) timer_clock: bool,
     pub(crate) root_background: bool,
     pub(crate) swatch: bool,
@@ -455,50 +458,6 @@ impl AsRef<str> for Entry {
     }
 }
 
-fn concat_choices(left: &Entry, right: &Entry) -> Option<Entry> {
-    fn join<'a>(
-        left: &'a Entry,
-        right: &'a Entry,
-        path: &mut BTreeMap<&'a str, bool>,
-    ) -> Option<Entry> {
-        let selected = |mut entry: &'a Entry| {
-            while let Some((condition, yes, no)) = entry.choice.as_deref() {
-                entry = match path.get(condition.key()) {
-                    Some(true) => yes,
-                    Some(false) => no,
-                    None => break,
-                };
-            }
-            entry
-        };
-        let (left, right) = (selected(left), selected(right));
-        let choice = left.choice.as_deref().or(right.choice.as_deref());
-        if let Some((condition, ..)) = choice {
-            let mut branch = |taken| {
-                if condition.taken.is_some_and(|known| known != taken) {
-                    return Some(Entry::default());
-                }
-                path.insert(condition.key(), taken);
-                let joined = join(left, right, path);
-                path.remove(condition.key());
-                joined
-            };
-            let (yes, no) = (branch(true)?, branch(false)?);
-            let mut result = entry(
-                Condition::select(&condition.js, condition.taken, &yes.js, &no.js),
-                true,
-            );
-            result.choice = Some(Box::new((condition.clone(), yes, no)));
-            Some(result)
-        } else {
-            let left = left.value.as_ref()?.as_str()?;
-            let right = right.value.as_ref()?.as_str()?;
-            known(Value::str(&format!("{left}{right}")))
-        }
-    }
-    join(left, right, &mut BTreeMap::new())
-}
-
 type Checked<T> = Result<T, String>;
 
 /// Code `code` as a script expression, or the statements of an action.
@@ -509,12 +468,6 @@ pub(crate) fn expr(plan: &Plan, code: Code) -> Checked<String> {
 /// Code `code` as script inside `scope`.
 pub(crate) fn lower(plan: &Plan, code: Code, scope: &Scope) -> Checked<String> {
     lower_checked(plan, code, scope, None, &mut false, None).map(|v| v.js)
-}
-
-pub(crate) fn capture_thunk(plan: &Plan, derive: &exact_plan::DerivesRow) -> bool {
-    derive.unsettled
-        && crate::active::numeric(plan, derive.ty)
-        && plan.str(derive.name).starts_with("@argument:")
 }
 
 /// Continue past refused values while retaining the compiled result shape.
@@ -549,25 +502,6 @@ pub(crate) fn collect_with_sites(
         }
     };
     (value, errors)
-}
-
-pub(crate) fn constant(plan: &Plan, code: Code, scope: &Scope) -> Option<Value> {
-    let mut scope = scope.clone();
-    scope.alternatives = true;
-    scope.finite_items = true;
-    let lowered = lower_checked(plan, code, &scope, None, &mut false, None).ok()?;
-    lowered.value
-}
-
-pub(crate) fn id_text(plan: &Plan, code: Code, scope: &Scope) -> Option<IdText> {
-    let mut scope = scope.clone();
-    scope.alternatives = true;
-    scope.prove_id_text = true;
-    scope.string_choices = false;
-    scope.finite_items = false;
-    lower_checked(plan, code, &scope, None, &mut false, None)
-        .ok()?
-        .id_text()
 }
 
 /// Map only the result's finite leaves, leaving its conditions in their original scopes.
@@ -614,11 +548,15 @@ fn lower_checked(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("{e:?}"))?;
     let action = plan.actions.iter().any(|a| a.body == code);
-    let ordered = transactional
-        && !scope.alternatives
-        && (scope.ordered || action)
-        && ops.iter().any(|i| printer::ordered_instruction(plan, i));
+    let ordered = scope.page
+        || transactional
+            && !scope.alternatives
+            && (scope.ordered || action)
+            && ops.iter().any(|i| printer::ordered_instruction(plan, i));
     let join_lists = ordered && ops.iter().any(printer::joins_strings);
+    if scope.page {
+        printer::page_budget(&ops, &mut statements);
+    }
     let defer_writes = ordered
         && action
         && guarded(plan, None)
@@ -728,17 +666,19 @@ fn lower_checked(
                 locals.truncate(at);
                 stack = caller;
                 let method = if filter { "filter" } else { "map" };
-                let result = if statements.len() == start {
+                let result = if !scope.page && statements.len() == start {
                     format!("{list}.{method}((a{at},a{})=>{})", at + 1, body.js)
                 } else {
                     let effects = statements.split_off(start);
-                    let result = format!("callback{}", i.pc);
+                    let callback = format!("(a{at},a{})=>{{{effects}return {};}}", at + 1, body.js);
+                    let call = if scope.page {
+                        format!("$each({list},{filter},{callback})")
+                    } else {
+                        format!("{list}.{method}({callback})")
+                    };
                     // An effectful callback runs once even if its result is discarded.
-                    statements.push_str(&format!(
-                        "var {result}={list}.{method}((a{at},a{})=>{{{effects}return {};}});",
-                        at + 1,
-                        body.js
-                    ));
+                    let result = format!("callback{}", i.pc);
+                    statements.push_str(&format!("var {result}={call};"));
                     result
                 };
                 stack.push(entry(result, false));
@@ -757,6 +697,8 @@ fn lower_checked(
         let typed =
             |ty: Option<TypesId>| ty.is_some_and(|t| plan.type_(t).kind == TypeKind::Option);
         let next = (|| -> Checked<Option<Entry>> {
+            let length =
+                crate::derive::length_input(plan, &ops[at..], callbacks.last().map(|c| c.0));
             Ok(match i.op {
                 Opcode::Str => scope
                     .authored_data
@@ -948,6 +890,7 @@ fn lower_checked(
                         ..entry(format!("$p[{prop_idx}]"), false)
                     })
                 }
+                _ if length.is_some() => length.map(|js| entry(js, false)),
                 Opcode::LoadDerive
                     if plan.facts.derive_cache.get()
                         && !scope.alternatives
@@ -1007,9 +950,13 @@ fn lower_checked(
                     ..entry("null".into(), false)
                 }),
                 Opcode::Some => {
-                    let value = pop(&mut stack)?;
+                    let mut value = pop(&mut stack)?;
                     if value.option {
                         return Err("nested option needs a record around its inner option".into());
+                    }
+                    if scope.page && !value.scalar {
+                        value.js = format!("pageValue({},1)", value.js);
+                        materialize(format!("$v{}", i.pc), &mut value, &mut statements);
                     }
                     Some(Entry {
                         option: true,
@@ -1035,7 +982,10 @@ fn lower_checked(
                     }
                     let items: Vec<_> = values.iter().map(|v| v.js.as_str()).collect();
                     let mut list = entry(format!("[{}]", items.join(",")), false);
-                    if ordered
+                    if scope.page && n > 0 {
+                        list.js = format!("pageValue({})", list.js);
+                        materialize(format!("$v{}", i.pc), &mut list, &mut statements);
+                    } else if ordered
                         && i.op == Opcode::List
                         && values.len() > 1
                         && (join_lists || values.iter().any(|item| item.value.is_none()))
@@ -1090,18 +1040,14 @@ fn lower_checked(
                 Opcode::LoadResource => Some(printer::resource_value(plan, id)),
                 Opcode::PendingResource => Some(entry(format!("resources[{id}].pending"), true)),
                 Opcode::FailedResource => Some(entry(format!("resources[{id}].failed"), true)),
-                Opcode::FailureResource => {
-                    let js = format!("resources[{id}].failure");
-                    Some(Entry {
-                        failure: true,
-                        option: true,
-                        ..printer::unprojected_payload(js)
-                    })
-                }
+                Opcode::FailureResource => Some(printer::resource_failure(format!(
+                    "resources[{id}].failure"
+                ))),
                 Opcode::LoadItem => {
                     scope.record_outer_item_read(plan, i.args[0]);
                     let js = scope.item(u64::from(id), joined).ok_or_else(unlowered)?;
-                    let item = entry(js, false);
+                    let scalar = crate::derive::scalar_page_item(plan, scope, i.args[0]);
+                    let item = entry(js, scalar);
                     Some(if scope.finite_items {
                         alternatives::item_alternatives(plan, scope, i.args[0], &item)
                             .unwrap_or(item)
@@ -1189,7 +1135,7 @@ fn lower_checked(
                         }
                     }
                     let mut value = if join_choices {
-                        concat_choices(&args[0], &args[1])
+                        finite_eval::concat_choices(&args[0], &args[1])
                             .unwrap_or_else(|| entry(primitive(i.op, &args, true), true))
                     } else if scope.string_choices && i.op == Opcode::Not {
                         match &args[0].negates {
@@ -1231,7 +1177,11 @@ fn lower_checked(
                 Opcode::Field if std::mem::take(&mut projected_record) => None,
                 Opcode::Field => {
                     let record = pop(&mut stack)?;
-                    if record.failure && id != 0 && plan.mutations.is_empty() {
+                    if record.failure
+                        && id != 0
+                        && plan.mutations.is_empty()
+                        && plan.resource_pages.is_empty()
+                    {
                         return Err(
                         "resource failure projection beyond code: its message is the host's text"
                             .into(),
@@ -1296,7 +1246,15 @@ fn lower_checked(
                         .flatten();
                     let mut printed = Entry {
                         forwards,
-                        ..call(plan, &mut stack, id, traps, ordered, known.as_ref())?
+                        ..call(
+                            plan,
+                            &mut stack,
+                            id,
+                            traps,
+                            ordered,
+                            scope.page,
+                            known.as_ref(),
+                        )?
                     };
                     if ordered && printer::can_refuse(plan, i) && printed.value.is_none() {
                         materialize(format!("$v{}", i.pc), &mut printed, &mut statements);
@@ -1306,6 +1264,15 @@ fn lower_checked(
                     } else {
                         printed
                     })
+                }
+                Opcode::MoreResource | Opcode::RetryResource => {
+                    let demand = if i.op == Opcode::MoreResource {
+                        "more"
+                    } else {
+                        "retry"
+                    };
+                    statements.push_str(&format!("pageDemand({id},'{demand}');"));
+                    None
                 }
                 Opcode::Refresh => {
                     let effect = match (
@@ -1416,7 +1383,17 @@ fn lower_checked(
                     });
                     Some(entry("undefined".into(), true))
                 }
-                _ => return Err(unlowered()),
+                op => {
+                    let js = page_read(op, id).ok_or_else(unlowered)?;
+                    if plan.pagination(exact_plan::ResourcesId(id)).is_none() {
+                        return Err("current requires a paginated resource on the web".into());
+                    }
+                    Some(if op == Opcode::FailureMoreResource {
+                        printer::resource_failure(js)
+                    } else {
+                        entry(js, true)
+                    })
+                }
             })
         })();
         let next = match next {
@@ -1429,7 +1406,12 @@ fn lower_checked(
                         command_pc: (i.op == Opcode::Command).then_some(i.pc),
                     });
                     match i.op {
-                        Opcode::StoreSlot | Opcode::Refresh | Opcode::Send | Opcode::Command => {
+                        Opcode::StoreSlot
+                        | Opcode::Refresh
+                        | Opcode::MoreResource
+                        | Opcode::RetryResource
+                        | Opcode::Send
+                        | Opcode::Command => {
                             statements.push(';');
                             None
                         }
@@ -1451,6 +1433,9 @@ fn lower_checked(
         } else if matches!(i.op, Opcode::Str | Opcode::Number | Opcode::Bool) {
             return Err(unlowered());
         }
+    }
+    if !choices.is_empty() || !joins.is_empty() {
+        return Err("unclosed resource branch".into());
     }
     match (statements.is_empty(), stack.len()) {
         (true, 0)

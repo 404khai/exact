@@ -194,8 +194,9 @@ final class NavigationChecks {
     check(h.frame == wanted, "viewport frame \(h.frame) expected \(wanted)")
     if mode == 2 {
       // Both sides are read in their windows' coordinates: the header's frame, and where
-      // the scroll's content starts. The scene's geometry is single precision, and the two
-      // sides are held equal at that precision.
+      // the scroll's content starts. Project only the independent UIKit measurements onto
+      // the core's 1/64 point grid, matching layout_seam::point_units (LLP 1186 E1).
+      // Compare the reported frame and origin exactly, including one-unit differences.
       let wanted = heading.convert(heading.bounds, to: window)
       let start = scroll.convert(CGPoint.zero, to: window)
       let route = h.snapshot?.entries.first(where: { h.controllers[$0.visit] === c })
@@ -207,7 +208,7 @@ final class NavigationChecks {
       }
       func point(_ point: CGPoint?) -> [CGFloat] { point.map { [$0.x, $0.y] } ?? [] }
       func same(_ read: [CGFloat], _ wanted: [CGFloat]) -> Bool {
-        read.map { Float($0) } == wanted.map { Float($0) }
+        read.map { Float($0) } == wanted.map { (Float($0) * 64).rounded() / 64 }
       }
       check(
         header?.isHidden == false && same(rect(frame), rect(wanted)),
@@ -374,23 +375,27 @@ final class NavigationChecks {
       "native": end + adjusted.top, "reported": status ?? "", "raw": scroll.contentOffset.y,
       "top": adjusted.top, "bottom": adjusted.bottom,
     ])
-    let probe = RangeProbeScroll(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
-    probe.tag = scroll.tag
-    let id = UInt32(probe.tag)
-    probe.contentSize = CGSize(width: 100, height: 190)
-    probe.contentOffset.y = 60
-    host.views[id] = probe
-    host.scrollViewDidScroll(probe)
-    check(host.reports.pending[id]?.maximum == 90, "missing initial scroll sample")
-    probe.contentOffset.y = 70
-    probe.invalid = true
-    host.scrollViewDidScroll(probe)
-    probe.invalid = false
-    let pending = host.reports.pending[id]
-    check(pending?.offset == 60 && pending?.maximum == 90, "invalid range replaced queued scroll")
-    check(host.reports.lastOffset[id]?.raw.y == 60, "invalid range changed movement history")
-    host.reports.retire(id)
-    host.views[id] = scroll
+    #if REPORTS
+      let probe = RangeProbeScroll(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+      probe.tag = scroll.tag
+      let id = UInt32(probe.tag)
+      probe.contentSize = CGSize(width: 100, height: 190)
+      probe.contentOffset.y = 60
+      host.views[id] = probe
+      host.scrollViewDidScroll(probe)
+      check(host.reports.pending[id]?.maximum == 90, "missing initial scroll sample")
+      probe.contentOffset.y = 70
+      probe.invalid = true
+      host.scrollViewDidScroll(probe)
+      probe.invalid = false
+      let pending = host.reports.pending[id]
+      check(pending?.offset == 60 && pending?.maximum == 90, "invalid range replaced queued scroll")
+      check(host.reports.lastOffset[id]?.raw.y == 60, "invalid range changed movement history")
+      host.reports.retire(id)
+      host.views[id] = scroll
+    #else
+      check(false, "scroll range requires a reporting scroll view")
+    #endif
     finish()
   }
   private func windowPadding(_ host: SessionView) {

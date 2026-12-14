@@ -1,6 +1,8 @@
 import Foundation
 import UIKit
 
+typealias PlatformBox = UIView
+
 enum SceneTable: UInt32 {
   case authored = 1
   case covered = 2
@@ -16,10 +18,12 @@ enum SceneFlag {
   static let disabled: UInt32 = 1 << 0
   static let layoutRtl: UInt32 = 1 << 1
   static let authoredInert: UInt32 = 1 << 2
+  static let fieldKey: UInt32 = 1 << 3, focusable: UInt32 = 1 << 4
 }
 enum SceneState {
   static let hidden: UInt32 = 1 << 0
   static let valued: UInt32 = 1 << 1
+  static let vertical: UInt32 = 1 << 6
   static let livePolite: UInt32 = 1 << 2, liveAssertive: UInt32 = 1 << 3
   static let liveOff: UInt32 = 1 << 4, displayNone: UInt32 = 1 << 5
 }
@@ -37,9 +41,10 @@ enum SceneRole: UInt32 {
   case status = 2
   case button = 3
   case alert = 4
+  case separator = 5
   var control: Bool { self == .button }
   var traits: UIAccessibilityTraits { self == .button ? .button : .staticText }
-  var access: RoleAccess? { nil }
+  var access: RoleAccess? { self == .separator ? RoleAccess(percent: true) : nil }
 }
 func stateTraits(_ state: UInt32) -> UIAccessibilityTraits { [] }
 func argument(_ name: String) -> String? { nil }
@@ -85,7 +90,9 @@ final class Snapshot {
   func name(_ id: UInt32) -> String { role(id) == .alert ? "" : text(id) }
   func parent(_ id: UInt32) -> Int64 { parents[id] ?? -1 }
   func children(_ id: UInt32) -> [UInt32] { childrenMap[id] ?? [] }
-  func inert(_ id: UInt32) -> Bool { false }
+  var blocked = false
+  func inert(_ id: UInt32) -> Bool { blocked }
+  func nativeTarget(_ id: UInt32) -> UInt32? { id }
   func subtree(_ roots: [UInt32]) -> [UInt32] { roots }
   func place(_ id: UInt32) -> Int? { all.firstIndex(of: id) }
   func row<T>(_ id: UInt32, _ table: SceneTable) -> T? {
@@ -94,7 +101,12 @@ final class Snapshot {
   }
 }
 
+enum SceneNativeEvent { case key }
 final class SessionView: UIView {
+  var keys: [String] = []
+  func nativeInput(_ id: UInt32, _ event: SceneNativeEvent, value: String) {
+    if id == 7 && event == .key { keys.append(value) }
+  }
   var snapshot: Snapshot? = Snapshot()
   var views: [UInt32: UIView] = [:]
   var accessObjects: [UInt32: (UInt32, UIAccessibilityElement)] = [:]
@@ -135,7 +147,86 @@ struct AccessObsMain {
     }
   }
 
+  @available(iOS 17.0, *)
+  static func checkSeparator() {
+    let host = SessionView()
+    let scene = host.snapshot!
+    let flags = SceneFlag.focusable | SceneFlag.fieldKey
+    let valued = SceneState.valued | SceneState.vertical
+    scene.nodes[7] = ExactSceneNode(node: 7, generation: 3, flags: flags)
+    check(separatorViewType(host, 7, UILabel.self) == UILabel.self, "replaced native label")
+    check(separatorViewType(host, 7, PlatformBox.self) == PlatformBox.self, "replaced ordinary box")
+    scene.roles[7] = .separator
+    let view = separatorViewType(host, 7, PlatformBox.self).init()
+    scene.texts[7] = "Resize sidebar"
+    scene.authoredRows[7] = ExactSceneAuthored(
+      node: 7, role: SceneRole.separator.rawValue, state: valued, value: 250_000)
+    host.views[7] = view
+    host.presentAccess(view, 7)
+    let expected = NumberFormatter.localizedString(from: 0.25, number: .percent)
+    check(view.accessibilityValue == expected, "missing normalized range")
+    check(view.accessibilityTraits.contains(.adjustable), "no adjustment trait")
+    let up = { view.accessibilityIncrement() }
+    let down = { view.accessibilityDecrement() }
+    up()
+    down()
+    scene.authoredRows[7]?.state = SceneState.valued
+    up()
+    down()
+    let names = ["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"]
+    check(host.keys == names.map { "\($0)\n\($0)\nfalse\nfalse" }, "wrong axis or key payload")
+    host.keys.removeAll()
+    scene.nodes[7]?.flags = flags | SceneFlag.disabled
+    up()
+    scene.nodes[7]?.flags = SceneFlag.fieldKey
+    down()
+    scene.nodes[7]?.flags = SceneFlag.focusable
+    up()
+    scene.nodes[7]?.flags = flags
+    scene.blocked = true
+    up()
+    scene.blocked = false
+    view.accessibilityElementsHidden = true
+    down()
+    view.accessibilityElementsHidden = false
+    scene.nodes[7]?.generation = 4
+    up()
+    down()
+    host.presentAccess(view, 7)
+    check(host.keys.isEmpty, "obsolete adjustment escaped")
+    view.accessibilityIncrement()
+    check(host.keys == ["ArrowDown\nArrowDown\nfalse\nfalse"], "rebound adjustment lost")
+    scene.roles[7] = .text
+    host.presentAccess(view, 7)
+    check(
+      !view.accessibilityTraits.contains(.adjustable) && view.accessibilityValue == nil,
+      "adjustment survived a role change")
+    scene.roles[7] = .separator
+    scene.nodes[7]?.flags = 0
+    scene.texts[7] = ""
+    scene.authoredRows[7]?.state = 0
+    host.presentAccess(view, 7)
+    check(!view.isAccessibilityElement && host.accessibleTree(7).isEmpty, "blank divider")
+    scene.texts[7] = "Resize"
+    host.presentAccess(view, 7)
+    check(
+      view.isAccessibilityElement && !view.accessibilityTraits.contains(.adjustable),
+      "passive separator became adjustable")
+    scene.nodes[7]?.flags = flags
+    scene.authoredRows[7]?.state = valued
+    host.presentAccess(view, 7)
+    host.resetRecycledAccess(7, view)
+    host.keys.removeAll()
+    up()
+    down()
+    check(host.keys.isEmpty, "recycled splitter delivered a key")
+    check(
+      view.accessibilityValue == nil
+        && !view.accessibilityTraits.contains(.adjustable), "adjustment survived recycling")
+  }
+
   static func main() {
+    if #available(iOS 17.0, *) { checkSeparator() }
     // 1. Non-finite CGRect values MUST produce valid JSON without NSInvalidArgumentException.
     let nanRect = CGRect(x: CGFloat.nan, y: 12, width: CGFloat.infinity, height: 42)
     let encoded = rect(nanRect)

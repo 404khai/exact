@@ -227,7 +227,14 @@ const uint8_t *exact_snapshot_side_text(const void *s, uint32_t t, uint64_t k, s
     let probe_swift = r#"import UIKit
 
 typealias SceneScrollBase = SceneTapScroll
+@MainActor func makePolicyPan(_: UInt32, in host: SessionView, node: UInt32) -> ScrollPolicyPan {
+    ScrollPolicyPan(target: nil, action: nil)
+}
 func syncBoxShadowTransformHook(_: SessionView, _: UInt32, _: CATransform3D) {}
+func reapplyMotionTransformsHook(_: SessionView, _: SceneRevision) {}
+@MainActor func connectPan(_ pan: ScrollPolicyPan, to host: SessionView, node: UInt32) {
+    pan.deliver = { _, _ in }
+}
 
 func nativeSearchField(_ view: UIView?) -> Bool { false }
 func hasGestureBridge(_ view: UIView) -> Bool { false }
@@ -528,6 +535,27 @@ final class SessionView: UIView {
         check((rotated?.fromValue as? NSNumber)?.doubleValue == 1 &&
               (rotated?.toValue as? NSNumber)?.doubleValue == 0.5,
               "rotation changed the scale endpoints")
+
+        // An action can remove a transition on its very first movement.
+        var node = ExactSceneNode()
+        node.node = id
+        node.generation = 1
+        s.nodesMap[id] = node
+        defer { s.nodesMap.removeValue(forKey: id) }
+        row.touch_action = 4 | 8
+        s.transform = row
+        presenter.sync(id, on: self)
+        let gate = box.gestureRecognizers?.first as? ScrollPolicyPan
+        check(gate?.deliver != nil, "a layout pan failed to attach")
+        row.transitions = 0
+        s.transform = row
+        presenter.sync(id, on: self)
+        check(gate === box.gestureRecognizers?.first, "turning off easing retired a live pan")
+        node.generation = 2
+        s.nodesMap[id] = node
+        presenter.sync(id, on: self)
+        check(gate?.deliver == nil && gate !== box.gestureRecognizers?.first,
+              "a recycled view retained the prior contact")
     }
 
     private func runHitChecks() {

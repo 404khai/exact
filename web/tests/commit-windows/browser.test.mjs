@@ -1354,7 +1354,9 @@ for (const mode of modes) {
         expect(expected).toHaveLength(4);
         expect(expected[0].members).toEqual([2]);
         expect(expected[1].members).toEqual([3]);
-        Object.assign(expected[2], {active: false, failed: true, pending: false, failure: ['error', 'RangeCount', '']});
+        const spent = {failed: true, pending: false, failure: ['error', 'RangeCount', '']};
+        Object.assign(expected[0], spent);
+        Object.assign(expected[2], spent, {active: false});
         if (seed) {
           expect(failed.after[1]).toMatchObject({failed: false, pending: true});
           expect(failed.after[3]).toMatchObject({enabled: true, active: true});

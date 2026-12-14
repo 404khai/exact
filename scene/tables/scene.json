@@ -607,7 +607,12 @@
     },
     {
       "name": "separator",
-      "uikit": null,
+      "uikit": {
+        "feature": "accessibility",
+        "element": true,
+        "value": "percent",
+        "source": "An authored divider exposes its label and range. A focusable splitter with a key handler accepts UIKit increment and decrement actions."
+      },
       "appkit": "",
       "name_from": "author",
       "control": false
@@ -858,6 +863,13 @@
       "word": "false",
       "uikit": "",
       "source": "aria-expanded=\"false\": explicit Wave 3 collapsed state distinct from omitted aria-expanded (LLP 1209.005 D1/D3)"
+    },
+    {
+      "name": "vertical",
+      "prop": "accessibilityOrientation",
+      "word": "vertical",
+      "uikit": "",
+      "source": "A vertical separator moves left and right. A horizontal separator moves up and down."
     }
   ],
   "relations": [
@@ -899,7 +911,9 @@
     },
     {
       "name": "inspector",
-      "from": ["inspector"]
+      "from": [
+        "inspector"
+      ]
     }
   ],
   "observations": [
@@ -1123,7 +1137,11 @@
       "presented": [
         "appkit"
       ],
-      "uikit_refusal": "Checkbox (`input type=\"checkbox\"`). Use a `button` with `aria-pressed` or add UIKit Checkbox presentation."
+      "uikit_refusal": {
+        "key": "host.ios.unpresented-control.checkbox",
+        "description": "Checkbox (`input type=\"checkbox\"`)",
+        "guidance": "Use a `button` with `aria-pressed` or add UIKit Checkbox presentation."
+      }
     },
     {
       "name": "Switch",
@@ -1144,7 +1162,11 @@
       "presented": [
         "appkit"
       ],
-      "uikit_refusal": "Switch (`role=\"switch\"` control). Use a `button role=\"switch\"` or add UIKit Switch presentation."
+      "uikit_refusal": {
+        "key": "host.ios.unpresented-control.Switch",
+        "description": "Switch (`role=\"switch\"` control)",
+        "guidance": "Use a `button role=\"switch\"` or add UIKit Switch presentation."
+      }
     },
     {
       "name": "Radio",
@@ -1163,7 +1185,11 @@
         "android": "Nothing"
       },
       "presented": [],
-      "uikit_refusal": "Radio (`input type=\"radio\"`). Use `button` controls or add UIKit Radio presentation."
+      "uikit_refusal": {
+        "key": "host.ios.unpresented-control.radio",
+        "description": "Radio (`input type=\"radio\"`)",
+        "guidance": "Use `button` controls or add UIKit Radio presentation."
+      }
     },
     {
       "name": "Select",
@@ -1204,7 +1230,11 @@
       "presented": [
         "appkit"
       ],
-      "uikit_refusal": "Range (`input type=\"range\"`). Add UIKit UISlider presentation or remove the range control."
+      "uikit_refusal": {
+        "key": "host.ios.unpresented-control.range",
+        "description": "Range (`input type=\"range\"`)",
+        "guidance": "Add UIKit UISlider presentation or remove the range control."
+      }
     },
     {
       "name": "File",
@@ -1223,7 +1253,11 @@
         "android": "Nothing"
       },
       "presented": [],
-      "uikit_refusal": "File (`input type=\"file\"`). Add UIKit document picker presentation or remove the file input."
+      "uikit_refusal": {
+        "key": "host.ios.unpresented-control.file",
+        "description": "File (`input type=\"file\"`)",
+        "guidance": "Add UIKit document picker presentation or remove the file input."
+      }
     },
     {
       "name": "Date",
@@ -1242,7 +1276,11 @@
         "android": "Nothing"
       },
       "presented": [],
-      "uikit_refusal": "Date (`input type=\"date\"`). Add UIKit UIDatePicker presentation or remove the date input."
+      "uikit_refusal": {
+        "key": "host.ios.unpresented-control.date",
+        "description": "Date (`input type=\"date\"`)",
+        "guidance": "Add UIKit UIDatePicker presentation or remove the date input."
+      }
     },
     {
       "name": "Time",
@@ -1261,7 +1299,11 @@
         "android": "Nothing"
       },
       "presented": [],
-      "uikit_refusal": "Time (`input type=\"time\"`). Add UIKit UIDatePicker presentation or remove the time input."
+      "uikit_refusal": {
+        "key": "host.ios.unpresented-control.time",
+        "description": "Time (`input type=\"time\"`)",
+        "guidance": "Add UIKit UIDatePicker presentation or remove the time input."
+      }
     },
     {
       "name": "DateTimeLocal",
@@ -1280,7 +1322,11 @@
         "android": "Nothing"
       },
       "presented": [],
-      "uikit_refusal": "DateTimeLocal (`input type=\"datetime-local\"`). Add UIKit UIDatePicker presentation or remove the datetime input."
+      "uikit_refusal": {
+        "key": "host.ios.unpresented-control.datetime-local",
+        "description": "DateTimeLocal (`input type=\"datetime-local\"`)",
+        "guidance": "Add UIKit UIDatePicker presentation or remove the datetime input."
+      }
     },
     {
       "name": "Progress",
@@ -1323,7 +1369,11 @@
       "from": [
         "Canvas"
       ],
-      "uikit_refusal": "Canvas. Add a UIKit surface and renderer or remove the Canvas.",
+      "uikit_refusal": {
+        "key": "host.ios.unpresented-canvas",
+        "description": "Canvas",
+        "guidance": "Add a UIKit surface and renderer or remove the Canvas."
+      },
       "uikit_drawer": true,
       "uikit_gpu_children_only": {
         "selection": "resident with a registered Canvas 2D drawer",
@@ -2708,6 +2758,10 @@
           "u32"
         ],
         [
+          "back",
+          "u32"
+        ],
+        [
           "title",
           "str"
         ]
@@ -3424,7 +3478,10 @@
         [
           "keyboard_dismissal",
           "u32",
-          [0, 4]
+          [
+            0,
+            4
+          ]
         ]
       ]
     },
@@ -3459,11 +3516,26 @@
         "node"
       ],
       "fields": [
-        ["node", "u32"],
-        ["top", "f32"],
-        ["right", "f32"],
-        ["bottom", "f32"],
-        ["left", "f32"]
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "top",
+          "f32"
+        ],
+        [
+          "right",
+          "f32"
+        ],
+        [
+          "bottom",
+          "f32"
+        ],
+        [
+          "left",
+          "f32"
+        ]
       ]
     },
     {
@@ -3582,6 +3654,216 @@
         "appkit": "View",
         "painted": "Nothing",
         "android": "Nothing"
+      }
+    },
+    {
+      "name": "PressCue",
+      "rows": "press_cues",
+      "feature": "native",
+      "presented": true,
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "cue",
+          "u32",
+          [
+            1,
+            7
+          ],
+          "One plus the HAPTIC_KINDS index of the touch-down cue."
+        ]
+      ]
+    },
+    {
+      "name": "ForegroundBlur",
+      "rows": "foreground_blurs",
+      "feature": "native",
+      "presented": true,
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "radius",
+          "f32"
+        ]
+      ]
+    },
+    {
+      "name": "ScrollEdge",
+      "rows": "scroll_edges",
+      "feature": "native",
+      "presented": true,
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "effect",
+          "u32",
+          [
+            0,
+            3
+          ]
+        ],
+        [
+          "soft",
+          "u32",
+          [
+            0,
+            63
+          ]
+        ],
+        [
+          "hard",
+          "u32",
+          [
+            0,
+            63
+          ]
+        ],
+        [
+          "hidden",
+          "u32",
+          [
+            0,
+            63
+          ]
+        ]
+      ],
+      "rules": {
+        "effect": "0=automatic, 1=soft, 2=hard, 3=none (ScrollEdgeEffect ordinal, LLP 1172.002 E7)",
+        "soft": "Top, right, bottom, left, start and end in bit order. Logical sides take precedence.",
+        "hard": "Same edge order as soft.",
+        "hidden": "Same edge order as soft, independent of style."
+      }
+    },
+    {
+      "name": "Refresh",
+      "rows": "refreshes",
+      "feature": "native",
+      "presented": true,
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "flags",
+          "u32",
+          [
+            0,
+            3
+          ]
+        ]
+      ],
+      "rules": {
+        "flags": "bit 0 refreshing, bit 1 has_handler"
+      }
+    },
+    {
+      "name": "PressFeedback",
+      "rows": "press_feedback",
+      "feature": "native",
+      "presented": true,
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "opacity",
+          "f32",
+          [
+            0.0,
+            1.0
+          ]
+        ],
+        [
+          "scale",
+          "f32",
+          "finite_nonneg"
+        ],
+        [
+          "bg_light",
+          "u32"
+        ],
+        [
+          "bg_dark",
+          "u32"
+        ],
+        [
+          "flags",
+          "u32",
+          [
+            0,
+            15
+          ]
+        ]
+      ],
+      "raises": {
+        "uikit": "View",
+        "painted": "Nothing",
+        "android": "Nothing"
+      },
+      "rules": {
+        "flags": "bit 0 has_opacity (multiply), bit 1 opacity_absolute (press_opacity_to), bit 2 has_scale, bit 3 has_bg"
+      }
+    },
+    {
+      "name": "KeyframeAnim",
+      "rows": "keyframe_anims",
+      "feature": "native",
+      "presented": true,
+      "text_codec": "exka",
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "flags",
+          "u32",
+          [
+            0,
+            3
+          ]
+        ],
+        [
+          "wire",
+          "str"
+        ]
+      ],
+      "raises": {
+        "uikit": "View",
+        "painted": "Nothing",
+        "android": "Nothing"
+      },
+      "rules": {
+        "flags": "bit 0 has_enter, bit 1 has_exit; wire is base64-encoded EXKA v1 enter+exit keyframe payload"
       }
     },
     {
@@ -4255,8 +4537,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 72,
-  "admission_version": 73,
+  "native_version": 84,
+  "admission_version": 85,
   "field_traits": {
     "content": [
       [
@@ -4661,6 +4943,14 @@
     [
       "pointer-up",
       27
+    ],
+    [
+      "refresh",
+      28
+    ],
+    [
+      "pan",
+      29
     ]
   ],
   "native_field_events": [],
@@ -4701,7 +4991,17 @@
     "box_shadow": "shadows",
     "translate": "transforms",
     "translate_percent": "transforms",
-    "translate_z": "transforms"
+    "translate_z": "transforms",
+    "scroll_edge_effect": "scroll_edge",
+    "scroll_edge_effect_hidden": "scroll_edge",
+    "press_haptic": "press_feedback",
+    "filter": "foreground_blur",
+    "press_opacity": "press_feedback",
+    "press_opacity_to": "press_feedback",
+    "press_scale": "press_feedback",
+    "press_background_color": "press_feedback",
+    "animation": "keyframe_anim",
+    "exit_animation": "keyframe_anim"
   },
   "appearance_sources": {
     "hit-testing": "https://developer.apple.com/documentation/uikit/uiview/hittest(_:with:)",
@@ -4821,8 +5121,8 @@
   },
   "vector_version": 147,
   "typography_vector_version": 148,
-  "native_vector_version": 157,
-  "admission_vector_version": 158,
+  "native_vector_version": 169,
+  "admission_vector_version": 170,
   "vector_kinds": [
     {
       "name": "Svg",

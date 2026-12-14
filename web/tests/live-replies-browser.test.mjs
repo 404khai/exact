@@ -205,6 +205,75 @@ test('a split event upgrades only the current text after the reader loads',async
   }
 },30000);
 
+test('a stream callback can read a page status derive that the view never reads',async()=>{
+  const app=mkdtempSync(join(tmpdir(),'exact-stream-pages-'));
+  const out=join(app,'site');
+  let browser;
+  try{
+    writeFileSync(join(app,'app.json'),JSON.stringify({
+      name:'History',app:{id:'dev.exact.history',name:'History'},
+      event_streams:{event:{on_event:'record'}},
+    }));
+    // The page projection bypasses the derive cache. Only the callback needs it.
+    writeFileSync(join(app,'app.contract'),`type Batch = { items: string[2], token: string? }
+source changes() -> string:
+  origin serving
+  url "/changes"
+source history(after: string) -> Batch:
+  origin serving
+  url "/history/{after}"
+component App:
+  state seen = ""
+  resource event = changes()
+  resource feed = history(cursor ?? "first")
+    pages cursor: string
+    next page => page.token
+    limit 2
+  derive displayed = feed.map(page => page.items).flat()
+  derive moreAvailable = hasMore(feed)
+  action record:
+    seen = moreAvailable ? event : "done"
+  action advance:
+    more feed
+  view:
+    column:
+      text displayed.length testId="count"
+      text (failed(event) ? "failed" : seen) testId="seen"
+      button "More" press=advance
+`);
+    const built=Bun.spawnSync([cli,'--static-web','build',app,'--out',out,'--json']);
+    expect(built.exitCode,built.stdout.toString().slice(0,700)).toBe(0);
+    browser=await suiteBrowser();
+    const page=await browser.newPage();
+    await page.route('https://history.example/',route=>route.fulfill({path:join(out,'index.html')}));
+    await page.addInitScript(()=>{
+      globalThis.fetch=async url=>{
+        const path=new URL(url,location.href).pathname;
+        if(path==='/history/first')return Response.json({items:['one'],token:'one'});
+        if(path==='/history/one')return Response.json({items:['two'],token:'two'});
+        if(path!=='/changes')throw Error('Unexpected request '+path);
+        return new Response(new ReadableStream({start(controller){
+          globalThis.sendEdit=()=>controller.enqueue(new TextEncoder().encode('data: "edit"\n\n'));
+        }}),{headers:{'Content-Type':'text/event-stream'}});
+      };
+    });
+    await page.goto('https://history.example/');
+    const count=page.getByTestId('count'),seen=page.getByTestId('seen');
+    await until(async()=>await count.textContent()==='1','first page');
+    await page.evaluate(()=>sendEdit());
+    await until(async()=>await seen.textContent()!=='','first event');
+    expect(await seen.textContent()).toBe('edit');
+    await page.getByRole('button',{name:'More'}).click();
+    await until(async()=>await count.textContent()==='2','last page');
+    await page.evaluate(()=>sendEdit());
+    await until(async()=>await seen.textContent()!=='edit','second event');
+    expect(await seen.textContent()).toBe('done');
+  }finally{
+    await browser?.close();
+    rmSync(app,{recursive:true,force:true});
+  }
+},30000);
+
 test('publication checks callbacks and ships no unused reader',()=>{
   const app=mkdtempSync(join(tmpdir(),'exact-stream-declaration-'));
   const options=JSON.parse(readFileSync(join(fixture,'app.json')));

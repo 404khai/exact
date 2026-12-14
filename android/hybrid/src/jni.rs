@@ -7,6 +7,8 @@ use exact_engine_api::{Metrics, SafeAreaInsets, Viewport};
 use std::ffi::{c_char, c_void};
 use std::ptr;
 
+#[cfg(exact_dynamic_colours)]
+mod dynamic_colours;
 mod gestures;
 mod raw;
 use raw::{find_class, new_byte_array, read_byte_array, throw_refusal};
@@ -587,6 +589,7 @@ pub unsafe extern "C" fn Java_exact_android_Native_takeKept(
 }
 
 #[no_mangle]
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn Java_exact_android_Native_createWithKept(
     env: JNIEnv,
     _class: JClass,
@@ -601,10 +604,93 @@ pub unsafe extern "C" fn Java_exact_android_Native_createWithKept(
     inset_left: JFloat,
     measurer: JObject,
 ) -> JLong {
+    create_with_kept_and_ibc_inner(
+        env,
+        plan_bytes,
+        kept_bytes,
+        ptr::null_mut(),
+        false,
+        width,
+        height,
+        font,
+        inset_top,
+        inset_right,
+        inset_bottom,
+        inset_left,
+        measurer,
+    )
+}
+
+#[cfg(feature = "ibex-carrier")]
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn Java_exact_android_IbexNative_createWithKeptAndIbc(
+    env: JNIEnv,
+    _class: JClass,
+    plan_bytes: JByteArray,
+    kept_bytes: JByteArray,
+    ibc_bytes: JByteArray,
+    width: JFloat,
+    height: JFloat,
+    font: JFloat,
+    inset_top: JFloat,
+    inset_right: JFloat,
+    inset_bottom: JFloat,
+    inset_left: JFloat,
+    measurer: JObject,
+) -> JLong {
+    if ibc_bytes.is_null() {
+        throw_refusal(env, "empty app.ibc bytecode");
+        return 0;
+    }
+    create_with_kept_and_ibc_inner(
+        env,
+        plan_bytes,
+        kept_bytes,
+        ibc_bytes,
+        true,
+        width,
+        height,
+        font,
+        inset_top,
+        inset_right,
+        inset_bottom,
+        inset_left,
+        measurer,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn create_with_kept_and_ibc_inner(
+    env: JNIEnv,
+    plan_bytes: JByteArray,
+    kept_bytes: JByteArray,
+    ibc_bytes: JByteArray,
+    require_ibc: bool,
+    width: JFloat,
+    height: JFloat,
+    font: JFloat,
+    inset_top: JFloat,
+    inset_right: JFloat,
+    inset_bottom: JFloat,
+    inset_left: JFloat,
+    measurer: JObject,
+) -> JLong {
     let Some(plan) = read_byte_array(env, plan_bytes) else {
         return 0;
     };
-    let kept = read_byte_array(env, kept_bytes);
+    let Some(kept) = read_byte_array(env, kept_bytes) else {
+        return 0;
+    };
+    let Some(ibc) = read_byte_array(env, ibc_bytes) else {
+        return 0;
+    };
+    if require_ibc && ibc.is_empty() {
+        throw_refusal(env, "empty app.ibc bytecode");
+        return 0;
+    }
+    let kept = (!kept.is_empty()).then_some(kept);
+    let ibc = (!ibc.is_empty()).then_some(ibc);
     let Some(measure) = JniMeasure::new(env, measurer) else {
         return 0;
     };
@@ -622,20 +708,22 @@ pub unsafe extern "C" fn Java_exact_android_Native_createWithKept(
     #[cfg(all(feature = "tier2-text", exact_tier2_text))]
     let booted = {
         let vm = measure.vm;
-        Session::boot_tier2_jni_with_kept(
+        Session::boot_tier2_jni_with_kept_and_ibc(
             &plan,
             1,
             viewport,
             insets,
             measure,
             kept.as_deref(),
+            ibc,
             vm,
             env,
             measurer,
         )
     };
     #[cfg(not(all(feature = "tier2-text", exact_tier2_text)))]
-    let booted = Session::boot_with_kept(&plan, 1, viewport, insets, measure, kept.as_deref());
+    let booted =
+        Session::boot_with_kept_and_ibc(&plan, 1, viewport, insets, measure, kept.as_deref(), ibc);
     match booted {
         Ok(session) => Box::into_raw(Box::new(session)) as JLong,
         Err(refusal) => {
@@ -861,6 +949,32 @@ pub unsafe extern "C" fn Java_exact_android_Native_press(
         generation as u32,
         now_ms.max(0) as u64,
     ))
+}
+
+#[cfg(all(exact_native, exact_hrefs))]
+#[no_mangle]
+pub unsafe extern "C" fn Java_exact_android_HrefNative_pressOrExternalHref(
+    env: JNIEnv,
+    _class: JClass,
+    handle: JLong,
+    revision: JLong,
+    node: JInt,
+    generation: JInt,
+    now_ms: JLong,
+) -> JString {
+    if handle == 0 {
+        return ptr::null_mut();
+    }
+    let session = &mut *(handle as *mut Session);
+    match session.press_or_external_href(
+        revision as u64,
+        node as u32,
+        generation as u32,
+        now_ms.max(0) as u64,
+    ) {
+        Some(url) => new_jstring(env, &url),
+        None => ptr::null_mut(),
+    }
 }
 
 #[no_mangle]

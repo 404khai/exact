@@ -31,7 +31,7 @@ private protocol TypographyApplied: UILabel {
 final class PlainTypographyLabel: UILabel, TypographyApplied {
   fileprivate var applied: (ObjectIdentifier, String, TypographyAttrKey, UInt32)?
 }
-final class TypographyLabel: UILabel, TypographyApplied {
+class TypographyLabel: UILabel, TypographyApplied {
   fileprivate var hadTracking = false, suppressedDraw = false, skipKernScan = false
   private var inSelfDrawingControl = false
   fileprivate var applied: (ObjectIdentifier, String, TypographyAttrKey, UInt32)?

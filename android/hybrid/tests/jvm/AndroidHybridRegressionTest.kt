@@ -52,6 +52,7 @@ object AndroidHybridRegressionTest {
         testTruncatedExglTailThrowsWithoutMutatingTier2Host()
         testReparentedGesture()
         testCanvasMotion()
+        testTranslationHitTargets()
         testParagraphRuns()
         // A 40px trailing span puts the baseline below the requested 20px line box.
         requireHybridEquals(48f, paragraphHeight(48, 1, 20f, true, true), "retain the larger run's descent")
@@ -65,6 +66,7 @@ object AndroidHybridRegressionTest {
         testFocusScopeAndCoverDetection()
         testQuietScrollWakeSuppression()
         testBidiUtf16SelectionPreservation()
+        testWholeDeltaPreservesScrollAcrossSameGenAndDropsOnRenewal()
         testKeptSnapshotReplacement()
         Wave3AccessibilityTest.runAll()
         println("AndroidHybridRegressionTest passed")
@@ -296,6 +298,40 @@ object AndroidHybridRegressionTest {
         val painted = buildString { scene.textRuns(paragraph, accessible = false) { append(it.text) } }
         requireHybridEquals("Joined 📚", painted, "paint nested runs in order")
         requireHybridEquals("Joined", scene.paragraphText(paragraph), "no synthetic spaces or hidden text")
+    }
+
+    private fun testTranslationHitTargets() {
+        val scene = SceneState()
+        val root = SceneNode(1).apply {
+            width = 40f; height = 30f; children = intArrayOf(2)
+        }
+        val child = SceneNode(2).apply {
+            parentId = 1; width = 20f; height = 20f
+            flags = FLAG_PRESSABLE or FLAG_AX_LIVE_POLITE
+        }
+        scene.nodes[1] = root
+        scene.nodes[2] = child
+        fun translate(tx: Float, percent: Float) {
+            val delta = ByteBuffer.allocate(128).order(ByteOrder.LITTLE_ENDIAN)
+            delta.putLong(1).putInt(1).put(0.toByte()).put(ByteArray(32))
+            delta.putInt(0x45585446).put(0.toByte()).putInt(0).putInt(1).putInt(2)
+            delta.putFloat(tx).putFloat(0f).putFloat(percent).putFloat(0f).putFloat(0f)
+            scene.applyDelta(delta.bytes())
+        }
+        val sample = GestureController.TransformState().apply { tx = 3f }
+        fun hit(x: Float) = hitTestScene(scene, 1, { if (it == 2) sample else null }, x, 5f).pressableId
+        translate(40f, 50f)
+        check(hit(8f) == 0 && hit(54f) == 2 && hit(52f) == 0)
+        root.clipEnabled = true
+        check(hit(54f) == 0)
+        root.clipEnabled = false
+        child.textFlags = 0x20
+        check(hit(54f) == 0 && child.isAxLivePolite)
+        child.textFlags = 0x10
+        check(hit(54f) == 2 && child.hasTextColor)
+        requireThrows("nonfinite translation") { translate(Float.NaN, 0f) }
+        translate(0f, 0f)
+        check(hit(8f) == 2 && hit(54f) == 0)
     }
 
     private fun testCanvasMotion() {
@@ -617,5 +653,78 @@ object AndroidHybridRegressionTest {
         requireHybridEquals(false, scene.isHiddenByCoverOrInert(4), "uncovered unrouted field is visible")
         unroutedField.inert = true
         requireHybridEquals(true, scene.isHiddenByCoverOrInert(4), "inert unrouted field is hidden")
+    }
+
+    private fun testWholeDeltaPreservesScrollAcrossSameGenAndDropsOnRenewal() {
+        fun singleScrollNodeDelta(
+            revision: Long,
+            nodeGen: Int,
+            renewed: Boolean,
+            textColor: Int,
+            hasTextColor: Boolean,
+        ): ByteArray {
+            val buf = ByteBuffer.allocate(512).order(ByteOrder.LITTLE_ENDIAN)
+            buf.putLong(revision)
+            buf.putInt(1) // scene generation
+            buf.put(1.toByte()) // whole = true
+            buf.putInt(1); buf.putInt(7) // roots = [7]
+            buf.putInt(0) // removed
+            if (renewed) { buf.putInt(1); buf.putInt(7) } else { buf.putInt(0) } // renewed
+            buf.putInt(1) // 1 node
+            buf.putInt(7) // id
+            buf.put((MASK_GEOM or MASK_TEXT_STYLE or MASK_SCROLL).toByte())
+            // MASK_GEOM
+            buf.putInt(nodeGen)
+            buf.put(KIND_BOX.toByte())
+            buf.put(0.toByte()) // role
+            buf.putInt(FLAG_SCROLLS)
+            buf.putInt(0) // parent
+            buf.putFloat(0f); buf.putFloat(0f); buf.putFloat(300f); buf.putFloat(600f)
+            buf.put(0.toByte()) // inert
+            // MASK_TEXT_STYLE
+            buf.putInt(textColor)
+            buf.putFloat(16f)
+            buf.putShort(400.toShort())
+            buf.putFloat(0f)
+            buf.put(0.toByte())
+            buf.put((if (hasTextColor) 28 else 12).toByte())
+            buf.putFloat(1f)
+            buf.put(0.toByte())
+            buf.putShort(0.toShort())
+            // MASK_SCROLL
+            buf.putFloat(500f); buf.putFloat(1200f)
+            buf.putFloat(Float.POSITIVE_INFINITY); buf.putFloat(Float.POSITIVE_INFINITY)
+            // gestures, removed gestures, styles, reorders
+            repeat(4) { buf.putInt(0) }
+            return buf.bytes()
+        }
+
+        val scene = SceneState()
+        scene.applyDelta(singleScrollNodeDelta(1L, nodeGen = 3, renewed = false, textColor = 0, hasTextColor = true))
+        val first = scene.nodes[7]!!
+        requireHybridTrue(first.hasTextColor) { "transparent black must preserve hasTextColor=true" }
+        requireHybridEquals(3, (first.textFlags shr 2) and 3, "colour presence preserves underline and strike")
+        requireHybridEquals(0, first.textColor, "transparent black ARGB")
+        first.scrollX = 12f
+        first.scrollY = 240f
+
+        // Same generation, non-renewed whole refresh (e.g. live theme/palette change) preserves scroll.
+        scene.applyDelta(singleScrollNodeDelta(2L, nodeGen = 3, renewed = false, textColor = 0, hasTextColor = false))
+        val refreshed = scene.nodes[7]!!
+        requireHybridEquals(12f, refreshed.scrollX, "whole theme refresh preserves scrollX")
+        requireHybridEquals(240f, refreshed.scrollY, "whole theme refresh preserves scrollY")
+        requireHybridTrue(!refreshed.hasTextColor) { "omitted colour clears hasTextColor" }
+
+        // Renewed node ID drops saved scroll even when generation matches.
+        scene.applyDelta(singleScrollNodeDelta(3L, nodeGen = 3, renewed = true, textColor = 0, hasTextColor = false))
+        val renewedNode = scene.nodes[7]!!
+        requireHybridEquals(0f, renewedNode.scrollX, "renewed node drops saved scrollX")
+        requireHybridEquals(0f, renewedNode.scrollY, "renewed node drops saved scrollY")
+
+        // New generation also drops saved scroll.
+        renewedNode.scrollY = 180f
+        scene.applyDelta(singleScrollNodeDelta(4L, nodeGen = 4, renewed = false, textColor = 0, hasTextColor = false))
+        val nextGen = scene.nodes[7]!!
+        requireHybridEquals(0f, nextGen.scrollY, "generation bump drops saved scrollY")
     }
 }

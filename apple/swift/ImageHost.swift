@@ -178,6 +178,7 @@ extension SessionView {
         DispatchQueue.main.async { [weak self] in self?.reportImageSizes() }
       }
       if let size, size.width > 0, size.height > 0 {
+        refreshChromeImage(self, id, n.generation)
         notifyImageLoadedHook(self, id, n.generation, view.loadedKind, source, view)
       }
     }
@@ -238,6 +239,8 @@ private func syncImageLoadSourceHook<T: UIView>(
 private func notifyImageLoadedHook<T: UIView>(
   _: T, _: UInt32, _: UInt32, _: UInt32, _: String, _: UIView?
 ) {}
+@MainActor @inline(__always)
+private func refreshChromeImage<T: UIView>(_: T, _: UInt32, _: UInt32) {}
 @MainActor @inline(__always)
 private func resetImageLoadHook<T: UIView>(_: T, _: UInt32) {}
 

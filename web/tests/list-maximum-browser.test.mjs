@@ -10,6 +10,7 @@ import { once } from './support/differential.mjs';
 
 import { tooltipContent, tooltipFixture } from './support/tooltip-content.mjs';
 import { shortcutHints } from './support/shortcut-hints.mjs';
+import { componentPercent, functionIcons } from './support/component-values.mjs';
 import { appShortcuts } from './support/app-shortcuts.mjs';
 
 for (const engine of ['chromium','firefox']) for (const dev of [false,true]) {
@@ -703,6 +704,9 @@ test('keyboard records preserve native defaults except for handled shortcuts', a
   });
 });
 
+test('reused components preserve percentage widths through startup and updates', () => componentPercent(publish, visit));
+test('a function selects declared SVG artwork on startup and after a press', () => functionIcons(build, visit));
+
 test('numeric styles reject unknown units and keep the last valid width', async () => {
   const source = readFileSync(join(import.meta.dir, 'numeric-lengths.contract.in'), 'utf8');
   const { result } = build('bad-unit', source.replace('width=size', 'display="grid" grid-template-columns=\`\${size}qu 1fr\`'), false);
@@ -715,13 +719,13 @@ test('numeric styles reject unknown units and keep the last valid width', async 
     await page.goto(url.href);
     const widths = () => page.locator('[data-testid="box"], [data-testid="percent"], [data-testid="choice"], [data-testid="meter"]')
       .evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width));
-    expect(await widths()).toEqual([25, 50, 50, 50]);
+    expect(await widths()).toEqual([25, 50, 50, 50, 100]);
     for (const label of ['Invalid', 'Overflow', 'Invalid percentage']) {
       await page.getByRole('button', { name: label, exact: true }).click();
-      expect(await widths()).toEqual([25, 50, 50, 50]);
+      expect(await widths()).toEqual([25, 50, 50, 50, 100]);
     }
     await page.getByText('Recover').click();
-    expect(await widths()).toEqual([75, 150, 150, 150]);
+    expect(await widths()).toEqual([75, 150, 150, 150, 100]);
     expect(await page.getByTestId('root').evaluate(node => node.getBoundingClientRect().height / innerHeight)).toBeCloseTo(0.75, 3);
   });
 });

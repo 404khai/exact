@@ -533,6 +533,50 @@ pub(super) fn shortcut_prop(properties: &exact_core::scene_delta::Properties) ->
     }
 }
 
+#[cfg(exact_native)]
+pub(super) fn uses_reorder(uses: &exact_core_plan::Counts) -> bool {
+    uses.contains_key("handlers.event.reorderdrop")
+        || uses.contains_key("prop.reorderFor")
+        || uses.contains_key("prop.reorderGroup")
+}
+
+#[cfg(exact_native)]
+impl<const SELECT: u32> crate::publication::Sites<SELECT> {
+    /// Refresh rows exist only for scrollers with an authored pull handler or spinner state.
+    pub(super) fn publish_refresh(
+        &self,
+        sides: &mut exact_scene::Sides,
+        node: u32,
+        kind: exact_scene::Kind,
+        declaration: u32,
+        properties: &exact_core::scene_delta::Properties,
+    ) {
+        if !self.refresh || kind != exact_scene::Kind::Scroll {
+            return;
+        }
+        let has_handler = declaration != exact_core_plan::lists::VIEW
+            && self
+                .plan
+                .node(exact_plan::NodesId(declaration))
+                .handlers
+                .iter()
+                .any(|id| self.plan.handler(id).event == exact_plan::EventKind::Refresh);
+        let carried = properties.carried();
+        let refreshing_prop = carried
+            .as_ref()
+            .and_then(|set| set.get(exact_core_plan::vocab::PropId::Refreshing as u16));
+        if !has_handler && refreshing_prop.is_none() {
+            return;
+        }
+        let refreshing = matches!(
+            refreshing_prop,
+            Some(exact_core::scene_delta::columns::Value::Bool(true))
+        );
+        let flags = u32::from(refreshing) | (u32::from(has_handler) << 1);
+        crate::publication::side(sides, exact_scene::Refresh::new(node, flags));
+    }
+}
+
 /// Compositor `translate` (`tx`, `ty`, `tx_pct`, `ty_pct`, `tz`) projected onto `Table::Transform`.
 /// Returns `None` when all components are zero or absent.
 #[cfg(exact_native)]
@@ -547,6 +591,16 @@ pub(super) fn transform_row(
         .unwrap_or(1.0);
     let [mut tx, mut ty] = paint.and_then(|p| p.translate).unwrap_or_default();
     let mut policy = policy;
+    if let Some(paint) = paint {
+        // Keep the same policy and keys. The next change starts at the model
+        // value reached during direct manipulation, including a reversal.
+        if paint.skip_transition[0] {
+            policy.timing = Default::default();
+        }
+        if paint.skip_transition[1] {
+            policy.layout = Default::default();
+        }
+    }
     if let Some([x, y]) = paint.and_then(|p| p.scale_origin) {
         // Scaling around P with a centre-anchored layer adds (P - centre) * (1 - scale).
         tx += x * (1. - scale);
@@ -601,6 +655,147 @@ pub(super) fn transform_row(
         policy.timing[3],
         policy.layout,
     ))
+}
+
+/// Only non-default styles or hidden edges need a presenter (LLP 1172.002 E7).
+#[cfg(exact_native)]
+pub(super) fn scroll_edge_row(
+    node: u32,
+    paint: Option<&exact_core_plan::paint::PaintInputs<'_>>,
+) -> Option<exact_scene::ScrollEdge> {
+    let paint = paint?;
+    let (effect, soft, hard) =
+        exact_schema::ScrollEdgeEffect::unpack_style(paint.scroll_edge_effect);
+    let hidden = u32::from(paint.scroll_edge_hidden);
+    (effect | soft | hard | hidden != 0)
+        .then(|| exact_scene::ScrollEdge::new(node, effect, soft, hard, hidden))
+}
+
+/// Tactile press feedback (`press_opacity`, `press_opacity_to`, `press_scale`,
+/// `press_background_color`) projected onto `Table::PressFeedback`. Returns `None` when
+/// every press property is absent or at its resting default.
+#[cfg(exact_native)]
+pub(super) fn press_feedback_row(
+    node: u32,
+    paint: Option<&exact_core_plan::paint::PaintInputs<'_>>,
+) -> Option<exact_scene::PressFeedback> {
+    use exact_scene::motion::press_flag;
+    let paint = paint?;
+    let mut flags = 0u32;
+    let opacity = if let Some(abs) = paint.press_opacity_to.filter(|v| v.is_finite()) {
+        flags |= press_flag::HAS_OPACITY | press_flag::OPACITY_ABSOLUTE;
+        abs.clamp(0.0, 1.0)
+    } else if let Some(mul) = paint
+        .press_opacity
+        .filter(|v| exact_core_plan::paint::press_opacity_active(*v))
+    {
+        flags |= press_flag::HAS_OPACITY;
+        mul.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    let scale = if let Some(s) = paint
+        .press_scale
+        .filter(|v| exact_core_plan::paint::press_scale_active(*v))
+    {
+        flags |= press_flag::HAS_SCALE;
+        s
+    } else {
+        1.0
+    };
+    let (bg_light, bg_dark) = if let Some([l, d]) = paint.press_background_color {
+        flags |= press_flag::HAS_BG;
+        (l, d)
+    } else {
+        (0, 0)
+    };
+    if flags == 0 {
+        return None;
+    }
+    Some(exact_scene::PressFeedback::new(
+        node, opacity, scale, bg_light, bg_dark, flags,
+    ))
+}
+
+/// Resolved CSS keyframe animations (`animation` and `-exact-exit-animation`) projected onto
+/// `Table::KeyframeAnim` via compact `EXKA` v1 base64 wire.
+#[cfg(exact_native)]
+pub(super) fn keyframe_anim_row(
+    node: u32,
+    paint: Option<&exact_core_plan::paint::PaintInputs<'_>>,
+) -> Result<Option<(exact_scene::KeyframeAnim, String)>, String> {
+    use exact_core_plan::paint::{AnimEasing, AnimEntry};
+    use exact_scene::motion::{anim_flag, encode_base64_wire, WireAnim, WireEasing, WireStop};
+    let Some(paint) = paint else {
+        return Ok(None);
+    };
+    let enter = paint
+        .owned_enter_anims
+        .as_ref()
+        .map_or(paint.enter_anims, |l| l.entries());
+    let exit = paint
+        .owned_exit_anims
+        .as_ref()
+        .map_or(paint.exit_anims, |l| l.entries());
+    if enter.is_empty() && exit.is_empty() {
+        return Ok(None);
+    }
+    let map_easing = |e: AnimEasing| match e {
+        AnimEasing::Linear => WireEasing::Linear,
+        AnimEasing::Ease => WireEasing::Ease,
+        AnimEasing::EaseIn => WireEasing::EaseIn,
+        AnimEasing::EaseOut => WireEasing::EaseOut,
+        AnimEasing::EaseInOut => WireEasing::EaseInOut,
+        AnimEasing::CubicBezier(pts) => WireEasing::CubicBezier {
+            x1: f32::from_bits(pts[0]),
+            y1: f32::from_bits(pts[1]),
+            x2: f32::from_bits(pts[2]),
+            y2: f32::from_bits(pts[3]),
+        },
+    };
+    let map_entries = |slice: &[AnimEntry]| -> Vec<WireAnim> {
+        slice
+            .iter()
+            .map(|e| WireAnim {
+                name: e.name.as_ref().into(),
+                duration_ms: f32::from_bits(e.duration_ms),
+                delay_ms: f32::from_bits(e.delay_ms),
+                iterations: f32::from_bits(e.iterations),
+                infinite: e.infinite,
+                paused: e.paused,
+                direction: e.direction,
+                fill_mode: e.fill_mode,
+                easing: map_easing(e.easing),
+                stops: e
+                    .stops
+                    .iter()
+                    .map(|s| WireStop {
+                        offset: f32::from_bits(s.offset),
+                        easing: s.easing.map(map_easing),
+                        opacity: s.opacity.map(f32::from_bits),
+                        translate: s.translate.map(|t| t.map(f32::from_bits)),
+                        scale: s.scale.map(f32::from_bits),
+                        rotate: s.rotate.map(f32::from_bits),
+                        background: s.background,
+                    })
+                    .collect(),
+            })
+            .collect()
+    };
+    let enter_wire = map_entries(enter);
+    let exit_wire = map_entries(exit);
+    let flags = (if !enter_wire.is_empty() {
+        anim_flag::HAS_ENTER
+    } else {
+        0
+    }) | (if !exit_wire.is_empty() {
+        anim_flag::HAS_EXIT
+    } else {
+        0
+    });
+    let wire = encode_base64_wire(&enter_wire, &exit_wire)
+        .map_err(|e| format!("node {node} keyframe animation wire encoding failed: {e}"))?;
+    Ok(Some((exact_scene::KeyframeAnim::new(node, flags), wire)))
 }
 
 /// Remove a single `(table, key)` entry from a `Sides` container.

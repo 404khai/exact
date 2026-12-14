@@ -9,7 +9,7 @@ use exact_core::{
     style_ir::{StyleOperand, StyleValue},
     CoreFault, SlotId, Turn,
 };
-use exact_plan::{BindingsRow, Plan, Value};
+use exact_plan::{BindingsId, BindingsRow, Plan, Value};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Declaration {
@@ -18,6 +18,8 @@ pub enum Declaration {
     EmptyShadow,
     Palette(crate::paint::Palette),
     Shadows(crate::paint::ShadowList),
+    EmptyAnim(bool),
+    KeyframeAnims(crate::paint::AnimList),
     Paint(crate::paint::PaintOp),
     PlaceholderColour([u32; 2]),
     Invalid(String),
@@ -25,13 +27,22 @@ pub enum Declaration {
 
 pub type Bind = fn(&Plan, &BindingsRow, StyleLink) -> Option<Box<dyn BoundStyle>>;
 pub type StyleLink = fn(&Plan, &BindingsRow, &Value) -> Option<Declaration>;
+pub type BlockGuard = fn(
+    &Plan,
+    &dyn Fn(BindingsId) -> Option<bool>,
+    Option<crate::StyleColumn>,
+    &mut dyn FnMut(BindingsId),
+);
 
 /// The generated product supplies the parser's answers for its own wire rows. Only
 /// a product with a dynamic declaration takes the evaluator for a bound style.
 #[derive(Clone, Copy)]
 pub struct StyleUnit {
     pub borders: Option<exact_core::layout_seam::BorderReader>,
+    /// Check flow and slot scope only for bindings that can select block layout.
+    pub block: Option<BlockGuard>,
     pub grid: Option<GridLink>,
+    pub offsets: Option<&'static crate::OffsetLink>,
     pub math: Option<TypographyLink>,
     pub font_math: Option<exact_core::layout_seam::FontResolver>,
     pub typography: Option<TypographyLink>,
@@ -66,7 +77,9 @@ pub struct GridLink {
 /// All declarations use the scalar layout operands. No parser or mount table is needed.
 pub const SCALAR_STYLES: StyleUnit = StyleUnit {
     borders: None,
+    block: None,
     grid: None,
+    offsets: None,
     math: None,
     font_math: None,
     typography: None,
@@ -144,16 +157,17 @@ pub fn bind_guarded_style(
     bind_selected_style::<{ crate::GUARD_CALLS }>(p, b, parse)
 }
 
+pub(crate) fn needs_guard_calls(p: &Plan, b: &BindingsRow) -> bool {
+    b.kind == exact_plan::BindingKind::Style
+        && crate::code::closed_values(p, b, |_| Some(())).is_none()
+        && guarded_values::<{ crate::GUARD_CALLS }>(p, b, |_| Some(())).is_some()
+}
+
 /// [`crate::GUARD_CALLS`] where a style binding of the plan chooses between two closed
 /// values by a guard that makes a call of the table's `guards` block, and nothing
 /// otherwise: what the product generator selects the block by.
 pub fn guard_calls(p: &Plan) -> u32 {
-    let guarded = |b: &BindingsRow| {
-        b.kind == exact_plan::BindingKind::Style
-            && crate::code::closed_values(p, b, |_| Some(())).is_none()
-            && guarded_values::<{ crate::GUARD_CALLS }>(p, b, |_| Some(())).is_some()
-    };
-    if p.bindings.iter().any(|b| guarded(&b)) {
+    if p.bindings.iter().any(|b| needs_guard_calls(p, &b)) {
         crate::GUARD_CALLS
     } else {
         0
@@ -343,23 +357,33 @@ pub fn parse_scalar_open(_p: &Plan, b: &BindingsRow, value: &Value) -> Option<De
                     return (n.is_finite() && n >= 0.)
                         .then(|| Declaration::Paint(PaintOp::points(i, n.to_bits())));
                 }
-                PaintField::Opacity => {
+                PaintField::Opacity | PaintField::PressOpacity | PaintField::PressOpacityTo => {
                     let n = match value {
                         Value::Number(n) => *n as f32,
                         v => v.as_str()?.trim().parse::<f32>().ok()?,
                     };
-                    return n
-                        .is_finite()
-                        .then(|| Declaration::Paint(PaintOp::opacity(n.clamp(0., 1.).to_bits())));
+                    let bits = n.clamp(0., 1.).to_bits();
+                    return n.is_finite().then(|| {
+                        Declaration::Paint(match field {
+                            PaintField::Opacity => PaintOp::opacity(bits),
+                            PaintField::PressOpacity => PaintOp::press_opacity(bits),
+                            PaintField::PressOpacityTo => PaintOp::press_opacity_to(bits),
+                            _ => unreachable!(),
+                        })
+                    });
                 }
-                PaintField::Scale => {
+                PaintField::Scale | PaintField::PressScale => {
                     let n = match value {
                         Value::Number(n) => *n as f32,
                         v => v.as_str()?.trim().parse::<f32>().ok()?,
                     };
-                    return n
-                        .is_finite()
-                        .then(|| Declaration::Paint(PaintOp::scale(n.to_bits())));
+                    return n.is_finite().then(|| {
+                        Declaration::Paint(match field {
+                            PaintField::Scale => PaintOp::scale(n.to_bits()),
+                            PaintField::PressScale => PaintOp::press_scale(n.to_bits()),
+                            _ => unreachable!(),
+                        })
+                    });
                 }
                 PaintField::Translate | PaintField::TranslatePercent | PaintField::TranslateZ => {
                     let text = value.as_str()?;
@@ -379,7 +403,9 @@ pub fn parse_scalar_open(_p: &Plan, b: &BindingsRow, value: &Value) -> Option<De
                         _ => unreachable!(),
                     }));
                 }
-                PaintField::Background | PaintField::Border(_) => {
+                PaintField::Background
+                | PaintField::PressBackgroundColor
+                | PaintField::Border(_) => {
                     let raw = value.as_str()?.trim();
                     let resolved = crate::theme::colour(_p, raw).unwrap_or(raw);
                     let lit = exact_core::style_ir::literal::Literal::Str(resolved);
@@ -394,9 +420,28 @@ pub fn parse_scalar_open(_p: &Plan, b: &BindingsRow, value: &Value) -> Option<De
                     };
                     return Some(Declaration::Paint(match field {
                         PaintField::Background => PaintOp::background(pair),
+                        PaintField::PressBackgroundColor => PaintOp::press_background_color(pair),
                         PaintField::Border(i) => PaintOp::border(i, pair),
                         _ => unreachable!(),
                     }));
+                }
+                PaintField::ScrollEdgeEffect | PaintField::ScrollEdgeHidden => {
+                    let raw = value.as_str()?;
+                    let trimmed = raw.trim();
+                    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("unset") {
+                        return Some(Declaration::Clear);
+                    }
+                    return Some(Declaration::Paint(
+                        if field == PaintField::ScrollEdgeHidden {
+                            PaintOp::scroll_edge_hidden(
+                                exact_schema::SafeAreaEdges::bits(trimmed)?.into(),
+                            )
+                        } else {
+                            PaintOp::scroll_edge_effect(
+                                crate::vocab::ScrollEdgeEffect::parse_style(trimmed)?.into(),
+                            )
+                        },
+                    ));
                 }
                 _ => {}
             }
@@ -612,7 +657,9 @@ impl Declaration {
             | Declaration::PlaceholderColour(_)
             | Declaration::Palette(_)
             | Declaration::Shadows(_)
-            | Declaration::EmptyShadow => return Err(CoreFault::InvalidPlan),
+            | Declaration::EmptyShadow
+            | Declaration::KeyframeAnims(_)
+            | Declaration::EmptyAnim(_) => return Err(CoreFault::InvalidPlan),
             Declaration::Invalid(detail) => {
                 journal.push(format!("view {view}: {detail}"));
                 None

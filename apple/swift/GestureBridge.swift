@@ -51,36 +51,6 @@ private func reorderViewport(
 }
 
 @MainActor
-private func gestureScrollAxes(_ scroll: UIScrollView) -> UInt32 {
-  guard scroll.isScrollEnabled else { return 0 }
-  let inset = scroll.adjustedContentInset
-  let horizontal = scroll.contentSize.width + inset.left + inset.right > scroll.bounds.width + 0.5
-  let vertical = scroll.contentSize.height + inset.top + inset.bottom > scroll.bounds.height + 0.5
-  let h: UInt32 = horizontal || (scroll.bounces && scroll.alwaysBounceHorizontal) ? 1 : 0
-  let v: UInt32 = vertical || (scroll.bounces && scroll.alwaysBounceVertical) ? 2 : 0
-  return h | v
-}
-
-@MainActor
-private func sheetScroll(at touched: UIView?, within root: UIView?) -> UIScrollView? {
-  guard let root else { return nil }
-  var current = touched
-  while let view = current {
-    if let scroll = view as? UIScrollView, gestureScrollAxes(scroll) & 2 != 0 { return scroll }
-    if view === root { break }
-    current = view.superview
-  }
-  return nil
-}
-
-@MainActor
-private func sheetCanBegin(_ velocity: CGPoint, over scroll: UIScrollView?) -> Bool {
-  guard abs(velocity.y) > abs(velocity.x) else { return false }
-  guard let scroll else { return true }
-  return velocity.y > 0 && scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 0.5
-}
-
-@MainActor
 private func resizeHeightDrag(_ layer: CALayer, to height: CGFloat, pinnedBottom: Bool) {
   guard layer.bounds.height != height else { return }
   func fixedEdge() -> CGPoint {
@@ -1118,7 +1088,7 @@ final class ExactHeightDrag: UIPanGestureRecognizer, UIGestureRecognizerDelegate
   weak var session: GestureSessionHost?
   let node: UInt64
   let depth: UInt32
-  private weak var touchedScroll: UIScrollView?
+  private weak var touchedView: UIView?
   private weak var sheet: UIView?
   private weak var paint: CALayer?
   private var pinnedBottom = false
@@ -1135,12 +1105,12 @@ final class ExactHeightDrag: UIPanGestureRecognizer, UIGestureRecognizerDelegate
   }
 
   func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-    touchedScroll = sheetScroll(at: touch.view, within: view)
+    touchedView = touch.view
     return true
   }
 
   func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-    sheetCanBegin(velocity(in: view?.window), over: touchedScroll)
+    sheetCanBegin(velocity(in: view?.window), at: touchedView, within: view)
   }
 
   func gestureRecognizer(

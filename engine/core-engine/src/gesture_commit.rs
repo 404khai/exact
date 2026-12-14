@@ -128,12 +128,17 @@ pub(super) fn parse_core_gesture_commit(
             ]);
             Some((event, vec![record]))
         }
-        NativeEvent::PanRelease => {
+        NativeEvent::Pan | NativeEvent::PanRelease => {
             let nums = parse_n(value, 2)?;
-            Some((
-                EventKind::Panrelease,
-                vec![Value::Number(nums[0]), Value::Number(nums[1])],
-            ))
+            let event = if kind == NativeEvent::Pan {
+                if !nums.iter().copied().all(pixel) {
+                    return None;
+                }
+                EventKind::Pan
+            } else {
+                EventKind::Panrelease
+            };
+            Some((event, vec![Value::Number(nums[0]), Value::Number(nums[1])]))
         }
         NativeEvent::DetentRelease => {
             let nums = parse_n(value, 2)?;

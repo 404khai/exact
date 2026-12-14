@@ -4,6 +4,8 @@
 //! platform; `swiftc` linking and `.app` assembly require macOS with the Xcode macOS SDK.
 
 pub mod admit;
+#[cfg(test)]
+mod admit_tests;
 pub mod build;
 pub mod calls;
 pub mod links;

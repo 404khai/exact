@@ -24,7 +24,7 @@ pub fn emit_native_with_colours(
     literal_colours: bool,
 ) -> Result<String, String> {
     let native_cfg = native.then_some(NativeTarget {
-        scene_admission,
+        scene_admission: Some(scene_admission),
         host: AdmissionHost::Portable,
     });
     emit_for(p, false, with_images, tier2, native_cfg, literal_colours).map(|(src, _)| src)
@@ -32,7 +32,7 @@ pub fn emit_native_with_colours(
 
 #[derive(Clone, Copy)]
 pub(super) struct NativeTarget {
-    pub scene_admission: bool,
+    pub scene_admission: Option<bool>,
     pub host: AdmissionHost,
 }
 
@@ -44,8 +44,8 @@ pub fn emit_uikit(
     native: bool,
     scene_admission: bool,
 ) -> Result<String, String> {
-    let target = native.then_some(NativeTarget {
-        scene_admission,
+    let target = Some(NativeTarget {
+        scene_admission: native.then_some(scene_admission),
         host: AdmissionHost::UIKit,
     });
     emit_for(p, false, with_images, tier2, target, true).map(|(src, _)| src)
@@ -60,7 +60,7 @@ pub fn emit_appkit(
     scene_admission: bool,
 ) -> Result<String, String> {
     let target = native.then_some(NativeTarget {
-        scene_admission,
+        scene_admission: Some(scene_admission),
         host: AdmissionHost::AppKit,
     });
     emit_for(p, false, with_images, tier2, target, true).map(|(src, _)| src)

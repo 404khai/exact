@@ -29,6 +29,12 @@ pub enum PaintValue {
 mod shadows;
 pub use shadows::{ShadowColour, ShadowLayer, ShadowList};
 
+#[path = "motion.rs"]
+mod motion;
+pub use motion::{
+    press_opacity_active, press_scale_active, AnimEasing, AnimEntry, AnimList, AnimStop,
+};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tint {
     Current,
@@ -65,6 +71,8 @@ pub struct PaintInputs<'a> {
     pub borders: [Option<[u32; 2]>; 4],
     /// Zero for an absent declaration, otherwise one plus the schema enum.
     pub object_fit: u32,
+    pub press_haptic: u32,
+    pub foreground_blur: Option<f32>,
     pub symbol_rendering: u32,
     pub symbol_palette: Option<Palette>,
     pub tint: Option<Tint>,
@@ -78,12 +86,24 @@ pub struct PaintInputs<'a> {
     pub translate_percent: Option<[f32; 2]>,
     pub translate_z: Option<f32>,
     pub scale: Option<f32>,
+    /// An authored none cancels playback without discarding the latest pose.
+    pub skip_transition: [bool; 2],
     /// Position of the authored pivot relative to the centre of the mounted box.
     pub scale_origin: Option<[f32; 2]>,
     pub color_scheme: Option<u8>,
     pub accent_color: Option<ScopeColor>,
     pub caret_color: Option<ScopeColor>,
     pub glass_tint: Option<[u32; 2]>,
+    pub press_opacity: Option<f32>,
+    pub press_opacity_to: Option<f32>,
+    pub press_scale: Option<f32>,
+    pub press_background_color: Option<[u32; 2]>,
+    pub enter_anims: &'a [AnimEntry],
+    pub owned_enter_anims: Option<AnimList>,
+    pub exit_anims: &'a [AnimEntry],
+    pub owned_exit_anims: Option<AnimList>,
+    pub scroll_edge_effect: u16,
+    pub scroll_edge_hidden: u8,
 }
 
 impl PaintInputs<'_> {
@@ -335,6 +355,27 @@ impl PaintOp {
             },
         }
     }
+    pub fn skip_transition(layout: bool) -> Self {
+        Self {
+            field: PaintField::Transition,
+            value: PaintValue::Fit(layout.into()),
+            apply: |out, [layout, _], _, _| out.skip_transition[usize::from(layout != 0)] = true,
+        }
+    }
+    pub fn foreground_blur(bits: u32) -> Self {
+        Self {
+            field: PaintField::ForegroundBlur,
+            value: PaintValue::Points(bits),
+            apply: |out, [bits, _], _, _| out.foreground_blur = Some(f32::from_bits(bits)),
+        }
+    }
+    pub fn press_haptic(cue: u32) -> Self {
+        Self {
+            field: PaintField::PressHaptic,
+            value: PaintValue::Fit(cue),
+            apply: |out, [cue, _], _, _| out.press_haptic = cue,
+        }
+    }
     pub fn scale(bits: u32) -> Self {
         Self {
             field: PaintField::Scale,
@@ -385,12 +426,56 @@ impl PaintOp {
             apply: |out, pair, _, _| out.glass_tint = Some(pair),
         }
     }
+    pub fn scroll_edge_effect(code: u32) -> Self {
+        Self {
+            field: PaintField::ScrollEdgeEffect,
+            value: PaintValue::Fit(code),
+            apply: |out, [code, _], _, _| out.scroll_edge_effect = code as u16,
+        }
+    }
+    pub fn scroll_edge_hidden(code: u32) -> Self {
+        Self {
+            field: PaintField::ScrollEdgeHidden,
+            value: PaintValue::Fit(code),
+            apply: |out, [code, _], _, _| out.scroll_edge_hidden = code as u8,
+        }
+    }
+    pub fn press_opacity(bits: u32) -> Self {
+        Self {
+            field: PaintField::PressOpacity,
+            value: PaintValue::Opacity(bits),
+            apply: |out, [bits, _], _, _| out.press_opacity = Some(f32::from_bits(bits)),
+        }
+    }
+    pub fn press_opacity_to(bits: u32) -> Self {
+        Self {
+            field: PaintField::PressOpacityTo,
+            value: PaintValue::Opacity(bits),
+            apply: |out, [bits, _], _, _| out.press_opacity_to = Some(f32::from_bits(bits)),
+        }
+    }
+    pub fn press_scale(bits: u32) -> Self {
+        Self {
+            field: PaintField::PressScale,
+            value: PaintValue::Points(bits),
+            apply: |out, [bits, _], _, _| out.press_scale = Some(f32::from_bits(bits)),
+        }
+    }
+    pub fn press_background_color(pair: [u32; 2]) -> Self {
+        Self {
+            field: PaintField::PressBackgroundColor,
+            value: PaintValue::Pair(pair),
+            apply: |out, pair, _, _| out.press_background_color = Some(pair),
+        }
+    }
 }
 
 enum Op {
     Scalar(Scalar),
     Shadows(ShadowList),
     Palette(Palette),
+    Anims(AnimList),
+    ClearAnims(bool),
     Empty,
 }
 #[derive(Clone, Copy)]
@@ -449,12 +534,21 @@ impl Op {
                     | PaintField::Translate
                     | PaintField::TranslatePercent
                     | PaintField::TranslateZ
+                    | PaintField::ForegroundBlur
+                    | PaintField::PressHaptic
                     | PaintField::Scale
+                    | PaintField::Transition
                     | PaintField::TransformOrigin
                     | PaintField::ColorScheme
                     | PaintField::AccentColor
                     | PaintField::CaretColor
-                    | PaintField::GlassTint => 0,
+                    | PaintField::GlassTint
+                    | PaintField::ScrollEdgeEffect
+                    | PaintField::PressOpacity
+                    | PaintField::PressOpacityTo
+                    | PaintField::PressScale
+                    | PaintField::PressBackgroundColor
+                    | PaintField::ScrollEdgeHidden => 0,
                     PaintField::Border(i) | PaintField::Corner(i) if i < 4 => i,
                     _ => return None,
                 };
@@ -484,6 +578,8 @@ impl Op {
             }
             Declaration::Palette(p) => Some(Self::Palette(p)),
             Declaration::Shadows(s) => Some(Self::Shadows(s)),
+            Declaration::KeyframeAnims(a) => Some(Self::Anims(a)),
+            Declaration::EmptyAnim(is_exit) => Some(Self::ClearAnims(is_exit)),
             Declaration::EmptyShadow | Declaration::Clear => Some(Self::Empty),
             Declaration::PlaceholderColour(pair) => Some(Self::Scalar(Scalar {
                 apply: |out, pair, _, _| out.placeholder = Some(pair),
@@ -529,7 +625,13 @@ impl DynamicPaint {
             return Some(idx);
         }
         let decl = if matches!(value, exact_plan::Value::Option(None)) {
-            Declaration::Clear
+            if binding.id == crate::vocab::StyleId::Animation as u16 {
+                Declaration::EmptyAnim(false)
+            } else if binding.id == crate::vocab::StyleId::ExitAnimation as u16 {
+                Declaration::EmptyAnim(true)
+            } else {
+                Declaration::Clear
+            }
         } else {
             (self.parse)(plan, binding, value)?
         };
@@ -814,6 +916,28 @@ fn read<'a, const BOUND: bool>(
                         drop(ops);
                         out.owned_shadows = Some(s);
                     }
+                    Some(Op::Anims(a)) => {
+                        let a = a.clone();
+                        drop(ops);
+                        if a.is_exit() {
+                            out.exit_anims = &[];
+                            out.owned_exit_anims = Some(a);
+                        } else {
+                            out.enter_anims = &[];
+                            out.owned_enter_anims = Some(a);
+                        }
+                    }
+                    Some(Op::ClearAnims(exit)) => {
+                        let exit = *exit;
+                        drop(ops);
+                        if exit {
+                            out.exit_anims = &[];
+                            out.owned_exit_anims = None;
+                        } else {
+                            out.enter_anims = &[];
+                            out.owned_enter_anims = None;
+                        }
+                    }
                     _ => {}
                 }
                 continue;
@@ -851,6 +975,16 @@ fn read<'a, const BOUND: bool>(
             Op::Scalar(op) => (op.apply)(&mut out, op.value, op.index, Basis { size, row }),
             Op::Palette(p) => out.symbol_palette = Some(p.clone()),
             Op::Shadows(s) => (s.read)(s, &mut out),
+            Op::Anims(a) => (a.read)(a, &mut out),
+            Op::ClearAnims(exit) => {
+                if *exit {
+                    out.exit_anims = &[];
+                    out.owned_exit_anims = None;
+                } else {
+                    out.enter_anims = &[];
+                    out.owned_enter_anims = None;
+                }
+            }
             Op::Empty => {}
         }
     }
@@ -991,6 +1125,8 @@ fn choices<const ROWS: u32>(
                 | Declaration::Palette(_)
                 | Declaration::Shadows(_)
                 | Declaration::EmptyShadow
+                | Declaration::KeyframeAnims(_)
+                | Declaration::EmptyAnim(_)
                 | Declaration::PlaceholderColour(_)
                 | Declaration::Clear
         ) {
@@ -1142,7 +1278,7 @@ fn prepare<const BOUND: bool, const DYNAMIC: bool, const ROWS: u32>(
                 winners.insert(b.id, source);
             }
         }
-        winners.retain(|_, s| !matches!(s, Source::Fixed(Op::Empty)));
+        winners.retain(|_, s| !matches!(s, Source::Fixed(Op::Empty | Op::ClearAnims(_))));
         if !winners.is_empty() {
             rows.insert(i as u32, winners.into_values().collect());
         }
