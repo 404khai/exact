@@ -187,7 +187,7 @@ where
         if direct && !structural {
             if let (Some(change), Some(last)) = (change.as_ref(), &self.view.last) {
                 let mut staged_numbers = self.view.numbers.clone();
-                if let Some(mut staged) = self.view.sites.update_in_place(
+                if let Some(staged) = self.view.sites.update_in_place(
                     core,
                     &mut staged_numbers,
                     last,
@@ -195,18 +195,18 @@ where
                     EDITS,
                     self.view.scene.snapshot(),
                 )? {
-                    let owned_items: Vec<exact_scene::Item> =
-                        staged.items.iter().map(|(_, item)| item.clone()).collect();
-                    let item_refs: Vec<&exact_scene::Item> = owned_items.iter().collect();
-                    let rows = core::mem::take(&mut staged.rows);
-                    let removals = core::mem::take(&mut staged.removals);
                     let next = self.view.scene.publish_projected_delta(
                         self.view.last.as_mut().expect("the last projection"),
-                        &item_refs,
-                        rows,
-                        removals,
+                        staged,
+                        |change| {
+                            (
+                                change.items.iter().map(|(_, item)| item).collect(),
+                                core::mem::take(&mut change.rows),
+                                core::mem::take(&mut change.removals),
+                            )
+                        },
                         |_, _| {},
-                        |last, rows, removals| {
+                        |last, staged, rows, removals| {
                             staged.install(last, rows, removals);
                             Ok(())
                         },
@@ -230,10 +230,6 @@ where
                             && (!self.view.sites.dialogs
                                 || built.stage_menus(last, self.view.scene.snapshot()))
                         {
-                            let (items, rows, removals) = built.native_change();
-                            let owned_items: Vec<exact_scene::Item> =
-                                items.into_iter().cloned().collect();
-                            let item_refs: Vec<&exact_scene::Item> = owned_items.iter().collect();
                             #[cfg(not(target_os = "android"))]
                             let list_parents = if const { SELECT & exact_core_plan::WINDOWS != 0 }
                                 && self.view.row_pairs.is_some()
@@ -249,9 +245,8 @@ where
                             let pushed = &self.view.entries.pushed;
                             let next = self.view.scene.publish_projected_delta(
                                 self.view.last.as_mut().expect("the last projection"),
-                                &item_refs,
-                                rows,
-                                removals,
+                                built,
+                                |change| change.native_change(),
                                 |held, rev| {
                                     #[cfg(not(target_os = "android"))]
                                     if const { SELECT & exact_core_plan::WINDOWS != 0 } {
@@ -273,7 +268,7 @@ where
                                     #[cfg(target_os = "android")]
                                     let _ = (held, rev);
                                 },
-                                |last_mut, rows, _| {
+                                |last_mut, mut built, rows, _| {
                                     built.retain_native_rows(rows);
                                     built.install(core, &mut numbers, last_mut, pushed)?;
                                     sites.update_stacking_inputs(
