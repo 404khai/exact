@@ -1025,6 +1025,14 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         for id in n.bindings.iter() {
             let b = p.binding(id);
             let location = AdmissionSite::NodeBinding(exact_plan::NodesId(i as u32), id);
+            if name != Some("View")
+                && b.kind == BindingKind::Style
+                && b.id == exact_schema::StyleId::BackgroundImage as u16
+            {
+                let key = String::from("value.style.background_image");
+                site(location, &key);
+                mapped(key, 1);
+            }
             #[cfg(not(exact_core_no_std))]
             if let Some(check) = rotations.filter(|_| {
                 uikit

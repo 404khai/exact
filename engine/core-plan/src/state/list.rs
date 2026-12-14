@@ -515,8 +515,9 @@ impl exact_core_regions::template::Sole for WindowReads {
 impl List {
     fn prime(&mut self, turn: &Turn<'_>, parent: SlotId) {
         self.placed(turn, parent);
+        let mut walk = generations::Walk::default();
         for m in &self.mounted {
-            for id in generations::subtree(turn, m.slot.unwrap()) {
+            for id in walk.subtree(turn, m.slot.unwrap()) {
                 self.mounts.live.insert(id, 1);
             }
         }
@@ -1327,7 +1328,7 @@ impl List {
         let mut removed = vec![];
         let mut dropped = vec![];
         let mut edits = vec![];
-        let mut retired = Vec::new();
+        let mut walk = generations::Walk::default();
         let mut updated = Vec::new();
         for (at, m) in old.mounted.iter().enumerate() {
             let id = m.slot.unwrap();
@@ -1336,9 +1337,7 @@ impl List {
                 continue;
             }
             edits.push(Placed::Delete(id));
-            let nodes = generations::subtree(turn, id);
-            dropped.extend_from_slice(&nodes);
-            retired.push(nodes);
+            dropped.extend(walk.subtree(turn, id));
             if let Child::Row(i) = m.child {
                 let key = &old.row(i).identity;
                 removed.push(address(&self.site.path, key));
@@ -1368,7 +1367,7 @@ impl List {
             {
                 if let (Some(id), Child::Row(i)) = (slot, child) {
                     removed.push(address(&self.site.path, &self.row(i).identity));
-                    updated.push((id, generations::subtree(turn, id)));
+                    updated.push((id, walk.subtree(turn, id).collect::<Vec<_>>()));
                     self.remeasure = true;
                 }
                 #[cfg(test)]
@@ -1420,19 +1419,15 @@ impl List {
         )?;
         self.placed(turn, parent);
         for (root, before) in updated {
-            let in_order = generations::subtree(turn, root);
-            let after: BTreeSet<_> = in_order.iter().copied().collect();
-            let gone: Vec<_> = before
-                .into_iter()
-                .filter(|id| !after.contains(id))
-                .collect();
-            dropped.extend_from_slice(&gone);
-            retired.push(gone);
-            for id in in_order {
+            let mut after = BTreeSet::new();
+            for id in walk.subtree(turn, root) {
+                after.insert(id);
                 self.mounts.keep_or_take(id);
             }
+            dropped.extend(before.into_iter().filter(|id| !after.contains(id)));
         }
-        self.mounts.exchange(&self.mounted, retired, turn);
+        self.mounts
+            .exchange(&self.mounted, &dropped, &mut walk, turn);
         Ok(Patch {
             index_turn: None,
             #[cfg(test)]

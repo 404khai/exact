@@ -824,3 +824,15 @@ fn uikit_scale_origin_selects_the_transform_presenter() {
         );
     }
 }
+
+#[test]
+fn linear_background_selects_the_apple_paint_path() {
+    let plan = contract::compile(r#"component App:
+  view:
+    view width=160 height=100 background-image="linear-gradient(to top, rgba(0, 0, 0, 0.8) 0%, rgba(0, 0, 0, 0) 50%)"
+"#).unwrap();
+    assert!(style_refusals(&plan).is_empty());
+    assert!(crate::selection::native_hints(&plan));
+    assert!(crate::selection::emits_paint(&plan));
+    assert!(!crate::selection::style_refusals_for_product(&plan, false, true).is_empty());
+}

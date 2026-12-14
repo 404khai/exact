@@ -459,6 +459,8 @@ component App:
         let mut expected = positive.clone();
         if host == AdmissionHost::Portable {
             assert!(matches!(lookup("style.transition"), Some(Lower::Metadata)));
+            assert!(expected.remove("style.background_image"));
+            assert!(lookup("style.background_image").is_none());
             assert!(expected.remove("style.layout_transition"));
             assert!(lookup("style.layout_transition").is_none());
         } else {

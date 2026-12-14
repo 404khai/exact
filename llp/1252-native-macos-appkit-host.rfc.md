@@ -204,6 +204,10 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
    - **Responsive scrolling + `scroll_quiet` safety (Slice 1b):** `SceneScrollView: NSScrollView` sets `isCompatibleWithResponsiveScrolling = true` and **never** reads `exact_snapshot_*` FFI from any `draw(_:)` or `prepareContent(in:)` background tile call (every text/shape view snapshots immutable Swift/CoreText data on the main thread during `apply`). Wheel routing latches on the first movement with a per-event fallback for phase-less mice; scroll reports coalesce once per `CFRunLoopActivity.beforeWaiting`, cache `(revision, bounds, lo, hi)` from `exact_session_scroll_quiet` (unmasked by D1.3!), clamp rubber-band overscroll offsets, and flush final settled offsets on `NSScrollView.didEndLiveScrollNotification` and scrollbar knob-drag end. A mounted list reports its first nonempty viewport and subsequent viewport size changes even at offset zero, so the initial item count cannot leave a tall window partly empty.
    - **AppKit defaults (`plist.rs` & `App.swift`):** Default `window.isRestorable = false` unless restoration is requested, and support `NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac` (setting explicit `NSTextContentType` when authored; treated as a hypothesis to verify on hardware during Slice 1b focus benchmarks).
 
+#### Linear backgrounds
+
+Paint a linear background (LLP 1263.001 D2) on the box's native fill during `updateLayer`. Use the box's effective appearance and corner geometry. Resize in the existing display pass. Clear the layer on reuse or removal. Sample a rendered box at three heights on both delivery paths.
+
 #### Scale and translation
 
 Core resolves the pivot against the layout box and includes the correction
@@ -680,8 +684,11 @@ must fill the first viewport before input. End reaches the final thread,
 
 Launch times start at process creation. The first j must advance the cursor
 before the explicit 200 ms settling interval. Timed actions run from dispatch
-of a constructed key-down event through layout. Tab includes the worker reply
-and the new rows. The test verifies each visible subject through its native
+of a constructed key-down event through layout. The separate dispatch
+sample ends when the key handler returns. For selection, archive and undo,
+wait for the expected count because a pending update can publish first.
+Tab, End and Home include the worker reply, loaded count and visibility of
+the requested row. The test verifies each visible subject through its native
 accessibility label after the timer stops. The report retains all 50 switches
 in order in `tab_rows_ms`. The palette uses a native key equivalent. Insertion
 uses the native field editor or text view after explicit focus. Search filters
@@ -1312,6 +1319,13 @@ A text view keeps its normalized string and layout inputs. It builds styled
 text only when drawing a new image. The accessibility label comes from the
 string even before the first draw. Recycling clears the old string, layer
 contents and accessibility identifier.
+
+Track whether the view drew a background, border or rounded corners.
+AppKit can coalesce updates, so the next label configuration alone cannot
+tell whether the layer still carries the previous paint. Clear that paint
+on the first plain draw or on reuse, whichever comes first. The scroll
+exercise counts zero writes to the four box properties when drawing and
+recycling a plain label. It checks both ways of clearing a badge.
 
 In §8 worker builds, a scroll view can reuse a short label's immutable
 image. The key includes the text, font, alignment, decoration, spacing,

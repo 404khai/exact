@@ -41,6 +41,10 @@ final class SceneScroll: SceneScrollBase {
   }
 }
 final class SceneControl: UIControl {
+  override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+    super.traitCollectionDidChange(previous)
+    refreshGradient(self as UIView)
+  }
   var slop = UIEdgeInsets.zero
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     sceneHit(self, point, event)
@@ -50,6 +54,10 @@ final class SceneControl: UIControl {
   }
 }
 class SceneBox: UIView {
+  override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+    super.traitCollectionDidChange(previous)
+    refreshGradient(self as UIView)
+  }
   weak var host: SessionView?
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     sceneHit(self, point, event)
@@ -285,6 +293,7 @@ extension SessionView {
   }
   func style(_ id: UInt32) {
     guard let snapshot = snapshot, let n = snapshot.node(id) else { return }
+    defer { syncGradient(self, id, snapshot) }
     let z = CGFloat((snapshot.row(id, .paintorder) as ExactScenePaintOrder?)?.rank ?? 0)
     #if NAVIGATION
       if let navView = navigation[id]?.view, navView.layer.zPosition != z {
@@ -516,7 +525,8 @@ extension SessionView {
         ]
         place(
           sides.enumerated().map { index, side in
-            let edge = index < old.count && !(old[index] is CAShapeLayer) ? old[index] : CALayer()
+            let edge =
+              index < old.count && type(of: old[index]) == CALayer.self ? old[index] : CALayer()
             suppressLayerActions(edge)
             (edge.frame, edge.backgroundColor) = (rects[side], ink)
             return edge
@@ -661,3 +671,6 @@ private func notifyScrollRebalanceImages<T: UIView>(_: T) {}
 @inline(__always) private func resolvingLocalDrop<T: UIView>(_: T) -> Bool { false }
 
 @inline(__always) private func detachBackgroundPaint<T: UIView>(_: T, _: UInt32) {}
+
+@inline(__always) private func refreshGradient<T: UIView>(_: T) {}
+@inline(__always) private func syncGradient<T: UIView>(_: T, _: UInt32, _: Snapshot) {}

@@ -270,6 +270,14 @@ fn set(
         }
         return Some(Declaration::Palette(colors.into()));
     }
+    if id == K::BackgroundImage {
+        let mut patch = StyleProps::default();
+        set_binding_style(&mut patch, binding, value, plan).ok()?;
+        let RowValue::BackgroundImage(image) = patch.get(id) else {
+            return None;
+        };
+        return paint_values::gradient(image).map(Declaration::Gradient);
+    }
     if id == K::BoxShadow {
         use super::paint::{ShadowColour, ShadowLayer, ShadowList};
         let mut patch = StyleProps::default();
