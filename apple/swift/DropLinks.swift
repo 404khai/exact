@@ -31,52 +31,72 @@ func bindLinkDestination(_ host: SessionView, _ view: UIView) {
 extension SessionView: UIDropInteractionDelegate {
   private func localItem(_ session: UIDropSession) -> LocalLinkTransfer? {
     guard session.localDragSession != nil, session.items.count == 1 else { return nil }
-    return session.items.first?.localObject as? LocalLinkTransfer
+    guard let item = session.items.first?.localObject as? LocalLinkTransfer, !item.ended else {
+      return nil
+    }
+    return item
   }
 
   func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
     localItem(session) != nil
   }
 
-  private func localTarget(_ interaction: UIDropInteraction, _ session: UIDropSession)
-    -> (UInt32, UIView, LocalLinkTransfer)?
-  {
-    guard let root = interaction.view, let window = root.window, let item = localItem(session),
-      let scene = snapshot
-    else { return nil }
+  private func localPath(
+    _ interaction: UIDropInteraction, _ session: UIDropSession, _ item: LocalLinkTransfer,
+    _ scene: Snapshot
+  ) -> DropPath {
+    var path = DropPath()
+    guard let root = interaction.view, let window = root.window else { return path }
     let point = session.location(in: window)
+    let client = convert(point, from: window)
     var hit = LocalLinkTransfer.hitOwner.withValue(ObjectIdentifier(self)) {
       window.hitTest(point, with: nil)
     }
-    guard hit?.isDescendant(of: root) == true else { return nil }
+    guard hit?.isDescendant(of: root) == true else { return path }
     while let view = hit {
-      if view is UITextField || view is UITextView { return nil }
+      if view is UITextField || view is UITextView { return DropPath() }
       let id = UInt32(clamping: view.tag)
       if views[id] === view, scene.row(id, .droptarget) as ExactSceneDropTarget? != nil {
-        guard item.accepted(by: id, in: scene),
-          view.bounds.contains(view.convert(point, from: window))
-        else { return nil }
-        return (id, view, item)
+        let local = view.convert(point, from: window)
+        let offset = CGPoint(x: local.x - view.bounds.minX, y: local.y - view.bounds.minY)
+        path.include(
+          id, scene, item, client: client, offset: offset, inside: view.bounds.contains(local))
       }
       if view === root { break }
       hit = view.superview
     }
-    return nil
+    return path
   }
 
   func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession)
     -> UIDropProposal
   {
-    UIDropProposal(operation: localTarget(interaction, session) == nil ? .forbidden : .copy)
+    guard let item = localItem(session), let scene = snapshot else {
+      localItem(session)?.exit(interaction)
+      return UIDropProposal(operation: .forbidden)
+    }
+    let path = localPath(interaction, session, item, scene)
+    item.propose(path, on: self, root: interaction, scene: scene)
+    return UIDropProposal(operation: path.receiver == nil ? .forbidden : .copy)
+  }
+
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidExit session: UIDropSession) {
+    localItem(session)?.exit(interaction)
+  }
+
+  func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnd session: UIDropSession) {
+    localItem(session)?.exit(interaction)
   }
 
   func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
-    guard let (id, view, item) = localTarget(interaction, session),
-      let target = snapshot?.nativeTarget(id)
-    else { return }
-    let local = session.location(in: view)
-    let offset = CGPoint(x: local.x - view.bounds.minX, y: local.y - view.bounds.minY)
-    let wire = item.dropValue(client: session.location(in: self), offset: offset)
-    nativeInput(target, .localdrop, value: wire)
+    guard let item = localItem(session), let scene = snapshot else { return }
+    _ = item.commit(localPath(interaction, session, item, scene), on: self, scene: scene)
+  }
+
+  func postLocalDrag(_ id: UInt32, _ kind: SceneNativeEvent, _ wire: String, _ scene: Snapshot)
+    -> Bool
+  {
+    guard let target = scene.nativeTarget(id) else { return false }
+    return nativeInput(target, kind, value: wire)
   }
 }
