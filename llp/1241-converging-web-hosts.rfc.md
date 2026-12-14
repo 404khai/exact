@@ -66,6 +66,14 @@ Shipping `exact-cli` and `session/web/` have zero dependencies on `exact-web`, `
 
 ### D4. Wave 4 — Composable Gestures and `motion.wasm` in `web/` (`LLP 1215`)
 
+The release packer builds `exact-web-motion` for `wasm32-unknown-unknown`
+and pins its `motion.wasm` in a target-neutral `web-motion` archive. When
+a published plan selects motion, the CLI installs that part and checks the
+module's exports before emitting it. A Hello build fetches only core. The
+developer host needs neither a Rust installation nor a checkout to publish
+a Contract gesture. An explicit `EXACT_WEB_MOTION_WASM` selects a local
+module subject to the same export checks.
+
 1. Relocate `host/web-js/motion/` (`exact-web-js-motion`) to `web/motion/` (`exact-web-motion`, keeping its `exact-motion` single-source Rust core and `codec.rs` ABI intact).
 2. Wire `web/` to admit `gesture="..."` (`PropId::Dataset` `"exact-gesture"`), `detentrelease`, `swiperight`/`swipeleft`, `transformrelease`/`transformgeometry`, `pan`/`panrelease`, `longpress`, `dblclick`, and `reorderdrop`, lazily fetching `motion.wasm` + gesture glue **only** on documents that declare them (**0 B** on `apps/hello` and static/form pages).
    Each mounted `transformDragFor` handle reports its clip’s inner width and height followed by its photo’s untransformed border-box width and height. It reports on mount and when either size changes. Handles in repeated rows resolve their own named ancestor. The first contact opens a shared pan and pinch recognizer for that photo. Pinching preserves the photo point under the fingers. The last release sends the settled translation, scale and their velocities to the handle. Cancellation, removal or reuse restores any presentation the gesture still owns and retires its recognizer.
