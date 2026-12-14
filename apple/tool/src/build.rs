@@ -1245,6 +1245,7 @@ fn build_at(
         );
         has_acceptance = hooks.has_acceptance();
         hooks.select_header_search(search && origin.is_none(), &mut sources);
+        hooks.select_chrome_badges(nav_chrome, &mut sources);
         hooks.pinned_headers = appearance
             && (dynamic_core || ordinary_resident || crate::selection::pinned_headers(&plan));
         if hooks.pinned_headers {

@@ -783,6 +783,7 @@ grow = [
   [17, "Preserve the layout edge and layer anchor during a UIKit height drag (LLP 1215.003)."],
   [76, "Commit scale and translation with their animations and check the first frame in the UIKit appearance probe (LLP 1172.012 E1)."],
   [60, "Apply scale pivot offsets on the scale clock and verify resizing and conflicts (LLP 1172.012 E1)."],
+  [353, "Project filled header badges into UIKit bar items and check late image delivery, fallback and reuse (LLP 1172.001 E9, E14)."],
   [19, "Measure the visible reorder rectangle separately from native scroll travel and row positions (LLP 1215.004)."],
   [56, "Present authored alerts and announce grouped error text at the requested priority (LLP 1209.005)."],
   [36, "Retain the applied padding deductions for UIKit reorder edges only when the plan needs both (LLP 1245.000 S3)."],

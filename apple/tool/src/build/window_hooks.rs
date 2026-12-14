@@ -541,7 +541,21 @@ pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
     }
 }
 
+pub(super) fn no_chrome_badges(out: &mut String) {
+    out.push_str(
+        "@MainActor @inline(__always) func projectChromeBadge(_ host: SessionView, _ id: UInt32, _ item: UIBarButtonItem) {}\n\
+         @MainActor @inline(__always) func refreshChromeBadges(_ host: SessionView, _ touched: Set<UInt32>?, _ ancestors: Set<UInt32>?) {}\n",
+    );
+}
+
 impl super::SwiftHooks {
+    pub(crate) fn select_chrome_badges(&mut self, chrome: bool, sources: &mut Vec<PathBuf>) {
+        self.chrome_badges = chrome && self.appearance;
+        if self.chrome_badges {
+            sources.push(crate::root().join("apple/swift/ChromeBadge.swift"));
+        }
+    }
+
     pub(super) fn emit_scroll_base(&self, out: &mut String, scroll: &str) {
         if !self.appearance {
             return;

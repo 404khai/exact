@@ -968,6 +968,20 @@ enum SceneTable: UInt32 {
   case chrome = 1
   case chromeitem = 2
   case covered = 3
+  case paint = 4
+}
+
+struct ExactScenePaint {
+  var background_light: UInt32 = 0x0000ffff
+  var background_dark: UInt32 = 0xff0000ff
+  var top_left_x: Float = 18
+  var top_left_y: Float = 18
+  var top_right_x: Float = 18
+  var top_right_y: Float = 18
+  var bottom_right_x: Float = 18
+  var bottom_right_y: Float = 18
+  var bottom_left_x: Float = 18
+  var bottom_left_y: Float = 18
 }
 
 struct ExactSceneEntry {
@@ -999,7 +1013,7 @@ struct ExactSceneCovered {
   var whole: UInt32
 }
 
-enum SceneKind: UInt32 { case button, field }
+enum SceneKind: UInt32 { case button, field, box, image, text }
 
 struct ExactSceneNode {
   var kind = SceneKind.button.rawValue
@@ -1043,18 +1057,26 @@ final class Snapshot {
   var kids: [UInt32: [UInt32]] = [:]
   var chromes: [UInt32: ExactSceneChrome] = [:]
   var chromeItems: [UInt32: ExactSceneChromeItem] = [:]
+  var kinds: [UInt32: SceneKind] = [:]
+  var paints: [UInt32: ExactScenePaint] = [:]
   var covered: [UInt32: ExactSceneCovered] = [:]
   var all: [UInt32] { Array(chromes.keys) + Array(covered.keys) + Array(chromeItems.keys) }
   var blockedTargets: Set<UInt32> = []
 
   func children(_ id: UInt32) -> [UInt32] { kids[id] ?? [] }
-  func node(_ id: UInt32) -> ExactSceneNode? { ExactSceneNode(node: id, generation: 7) }
+  func node(_ id: UInt32) -> ExactSceneNode? {
+    ExactSceneNode(kind: (kinds[id] ?? .button).rawValue, node: id, generation: 7)
+  }
+  func parent(_ id: UInt32) -> Int64 {
+    kids.first { $0.value.contains(id) }.map { Int64($0.key) } ?? -1
+  }
   func acceptsTarget(_ id: UInt32, generation: UInt32) -> Bool { !blockedTargets.contains(id) }
   func row<T>(_ id: UInt32, _ table: SceneTable) -> T? {
     switch table {
     case .chrome: return chromes[id] as? T
     case .chromeitem: return chromeItems[id] as? T
     case .covered: return covered[id] as? T
+    case .paint: return paints[id] as? T
     }
   }
 }
@@ -1073,6 +1095,9 @@ final class SessionView: UIView {
   var entriesByOutlet: [UInt32: [ExactSceneEntry]] = [:]
   var pressed: [(UInt32, UInt32)] = []
 
+  func packedColour(_ light: UInt32, _ dark: UInt32) -> UIColor {
+    light == 0x0000ffff ? .blue : .red
+  }
   func symbolImage(_ key: String, points: CGFloat) -> UIImage? {
     key.isEmpty ? nil : UIImage(systemName: key)
   }
@@ -1181,6 +1206,69 @@ struct ChromeBarItemsMain {
       "scoped itemRoutes update must update Restore title to Restoring"
     )
 
+    // A covered header has no layout frames. Its filled box still supplies the
+    // face of the native item, including the time before the image arrives.
+    snap.kids[22] = [25]
+    snap.kids[25] = [26]
+    snap.kinds = [25: .box, 26: .image]
+    snap.paints[25] = ExactScenePaint()
+    let picture = UIImageView()
+    picture.contentMode = .scaleAspectFill
+    session.views[26] = picture
+    snap.store.texts[(UInt64(SceneTable.chromeitem.rawValue) << 32) | 22] = "0:0:7:Profile"
+    session.applyNavigationChrome(changed: false, coverage: [], itemRoutes: [20])
+    let profile = detailVC.navigationItem.leftBarButtonItem!
+    let placeholder = profile.image
+    check(placeholder?.size == CGSize(width: 36, height: 36) && (profile.title ?? "").isEmpty,
+      "a loading badge became a text button")
+    check(profile.accessibilityLabel == "Profile" && placeholder?.renderingMode == .alwaysOriginal,
+      "the projected badge lost its label or colours")
+    let sibling = detailVC.navigationItem.rightBarButtonItem
+    let source = UIGraphicsImageRenderer(size: CGSize(width: 72, height: 36)).image { ctx in
+      UIColor.red.setFill()
+      ctx.fill(CGRect(x: 0, y: 0, width: 72, height: 36))
+      UIColor.green.setFill()
+      ctx.fill(CGRect(x: 18, y: 0, width: 36, height: 36))
+    }
+    picture.image = source
+    refreshChromeImage(session, 26, 6)
+    check(profile.image === placeholder, "stale image generation reached a badge")
+    refreshChromeImage(session, 26, 7)
+    let photo = profile.image
+    check(photo != nil && photo !== placeholder && detailVC.navigationItem.leftBarButtonItem === profile
+      && detailVC.navigationItem.rightBarButtonItem === sibling, "a late photo missed or replaced its items")
+    func pixel(_ image: UIImage?, _ x: Int, _ y: Int) -> [UInt8] {
+      var bytes = [UInt8](repeating: 0, count: 4)
+      guard let bitmap = image?.cgImage else { return bytes }
+      bytes.withUnsafeMutableBytes { ptr in
+        let c = CGContext(data: ptr.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        c.draw(bitmap, in: CGRect(x: -x, y: -y, width: 36, height: 36))
+      }
+      return bytes
+    }
+    check(pixel(photo, 0, 0)[3] == 0 && pixel(photo, 5, 18)[1] > 200, "photo lost its circle or cover crop")
+    refreshChromeBadges(session, [26], [22, 25])
+    check(profile.image === photo, "unchanged photo redrew")
+    picture.image = nil
+    refreshChromeBadges(session, [26], [22, 25])
+    check(pixel(profile.image, 18, 18)[2] > 200, "source change kept old pixels")
+    let initial = UILabel()
+    initial.text = "A"
+    initial.textColor = .white
+    session.views[26] = initial
+    snap.kinds[26] = .text
+    refreshChromeBadges(session, [26], [22, 25])
+    let first = profile.image?.pngData()
+    initial.text = "B"
+    refreshChromeBadges(session, [26], [22, 25])
+    check(first != nil && first != profile.image?.pngData(), "updated badge initial did not draw")
+    snap.paints.removeValue(forKey: 25)
+    refreshChromeBadges(session, [25], [22])
+    check(profile.image == nil && profile.title == "Profile", "removed badge retained a stale image")
+    profile.primaryAction?.performWithSender(nil, target: nil)
+    check(session.pressed.last?.0 == 22, "badge action lost its node")
+
     // When bar is hidden (bar == 2), bar button items are cleared and header becomes visible.
     snap.chromes[20] = ExactSceneChrome(node: 20, bar: 2, mode: 1, large: 0, scroll: 0, header: 0)
     snap.covered.removeValue(forKey: 21)
@@ -1205,7 +1293,8 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
 
     fs::write(&chrome_path, &chrome_src).unwrap();
     fs::write(&harness_path, CHROME_BAR_ITEMS_HARNESS).unwrap();
-    compile_swift(&[&chrome_path, &harness_path], &[], &bin);
+    let badge_path = repo_root().join("apple/swift/ChromeBadge.swift");
+    compile_swift(&[&chrome_path, &badge_path, &harness_path], &[], &bin);
 
     let seeded_chrome = chrome_src.replacen(
         "applyChromeBarItems(c, routeNode: entry.node, chrome: r, in: s)",
@@ -1219,7 +1308,11 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
     let seeded_path = tmp.path().join("ChromeSeed.swift");
     let seeded_bin = tmp.path().join("chrome_bar_items_seed");
     fs::write(&seeded_path, &seeded_chrome).unwrap();
-    compile_swift(&[&seeded_path, &harness_path], &[], &seeded_bin);
+    compile_swift(
+        &[&seeded_path, &badge_path, &harness_path],
+        &[],
+        &seeded_bin,
+    );
 
     let Some(sim) = acquire_simulator() else {
         eprintln!("no simulator runtime; verified compilation only");
@@ -1243,6 +1336,60 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
             || seeded_err.contains("expected 1 leading item"),
         "unexpected Chrome bar items seed stderr: {seeded_err}"
     );
+    let badge_src = fs::read_to_string(badge_path).unwrap();
+    for (from, to, failure) in [
+        (
+            "let face = BarFace(host, id)",
+            "let face: BarFace = nil",
+            "a loading badge became a text button",
+        ),
+        (
+            "scene.node(id)?.generation == generation",
+            "true",
+            "stale image generation reached a badge",
+        ),
+        (
+            "projectChromeBadge(host, button, item)",
+            "_ = item",
+            "a late photo missed or replaced its items",
+        ),
+        (
+            "cornerRadius: radius).addClip()",
+            "cornerRadius: 0).addClip()",
+            "photo lost its circle or cover crop",
+        ),
+        (
+            "case .scaleAspectFill: factor = max",
+            "case .scaleAspectFill: factor = min",
+            "photo lost its circle or cover crop",
+        ),
+        (
+            "guard old?.face != face else { return }",
+            "",
+            "unchanged photo redrew",
+        ),
+        (
+            "text = value",
+            "text = \"A\"",
+            "updated badge initial did not draw",
+        ),
+        (
+            "item.image = old.image",
+            "_ = old.image",
+            "removed badge retained a stale image",
+        ),
+    ] {
+        assert_eq!(badge_src.matches(from).count(), 1, "{from}");
+        let mutation = tmp.path().join("BadgeSeed.swift");
+        fs::write(&mutation, badge_src.replace(from, to)).unwrap();
+        compile_swift(&[&chrome_path, &mutation, &harness_path], &[], &seeded_bin);
+        let result = run_on_sim(&sim, &seeded_bin);
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && error.contains(failure),
+            "badge seed {from:?} should fail at {failure}: {error}"
+        );
+    }
 }
 
 #[test]

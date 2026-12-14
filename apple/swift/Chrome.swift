@@ -123,6 +123,9 @@ extension SessionView {
       exact_snapshot_side_text(s.raw, SceneTable.chromeitem.rawValue, UInt64(id), $0)
     }
   }
+  var projectedBarItems: [UInt32: UIBarButtonItem] {
+    ChromeBarCache.attached(to: self)?.itemsByNode ?? [:]
+  }
   func updateChromeBarItemTestIdentifier(_ id: UInt32, _ identifier: String?) {
     guard let cache = ChromeBarCache.attached(to: self), let item = cache.itemsByNode[id] else {
       return
@@ -222,6 +225,7 @@ extension SessionView {
       if let testId = item.testId {
         barButton.accessibilityIdentifier = testId
       }
+      projectChromeBadge(self, id, barButton)
       cache.itemsByNode[id] = barButton
       cache.routeOfItem[id] = routeNode
       return barButton
