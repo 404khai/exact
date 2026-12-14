@@ -2842,6 +2842,7 @@ grow = [
   [24, "Apply the native gradient to the current box fill. LLP 1263."],
   [6, "Skip empty layer writes when a Mac label has no box paint (LLP 1252 section 9)."],
   [97, "Use the native reader in place of the static text image. LLP 1263."],
+  [6, "Charge Mac label bitmaps by row stride and reuse vacant slots within the pixel budget (LLP 1252 section 9)."],
 ]
 
 [[piece]]

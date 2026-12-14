@@ -1333,10 +1333,12 @@ In §8 worker builds, a scroll view can reuse a short label's immutable
 image. The key includes the text, font, alignment, decoration, spacing,
 line height, clamp, ellipsis, resolved foreground color, exact point size,
 backing scale and bitmap color space. Labels with box paint draw separately
-because padding affects glyph placement. Each scroll view keeps up to 32
-images. Strings over 32 UTF-8 bytes and images over 64 KiB bypass
-storage. This bounds retained pixel data to 2 MiB per scroll view.
-Recycling the scroll view releases its cache.
+because padding affects glyph placement. Strings over 64 UTF-8 bytes and
+images over 64 KiB bypass storage. Each scroll view retains at most 128
+images and 2 MiB of pixels. Charge each image its actual row stride times
+its height, including padding. Small labels can then survive a switch
+between lists without reserving 64 KiB each. Recycling the scroll view
+releases its cache.
 
 Draw scroll-view labels without box paint or ellipsis in the window's
 RGB color space when it supports output in the standard range. This
@@ -1346,12 +1348,15 @@ Reconsider the profile when the backing changes, even at the same scale.
 The mail test switches between sRGB and Display P3 at a fixed scale. It
 checks the image profile, the premultiplied ink and reuse after recycling.
 
-Use second-chance replacement. A cache hit marks its slot. On a miss
-with a full cache, clear and skip marked slots in circular order and
-replace the first unmarked one. If all slots are marked, one pass clears
-them and the starting slot is replaced. Repeated senders can survive a
-stream of unique subjects. Once a sender stops recurring, it can be
-evicted on the next pass.
+Use second-chance replacement. A cache hit marks its slot. Before inserting
+an image, free enough slots to meet both limits. Visit slots in circular
+order, skipping vacancies. Clear and skip marked slots and evict unmarked
+ones. Even if every slot is marked, one pass clears all marks. Reuse
+vacancies before growing the array. Repeated senders can survive a stream
+of unique subjects. Once a sender stops recurring, it can be evicted on
+the next pass. The scroll exercise fills the pixel budget with 64 padded
+bitmaps, hits the first, then inserts one twice their size. Only the
+second and third bitmaps leave.
 
 The §7 mail test checks sharing for checkboxes and repeated senders, and
 separation for weight, text, selection, appearance, fractional width and

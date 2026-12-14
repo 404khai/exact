@@ -150,6 +150,39 @@ private final class LabelLayer: CALayer {
   }
 }
 
+@MainActor private func checkRowImageBudget() {
+  let view = SceneTextView(frame: .zero)
+  let cache = MacRowImages()
+  let space = CGColorSpaceCreateDeviceRGB()
+  let ink = NSColor.black.cgColor
+  func lookup(_ index: Int, hit: Bool) {
+    view.configure(
+      text: String(index), font: .systemFont(ofSize: 13), lightInk: 0, darkInk: 0, hasInk: false,
+      alignment: .left, decoration: 0, spacing: 0, lineHeight: nil, clamp: 1, ellipsis: false,
+      whitespace: 0)
+    // Padding takes half of each row. Count the full stride.
+    let height = index == 64 ? 128 : 64
+    let size = CGSize(width: 64, height: height)
+    var drew = false
+    let image = cache.image(view.label!, ink, size, 1, space) {
+      drew = true
+      return CGContext(
+        data: nil, width: 64, height: height, bitsPerComponent: 8, bytesPerRow: 512,
+        space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
+    }
+    guard let image, image.bytesPerRow == 512, drew != hit else {
+      fatalError("bitmap \(index) expected hit \(hit), drew \(drew)")
+    }
+  }
+  // Fill 2 MiB, reuse the oldest and replace the next two with one 64 KiB image.
+  for index in 0..<64 { lookup(index, hit: false) }
+  lookup(0, hit: true)
+  lookup(64, hit: false)
+  for index in [0, 3, 64] { lookup(index, hit: true) }
+  // Looking up 1 first could evict 2 and mask an undercharged insertion.
+  for index in [2, 1] { lookup(index, hit: false) }
+}
+
 @MainActor private func checkRowReset(_ host: SessionView) {
   let old = UInt32.max
   let box = RecycledBox(nodeId: old)
@@ -366,6 +399,7 @@ extension ExactMacAppDelegate {
     checkRowMatches(host)
     checkRowReset(host)
     checkLabelPaint()
+    checkRowImageBudget()
     print("Checked scroll callbacks, pagination, key repeat, list alignment and element reveal")
   }
 }

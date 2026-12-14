@@ -181,7 +181,9 @@ extension SessionView {
   }
 
   private var indices: [Key: Int] = [:]
-  private var slots: [Slot] = []
+  private var slots: [Slot?] = []
+  private var vacant: [Int] = []
+  private var bytes = 0
   private var next = 0
 
   func image(
@@ -190,29 +192,33 @@ extension SessionView {
   ) -> CGImage? {
     let key = Key(label: label, ink: ink, size: size, scale: scale, space: space)
     if let index = indices[key] {
-      slots[index].reused = true
-      return slots[index].image
+      slots[index]!.reused = true
+      return slots[index]!.image
     }
     guard let image = draw() else { return nil }
-    // At most 2 MiB per scroll view. Large paragraphs bypass the cache.
-    if image.bytesPerRow * image.height <= 65536 {
-      let slot = Slot(key: key, image: image)
-      if slots.count < 32 {
-        indices[key] = slots.count
-        slots.append(slot)
-      } else {
-        // Give a repeated label one more turn. Clear its bit as we pass
-        // so even a fully reused cache always has a victim within one lap.
-        while slots[next].reused {
-          slots[next].reused = false
-          next = (next + 1) % slots.count
-        }
-        indices.removeValue(forKey: slots[next].key)
-        slots[next] = slot
-        indices[key] = next
-        next = (next + 1) % slots.count
+    let cost = image.bytesPerRow * image.height
+    guard cost <= 64 * 1024 else { return image }
+
+    // A larger image may need several smaller slots to leave. Keep the
+    // clock moving across vacant slots and give repeated labels one pass.
+    while bytes + cost > 2 * 1024 * 1024 || indices.count >= 128 {
+      let index = next
+      next = (next + 1) % slots.count
+      guard let old = slots[index] else { continue }
+      if old.reused {
+        slots[index]!.reused = false
+        continue
       }
+      bytes -= old.image.bytesPerRow * old.image.height
+      indices.removeValue(forKey: old.key)
+      slots[index] = nil
+      vacant.append(index)
     }
+    let index = vacant.popLast() ?? slots.count
+    if index == slots.count { slots.append(nil) }
+    slots[index] = Slot(key: key, image: image)
+    indices[key] = index
+    bytes += cost
     return image
   }
 }
