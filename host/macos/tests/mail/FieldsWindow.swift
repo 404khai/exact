@@ -552,6 +552,26 @@ extension ExactMacAppDelegate {
     guard recent("team", 0) == [last, blue, green, red] else {
       fatalError("blur failed to remember only the unfinished recipient")
     }
+    guard window.makeFirstResponder(host) else { fatalError("leave copies after review") }
+    let noteSpelling = area.isContinuousSpellCheckingEnabled
+    guard let scroll = draft.enclosingScrollView, let parent = scroll.superview,
+      draft.isContinuousSpellCheckingEnabled
+    else { fatalError("draft lost spelling on blur") }
+    scroll.removeFromSuperview()
+    parent.addSubview(scroll)
+    guard draft.isContinuousSpellCheckingEnabled else {
+      fatalError("moving the draft stopped spelling")
+    }
+    press("open-filter")
+    until("close draft") { find("draft") == nil }
+    guard !draft.isContinuousSpellCheckingEnabled,
+      area.isContinuousSpellCheckingEnabled == noteSpelling
+    else { fatalError("text checking survived draft removal or changed another editor") }
+    press("open-filter")
+    until("new draft") { find("draft") != nil }
+    guard let fresh = (host.views[find("draft")!] as? SceneTextAreaScroll)?.textArea,
+      fresh !== draft, fresh.isContinuousSpellCheckingEnabled, fresh.string == draft.string
+    else { fatalError("reopened draft lost text or spelling") }
     print("Checked field transitions and Tab order, worker=\(macCoreOffMain)")
   }
 }

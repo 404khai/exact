@@ -649,6 +649,17 @@ final class SceneTextAreaScroll: NSScrollView {
     preconditionFailure("create SceneTextAreaScroll programmatically")
   }
 
+  // A pending spelling check can outlive the editor. A temporary
+  // detachment during reparenting keeps the same mounted field.
+  override func viewDidMoveToSuperview() {
+    super.viewDidMoveToSuperview()
+    if superview == nil, textArea.host?.views[textArea.nodeId] !== self,
+      textArea.isContinuousSpellCheckingEnabled
+    {
+      textArea.isContinuousSpellCheckingEnabled = false
+    }
+  }
+
   override func layout() {
     super.layout()
     let clipSize = contentView.bounds.size
