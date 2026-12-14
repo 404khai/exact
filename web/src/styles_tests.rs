@@ -260,12 +260,11 @@ pub(crate) fn lower(cases: &[Case]) -> (Vec<Outcome>, String) {
                 .iter()
                 .map(|(n, v)| format!(" {n}={v}"))
                 .collect();
-            let name = if case.style == StyleId::LineClamp {
-                "line-clamp"
-            } else if case.style == StyleId::TintColor {
-                "-exact-tint-color"
-            } else {
-                case.css
+            let name = match case.style {
+                StyleId::LineClamp => "line-clamp",
+                StyleId::TintColor => "-exact-tint-color",
+                StyleId::PressHaptic => "-exact-press-haptic",
+                _ => case.css,
             };
             let attr = if case.authored.is_empty() {
                 String::new()
