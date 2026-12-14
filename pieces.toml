@@ -2709,6 +2709,7 @@ grow = [
   [274, "Harden Android dynamic colour invalidation, top-down AccentColorText/field/Glass/platform-accent contrast, in-place scope replacement, button-symbol tinting, and literal-only fail-closed guards (LLP 1095, LLP 1115.001)."],
   [192, "Project incoming visits and captured column bounds into the Android Back preview and fence commits (LLP 1212.003 D3)."],
   [-38, "Read coverage from the scene entry index without building synthetic revisions (LLP 1212.003 D3)."],
+  [17, "Validate displayed Android presses after preceding edits through the shared native input path (LLP 1246.000 D3)."],
 ]
 
 [[piece]]
