@@ -40,7 +40,7 @@ use exact_plan::{BindingKind, NodesId, Opcode, Plan, StrId, Value};
 /// render and its kept rows. A plan with no panel keeps its program, and renders and keeps
 /// rows as [`crate::KEYED_REGIONS`] does.
 pub const TAB_REGIONS: crate::RegionLinks = crate::RegionLinks {
-    lower: lower::<{ crate::UNREAD_ROWS | crate::GUARD_CALLS }, true>,
+    lower: lower::<{ crate::links::REGION_ROWS }, true>,
     render,
     kept: Some(crate::KeptLinks {
         fns: FNS,
@@ -56,8 +56,7 @@ pub const TAB_REGIONS: crate::RegionLinks = crate::RegionLinks {
     ..crate::REGIONS
 };
 
-/// [`TAB_REGIONS`] for a plan that declares the rows with no unit `ROWS` names
-/// ([`crate::unread_rows`]).
+/// [`TAB_REGIONS`] with the same selection as [`crate::regions_with`].
 pub const fn tab_regions_with<const ROWS: u32>() -> crate::RegionLinks {
     let regions = crate::REGIONS.with_rows::<ROWS>();
     crate::RegionLinks {

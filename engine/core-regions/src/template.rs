@@ -14,13 +14,13 @@ use exact_core_eval::{run, ReadSite, Scope, Step, Trap};
 use exact_plan::{BindingsId, NodesId, Opcode, Plan, RegionKind, SlotsId, Value};
 
 mod components;
-use components::use_frames;
 pub use components::{component_fills, component_scopes, Call, ComponentScope};
 
 type Body = Vec<Step>;
 pub struct Template {
     tree: Topology,
     nodes: Declarations<BindingsId>,
+    scopes: Vec<ComponentScope>,
 }
 pub type Render = fn(
     &Forest,
@@ -500,9 +500,13 @@ pub fn layout_parent(p: &Plan, n: &exact_plan::NodesRow) -> Option<NodesId> {
 impl Template {
     pub fn declared(
         p: &Plan,
+        scopes: Vec<ComponentScope>,
         kind: impl Fn(&exact_plan::NodesRow) -> Option<LayoutKind>,
         field: impl Fn(&exact_plan::BindingsRow) -> Result<Option<Field>, &'static str>,
     ) -> Result<Self, &'static str> {
+        if scopes.len() != p.component_uses.len() {
+            return Err("components.unlinked");
+        }
         let span = interval(p).ok_or("regions.container")?.map(|id| id.0);
         let root = p.node(NodesId(span.parent));
         use LayoutKind as K;
@@ -575,7 +579,6 @@ impl Template {
         }) {
             return Err("regions.arm-shape");
         }
-        let frames = use_frames(p);
         let sites = tree.descendants_with_uses(
             |i| {
                 let a = p.regions[i as usize].arms;
@@ -586,9 +589,7 @@ impl Template {
                     return (None, None);
                 };
                 let def_arm = Some(p.component_def(u.def).arm.0);
-                let slot_arm = frames
-                    .get(use_idx as usize)
-                    .and_then(|uf| uf.slot_arm.map(|a| a.0));
+                let slot_arm = scopes[use_idx as usize].slot_arm.map(|a| a.0);
                 (def_arm, slot_arm)
             },
         )?;
@@ -603,7 +604,11 @@ impl Template {
             }
             Ok::<_, &'static str>((kind, fields))
         })?;
-        Ok(Self { tree, nodes })
+        Ok(Self {
+            tree,
+            nodes,
+            scopes,
+        })
     }
     pub fn lower_forest(self, p: &Plan, lower: Lower) -> Result<Forest, String> {
         let nodes = self
@@ -638,7 +643,7 @@ impl Template {
                 initializers[arm.0 as usize].push((SlotsId(i as u32), lower(p.code(s.init))?));
             }
         }
-        let calls = components::lower_calls(p, lower)?;
+        let calls = components::lower_calls(p, lower, &self.scopes)?;
         let stateful = initializers.iter().any(|v| !v.is_empty())
             || p.nodes
                 .iter()
@@ -653,17 +658,17 @@ impl Template {
             fill_callers: if stateful {
                 Vec::new()
             } else {
-                fill_callers(p)
+                fill_callers(p, &self.scopes)
             },
         })
     }
 }
 
 // A stateless fill reads its caller's enclosing items and match payloads.
-fn fill_callers(p: &Plan) -> Vec<bool> {
+fn fill_callers(p: &Plan, scopes: &[ComponentScope]) -> Vec<bool> {
     let mut marked = Vec::new();
-    for (caller, _) in component_fills(p) {
-        let Some(start) = caller.arm else {
+    for (caller, scope) in p.component_uses.iter().zip(scopes) {
+        let (Some(start), Some(_)) = (caller.arm, scope.slot_arm) else {
             continue;
         };
         if marked.is_empty() {

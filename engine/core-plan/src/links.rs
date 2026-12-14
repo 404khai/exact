@@ -367,6 +367,8 @@ pub(crate) fn held(a: &exact_plan::Value, b: &exact_plan::Value) -> bool {
     a == b || exact_core_eval::equivalent(a, b)
 }
 
+pub(crate) const REGION_ROWS: u32 = UNREAD_ROWS | GUARD_CALLS | COMPONENTS;
+
 pub const REGIONS: regions::RegionLinks = regions::RegionLinks {
     tree: &regions::RegionTree {
         attach: exact_core::keyed::tree::attach,
@@ -383,9 +385,9 @@ pub const REGIONS: regions::RegionLinks = regions::RegionLinks {
             )
         },
     },
-    shape: regions::check::<false, { crate::UNREAD_ROWS | crate::GUARD_CALLS }>,
+    shape: regions::check::<false, REGION_ROWS>,
     interval: exact_core_regions::template::interval,
-    lower: regions::lower::<{ crate::UNREAD_ROWS | crate::GUARD_CALLS }>,
+    lower: regions::lower::<REGION_ROWS>,
     render: |program, p, scope, live, locals, hook| {
         let forest: &exact_core_regions::template::Forest = program
             .downcast_ref()
@@ -422,14 +424,12 @@ pub const KEYED_REGIONS: regions::RegionLinks = regions::RegionLinks {
     }),
     ..REGIONS
 };
-/// [`REGIONS`] for a plan that declares the rows with no unit `ROWS` names and no other
-/// ([`crate::unread_rows`]): an arm that holds one is shaped, and publishes nothing of it.
-/// [`REGIONS`] itself, [`KEYED_REGIONS`] and [`crate::TAB_REGIONS`] shape an arm with any row of
-/// the table; the product generator names these, with the rows of its plan.
+/// [`REGIONS`] with the plan's [`crate::unread_rows`] and the bits for
+/// guard calls, images and component calls that its arms can use.
 pub const fn regions_with<const ROWS: u32>() -> regions::RegionLinks {
     REGIONS.with_rows::<ROWS>()
 }
-/// [`KEYED_REGIONS`] for a plan that declares the rows with no unit `ROWS` names.
+/// [`KEYED_REGIONS`] with the same selection as [`regions_with`].
 pub const fn keyed_regions_with<const ROWS: u32>() -> regions::RegionLinks {
     KEYED_REGIONS.with_rows::<ROWS>()
 }

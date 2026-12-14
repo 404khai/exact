@@ -83,7 +83,7 @@ fn guard_frames<const SHARED: bool>(
 
 pub(super) fn guard_in_scope(p: &Plan, arm: Option<ArmsId>, owner: ArmsId) -> bool {
     let mut fills = FillCallers::new();
-    for (caller, scope) in component_scopes(p) {
+    for (caller, scope) in p.component_uses.iter().zip(component_scopes(p)) {
         if p.component_def(caller.def).arm == owner && !scope.captured {
             return false;
         }
@@ -184,7 +184,7 @@ fn caller_inputs(
     fills: &mut FillCallers,
 ) -> (Vec<Vec<Argument>>, Vec<usize>) {
     let mut inputs = vec![Vec::new(); p.derives.len()];
-    for (caller, scope) in component_scopes(p) {
+    for (caller, scope) in p.component_uses.iter().zip(component_scopes(p)) {
         if let Some(fill) = scope.slot_arm {
             fills.entry(fill).or_default().push(caller.arm);
         }

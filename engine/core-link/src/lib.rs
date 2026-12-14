@@ -144,7 +144,8 @@ pub const DYNAMIC: Links = Links {
     styles: Some(&DYNAMIC_STYLES),
     routes: Some(ROUTES),
     regions: Some(exact_core_plan::delivering(
-        exact_core_plan::tab_regions_with::<IMAGE_ROWS>().with_descriptions(),
+        exact_core_plan::tab_regions_with::<{ IMAGE_ROWS | exact_core_plan::COMPONENTS }>()
+            .with_descriptions(),
         |program, p, region, scope, kept| {
             exact_core_plan::delivered_tabs(program, p, region, scope, kept, |p, region| {
                 Some(delivered(p).find(|fed| fed.0 == region)?.1)
@@ -575,14 +576,14 @@ fn emit_for(
     // selects those, in its table and in each link that walks a node's style bindings.
     let unread = exact_core_plan::unread_rows(p);
     let choices = style_choices(p);
-    let uses_images = with_images && admission.used.contains_key("node.Image");
-    let rows = unread
-        | (choices & exact_core_plan::GUARD_CALLS)
-        | if uses_images {
-            exact_core_plan::IMAGES
-        } else {
-            0
-        };
+    let has_components = !p.component_defs.is_empty();
+    let mut rows = unread | (choices & exact_core_plan::GUARD_CALLS);
+    if with_images && admission.used.contains_key("node.Image") {
+        rows |= exact_core_plan::IMAGES;
+    }
+    if has_components {
+        rows |= exact_core_plan::COMPONENTS;
+    }
     // The keyed regions that match at the places of a fetched list, and the resources they
     // read, are named here, in the decoder and the occurrences: a plan that has none selects
     // neither, and no product decides which it has.
@@ -594,7 +595,6 @@ fn emit_for(
         .iter()
         .enumerate()
         .any(|(i, _)| !p.is_component_region(exact_plan::RegionsId(i as u32)));
-    let has_components = !p.component_defs.is_empty();
     let regions = if !has_non_component_regions && !has_components {
         None
     } else if panels {
@@ -773,9 +773,6 @@ fn emit_for(
     }) {
         property_mask |= exact_core_plan::SCROLL_ACTIONS;
     }
-    if uses_images {
-        property_mask |= exact_core_plan::IMAGES;
-    }
     if delivers {
         property_mask |= exact_core_plan::DELIVERED;
     }
@@ -801,9 +798,6 @@ fn emit_for(
     }
     if p.uses_components_format() {
         property_mask |= exact_core_plan::DECODE_COMPONENTS;
-    }
-    if has_components {
-        property_mask |= exact_core_plan::COMPONENTS;
     }
     if plan_uses_host_commands(p)
         || (host == AdmissionHost::AppKit && admission.used.contains_key("command.scrollIntoView"))

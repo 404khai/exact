@@ -9,25 +9,22 @@ pub struct ComponentScope {
 }
 
 /// Classify all calls in plan order without searching both frame tables per call.
-pub fn component_scopes(
-    p: &Plan,
-) -> impl Iterator<Item = (&exact_plan::ComponentUsesRow, ComponentScope)> {
+pub fn component_scopes(p: &Plan) -> Vec<ComponentScope> {
+    let mut scopes = use_frames(p);
+    if p.component_def_frames.is_empty() {
+        return scopes;
+    }
     let mut defs = vec![false; p.component_defs.len()];
     for frame in &p.component_def_frames {
         defs[frame.def.0 as usize] = true;
     }
-    let frames = use_frames(p);
-    p.component_uses.iter().enumerate().map(move |(i, caller)| {
-        let mut scope = frames.get(i).copied().unwrap_or_default();
+    for (scope, caller) in scopes.iter_mut().zip(&p.component_uses) {
         scope.captured |= defs[caller.def.0 as usize];
-        (caller, scope)
-    })
+    }
+    scopes
 }
 
-pub(super) fn use_frames(p: &Plan) -> Vec<ComponentScope> {
-    if p.component_use_frames.is_empty() {
-        return Vec::new();
-    }
+fn use_frames(p: &Plan) -> Vec<ComponentScope> {
     let mut uses = vec![ComponentScope::default(); p.component_uses.len()];
     // Plan::use_frame takes the first matching row.
     for frame in p.component_use_frames.iter().rev() {
@@ -119,9 +116,15 @@ pub struct Call {
     args: Vec<Body>,
 }
 
-pub(super) fn lower_calls(p: &Plan, lower: Lower) -> Result<Vec<Rc<Call>>, String> {
-    component_scopes(p)
-        .map(|(u, scope)| {
+pub(super) fn lower_calls(
+    p: &Plan,
+    lower: Lower,
+    scopes: &[ComponentScope],
+) -> Result<Vec<Rc<Call>>, String> {
+    p.component_uses
+        .iter()
+        .zip(scopes)
+        .map(|(u, &scope)| {
             let args = u
                 .args
                 .iter()

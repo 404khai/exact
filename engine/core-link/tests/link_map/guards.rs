@@ -26,6 +26,14 @@ fn the_guards_block_is_held_only_where_it_is_selected() {
         "panel lacks the display scope check"
     );
     assert_eq!(colour.family(scope), 0, "colour has no bound display");
+    // Panel reads a route in a keyed row but never calls a component.
+    for name in ["use_frames", "component_scopes", "reachable_outlets"] {
+        assert_eq!(
+            guarded.family(&["exact_core_regions", "template", "components", name]),
+            0,
+            "panel holds the component frame lookup {name}"
+        );
+    }
     let style = PRODUCTS.iter().find(|p| p.name == "style").unwrap();
     let seeded = product("seed_style_guards", &plan(style.contract).encode());
     println!(
