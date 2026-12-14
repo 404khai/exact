@@ -85,7 +85,7 @@ impl LayoutJob {
             }
             // A newly mounted child has no accepted question to revalidate.
             // Its dirty parent will ask for the first answer in source order.
-            if node.index as usize >= self.state.txn.initial_slots
+            if self.state.txn.inserted(node)
                 && self.tree.epoch(node) == self.tree.turn()
                 && self.state.caches.observation(&node).is_none()
                 && self.tree.parent(node).is_some_and(|p| {
