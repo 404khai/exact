@@ -34,6 +34,7 @@ impl Motion {
     }
 
     pub(crate) fn init(
+        app: &Path,
         plan: &mut Plan,
         census: &mut crate::census::Census,
         assets: &mut BTreeMap<String, Vec<u8>>,
@@ -44,7 +45,7 @@ impl Motion {
             return Ok(());
         }
         use sha2::Digest;
-        let wasm = locate_motion_wasm(motion.photo_geometry)?;
+        let wasm = locate_motion_wasm(app, motion.photo_geometry)?;
         inputs.insert("\0motion.wasm".into(), sha2::Sha256::digest(&wasm).to_vec());
         let module = crate::routes::select_template(
             include_str!("motion-runtime.js"),
@@ -101,7 +102,7 @@ fn binding_declares_gesture(plan: &exact_plan::Plan, code: exact_plan::Code) -> 
     })
 }
 
-pub(crate) const WASM_FIX: &str = "From the Exact checkout, install the wasm32-unknown-unknown Rust target and run `cargo rustc --locked --release --target wasm32-unknown-unknown -p exact-web-motion --lib --crate-type cdylib`. Set EXACT_WEB_MOTION_WASM to the resulting exact_web_motion.wasm when publishing outside the checkout.";
+pub(crate) const WASM_FIX: &str = "Pin a release that includes the web-motion part, or set EXACT_WEB_MOTION_WASM to a compatible prebuilt exact_web_motion.wasm. In a checkout, install the wasm32-unknown-unknown Rust target and rebuild.";
 
 fn read_module(path: &Path, photo: bool) -> Result<Vec<u8>, String> {
     let bytes = std::fs::read(path)
@@ -141,9 +142,21 @@ fn read_module(path: &Path, photo: bool) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-fn locate_motion_wasm(photo: bool) -> Result<Vec<u8>, String> {
+fn locate_motion_wasm(_app: &Path, photo: bool) -> Result<Vec<u8>, String> {
     if let Some(path) = std::env::var_os("EXACT_WEB_MOTION_WASM") {
         return read_module(Path::new(&path), photo);
+    }
+    #[cfg(feature = "packed-toolchain")]
+    if let Some(root) = std::env::var_os("EXACT_TOOLCHAIN_ROOT") {
+        use exact_toolchain::{component_entry, install_core_parts, manifest, Component, Use};
+        let root = Path::new(&root);
+        let core = manifest(root).map_err(|error| error.to_string())?;
+        let parts = install_core_parts(root, &core, Use::WebMotion, _app)
+            .map_err(|error| error.to_string())?;
+        let file = parts["web-motion"]
+            .directory
+            .join(component_entry(Component::WebMotion, "any"));
+        return read_module(&file, photo);
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
