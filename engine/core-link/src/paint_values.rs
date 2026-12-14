@@ -3,7 +3,7 @@
 use super::super::paint::{press_opacity_active, press_scale_active, PaintField, PaintOp};
 use exact_kernel_style::svg::filter::{FilterFn, FilterList};
 use exact_kernel_style::{ColorValue, Dimension, RowValue, StyleId, StyleProps};
-use exact_plan::{BindingsRow, Plan, Value};
+use exact_plan::{BindingsId, BindingsRow, Plan, Value};
 
 const _: () = {
     assert!(exact_motion::MAX_ANIMATIONS == exact_scene::motion::MAX_ANIMS);
@@ -94,11 +94,16 @@ pub fn plan_uses_translate(p: &Plan) -> bool {
 /// Whether `p` declares any tactile press-feedback style binding (`press_opacity`,
 /// `press_opacity_to`, `press_scale`, `press_background_color`) whose value is not statically a no-op.
 pub fn plan_uses_press_feedback(p: &Plan) -> bool {
+    press_feedback_bindings(p).next().is_some()
+}
+
+pub fn press_feedback_bindings(p: &Plan) -> impl Iterator<Item = BindingsId> + '_ {
     let op = StyleId::PressOpacity as u16;
     let op_to = StyleId::PressOpacityTo as u16;
     let sc = StyleId::PressScale as u16;
     let bg = StyleId::PressBackgroundColor as u16;
-    p.bindings.iter().any(|b| {
+    let bindings = p.bindings.iter().enumerate();
+    let active = bindings.filter(move |(_, b)| {
         if b.kind != exact_plan::BindingKind::Style
             || (b.id != op && b.id != op_to && b.id != sc && b.id != bg)
         {
@@ -112,7 +117,7 @@ pub fn plan_uses_press_feedback(p: &Plan) -> bool {
         {
             return false;
         }
-        if let Some(val) = super::super::literal_value(p, &b) {
+        if let Some(val) = super::super::literal_value(p, b) {
             if b.id == op || b.id == sc || b.id == op_to {
                 let numeric = match &val {
                     Value::Number(n) => Some(*n),
@@ -144,15 +149,21 @@ pub fn plan_uses_press_feedback(p: &Plan) -> bool {
             }
         }
         true
-    })
+    });
+    active.map(|(index, _)| BindingsId(index as u32))
 }
 
 /// Whether `p` declares any `animation` or `-exact-exit-animation` binding whose value is not
 /// statically `"none"`.
 pub fn plan_uses_animations(p: &Plan) -> bool {
+    animation_bindings(p).next().is_some()
+}
+
+pub fn animation_bindings(p: &Plan) -> impl Iterator<Item = BindingsId> + '_ {
     let enter = StyleId::Animation as u16;
     let exit = StyleId::ExitAnimation as u16;
-    p.bindings.iter().any(|b| {
+    let bindings = p.bindings.iter().enumerate();
+    let active = bindings.filter(move |(_, b)| {
         if b.kind != exact_plan::BindingKind::Style || (b.id != enter && b.id != exit) {
             return false;
         }
@@ -164,7 +175,7 @@ pub fn plan_uses_animations(p: &Plan) -> bool {
         {
             return false;
         }
-        if let Some(val) = super::super::literal_value(p, &b) {
+        if let Some(val) = super::super::literal_value(p, b) {
             return val.as_str().is_some_and(|text| {
                 let t = text.trim();
                 !t.is_empty()
@@ -174,7 +185,8 @@ pub fn plan_uses_animations(p: &Plan) -> bool {
             });
         }
         true
-    })
+    });
+    active.map(|(index, _)| BindingsId(index as u32))
 }
 
 fn convert_easing(e: &exact_motion::Easing) -> Option<super::super::paint::AnimEasing> {

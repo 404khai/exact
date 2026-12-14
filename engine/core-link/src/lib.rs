@@ -37,10 +37,11 @@ pub use predicates::{
     plan_uses_material, plan_uses_native_tab_bar, plan_uses_native_views, plan_uses_open_window,
     plan_uses_paragraphs, plan_uses_refresh, plan_uses_scroll_edge, plan_uses_set_scheme,
     plan_uses_standalone_translate, plan_uses_vectors, plan_uses_video, plan_uses_window_commands,
+    refresh_sites,
 };
 pub use style::paint_values::{
-    plan_uses_animations, plan_uses_box_shadow, plan_uses_foreground_blur,
-    plan_uses_press_feedback, plan_uses_translate,
+    animation_bindings, plan_uses_animations, plan_uses_box_shadow, plan_uses_foreground_blur,
+    plan_uses_press_feedback, plan_uses_translate, press_feedback_bindings,
 };
 
 pub use tier2::{

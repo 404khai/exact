@@ -86,17 +86,16 @@ pub(super) fn locate(
 pub(super) fn refusal_ranges(
     ctx: &AdmissionContext<'_>,
     key: Option<&str>,
-    nodes: &[exact_plan::NodesId],
+    sites: &BTreeSet<AdmissionSite>,
 ) -> Vec<(String, Range)> {
     let sources = ctx.map.compiled_sources().collect();
-    if nodes.is_empty() {
+    if sites.is_empty() {
         return key
             .and_then(|k| range_for_refusal_key(ctx, &sources, k))
             .into_iter()
             .collect();
     }
-    let ids = nodes.iter().copied().map(AdmissionSite::Node).collect();
-    mapped_ranges(ctx, &sources, &ids)
+    mapped_ranges(ctx, &sources, sites)
 }
 
 /// Attach a best-effort source range to a host refusal message when its key maps to a plan site.
@@ -243,12 +242,18 @@ fn mapped_ranges(
             .binding_source(index, binding.kind, binding.id)
             .or_else(|| ctx.map.node(index).map(|(file, (span, _))| (file, span)))
     };
+    let node_source = |node: exact_plan::NodesId| {
+        ctx.map
+            .node(node.0 as usize)
+            .map(|(file, (span, _))| (file, span))
+    };
     for row in ids {
         match row {
-            AdmissionSite::Node(id) => sites.extend(
+            AdmissionSite::Node(node) => sites.extend(node_source(*node)),
+            AdmissionSite::Handler(node, handler) => sites.extend(
                 ctx.map
-                    .node(id.0 as usize)
-                    .map(|(file, (span, _))| (file, span)),
+                    .handler_source(node.0 as usize, ctx.plan.handler(*handler).event)
+                    .or_else(|| node_source(*node)),
             ),
             AdmissionSite::ModuleSource(_) | AdmissionSite::Send(_) => {}
             AdmissionSite::Resource(id) => sites.extend(ctx.map.resource_source(*id)),
