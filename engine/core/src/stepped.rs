@@ -337,7 +337,7 @@ impl CoreSession {
 
     async fn unmount_node_async(&mut self, id: SlotId) -> Result<(), CoreFault> {
         self.end_bindings(id)?;
-        self.detach_order(id)?;
+        self.detach_order(id, None)?;
         self.layout
             .unmount_async(id, &mut self.scratch.journal, &mut self.layout_links.driver)
             .await
