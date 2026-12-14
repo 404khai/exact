@@ -561,6 +561,8 @@ fn host_event_kinds_round_trip_through_the_enum_codec() {
         EventKind::Scrolldragstart,
         EventKind::Scrolldragend,
         EventKind::Keyboardgeometrychange,
+        EventKind::Dragstart,
+        EventKind::Dragend,
     ] {
         let mut plan = sample();
         plan.handlers[0].event = event;
@@ -1266,7 +1268,7 @@ fn a_plan_without_compiled_values_keeps_every_other_data_range() {
 #[test]
 fn the_format_digest_is_pinned() {
     assert_eq!(
-        FORMAT_DIGEST, 0x37cd42f77d89ba3c,
+        FORMAT_DIGEST, 0x36fb51a409db5b5a,
         "the plan format digest moved: if intended, name the break and the hosts that move"
     );
 }

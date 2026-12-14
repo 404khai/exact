@@ -637,6 +637,9 @@ where
                         | exact_scene::NativeEvent::PanRelease
                         | exact_scene::NativeEvent::ReorderDrop
                         | exact_scene::NativeEvent::Contextmenu
+                        | exact_scene::NativeEvent::DragStart
+                        | exact_scene::NativeEvent::DragEnd
+                        | exact_scene::NativeEvent::LocalDrop
                         | exact_scene::NativeEvent::ControlInput
                         | exact_scene::NativeEvent::ControlChange
                         | exact_scene::NativeEvent::Load

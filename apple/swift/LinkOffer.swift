@@ -9,6 +9,8 @@ struct LinkOffer {
   let plain: String
   let html: Data
   let localTransfer: LocalLinkTransfer?
+  let dragStart: Bool
+  let dragEnd: Bool
 
   init?(_ scene: Snapshot, _ id: UInt32) {
     guard let offer: ExactSceneDragOffer = scene.row(id, .dragoffer)
@@ -27,7 +29,48 @@ struct LinkOffer {
     else { return nil }
     // Providers outlive the originating node and the borrowed scene bytes.
     self.plain = plain
+    dragStart = offer.drag_start != 0
+    dragEnd = offer.drag_end != 0
     html = Data(bytes[a..<b])
     localTransfer = type.isEmpty ? nil : LocalLinkTransfer(type: type, data: data)
+  }
+}
+
+// The provider may outlive the gesture. Tie actions to the native drag session
+// and resolve each callback against the same mounted generation.
+@MainActor
+final class LinkLift {
+  private enum Phase { case prepared, dragging, ended }
+  private var phase = Phase.prepared
+  private let start: Bool
+  private let end: Bool
+  private let post: (SceneNativeEvent) -> Void
+
+  init?(
+    _ offer: LinkOffer, _ host: SessionView, _ scene: Snapshot, _ id: UInt32, _ generation: UInt32
+  ) {
+    guard offer.dragStart || offer.dragEnd else { return nil }
+    start = offer.dragStart
+    end = offer.dragEnd
+    let owner = scene.header.session
+    let epoch = scene.header.generation
+    post = { [weak host] kind in
+      guard let host, let current = host.snapshot, current.header.session == owner,
+        current.header.generation == epoch, current.node(id)?.generation == generation
+      else { return }
+      host.postLinkDrag(id, generation, kind, current)
+    }
+  }
+
+  func begin() {
+    guard phase == .prepared else { return }
+    phase = .dragging
+    if start { post(.dragstart) }
+  }
+
+  func finish() {
+    guard phase == .dragging else { return }
+    phase = .ended
+    if end { post(.dragend) }
   }
 }

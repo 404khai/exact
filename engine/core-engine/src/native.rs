@@ -471,12 +471,76 @@ impl Navigation {
     }
 }
 
+fn drop_policy(props: &Properties) -> Option<(String, String)> {
+    let columns = props.carried()?;
+    let Some(Value::Str(kind)) = columns.get(PropId::DropAccept as u16) else {
+        return None;
+    };
+    let rejected = match columns.get(PropId::DropReject as u16) {
+        Some(Value::Str(ids)) => ids.try_string().ok()?,
+        None => String::new(),
+        _ => return None,
+    };
+    Some((kind.try_string().ok()?, rejected))
+}
+
+pub(super) fn publish_drop(node: u32, props: &Properties, sides: &mut Sides) {
+    if let Some((mut kind, rejected)) = drop_policy(props) {
+        let row = exact_scene::DropTarget::new(node, kind.len() as u32);
+        kind.push_str(&rejected);
+        insert(sides, row, kind);
+    }
+}
+
+// The four coordinates are in viewport and destination space respectively.
+// Only the last field can contain arbitrary bytes of UTF-8, including newlines.
+pub(super) fn local_drop(props: &Properties, wire: &str) -> Option<exact_plan::Value> {
+    use exact_plan::Value;
+    let (kind, rejected) = drop_policy(props)?;
+    let mut fields = wire.splitn(6, '\n');
+    if fields.next()? != kind || !kind.starts_with("x-exact/") {
+        return None;
+    }
+    let mut coordinate = || {
+        fields
+            .next()?
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .map(Value::Number)
+    };
+    let (x, y, dx, dy) = (coordinate()?, coordinate()?, coordinate()?, coordinate()?);
+    let data = fields.next()?;
+    if !rejected.is_empty() {
+        let encoded = exact_route::encode_uri_component(data);
+        if rejected.split_terminator('\n').any(|id| id == encoded) {
+            return None;
+        }
+    }
+    let item = Value::record(vec![Value::Number(0.), Value::str(&kind), Value::str(data)]);
+    Some(Value::record(vec![
+        dx,
+        dy,
+        Value::list(vec![]),
+        Value::Bool(false),
+        Value::Bool(false),
+        Value::Bool(false),
+        Value::Bool(false),
+        x,
+        y,
+        Value::list(vec![Value::str(&kind)]),
+        Value::list(vec![item]),
+    ]))
+}
+
 // Each native side owns one string. Byte boundaries keep fields independent
 // even when a combining character starts the next representation.
 pub(super) fn publish_drag_offer(
     node: u32,
     props: &Properties,
     sides: &mut Sides,
+    plan: &exact_core_plan::PlanRef,
+    site: Site,
 ) -> Result<(), String> {
     if props.flag(PropId::Draggable as u16) != Some(true) {
         return Ok(());
@@ -496,9 +560,20 @@ pub(super) fn publish_drag_offer(
     let type_end = append(PropId::TransferType)?;
     append(PropId::TransferData)?;
     if html_end > 0 {
+        let (mut start, mut end) = (0, 0);
+        if site.declaration != exact_core_plan::lists::VIEW {
+            let declaration = plan.node(exact_plan::NodesId(site.declaration));
+            for id in declaration.handlers.iter() {
+                match plan.handler(id).event {
+                    exact_plan::EventKind::Dragstart => start = 1,
+                    exact_plan::EventKind::Dragend => end = 1,
+                    _ => {}
+                }
+            }
+        }
         insert(
             sides,
-            exact_scene::DragOffer::new(node, plain_end, html_end, type_end),
+            exact_scene::DragOffer::new(node, plain_end, html_end, type_end, start, end),
             payload,
         );
     }

@@ -435,6 +435,172 @@ extension ExactMacAppDelegate {
     until("disable review") { text("filter-value") == "in語止" && text("current") != priorStep }
     guard text("reviewed") == "海風|in語", !input.hasMarkedText()
     else { fatalError("review ran after the edit disabled it") }
+    // Two spellings of the same glyph compare equal in Swift. The app
+    // must receive exactly what the editor committed and vice versa.
+    let combined = "\u{e9}"
+    let split = "e\u{301}"
+    guard window.makeFirstResponder(host) else { fatalError("leave filter") }
+    func resetFields() {
+      press("reset")
+      until("reset fields") { text("saved-subject")?.utf8.elementsEqual(combined.utf8) == true }
+      guard field.stringValue.utf8.elementsEqual(combined.utf8) else {
+        fatalError("subject refresh")
+      }
+      guard area.string.utf8.elementsEqual(combined.utf8) else { fatalError("note refresh") }
+      guard secure.stringValue.utf8.elementsEqual(combined.utf8) else {
+        fatalError("secure refresh")
+      }
+      let address = (copies.objectValue as? [String])?.first
+      guard address?.utf8.elementsEqual((combined + "@example.test").utf8) == true else {
+        fatalError("token refresh")
+      }
+    }
+    resetFields()
+    events = text("events")!
+    func replace(_ control: NSView, _ replacement: String) {
+      guard window.makeFirstResponder(control),
+        let editor = window.firstResponder as? NSTextView
+      else { fatalError("focus for replacement") }
+      expect("F")
+      editor.insertText(
+        replacement, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+      guard editor.string.utf8.elementsEqual(replacement.utf8) else {
+        fatalError("editor changed spelling")
+      }
+    }
+    replace(field, split)
+    guard let subjectEditor = field.activeEditor,
+      field.control(
+        field, textView: subjectEditor, doCommandBy: #selector(NSResponder.insertNewline(_:)))
+    else { fatalError("submit subject") }
+    until("submit replacement") { text("submitted") != "order" }
+    guard text("submitted")?.utf8.elementsEqual(split.utf8) == true else {
+      fatalError("submitted stale bytes \(Array((text("submitted") ?? "").utf8))")
+    }
+    guard window.makeFirstResponder(host) else { fatalError("leave subject") }
+    expect("CSB")
+    replace(area, split)
+    guard window.makeFirstResponder(host) else { fatalError("leave note") }
+    expect("CB")
+    guard text("saved-note")?.utf8.elementsEqual(split.utf8) == true else {
+      fatalError("lost saved-note spelling")
+    }
+    replace(secure, split)
+    guard window.makeFirstResponder(host) else { fatalError("leave secure field") }
+    expect("CB")
+    guard text("code")?.utf8.elementsEqual(split.utf8) == true else {
+      fatalError("lost code spelling")
+    }
+    let address = split + "@example.test"
+    replace(copies, address)
+    guard window.makeFirstResponder(host) else { fatalError("leave copies") }
+    expect("CB")
+    guard text("saved-copies")?.utf8.elementsEqual(address.utf8) == true else {
+      fatalError("lost saved-copies spelling")
+    }
+    resetFields()
+    func recent(_ prefix: String, _ index: Int) -> [String] {
+      copies.delegate?.tokenField?(
+        copies, completionsForSubstring: prefix, indexOfToken: index,
+        indexOfSelectedItem: nil) as? [String] ?? []
+    }
+    guard window.makeFirstResponder(copies), let tokens = copies.currentEditor() as? NSTextView
+    else { fatalError("return to copies") }
+    guard recent("é@", 0).first?.utf8.elementsEqual(address.utf8) == true else {
+      fatalError("refresh learned an address the user never entered")
+    }
+    tokens.selectAll(nil)
+    tokens.insertText("team-typo@example.test", replacementRange: tokens.selectedRange())
+    let draftSuggestions = recent("team", 0)
+    tokens.selectAll(nil)
+    tokens.deleteBackward(nil)
+    guard recent("team", 0).isEmpty && draftSuggestions.isEmpty else {
+      fatalError("completion learned an abandoned draft")
+    }
+    let red = "team-red@example.test"
+    let blue = "team-blue@example.test"
+    let green = "team-green@example.test"
+    tokens.insertText(red + "; " + blue, replacementRange: tokens.selectedRange())
+    tokens.insertNewline(nil)
+    tokens.setSelectedRange(NSRange(location: 0, length: 0))
+    tokens.insertText(green, replacementRange: tokens.selectedRange())
+    tokens.insertText(",", replacementRange: tokens.selectedRange())
+    guard copies.objectValue as? [String] == [green, red, blue],
+      recent("team", 3).isEmpty, recent("TEAM", 0) == [green]
+    else { fatalError("suggested a recipient from another position") }
+    guard window.makeFirstResponder(host) else { fatalError("leave team") }
+    until("team addresses") { text("saved-copies") == [green, red, blue].joined(separator: ", ") }
+    guard window.makeFirstResponder(copies), let again = copies.currentEditor() as? NSTextView
+    else { fatalError("return for completions") }
+    again.selectAll(nil)
+    again.deleteBackward(nil)
+    let ordered = recent("team", 0)
+    guard ordered == [green, blue, red] else {
+      fatalError("blur changed the order of recent addresses \(ordered)")
+    }
+    let last = "team-last@example.test"
+    again.insertText(blue, replacementRange: again.selectedRange())
+    again.insertNewline(nil)
+    again.setSelectedRange(NSRange(location: 0, length: 0))
+    again.insertText(last, replacementRange: again.selectedRange())
+    guard window.makeFirstResponder(host) else { fatalError("commit last on blur") }
+    until("last recipient") { text("saved-copies") == last + ", " + blue }
+    guard window.makeFirstResponder(copies), let review = copies.currentEditor() as? NSTextView
+    else { fatalError("review recent addresses") }
+    review.selectAll(nil)
+    review.deleteBackward(nil)
+    guard recent("team", 0) == [last, blue, green, red] else {
+      fatalError("blur failed to remember only the unfinished recipient")
+    }
+    guard window.makeFirstResponder(host) else { fatalError("leave copies after review") }
+    guard !draft.subviews.contains(where: { $0 is NSTextField }) else {
+      fatalError("a draft without a placeholder mounted a label")
+    }
+    let noteSpelling = area.isContinuousSpellCheckingEnabled
+    guard let scroll = draft.enclosingScrollView, let parent = scroll.superview,
+      draft.isContinuousSpellCheckingEnabled
+    else { fatalError("draft lost spelling on blur") }
+    scroll.removeFromSuperview()
+    parent.addSubview(scroll)
+    guard draft.isContinuousSpellCheckingEnabled else {
+      fatalError("moving the draft stopped spelling")
+    }
+    guard let to = host.views[find("draft-to")!] as? NSTokenField,
+      window.makeFirstResponder(to), let addressEditor = to.currentEditor() as? NSTextView
+    else { fatalError("focus draft recipients") }
+    addressEditor.insertText(red, replacementRange: addressEditor.selectedRange())
+    addressEditor.insertNewline(nil)
+    until("draft address") { text("addresses") == red }
+    guard window.makeFirstResponder(host) else { fatalError("leave draft address") }
+    press("open-filter")
+    until("close draft") { find("draft") == nil }
+    guard scroll.documentView == nil, (to.objectValue as? [String])?.isEmpty == true,
+      to.delegate == nil, to.target == nil
+    else { fatalError("detached controls still own draft state") }
+    guard !draft.isContinuousSpellCheckingEnabled,
+      area.isContinuousSpellCheckingEnabled == noteSpelling
+    else { fatalError("text checking survived draft removal or changed another editor") }
+    press("open-filter")
+    until("new draft") { find("draft") != nil }
+    guard let fresh = (host.views[find("draft")!] as? SceneTextAreaScroll)?.textArea,
+      fresh !== draft, fresh.isContinuousSpellCheckingEnabled, fresh.string == draft.string
+    else { fatalError("reopened draft lost text or spelling") }
+    guard fresh.enclosingScrollView === scroll, draft.enclosingScrollView == nil,
+      fresh.selectedRange().location == 0, !fresh.editorUndo.canUndo
+    else { fatalError("expected the same scroll view around a clean editor") }
+    guard host.views[find("draft-to")!] === to, window.makeFirstResponder(to),
+      let entered = to.currentEditor() as? NSTextView, entered.string.isEmpty,
+      entered.selectedRange() == NSRange(location: 0, length: 0), text("addresses") == ""
+    else { fatalError("expected a reused token field with no prior draft") }
+    entered.insertText(green, replacementRange: entered.selectedRange())
+    until("new recipient reached the new draft") { text("addresses") == green }
+    guard window.makeFirstResponder(fresh) else { fatalError("edit new draft") }
+    fresh.selectAll(nil)
+    fresh.deleteBackward(nil)
+    until("show new placeholder") { text("draft-value") == "" }
+    guard let label = fresh.subviews.compactMap({ $0 as? NSTextField }).first,
+      !label.isHidden, label.stringValue == "New message"
+    else { fatalError("missing placeholder after reopening the editor") }
     print("Checked field transitions and Tab order, worker=\(macCoreOffMain)")
   }
 }

@@ -19,7 +19,7 @@ final class SessionView: NSView {
   var currentCursor: NSCursor = .arrow
   let pointerInput = MacPointerInput()
   var scrollReportsStorage: AnyObject?
-  var recipientHistoryStorage: AnyObject?
+  var fieldStorage: AnyObject?
   var transportStorage: AnyObject?
   var callsStorage: AnyObject?
   private(set) var retired = false
@@ -58,6 +58,7 @@ final class SessionView: NSView {
         openingKeys.cancel()
         shortcutInput.cancel()
         pointerInput.end(self)
+        leavePointer()
       }
       if isWindowKey && !oldValue { prepareMacShortcutEditor(self) }
       if oldValue != isWindowKey { publishWindowPage(self) }
@@ -119,7 +120,7 @@ final class SessionView: NSView {
     pointerInput.cancel()
     retireMacStatusItems(self)
     cancelAppScrollReports(self)
-    recipientHistoryStorage = nil
+    fieldStorage = nil
     cancelAppClock(self)
     callsStorage = nil
     closeAppTransport(self)
@@ -165,15 +166,16 @@ final class SessionView: NSView {
   }
 
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-    validateAppDrag(self, sender)
+    draggingUpdated(sender)
   }
 
   override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-    validateAppDrag(self, sender)
+    if let accepted = localLinkDrop(sender, commit: false) { return accepted ? .copy : [] }
+    return validateAppDrag(self, sender)
   }
 
   override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-    performAppDrop(self, sender)
+    localLinkDrop(sender, commit: true) ?? performAppDrop(self, sender)
   }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {

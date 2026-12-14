@@ -535,12 +535,13 @@ pub fn attr(name: &str) -> Option<AttrTarget> {
         // declares it hears each message from an input its `midiinputs` lists.
         "midimessage" => AttrTarget::Handler("midimessage"),
         "midiinputs" => AttrTarget::Prop(p("midiInputs")),
-        // DOM's `wheel`, `drop` of files, and the `dragenter` and `dragleave` of a file
-        // drag over the node.
+        "dropAccept" | "dropReject" => AttrTarget::Prop(p(name)),
         "wheel" => AttrTarget::Handler("wheel"),
         "drop" => AttrTarget::Handler("drop"),
         "dragenter" => AttrTarget::Handler("dragenter"),
         "dragleave" => AttrTarget::Handler("dragleave"),
+        "dragstart" => AttrTarget::Handler("dragstart"),
+        "dragend" => AttrTarget::Handler("dragend"),
         // A press on an inline atom (LLP 1045.000 D7).
         "atompress" => AttrTarget::Handler("atompress"),
         "copy" => AttrTarget::Handler("copy"),

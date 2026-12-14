@@ -113,6 +113,9 @@ fn legacy_native_identity_matrix() {
             | NativeEvent::PointerDown
             | NativeEvent::PointerMove
             | NativeEvent::PointerUp
+            | NativeEvent::DragStart
+            | NativeEvent::DragEnd
+            | NativeEvent::LocalDrop
             | NativeEvent::Refresh => continue,
             NativeEvent::Activate | NativeEvent::Navigate => ("action", "start"),
             NativeEvent::Close | NativeEvent::RequestClose => ("dialog", "start"),
