@@ -1,7 +1,12 @@
 import Foundation
 import UIKit
 
-enum ScenePresentation: UInt32 { case push = 0, sheet = 1, fullscreen = 2, inspector = 4 }
+enum ScenePresentation: UInt32 {
+  case push = 0
+  case sheet = 1
+  case fullscreen = 2
+  case inspector = 4
+}
 final class DraggingSheet: UINavigationController {
   var dragging = true
   override var isBeingDismissed: Bool { dragging || super.isBeingDismissed }
@@ -46,7 +51,9 @@ func exact_session_set_modal_bounds(
   rec.calls.append((group, width, height))
   return rec.returnStatus
 }
-func exact_session_dismiss_modal(_ raw: UnsafeMutableRawPointer?, _ visit: UInt64, _ count: UInt32) -> Bool { true }
+func exact_session_dismiss_modal(_ raw: UnsafeMutableRawPointer?, _ visit: UInt64, _ count: UInt32)
+  -> Bool
+{ true }
 func exact_session_back(_ raw: UnsafeMutableRawPointer?) -> Bool {
   guard let raw else { return false }
   Unmanaged<BoundsRecorder>.fromOpaque(raw).takeUnretainedValue().backs += 1
@@ -299,7 +306,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         snap.entries = [home, item]
         host.entryByNode[20] = item
         do { try host.presentEntries() } catch { check(false, "drag interrupted") }
-        check(host.modals.group(of: moving) == 2 && moving.topViewController === info,
+        check(
+          host.modals.group(of: moving) == 2 && moving.topViewController === info,
           "a fold during dismissal lost the registered sheet")
       }
       let child = ExactSceneEntry(visit: 4, node: 40, outlet: 100, order: 2, modal_group: 2)
@@ -311,11 +319,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       moving.dragging = false
       host.cancelledSheetDrag(pc)
       await drainPendingMainTurns()
-      check(moving.topViewController?.view.tag == 40 && host.posts == 0,
+      check(
+        moving.topViewController?.view.tag == 40 && host.posts == 0,
         "a cancelled drag lost a deferred push or posted Back")
       snap.generation += 1
       host.presentationControllerDidDismiss(pc)
-      check(host.posts == 0 && host.modals.navigation[2] === moving,
+      check(
+        host.posts == 0 && host.modals.navigation[2] === moving,
         "a late completion after cancellation removed the surviving sheet")
       moving.dragging = true
       host.presentationControllerWillDismiss(pc)
@@ -331,7 +341,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       host.modals.navigation[2] = moving
       host.modals.order = [2]
       host.modals.outlets[2] = 100
-      check(!host.presentationControllerShouldDismiss(pc) && host.posts == 0,
+      check(
+        !host.presentationControllerShouldDismiss(pc) && host.posts == 0,
         "asking permission must not post a guarded Back")
       host.presentationControllerDidAttemptToDismiss(pc)
       check(host.posts == 1 && recorder.backs == 1, "a guarded drag must deliver exactly one Back")
@@ -349,11 +360,15 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       host.presentationControllerDidDismiss(pc)
       host.presentationControllerDidDismiss(pc)
       await drainPendingMainTurns()
-      check(host.posts == 2 && recorder.backs == 2,
+      check(
+        host.posts == 2 && recorder.backs == 2,
         "a completed drag bypassed the new guard: \(host.posts) posts and \(recorder.backs) backs")
-      let restored = await waitUntil { host.modals.navigation[2]?.topViewController?.view.tag == 40 }
+      let restored = await waitUntil {
+        host.modals.navigation[2]?.topViewController?.view.tag == 40
+      }
       check(restored, "the guarded child was not restored")
-      check(host.modals.navigation[2]?.isModalInPresentation == true, "the new guard was not restored")
+      check(
+        host.modals.navigation[2]?.isModalInPresentation == true, "the new guard was not restored")
       host.modals.retire(keeping: [])
       await drainPendingMainTurns()
       writeReport(failures: failures)

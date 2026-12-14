@@ -7,26 +7,63 @@ func stringBytes(_ read: (UnsafeMutablePointer<Int>) -> UnsafePointer<UInt8>?) -
   return String(decoding: UnsafeBufferPointer(start: read(&count), count: count), as: UTF8.self)
 }
 
-enum SceneTable: UInt32 { case dialog = 1, dialogpart = 2, invocation = 3 }
-enum SceneKind: UInt32 { case box = 1, text = 2, button = 3, field = 4 }
+enum SceneTable: UInt32 {
+  case dialog = 1
+  case dialogpart = 2
+  case invocation = 3
+}
+enum SceneKind: UInt32 {
+  case box = 1
+  case text = 2
+  case button = 3
+  case field = 4
+}
 enum SceneFlag { static let disabled: UInt32 = 1 << 0 }
-enum SceneNativeEvent: UInt32 { case activate = 1, close = 2, requestclose = 3 }
-struct ExactSceneHeader { var session: UInt64 = 1; var revision: UInt64 = 1; var generation: UInt64 = 1 }
-struct ExactSceneTarget { var revision: UInt64; var node: UInt32; var generation: UInt32 }
+enum SceneNativeEvent: UInt32 {
+  case activate = 1
+  case close = 2
+  case requestclose = 3
+}
+struct ExactSceneHeader {
+  var session: UInt64 = 1
+  var revision: UInt64 = 1
+  var generation: UInt64 = 1
+}
+struct ExactSceneTarget {
+  var revision: UInt64
+  var node: UInt32
+  var generation: UInt32
+}
 struct NativeTarget { var target: ExactSceneTarget }
 struct ExactSceneNode {
-  var node: UInt32; var generation: UInt32; var kind: UInt32; var flags: UInt32
-  var width: Float; var height: Float
+  var node: UInt32
+  var generation: UInt32
+  var kind: UInt32
+  var flags: UInt32
+  var width: Float
+  var height: Float
 }
 struct ExactSceneDialog {
-  var node: UInt32; var kind: UInt32; var commanded: UInt32; var closedby: UInt32
+  var node: UInt32
+  var kind: UInt32
+  var commanded: UInt32
+  var closedby: UInt32
 }
 struct ExactSceneDialogPart {
-  var node: UInt32; var owner: UInt32; var part: UInt32; var style: UInt32
+  var node: UInt32
+  var owner: UInt32
+  var part: UInt32
+  var style: UInt32
 }
-struct ExactSceneInvocation { var target: UInt32; var command: UInt32 }
+struct ExactSceneInvocation {
+  var target: UInt32
+  var command: UInt32
+}
 struct ExactSceneNativeDecision {
-  var request: UInt64 = 0; var node: UInt32 = 0; var generation: UInt32 = 0; var allowed: UInt32 = 0
+  var request: UInt64 = 0
+  var node: UInt32 = 0
+  var generation: UInt32 = 0
+  var allowed: UInt32 = 0
 }
 func exact_snapshot_side_text(
   _ raw: UnsafeRawPointer?, _ table: UInt32, _ id: UInt64, _ count: UnsafeMutablePointer<Int>?
@@ -57,7 +94,10 @@ final class Snapshot {
   func text(_ id: UInt32) -> String { texts[id] ?? "" }
   func inert(_ id: UInt32) -> Bool { inertNodes.contains(id) }
   func nativeTarget(_ id: UInt32) -> NativeTarget? {
-    nodes[id].map { NativeTarget(target: ExactSceneTarget(revision: header.revision, node: id, generation: $0.generation)) }
+    nodes[id].map {
+      NativeTarget(
+        target: ExactSceneTarget(revision: header.revision, node: id, generation: $0.generation))
+    }
   }
   func row<T>(_ id: UInt32, _ table: SceneTable) -> T? {
     switch table {
@@ -69,7 +109,8 @@ final class Snapshot {
 }
 
 final class SessionView: UIView {
-  var session: UnsafeMutableRawPointer? = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1)
+  var session: UnsafeMutableRawPointer? = UnsafeMutableRawPointer.allocate(
+    byteCount: 1, alignment: 1)
   var snapshot: Snapshot? = Snapshot()
   var views: [UInt32: UIView] = [:]
   var departingLayers = Set<CALayer>()
@@ -122,22 +163,31 @@ struct DialogsMain {
     let s = host.snapshot!
     // Alert dialog id=1 with message node=2 and two actions: Cancel (id=3) and Save (id=4, initially disabled).
     s.dialogs[1] = ExactSceneDialog(node: 1, kind: 0, commanded: 1, closedby: 1)
-    s.nodes[1] = ExactSceneNode(node: 1, generation: 1, kind: SceneKind.box.rawValue, flags: 0, width: 300, height: 180)
-    s.nodes[2] = ExactSceneNode(node: 2, generation: 1, kind: SceneKind.text.rawValue, flags: 0, width: 280, height: 20)
+    s.nodes[1] = ExactSceneNode(
+      node: 1, generation: 1, kind: SceneKind.box.rawValue, flags: 0, width: 300, height: 180)
+    s.nodes[2] = ExactSceneNode(
+      node: 2, generation: 1, kind: SceneKind.text.rawValue, flags: 0, width: 280, height: 20)
     s.parts[2] = ExactSceneDialogPart(node: 2, owner: 1, part: 2, style: 0)
     s.texts[2] = "Enter a name"
-    s.nodes[3] = ExactSceneNode(node: 3, generation: 1, kind: SceneKind.button.rawValue, flags: 0, width: 80, height: 40)
-    s.parts[3] = ExactSceneDialogPart(node: 3, owner: 1, part: 4, style: UInt32(UIAlertAction.Style.cancel.rawValue))
+    s.nodes[3] = ExactSceneNode(
+      node: 3, generation: 1, kind: SceneKind.button.rawValue, flags: 0, width: 80, height: 40)
+    s.parts[3] = ExactSceneDialogPart(
+      node: 3, owner: 1, part: 4, style: UInt32(UIAlertAction.Style.cancel.rawValue))
     s.names[3] = "Cancel"
-    s.nodes[4] = ExactSceneNode(node: 4, generation: 1, kind: SceneKind.button.rawValue, flags: SceneFlag.disabled, width: 80, height: 40)
-    s.parts[4] = ExactSceneDialogPart(node: 4, owner: 1, part: 4, style: UInt32(UIAlertAction.Style.default.rawValue))
+    s.nodes[4] = ExactSceneNode(
+      node: 4, generation: 1, kind: SceneKind.button.rawValue, flags: SceneFlag.disabled, width: 80,
+      height: 40)
+    s.parts[4] = ExactSceneDialogPart(
+      node: 4, owner: 1, part: 4, style: UInt32(UIAlertAction.Style.default.rawValue))
     s.names[4] = "Save"
 
     host.dialogues.refresh(replaced: [])
     // 1. Mid-transition show() retry: owner reports isBeingPresented == true on first show().
     owner.fakeMoving = true
     host.dialogues.show(1)
-    check(host.dialogues.controllers[1]?.presentingViewController == nil, "should not present while owner is mid-transition")
+    check(
+      host.dialogues.controllers[1]?.presentingViewController == nil,
+      "should not present while owner is mid-transition")
     // Transition ends -> scheduled retry presents dialog 1 automatically.
     owner.fakeMoving = false
     RunLoop.main.run(until: Date().addingTimeInterval(0.15))
@@ -153,14 +203,18 @@ struct DialogsMain {
     // 2. Dynamic toggle of disabled bit on open alert MUST update isEnabled in place without refusing!
     s.nodes[4]!.flags = 0
     host.dialogues.refresh(replaced: [])
-    check(host.refusals.isEmpty, "toggling disabled on open alert MUST NOT refuse: \(host.refusals)")
-    check(host.dialogues.controllers[1] === alert, "open alert controller must stay intact on disabled toggle")
+    check(
+      host.refusals.isEmpty, "toggling disabled on open alert MUST NOT refuse: \(host.refusals)")
+    check(
+      host.dialogues.controllers[1] === alert,
+      "open alert controller must stay intact on disabled toggle")
     check(alert.actions[1].isEnabled == true, "Save action.isEnabled must update to true in place")
 
     // Toggle back to disabled -> updates to false in place without refusing.
     s.nodes[4]!.flags = SceneFlag.disabled
     host.dialogues.refresh(replaced: [])
-    check(host.refusals.isEmpty, "re-disabling action on open alert MUST NOT refuse: \(host.refusals)")
+    check(
+      host.refusals.isEmpty, "re-disabling action on open alert MUST NOT refuse: \(host.refusals)")
     check(alert.actions[1].isEnabled == false, "Save action.isEnabled must update back to false")
 
     // 3. Structural change (renaming action title) on open alert MUST still refuse.

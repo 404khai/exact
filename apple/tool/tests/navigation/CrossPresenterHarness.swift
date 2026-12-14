@@ -802,4 +802,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 }
 
 @MainActor func layoutSearchPanes(_ host: SessionView) {}
-@MainActor func searchSidebar(_ host: SessionView, _ outlet: UInt32, _ frame: CGRect) -> CGRect { frame }
+@MainActor func searchSidebar(_ host: SessionView, _ outlet: UInt32, _ frame: CGRect) -> CGRect {
+  frame
+}
