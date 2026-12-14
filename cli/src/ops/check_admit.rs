@@ -43,15 +43,18 @@ pub(super) fn push_admission_missing(
                 if count == 1 { "" } else { "s" }
             ),
         };
-        let mut diag = Diagnostic::new(ids::CHECK_FINDING, msg).actual(key.clone());
-        if let Some(h) = hint {
-            diag = diag.expected(h);
-        }
         let ranges = match admission_sites.get(key) {
             Some(ids) => mapped_ranges(ctx, &sources, ids),
             None => ranges_for_key(ctx, &sources, key),
         };
-        findings.push(locate(ctx, diag, ranges, text_lines));
+        findings.push(host_finding(
+            ctx,
+            msg,
+            Some(key.clone()),
+            hint,
+            ranges,
+            text_lines,
+        ));
     }
 }
 
@@ -61,24 +64,11 @@ pub(super) fn host_finding(
     key: Option<String>,
     hint: Option<String>,
     ranges: Vec<(String, Range)>,
-    text: &mut Vec<String>,
-) -> Diagnostic {
-    let mut diag = Diagnostic::new(ids::CHECK_FINDING, message);
-    if let Some(key) = key {
-        diag = diag.actual(key);
-    }
-    if let Some(hint) = hint {
-        diag = diag.expected(hint);
-    }
-    locate(ctx, diag, ranges, text)
-}
-
-fn locate(
-    ctx: &AdmissionContext<'_>,
-    mut diag: Diagnostic,
-    ranges: Vec<(String, Range)>,
     text_lines: &mut Vec<String>,
 ) -> Diagnostic {
+    let mut diag = Diagnostic::new(ids::CHECK_FINDING, message);
+    diag.actual = key;
+    diag.expected = hint;
     let mut ranges = ranges.into_iter();
     if let Some((file, range)) = ranges.next() {
         text_lines.push(format!(
