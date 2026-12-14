@@ -97,7 +97,7 @@ pub(crate) fn numeric(plan: &Plan, ty: TypesId) -> bool {
                 .is_some_and(|elem| plan.type_(elem).kind == TypeKind::Number)
 }
 
-fn in_region(plan: &Plan, mut node: exact_plan::NodesRow) -> bool {
+pub(crate) fn in_region(plan: &Plan, mut node: exact_plan::NodesRow) -> bool {
     loop {
         if node.arm.is_some() {
             return true;

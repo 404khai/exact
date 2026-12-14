@@ -19,14 +19,17 @@ struct Stream {
 }
 
 impl Replies {
-    // A binding can switch from a plain text node to styled spans and back.
-    // Discard only the old representation, including the patcher's text cache.
+    // Parse only after reconciliation has identified the current keyed element.
     pub fn patch(&self, dom: String) -> Result<String, String> {
         if self.sites.is_empty() {
             return Ok(dom);
         }
         let anchor = "if(row.text!==undefined){";
-        crate::active::events::replace_once(&dom,anchor,&format!("if(row.reader&&node.firstChild&&((row.text===undefined)!==!!node.firstElementChild)){{node.textContent='';node._text=null;node._rows=null;}}{anchor}"))
+        crate::active::events::replace_once(
+            &dom,
+            anchor,
+            &format!("if(row.reader)patchMarkdown(node,row);else {anchor}"),
+        )
     }
 
     pub fn select_reader(&mut self, site: usize, text: Code) {
@@ -136,7 +139,7 @@ impl Replies {
 }
 pub fn content(plan: &Plan, site: usize, text: String) -> String {
     if plan.facts.replies.sites.contains(&site) {
-        format!("reader:true,...liveMarkdown({site},{text},k)")
+        format!("reader:true,text:{text}")
     } else {
         format!("text:{text}")
     }

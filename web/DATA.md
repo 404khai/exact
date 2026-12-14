@@ -73,4 +73,13 @@ A malformed event stops this reader. Earlier commits remain visible. Refresh exp
 
 ## Preview a selected Markdown document
 
-Turn on `"web_live_markdown": true` in the manifest and use `text event.text markup="markdown"` outside repeated rows. The publisher includes the shared Rust reader only for a changing binding. The bundled server uses the recorded script digests and `'wasm-unsafe-eval'` on this page. On an external host use its recorded `reader_policies` header. If the reader is unavailable the original text stays visible. Links, images and values above 16 KiB or 512 pieces also stay literal. Use typed runs for feeds.
+Turn on `"web_live_markdown": true` in the manifest and use `text event.text markup="markdown"` for a single reply. For a transcript, read a list field directly from an ungated resource or pass the field to a component as a list prop.
+
+```contract
+for entry in reply.entries key=entry.id:
+  text entry.text markup="markdown"
+```
+
+Keep the text as the only node in the row. Use a stable row field as the key so changing one reply or moving it leaves the others formatted without parsing them again. Avoid filters, nested loops, windowing and handlers on the row.
+
+The publisher includes the shared Rust reader only for a changing binding. The bundled server uses the recorded script digests and `'wasm-unsafe-eval'` on this page. On an external host use its recorded `reader_policies` header. If the reader is unavailable the original text stays visible. Links, images and values above 16 KiB or 512 pieces also stay literal. Use typed runs for feeds.

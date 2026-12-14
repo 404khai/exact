@@ -16,6 +16,7 @@ type Specificity = (usize, usize, usize);
 
 #[derive(Clone)]
 pub struct Selectors {
+    reads_style: bool,
     normal: Vec<(Selector, Specificity)>,
     before: Vec<(Selector, Specificity)>,
     reads_attributes: bool,
@@ -86,9 +87,11 @@ impl Selectors {
                 normal.push((parsed, specificity));
             }
         }
+        static STYLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\[\s*style\b").unwrap());
         Ok(Self {
             normal,
             before,
+            reads_style: STYLE.is_match(source),
             reads_attributes: source.contains('['),
         })
     }
@@ -122,6 +125,35 @@ struct RawDeclaration {
     important: bool,
 }
 
+// CSS Writing Modes §3.1 includes legacy SVG aliases. They, sideways modes
+// and CSS-wide keywords must still reach validation even without solver support.
+fn invalid_writing_mode(value: &str) -> bool {
+    let mut input = Parser::new(value);
+    let Ok(keyword) = input.expect_ident_cloned() else {
+        return false;
+    };
+    let keyword = keyword.to_ascii_lowercase();
+    input.is_exhausted()
+        && values::writing_mode(&keyword).is_none()
+        && !matches!(
+            keyword.as_str(),
+            "sideways-rl"
+                | "sideways-lr"
+                | "lr"
+                | "lr-tb"
+                | "rl"
+                | "rl-tb"
+                | "tb"
+                | "tb-rl"
+                | "initial"
+                | "inherit"
+                | "unset"
+                | "revert"
+                | "revert-layer"
+                | "revert-rule"
+        )
+}
+
 struct Declarations;
 impl<'i> DeclarationParser<'i> for Declarations {
     type Declaration = RawDeclaration;
@@ -146,12 +178,13 @@ impl<'i> DeclarationParser<'i> for Declarations {
                 value.eq_ignore_ascii_case("left") || value.eq_ignore_ascii_case("right")
             }
             "position" => value.eq_ignore_ascii_case("-webkit-sticky"),
+            "writing-mode" => invalid_writing_mode(value),
             _ => false,
         };
         let expanded = if invalid {
             Vec::new()
         } else {
-            values::expand(&name, value).map_err(ParseError::custom)?
+            values::expand_static(&name, value).map_err(ParseError::custom)?
         };
         Ok(RawDeclaration {
             expanded,
@@ -203,6 +236,10 @@ pub struct Rule(Selectors, Result<Vec<RawDeclaration>, String>);
 impl Rule {
     pub fn reads_attributes(&self) -> bool {
         self.0.reads_attributes()
+    }
+
+    pub fn reads_style(&self) -> bool {
+        self.0.reads_style
     }
 }
 
@@ -323,6 +360,9 @@ impl Cascade {
             // original declaration the fresh cascade already has the right value.
             if prop == "grid-template-areas" && value.is_empty() && self.get(prop).is_none() {
                 continue;
+            }
+            if prop == "box-sizing" && self.winners.get(prop).is_some_and(|(p, _)| p.important) {
+                return Err("script".into());
             }
             let expanded = values::expand(prop, value)?;
             for (name, new) in &expanded {

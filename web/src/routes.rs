@@ -309,9 +309,9 @@ fn navigation_helpers(
                 "}catch(error){regionFallback(event,error);",
             ));
         }
-        js.push_str("}finally{traversing=false;");
+        js.push_str("}finally{traversing=false;}");
         js.push_str(reset);
-        js.push_str("}}});\n");
+        js.push_str("}});\n");
     } else if plan.facts.tx_split {
         js.push_str(crate::tx_opt::TX_NAV_HANDLER);
         js.push_str(reset);
@@ -1046,6 +1046,26 @@ pub(crate) fn repeat_page_gates(plan: &Plan) -> bool {
         && crate::mutation::can_cycle_gates(plan)
 }
 
+fn record_key(plan: &Plan) -> serde_json::Value {
+    use exact_plan::RoutesRow;
+    let text = |id| plan.str(id);
+    let parent = |r: &RoutesRow| r.parent.map(|p| p.0);
+    let row = |r: &RoutesRow| (text(r.name), text(r.pattern), parent(r), r.tab, r.notfound);
+    let routes: Vec<_> = plan.routes.iter().map(row).collect();
+    let query: Vec<_> = plan.query_params.iter().map(|q| text(q.name)).collect();
+    // When the capture rule changes, advance its version so older entries of every
+    // sensitive publication become foreign.
+    const SAVED_PATH_RULE_VERSION: u32 = 1;
+    let version = private_paths(plan).then_some(SAVED_PATH_RULE_VERSION);
+    json!([routes, query, expanded(plan), version])
+}
+
+pub(crate) use kept::scope_key;
+
+pub(crate) fn activated(plan: &Plan, development: bool) -> bool {
+    plan.router.is_some() && (development || enabled(plan)) && plan.facts.cold_region.is_none()
+}
+
 pub(crate) fn session(
     plan: &Plan,
     deferred_local: bool,
@@ -1231,17 +1251,7 @@ pub(crate) fn session(
         source
     };
     let slots = crate::resource::slots(plan);
-    let text = |id| plan.str(id);
-    let parent = |r: &RoutesRow| r.parent.map(|p| p.0);
-    let row = |r: &RoutesRow| (text(r.name), text(r.pattern), parent(r), r.tab, r.notfound);
-    let routes: Vec<_> = plan.routes.iter().map(row).collect();
-    let query: Vec<_> = plan.query_params.iter().map(|q| text(q.name)).collect();
-    // When the capture rule changes, advance its version so older entries of every
-    // sensitive publication become foreign.
-    const SAVED_PATH_RULE_VERSION: u32 = 1;
-    let version = private.then_some(SAVED_PATH_RULE_VERSION);
-    let key = json!([routes, query, expanded, version]);
-    let source = kept::session(plan, &source, key, plan.facts.development)?;
+    let source = kept::session(plan, &source, plan.facts.development)?;
     let source = select_template(&source, "split-push", !plan.route_splits.is_empty());
     let source = select_template(&source, "redo", redo);
     let source = select_template(&source, "saved-router", redo && saved_router);
@@ -1271,9 +1281,19 @@ pub(crate) fn session(
             .unwrap_or(""),
     ]
     .concat();
+    // A navigationSplit push moves focus into the detail. Adaptive columns
+    // keep focus in an interactive list while its selected detail changes.
+    let covered = if !plan.route_splits.is_empty() {
+        ",[data-route-top=false]:not([data-route-list]),[data-route-top=false]:not([data-route-list]) *"
+    } else if split::selected(plan) {
+        ",[data-route-top=false],[data-route-top=false] *"
+    } else {
+        ""
+    };
     checked_route_hooks(
         source,
         &[
+            ("/*arrival.cover*/", covered),
             ("/*arrival.pane*/", &pane),
             ("/*arrival.overlay*/", &arrival_overlay),
             ("/*route.blur*/", &blur),
@@ -1317,6 +1337,18 @@ pub(crate) fn commit_call(routed: bool, _visit: bool) -> &'static str {
 pub(crate) fn visit_runtime(_: &[usize], _: usize, _: bool, _: &str) -> String {
     String::new()
 }
+pub(crate) fn session_template() -> Result<String, String> {
+    let hooks = [
+        ("/*route.path*/", include_str!("route-path.js").trim()),
+        ("/*route.valid*/", include_str!("route-valid.js").trim()),
+        (
+            "/*route.ancestor*/",
+            include_str!("route-ancestor.js").trim(),
+        ),
+    ];
+    checked_route_hooks(include_str!("route-session.js").into(), &hooks)
+}
+
 fn checked_route_hooks(script: String, hooks: &[(&str, &str)]) -> Result<String, String> {
     hooks
         .iter()

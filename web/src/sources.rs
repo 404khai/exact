@@ -244,19 +244,22 @@ fn spent(
     instances: &crate::routes::InstanceSlots<'_>,
     late: bool,
 ) -> Checked<String> {
-    // A spent page failure can release a held route or redirect it. Run
-    // the same guards, gates and view commit as an ordinary reply.
-    let recovery = !plan.resource_pages.is_empty()
-        || (plan.facts.covered_regions.get() && !plan.fetches.is_empty());
+    // A spent page failure can release a held route or redirect it.
+    let recovery = !plan.resource_pages.is_empty() || retry_turn(plan);
     let clock = if crate::admission::clock::enabled(plan) && reuse {
         "/*clock.release*/"
     } else {
         ""
     };
-    let release = if !recovery || reuse {
-        format!("scan(true);schedule();{clock}release();verdict='Accepted';")
+    let scan = if read_only(plan) {
+        ""
     } else {
-        format!("if(!retry){{scan(true);schedule();{clock}release();}}verdict='Accepted';")
+        "scan(true);schedule();"
+    };
+    let release = if !recovery || reuse {
+        format!("{scan}{clock}release();verdict='Accepted';")
+    } else {
+        format!("if(!retry){{{scan}{clock}release();}}verdict='Accepted';")
     };
     let preserve_refresh =
         recovery && reuse && plan.mutations.iter().any(|m| !m.refreshes.is_empty());
@@ -434,6 +437,14 @@ fn scalar_gate_rows(plan: &Plan, runtime: &str) -> Checked<String> {
     replace_once(&runtime, "/*gates.request*/", &request)
 }
 
+pub(crate) fn read_only(plan: &Plan) -> bool {
+    plan.mutations.is_empty() && !plan.resources.is_empty()
+}
+
+fn retry_turn(plan: &Plan) -> bool {
+    plan.facts.covered_regions.get() && !plan.fetches.is_empty()
+}
+
 pub(crate) fn wire(
     plan: &Plan,
     mut runtime: String,
@@ -441,28 +452,32 @@ pub(crate) fn wire(
     late: bool,
     development: bool,
 ) -> Checked<String> {
-    if keyed(plan) {
+    if read_only(plan) {
+        // A resource owns at most one pending request. Check its slot directly.
+        runtime = replace_once(
+            &runtime,
+            "const wanted=[...resources.map(r=>r.active).filter(Boolean),...mutations.flatMap(m=>m.active).sort((a,b)=>a.number-b.number)];",
+            "const wanted=resources.map(r=>r.active).filter(Boolean);",
+        )?;
+        runtime = replace_once(
+            &runtime,
+            "!wanted.includes(entry)",
+            "resources[entry.resource]?.active!==entry",
+        )?;
+    }
+    // Both the normal and recovery turns use routeGates on a scalar routed read.
+    let routed_reads = plan.resource_pages.is_empty()
+        && crate::routes::activated(plan, development)
+        && retry_turn(plan)
+        && read_only(plan)
+        && !keyed(plan)
+        && !crate::app_data::esm::enabled(plan)
+        && !platforms(plan)
+        && !plan.facts.worlds.enabled();
+    if routed_reads {
+        replace_section(&mut runtime, "function gates(){", GATES_END, "")?;
+    } else if keyed(plan) {
         let head = "function gates(){";
-        if plan.mutations.is_empty() {
-            // A resource owns at most one pending request. Check its slot directly.
-            replace_section(&mut runtime, "function send(", head, "")?;
-            replace_section(
-                &mut runtime,
-                "else{const mutation=mutations[entry.mutation];",
-                "};const result=turn(apply(",
-                "",
-            )?;
-            runtime = replace_once(
-                &runtime,
-                "const wanted=[...resources.map(r=>r.active).filter(Boolean),...mutations.flatMap(m=>m.active).sort((a,b)=>a.number-b.number)];",
-                "const wanted=resources.map(r=>r.active).filter(Boolean);",
-            )?;
-            runtime = replace_once(
-                &runtime,
-                "!wanted.includes(entry)",
-                "resources[entry.resource]?.active!==entry",
-            )?;
-        }
         let mut gates = include_str!("sources-keyed.js").to_owned();
         let app_families = plan
             .resources
@@ -488,7 +503,9 @@ pub(crate) fn wire(
     }
     runtime = replace_once(&runtime, GATES_END, "")?;
     runtime = platform_wire(plan, runtime)?;
-    runtime = crate::mutation::guard_gates(plan, runtime, keyed(plan))?;
+    if !routed_reads {
+        runtime = crate::mutation::guard_gates(plan, runtime, keyed(plan))?;
+    }
     if !plan.resource_pages.is_empty() {
         let app = crate::app_data::esm::page_calls(plan);
         runtime = pages::wire(runtime, keyed(plan), app)?;
@@ -612,14 +629,11 @@ mod tests {
         let plan = crate::plan::Plan::new(&plan);
         let runtime = crate::mutation::full_transaction();
         let wire = |runtime| super::wire(&plan, runtime, &Default::default(), false, false);
-        assert!(!wire(runtime.clone())
-            .unwrap()
-            .contains("mutation.due=sample()"));
+        assert!(wire(runtime.clone()).is_ok());
         for anchor in [
             "function gates(){",
             super::GATES_END,
-            "else{const mutation=mutations[entry.mutation];",
-            "};const result=turn(apply(",
+            "!wanted.includes(entry)",
         ] {
             for replacement in [String::new(), anchor.repeat(2)] {
                 assert!(wire(runtime.replace(anchor, &replacement)).is_err());
