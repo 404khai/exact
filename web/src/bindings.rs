@@ -204,6 +204,7 @@ pub(crate) fn selection_by(plan: &Plan, controls: fn(&Plan) -> bool) -> (bool, b
 }
 pub(crate) fn scoped(plan: &Plan) -> bool {
     plan.facts.cold_region.is_none()
+        && !crate::binding_elide::passive_lists(plan)
         && plan.facts.binding_graph.get()
         && (plan.slots.iter().any(|s| s.owner.is_some())
             || plan.regions.iter().any(|r| {
