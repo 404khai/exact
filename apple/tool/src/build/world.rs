@@ -691,13 +691,13 @@ fn isolate_symbols(
 
     // 3. Post-`ld -r` exact header-derived export verification (P15).
     let nm = Command::new("xcrun")
-        .args(["nm", "-gU"])
+        .args(["nm", "-gU", "--no-llvm-bc"])
         .arg(&isolated)
         .output()
         .map_err(|e| format!("failed to inspect isolated world symbols via xcrun nm: {e}"))?;
     if !nm.status.success() {
         return Err(format!(
-            "xcrun nm -gU failed on {}: {}",
+            "xcrun nm -gU --no-llvm-bc failed on {}: {}",
             isolated.display(),
             String::from_utf8_lossy(&nm.stderr).trim()
         )
