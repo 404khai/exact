@@ -738,6 +738,7 @@ extension SessionView {
       containerAccess.remove(ObjectIdentifier(view))
       bindSpringLink(self, view, nil)
       bindDragLink(self, view, nil)
+      bindLinkMenu(self, view, nil)
       detachGestureBridge(id)
       retireVideo(self, view)
       retireNativeView(self, view)
@@ -946,6 +947,7 @@ extension SessionView {
       updateHover(view, n)
       bindSpringLink(self, view, n)
       bindDragLink(self, view, n)
+      bindLinkMenu(self, view, n)
       if !skipAccess { syncAccess(view, id, n, snapshot) }
     }
     style(id)

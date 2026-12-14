@@ -135,17 +135,13 @@ where
     }
 
     #[cfg(exact_native)]
-    fn finish_native_delta(
-        &mut self,
-        numbers: exact_core::scene_names::NodeNumbers,
-        next: Option<Revision>,
-    ) -> Result<Option<Revision>, String> {
+    fn finish_native_delta(&mut self, next: Option<Revision>) -> Result<Option<Revision>, String> {
         if next.is_some() {
             // Direct deltas leave their tables with the projection.
             self.view.held.1 = 0;
         }
         #[cfg(not(exact_core_no_std))]
-        self.resolve_dialog_commands(&numbers);
+        self.resolve_dialog_commands(None);
         #[cfg(not(exact_core_no_std))]
         let next = match next {
             Some(rev) => Some(rev),
@@ -154,7 +150,6 @@ where
         };
         #[cfg(not(exact_core_no_std))]
         self.bind_dialog_revision(next.as_ref());
-        self.view.numbers = numbers;
         self.freeze_revision(next.as_ref())?;
         if ROUTES {
             self.view.covered.forget();
@@ -173,12 +168,11 @@ where
             self.tests.seed,
         );
         let session = self.session.as_ref().expect("a booted session");
-        // Number a staged copy: a refused publication leaves the host numbers.
-        let mut numbers = self.view.numbers.clone();
         let core = &session.style_reader();
         let based = allowed && self.view.last.is_some();
         let (change, structural, stacking) =
-            self.view.pending_projection::<EDITS>(core, &numbers, based);
+            self.view
+                .pending_projection::<EDITS>(core, &self.view.numbers, based);
         let direct = based
             && self.view.scene.based()
             && !self.view.sites.navigation
@@ -186,10 +180,9 @@ where
             && self.view.last.as_ref().is_some_and(|l| l.nav.is_none());
         if direct && !structural {
             if let (Some(change), Some(last)) = (change.as_ref(), &self.view.last) {
-                let mut staged_numbers = self.view.numbers.clone();
                 if let Some(staged) = self.view.sites.update_in_place(
                     core,
-                    &mut staged_numbers,
+                    &self.view.numbers,
                     last,
                     change.updated.clone(),
                     EDITS,
@@ -211,10 +204,12 @@ where
                             Ok(())
                         },
                     )?;
-                    return self.finish_native_delta(staged_numbers, next);
+                    return self.finish_native_delta(next);
                 }
             }
         }
+        // Number a staged copy: a refused publication leaves the host numbers.
+        let mut numbers = self.view.numbers.clone();
         let projection = match (change, &self.view.last, stacking) {
             (Some(change), Some(last), Some(fresh_stacking)) if structural => {
                 let removed_slots = change.removed.clone();
@@ -279,7 +274,8 @@ where
                                     Ok(())
                                 },
                             )?;
-                            return self.finish_native_delta(numbers, next);
+                            self.view.numbers = numbers;
+                            return self.finish_native_delta(next);
                         }
                         let mut next = last.clone();
                         core.table_work()
@@ -389,7 +385,7 @@ where
             (tables, retired)
         };
         #[cfg(not(exact_core_no_std))]
-        self.resolve_dialog_commands(&numbers);
+        self.resolve_dialog_commands(Some(&numbers));
         let base = self.view.last.as_ref().map(|last| &last.tables);
         #[allow(unused_mut)]
         let mut next = self.view.scene.walked_from(base, tables)?;
@@ -552,13 +548,10 @@ where
         if let (Some(updates), Some(last)) = (updates, &self.view.last) {
             #[cfg(test)]
             let before = self.view.numbers.clone();
-            let staged = self.view.sites.update_in_place(
-                core,
-                &mut self.view.numbers,
-                last,
-                updates,
-                EDITS,
-            )?;
+            let staged =
+                self.view
+                    .sites
+                    .update_in_place(core, &self.view.numbers, last, updates, EDITS)?;
             if let Some(mut staged) = staged {
                 #[cfg(test)]
                 match self.tests.seed {

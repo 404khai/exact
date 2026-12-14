@@ -564,7 +564,7 @@ func macCaptionColor(_ light: UInt32, _ dark: UInt32) -> NSColor {
 
 /// Interactive pressable control (`Kind::Pressable` / `Kind::Button`). Never installs per-node
 /// tracking areas or cursor rects; hover/cursor come from `SessionView`'s single root tracker.
-class SceneControlView: SceneBoxView {
+class SceneControlView: MacChoiceBox {
   var onPress: (() -> Void)?
   private var pressed = false
   private var face: MacButtonFace?

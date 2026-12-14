@@ -517,3 +517,64 @@ component App:
         );
     }
 }
+
+#[test]
+fn context_menu_requires_a_link_and_actionable_submenu() {
+    let source = r#"routes nav:
+  home "/"
+component App:
+  state aimed = ""
+  state saved = ""
+  action aim(item: string):
+    aimed = item
+  action save:
+    saved = aimed
+  view:
+    main:
+      for e in stack(nav) key=e.id:
+        column navigationKey=`${e.id}`:
+          for item in ["Lake", "City"] key=item:
+            link href="/" contextmenu=aim(item) contextPopover=`card-${e.id}` testId=item:
+              text item
+          column:
+            column id=`card-${e.id}` popover="auto" role="menu" testId="root":
+              button press=save popovertarget=`card-${e.id}` popovertargetaction="hide":
+                image "symbol:heart"
+                text "Save"
+              button popovertarget=`inner-${e.id}` testId="opener":
+                text "Collections"
+              column id=`inner-${e.id}` popover="auto" role="menu" testId="inner":
+                for trip in ["Lake", "City"] key=trip:
+                  button role="menuitemcheckbox" aria-checked=(saved == aimed) press=save popovertarget=`inner-${e.id}` popovertargetaction="hide" testId=trip:
+                    text trip
+"#;
+    let (dir, plan) = compile_ios_plan(source);
+    admit_ios_plan(&plan, dir.path(), false).unwrap();
+    for (from, to) in [
+        ("link href=\"/\"", "column"),
+        ("contextPopover=`card-${e.id}`", "contextPopover=\"other\""),
+        (
+            "contextPopover=`card-${e.id}`",
+            "contextPopover=`other-${e.id}`",
+        ),
+        (
+            "button popovertarget=`inner-${e.id}`",
+            "button popovertarget=`card-${e.id}`",
+        ),
+        (
+            "press=save popovertarget=`inner-${e.id}`",
+            "press=save popovertarget=`other-${e.id}`",
+        ),
+        ("contextmenu=aim(item) ", ""),
+        ("action=\"hide\"", "action=\"show\""),
+        ("press=save ", ""),
+        ("button popovertarget=", "button press=save popovertarget="),
+        ("text trip", "text trip\n                    text \"Other\""),
+    ] {
+        let (dir, plan) = compile_ios_plan(&source.replace(from, to));
+        assert!(
+            admit_ios_plan(&plan, dir.path(), false).is_err(),
+            "{from} -> {to}"
+        );
+    }
+}
