@@ -2,6 +2,10 @@
 //! sanitizer link unit, and TTL temp-file cleanup (LLP 1172.008.000 §3.7, LLP 1172.008 E3).
 #![deny(unsafe_code)]
 
+#[cfg(any(target_os = "ios", test))]
+mod apple_writer;
+#[cfg(test)]
+mod apple_writer_tests;
 pub mod ffi;
 pub mod native;
 mod sanitize;

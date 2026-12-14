@@ -121,6 +121,7 @@ pub mod account_origin;
 mod ahap;
 mod auth;
 mod canvas;
+pub(crate) mod clipboard;
 pub mod delivery;
 pub(crate) mod haptics;
 mod motion;
@@ -244,7 +245,7 @@ fn build_at(
     #[cfg(test)]
     let qualify_origin =
         qualify_origin || matches!(action, BuildAction::OriginLinkSeed { origin: true, .. });
-    let unpublished = compile_only || options.reference || own.is_some();
+    let unpublished = compile_only || options.reference;
     let app_dir = source
         .parent()
         .ok_or("app source needs a parent directory")?;
@@ -266,6 +267,7 @@ fn build_at(
     let mut standalone_drawers = Vec::new();
     let mut origin = None;
     let mut haptics = haptics::Patterns::default();
+    let mut clipboard_writer = false;
     let compiled = if reference {
         None
     } else {
@@ -284,6 +286,7 @@ fn build_at(
         if qualify_origin && selected.is_none() {
             return Err("origin qualification requires a collection envelope".into());
         }
+
         haptics = haptics::Patterns::for_plan(app_dir, &manifest.json, &compiled.0)
             .map_err(|e| Failure::finding(e, &["exact", "check", "ios"]))?;
         origin = selected;
@@ -330,6 +333,16 @@ fn build_at(
             standalone_drawers = crate::selection::app_canvas(&compiled.0, app_dir, compile_only)?;
         }
         let has_canvas = selected_canvas.is_some() || !standalone_drawers.is_empty();
+        clipboard_writer = clipboard::select(
+            &compiled.0,
+            &manifest.json,
+            resident.is_none() && origin.is_none() && !has_canvas && !has_world,
+        )
+        .map_err(|message| Failure::finding(message, &fix))?;
+        if clipboard_writer {
+            own.link_clipboard_writer()
+                .map_err(|message| Failure::finding(message, &fix))?;
+        }
         if !has_canvas && !has_world {
             crate::recorded_canvas::check_plan(&compiled.0)
                 .map_err(|error| Failure::finding(error, &fix))?;
@@ -387,7 +400,7 @@ fn build_at(
     };
     let prepared = match action {
         BuildAction::PrepareAndLink(prebuild)
-            if !reference && standalone_drawers.is_empty() && !own.is_tier2() =>
+            if !reference && standalone_drawers.is_empty() && !own.is_some() =>
         {
             Some(prebuild(simulator)?)
         }
@@ -396,6 +409,7 @@ fn build_at(
     let app = if reference { "reference" } else { app };
     let observed = simulator || own.observed();
     let archive_root = if unpublished
+        || own.is_some()
         || origin.is_some()
         || resident.is_some()
         || !standalone_drawers.is_empty()
@@ -1218,6 +1232,9 @@ fn build_at(
         let haptic_commands = own.select_haptic_commands(&plan, &hooks);
         let prefix = haptics::action_prefix(origin.as_ref(), selected_inputs, worker_engine);
         swift_link::foreground_blur(&plan, reloadable, &mut registry, &mut sources);
+        if clipboard_writer {
+            clipboard::link(prefix, &mut header, &mut registry, &mut sources);
+        }
         let press_feedback = haptics::link_press(&plan, reloadable, &mut registry, &mut sources);
         haptics.link(
             haptic_commands.then_some(prefix),
@@ -1335,6 +1352,7 @@ fn build_at(
     publication::add_launch_sources(&mut sources, &out, options, launch_marks, audit_launch)?;
     swift_link::compile_and_link(
         &swift_link::SwiftLinkInputs {
+            clipboard_writer,
             manifest: &manifest,
             app,
             app_dir,

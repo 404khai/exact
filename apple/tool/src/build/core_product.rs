@@ -52,6 +52,7 @@ pub(super) struct Selected {
     gestures: bool,
     ibex_carrier: bool,
     worker_haptics: bool,
+    clipboard_writer: bool,
     links: Option<String>,
 }
 
@@ -170,6 +171,7 @@ impl Selected {
             gestures: false,
             ibex_carrier: false,
             worker_haptics: false,
+            clipboard_writer: false,
             links: None,
         }
     }
@@ -182,6 +184,18 @@ impl Selected {
     /// Whether the product selects the Tier-2 inline text stack (`LLP 1186.003` D4).
     pub(super) fn is_tier2(&self) -> bool {
         self.own == Some(Own::Tier2)
+    }
+
+    pub(super) fn link_clipboard_writer(&mut self) -> std::result::Result<(), String> {
+        match self.own {
+            None => self.own = Some(Own::Core),
+            Some(Own::Core | Own::Tier2) => {}
+            Some(Own::Seed | Own::DynamicCore) => {
+                return Err("copyText requires a per-app core or Tier-2 UIKit archive".into());
+            }
+        }
+        self.clipboard_writer = true;
+        Ok(())
     }
 
     /// Auto-promotes an ordinary or core product to Tier-2 inline text (`LLP 1186.003` D1)
@@ -406,6 +420,7 @@ impl Selected {
             host_requires_std,
             ibex_carrier: self.ibex_carrier,
             worker_haptics: self.worker_haptics,
+            clipboard_writer: self.clipboard_writer,
             mac_store: None,
             mac_store_sources: Vec::new(),
         }
@@ -615,6 +630,16 @@ fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>)
             "exact-apple-session/ibex-carrier".to_owned()
         });
     }
+    if plan.clipboard_writer {
+        features.push(
+            if matches!(piece, "session" | "inputs" | "shown") {
+                "clipboard-writer"
+            } else {
+                "exact-apple-session/clipboard-writer"
+            }
+            .to_owned(),
+        );
+    }
     if plan.worker_haptics {
         features.push("worker-haptics".to_owned());
     }
@@ -751,6 +776,7 @@ pub struct CoreArchivePlan {
     pub host_requires_std: bool,
     pub ibex_carrier: bool,
     pub worker_haptics: bool,
+    pub clipboard_writer: bool,
     pub mac_store: Option<PathBuf>,
     /// Names of app calls routed to the native store.
     pub mac_store_sources: Vec<String>,

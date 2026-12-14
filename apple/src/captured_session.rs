@@ -77,7 +77,15 @@ macro_rules! core_entries {
         }
         /// # Safety
         /// Session is live and exclusive. The receiver must not reenter it.
-        #[cfg(not(exact_apple_canvas))]
+        #[cfg(feature = "clipboard-writer")]
+        #[export_name = concat!($prefix, "take_clipboard")]
+        pub unsafe extern "C" fn exact_session_take_clipboard(
+            raw: *mut $crate::Session,
+            context: *mut c_void,
+            emit: $crate::ClipboardEmit,
+        ) {
+            $crate::exact_session_take_clipboard(raw, context, emit)
+        }
         #[export_name = concat!($prefix, "take_haptics")]
         pub unsafe extern "C" fn exact_session_take_haptics(
             raw: *mut $crate::captured_session::Session<$engine>,

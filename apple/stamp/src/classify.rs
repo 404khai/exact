@@ -173,6 +173,23 @@ pub(crate) fn classify_and_compile(
             );
         }
     }
+    match crate::clipboard_writer(&plan, &manifest.json) {
+        Ok(true) => push(
+            &mut reasons,
+            "clipboard_writer_unlinked",
+            "copyText requires a per-app link with the clipboard writer",
+            Some("app.contract"),
+            None,
+        ),
+        Err(message) => push(
+            &mut reasons,
+            "clipboard_writer_invalid",
+            message,
+            Some("app.contract"),
+            None,
+        ),
+        Ok(false) => {}
+    }
     let plan_bytes = plan.encode();
     let plan_digest = sha256_hex(&plan_bytes);
     if !is_collection {

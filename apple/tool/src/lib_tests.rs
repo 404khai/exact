@@ -189,6 +189,30 @@ fn build_request_checks_the_plan_before_prebuilding() {
     )
     .unwrap();
     let admitted = build_request_from(&request, &cross_platform, prebuild_probe);
+    let clipboard_app = staging.join("app.json");
+    let source = "component App:\n  action copy:\n    copyText(\"diary entry\")\n  view:\n    button \"Copy\" press=copy\n";
+    fs::write(&cross_platform, source).unwrap();
+    fs::write(
+        &clipboard_app,
+        r#"{"app":{"id":"org.example.diary","name":"Diary"},"grants":["clipboard.read"]}"#,
+    )
+    .unwrap();
+    let denied = build_request_from(&request, &cross_platform, prebuild_probe);
+    assert!(
+        denied
+            .findings
+            .iter()
+            .any(|f| f.message.contains("clipboard.write")),
+        "{:?}",
+        denied.findings
+    );
+    fs::write(&cross_platform, source.replace(" press=copy", "")).unwrap();
+    let unused = build_request_from(&request, &cross_platform, prebuild_probe);
+    assert_eq!(
+        unused.findings[0].message, PREBUILD,
+        "{:?}",
+        unused.findings
+    );
     fs::remove_dir_all(staging).unwrap();
     assert_eq!(
         admitted.findings[0].message, PREBUILD,
