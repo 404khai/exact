@@ -212,6 +212,21 @@ child. An unchanged block needs no cascade. A bad operand refuses the
 turn, including the earlier declarations. The pending block belongs
 only to the turn and the slot being published.
 
+A keyed tree walk keeps the last published slot in each of sixteen
+buckets indexed by declaration. A changed block may reuse that slot's
+computed style only if both slots are live and their layout kind,
+style program, selector state, inline operands and inherited inputs
+match. The slots must share a parent or their parents must share the
+same computed style. A collision can cost a miss. Each box still
+updates its own subscriptions, descendants, geometry and undo record.
+The walk discards the slot references when it ends.
+
+The repeated row test changes one height and then restores it. At
+both 12 and 120 rows, the first row, each height change and the last
+child need four cascades in total. Distinct widths need one per row.
+Separate checks cover stale slots, different programs, inherited
+colors, hover and rollback.
+
 First touch appends a slot to a turn-local list for its column. Settlement compares the final node, text, style, geometry or membership with its committed value and emits only net changes. A geometry receipt can add a record without an authored-field write. The producer takes these records directly through `exact-scene`. There is one revision in flight. An O(1) pending flag distinguishes publishable output, an empty take and a take blocked on acknowledgement. An empty or blocked take visits zero rows post-ingestion (streaming body comparisons remain accounted inside C9's ingestion subphase), publishes zero bytes and issues zero wakes. Presenter refusal after publication requests a whole snapshot under the existing host contract.
 
 A format-6 mounted node keeps its authored role, test identifier, semantic tag, navigation key, back action, bar mode, named scroll target, element identifier, accessibility label, heading level and input value with its committed text. A bound property subscribes to the cells read by its expression. The node delta carries the settled properties with the node. A property-bearing edit sets the high bit of the node tag and appends a 16-bit little-endian field mask and the present fields in mask order after layout and before the splice. Role and level are unsigned 32-bit integers. Strings are length-prefixed UTF-8. The role also retains its authored token list for host selection and exact heading semantics. A subsequent edit replaces the property set on that node.

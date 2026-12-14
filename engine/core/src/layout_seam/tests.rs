@@ -454,6 +454,187 @@ fn repeated_style_run_uses_one_cascade_and_refuses_bad_values() {
 }
 
 #[test]
+fn repeated_rows_compute_only_distinct_adjacent_styles() {
+    use crate::{
+        keyed::{instances::Instances, text::Row, tree},
+        scene_delta::{Field, Operand},
+    };
+    use alloc::{format, vec};
+
+    fn render(count: usize, varying: bool) -> usize {
+        let mut s = CoreSession::new(17);
+        s.set_layout_driver(Some(Box::new(MockDriver::default())));
+        let width = |i| if varying { 20. + i as f64 } else { 20. };
+        let height = |i| if i == 3 { 12. } else { 9. };
+        let rows = (0..count)
+            .map(|i| tree::Node {
+                row: Row {
+                    key: format!("row{i}"),
+                    text: None,
+                    test_id: None,
+                },
+                declaration: 4,
+                kind: LayoutKind::Container,
+                fields: vec![
+                    (Field::Style(StylePropId::WIDTH, true), Some(width(i))),
+                    (Field::Style(StylePropId::HEIGHT, true), Some(height(i))),
+                ],
+                children: vec![],
+            })
+            .collect();
+        let parent = s
+            .turn(|t| {
+                let p = t.layout_node(
+                    "",
+                    None,
+                    LayoutKind::Container,
+                    Constraints::new(64000, 64000),
+                    StyleSite::default(),
+                )?;
+                tree::reconcile(
+                    t,
+                    p,
+                    rows,
+                    &Instances::default(),
+                    &mut Instances::default(),
+                    |_| "",
+                    f64::eq,
+                    |field, t, id, v| {
+                        field.publish(
+                            t,
+                            &mut Default::default(),
+                            id,
+                            v.copied().map(Operand::Number),
+                            &[],
+                        )
+                    },
+                )?;
+                Ok(p)
+            })
+            .unwrap();
+        for (i, id) in s.collection(parent).unwrap().iter().enumerate() {
+            let row = s.layout.row(id).unwrap();
+            let style = row.style.get();
+            assert_eq!(style.width, StyleValue::Length(width(i) as i32 * 64));
+            assert_eq!(style.height, StyleValue::Length(height(i) as i32 * 64));
+            assert_eq!(row.rect.height, height(i) as i32 * 64);
+        }
+        s.layout.recomputed
+    }
+    for n in [12, 120] {
+        let cold = render(n, true);
+        assert_eq!(cold, n);
+        let runs = render(n, false);
+        // The first row, the height change and its reversal, and the last-child state.
+        assert_eq!(runs, 4, "{n} nodes required {runs} cascades");
+    }
+}
+
+#[test]
+fn a_shared_style_keeps_its_own_inheritance_and_rollback() {
+    use crate::Turn;
+    let mut s = CoreSession::new(18);
+    s.set_layout_driver(Some(Box::new(MockDriver::default())));
+    let color = |n| Some(StyleOperand::Value(StyleValue::Color(n)));
+    let blue = 0x0000ffff;
+    let red = 0xff0000ff;
+    let site = StyleSite::new(
+        StyleIr::compile(&[StyleRule {
+            selector: Selector {
+                hover: true,
+                ..Default::default()
+            },
+            specificity: 1,
+            order: 0,
+            property: StylePropId::COLOR,
+            operand: color(blue).unwrap(),
+        }])
+        .unwrap(),
+    );
+    let run = |t: &mut Turn<'_>, id, peer, n| {
+        t.with_style_run(id, peer, |t| {
+            let len = |x| Some(StyleOperand::Value(StyleValue::Length(x)));
+            t.set_style_value(id, StylePropId::HEIGHT, len(n))?;
+            t.set_style_value(id, StylePropId::WIDTH, len(640))
+        })
+    };
+    let (left, right, a, b, child) = s
+        .turn(|t| {
+            let mount = |t: &mut Turn<'_>, parent, site| {
+                t.layout_node(
+                    "",
+                    parent,
+                    LayoutKind::Container,
+                    Constraints::new(6400, 6400),
+                    site,
+                )
+            };
+            let left = mount(t, None, StyleSite::default())?;
+            let right = mount(t, None, StyleSite::default())?;
+            let a = mount(t, Some(left), site.clone())?;
+            let b = mount(t, Some(right), site)?;
+            let child = mount(t, Some(b), StyleSite::default())?;
+            run(t, a, None, 128)?;
+            let before = t.session.layout.recomputed;
+            run(t, b, Some(a), 128)?;
+            assert_eq!(before, t.session.layout.recomputed);
+            Ok((left, right, a, b, child))
+        })
+        .unwrap();
+    let previous = s.layout.row(b).unwrap().clone();
+    let refused = s.turn(|t| {
+        run(t, a, None, 256)?;
+        run(t, b, Some(a), 256)?;
+        t.set_style_value(b, StylePropId::WIDTH, color(red))
+    });
+    assert!(refused.is_err());
+    assert_eq!(&previous, s.layout.row(b).unwrap());
+
+    // Equal declarations and values cannot mask a different inherited color.
+    s.turn(|t| {
+        t.set_style_value(right, StylePropId::COLOR, color(red))?;
+        run(t, a, None, 384)?;
+        run(t, b, Some(a), 384)
+    })
+    .unwrap();
+    assert_ne!(s.layout.style(a).unwrap().color, red);
+    assert_eq!(s.layout.style(child).unwrap().color, red);
+    // Equal parent styles cannot hide a different selector state.
+    s.turn(|t| {
+        t.set_style_value(left, StylePropId::COLOR, color(red))?;
+        t.selector_state(b, StateChange::Hover(true))?;
+        run(t, a, None, 512)?;
+        run(t, b, Some(a), 512)
+    })
+    .unwrap();
+    assert_eq!(s.layout.style(a).unwrap().color, red);
+    assert_eq!(s.layout.style(child).unwrap().color, blue);
+    assert_eq!(s.layout.row(b).unwrap().rect.height, 512);
+
+    s.turn(|t| {
+        t.selector_state(b, StateChange::Hover(false))?;
+        run(t, a, None, 640)?;
+        let stale = SlotId {
+            generation: a.generation + 1,
+            ..a
+        };
+        let before = t.session.layout.recomputed;
+        run(t, b, Some(stale), 640)?;
+        assert_eq!(t.session.layout.recomputed, before + 1);
+        // Now both slots are live and hovered, but only one has a hover rule.
+        t.set_layout_style(b, StyleSite::default())?;
+        for id in [a, b] {
+            t.selector_state(id, StateChange::Hover(true))?;
+        }
+        run(t, a, None, 768)?;
+        run(t, b, Some(a), 768)
+    })
+    .unwrap();
+    assert_eq!(s.layout.style(a).unwrap().color, blue);
+    assert_eq!(s.layout.style(child).unwrap().color, red);
+}
+
+#[test]
 fn retiring_a_declared_branch_visits_its_children_without_matching_their_keys() {
     use crate::keyed::{instances::Instances, text::Row, tree, KeyedEdit, KeyedReceipt};
     use alloc::{string::String, vec};
