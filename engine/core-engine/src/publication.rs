@@ -1158,8 +1158,8 @@ impl<const SELECT: u32> Sites<SELECT> {
                 exact_schema::apple_symbol_name
             };
             if let Some(image) = row.image(resolve).map_err(fault)? {
-                // A native caption has no independent image box. Its glyph
-                // still has its own point size and weight beside the title.
+                // AppKit sizes a symbol at its own point size before placing it.
+                // A native button also uses the symbol's weight beside the title.
                 let (caption, tint) = self.image_paint(
                     core,
                     row,
@@ -1167,12 +1167,12 @@ impl<const SELECT: u32> Sites<SELECT> {
                     image.tint,
                     paint.as_ref().and_then(|p| p.tint),
                 );
-                if let Some(layout) = row.layout.filter(|_| caption) {
+                if let Some(layout) = row.layout.filter(|_| image.kind == 2) {
                     if layout.text.font() {
                         side(sides, Font::new(node, layout.text.size(layout.font_size)));
                     }
                     let weight = layout.text.scene_weight(false);
-                    if weight != 0 {
+                    if caption && weight != 0 {
                         side(
                             sides,
                             TextStyle {

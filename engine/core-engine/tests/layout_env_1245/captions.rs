@@ -148,6 +148,40 @@ component App:
     }
 }
 
+#[cfg(exact_canvas_images)]
+#[test]
+fn standalone_symbol_publishes_the_requested_point_size() {
+    let plan = compile(
+        r#"
+component App:
+  state large = true
+  action toggle:
+    large = !large
+  view:
+    main:
+      button press=toggle testId="resize":
+        text "Resize"
+      image "symbol:sf/hexagon.fill" font-size=(large ? 48 : 24) testId="badge"
+"#,
+    );
+    let mut engine = CoreEngine::new(&plan, 1, host(sample_at(402., 874.).viewport())).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    for (turn, expected) in [48., 24., 48.].into_iter().enumerate() {
+        if turn != 0 {
+            let node = node_id(&mut engine, "resize");
+            engine.post(exact_engine_api::Event::Press { node });
+            assert_eq!(engine.run(), Verdict::Accepted);
+        }
+        sync_snapshot(&mut engine, &mut scene);
+        let badge = node_id(&mut engine, "badge");
+        assert_eq!(
+            scene.row::<exact_scene::Font>(badge).map(|(f, _)| f.size),
+            Some(expected)
+        );
+    }
+}
+
 #[test]
 fn symbol_tint_belongs_to_the_native_button_face() {
     let plan = compile(
