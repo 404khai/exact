@@ -354,9 +354,52 @@ final class ScreenController: LaunchScreen {
         if !navigation.isEmpty, let snapshot {
           let controllers =
             mountOrder(snapshot.all).compactMap { navigation[$0] } + splitColumnNavs()
-          var bars: [Any] = controllers.map(\.navigationBar)
+          // UIKit can place controls next to the page, including on the
+          // enclosing split. The session publishes the page itself.
+          var bars: [Any] = []
+          func visible(_ view: UIView) -> Bool {
+            !view.isHidden && !view.accessibilityElementsHidden && view.alpha > 0.01
+          }
+          func mounted(_ view: UIView) -> Bool {
+            var current: UIView? = view
+            while let ancestor = current {
+              if ancestor === self { return true }
+              if !visible(ancestor) { return false }
+              current = ancestor.superview
+            }
+            return false
+          }
           for controller in controllers {
-            if let editor = floatingSearchEditor(controller) { bars.append(editor) }
+            guard let root = controller.viewIfLoaded, mounted(root) else { continue }
+            guard let page = controller.topViewController?.viewIfLoaded,
+              page.isDescendant(of: root)
+            else {
+              if visible(controller.navigationBar) { bars.append(controller.navigationBar) }
+              continue
+            }
+            let editor = floatingSearchEditor(controller)
+            for child in root.subviews where visible(child) {
+              if page.isDescendant(of: child) {
+                if let editor, editor.isDescendant(of: child) { bars.append(editor) }
+              } else {
+                bars.append(child)
+              }
+            }
+            // A split can own the detail's buttons. Follow its column up to
+            // the split root, leaving sibling columns to their own publishers.
+            guard let split = controller.parent as? UISplitViewController,
+              let container = split.viewIfLoaded, root.isDescendant(of: container)
+            else { continue }
+            let columns = split.children.compactMap(\.viewIfLoaded)
+            var branch = root
+            while branch !== container, let parent = branch.superview {
+              for sibling in parent.subviews where sibling !== branch && visible(sibling) {
+                if !columns.contains(where: { $0.isDescendant(of: sibling) }) {
+                  bars.append(sibling)
+                }
+              }
+              branch = parent
+            }
           }
           return bars + content()
         }

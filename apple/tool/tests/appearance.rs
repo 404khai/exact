@@ -240,6 +240,10 @@ func syncBoxShadowTransformHook(_: SessionView, _: UInt32, _: CATransform3D) {}
 func reapplyMotionTransformsHook(_: SessionView, _: SceneRevision) {}
 
 func nativeSearchField(_ view: UIView?) -> Bool { false }
+@MainActor
+func floatingSearchEditor(_ controller: UINavigationController) -> UIView? {
+    controller.viewIfLoaded?.subviews.last?.subviews.first as? UISearchTextField
+}
 func hasGestureBridge(_ view: UIView) -> Bool { false }
 func applyTextAreaGate(_: SessionView, _: UIView, enabled: Bool, node: ExactSceneNode) {}
 
@@ -739,6 +743,39 @@ final class SessionView: UIView {
 
         let (rBtn, rField, rLink, rUnder, rHover, _, rRestored) = mountControls(in: routeContent, base: 10, s: s)
         window.layoutIfNeeded()
+
+        // A navigation controller can host a floating bar beside its page.
+        // Publish the whole control group once, including the close button.
+        let rail = UIView()
+        let editor = UISearchTextField()
+        rail.addSubview(editor)
+        rail.addSubview(UIButton())
+        nav.view.addSubview(rail)
+        func published() -> [UIView] {
+            rootAccessibility { [rBtn] }.compactMap { $0 as? UIView }
+        }
+        let exposed = published()
+        check(exposed.filter { $0 === rail }.count == 1, "missing native bar outside the navigation bar")
+        check(exposed.filter { $0 === nav.navigationBar }.count == 1, "missing or repeated navigation bar")
+        check(!exposed.contains { $0 === editor }, "the floating bar already publishes the editor")
+        check(exposed.filter { $0 === rBtn }.count == 1 &&
+              !exposed.contains { routeContent.isDescendant(of: $0) }, "a page was published twice")
+        rail.accessibilityElementsHidden = true
+        check(!published().contains { $0 === rail || $0 === editor }, "a hidden bar leaked")
+        rail.accessibilityElementsHidden = false
+        nav.view.accessibilityElementsHidden = true
+        check(published() == [rBtn], "covered navigation controls remained accessible")
+        nav.view.accessibilityElementsHidden = false
+        let enclosing = UIView(frame: bounds)
+        addSubview(enclosing)
+        enclosing.addSubview(nav.view)
+        enclosing.accessibilityElementsHidden = true
+        check(published() == [rBtn], "controls escaped a covered ancestor")
+        enclosing.accessibilityElementsHidden = false
+        check(published().filter { $0 === rail }.count == 1, "uncovered bar did not return once")
+        addSubview(nav.view)
+        enclosing.removeFromSuperview()
+        rail.removeFromSuperview()
 
         check(rHover.isUserInteractionEnabled, "route setup: hover label should have interaction enabled")
         let hitRouteBtn = window.hitTest(center(of: rBtn, in: window), with: nil)

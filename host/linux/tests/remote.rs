@@ -81,6 +81,20 @@ fn down_skips_a_negative_tab_index_and_a_hidden_node() {
     assert_eq!(arrow(&mut host, Direction::Down), "y");
 }
 
+#[test]
+fn a_bound_tab_index_rejoins_the_stops_after_it_becomes_zero() {
+    let page = PLACED
+        .replace("state log", "state index = -1\n  state log")
+        .replace("action pressA", "action pressA\n    index = 0")
+        .replace("box tabindex=-1", "button \"Middle\" tabindex=index");
+    let mut host = boot(&page);
+    focus(&mut host, "a");
+    assert_eq!(arrow(&mut host, Direction::Down), "y");
+    focus(&mut host, "a");
+    key(&mut host, Key::Ok);
+    assert_eq!(arrow(&mut host, Direction::Down), "minus");
+}
+
 /// A button with a key of the keypad's own, as each soft key's label is, is reached by
 /// that key: the arrows pass it, however long one is held. A button whose chord the
 /// keypad cannot strike is reached by the arrows.
