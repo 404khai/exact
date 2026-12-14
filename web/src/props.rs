@@ -998,25 +998,33 @@ pub(crate) fn expression_scoped(
             _ => Err("a changing input type needs text or password in every arm".into()),
         })?;
     }
-    if id == PropId::ImageSource {
+    if id == PropId::ImageSource && tag == "svg" {
+        let attributes = |source: &str| -> Result<String, String> {
+            let (view_box, paths) = symbol(source)?;
+            let role = if has_prop(plan, site, PropId::AccessibilityRole) {
+                ""
+            } else {
+                ",role:'img'"
+            };
+            let symbol = crate::grouped::symbol_mark(plan, site, source)
+                .map(|(name, value)| format!(",'{name}':'{value}'"))
+                .unwrap_or_default();
+            Ok(format!(
+                "viewBox:{},width:'1em',height:'1em'{role},'data-symbol':{}{symbol}",
+                crate::resource::quote(&view_box),
+                crate::resource::quote(&paths)
+            ))
+        };
         if let Ok(source) = serde_json::from_str::<String>(value) {
-            if source.starts_with("symbol:") {
-                let (view_box, paths) = symbol(&source)?;
-                let role = if has_prop(plan, site, PropId::AccessibilityRole) {
-                    ""
-                } else {
-                    ",role:'img'"
-                };
-                let symbol = crate::grouped::symbol_mark(plan, site, &source)
-                    .map(|(name, value)| format!(",'{name}':'{value}'"))
-                    .unwrap_or_default();
-                return Ok(format!(
-                    "viewBox:{},width:'1em',height:'1em'{role},'data-symbol':{}{symbol}",
-                    crate::resource::quote(&view_box),
-                    crate::resource::quote(&paths)
-                ));
-            }
+            return attributes(&source);
         }
+        let (choices, _) = crate::expr::finite(plan, code, scope, &mut |value| {
+            let source = value
+                .as_str()
+                .ok_or("a symbol needs a literal image source")?;
+            Ok(format!("{{{}}}", attributes(source)?))
+        })?;
+        return Ok(format!("...({choices})"));
     }
     if matches!(
         disposition(id),

@@ -1003,6 +1003,7 @@ pub(crate) fn style_refusals_for_product(
                     }
                     let carried = carried
                         || exact_apple_stamp::gesture::presentation_style(plan, &b, gesture)
+                        || exact_core_plan::presentation::scale_origin(plan, &n, &b)
                         || exact_scene::uikit_style(id).is_some_and(|r| r.1)
                         || exact_apple_stamp::classify::native_row_default(plan, &b, tier2)
                         || exact_core_plan::plain_text_style(plan, &n, &b) == Some(true)
@@ -1265,7 +1266,7 @@ pub fn appearance_effects(plan: &exact_plan::Plan) -> bool {
     visual_effects(plan) || snap(plan)
 }
 
-fn native_property(plan: &exact_plan::Plan, props: &[PropId]) -> bool {
+pub(crate) fn native_property(plan: &exact_plan::Plan, props: &[PropId]) -> bool {
     plan.bindings.iter().any(|b| {
         b.kind == exact_plan::BindingKind::Prop && props.iter().any(|&prop| b.id == prop as u16)
     })

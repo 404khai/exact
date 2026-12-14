@@ -178,7 +178,7 @@ pub(crate) struct Scope {
     pub(crate) qualified_keys: bool,
     pub alternatives: bool,
     pub(crate) lazy_conditions: bool,
-    pub(crate) dimension_strings: bool,
+    pub(crate) string_choices: bool,
     pub(crate) optional_style: bool,
     pub(crate) finite_items: bool,
     credential_alternatives: Option<fn(&str) -> bool>,
@@ -244,7 +244,7 @@ impl Scope {
         ancestry(plan, arm, &mut arms);
         arms.into_iter().fold(Self::default(), |scope, arm| {
             let region = plan.region(plan.arm(arm).region);
-            let value = scope.next(crate::routes::joined(plan));
+            let value = scope.next(scope.uses_route_frames(plan));
             let bound = region.kind == exact_plan::RegionKind::Each
                 || region.kind == exact_plan::RegionKind::Match
                     && region.arms.iter().next() == Some(arm);
@@ -284,7 +284,7 @@ impl Scope {
             .iter()
             .enumerate()
             .flat_map(|(i, (value, index, ..))| {
-                if crate::routes::joined(plan) {
+                if self.uses_route_frames(plan) {
                     let at = self.frames.len() - 1 - i;
                     let mut values = vec![format!("items[{at}]")];
                     if crate::expr::indexed(plan) {
@@ -297,8 +297,9 @@ impl Scope {
             })
             .collect()
     }
-    pub(crate) fn values_len(&self) -> usize {
-        self.visible_frames().len()
+    /// Component factories bind row arguments by name, including on a routed page.
+    pub(crate) fn uses_route_frames(&self, plan: &Plan) -> bool {
+        self.component_def.is_none() && crate::routes::joined(plan)
     }
     fn visible_frames(&self) -> &[Frame] {
         &self.frames[..self.frames.len() - self.shift as usize]
@@ -340,7 +341,7 @@ impl Scope {
     }
     pub(crate) fn row_item(&self, plan: &Plan, depth: u64) -> Option<String> {
         self.record_outer_item_read(plan, depth);
-        self.item(depth, crate::routes::joined(plan))
+        self.item(depth, self.uses_route_frames(plan))
     }
     pub(crate) fn item(&self, depth: u64, joined: bool) -> Option<String> {
         if joined {
@@ -456,7 +457,7 @@ impl AsRef<str> for Entry {
     }
 }
 
-fn concat_dimension(left: &Entry, right: &Entry) -> Option<Entry> {
+fn concat_choices(left: &Entry, right: &Entry) -> Option<Entry> {
     fn join<'a>(
         left: &'a Entry,
         right: &'a Entry,
@@ -564,7 +565,7 @@ pub(crate) fn id_text(plan: &Plan, code: Code, scope: &Scope) -> Option<IdText> 
     let mut scope = scope.clone();
     scope.alternatives = true;
     scope.prove_id_text = true;
-    scope.dimension_strings = false;
+    scope.string_choices = false;
     scope.finite_items = false;
     lower_checked(plan, code, &scope, None, &mut false, None)
         .ok()?
@@ -608,7 +609,7 @@ fn lower_checked(
     let mut joins: Vec<Join> = vec![];
     // Open callbacks remember the caller's stack and the start of their statements.
     let mut callbacks: Vec<(usize, Vec<Entry>, String, bool, usize)> = vec![];
-    let joined = crate::routes::joined(plan);
+    let joined = scope.uses_route_frames(plan);
     let transactional = scope.turns || transactional(plan);
     let pop = |s: &mut Vec<Entry>| s.pop().ok_or("resource expression stack".to_string());
     let ops = instructions(plan.code(code))
@@ -691,7 +692,7 @@ fn lower_checked(
                         result.forwards = yes.forwards && no.forwards;
                         if pure {
                             result = match (
-                                scope.finite_items || scope.dimension_strings,
+                                scope.finite_items || scope.string_choices,
                                 test.value.as_ref(),
                             ) {
                                 (true, Some(Value::Bool(true))) => yes,
@@ -828,7 +829,7 @@ fn lower_checked(
                 Opcode::JumpIfNone => {
                     let top = stack.last().ok_or("option match")?;
                     let mut test = entry(format!("({}!==null)", top.js), true);
-                    if scope.dimension_strings {
+                    if scope.string_choices {
                         if *traps {
                             // Preserve the payload evaluation even when its value is unused.
                             test.condition_taken = top.option_tag;
@@ -847,7 +848,7 @@ fn lower_checked(
                 }
                 Opcode::Unwrap => {
                     let mut value = pop(&mut stack)?;
-                    if scope.dimension_strings && value.lazy_derive.is_some() {
+                    if scope.string_choices && value.lazy_derive.is_some() {
                         if let Some(unfolded) =
                             finite_eval::unfold_lazy_entry(plan, &value, scope, traps)?
                         {
@@ -856,7 +857,7 @@ fn lower_checked(
                     }
                     value.option = false;
                     value.option_tag = None;
-                    value.value = match (scope.dimension_strings, value.value) {
+                    value.value = match (scope.string_choices, value.value) {
                         (true, Some(Value::Option(Some(payload)))) => {
                             Some(payload.as_ref().clone())
                         }
@@ -915,7 +916,7 @@ fn lower_checked(
                     Some(entry("nav".into(), false))
                 }
                 Opcode::LoadSlot => {
-                    if scope.dimension_strings && crate::bindings::fixed_slot(plan, id) {
+                    if scope.string_choices && crate::bindings::fixed_slot(plan, id) {
                         let init = plan.slots[id as usize].init;
                         if let Some(value) = constant(plan, init, &Scope::default()).and_then(known)
                         {
@@ -976,7 +977,7 @@ fn lower_checked(
                         traps,
                         None,
                     )?;
-                    if scope.dimension_strings && value.condition_key.is_none() {
+                    if scope.string_choices && value.condition_key.is_none() {
                         value.condition_key = Some(value.js.clone());
                     }
                     if !capture_thunk(plan, d) && guarded(plan, None) {
@@ -1016,7 +1017,7 @@ fn lower_checked(
                         option: true,
                         option_tag: Some(true),
                         value: (scope.finite_items
-                            || scope.dimension_strings
+                            || scope.string_choices
                             || scope.authored_data.enabled())
                         .then(|| value.value.map(Value::some))
                         .flatten(),
@@ -1156,7 +1157,7 @@ fn lower_checked(
                     }
                     let args = [a, b];
                     Some(Entry {
-                        condition_key: scope.dimension_strings.then(|| {
+                        condition_key: scope.string_choices.then(|| {
                             let condition_args = args.each_ref().map(Entry::condition_identity);
                             primitive(i.op, &condition_args, scalar)
                         }),
@@ -1177,8 +1178,8 @@ fn lower_checked(
                 | Opcode::Not => {
                     let n = primitive_arity(i.op).expect("a primitive expression");
                     let mut args = stack.split_off(stack.len().checked_sub(n).ok_or("operands")?);
-                    let dimension = scope.dimension_strings && i.op == Opcode::Concat;
-                    if dimension {
+                    let join_choices = scope.string_choices && i.op == Opcode::Concat;
+                    if join_choices {
                         for arg in &mut args {
                             if arg.lazy_derive.is_some() {
                                 if let Some(unfolded) =
@@ -1189,10 +1190,10 @@ fn lower_checked(
                             }
                         }
                     }
-                    let mut value = if dimension {
-                        concat_dimension(&args[0], &args[1])
+                    let mut value = if join_choices {
+                        concat_choices(&args[0], &args[1])
                             .unwrap_or_else(|| entry(primitive(i.op, &args, true), true))
-                    } else if scope.dimension_strings && i.op == Opcode::Not {
+                    } else if scope.string_choices && i.op == Opcode::Not {
                         match &args[0].negates {
                             Some(positive) => Entry {
                                 condition_key: positive.key.clone(),
