@@ -915,6 +915,9 @@ pub(super) fn check_command(
     if super::frame_commands::is(name) {
         return super::frame_commands::command_args(name, args, scope, shapes, span);
     }
+    if name == "copyText" && args.len() != 1 {
+        return err("type-arity", "`copyText(value)` takes one argument", span);
+    }
     if name == "relaunch" && !args.is_empty() {
         return err("type-relaunch", "`relaunch()` takes no arguments", span);
     }
