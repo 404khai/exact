@@ -57,28 +57,24 @@ internal object ExactIbexBoot {
         savedNav: ByteArray?,
         plan: ByteArray,
         keptBytes: ByteArray?,
-        initW: Float,
-        initH: Float,
-        bootTop: Float,
-        bootRight: Float,
-        bootBottom: Float,
-        bootLeft: Float,
+        window: ExactActivity.WindowSample,
         measurer: TextMeasurer,
         waker: AuthFenceWaker,
     ): Long {
+        val (width, height, font, top, right, bottom, left) = window
         val ibcBytes = assets.open("app.ibc").use { it.readBytes() }
         check(ibcBytes.isNotEmpty()) { "assets/app.ibc is empty" }
         if (sharedApp != 0L) {
             return IbexNative.createInAppWithIbc(
                 sharedApp, sidArg, primaryArg, rootedArg, initialUrl,
                 savedNav, keptBytes, ibcBytes,
-                initW, initH, 16f, bootTop, bootRight, bootBottom, bootLeft,
+                width, height, font, top, right, bottom, left,
                 measurer, waker,
             )
         }
         return IbexNative.createWithKeptAndIbc(
             plan, keptBytes, ibcBytes,
-            initW, initH, 16f, bootTop, bootRight, bootBottom, bootLeft,
+            width, height, font, top, right, bottom, left,
             measurer,
         )
     }
