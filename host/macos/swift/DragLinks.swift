@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 
 @MainActor
 func bindDragLink(_ view: SceneControlView, _ node: ExactSceneNode?, _ snapshot: Snapshot?) {
@@ -25,10 +26,56 @@ extension SessionView {
   }
 }
 
+private final class LinkDocumentData: NSObject, NSPasteboardItemDataProvider {
+  let document: LinkDocument
+
+  init(_ document: LinkDocument) { self.document = document }
+
+  func pasteboard(
+    _ pasteboard: NSPasteboard?, item: NSPasteboardItem,
+    provideDataForType type: NSPasteboard.PasteboardType
+  ) {
+    if let data = document.render(type == .html ? .html : .flatRTFD) {
+      item.setData(data, forType: type)
+    }
+  }
+}
+
+private final class LinkFile: NSObject, NSFilePromiseProviderDelegate {
+  let photo: LinkPhoto
+  let queue: OperationQueue
+
+  init(_ photo: LinkPhoto, queue: OperationQueue) {
+    self.photo = photo
+    self.queue = queue
+  }
+
+  func filePromiseProvider(_ provider: NSFilePromiseProvider, fileNameForType type: String)
+    -> String
+  {
+    photo.name
+  }
+
+  func operationQueue(for provider: NSFilePromiseProvider) -> OperationQueue { queue }
+
+  func filePromiseProvider(
+    _ provider: NSFilePromiseProvider, writePromiseTo url: URL,
+    completionHandler: @escaping (Error?) -> Void
+  ) {
+    do {
+      try FileManager.default.copyItem(at: photo.url, to: url)
+      completionHandler(nil)
+    } catch {
+      completionHandler(error)
+    }
+  }
+}
+
 @MainActor
 final class LinkSource: NSObject, NSDraggingSource {
   let localTransfer: LocalLinkTransfer?
   let item = NSPasteboardItem()
+  let writers: [NSPasteboardWriting]
   private let style: LinkLiftStyle
 
   let lift: LinkLift?
@@ -37,10 +84,28 @@ final class LinkSource: NSObject, NSDraggingSource {
     self.lift = lift
     style = offer.style
     localTransfer = offer.localTransfer
+    if offer.files {
+      let queue = OperationQueue()
+      writers = offer.photos.map { photo in
+        let file = LinkFile(photo, queue: queue)
+        let promise = NSFilePromiseProvider(fileType: photo.type.identifier, delegate: file)
+        // AppKit holds its delegate weakly. Retain it for the life of the promise.
+        promise.userInfo = file
+        return promise
+      }
+    } else {
+      writers = [item]
+      if let document = offer.document {
+        let types = document.types.map { NSPasteboard.PasteboardType($0.identifier) }
+        if !types.isEmpty && !item.setDataProvider(LinkDocumentData(document), forTypes: types) {
+          return nil
+        }
+      } else if !offer.html.isEmpty && !item.setData(offer.html, forType: .html) {
+        return nil
+      }
+      guard offer.plain.isEmpty || item.setString(offer.plain, forType: .string) else { return nil }
+    }
     super.init()
-    guard offer.plain.isEmpty || item.setString(offer.plain, forType: .string),
-      offer.html.isEmpty || item.setData(offer.html, forType: .html)
-    else { return nil }
   }
 
   func preview(_ image: NSImage, in rect: NSRect, on control: NSView) -> (NSRect, NSImage) {
@@ -176,15 +241,18 @@ final class LinkDrag: NSPanGestureRecognizer {
     image.addRepresentation(bitmap)
     // Drawing can run application code. Recheck the original window hit at handoff.
     guard previewRect() == rect, let source = source(at: origin) else { return }
-    let item = NSDraggingItem(pasteboardWriter: source.item)
     let (frame, preview) = source.preview(image, in: rect, on: control)
-    item.setDraggingFrame(frame, contents: preview)
+    let items = source.writers.enumerated().map { index, writer in
+      let item = NSDraggingItem(pasteboardWriter: writer)
+      item.setDraggingFrame(frame, contents: index == 0 ? preview : nil)
+      return item
+    }
     if #available(macOS 27, *) {
-      _ = control.beginDraggingSession(items: [item], gesture: self, source: source)
+      _ = control.beginDraggingSession(items: items, gesture: self, source: source)
     } else if let event = NSApp.currentEvent, event.window === control.window,
       event.type == .leftMouseDragged
     {
-      control.beginDraggingSession(with: [item], event: event, source: source)
+      control.beginDraggingSession(with: items, event: event, source: source)
     }
   }
 }

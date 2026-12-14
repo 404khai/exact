@@ -1209,7 +1209,7 @@ component App:
         source.replace("type=\"x-exact/landmark\", ", ""),
         source.replace("text=name)", "text=name, text=name)"),
         source.replace("text=name)", "text=1)"),
-        source.replace("text=name)", "text=name, pictures=[name])"),
+        source.replace("text=name)", "text=name, pictures=[1])"),
         source.replace("draggable=true", "draggable=true draggable=false"),
         source.replace("text=name)", "files=[name])"),
         source.replace("link href=\"/detail\"", "view"),
@@ -1229,6 +1229,7 @@ component App:
             .row::<exact_scene::DragOffer>(plain)
             .expect("plain offer");
         assert_eq!((row.lift_ground, row.lift_shape), (4, 1));
+        assert_eq!(row.has_pictures, 0);
         assert_eq!(row.lift_inset, -12.);
         assert_eq!(row.lift_radius, if enabled { 27. } else { 9. });
         assert_eq!(payload, name);
@@ -1253,6 +1254,103 @@ component App:
         h.apply(&Op::Press("toggle"));
         h.apply(&Op::Take);
         h.apply(&Op::Present);
+    }
+}
+
+#[cfg(exact_native)]
+#[test]
+fn draggable_link_preserves_picture_and_named_file_order() {
+    let source = r#"
+component App:
+  state photos: string[] = ["assets/z.jpg", "assets/a b.png"]
+  state pictures: string[] = ["assets/z.jpg"]
+  state names: string[] = ["山", "A%"]
+  action remove:
+    photos = ["assets/a b.png"]
+  action rename:
+    names = ["A%"]
+  action clear:
+    photos = []
+    pictures = []
+    names = []
+  view:
+    column:
+      button "Remove" press=remove testId="remove"
+      button "Match" press=rename testId="rename"
+      button "Clear" press=clear testId="clear"
+      link href="/place" draggable=true dataTransfer=DataTransfer(text="Peak", html=`<p>Peak</p><img src="assets/z.jpg">`, pictures=pictures, type="x-exact/place", data="42") testId="place":
+        text "Place"
+      link href="/album" draggable=true dataTransfer=DataTransfer(files=photos, names=names) testId="album":
+        text "Album"
+"#;
+    let plan = contract::compile(source).unwrap();
+    for bad in [
+        "files=photos",
+        "names=names",
+        "pictures=photos, names=names",
+        "text=\"Peak\", pictures=photos",
+        "files=photos, names=names, text=\"x\"",
+        "files=photos, names=[42]",
+        "files=\"z.jpg\", names=names",
+    ] {
+        assert!(
+            contract::compile(&source.replace("files=photos, names=names", bad)).is_err(),
+            "{bad}"
+        );
+    }
+    let (mut h, _) = host(&plan);
+    for (next, files) in [
+        (
+            "remove",
+            Some("assets%2Fz.jpg\nassets%2Fa%20b.png\n%E5%B1%B1\nA%25\n"),
+        ),
+        ("rename", None),
+        ("clear", Some("assets%2Fa%20b.png\nA%25\n")),
+        ("", None),
+    ] {
+        let place = h.node("place");
+        let album = h.node("album");
+        let (source, card) = h.scene.row::<exact_scene::DragOffer>(place).unwrap();
+        assert_eq!(
+            &card[source.type_end as usize..source.data_end as usize],
+            "42"
+        );
+        assert_eq!(source.assets_end as usize, card.len());
+        assert_eq!(source.has_pictures, 1);
+        if let Some((offer, payload)) = h.scene.row::<exact_scene::DragOffer>(album) {
+            assert_eq!(offer.data_end, 0);
+            assert_eq!(
+                &payload[offer.assets_end as usize..],
+                if next == "remove" {
+                    "%E5%B1%B1\nA%25\n"
+                } else {
+                    "A%25\n"
+                }
+            );
+        }
+        assert_eq!(
+            &card[source.data_end as usize..],
+            if next.is_empty() {
+                ""
+            } else {
+                "assets%2Fz.jpg\n"
+            }
+        );
+        assert_eq!(
+            &card[source.plain_end as usize..source.html_end as usize],
+            r#"<p>Peak</p><img src="assets/z.jpg">"#
+        );
+        assert_eq!(
+            h.scene
+                .row::<exact_scene::DragOffer>(album)
+                .map(|(_, s)| s.as_str()),
+            files
+        );
+        if !next.is_empty() {
+            h.apply(&Op::Press(next));
+            h.apply(&Op::Take);
+            h.apply(&Op::Present);
+        }
     }
 }
 
