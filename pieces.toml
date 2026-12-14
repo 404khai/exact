@@ -317,6 +317,7 @@ grow = [
   [31, "Locate each refused module operation at the calls and resources that use it."],
   [-1, "Resolve UIKit refusals through the authored property or style binding"],
   [5, "Use UIKit admission when checking a Contract for iOS (LLP 1172.012)."],
+  [54, "Locate every refused UIKit control alongside engine findings and report each authored style once (LLP 1258.003 D4)."],
 ]
 
 [[piece]]
@@ -724,6 +725,7 @@ grow = [
   [19, "Measure the visible reorder rectangle separately from native scroll travel and row positions (LLP 1215.004)."],
   [56, "Present authored alerts and announce grouped error text at the requested priority (LLP 1209.005)."],
   [36, "Retain the applied padding deductions for UIKit reorder edges only when the plan needs both (LLP 1245.000 S3)."],
+  [19, "Share native kind selection and control refusals between the iOS check and build (LLP 1258.003 D4)."],
 ]
 
 [[piece]]

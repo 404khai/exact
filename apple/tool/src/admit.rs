@@ -9,6 +9,7 @@ pub struct IosAdmissionRefusal {
     pub key: Option<String>,
     pub message: String,
     pub guidance: Option<String>,
+    pub nodes: Vec<exact_plan::NodesId>,
 }
 
 /// Maps well-known refused admission keys to concrete author guidance (`LLP 1258.003` D4.3).
@@ -42,8 +43,19 @@ pub fn admit_ios_plan(
     app_dir: &Path,
     is_origin: bool,
 ) -> Result<(), Vec<IosAdmissionRefusal>> {
+    check_ios_plan(plan, app_dir, is_origin, true)
+}
+
+/// Run UIKit presentation checks even when shared engine admission already refused the plan.
+pub fn check_ios_plan(
+    plan: &Plan,
+    app_dir: &Path,
+    is_origin: bool,
+    check_links: bool,
+) -> Result<(), Vec<IosAdmissionRefusal>> {
     let manifest = contract::Manifest::read(app_dir).map_err(|message| {
         vec![IosAdmissionRefusal {
+            nodes: Vec::new(),
             key: None,
             message,
             guidance: Some("repair app.json before checking iOS".into()),
@@ -52,20 +64,30 @@ pub fn admit_ios_plan(
     let mut refusals = Vec::new();
     if let Err(message) = crate::build::haptics::Patterns::for_plan(app_dir, &manifest.json, plan) {
         refusals.push(IosAdmissionRefusal {
+            nodes: Vec::new(),
             key: Some("apple.haptics".into()),
             message,
             guidance: Some("check the cue and bundle-relative resource paths in app.json".into()),
         });
     }
     let tier2 = !is_origin && crate::selection::needs_tier2_text(plan);
-    let canvas = crate::selection::app_drawers_requested(plan, app_dir, false)
-        && !manifest
-            .json
-            .get("worlds")
-            .and_then(|v| v.as_object())
-            .is_some_and(|worlds| !worlds.is_empty());
+    let has_world = manifest
+        .json
+        .get("worlds")
+        .and_then(|v| v.as_object())
+        .is_some_and(|worlds| !worlds.is_empty());
+    let canvas = !has_world && crate::selection::app_drawers_requested(plan, app_dir, false);
+    for r in crate::selection::kind_refusals(plan, canvas || has_world) {
+        refusals.push(IosAdmissionRefusal {
+            key: Some(r.key),
+            message: format!("UIKit cannot present {}. {}", r.description, r.guidance),
+            guidance: Some(r.guidance),
+            nodes: r.nodes,
+        });
+    }
     for (site, name) in crate::selection::style_refusals_for_product(plan, tier2, canvas) {
         refusals.push(IosAdmissionRefusal {
+            nodes: Vec::new(),
             key: Some(format!("host.ios.node.{site}.style.{name}")),
             message: format!("UIKit cannot present {name} on plan node {site}"),
             guidance: Some(if name.ends_with("DragFor") {
@@ -76,6 +98,23 @@ pub fn admit_ios_plan(
         });
     }
     if is_origin {
+        return refusals.is_empty().then_some(()).ok_or(refusals);
+    }
+    if exact_core_link::plan_uses_native_views(plan) {
+        if let Err(err) = crate::build::native_views::select(plan, app_dir, false, false) {
+            refusals.push(IosAdmissionRefusal {
+                nodes: Vec::new(),
+                key: Some("host.ios.native-views.missing-module".into()),
+                message: err,
+                guidance: Some(
+                    "add `modules/apple/*.swift` defining an `ExactModule` subclass and `let exactModule: ExactModule.Type = ...`"
+                        .into(),
+                ),
+            });
+        }
+    }
+
+    if !check_links {
         return refusals.is_empty().then_some(()).ok_or(refusals);
     }
     let vectors = crate::selection::native(plan, "Svg");
@@ -103,59 +142,6 @@ pub fn admit_ios_plan(
         || exact_core_link::plan_uses_native_views(plan)
         || crate::selection::viewport(plan);
 
-    if exact_core_link::plan_uses_native_views(plan) {
-        if let Err(err) = crate::build::native_views::select(plan, app_dir, false, false) {
-            refusals.push(IosAdmissionRefusal {
-                key: Some("host.ios.native-views.missing-module".into()),
-                message: err,
-                guidance: Some(
-                    "add `modules/apple/*.swift` defining an `ExactModule` subclass and `let exactModule: ExactModule.Type = ...`"
-                        .into(),
-                ),
-            });
-        }
-    }
-
-    // UIKit (`Host::Uikit`) does not yet present native `Checkbox`/`Switch`/`Range` controls
-    // (`LLP 1258.001` D1, `scene/tables/scene.json`).
-    for node in plan.nodes.iter() {
-        if node.node_type == exact_schema::NodeType::Control as u8 {
-            let prop = |key: exact_schema::PropId| {
-                let binding = node
-                    .bindings
-                    .iter()
-                    .map(|id| plan.binding(id))
-                    .filter(|b| b.kind == exact_plan::BindingKind::Prop && b.id == key as u16)
-                    .last()?;
-                let (bytes, _) = plan.read_code(plan.code(binding.expr));
-                let mut reader = exact_plan::bytes::Reader::new(bytes);
-                if reader.u8().ok()? != exact_plan::Opcode::Str as u8 {
-                    return None;
-                }
-                Some(plan.str(exact_plan::StrId(reader.u32().ok()?)))
-            };
-            let ty = prop(exact_schema::PropId::Type);
-            if matches!(ty, Some("checkbox" | "range" | "radio")) || ty.is_none() {
-                let role = prop(exact_schema::PropId::AccessibilityRole);
-                let kind_name = if role == Some("switch") {
-                    "Switch"
-                } else {
-                    ty.unwrap_or("checkbox")
-                };
-                refusals.push(IosAdmissionRefusal {
-                    key: Some(format!("host.ios.unpresented-control.{kind_name}")),
-                    message: format!(
-                        "iOS (UIKit) does not yet present native `{kind_name}` form controls"
-                    ),
-                    guidance: Some(
-                        "use a styled pressable toggle/control or target `macos` / `web`".into(),
-                    ),
-                });
-                break;
-            }
-        }
-    }
-
     if let Err(err) = ios_links(plan, images, tier2, native_hints, scene_admission) {
         let raw = err.to_string();
         let (key, guidance) = format_refusal_guidance(&raw);
@@ -164,6 +150,7 @@ pub fn admit_ios_plan(
             None => format!("exact-core-link did not admit plan whole: {raw}"),
         };
         refusals.push(IosAdmissionRefusal {
+            nodes: Vec::new(),
             key,
             message,
             guidance,

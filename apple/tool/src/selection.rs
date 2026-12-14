@@ -854,22 +854,27 @@ fn control_kind(
     exact_schema::ControlKind::from_parts(NodeType::Control, ty, role, has_val)
 }
 
+fn native_kind(
+    plan: &exact_plan::Plan,
+    node: &exact_plan::NodesRow,
+) -> Option<exact_scene_images::Kind> {
+    let ty = NodeType::from_wire(node.node_type)?;
+    let control = if ty == NodeType::Control {
+        control_kind(plan, node)
+    } else {
+        None
+    };
+    exact_scene_images::kind_of_schema(ty, control)
+}
+
 /// Select Swift sources with the complete catalogue. The base catalogue omits Image.
 pub fn native(plan: &exact_plan::Plan, kind: &str) -> bool {
     let Some(want) = exact_scene_images::Kind::named(kind).filter(|k| k.name() == kind) else {
         return false;
     };
-    plan.nodes.iter().any(|node| {
-        let Some(ty) = NodeType::from_wire(node.node_type) else {
-            return false;
-        };
-        let control = if ty == NodeType::Control {
-            control_kind(plan, &node)
-        } else {
-            None
-        };
-        exact_scene_images::kind_of_schema(ty, control) == Some(want)
-    })
+    plan.nodes
+        .iter()
+        .any(|node| native_kind(plan, &node) == Some(want))
 }
 
 mod fields;
@@ -882,18 +887,42 @@ fn scene_table() -> serde_json::Value {
     serde_json::from_str(include_str!("../../../scene/tables/scene.json")).expect("scene schema")
 }
 
-pub(crate) fn kind_refusals(plan: &exact_plan::Plan, draws: bool) -> Vec<String> {
+#[derive(Debug)]
+pub(crate) struct KindRefusal {
+    pub key: String,
+    pub description: String,
+    pub guidance: String,
+    pub nodes: Vec<exact_plan::NodesId>,
+}
+
+pub(crate) fn kind_refusals(plan: &exact_plan::Plan, draws: bool) -> Vec<KindRefusal> {
     let scene = scene_table();
+    let mut sites = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for (index, node) in plan.nodes.iter().enumerate() {
+        if let Some(kind) =
+            native_kind(plan, &node).filter(|kind| !kind.presented(exact_scene_images::Host::Uikit))
+        {
+            sites
+                .entry(kind.name())
+                .or_default()
+                .push(exact_plan::NodesId(index as u32));
+        }
+    }
     scene["kinds"]
         .as_array()
         .unwrap()
         .iter()
         .filter_map(|row| {
-            let reason = row["uikit_refusal"].as_str()?;
+            let refusal = row.get("uikit_refusal")?;
             if draws && row["uikit_drawer"] == true {
                 return None;
             }
-            native(plan, row["name"].as_str().unwrap()).then(|| reason.to_owned())
+            Some(KindRefusal {
+                nodes: sites.remove(row["name"].as_str().unwrap())?,
+                key: refusal["key"].as_str().unwrap().into(),
+                description: refusal["description"].as_str().unwrap().into(),
+                guidance: refusal["guidance"].as_str().unwrap().into(),
+            })
         })
         .collect()
 }

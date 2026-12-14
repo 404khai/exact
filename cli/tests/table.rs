@@ -50,6 +50,42 @@ fn migration_checklist_inspects_the_named_project_without_writing() {
 }
 
 #[test]
+fn ios_check_locates_each_unpresented_control_alongside_engine_refusals() {
+    let app = br#"component App:
+  view:
+    column:
+      input type="date" aria-label="Start"
+      input type="file" aria-label="Attachment"
+      input type="date" aria-label="End"
+      text "Notes" user-select="text"
+"#;
+    let (out, _) = run("exact check ios", &[("app.contract", app)]);
+    let uses = |key: &str| {
+        let finding = out
+            .findings
+            .iter()
+            .find(|f| f.actual.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing {key}: {:?}", out.findings));
+        finding
+            .range
+            .iter()
+            .chain(finding.related.iter().map(|loc| &loc.range))
+            .map(|r| (r.file.as_str(), r.line))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        uses("host.ios.unpresented-control.date"),
+        [("app.contract", 4), ("app.contract", 6)]
+    );
+    assert_eq!(
+        uses("host.ios.unpresented-control.file"),
+        [("app.contract", 5)]
+    );
+    assert_eq!(uses("value.style.user_select"), [("app.contract", 7)]);
+    assert_eq!(out.result["errors"], 3, "{:?}", out.findings);
+}
+
+#[test]
 fn ios_text_and_input_wrap_anywhere() {
     let app = br#"component App:
   view:
