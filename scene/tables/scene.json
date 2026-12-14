@@ -3661,6 +3661,31 @@
           ]
         ],
         [
+          "lift_shape",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ],
+        [
+          "lift_inset",
+          "f32"
+        ],
+        [
+          "lift_radius",
+          "f32",
+          "finite_nonneg"
+        ],
+        [
+          "lift_ground",
+          "u32",
+          [
+            0,
+            5
+          ]
+        ],
+        [
           "payload",
           "str"
         ]

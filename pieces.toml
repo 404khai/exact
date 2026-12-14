@@ -314,6 +314,7 @@ grow = [
   [2, "Refuse link transfers until browser delivery is available (LLP 1263.003 D1)."],
   [1, "Refuse source actions without a browser transfer implementation (LLP 1263.003 D1)."],
   [1, "Refuse local drop destinations without browser delivery (LLP 1263.003 D1)."],
+  [2, "Reject link lift styling until browser drag delivery exists (LLP 1263.003 D1)."],
 ]
 
 [[piece]]
@@ -869,6 +870,7 @@ grow = [
   [63, "Route native link drag actions through the current session and generation (LLP 1263.003 D1)."],
   [160, "Select local UIKit drop interactions and share Apple policy checks (LLP 1263.003 D1)."],
   [217, "Track typed link previews and dispatch them through native hits (LLP 1263.003 D2)."],
+  [98, "Apply link lift outlines and return to the current UIKit controller (LLP 1263.003 D1)."],
 ]
 
 [[piece]]
@@ -1275,6 +1277,7 @@ grow = [
   [102, "Recheck the live membership before dispatching a typed drop (LLP 1263.003 D1)."],
   [85, "Publish drag listeners and admit typed local previews without items (LLP 1263.003 D2)."],
   [1, "Share the admitted text blur radius with link selection and omit the presenter for closed zero-radius choices."],
+  [22, "Publish numeric lift geometry and the host background role (LLP 1263.003 D1)."],
 ]
 
 [[piece]]
@@ -2705,6 +2708,7 @@ grow = [
   [2, "Test a one-line Mac title for overflow before shaping its full text (LLP 1252 section 11)."],
   [12, "Find native line breaks in Mac previews without spaces (LLP 1252 section 11)."],
   [29, "Bound Mac preview layout and truncation at complete paragraphs (LLP 1252 section 11)."],
+  [8, "Skip stale Mac shortcuts without losing later input and share command layout checks (LLP 1258.001 D2.1, LLP 1253.001 D2)."],
   [9, "Order Mac worker keys across editor removal and changes of listener (LLP 1258.001 D2.1)."],
   [64, "Draw and reuse Mac symbols at window scale and rescale SVG layers (LLP 1252 sections 8 and 11)."],
   [18, "Align nested Mac frames after fractional moves and backing scale changes (LLP 1253.000 D1)."],
@@ -2737,6 +2741,7 @@ grow = [
   [23, "Drive link drag actions from the AppKit tracking session (LLP 1263.003 D1)."],
   [79, "Resolve typed drops through the AppKit window hit and spring links (LLP 1263.003 D1)."],
   [44, "Send AppKit hover changes and exits to the held link (LLP 1263.003 D2)."],
+  [50, "Clip styled drag previews at the AppKit window content edge (LLP 1263.003 D1)."],
   [19, "Defer viewport sampling during native scene application (LLP 1252 D3)."],
 ]
 
