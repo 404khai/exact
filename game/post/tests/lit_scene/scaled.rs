@@ -33,8 +33,9 @@ impl<const PERCENT: u8> Game for Scene<PERCENT> {
         }
         let point = HudAnchor::TopLeft.place(v.size_points(), v.safe_area(), Vec2::ONE, Vec2::ZERO);
         v.instance("marker").look(Layer([point.x, point.y]));
-        v.instance("text")
-            .look(HudText::new("H", Vec2::new(9., 1.), 6., [255; 4]));
+        v.instance("text").look(
+            HudText::new("H", Vec2::new(9., 1.), 6., [255; 4]).clip([-1.25, 1.25, 13.5, 19.]),
+        );
     }
 }
 

@@ -82,6 +82,16 @@ fn only_the_world_has_depth_and_msaa_and_only_scaling_needs_a_colour_target() {
             let scene = passes[0];
             assert!(scene.depth.is_some());
             assert_eq!(scene.colors[0].resolve.is_some(), samples == Four);
+            // Round the text clip in presentation pixels and intersect it with the view.
+            assert!(frame.commands.iter().any(|cmd| matches!(
+                cmd,
+                Command::SetScissor(exact_gpu_device::Rect {
+                    x: 0,
+                    y: 3,
+                    width: 25,
+                    height: 29
+                })
+            )));
             for p in &passes[1..] {
                 assert!(p.depth.is_none() && p.colors[0].resolve.is_none());
             }
@@ -169,12 +179,16 @@ fn held_resize_keeps_views_independent_and_disabling_retires_the_target() {
 
 #[cfg(debug_assertions)]
 #[test]
-fn seeded_scale_bypass_and_wrong_hud_camera_change_the_expected_pixels() {
+fn bypassing_scale_or_using_the_wrong_hud_camera_or_clip_changes_pixels() {
     use exact_game_render_core::RenderFault;
     let (sim, view, mut renderer) = lit_scene::scaled::prepare::<50>(SampleCount::One);
     let good = pixels(&lit_scene::draw(&sim, &view, &mut renderer, true));
     assert!(filtered(&good));
-    for fault in [RenderFault::PostSkipped, RenderFault::HudUsesViewCamera] {
+    for fault in [
+        RenderFault::PostSkipped,
+        RenderFault::HudUsesViewCamera,
+        RenderFault::HudIgnoresClip,
+    ] {
         let (sim, view, mut renderer) = lit_scene::scaled::prepare::<50>(SampleCount::One);
         renderer.inject(fault);
         renderer.sync(&sim, &[&view]);
