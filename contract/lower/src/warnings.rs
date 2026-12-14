@@ -101,7 +101,7 @@ pub(crate) fn with_text_styles(
                 }
                 out.extend(roles::button(tag, children).filter(|_| fresh));
                 out.extend(roles::dialog_role(tag, attrs, span).filter(|_| fresh));
-                out.extend(roles::level_without_heading(tag, attrs, span).filter(|_| fresh));
+                out.extend(roles::level_without_heading(tag, attrs).filter(|_| fresh));
                 out.extend(roles::keys(attrs, children, span, &controlled).filter(|_| fresh));
                 if fresh {
                     line_height::multiplier(attrs, &mut out);
