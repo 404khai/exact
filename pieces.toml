@@ -1136,6 +1136,7 @@ grow = [
   [7, "Select the vector renderer for inline SVG nodes (LLP 1115.003)."],
   [46, "Drive precompiled app calls and coordinate replies across shared windows (LLP 1208)."],
   [148, "Select standalone translations and resolve external links against the current window (LLP 1215.005)."],
+  [314, "Select platform colour roles from the values a plan can produce and preserve scoped paint (LLP 1095)."],
 ]
 
 [[piece]]

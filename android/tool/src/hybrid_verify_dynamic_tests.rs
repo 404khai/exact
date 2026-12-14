@@ -21,7 +21,7 @@ fn seeded_hybrid_verify_enforces_dynamic_colour_p9_isolation_and_strict_exports(
         let mut entries: Vec<(&str, &[u8], u16)> = vec![
             ("AndroidManifest.xml", b"manifest", 0),
             ("resources.arsc", b"res", 0),
-            ("assets/app.plan", b"EXACTPLAN", 0),
+            ("assets/app.plan", super::minimal_plan_bytes(), 0),
             ("lib/arm64-v8a/libexact_android.so", &so, 0),
         ];
         for (name, bytes) in dexes {
@@ -174,7 +174,7 @@ fn seeded_hybrid_verify_refuses_malformed_dex_tables_and_secondary_dex() {
         let mut entries: Vec<(&str, &[u8], u16)> = vec![
             ("AndroidManifest.xml", b"manifest", 0),
             ("resources.arsc", b"res", 0),
-            ("assets/app.plan", b"EXACTPLAN", 0),
+            ("assets/app.plan", super::minimal_plan_bytes(), 0),
             ("lib/arm64-v8a/libexact_android.so", &so, 0),
         ];
         for (name, bytes) in dexes {

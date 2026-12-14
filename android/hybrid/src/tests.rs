@@ -1211,6 +1211,7 @@ fn reparented_subtree_between_unchanged_scopes_invalidates_inherited_colours_and
             accent: ScopeAccent::Rgba as u32,
             light: 0x0A84_FFFF,
             dark: 0x0A84_FFFF,
+            ..Default::default()
         },
         ColourScope {
             node: 3,
@@ -1218,6 +1219,7 @@ fn reparented_subtree_between_unchanged_scopes_invalidates_inherited_colours_and
             accent: ScopeAccent::Rgba as u32,
             light: 0xFF3B_30FF,
             dark: 0xFF3B_30FF,
+            ..Default::default()
         },
         ColourScope {
             node: 7,
@@ -1225,6 +1227,7 @@ fn reparented_subtree_between_unchanged_scopes_invalidates_inherited_colours_and
             accent: ScopeAccent::Inherit as u32,
             light: 0,
             dark: 0,
+            ..Default::default()
         },
     ];
     rev1.paints.push(Paint {
