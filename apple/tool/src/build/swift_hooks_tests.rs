@@ -295,10 +295,10 @@ fn gesture_bridge_hooks_are_empty_stubs_until_opted_in() {
     assert!(
         plain.contains("@inline(__always) func hasGestureBridge(_ view: UIView) -> Bool { false }")
     );
-    assert!(plain.contains("@inline(__always) func attachGestureBridge("));
+    assert!(!plain.contains("func attachGestureBridge("));
     assert!(plain.contains("@inline(__always) func gestureFace(_ id: UInt32) {}"));
     assert!(plain.contains("@inline(__always) func resetRecycledGesture(_ view: UIView) {}"));
-    assert!(plain.contains("@inline(__always) func syncGestureBridge("));
+    assert!(!plain.contains("func syncGestureBridge("));
     assert!(plain.contains("@inline(__always) func detachAllGestureBridges() {}"));
     assert!(!plain.contains("ExactGestureBridge"));
     assert!(!plain.contains("ScrollPolicyPan"));
@@ -319,16 +319,15 @@ fn gesture_bridge_hooks_are_empty_stubs_until_opted_in() {
         ..SwiftHooks::default()
     }
     .emit(&mut wired);
-    assert!(wired.contains("ExactGestureBridge(nodeId: nodeId, dsl: dsl)"));
+    assert!(!wired.contains("func attachGestureBridge("));
     assert!(wired.contains("func hasGestureBridge(_ view: UIView) -> Bool { view.gestureRecognizers?.contains(where: { $0 is ExactGestureBridge || $0 is ExactReorderRecognizer || $0 is ExactHeightDrag }) == true }"));
-    assert!(wired.contains("ExactSceneGesture?"));
     assert!(wired.contains("SceneTable.gesture.rawValue"));
-    assert!(wired.contains(
-        "ExactGestureBridge.sync(view, in: self, nodeId: UInt64(id), dsl: dsl, paintLayer: layers[id])"
-    ));
-    assert!(wired.contains("ExactGestureBridge.closeSession(self)"));
+    assert!(wired.contains("ExactGestureBridge.sync(view, in: self, row: row, dsl: dsl)"));
+    assert!(wired.contains("ExactGestureBridge.detach(view, returningTo: self)"));
+    assert!(wired.contains("GestureSessionHost.closeHost(self)"));
     assert!(wired.contains("ExactGestureBridge.detach(view)"));
-    assert!(wired.contains("(bridge as? ExactGestureBridge)?.close()"));
+    assert!(!wired.contains("func syncGestureBridge("));
+    assert!(!wired.contains("func detachGestureBridge(_ bridge:"));
     assert!(super::GESTURE_BRIDGE_C_HEADER.contains("exact_gesture_sample_transform"));
     assert!(super::GESTURE_BRIDGE_C_HEADER.contains("exact_gesture_handoff_bounds"));
     assert_eq!(

@@ -1008,6 +1008,7 @@ grow = [
   [34, "Expose the visible inspector before the overlapping detail in UIKit automation. LLP 1263."],
   [3, "Ignore document metadata when checking for a stable native menu anchor. LLP 1172.007."],
   [-20, "Share paint layer retirement and corner geometry across changes to a rotated border (LLP 1172.012 E1)."],
+  [-76, "Pass the gesture row to one session-owned registration path and share its commit callback (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

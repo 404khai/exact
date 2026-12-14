@@ -7,14 +7,12 @@ pub(crate) fn swift() -> String {
     func noAnim(_ body: () -> Void) { UIView.performWithoutAnimation(body) }
     func releaseTouches(ownedBy: GestureProbe, cancelAt: Double) {}
     func unregister(_ bridge: GestureProbe) {}
-    func close() {}
 }
 
 @MainActor final class GestureProbe {
     let hostSession = GestureInput()
     let nodeId: UInt64
     let targetDepth: UInt32 = 0
-    let ownsSession = false
     weak var view: UIView?
     var visual: UIView? { view }
     var paintLayer: CALayer? = CALayer()

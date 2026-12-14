@@ -115,3 +115,25 @@ fn box_shadow_transform_hook_is_emitted_only_when_selected() {
         );
     }
 }
+
+#[test]
+fn only_gesture_products_with_commit_handlers_dispatch_to_native_input() {
+    for gestures in [false, true] {
+        for gesture_commits in [false, true] {
+            let mut links = String::new();
+            SwiftHooks {
+                gestures,
+                gesture_commits,
+                ..Default::default()
+            }
+            .emit(&mut links);
+            let dispatch = gestures && gesture_commits;
+            assert_eq!(links.contains("var gestureCommit:"), gestures);
+            assert_eq!(links.contains("func dispatchGestureCommit("), dispatch);
+            assert_eq!(
+                links.matches("self?.dispatchGestureCommit(").count(),
+                usize::from(dispatch)
+            );
+        }
+    }
+}
