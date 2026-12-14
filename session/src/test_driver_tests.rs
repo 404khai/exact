@@ -70,6 +70,7 @@ fn shared_fetch_responses_reach_each_fresh_session() {
 answer fetch "https://fixture.example/item" method POST with 404
 answer fetch "https://fixture.example/item" method GET with 200 {"title":"Saved meal"}
 test "shared":
+  clock data
   expect request GET "https://fixture.example/item"
   expect no requests
   expect text "status" == "Saved meal"
@@ -99,6 +100,38 @@ test "fresh":
         })
         .unwrap();
     }
+}
+
+#[test]
+fn data_wait_does_not_advance_the_virtual_clock() {
+    let dir = Dir::fresh().unwrap();
+    std::fs::write(
+        dir.0.join("app.contract"),
+        r#"component App:
+  state phase = "ready"
+  action finish:
+    phase = "done"
+  task later mount:
+    after(100, finish)
+  view:
+    text phase testId="phase"
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.0.join("app.test.contract"),
+        r#"test "wait without firing the timer":
+  clock data
+  clock +99
+  expect text "phase" == "ready"
+  clock +1
+  expect text "phase" == "done"
+"#,
+    )
+    .unwrap();
+    let outcome = exact_test(&dir.0, "app.test.contract");
+    assert!(outcome.findings.is_empty(), "{:?}", outcome.findings);
+    assert_eq!(outcome.text, "1 tests, 0 failed");
 }
 
 #[test]
