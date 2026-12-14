@@ -1204,6 +1204,7 @@ extension SessionView: UINavigationControllerDelegate, UISheetPresentationContro
           view.superview?.bringSubviewToFront(view)
         }
       }
+      restoreExitOrderHook(self)
     }
   }
   #if ALERTS
@@ -1357,6 +1358,8 @@ extension SessionView: UINavigationControllerDelegate, UISheetPresentationContro
 private func tabBarOwnsOutletHook<T: UIView>(_: T, _: UInt32) -> Bool { false }
 @inline(__always)
 private func layoutTabBarHostHook<T: UIView>(_: T) {}
+@inline(__always)
+private func restoreExitOrderHook<T: UIView>(_: T) {}
 @inline(__always)
 private func scheduleModalBoundsSyncHook<T: UIView>(_: T) {}
 @inline(__always)

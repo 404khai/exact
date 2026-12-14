@@ -785,7 +785,7 @@ grow = [
   [430, "Keep departing UIKit views visible and apply pending navigation changes after a pop or its cancellation (LLP 1172.007 E6 and E7)."],
   [43, "Share touched-list arbitration and select incremental UIKit input only for a layout pan (LLP 1215.003)."],
   [821, "Keep retiring sheets and dialogs attached until UIKit finishes their transition and reconcile late requests (LLP 1172.007 E6)."],
-  [2651, "Play press feedback and keyframes in UIKit and keep outgoing views with their current transition (LLP 1172.012 E1)."],
+  [2679, "Play press feedback and keyframes in UIKit and keep outgoing views with their current transition (LLP 1172.012 E1 and E4)."],
 ]
 
 [[piece]]

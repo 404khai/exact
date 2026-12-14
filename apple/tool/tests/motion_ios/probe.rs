@@ -948,6 +948,15 @@ func runProbe() {{
   card.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
   card.alpha = 0.6
   card.backgroundColor = .systemBlue
+  let content = UIView(frame: parentView.bounds)
+  parentView.addSubview(content)
+  let cardPaint = CALayer()
+  parentView.layer.addSublayer(cardPaint)
+  cardPaint.backgroundColor = card.layer.backgroundColor
+  cardPaint.cornerCurve = card.layer.cornerCurve
+  cardPaint.cornerRadius = card.layer.cornerRadius
+  cardPaint.maskedCorners = card.layer.maskedCorners
+  session.layers[cardId] = cardPaint
   parentView.addSubview(card)
   session.views[cardId] = card
   snap.nodes[cardId] = ExactSceneNode(node: cardId, generation: 1, width: 200, height: 60)
@@ -979,6 +988,25 @@ func runProbe() {{
   check(ghostLayer!.backgroundColor != nil, "exit with bg track sets ghost.backgroundColor")
   card.removeFromSuperview()
   session.views.removeValue(forKey: cardId)
+
+  // Re-stacking the survivor after removal must leave its fading cover visible.
+  cardPaint.removeFromSuperlayer()
+  session.layers.removeValue(forKey: cardId)
+  content.layer.zPosition = 7
+  parentView.addSubview(content)
+  let later = UIView(frame: parentView.bounds)
+  later.layer.zPosition = 7
+  parentView.addSubview(later)
+  session.syncMotionApply([])
+  check(parentView.layer.sublayers == [content.layer, ghostLayer!, later.layer],
+    "the fading cover moved behind the surviving content or above a new overlay")
+  check(ghostLayer!.animationKeys()?.isEmpty == false, "moving an exit layer stopped its animation")
+  // Navigation lays out outlets again between scene revisions.
+  parentView.bringSubviewToFront(content)
+  parentView.bringSubviewToFront(later)
+  host.restoreExitOrder()
+  check(parentView.layer.sublayers == [content.layer, ghostLayer!, later.layer],
+    "navigation layout must preserve exit order between revisions")
 
   // --- 6. Round-2 Regression: Recycle / Retire / Pool prunes attached activeGhosts (Neon P1) ---
   check(host.activeGhostCount == 1 && ghostLayer!.superlayer === parentView.layer, "ghost currently attached to parentView.layer")
