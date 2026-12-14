@@ -75,6 +75,8 @@ test('a new page under a directory link names the volume that would receive it',
 
 test('the page checks each output volume before it claims the delivery directory', () => fixture(async ({ root, dist, build }) => {
   const native = join(root, 'native'), work = join(root, 'work');
+  const seeded = ['--seed', 'one-session'], content = ['--looks', 'game/fixtures/look-rows/content'];
+  const schema = resolve('game/target/web-seeded-native');
   const env = { CARGO_TARGET_DIR: native, CARGO_BUILD_BUILD_DIR: work, EXACT_GAME_WEB_TOOLCHAIN: 'stable' };
   await mkdir(dist);
   await writeFile(join(dist, 'note'), 'keep');
@@ -84,8 +86,9 @@ test('the page checks each output volume before it claims the delivery directory
     [resolve('game/web/target'), ['--development']],
     [resolve('game/web/target'), ['--toolchain', 'stable']],
     [resolve(`game/target/web-${builder.NIGHTLY}`), ['--toolchain', builder.NIGHTLY]],
-    [resolve('game/target'), ['--looks', 'game/fixtures/look-rows/content']],
-    [resolve('game/target/web-seeded-native'), ['--seed', 'one-session']],
+    [resolve('game/target'), content],
+    [schema, seeded], [schema, [...seeded, ...content]],
+    [native, [...seeded, ...content]], [work, seeded],
     [native, []], [work, []], [dist, []],
   ]) {
     const result = await build(flags, capacity(low), dist, env);
@@ -94,8 +97,10 @@ test('the page checks each output volume before it claims the delivery directory
     assert(error?.includes(low) && /12\.25 GiB.*15 GiB.*fix:.*volume/.test(error), result.err);
     assert.equal(await readFile(join(dist, 'note'), 'utf8'), 'keep');
   }
-  const unrelated = await build([], capacity(homedir()), dist, env);
-  assert.match(unrelated.err, /unclaimed delivery directory.*note/);
+  for (const [unused, flags] of [[homedir(), []], [native, seeded]]) {
+    const result = await build(flags, capacity(unused), dist, env);
+    assert.match(result.err, /unclaimed delivery directory.*note/);
+  }
 }), 60_000);
 
 test('a kill inside initial claim publication leaves a recoverable partial temporary file', () => fixture(async ({ dist, build }) => {

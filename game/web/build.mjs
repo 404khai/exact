@@ -529,19 +529,12 @@ export const countsTowardRuntimeBudget = file =>
 
 export async function build(argv = process.argv) {
   const game = await selectGame(argv), place = placeOf(game, RECORD);
-  const toolchain = argv.includes('--development') ? { name: 'stable', nightly: false, kind: null } : selectToolchain(argv, process.env);
-  const target = resolve(place.target(toolchain.nightly ? `game/target/web-${toolchain.name}` : 'game/web/target', toolchain.nightly && toolchain.name));
-  const dist = resolve(process.env.GAME_WEB_DIST ?? game.dist);
-  const { native, wasm } = toolchainEnv(toolchain, place.env ?? process.env);
-  const { target_directory, build_directory = target_directory } = game.own ? { target_directory: place.scratch }
-    : JSON.parse(await commandsFrom()(['cargo', 'metadata', '--locked', '--no-deps', '--format-version', '1', '--manifest-path', place.manifest], native));
-  const paths = new Set([target, dist, target_directory, build_directory]);
-  if (game.looks || game.assets) paths.add(resolve(place.scratch));
-  for (const path of paths) await assertFreeSpace(path);
-  return withPageContent(game, place, () => buildPage(argv, game, place, { dist, target, toolchain, native, wasm }));
+  if (game.looks || game.assets) await assertFreeSpace(resolve(place.scratch));
+  return withPageContent(game, place, () => buildPage(argv, game, place));
 }
 
-async function buildPage(argv, game, place, { dist, target, toolchain, native, wasm: base }) {
+async function buildPage(argv, game, place) {
+  let dist = resolve(process.env.GAME_WEB_DIST ?? game.dist);
   const written = new Set();
   const output = path => {
     const name = relative(dist, resolve(path));
@@ -549,17 +542,24 @@ async function buildPage(argv, game, place, { dist, target, toolchain, native, w
   };
   const writeFile = async (path, bytes) => { await writeDisk(path, bytes); const name = output(path); if (name) written.add(name); };
   const copyFile = async (from, to) => { await mkdir(dirname(to), { recursive: true }); await copyDisk(from, to); const name = output(to); if (name) written.add(name); };
-  const development = toolchain.kind === null, seeded = argv.includes('--seed');
+  const development = argv.includes('--development'), seeded = argv.includes('--seed');
   const seed = seeded ? argv[argv.indexOf('--seed') + 1] : '';
   if (seeded) {
     const { pageSeeds, pageSeed } = await import('./tests/inject.mjs');
     assertSeed(seed, [...(await import('./tests/browser.mjs')).seeds, ...pageSeeds, ...(game.check?.seeds ?? [])]);
     game = pageSeed(game, seed);
   }
+  const toolchain = development ? { name: 'stable', nightly: false, kind: null } : selectToolchain(argv, process.env);
+  const target = resolve(place.target(toolchain.nightly ? `game/target/web-${toolchain.name}` : 'game/web/target', toolchain.nightly && toolchain.name));
+  const { native, wasm: base } = toolchainEnv(toolchain, place.env ?? process.env);
   const { soundCfg } = await import('./tests/heard.mjs');
   const cfg = { 'one-session': 'web_seed_sessions', 'raise-unwritten': 'exact_render_seed_unwritten', 'cap-unwritten': 'exact_cap_seed_unwritten', 'hook-drops-payload': 'web_seed_drop_payload', 'delivery-linked': 'web_seed_linked', 'proof-exported': 'exact_architecture', 'post-picture': 'exact_post_seed', 'bloom-linked': 'exact_post_seed_bloom', 'digest-unchecked': 'web_seed_digest_unchecked', 'rebuild-gate-open': 'web_seed_rebuild_gate_open', 'unlit-post': 'plant_life_seed_unlit', 'crop-late': 'plant_life_seed_crop_late', 'glow-dropped': 'greybox_seed_glow_dropped' }[seed] ?? (soundCfg[seed] && `exact_sound_seed="${soundCfg[seed]}"`);
   const schemaEnv = cfg ? { ...native, CARGO_ENCODED_RUSTFLAGS: `--cfg=${cfg}`, CARGO_TARGET_DIR: resolve(place.scratch, 'web-seeded-native') } : native;
-  if (cfg) await assertFreeSpace(schemaEnv.CARGO_TARGET_DIR);
+  const cargo = game.looks || game.assets ? native : schemaEnv;
+  const { target_directory, build_directory = target_directory } = game.own ? { target_directory: cargo.CARGO_TARGET_DIR }
+    : JSON.parse(await commandsFrom()(['cargo', 'metadata', '--locked', '--no-deps', '--format-version', '1', '--manifest-path', place.manifest], cargo));
+  for (const path of new Set([target, dist, target_directory, build_directory])) await assertFreeSpace(path);
+  if (schemaEnv !== cargo) await assertFreeSpace(schemaEnv.CARGO_TARGET_DIR);
   let rustLines = 0, shippedJsLines = 0, buildJsLines = 0;
   for await (const file of new Bun.Glob('**/*.{rs,mjs}').scan('game/web')) {
     if (!countsTowardRuntimeBudget(file)) continue;
