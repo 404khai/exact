@@ -231,7 +231,7 @@ impl Links {
                         && !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16)))
                 })
                 .or_else(|| {
-                    (host == AdmissionHost::UIKit && matches!(key, "style.rotate" | "style.rotate_axis")).then_some(Lower::Metadata)
+                    (uikit && matches!(key, "style.rotate" | "style.rotate_axis")).then_some(Lower::Metadata)
                 })
                 .or_else(|| (uikit && key == "handlers.event.pan").then_some(Lower::Metadata))
                 .or_else(|| {

@@ -253,6 +253,50 @@ mod native_projection {
         }
     }
 
+    #[cfg(not(exact_host_appkit))]
+    mod rotations {
+        use super::*;
+
+        fn open_ios(source: &str) -> (CoreEngine, Snapshot) {
+            let host = HostInputs {
+                viewport: exact_engine_api::DEFAULT_VIEWPORT,
+                platform: Box::new(FixedMeasure),
+                column: StyleColumn::Ios,
+            };
+            let mut engine = CoreEngine::new(compile(source), 1, host).unwrap();
+            let mut scene = Snapshot::default();
+            engine.open("/").unwrap();
+            apply_next(&mut engine, &mut scene);
+            (engine, scene)
+        }
+
+        fn rotation(scene: &Snapshot, node: u32) -> Option<([f32; 3], f32)> {
+            scene
+                .row::<exact_scene::Transform>(node)
+                .map(|(r, _)| ([r.axis_x, r.axis_y, r.axis_z], r.angle))
+        }
+
+        #[test]
+        fn uikit_rotation_uses_the_selected_native_presenter() {
+            let source = "component App:\n  view:\n    text \"Arrow\" rotate=\"45deg\"\n";
+            let (_, scene) = open_ios(source);
+            assert_eq!(
+                rotation(&scene, scene.tables().roots[0]),
+                Some(([0., 0., 1.], 45.))
+            );
+            let plan = compile(source);
+            let host = HostInputs {
+                viewport: exact_engine_api::DEFAULT_VIEWPORT,
+                platform: Box::new(FixedMeasure),
+                column: StyleColumn::Web,
+            };
+            assert!(CoreEngine::new(plan, 1, host)
+                .err()
+                .unwrap()
+                .contains("style.rotate"));
+        }
+    }
+
     #[test]
     fn projects_press_feedback_and_keyframe_anim_and_toggles_cleanly() {
         let src = r##"keyframes onboardingIn
