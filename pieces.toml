@@ -2369,6 +2369,7 @@ grow = [
   [22, "Reserve complete keyed rows and borrow plain labels from incoming receipts (LLP 1190 C3)."],
   [15, "Reuse row positions and rendered counts when editing child orders (LLP 1190 C3)."],
   [43, "Check each row and remove consecutive rendered siblings together before retiring their subtrees (LLP 1190 C3)."],
+  [106, "Share sorted pages of host numbers and scroll offsets across staged revisions (LLP 1190 C9.2)."],
 ]
 
 [[piece]]
