@@ -318,6 +318,7 @@ grow = [
   [1, "Refuse picture and file delivery in the browser (LLP 1263.003 D1)."],
   [13, "Read the pinned gesture module when publishing from a packed CLI."],
   [35, "Install the evaluator and managed compiler when a published plan selects app Rust data."],
+  [5, "Select the verified linker from the same managed compiler as rustc."],
 ]
 
 [[piece]]
@@ -1612,6 +1613,7 @@ grow = [[64, "Enroll a distributor root through the bootstrap, preserve trust fl
   [22, "Validate the host Cargo command and executable modes in published compiler packs (LLP 1209.002 D1)."],
   [40, "Select the portable web gesture module and install command parts through a shared core context."],
   [82, "Build selected Rust web data offline with the pinned compiler and prebuilt target plan libraries."],
+  [19, "Verify the managed WebAssembly linker for the declared developer host."],
 ]
 
 [[piece]]

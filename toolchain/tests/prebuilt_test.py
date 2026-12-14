@@ -843,13 +843,27 @@ def check_packed_rust(root, release, record, origin, env):
     rust = cache / parts["managed-rust"]["hash"] / "rust"
     commands = (release, cache / record["hash"] / "bin/exact", cache / parts["web-bake"]["hash"] / "libexec/exact-web-bake",
                 rust / "bin/cargo", rust / "bin/rustc", rust / "lib/rustlib" / record["target"] / "bin/rust-lld")
-    for mode in ("cold", "warm"):
+    env = dict(env, CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_LINKER=str(root / "missing-system-linker"))
+    built_at = None
+    for mode in ("cold", "warm", "edit"):
+        if mode == "edit":
+            source = app / "rust/src/lib.rs"
+            original = source.read_text()
+            changed = original.replace("count(args, 97)", "count(args, 98)")
+            assert changed != original
+            source.write_text(changed)
         site = root / ("rust-" + mode)
         output, trace = clean_build(root, release, env, app, origin, cache, site,
                                     airgapped=True, trace=True, allow_execs=commands)
         report = json.loads(passed(output))
         assert report["exit_code"] == 0
-        assert re.search(r'data-testid="data-answer"[^>]*>6<', (site / "answer/index.html").read_text())
+        answer = 1 if mode == "edit" else 6
+        assert f'data-testid="data-answer">{answer}</div>' in (site / "answer/index.html").read_text()
+        if mode != "edit":
+            module, = (app / ".exact/web-bake/wasm32-unknown-unknown/release").glob("exact_bake_*.wasm")
+            if mode == "warm":
+                assert module.stat().st_mtime_ns == built_at
+            built_at = module.stat().st_mtime_ns
         if trace is not None:
             assert not any(str(CHECKOUT) in line for line in trace)
             allowed = set(map(str, commands))

@@ -32,9 +32,14 @@ fn evaluator(_app: &Path) -> Result<Command, Refusal> {
                 .directory
                 .join(component_entry(Component::WebBake, TARGET)),
         );
+        let compiler = parts["managed-rust"].directory.join("rust");
+        command.env("EXACT_WEB_BAKE_RUST_BIN", compiler.join("bin"));
         command.env(
-            "EXACT_WEB_BAKE_RUST_BIN",
-            parts["managed-rust"].directory.join("rust/bin"),
+            "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_LINKER",
+            compiler.join(format!(
+                "lib/rustlib/{TARGET}/bin/rust-lld{}",
+                std::env::consts::EXE_SUFFIX
+            )),
         );
         return Ok(command);
     }

@@ -41,6 +41,7 @@ fn seeded_windows_pack_requires_verified_exe_entries() {
         (Component::Core, "bin/exact.exe"),
         (Component::Javascript, "bin/bun.exe"),
         (Component::ManagedRust, "rust/bin/rustc.exe"),
+        (Component::WebBake, "libexec/exact-web-bake.exe"),
     ] {
         let pack = || pack_component_verified(&request, component, BTreeMap::new());
         let file = stage.join(entry);
@@ -48,10 +49,21 @@ fn seeded_windows_pack_requires_verified_exe_entries() {
         fs::write(file.with_file_name("runtime.dll"), dll).unwrap();
         fs::write(&file, pe).unwrap();
         if component == Component::ManagedRust {
-            let cargo = file.with_file_name("cargo.exe");
-            fs::write(&cargo, dll).unwrap();
-            assert_eq!(pack().unwrap_err().code, "toolchain.payload-invalid");
-            fs::write(&cargo, pe).unwrap();
+            for command in [
+                file.with_file_name("cargo.exe"),
+                stage.join("rust/lib/rustlib/x86_64-pc-windows-msvc/bin/rust-lld.exe"),
+            ] {
+                fs::create_dir_all(command.parent().unwrap()).unwrap();
+                fs::write(&command, dll).unwrap();
+                assert_eq!(pack().unwrap_err().code, "toolchain.payload-invalid");
+                fs::write(&command, pe).unwrap();
+            }
+        }
+        if component == Component::WebBake {
+            assert_eq!(pack().unwrap_err().code, "toolchain.manifest-mismatch");
+            let plan = stage.join("lib/wasm32-unknown-unknown/libexact_plan.rlib");
+            fs::create_dir_all(plan.parent().unwrap()).unwrap();
+            fs::write(plan, b"target library").unwrap();
         }
         let packed = pack().expect("Windows pack");
         let archive = fs::read(request.origin.join(format!("{}.tar.gz", packed.hash))).unwrap();
