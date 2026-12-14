@@ -91,11 +91,13 @@ where
         let Some(session) = self.session.as_mut() else {
             return;
         };
-        let drained = session.drain_matching_commands(|name| {
+        let drained = session.drain_command_overloads(|name, n| {
             matches!(name, "setScheme" | "focus" | "blur")
                 || (cfg!(any(exact_host_appkit, target_os = "ios")) && name == "share")
-                || (cfg!(exact_host_appkit)
-                    && (name == "scrollIntoView" || exact_core_plan::appkit_command(name)))
+                || (cfg!(target_os = "ios") && name == "scrollBy" && n == 3)
+                || ((cfg!(exact_host_appkit) || (cfg!(target_os = "ios") && n == 4))
+                    && name == "scrollIntoView")
+                || (cfg!(exact_host_appkit) && exact_core_plan::appkit_command(name))
         });
         let session_id = self.view.scene.session();
         for (name, args) in drained {
@@ -109,7 +111,17 @@ where
                     });
                     PendingHostCommand::Share(share(args, node))
                 }
-                ("scrollIntoView", args) if cfg!(exact_host_appkit) => {
+                ("scrollBy", [name, Value::Number(x), Value::Number(y)]) => {
+                    let Some(id) = name.as_str().filter(|id| !id.is_empty()) else {
+                        continue;
+                    };
+                    let delta = [*x as f32, *y as f32];
+                    if !delta.iter().all(|v| v.is_finite()) {
+                        continue;
+                    }
+                    PendingHostCommand::ScrollBy(id.to_owned(), delta.map(f32::to_bits))
+                }
+                ("scrollIntoView", args) => {
                     let Some(command) = reveal(session, args) else {
                         continue;
                     };
@@ -222,6 +234,7 @@ where
                 matches!(
                     c,
                     PendingHostCommand::Focus(_)
+                        | PendingHostCommand::ScrollBy(..)
                         | PendingHostCommand::Reveal(RevealTarget::Element(_), _)
                 )
             });
@@ -267,6 +280,12 @@ where
                     };
                     HostCommand::Focus(node)
                 }
+                PendingHostCommand::ScrollBy(id, delta) => {
+                    let Some(&(node, _)) = by_id.get(&id) else {
+                        continue;
+                    };
+                    HostCommand::ScrollBy(node, delta)
+                }
                 PendingHostCommand::RevealInsets(..) => {
                     unreachable!("insets resolve after projection")
                 }
@@ -285,7 +304,7 @@ where
                         }),
                     };
                     let Some((node, slot)) = node else { continue };
-                    if cfg!(exact_host_appkit) && matches!(position, RevealPosition::Align { .. }) {
+                    if matches!(position, RevealPosition::Align { .. }) {
                         self.reveal_insets(slot);
                     }
                     HostCommand::Reveal(node, position)

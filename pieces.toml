@@ -916,6 +916,7 @@ grow = [
   [13, "Check hyphenation selection for labels and the alternate glyph renderer (LLP 1258.003 D4)."],
   [74, "Keep path segments together in pre-wrapped labels and check measurement, reuse and inline offsets (LLP 1258.003 D4)."],
   [245, "Offer embedded photos and ordered files from native Apple links (LLP 1263.003 D1)."],
+  [166, "Reveal scene elements inside native scroll views and verify shared command delivery for catalogue and plan-specific builds (LLP 1258.001 D3)."],
   [23, "Resolve presented editors against the current window and mounted view for keyboard delivery and dismissal (LLP 1263.002 D1–D2)."],
   [67, "Carry the paint rank of a viewless wrapper to its mounted siblings and check their tap order (LLP 1172.023.000 R15)."],
   [95, "Draw padded text and links inside their content boxes and exercise inset changes on cached labels (LLP 1172.004 E3)."],
@@ -955,6 +956,7 @@ grow = [
   [57, "Continue opaque fit sheet fills through the native safe area and verify selection and repainting (LLP 1245.000 S3)."],
   [6, "Preserve the resolved heading face through optional typography and check semantic headings against UIKit (LLP 1172.004 E8)."],
   [22, "Use the same breaks in pre-wrapped identifiers for native text layout and selection (LLP 1258.003 D4)."],
+  [96, "Move UIKit scroll views from their native offset and check both axes and inset limits (LLP 1172.002 E7 and LLP 1258.001 D3)."],
 ]
 
 [[piece]]
@@ -1408,6 +1410,8 @@ grow = [
   [125, "Resolve linear backgrounds at link time and publish typed stops. LLP 1263."],
   [5, "Walk mounted subtrees with one pending stack and retire dropped slots in order (LLP 1190 C3)."],
   [164, "Check all mounts with the shared ancestor walk and publish selectable paragraphs. LLP 1263."],
+  [42, "Route element reveals to UIKit while retaining virtual list seeks and their order (LLP 1258.001 D3)."],
+  [24, "Resolve relative UIKit scroll commands in order against the projected scene (LLP 1172.002 E7 and LLP 1258.001 D3)."],
 ]
 
 [[piece]]

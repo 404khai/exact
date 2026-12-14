@@ -5,6 +5,62 @@ use crate::selection::{
 };
 
 #[test]
+fn uikit_reveals_a_named_element_without_a_field_or_virtual_list() {
+    let source = r#"component App:
+  state count = 0
+  action jump:
+    count = count + 1
+    scrollIntoView("target", block="center")
+  view:
+    column:
+      button press=jump:
+        text "Jump"
+      scroll height=120:
+        column:
+          view height=360
+          text "Target" id="target"
+"#;
+    let plain = source.replace("    scrollIntoView(\"target\", block=\"center\")\n", "");
+    let spaced = source
+        .replace("height=120", "height=120 scroll-padding-top=\"10%\"")
+        .replace("id=\"target\"", "id=\"target\" scroll-margin-bottom=4");
+    let relative = source
+        .replace(
+            "scrollIntoView(\"target\", block=\"center\")",
+            "scrollBy(\"port\", 0, -20.5)",
+        )
+        .replace("scroll height=120", "scroll id=\"port\" height=120");
+    for (src, selected) in [
+        (source, true),
+        (&spaced, true),
+        (&relative, true),
+        (&plain, false),
+    ] {
+        let plan = contract::compile(src).unwrap();
+        exact_core_link::admit_ios(&plan, false).unwrap();
+        assert!(
+            style_refusals(&plan).is_empty(),
+            "{:?}",
+            style_refusals(&plan)
+        );
+        assert!(exact_apple_stamp::classify::uikit_style_refusals(&plan).is_empty());
+        let product = exact_core_link::emit_uikit(&plan, false, false, true, false).unwrap();
+        let mask: u32 = product
+            .split_once("property_mask: ")
+            .unwrap()
+            .1
+            .split(',')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert_eq!(mask & exact_core_plan::HOST_COMMANDS != 0, selected);
+        assert_eq!(exact_core_link::plan_uses_element_scroll(&plan), selected);
+        assert!(!exact_core_link::plan_uses_field_commands(&plan));
+    }
+}
+
+#[test]
 fn tier1_apps_stay_on_tier1_and_balance_promotes_with_node_and_property() {
     for app in ["hello", "notes", "caltrain"] {
         let plan = contract::compile_path(&crate::root().join(format!("apps/{app}/app.contract")))

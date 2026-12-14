@@ -786,7 +786,7 @@ pub(super) fn emit_field_entries(
             sources.push(root.join("apple/swift/FieldAutofocus.swift"));
         }
         if commands {
-            super::sharing::emit_drain(inputs, sources, header, swift);
+            super::sharing::emit_drain(Some(inputs), sources, header, swift);
         }
         if companion {
             inputs.image_prefix()

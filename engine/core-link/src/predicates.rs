@@ -154,6 +154,13 @@ pub fn plan_uses_material(p: &Plan) -> bool {
     })
 }
 
+/// Element scrolls use the native view. List seeks have their own window driver.
+pub fn plan_uses_element_scroll(p: &Plan) -> bool {
+    exact_core_plan::any_command(p, |name, n| {
+        matches!((name, n), ("scrollIntoView", 4) | ("scrollBy", 3))
+    })
+}
+
 /// UIKit can install field commands independently of app appearance.
 pub fn plan_uses_field_commands(p: &Plan) -> bool {
     exact_core_plan::any_command(p, |name, _| matches!(name, "focus" | "blur"))

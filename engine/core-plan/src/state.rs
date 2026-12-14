@@ -335,13 +335,21 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         &mut self,
         mut pred: impl FnMut(&str) -> bool,
     ) -> Vec<(String, Vec<Value>)> {
+        self.drain_command_overloads(|name, _| pred(name))
+    }
+    /// An element reveal and a virtual list seek share a command name, but
+    /// belong to different consumers. Keep the order of both subsequences.
+    pub fn drain_command_overloads(
+        &mut self,
+        mut pred: impl FnMut(&str, usize) -> bool,
+    ) -> Vec<(String, Vec<Value>)> {
         let Some(state) = self.state.as_mut() else {
             return Vec::new();
         };
         let mut matched = Vec::new();
         let mut kept = Vec::with_capacity(state.commands.len());
         for (name, args) in core::mem::take(&mut state.commands) {
-            if pred(&name) {
+            if pred(&name, args.len()) {
                 matched.push((name, args));
             } else {
                 kept.push((name, args));

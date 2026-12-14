@@ -196,9 +196,10 @@ where
         if const { SELECT & exact_core_plan::HOST_COMMANDS != 0 } {
             for cmd in core::mem::take(&mut self.window.pending_host_commands) {
                 match cmd {
-                    // Native row reveals are collected only by AppKit.
+                    // The terminal collects its own scroll commands.
                     crate::state::PendingHostCommand::Share(_)
                     | crate::state::PendingHostCommand::RevealInsets(..)
+                    | crate::state::PendingHostCommand::ScrollBy(..)
                     | crate::state::PendingHostCommand::Reveal(..) => continue,
                     crate::state::PendingHostCommand::FocusWindow => {
                         out.push(("focus".into(), Vec::new()));
