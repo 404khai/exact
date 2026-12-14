@@ -3,7 +3,13 @@ use super::*;
 #[test]
 fn seeded_navigation_hooks_refuse_missing_and_duplicate_anchors() {
     let original = include_str!("route-links.js");
-    for anchor in ["/*action*/", "/*owner*/", "/*listener*/", "/*startup*/"] {
+    for anchor in [
+        "/*action*/",
+        "/*owner*/",
+        "/*listener*/",
+        "/*startup*/",
+        "/*fragment*/\n",
+    ] {
         assert_route_hook_seeds(original, anchor, &[(anchor, "")]);
     }
 }
@@ -13,7 +19,7 @@ fn assert_route_hook_seeds(source: &str, anchor: &str, hooks: &[(&str, &str)]) {
     for replacement in [String::new(), anchor.repeat(2)] {
         let changed = source.replace(anchor, &replacement);
         let refusal = checked_route_hooks(changed, hooks).unwrap_err();
-        assert!(refusal.contains(anchor), "{refusal}");
+        assert!(refusal.contains(&format!("{anchor:?}")), "{refusal}");
         eprintln!("{refusal}");
     }
 }
