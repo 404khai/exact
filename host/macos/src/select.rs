@@ -27,6 +27,7 @@ pub struct SelectedPlan {
     pub virtual_lists: bool,
     pub pinned_headers: bool,
     pub viewport: bool,
+    pub opening_cover: bool,
     pub window_page: bool,
     pub keep_running: bool,
     pub accessory: bool,
@@ -54,6 +55,7 @@ pub struct SelectedPlan {
     pub dialogs: bool,
     pub dialog_commands: bool,
     pub shortcuts: bool,
+    pub opening_keys: bool,
     pub ordered_keys: bool,
     pub prepare_editor: bool,
     pub context_menus: bool,
@@ -63,6 +65,7 @@ pub struct SelectedPlan {
     pub window_commands: bool,
     pub nav_chrome: bool,
     pub hrefs: bool,
+    pub spring_links: bool,
     pub material: bool,
     pub box_shadow: bool,
     pub hover: bool,
@@ -449,10 +452,10 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
             .handlers
             .iter()
             .any(|h| h.event == exact_plan::EventKind::Key);
-    let keyboard_focus = keyboard
-        && (plan_uses_prop(plan, PropId::Autofocus)
-            || (host_commands
-                && exact_core_plan::any_command(plan, |name, argc| name == "focus" && argc != 0)));
+    let can_focus = plan_uses_prop(plan, PropId::Autofocus)
+        || (host_commands
+            && exact_core_plan::any_command(plan, |name, argc| name == "focus" && argc != 0));
+    let keyboard_focus = keyboard && can_focus;
     let prepare_editor = keyboard_focus && field && uses_shared_editor(plan);
     let ordered_keys = worker_engine
         && keyboard
@@ -486,6 +489,21 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         scroll,
         virtual_lists,
         viewport,
+        // Only the first unconditional root is known before the worker opens its URL.
+        opening_cover: worker_engine
+            && viewport
+            && plan.nodes.iter().any(|node| {
+                node.parent.is_none()
+                    && node.arm.is_none()
+                    && node.surface.is_none()
+                    && node.order == 0
+                    && node.bindings.iter().any(|id| {
+                        exact_core_plan::native_tables::literal_viewport_cover(
+                            plan,
+                            &plan.binding(id),
+                        )
+                    })
+            }),
         keep_running: config.window.keep_running,
         accessory: config.accessory,
         window_page: plan
@@ -525,6 +543,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         dialogs,
         dialog_commands,
         shortcuts,
+        opening_keys: worker_engine && (keyboard || can_focus),
         ordered_keys,
         prepare_editor,
         context_menus,
@@ -534,6 +553,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         window_commands: exact_core_link::plan_uses_window_commands(plan),
         nav_chrome,
         hrefs,
+        spring_links: plan_uses_prop(plan, PropId::Springload),
         material,
         box_shadow,
         hover,
@@ -601,6 +621,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         virtual_lists: true,
         pinned_headers: true,
         viewport: true,
+        opening_cover: false,
         window_page: true,
         keep_running: true,
         accessory: true,
@@ -628,6 +649,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         dialogs: true,
         dialog_commands: true,
         shortcuts: true,
+        opening_keys: false,
         ordered_keys: false,
         prepare_editor: false,
         context_menus: true,
@@ -637,6 +659,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         window_commands: true,
         nav_chrome: true,
         hrefs: true,
+        spring_links: true,
         material: true,
         box_shadow: true,
         hover: true,

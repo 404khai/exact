@@ -400,7 +400,18 @@ fn gesture_reorder_sync_reads_only_through_visitor_never_casting_held() {
             id_len: 5,
             ..Default::default()
         };
-        emit(ctx, &list, b"tasks".as_ptr(), 5);
+        emit(ctx, &list, b"taskswork".as_ptr(), 9);
+        // Both targets have no mounted rows. Only one is empty.
+        for (node, count, name) in [(110, 2, b"nextwork"), (120, 0, b"donework")] {
+            let target = ExactReorderRow {
+                node,
+                role: 0,
+                index: count,
+                id_len: 4,
+                ..Default::default()
+            };
+            emit(ctx, &target, name.as_ptr(), name.len());
+        }
         for (node, idx, key, y) in [(101, 0, b"a" as &[u8], 0.0), (102, 1, b"b", 50.0)] {
             let slot = ExactReorderRow {
                 node,
@@ -444,6 +455,34 @@ fn gesture_reorder_sync_reads_only_through_visitor_never_casting_held() {
             gestures::exact_gesture_reorder_available_actions(gesture, 201, ptr::null_mut(), None),
             0b10
         );
+        assert!(
+            !gestures::exact_gesture_reorder_step_action(gesture, 201, 2, 110, 0.1),
+            "a window without rows is not an empty list"
+        );
+        extern "C" fn covered(ctx: *mut c_void, node: u32, out: *mut f64) -> bool {
+            let visible = query_list(ctx, node, out);
+            if node == 120 {
+                unsafe { *out.add(3) = 0.0 };
+            }
+            visible
+        }
+        // The same installed action becomes usable once the inset retreats.
+        for (query, expected) in [
+            (covered as gestures::ExactReorderListQuery, false),
+            (query_list, true),
+        ] {
+            assert!(gestures::exact_gesture_reorder_refresh(
+                gesture,
+                0.2,
+                201,
+                ptr::null_mut(),
+                Some(query)
+            ));
+            assert_eq!(
+                gestures::exact_gesture_reorder_step_action(gesture, 201, 2, 120, 0.2),
+                expected
+            );
+        }
         gestures::exact_gesture_session_free(gesture);
     }
 }

@@ -67,5 +67,37 @@ extension ExactMacAppDelegate {
     send(.leftMouseUp, center.x, y: center.y)
     _ = host.performAccessiblePress(find("other")!)
     until("only the explicit press") { text("edges") == "DUDMUD/2" }
+
+    // The toolbar can take the hit between mouse down and mouse up.
+    window.styleMask.insert(.fullSizeContentView)
+    window.layoutIfNeeded()
+    let y = host.safeAreaInsets.top + 4
+    let divider = point(353, y)
+    host.updatePointerTarget(windowPoint: divider)
+    guard host.currentCursor == .resizeLeftRight else { fatalError("missing exposed cursor") }
+    send(.leftMouseDown, 70, y: y)
+    until("capture before toolbar") { text("edges") == "DUDMUDB/2" }
+    window.toolbar = NSToolbar(identifier: "navigation")
+    window.layoutIfNeeded()
+    guard !window.contentLayoutRect.contains(divider),
+      host.hitTest(host.superview!.convert(divider, from: nil)) === strip
+    else { fatalError("toolbar did not cover the divider") }
+    send(.leftMouseUp, 70, y: y)
+    until("release under toolbar") { text("edges").hasPrefix("DUDMUDBE") }
+    _ = host.performAccessiblePress(find("other")!)
+    until("press after toolbar") { text("edges").hasSuffix("/3") }
+    NSCursor.crosshair.push()
+    defer { NSCursor.pop() }
+    host.updatePointerTarget(windowPoint: divider)
+    let cursor = host.currentCursor == .resizeLeftRight || NSCursor.current != .crosshair
+    let down = NSEvent.mouseEvent(
+      with: .leftMouseDown, location: divider, modifierFlags: [],
+      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+      context: nil, eventNumber: 1, clickCount: 1, pressure: 0.5)!
+    let captured = host.pointerInput.route(host, down)
+    guard !cursor, !captured, text("edges") == "DUDMUDBE/3" else {
+      fatalError(
+        "toolbar hit reached content, cursor=\(cursor) capture=\(captured) \(text("edges"))")
+    }
   }
 }

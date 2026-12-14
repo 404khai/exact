@@ -738,9 +738,9 @@ component Detail:
     );
     assert!(controls.contains("zPosition"));
     assert!(controls.contains("clipMaskLayer"));
-    assert!(controls.contains("if expandedHitBounds.contains(local)"));
+    assert!(include_str!("../swift/WindowHit.swift").contains("expandedHitBounds.contains("));
     assert!(applier.contains("SceneLinkTextView(nodeId: id, frame: .zero)"));
-    assert!(drag_drop.contains("view.superview.map"));
+    assert!(drag_drop.contains("view.contentHit(at: point)"));
     assert!(input.contains("!view.isHiddenOrHasHiddenAncestor"));
     assert!(snapshot.contains("func isAccessibilityHidden(_ id: UInt32)"));
     assert!(text.contains("macWhitespaceIsPreLine(whitespace)"));

@@ -168,6 +168,45 @@ fn idle_editor_preparation_requires_keyboard_focus_and_a_shared_editor() {
 }
 
 #[test]
+fn worker_windows_only_buffer_opening_keys_when_the_plan_can_use_them() {
+    for (binding, child, needed) in [
+        ("", "text \"No keys\"", false),
+        ("keydown=record", "text \"List\"", true),
+        (
+            "",
+            "input autofocus=true bind=query aria-label=\"Find\"",
+            true,
+        ),
+    ] {
+        let plan = contract::compile(&format!(
+            r#"component App:
+  state rows = range(80)
+  state query = ""
+  action record(key: string):
+    query = key
+  view:
+    column {binding}:
+      {child}
+      list virtualized=true width=320 height=180:
+        for i in rows key=`r${{i}}`:
+          row height=40:
+            text `Row ${{i}}`
+"#
+        ))
+        .unwrap();
+        for worker in [true, false] {
+            let mut config = MacosAppConfig::defaults_for("Keys");
+            config.worker_engine = worker;
+            let selected = select_for_plan(&plan, &config, true);
+            let (_, swift) = emit_links(&selected);
+            assert_eq!(selected.worker_engine, worker);
+            assert_eq!(swift.contains("openingKeys.hold("), worker && needed);
+            assert!(!swift.contains("exact_worker_key_needs_wake"));
+        }
+    }
+}
+
+#[test]
 fn only_authored_mac_focus_rings_select_the_override() {
     let config = MacosAppConfig::defaults_for("Focus");
     for (node, expected) in [
@@ -765,4 +804,61 @@ fn fieldbook_workspace_waits_for_engine_and_store_before_discard() {
         assert!(swift.contains("reg.register(win, sessionId:"));
         assert!(swift.contains("MacWorkspace.review(windows:"));
     }
+}
+
+#[test]
+fn worker_opens_only_a_literal_cover_root_before_the_first_frame() {
+    let source = include_str!("mail/spring.contract");
+    let root = r#"viewport-fit="cover""#;
+    let mut config = MacosAppConfig::defaults_for("Collections");
+    let entry = "func openingViewportCover(_ session: UnsafeMutableRawPointer) -> Bool";
+    for (value, expected) in [
+        (root, Some(true)),
+        (r#"viewport-fit="auto""#, Some(false)),
+        (r#"viewport-fit="contain""#, Some(false)),
+        (
+            r#"viewport-fit=(opened == 0 ? "auto" : "cover")"#,
+            Some(false),
+        ),
+        ("", None),
+    ] {
+        let plan = contract::compile(&source.replace(root, value)).unwrap();
+        let selected = select_for_plan(&plan, &config, true);
+        assert!(selected.worker_engine);
+        let (_, swift) = emit_links(&selected);
+        if let Some(cover) = expected {
+            assert!(swift.contains(&format!("{entry} {{ {cover} }}")), "{value}");
+            assert!(swift.contains("exact_session_viewport_cover(session)"));
+        } else {
+            assert!(!swift.contains(entry));
+        }
+    }
+    let plain = source.replace(root, "");
+    for other in [
+        plain.replace(
+            "navigationKey=`${e.id}`",
+            "navigationKey=`${e.id}` viewport-fit=\"cover\"",
+        ),
+        plain.replace(
+            "      for e in ",
+            "      column viewport-fit=\"cover\"\n      for e in ",
+        ),
+    ] {
+        let plan = contract::compile(&other).unwrap();
+        let selected = select_for_plan(&plan, &config, true);
+        assert!(selected.worker_engine && selected.viewport);
+        assert!(!selected.opening_cover, "{other}");
+        assert!(emit_links(&selected)
+            .1
+            .contains(&format!("{entry} {{ false }}")));
+    }
+
+    config.worker_engine = false;
+    let plan = contract::compile(source).unwrap();
+    let selected = select_for_plan(&plan, &config, true);
+    assert!(!selected.worker_engine);
+    let (_, swift) = emit_links(&selected);
+    assert!(swift.contains(&format!(
+        "{entry} {{ exact_session_viewport_cover(session) }}"
+    )));
 }

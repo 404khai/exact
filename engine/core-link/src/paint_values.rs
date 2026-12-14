@@ -198,6 +198,22 @@ pub(super) fn parse(
     if f == PaintField::TranslateZ {
         return Some(PaintOp::translate_z(patch.translate_z.to_bits()));
     }
+    if f == PaintField::TransformOrigin {
+        let mut percent = 0;
+        let mut axis = |value: &Dimension, bit| match value {
+            Dimension::Points(n) => Some(n.to_bits()),
+            Dimension::Percent(n) => {
+                percent |= bit;
+                Some(n.to_bits())
+            }
+            _ => None,
+        };
+        let bits = [
+            axis(&patch.transform_origin.x, 1)?,
+            axis(&patch.transform_origin.y, 2)?,
+        ];
+        return Some(PaintOp::transform_origin(bits, percent));
+    }
     if f == PaintField::Scale {
         return Some(PaintOp::scale(patch.scale.to_bits()));
     }

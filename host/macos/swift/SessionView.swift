@@ -35,6 +35,7 @@ final class SessionView: NSView {
   var dialogHostStorage: AnyObject?
   let routeRoots = AppRouteRoots()
   var windowUpdates = AppWindowUpdates()
+  var openingKeys = AppOpeningKeys()
   var shortcutInput = AppShortcutInput()
   var externalLinks = AppExternalLinks()
   var dragDropHostStorage: AnyObject?
@@ -54,6 +55,7 @@ final class SessionView: NSView {
     didSet {
       if !isWindowKey {
         editorIdle = AppEditorIdle()
+        openingKeys.cancel()
         shortcutInput.cancel()
         pointerInput.end(self)
       }
@@ -112,6 +114,7 @@ final class SessionView: NSView {
   }
 
   func teardownForTermination() {
+    openingKeys.stop()
     shortcutInput.cancel()
     pointerInput.cancel()
     retireMacStatusItems(self)
@@ -383,6 +386,7 @@ final class SessionView: NSView {
       if firstFrameTime == nil {
         if isPrimaryWindow { macDeliveryFirstFrame() }
         firstFrameTime = CFAbsoluteTimeGetCurrent() + kCFAbsoluteTimeIntervalSince1970
+        openingKeys.ready(self)
         prepareMacShortcutEditor(self)
         // Let take() unwind before delivering any probe events.
         let delay = max(0, probeArgument("--exact-probe-wait-ms").flatMap(Int.init) ?? 0)
@@ -507,6 +511,7 @@ final class SessionView: NSView {
   }
 
   func presentRefusal(_ message: String) {
+    openingKeys.stop()
     shortcutInput.cancel()
     if isPrimaryWindow, firstFrameTime == nil { macDeliveryRefused() }
     fputs("exact-macos refusal: \(message)\n", stderr)

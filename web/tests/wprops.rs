@@ -219,9 +219,22 @@ fn wprops_named_portable_symbols_publish_only_their_art() {
 }
 #[test]
 fn wprops_live_symbol_rows_publish() {
-    let (temp, result) = build(include_str!(
-        "../../apps/web-fixture/wprops/symbols-live.contract"
-    ));
+    let source = include_str!("../../apps/web-fixture/wprops/symbols-live.contract");
+    for (replacement, message) in [
+        ("/icon.svg", "separate image nodes"),
+        ("symbol:sf/missing-glyph", "no licensed portable web glyph"),
+    ] {
+        let (_, refused) = build(&source.replace("symbol:refresh", replacement));
+        assert!(
+            refused
+                .findings
+                .iter()
+                .any(|finding| { finding.message.contains(message) && finding.range.is_some() }),
+            "{:?}",
+            refused.findings
+        );
+    }
+    let (temp, result) = build(source);
     assert_eq!(result.exit_code, 0, "{:?}", result.findings);
     let html = std::fs::read_to_string(temp.path().join("site/index.html")).unwrap();
     if let Some(out) = std::env::var_os("EXACT_WPROPS_LIVE_SYMBOL_PAGE") {
@@ -465,7 +478,7 @@ fn wprops_prose_projects_in_both_publications() {
 fn wprops_literal_marker_text_does_not_link_image_code() {
     for image in ["", "      image \"/first.svg\"\n"] {
         let source = include_str!("../../apps/web-fixture/wprops/references.contract");
-        let anchor = "\n    column\n";
+        let anchor = "\n    column:\n";
         assert_eq!(source.matches(anchor).count(), 1);
         let source = source.replacen(
             anchor,
