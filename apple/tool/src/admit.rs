@@ -234,6 +234,9 @@ pub fn check_ios_plan(
             message: format!("UIKit cannot present {name} on plan node {site}"),
             guidance: Some(if name.ends_with("DragFor") {
                 format!("Give {name} one literal ancestor id and bind its release action on the handle. A photo also needs transformgeometry and a clipping parent.")
+            } else if canvas && matches!(name, "rotate" | "rotate_axis" | "layout_transition") {
+                let attr = if name == "layout_transition" { "-exact-layout-transition" } else { "rotate" };
+                format!("Remove {attr} from this node or use a product without a Canvas drawer.")
             } else if matches!(name, "rotate" | "rotate_axis") {
                 ROTATION_HINT.into()
             } else {

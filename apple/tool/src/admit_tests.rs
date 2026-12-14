@@ -33,6 +33,76 @@ fn uikit_optional_gesture_keeps_the_translation_presenter() {
 }
 
 #[test]
+fn uikit_rotation_preflight_accounts_for_a_requested_canvas_drawer() {
+    let (app, plan) = compile_ios_plan(
+        r#"component App:
+  state turned = true
+  view:
+    column:
+      canvas surface=rectangle(2) width=12 height=12
+      view rotate=(turned ? "x 40deg" : "none")
+      view -exact-layout-transition="120ms ease"
+"#,
+    );
+    assert!(crate::selection::style_refusals(&plan).is_empty());
+    fs::create_dir(app.path().join("data")).unwrap();
+    fs::write(app.path().join("data/Cargo.toml"), "").unwrap();
+    for links in [false, true] {
+        let errors = check_ios_plan(&plan, app.path(), false, links).unwrap_err();
+        for (field, attr) in [
+            ("host.ios.node.2.style.rotate", "rotate"),
+            (
+                "host.ios.node.3.style.layout_transition",
+                "-exact-layout-transition",
+            ),
+        ] {
+            let failure = errors.iter().find(|r| r.key.as_deref() == Some(field));
+            assert!(
+                failure
+                    .and_then(|r| r.guidance.as_deref())
+                    .is_some_and(|hint| hint.contains(attr) && hint.contains("drawer")),
+                "{errors:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn uikit_rotation_checks_the_box_of_a_vector_root() {
+    for (value, valid) in [(r#"(on ? "90deg" : "none")"#, true), ("angle", false)] {
+        let (app, plan) = compile_ios_plan(&format!(
+            r##"component App:
+  state on = true
+  state angle = "45deg"
+  view:
+    svg viewBox="0 0 10 10" width="10" height="10" rotate={value}:
+      path d="M0 0 L10 10" stroke="#000" stroke-width=2
+"##
+        ));
+        assert!(crate::selection::vector_sites(&plan).contains(&0));
+        let expected: &[(u32, &str)] = if valid {
+            &[]
+        } else {
+            &[(0, "rotate"), (0, "rotate_axis")]
+        };
+        assert_eq!(crate::selection::style_refusals(&plan), expected);
+        assert_eq!(
+            exact_apple_stamp::classify::uikit_style_refusals(&plan),
+            expected
+        );
+        let preflight = check_ios_plan(&plan, app.path(), false, false);
+        assert_eq!(preflight.is_ok(), valid, "{preflight:?}");
+        assert_eq!(exact_core_link::admit_ios(&plan, true).is_ok(), valid);
+        if valid {
+            assert_eq!(
+                crate::selection::style_refusals_for_product(&plan, false, true),
+                [(0, "rotate")]
+            );
+        }
+    }
+}
+
+#[test]
 fn uikit_rotation_refusals_agree_before_product_links_are_checked() {
     use exact_plan::Opcode;
     use exact_schema::StyleId::{Rotate, RotateAxis};

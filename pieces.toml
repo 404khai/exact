@@ -449,6 +449,7 @@ grow = [
   [2, "Keep the gesture bridge when a decoded dataset can publish a gesture (LLP 1172.012 E1)."],
   [9, "Share the node check for rotation across both Apple preflight paths (LLP 1172.012 E1)."],
   [-2, "Select the full rotation check directly in preflight (LLP 1172.012 E1)."],
+  [13, "Share the UIKit style walk over native boxes and SVG roots with product admission (LLP 1172.012 E1)."],
 ]
 
 [[piece]]
@@ -893,6 +894,7 @@ grow = [
   [5, "Give the same rotation repair in target preflight and product diagnostics (LLP 1172.012 E1)."],
   [45, "Compose UIKit press feedback with live gesture samples and retain the angle on release (LLP 1172.012 E1)."],
   [-5, "Ask the paint owner once per node whether a box transform can appear (LLP 1172.012 E1)."],
+  [-22, "Check Canvas transform support in the common product style pass (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

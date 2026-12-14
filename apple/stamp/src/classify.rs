@@ -13,7 +13,7 @@ use contract::PortCompiled;
 use exact_module_schema::closure::{
     check_ota_containment, ArtifactKind, ArtifactSurfaceSet, SurfaceEntry,
 };
-use exact_plan::{BindingKind, NodesId, Plan};
+use exact_plan::{BindingKind, BindingsRow, NodesId, NodesRow, Plan};
 use exact_toolchain_api::{plan_ios_build_mode, HostBuildMode, HostEnvironment, Target};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -854,30 +854,46 @@ fn has_heading(plan: &Plan, node: &exact_plan::NodesRow) -> bool {
     })
 }
 
-pub fn uikit_style_refusals(plan: &Plan) -> Vec<(u32, &'static str)> {
+/// The vector record draws the contents of an SVG. Its root view still
+/// owns rotation and layout transitions.
+pub fn uikit_style_nodes(
+    plan: &Plan,
+) -> impl Iterator<Item = (usize, NodesRow, impl Iterator<Item = BindingsRow> + '_)> + '_ {
     let vectors = vector_sites(plan);
-    plan.nodes
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| !vectors.contains(&(*i as u32)))
-        .flat_map(|(i, n)| {
+    plan.nodes.iter().enumerate().filter_map(move |(i, n)| {
+        let vector = vectors.contains(&(i as u32));
+        if vector && n.node_type != exact_schema::NodeType::Svg as u8 {
+            return None;
+        }
+        let styles = n
+            .bindings
+            .iter()
+            .map(|id| plan.binding(id))
+            .filter(move |b| {
+                b.kind == BindingKind::Style
+                    && (!vector
+                        || exact_core_plan::presentation::rotates(b)
+                        || b.id == exact_schema::StyleId::LayoutTransition as u16)
+            });
+        Some((i, n, styles))
+    })
+}
+
+pub fn uikit_style_refusals(plan: &Plan) -> Vec<(u32, &'static str)> {
+    uikit_style_nodes(plan)
+        .flat_map(|(i, n, styles)| {
             let gesture = crate::gesture::has_gesture(plan, &n);
             let mut presentation = crate::gesture::presentation_styles(plan, n, gesture);
-            n.bindings
-                .iter()
-                .map(|id| plan.binding(id))
-                .filter(|b| b.kind == BindingKind::Style)
-                .filter_map(move |b| {
-                    let (name, carried, heading_only, _) =
-                        exact_scene_images::uikit_style(b.id.into()).expect("plan style row");
-                    let carried = carried
-                        || presentation(&b)
-                        || exact_core_plan::presentation::scale_origin(plan, &n, &b)
-                        || exact_scene::uikit_style(b.id.into()).is_some_and(|r| r.1)
-                        || native_row_default(plan, &b, false);
-                    (!carried && !(heading_only && has_heading(plan, &n)))
-                        .then_some((i as u32, name))
-                })
+            styles.filter_map(move |b| {
+                let (name, carried, heading_only, _) =
+                    exact_scene_images::uikit_style(b.id.into()).expect("plan style row");
+                let carried = carried
+                    || presentation(&b)
+                    || exact_core_plan::presentation::scale_origin(plan, &n, &b)
+                    || exact_scene::uikit_style(b.id.into()).is_some_and(|r| r.1)
+                    || native_row_default(plan, &b, false);
+                (!carried && !(heading_only && has_heading(plan, &n))).then_some((i as u32, name))
+            })
         })
         .chain(exact_core_plan::presentation::invalid_handles(plan))
         .collect()

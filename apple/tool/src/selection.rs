@@ -758,12 +758,8 @@ pub(crate) fn style_refusals_for_product(
     canvas: bool,
 ) -> Vec<(u32, &'static str)> {
     use exact_schema::StyleId;
-    let vectors = vector_sites(plan);
-    plan.nodes
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| !vectors.contains(&(*i as u32)))
-        .flat_map(|(i, n)| {
+    exact_apple_stamp::classify::uikit_style_nodes(plan)
+        .flat_map(|(i, n, styles)| {
             let gesture = exact_apple_stamp::gesture::has_gesture(plan, &n);
             let mut presentation =
                 exact_apple_stamp::gesture::presentation_styles(plan, n, gesture);
@@ -787,15 +783,17 @@ pub(crate) fn style_refusals_for_product(
                             )
                     }));
             let is_input = n.node_type == NodeType::TextInput as u8;
-            n.bindings
-                .iter()
-                .map(|id| plan.binding(id))
-                .filter(|b| b.kind == exact_plan::BindingKind::Style)
+            styles
                 .filter_map(move |b| {
                     let id = b.id as u32;
                     let (name, carried, heading_only, _) =
                         exact_scene_images::uikit_style(id).expect("a plan style has a kernel row");
-                    if canvas && !gesture && id == StyleId::Scale as u32 {
+                    if canvas
+                        && (matches!(
+                            StyleId::from_bit(id),
+                            Some(StyleId::Rotate | StyleId::LayoutTransition)
+                        ) || (!gesture && id == StyleId::Scale as u32))
+                    {
                         return Some((i as u32, name));
                     }
                     let carried = carried
