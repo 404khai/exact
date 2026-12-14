@@ -455,11 +455,12 @@ fn uikit_carries_literal_rotation_and_rejects_unresolved_angles() {
 "#,
     )
     .unwrap();
-    let rows = presentation::resolve(&plan);
-    assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), [1, 2, 4]);
-    assert_eq!(rows[2].1.rotation, rows[1].1.rotation);
-    assert_eq!(rows[0].1.rotation, Some(([0., 0., 1.], -45.)));
-    assert_eq!(rows[1].1.rotation, Some(([1., 2., 3.], 90.)));
+    assert!(crate::selection::uses_box_transforms(&plan));
+    assert!(presentation::resolve(&plan).is_empty());
+    assert_eq!(
+        exact_core_plan::native_tables::selection_for_native(&plan, true),
+        0
+    );
     assert!(style_refusals(&plan).is_empty());
     let links = exact_core_link::DYNAMIC;
     assert!(exact_core_link::admit_ios(&plan, false).is_ok());
@@ -476,10 +477,7 @@ fn uikit_carries_literal_rotation_and_rejects_unresolved_angles() {
     };
     let planar = gesture("0 0 -1 30deg");
     assert!(style_refusals(&planar).is_empty());
-    assert_eq!(
-        presentation::resolve(&planar)[0].1.planar_rotation(),
-        Some(-30.)
-    );
+    assert!(exact_core_link::admit_ios(&planar, false).is_ok());
     assert_eq!(
         style_refusals(&gesture("y 30deg")),
         vec![(0, "rotate"), (0, "rotate_axis")]
@@ -490,6 +488,45 @@ fn uikit_carries_literal_rotation_and_rejects_unresolved_angles() {
     .unwrap();
     assert!(!style_refusals(&bound).is_empty());
     assert!(exact_core_link::admit_ios(&bound, false).is_err());
+}
+
+#[test]
+fn uikit_rotation_checks_every_axis_against_the_selected_presenter() {
+    let source = r#"component App:
+  state tilted = false
+  view:
+    view rotate=(tilted ? "x 40deg" : "0 0 -1 30deg")
+"#;
+    for (source, accepted) in [
+        (source.to_owned(), true),
+        (
+            source.replace("view rotate", "view gesture=\"pan\" rotate"),
+            false,
+        ),
+        (
+            source
+                .replace("view rotate", "view gesture=\"pan\" rotate")
+                .replace("x 40deg", "none"),
+            true,
+        ),
+    ] {
+        let plan = contract::compile(&source).unwrap();
+        assert!(crate::selection::uses_box_transforms(&plan));
+        let expected = if accepted {
+            vec![]
+        } else {
+            vec![(0, "rotate"), (0, "rotate_axis")]
+        };
+        assert_eq!(style_refusals(&plan), expected);
+        assert_eq!(
+            exact_apple_stamp::classify::uikit_style_refusals(&plan),
+            expected
+        );
+        assert_eq!(
+            crate::admit::ios_links(&plan, false, false, true, false).is_ok(),
+            accepted
+        );
+    }
 }
 
 #[test]

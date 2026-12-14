@@ -1,5 +1,5 @@
-//! UIKit timings are resolved once per plan and gated per mounted row. Dynamic scale, opacity and
-//! dimensions continue to come from the mounted row, including in keyed lists.
+//! UIKit timings are resolved once per plan and gated per mounted row. Rotation, scale,
+//! opacity and dimensions come from the mounted row, including in keyed lists.
 use crate::sites::{enclosing, literal_prop};
 use exact_motion::{Easing, Property, TimingFunction, Transition, TransitionProperty, Transitions};
 use exact_plan::{BindingKind, BindingsRow, EventKind, NodesId, NodesRow, Opcode, Plan, StrId};
@@ -13,7 +13,6 @@ pub type Policies = Box<[(u32, Presentation)]>;
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Presentation {
     pub continuous: bool,
-    pub rotation: Option<([f32; 3], f32)>,
     /// Low two bits select auto, none, pan-x or pan-y. Bits 2 and 3
     /// request incremental pan deltas and the matching release velocity.
     pub touch: u32,
@@ -33,7 +32,20 @@ pub fn hears_pan(plan: &Plan) -> bool {
     plan.handlers.iter().any(|h| h.event == EventKind::Pan)
 }
 
+pub(crate) fn rotates(b: &BindingsRow) -> bool {
+    b.kind == BindingKind::Style
+        && matches!(
+            StyleId::from_bit(b.id.into()),
+            Some(StyleId::Rotate | StyleId::RotateAxis)
+        )
+}
+
 pub fn selects(b: &BindingsRow) -> bool {
+    rotates(b) || policy(b)
+}
+
+/// Rotation selects the UIKit presenter but needs only the mounted paint values.
+pub(crate) fn policy(b: &BindingsRow) -> bool {
     match b.kind {
         BindingKind::Prop => matches!(
             PropId::from_wire(b.id),
@@ -46,30 +58,20 @@ pub fn selects(b: &BindingsRow) -> bool {
                     | StyleId::TouchAction
                     | StyleId::Transition
                     | StyleId::LayoutTransition
-                    | StyleId::Rotate
-                    | StyleId::RotateAxis
                     | StyleId::TransformOrigin
             )
         ),
     }
 }
 
-impl Presentation {
-    /// The gesture presenter owns an affine transform and accepts rotation around z.
-    pub fn planar_rotation(self) -> Option<f32> {
-        let ([x, y, z], angle) = self.rotation?;
-        if x != 0. || y != 0. {
-            return None;
-        }
-        Some(if z < 0. { -angle } else { angle })
-    }
+/// The gesture presenter owns an affine transform and accepts rotation around z.
+pub fn planar_rotation(([x, y, z], angle): ([f32; 3], f32)) -> Option<f32> {
+    (x == 0. && y == 0.).then_some(if z < 0. { -angle } else { angle })
+}
 
+impl Presentation {
     pub fn styled(self) -> bool {
-        self.rotation.is_some_and(|(_, degrees)| degrees != 0.)
-            || self.continuous
-            || self.touch != 0
-            || self.transitions != 0
-            || self.target
+        self.continuous || self.touch != 0 || self.transitions != 0 || self.target
     }
 
     fn timing(row: &Transition) -> Option<TransitionTiming> {
@@ -142,18 +144,6 @@ impl Presentation {
 
     fn style(&mut self, plan: &Plan, b: &BindingsRow) -> Option<()> {
         let id = StyleId::from_bit(b.id.into())?;
-        if matches!(id, StyleId::Rotate | StyleId::RotateAxis) {
-            let rotation = match crate::code::Scan::default()
-                .literal(plan.code(b.expr))
-                .ok()?
-            {
-                crate::code::Value::Str(id) => exact_schema::rotation::parse(plan.str(id))?,
-                crate::code::Value::Number(n) if (n as f32).is_finite() => ([0., 0., 1.], n as f32),
-                _ => return None,
-            };
-            self.rotation = Some(rotation);
-            return Some(());
-        }
         if matches!(id, StyleId::Transition | StyleId::LayoutTransition)
             && crate::direct(plan.code(b.expr), Opcode::Str).is_none()
         {
@@ -202,16 +192,39 @@ impl Presentation {
     }
 }
 
-pub fn carries(plan: &Plan, binding: &BindingsRow) -> bool {
-    binding.kind == BindingKind::Style
-        && (binding.id == StyleId::Scale as u16
-            || (selects(binding) && Presentation::default().style(plan, binding).is_some()))
+fn rotation_choices(plan: &Plan, b: &BindingsRow, planar: bool) -> Option<()> {
+    let check = |value: exact_plan::Value| {
+        if value
+            .as_str()
+            .is_some_and(|s| crate::theme::any_token(plan, s).is_some())
+        {
+            return None;
+        }
+        let rotation = crate::paint::rotation(&value)?;
+        (!planar || planar_rotation(rotation).is_some()).then_some(())
+    };
+    if let Some(value) = crate::literal_value(plan, b) {
+        return check(value);
+    }
+    // A slot can gain another writer. Only the guard can depend on that input.
+    let expr = crate::code::value_expr(plan, b)?;
+    if crate::direct(plan.code(expr), Opcode::LoadSlot).is_some() {
+        return None;
+    }
+    crate::code::guarded_values::<0>(plan, b, check)
 }
 
-/// A gesture node uses its gesture row for transforms. Its affine matrix has no x or y axis rotation.
+pub fn carries(plan: &Plan, binding: &BindingsRow) -> bool {
+    if rotates(binding) {
+        return rotation_choices(plan, binding, false).is_some();
+    }
+    binding.kind == BindingKind::Style
+        && (binding.id == StyleId::Scale as u16
+            || (policy(binding) && Presentation::default().style(plan, binding).is_some()))
+}
+
 pub fn carries_on_gesture(plan: &Plan, binding: &BindingsRow) -> bool {
-    let mut policy = Presentation::default();
-    policy.style(plan, binding).is_some() && policy.planar_rotation().is_some()
+    rotates(binding) && rotation_choices(plan, binding, true).is_some()
 }
 
 fn drag(plan: &Plan, handle: NodesId, photo: bool) -> Option<(NodesId, u32)> {
@@ -288,7 +301,7 @@ pub fn resolve(plan: &Plan) -> Policies {
             .bindings
             .iter()
             .map(|id| plan.binding(id))
-            .filter(selects)
+            .filter(policy)
         {
             if b.kind == BindingKind::Style {
                 row.style(plan, &b);

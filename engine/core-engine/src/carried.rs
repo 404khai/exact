@@ -623,17 +623,19 @@ pub(super) fn transform_row(
         clean(ty_pct),
         clean(tz),
     );
+    let ([axis_x, axis_y, axis_z], angle) =
+        paint.and_then(|p| p.rotation).unwrap_or(([0., 0., 1.], 0.));
     if tx == 0.0
         && ty == 0.0
         && tx_pct == 0.0
         && ty_pct == 0.0
         && tz == 0.0
         && scale == 1.0
+        && angle == 0.
         && !policy.styled()
     {
         return None;
     }
-    let ([axis_x, axis_y, axis_z], angle) = policy.rotation.unwrap_or(([0., 0., 1.], 0.));
     Some(exact_scene::Transform::new(
         node,
         tx,

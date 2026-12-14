@@ -96,7 +96,7 @@ pub fn selection_for_native(plan: &Plan, scene_admission: bool) -> u8 {
 
 fn binding_for(b: &exact_plan::BindingsRow, scene_admission: bool) -> u8 {
     #[cfg(not(exact_core_no_std))]
-    if crate::presentation::selects(b) {
+    if crate::presentation::policy(b) {
         return PRESENTATION;
     }
     use exact_schema::StyleId;
@@ -120,7 +120,7 @@ fn binding_for(b: &exact_plan::BindingsRow, scene_admission: bool) -> u8 {
 #[cfg(exact_native)]
 pub(crate) fn binding(b: &exact_plan::BindingsRow) -> u8 {
     #[cfg(not(exact_core_no_std))]
-    if crate::presentation::selects(b) {
+    if crate::presentation::policy(b) {
         return PRESENTATION;
     }
     use exact_schema::StyleId;

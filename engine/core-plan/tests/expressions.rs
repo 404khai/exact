@@ -2,6 +2,90 @@ use exact_core_link::{admit, boot};
 use exact_plan::{ActionsId, Plan, SlotsId, Value};
 
 #[test]
+fn uikit_accepts_closed_rotation_choices_only() {
+    use exact_core_plan::{AdmissionHost, AdmissionSite};
+    let plan = |rotation: &str| {
+        let source = format!(
+            r#"component App:
+  state turned = false
+  state angle = "45deg"
+  state saved = "30deg"
+  derive alias = saved
+  action edit(input: string):
+    angle = input
+  view:
+    text "Arrow" rotate={rotation}
+"#
+        );
+        Plan::decode(&contract::compile(&source).unwrap().encode()).unwrap()
+    };
+    let p = plan(r#"(turned ? "0.25turn 1 2 3" : "-45deg")"#);
+    exact_core_link::admit_ios(&p, false).unwrap();
+    let product = exact_core_link::emit_uikit(&p, false, false, true, true).unwrap();
+    for angle in [90_f32, -45.] {
+        assert!(product.contains(&format!("PaintOp::rotate({})", angle.to_bits())));
+    }
+    for axis in [[1_f32, 2., 3.], [0., 0., 1.]] {
+        let bits = axis.map(f32::to_bits);
+        assert!(product.contains(&format!("PaintOp::rotate_axis({bits:?})")));
+    }
+    assert!(exact_core_link::emit_uikit(&p, false, false, false, false)
+        .unwrap_err()
+        .contains("native UIKit transform presenter"));
+    for host in [AdmissionHost::Portable, AdmissionHost::AppKit] {
+        let admission = exact_core_link::DYNAMIC
+            .admit_on(host, &p, |_, _| {})
+            .unwrap();
+        for key in ["style.rotate", "style.rotate_axis"] {
+            assert_eq!(admission.missing.get(key), Some(&1), "{key}");
+        }
+    }
+    // Contract checks literal arms before encoding. The loader also checks the inactive arm.
+    let axis = p
+        .strings
+        .iter()
+        .position(|s| s == "0.25turn 1 2 3")
+        .unwrap();
+    let malformed = |word: &str| {
+        let mut invalid = p.clone();
+        invalid.strings.set(axis, word);
+        Plan::decode(&invalid.encode()).unwrap()
+    };
+    let mut themed = exact_plan::builder::PlanBuilder::from_plan(p.clone());
+    themed.theme_token("-45deg", "", "30", 2, &[]);
+    for (expression, p) in [
+        ("open", plan("angle")),
+        ("slot", plan("saved")),
+        ("slot alias", plan("alias")),
+        ("zero axis", malformed("0 0 0 45deg")),
+        ("overflow", malformed("1e38turn")),
+        ("theme collision", themed.finish().unwrap()),
+    ] {
+        let mut refused = Vec::new();
+        let admission = exact_core_link::DYNAMIC
+            .admit_on(AdmissionHost::UIKit, &p, |site, key| {
+                if let AdmissionSite::Binding(id) = site {
+                    if key.starts_with("value.style.rotate") {
+                        refused.push(p.binding(id).id);
+                    }
+                }
+            })
+            .unwrap();
+        assert!(!admission.missing.is_empty(), "{expression}");
+        for style in [
+            exact_schema::StyleId::Rotate,
+            exact_schema::StyleId::RotateAxis,
+        ] {
+            assert!(
+                refused.contains(&(style as u16)),
+                "{expression} {refused:?}"
+            );
+        }
+        assert!(exact_core_link::emit_uikit(&p, false, false, true, true).is_err());
+    }
+}
+
+#[test]
 fn typed_expression_and_parameter_reach_the_mounted_text() {
     let source = r#"type Label = {
   name: string,

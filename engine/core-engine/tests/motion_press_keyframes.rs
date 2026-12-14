@@ -295,6 +295,99 @@ mod native_projection {
                 .unwrap()
                 .contains("style.rotate"));
         }
+
+        #[test]
+        fn uikit_rotation_preserves_literal_axes_and_the_planar_gesture_sign() {
+            let (mut engine, scene) = open_ios(
+                r#"component App:
+  view:
+    column:
+      text "a" rotate="1 2 3 0.25turn" testId="first"
+      text "b" rotate="0.25turn 1 2 3" testId="last"
+      text "c" rotate="none" testId="idle"
+      view gesture="pan" rotate="0 0 -1 30deg" testId="pan"
+"#,
+            );
+            for id in ["first", "last"] {
+                let node = find_by_test_id(&mut engine, id);
+                assert_eq!(rotation(&scene, node), Some(([1., 2., 3.], 90.)));
+            }
+            assert_eq!(rotation(&scene, find_by_test_id(&mut engine, "idle")), None);
+            let pan = find_by_test_id(&mut engine, "pan");
+            assert_eq!(rotation(&scene, pan), None);
+            assert_eq!(
+                scene.row::<exact_scene::Gesture>(pan).unwrap().0.rotate,
+                -30.
+            );
+        }
+
+        #[test]
+        fn uikit_rotation_selects_numeric_degrees_and_resets_a_gesture() {
+            let (mut engine, mut scene) = open_ios(
+                r#"component App:
+  state turned = false
+  action toggle:
+    turned = !turned
+  view:
+    column:
+      button "Turn" press=toggle testId="turn"
+      text "Arrow" testId="arrow" rotate=(turned ? -22.5 : 45)
+      view gesture="pan" testId="pan" rotate=(turned ? "none" : "0 0 -1 30deg")
+"#,
+            );
+            let [turn, arrow, pan] =
+                ["turn", "arrow", "pan"].map(|id| find_by_test_id(&mut engine, id));
+            for (i, (degrees, gesture)) in [(45., -30.), (-22.5, 0.), (45., -30.)]
+                .into_iter()
+                .enumerate()
+            {
+                if i != 0 {
+                    assert_eq!(engine.post(Event::Press { node: turn }), Verdict::Queued);
+                    assert_eq!(engine.run(), Verdict::Accepted);
+                    apply_next(&mut engine, &mut scene);
+                }
+                assert_eq!(rotation(&scene, arrow), Some(([0., 0., 1.], degrees)));
+                assert_eq!(rotation(&scene, pan), None);
+                let row = scene.row::<exact_scene::Gesture>(pan).unwrap().0;
+                assert_ne!(row.style_mask & 4, 0);
+                assert_eq!(row.rotate, gesture);
+            }
+        }
+
+        #[test]
+        fn uikit_rotation_choices_follow_each_mounted_label() {
+            let (mut engine, mut scene) = open_ios(
+                r#"component App:
+      state turned = false
+      action toggle:
+        turned = !turned
+      view:
+        column:
+          button "Turn" press=toggle testId="turn"
+          text "Arrow" testId="arrow" rotate=(turned ? "0.25turn 1 2 3" : "-45deg")
+          for name in ["left", "right"] key=name:
+            text name testId=name rotate=(turned == (name == "left") ? "y 90deg" : "none")
+    "#,
+            );
+            let [turn, arrow, left, right] =
+                ["turn", "arrow", "left", "right"].map(|id| find_by_test_id(&mut engine, id));
+            for (step, turned) in [false, true, false].into_iter().enumerate() {
+                if step > 0 {
+                    assert_eq!(engine.post(Event::Press { node: turn }), Verdict::Queued);
+                    assert_eq!(engine.run(), Verdict::Accepted);
+                    apply_next(&mut engine, &mut scene);
+                }
+                let expected = if turned {
+                    ([1., 2., 3.], 90.)
+                } else {
+                    ([0., 0., 1.], -45.)
+                };
+                assert_eq!(rotation(&scene, arrow), Some(expected));
+                let (active, idle) = if turned { (left, right) } else { (right, left) };
+                assert_eq!(rotation(&scene, active), Some(([0., 1., 0.], 90.)));
+                assert_eq!(rotation(&scene, idle), None);
+            }
+        }
     }
 
     #[test]

@@ -1290,6 +1290,7 @@ grow = [
   [5, "Share side tables across created rows and bound staging space per node (LLP 1250.003 D1)."],
   [4, "Link item alignment and pass it to the existing grid solver (LLP 1190 C7)."],
   [-18, "Install native changes in a single projection and recover discarded bases on demand (LLP 1250.003 D1)."],
+  [78, "Compile UIKit rotation choices and select the angle and axis for each mounted row (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

@@ -435,15 +435,15 @@ component App:
             .filter(|f| exact_core_eval::calls::handler(*f).is_some())
             .map(|f| format!("stdlib.{}", f.name())),
     );
-    // Both transition styles have paint slots. Only UIKit uses the layout one.
-    assert!(positive.remove("style.layout_transition"));
-    let ios_keys = [
-        "handlers.event.pan",
+    let ios_paint = [
         "style.layout_transition",
         "style.rotate",
         "style.rotate_axis",
     ];
-    keys.extend(ios_keys.map(String::from));
+    for key in ios_paint {
+        assert!(positive.remove(key));
+    }
+    keys.insert("handlers.event.pan".into());
     for host in [
         AdmissionHost::AppKit,
         AdmissionHost::UIKit,
@@ -460,15 +460,17 @@ component App:
         }
         let mut expected = positive.clone();
         if host == AdmissionHost::UIKit {
-            expected.extend(ios_keys.map(String::from));
+            expected.insert("handlers.event.pan".into());
+            expected.extend(ios_paint.map(String::from));
             assert!(matches!(lookup("style.transition"), Some(Lower::Paint(_))));
-            assert!(matches!(
-                lookup("style.layout_transition"),
-                Some(Lower::Paint(_))
-            ));
+            for key in ios_paint {
+                assert!(matches!(lookup(key), Some(Lower::Paint(_))), "{key}");
+            }
         } else {
             assert!(matches!(lookup("style.transition"), Some(Lower::Metadata)));
-            assert!(lookup("style.layout_transition").is_none());
+            for key in ios_paint {
+                assert!(lookup(key).is_none(), "{key}");
+            }
             assert!(expected.remove("style.press_haptic"));
             assert!(expected.remove("style.filter"));
         }

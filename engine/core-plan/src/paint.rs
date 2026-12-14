@@ -16,6 +16,8 @@ pub enum PaintValue {
     Current,
     Pair([u32; 2]),
     Origin([u32; 2], u8),
+    Axis([u32; 3]),
+    Degrees(u32),
     Fit(u32),
     Index(Option<i32>),
     Opacity(u32),
@@ -23,6 +25,13 @@ pub enum PaintValue {
     Points(u32),
     Em(u32),
     Percent(u32),
+}
+
+pub fn rotation(value: &exact_plan::Value) -> Option<([f32; 3], f32)> {
+    match value {
+        exact_plan::Value::Number(n) if (*n as f32).is_finite() => Some(([0., 0., 1.], *n as f32)),
+        _ => exact_schema::rotation::parse(value.as_str()?),
+    }
 }
 
 #[path = "shadows.rs"]
@@ -86,6 +95,7 @@ pub struct PaintInputs<'a> {
     pub translate_percent: Option<[f32; 2]>,
     pub translate_z: Option<f32>,
     pub scale: Option<f32>,
+    pub rotation: Option<([f32; 3], f32)>,
     /// An authored none cancels playback without discarding the latest pose.
     pub skip_transition: [bool; 2],
     /// Position of the authored pivot relative to the centre of the mounted box.
@@ -337,6 +347,25 @@ impl PaintOp {
             apply: |out, [bits, _], _, _| out.translate_z = Some(f32::from_bits(bits)),
         }
     }
+    pub fn rotate(degrees: u32) -> Self {
+        Self {
+            field: PaintField::Rotate,
+            value: PaintValue::Degrees(degrees),
+            apply: |out, [bits, _], _, _| {
+                out.rotation.get_or_insert(([0., 0., 1.], 0.)).1 = f32::from_bits(bits);
+            },
+        }
+    }
+    pub fn rotate_axis(axis: [u32; 3]) -> Self {
+        Self {
+            field: PaintField::RotateAxis,
+            value: PaintValue::Axis(axis),
+            apply: |out, [x, y], z, _| {
+                out.rotation.get_or_insert_with(Default::default).0 =
+                    [x, y, z as u32].map(f32::from_bits);
+            },
+        }
+    }
     pub fn transform_origin(bits: [u32; 2], percent: u8) -> Self {
         Self {
             field: PaintField::TransformOrigin,
@@ -537,6 +566,8 @@ impl Op {
                     | PaintField::ForegroundBlur
                     | PaintField::PressHaptic
                     | PaintField::Scale
+                    | PaintField::Rotate
+                    | PaintField::RotateAxis
                     | PaintField::Transition
                     | PaintField::TransformOrigin
                     | PaintField::ColorScheme
@@ -555,6 +586,10 @@ impl Op {
                 let value = match op.value {
                     PaintValue::None | PaintValue::Current => [0; 2],
                     PaintValue::Pair(pair) => pair,
+                    PaintValue::Axis([x, y, z]) => {
+                        index = z as usize;
+                        [x, y]
+                    }
                     PaintValue::Origin(pair, percent) => {
                         index = percent.into();
                         pair
@@ -565,6 +600,7 @@ impl Op {
                     }
                     PaintValue::Index(z) => [z.unwrap_or_default() as u32, z.is_some().into()],
                     PaintValue::Opacity(n)
+                    | PaintValue::Degrees(n)
                     | PaintValue::Fit(n)
                     | PaintValue::Em(n)
                     | PaintValue::Points(n)

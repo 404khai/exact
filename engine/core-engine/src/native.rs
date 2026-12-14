@@ -1291,10 +1291,13 @@ fn record_gesture(
         }
         None => 1.0,
     };
-    let rotate = presentation.planar_rotation().map_or(0., |angle| {
-        mask |= 1 << 2;
-        angle
-    });
+    let rotate = paint
+        .and_then(|p| p.rotation)
+        .and_then(exact_core_plan::presentation::planar_rotation)
+        .map_or(0., |angle| {
+            mask |= 1 << 2;
+            angle
+        });
     let opacity = match paint.and_then(|p| p.opacity) {
         Some(o) => {
             mask |= 1 << 3;
