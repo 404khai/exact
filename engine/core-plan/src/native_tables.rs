@@ -618,6 +618,7 @@ mod rows {
     }
 }
 
+#[cfg(not(exact_core_no_std))]
 /// Resolve scroll spacing for both reveal and snap, in 1/64 points.
 /// Percentages use the settled scrollport, before native insets.
 pub fn scroll_edges(

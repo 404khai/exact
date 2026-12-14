@@ -1585,6 +1585,7 @@ grow = [
   [8, "Admit Mac vertical list padding and keep scroll reports in document coordinates (LLP 1172.002 E7 and LLP 1258.003 D4)."],
   [5, "Publish signed Tab ranks with the AppKit scene (LLP 1172.015 E11)."],
   [23, "Publish Return policy alongside the signed Tab rank in the AppKit scene (LLP 1172.015 E11)."],
+  [1, "Omit native scroll spacing from products that build without the standard library (LLP 1172.002 E7, P9)."],
 ]
 
 [[piece]]
