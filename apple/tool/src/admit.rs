@@ -18,9 +18,13 @@ pub struct IosAdmissionRefusal {
     pub nodes: Vec<exact_plan::NodesId>,
 }
 
+const ROTATION_HINT: &str = "Use one rotate declaration with a literal angle or a Boolean choice between literal angles. On a gesture node, rotate around the z axis.";
+
 /// Maps well-known refused admission keys to concrete author guidance (`LLP 1258.003` D4.3).
 pub fn format_refusal_guidance(raw: &str) -> (Option<String>, Option<String>) {
     for (key, hint) in [
+        ("value.style.rotate_axis", ROTATION_HINT),
+        ("value.style.rotate", ROTATION_HINT),
         ("style.backdrop_filter", "use `backgroundMaterial=\"thin\"` (or `\"regular\"` / `\"thick\"` / `\"ultra-thin\"`) on Apple hosts instead of CSS `backdrop-filter`"),
         ("list.window-insets", "put padding and gap on the row wrapper inside the virtualized `<list>` rather than `padding`/`gap` directly on `<list>`"),
         ("handlers.event.transformgeometry", r#"If you only need the release, remove `transformDragFor` and `transformgeometry`. Put `gesture="photo-transform()"` and `transformrelease=` on the moving element."#),
@@ -230,6 +234,8 @@ pub fn check_ios_plan(
             message: format!("UIKit cannot present {name} on plan node {site}"),
             guidance: Some(if name.ends_with("DragFor") {
                 format!("Give {name} one literal ancestor id and bind its release action on the handle. A photo also needs transformgeometry and a clipping parent.")
+            } else if matches!(name, "rotate" | "rotate_axis") {
+                ROTATION_HINT.into()
             } else {
                 format!("remove {name} from this node")
             }),

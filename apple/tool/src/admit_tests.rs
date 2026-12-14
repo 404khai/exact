@@ -44,20 +44,32 @@ fn uikit_rotation_refusals_agree_before_product_links_are_checked() {
             .unwrap()
     };
     let (angle, axis) = (field(Rotate), field(RotateAxis));
-    let check = |plan: &Plan, expected: &[(u32, &str)]| {
-        let wire = Plan::decode(&plan.encode()).unwrap();
-        assert_eq!(crate::selection::style_refusals(&wire), expected);
-        let preflight = check_ios_plan(&wire, app.path(), false, false);
-        assert_eq!(preflight.is_ok(), expected.is_empty(), "{preflight:?}");
-        assert_eq!(
-            exact_apple_stamp::classify::uikit_style_refusals(&wire),
-            expected
-        );
-        assert_eq!(
-            exact_core_link::admit_ios(&wire, false).is_ok(),
-            expected.is_empty()
-        );
-    };
+    let check =
+        |plan: &Plan, expected: &[(u32, &str)]| {
+            let wire = Plan::decode(&plan.encode()).unwrap();
+            assert_eq!(crate::selection::style_refusals(&wire), expected);
+            let preflight = check_ios_plan(&wire, app.path(), false, false);
+            assert_eq!(preflight.is_ok(), expected.is_empty(), "{preflight:?}");
+            for &(node, field) in expected {
+                let key = format!("value.style.{field}");
+                let (reported, guidance) = format_refusal_guidance(&key);
+                assert_eq!(reported.as_deref(), Some(key.as_str()));
+                let hint = guidance.unwrap();
+                assert!(hint.contains("literal") && hint.contains("z axis"));
+                let site = format!("host.ios.node.{node}.style.{field}");
+                assert!(preflight.as_ref().unwrap_err().iter().any(|r| {
+                    r.key.as_ref() == Some(&site) && r.guidance.as_ref() == Some(&hint)
+                }));
+            }
+            assert_eq!(
+                exact_apple_stamp::classify::uikit_style_refusals(&wire),
+                expected
+            );
+            assert_eq!(
+                exact_core_link::admit_ios(&wire, false).is_ok(),
+                expected.is_empty()
+            );
+        };
     check(&plan, &[]);
     let mut missing = plan.clone();
     missing.bindings.to_mut()[axis].id = exact_schema::StyleId::Opacity as u16;
