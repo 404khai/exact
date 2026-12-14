@@ -1336,6 +1336,7 @@ grow = [
   [-40, "Check each display argument at its caller and keep window reachability only for child outlets (LLP 1190)."],
   [7, "Keep captured arguments and follow supplied children only for components with an outlet (LLP 1190)."],
   [34, "Check shared fill cycles once for display choices that can read root state (LLP 1190)."],
+  [47, "Follow forwarded children through each reachable outlet regardless of declaration order (LLP 1190)."],
 ]
 
 [[piece]]

@@ -235,6 +235,13 @@ component Wrapper:
   slot
   view:
     view:
+      Relay():
+        children
+      Relay()
+component Relay:
+  slot
+  view:
+    view:
       children"#,
     );
     let mut plan = contract::compile_at_tier(&nested, contract::ComponentTier::Frames).unwrap();
@@ -247,29 +254,33 @@ component Wrapper:
     let mut eager = share_fill(&mut plan, fill);
     exact_core_link::emit(&eager).unwrap();
     let wire = window_in_component(&mut eager);
-    let gaps = admit(&wire).unwrap().missing;
-    assert_eq!(gaps.get("list.window-slot"), Some(&1), "{gaps:?}");
-    assert!(exact_core_link::emit(&wire).is_err());
-    let no_wrapper_fill = without_children(&wire, |id| {
-        wire.str(wire.component_def(wire.component_use(id).def).name) == "Wrapper"
-    });
-    exact_core_link::emit(&no_wrapper_fill).unwrap();
-
-    // Wrapper still receives children, but no outlet can render them.
-    let mut unused = wire.clone();
-    unused
-        .component_slots
-        .retain(|s| wire.str(wire.component_def(s.def).name) == "Panel");
-    assert_eq!(unused.component_slots.len(), 1);
-    let unused = exact_plan::Plan::decode(&unused.encode()).unwrap();
-    exact_core_link::emit(&unused).unwrap();
-    boot(
-        &unused,
-        1,
-        Default::default(),
-        exact_core_plan::StyleColumn::Web,
-    )
-    .unwrap();
+    let mut reversed = wire.clone();
+    reversed.component_slots.reverse();
+    let reversed = exact_plan::Plan::decode(&reversed.encode()).unwrap();
+    for plan in [&wire, &reversed] {
+        let gaps = admit(plan).unwrap().missing;
+        assert_eq!(gaps.get("list.window-slot"), Some(&1), "{gaps:?}");
+        assert!(exact_core_link::emit(plan).is_err());
+    }
+    for layer in ["Wrapper", "Relay"] {
+        let name = |def| wire.str(wire.component_def(def).name);
+        // Removing either outlet or its supply breaks the path to Panel's children.
+        let mut unused = wire.clone();
+        unused.component_slots.retain(|s| name(s.def) != layer);
+        assert_eq!(unused.component_slots.len(), 2);
+        let absent = exact_plan::Plan::decode(&unused.encode()).unwrap();
+        let empty = without_children(&wire, |id| name(wire.component_use(id).def) == layer);
+        for plan in [&absent, &empty] {
+            exact_core_link::emit(plan).unwrap();
+            boot(
+                plan,
+                1,
+                Default::default(),
+                exact_core_plan::StyleColumn::Web,
+            )
+            .unwrap();
+        }
+    }
 }
 
 #[test]

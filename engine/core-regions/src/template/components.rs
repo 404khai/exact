@@ -25,24 +25,74 @@ pub fn component_scopes(
 }
 
 pub(super) fn use_frames(p: &Plan) -> Vec<ComponentScope> {
-    let mut uses = Vec::new();
-    if !p.component_use_frames.is_empty() {
-        let mut outlets = vec![false; p.component_defs.len()];
-        for slot in &p.component_slots {
-            outlets[slot.def.0 as usize] = true;
-        }
-        uses.resize(p.component_uses.len(), ComponentScope::default());
-        // Plan::use_frame takes the first matching row.
-        for frame in p.component_use_frames.iter().rev() {
-            uses[frame.use_id.0 as usize] = ComponentScope {
-                captured: true,
-                slot_arm: frame
-                    .slot_arm
-                    .filter(|_| outlets[p.component_use(frame.use_id).def.0 as usize]),
-            };
+    if p.component_use_frames.is_empty() {
+        return Vec::new();
+    }
+    let mut uses = vec![ComponentScope::default(); p.component_uses.len()];
+    // Plan::use_frame takes the first matching row.
+    for frame in p.component_use_frames.iter().rev() {
+        uses[frame.use_id.0 as usize] = ComponentScope {
+            captured: true,
+            slot_arm: frame.slot_arm,
+        };
+    }
+    if uses.iter().any(|u| u.slot_arm.is_some()) {
+        let outlets = reachable_outlets(p, &uses);
+        for (scope, caller) in uses.iter_mut().zip(&p.component_uses) {
+            if !outlets[caller.def.0 as usize] {
+                scope.slot_arm = None;
+            }
         }
     }
     uses
+}
+
+// An outlet inside a fill can reach its definition only through a component
+// that renders that fill. Resume those paths when its own outlet becomes reachable.
+fn reachable_outlets(p: &Plan, uses: &[ComponentScope]) -> Vec<bool> {
+    let mut open = vec![false; p.component_defs.len()];
+    let mut pending = Vec::new();
+    for slot in &p.component_slots {
+        if p.frame_cut(slot.arm, Some(p.component_def(slot.def).arm))
+            .is_some()
+        {
+            open[slot.def.0 as usize] = true;
+        } else if let Some(arm) = slot.arm {
+            pending.push((slot.def, arm));
+        }
+    }
+    if pending.is_empty() {
+        return open;
+    }
+    let mut callers = vec![Vec::new(); p.arms.len()];
+    for (scope, caller) in uses.iter().zip(&p.component_uses) {
+        if let (Some(fill), Some(parent)) = (scope.slot_arm, caller.arm) {
+            callers[fill.0 as usize].push((caller.def.0 as usize, parent));
+        }
+    }
+    let mut waiting = vec![Vec::new(); open.len()];
+    let mut seen = alloc::collections::BTreeSet::new();
+    while let Some((def, arm)) = pending.pop() {
+        let i = def.0 as usize;
+        if open[i] || !seen.insert((def, arm)) {
+            continue;
+        }
+        if arm == p.component_def(def).arm {
+            open[i] = true;
+            pending.append(&mut waiting[i]);
+        } else if let Some(parent) = p.region(p.arm(arm).region).arm {
+            pending.push((def, parent));
+        } else {
+            for &(through, parent) in &callers[arm.0 as usize] {
+                if open[through] {
+                    pending.push((def, parent));
+                } else {
+                    waiting[through].push((def, parent));
+                }
+            }
+        }
+    }
+    open
 }
 
 /// Only the first frame of a call can supply its children.
