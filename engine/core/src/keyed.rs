@@ -609,9 +609,10 @@ impl Turn<'_> {
                 KeyedEdit::Delete(id) => {
                     let key =
                         c.row(id).ok_or(CoreFault::StaleBase)?.fields[c.schema.key_field].clone();
-                    let at = c.order.rank_logical(id)?;
                     let c = self.session.keyed.edit(p);
-                    c.order.remove_in_turn(id)?;
+                    // Each collection entry contributes one row. Only the parent's
+                    // mixed child order can include zero-width markers.
+                    let (at, _) = c.order.remove_in_turn(id)?;
                     c.drop_key(&key);
                     c.rows.remove(id.bits());
                     #[cfg(debug_assertions)]
