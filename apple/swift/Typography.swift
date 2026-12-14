@@ -55,10 +55,19 @@ private protocol TypographyApplied: UILabel {
 final class PlainTypographyLabel: UILabel, TypographyApplied {
   fileprivate var applied: (ObjectIdentifier, String, TypographyAttrKey, UInt32)?
 }
-class TypographyLabel: UILabel, TypographyApplied {
+class TypographyLabel: UILabel, TypographyApplied, NSLayoutManagerDelegate {
   fileprivate var hadTracking = false, suppressedDraw = false, skipKernScan = false
   fileprivate var wrapPaths = false {
     didSet { if wrapPaths != oldValue { setNeedsDisplay() } }
+  }
+  // Selection uses the original UTF-16 offsets. Mirror the drawing copy's
+  // word joiners through TextKit's break callback without editing that text.
+  func layoutManager(
+    _ layoutManager: NSLayoutManager, shouldBreakLineByWordBeforeCharacterAt i: Int
+  ) -> Bool {
+    guard wrapPaths, let raw = layoutManager.textStorage?.mutableString, i > 0, i < raw.length
+    else { return true }
+    return raw.character(at: i - 1) != 0x2F || !(0x21...0x7E).contains(raw.character(at: i))
   }
   private var inSelfDrawingControl = false
   fileprivate var applied: (ObjectIdentifier, String, TypographyAttrKey, UInt32)?

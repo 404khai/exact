@@ -900,6 +900,7 @@ grow = [
   [1, "Select native dialog commands and Back guards before opening each app window. LLP 1172.023.000 section 9."],
   [66, "Give the visible Back button sole ownership of the route guard and reflect disabled changes. LLP 1172.007 E7."],
   [3, "Prune retired Back bindings only on navigation changes and removals. LLP 1172.007 E7."],
+  [9, "Use the same path boundaries for TextKit hit testing and pre-wrapped UIKit text."],
 ]
 
 [[piece]]

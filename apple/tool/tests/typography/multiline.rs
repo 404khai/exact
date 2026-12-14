@@ -264,6 +264,14 @@ struct MultilineLineHeightMain {
       check(label.attributedText?.string == expected, "layout characters escaped into the label")
       check(abs(CGFloat(raw.height) - fit) < 1, "path height measured \(raw.height), expected \(fit)")
       check(abs(label.sizeThatFits(size).height - fit) < 1, "the displayed path wraps differently")
+      let manager = NSLayoutManager()
+      let original = NSTextStorage(string: "🌏/a/ b/人/\n/")
+      original.addLayoutManager(manager)
+      manager.delegate = label
+      for i in 0...original.length {
+        let allow = label.layoutManager(manager, shouldBreakLineByWordBeforeCharacterAt: i)
+        check(allow == (whitespace != prewrap || i != 3), "wrong path break in source offsets")
+      }
     }
   }
 
