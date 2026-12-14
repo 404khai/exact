@@ -1062,3 +1062,45 @@ component App:
     h.apply(&Op::Back);
     assert_eq!(h.engine.url(), "/");
 }
+
+#[cfg(exact_native)]
+#[test]
+fn spring_loading_follows_the_presented_link() {
+    let plan = contract::compile(
+        r#"
+routes nav:
+  home "/"
+  collection "/collection"
+component App:
+  state enabled = true
+  action change:
+    enabled = !enabled
+  action follow(url: string):
+    nav = push(nav, url)
+  view:
+    main navigationKey=`${top(nav).id}` navigate=follow width="100%" height="100%":
+      button "Change" press=change testId="toggle"
+      link href="/collection" springload=enabled testId="dynamic":
+        text "Collection"
+      link href="/collection" testId="plain":
+        text "Plain"
+      link href="https://example.org/" springload=true testId="external":
+        text "Outside"
+"#,
+    )
+    .unwrap();
+    let (mut h, _) = host(&plan);
+    for expected in [1, 0, 1] {
+        for (label, wanted) in [("dynamic", expected), ("plain", 0), ("external", 0)] {
+            let id = h.node(label);
+            assert_eq!(
+                h.scene.row::<exact_scene::Href>(id).unwrap().0.springload,
+                wanted,
+                "{label}"
+            );
+        }
+        h.apply(&Op::Press("toggle"));
+        h.apply(&Op::Take);
+        h.apply(&Op::Present);
+    }
+}

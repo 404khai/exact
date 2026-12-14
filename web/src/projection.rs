@@ -1105,6 +1105,7 @@ fn emit_checked(
                             plan,
                             site.0 as usize,
                         )) => {}
+                id if crate::routes::split::browser_default(id, || value.as_str()) => {}
                 PropId::SemanticTag => {
                     if value.as_str() == Some("remote-surface") {
                         attrs.push_str(" data-exact-surface=\"remote\"");

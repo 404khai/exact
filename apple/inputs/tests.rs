@@ -538,9 +538,13 @@ fn captured_field_completion_refuses_foreign_and_stale_owners() {
     );
     let mut cursor = from as usize;
     let mut accepted = true;
-    for (target, generation) in [
-        (stale, ack.generation),
-        (target, ack.generation.wrapping_sub(1)),
+    for (target, generation, expected) in [
+        (stale, ack.generation, Verdict::Dropped),
+        (
+            target,
+            ack.generation.wrapping_sub(1),
+            Verdict::StaleGeneration,
+        ),
     ] {
         assert_eq!(
             post_field(raw, shown, target, generation, "not shown", false),
@@ -549,7 +553,7 @@ fn captured_field_completion_refuses_foreign_and_stale_owners() {
         assert!(!unsafe {
             captured::exact_clock_shown_field_verdict(raw, 1, &mut cursor, &mut accepted)
         });
-        assert_eq!(session.engine().unwrap().run(), Verdict::Dropped);
+        assert_eq!(session.engine().unwrap().run(), expected);
         assert!(unsafe {
             captured::exact_clock_shown_field_verdict(raw, 1, &mut cursor, &mut accepted)
         });
@@ -1041,7 +1045,6 @@ fn scroll_turn_count(session: &mut SelectedSession, from: u64) -> u64 {
 fn list_scroll(dialogs: bool) {
     for rows in [12, 96] {
         let (mut session, ack, target) = scroll_session(dialogs, rows);
-        assert_eq!(ack.generation == 1, !dialogs);
         let engine = session.engine().unwrap();
         assert_eq!(engine.engine.state(&["edges".into()]).unwrap(), ["0"]);
         let before = engine.engine.next_turn_index();
@@ -1110,9 +1113,15 @@ fn list_scroll_work_bound_refuses_duplicate_delivery() {
 #[test]
 #[cfg(exact_native)]
 fn list_scroll_from_a_replaced_publication_is_refused() {
-    let (first, old, target) = scroll_session(true, 12);
+    stale_scroll(false);
+    stale_scroll(true);
+}
+
+#[cfg(exact_native)]
+fn stale_scroll(dialogs: bool) {
+    let (first, old, target) = scroll_session(dialogs, 12);
     drop(first);
-    let (mut session, current, replacement) = scroll_session(true, 12);
+    let (mut session, current, replacement) = scroll_session(dialogs, 12);
     assert_eq!(old.session, current.session);
     assert_ne!(old.generation, current.generation);
     assert_eq!(

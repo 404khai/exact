@@ -1,6 +1,7 @@
 //! Component use expansion has its own frame, separate from each view site.
 
 use super::*;
+use std::borrow::Cow;
 
 /// The component's names that a read takes as a value: its states, derives,
 /// resources, mutations, and props and injects that are not actions.
@@ -43,9 +44,9 @@ fn refuse_recursion(ctx: &mut Ctx<'_>, name: &str, at: usize, span: crate::Span)
 }
 
 /// A component use, ready to inline: what [`prepare_use`] made of it.
-struct Prepared {
+struct Prepared<'a> {
     /// The callee's view, renamed apart for this use.
-    view: Vec<Node>,
+    view: Cow<'a, [Node]>,
     /// What the callee's names read at this use.
     subst: BTreeMap<String, Expr>,
     /// Lifted route-component resource identifiers for `pending`/`failed`/`refresh`.
@@ -173,7 +174,11 @@ fn split_slot_children(children: &[Node]) -> (Vec<Node>, BTreeMap<String, Vec<No
 /// Check a use, lift the callee's declarations into the root, and rename
 /// its view apart: `None` when the use is refused.
 #[inline(never)]
-fn prepare_use(node: &Node, subst: &mut Subst<'_, Expr>, ctx: &mut Ctx<'_>) -> Option<Prepared> {
+fn prepare_use<'a>(
+    node: &Node,
+    subst: &mut Subst<'_, Expr>,
+    ctx: &mut Ctx<'a>,
+) -> Option<Prepared<'a>> {
     let Node::Use {
         name,
         args,
@@ -208,20 +213,20 @@ fn prepare_use(node: &Node, subst: &mut Subst<'_, Expr>, ctx: &mut Ctx<'_>) -> O
     }
     // Renaming walks the child's authored tree while the caller's inline
     // frames remain live. Refuse an over-deep expansion before that walk.
-    if exceeds_site_budget(
+    let Some(rename) = needs_rename(
         &c.view,
         ctx.file,
         &ctx.component_index,
         ctx.discarded_slots,
         ctx.site_depth,
-    ) {
+    ) else {
         ctx.refuse(
             "syntax-inline-depth",
             "inlined views nest more than 256 sites deep",
             *span,
         );
         return None;
-    }
+    };
     let mut child_subst: BTreeMap<String, Expr> = BTreeMap::new();
     if c.props.iter().any(|p| {
         !args.iter().any(|a| a.name == p.name) && ctx.file.prop_default(&c.name, &p.name).is_none()
@@ -767,10 +772,19 @@ fn prepare_use(node: &Node, subst: &mut Subst<'_, Expr>, ctx: &mut Ctx<'_>) -> O
             path: ctx.path.clone(),
         })
     });
-    // Rename only the view: declarations were lifted above.
-    let mut renamed = rename_nodes(&c.view, &BTreeMap::new(), n, ctx.discarded_slots);
-    if let Err(e) = share_instance_props(c, &mut renamed, &child_subst, &derives, &value_names, ctx)
-    {
+    // Inlining can read the original view until the instance needs its own
+    // binders, a pruned slot fill or a rewritten prop expression.
+    let mut view = if rename {
+        Cow::Owned(rename_nodes(
+            &c.view,
+            &BTreeMap::new(),
+            n,
+            ctx.discarded_slots,
+        ))
+    } else {
+        Cow::Borrowed(c.view.as_slice())
+    };
+    if let Err(e) = share_instance_props(c, &mut view, &child_subst, &derives, &value_names, ctx) {
         ctx.refuse(e.id, e.message, e.span);
         return None;
     }
@@ -780,7 +794,7 @@ fn prepare_use(node: &Node, subst: &mut Subst<'_, Expr>, ctx: &mut Ctx<'_>) -> O
         .map(|b| (b.name.clone(), subst_expr(&b.expr, &mut child)))
         .collect();
     Some(Prepared {
-        view: renamed,
+        view,
         subst: child_subst,
         resources: lifted_resources,
         value_only: value_names,
@@ -815,7 +829,7 @@ fn expr_mentions_free(expr: &Expr, names: &BTreeSet<&str>) -> bool {
 /// renamed view (`share_view_props`).
 fn share_instance_props(
     c: &Component,
-    renamed: &mut [Node],
+    view: &mut Cow<'_, [Node]>,
     child_subst: &BTreeMap<String, Expr>,
     derives: &[(&Binding, Expr)],
     value_names: &BTreeSet<String>,
@@ -854,7 +868,7 @@ fn share_instance_props(
         )
         .collect();
     share_view_props(
-        renamed,
+        view.to_mut(),
         &mut derive_subst,
         &shared,
         &actions,
@@ -1075,13 +1089,15 @@ fn renders_fill(nodes: &[Node], rendered: &BTreeSet<String>) -> bool {
     false
 }
 
-fn exceeds_site_budget(
+/// Return None if the view exceeds the remaining depth budget.
+fn needs_rename(
     nodes: &[Node],
     file: &crate::File,
     component_index: &std::collections::HashMap<&str, usize>,
     discarded_slots: &BTreeSet<String>,
     parent_depth: usize,
-) -> bool {
+) -> Option<bool> {
+    let mut rename = false;
     let mut pending: Vec<_> = nodes.iter().map(|node| (node, parent_depth)).collect();
     while let Some((node, parent_depth)) = pending.pop() {
         let depth = parent_depth
@@ -1090,13 +1106,14 @@ fn exceeds_site_budget(
                 Node::Use { .. } | Node::Children { .. } | Node::Slot { .. } | Node::Empty(_)
             ));
         if depth > 256 {
-            return true;
+            return None;
         }
         match node {
             Node::Element { children, .. }
             | Node::Let { body: children, .. }
             | Node::WithStyle { body: children, .. }
             | Node::Section { body: children, .. } => {
+                rename |= !matches!(node, Node::Element { .. });
                 pending.extend(children.iter().map(|child| (child, depth)));
             }
             Node::When {
@@ -1105,12 +1122,15 @@ fn exceeds_site_budget(
                 pending.extend(then.iter().chain(otherwise).map(|child| (child, depth)));
             }
             Node::Each { body, .. } => {
+                rename = true;
                 pending.extend(body.iter().map(|child| (child, depth)));
             }
             Node::Match { some, none, .. } => {
+                rename = true;
                 pending.extend(some.1.iter().chain(none).map(|child| (child, depth)));
             }
             Node::MatchArms { arms, .. } => {
+                rename = true;
                 pending.extend(
                     arms.iter()
                         .flat_map(|arm| arm.body.iter())
@@ -1120,6 +1140,7 @@ fn exceeds_site_budget(
             // A discarded slot fill is neither renamed nor emitted. Count a
             // fill only when the callee renders it, including forwarded slots.
             Node::Use { name, children, .. } => {
+                rename |= !children.is_empty() && discarded_slots.contains(name);
                 if let Some(component) = component_index
                     .get(name.as_str())
                     .map(|&idx| &file.components[idx])
@@ -1132,5 +1153,5 @@ fn exceeds_site_budget(
             Node::Children { .. } | Node::Empty(_) | Node::Hole(_) | Node::Slot { .. } => {}
         }
     }
-    false
+    Some(rename)
 }

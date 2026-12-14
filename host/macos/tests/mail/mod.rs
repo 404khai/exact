@@ -123,6 +123,12 @@ component App
         text "One \u{d}\n  Two" white-space="pre-line" testId="lines"
         text "One\u{d}\nTwo" white-space="pre-wrap" testId="wrap"
         text "One\nTwo" white-space="pre" testId="break"
+        text "One\u{b}Two" testId="vertical"
+        text "One\u{c}Two" testId="collapsed"
+        text "One\u{c}Two" white-space="pre-wrap" testId="page"
+        text "One\u{85}Two" testId="next"
+        text "One\u{2028}Two" testId="line"
+        text "One\u{2029}Two" testId="paragraph"
       list virtualized=true width="100%" height=200 testId="rows"
         for i in rows key=`r${i}`
           row width="100%" height=40 gap=8
@@ -136,6 +142,8 @@ component App
             text "ii0" font-family="Tiles, Menlo" font-size=18 testId=`fallback-${i}`
             text "Reminders" font-weight=425 font-size=13 testId=`system-${i}`
             text "Primary" font-family="Missing Face, system-ui" font-weight=550 font-style="italic" font-size=13 testId=`stack-${i}`
+            text "\u{1f0}" font-family="Georgia" font-size=17 testId=`composed-${i}`
+            text "j\u{30c}" font-family="Georgia" font-size=17 testId=`decomposed-${i}`
 "#,
     ).unwrap();
     fs::write(
@@ -747,4 +755,25 @@ fn multiple_email_links_only_the_address_editor() {
         let src = format!("component App:\n  view:\n    input {attrs} aria-label=\"To\"\n");
         assert!(contract::compile(&src).is_err(), "{attrs}");
     }
+}
+
+#[test]
+#[ignore = "exercises AppKit spring navigation and a text drop in a worker window"]
+fn spring_loaded_drop_on_appkit() {
+    exercise_spring_drop(true);
+}
+
+#[test]
+#[ignore = "exercises AppKit spring navigation and a text drop on the main thread"]
+fn spring_loaded_drop_on_main() {
+    exercise_spring_drop(false);
+}
+
+fn exercise_spring_drop(worker: bool) {
+    exercise_list_fixture(
+        worker,
+        "Spring",
+        include_str!("spring.contract"),
+        include_str!("SpringWindow.swift"),
+    );
 }

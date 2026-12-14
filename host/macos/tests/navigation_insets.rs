@@ -7,20 +7,34 @@ use std::path::Path;
 #[cfg(target_os = "macos")]
 #[test]
 fn appkit_navigation_scroll_keeps_native_range_and_indicator_clearance() {
+    run_appkit(&[
+        include_str!("../swift/Scroll.swift"),
+        include_str!("../swift/SectionHeaders.swift"),
+        include_str!("../swift/Reveal.swift"),
+        include_str!("ScrollInsets.swift"),
+    ]);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn spring_link_rechecks_the_window_hit_and_presented_destination() {
+    let controls = include_str!("../swift/Controls.swift");
+    let spring = include_str!("../swift/SpringLinks.swift");
+    assert!(controls.contains("wasPressed && acceptsPointerPress(at: event.locationInWindow)"));
+    assert!(spring.contains("acceptsPointerPress(at: point)"));
+    run_appkit(&[
+        include_str!("../swift/WindowHit.swift"),
+        spring,
+        include_str!("SpringLinkProbe.swift"),
+    ]);
+}
+
+#[cfg(target_os = "macos")]
+fn run_appkit(parts: &[&str]) {
     use std::{fs, process::Command};
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("main.swift");
-    let scroll = include_str!("../swift/Scroll.swift");
-    let headers = include_str!("../swift/SectionHeaders.swift");
-    let reveal = include_str!("../swift/Reveal.swift");
-    fs::write(
-        &source,
-        format!(
-            "{scroll}\n{headers}\n{reveal}\n{}",
-            include_str!("ScrollInsets.swift")
-        ),
-    )
-    .unwrap();
+    fs::write(&source, parts.join("\n")).unwrap();
     let output = Command::new("xcrun")
         .arg("swift")
         .arg(source)

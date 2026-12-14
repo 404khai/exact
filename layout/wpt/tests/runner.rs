@@ -38,7 +38,6 @@ pub fn evaluate_scripted(
     let nodes = initial_case.nodes.clone();
     let mut hidden = initial_case.hidden.clone();
     let mut rtl = initial_case.rtl;
-    let mut auto_overflow = initial_case.auto_overflow.clone();
 
     let (mut laid, mut prev_styles) = {
         let styles_snapshot: Vec<BoxStyle> = nodes
@@ -99,7 +98,6 @@ pub fn evaluate_scripted(
         prev_styles: &mut [BoxStyle],
         hidden: &mut Vec<bool>,
         rtl: &mut bool,
-        auto_overflow: &mut Vec<(NodeKey, [bool; 2])>,
         initial_reading: &crate::reading::Styles,
         overrides: &BTreeMap<usize, BTreeMap<String, String>>,
     ) -> Result<Result<(), LayoutRefusal>, String> {
@@ -167,17 +165,6 @@ pub fn evaluate_scripted(
         }
         *hidden = updated.hidden;
         *rtl = updated.rtl;
-        *auto_overflow = updated
-            .auto_overflow
-            .into_iter()
-            .filter_map(|(uk, axes)| {
-                updated
-                    .nodes
-                    .iter()
-                    .position(|&k| k == uk)
-                    .map(|i| (nodes[i], axes))
-            })
-            .collect();
         let root_node = nodes[0];
         let writing = laid.job.tree().style(root_node).writing;
         let vp = if writing.mode.is_vertical() {
@@ -255,7 +242,6 @@ pub fn evaluate_scripted(
                         &mut prev_styles,
                         &mut hidden,
                         &mut rtl,
-                        &mut auto_overflow,
                         &initial_reading,
                         &inline_overrides,
                     )? {
@@ -283,7 +269,6 @@ pub fn evaluate_scripted(
                         &mut prev_styles,
                         &mut hidden,
                         &mut rtl,
-                        &mut auto_overflow,
                         &initial_reading,
                         &inline_overrides,
                     )? {
@@ -317,8 +302,7 @@ pub fn evaluate_scripted(
                     &visit_lists,
                     &attr_overrides,
                 )?;
-                let step =
-                    checks.compare(doc, &nodes, &hidden, rtl, &auto_overflow, &laid, &select)?;
+                let step = checks.compare(doc, &nodes, &hidden, rtl, &laid, &select)?;
                 total.elements += step.elements;
                 total.expectations += step.expectations;
                 if total.difference.is_none() {
@@ -337,7 +321,6 @@ pub fn evaluate_scripted(
                         &mut prev_styles,
                         &mut hidden,
                         &mut rtl,
-                        &mut auto_overflow,
                         &initial_reading,
                         &inline_overrides,
                     )? {
@@ -379,8 +362,7 @@ pub fn evaluate_scripted(
                     &visit_lists,
                     &attr_overrides,
                 )?;
-                let step =
-                    checks.compare(doc, &nodes, &hidden, rtl, &auto_overflow, &laid, &select)?;
+                let step = checks.compare(doc, &nodes, &hidden, rtl, &laid, &select)?;
                 total.elements += step.elements;
                 total.expectations += step.expectations;
                 if total.difference.is_none() {

@@ -59,11 +59,7 @@ extension SessionView {
   /// Resolves hover (`hover-enter = 7`, `hover-leave = 8`) and cursor from one root pointer
   /// coordinate without per-node `NSTrackingArea`s or `resetCursorRects()` overrides (`D3.2`).
   func updatePointerTarget(windowPoint: NSPoint, motion: NSEvent? = nil) {
-    let local = convert(windowPoint, from: nil)
-    // In AppKit, `NSView.hitTest(_:)` expects the point in the receiver's SUPERview coordinate
-    // space (not bounds space)! Convert `windowPoint` into `superview` for `self.hitTest`.
-    let inSuper = superview.map { $0.convert(windowPoint, from: nil) } ?? local
-    let hit = bounds.contains(local) ? hitTest(inSuper) : nil
+    let hit = contentHit(at: windowPoint)
     if let motion { pointerInput.moved(self, motion, hit) }
     // A nested action owns the click and cursor. Its row can still own hover.
     let nextId = appHoverTarget(hit, self)
@@ -94,6 +90,10 @@ extension SessionView {
 
     if let cursor = pointerInput.cursor(hit) {
       currentCursor = cursor
+    } else if hit == nil {
+      // Leave the cursor of a toolbar or another window alone.
+      currentCursor = .arrow
+      return
     } else if hit is NSTextField || hit is NSTextView {
       currentCursor = .iBeam
     } else if let box = hit as? SceneBoxView, box.isPressable && !box.isDisabled {
@@ -130,8 +130,7 @@ extension SessionView {
   override func rightMouseDown(with event: NSEvent) {
     flushPendingFocusOut()
     let local = convert(event.locationInWindow, from: nil)
-    let inSuper = superview.map { $0.convert(event.locationInWindow, from: nil) } ?? local
-    let hit = bounds.contains(local) ? appContextHit(self, inSuper) : nil
+    let hit = appContextHit(self, event.locationInWindow)
     var cur: NSView? = hit
     var targetId: UInt32?
     while let v = cur {
@@ -232,7 +231,9 @@ extension SessionView {
     return node
   }
 
-  func performAccessiblePress(_ id: UInt32, shortcut: Bool = false) -> Bool {
+  func performAccessiblePress(
+    _ id: UInt32, shortcut: Bool = false, stillEligible: () -> Bool = { true }
+  ) -> Bool {
     flushPendingFocusOut()
     guard let session, let snapshot, let node = pressTarget(id, in: snapshot) else { return false }
     if finishAppFieldComposition(self) {
@@ -241,6 +242,7 @@ extension SessionView {
         pressTarget(id, in: snapshot)?.generation == node.generation
       else { return shortcut }
     }
+    guard stillEligible() else { return false }
     // 1. Check dialog invoker or dialog action part first (`apps/apple-alerts`).
     if macosHasDialogs && handleAppDialogPress(self, id, snapshot) {
       return true

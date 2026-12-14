@@ -49,6 +49,7 @@ fn make_list(
         list_id: list_id.to_string(),
         group: group.map(str::to_string),
         document_x: origin_x,
+        top_clip: 0.,
         viewport_origin: [origin_x, origin_y],
         viewport_size: [width, height],
         scroll_y,
@@ -612,11 +613,14 @@ fn seeded_cross_list_group_empty_target_timeout_and_keyboard_a11y() {
 #[test]
 fn release_uses_the_last_contact_and_the_current_port() {
     use exact_motion::gesture::reorder::ReorderViewport;
-    for (top, release, before, sync) in [
-        (50., 190., "d", true),
-        (50., 190., "d", false),
-        (100., 240., "d", false),
-        (100., 190., "c", false),
+    for (top, clip, release, before, sync) in [
+        (50., 0., 190., "d", true),
+        (50., 0., 190., "d", false),
+        (100., 0., 240., "d", false),
+        (100., 0., 190., "c", false),
+        (50., 50., 190., "d", true),
+        (50., 50., 190., "d", false),
+        (100., 80., 190., "c", false),
     ] {
         let mut engine = Engine::new();
         let mut rt = GestureRuntime::new();
@@ -654,15 +658,18 @@ fn release_uses_the_last_contact_and_the_current_port() {
             assert_eq!(node, 10, "unrelated list sampled during drag");
             Some(ReorderViewport {
                 document_x: 0.,
-                origin: [0., top],
-                size: [320., 200.],
+                top_clip: clip,
+                origin: [0., top + clip],
+                size: [320., 200. - clip],
                 offset: 0.,
                 maximum: 50.,
                 extent: 250.,
             })
         };
         if sync {
-            lists[0].viewport_origin[1] = top;
+            lists[0].viewport_origin[1] = top + clip;
+            lists[0].viewport_size[1] -= clip;
+            lists[0].top_clip = clip;
             let events = reorder.sync_lists(lists, handles, &mut engine, 0.07);
             assert_eq!(events.len(), 1, "snapshot lost a stationary gap change");
         }
@@ -670,6 +677,10 @@ fn release_uses_the_last_contact_and_the_current_port() {
             .refresh_viewports(sample, None, 0.08, &mut engine)
             .unwrap();
         assert_eq!(events.len(), usize::from(!sync && top != 100.));
+        assert!(
+            reorder.autoscroll_hint().is_none(),
+            "parent clip invented travel"
+        );
         if top == 50. {
             assert!(
                 reorder.sibling_offset(102, &engine).abs() < 0.01,
@@ -1284,7 +1295,10 @@ fn horizontal_hit_inset_never_moves_the_returning_row() {
 #[test]
 fn uncommitted_returns_use_the_measured_source_after_parent_motion() {
     use exact_motion::gesture::reorder::REORDER_OVERLAY_NODE;
-    for exit in ["no-op", "rejection", "timeout"] {
+    for (exit, clip) in ["no-op", "rejection", "timeout"]
+        .into_iter()
+        .flat_map(|exit| [(exit, 0.), (exit, 20.)])
+    {
         let mut engine = Engine::new();
         let mut rt = GestureRuntime::new();
         let reorder = rt.reorder_mut();
@@ -1317,7 +1331,9 @@ fn uncommitted_returns_use_the_measured_source_after_parent_motion() {
         );
         let y = if exit == "no-op" { 115. } else { 190. };
         reorder.step_pointer_root(1, PointerPhase::Move, 75., y, 0.04, &[], 8., &mut engine);
-        list.viewport_origin[1] -= 20.;
+        list.viewport_origin[1] -= 20. - clip;
+        list.top_clip = clip;
+        list.viewport_size[1] -= list.top_clip;
         reorder.sync_lists(vec![list], handles, &mut engine, 0.05);
         let (_, events) =
             reorder.step_pointer_root(1, PointerPhase::Up, 75., y, 0.07, &[], 8., &mut engine);
@@ -1337,3 +1353,107 @@ fn uncommitted_returns_use_the_measured_source_after_parent_motion() {
         assert_eq!(target.y, -20., "{exit} missed the moving source");
     }
 }
+
+#[test]
+fn screen_reader_moves_only_offer_and_commit_known_gaps() {
+    fn payload(event: GestureProgramEvent) -> String {
+        let GestureProgramEvent::Commit(commit) = event else {
+            panic!("expected a reorder commit");
+        };
+        commit.format_payload()
+    }
+
+    use ReorderStepAction::{MoveDown, MoveToList, MoveUp};
+    let mut engine = Engine::new();
+    let mut rt = GestureRuntime::new();
+    let reorder = rt.reorder_mut();
+    let (source, handles) = make_list(
+        10,
+        "tasks",
+        Some("work"),
+        0.,
+        0.,
+        320.,
+        200.,
+        0.,
+        4,
+        0..4,
+        50.,
+        100,
+        200,
+        &["a", "b", "c", "d"],
+    );
+    let (dest, _) = make_list(
+        11,
+        "done",
+        Some("work"),
+        320.,
+        0.,
+        320.,
+        200.,
+        0.,
+        3,
+        0..3,
+        50.,
+        300,
+        400,
+        &["e", "f", "g"],
+    );
+    for (count, window, expected) in [
+        (3, 0..3, Some(r#"["b",null,"tasks","done"]"#)),
+        (3, 0..0, None),
+        (3, 1..2, Some(r#"["b","f","tasks","done"]"#)),
+        (0, 0..0, Some(r#"["b",null,"tasks","done"]"#)),
+    ] {
+        let mut target = dest.clone();
+        target.total_count = count;
+        target.slots = dest.slots[window].to_vec();
+        reorder.sync_lists(
+            vec![source.clone(), target],
+            handles.clone(),
+            &mut engine,
+            0.,
+        );
+        let offered = reorder.available_actions(201).target_lists;
+        let event = reorder.step_action(201, MoveToList(11), 0., &mut engine);
+        let actual = event.map(payload);
+        assert_eq!(
+            actual.as_deref(),
+            expected,
+            "unmounted destination became an append"
+        );
+        assert_eq!(
+            offered.iter().map(|(id, _)| *id).next(),
+            expected.map(|_| 11)
+        );
+    }
+    for (mounted, up, down) in [
+        (&[0, 1, 2, 3][..], true, true),
+        (&[1, 2][..], false, false),
+        (&[0, 1, 3][..], true, false),
+        (&[1, 2, 3][..], false, true),
+    ] {
+        let mut list = source.clone();
+        list.slots.retain(|s| mounted.contains(&s.logical_index));
+        reorder.sync_lists(vec![list], handles.clone(), &mut engine, 0.);
+        let actions = reorder.available_actions(201);
+        assert_eq!(
+            (actions.can_move_up, actions.can_move_down),
+            (up, down),
+            "mounted {mounted:?}"
+        );
+        for (action, expected) in [
+            (MoveUp, up.then_some(r#"["b","a","tasks","tasks"]"#)),
+            (MoveDown, down.then_some(r#"["b","d","tasks","tasks"]"#)),
+        ] {
+            let event = reorder.step_action(201, action, 0., &mut engine);
+            assert_eq!(
+                event.map(payload).as_deref(),
+                expected,
+                "{action:?} with {mounted:?}"
+            );
+        }
+    }
+}
+
+mod clipping;

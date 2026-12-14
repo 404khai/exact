@@ -120,6 +120,60 @@ fn a_verbatim_drive_root_is_the_drive_path() {
 }
 
 #[test]
+fn seeded_confined_origin_uses_the_held_root_and_only_missing_names_are_absent() {
+    use std::io::{ErrorKind, Read};
+    use std::os::windows::fs::OpenOptionsExt;
+    let f = Fixture::new();
+    let root = f.dir("origin");
+    f.dir("origin/trust");
+    fs::write(f.path("origin/trust/雪.txt"), b"held").unwrap();
+    fs::rename(f.path("origin"), f.path("old")).unwrap();
+    f.dir("origin/trust");
+    fs::write(f.path("origin/trust/雪.txt"), b"replacement").unwrap();
+    let open = |name: &str| directory::open_confined(&root.0, Path::new(name));
+    let mut bytes = Vec::new();
+    open(r"trust\雪.txt")
+        .unwrap()
+        .read_to_end(&mut bytes)
+        .unwrap();
+    assert_eq!(bytes, b"held");
+    let file = open("trust/雪.txt").unwrap();
+    assert_eq!(
+        directory::open_confined(&file, Path::new("child"))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::Other
+    );
+    drop(file);
+    for missing in ["trust/missing", "missing/page"] {
+        assert_eq!(open(missing).unwrap_err().kind(), ErrorKind::NotFound);
+    }
+    junction(&f.path("origin/trust"), &f.path("old/link"));
+    for bad in [
+        "link/雪.txt",
+        "link",
+        "trust",
+        "../origin/trust/雪.txt",
+        r"C:\absent",
+        "missing/../page",
+        "missing/NUL",
+        "trust/雪.txt:stream",
+        "trust/雪.txt/child",
+    ] {
+        assert_ne!(open(bad).unwrap_err().kind(), ErrorKind::NotFound, "{bad}");
+    }
+    let _busy = fs::File::options()
+        .read(true)
+        .share_mode(0)
+        .open(f.path("old/trust/雪.txt"))
+        .unwrap();
+    assert_ne!(
+        open("trust/雪.txt").unwrap_err().kind(),
+        ErrorKind::NotFound
+    );
+}
+
+#[test]
 fn junctions_are_refused_at_root_intermediate_and_leaf() {
     let f = Fixture::new();
     let root = f.dir("assets");

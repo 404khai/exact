@@ -50,7 +50,7 @@ impl ReorderSession {
             origin_height: slot.height,
             origin_rect: [
                 list.document_x,
-                list.viewport_origin[1] + slot.y - list.scroll_y,
+                list.document_y() + slot.y,
                 list.viewport_size[0],
                 slot.height,
             ],
@@ -201,36 +201,82 @@ impl ReorderSession {
         self.cancel(now_s, engine)
     }
 
+    fn action_source(&self, handle_node: u64) -> Option<(&ReorderListDesc, usize)> {
+        let handle = self.handles.get(&handle_node).filter(|h| !h.disabled)?;
+        let list = self.lists.get(&handle.list_node)?;
+        let pos = list
+            .slots
+            .iter()
+            .position(|s| s.row_node == handle.row_node)?;
+        Some((list, pos))
+    }
+
+    // Resolve against the current window both when building the menu and when
+    // invoking an action. The window may have changed while the menu was open.
+    fn action_gap<'a>(
+        &'a self,
+        list: &'a ReorderListDesc,
+        pos: usize,
+        action: ReorderStepAction,
+    ) -> Option<(&'a ReorderListDesc, Option<&'a str>)> {
+        let slot = &list.slots[pos];
+        match action {
+            ReorderStepAction::MoveUp => {
+                let previous = list.slots.get(pos.checked_sub(1)?)?;
+                (previous.logical_index + 1 == slot.logical_index)
+                    .then_some((list, Some(previous.key.as_str())))
+            }
+            ReorderStepAction::MoveDown => {
+                let next = list.slots.get(pos + 1)?;
+                if next.logical_index != slot.logical_index + 1 {
+                    return None;
+                }
+                if next.logical_index + 1 == list.total_count {
+                    return Some((list, None));
+                }
+                let after = list.slots.get(pos + 2)?;
+                (after.logical_index == next.logical_index + 1)
+                    .then_some((list, Some(after.key.as_str())))
+            }
+            ReorderStepAction::MoveToList(node) => {
+                let group = list.group.as_deref()?;
+                let dest = self.lists.get(&node)?;
+                if dest.list_node == list.list_node
+                    || dest.group.as_deref() != Some(group)
+                    || dest.slots.iter().any(|s| s.key == slot.key)
+                {
+                    return None;
+                }
+                let before = if dest.end_mounted() {
+                    None
+                } else {
+                    Some(dest.slots.first()?.key.as_str())
+                };
+                Some((dest, before))
+            }
+        }
+    }
+
     /// Computes available atomic screen-reader actions for `handle_node`.
     pub fn available_actions(&self, handle_node: u64) -> ReorderAvailableActions {
-        let Some(handle) = self.handles.get(&handle_node).filter(|h| !h.disabled) else {
+        let Some((list, pos)) = self.action_source(handle_node) else {
             return ReorderAvailableActions::default();
         };
-        let Some(list) = self.lists.get(&handle.list_node) else {
-            return ReorderAvailableActions::default();
-        };
-        let Some(slot) = list.slots.iter().find(|s| s.row_node == handle.row_node) else {
-            return ReorderAvailableActions::default();
-        };
-        let can_move_up = slot.logical_index > 0;
-        let can_move_down = slot.logical_index + 1 < list.total_count;
-        let target_lists = match &list.group {
-            Some(group) => self
-                .list_order
+        let gap = |action| self.action_gap(list, pos, action);
+        let target_lists = if list.group.is_some() {
+            self.list_order
                 .iter()
-                .filter_map(|id| self.lists.get(id))
-                .filter(|l| {
-                    l.list_node != list.list_node
-                        && l.group.as_deref() == Some(group.as_str())
-                        && !l.slots.iter().any(|s| s.key == slot.key)
+                .filter_map(|&id| {
+                    let (target, _) = gap(ReorderStepAction::MoveToList(id))?;
+                    Some((id, target.list_id.clone()))
                 })
-                .map(|l| (l.list_node, l.list_id.clone()))
-                .collect(),
-            None => Vec::new(),
+                .collect()
+        } else {
+            Vec::new()
         };
         ReorderAvailableActions {
-            can_move_up,
-            can_move_down,
+            can_move_up: gap(ReorderStepAction::MoveUp).is_some(),
+            can_move_down: gap(ReorderStepAction::MoveDown).is_some(),
             target_lists,
         }
     }
@@ -243,67 +289,19 @@ impl ReorderSession {
         _now_s: f64,
         _engine: &mut Engine,
     ) -> Option<GestureProgramEvent> {
-        let handle = self.handles.get(&handle_node).filter(|h| !h.disabled)?;
-        let list = self.lists.get(&handle.list_node)?;
-        let pos = list
-            .slots
-            .iter()
-            .position(|s| s.row_node == handle.row_node)?;
-        let slot = &list.slots[pos];
-        let (target_list_node, to_list_id, before_key) = match action {
-            ReorderStepAction::MoveUp => {
-                if pos == 0 {
-                    return None;
-                }
-                (
-                    list.list_node,
-                    list.list_id.clone(),
-                    Some(list.slots[pos - 1].key.clone()),
-                )
-            }
-            ReorderStepAction::MoveDown => {
-                if pos + 1 >= list.slots.len() {
-                    return None;
-                }
-                let before = if pos + 2 < list.slots.len() {
-                    Some(list.slots[pos + 2].key.clone())
-                } else if list.slots[pos + 1].logical_index + 1 == list.total_count {
-                    None
-                } else {
-                    return None;
-                };
-                (list.list_node, list.list_id.clone(), before)
-            }
-            ReorderStepAction::MoveToList(dest_node) => {
-                let group = list.group.as_deref()?;
-                let dest = self.lists.get(&dest_node)?;
-                if dest.viewport_size.contains(&0.)
-                    || dest.list_node == list.list_node
-                    || dest.group.as_deref() != Some(group)
-                    || dest.slots.iter().any(|s| s.key == slot.key)
-                {
-                    return None;
-                }
-                let at_end = dest.slots.is_empty() && dest.total_count == 0
-                    || dest
-                        .slots
-                        .last()
-                        .is_some_and(|s| s.logical_index + 1 == dest.total_count);
-                let before = if at_end {
-                    None
-                } else {
-                    dest.slots.first().map(|s| s.key.clone())
-                };
-                (dest.list_node, dest.list_id.clone(), before)
-            }
-        };
+        let (list, pos) = self.action_source(handle_node)?;
+        let (target, before) = self.action_gap(list, pos, action)?;
+        // The host can uncover a mounted list without installing a new snapshot.
+        if list.viewport_size.contains(&0.) || target.viewport_size.contains(&0.) {
+            return None;
+        }
         let commit = GestureCommit {
-            node: target_list_node,
+            node: target.list_node,
             kind: GestureCommitKind::ReorderDrop(Box::new(ReorderDropCommit {
-                item_key: slot.key.clone(),
-                before_key,
+                item_key: list.slots[pos].key.clone(),
+                before_key: before.map(str::to_owned),
                 from_list_id: list.list_id.clone(),
-                to_list_id,
+                to_list_id: target.list_id.clone(),
             })),
         };
         if !commit.is_valid() {

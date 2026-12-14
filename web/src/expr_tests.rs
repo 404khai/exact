@@ -108,7 +108,7 @@ fn interpolated_lengths_check_each_reachable_string_once() {
             .unwrap()
             .expr;
         let mut scope = super::expr::Scope::default();
-        scope.dimension_strings = true;
+        scope.string_choices = true;
         let mut values = Vec::new();
         super::expr::finite(&plan, code, &scope, &mut |value| {
             let text = value.as_str().unwrap();
@@ -155,7 +155,7 @@ fn interpolated_lengths_check_each_reachable_string_once() {
 
 #[test]
 fn interpolated_lengths_work_with_derive_cache_enabled() {
-    // LLP 1243.001 D2: `Opcode::Concat` under `dimension_strings` must unfold
+    // LLP 1243.001 D2: `Opcode::Concat` under `string_choices` must unfold
     // lazy derives so `calc(10px${part0})` keeps working when `derive_cache` is on.
     let source = "\
 component Lengths
@@ -180,7 +180,7 @@ component Lengths
         .unwrap()
         .expr;
     let mut scope = super::expr::Scope::default();
-    scope.dimension_strings = true;
+    scope.string_choices = true;
     let mut values = Vec::new();
     let (js, _) = super::expr::finite(&plan, code, &scope, &mut |value| {
         let text = value.as_str().unwrap();
@@ -978,16 +978,19 @@ fn bytes(html: &str) -> Vec<String> {
 
 #[test]
 fn seeded_first_guard_collector_loses_the_later_guard() {
-    let p = contract::compile(
+    let mut p = contract::compile(
         r#"source rows() -> number:
   url "https://audit.example/rows"
 component App:
+  state rowsForSeed = [1]
   resource values = rows() as shape number else empty()
   view:
     text (performanceNow().toString() + values.toString())
 "#,
     )
     .unwrap();
+    // A mismatched plan offers a list where the checked expression expects a number.
+    p.resources[0].ty = p.slots[0].ty;
     let code = p
         .bindings
         .iter()

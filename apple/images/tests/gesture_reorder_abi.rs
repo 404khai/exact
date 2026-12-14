@@ -8,15 +8,26 @@ use exact_scene as scene;
 struct SyncState {
     top: f64,
     height: f64,
+    top_clip: f64,
     queries: Vec<u32>,
     handles: Vec<(u32, bool)>,
 }
 
-extern "C" fn query_list(ctx: *mut c_void, list_node: u32, out8: *mut f64) -> bool {
+extern "C" fn query_list(ctx: *mut c_void, list_node: u32, out9: *mut f64) -> bool {
     let state = unsafe { &mut *ctx.cast::<SyncState>() };
     state.queries.push(list_node);
-    let geom = unsafe { core::slice::from_raw_parts_mut(out8, 8) };
-    geom.copy_from_slice(&[44.0, state.top, 276.0, state.height, 0.0, 0.0, 100.0, 44.0]);
+    let geom = unsafe { core::slice::from_raw_parts_mut(out9, 9) };
+    geom.copy_from_slice(&[
+        44.0,
+        state.top,
+        276.0,
+        state.height,
+        0.0,
+        0.0,
+        100.0,
+        44.0,
+        state.top_clip,
+    ]);
     true
 }
 
@@ -239,6 +250,7 @@ fn image_snapshot_reorder_sync_cross_crate_abi_empty_and_populated() {
         let mut state = SyncState {
             top: 100.,
             height: 0.,
+            top_clip: 0.,
             queries: Vec::new(),
             handles: Vec::new(),
         };
@@ -442,7 +454,16 @@ fn image_snapshot_reorder_sync_cross_crate_abi_empty_and_populated() {
         state.height = 200.;
         assert!(refresh(&mut state, 0.19));
         start(0.20, &mut state);
+        // A parent now hides 60 points. The row stays at y=80 while the visible
+        // edge moves to 140. Treating the edge as the row would cancel this move.
+        state.top += 60.;
+        state.height -= 60.;
+        state.top_clip = 60.;
+        assert!(refresh(&mut state, 0.29));
         release(0.30);
+        state.top -= 60.;
+        state.height += 60.;
+        state.top_clip = 0.;
         assert_eq!(
             gestures::exact_gesture_take_commits(
                 gesture,

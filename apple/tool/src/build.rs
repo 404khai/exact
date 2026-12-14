@@ -56,7 +56,7 @@ pub(crate) fn core_product_tier2_plan_check(
     if !promotions.is_empty() && !own.is_tier2() {
         let _ = own.promote_tier2();
     }
-    let vectors = crate::selection::native(plan, "Svg");
+    let vectors = exact_apple_stamp::vectors::needed(plan);
     let images = crate::selection::native(plan, "Image");
     let typography = crate::selection::typography(plan);
     let native_hints = crate::selection::native_hints(plan);
@@ -162,7 +162,7 @@ pub use publication::build_app_with_launch_audit;
 mod scene_headers;
 mod swift_hooks;
 mod swift_link;
-pub use paths::build_scroll_only_automation_seed;
+pub use paths::{build_scroll_only_automation_seed, fold_sdk_source};
 pub use publication::outcome;
 use publication::{directory_bytes, launch_link, worlds};
 #[cfg(test)]
@@ -333,7 +333,7 @@ fn build_at(
                 .map_err(|error| Failure::finding(error, &fix))?;
         }
         let mut refusals = crate::selection::kind_refusals(&compiled.0, has_canvas || has_world);
-        if has_canvas && crate::selection::native(&compiled.0, "Svg") {
+        if has_canvas && exact_apple_stamp::vectors::needed(&compiled.0) {
             refusals.push(
                 "this Canvas 2D catalogue has no Svg companion; separate those compositions".into(),
             );
@@ -367,7 +367,8 @@ fn build_at(
                 );
             }
         }
-        let styles = crate::selection::style_refusals_for_tier(&compiled.0, own.is_tier2());
+        let styles =
+            crate::selection::style_refusals_for_product(&compiled.0, own.is_tier2(), has_canvas);
         if !styles.is_empty() {
             let names: Vec<_> = styles
                 .iter()
@@ -392,8 +393,8 @@ fn build_at(
             })?;
         }
         let vector_data = (!has_canvas
-            && (resident.is_some() || crate::selection::native(&compiled.0, "Svg")))
-        .then(|| exact_vector::bake(&compiled.0))
+            && (resident.is_some() || exact_apple_stamp::vectors::needed(&compiled.0)))
+        .then(|| exact_apple_stamp::vectors::bake(&compiled.0))
         .transpose()?;
         Some((compiled, bytes, vector_data))
     };
@@ -623,11 +624,7 @@ fn build_at(
         if box_shadow {
             sources.push(root().join("apple/shadow/BoxShadowHost.swift"));
         }
-        let uses_transform = exact_core_link::plan_uses_translate(&plan)
-            || plan
-                .bindings
-                .iter()
-                .any(|b| exact_core_plan::presentation::selects(&b));
+        let uses_transform = crate::selection::uses_box_transforms(&plan);
         transform = !canvas && (resident.is_some() || uses_transform);
         if transform {
             sources.push(root().join("apple/transform/TransformHost.swift"));
@@ -698,6 +695,7 @@ fn build_at(
         }
         if fold_env {
             sources.push(root().join("apple/swift/FoldHost.swift"));
+            sources.push(fold_sdk_source(&sdk)?);
         }
         if nav_chrome {
             sources.push(root().join("apple/swift/Chrome.swift"));
@@ -1155,6 +1153,7 @@ fn build_at(
             native_hints,
             vectors,
             hrefs,
+            spring_links: resident.is_some() || crate::selection::spring_links(&plan),
             images,
             image_edges: images && (universal_images || images::uses_edges(&plan)),
             symbol_paint: images && (universal_images || images::uses_symbol_paint(&plan)),

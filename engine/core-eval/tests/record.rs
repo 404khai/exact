@@ -26,3 +26,32 @@ fn writes_and_native_props_preserve_string_bytes() {
         assert_eq!(props, format!(r#"{{"{expected}":"{expected}"}}"#));
     }
 }
+
+#[test]
+fn escapes_at_every_byte_offset_preserve_adjacent_unicode() {
+    let left = "例🦉".repeat(13);
+    let right = "e\u{301}📬".repeat(17);
+    for pad in 0..64 {
+        let prefix = format!("{left}{}", " ".repeat(pad));
+        for byte in (0..=31u8).chain([b'"', b'\\', b' ', 127]) {
+            let escaped = match byte {
+                b'\n' => r"\n".into(),
+                b'\r' => r"\r".into(),
+                b'\t' => r"\t".into(),
+                b'"' => r#"\""#.into(),
+                b'\\' => r"\\".into(),
+                0..=31 => format!(r"\u{byte:04x}"),
+                _ => char::from(byte).to_string(),
+            };
+            for suffix in ["", right.as_str()] {
+                let input = format!("{prefix}{}{suffix}", char::from(byte));
+                let expected = format!("{prefix}{escaped}{suffix}");
+                let mut out = String::new();
+                untyped(&Value::str(&input), &mut out);
+                assert_eq!(out, format!("\"{expected}\""));
+                let props = native_props::serialize(&[Value::str(&input), Value::str(&input)]);
+                assert_eq!(props.unwrap(), format!(r#"{{"{expected}":"{expected}"}}"#));
+            }
+        }
+    }
+}

@@ -17,6 +17,13 @@ const SNAP: u8 = 64;
 #[cfg(not(exact_core_no_std))]
 const PRESENTATION: u8 = 128;
 
+/// The literal fit is available before any view has been mounted.
+pub fn literal_viewport_cover(plan: &Plan, b: &exact_plan::BindingsRow) -> bool {
+    b.kind == BindingKind::Prop
+        && b.id == crate::vocab::PropId::ViewportFit as u16
+        && crate::literal_value(plan, b).is_some_and(|value| value.as_str() == Some("cover"))
+}
+
 pub fn selection(plan: &Plan) -> u8 {
     #[cfg(exact_native)]
     return plan.bindings.iter().fold(0, |mask, b| mask | binding(&b));
@@ -103,7 +110,7 @@ pub struct NativeTables {
     #[cfg(exact_native)]
     pub snap: Option<rows::Snap>,
     #[cfg(exact_native)]
-    pub presentation: Option<fn(&Plan) -> Vec<crate::presentation::Presentation>>,
+    pub presentation: Option<fn(&Plan) -> crate::presentation::Policies>,
 }
 
 impl NativeTables {

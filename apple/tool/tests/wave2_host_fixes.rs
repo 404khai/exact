@@ -263,194 +263,7 @@ fn native_appearance_respects_header_search_and_removed_nodes() {
 //    live-region debounce wiring (shouldAnnounceLiveText) & safe frame guard
 // ---------------------------------------------------------------------------
 
-const ACCESS_OBS_HARNESS: &str = r#"
-import Foundation
-import UIKit
-
-enum SceneTable: UInt32 { case authored = 1, covered = 2 }
-enum SceneKind: UInt32 { case box = 1, text = 2, progress = 3 }
-enum SceneFlag {
-  static let disabled: UInt32 = 1 << 0
-  static let layoutRtl: UInt32 = 1 << 1
-  static let authoredInert: UInt32 = 1 << 2
-}
-enum SceneState {
-  static let hidden: UInt32 = 1 << 0
-  static let valued: UInt32 = 1 << 1
-}
-struct RoleAccess {
-  var element: Bool = true
-  var container: UIAccessibilityContainerType = .none
-  var traits: UIAccessibilityTraits = []
-  var modal: Bool = false
-  var named: Bool = false
-  var percent: Bool = false
-}
-enum SceneRole: UInt32 {
-  case none = 0, text = 1, status = 2, button = 3
-  var control: Bool { self == .button }
-  var traits: UIAccessibilityTraits { self == .button ? .button : .staticText }
-  var access: RoleAccess? { nil }
-}
-func stateTraits(_ state: UInt32) -> UIAccessibilityTraits { [] }
-func argument(_ name: String) -> String? { nil }
-
-struct ExactSceneNode { var node: UInt32; var generation: UInt32; var kind: UInt32 = 2; var flags: UInt32 = 0 }
-struct ExactSceneAuthored { var node: UInt32; var role: UInt32; var state: UInt32 = 0; var value: UInt32 = 0 }
-struct ExactSceneText { var node: UInt32 }
-struct ExactSceneRemoval { var key: UInt64; var table: UInt32 }
-
-final class Revision {
-  var nodes: [ExactSceneNode] = []
-  var roles: [ExactSceneAuthored] = []
-  var texts: [ExactSceneText] = []
-  var removals: [ExactSceneRemoval] = []
-}
-
-final class Snapshot {
-  var nodes: [UInt32: ExactSceneNode] = [:]
-  var roles: [UInt32: SceneRole] = [:]
-  var authoredRows: [UInt32: ExactSceneAuthored] = [:]
-  var texts: [UInt32: String] = [:]
-  var parents: [UInt32: Int64] = [:]
-  var childrenMap: [UInt32: [UInt32]] = [:]
-  var all: [UInt32] = []
-  var order: [UInt32] = []
-  var hasModal = false
-  func node(_ id: UInt32) -> ExactSceneNode? { nodes[id] }
-  func role(_ id: UInt32) -> SceneRole { roles[id] ?? .none }
-  func text(_ id: UInt32) -> String { texts[id] ?? "" }
-  func name(_ id: UInt32) -> String { texts[id] ?? "" }
-  func parent(_ id: UInt32) -> Int64 { parents[id] ?? -1 }
-  func children(_ id: UInt32) -> [UInt32] { childrenMap[id] ?? [] }
-  func inert(_ id: UInt32) -> Bool { false }
-  func subtree(_ roots: [UInt32]) -> [UInt32] { roots }
-  func place(_ id: UInt32) -> Int? { all.firstIndex(of: id) }
-  func row<T>(_ id: UInt32, _ table: SceneTable) -> T? {
-    if table == .authored { return authoredRows[id] as? T }
-    return nil
-  }
-}
-
-final class SessionView: UIView {
-  var snapshot: Snapshot? = Snapshot()
-  var views: [UInt32: UIView] = [:]
-  var accessObjects: [UInt32: (UInt32, UIAccessibilityElement)] = [:]
-  var presentedStates: [UInt32: UInt32] = [:]
-  var liveRegionCadence: [UInt32: (TimeInterval, String)] = [:]
-  var containerAccess = Set<ObjectIdentifier>()
-  var openModal: UInt32?
-  var announcements: [[String: Any]] = []
-  var placements: [UInt32: CGRect] = [:]
-  var postedStatuses: [String] = []
-
-  func placement(_ id: UInt32) -> (UIView, CGRect)? {
-    placements[id].map { (self, $0) }
-  }
-  func observeStatusProjection(_ observation: String) {}
-  func observeStatusArgument(
-    _ observation: String?, _ text: String, _ attributes: [NSAttributedString.Key: Any]
-  ) -> NSAttributedString {
-    postedStatuses.append(text)
-    return NSAttributedString(string: text, attributes: attributes)
-  }
-}
-
-@main
-@MainActor
-struct AccessObsMain {
-  static func check(_ cond: Bool, _ msg: String) {
-    if !cond {
-      fputs("FAIL: \(msg)\n", stderr)
-      exit(2)
-    }
-  }
-
-  static func main() {
-    // 1. Non-finite CGRect values MUST produce valid JSON without NSInvalidArgumentException.
-    let nanRect = CGRect(x: CGFloat.nan, y: 12, width: CGFloat.infinity, height: 42)
-    let encoded = rect(nanRect)
-    check(encoded.allSatisfy(\.isFinite), "rect(nanRect) must produce only finite doubles; got \(encoded)")
-    let infHeightRect = CGRect(x: 10, y: 20, width: 30, height: CGFloat.infinity)
-    let infEncoded = rect(infHeightRect)
-    check(infEncoded == [10.0, 20.0, 30.0, 0.0], "rect() must preserve finite components and sanitize Infinity; got \(infEncoded)")
-    let nullEncoded = rect(.null)
-    check(nullEncoded == [0.0, 0.0, 0.0, 0.0], "rect(.null) must sanitize to zeros; got \(nullEncoded)")
-    let payload: [String: Any] = ["frame": encoded, "infFrame": infEncoded, "nullFrame": nullEncoded]
-    check(JSONSerialization.isValidJSONObject(payload), "sanitized rect payload must be valid JSON")
-    do {
-      let bytes = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
-      check(!bytes.isEmpty, "serialized JSON bytes must be non-empty")
-    } catch {
-      check(false, "JSONSerialization threw unexpectedly: \(error)")
-    }
-
-    // 2. accessObject() must sanitize non-finite placement frames so AX never gets NaN bounds.
-    let host = SessionView(frame: CGRect(x: 0, y: 0, width: 320, height: 640))
-    let s = host.snapshot!
-    s.nodes[10] = ExactSceneNode(node: 10, generation: 1)
-    s.roles[10] = .status
-    s.texts[10] = "Token 1"
-    s.all = [10]
-    host.placements[10] = CGRect(x: CGFloat.nan, y: 10, width: 100, height: CGFloat.infinity)
-    guard let axElem = host.accessObject(10) else {
-      check(false, "accessObject(10) must return element")
-      return
-    }
-    check(
-      axElem.accessibilityFrameInContainerSpace == .zero,
-      "accessObject must sanitize non-finite frame to .zero; got \(axElem.accessibilityFrameInContainerSpace)"
-    )
-
-    // 3. statusProjection must wire shouldAnnounceLiveText to debounce rapid mid-sentence tokens
-    //    while announcing initial mount, sentence boundaries, and post-350ms settle.
-    s.nodes[1] = ExactSceneNode(node: 1, generation: 1)
-    s.roles[1] = .status
-    s.texts[1] = ""
-    s.all = [1]
-
-    func applyToken(_ text: String, generation: UInt32 = 1) {
-      let rev = Revision()
-      rev.nodes = [ExactSceneNode(node: 1, generation: generation)]
-      rev.texts = [ExactSceneText(node: 1)]
-      let post = host.statusProjection(s, rev, moved: [], entries: [], inert: [])
-      s.nodes[1] = ExactSceneNode(node: 1, generation: generation)
-      s.texts[1] = text
-      post([])
-    }
-
-    // Initial non-empty token announces immediately (first appearance).
-    applyToken("Hel")
-    check(host.postedStatuses == ["Hel"], "first status appearance must announce; got \(host.postedStatuses)")
-
-    // Rapid streaming tokens (< 350ms, no sentence boundary) MUST be debounced!
-    applyToken("Hello")
-    applyToken("Hello wor")
-    applyToken("Hello world")
-    check(
-      host.postedStatuses == ["Hel"],
-      "rapid mid-sentence tokens must be debounced by shouldAnnounceLiveText; got \(host.postedStatuses)"
-    )
-
-    // Sentence boundary ('.', '!', '?', '\n') announces immediately even within 350ms!
-    applyToken("Hello world.")
-    check(
-      host.postedStatuses == ["Hel", "Hello world."],
-      "sentence boundary must flush announcement immediately; got \(host.postedStatuses)"
-    )
-
-    // Generation bump / re-mount with same text re-announces (not stuck in stale debounce state).
-    applyToken("Hello world.", generation: 2)
-    check(
-      host.postedStatuses == ["Hel", "Hello world.", "Hello world."],
-      "remounted status with new generation must re-announce; got \(host.postedStatuses)"
-    )
-
-    print("OBSERVATION_AND_LIVE_REGION_PASSED")
-    exit(0)
-  }
-}
-"#;
+const ACCESS_OBS_HARNESS: &str = include_str!("accessibility/LiveRegion.swift");
 
 #[test]
 fn nonfinite_rect_json_guard_and_live_region_debounce_pass_with_w1_seeds() {
@@ -510,6 +323,17 @@ fn nonfinite_rect_json_guard_and_live_region_debounce_pass_with_w1_seeds() {
         &seeded_acc_bin,
     );
 
+    let ungrouped = acc_src.replace("return changed + alerts", "return changed");
+    assert_ne!(ungrouped, acc_src);
+    let ungrouped_path = tmp.path().join("Ungrouped.swift");
+    let ungrouped_bin = tmp.path().join("ungrouped");
+    fs::write(&ungrouped_path, ungrouped).unwrap();
+    compile_swift(
+        &[&obs_path, &ungrouped_path, &harness_path],
+        &defines,
+        &ungrouped_bin,
+    );
+
     let Some(sim) = acquire_simulator() else {
         eprintln!("no simulator runtime; verified compilation only");
         return;
@@ -522,6 +346,13 @@ fn nonfinite_rect_json_guard_and_live_region_debounce_pass_with_w1_seeds() {
         "Observation + Accessibility test failed:\nstdout:\n{stdout}\nstderr:\n{stderr}"
     );
 
+    let missing = run_on_sim(&sim, &ungrouped_bin);
+    assert!(
+        !missing.status.success()
+            && String::from_utf8_lossy(&missing.stderr)
+                .contains("alert lost or duplicated its message"),
+        "expected a missing grouped alert, got {missing:?}"
+    );
     let res_obs = run_on_sim(&sim, &seeded_obs_bin);
     assert!(
         !res_obs.status.success(),
@@ -1168,7 +999,10 @@ struct ExactSceneCovered {
   var whole: UInt32
 }
 
+enum SceneKind: UInt32 { case button, field }
+
 struct ExactSceneNode {
+  var kind = SceneKind.button.rawValue
   var node: UInt32
   var generation: UInt32
 }
@@ -1210,6 +1044,7 @@ final class Snapshot {
   var chromes: [UInt32: ExactSceneChrome] = [:]
   var chromeItems: [UInt32: ExactSceneChromeItem] = [:]
   var covered: [UInt32: ExactSceneCovered] = [:]
+  var all: [UInt32] { Array(chromes.keys) + Array(covered.keys) + Array(chromeItems.keys) }
   var blockedTargets: Set<UInt32> = []
 
   func children(_ id: UInt32) -> [UInt32] { kids[id] ?? [] }
@@ -1238,6 +1073,9 @@ final class SessionView: UIView {
   var entriesByOutlet: [UInt32: [ExactSceneEntry]] = [:]
   var pressed: [(UInt32, UInt32)] = []
 
+  func symbolImage(_ key: String, points: CGFloat) -> UIImage? {
+    key.isEmpty ? nil : UIImage(systemName: key)
+  }
   func entryGroups() -> [UInt32: [ExactSceneEntry]] { entriesByOutlet }
   func modalEntryGroups() -> [(group: UInt32, outlet: UInt32, presentation: Int, entries: [ExactSceneEntry])] { [] }
   func splitColumnNav(_ outlet: UInt32, _ col: UInt32) -> UINavigationController? { nil }
@@ -1423,6 +1261,25 @@ fn detail_search_keeps_a_push_visible_across_result_replacement() {
     assert!(
         out.status.success()
             && String::from_utf8_lossy(&out.stdout).contains("Search replacement passed"),
+        "{out:?}"
+    );
+}
+
+#[test]
+fn spring_link_rechecks_the_window_hit_and_presented_destination() {
+    let root = repo_root();
+    let source = root.join("apple/swift/SpringLinks.swift");
+    let probe = root.join("apple/tool/tests/navigation/SpringLinkProbe.swift");
+    let tmp = tempfile::tempdir().unwrap();
+    let bin = tmp.path().join("spring_link");
+    compile_swift(&[&source, &probe], &[], &bin);
+    let Some(sim) = acquire_simulator() else {
+        eprintln!("no simulator runtime, verified compilation only");
+        return;
+    };
+    let out = run_on_sim(&sim, &bin);
+    assert!(
+        out.status.success() && String::from_utf8_lossy(&out.stdout).contains("Spring link passed"),
         "{out:?}"
     );
 }
