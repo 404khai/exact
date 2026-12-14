@@ -130,11 +130,15 @@ fn held_resize_keeps_views_independent_and_disabling_retires_the_target() {
         1.,
     )
     .with_anchor("full-size", Rect::default());
-    for (w, h, scale, expected) in [
+    let sizes = [
         (1280., 720., 2., [2048, 1152]),
         (721., 1281., 1.5, [865, 1537]),
         (16., 16., 2., [25, 25]),
-    ] {
+    ];
+    for (i, (w, h, scale, expected)) in sizes.into_iter().enumerate() {
+        if i > 0 {
+            renderer.retire_resized_view_target(target(), view.id());
+        }
         view.resize(
             Size {
                 width: w,
@@ -152,13 +156,22 @@ fn held_resize_keeps_views_independent_and_disabling_retires_the_target() {
         assert!(!renderer.wants_frame(&sim, &view));
         let warm = renderer.frame(&sim, &view, 1., target());
         assert!(attachments(&warm).is_empty());
-        renderer.retire_resized_view_target(target(), view.id());
     }
+    // Only the scale changes. Retiring the presentation target would itself wake the view.
+    assert!(!renderer.wants_frame(&sim, &view));
     view = view.with_anchor("full-size", Rect::default());
     renderer.advance(&mut sim, &mut [&mut view], 0, &settings);
+    assert!(renderer.wants_frame(&sim, &view));
     assert_eq!(renderer.report(&sim, &view, 1.).totals.passes, 2);
     let direct = renderer.frame(&sim, &view, 1., target());
+    assert!(!renderer.wants_frame(&sim, &view));
     assert_eq!(attachments(&direct), vec![([32; 2], SampleCount::Four); 2]);
+    let released = direct
+        .commands
+        .iter()
+        .filter(|c| matches!(c, Command::Destroy(exact_gpu_device::Kind::Texture, _)))
+        .count();
+    assert_eq!(released, 3, "scaled colour, depth and resolve");
     #[cfg(debug_assertions)]
     assert_eq!(renderer.counters().named_targets_released, 3);
     renderer.retire_view_target(target(), view.id());
@@ -275,9 +288,20 @@ fn drift_can_scale_its_existing_save_without_a_hud_pass() {
 }
 
 #[test]
-fn one_percent_of_a_small_view_still_allocates_a_pixel() {
-    let frame = lit_scene::scaled::frame::<1>(SampleCount::One);
+fn one_percent_stops_at_one_pixel_and_a_one_pixel_view_draws_directly() {
+    use exact_game_core::{Settings, Size};
+    let (mut sim, mut view, mut renderer) = lit_scene::scaled::prepare::<1>(SampleCount::One);
+    let frame = lit_scene::draw(&sim, &view, &mut renderer, true);
     assert_eq!(attachments(&frame)[1], ([1, 1], SampleCount::One));
+    view.resize(
+        Size {
+            width: 1.,
+            height: 1.,
+        },
+        1.,
+    );
+    renderer.advance(&mut sim, &mut [&mut view], 0, &Settings::default());
+    assert_eq!(renderer.report(&sim, &view, 1.).totals.passes, 2);
 }
 
 #[test]

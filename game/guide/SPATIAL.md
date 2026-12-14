@@ -308,6 +308,11 @@ world. Use 100 or omit `scene_scale` to draw straight to the view. Only a smalle
 world needs a colour texture and a bilinear fullscreen draw. At 4× MSAA the
 world resolves before filtering. The HUD needs neither depth nor a resolve.
 
+Choose the percentage before the first draw to save texture memory. Switching
+to 100 releases the scaled target. After a full-size draw the renderer can keep
+the view's full-size depth and multisample attachments for reuse until resize
+or detach, even if you lower the percentage again.
+
 On the web, implement both `WebGame::renderer` and `WebGame::producers` as above.
 Use the [3D starter's page configuration](../starter/3d/page.mjs) as a reference.
 The 2D starter's `check.singleView` requires a fixed renderer without the pipeline
