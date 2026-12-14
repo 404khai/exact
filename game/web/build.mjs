@@ -224,6 +224,7 @@ export function withoutEmbed(source) {
 /** Deletes opt-in GPU feature branches and helpers guarded by `flag` and optional `/* TAG * /` blocks. */
 function withoutFlag(source, flag, tag) {
   source = source.replace(new RegExp(`/\\* ${tag} \\*/[\\s\\S]*?/\\* ${tag}_END \\*/\\s*`, 'g'), '');
+  if (!flag) return source;
   const edits = [];
   const value = disabledFlag(flag);
   const walk = node => {
@@ -251,13 +252,11 @@ export function resolveTimestamps(game, development, argv = []) {
   const on = argv.lastIndexOf('--timestamps'), off = argv.lastIndexOf('--no-timestamps');
   return on !== off ? on > off : typeof game.timestamps === 'boolean' ? game.timestamps : development;
 }
-/** Deletes opt-in GPU timestamp query branches and helpers when timestamps are disabled. */
 export function withoutTimestamps(source) {
   const out = withoutFlag(source, 'gpuTimestamps', 'TIMESTAMPS');
   assert(!/timestamp-query|createQuerySet|resolveQuerySet|timestampWrites/.test(out), 'a timestamps gate was not removed; fix: guard timestamp code behind gpuTimestamps');
   return out;
 }
-/** Deletes opt-in GPU compute branches and helpers when compute is disabled. */
 export function withoutCompute(source, checkRing = true) {
   const out = withoutFlag(source, 'computeCommands', 'COMPUTE');
   if (checkRing) assert(!/createComputePipelineAsync|beginComputePass|dispatchWorkgroups|BufferReadback|CreateTextureViewMip|StorageReadWrite|STORAGE_BINDING/.test(out), 'a compute gate was not removed; fix: guard compute code behind computeCommands');
@@ -268,7 +267,7 @@ export function withoutCompute(source, checkRing = true) {
 export function gateSeams(sources, game, sound, assets, bridge = false, warmup = false) {
   if (!warmup) {
     for (const id of ['./worker.mjs', './ring/ring.mjs']) {
-      if (sources[id]) sources[id] = withoutFlag(sources[id], 'pipelineWarmup', 'WARMUP');
+      if (sources[id]) sources[id] = withoutFlag(sources[id], null, 'WARMUP');
     }
   }
   const bare = { sound: {}, assets: {}, embed: {}, gamepad: {}, osText: {}, timestamps: {} }, names = ['./host.mjs', './worker.mjs'], osText = !!game.osText;
@@ -720,7 +719,6 @@ async function buildPage(argv, game, place) {
   if (LOOKS && data.type === 'looks')`);
   }
   for (const id of ['./host.mjs', './worker.mjs', './wire.mjs']) baseSources[id] = baseSources[id].replace('function encode(value, shape, bytes)', bridge ? 'function encode(value, shape, bytes)' : 'function encode(value, shape)');
-  // A game with pictures from files fetches its asset glue beside its page; another bundles none of it.
   baseSources['./wire.mjs'] = `const BRIDGE = ${bridge};\n${baseSources['./wire.mjs']}`;
   if (seed) { const { ringSeed } = await import('./tests/inject.mjs'); baseSources['./ring/ring.mjs'] = ringSeed(baseSources['./ring/ring.mjs'], seed); }
   const ring = baseSources['./ring/ring.mjs'];
