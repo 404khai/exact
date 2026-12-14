@@ -1067,6 +1067,7 @@ grow = [
   [10, "Publish the computed bottom anchor on a named drag target (LLP 1215.003)."],
   [4, "Share the literal viewport cover check with the AppKit builder (LLP 1252 D3)."],
   [19, "Scan UTF-8 prefixes in blocks for turn writes and native properties (LLP 1172.005 E12)."],
+  [-4, "Use the style operand’s fractional point rule for closed box dimensions (LLP 1190)."],
 ]
 
 [[piece]]
@@ -1994,6 +1995,7 @@ grow = [
   [9, "Resolve the vertical zero-top sticky constraint beside the existing position bit (LLP 1263.004)."],
   [14, "Remeasure mounted text within a layout turn when the backing scale changes (LLP 1190 C4)."],
   [14, "Invalidate a native height anchor when its insets change at the same frame (LLP 1215.003)."],
+  [11, "Keep off-grid box lengths in the point representation through layout (LLP 1190)."],
 ]
 
 [[piece]]

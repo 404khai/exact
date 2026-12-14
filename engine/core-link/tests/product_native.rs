@@ -117,6 +117,37 @@ fn open_scalar_style_component_links_and_hello_stays_free_of_open_scalar_runtime
         links.contains("dynamic_bound_with"),
         "open corner radius must link dynamic_bound_with:\n{links}"
     );
+    let height = &plan
+        .bindings
+        .iter()
+        .find(|b| {
+            b.kind == exact_plan::BindingKind::Style
+                && b.id == exact_kernel_style::StyleId::Height as u16
+        })
+        .unwrap();
+    let points = 220.0 - 7.0 / 3.0;
+    let expected = exact_core::style_ir::StyleValue::Points((points as f32).to_bits());
+    for value in [
+        exact_plan::Value::Number(points),
+        exact_plan::Value::str(&format!("{points}px")),
+    ] {
+        for parse in [
+            exact_core_plan::parse_scalar_open,
+            exact_core_link::parse_style,
+        ] {
+            assert!(
+                matches!(parse(&plan, height, &value), Some(exact_core_plan::Declaration::Set(length)) if length == expected)
+            );
+        }
+    }
+    for invalid in [-0.25, f64::NAN, f64::INFINITY, f64::MAX] {
+        assert!(exact_core_plan::parse_scalar_open(
+            &plan,
+            height,
+            &exact_plan::Value::Number(invalid)
+        )
+        .is_none());
+    }
     // P9 check: hello must not link open scalar helpers or native tables.
     let hello = contract::compile_path(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/hello/app.contract"),
