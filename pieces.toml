@@ -1242,6 +1242,7 @@ grow = [
   [129, "Keep independent timing gates on mounted rows and verify the drag and release values (LLP 1172.012 E1, E4)."],
   [47, "Select UIKit layout transitions and carry independent frame timing and cubic curves (LLP 1215.003)."],
   [60, "Anchor a visible row across vertical padding changes, lay out opposing insets and report native display mode."],
+  [117, "Link calculated line heights and compare literal, bound and inherited layout during font and viewport changes (LLP 1172.004 E3)."],
   [52, "Carry the declared rotation axis and angle to the UIKit presenter and gesture row (LLP 1172.012)."],
   [45, "Carry explicit tabindex focus and test splitter orientation, focus and range normalization (LLP 1209.005)."],
   [10, "Publish the computed bottom anchor on a named drag target (LLP 1215.003)."],
@@ -2243,6 +2244,7 @@ grow = [
   [14, "Remeasure mounted text within a layout turn when the backing scale changes (LLP 1190 C4)."],
   [14, "Invalidate a native height anchor when its insets change at the same frame (LLP 1215.003)."],
   [11, "Keep off-grid box lengths in the point representation through layout (LLP 1190)."],
+  [14, "Compute the inherited line length separately from font size and validate its expression id (LLP 1172.004 E3)."],
 ]
 
 [[piece]]

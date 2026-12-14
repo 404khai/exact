@@ -17,7 +17,7 @@ mod wire;
 
 pub(crate) use owner::substitutes;
 pub use parse::nonnegative_row;
-pub(crate) use parse::{font_size, grid, is_env, names_math, refusal, signed};
+pub(crate) use parse::{font_length, grid, is_env, names_math, refusal, signed};
 #[doc(hidden)]
 pub use parse::{parse, Refused};
 
@@ -231,8 +231,11 @@ impl Node {
         nodes.iter().chain(optional.iter().flatten())
     }
 
-    fn font_operands(&self) -> bool {
-        !self.any(&|n| matches!(n, Node::Env(_) | Node::Value(_, Unit::Container(_))))
+    fn font_operands(&self, id: StyleId) -> bool {
+        !self.any(&|n| {
+            matches!(n, Node::Env(_) | Node::Value(_, Unit::Container(_)))
+                || (id == StyleId::LineHeight && matches!(n, Node::Value(_, Unit::Percent)))
+        })
     }
 
     /// Whether a node anywhere in it satisfies `f`.
@@ -605,9 +608,10 @@ impl Comparison {
 
     pub(crate) fn decode_font(
         r: &mut crate::wire::codec::Reader<'_>,
+        id: StyleId,
     ) -> Result<Self, crate::DecodeError> {
         let tree = wire::checked_tree(r)?;
-        if !tree.font_operands() || matches!(tree, Node::Value(_, Unit::Px)) {
+        if !tree.font_operands(id) || matches!(tree, Node::Value(_, Unit::Px)) {
             return Err(crate::DecodeError::InvalidRelativeLength);
         }
         Ok(Self::intern(tree))

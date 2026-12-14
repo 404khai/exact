@@ -255,6 +255,104 @@ fn route_font_size_tracks_the_selected_tab_and_the_host_body() {
 }
 
 #[test]
+fn a_calculated_line_height_inherits_and_tracks_the_root_and_viewport() {
+    const LINKS: Links = include!(concat!(env!("OUT_DIR"), "/responsive-leading.with.rs"));
+    const WITHOUT: Links = include!(concat!(env!("OUT_DIR"), "/responsive-leading.without.rs"));
+    let plan = Plan::decode(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/responsive-leading.plan"
+    )))
+    .unwrap();
+    assert!(WITHOUT.styles.unwrap().font_math.is_none());
+    assert!(LINKS.styles.unwrap().font_math.is_some());
+    const MISSING: Links = Links {
+        styles: Some(&exact_core_plan::StyleUnit {
+            font_math: None,
+            ..*LINKS.styles.unwrap()
+        }),
+        ..LINKS
+    };
+    let report = MISSING
+        .in_column(StyleColumn::Web)
+        .admit_linked::<{ LINKS.data.is_some() }, { LINKS.selection() }>(&plan)
+        .unwrap();
+    assert_eq!(
+        report.missing.get("style.value-unlinked"),
+        Some(&1),
+        "{:?}",
+        report.missing
+    );
+
+    assert_eq!(
+        report.missing.get("style.font-calculation-unlinked"),
+        Some(&1),
+        "{:?}",
+        report.missing
+    );
+
+    struct Leading;
+    impl exact_scene::text::StyledPlatform for Leading {
+        fn measure(&self, request: &exact_scene::text::Measurement<'_>) -> Metrics {
+            let run = &request.runs[0];
+            Metrics::new(24., run.style.line_height.unwrap_or(0.), 9.)
+        }
+    }
+    fn check(mut engine: impl EnvViewport) {
+        engine.open("/").unwrap();
+        let mut scene = Snapshot::default();
+        for (width, font, height) in [
+            (390., 17., 14.875),
+            (500., 17., 14.875),
+            (500., 28., 16.),
+            (300., 28., 12.),
+            (390., 16., 14.),
+        ] {
+            let v = Viewport {
+                width,
+                font,
+                ..VIEWPORT
+            };
+            assert!(matches!(
+                engine.resize_with_sample(ViewportSample::from_viewport(v)),
+                Verdict::Accepted | Verdict::Idle
+            ));
+            drain_scene(&mut engine, &mut scene);
+            for (id, expected) in [("axis", height), ("fixed", 13.), ("bound", height)] {
+                let node = find(&mut engine, id);
+                assert_eq!(scene.row::<exact_scene::Font>(node).unwrap().0.size, 11.);
+                assert_eq!(
+                    scene.item(node).unwrap().node.height,
+                    expected,
+                    "{id} at {v:?}"
+                );
+            }
+        }
+        for expected in [12., 14.] {
+            let node = find(&mut engine, "flip");
+            assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+            assert_eq!(engine.run(), Verdict::Accepted);
+            drain_scene(&mut engine, &mut scene);
+            let bound = find(&mut engine, "bound");
+            assert_eq!(scene.item(bound).unwrap().node.height, expected);
+        }
+    }
+    let host = || HostInputs {
+        platform: Box::new(Leading),
+        ..measured()
+    };
+    check(CoreEngine::new(&plan, 7, host()).unwrap());
+    check(
+        CoreEngine::<
+            { LINKS.data.is_some() },
+            { edits(&LINKS) },
+            { routes(&LINKS) },
+            { LINKS.selection() },
+        >::product(&plan, 7, host(), LINKS)
+        .unwrap(),
+    );
+}
+
+#[test]
 fn responsive_font_inherits_and_follows_viewport_and_reader_settings() {
     const LINKS: Links = include!(concat!(env!("OUT_DIR"), "/responsive-font.with.rs"));
     let plan = Plan::decode(include_bytes!(concat!(

@@ -1085,6 +1085,7 @@ fn rem_line_height_tracks_the_body_under_a_fixed_font_size() {
       text "Choice" line-height=(tall ? "1.5rem" : "14px")
       text "Fixed" line-height="24px"
       text "Multiplier" line-height=1.5
+      text "Axis" line-height="min(0.875rem, 16px)"
 "#,
     )
     .unwrap();
@@ -1095,7 +1096,13 @@ fn rem_line_height_tracks_the_body_under_a_fixed_font_size() {
     for size in [17., 24., 15.] {
         let body = exact_core::style_ir::BodyFont::from_points(size).unwrap();
         session.resize_session(&[root], space, body).unwrap();
-        for (index, height) in [(1, size * 1.5), (2, size * 1.5), (3, 24.), (4, 18.)] {
+        for (index, height) in [
+            (1, size * 1.5),
+            (2, size * 1.5),
+            (3, 24.),
+            (4, 18.),
+            (5, (size * 0.875).min(16.)),
+        ] {
             let text = session.reader().node_at(index).unwrap().id;
             let style = session.core().computed_style(text).unwrap();
             assert_eq!(

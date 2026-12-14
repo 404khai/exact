@@ -507,30 +507,29 @@ fn set(
         K::FontFamily => StyleValue::Keyword(patch.font_family),
         K::FontVariantNumeric => StyleValue::Keyword(patch.font_variant_numeric.into()),
         // A relative row holds a provisional length until the host supplies its body size.
-        K::LineHeight => match (patch.relative.get(id), patch.line_height) {
-            (Some((Unit::Rem, n)), _) => StyleValue::Rem(n.to_bits()),
-            (_, exact_kernel_style::LineHeight::Normal) => StyleValue::Auto,
-            (_, exact_kernel_style::LineHeight::Number(n)) if n.is_finite() && n >= 0. => {
-                StyleValue::Factor(n.to_bits())
-            }
-            (_, exact_kernel_style::LineHeight::Length(n)) => {
-                let units = f64::from(n) * 64.;
-                if units != f64::from(units as i32) || units < 0. {
-                    return None;
-                }
-                StyleValue::Length(units as i32)
-            }
-            _ => return None,
-        },
-        K::FontSize => match patch.relative.get(id) {
+        K::LineHeight | K::FontSize => match patch.relative.get(id) {
             Some((Unit::FontMath(expr), _)) => {
                 StyleValue::Math(math::intern(exact_kernel_style::Dimension::Compare(expr)))
             }
             Some((Unit::Viewport(axis), amount)) => StyleValue::Math(math::intern(
                 exact_kernel_style::Dimension::Viewport(axis, amount),
             )),
-            Some((Unit::Em, n)) if n >= 0. && n.is_finite() => StyleValue::Factor(n.to_bits()),
             Some((Unit::Rem, n)) if n >= 0. && n.is_finite() => StyleValue::Rem(n.to_bits()),
+            _ if id == K::LineHeight => match patch.line_height {
+                exact_kernel_style::LineHeight::Normal => StyleValue::Auto,
+                exact_kernel_style::LineHeight::Number(n) if n.is_finite() && n >= 0. => {
+                    StyleValue::Factor(n.to_bits())
+                }
+                exact_kernel_style::LineHeight::Length(n) => {
+                    let units = f64::from(n) * 64.;
+                    if units != f64::from(units as i32) || units < 0. {
+                        return None;
+                    }
+                    StyleValue::Length(units as i32)
+                }
+                _ => return None,
+            },
+            Some((Unit::Em, n)) if n >= 0. && n.is_finite() => StyleValue::Factor(n.to_bits()),
             Some((Unit::TextStyle(i), 1.)) => StyleValue::NamedFont(u16::from(i)),
             Some((Unit::TextStyleAtMost(i), cap)) => {
                 StyleValue::CappedFont(u16::from(i), cap.to_bits())

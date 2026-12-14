@@ -23,6 +23,22 @@ component App:
         "true",
     ),
     (
+        "responsive-leading",
+        r#"component App:
+  state capped = true
+  action toggle:
+    capped = !capped
+  view:
+    column font-size=11 line-height="min(0.875rem, 16px, 4vw)":
+      text "Count" testId="axis"
+      text "Fixed" testId="fixed" line-height="13px"
+      text "Bound" testId="bound" line-height=(capped ? "min(0.875rem, 16px, 4vw)" : "12px")
+      button "Toggle" press=toggle testId="flip"
+"#,
+        "min(0.875rem, 16px, 4vw)",
+        "14px",
+    ),
+    (
         "responsive-font",
         r#"component App
   view

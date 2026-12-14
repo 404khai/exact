@@ -100,8 +100,7 @@ impl StyleUnit {
         match value {
             StyleValue::Inset(_) if self.insets.is_none() => Some("style.inset-unlinked"),
             StyleValue::Math(_)
-                if prop == exact_core::style_ir::StylePropId::FONT_SIZE
-                    && (self.font_math.is_none() || self.insets.is_none()) =>
+                if prop.font_math() && (self.font_math.is_none() || self.insets.is_none()) =>
             {
                 Some("style.font-calculation-unlinked")
             }
