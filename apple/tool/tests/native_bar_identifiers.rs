@@ -787,3 +787,156 @@ fn test_identifiers_fixture_compiles_for_ios_in_development_and_release() {
         .unwrap_or_else(|e| panic!("test-identifiers development={development}: {e}"));
     }
 }
+
+#[test]
+fn link_menu_tracks_the_opening_and_live_submenu() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = dir.path().join("LinkFixture.swift");
+    fs::write(
+        &fixture,
+        r#"
+import UIKit
+
+enum SceneTable { case invocation, authored, dialogpart, contextmenu }
+enum SceneFlag { static let disabled: UInt32 = 1 }
+enum SceneState { static let displayNone: UInt32 = 1, checked: UInt32 = 2 }
+enum Event { case activate, contextmenu }
+struct ExactSceneAuthored { var state: UInt32 }
+struct ExactSceneInvocation {
+  let target: UInt32
+  let command: UInt32 = 6
+}
+struct ExactSceneContextMenu { var target: UInt32 }
+struct ExactSceneDialogPart { var owner: UInt32, part: UInt32 = 4, style: UInt32 = 0 }
+struct ExactSceneNode { var node: UInt32, generation: UInt32 = 1, flags: UInt32 = 0 }
+
+final class Snapshot {
+  var header = (session: 1, generation: 1, revision: 1)
+  var submenu: UInt32 = 4
+  var destination = "/lake"
+  var enabled = true
+  var checked = false
+  func hrefValue(_ id: UInt32) -> String { destination }
+  func node(_ id: UInt32) -> ExactSceneNode? {
+    ExactSceneNode(node: id, flags: id == 3 && !enabled ? 1 : 0)
+  }
+  func children(_ id: UInt32) -> [UInt32] { id == 2 ? [3, 4] : [5] }
+  func parent(_ id: UInt32) -> Int64 { id == 5 ? 4 : 2 }
+  func name(_ id: UInt32) -> String { id == 3 ? "Collections" : "Trip" }
+  func acceptsTarget(_ id: UInt32, generation: UInt32) -> Bool { generation == 1 }
+  func nativeTarget(_ id: UInt32) -> UInt32? { id }
+  func row<T>(_ id: UInt32, _ table: SceneTable) -> T? {
+    switch table {
+    case .invocation: return id == 3 ? ExactSceneInvocation(target: submenu) as? T : nil
+    case .contextmenu: return ExactSceneContextMenu(target: 2) as? T
+    case .dialogpart: return id == 4 ? nil : ExactSceneDialogPart(owner: id == 3 ? 2 : 4) as? T
+    case .authored: return ExactSceneAuthored(state: checked ? 2 : 0) as? T
+    }
+  }
+}
+@MainActor
+final class SessionView: UIView {
+  var snapshot: Snapshot?
+  var views: [UInt32: UIView] = [:]
+  var acknowledgement: Int?
+  var presses: [UInt32] = []
+  func nativeInput(_ id: UInt32, _ event: Event) { presses.append(id) }
+  var aims: [UInt32] = []
+  func postNativeInput(_ id: UInt32, _ event: Event) -> Bool {
+    aims.append(id)
+    return true
+  }
+  func runPosted(shown: Bool, completion: @escaping (Bool) -> Void) { completion(true) }
+  func sharingBarItem(_ id: UInt32, in window: UIWindow) -> (UIViewController, UIBarButtonItem)? {
+    nil
+  }
+}
+
+@MainActor func menuSymbol(_ host: SessionView, _ scene: Snapshot, _ id: UInt32) -> UIImage? { nil }
+
+@main enum Test {
+  @MainActor static func main() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 360, height: 800))
+    let host = SessionView(frame: window.bounds)
+    let scene = Snapshot()
+    host.snapshot = scene
+    window.addSubview(host)
+    func prepare(_ id: UInt32) -> LinkMenu.Provider {
+      let control = UIButton(frame: host.bounds)
+      host.views[id] = control
+      host.addSubview(control)
+      bindLinkMenu(host, control, scene.node(id))
+      let link = control.interactions.compactMap { $0 as? LinkMenu }.first!
+      return link.provider(host)!
+    }
+    func open(_ id: UInt32) -> UIButton {
+      var result: [UIMenuElement]?
+      let provider = prepare(id)
+      provider { result = $0 }
+      let menu = result!.first as! UIMenu
+      return UIButton(primaryAction: (menu.children.first as! UIAction))
+    }
+    func refused(_ provider: LinkMenu.Provider) {
+      var result: [UIMenuElement]?
+      provider { result = $0 }
+      precondition(
+        result?.isEmpty == true && host.aims.isEmpty, "obsolete configuration posted context input")
+    }
+    let replaced = prepare(8)
+    scene.destination = "/city"
+    refused(replaced)
+    scene.destination = "/lake"
+    let old = prepare(8)
+    let fresh = prepare(9)
+    refused(old)
+    scene.header.session += 1
+    refused(fresh)
+    let first = open(1)
+    scene.header.revision += 1
+    first.sendActions(for: .primaryActionTriggered)
+    precondition(host.presses == [5], "unrelated update suppressed selection")
+    host.presses = []
+    let second = open(6)
+    first.sendActions(for: .primaryActionTriggered)
+    precondition(host.presses.isEmpty, "earlier opening still dispatched")
+    scene.enabled = false
+    second.sendActions(for: .primaryActionTriggered)
+    scene.enabled = true
+    scene.submenu = 7
+    second.sendActions(for: .primaryActionTriggered)
+    scene.submenu = 4
+    scene.destination = "/city"
+    second.sendActions(for: .primaryActionTriggered)
+    scene.destination = "/lake"
+    scene.checked = true
+    second.sendActions(for: .primaryActionTriggered)
+    precondition(host.presses.isEmpty, "stale submenu still dispatched")
+    scene.checked = false
+    second.sendActions(for: .primaryActionTriggered)
+    precondition(host.presses == [5])
+  }
+}
+"#,
+    )
+    .unwrap();
+    let swift = repo_root().join("apple/swift");
+    let bin = dir.path().join("link_menu");
+    compile_swift(
+        &[
+            &swift.join("BarMenu.swift"),
+            &swift.join("LinkMenu.swift"),
+            &fixture,
+        ],
+        &[],
+        &bin,
+    );
+    let Some(sim) = acquire_simulator() else {
+        return;
+    };
+    let result = run_on_sim(&sim, &bin);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
