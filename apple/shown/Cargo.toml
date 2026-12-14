@@ -9,7 +9,6 @@ autotests = false
 
 [lib]
 path = "../inputs/lib.rs"
-crate-type = ["staticlib", "rlib"]
 
 [features]
 default = ["captured-carrier", "shown-archive"]
