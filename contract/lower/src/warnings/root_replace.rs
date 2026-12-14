@@ -144,19 +144,10 @@ fn root_replace(checked: &Checked<'_>) -> Vec<LowerError> {
     let (Some(decl), Some(table)) = (&checked.file.routes, &checked.types.shapes.routes) else {
         return Vec::new();
     };
-    // A function of the app's that takes one of these names is called in
-    // its place, `path()`'s `encodeRouteSegment` included.
     let fns = &checked.types.shapes.fns;
-    if [
-        "replace",
-        "back",
-        "path",
-        "encodeRouteSegment",
-        "stack",
-        "top",
-    ]
-    .iter()
-    .any(|f| fns.contains_key(*f))
+    if ["replace", "back", "path", "stack", "top"]
+        .iter()
+        .any(|f| fns.contains_key(*f))
     {
         return Vec::new();
     }

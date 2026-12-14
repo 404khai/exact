@@ -1,4 +1,4 @@
-//! @ref LLP 1038 D2/D3 — the table and launch slot; paths use ordinary templates.
+//! @ref LLP 1038 D2/D3 — the table and launch slot; generated paths use the standard URL encoders.
 
 use super::*;
 
@@ -493,19 +493,45 @@ impl Lowerer<'_> {
         Ok(())
     }
 
-    pub(crate) fn path_expr(
-        &self,
+    pub(crate) fn compile_path(
+        &mut self,
+        asm: &mut exact_plan::asm::Asm,
         args: &[Expr],
         span: Span,
         scope: &Scope,
-    ) -> Result<Expr, LowerError> {
-        contract_types::routes::expand_path(args, span, scope, &self.types.shapes).map_err(|e| {
-            LowerError {
+        locals: &mut u16,
+    ) -> Result<Ty, LowerError> {
+        use contract_types::routes::PathPart;
+        use exact_plan::{Opcode, Stdlib};
+        let parts = contract_types::routes::expand_path(args, span, scope, &self.types.shapes)
+            .map_err(|e| LowerError {
                 id: e.id,
                 message: e.message,
                 span: e.span,
+            })?;
+        for (i, part) in parts.iter().enumerate() {
+            match part {
+                PathPart::Text(s) => {
+                    asm.str(self.b.str(s));
+                }
+                PathPart::Segment(arg) | PathPart::Query(arg) => {
+                    let ty = crate::expr::compile(self, asm, arg, scope, locals)?;
+                    if !ty.is_string()
+                        && !matches!(ty, Ty::Id(_, contract_syntax::IdCarrier::String))
+                    {
+                        asm.call(Stdlib::ToString);
+                    }
+                    asm.call(match part {
+                        PathPart::Segment(_) => Stdlib::EncodeRouteSegment,
+                        _ => Stdlib::EncodeURIComponent,
+                    });
+                }
             }
-        })
+            if i != 0 {
+                asm.simple(Opcode::Concat);
+            }
+        }
+        Ok(Ty::String)
     }
 }
 
