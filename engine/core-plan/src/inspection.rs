@@ -635,9 +635,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                         });
                     // The entry's own selection reads the guard, whatever binder its links name.
                     let unchecked_environment = rule.style().zip(styles).filter(|(prop, unit)| {
-                        unit.insets.is_none()
-                            || (*prop == exact_core::style_ir::StylePropId::FONT_SIZE
-                                && unit.font_math.is_none())
+                        unit.insets.is_none() || (prop.font_math() && unit.font_math.is_none())
                     });
                     let mut environment_gap = None;
                     // Explicit lines and spans can leave holes in an automatic row.

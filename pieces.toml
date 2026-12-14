@@ -1321,6 +1321,7 @@ grow = [
   [115, "Sample the iOS accessibility text category on launch and resize with tests for pinned roots and refused turns (LLP 1172.015 E5)."],
   [11, "Select the live UIKit viewport independently of the typography column and test both shared and portable metrics (LLP 1172.015 E5)."],
   [60, "Anchor a visible row across vertical padding changes, lay out opposing insets and report native display mode."],
+  [117, "Link calculated line heights and compare literal, bound and inherited layout during font and viewport changes (LLP 1172.004 E3)."],
   [52, "Carry the declared rotation axis and angle to the UIKit presenter and gesture row (LLP 1172.012)."],
   [45, "Carry explicit tabindex focus and test splitter orientation, focus and range normalization (LLP 1209.005)."],
   [10, "Publish the computed bottom anchor on a named drag target (LLP 1215.003)."],
@@ -2444,6 +2445,7 @@ grow = [
   [11, "Accept finite linked position calculations on the four physical edges (LLP 1263.000 D4)."],
   [7, "Pass the current body font to the layout driver at install and on resize (LLP 1186.000 S13.1)."],
   [3, "Supply initial viewport preferences independently of layout geometry (LLP 1245.000 S1)."],
+  [14, "Compute the inherited line length separately from font size and validate its expression id (LLP 1172.004 E3)."],
 ]
 
 [[piece]]

@@ -61,7 +61,7 @@ pub enum Unit {
     /// calendar's day numbers stop growing at AX1, where seven columns of two
     /// digits still fit). The one unit whose number is no factor ([`Unit::px`]).
     TextStyleAtMost(u8),
-    /// A font-size calculation with percentages relative to the parent's font size.
+    /// Font sizes may use percentages of the parent. Calculated line heights accept only lengths.
     FontMath(super::Comparison),
 }
 
@@ -464,8 +464,8 @@ pub fn prepare(id: StyleId, value: &StyleValue) -> Result<PreparedLength, StyleV
             let converted = relative.as_ref().map(|r| provisional(id, r));
             return Ok((relative, converted));
         }
-        if id == StyleId::FontSize {
-            if let Some(expr) = super::calc::font_size(text) {
+        if matches!(id, StyleId::FontSize | StyleId::LineHeight) {
+            if let Some(expr) = super::calc::font_length(text, id) {
                 if let Some(super::calc::Node::Value(n, super::calc::Unit::Px)) = expr.node() {
                     return Ok((None, Some(pixels(id, super::calc::narrow(*n).max(0.0)))));
                 }

@@ -141,12 +141,12 @@ pub fn parse(text: &str) -> Result<Option<Dimension>, Refused> {
     }
 }
 
-pub(crate) fn font_size(text: &str) -> Option<super::Comparison> {
+pub(crate) fn font_length(text: &str, id: crate::StyleId) -> Option<super::Comparison> {
     if !top_function(text).is_some_and(|name| FUNCTIONS.contains(&name.as_str())) {
         return None;
     }
     let tree = calculation(text, true, Mode::Font).ok()?;
-    tree.font_operands()
+    tree.font_operands(id)
         .then(|| super::Comparison::intern(super::simplify::simplify(tree)))
 }
 
