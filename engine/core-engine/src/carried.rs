@@ -953,6 +953,14 @@ pub(super) fn pointer_target(
     }
 }
 
+#[cfg(not(exact_core_no_std))]
+pub(super) fn markdown_text(text: &str) -> String {
+    exact_markdown::pieces(text)
+        .into_iter()
+        .map(|p| p.text)
+        .collect()
+}
+
 pub(super) fn markdown(properties: &exact_core::scene_delta::Properties) -> bool {
     use exact_core::scene_delta::columns::Value;
     properties

@@ -873,7 +873,7 @@ pub fn uikit_style_refusals(plan: &Plan) -> Vec<(u32, &'static str)> {
                         || crate::gesture::presentation_style(plan, &b, gesture)
                         || exact_core_plan::presentation::scale_origin(plan, &n, &b)
                         || exact_scene::uikit_style(b.id.into()).is_some_and(|r| r.1)
-                        || native_row_default(plan, &b, false);
+                        || native_row_default(plan, &n, &b, false);
                     (!carried && !(heading_only && has_heading(plan, &n)))
                         .then_some((i as u32, name))
                 })
@@ -885,8 +885,13 @@ pub fn uikit_style_refusals(plan: &Plan) -> Vec<(u32, &'static str)> {
 /// UILabel wraps whole words and breaks an overlong token, including when an
 /// author requests break-word explicitly. Standard rows also supply a cleared
 /// card shape and automatic hyphenation.
-pub fn native_row_default(plan: &Plan, b: &exact_plan::BindingsRow, tier2: bool) -> bool {
-    use exact_schema::{metrics, MetricValue, StyleId};
+pub fn native_row_default(
+    plan: &Plan,
+    node: &exact_plan::NodesRow,
+    b: &exact_plan::BindingsRow,
+    tier2: bool,
+) -> bool {
+    use exact_schema::{metrics, MetricValue, NodeType, StyleId};
     if b.kind != BindingKind::Style {
         return false;
     }
@@ -894,18 +899,20 @@ pub fn native_row_default(plan: &Plan, b: &exact_plan::BindingsRow, tier2: bool)
         return false;
     };
     let value = plan.str(exact_plan::StrId(id));
-    match StyleId::from_bit(u32::from(b.id)) {
-        Some(StyleId::OverflowWrap) => {
-            value == "break-word" && exact_core_plan::theme_fixed_literal(plan, value).is_none()
-        }
-        _ if b.written => false,
-        Some(StyleId::CornerShape) => metrics::named(value).is_some_and(|metric| {
+    let label = || {
+        node.node_type == NodeType::Text as u8
+            && exact_core_plan::theme_fixed_literal(plan, value).is_none()
+    };
+    match (StyleId::from_bit(u32::from(b.id)), b.written) {
+        (Some(StyleId::OverflowWrap), written) => value == "break-word" && (!written || label()),
+        (Some(StyleId::Hyphens), true) => !tier2 && value == "none" && label(),
+        (Some(StyleId::Hyphens), false) => !tier2 && value == "auto",
+        (Some(StyleId::CornerShape), false) => metrics::named(value).is_some_and(|metric| {
             matches!(
                 metrics::value(metric, metrics::Column::Web),
                 MetricValue::Text("unset")
             )
         }),
-        Some(StyleId::Hyphens) => !tier2 && value == "auto",
         _ => false,
     }
 }

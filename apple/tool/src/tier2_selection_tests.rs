@@ -334,7 +334,7 @@ fn grouped_row_uses_native_paragraph_and_cleared_shape() {
     for (style, missing) in [
         ("corner-shape=\"bevel\"", "corner_shape"),
         ("overflow-wrap=\"anywhere\"", "overflow_wrap"),
-        ("hyphens=\"none\"", "hyphens"),
+        ("hyphens=\"auto\"", "hyphens"),
     ] {
         let plan = contract::compile(&format!(
             "component App:\n  view:\n    text \"Long word\" {style}\n"
@@ -353,6 +353,19 @@ fn grouped_row_uses_native_paragraph_and_cleared_shape() {
             "{style}"
         );
     }
+}
+
+#[test]
+fn unhyphenated_native_paragraphs_use_the_measured_runs() {
+    let plan = contract::compile(
+        "component App:\n  view:\n    text \"in\u{ad}side\" hyphens=\"none\" overflow-wrap=\"break-word\"\n",
+    )
+    .unwrap();
+    assert!(style_refusals(&plan).is_empty());
+    assert!(exact_apple_stamp::classify::uikit_style_refusals(&plan).is_empty());
+    assert!(crate::selection::requires_label_breaks(&plan));
+    assert!(crate::selection::typography(&plan));
+    assert_eq!(style_refusals_for_tier(&plan, true), vec![(0, "hyphens")]);
 }
 
 #[test]

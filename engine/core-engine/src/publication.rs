@@ -1325,24 +1325,23 @@ impl<const SELECT: u32> Sites<SELECT> {
             side(sides, exact_scene::Heading::new(node, level, size, weight));
         }
         let is_markdown = kind == Kind::Text && crate::carried::markdown(&row.properties);
-        if let Some(text) = fields.text {
-            let transform = (kind == Kind::Text)
-                .then(|| computed_style.as_deref().map_or(0, |s| s.text_transform()))
-                .unwrap_or(0);
-            let text = if transform != 0 {
-                exact_core::style_ir::apply_text_transform(&text, transform).into_owned()
-            } else {
-                text
-            };
-            #[cfg(not(exact_core_no_std))]
-            let text = if is_markdown {
-                exact_markdown::pieces(&text)
-                    .into_iter()
-                    .map(|p| p.text)
-                    .collect::<String>()
-            } else {
-                text
-            };
+        if let Some(mut text) = fields.text {
+            if kind == Kind::Text {
+                let transform = computed_style.as_deref().map_or(0, |s| s.text_transform());
+                if transform != 0 {
+                    text =
+                        exact_core::style_ir::apply_text_transform(&text, transform).into_owned();
+                }
+                #[cfg(not(exact_core_no_std))]
+                if is_markdown {
+                    text = crate::carried::markdown_text(&text);
+                }
+                #[cfg(exact_typography)]
+                if let Some(row) = extended {
+                    let hyphens = crate::viewport::paragraph_hyphens(row.typography.hyphens);
+                    text = hyphens.shown(text.into()).into_owned();
+                }
+            }
             insert(sides, Text::new(node), text);
         }
         #[cfg(exact_tier2_text)]
