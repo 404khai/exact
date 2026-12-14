@@ -1,5 +1,7 @@
 use super::{Active, Expr};
 use crate::{census::Census, plan::Plan};
+use exact_core_plan::{ActionError, Trap};
+use exact_engine_api::Engine;
 use exact_kernel_style::PropId;
 use exact_plan::{
     asm::Asm, builder::PlanBuilder, ActionsId, DerivesId, NodesId, Opcode, SlotsId, Stdlib, Value,
@@ -298,13 +300,17 @@ fn program(builder: &mut PlanBuilder, i: usize, random: &mut Random) -> (&'stati
     (kind, input_len, body)
 }
 
-fn reason(error: &str) -> Json {
-    if error.contains("NonFiniteValue") {
-        json!({"reason":"NonFiniteValue"})
-    } else if error.contains("StringTooLong") {
-        json!({"reason":"StringTooLong"})
-    } else {
-        json!({"reason":error})
+fn reason(runner: &Runner<()>, error: &str) -> Json {
+    let engine = &runner.engine;
+    let refusal = engine.action_refusal(engine.next_turn_index());
+    match refusal.as_ref().map(|r| &r.error) {
+        Some(ActionError::NonFiniteValue { name } | ActionError::NonFiniteDerive { name }) => {
+            json!({"reason":"NonFiniteValue","name":name})
+        }
+        Some(ActionError::StringTooLong { .. } | ActionError::Trap(Trap::StringTooLong { .. })) => {
+            json!({"reason":"StringTooLong"})
+        }
+        _ => json!({"reason":error}),
     }
 }
 
@@ -439,7 +445,7 @@ fn generated_standalone_handlers_match_the_runner() {
         };
         rows.push(json!({
             "i":i,"kind":kind,"code":code,"inputLen":input_len,"inputNode":input_node,"probes":probes,
-            "before":before,"want":want,"reason":verdict.as_ref().err().map(|e| reason(e)),"runnerRefusal":verdict.err().map(|e|format!("{e:?}")),
+            "before":before,"want":want,"reason":verdict.as_ref().err().map(|e| reason(&runner, e)),"runnerRefusal":verdict.err(),
             "script":script,"input":input,
             "fieldBefore":bound.then(|| before[1][1].clone()),
             "fieldWant":bound.then(|| want[1][1].clone()),
