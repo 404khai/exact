@@ -21,9 +21,12 @@ component App:
     events = events + "I"
   action review:
     reviewed = draft + "|" + filterText
-  action openFilter:
-    showFilter = true
-    focus("filter")
+  action toggleFilter:
+    if showFilter:
+      showFilter = false
+    else:
+      showFilter = true
+      focus("filter")
   state step = 0
   action editQuery(value: string):
     query = value
@@ -95,7 +98,7 @@ component App:
         value=code, change=editCode, focus=entered, blur=exited, aria-label="Code", testId="code", width=320, height=30
       )
       input(type="email", multiple=true, value=copies, change=editCopies, focus=entered, blur=exited, aria-label="Copies", testId="copies", width=320, height=30)
-      button press=openFilter aria-keyshortcuts="Meta+L" testId="open-filter":
+      button press=toggleFilter aria-keyshortcuts="Meta+L" testId="open-filter":
         text "Filter"
       if showFilter:
         input(
