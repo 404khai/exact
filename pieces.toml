@@ -995,6 +995,7 @@ grow = [
   [-8, "Share caption sizing across Apple session constructors. LLP 1258.003 D1."],
   [29, "Select controller reporting and clear the primary scroll under transparent bars. LLP 1245.000 S3."],
   [4, "Keep Mac draft review pending while AppKit has unread window commands (LLP 1250.001 D3)."],
+  [30, "Publish app-owned view measurements after mounting and suppress stale or duplicate reports (LLP 1024)."],
 ]
 
 [[piece]]

@@ -181,6 +181,7 @@ public final class ExactNativeEvents {
   public func submit() { emit(.submit, "") }
   public func load() { emit(.load, "") }
   public func message(_ text: String) { emit(.message, text) }
+  /// Report the natural size in points, or pass .zero to clear it.
   public func intrinsicSize(_ size: CGSize) { onIntrinsicSize(size) }
 }
 
@@ -314,6 +315,7 @@ final class SceneNativeViewContainer: UIView {
   private(set) var lastPropsJson: String = ""
   private(set) var instance: ExactNativeInstance?
   private(set) var lastIntrinsicSize: CGSize = .zero
+  private var pendingSize: CGSize?
   private var nonce: UInt64 = 0
 
   override init(frame: CGRect) {
@@ -357,9 +359,9 @@ final class SceneNativeViewContainer: UIView {
         guard let self, let sessionView, self.nonce == mine else { return }
         sessionView.deliverNativeViewEvent(nodeId: nodeId, kind: kind, value: value)
       },
-      onIntrinsicSize: { [weak self] size in
-        guard let self, self.nonce == mine else { return }
-        self.lastIntrinsicSize = size
+      onIntrinsicSize: { [weak self, weak sessionView] size in
+        guard let self, let sessionView, self.nonce == mine else { return }
+        self.measure(size, nodeId, sessionView)
       }
     )
     let created = factory.create(module: module, props: props, events: events)
@@ -370,6 +372,33 @@ final class SceneNativeViewContainer: UIView {
     self.tagName = tagName
     self.lastPropsJson = propsJson
     self.instance = created
+  }
+
+  // Factories and setProps can measure while a revision is being applied.
+  // Publish only the last size after its mount has been acknowledged.
+  private func measure(_ size: CGSize, _ id: UInt32, _ owner: SessionView) {
+    let w = Float(size.width)
+    let h = Float(size.height)
+    guard size == .zero || (w.isFinite && h.isFinite && w > 0 && h > 0),
+      let generation = owner.snapshot?.node(id)?.generation
+    else { return }
+    let scheduled = pendingSize != nil
+    pendingSize = size
+    guard !scheduled else { return }
+    let mine = nonce
+    DispatchQueue.main.async { [weak self, weak owner] in
+      guard let self, self.nonce == mine, let latest = self.pendingSize else { return }
+      self.pendingSize = nil
+      guard latest != self.lastIntrinsicSize, let owner, owner.views[id] === self,
+        let target = owner.snapshot?.nativeTarget(id), target.target.generation == generation
+      else { return }
+      let value = "\(Float(latest.width)),\(Float(latest.height))"
+      if owner.nativeInput(target, .intrinsicsize, value: value, reportError: false),
+        self.nonce == mine
+      {
+        self.lastIntrinsicSize = latest
+      }
+    }
   }
 
   func clipCorners(from paintLayer: CALayer?, hasClipRect: Bool = false) {
@@ -404,6 +433,7 @@ final class SceneNativeViewContainer: UIView {
     tagName = ""
     lastPropsJson = ""
     lastIntrinsicSize = .zero
+    pendingSize = nil
   }
 
   func resetRecycledNativeView() {
