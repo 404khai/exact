@@ -721,8 +721,8 @@
         "keeps-class"
       ],
       "infrastructure": false,
-      "find": "      #endif\n      if let held = views[id], Swift.type(of: held) != type { remove(id) }\n      #if APPEARANCE\n",
-      "replace": "      #endif\n      if let held = views[id], Swift.type(of: held) != type && !seeded(\"keeps-class\") { remove(id) }\n      #if APPEARANCE\n"
+      "find": "      type = foregroundTextType(self, id, type)\n      if let held = views[id], Swift.type(of: held) != type { remove(id) }\n      #if APPEARANCE\n",
+      "replace": "      type = foregroundTextType(self, id, type)\n      if let held = views[id], Swift.type(of: held) != type && !seeded(\"keeps-class\") { remove(id) }\n      #if APPEARANCE\n"
     },
     {
       "file": "ApplierApply.swift",
