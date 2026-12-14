@@ -2040,7 +2040,7 @@ Failing input:
 
 Its record:
   error[build.release-requires-catalogue-link] finding: Release iOS builds require per-app catalogue linking
-    release iOS builds cannot stamp prebuilt development hosts; use per-app catalogue linking on macOS with Xcode or configure EXACT_REMOTE_IOS_HOST
+    release iOS builds require a per-app catalogue link. This command currently assembles development bundles.
     lost      No release iOS bundle was built.
     fix       Inspect release build requirements with --plan: exact build ios --release --plan --json [a step to complete]
     doc       diag/REFERENCE.md#build.release-requires-catalogue-link
