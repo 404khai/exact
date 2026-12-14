@@ -39,18 +39,6 @@ fn pull_to_refresh_refusal(plan: &Plan) -> Option<MacosAdmissionRefusal> {
     })
 }
 
-/// Build-time refusal for plans declaring pull-to-refresh on macOS (`P11`).
-pub(crate) fn refuse_pull_to_refresh(plan: &Plan) -> Result<(), String> {
-    if let Some(refusal) = pull_to_refresh_refusal(plan) {
-        return Err(format!(
-            "{}; {}",
-            refusal.message,
-            refusal.guidance.unwrap_or_default()
-        ));
-    }
-    Ok(())
-}
-
 fn opacity_keyframes(plan: &Plan, binding: &BindingsRow) -> bool {
     use exact_core_plan::Declaration;
     let supported = |d: &Declaration| match d {
@@ -74,7 +62,7 @@ fn opacity_keyframes(plan: &Plan, binding: &BindingsRow) -> bool {
 }
 
 /// Returns structured refusals for motion features not yet presented by the macOS AppKit host.
-pub(crate) fn motion_refusals(plan: &Plan) -> Vec<MacosAdmissionRefusal> {
+fn motion_refusals(plan: &Plan) -> Vec<MacosAdmissionRefusal> {
     let mut out = Vec::new();
     let sites: BTreeSet<_> = exact_core_link::press_feedback_bindings(plan)
         .map(AdmissionSite::Binding)
@@ -111,19 +99,14 @@ pub(crate) fn motion_refusals(plan: &Plan) -> Vec<MacosAdmissionRefusal> {
     out
 }
 
-pub(crate) fn refuse_unsupported_motion(plan: &Plan) -> Result<(), String> {
-    let refusals = motion_refusals(plan);
-    if refusals.is_empty() {
-        return Ok(());
-    }
-    Err(refusals
+pub(super) fn presentation_refusals(plan: &Plan) -> (Vec<MacosAdmissionRefusal>, bool) {
+    let motion = motion_refusals(plan);
+    let has_motion = !motion.is_empty();
+    let refusals = pull_to_refresh_refusal(plan)
         .into_iter()
-        .map(|r| match r.guidance {
-            Some(hint) => format!("{}; fix: {hint}", r.message),
-            None => r.message,
-        })
-        .collect::<Vec<_>>()
-        .join("; "))
+        .chain(motion)
+        .collect();
+    (refusals, has_motion)
 }
 
 /// Checks whether `plan` at `app_dir` is admitted for native macOS without invoking Cargo or Swift.
@@ -142,7 +125,6 @@ pub fn check_macos_plan(
     is_origin: bool,
     check_links: bool,
 ) -> Result<(), Vec<MacosAdmissionRefusal>> {
-    let mut refusals = Vec::new();
     let validation = MacosAppConfig::load(app_dir).and_then(|config| {
         config.validate_workspace(plan)?;
         crate::reader::documents(plan, app_dir, is_origin)?;
@@ -157,12 +139,7 @@ pub fn check_macos_plan(
             guidance: None,
         }]
     })?;
-    if let Some(refusal) = pull_to_refresh_refusal(plan) {
-        refusals.push(refusal);
-    }
-    let motion = motion_refusals(plan);
-    let has_motion_refusal = !motion.is_empty();
-    refusals.extend(motion);
+    let (mut refusals, has_motion_refusal) = presentation_refusals(plan);
     if check_links && !is_origin {
         let selected = select_for_plan(plan, &config, false);
         if let Err(err) = exact_core_link::emit_appkit(

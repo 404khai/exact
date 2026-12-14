@@ -7,8 +7,7 @@ use exact_op::{Outcome, Request};
 use serde_json::{json, Value};
 use std::path::Path;
 
-#[path = "check_admit.rs"]
-mod admit;
+use super::check_admit::{self as admit, rel_display};
 
 fn diag_id_for(error: &contract::CompileError) -> Id {
     if error.is_warning() {
@@ -24,19 +23,6 @@ fn diag_id_for(error: &contract::CompileError) -> Id {
         "lower-press-not-control" => ids::LOWER_PRESS_NOT_CONTROL,
         _ => ids::CHECK_FINDING,
     }
-}
-
-fn rel_display(cwd: &Path, file: &str) -> String {
-    let p = Path::new(file);
-    if let Ok(rel) = p.strip_prefix(cwd) {
-        return rel.to_string_lossy().to_string();
-    }
-    if let (Ok(canon_cwd), Ok(canon_p)) = (cwd.canonicalize(), p.canonicalize()) {
-        if let Ok(rel) = canon_p.strip_prefix(&canon_cwd) {
-            return rel.to_string_lossy().to_string();
-        }
-    }
-    file.to_string()
 }
 
 fn to_diag_fix(cwd: &Path, fix: &contract::DiagnosticFix) -> Fix {
@@ -309,14 +295,14 @@ pub fn run(request: &Request) -> Outcome {
                 return;
             }
             error_count += 1;
-            let mut diag = Diagnostic::new(ids::CHECK_FINDING, message);
-            if let Some(key) = key {
-                diag = diag.actual(key);
-            }
-            if let Some(hint) = hint {
-                diag = diag.expected(hint);
-            }
-            findings.push(admit::locate(&ctx, diag, ranges, &mut text_lines));
+            findings.push(admit::host_finding(
+                &ctx,
+                message,
+                key,
+                hint,
+                ranges,
+                &mut text_lines,
+            ));
         };
         if host == "macos" {
             if let Err(refusals) =

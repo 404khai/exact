@@ -46,6 +46,14 @@ pub const HOST_SOURCES: &[&str] = &[
 /// Compile `app_dir/app.contract`, returning either an ordinary plan or a local-first Origin
 /// collection envelope (`apps/notebook`, `LLP 1172.026.006`).
 pub fn compile_app_or_origin(app_dir: &Path) -> Result<(Plan, Vec<u8>, Option<Vec<u8>>), String> {
+    let (plan, _, envelope) = compile_mapped_app(app_dir)?;
+    let bytes = plan.encode();
+    Ok((plan, bytes, envelope))
+}
+
+fn compile_mapped_app(
+    app_dir: &Path,
+) -> Result<(Plan, contract::SourceMap, Option<Vec<u8>>), String> {
     let entry = app_dir.join("app.contract");
     if !entry.is_file() {
         return Err(format!(
@@ -53,18 +61,14 @@ pub fn compile_app_or_origin(app_dir: &Path) -> Result<(Plan, Vec<u8>, Option<Ve
             entry.display()
         ));
     }
-    match contract::compile_path_ported_for_target(&entry, "macos")
+    match contract::CompileSession::new()
+        .compile_path_ported_for_target(&entry, "macos")
         .map_err(|errors| contract::format_compile_errors(&errors))?
     {
-        contract::PortCompiled::Ordinary(plan, _) => {
-            let bytes = plan.encode();
-            Ok((plan, bytes, None))
-        }
+        contract::PortCompiled::Ordinary(plan, map) => Ok((plan, map, None)),
         contract::PortCompiled::Collection(coll) => {
             crate::admit::admit_collection(&coll)?;
-            let plan = coll.plan.into_plan();
-            let bytes = plan.encode();
-            Ok((plan, bytes, Some(coll.envelope)))
+            Ok((coll.plan.into_plan(), coll.map, Some(coll.envelope)))
         }
     }
 }
@@ -168,16 +172,64 @@ mod tests;
 pub fn build_app(app_dir: &Path, options: &MacosBuildOptions) -> Result<MacosProduct, String> {
     build_artifacts(app_dir, options, &ReleaseOptions::default())
         .map(|(product, _)| product)
-        .map_err(|e| match e {
-            BuildError::Admission(message) | BuildError::Tool(message) => message,
-        })
+        .map_err(|e| e.to_string())
 }
 
 /// A target refusal is actionable even on a machine with a working toolchain.
 #[derive(Debug)]
 pub enum BuildError {
     Admission(String),
+    Presentation(Box<PresentationFailure>),
     Tool(String),
+}
+
+/// The same compiled source that produced the refused bindings and handlers.
+pub struct PresentationFailure {
+    pub plan: Plan,
+    pub map: contract::SourceMap,
+    pub refusals: Vec<crate::MacosAdmissionRefusal>,
+}
+
+impl std::fmt::Debug for PresentationFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PresentationFailure")
+            .field("refusals", &self.refusals)
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Display for BuildError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Admission(message) | Self::Tool(message) => f.write_str(message),
+            Self::Presentation(failure) => {
+                for (idx, refusal) in failure.refusals.iter().enumerate() {
+                    if idx > 0 {
+                        f.write_str("\n")?;
+                    }
+                    f.write_str(&refusal.message)?;
+                    if let Some(hint) = &refusal.guidance {
+                        write!(f, "; fix: {hint}")?;
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+fn compile_presented_app(app_dir: &Path) -> Result<(Plan, Vec<u8>, Option<Vec<u8>>), BuildError> {
+    let (plan, map, envelope) = compile_mapped_app(app_dir).map_err(BuildError::Admission)?;
+    let (refusals, _) = crate::admit::presentation_refusals(&plan);
+    if !refusals.is_empty() {
+        return Err(BuildError::Presentation(Box::new(PresentationFailure {
+            plan,
+            map,
+            refusals,
+        })));
+    }
+    let bytes = plan.encode();
+    Ok((plan, bytes, envelope))
 }
 
 impl From<String> for BuildError {
@@ -230,7 +282,7 @@ pub fn build_artifacts(
     }
     config.validate()?;
 
-    let compiled = compile_app_or_origin(&app_dir).map_err(BuildError::Admission)?;
+    let compiled = compile_presented_app(&app_dir)?;
     let documents = crate::reader::documents(&compiled.0, &app_dir, compiled.2.is_some())
         .map_err(BuildError::Admission)?;
     build_compiled(
@@ -292,8 +344,6 @@ fn build_compiled(
         .out_dir
         .clone()
         .unwrap_or_else(|| app_dir.join(".exact/build/macos"));
-    crate::admit::refuse_unsupported_motion(&plan)?;
-    crate::admit::refuse_pull_to_refresh(&plan)?;
     // Keep build caches outside the disposable generation.
     let work_dir = compiler_work_dir(&out_dir)?;
     if let Some(id) = generation {
@@ -961,10 +1011,8 @@ pub fn build_or_stamp_dev_host_generation(
         .map_err(|e| format!("resolve {}: {e}", app_dir.display()))?;
 
     let config = MacosAppConfig::load(&app_dir)?;
-    let compiled = compile_app_or_origin(&app_dir)?;
-    crate::admit::refuse_unsupported_motion(&compiled.0)?;
+    let compiled = compile_presented_app(&app_dir).map_err(|e| e.to_string())?;
     let (plan, _, origin_envelope) = &compiled;
-    crate::admit::refuse_pull_to_refresh(plan)?;
     let needs_tier2 = selection::needs_tier2_text(plan);
     let has_worlds = app_has_worlds(&app_dir)?;
     // These capabilities need a per-app archive or generated bindings (LLP 1258.002 D2).

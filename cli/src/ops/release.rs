@@ -1,6 +1,7 @@
 //! Release distribution, setup, offline symbolication, and exact2 migration CLI handlers
 //! (`LLP 1209.002` D1–D3, `LLP 1209.004` D1–D2, `LLP 1209.008` D1/D4).
 
+use super::check_admit as admit;
 use exact_apple_stamp::classify::{classify, ClassifyRequest, DevelopmentHost};
 use exact_apple_stamp::host_manifest::{HostPackManifest, HostPartPin, HOST_MANIFEST_REL_PATH};
 use exact_apple_stamp::plist::BundleOverrides;
@@ -187,14 +188,18 @@ fn resolve_host_pack_for_stamp(
     Ok((entry.directory.clone(), Some(core.commit), pin))
 }
 
+fn check_source_fix(host: &str) -> Fix {
+    Fix::command(
+        "Check the source for this host",
+        Applicability::None,
+        ["exact", "check", host, "--json"],
+    )
+}
+
 fn source_finding(host: &str, message: String) -> Outcome {
-    Outcome::refused(vec![Diagnostic::new(ids::CHECK_FINDING, message).fix(
-        Fix::command(
-            "Check the source for this host",
-            Applicability::None,
-            ["exact", "check", host, "--json"],
-        ),
-    )])
+    Outcome::refused(vec![
+        Diagnostic::new(ids::CHECK_FINDING, message).fix(check_source_fix(host))
+    ])
 }
 
 fn build_ios(request: &Request, profile: DistributionProfile, release: bool) -> Outcome {
@@ -607,6 +612,29 @@ fn build_web(request: &Request, profile: DistributionProfile, release: bool) -> 
     outcome
 }
 
+fn macos_build_refusal(cwd: &Path, failure: exact_macos::build::PresentationFailure) -> Outcome {
+    let ctx = admit::AdmissionContext {
+        plan: &failure.plan,
+        map: &failure.map,
+        cwd,
+        target: "app.contract",
+        host: "macos",
+    };
+    let mut lines = Vec::new();
+    let findings = failure
+        .refusals
+        .into_iter()
+        .map(|r| {
+            let ranges = admit::refusal_ranges(&ctx, r.key.as_deref(), &r.sites);
+            admit::host_finding(&ctx, r.message, r.key, r.guidance, ranges, &mut lines)
+                .fix(check_source_fix("macos"))
+        })
+        .collect();
+    let mut out = Outcome::refused(findings);
+    out.text = lines.join("\n");
+    out
+}
+
 fn build_macos(
     request: &Request,
     profile: DistributionProfile,
@@ -706,6 +734,9 @@ fn build_macos(
             Ok(p) => p,
             Err(exact_macos::build::BuildError::Admission(reason)) => {
                 return source_finding("macos", reason);
+            }
+            Err(exact_macos::build::BuildError::Presentation(failure)) => {
+                return macos_build_refusal(&request.cwd, *failure);
             }
             Err(exact_macos::build::BuildError::Tool(e)) => {
                 return Outcome::refused(vec![

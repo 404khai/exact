@@ -144,6 +144,32 @@ keyframes shrink:
     );
     assert_eq!(uses("value.style.user_select"), [("Panel.contract", 29)]);
     assert_eq!(out.result["errors"], 4, "{:?}", out.findings);
+    if cfg!(target_os = "macos") {
+        let (build, scratch) = run(
+            "exact build macos --release --unsigned",
+            &[("app.contract", entry), ("Panel.contract", panel)],
+        );
+        assert_eq!(build.verdict, Verdict::Findings, "{:?}", build.findings);
+        for key in [
+            "host.macos.pull-to-refresh",
+            "host.macos.press-feedback",
+            "host.macos.keyframe-animations",
+        ] {
+            let check_finding = out
+                .findings
+                .iter()
+                .find(|f| f.actual.as_deref() == Some(key))
+                .unwrap();
+            let build_finding = build
+                .findings
+                .iter()
+                .find(|f| f.actual.as_deref() == Some(key))
+                .unwrap();
+            assert_eq!(build_finding.range, check_finding.range);
+            assert_eq!(build_finding.related, check_finding.related);
+        }
+        assert!(!scratch.0.join(".exact/build/macos").exists());
+    }
 }
 
 #[test]

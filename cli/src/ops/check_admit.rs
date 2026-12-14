@@ -1,4 +1,4 @@
-//! Target-host plan-admission diagnostics with source ranges for `exact check [host]`.
+//! Target-host plan-admission diagnostics with source ranges for native checks and builds.
 
 use exact_core_plan::AdmissionSite;
 use exact_diag::{ids, Diagnostic, Range};
@@ -55,7 +55,25 @@ pub(super) fn push_admission_missing(
     }
 }
 
-pub(super) fn locate(
+pub(super) fn host_finding(
+    ctx: &AdmissionContext<'_>,
+    message: String,
+    key: Option<String>,
+    hint: Option<String>,
+    ranges: Vec<(String, Range)>,
+    text: &mut Vec<String>,
+) -> Diagnostic {
+    let mut diag = Diagnostic::new(ids::CHECK_FINDING, message);
+    if let Some(key) = key {
+        diag = diag.actual(key);
+    }
+    if let Some(hint) = hint {
+        diag = diag.expected(hint);
+    }
+    locate(ctx, diag, ranges, text)
+}
+
+fn locate(
     ctx: &AdmissionContext<'_>,
     mut diag: Diagnostic,
     ranges: Vec<(String, Range)>,
@@ -309,6 +327,19 @@ fn style_id_by_key(name: &str) -> Option<StyleId> {
     })
 }
 
+pub(super) fn rel_display(cwd: &Path, file: &str) -> String {
+    let p = Path::new(file);
+    if let Ok(rel) = p.strip_prefix(cwd) {
+        return rel.to_string_lossy().to_string();
+    }
+    if let (Ok(canon_cwd), Ok(canon_p)) = (cwd.canonicalize(), p.canonicalize()) {
+        if let Ok(rel) = canon_p.strip_prefix(&canon_cwd) {
+            return rel.to_string_lossy().to_string();
+        }
+    }
+    file.to_string()
+}
+
 fn span_to_range(
     cwd: &Path,
     sources: &BTreeMap<&Path, &str>,
@@ -317,7 +348,7 @@ fn span_to_range(
 ) -> Option<(String, Range)> {
     let text = sources.get(file).copied()?;
     let (start, end) = contract::edits::span_byte_range(text, span)?;
-    let display = super::rel_display(cwd, &file.to_string_lossy());
+    let display = rel_display(cwd, &file.to_string_lossy());
     Some((display.clone(), Range::in_text(&display, text, start, end)))
 }
 
