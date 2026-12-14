@@ -70,7 +70,7 @@ component Panel(query: string):
       if query.length > 0:
         view:
           for k in range(100) key=k:
-            text query height=24 testId=`label-${k}`
+            text query height=24 display=(query.length > 0 ? "flex" : "none") testId=`label-${k}`
 "#;
     let tabbed = source.replacen(
         "    column:",
@@ -91,13 +91,26 @@ component Panel(query: string):
             .map(|f| plan.component_use(f.use_id).arm)
             .collect();
         assert_eq!(fills, [None]);
+        assert_eq!(plan.component_uses.len(), 2);
+        assert!(plan
+            .component_uses
+            .iter()
+            .all(|u| plan.def_frame(u.def).is_some()));
         let wire = window_in_branch(&mut plan);
+        // Removing the definition frame leaves only the call with children framed.
+        plan.component_def_frames.clear();
+        let mixed = exact_plan::Plan::decode(&plan.encode()).unwrap();
+        reject_display(&mixed);
+        assert!(exact_core_link::emit(&mixed).is_err());
         exact_core_link::emit(&wire).unwrap();
         let space = Constraints::new(320 * 64, 640 * 64);
         let mut live = boot(&wire, 1, space, StyleColumn::Web).unwrap();
         let first = live.target("label-0").unwrap();
         assert!(live.target("label-99").is_none());
-        assert_eq!(live.reader().get(first).unwrap().text, "old");
+        let scene = live.reader();
+        let label = scene.get(first).unwrap();
+        assert_eq!(label.text, "old");
+        assert_eq!(label.layout.unwrap().rect.height, 24 * 64);
         live.action(ActionsId(0), &[]).unwrap();
         assert_eq!(
             live.reader().get(first).unwrap().text,
@@ -110,7 +123,10 @@ component Panel(query: string):
         live.report_window(live.target("port").unwrap(), 2400.)
             .unwrap();
         let last = live.target("label-99").unwrap();
-        assert_eq!(live.reader().get(last).unwrap().text, "new");
+        let scene = live.reader();
+        let label = scene.get(last).unwrap();
+        assert_eq!(label.text, "new");
+        assert_eq!(label.layout.unwrap().rect.height, 24 * 64);
     }
 }
 

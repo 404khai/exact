@@ -293,13 +293,14 @@ impl DisplayScope<'_> {
             if let Some(owner) = owner {
                 let visible = if COMPONENTS {
                     let derive = (step.op == Opcode::LoadDerive).then(|| inputs[index]);
-                    // A direct slot read can use the captured value. Nested evaluation
-                    // also checks the owner's position in the live frame chain.
+                    // The evaluator looks up a captured prop before it asks for
+                    // the owner's frame. A local derive still needs that frame.
                     if !self.windows.is_empty()
                         && (nested || derive.is_some())
                         && needs_live_call(p, owner)
                     {
-                        ready.live_call = true;
+                        let prop = derive.is_some() && p.component_prop(index as u32).is_some();
+                        ready.live_call |= !prop || !captured(p, owner);
                     }
                     guard_in_scope::<true>(p, arm, owner, derive)
                 } else {
