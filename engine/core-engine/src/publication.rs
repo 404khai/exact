@@ -773,10 +773,7 @@ impl<const SELECT: u32> Sites<SELECT> {
         }
         // The comparison's order: items in preorder, removals by table, then key.
         staged.items.sort_by_key(|(at, _)| *at);
-        let mut order = Order(Vec::new());
-        exact_scene::each_side(&mut order);
-        let rank = |table: u32| order.0.iter().position(|&t| t == table);
-        staged.removals.sort_by_key(|r| (rank(r.table), r.key));
+        helpers::sort_removals(&mut staged.removals);
         Ok(Some(staged))
     }
 
@@ -1474,13 +1471,6 @@ impl Staged {
             crate::carried::remove_table_key(&mut producer_tables.sides, r.table, r.key);
         }
         crate::carried::merge_sides_both(&mut last.tables.sides, &mut producer_tables.sides, rows);
-    }
-}
-/// The side tables in the order every revision builder visits them.
-struct Order(Vec<u32>);
-impl exact_scene::Visit for Order {
-    fn side<R: exact_scene::Side>(&mut self) {
-        self.0.push(R::TABLE as u32);
     }
 }
 
