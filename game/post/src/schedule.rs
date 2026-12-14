@@ -225,42 +225,12 @@ pub(super) fn post_schedule<const LIT: bool>(
 }
 
 pub(super) struct LitHooks {
-    #[cfg(not(exact_baked_shaders))]
-    pub(super) register: fn(&mut [Entry], &mut Registrar<'_>, &mut String, bool),
-    #[cfg(exact_baked_shaders)]
-    pub(super) register: fn(&mut [Entry], &mut Registrar<'_>),
     pub(super) scene: fn(&mut Post, exact_game_core::ViewId, bool),
     pub(super) sync: fn(&mut ViewState, &[Entry], &mut Records<'_>),
     pub(super) schedule: fn(&ViewState, &[Entry], bool, bool) -> Vec<ScheduledPass>,
 }
 
 pub(super) const LIT: LitHooks = LitHooks {
-    #[cfg(not(exact_baked_shaders))]
-    register: |entries, r, source, copied| {
-        let count = entries.len();
-        for (number, entry) in entries
-            .iter_mut()
-            .enumerate()
-            .filter(|(_, e)| e.has_colour_only_entry())
-        {
-            let function = numbered("post_", number, "_effect");
-            let variant = count + number;
-            source.push_str(&shader_stage::<false>(variant, &function, copied));
-            entry.scene_pipelines = Some(effect_pipelines(r, variant, false));
-        }
-    },
-    #[cfg(exact_baked_shaders)]
-    register: |entries, r| {
-        let count = entries.len();
-        for (number, entry) in entries
-            .iter_mut()
-            .enumerate()
-            .filter(|(_, e)| e.has_colour_only_entry())
-        {
-            let variant = count + number;
-            entry.scene_pipelines = Some(effect_pipelines(r, variant, false));
-        }
-    },
     scene: |post, view, linear| {
         let state = post.state(view);
         if state.linear != linear {
