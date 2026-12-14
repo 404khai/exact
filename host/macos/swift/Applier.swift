@@ -354,6 +354,9 @@ extension SessionView {
   private func retireView(_ id: UInt32) {
     guard let view = views.removeValue(forKey: id) else { return }
     retireMacVideo(view)
+    if macosHasMaterial, let box = view as? SceneBoxView {
+      removeAppMaterialFromBox(box, savingFor: self)
+    }
     view.removeFromSuperview()
   }
 
@@ -765,7 +768,7 @@ extension SessionView {
       }
 
       if macosHasMaterial {
-        applyAppMaterialOnBox(box, id, snapshot)
+        applyAppMaterialOnBox(box, id, snapshot, self)
       }
       applyAppBoxShadow(box, id, snapshot, self)
 

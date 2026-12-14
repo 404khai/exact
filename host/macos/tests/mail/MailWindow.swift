@@ -13,12 +13,7 @@ extension ExactMacAppDelegate {
       guard let id = find(name) else { return "" }
       return host.snapshot?.text(id) ?? ""
     }
-    func backdrop(_ id: String) -> NSView? {
-      guard let node = find(id), let backdrop = host.views[node]?.subviews.first,
-        isAppBackdropSubview(backdrop)
-      else { return nil }
-      return backdrop.subviews.first
-    }
+    var materials = MailMaterials()
     func expect(_ name: String, _ value: String) {
       if text(name) != value {
         fatalError("\(name) expected \(value), got \(text(name))")
@@ -278,27 +273,12 @@ extension ExactMacAppDelegate {
           expect("filter-value", "i")
         }
         if mode == "search" { precondition(text("count") != "200 loaded") }
-        if cycle == 0 {
-          if mode == "search" {
-            let sidebar = backdrop("command-bar") as? NSVisualEffectView
-            precondition(sidebar?.material == .sidebar)
-          } else if #available(macOS 26.0, *) {
-            guard let face = backdrop("commands") as? NSGlassEffectView
-            else { fatalError("missing glass on the Commands button") }
-            guard let panel = backdrop("command-bar") as? NSGlassEffectView
-            else { fatalError("missing glass on the palette") }
-            precondition(face.style == .clear && face.tintColor == NSColor.controlAccentColor)
-            precondition(panel.style == .regular && panel.cornerRadius == 14)
-            #if compiler(>=6.4)
-              if #available(macOS 27.0, *) {
-                precondition(face.effectIsInteractive && !panel.effectIsInteractive)
-              }
-            #endif
-          }
+        if cycle < 2 {
+          materials.check(mode, cycle, host, find)
         }
         escape()
-        if cycle == 0 {
-          precondition(backdrop("commands") == nil, "a closed command retained its glass")
+        if cycle < 2 {
+          materials.dismissed(host, find)
         }
       }
       key("compose", "c", 8)

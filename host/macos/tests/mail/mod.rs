@@ -622,7 +622,11 @@ fn exercise_mail(ibex: bool) {
         &app,
         &out,
         "MailBench",
-        include_str!("MailWindow.swift"),
+        concat!(
+            include_str!("MailMaterials.swift"),
+            "\n",
+            include_str!("MailWindow.swift")
+        ),
         visible,
     );
     // Each step depends on the preceding local turn, including the app reply to Tab.
