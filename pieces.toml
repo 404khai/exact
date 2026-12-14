@@ -1145,6 +1145,7 @@ grow = [
   [28, "Initialize state slots in the enclosing arm of each repeated or conditional view during static publication."],
   [4, "Use the presenter to admit vertical virtual list padding with shared UIKit metrics (LLP 1263.003 D2)."],
   [7, "Publish the settled first slot of an empty reorder list (LLP 1215.004)."],
+  [55, "Read native dialog descendants at published row positions and check nested titles and stale positions (LLP 1258.001 D2.2)."],
 ]
 
 [[piece]]
