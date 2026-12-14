@@ -63,6 +63,7 @@ final class SessionView: UIView {
   var views = [UInt32: UIView]()
   func hostViewController() -> UIViewController? { owner }
   var secondary: UINavigationController?
+  func splitColumnNavs() -> [UINavigationController] { secondary.map { [$0] } ?? [] }
   func splitColumnNav(_ id: UInt32, _ col: UInt32) -> UINavigationController? { secondary }
   func take() {}
   func reportContentOwner(
@@ -185,9 +186,36 @@ func checkSearchClear() {
   precondition(forwarder.textFieldShouldClear?(field) == false, "retired field accepted Clear")
 }
 
+// A detached search bar can retain its last presentation until the sidebar returns.
+private final class FadingLayer: CALayer {
+  override func presentation() -> Self? {
+    let copy = Self.init()
+    copy.opacity = 0
+    return copy
+  }
+}
+
+@MainActor private func checkSidebarPublication() {
+  let host = SessionView()
+  let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+  let primary = UINavigationController(rootViewController: UIViewController())
+  let secondary = UINavigationController(rootViewController: UIViewController())
+  host.navigation[1] = primary
+  host.secondary = secondary
+  for nav in [primary, secondary] {
+    window.addSubview(nav.view)
+    nav.view.layoutIfNeeded()
+    nav.navigationBar.layer.addSublayer(FadingLayer())
+    precondition(host.barsMoving(), "visible bar released publication")
+    nav.view.removeFromSuperview()
+    precondition(!host.barsMoving(), "detached bar held publication")
+  }
+}
+
 @main
 enum Probe {
   @MainActor static func main() {
+    checkSidebarPublication()
     checkSearchClear()
     let host = SessionView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
     let scene = Snapshot()
