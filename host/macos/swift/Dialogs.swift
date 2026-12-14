@@ -71,10 +71,16 @@ final class MacAlertPresentation {
   }
 }
 
-struct MacDialogOpening {
+final class MacDialogOpening {
   let node: UInt32
   let generation: UInt32
   let kind: UInt32
+
+  init(node: UInt32, generation: UInt32, kind: UInt32) {
+    self.node = node
+    self.generation = generation
+    self.kind = kind
+  }
 
   func matches(_ snapshot: Snapshot) -> Bool {
     guard snapshot.node(node)?.generation == generation,
@@ -196,14 +202,14 @@ final class MacDialogHost {
 
     let target = ExactSceneTarget(
       revision: snapshot.header.revision, node: buttonId, generation: node.generation)
-    let alert = partOwner.flatMap { openAlerts[$0] }
+    let opening = partOwner.flatMap { id in stack.first { $0.node == id } }
     // Native event wire: activate = 0.
     if postAppNativeEvent(session, target, 0, "", snapshot) {
       host.take()
     }
     if hasPart, let owner = partOwner {
       // Taking the action can close and reopen this dialog.
-      if openAlerts[owner] === alert {
+      if let opening, stack.contains(where: { $0 === opening }) {
         dismissDialog(owner, notifyClose: true)
       }
       return true
