@@ -123,7 +123,7 @@ export function startEarly(html, say = reason => console.error(`the page's head 
   if (unsure) return (say(unsure), html);
   return `${html.slice(0, at)}<link rel="modulepreload" href="./host.mjs"><script data-worker>{const s=document.currentScript,u=new URL('./worker.mjs',document.baseURI).href,w=s.worker=new Worker(u,{type:'module'});w.url=u;w.onerror=e=>{e.preventDefault();w.failed=e};const h=()=>{s.worker?.terminate();delete s.worker};s.end=()=>removeEventListener('pagehide',h);addEventListener('pagehide',h)}</script>${html.slice(at)}`;
 }
-export const marked = code => code.replace(/\bMARKS\b/g, 'true');
+export const marked = (code, enabled = true) => code.replace(/\bMARKS\b/g, String(enabled));
 export const CHECK_ONLY = { exports: ['sound_hold', 'sound_rewind', 'sound_confirm', 'drift_hash', 'adopt_staged', 'probe_fork', 'forked_save', 'commit_staged', 'save_with_content', 'reconcile_actions', 'holding_actions'], proof: 'exact_scenario_', messages: ['rollback'] };
 export function assertNoCheckOnly(exports, code) {
   const found = [...CHECK_ONLY.exports.filter(n => exports.includes(n) || code.includes(n)), ...exports.filter(n => n.startsWith(CHECK_ONLY.proof)), ...(code.includes(CHECK_ONLY.proof) ? [`the proof's ${CHECK_ONLY.proof} exports`] : []), ...CHECK_ONLY.messages.filter(m => new RegExp(`['"\`]${m}['"\`]|\\b${m}:`).test(code)), ...(/\bperformance\.mark\b|\bMARKS\b/.test(code) ? ['the start\'s timing marks'] : [])];
@@ -668,7 +668,8 @@ async function buildPage(argv, game, place) {
   if (game.osText) assert(wasmImports.every(i => i.module === 'exact_os_text' && ['shape_line', 'rasterize_glyph'].includes(i.name) && i.kind === 'function'), `osText wasm imports only exact_os_text::{shape_line, rasterize_glyph}, got ${JSON.stringify(wasmImports)}`);
   else assert.deepEqual(wasmImports, [], 'wasm has no imports');
   if (!development) assertNoNames(wasm, sidecar, game.namesHeld?.[toolchain.kind] ?? []);
-  const messages = protocolOf(JSON.parse(await readFile('game/web/messages.json', 'utf8')), [...(heard ? ['sound'] : []), ...(bridge ? ['bridge'] : []), ...(game.away ? ['away'] : []), ...(game.devices ? ['devices'] : []), ...(game.pointerLock || game.wheel ? ['pointerLock'] : []), ...(development && game.looks ? ['looks'] : []), ...(development ? ['development'] : [])]);
+  const frameRate = development || game.frameRate;
+  const messages = protocolOf(JSON.parse(await readFile('game/web/messages.json', 'utf8')), [...(heard ? ['sound'] : []), ...(bridge ? ['bridge'] : []), ...(game.away ? ['away'] : []), ...(game.devices ? ['devices'] : []), ...(game.pointerLock || game.wheel ? ['pointerLock'] : []), ...(development && game.looks ? ['looks'] : []), ...(development ? ['development'] : []), ...(frameRate ? ['frames'] : [])]);
   const protocol = rows => `// Generated from messages.json.\nexport const messages = ${JSON.stringify(rows)};\n`;
   const tables = await Promise.all(refusalSources(game).map(async ([path, n]) => refusalTable(await readFile(path, 'utf8'), n)));
   const refusals = Object.assign({}, ...tables);
@@ -682,9 +683,9 @@ async function buildPage(argv, game, place) {
   baseSources['./ring/shared/replies.mjs'] = await readFile('gpu/web/shared/replies.mjs', 'utf8');
   const omitted = Object.entries(schemaValues?.publications ?? {}).filter(([, shape]) => publication(shape).plain === null).map(([name]) => name);
   baseSources['./worker.mjs'] = baseSources['./worker.mjs'].replace('OMITTED_PUBLICATIONS', JSON.stringify(omitted));
-  if (game.embed) baseSources['./plain.mjs'] = await readFile('game/web/plain.mjs', 'utf8');
+  if (frameRate) baseSources['./frames.mjs'] = marked(await readFile('game/dev/frames.mjs', 'utf8'), development);
   if (game.embed) baseSources['./embed.mjs'] = embed;
-  if (game.store) baseSources['./store.mjs'] = await readFile('game/web/store.mjs', 'utf8');
+  for (const [name, enabled] of Object.entries({ plain: game.embed, store: game.store, assets: game.assets, 'os-text': game.osText })) if (enabled) baseSources[`./${name}.mjs`] = await readFile(`game/web/${name}.mjs`, 'utf8');
   // These entry points are kept out of line so the compiler's links name frames that can carry mips.
   const mips = development || frameMipCommands(wasmNames);
   const compute = development || !!game.compute || frameComputeCommands(wasmNames);
@@ -702,10 +703,10 @@ async function buildPage(argv, game, place) {
     baseSources['./worker.mjs'] = baseSources['./worker.mjs'].replace("from './wire.mjs'", "from './worker-wire.mjs'");
   }
   baseSources['./worker.mjs'] = baseSources['./worker.mjs'].replace('/* BRIDGE_IMPORTS */', bridge ? "import { decode } from './bridge-read.mjs'; import { messagesIn } from './schema.mjs';" : '');
+  if (frameRate) baseSources['./worker.mjs'] = "import { frameMeter } from './frames.mjs';\n" + baseSources['./worker.mjs'];
   if (development) {
     baseSources['./host.mjs'] = baseSources['./host.mjs'].replace('    firstFrame:', "    development: (topic, bytes) => request('development', { topic, bytes: [...bytes] }),\n    firstFrame:");
-    baseSources['./frames.mjs'] = await readFile('game/dev/frames.mjs', 'utf8');
-    baseSources['./worker.mjs'] = "import { frameMeter } from './frames.mjs';\n" + baseSources['./worker.mjs'].replace("  if (LOOKS && data.type === 'looks')", `  if (data.type === 'development') {
+    baseSources['./worker.mjs'] = baseSources['./worker.mjs'].replace("  if (LOOKS && data.type === 'looks')", `  if (data.type === 'development') {
     if (data.bytes.length > 65536) throw Error('command exceeds 64 KiB; fix: reduce its payload');
     const at = wasm.next_tick(pointer);
     put(encode({ at, player: 0, kind: { name: 'Message', 0: { topic: data.topic, payload: data.bytes } } }, input));
@@ -716,10 +717,10 @@ async function buildPage(argv, game, place) {
   for (const id of ['./host.mjs', './worker.mjs', './wire.mjs']) baseSources[id] = baseSources[id].replace('function encode(value, shape, bytes)', bridge ? 'function encode(value, shape, bytes)' : 'function encode(value, shape)');
   // A game with pictures from files fetches its asset glue beside its page; another bundles none of it.
   baseSources['./wire.mjs'] = `const BRIDGE = ${bridge};\n${baseSources['./wire.mjs']}`;
-  const bare = gateSeams(baseSources, { ...game, looks: development && game.looks }, gated, !!game.assets, bridge);
-  if (game.assets) baseSources['./assets.mjs'] = await readFile('game/web/assets.mjs', 'utf8');
-  if (game.osText) baseSources['./os-text.mjs'] = await readFile('game/web/os-text.mjs', 'utf8');
   if (seed) { const { ringSeed } = await import('./tests/inject.mjs'); baseSources['./ring/ring.mjs'] = ringSeed(baseSources['./ring/ring.mjs'], seed); }
+  const ring = baseSources['./ring/ring.mjs'];
+  baseSources['./ring/ring.mjs'] = (development ? ring : stripRingFixture(ring)).replaceAll('EXACT_GPU_TIMESTAMPS', String(timestamps));
+  const bare = gateSeams(baseSources, { ...game, frameRate, looks: development && game.looks }, gated, !!game.assets, bridge);
   const files = ['fixture.wasm', 'index.html', ...(development && game.looks ? ['looks'] : [])];
   for (const name of game.files ?? []) {
     assert(typeof name === 'string' && output(join(dist, name)) === name, `${name} is not a relative asset path; fix: list a file inside the page directory`);
@@ -730,17 +731,13 @@ async function buildPage(argv, game, place) {
   let prodSources = baseSources, prodHtml = html, sourceModules;
   if (development) {
     if (seed.startsWith('publish-') || seed.startsWith('embed-') || seed.startsWith('away-') || seed.startsWith('page-')) (await import('./tests/inject.mjs')).deliverySeed(baseSources, seed);
-    baseSources['./ring/ring.mjs'] = baseSources['./ring/ring.mjs'].replaceAll('EXACT_GPU_TIMESTAMPS', String(timestamps));
     await mkdir(`${dist}/ring/shared`, { recursive: true });
     await writeFile(`${dist}/index.html`, html);
     for (const [id, code] of Object.entries(baseSources)) { const rel = id.slice(2); await writeFile(`${dist}/${rel}`, marked(code)); files.push(rel); }
-    assertUnbundledDev(files, ['schema.mjs', 'protocol.mjs', 'host.mjs', 'worker.mjs', 'refusal.mjs', 'wire.mjs', 'record.mjs', 'ring/ring.mjs', 'ring/command-reader.mjs', 'ring/reply-schema.mjs', 'ring/shared/replies.mjs', ...(bridge ? ['worker-wire.mjs', 'bridge-read.mjs'] : []), ...(game.embed ? ['embed.mjs', 'plain.mjs'] : []), ...(game.store ? ['store.mjs'] : []), ...(heard ? soundFiles : []), ...(game.assets ? ['assets.mjs'] : []), ...(game.osText ? ['os-text.mjs'] : [])]);
+    assertUnbundledDev(files, ['schema.mjs', 'frames.mjs', 'protocol.mjs', 'host.mjs', 'worker.mjs', 'refusal.mjs', 'wire.mjs', 'record.mjs', 'ring/ring.mjs', 'ring/command-reader.mjs', 'ring/reply-schema.mjs', 'ring/shared/replies.mjs', ...(bridge ? ['worker-wire.mjs', 'bridge-read.mjs'] : []), ...(game.embed ? ['embed.mjs', 'plain.mjs'] : []), ...(game.store ? ['store.mjs'] : []), ...(heard ? soundFiles : []), ...(game.assets ? ['assets.mjs'] : []), ...(game.osText ? ['os-text.mjs'] : [])]);
   } else {
     const hostExports = ['open'];
-    prodSources = { ...baseSources, './ring/ring.mjs': stripRingFixture(baseSources['./ring/ring.mjs']).replaceAll('EXACT_GPU_TIMESTAMPS', String(timestamps)) };
-    bare.timestamps['./ring/ring.mjs'] = [prodSources['./ring/ring.mjs'], withoutTimestamps(prodSources['./ring/ring.mjs'])];
-    bare.compute['./ring/ring.mjs'] = [prodSources['./ring/ring.mjs'], withoutCompute(prodSources['./ring/ring.mjs'])];
-    bare.compute['./ring/command-reader.mjs'] = [prodSources['./ring/command-reader.mjs'], withoutCompute(prodSources['./ring/command-reader.mjs'], false)];
+    prodSources = { ...baseSources };
     const unpreserved = seed && (await import('./tests/inject.mjs')).deliverySeed(prodSources, seed);
     if (checkModule) {
       const names = game.check.exports.join(', ');
@@ -821,7 +818,7 @@ async function buildPage(argv, game, place) {
     await writeFile(`${dist}/check/${probe}`, probes);
     const test = instrumented ? instrument(baseSources['./host.mjs'], baseSources['./worker.mjs'], seed, html) : probing(prodSources['./host.mjs'], baseSources['./worker.mjs'], prodHtml, checkModule);
     const checkProtocol = protocol({ ...messages, ...test.messages });
-    const shared = ['schema.mjs', 'refusal.mjs', 'wire.mjs', 'record.mjs', ...(bridge ? ['worker-wire.mjs', 'bridge-read.mjs'] : []), ...(game.store ? ['store.mjs'] : []), ...(checkModule ? [checkModule.slice(2)] : [])];
+    const shared = ['schema.mjs', 'refusal.mjs', 'wire.mjs', 'record.mjs', ...(frameRate ? ['frames.mjs'] : []), ...(bridge ? ['worker-wire.mjs', 'bridge-read.mjs'] : []), ...(game.store ? ['store.mjs'] : []), ...(checkModule ? [checkModule.slice(2)] : [])];
     const checkSources = { ...prodSources, './check/host.mjs': test.host, './check/worker.mjs': test.worker, './check/protocol.mjs': checkProtocol, ...Object.fromEntries([...shared.map(name => [name, baseSources[`./${name}`]]), ...Object.entries(gated ? soundCheck(prodSources) : {}), ...(game.assets ? [['assets.mjs', pictureCheck(prodSources['./assets.mjs'])]] : [])].map(([name, code]) => [`./check/${name}`, code])) };
     await writeFile(`${dist}/check/index.html`, test.html); await copyFile(`${dist}/refusals.json`, `${dist}/check/refusals.json`); await copyFile(`${dist}/names.json`, `${dist}/check/names.json`);
     if (development) for (const [id, code] of Object.entries(checkSources).filter(([id]) => id.startsWith('./check/'))) await writeFile(`${dist}/${id.slice(2)}`, marked(code));
