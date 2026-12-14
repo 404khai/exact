@@ -1281,10 +1281,10 @@ impl CoreSession {
     fn unmount_node(
         &mut self,
         id: SlotId,
-        retiring_parent: Option<SlotId>,
+        handled_parent: Option<SlotId>,
     ) -> Result<(), CoreFault> {
         self.end_bindings(id)?;
-        self.detach_order(id, retiring_parent)?;
+        self.detach_order(id, handled_parent)?;
         self.layout
             .unmount(id, &mut self.scratch.journal, &mut self.layout_links.driver)?;
         if self.arena.contains(id) {

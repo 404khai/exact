@@ -321,6 +321,9 @@ grow = [
   [60, "Read row keys and the mounted shared caller from the same browser occurrence path."],
   [8, "Select the mounted caller reader only for development publications with shared uses."],
   [5, "Specialize cold slot writes and caret handling and reuse committed timer keys on wake."],
+  [13, "Read the pinned gesture module when publishing from a packed CLI."],
+  [35, "Install the evaluator and managed compiler when a published plan selects app Rust data."],
+  [5, "Select the verified linker from the same managed compiler as rustc."],
 ]
 
 [[piece]]
@@ -378,6 +381,8 @@ grow = [
   [6, "Read development host metadata only for development plans and validate iOS bundle overrides during planning (LLP 1242 D4)."],
   [10, "Report native source failures with a command to check the affected host (LLP 1258.003 D4)."],
   [2, "Report every distinct authored call for command refusals from the host as well as the engine."],
+  [-25, "Share packed-core optional part installation across CLI operations."],
+  [1, "Preview typed record-copy repairs with the project import policy (LLP 1249)."],
 ]
 
 [[piece]]
@@ -947,6 +952,7 @@ grow = [
   [40, "Preserve UIKit field delegate decisions and distinguish sidebar Clear from Cancel. LLP 1263."],
   [52, "Read display state and mounted search pane visibility for accessibility, adjustments and announcements. LLP 1263."],
   [43, "Publish native controls beside the top page once and respect covered navigation. LLP 1263."],
+  [12, "Keep the detail stack during split collapse and release the inspector before sheet presentation. LLP 1263."],
 ]
 
 [[piece]]
@@ -1717,6 +1723,13 @@ grow = [[64, "Enroll a distributor root through the bootstrap, preserve trust fl
   [24, "Launch installed Windows pins and report unsupported publication and update operations (LLP 1172.025.001)."],
   [-14, "Share published object names between the directory and HTTPS origin readers."],
   [3, "Check all five published request paths in a local origin fixture on Windows and Unix."],
+  [58, "Check Windows command and DLL image roles and expose the managed compiler from its archive entry (LLP 1214.002 D2)."],
+  [22, "Validate the host Cargo command and executable modes in published compiler packs (LLP 1209.002 D1)."],
+  [40, "Select the portable web gesture module and install command parts through a shared core context."],
+  [82, "Build selected Rust web data offline with the pinned compiler and prebuilt target plan libraries."],
+  [19, "Verify the managed WebAssembly linker for the declared developer host."],
+  [19, "Lock the generated Wasm artifact on Windows and Unix and check contention and release (LLP 1209.002 D1)."],
+  [20, "Keep the generated Cargo manifest argument stable when a packed web app moves (LLP 1209.002 D1)."],
 ]
 
 [[piece]]
@@ -2415,6 +2428,7 @@ grow = [
   [18, "Keep the counted order path in the cursor and reuse sibling storage (LLP 1190 C3)."],
   [22, "Reserve complete keyed rows and borrow plain labels from incoming receipts (LLP 1190 C3)."],
   [15, "Reuse row positions and rendered counts when editing child orders (LLP 1190 C3)."],
+  [43, "Check each row and remove consecutive rendered siblings together before retiring their subtrees (LLP 1190 C3)."],
 ]
 
 [[piece]]
@@ -2940,6 +2954,7 @@ grow = [
   [97, "Use the native reader in place of the static text image. LLP 1263."],
   [6, "Charge Mac label bitmaps by row stride and reuse vacant slots within the pixel budget (LLP 1252 section 9)."],
   [27, "Reuse recurring Retina previews and bound their cost in each Mac scroll view (LLP 1252 section 9)."],
+  [15, "Match Mac image sources by exact bytes and keep the decode key with each request (LLP 1252 section 8)."],
 ]
 
 [[piece]]

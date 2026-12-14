@@ -208,6 +208,14 @@ keeps its own slot. An edit under a surviving parent still checks the
 individual handle. A refusal restores the declared and rendered orders
 together.
 
+Stage leading deletions in the mixed child order before retiring the
+subtrees. This keeps the surviving parent's edits together when nested
+rows have children of their own. Removing a row exposes its successor
+at the same rendered index. Check each handle at its offset in the
+uncut run, then remove the run in one splice. A different index starts
+a new run. Stop grouping at another edit kind or a different parent.
+Logical order, position bindings and retirement follow receipt order.
+
 Rank, select and anchor lookup take O(log N). Inserting or deleting an occurrence updates its path. A move edit supplies its destination index **after** removal of the moved span (including handles that exist only in the unsent suffix), removing and reinserting the same handle at that post-removal index. Prefix sums of **rendered** counts yield the exact LLP 1185.000 D2 `(parent, index, remove_count, inserted_slice)` at each step. Hidden occurrences can change logical order without emitting a child splice. No operation walks predecessors or shifts a suffix of stored ranks. The cost of materializing the inserted slice, notifying real position readers or returning changed geometry is counted separately from index lookup.
 
 A collection text binding receives its selected text field, local count and position. A binding that reads position is run again for the affected ranks. A receipt binds the collection, source version, base sequence identity, typed fields, stable occurrence handles and edits. Validate the base, types, live handles, parentage and anchors before applying it. A stale source base requires a validated replacement value or returns `Err(StaleBase)`. Source versions and acknowledged scene epochs are separate domains.
