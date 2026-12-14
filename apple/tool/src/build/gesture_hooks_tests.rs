@@ -1,6 +1,32 @@
 use super::SwiftHooks;
 
 #[test]
+fn new_paint_inherits_a_transform_only_in_products_with_both_layers() {
+    for (transform, gestures, motion) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        for appearance in [false, true] {
+            let mut links = String::new();
+            SwiftHooks {
+                appearance,
+                transform,
+                gestures,
+                motion,
+                ..SwiftHooks::default()
+            }
+            .emit(&mut links);
+            assert_eq!(
+                links.contains("func presentsTransforms("),
+                appearance && (transform || gestures || motion)
+            );
+        }
+    }
+}
+
+#[test]
 fn a_gesture_takes_the_box_transform_before_its_first_sample() {
     let bridge = include_str!("../../../swift/GestureBridge.swift");
     let (attach, _) = bridge

@@ -3,6 +3,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use super::swift_hooks::SwiftHooks;
+
 pub(super) const MOTION_HOOKS: &str =
     "@MainActor @inline(__always) func syncMotionApplyHook(_ view: SessionView, _ touched: Set<UInt32>) { view.syncMotionApply(touched) }\n\
      @MainActor @inline(__always) func restoreExitOrderHook(_ view: SessionView) { MotionHost.attached(to: view)?.restoreExitOrder() }\n\
@@ -14,7 +16,16 @@ pub(super) const MOTION_HOOKS: &str =
      @MainActor @inline(__always) func refreshMotionAppearanceHook(_ view: SessionView) { view.refreshMotionAppearance() }\n\
      @MainActor @inline(__always) func closeMotionHost(_ view: SessionView) { view.detachMotionHost() }\n";
 
-pub(super) fn emit_effect_hooks(out: &mut String, hooks: &super::swift_hooks::SwiftHooks) {
+pub(super) fn presents_transforms(hooks: &SwiftHooks) -> bool {
+    hooks.gestures || hooks.transform || hooks.motion
+}
+
+pub(super) fn emit_effect_hooks(out: &mut String, hooks: &SwiftHooks) {
+    if hooks.appearance && presents_transforms(hooks) {
+        out.push_str(
+            "@inline(__always) func presentsTransforms(_: SessionView) -> Bool { true }\n",
+        );
+    }
     if hooks.scroll_edge {
         out.push_str(super::swift_hooks::window_hooks::SCROLL_EDGE_HOOKS);
     }

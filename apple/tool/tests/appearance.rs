@@ -279,6 +279,7 @@ func bindLinkDestination(_: SessionView, _: UIView) {}
 }
 func syncBoxShadowTransformHook(_: SessionView, _: UInt32, _: CATransform3D) {}
 func reapplyMotionTransformsHook(_: SessionView, _: SceneRevision) {}
+func presentsTransforms(_: SessionView) -> Bool { true }
 
 func nativeSearchField(_ view: UIView?) -> Bool { false }
 func hasGestureBridge(_ view: UIView) -> Bool { false }
@@ -307,6 +308,7 @@ final class Snapshot {
     var effects: [UInt32: ExactSceneEffect] = [:]
     var orderList: [UInt32] = []
     var transform: ExactSceneTransform?
+    var paint: ExactScenePaint?
     func tier(_ node: ExactSceneNode) -> SceneTier { .view }
 
     var all: [UInt32] { orderList }
@@ -329,6 +331,7 @@ final class Snapshot {
     func row<T>(_ id: UInt32, _ table: SceneTable) -> T? {
         if table == .effect { return effects[id] as? T }
         if table == .transform, id == transform?.node { return transform as? T }
+        if table == .paint, id == paint?.node { return paint as? T }
         return nil
     }
     func add(_ id: UInt32, parent: Int64, kind: SceneKind, flags: UInt32, frame: CGRect,
@@ -625,12 +628,25 @@ final class SessionView: UIView {
               "detaching the gesture reset the opacity")
         s.effects.removeValue(forKey: id)
 
-        // An action can remove a transition on its very first movement.
+        // A border can add a paint layer without changing the view's transform.
         var node = ExactSceneNode()
         node.node = id
         node.generation = 1
+        node.width = Float(box.bounds.width)
+        node.height = Float(box.bounds.height)
         s.nodesMap[id] = node
         defer { s.nodesMap.removeValue(forKey: id) }
+        var border = ExactScenePaint()
+        border.node = id
+        border.top = 1
+        s.paint = border
+        style(id)
+        check(layers[id]?.affineTransform() == pose, "new paint lost the current transform")
+        s.paint = nil
+        style(id)
+        check(layers[id] == nil && box.transform == pose, "removing paint changed the pose")
+
+        // An action can remove a transition on its very first movement.
         row.touch_action = 4 | 8
         s.transform = row
         presenter.sync(id, on: self)
