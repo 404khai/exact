@@ -200,6 +200,10 @@ func snapMacScrollTarget(_ host: SessionView, _ id: UInt32, _ view: NSView, _ po
     "transfer failed at \(heading.frame.minY)")
 }
 
+extension MacWheelState {
+  fileprivate var latchedToSelf: Bool { dragging && !momentumChained }
+}
+
 class RecordingScrollView: NSScrollView {
   var wheels: [NSEvent] = []
   override func scrollWheel(with event: NSEvent) { wheels.append(event) }
@@ -301,6 +305,37 @@ class RecordingScrollView: NSScrollView {
   wheel(.began)
   wheel(.cancelled)
   precondition(!strip.wheelState.pendingBeganDecision && !strip.wheelState.momentumChained)
+
+  // A release need not have a momentum tail. After a move between lists,
+  // the next drag can reach the strip without a start.
+  wheel(.began, y: -14)
+  wheel(.ended)
+  let released = second.wheels.count
+  first.flippedDoc.addSubview(strip)
+  let local = strip.wheels.count
+  wheel(.changed, x: -12)
+  guard strip.wheels.count == local + 1 && second.wheels.count == released else {
+    fatalError("a horizontal drag went to the previous list after release")
+  }
+  wheel(.ended)
+  wheel(.began, y: -14)
+  wheel(.ended)
+  let former = first.wheels.count
+  second.flippedDoc.addSubview(strip)
+  wheel(.changed)
+  wheel(.changed, y: -16)
+  guard second.wheels.count == released + 1 && first.wheels.count == former else {
+    fatalError("a vertical drag missed the new enclosing list after release")
+  }
+  wheel(.cancelled)
+
+  wheel(.began, y: -12)
+  wheel(.ended)
+  let afterRelease = second.wheels.count
+  wheel(.cancelled)
+  precondition(
+    !strip.wheelState.momentumChained && second.wheels.count == afterRelease,
+    "a cancelled new gesture kept the previous destination")
 
   // A view that starts receiving events mid-gesture has no saved start.
   wheel(.changed, y: -12)
