@@ -101,16 +101,33 @@ where
     /// Only actions that read geometry need the current root-relative frames.
     pub(super) fn sync_geometry_frames(&mut self) {
         use exact_core::scene_delta::StringProperty;
-        let (Some(view), Some(session)) = (&self.view.last, &mut self.session) else {
+        let Some(session) = &self.session else {
             return;
         };
         if !session.needs_geometry(self.admitted.used()) {
             return;
         }
+        // A hostless session can run actions without ever taking a revision.
+        // Read the same settled boxes as a layout assertion in that case.
+        #[cfg(all(feature = "development", not(exact_core_product)))]
+        let walked;
+        let tables = match &self.view.last {
+            Some(view) => &view.tables,
+            #[cfg(all(feature = "development", not(exact_core_product)))]
+            None if self.inspect.dev.is_some() => {
+                let Ok(Some(current)) = self.walk() else {
+                    return;
+                };
+                walked = current;
+                &walked
+            }
+            None => return,
+        };
+        let session = self.session.as_mut().expect("open session");
         let reader = session.reader();
         let mut content_origins = std::collections::BTreeMap::new();
         let mut frames = std::collections::BTreeMap::new();
-        for item in &view.tables.items {
+        for item in &tables.items {
             let n = &item.node;
             if let Some(row) = reader.resolve(n.node).and_then(|id| reader.get(id)) {
                 let parent = row.layout.and_then(|l| l.parent);

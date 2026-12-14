@@ -921,6 +921,7 @@ grow = [
     [68, "Serve authored HTTP fixtures by URL prefix and method and retain the requests for test assertions."],
     [130, "Read hostless box measurements from one settled scene and apply authored viewport sizes and comparisons."],
     [5, "Name the page resource when a state wait reads its tail status (LLP 1262)."],
+    [10, "Compare frame and measure action reads against headless layout before and after resize (LLP 1172.025 A8)."],
 ]
 
 [[piece]]
@@ -1296,6 +1297,7 @@ grow = [
   [62, "Move native side tables through publication and check storage reuse on install (LLP 1250.003 D1)."],
   [6, "Admit immediate AppKit pivots while retaining the timed scale refusal (LLP 1252 D3)."],
   [27, "Resolve repeated Mac list declarations once per session plan (LLP 1250.003 D1)."],
+  [17, "Read settled scene boxes in a development action before any host takes a revision (LLP 1172.025 A8)."],
 ]
 
 [[piece]]
