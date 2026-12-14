@@ -346,7 +346,7 @@ pub(crate) fn project_plan<'p>(
     census.layout_defaults = styles::LayoutDefaults::default();
     census.editable_button_layout = false;
     census.root_height = false;
-    census.local_insets = false;
+    census.local_insets = 0;
     census.paired_paint = false;
     census.unreachable_destructive.clear();
     census.mounted_shadows.clear();

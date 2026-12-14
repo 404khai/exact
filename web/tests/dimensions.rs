@@ -212,12 +212,14 @@ fn finite_stops_still_bound_padding() {
             let padding = SHEET_NODE.replace("height=", "padding-top=");
             let source = source.replace(SHEET_NODE, &padding);
             let (app, result) = publish(&source, development);
-            let at = source.find(&padding).expect("the length site is present");
+            let at = source
+                .find("padding-top=")
+                .expect("the length site is present");
             let file = format!(
                 "{}/app.contract",
                 app.path().file_name().unwrap().to_str().unwrap()
             );
-            let range = exact_diag::Range::in_text(file, &source, at, at + padding.len());
+            let range = exact_diag::Range::in_text(file, &source, at, at + "padding-top".len());
             let diagnostics = result
                 .findings
                 .iter()
@@ -1477,4 +1479,16 @@ fn local_inset_owners_refuse_untyped_or_unknown_fallbacks() {
         assert_eq!(result.exit_code, 1, "{value}");
         assert!(!dir.path().join("site").exists());
     }
+}
+
+#[test]
+fn local_inset_owners_give_only_requested_regions_a_safe_area_fallback() {
+    let value = "max(12px, var(--exact-safe-area-corners-inset-top, 1px))";
+    let source = fixture_start() + &format!("      box padding-top=\"{value}\"\n");
+    let (dir, result) = publish(&source, false);
+    assert_eq!(result.exit_code, 0, "{:?}", result.findings);
+    let css = html(dir.path());
+    assert!(css.contains(value));
+    assert!(css.contains("--exact-safe-area-corners-inset-top:var(--exact-safe-area-inset-top)"));
+    assert!(!css.contains("--exact-safe-area-corners-inset-right"));
 }
