@@ -497,6 +497,7 @@ pub fn native_hints(plan: &exact_plan::Plan) -> bool {
         || field_insets(plan)
         || exact_core_plan::uses_text_selection(plan)
         || exact_core_link::plan_uses_gradient(plan)
+        || fields::content_insets(plan, exact_schema::NodeType::Text)
         || exact_core_link::plan_uses_foreground_blur(plan)
         || press_haptics(plan)
         || authored_native_hints(plan)

@@ -331,6 +331,26 @@ fn field_insets_follow_the_content_box_through_restyle() {
     check_field_insets(compile_app(manifest, &area).unwrap());
 }
 
+#[test]
+fn text_content_insets_include_borders_and_clear_in_place() {
+    let manifest = r#"{"name":"Labels","app":{"id":"org.example.labels","name":"Labels"}}"#;
+    let source = r##"component App:
+  state stage = 0
+  action advance:
+    stage = stage + 1
+  view:
+    column:
+      button "Next" press=advance testId="advance"
+      text "Caption" testId="name" width=200 height=64 box-sizing="border-box"
+        border-style="solid" border-color="#123456" border-width=(stage < 2 ? 1 : 0)
+        padding-top=(stage == 0 ? 13 : stage == 1 ? 2 : 0)
+        padding-right=(stage == 0 ? 13 : stage == 1 ? 6 : 0)
+        padding-bottom=(stage == 0 ? 13 : stage == 1 ? 4 : 0)
+        padding-left=(stage == 0 ? 13 : stage == 1 ? 18 : 0)
+"##;
+    check_field_insets(compile_app(manifest, source).unwrap());
+}
+
 fn check_field_insets(plan: Plan) {
     let host = HostInputs {
         viewport: Viewport {

@@ -84,6 +84,26 @@ private func needsPrewrapHints(_ text: String) -> Bool {
   text.utf8.contains { $0 == 0x2F || $0 == 0x2D || $0 == 0x3A }
 }
 
+private struct TextInsets: Equatable {
+  init() {}
+  #if NATIVE_HINTS
+    private var edges = UIEdgeInsets.zero
+    @MainActor init(_ host: SessionView, _ id: UInt32) {
+      if let row: ExactSceneFieldInsets = host.snapshot?.row(id, .fieldinsets) {
+        edges = UIEdgeInsets(
+          top: CGFloat(row.top), left: CGFloat(row.left),
+          bottom: CGFloat(row.bottom), right: CGFloat(row.right))
+      }
+    }
+    var isEmpty: Bool { edges == .zero }
+    func inset(_ bounds: CGRect) -> CGRect { bounds.inset(by: edges) }
+  #else
+    init(_: SessionView, _: UInt32) {}
+    var isEmpty: Bool { true }
+    func inset(_ bounds: CGRect) -> CGRect { bounds }
+  #endif
+}
+
 private protocol TypographyApplied: UILabel {
   var applied: (ObjectIdentifier, String, TypographyAttrKey, UInt32)? { get set }
 }
@@ -97,6 +117,11 @@ class TypographyLabel: UILabel, TypographyApplied, ProjectedTextLabel {
   }
   func layoutText(_ source: NSAttributedString, insertedAt: (Int) -> Void) -> NSAttributedString {
     wrapHints ? prewrappedLayout(source, insertedAt: insertedAt) : source
+  }
+  fileprivate var contentInsets = TextInsets() {
+    didSet {
+      if oldValue != contentInsets { setNeedsDisplay() }
+    }
   }
   private var inSelfDrawingControl = false
   fileprivate var applied: (ObjectIdentifier, String, TypographyAttrKey, UInt32)?
@@ -128,6 +153,7 @@ class TypographyLabel: UILabel, TypographyApplied, ProjectedTextLabel {
     skipKernScan = false
   }
   fileprivate func resetRecycledTypographyState() {
+    contentInsets = TextInsets()
     skipKernScan = true
     attributedText = nil
     text = nil
@@ -161,9 +187,12 @@ class TypographyLabel: UILabel, TypographyApplied, ProjectedTextLabel {
       suppressedDraw = true
       return
     }
-    hadTracking || wrapHints
-      ? projection(UILabel(frame: bounds), paint: true).drawText(in: bounds)
-      : super.drawText(in: rect)
+    let projected = hadTracking || wrapHints
+    let content = contentInsets.inset(projected ? bounds : rect)
+    guard !content.isEmpty else { return }
+    projected
+      ? projection(UILabel(frame: bounds), paint: true).drawText(in: content)
+      : super.drawText(in: content)
   }
   var lineHeight: CGFloat? {
     guard let t = attributedText, t.length > 0,
@@ -221,7 +250,9 @@ extension SessionView {
   }
   func needsTypographyDraw(_ id: UInt32) -> Bool {
     if textStyle(id)?.whitespace == SceneKernelWhiteSpace.prewrap.rawValue { return true }
-    if (textStyle(id)?.spacing ?? 0) != 0 || (views[id] as? TypographyLabel)?.hadTracking == true {
+    if !TextInsets(self, id).isEmpty || (textStyle(id)?.spacing ?? 0) != 0
+      || views[id] is TypographyLabel
+    {
       return true
     }
     var at = snapshot?.parent(id) ?? -1
@@ -245,6 +276,8 @@ extension SessionView {
     if let cached = label as? TypographyApplied { cached.applied = nil }
   }
   func applyTypography(_ label: UILabel, _ id: UInt32, text rawText: String? = nil) {
+    // Insets can change while the attributes and outer frame stay the same.
+    (label as? TypographyLabel)?.contentInsets = TextInsets(self, id)
     let row = textStyle(id)
     let height = row.flatMap { $0.line_height_set == 0 ? nil : CGFloat($0.line_height) }
     let (text, white) = (rawText ?? label.text ?? "", row?.whitespace ?? 0)
