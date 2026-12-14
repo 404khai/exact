@@ -568,25 +568,29 @@ fn motion_tables_append_after_glyph_lines_preserving_base_discriminants_across_c
     assert_eq!(pos("WebViewSource"), 48);
     assert_eq!(pos("AdvisoryTitle"), 49);
     assert_eq!(pos("PointerTarget"), 50);
-    assert_eq!(pos("ScrollEdge"), 51);
-    assert_eq!(pos("Refresh"), 52);
-    assert_eq!(pos("PressFeedback"), 53);
-    assert_eq!(pos("KeyframeAnim"), 54);
-    assert_eq!(pos("ColourRoles"), 55);
+    assert_eq!(pos("DragOffer"), 51);
+    assert_eq!(pos("DropTarget"), 52);
+    assert_eq!(pos("PressCue"), 53);
+    assert_eq!(pos("ForegroundBlur"), 54);
+    assert_eq!(pos("ScrollEdge"), 55);
+    assert_eq!(pos("Refresh"), 56);
+    assert_eq!(pos("PressFeedback"), 57);
+    assert_eq!(pos("KeyframeAnim"), 58);
+    assert_eq!(pos("ColourRoles"), 59);
     assert_eq!(tables[pos("KeyframeAnim")]["text_codec"].as_str(), Some("exka"));
 
     // Verify generated Swift enums across admission + vectors catalogues keep base discriminants.
     let admission_swift = include_str!(concat!(env!("OUT_DIR"), "/Scene-images-admission.swift"));
     assert!(admission_swift.contains("case `documenttitle` = 42\n"));
     assert!(admission_swift.contains("case `colourscope` = 43\n"));
-    assert!(admission_swift.contains("case `pressfeedback` = 51\n"));
-    assert!(admission_swift.contains("case `keyframeanim` = 52\n"));
+    assert!(admission_swift.contains("case `pressfeedback` = 55\n"));
+    assert!(admission_swift.contains("case `keyframeanim` = 56\n"));
 
     let vectors_admission_swift =
         include_str!(concat!(env!("OUT_DIR"), "/Scene-images-vectors-admission.swift"));
     assert!(vectors_admission_swift.contains("case `documenttitle` = 42\n"));
     assert!(vectors_admission_swift.contains("case `colourscope` = 43\n"));
     assert!(vectors_admission_swift.contains("case `vectorpaint` = 44\n"));
-    assert!(vectors_admission_swift.contains("case `pressfeedback` = 52\n"));
-    assert!(vectors_admission_swift.contains("case `keyframeanim` = 53\n"));
+    assert!(vectors_admission_swift.contains("case `pressfeedback` = 56\n"));
+    assert!(vectors_admission_swift.contains("case `keyframeanim` = 57\n"));
 }

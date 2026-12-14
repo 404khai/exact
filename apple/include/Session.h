@@ -93,7 +93,7 @@ typedef void (*ExactStyledMeasure)(const ExactSceneMeasureRun *, size_t, const E
 void *exact_session_create_styled(const uint8_t *, size_t, uint64_t, float, float, float, ExactStyledMeasure, void *);
 void *exact_session_create_styled_in_app(void *, uint64_t, bool, bool, float, float, float, ExactStyledMeasure, void *, const uint8_t *, size_t, void *, void (*)(void *), void (*)(void *));
 
-#if defined(IMAGES) || defined(VECTORS)
+#if defined(IMAGES)
 bool exact_images_sizes(void *, const ExactSceneNaturalImageSize *, size_t, const uint8_t *, size_t);
 const uint8_t *exact_images_snapshot_source(const void *, uint32_t, size_t *);
 #endif

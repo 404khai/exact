@@ -616,7 +616,7 @@ fn main() {
         (2, "-images-vectors-native"),
         (3, "-images-vectors-admission"),
     ] {
-        generate(&vector_build::headers(&vectors_base, flavor), suffix);
+        generate_vector_headers(&vectors_base, flavor, suffix);
     }
     if env::var_os("CARGO_FEATURE_NATIVE_HEADERS").is_some() {
         generate_tier2_headers(&table);
@@ -811,7 +811,19 @@ fn generate_tier2_headers(source: &Value) {
         (2, "-images-vectors-native-tier2"),
         (3, "-images-vectors-admission-tier2"),
     ] {
-        generate(&vector_build::headers(source, flavor), suffix);
+        generate_vector_headers(source, flavor, suffix);
+    }
+}
+
+fn generate_vector_headers(source: &Value, flavor: u64, suffix: &str) {
+    let mut table = vector_build::headers(source, flavor);
+    generate(&table, suffix);
+    if env!("CARGO_PKG_NAME") == "exact-scene"
+        && env::var_os("CARGO_FEATURE_NATIVE_HEADERS").is_some()
+    {
+        // Match the core publisher's image-free table after promoting the SVG role.
+        omit_images(&mut table);
+        generate(&table, suffix.strip_prefix("-images").unwrap());
     }
 }
 
