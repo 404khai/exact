@@ -3097,6 +3097,7 @@ grow = [
   [29, "Separate symbol measurement from pixel placement and bound native material backdrops during capture. LLP 1252."],
   [27, "Start Tab traversal from the Mac window and content view while preserving app key handlers (LLP 1252 D3)."],
   [16, "Visit shared ancestors once per button search state in Mac view updates (LLP 1253.000 D1)."],
+  [26, "Fit native button bezels to large titles and symbols and reserve the full symbol height (LLP 1258.003 D1)."],
 ]
 
 [[piece]]
