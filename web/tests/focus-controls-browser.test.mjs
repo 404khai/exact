@@ -1134,7 +1134,6 @@ for (const mode of modes) {
       .toBe((await publish(mode, plain)).html);
   });
 }
-
 const recoverySource = `routes nav:
   tab home "/"
   tab other "/other"
@@ -1176,7 +1175,6 @@ component App:
 
 for (const mode of modes) {
   test(`${mode} a refused fetch delivery repairs its view without rescheduling`, async () => {
-    // Include a write so the compiler retains the scheduler under test.
     const release = 'if(!retry){scan(true);schedule();';
     const product = await publish(mode, recoverySource);
     for (const seeded of [false,true]) {
