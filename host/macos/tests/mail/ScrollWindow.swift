@@ -352,6 +352,11 @@ extension ExactMacAppDelegate {
     }
     expect("status", "1:80:0:-")
     precondition(macCoreOffMain == expectsWorker)
+    let strip = host.views[find("strip")!] as! SceneScrollView
+    guard let mask = strip.layer?.mask as? CAShapeLayer, mask.frame == strip.bounds,
+      let path = mask.path, path.contains(CGPoint(x: 120, y: 30)),
+      !path.contains(CGPoint(x: 1, y: 1))
+    else { fatalError("rounded strip clipped at the wrong size") }
     move("rows", 83)
     expect("status", "1:80:1:row:0:83:r2:3")
     move("rows", 83)
@@ -440,7 +445,7 @@ extension ExactMacAppDelegate {
     snap("pages", 550, 600)
     snap("other-pages", 230, 230)
     snap("other-pages", 490, 360)
-    let strip = host.views[find("strip")!] as! SceneScrollView
+    precondition(mask.path === path, "scrolling rebuilt the strip mask")
     strip.automaticallyAdjustsContentInsets = false
     strip.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 84)
     strip.layoutSubtreeIfNeeded()
