@@ -892,6 +892,7 @@ grow = [
   [372, "Present a flat navigation menu with UIKit and check the supported shape. LLP 1245.000 S4."],
   [70, "Keep native grouped rows in mixed UIKit text products. LLP 1258.003 D4."],
   [59, "Reuse unchanged AppKit worker identifiers and store changed names together (LLP 1250.001 D3)."],
+  [1, "Select native dialog commands and Back guards before opening each app window. LLP 1172.023.000 section 9."],
 ]
 
 [[piece]]
