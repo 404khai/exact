@@ -226,6 +226,70 @@ struct MultilineLineHeightMain {
     return out
   }
 
+  static func preformattedPath() {
+    let view = SessionView()
+    let label = TypographyLabel()
+    label.font = .systemFont(ofSize: 16)
+    let first = NSAttributedString(string: "🌏/", attributes: [.foregroundColor: UIColor.red])
+    let second = NSAttributedString(string: "a/ b/人/\n/", attributes: [.foregroundColor: UIColor.blue])
+    let runs = NSMutableAttributedString(attributedString: first)
+    runs.append(second)
+    let layout = prewrappedLayout(runs)
+    check(layout.string == "🌏/\u{2060}a/ b/人/\n/", "path boundary or hard break")
+    check(layout.attribute(.foregroundColor, at: first.length + 1, effectiveRange: nil) as? UIColor == .blue,
+      "path projection lost the next run's attributes")
+    check(runs.string == first.string + second.string, "projection changed the inline source")
+    let flags = "release-42 -fast -32 (-1) x:+value 3-7"
+    let expectedFlags = "release-\u{200B}42 -\u{200B}fast -32 (-1) x:\u{2060}+value 3-\u{200B}7"
+    let identifiers = prewrappedLayout(NSAttributedString(string: flags))
+    check(identifiers.string == expectedFlags, "wrong breaks in pre-wrapped identifiers")
+    let path = "  SDK_DIR=/data/test/.sdk/versions/node/bin/node/start"
+    let size = CGSize(width: 236, height: 500)
+    let prewrap = SceneKernelWhiteSpace.prewrap.rawValue
+    view.snapshot?.style.line_height_set = 1
+    view.snapshot?.style.line_height = 25
+    for whitespace in [prewrap, SceneKernelWhiteSpace.normal.rawValue, prewrap] {
+      view.snapshot?.style.whitespace = whitespace
+      view.applyTypography(label, 1, text: path)
+      let expected = whitespace == prewrap ? path : String(path.dropFirst(2))
+      // UIKit synthesizes an accessibility label in a running app, but can
+      // return nil for a bare simulator process. Compare the same environment
+      // with an unmodified label and always check the public text.
+      let spoken = UILabel()
+      spoken.text = expected
+      check(label.text == expected, "layout characters escaped into the text")
+      check(label.accessibilityLabel == spoken.accessibilityLabel, "path changed in VoiceOver")
+      let raw = measure(path, fontSize: 16, lineHeight: 25, width: Float(size.width),
+        whitespace: whitespace)
+      let reference = UILabel()
+      reference.numberOfLines = 0
+      let wrapped = whitespace == prewrap ? expected.replacingOccurrences(of: "/", with: "/\u{2060}") : expected
+      reference.attributedText = NSAttributedString(string: wrapped,
+        attributes: lineAttributes(label.font, 25, .natural))
+      let fit = reference.sizeThatFits(size).height
+      check(label.attributedText?.string == expected, "layout characters escaped into the label")
+      check(abs(CGFloat(raw.height) - fit) < 1, "path height measured \(raw.height), expected \(fit)")
+      check(abs(label.sizeThatFits(size).height - fit) < 1, "the displayed path wraps differently")
+      var breaks = [Int]()
+      let content = label.layoutText(runs) { breaks.append($0) }
+      check(breaks == (whitespace == prewrap ? [3] : []), "wrong UTF-16 insertion offsets")
+      check(content.string == (whitespace == prewrap ? layout.string : runs.string),
+        "selection and rendering disagree at a path boundary")
+
+      view.applyTypography(label, 1, text: flags)
+      breaks.removeAll()
+      let projected = label.layoutText(NSAttributedString(string: flags)) { breaks.append($0) }
+      check(projected.string == (whitespace == prewrap ? expectedFlags : flags),
+        "identifier wrapping leaked across reuse")
+      check(label.attributedText?.string == flags, "an identifier gained invisible characters")
+      let restored = NSMutableString(string: projected.string)
+      for (n, i) in breaks.enumerated().reversed() {
+        restored.deleteCharacters(in: NSRange(location: i + n, length: 1))
+      }
+      check(restored as String == flags, "break offsets did not recover the source")
+    }
+  }
+
   static func groupedParagraphs() {
     let view = SessionView()
     let label = TypographyLabel()
@@ -432,6 +496,7 @@ struct MultilineLineHeightMain {
     }
     explicitBaselines()
     naturalHeights()
+    preformattedPath()
     groupedParagraphs()
     let paragraph =
       "Drag the handle or list to move the sheet between three stops. At the top, dragging down lowers the sheet; dragging up expands it before scrolling. Grab it while settling to interrupt."
@@ -491,6 +556,15 @@ struct MultilineLineHeightMain {
       paragraph, font: font16, lineHeight: 25.0, width: 318.0, height: CGFloat(cardMetrics.height)
     )
     check(bands == 5, "expected 5 drawn line bands at measured height \(cardMetrics.height), got \(bands)")
+
+    // Keep whole words together, then break a token wider than the available line.
+    let token = "alpha beta\n" + String(repeating: "W", count: 30)
+    let wrapped = measure(token, fontSize: 16, lineHeight: 25, width: 100,
+      whitespace: SceneKernelWhiteSpace.prewrap.rawValue)
+    let drawn = countDrawnLineBands(token, font: font16, lineHeight: 25, width: 100,
+      height: CGFloat(wrapped.height))
+    check(wrapped.width <= 100 && drawn > 2 && wrapped.height == Float(drawn * 25),
+      "overlong token measured \(wrapped) with \(drawn) visible lines")
 
     // 3. Explicit 10-line text with tall line-height (2.5x = 40pt) must measure 400pt, not 360pt.
     let tenLines = Array(repeating: "Ag 12", count: 10).joined(separator: "\n")

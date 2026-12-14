@@ -277,6 +277,33 @@ fn select_is_admitted_and_unpresented_form_controls_are_refused_at_build_time() 
 }
 
 #[test]
+fn written_break_word_uses_the_same_native_wrap_as_a_standard_row() {
+    for (body, supported) in [
+        (r#"text "Long word" overflow-wrap="break-word""#, true),
+        (r#"text "Long word" overflow-wrap="normal""#, false),
+        (r#"text "Long word" overflow-wrap="anywhere""#, false),
+        (
+            r#"text "Long word" overflow-wrap=(wrap ? "break-word" : "anywhere")"#,
+            false,
+        ),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App:\n  state wrap = true\n  view:\n    {body}\n"
+        ))
+        .unwrap();
+        assert_eq!(style_refusals(&plan).is_empty(), supported, "{body}");
+        assert_eq!(
+            exact_apple_stamp::classify::uikit_style_refusals(&plan).is_empty(),
+            supported,
+            "{body}"
+        );
+        if supported {
+            assert!(!needs_tier2_text(&plan));
+        }
+    }
+}
+
+#[test]
 fn grouped_row_uses_native_paragraph_and_cleared_shape() {
     let source = r#"component App:
   view:
@@ -331,7 +358,7 @@ fn grouped_row_uses_native_paragraph_and_cleared_shape() {
     for (style, missing) in [
         ("corner-shape=\"bevel\"", "corner_shape"),
         ("overflow-wrap=\"anywhere\"", "overflow_wrap"),
-        ("hyphens=\"none\"", "hyphens"),
+        ("hyphens=\"auto\"", "hyphens"),
     ] {
         let plan = contract::compile(&format!(
             "component App:\n  view:\n    text \"Long word\" {style}\n"
@@ -350,6 +377,37 @@ fn grouped_row_uses_native_paragraph_and_cleared_shape() {
             "{style}"
         );
     }
+}
+
+#[test]
+fn unhyphenated_native_paragraphs_use_the_measured_runs() {
+    let plan = contract::compile(
+        "component App:\n  view:\n    text \"in\u{ad}side\" hyphens=\"none\" overflow-wrap=\"break-word\"\n",
+    )
+    .unwrap();
+    assert!(style_refusals(&plan).is_empty());
+    assert!(exact_apple_stamp::classify::uikit_style_refusals(&plan).is_empty());
+    assert!(crate::selection::requires_label_breaks(&plan));
+    assert!(crate::selection::typography(&plan));
+    // A different paragraph can use the glyph renderer without moving this
+    // label off the native path. Only an overlap conflicts with hyphens.
+    let native = r#"text "inside" hyphens="none" overflow-wrap="break-word""#;
+    let mixed = contract::compile(&format!(
+        "component App:\n  view:\n    column:\n      {native}\n      text \"Elsewhere\" overflow-wrap=\"anywhere\"\n"
+    ))
+    .unwrap();
+    assert!(needs_tier2_text(&mixed));
+    assert!(style_refusals_for_tier(&mixed, true).is_empty());
+
+    let conflict = contract::compile(&format!(
+        "component App:\n  view:\n    {native} text-wrap-style=\"balance\"\n"
+    ))
+    .unwrap();
+    assert!(needs_tier2_text(&conflict));
+    assert_eq!(
+        style_refusals_for_tier(&conflict, true),
+        vec![(0, "hyphens")]
+    );
 }
 
 #[test]

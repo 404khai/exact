@@ -145,7 +145,10 @@ final class TextMeasurementResources {
       runs.count == 1
       ? buildRun(runs[0])
       : runs.reduce(into: NSMutableAttributedString()) { $0.append(buildRun($1)) }
-    let final = paragraphText(content, p.whitespace)
+    let paragraph = paragraphText(content, p.whitespace)
+    let final =
+      p.whitespace == SceneKernelWhiteSpace.prewrap.rawValue
+      ? prewrappedLayout(paragraph) : paragraph
     let width = fittingWidth(width, final, p.wrap)
     if useBounds {
       let box = CGSize(

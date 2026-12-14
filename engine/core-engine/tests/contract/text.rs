@@ -1,6 +1,32 @@
 use super::{host, received, sample, Acknowledgement, Engine, Snapshot, Text, Verdict, VIEWPORT};
 use exact_plan::Plan;
 
+#[cfg(exact_typography)]
+#[test]
+fn shown_hyphens_match_the_paragraph_without_changing_source_offsets() {
+    let plan = contract::compile(concat!(
+        "component App:\n  view:\n    column:\n",
+        "      text \"in\u{ad}side\" hyphens=\"none\"\n",
+        "      text \"in\u{ad}side\" hyphens=\"manual\"\n",
+        "      text \"in\u{ad}side\"\n",
+        "      text hyphens=\"none\":\n        text \"in\u{ad}side\"\n",
+    ))
+    .unwrap();
+    let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    received(&mut engine, &mut scene);
+    let root = scene.item(scene.tables().roots[0]).unwrap();
+    let text = |node| scene.row::<Text>(node).unwrap().1.as_str();
+    let ordinary = "in\u{ad}side";
+    let unbroken = "in\u{34f}side";
+    assert_eq!(text(root.children[0]), unbroken);
+    assert_eq!(text(root.children[1]), ordinary);
+    assert_eq!(text(root.children[2]), ordinary);
+    let inline = scene.item(root.children[3]).unwrap();
+    assert_eq!(text(inline.children[0]), unbroken);
+}
+
 #[test]
 fn hidden_text_keeps_its_measured_space_without_paint_or_accessibility() {
     use exact_engine_api::{Answered, Question};

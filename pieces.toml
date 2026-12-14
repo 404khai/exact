@@ -467,6 +467,8 @@ grow = [
   [38, "Classify the clipboard grant, argument count and per-app writer before stamping a UIKit app."],
   [3, "Report the clipboard grant for a callable write in the iOS build plan (LLP 1172.008)."],
   [-2, "Use the classified plist, entitlements and privacy declarations when assembling a development bundle (LLP 1242 D3)."],
+  [4, "Admit an explicit literal break-word for native Apple word wrapping (LLP 1258.003 D4)."],
+  [7, "Limit authored overflow wrapping and suppressed hyphenation to native labels (LLP 1258.003 D4)."],
 ]
 
 [[piece]]
@@ -910,6 +912,9 @@ grow = [
   [-1, "Share back-button identifier ownership and use immutable association keys (LLP 1172.001 E9)."],
   [-12, "Share per-node UIKit style admission between per-app and stamped builds (LLP 1242 D2)."],
   [98, "Apply link lift outlines and return to the current UIKit controller (LLP 1263.003 D1)."],
+  [36, "Check native wrap admission and the visible lines of an overlong token (LLP 1258.003 D4)."],
+  [13, "Check hyphenation selection for labels and the alternate glyph renderer (LLP 1258.003 D4)."],
+  [74, "Keep path segments together in pre-wrapped labels and check measurement, reuse and inline offsets (LLP 1258.003 D4)."],
   [245, "Offer embedded photos and ordered files from native Apple links (LLP 1263.003 D1)."],
   [23, "Resolve presented editors against the current window and mounted view for keyboard delivery and dismissal (LLP 1263.002 D1–D2)."],
   [67, "Carry the paint rank of a viewless wrapper to its mounted siblings and check their tap order (LLP 1172.023.000 R15)."],
@@ -932,6 +937,7 @@ grow = [
   [1, "Select native dialog commands and Back guards before opening each app window. LLP 1172.023.000 section 9."],
   [66, "Give the visible Back button sole ownership of the route guard and reflect disabled changes. LLP 1172.007 E7."],
   [3, "Prune retired Back bindings only on navigation changes and removals. LLP 1172.007 E7."],
+  [9, "Use the same path boundaries for TextKit hit testing and pre-wrapped UIKit text."],
   [408, "Admit and present route-owned link menus with current checkmarks. LLP 1245.000 S4."],
   [105, "Animate the current native background after UIKit paints. LLP 1172.012 E4."],
   [28, "Retire deferred UIKit keyframes before recycling their layers (LLP 1172.012 E1)."],
@@ -942,6 +948,7 @@ grow = [
   [23, "Reconcile UIKit photo releases with unchanged authored transforms and exercise both accepted and discarded pans (LLP 1215.003 D4)."],
   [57, "Continue opaque fit sheet fills through the native safe area and verify selection and repainting (LLP 1245.000 S3)."],
   [6, "Preserve the resolved heading face through optional typography and check semantic headings against UIKit (LLP 1172.004 E8)."],
+  [22, "Use the same breaks in pre-wrapped identifiers for native text layout and selection (LLP 1258.003 D4)."],
 ]
 
 [[piece]]
@@ -1357,6 +1364,7 @@ grow = [
   [1, "Share the admitted text blur radius with link selection and omit the presenter for closed zero-radius choices."],
   [22, "Publish numeric lift geometry and the host background role (LLP 1263.003 D1)."],
   [5, "Carry each mounted node’s negative tab index in the focus metadata shared by Linux and the terminal."],
+  [33, "Publish the same soft hyphen policy as the measured text and exercise inherited runs (LLP 1258.003 D4)."],
   [28, "Publish photo paths and names together on the drag offer (LLP 1263.003 D1)."],
   [79, "Publish independent list edits in native windows with dialogs and context menus (LLP 1250.003 D1)."],
   [102, "Select and resolve live px terms on linked pane and window calculations (LLP 1263.000 D4)."],
