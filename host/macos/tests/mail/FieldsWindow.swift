@@ -319,9 +319,20 @@ extension ExactMacAppDelegate {
         keyCode: code)!
     }
     precondition(host.performKeyEquivalent(with: stroke("k", 40, .command)))
+    if macCoreOffMain {
+      window.sendEvent(stroke("n", 45))
+      window.sendEvent(stroke("o", 31))
+      let select = stroke("a", 0, .command)
+      precondition(window.performKeyEquivalent(with: select), "Select All escaped the focus change")
+    }
     window.sendEvent(stroke("i", 34))
     window.sendEvent(stroke("n", 45))
-    until("typing immediately after the shortcut") { field.activeEditor?.string == "in" }
+    until("typing immediately after the shortcut") {
+      field.activeEditor?.string.hasSuffix("in") == true
+    }
+    guard field.activeEditor?.string == "in" else {
+      fatalError("Select All missed queued text: \(field.activeEditor?.string ?? "no editor")")
+    }
     precondition(window.makeFirstResponder(host))
     until("committed subject") { text("saved-subject") == "in" }
     // Ordinary key handlers can also request focus without publishing a new scene.
