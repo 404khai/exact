@@ -903,9 +903,11 @@ grow = [
   [408, "Admit and present route-owned link menus with current checkmarks. LLP 1245.000 S4."],
   [105, "Animate the current native background after UIKit paints. LLP 1172.012 E4."],
   [144, "Paint selected linear backgrounds with the local native appearance. LLP 1263."],
-  [41, "Use a native text view for selection and share the component traversal with plan admission. LLP 1263."],
   [13, "Select the appropriate native presenter for standalone labels and multi-paragraph groups. LLP 1172.023.000."],
   [40, "Map UTF-16 offsets between projected label layouts and the original selectable text. LLP 1172.023.000."],
+  [41, "Use a native text view for selection and share the component traversal with plan admission. LLP 1263."],
+  [40, "Preserve UIKit field delegate decisions and distinguish sidebar Clear from Cancel. LLP 1263."],
+  [52, "Read display state and mounted search pane visibility for accessibility, adjustments and announcements. LLP 1263."],
 ]
 
 [[piece]]
@@ -2328,6 +2330,8 @@ grow = [
   [5, "Read parent links directly and check that keyed traversal skips layout output (LLP 1190 C3)."],
   [72, "Reuse a completed keyed style calculation after checking its inputs in one tree walk (LLP 1190 C4)."],
   [18, "Keep the counted order path in the cursor and reuse sibling storage (LLP 1190 C3)."],
+  [22, "Reserve complete keyed rows and borrow plain labels from incoming receipts (LLP 1190 C3)."],
+  [15, "Reuse row positions and rendered counts when editing child orders (LLP 1190 C3)."],
 ]
 
 [[piece]]
