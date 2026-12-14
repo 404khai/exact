@@ -3046,6 +3046,7 @@ grow = [
   [6, "Charge Mac label bitmaps by row stride and reuse vacant slots within the pixel budget (LLP 1252 section 9)."],
   [27, "Reuse recurring Retina previews and bound their cost in each Mac scroll view (LLP 1252 section 9)."],
   [15, "Match Mac image sources by exact bytes and keep the decode key with each request (LLP 1252 section 8)."],
+  [-1, "Replace the unused Mac paint mask with the last drawn bounds and resize the clip after placement (LLP 1252 section 11)."],
 ]
 
 [[piece]]
