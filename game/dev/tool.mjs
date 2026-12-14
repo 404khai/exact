@@ -1,9 +1,5 @@
-// The commands of a game's directory but `ship` (LLP 1183.009 O4): `test [filter]`, `prove`,
-// `inspect`, `engine --at <path>`, `engine <commit>`, `guide`, and `new <dir> [--starter <kind>]
-// [--member]`. `main` checks a game's engine line (`line.mjs`) before any of them runs, and
-// before one that compiles what Cargo would build the engine's crates from, and refuses with
-// the fix. `ship` builds deliveries and is in `ship.mjs`, which the entry adds:
-// nothing here links the page build, so a check of these commands needs no optimizer.
+// The launcher supplies `ship` separately so command tests need no page optimizer
+// (LLP 1183.009 O4). Before a build, check the engine pin and the crates Cargo resolved.
 import { existsSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { inspect } from './inspect.mjs';
@@ -42,12 +38,9 @@ export async function prove(game, _, { env = process.env } = {}) {
   await run([join(game.engine, 'game/scripts/architectures'), ...(game.own ? ['--game', game.dir] : []), '--histories', game.name, 'drive'], { cwd: game.dir, env: cargoEnv(game, [], env) });
 }
 
-/** What `ship` asks of the page build, one list of arguments a delivery: on stable, with what a
- * first stable record may read over its tier (`allowance`), then on the engine's pinned
- * nightly, named from where the page build states it, so that no toolchain the environment
- * names is built instead. The game is named by its directory, a member's from its engine's
- * root as the page table has it, and never by its page's name, which selects whichever page
- * the table holds under it. */
+/** Select by directory because another game can share the page name. Pin both toolchains
+ * explicitly so the environment cannot override them. Both run the requested checks.
+ * Only a standalone game's first stable record can use the starter's allowance. */
 export function deliveries(game, allowance = [], checks = []) {
   const dir = game.own ? game.dir : relative(game.engine, game.dir).split(sep).join('/'), build = join(game.engine, 'game/web/build.mjs');
   const nightly = existsSync(build) && readFileSync(build, 'utf8').match(/^export const NIGHTLY = '(nightly-\d{4}-\d{2}-\d{2})';$/m)?.[1];
