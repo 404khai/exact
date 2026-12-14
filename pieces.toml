@@ -1286,6 +1286,7 @@ grow = [
   [28, "Publish photo paths and names together on the drag offer (LLP 1263.003 D1)."],
   [79, "Publish independent list edits in native windows with dialogs and context menus (LLP 1250.003 D1)."],
   [102, "Select and resolve live px terms on linked pane and window calculations (LLP 1263.000 D4)."],
+  [5, "Share side tables across created rows and bound staging space per node (LLP 1250.003 D1)."],
 ]
 
 [[piece]]
