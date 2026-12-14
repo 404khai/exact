@@ -61,5 +61,11 @@ function regionCapture(event){
     record.router=prior||coldRouter;
     navigation.updateCurrentEntry({state:record});
     depart.record=record;
-  }catch(error){restore();throw error;}
+    return true;
+  }catch(error){
+    if(!event.cancelable){restore();throw error;}
+    event.preventDefault();
+    restore();
+    return false;
+  }
 }

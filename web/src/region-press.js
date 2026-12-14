@@ -9,7 +9,7 @@ const door=e=>{
   if(a?.matches('[target],[download]'))return;
   const name=target(url.pathname),need=name&&/*redirect{*/[name[1],rows[/*region.source*/][1],/*region.kernel*/]/*}else{*/[[,/*region.kernel*/],name/*single{*//*}else{*/,rows[/*region.source*/]/*}single*/]/*}redirect*/;
   if(!name||need.some(/*redirect{*/p=>held.has(p)/*}else{*/([,p])=>held.has(p)/*}redirect*/))return;
-  regionCapture(e);
+  if(!regionCapture(e))return;
   e.intercept({focusReset:'manual',async handler(){
     const depart=regionState.depart;
     depart.pending=navigation.currentEntry;

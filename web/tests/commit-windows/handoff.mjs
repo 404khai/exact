@@ -36,6 +36,22 @@ export function handoff(add, {draft, recover, rejectHistory, settled}) {
     const recovery = await recover(page, before);
     return {before, after, extra: {recovery: recovery.fromSavedCount}, detail: {result, recovery}};
   };
+  add('handoff refused source stamp', 'handoff', async (page, url) => {
+    await ready(page, url, true);
+    const before = await draft(page);
+    await page.evaluate(`(${rejectHistory})('updateCurrentEntry', options => !!options.state?.router)`);
+    const result = await page.evaluate(() => {
+      const attempt = navigation.navigate('/detail');
+      attempt.committed.catch(() => {});
+      return attempt.finished.then(() => 'finished', error => error.name);
+    });
+    expect(result).toBe('AbortError');
+    expect(await page.evaluate(() => probe.faults)).toEqual(['DataCloneError']);
+    await settled(page);
+    const after = await page.evaluate(() => probe.snapshot());
+    const recovery = await recover(page, before);
+    return {before, after, extra: {recovery: recovery.fromSavedCount}, detail: {result, recovery}};
+  }, ['release']);
   add('handoff install stamp', 'handoff', stamp('push'));
   add('handoff replace stamp', 'handoff', stamp('replace'), ['release']);
   add('handoff literal replace stamp', 'handoff-literal', stamp('replace', 0), ['release']);

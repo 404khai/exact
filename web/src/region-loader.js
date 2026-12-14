@@ -6,7 +6,7 @@ const regionDoor=event=>{
   const a=event.sourceElement?.closest('a'),url=new URL(event.destination.url);
   if(url.origin!==location.origin||a&&(a.hasAttribute('target')||a.hasAttribute('download')))return;
   const name=regionTarget(url.pathname);if(!name)return;
-  regionCapture(event);
+  if(!regionCapture(event))return;
   event.intercept({focusReset:'manual',async handler(){
     const depart=regionState.depart;
     depart.pending=navigation.currentEntry;
