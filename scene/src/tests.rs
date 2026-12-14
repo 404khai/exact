@@ -673,7 +673,8 @@ fn motion_tables_append_after_glyph_lines_preserving_base_discriminants_across_c
     assert_eq!(pos("PressFeedback"), 57);
     assert_eq!(pos("KeyframeAnim"), 58);
     assert_eq!(pos("LinearGradient"), 59);
-    assert_eq!(pos("ColourRoles"), 60);
+    assert_eq!(pos("TextSelection"), 60);
+    assert_eq!(pos("ColourRoles"), 61);
     assert_eq!(tables[pos("KeyframeAnim")]["text_codec"].as_str(), Some("exka"));
 
     // The runtime catalogue includes the selected tables. The vectors header always
@@ -684,7 +685,7 @@ fn motion_tables_append_after_glyph_lines_preserving_base_discriminants_across_c
         [(admission, cfg!(exact_vectors), cfg!(exact_tier2_text)), (vectors, true, false)]
     {
         let mut number = 42;
-        for row in &tables[42..=59] {
+        for row in &tables[42..=pos("TextSelection")] {
             let name = row["name"].as_str().unwrap().to_ascii_lowercase();
             let prefix = format!("case `{name}` = ");
             if (name == "vectorpaint" && !paint) || (name == "glyphlines" && !glyphs) {
