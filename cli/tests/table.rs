@@ -125,7 +125,7 @@ component Panel:
         text "Fade"
       box animation="none":
         text "Still"
-      text "Notes" user-select="text"
+      button "Notes" user-select="text"
       box animation=(busy ? "show 200ms linear" : "shrink 250ms linear"):
         text "Enter"
       box -exact-exit-animation="shrink 200ms linear forwards":
@@ -187,7 +187,7 @@ fn ios_check_locates_each_unpresented_control_alongside_engine_refusals() {
       input type="date" aria-label="Start"
       input type="file" aria-label="Attachment"
       input type="date" aria-label="End"
-      text "Notes" user-select="text"
+      button "Notes" user-select="text"
 "#;
     let (out, _) = run("exact check ios", &[("app.contract", app)]);
     let uses = |key| finding_sites(&out, key);
@@ -214,7 +214,7 @@ fn ios_check_locates_repeated_roles_and_a_popover_alongside_engine_refusals() {
         text("Second")
       column(id="help", popover="auto"):
         text("Help")
-      text("Notes", user-select="text")
+      button("Notes", user-select="text")
 "#;
     let (out, _) = run("exact check ios", &[("app.contract", app)]);
     let lines = |key: &str| {
@@ -635,7 +635,7 @@ fn build_macos_dmg_and_sign_identity_refusal_matrix_and_plan_contract() {
     // `exact check <host>` reports plan-admission refusals with source ranges across ios/macos/android.
     let unsupported: &[(&str, &[u8])] = &[(
         "app.contract",
-        b"component App:\n  view:\n    text \"Hello\" user-select=\"text\"\n",
+        b"component App:\n  view:\n    button \"Hello\" user-select=\"text\"\n",
     )];
     for cmd in [
         "exact check ios app.contract",
@@ -895,6 +895,7 @@ fn ios_style_findings_locate_only_refused_declarations() {
       text "Plain" user-select="none"
       text "Selectable" user-select="text"
       button "Act" user-select="none"
+      button "Second" user-select="text"
 "#;
     let (out, _) = run("exact check ios", &[("app.contract", app)]);
     let finding = out
@@ -911,8 +912,8 @@ fn ios_style_findings_locate_only_refused_declarations() {
     assert_eq!(
         locations,
         [
-            (5, b"user-select".as_slice()),
-            (6, b"user-select".as_slice())
+            (6, b"user-select".as_slice()),
+            (7, b"user-select".as_slice())
         ]
     );
 }
