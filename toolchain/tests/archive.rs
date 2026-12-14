@@ -107,17 +107,40 @@ fn manifest() -> Manifest {
         )]),
     }
 }
-fn read_archive_request(socket: &TcpStream, expected: &str) {
-    socket
-        .set_read_timeout(Some(std::time::Duration::from_secs(20)))
-        .unwrap();
-    let mut lines = BufReader::new(socket).lines().map(|line| line.unwrap());
-    let request = lines.next().expect("HTTP request line");
-    assert!(
-        request.starts_with(&format!("GET /{expected}.tar.gz ")),
-        "{request}"
-    );
-    assert!(lines.any(|line| line.is_empty()), "incomplete HTTP headers");
+fn accept_archive(listener: &TcpListener, expected: &str) -> TcpStream {
+    use std::time::{Duration, Instant};
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let prefix = format!("GET /{expected}.tar.gz ");
+    listener.set_nonblocking(true).unwrap();
+    loop {
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .expect("bootstrap never fetched the expected archive");
+        let mut socket = match listener.accept() {
+            Ok((socket, _)) => socket,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            }
+            Err(e) => panic!("archive origin: {e}"),
+        };
+        socket.set_nonblocking(false).unwrap();
+        socket.set_read_timeout(Some(remaining)).unwrap();
+        let mut lines = BufReader::new(&socket)
+            .lines()
+            .map_while(std::io::Result::ok);
+        let Some(request) = lines.next() else {
+            continue;
+        };
+        if !lines.any(|line| line.is_empty()) {
+            continue;
+        }
+        if request.starts_with(&prefix) {
+            return socket;
+        }
+        let _ = socket
+            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    }
 }
 fn serve(bytes: Vec<u8>, expected: String) -> (String, std::thread::JoinHandle<()>) {
     serve_all(vec![(bytes, expected)])
@@ -132,22 +155,8 @@ fn serve_delayed(
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let thread = std::thread::spawn(move || {
-        listener.set_nonblocking(true).unwrap();
         for (bytes, expected) in replies {
-            let started = std::time::Instant::now();
-            let mut socket = loop {
-                if let Ok((socket, _)) = listener.accept() {
-                    // An accepted socket inherits the listener's nonblocking mode on macOS.
-                    socket.set_nonblocking(false).unwrap();
-                    break socket;
-                }
-                assert!(
-                    started.elapsed().as_secs() < 20,
-                    "bootstrap never fetched the real origin"
-                );
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            };
-            read_archive_request(&socket, &expected);
+            let mut socket = accept_archive(&listener, &expected);
             if !delay.is_zero() {
                 std::thread::sleep(delay);
             }
@@ -184,6 +193,12 @@ fn reproducible_pack_and_two_apps_share_one_fetch() {
         std::fs::read(tree.0.join("origin").join(format!("{}.tar.gz", first.hash))).unwrap();
     assert_eq!(digest(&bytes), first.hash);
     let (url, server) = serve(bytes, first.hash.clone());
+    let mut other = TcpStream::connect(url.strip_prefix("http://").unwrap()).unwrap();
+    other
+        .write_all(b"GET /other HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .unwrap();
+    let status = BufReader::new(other).lines().next().unwrap().unwrap();
+    assert_eq!(status, "HTTP/1.1 404 Not Found");
     let first_app = install(&tree.fetch(&first.hash, url.clone())).unwrap();
     server.join().unwrap();
     assert!(first_app.fetched_bytes > 0);
@@ -888,11 +903,7 @@ fn held(bytes: Vec<u8>, expected: String) -> Held {
     let (arrived, first_arrived) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel();
     let server = std::thread::spawn(move || {
-        let request = || {
-            let (socket, _) = listener.accept().unwrap();
-            read_archive_request(&socket, &expected);
-            socket
-        };
+        let request = || accept_archive(&listener, &expected);
         let reply = |mut socket: std::net::TcpStream| {
             write!(
                 socket,
