@@ -428,3 +428,73 @@ fn a_window_stops_realizing_rows_at_the_shared_limit() {
     assert_eq!(s.reader().epoch(), epoch);
     assert!(s.take_revision().is_none());
 }
+#[test]
+fn scrolling_one_row_does_not_copy_the_retained_window_keys() {
+    fn cost(padding: usize, copy: bool) -> usize {
+        let source = DOC
+            .replace("height=96", "height=288")
+            .replace("key=i:", &format!("key=`{}${{i}}`:", "r".repeat(padding)));
+        let p = contract::compile(&source).unwrap();
+        let mut s = crate::boot(&p, 1, Constraints::new(120 * 64, 288 * 64)).unwrap();
+        let id = s.target("list").unwrap();
+        s.action(ActionsId(0), &[numbers(0..200)]).unwrap();
+        settle(&mut s, id, 2400.);
+        let held = rows(&s, id);
+        let (_, bytes) = crate::state::work_tests::allocation_work(|| {
+            if copy {
+                let old = s.list(id).unwrap();
+                for m in &old.mounted {
+                    std::hint::black_box(old.key(m.child));
+                }
+            }
+            settle(&mut s, id, 2424.);
+        });
+        let next = rows(&s, id);
+        assert_eq!(next.difference(&held).count(), 1);
+        assert_eq!(held.difference(&next).count(), 1);
+        bytes
+    }
+    let short = cost(1, false);
+    let long = cost(1025, false);
+    let copied = cost(1025, true);
+    eprintln!("one row scroll: {short} short, {long} long, {copied} copied");
+    let bound = short + 32 * 1024;
+    assert!(long <= bound && copied > bound);
+}
+
+#[test]
+fn moves_among_new_rows_keep_the_matching_mounts() {
+    let source = DOC.replace("view height=", "view testId=`item-${i}` height=");
+    let p = contract::compile(&source).unwrap();
+    let mut s = boot(&p);
+    let id = s.target("list").unwrap();
+    s.action(ActionsId(0), &[numbers(0..6)]).unwrap();
+    let slots = |s: &Session| {
+        s.list(id)
+            .unwrap()
+            .mounted
+            .iter()
+            .map(|m| m.slot.unwrap())
+            .collect::<Vec<_>>()
+    };
+    let before = slots(&s);
+    let nodes = (0..6)
+        .map(|i| s.target(&format!("item-{i}")).unwrap())
+        .collect::<Vec<_>>();
+    let order = [8, 4, 9, 2, 5, 0];
+    let next = Value::list(order.iter().map(|&i| Value::Number(i as f64)).collect());
+    s.action(ActionsId(0), &[next]).unwrap();
+    let after = slots(&s);
+    assert_eq!(after.len(), order.len());
+    for (at, i) in order.into_iter().enumerate() {
+        let item = s.target(&format!("item-{i}")).unwrap();
+        if i < before.len() {
+            assert_eq!(after[at], before[i]);
+            assert_eq!(item, nodes[i]);
+        } else {
+            assert!(!before.contains(&after[at]));
+            assert!(!nodes.contains(&item));
+        }
+    }
+    assert!(s.target("item-1").is_none() && s.target("item-3").is_none());
+}

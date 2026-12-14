@@ -739,6 +739,7 @@ extension SessionView {
     }
 
     if let box = view as? SceneBoxView {
+      NativeGradient.configure(box, snapshot, id)
       box.backgroundTransition.configure(snapshot, node)
       let paint: ExactScenePaint? = snapshot.row(id, .paint)
       box.headerFace = MacHeaderFace()

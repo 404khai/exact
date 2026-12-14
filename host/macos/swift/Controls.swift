@@ -69,6 +69,7 @@ class SceneBoxView: SceneIdentifiedView {
   }
 
   func resetForRecycle(newId: UInt32) {
+    NativeGradient.clear(self)
     backgroundTransition.reset()
     nodeId = newId
     incarnation &+= 1
@@ -155,11 +156,12 @@ class SceneBoxView: SceneIdentifiedView {
     guard let layer else { return }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
+    let dark = macViewIsDark(self)
     defer {
+      NativeGradient.current(self)?.paint(fillLayer ?? layer, dark: dark)
       backgroundTransition.painted(fillLayer ?? layer)
       CATransaction.commit()
     }
-    let dark = macViewIsDark(self)
     guard hasAuthoredPaint, let p = paint else {
       layer.backgroundColor = headerFace.ground(dark)
       layer.borderWidth = 0
@@ -250,7 +252,9 @@ class SceneBoxView: SceneIdentifiedView {
     clearBorderLayers()
 
     // Background fill (with exact per-corner rounded path when any radius is nonzero).
-    if bgColor != nil || backgroundTransition.active, w > 0, h > 0 {
+    if bgColor != nil || backgroundTransition.active || NativeGradient.current(self) != nil, w > 0,
+      h > 0
+    {
       if anyRadius {
         let shape = (fillLayer as? CAShapeLayer) ?? CAShapeLayer()
         suppress(shape)
@@ -501,7 +505,9 @@ class SceneBoxView: SceneIdentifiedView {
 
   override func layout() {
     super.layout()
-    if hasAuthoredPaint && (fillLayer?.frame != bounds || !borderLayers.isEmpty) {
+    if NativeGradient.current(self) != nil
+      || (hasAuthoredPaint && (fillLayer?.frame != bounds || !borderLayers.isEmpty))
+    {
       needsDisplay = true
     }
   }

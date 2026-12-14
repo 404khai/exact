@@ -495,6 +495,7 @@ pub fn native_hints(plan: &exact_plan::Plan) -> bool {
         .nth(1)
         .is_some()
         || field_insets(plan)
+        || exact_core_link::plan_uses_gradient(plan)
         || exact_core_link::plan_uses_foreground_blur(plan)
         || press_haptics(plan)
         || authored_native_hints(plan)
@@ -530,7 +531,7 @@ pub fn appearance(plan: &exact_plan::Plan) -> bool {
 
 pub(crate) fn emits_paint(plan: &exact_plan::Plan) -> bool {
     selects_style(plan, |_, field| {
-        field == "background_color" || field.starts_with("border_")
+        matches!(field, "background_color" | "background_image") || field.starts_with("border_")
     })
 }
 
@@ -828,7 +829,10 @@ pub(crate) fn style_refusals_for_product(
                     let (name, carried) = exact_apple_stamp::classify::uikit_node_style(
                         plan, &n, &b, gesture, conflicts,
                     );
-                    if canvas && !gesture && id == StyleId::Scale as u32 {
+                    if canvas
+                        && (id == StyleId::BackgroundImage as u32
+                            || (!gesture && id == StyleId::Scale as u32))
+                    {
                         return Some((i as u32, name));
                     }
                     let carried = carried

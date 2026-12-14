@@ -1285,6 +1285,7 @@ pub(super) fn press_feedback(
 
 pub(super) fn present<const SELECT: u32>(
     sides: &mut Sides,
+    [w, h]: [f32; 2],
     node: u32,
     kind: Kind,
     row: &exact_core::scene_delta::TextNode,
@@ -1302,6 +1303,26 @@ pub(super) fn present<const SELECT: u32>(
     }
     if let Some(radius) = paint.and_then(|p| p.foreground_blur) {
         side(sides, exact_scene::ForegroundBlur::new(node, radius));
+    }
+    if let Some(fill) = paint.and_then(|p| p.gradient.as_ref()) {
+        if w > 0. && h > 0. {
+            let [(x, y), (u, v)] =
+                exact_schema::gradient::line([w, h], fill.axis.map(f32::from_bits), fill.corner);
+            let [light, dark] = fill.ramps.each_ref().map(|stops| {
+                let mut ramp = exact_scene::GradientRamp {
+                    count: stops.len() as u32,
+                    ..Default::default()
+                };
+                for (dest, [pos, c]) in ramp.stops.iter_mut().zip(stops.iter().copied()) {
+                    *dest = exact_scene::GradientStop::new(f32::from_bits(pos), c);
+                }
+                ramp
+            });
+            side(
+                sides,
+                exact_scene::LinearGradient::new(node, x / w, y / h, u / w, v / h, light, dark),
+            );
+        }
     }
     if let Some((shadow, wire)) = crate::carried::box_shadow_row(node, paint) {
         insert(sides, shadow, wire);

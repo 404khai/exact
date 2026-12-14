@@ -41,7 +41,7 @@ pub use predicates::{
 };
 pub use style::paint_values::{
     animation_bindings, plan_uses_animations, plan_uses_box_shadow, plan_uses_foreground_blur,
-    plan_uses_press_feedback, plan_uses_translate, press_feedback_bindings,
+    plan_uses_gradient, plan_uses_press_feedback, plan_uses_translate, press_feedback_bindings,
 };
 
 pub use tier2::{
@@ -501,6 +501,9 @@ fn emit_for(
     base_links = base_links.with_clipboard_writer(clipboard_writer);
     let admission = base_links.admit_on(host, p, |_, _| {})?;
     admission.require_supported()?;
+    if native_target.and_then(|t| t.scene_admission).is_none() && plan_uses_gradient(p) {
+        return Err("linear backgrounds require a native LinearGradient presenter".into());
+    }
     if native_target.is_none() && plan_uses_refresh(p) {
         return Err(
             "pull-to-refresh (`refresh=` / `refreshing=`) requires a native Table::Refresh presenter"
@@ -1065,6 +1068,11 @@ fn style_entries(
                     format!("Paint(exact_core_plan::paint::PaintOp::{constructor})")
                 }
                 Declaration::Clear => "Clear".into(),
+                Declaration::Gradient(None) => "Gradient(None)".into(),
+                Declaration::Gradient(Some(g)) => format!(
+                    "Gradient(Some(exact_core_plan::paint::LinearFill {{axis: {:?}, corner: {}, ramps: [Box::new({:?}),Box::new({:?})]}}.into()))",
+                    g.axis, g.corner, g.ramps[0],g.ramps[1]
+                ),
                 Declaration::Shadows(s) => format!(
                     "Shadows(exact_core_plan::paint::ShadowList::new(Box::new({:?})))",
                     s.layers()
