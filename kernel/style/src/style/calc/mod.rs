@@ -137,6 +137,8 @@ pub enum EnvTerm {
     /// owner, so it resolves per node ([`Env::local_inset`]). A
     /// substitution, as `env()` is; always a tree.
     Local(Edge),
+    /// The part of a controller layout region that reaches the reading box.
+    LocalRegion(Region, Edge),
     /// Transient owner operand. Only Core knows the reading box's keyboard overlap.
     KeyboardBottom,
 }
@@ -151,7 +153,7 @@ impl EnvTerm {
             EnvTerm::Region(region, edge) => Some(f64::from(env.region_inset(region, edge))),
             EnvTerm::TitleBar(var) => env.titlebar(var).map(f64::from),
             EnvTerm::Local(edge) => Some(f64::from(env.local_inset(edge))),
-            EnvTerm::KeyboardBottom => None,
+            EnvTerm::KeyboardBottom | EnvTerm::LocalRegion(..) => None,
         }
     }
 }
@@ -369,7 +371,10 @@ fn env_dimension(term: EnvTerm, plus: f32) -> Option<Dimension> {
         EnvTerm::Inset(edge) => Dimension::Env(edge, plus),
         EnvTerm::Segment(var, x, y) => Dimension::Segment(var, x, y, plus),
         EnvTerm::Region(region, edge) => Dimension::Region(region, edge, plus),
-        EnvTerm::TitleBar(_) | EnvTerm::Local(_) | EnvTerm::KeyboardBottom => return None,
+        EnvTerm::TitleBar(_)
+        | EnvTerm::Local(_)
+        | EnvTerm::LocalRegion(..)
+        | EnvTerm::KeyboardBottom => return None,
     })
 }
 
@@ -499,10 +504,10 @@ impl Comparison {
     /// Resolve document fallbacks for Core before binding the reading box.
     pub fn resolve_substituted(&self, env: &Env) -> Option<Dimension> {
         if let Entry::Text { text, row } = &self.0.value {
-            if text.contains(env::KEYBOARD_BOTTOM) {
+            if text.contains(env::KEYBOARD_BOTTOM) || env::reads_local_region(text) {
                 let resolved = substitute::substitute(text, env)?;
-                // A keyboard read must stay live until Core knows the box's frame.
-                if resolved.contains(env::KEYBOARD_BOTTOM) {
+                // Owner measurements stay live until Core knows the box's frame.
+                if resolved.contains(env::KEYBOARD_BOTTOM) || env::reads_local_region(&resolved) {
                     return Some(Dimension::Compare(Self::substitution(&resolved, *row)));
                 }
             }
@@ -632,7 +637,9 @@ impl Comparison {
     pub fn reads_local(&self) -> bool {
         self.with(|e| match e {
             Entry::Tree(t) => t.any(&|n| matches!(n, Node::Env(EnvTerm::Local(_)))),
-            Entry::Text { text, .. } => text.contains(env::LOCAL_PREFIX),
+            Entry::Text { text, .. } => {
+                text.contains(env::LOCAL_PREFIX) || env::reads_local_region(text)
+            }
         })
     }
 
@@ -643,6 +650,9 @@ impl Comparison {
             Entry::Tree(t) => t.any(&|n| matches!(n, Node::Env(EnvTerm::Local(e)) if *e == edge)),
             Entry::Text { text, .. } => {
                 text.contains(&format!("{}{}", env::LOCAL_PREFIX, edge.name()))
+                    || env::Region::ALL
+                        .iter()
+                        .any(|r| text.contains(&format!("-{}{}", r.prefix(), edge.name())))
             }
         })
     }

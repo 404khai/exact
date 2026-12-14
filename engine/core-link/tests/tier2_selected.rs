@@ -558,3 +558,27 @@ fn inline_paragraphs_select_android_spans_without_promoting_plain_text() {
     assert!(exact_core_link::plan_uses_android_typography(&styled));
     assert!(!exact_core_link::plan_needs_tier2_text(&styled));
 }
+
+#[test]
+fn local_region_variables_keep_their_edge_and_owner() {
+    let source = r#"
+component App
+  view
+    column padding-top="calc(var(--exact-safe-area-corners-inset-top, 0px) + 24px)" padding-left="max(16px, var(--exact-layout-margins-inset-left))"
+      text "Drawer"
+"#;
+    let emit = |src: &str| exact_core_link::emit(&contract::compile(src).unwrap()).unwrap();
+    let reads =
+        |s: &str| s.contains("Op::LocalRegion(0, 0)") && s.contains("Op::LocalRegion(1, 3)");
+    assert!(reads(&emit(source)));
+    for mutant in [
+        source.replace(
+            "var(--exact-safe-area-corners-inset-top, 0px)",
+            "env(-exact-safe-area-corners-inset-top)",
+        ),
+        source.replace("layout-margins-inset-left", "layout-margins-inset-right"),
+    ] {
+        assert!(!reads(&emit(&mutant)));
+    }
+    assert!(contract::compile(&source.replace("inset-left", "inset-leading")).is_err());
+}

@@ -1234,6 +1234,7 @@ grow = [
   [56, "Keep independent timing gates on mounted rows and verify the drag and release values (LLP 1172.012 E1, E4)."],
   [125, "Select the scroll policy for layout pans and test bounded incremental input and release ownership (LLP 1215.003 D1)."],
   [129, "Keep independent timing gates on mounted rows and verify the drag and release values (LLP 1172.012 E1, E4)."],
+  [207, "Bind controller regions to the reading box and check placement, scroll credit and withdrawal (LLP 1263.000 D2)."],
   [47, "Select UIKit layout transitions and carry independent frame timing and cubic curves (LLP 1215.003)."],
   [60, "Anchor a visible row across vertical padding changes, lay out opposing insets and report native display mode."],
   [52, "Carry the declared rotation axis and angle to the UIKit presenter and gesture row (LLP 1172.012)."],
@@ -2235,6 +2236,7 @@ grow = [
   [14, "Remeasure mounted text within a layout turn when the backing scale changes (LLP 1190 C4)."],
   [14, "Invalidate a native height anchor when its insets change at the same frame (LLP 1215.003)."],
   [11, "Keep off-grid box lengths in the point representation through layout (LLP 1190)."],
+  [29, "Carry physical region bands with a validated owner allocation (LLP 1263.000 D2)."],
 ]
 
 [[piece]]

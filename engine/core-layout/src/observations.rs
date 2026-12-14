@@ -9,13 +9,19 @@ pub(super) struct PaneQuery {
 }
 
 #[derive(Clone, Default)]
+pub(super) struct Depths {
+    pub local: [i32; 5],
+    pub regions: Option<Rc<[[i32; 4]; 5]>>,
+}
+
+#[derive(Clone, Default)]
 pub(super) struct Observations {
     expansions: BTreeMap<SlotId, Expansion>,
     padding: BTreeMap<SlotId, [i32; 4]>,
     pub(super) containers: BTreeMap<SlotId, (i32, Option<i32>)>,
     pub(super) queries: BTreeMap<SlotId, PaneQuery>,
     pub(super) owners: BTreeMap<SlotId, OwnerBlock>,
-    pub(super) readers: BTreeMap<SlotId, [i32; 5]>,
+    pub(super) readers: BTreeMap<SlotId, Depths>,
 }
 
 impl CoreLayoutDriver {
@@ -123,10 +129,18 @@ impl CoreLayoutDriver {
         Ok(())
     }
 
-    pub(super) fn observe_reader(&mut self, slot: SlotId) {
+    pub(super) fn observe_reader(&mut self, slot: SlotId, regional: bool) {
         let state = self.observations.get_or_insert_with(Default::default);
-        if !state.readers.contains_key(&slot) {
-            Rc::make_mut(state).readers.insert(slot, [0; 5]);
+        if state
+            .readers
+            .get(&slot)
+            .is_some_and(|r| !regional || r.regions.is_some())
+        {
+            return;
+        }
+        let reader = Rc::make_mut(state).readers.entry(slot).or_default();
+        if regional {
+            reader.regions = Some(Default::default());
         }
     }
 
@@ -150,27 +164,46 @@ impl CoreLayoutDriver {
         }
     }
 
-    fn depth_at(&self, observations: &Observations, slot: SlotId) -> Option<[i32; 5]> {
+    fn changed_depth(&self, state: &Observations, slot: SlotId) -> Option<Depths> {
+        let old = state.readers.get(&slot)?;
         let node = self.nodes.find(&slot_key(slot))?;
         if !node.participates {
             return None;
         }
         let w = i64::from(node.size.width.raw());
         let h = i64::from(node.size.height.raw());
-        let Some((owner, x, y)) = self.allocation(observations, slot) else {
-            return Some([0; 5]);
-        };
-        let [top, right, bottom, left] = owner.overlap(x, y, w, h);
-        let gap = (i64::from(owner.size.height) - y - h).max(0);
-        let keyboard = self
-            .env
-            .as_ref()
-            .map_or(0., |env| (env.keyboard_height - env.keyboard_gap).max(0.));
-        let units = owner
-            .keyboard
-            .unwrap_or_else(|| (f64::from(keyboard) * 64. + 0.5) as i32);
-        let reach = (i64::from(units) - gap).max(0) as i32;
-        Some([top, right, bottom, left, reach])
+        let mut local = [0; 5];
+        let mut regions = [[0; 4]; 5];
+        if let Some((owner, x, y)) = self.allocation(state, slot) {
+            if old.regions.is_some() {
+                regions = owner
+                    .regions
+                    .unwrap_or([owner.band; 5])
+                    .map(|band| owner.overlap_with(band, x, y, w, h));
+            }
+            local[..4].copy_from_slice(&owner.overlap(x, y, w, h));
+            let gap = (i64::from(owner.size.height) - y - h).max(0);
+            let keyboard = self
+                .env
+                .as_ref()
+                .map_or(0., |env| (env.keyboard_height - env.keyboard_gap).max(0.));
+            let units = owner
+                .keyboard
+                .unwrap_or_else(|| (f64::from(keyboard) * 64. + 0.5) as i32);
+            local[4] = (i64::from(units) - gap).max(0) as i32;
+        }
+        let changed = old
+            .regions
+            .as_deref()
+            .is_some_and(|previous| *previous != regions);
+        (changed || old.local != local).then(|| Depths {
+            local,
+            regions: if changed {
+                Some(Rc::new(regions))
+            } else {
+                old.regions.clone()
+            },
+        })
     }
 
     pub(super) fn placed_box_offset(&self, slot: SlotId) -> LayoutPoint {
@@ -211,6 +244,10 @@ impl CoreLayoutDriver {
                     keyboard: None,
                     reserved: 0,
                     minimum_margins: None,
+                    regions: observations.readers.get(&slot).and_then(|r| {
+                        r.regions.as_ref()?;
+                        self.env.as_ref()?.regions.units()
+                    }),
                 };
                 return Some((document, x, y));
             };
@@ -245,18 +282,15 @@ impl CoreLayoutDriver {
                     }
                 }
             }
-            let depth = state
-                .readers
-                .get(&id)
-                .and_then(|previous| self.depth_at(state, id).filter(|d| d != previous));
+            let depth = self.changed_depth(state, id);
             if old != new || depth.is_some() {
                 changed.push((id, Some(new), depth));
             }
         }
-        for (&id, &previous) in &state.readers {
+        for &id in state.readers.keys() {
             slices.charge().await;
             if !state.expansions.contains_key(&id) {
-                if let Some(depth) = self.depth_at(state, id).filter(|d| *d != previous) {
+                if let Some(depth) = self.changed_depth(state, id) {
                     changed.push((id, None, Some(depth)));
                 }
             }

@@ -26,6 +26,8 @@ pub struct MathEnv<'a> {
     document: &'a LayoutEnv,
     font: Option<(f32, f32, &'a Cell<FontCalculation>)>,
     local: [i32; 5],
+    regional: Option<&'a [[i32; 4]; 5]>,
+    extension: [i32; 4],
     container: [Option<i32>; 2],
     read: Option<&'a Cell<InsetReads>>,
 }
@@ -36,6 +38,8 @@ impl<'a> From<&'a LayoutEnv> for MathEnv<'a> {
             document,
             font: None,
             local: [0; 5],
+            regional: None,
+            extension: [0; 4],
             container: [None; 2],
             read: None,
         }
@@ -55,6 +59,8 @@ impl core::ops::Deref for MathEnv<'_> {
 struct InsetReads {
     window: u8,
     local_edges: u8,
+    region_credit: [i32; 4],
+    regional: bool,
     container: bool,
 }
 
@@ -118,6 +124,23 @@ impl MathEnv<'_> {
         self.depth(edge)
     }
 
+    fn region_depth(&self, region: u8, edge: u8) -> Option<f64> {
+        let edge = usize::from(edge);
+        let extension = *self.extension.get(edge)?;
+        let value = match self.regional {
+            Some(bands) => (bands.get(usize::from(region))?[edge] - extension).max(0),
+            None if region < 5 => 0,
+            None => return None,
+        };
+        if let Some(read) = self.read {
+            let mut sources = read.get();
+            sources.region_credit[edge] = sources.region_credit[edge].max(value);
+            sources.regional = true;
+            read.set(sources);
+        }
+        Some(f64::from(value) / 64.)
+    }
+
     fn depth(&self, edge: u8) -> Option<f64> {
         if let Some(read) = self.read {
             let mut sources = read.get();
@@ -159,6 +182,8 @@ pub enum MathOp {
     Container(ViewportAxis, f64),
     EnvInset(u8),
     LocalInset(u8),
+    /// A region clipped to this box by the nearest content owner.
+    LocalRegion(u8, u8),
     KeyboardBottom,
     /// `env(-exact-<region>-inset-<edge>)`: `(region 0..5, edge 0..4)`.
     Region(u8, u8),
@@ -258,6 +283,7 @@ fn eval_scalar(ops: &[MathOp], idx: u16, env: &MathEnv<'_>) -> Option<f64> {
         MathOp::ViewportF64(axis, n) => Some(env.viewport_length(axis, n)),
         MathOp::Env(edge, plus) => Some(env.window_edge(edge)? + f64::from(plus)),
         MathOp::LocalInset(edge) => env.edge_depth(edge),
+        MathOp::LocalRegion(region, edge) => env.region_depth(region, edge),
         MathOp::KeyboardBottom => env.depth(4),
         MathOp::EnvInset(edge) => Some(env.window_edge(edge)?),
         MathOp::Region(region, edge) => Some(f64::from(env.regions.inset_or(
@@ -385,6 +411,7 @@ fn eval_calc(ops: &[MathOp], idx: u16, env: &MathEnv<'_>) -> Option<CalcValue> {
         )),
         MathOp::Env(edge, plus) => Some(linear_px(env.window_edge(edge)? + f64::from(plus))),
         MathOp::LocalInset(edge) => Some(linear_px(env.edge_depth(edge)?)),
+        MathOp::LocalRegion(region, edge) => Some(linear_px(env.region_depth(region, edge)?)),
         MathOp::KeyboardBottom => Some(linear_px(env.depth(4)?)),
         MathOp::EnvInset(edge) => Some(linear_px(env.window_edge(edge)?)),
         MathOp::Region(region, edge) => Some(linear_px(f64::from(env.regions.inset_or(
@@ -652,9 +679,8 @@ impl CoreLayoutDriver {
         };
         let read = Cell::new(InsetReads::default());
         let slot = self.math_slot;
-        let mut local = slot
-            .and_then(|s| self.observations.as_ref()?.readers.get(&s).copied())
-            .unwrap_or_default();
+        let reader = slot.and_then(|s| self.observations.as_ref()?.readers.get(&s));
+        let mut local = reader.map(|r| r.local).unwrap_or_default();
         if by != [0; 4] {
             for i in 0..4 {
                 local[i] = (local[i] - by[i]).max(0);
@@ -669,6 +695,8 @@ impl CoreLayoutDriver {
             document: &env,
             font: None,
             local,
+            regional: reader.and_then(|r| r.regions.as_deref()),
+            extension: by,
             read: Some(&read),
         };
         let resolved = resolver(id, input, signed, &mut |val| {
@@ -679,9 +707,9 @@ impl CoreLayoutDriver {
             let slot = slot.ok_or(CoreFault::InvalidPlan)?;
             self.observe_query(slot);
         }
-        if sources.local_edges != 0 {
+        if sources.local_edges != 0 || sources.regional {
             let slot = slot.ok_or(CoreFault::InvalidPlan)?;
-            self.observe_reader(slot);
+            self.observe_reader(slot, sources.regional);
         }
         let mut limit = 0;
         if let Some(edge) = padding {
@@ -691,6 +719,8 @@ impl CoreLayoutDriver {
             if sources.local_edges & (1 << edge) != 0 {
                 limit = limit.max(local[edge]);
             }
+            // The part beyond the safe band is an ordinary layout margin.
+            limit = limit.max(sources.region_credit[edge].min(local[edge]));
             if edge == 2 && sources.local_edges & (1 << 4) != 0 {
                 limit = limit.max(local[4]);
             }

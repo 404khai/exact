@@ -174,6 +174,9 @@ fn lower_node(node: &Node, ops: &mut Vec<MathOp>) -> Option<u16> {
         }
         Node::Env(EnvTerm::Segment(var, x, y)) => push(ops, Op::Segment(*var as u8, *x, *y)),
         Node::Env(EnvTerm::Local(edge)) => push(ops, Op::LocalInset(*edge as u8)),
+        Node::Env(EnvTerm::LocalRegion(region, edge)) => {
+            push(ops, Op::LocalRegion(*region as u8, *edge as u8))
+        }
         Node::Env(EnvTerm::KeyboardBottom) => push(ops, Op::KeyboardBottom),
         Node::Env(EnvTerm::TitleBar(_)) => None,
         Node::Negate(inner) => {
@@ -252,6 +255,7 @@ fn emit_sub_into(ops: &mut Vec<MathOp>, sub_ops: &[MathOp], sub_root: u16) -> Op
         | Op::EnvInset(_)
         | Op::KeyboardBottom
         | Op::LocalInset(_)
+        | Op::LocalRegion(..)
         | Op::Region(..)
         | Op::RegionPlus(..)
         | Op::Segment(..)
@@ -359,6 +363,7 @@ pub(crate) fn reads_env(ops: &[MathOp]) -> bool {
                 | MathOp::EnvInset(_)
                 | MathOp::KeyboardBottom
                 | MathOp::LocalInset(_)
+                | MathOp::LocalRegion(..)
                 | MathOp::Region(..)
                 | MathOp::RegionPlus(..)
                 | MathOp::Segment(..)
@@ -394,6 +399,7 @@ pub(crate) fn format_op(op: MathOp) -> String {
         Op::ViewportF64(a, v) => format!("Op::ViewportF64({}, {})", axis(a), f64_lit(v)),
         Op::KeyboardBottom => "Op::KeyboardBottom".into(),
         Op::LocalInset(e) => format!("Op::LocalInset({e})"),
+        Op::LocalRegion(r, e) => format!("Op::LocalRegion({r}, {e})"),
         Op::EnvInset(e) => format!("Op::EnvInset({e})"),
         Op::Region(r, e) => format!("Op::Region({r}, {e})"),
         Op::RegionPlus(r, e, v) => format!("Op::RegionPlus({r}, {e}, {})", f32_lit(v)),

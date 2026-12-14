@@ -142,7 +142,7 @@ where
 
     /// Supply a mounted route's allocation, or withdraw it to resume projected sizing.
     pub fn update_owner(&mut self, owner: ContentOwnerId, report: Option<OwnerSample>) -> Verdict {
-        self.report_owner(owner, report, None, None)
+        self.report_owner(owner, report, None, None, None)
     }
 
     /// Report physical occupancy in the mounted controller's own coordinates.
@@ -152,7 +152,7 @@ where
         report: Option<OwnerSample>,
         keyboard: f32,
     ) -> Verdict {
-        self.report_owner(owner, report, Some(keyboard), None)
+        self.report_owner(owner, report, Some(keyboard), None, None)
     }
 
     /// Report one controller's allocation and physical minimum margins atomically.
@@ -163,7 +163,23 @@ where
         keyboard: Option<f32>,
         minimum: [f32; 2],
     ) -> Verdict {
-        self.report_owner(owner, Some(report), keyboard, Some(minimum))
+        self.report_owner(owner, Some(report), keyboard, Some(minimum), None)
+    }
+
+    /// Submit the measured regions with the same allocation and keyboard sample.
+    pub fn update_controller_regions(
+        &mut self,
+        owner: ContentOwnerId,
+        report: OwnerSample,
+        keyboard: Option<f32>,
+        minimum: [f32; 2],
+        regions: exact_engine_api::LayoutRegions,
+    ) -> Verdict {
+        let bands = to_core_regions(regions).units();
+        if regions.present && bands.is_none() {
+            return Verdict::AppRefused;
+        }
+        self.report_owner(owner, Some(report), keyboard, Some(minimum), bands)
     }
 
     fn report_owner(
@@ -172,6 +188,7 @@ where
         report: Option<OwnerSample>,
         keyboard: Option<f32>,
         minimum: Option<[f32; 2]>,
+        regions: Option<[[i32; 4]; 5]>,
     ) -> Verdict {
         let next = if let Some(sample) = report {
             if sample.cover > 1 {
@@ -186,6 +203,7 @@ where
             ) else {
                 return Verdict::AppRefused;
             };
+            block.regions = regions;
             if let Some(height) = keyboard {
                 if !height.is_finite() || height < 0. || height > sample.height {
                     return Verdict::AppRefused;
