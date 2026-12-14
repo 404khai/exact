@@ -172,7 +172,7 @@ impl Active {
             let binding = plan.binding(id);
             if crate::projection::props::inert_binding(&binding)
                 || crate::projection::props::dataset(&binding)
-                || crate::bindings::fixed_length(plan, &binding)
+                || crate::bindings::fixed_style(plan, &binding)
             {
                 census.record(format!("binding {}", id.0), "markup");
                 continue;

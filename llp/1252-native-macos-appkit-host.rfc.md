@@ -249,9 +249,10 @@ where several outlets could go back.
 #### Opacity keyframes
 
 Select the shared Apple track builder only for a plan that uses keyframes.
-Check every choice at admission. AppKit accepts opacity tracks. Keep the
-clock with the mounted layer and generation across a move, a change of
-exit instructions or a new safe area. Removing the declaration clears
+AppKit accepts opacity tracks. Check every choice of each entry and exit
+animation. Report the authored binding if any choice uses an unsupported
+track. Keep the clock with the mounted layer and generation across a move,
+a change of exit instructions or a new safe area. Removing the declaration clears
 the track. Reduce Motion skips playback and retains a requested final fill.
 
 On removal, discard input and accessibility with the native view. For a

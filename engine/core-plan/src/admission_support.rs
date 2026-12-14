@@ -75,6 +75,7 @@ pub(super) fn inspect(
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AdmissionSite {
     Node(exact_plan::NodesId),
+    Handler(exact_plan::NodesId, exact_plan::HandlersId),
     ModuleSource(exact_plan::StrId),
     Send(exact_plan::StrId),
     Binding(exact_plan::BindingsId),
