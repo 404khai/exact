@@ -904,6 +904,21 @@ fn box_shadow_transform_hook_is_emitted_only_when_selected() {
     assert!(wired.contains(
         "@MainActor @inline(__always) func syncBoxShadowTransformHook(_ view: SessionView, _ id: UInt32, _ transform: CATransform3D) { view.syncBoxShadowTransform(id, transform) }"
     ));
+    assert!(!wired.contains("syncGestureShadow"));
+    for box_shadow in [false, true] {
+        let mut links = String::new();
+        SwiftHooks {
+            gestures: true,
+            box_shadow,
+            ..SwiftHooks::default()
+        }
+        .emit(&mut links);
+        let (_, sample) = links.split_once("func syncGestureShadow(").unwrap();
+        assert_eq!(
+            sample.contains("sessionView?.syncBoxShadowTransform(id, CATransform3DMakeAffineTransform(transform))"),
+            box_shadow
+        );
+    }
 }
 
 #[test]

@@ -83,6 +83,19 @@ pub(super) fn emit_face(out: &mut String, paint: &str, commit: &str, transform: 
     );
 }
 
+pub(super) fn emit_shadow(out: &mut String, hooks: &super::SwiftHooks) {
+    if !hooks.gestures {
+        return;
+    }
+    out.push_str("@MainActor @inline(__always) func syncGestureShadow(_ host: GestureSessionHost, _ node: UInt64, _ transform: CGAffineTransform) {\n");
+    if hooks.box_shadow {
+        out.push_str(
+            "  guard let id = UInt32(exactly: node) else { return }\n  host.sessionView?.syncBoxShadowTransform(id, CATransform3DMakeAffineTransform(transform))\n",
+        );
+    }
+    out.push_str("}\n");
+}
+
 pub(super) fn emit_pan(out: &mut String, layout_pan: bool) {
     out.push_str("@MainActor func makePolicyPan(_ policy: UInt32, in host: SessionView, node: UInt32) -> ScrollPolicyPan {\n");
     if layout_pan {

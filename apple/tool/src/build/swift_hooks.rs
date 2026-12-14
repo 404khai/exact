@@ -922,6 +922,7 @@ impl SwiftHooks {
     }
 
     fn emit_host_hooks(&self, out: &mut String) {
+        gesture_hooks::emit_shadow(out, self);
         if self.test_identifiers {
             let publisher = if self.scene_content {
                 "view is SceneContent"

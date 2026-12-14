@@ -884,6 +884,7 @@ grow = [
   [2, "Share native timing construction between the two Apple hosts (LLP 1172.012 E1)."],
   [3, "Select the UIKit scene for rotation even when no box transform can appear (LLP 1172.012 E1)."],
   [35, "Hand the mounted transform between presenters without an intermediate identity frame (LLP 1172.012 E1)."],
+  [14, "Apply the sampled rotation to outer shadow layers only in products with both presenters (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

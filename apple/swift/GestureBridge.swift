@@ -788,6 +788,7 @@ final class ExactGestureBridge: UIGestureRecognizer, UIGestureRecognizerDelegate
         paintLayer?.setAffineTransform(transform)
       }
       guard targetDepth == 0 else { return }
+      if let transform { syncGestureShadow(hostSession, nodeId, transform) }
       if let view, abs(view.alpha - alpha) > 1e-4 { view.alpha = alpha }
       paintLayer?.opacity = Float(alpha)
     }
