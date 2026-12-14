@@ -102,7 +102,19 @@ extension SessionView {
 
   func performNavigationBack() -> Bool {
     guard let session else { return false }
+    let button = appToolbarBack(self)
+    let generation = button.flatMap { snapshot?.node($0.id)?.generation }
     flushPendingFocusOut()
+    guard self.session == session else { return false }
+    if let button {
+      guard let generation, let current = appToolbarBack(self), current.id == button.id,
+        current.enabled, snapshot?.node(button.id)?.generation == generation
+      else { return false }
+      // Confirming marked text can disable or remove Back. A worker may
+      // publish that change later, so this invocation only confirms the edit.
+      guard prepareAppBackEdit(self) else { return false }
+      if finishAppFieldComposition(self) { return true }
+    }
     guard postAppBack(session) else { return false }
     take()
     return true
