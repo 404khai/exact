@@ -204,6 +204,9 @@ fn set(
     }
     if id == K::Rotate {
         let (axis, degrees) = super::paint::rotation(value)?;
+        if unsets(binding.id, value) {
+            return Some(Declaration::Paint(super::paint::PaintOp::clear_rotation()));
+        }
         return Some(Declaration::Paint(super::paint::PaintOp::rotation(
             axis.map(f32::to_bits),
             degrees.to_bits(),

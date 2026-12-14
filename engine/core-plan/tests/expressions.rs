@@ -289,6 +289,33 @@ fn uikit_rotation_checks_both_paths_to_a_decision() {
 }
 
 #[test]
+fn uikit_rotation_requires_paint_order_for_active_choices() {
+    use exact_core_plan::{AdmissionHost, PAINT_ORDER};
+    let p = contract::compile(
+        r#"component App:
+  state idle = true
+  view:
+    column:
+      text "A" rotate=(idle ? "none" : "0deg")
+      text "B"
+"#,
+    )
+    .unwrap();
+    let mut links = exact_core_link::DYNAMIC;
+    let report = links.admit_on(AdmissionHost::UIKit, &p, |_, _| {}).unwrap();
+    assert!(report.missing.is_empty(), "{:?}", report.missing);
+    assert!(exact_core_plan::needs_paint_order(&report.used));
+    links.property_mask &= !PAINT_ORDER;
+    let report = links.admit_on(AdmissionHost::UIKit, &p, |_, _| {}).unwrap();
+    assert!(report
+        .missing
+        .contains_key("layout.positioned-paint-order-unlinked"));
+    let product = exact_core_link::emit_uikit(&p, false, false, true, false).unwrap();
+    assert!(product.contains("PaintOp::clear_rotation()"));
+    assert!(product.contains("PaintOp::rotation("));
+}
+
+#[test]
 fn uikit_accepts_closed_rotation_choices_only() {
     use exact_core_plan::{AdmissionHost, AdmissionSite};
     let plan = |rotation: &str| {

@@ -395,6 +395,45 @@ mod native_projection {
                 let (active, idle) = if turned { (left, right) } else { (right, left) };
                 assert_eq!(rotation(&scene, active), Some(([0., 1., 0.], 90.)));
                 assert_eq!(rotation(&scene, idle), None);
+                assert_eq!(
+                    scene
+                        .row::<exact_scene::PaintOrder>(active)
+                        .map(|(r, _)| r.rank),
+                    Some(1)
+                );
+                assert!(scene.row::<exact_scene::PaintOrder>(idle).is_none());
+            }
+        }
+
+        #[test]
+        fn uikit_rotation_zero_stacks_and_none_restores_flow() {
+            let (mut engine, mut scene) = open_ios(
+                r#"component App:
+  state idle = true
+  action toggle:
+    idle = !idle
+  view:
+    column:
+      button "Turn" press=toggle testId="turn"
+      text "A" testId="label" rotate=(idle ? "none" : "0deg")
+      text "B"
+"#,
+            );
+            let turn = find_by_test_id(&mut engine, "turn");
+            let label = find_by_test_id(&mut engine, "label");
+            for (step, rank) in [None, Some(1), None].into_iter().enumerate() {
+                if step > 0 {
+                    assert_eq!(engine.post(Event::Press { node: turn }), Verdict::Queued);
+                    assert_eq!(engine.run(), Verdict::Accepted);
+                    apply_next(&mut engine, &mut scene);
+                }
+                assert_eq!(rotation(&scene, label), None);
+                assert_eq!(
+                    scene
+                        .row::<exact_scene::PaintOrder>(label)
+                        .map(|(r, _)| r.rank),
+                    rank
+                );
             }
         }
 

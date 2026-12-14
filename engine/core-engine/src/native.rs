@@ -1278,6 +1278,7 @@ fn record_gesture(
     };
     let rotate = paint
         .and_then(|p| p.rotation)
+        .map(exact_core_plan::paint::Rotation::transform)
         .and_then(exact_core_plan::presentation::planar_rotation)
         .map_or(0., |angle| {
             mask |= 1 << 2;

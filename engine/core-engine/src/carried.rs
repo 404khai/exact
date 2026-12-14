@@ -624,6 +624,7 @@ pub(super) fn transform_row(
     );
     let ([axis_x, axis_y, axis_z], angle) = paint
         .and_then(|p| p.rotation)
+        .map(exact_core_plan::paint::Rotation::transform)
         .unwrap_or(exact_core_plan::paint::IDENTITY_ROTATION);
     if tx == 0.0
         && ty == 0.0

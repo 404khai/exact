@@ -28,6 +28,23 @@ pub enum PaintValue {
 
 pub const IDENTITY_ROTATION: ([f32; 3], f32) = ([0., 0., 1.], 0.);
 
+/// An explicit `none` resets a gesture but leaves the box in flow. An angle
+/// of zero still establishes a stacking context (CSS Transforms 2).
+#[derive(Clone, Copy)]
+pub enum Rotation {
+    Clear,
+    Axis([f32; 3], f32),
+}
+
+impl Rotation {
+    pub fn transform(self) -> ([f32; 3], f32) {
+        match self {
+            Self::Clear => IDENTITY_ROTATION,
+            Self::Axis(axis, angle) => (axis, angle),
+        }
+    }
+}
+
 pub fn rotation(value: &exact_plan::Value) -> Option<([f32; 3], f32)> {
     match value {
         exact_plan::Value::Number(n) if (*n as f32).is_finite() => Some(([0., 0., 1.], *n as f32)),
@@ -96,7 +113,7 @@ pub struct PaintInputs<'a> {
     pub translate_percent: Option<[f32; 2]>,
     pub translate_z: Option<f32>,
     pub scale: Option<f32>,
-    pub rotation: Option<([f32; 3], f32)>,
+    pub rotation: Option<Rotation>,
     /// An authored none cancels playback without discarding the latest pose.
     pub skip_transition: [bool; 2],
     /// Position of the authored pivot relative to the centre of the mounted box.
@@ -348,12 +365,22 @@ impl PaintOp {
             apply: |out, [bits, _], _, _| out.translate_z = Some(f32::from_bits(bits)),
         }
     }
+    pub fn clear_rotation() -> Self {
+        Self {
+            field: PaintField::Rotate,
+            value: PaintValue::None,
+            apply: |out, _, _, _| out.rotation = Some(Rotation::Clear),
+        }
+    }
     pub fn rotation(axis: [u32; 3], degrees: u32) -> Self {
         Self {
             field: PaintField::Rotate,
             value: PaintValue::Rotation(axis, degrees),
             apply: |out, [x, y], [z, angle], _| {
-                out.rotation = Some(([x, y, z].map(f32::from_bits), f32::from_bits(angle)));
+                out.rotation = Some(Rotation::Axis(
+                    [x, y, z].map(f32::from_bits),
+                    f32::from_bits(angle),
+                ));
             },
         }
     }
