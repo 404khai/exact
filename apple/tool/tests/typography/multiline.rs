@@ -237,6 +237,10 @@ struct MultilineLineHeightMain {
     check(layout.attribute(.foregroundColor, at: first.length + 1, effectiveRange: nil) as? UIColor == .blue,
       "path projection lost the next run's attributes")
     check(runs.string == first.string + second.string, "projection changed the inline source")
+    let flags = "release-42 -fast -32 (-1) x:+value 3-7"
+    let expectedFlags = "release-\u{200B}42 -\u{200B}fast -32 (-1) x:\u{2060}+value 3-\u{200B}7"
+    let identifiers = prewrappedLayout(NSAttributedString(string: flags))
+    check(identifiers.string == expectedFlags, "wrong breaks in pre-wrapped identifiers")
     let path = "  SDK_DIR=/data/test/.sdk/versions/node/bin/node/start"
     let size = CGSize(width: 236, height: 500)
     let prewrap = SceneKernelWhiteSpace.prewrap.rawValue
@@ -264,14 +268,23 @@ struct MultilineLineHeightMain {
       check(label.attributedText?.string == expected, "layout characters escaped into the label")
       check(abs(CGFloat(raw.height) - fit) < 1, "path height measured \(raw.height), expected \(fit)")
       check(abs(label.sizeThatFits(size).height - fit) < 1, "the displayed path wraps differently")
-      let manager = NSLayoutManager()
-      let original = NSTextStorage(string: "🌏/a/ b/人/\n/")
-      original.addLayoutManager(manager)
-      manager.delegate = label
-      for i in 0...original.length {
-        let allow = label.layoutManager(manager, shouldBreakLineByWordBeforeCharacterAt: i)
-        check(allow == (whitespace != prewrap || i != 3), "wrong path break in source offsets")
+      var breaks = [Int]()
+      let content = label.layoutText(runs) { breaks.append($0) }
+      check(breaks == (whitespace == prewrap ? [3] : []), "wrong UTF-16 insertion offsets")
+      check(content.string == (whitespace == prewrap ? layout.string : runs.string),
+        "selection and rendering disagree at a path boundary")
+
+      view.applyTypography(label, 1, text: flags)
+      breaks.removeAll()
+      let projected = label.layoutText(NSAttributedString(string: flags)) { breaks.append($0) }
+      check(projected.string == (whitespace == prewrap ? expectedFlags : flags),
+        "identifier wrapping leaked across reuse")
+      check(label.attributedText?.string == flags, "an identifier gained invisible characters")
+      let restored = NSMutableString(string: projected.string)
+      for (n, i) in breaks.enumerated().reversed() {
+        restored.deleteCharacters(in: NSRange(location: i + n, length: 1))
       }
+      check(restored as String == flags, "break offsets did not recover the source")
     }
   }
 

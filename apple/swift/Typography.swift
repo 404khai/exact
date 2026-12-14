@@ -1,6 +1,12 @@
 import CoreText
 import UIKit
 
+// A label may lay out a copy with extra break hints. Each insertion is one
+// UTF-16 unit at the reported boundary in the original string.
+@MainActor protocol ProjectedTextLabel: UILabel {
+  func layoutText(_ source: NSAttributedString, insertedAt: (Int) -> Void) -> NSAttributedString
+}
+
 // UIKit's fixed line height puts its extra leading above the baseline. Moving the
 // baseline up by half that leading puts equal space above and below the font box.
 func lineAttributes(
@@ -26,27 +32,49 @@ func lineAttributes(
   return attributes
 }
 
-// UIKit takes an ordinary break after a slash in a path. CSS pre-wrap keeps
-// adjacent ASCII path segments together until it needs an emergency break.
-// Insert word joiners only in the sizing and drawing copies. Keep the mounted
-// string, accessibility, selection and inline source offsets unchanged.
-func prewrappedLayout(_ text: NSAttributedString) -> NSAttributedString {
+// Keep soft break hints in the layout copy. The published string still owns
+// accessibility, inline attributes, selection and copy offsets.
+func prewrappedLayout(
+  _ text: NSAttributedString, insertedAt: (Int) -> Void = { _ in }
+) -> NSAttributedString {
   var result: NSMutableAttributedString?
   var start = 0
-  var slash = false
+  var previous: UInt16 = 0
+  var before: UInt16 = 0
   for (offset, unit) in text.string.utf16.enumerated() {
-    if slash && (0x21...0x7E).contains(unit) {
-      if result == nil { result = NSMutableAttributedString() }
-      result?.append(text.attributedSubstring(from: NSRange(start..<offset)))
-      let attributes = text.attributes(at: offset - 1, effectiveRange: nil)
-      result?.append(NSAttributedString(string: "\u{2060}", attributes: attributes))
-      start = offset
+    defer { (before, previous) = (previous, unit) }
+    guard (0x21...0x7E).contains(unit) else { continue }
+    let hint: String
+    switch previous {
+    case 0x2F:
+      // Keep ASCII path segments together until they need an emergency break.
+      hint = "\u{2060}"
+    case 0x3A where unit == 0x2B:
+      // A colon and plus sign in an option such as -X:+trace stay together.
+      hint = "\u{2060}"
+    case 0x2D:
+      // Permit a break in release-123, but leave a negative number whole.
+      func letter(_ value: UInt16) -> Bool { (0x61...0x7A).contains(value | 0x20) }
+      func digit(_ value: UInt16) -> Bool { (0x30...0x39).contains(value) }
+      guard letter(unit) || (digit(unit) && (letter(before) || digit(before))) else { continue }
+      hint = "\u{200B}"
+    default:
+      continue
     }
-    slash = unit == 0x2F
+    if result == nil { result = NSMutableAttributedString() }
+    result?.append(text.attributedSubstring(from: NSRange(start..<offset)))
+    let attributes = text.attributes(at: offset - 1, effectiveRange: nil)
+    result?.append(NSAttributedString(string: hint, attributes: attributes))
+    insertedAt(offset)
+    start = offset
   }
   guard let result else { return text }
   result.append(text.attributedSubstring(from: NSRange(start..<text.length)))
   return result
+}
+
+private func needsPrewrapHints(_ text: String) -> Bool {
+  text.utf8.contains { $0 == 0x2F || $0 == 0x2D || $0 == 0x3A }
 }
 
 private protocol TypographyApplied: UILabel {
@@ -55,19 +83,13 @@ private protocol TypographyApplied: UILabel {
 final class PlainTypographyLabel: UILabel, TypographyApplied {
   fileprivate var applied: (ObjectIdentifier, String, TypographyAttrKey, UInt32)?
 }
-class TypographyLabel: UILabel, TypographyApplied, NSLayoutManagerDelegate {
+class TypographyLabel: UILabel, TypographyApplied, ProjectedTextLabel {
   fileprivate var hadTracking = false, suppressedDraw = false, skipKernScan = false
-  fileprivate var wrapPaths = false {
-    didSet { if wrapPaths != oldValue { setNeedsDisplay() } }
+  fileprivate var wrapHints = false {
+    didSet { if wrapHints != oldValue { setNeedsDisplay() } }
   }
-  // Selection uses the original UTF-16 offsets. Mirror the drawing copy's
-  // word joiners through TextKit's break callback without editing that text.
-  func layoutManager(
-    _ layoutManager: NSLayoutManager, shouldBreakLineByWordBeforeCharacterAt i: Int
-  ) -> Bool {
-    guard wrapPaths, let raw = layoutManager.textStorage?.mutableString, i > 0, i < raw.length
-    else { return true }
-    return raw.character(at: i - 1) != 0x2F || !(0x21...0x7E).contains(raw.character(at: i))
+  func layoutText(_ source: NSAttributedString, insertedAt: (Int) -> Void) -> NSAttributedString {
+    wrapHints ? prewrappedLayout(source, insertedAt: insertedAt) : source
   }
   private var inSelfDrawingControl = false
   fileprivate var applied: (ObjectIdentifier, String, TypographyAttrKey, UInt32)?
@@ -102,13 +124,13 @@ class TypographyLabel: UILabel, TypographyApplied, NSLayoutManagerDelegate {
     skipKernScan = true
     attributedText = nil
     text = nil
-    (applied, skipKernScan, wrapPaths) = (nil, false, false)
+    (applied, skipKernScan, wrapHints) = (nil, false, false)
   }
   // UIKit retains private tracking after removing its public attribute. A projection
   // of the whole current string has no history and keeps the mounted view's identity.
   private func projection(_ label: UILabel, paint: Bool = false) -> UILabel {
     if paint { label.textColor = textColor.resolvedColor(with: traitCollection) }
-    let content = wrapPaths ? attributedText.map(prewrappedLayout) : attributedText
+    let content = wrapHints ? attributedText.map { prewrappedLayout($0) } : attributedText
     (label.attributedText, label.numberOfLines) = (content, numberOfLines)
     return label
   }
@@ -132,7 +154,7 @@ class TypographyLabel: UILabel, TypographyApplied, NSLayoutManagerDelegate {
       suppressedDraw = true
       return
     }
-    hadTracking || wrapPaths
+    hadTracking || wrapHints
       ? projection(UILabel(frame: bounds), paint: true).drawText(in: bounds)
       : super.drawText(in: rect)
   }
@@ -234,7 +256,7 @@ extension SessionView {
     let hyphenate = row?.hyphens == SceneKernelHyphens.auto.rawValue
     let prewrap = white == SceneKernelWhiteSpace.prewrap.rawValue
     if let paragraph = inlineParagraph(self, id, label, height, dir, hyphenate, white) {
-      (label as? TypographyLabel)?.wrapPaths = prewrap && paragraph.string.utf8.contains(0x2F)
+      (label as? TypographyLabel)?.wrapHints = prewrap && needsPrewrapHints(paragraph.string)
       (label as? TypographyApplied)?.applied = nil
       if label.attributedText?.isEqual(to: paragraph) != true { label.attributedText = paragraph }
       return
@@ -253,9 +275,9 @@ extension SessionView {
       label as? TypographyApplied, label as? TypographyLabel
     )
     if let prev = cached?.applied, prev == next { return }
-    typo?.wrapPaths = prewrap && text.utf8.contains(0x2F)
+    typo?.wrapHints = prewrap && needsPrewrapHints(text)
     if !hyphenate && height == nil && spacing == 0 && dec == 0 && dir == .natural
-      && typo?.wrapPaths != true
+      && typo?.wrapHints != true
       && typo?.hadTracking != true && !text.contains("\t")
       && isCleanParagraph(text, SceneKernelWhiteSpace(rawValue: white)!)
     {

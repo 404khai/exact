@@ -906,6 +906,7 @@ grow = [
   [408, "Admit and present route-owned link menus with current checkmarks. LLP 1245.000 S4."],
   [105, "Animate the current native background after UIKit paints. LLP 1172.012 E4."],
   [144, "Paint selected linear backgrounds with the local native appearance. LLP 1263."],
+  [22, "Use the same breaks in pre-wrapped identifiers for native text layout and selection (LLP 1258.003 D4)."],
 ]
 
 [[piece]]
