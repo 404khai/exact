@@ -4,7 +4,62 @@ class LabelScaleWindow: NSWindow {
 }
 
 extension ExactMacAppDelegate {
+  #if TEST_WORKER_ENGINE
+    private func checkPreviewMeasurements() {
+      let done = DispatchSemaphore(value: 0)
+      DispatchQueue.global(qos: .userInitiated).async {
+        defer { done.signal() }
+        let worker = WorkerCoreTextMeasurer()
+        var run = ExactSceneMeasureRun()
+        run.style.size = 13
+        run.style.weight = 400
+        var paragraph = ExactSceneMeasureParagraph()
+        paragraph.clamp = 2
+        paragraph.strut.line_height_set = 1
+        paragraph.strut.line_height = 16
+        func measure(_ i: Int, _ bytes: Int) -> ExactSceneMetrics {
+          autoreleasepool {
+            var preview = [UInt8](repeating: 65, count: bytes)
+            for j in stride(from: 5, to: bytes, by: 6) { preview[j] = 32 }
+            preview[bytes - 2] = 65 + UInt8(i / 26)
+            preview[bytes - 1] = 65 + UInt8(i % 26)
+            run.text_count = UInt32(bytes)
+            return withUnsafePointer(to: &run) { ptr in
+              preview.withUnsafeBufferPointer {
+                worker.measure(.init(start: ptr, count: 1), paragraph, $0, 320)
+              }
+            }
+          }
+        }
+        func liveBytes() -> Int {
+          var stats = malloc_statistics_t()
+          malloc_zone_statistics(nil, &stats)
+          return Int(stats.size_in_use)
+        }
+        // Only the hidden suffix varies. Warm the fonts and allocator before sampling.
+        let first = measure(0, 16_384)
+        precondition(first.width > 0 && first.height == 32)
+        let before = liveBytes()
+        for i in 1...544 {
+          let value = measure(i, i <= 512 ? 16_384 : 131_072)
+          precondition(value.width == first.width && value.height == first.height)
+          precondition(value.baseline == first.baseline)
+        }
+        withExtendedLifetime(worker) {
+          let growth = liveBytes() - before
+          if growth >= 4 * 1024 * 1024 {
+            fatalError("long previews left \(growth) extra live bytes")
+          }
+        }
+      }
+      done.wait()
+    }
+  #endif
+
   @MainActor func exerciseWindow() {
+    #if TEST_WORKER_ENGINE
+      checkPreviewMeasurements()
+    #endif
     applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
     guard let window, let host = sessionView else { fatalError("missing list") }
     func find(_ name: String) -> UInt32? { host.testIds.first { $0.value == name }?.key }
