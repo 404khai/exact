@@ -70,6 +70,13 @@ pub(crate) fn wire_runtime(
         return runtime;
     }
     let mut rt = self::runtime(plan, indices) + &runtime;
+    if !plan.resource_pages.is_empty() {
+        let active = "row.active={resource:index,request,forced:refresh};";
+        rt = rt.replace(
+            active,
+            &format!("{active}keptHydrate(row.family??index,row,request);"),
+        );
+    }
     rt = rt.replace(
         "r.active={resource:index,request:r.request(),forced:forced.has(index)||before[index]===false};",
         "const req=r.request();r.active={resource:index,request:req,forced:forced.has(index)||before[index]===false};keptHydrate(index,r,req);",
@@ -154,6 +161,36 @@ mod tests {
             fragment: None,
         });
         assert_eq!(notes_res.exit_code, 0, "{:?}", notes_res.findings);
+
+        let shop_out = temp.path().join("shop");
+        let shop_res = crate::build_unmeasured(&crate::Build {
+            app: root.join("apps/shop"),
+            out: shop_out.clone(),
+            development: false,
+            fragment: None,
+        });
+        assert_eq!(shop_res.exit_code, 0, "{:?}", shop_res.findings);
+        let shop_html = std::fs::read_to_string(shop_out.join("index.html")).unwrap();
+        let shop_regions: Vec<String> = std::fs::read_dir(shop_out.join("regions"))
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|e| e == "js"))
+            .map(|p| std::fs::read_to_string(p).unwrap())
+            .collect();
+        let shop_all = format!("{shop_html}\n{}", shop_regions.join("\n"));
+        assert!(
+            !shop_html.contains("exact:kept:v1:"),
+            "tx_lazy / data_split must keep the repeat-visit localStorage wake out of inline HTML (0 B inline HTML)"
+        );
+        assert!(
+            shop_all.contains("exact:kept:v1:") && shop_all.contains("keptPersist(") && shop_all.contains("keptHydrate("),
+            "apps/shop must emit Web keep hydration runtime in its external module: regions_count={}",
+            shop_regions.len()
+        );
+        assert!(
+            shop_all.contains("fetchpriority:\"high\"") && shop_all.contains("loading:\"eager\""),
+            "apps/shop featured hero banner must emit loading:'eager' and fetchpriority:'high'"
+        );
 
         // Embedding Notes must omit the kept runtime.
         let embed_out = temp.path().join("notes-embed");

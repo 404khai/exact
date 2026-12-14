@@ -110,6 +110,12 @@ pub(crate) fn document(
     let mut early = false;
     let mut reads_route = false;
     let mut compares = false;
+    // Page zero needs the settled query. Later requests must not overtake it.
+    let first_page = plan
+        .resource_pages
+        .iter()
+        .map(|p| p.resource.0 as usize)
+        .min();
     for row in &set.rows {
         let (gate, value) = decide(&row.gate, Some(&own), name);
         let prepare = match value {
@@ -120,6 +126,9 @@ pub(crate) fn document(
         let index = (plan.resources.iter())
             .position(|r| plan.str(r.name) == row.resource)
             .ok_or("A launch row names a resource")?;
+        if first_page.is_some_and(|first| index >= first) {
+            continue;
+        }
         if let Some(allowed) = &route_guard_res {
             if !allowed.contains(&index) {
                 continue;

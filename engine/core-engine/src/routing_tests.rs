@@ -869,6 +869,27 @@ component App:
           column id=`found-${e.id}` flex=1 testId="results":
             text "Matches"
 "#;
+    // A result controller can allocate less than the row's declared height.
+    let row = source
+        .replace("  view:", "  state automatic = true\n  view:")
+        .replace(
+            "column id=`found-${e.id}` flex=1",
+            r#"scroll id=`found-${e.id}` display="flex" flex-direction="row" width=100 height=40 flex-shrink=0 overflow-x=(automatic ? "auto" : "scroll") overflow-y="hidden""#,
+        )
+        .replace(r#"text "Matches""#, "view width=240 height=20 flex-shrink=0");
+    let plan = contract::compile(&row).unwrap();
+    let inputs = crate::failure_tests::test_host(Viewport {
+        width: 320.,
+        height: 640.,
+        font: 16.,
+    });
+    let error = CoreEngine::new(&plan, 7, inputs).err();
+    assert!(
+        error
+            .as_deref()
+            .is_some_and(|e| e.contains("style-binding.computed")),
+        "{error:?}"
+    );
     for (selector, paired) in [("`found-${e.id}`", true), ("\"found-outside\"", false)] {
         let plan = contract::compile(&source.replace(
             "aria-controls=`found-${e.id}`",

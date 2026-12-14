@@ -9,7 +9,7 @@ use exact_core::{
     style_ir::{StyleOperand, StyleValue},
     CoreFault, SlotId, Turn,
 };
-use exact_plan::{BindingsRow, Plan, Value};
+use exact_plan::{BindingsId, BindingsRow, Plan, Value};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Declaration {
@@ -25,13 +25,22 @@ pub enum Declaration {
 
 pub type Bind = fn(&Plan, &BindingsRow, StyleLink) -> Option<Box<dyn BoundStyle>>;
 pub type StyleLink = fn(&Plan, &BindingsRow, &Value) -> Option<Declaration>;
+pub type BlockGuard = fn(
+    &Plan,
+    &dyn Fn(BindingsId) -> Option<bool>,
+    Option<crate::StyleColumn>,
+    &mut dyn FnMut(BindingsId),
+);
 
 /// The generated product supplies the parser's answers for its own wire rows. Only
 /// a product with a dynamic declaration takes the evaluator for a bound style.
 #[derive(Clone, Copy)]
 pub struct StyleUnit {
     pub borders: Option<exact_core::layout_seam::BorderReader>,
+    /// Check flow and slot scope only for bindings that can select block layout.
+    pub block: Option<BlockGuard>,
     pub grid: Option<GridLink>,
+    pub offsets: Option<&'static crate::OffsetLink>,
     pub math: Option<TypographyLink>,
     pub font_math: Option<exact_core::layout_seam::FontResolver>,
     pub typography: Option<TypographyLink>,
@@ -66,7 +75,9 @@ pub struct GridLink {
 /// All declarations use the scalar layout operands. No parser or mount table is needed.
 pub const SCALAR_STYLES: StyleUnit = StyleUnit {
     borders: None,
+    block: None,
     grid: None,
+    offsets: None,
     math: None,
     font_math: None,
     typography: None,
@@ -144,16 +155,17 @@ pub fn bind_guarded_style(
     bind_selected_style::<{ crate::GUARD_CALLS }>(p, b, parse)
 }
 
+pub(crate) fn needs_guard_calls(p: &Plan, b: &BindingsRow) -> bool {
+    b.kind == exact_plan::BindingKind::Style
+        && crate::code::closed_values(p, b, |_| Some(())).is_none()
+        && guarded_values::<{ crate::GUARD_CALLS }>(p, b, |_| Some(())).is_some()
+}
+
 /// [`crate::GUARD_CALLS`] where a style binding of the plan chooses between two closed
 /// values by a guard that makes a call of the table's `guards` block, and nothing
 /// otherwise: what the product generator selects the block by.
 pub fn guard_calls(p: &Plan) -> u32 {
-    let guarded = |b: &BindingsRow| {
-        b.kind == exact_plan::BindingKind::Style
-            && crate::code::closed_values(p, b, |_| Some(())).is_none()
-            && guarded_values::<{ crate::GUARD_CALLS }>(p, b, |_| Some(())).is_some()
-    };
-    if p.bindings.iter().any(|b| guarded(&b)) {
+    if p.bindings.iter().any(|b| needs_guard_calls(p, &b)) {
         crate::GUARD_CALLS
     } else {
         0
