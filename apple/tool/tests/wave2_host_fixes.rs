@@ -1163,7 +1163,17 @@ fn detail_search_keeps_a_push_visible_across_result_replacement() {
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("detail_search");
     let header = root.join("apple/swift/HeaderSearch.swift");
-    compile_swift(&[&source, &header, &probe], &[], &bin);
+    let navigation = fs::read_to_string(root.join("apple/swift/Navigation.swift")).unwrap();
+    let start = navigation.find("  func barsMoving()").unwrap();
+    let end = start + navigation[start..].find("\n  }").unwrap() + 4;
+    let text = format!(
+        "{}\nextension SessionView {{\n{}\n}}\n",
+        fs::read_to_string(&source).unwrap(),
+        &navigation[start..end]
+    );
+    let seed = tmp.path().join("SearchResults.swift");
+    fs::write(&seed, &text).unwrap();
+    compile_swift(&[&seed, &header, &probe], &[], &bin);
     let Some(sim) = acquire_simulator() else {
         eprintln!("no simulator runtime; verified compilation only");
         return;
@@ -1174,8 +1184,6 @@ fn detail_search_keeps_a_push_visible_across_result_replacement() {
             && String::from_utf8_lossy(&out.stdout).contains("Search replacement passed"),
         "{out:?}"
     );
-    let text = fs::read_to_string(&source).unwrap();
-    let seed = tmp.path().join("SearchResults.swift");
     for (from, to, failure) in [
         (
             "page = secondary?.topViewController",
@@ -1186,6 +1194,16 @@ fn detail_search_keeps_a_push_visible_across_result_replacement() {
             "[.flexibleWidth, .flexibleHeight]",
             "[]",
             "results missed a native column resize",
+        ),
+        (
+            "nav.navigationBar.window != nil && ",
+            "",
+            "detached bar held publication",
+        ),
+        (
+            "nav.navigationBar.window != nil",
+            "nav.navigationBar.window == nil",
+            "visible bar released publication",
         ),
     ] {
         assert_eq!(text.matches(from).count(), 1, "{from}");
