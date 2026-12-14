@@ -274,11 +274,16 @@ use exact_game_2d::{HudAnchor, HudText, Sprites};
 use exact_game_core::{Registration, ViewTick, math::Vec2};
 use exact_game_post::{ScaledScene, scene_scale, scene_scale_list};
 use exact_game_render_core::{Renderer, SampleCount};
+use exact_game_web::Capabilities;
 
 fn registration() -> Registration {
     Registration::new()
         .list(scene_scale_list())
         .list(exact_game_2d::hud_list())
+}
+
+fn renderer(capabilities: Capabilities, generation: u32, lifetime: u64) -> Renderer {
+    Renderer::for_post(capabilities, generation, lifetime)
 }
 
 fn producers(renderer: &mut Renderer) {
@@ -302,6 +307,12 @@ rounded down to at least one pixel. For a 3840 × 2160 view, 40 gives a 1536 × 
 world. Use 100 or omit `scene_scale` to draw straight to the view. Only a smaller
 world needs a colour texture and a bilinear fullscreen draw. At 4× MSAA the
 world resolves before filtering. The HUD needs neither depth nor a resolve.
+
+On the web, implement both `WebGame::renderer` and `WebGame::producers` as above.
+Use the [3D starter's page configuration](../starter/3d/page.mjs) as a reference.
+The 2D starter's `check.singleView` requires a fixed renderer without the pipeline
+variants needed here. Give custom looks a public label such as
+`r.named_look::<Layer>("landscape")` to keep Rust type names in the sidecar.
 
 Name the passes in `Producer::register`. A world producer uses `r.passes(&["color"])`.
 A producer without a pass list can also draw during the HUD pass. If one producer

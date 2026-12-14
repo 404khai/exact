@@ -47,7 +47,7 @@ impl Producer for Layers {
     fn register(&mut self, r: &mut Registrar<'_>) {
         r.name("layers");
         r.passes(&["color", "post.hud"]);
-        r.look::<Layer>();
+        r.named_look::<Layer>("landscape");
         r.shader(
             r#"
 @vertex fn world(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
