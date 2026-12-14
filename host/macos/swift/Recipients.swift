@@ -157,8 +157,16 @@ final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEdi
       self.deferredValue = nil
       applyValue(deferredValue)
     } else {
+      // AppKit reports attachments through shouldAdd. On blur it can leave
+      // the final edit as plain text between existing tokens.
+      if let history, let content = editor?.attributedString() {
+        let text = content.string as NSString
+        content.enumerateAttribute(.attachment, in: NSRange(location: 0, length: content.length)) {
+          token, range, _ in
+          if token == nil { history.remember(self.split(text.substring(with: range))) }
+        }
+      }
       if let host { commitDraft(to: host, id: nodeId) }
-      history?.remember(entries)
     }
     host?.noteFieldBlur(nodeId)
   }

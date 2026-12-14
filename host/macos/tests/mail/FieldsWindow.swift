@@ -499,6 +499,59 @@ extension ExactMacAppDelegate {
       fatalError("lost saved-copies spelling")
     }
     resetFields()
+    func recent(_ prefix: String, _ index: Int) -> [String] {
+      copies.delegate?.tokenField?(
+        copies, completionsForSubstring: prefix, indexOfToken: index,
+        indexOfSelectedItem: nil) as? [String] ?? []
+    }
+    guard window.makeFirstResponder(copies), let tokens = copies.currentEditor() as? NSTextView
+    else { fatalError("return to copies") }
+    guard recent("é@", 0).first?.utf8.elementsEqual(address.utf8) == true else {
+      fatalError("refresh learned an address the user never entered")
+    }
+    tokens.selectAll(nil)
+    tokens.insertText("team-typo@example.test", replacementRange: tokens.selectedRange())
+    let draftSuggestions = recent("team", 0)
+    tokens.selectAll(nil)
+    tokens.deleteBackward(nil)
+    guard recent("team", 0).isEmpty && draftSuggestions.isEmpty else {
+      fatalError("completion learned an abandoned draft")
+    }
+    let red = "team-red@example.test"
+    let blue = "team-blue@example.test"
+    let green = "team-green@example.test"
+    tokens.insertText(red + "; " + blue, replacementRange: tokens.selectedRange())
+    tokens.insertNewline(nil)
+    tokens.setSelectedRange(NSRange(location: 0, length: 0))
+    tokens.insertText(green, replacementRange: tokens.selectedRange())
+    tokens.insertText(",", replacementRange: tokens.selectedRange())
+    guard copies.objectValue as? [String] == [green, red, blue],
+      recent("team", 3).isEmpty, recent("TEAM", 0) == [green]
+    else { fatalError("suggested a recipient from another position") }
+    guard window.makeFirstResponder(host) else { fatalError("leave team") }
+    until("team addresses") { text("saved-copies") == [green, red, blue].joined(separator: ", ") }
+    guard window.makeFirstResponder(copies), let again = copies.currentEditor() as? NSTextView
+    else { fatalError("return for completions") }
+    again.selectAll(nil)
+    again.deleteBackward(nil)
+    let ordered = recent("team", 0)
+    guard ordered == [green, blue, red] else {
+      fatalError("blur changed the order of recent addresses \(ordered)")
+    }
+    let last = "team-last@example.test"
+    again.insertText(blue, replacementRange: again.selectedRange())
+    again.insertNewline(nil)
+    again.setSelectedRange(NSRange(location: 0, length: 0))
+    again.insertText(last, replacementRange: again.selectedRange())
+    guard window.makeFirstResponder(host) else { fatalError("commit last on blur") }
+    until("last recipient") { text("saved-copies") == last + ", " + blue }
+    guard window.makeFirstResponder(copies), let review = copies.currentEditor() as? NSTextView
+    else { fatalError("review recent addresses") }
+    review.selectAll(nil)
+    review.deleteBackward(nil)
+    guard recent("team", 0) == [last, blue, green, red] else {
+      fatalError("blur failed to remember only the unfinished recipient")
+    }
     print("Checked field transitions and Tab order, worker=\(macCoreOffMain)")
   }
 }
