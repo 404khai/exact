@@ -19,10 +19,12 @@ fn run(line: &str, files: &[(&str, &[u8])]) -> (Envelope, Scratch) {
 #[test]
 fn migration_checklist_inspects_the_named_project_without_writing() {
     let old = b"shape Entry\n  id: string\n\ncomponent App\n  view\n    text \"Hello\"\n";
+    let copy = b"type Entry = { id: string }\ncomponent App:\n  state entry = Entry(id=\"a\")\n  derive next = Entry(entry, id=\"b\")\n  view:\n    text next.id\n";
     let (out, dir) = run(
         "exact migrate port --from-exact2",
         &[
             ("port/views/welcome.contract", old),
+            ("port/copy.contract", copy),
             ("port/broken.contract", b"component :\n"),
             (
                 "port/current.contract",
@@ -40,6 +42,11 @@ fn migration_checklist_inspects_the_named_project_without_writing() {
         .join("\n");
     assert!(steps.contains("views/welcome.contract: ready"), "{steps}");
     assert!(steps.contains("broken.contract:1:"), "{steps}");
+    assert!(steps.contains("copy.contract: ready"), "{steps}");
+    assert_eq!(
+        std::fs::read(dir.0.join("port/copy.contract")).unwrap(),
+        copy
+    );
     for absent in ["current.contract", "outside.contract", "node_modules"] {
         assert!(!steps.contains(absent), "{steps}");
     }

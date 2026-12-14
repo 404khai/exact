@@ -3,6 +3,99 @@
 use super::diagnostics::{diagnostics, App};
 use std::process::Command;
 
+fn migrate(file: &std::path::Path) {
+    let output = Command::new(env!("CARGO_BIN_EXE_contract"))
+        .arg("migrate")
+        .arg(file)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
+fn migrate_resolves_nested_record_copies_in_the_named_file() {
+    let app = App::new("migrate-records");
+    app.write("model.contract", "type Entry = { label: string }\n");
+    let before = r#"use Entry from "./model.contract"
+component App
+  state first = Entry(label="old")
+  derive label = Entry(Entry(Entry(first, label="é"), label="b"), label="c").label
+  view
+    text label
+"#;
+    let path = app.write("app.contract", before);
+    migrate(&path);
+    let after = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(after.matches(" with {").count(), 3, "{after}");
+    assert!(after.contains("Entry(label=\"old\")") && after.contains("é"));
+    assert!(diagnostics(&app.run(&["app.contract", "--json"]), 0).is_empty());
+    migrate(&path);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), after);
+
+    let invalid = after.replace("Entry(label=\"old\")", "Entry(42, label=\"old\")");
+    app.write("app.contract", &invalid);
+    migrate(&path);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), invalid);
+
+    let row = before.replace("component App", "component Row");
+    let imported = app.write("row.contract", &row);
+    let root = "use Row from \"./row.contract\"\ncomponent App:\n  view:\n    Row()\n";
+    app.write("app.contract", root);
+    let report = contract::check_path(&path);
+    assert!(report
+        .diagnostics
+        .iter()
+        .any(|d| d.error.id == "type-legacy-record-copy"));
+    migrate(&path);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), root);
+    assert_eq!(std::fs::read_to_string(imported).unwrap(), row);
+}
+
+#[test]
+fn migrate_checks_exported_functions_with_their_imports_and_localization_tables() {
+    let app = App::new("migrate-functions");
+    app.write("model.contract", "type Entry = { label: string }\n");
+    let functions = app.write(
+        "labels.contract",
+        "use Entry from \"./model.contract\"\nfn rename(entry: Entry) -> Entry = Entry(entry, label=\"new\")\n",
+    );
+    migrate(&functions);
+    assert!(std::fs::read_to_string(functions)
+        .unwrap()
+        .contains("entry with { label: \"new\" }"));
+
+    app.write(
+        "app.json",
+        r#"{"app":{"id":"com.exact.labels","name":"Labels"},"strings":{"base":"fr"}}"#,
+    );
+    app.write("strings/fr.json", r#"{"label":"Étiquette"}"#);
+    let localized = r#"use Entry from "./model.contract"
+fn rename(entry: Entry) -> Entry = Entry(entry, label=t("label"))
+"#;
+    let labels = app.write("labels.contract", localized);
+    let policy = contract::WorkspacePolicy::new(&app.0, 1024, 4096).unwrap();
+    let preview = contract::CompileSession::with_workspace_policy(policy)
+        .migrate_path_source(&labels, localized)
+        .unwrap();
+    assert!(
+        preview.contains("entry with { label: t(\"label\") }"),
+        "{preview}"
+    );
+    assert_eq!(std::fs::read_to_string(&labels).unwrap(), localized);
+    migrate(&labels);
+    assert_eq!(std::fs::read_to_string(&labels).unwrap(), preview);
+
+    app.write(
+        "strings/fr.json",
+        &format!(r#"{{"label":"{}"}}"#, "é".repeat(128)),
+    );
+    let bounded = contract::WorkspacePolicy::new(&app.0, 128, 4096).unwrap();
+    let preview = contract::CompileSession::with_workspace_policy(bounded)
+        .migrate_path_source(&labels, localized)
+        .unwrap();
+    assert_eq!(preview, localized);
+}
+
 #[test]
 fn retired_spellings_are_reported_together_and_migrated_in_one_command() {
     let app = App::new("migrate");

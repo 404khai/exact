@@ -1,4 +1,4 @@
-//! Inline element-local CSS values at the authored style rows in their scope.
+//! Rewrite retired syntax, scoped CSS values and type-checked record copies.
 mod css;
 
 use contract_syntax::lex_raw::{scan_raw, RawKind};
@@ -22,6 +22,56 @@ pub fn migrate_source(source: &str) -> Result<String, Vec<SyntaxError>> {
         Ok(None) => Ok(migrated),
         Err(error) if migrated == source => Err(vec![error]),
         Err(error) => Err(vec![original_location(source, &migrated, error)]),
+    }
+}
+
+impl crate::CompileSession {
+    /// Migrate one file in memory, resolving record shapes under this session's import policy.
+    pub fn migrate_path_source(
+        &mut self,
+        path: &std::path::Path,
+        source: &str,
+    ) -> Result<String, Vec<SyntaxError>> {
+        let mut after = migrate_source(source)?;
+        if !after.contains('(') {
+            return Ok(after);
+        }
+        let Ok(mut root) = crate::app_root(path) else {
+            return Ok(after);
+        };
+        if let Some(policy) = self.workspace_policy() {
+            if !root.starts_with(policy.root()) {
+                root = policy.root().to_owned();
+            }
+        }
+        // A repaired inner copy lets the type checker validate its enclosing call.
+        self.with_cx(|cx| {
+            let mut tables = None;
+            let mut tried_tables = false;
+            while let Ok((file, _)) = crate::sources::load_in(cx, path, &after, &root) {
+                let Err(errors) = crate::sources::check_source_types(&file, tables.clone()) else {
+                    break;
+                };
+                if !tried_tables && errors.iter().any(|e| e.id == "type-strings-missing") {
+                    tried_tables = true;
+                    tables = crate::strings::load_in(&root, path, cx.policy.as_mut())
+                        .ok()
+                        .flatten();
+                    if tables.is_some() {
+                        continue;
+                    }
+                }
+                let edits = errors
+                    .into_iter()
+                    .filter(|e| e.id == "type-legacy-record-copy" && e.span.source_id == 0)
+                    .filter_map(|e| crate::edits::record_copy_replacement(&after, e.span))
+                    .collect();
+                if crate::edits::apply_replacements(&mut after, edits) == 0 {
+                    break;
+                }
+            }
+        });
+        Ok(after)
     }
 }
 
