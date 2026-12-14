@@ -69,9 +69,14 @@ component App:
           text (paused ? "Resume" : "Pause") testId="enabled"
         button press=show aria-keyshortcuts="Meta+U" testId="show":
           text (shown ? "Close" : "Open") testId="palette"
+        button press=pause aria-keyshortcuts="Meta+D" disabled=(!shown):
+          text "Disable"
+        button press=pause aria-keyshortcuts="Meta+G" display=(shown ? "flex" : "none") testId="hide-command":
+          text "Collapse"
       if shown:
         column keydown=palette:
-          text "Commands"
+          button press=pause aria-keyshortcuts="Meta+Y":
+            text "Commands"
       for pane in (reversed ? ["search", "inbox"] : ["inbox", "search"]) key=pane:
         column height=44:
           if pane == "inbox":
