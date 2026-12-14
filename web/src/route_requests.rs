@@ -424,10 +424,19 @@ fn launch_template(template: &str, development: bool, compares: bool) -> Result<
         .collect())
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct Startup {
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Transport {
+    pub startup: bool,
     pub development: bool,
+    pub keyed: bool,
     pub mutations: bool,
+    pub app_mutations: bool,
+}
+
+impl Transport {
+    pub(crate) fn decode_from_row(self) -> bool {
+        (self.startup || self.keyed) && !self.mutations
+    }
 }
 
 const TRACE_REQUEST: &str = "const {request}=entry,forced=entry.forced||false;work.push({ticket,forced,method:request.method,url:request.url,body:request.body,headers:request.headers});";
@@ -590,15 +599,9 @@ pub(crate) fn startup_activation(
     js.push_str("})();</script>");
 }
 
-fn startup_carrier(
-    sender: &str,
-    launch: bool,
-    development: bool,
-    mutations: bool,
-    keyed: bool,
-) -> String {
+fn startup_carrier(sender: &str, launch: bool, transport: Transport) -> String {
     // A replacement keeps the entry's key: `take` adopts only at the URL the launch read.
-    let take = if keyed {
+    let take = if transport.keyed {
         LAUNCH_TAKE_KEYED
     } else {
         LAUNCH_TAKE
@@ -609,12 +612,12 @@ fn startup_carrier(
         String::new()
     };
     let held = if launch { ",held" } else { "" };
-    let mutation = if mutations {
+    let mutation = if transport.mutations {
         "||entry.mutation!==undefined"
     } else {
         ""
     };
-    let accepts = if development {
+    let accepts = if transport.development {
         STARTUP_ACCEPTS
     } else {
         STARTUP_ACCEPTS_RELEASE
@@ -630,13 +633,11 @@ fn startup_carrier(
 pub(crate) fn wire_transport(
     source: &str,
     launch: bool,
-    startup: Option<Startup>,
+    transport: Transport,
     normalized: bool,
-    keyed: bool,
     keep_headers: bool,
-    app_mutations: bool,
 ) -> Result<String, String> {
-    let factory = if app_mutations {
+    let factory = if transport.app_mutations {
         "typeof source==='string'?{appSource:source,args}:sources[source](args)"
     } else {
         "sources[source](args)"
@@ -652,59 +653,53 @@ pub(crate) fn wire_transport(
         "const encode=value=>encodeURIComponent(String(value)).replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase());"
     };
     let template = include_str!("request-transport.js");
-    let carrier = match (startup, launch) {
-        (Some(startup), true) => startup_carrier(
+    let carrier = match (transport.startup, launch) {
+        (true, true) => startup_carrier(
             "function sendRequest(entry,referrer,held){const {capability,request,forced=false}=entry;(held?.reply??fetchRequest(request,entry.controller=new AbortController(),forced,referrer)).then(reply=>complete(capability,reply));}",
             true,
-            startup.development,
-            startup.mutations,
-            keyed,
+            transport,
         ),
-        (Some(startup), false) => startup_carrier(
+        (true, false) => startup_carrier(
             &transport_with_headers(template, false, normalized, true, keep_headers)?,
             false,
-            startup.development,
-            startup.mutations,
-            keyed,
+            transport,
         ),
-        (None, true) => {
-            let target = if keyed {
+        (false, true) => {
+            let target = if transport.keyed {
                 "resources[e.resource]?.family??e.resource"
             } else {
                 "e.resource"
             };
             format!("function carry(capability,request,controller,forced){{const e=book.get(capability),held=launch?.take({target},request,forced,routeTop()[2]);if(held)e.controller=held.controller;(held?held.reply:fetchRequest(request,controller,forced)).then(reply=>complete(capability,reply));}}")
         }
-        (None, false) => transport_with_headers(template, false, normalized, false, keep_headers)?,
+        (false, false) => transport_with_headers(template, false, normalized, false, keep_headers)?,
     };
-    let grant = if startup.is_some() {
+    let grant = if transport.startup {
         ";book.set(capability,Object.assign(entry,{capability,status:'Pending'}));"
     } else {
         ",controller=new AbortController();Object.assign(entry,{capability,controller,status:'Pending'});book.set(capability,entry);"
     };
-    let send = match startup {
-        Some(Startup {
-            development: true, ..
-        }) => format!("{TRACE_REQUEST}carry(entry);"),
-        Some(_) => "carry(entry);".into(),
-        None => format!("{TRACE_REQUEST}carry(capability,request,controller,forced);"),
+    let send = match (transport.startup, transport.development) {
+        (true, true) => format!("{TRACE_REQUEST}carry(entry);"),
+        (true, false) => "carry(entry);".into(),
+        (false, _) => format!("{TRACE_REQUEST}carry(capability,request,controller,forced);"),
     };
-    let decode = if startup.is_some_and(|startup| !startup.mutations) {
+    let decode = if transport.decode_from_row() {
         "const row=resources[entry.resource],{source,origin}=row;"
     } else {
         "const row=entry.mutation===undefined?resources[entry.resource]:mutations[entry.mutation],source=entry.mutation===undefined?row.source:sourceNames[entry.source],origin=entry.mutation===undefined?row.origin:origins[entry.source];"
     };
-    let (send, decode) = if app_mutations {
+    let (send, decode) = if transport.app_mutations {
         (format!("if(entry.request.appSource!==undefined){{appMutationStart(entry);continue;}}{send}"),
          format!("if(entry.request.appSource!==undefined)return appMutationReply(entry,reply);{decode}"))
     } else {
         (send, decode.to_owned())
     };
     let mut carrier = carrier + "\n";
-    if app_mutations {
+    if transport.app_mutations {
         carrier.push_str(include_str!("app-mutation.js"));
     }
-    let (direct, deferred, retirement) = if startup.is_some() {
+    let (direct, deferred, retirement) = if transport.startup {
         ("", carrier.as_str(), "entry.controller?.abort();")
     } else {
         (carrier.as_str(), "", "entry.controller.abort();")

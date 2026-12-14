@@ -407,7 +407,14 @@ pub(crate) fn script(
     let view_functions = census.view_functions.take();
     let mut view = view?;
     let mut head = std::mem::take(&mut js);
-    if !startup || !plan.mutations.is_empty() {
+    let transport = crate::routes::requests::Transport {
+        startup,
+        development,
+        keyed: crate::resource::sources::keyed(plan),
+        mutations: !plan.mutations.is_empty(),
+        app_mutations,
+    };
+    if !transport.decode_from_row() {
         js.push_str(&format!(
             "const sourceNames=[{}],origins=[{}];",
             plan.fetches
@@ -456,14 +463,9 @@ pub(crate) fn script(
             &template,
             local,
             launch,
-            startup.then_some(crate::routes::requests::Startup {
-                development,
-                mutations: !plan.mutations.is_empty(),
-            }),
+            transport,
             crate::resource::sources::extended(plan),
-            crate::resource::sources::keyed(plan),
             has_kept,
-            app_mutations,
             plan.facts
                 .drawings
                 .enabled()

@@ -117,6 +117,14 @@ pub(super) fn unprojected_payload(js: String) -> Entry {
     }
 }
 
+pub(super) fn resource_failure(js: String) -> Entry {
+    Entry {
+        failure: true,
+        option: true,
+        ..unprojected_payload(js)
+    }
+}
+
 pub(super) fn resource_value(plan: &Plan, id: u32) -> Entry {
     use crate::resource::sources::{form, Form};
     let js = format!("resources[{id}].value");

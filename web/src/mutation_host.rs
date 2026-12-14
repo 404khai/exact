@@ -302,25 +302,23 @@ fn test_transaction(source: &str, local: bool, writes: bool) -> Checked<String> 
         &reply_recovery(&request_template(source, writes), true, false)?,
         local,
         false,
-        None,
-        false,
-        false,
+        crate::routes::requests::Transport {
+            mutations: true,
+            ..Default::default()
+        },
         false,
         false,
         None,
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn transaction_with_requests(
     source: &str,
     local: bool,
     launch: bool,
-    startup: Option<crate::routes::requests::Startup>,
+    transport: crate::routes::requests::Transport,
     normalized: bool,
-    keyed: bool,
     keep_headers: bool,
-    app_mutations: bool,
     drawing_runtime: Option<(&str, bool)>,
 ) -> Checked<String> {
     if DELIVERY_MARKERS
@@ -333,11 +331,9 @@ pub(super) fn transaction_with_requests(
     let source = crate::routes::requests::wire_transport(
         &source,
         launch,
-        startup,
+        transport,
         normalized,
-        keyed,
         keep_headers,
-        app_mutations,
     )?;
     let source = if local {
         crate::active::events::replace_once(&source, crate::resource::sources::GATES_END, "")?

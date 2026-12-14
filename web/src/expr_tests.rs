@@ -1000,6 +1000,43 @@ fn bytes(html: &str) -> Vec<String> {
 }
 
 #[test]
+fn page_failure_text_requires_a_scalar_field() {
+    use exact_plan::{
+        asm::{Arg, Asm},
+        builder::PlanBuilder,
+    };
+
+    let plan = contract::compile(
+        r#"component App:
+  resource rows = read(c) pages c: string next p => some(p) limit 2 as shape string
+  view:
+    text rows.length.toString()
+"#,
+    )
+    .unwrap();
+    let mut builder = PlanBuilder::from_plan(plan);
+    for op in [Opcode::FailureResource, Opcode::FailureMoreResource] {
+        // Drop the field read that the compiler requires before converting a failure to text.
+        let [record, code] = [false, true].map(|project| {
+            let mut body = Asm::new();
+            body.op(op, &[Arg::Idx(0)]).simple(Opcode::Unwrap);
+            if project {
+                body.field(0);
+            }
+            body.call(Stdlib::ToString);
+            builder.code(body)
+        });
+        let plan = crate::plan::Plan::new(builder.plan());
+        assert_eq!(
+            crate::expr::expr(&plan, record).unwrap_err(),
+            "resource text needs a scalar projection",
+            "{op:?}"
+        );
+        crate::expr::expr(&plan, code).unwrap();
+    }
+}
+
+#[test]
 fn seeded_first_guard_collector_loses_the_later_guard() {
     let mut p = contract::compile(
         r#"source rows() -> number:

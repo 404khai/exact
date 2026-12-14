@@ -666,26 +666,19 @@ fn lower_checked(
                 locals.truncate(at);
                 stack = caller;
                 let method = if filter { "filter" } else { "map" };
-                let result = if scope.page {
-                    let effects = statements.split_off(start);
-                    let result = format!("callback{}", i.pc);
-                    statements.push_str(&format!(
-                        "var {result}=$each({list},{filter},(a{at},a{})=>{{{effects}return {};}});",
-                        at + 1,
-                        body.js
-                    ));
-                    result
-                } else if statements.len() == start {
+                let result = if !scope.page && statements.len() == start {
                     format!("{list}.{method}((a{at},a{})=>{})", at + 1, body.js)
                 } else {
                     let effects = statements.split_off(start);
-                    let result = format!("callback{}", i.pc);
+                    let callback = format!("(a{at},a{})=>{{{effects}return {};}}", at + 1, body.js);
+                    let call = if scope.page {
+                        format!("$each({list},{filter},{callback})")
+                    } else {
+                        format!("{list}.{method}({callback})")
+                    };
                     // An effectful callback runs once even if its result is discarded.
-                    statements.push_str(&format!(
-                        "var {result}={list}.{method}((a{at},a{})=>{{{effects}return {};}});",
-                        at + 1,
-                        body.js
-                    ));
+                    let result = format!("callback{}", i.pc);
+                    statements.push_str(&format!("var {result}={call};"));
                     result
                 };
                 stack.push(entry(result, false));
@@ -1047,14 +1040,9 @@ fn lower_checked(
                 Opcode::LoadResource => Some(printer::resource_value(plan, id)),
                 Opcode::PendingResource => Some(entry(format!("resources[{id}].pending"), true)),
                 Opcode::FailedResource => Some(entry(format!("resources[{id}].failed"), true)),
-                Opcode::FailureResource => {
-                    let js = format!("resources[{id}].failure");
-                    Some(Entry {
-                        failure: true,
-                        option: true,
-                        ..printer::unprojected_payload(js)
-                    })
-                }
+                Opcode::FailureResource => Some(printer::resource_failure(format!(
+                    "resources[{id}].failure"
+                ))),
                 Opcode::LoadItem => {
                     scope.record_outer_item_read(plan, i.args[0]);
                     let js = scope.item(u64::from(id), joined).ok_or_else(unlowered)?;
@@ -1400,11 +1388,10 @@ fn lower_checked(
                     if plan.pagination(exact_plan::ResourcesId(id)).is_none() {
                         return Err("current requires a paginated resource on the web".into());
                     }
-                    let failure = op == Opcode::FailureMoreResource;
-                    Some(Entry {
-                        failure,
-                        option: failure,
-                        ..entry(js, !failure)
+                    Some(if op == Opcode::FailureMoreResource {
+                        printer::resource_failure(js)
+                    } else {
+                        entry(js, true)
                     })
                 }
             })
