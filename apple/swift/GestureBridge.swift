@@ -717,11 +717,23 @@ final class ExactGestureBridge: UIGestureRecognizer, UIGestureRecognizerDelegate
         height: height, immediate: false)
       return
     }
-    detach(view)
+    // The box presenter applies its incoming matrix later in this revision.
+    let returningToBox =
+      dsl == nil && !existing.isEmpty
+      && (host as? SessionView)?.snapshot?.row(UInt32(nodeId), .transform) as ExactSceneTransform?
+        != nil
+    detach(view, keepingTransform: returningToBox)
     if let dsl {
       view.isMultipleTouchEnabled = true
       let sessionHost = host.map(GestureSessionHost.forHost)
       if let onCommit { sessionHost?.onCommit = onCommit }
+      // Registration installs the spring for later edits. Start it at the authored pose.
+      if targetDepth == 0, let raw = sessionHost?.raw {
+        for (p, pair) in [(tx, ty), (scale, 0), (rotate, 0)].enumerated()
+        where styleMask & (1 << p) != 0 {
+          _ = exact_gesture_observe_style(raw, nodeId, UInt32(p), pair.0, pair.1, 0)
+        }
+      }
       let bridge = ExactGestureBridge(nodeId: nodeId, dsl: dsl, sessionHost: sessionHost)
       bridge.targetDepth = targetDepth
       view.addGestureRecognizer(bridge)
@@ -748,13 +760,13 @@ final class ExactGestureBridge: UIGestureRecognizer, UIGestureRecognizerDelegate
     if immediate || (mask & 16 != 0) { sampleAndApply(now: now) }
   }
 
-  static func detach(_ view: UIView) {
+  static func detach(_ view: UIView, keepingTransform: Bool = false) {
     for pan in (view.gestureRecognizers ?? []).compactMap({ $0 as? ExactHeightDrag }) {
       pan.cancelHold()
       view.removeGestureRecognizer(pan)
     }
     for bridge in (view.gestureRecognizers ?? []).compactMap({ $0 as? ExactGestureBridge }) {
-      bridge.close()
+      bridge.close(keepingTransform: keepingTransform)
       view.removeGestureRecognizer(bridge)
     }
   }
@@ -774,19 +786,21 @@ final class ExactGestureBridge: UIGestureRecognizer, UIGestureRecognizerDelegate
   }
   static func closeSession(_ host: AnyObject) { GestureSessionHost.closeHost(host) }
 
-  private func setVisual(_ transform: CGAffineTransform, alpha: CGFloat) {
+  private func setVisual(_ transform: CGAffineTransform?, alpha: CGFloat) {
     hostSession.noAnim {
-      visual?.transform = transform
-      paintLayer?.setAffineTransform(transform)
+      if let transform {
+        visual?.transform = transform
+        paintLayer?.setAffineTransform(transform)
+      }
       guard targetDepth == 0 else { return }
       if let view, abs(view.alpha - alpha) > 1e-4 { view.alpha = alpha }
       paintLayer?.opacity = Float(alpha)
     }
   }
 
-  func close() {
+  func close(keepingTransform: Bool = false) {
     (handoffScroll, dragOriginCenter) = (nil, nil)
-    setVisual(.identity, alpha: 1.0)
+    setVisual(keepingTransform && targetDepth == 0 ? nil : .identity, alpha: 1.0)
     hostSession.releaseTouches(ownedBy: self, cancelAt: max(lastTime, CACurrentMediaTime()))
     hostSession.unregister(self)
     if ownsSession { hostSession.close() }

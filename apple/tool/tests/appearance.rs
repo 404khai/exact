@@ -543,6 +543,29 @@ final class SessionView: UIView {
               (rotated?.toValue as? NSNumber)?.doubleValue == 0.5,
               "rotation changed the scale endpoints")
 
+        // A gesture takes the layer before the transform removal arrives.
+        let outgoing = box.layer.transform
+        check(presenter.release(id), "the box lost its rotation before handoff")
+        check(CATransform3DEqualToTransform(box.layer.transform, outgoing),
+              "releasing the transform reset the pose")
+        s.transform = nil
+        let pose = CGAffineTransform(rotationAngle: -.pi / 4).scaledBy(x: 2, y: 2)
+        box.transform = pose
+        struct Removal: SceneRevision {
+            let row: UnsafeRawPointer
+            func rows(_ array: SceneArray, _ count: inout Int) -> UnsafeRawPointer? {
+                guard array == .removals else { return nil }
+                count = 1
+                return row
+            }
+        }
+        var removal = ExactSceneRemoval(key: UInt64(id), table: SceneTable.transform.rawValue)
+        withUnsafePointer(to: &removal) { pointer in
+            presenter.applyDelta(Removal(row: UnsafeRawPointer(pointer)), on: self)
+        }
+        CATransaction.flush()
+        check(box.transform == pose, "retiring the box erased the gesture transform")
+
         // An action can remove a transition on its very first movement.
         var node = ExactSceneNode()
         node.node = id

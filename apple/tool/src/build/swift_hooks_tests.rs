@@ -282,6 +282,25 @@ fn origin_startup_resolves_delivery_before_its_start_and_hands_the_host_to_its_v
 }
 
 #[test]
+fn a_gesture_takes_the_box_transform_before_its_first_sample() {
+    for transform in [false, true] {
+        let mut links = String::new();
+        SwiftHooks {
+            gestures: true,
+            transform,
+            ..SwiftHooks::default()
+        }
+        .emit(&mut links);
+        let face = links.split_once("func gestureFace(").unwrap().1;
+        let (before, _) = face.split_once("ExactGestureBridge.sync(").unwrap();
+        assert_eq!(
+            before.contains("TransformHost.attached(to: self)?.release(id)"),
+            transform
+        );
+    }
+}
+
+#[test]
 fn gesture_bridge_hooks_are_empty_stubs_until_opted_in() {
     let mut plain = String::new();
     SwiftHooks {

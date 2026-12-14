@@ -55,6 +55,34 @@ pub fn is_gesture_commit(event: exact_plan::EventKind) -> bool {
     )
 }
 
+pub(super) fn emit_face(out: &mut String, paint: &str, commit: &str, transform: bool) {
+    use std::fmt::Write;
+    out.push_str(
+        r#"  @MainActor func gestureFace(_ id: UInt32) {
+    guard let view = views[id], let s = snapshot else { return }
+    let row: ExactSceneGesture? = s.row(id, .gesture)
+    let dsl: String? = row.map { _ in
+      stringBytes { exact_snapshot_side_text(s.raw, SceneTable.gesture.rawValue, UInt64(id), $0) }
+    }
+"#,
+    );
+    if transform {
+        out.push_str(
+            "    if let row, row.target_depth == 0, row.style_mask & 7 != 0 {\n      TransformHost.attached(to: self)?.release(id)\n    }\n",
+        );
+    }
+    let _ = writeln!(
+        out,
+        r#"    ExactGestureBridge.sync(
+      view, in: self, nodeId: UInt64(id), dsl: dsl, paintLayer: {paint}{commit},
+      styleMask: row?.style_mask ?? 0, tx: Double(row?.tx ?? 0), ty: Double(row?.ty ?? 0),
+      scale: Double(row?.scale ?? 1), rotate: Double(row?.rotate ?? 0),
+      opacity: Double(row?.opacity ?? 1), height: Double(row?.height ?? 0),
+      targetDepth: row?.target_depth ?? 0)
+  }}"#
+    );
+}
+
 pub(super) fn emit_pan(out: &mut String, layout_pan: bool) {
     out.push_str("@MainActor func makePolicyPan(_ policy: UInt32, in host: SessionView, node: UInt32) -> ScrollPolicyPan {\n");
     if layout_pan {
