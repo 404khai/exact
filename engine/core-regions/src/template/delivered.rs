@@ -209,15 +209,7 @@ impl Forest {
                     let index = place.as_number()? as usize;
                     let item = items.get(index)?;
                     let mut frame = Own {
-                        frame: Item {
-                            region: Some(region),
-                            value: Some(item),
-                            index: Some(index),
-                            outer: scope,
-                            context: Default::default(),
-                            initializing: Default::default(),
-                            track_owned: false,
-                        },
+                        frame: Item::row(scope, Some(region), item, index),
                         beyond: Default::default(),
                     };
                     let raw = run(key, p, &mut frame).ok()?;
@@ -263,15 +255,7 @@ impl Forest {
                         continue;
                     }
                     let mut frame = Own {
-                        frame: Item {
-                            region: Some(region),
-                            value: Some(item),
-                            index: Some(index),
-                            outer: scope,
-                            context: Default::default(),
-                            initializing: Default::default(),
-                            track_owned: false,
-                        },
+                        frame: Item::row(scope, Some(region), item, index),
                         beyond: Default::default(),
                     };
                     let key = run(key, p, &mut frame).ok()?;

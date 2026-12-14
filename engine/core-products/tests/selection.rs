@@ -121,6 +121,126 @@ fn route_text_colour_tracks_the_selected_tab() {
 }
 
 #[test]
+fn display_slot_fill_keeps_the_callers_item_without_local_state() {
+    const LINKS: Links = include!(concat!(env!("OUT_DIR"), "/display-fill.links.rs"));
+    let plan = Plan::decode(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/display-fill.plan"
+    )))
+    .unwrap();
+    assert_eq!(
+        plan.component_use_frames
+            .iter()
+            .filter(|f| f.slot_arm.is_some())
+            .count(),
+        2
+    );
+    assert!(plan.slots.iter().all(|s| s.owner.is_none()));
+    assert!(plan
+        .nodes
+        .iter()
+        .all(|n| n.arm.is_none() || n.handlers.is_empty()));
+
+    fn check(mut engine: impl Engine) {
+        engine.open("/").unwrap();
+        let mut scene = Snapshot::default();
+        drain_scene(&mut engine, &mut scene);
+        let node = find(&mut engine, "apply");
+        assert_eq!(scene.item(node).unwrap().node.y, 32.);
+        for y in [8., 32.] {
+            assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+            assert_eq!(engine.run(), Verdict::Accepted);
+            drain_scene(&mut engine, &mut scene);
+            assert_eq!(scene.item(node).unwrap().node.y, y);
+        }
+    }
+    check(CoreEngine::new(&plan, 7, measured()).unwrap());
+    check(
+        CoreEngine::<
+            { LINKS.data.is_some() },
+            { edits(&LINKS) },
+            { routes(&LINKS) },
+            { LINKS.selection() },
+        >::product(&plan, 7, measured(), LINKS)
+        .unwrap(),
+    );
+}
+
+#[test]
+fn display_nested_rows_keep_component_arguments_and_slot_fills() {
+    const LINKS: Links = include!(concat!(env!("OUT_DIR"), "/display-nested.links.rs"));
+    let plan = Plan::decode(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/display-nested.plan"
+    )))
+    .unwrap();
+    assert_eq!(plan.component_defs.len(), 2);
+    assert_eq!(plan.component_uses.len(), 4);
+    assert_eq!(
+        plan.component_use_frames
+            .iter()
+            .filter(|f| f.slot_arm.is_some())
+            .count(),
+        2
+    );
+
+    fn check(mut engine: impl Engine) {
+        engine.open("/").unwrap();
+        let mut scene = Snapshot::default();
+        drain_scene(&mut engine, &mut scene);
+        let query = find(&mut engine, "query");
+        let row = find(&mut engine, "row");
+        assert_eq!(scene.item(query).unwrap().node.y, 44.);
+        for (node, y) in [(query, 32.), (row, 8.), (query, 20.), (row, 44.)] {
+            assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+            assert_eq!(engine.run(), Verdict::Accepted);
+            drain_scene(&mut engine, &mut scene);
+            assert_eq!(scene.item(query).unwrap().node.y, y);
+        }
+    }
+    check(CoreEngine::new(&plan, 7, measured()).unwrap());
+    check(
+        CoreEngine::<
+            { LINKS.data.is_some() },
+            { edits(&LINKS) },
+            { routes(&LINKS) },
+            { LINKS.selection() },
+        >::product(&plan, 7, measured(), LINKS)
+        .unwrap(),
+    );
+}
+
+#[test]
+fn only_a_bound_display_links_the_scope_check() {
+    const WITH: Links = include!(concat!(env!("OUT_DIR"), "/display-length.with.rs"));
+    const COLOUR: Links = include!(concat!(env!("OUT_DIR"), "/colour.links.rs"));
+    const NO_SCOPE: Links = Links {
+        styles: Some(&exact_core_plan::StyleUnit {
+            display_scope: None,
+            ..*WITH.styles.unwrap()
+        }),
+        ..WITH
+    };
+    assert!(COLOUR.styles.unwrap().display_scope.is_none());
+    assert!(WITH.styles.unwrap().display_scope.is_some());
+    let plan = Plan::decode(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/display-length.plan"
+    )))
+    .unwrap();
+    let missing = NO_SCOPE
+        .in_column(StyleColumn::Web)
+        .admit_linked::<{ WITH.data.is_some() }, { WITH.selection() }>(&plan)
+        .unwrap()
+        .missing;
+    assert_eq!(
+        missing.get("style-binding.computed"),
+        Some(&1),
+        "{missing:?}"
+    );
+}
+
+#[test]
 fn display_guards_accept_only_the_keyword_in_the_generated_plan() {
     use exact_kernel_style::{PropId, StyleId};
     use exact_plan::BindingKind;
@@ -573,6 +693,15 @@ fn grid_choices_only_need_the_mounted_table_in_the_keyed_forest() {
     assert!(guard(LINKS).is_some());
     const REGION: Links = include!(concat!(env!("OUT_DIR"), "/grid-region.with.rs"));
     const BETWEEN: Links = include!(concat!(env!("OUT_DIR"), "/grid-between.with.rs"));
+    let plan = Plan::decode(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/grid-region.plan"
+    )))
+    .unwrap();
+    let arm = plan.regions[0].arms.iter().next().unwrap();
+    let in_scope = guard(REGION).unwrap();
+    assert!(in_scope(&plan, Some(arm), arm));
+    assert!(!in_scope(&plan, None, arm));
     assert_ne!(BETWEEN.selection() & MOUNTED_STYLE, 0);
     assert_ne!(REGION.selection() & MOUNTED_STYLE, 0);
     assert_eq!(

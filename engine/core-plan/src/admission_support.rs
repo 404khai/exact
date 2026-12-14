@@ -49,7 +49,7 @@ pub fn require_supported<const SELECT: u32>(admission: &Admission) -> Result<(),
             reason.push_str(". Regenerate the product links with the list entry");
         }
         if SELECT & LISTS != 0 {
-            lists::repair(&admission.missing, &mut reason);
+            lists::repair::<SELECT>(gaps, &mut reason);
         }
         reason
     })
