@@ -2243,6 +2243,7 @@ grow = [
   [4, "Check cross-axis stretch on the flex fast path and during incremental reuse (LLP 1186.000 S5.5)."],
   [24, "Resolve intrinsic ratio-only leaf sizes against a definite offer, including positioned stretch and inline margins (LLP 1186.000 S3.3, S5.3)."],
   [11, "Reuse box dependencies for local width flags and count length scans on measured rows (LLP 1186.001 Wave 8A)."],
+  [34, "Track the new generation of reused layout slots and check rollback through two replacements (LLP 1186 section 3.4)."],
 ]
 
 [[piece]]
