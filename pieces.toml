@@ -370,6 +370,7 @@ grow = [
   [-1, "Resolve UIKit refusals through the authored property or style binding"],
   [5, "Use UIKit admission when checking a Contract for iOS (LLP 1172.012)."],
   [6, "Read development host metadata only for development plans and validate iOS bundle overrides during planning (LLP 1242 D4)."],
+  [10, "Report native source failures with a command to check the affected host (LLP 1258.003 D4)."],
 ]
 
 [[piece]]

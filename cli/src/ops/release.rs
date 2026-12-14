@@ -187,6 +187,16 @@ fn resolve_host_pack_for_stamp(
     Ok((entry.directory.clone(), Some(core.commit), pin))
 }
 
+fn source_finding(host: &str, message: String) -> Outcome {
+    Outcome::refused(vec![Diagnostic::new(ids::CHECK_FINDING, message).fix(
+        Fix::command(
+            "Check the source for this host",
+            Applicability::None,
+            ["exact", "check", host, "--json"],
+        ),
+    )])
+}
+
 fn build_ios(request: &Request, profile: DistributionProfile, release: bool) -> Outcome {
     let sdk = match SdkTarget::parse(request.string("sdk").unwrap_or("device")) {
         Ok(s) => s,
@@ -238,6 +248,7 @@ fn build_ios(request: &Request, profile: DistributionProfile, release: bool) -> 
         }),
     }) {
         Ok(c) => c,
+        Err(e) if e.code == "stamp.compile-failed" => return source_finding("ios", e.message),
         Err(e) => {
             return Outcome::refused(vec![Diagnostic::new(ids::BUILD_STAMP_REFUSED, e.message)
                 .lost("No iOS build plan or bundle was produced.")
@@ -694,7 +705,7 @@ fn build_macos(
         match exact_macos::build::build_artifacts(&request.cwd, &options, &artifacts) {
             Ok(p) => p,
             Err(exact_macos::build::BuildError::Admission(reason)) => {
-                return Outcome::refused(vec![Diagnostic::new(ids::CHECK_FINDING, reason)]);
+                return source_finding("macos", reason);
             }
             Err(exact_macos::build::BuildError::Tool(e)) => {
                 return Outcome::refused(vec![

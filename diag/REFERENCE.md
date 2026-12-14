@@ -1934,6 +1934,7 @@ Failing input:
     view:
       button("Go", onClick=tap)
   $ exact check app.contract
+exact build ios --release --plan
 
 Its record:
   error[check.finding] finding: Contract compiler check reported an error
@@ -1954,6 +1955,7 @@ Repaired, by its machine-applicable fix:
     view:
       button("Go", press=tap)
   $ exact check app.contract
+exact build ios --release --plan
 ```
 
 <a id="check.warning"></a>
@@ -1978,7 +1980,9 @@ Its record:
     [lower-level-without-heading] `aria-level` on a `text` with no `role="heading"` does not make a heading: a screen reader is not told it is one on any platform, it gets no heading style, and the iOS navigation bar does not take it for the screen's title. Write the role beside it: `text "Results" role="heading" aria-level=2`
     at        app.contract:3:5 (bytes 27..31)
     actual    [lower-level-without-heading]
-    fix       Explain `check.warning`: exact explain check.warning [a step to complete]
+    fix       Mark this element as a heading [possibly wrong: read it first]
+                edit app.contract at sha256:d6bcf1df962b37bdea2f060a2837dc943077b1f6a7dcc512d71c29ae3eff318b
+                  32..32 -> "role=\"heading\", "
     doc       diag/REFERENCE.md#check.warning
 
 It has no machine-applicable fix: its fixes are steps to complete.

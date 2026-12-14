@@ -41,7 +41,7 @@ pub fn compile_app_or_origin(app_dir: &Path) -> Result<(Plan, Vec<u8>, Option<Ve
         ));
     }
     match contract::compile_path_ported_for_target(&entry, "ios")
-        .map_err(|errs| format!("compile {}: {errs:?}", entry.display()))?
+        .map_err(|errors| contract::format_compile_errors(&errors))?
     {
         contract::PortCompiled::Ordinary(plan, _) => {
             let bytes = plan.encode();
@@ -217,7 +217,7 @@ pub fn build_artifacts(
     }
     config.validate()?;
 
-    let compiled = compile_app_or_origin(&app_dir)?;
+    let compiled = compile_app_or_origin(&app_dir).map_err(BuildError::Admission)?;
     let documents = crate::reader::documents(&compiled.0, &app_dir, compiled.2.is_some())
         .map_err(BuildError::Admission)?;
     build_compiled(
