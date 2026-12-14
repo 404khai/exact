@@ -222,6 +222,26 @@ pub(super) fn reply_recovery(
     )
 }
 
+pub(super) fn local_request_rows(plan: &Plan) -> Checked<()> {
+    let source = plan
+        .fetches
+        .first()
+        .map(|row| plan.sources[row.source.0 as usize].name)
+        .or_else(|| plan.resources.first().map(|row| row.name))
+        .or_else(|| {
+            plan.mutations
+                .first()
+                .map(|row| plan.slots[row.slot.0 as usize].name)
+        });
+    if let Some(name) = source {
+        return Err(format!(
+            "Local continuation omits request delivery for {}; select the request delivery template",
+            plan.str(name)
+        ));
+    }
+    Ok(())
+}
+
 // Local turns omit delivery and scheduling from the same turn template.
 pub(super) const DELIVERY_MARKERS: [&str; 3] = ["/*delivery{*/", "/*}else{*/", "/*}delivery*/"];
 

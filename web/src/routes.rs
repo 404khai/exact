@@ -702,7 +702,8 @@ pub(crate) fn varies(plan: &Plan, sample: &str) -> bool {
         || crate::url_inputs::needed(plan)
 }
 pub(crate) fn stateful(plan: &Plan) -> bool {
-    (input(plan) && enabled(plan) || crate::resource::sources::platforms(plan))
+    !plan.resource_pages.is_empty()
+        || (input(plan) && enabled(plan) || crate::resource::sources::platforms(plan))
         || scalar_session(plan)
         || crate::static_pages::is_scalar_session(plan)
         || crate::admission::clock::enabled(plan)
@@ -726,7 +727,8 @@ pub(crate) fn stateful(plan: &Plan) -> bool {
             }))
 }
 pub(crate) fn admit(plan: &Plan) -> Result<(), Box<exact_diag::Diagnostic>> {
-    if scalar_session(plan)
+    if plan.resource_pages.is_empty()
+        && scalar_session(plan)
         && plan.handlers.iter().any(|h| {
             exact_plan::bytecode::instructions(plan.code(plan.action(h.action).body))
                 .any(|i| i.is_ok_and(|i| i.op == exact_plan::Opcode::Refresh))
@@ -1038,6 +1040,12 @@ const PLAIN_HEADING: &[(&str, &str)] = &[
     ("routeHeading()||routeHeading(r,true)", "routeHeading(r)"),
 ];
 
+pub(crate) fn repeat_page_gates(plan: &Plan) -> bool {
+    !plan.resource_pages.is_empty()
+        && !crate::resource::sources::keyed(plan)
+        && crate::mutation::can_cycle_gates(plan)
+}
+
 pub(crate) fn session(
     plan: &Plan,
     deferred_local: bool,
@@ -1167,7 +1175,9 @@ pub(crate) fn session(
     let source = select_template(&source, "continuation", has_continuation);
     let source = select_template(&source, "startup", startup);
     let viewport = crate::resource::sources::platforms(plan);
+    let source = select_template(&source, "gate-sweep", repeat_page_gates(plan));
     let source = select_template(&source, "platform-gates", viewport);
+    let source = select_template(&source, "page-gates", !plan.resource_pages.is_empty());
     let source = select_template(&source, "world-gates", plan.facts.worlds.enabled());
     let source = select_template(
         &source,

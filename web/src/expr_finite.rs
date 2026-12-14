@@ -4,11 +4,55 @@
 //! emit `dN(...)` calls without recursively unfolding the derive's entire DAG,
 //! while value-position derives unfold on demand to prove finite literal alternatives.
 
-use super::{capture_thunk, lower_checked, Checked, Condition, Entry, Scope};
+use super::{capture_thunk, entry, known, lower_checked, Checked, Condition, Entry, Scope};
 use crate::plan::Plan;
 use exact_plan::bytecode::instructions;
 use exact_plan::{ArmsId, Code, Opcode, TypeKind, Value};
 use std::collections::{BTreeMap, HashMap};
+
+pub(super) fn concat_choices(left: &Entry, right: &Entry) -> Option<Entry> {
+    fn join<'a>(
+        left: &'a Entry,
+        right: &'a Entry,
+        path: &mut BTreeMap<&'a str, bool>,
+    ) -> Option<Entry> {
+        let selected = |mut entry: &'a Entry| {
+            while let Some((condition, yes, no)) = entry.choice.as_deref() {
+                entry = match path.get(condition.key()) {
+                    Some(true) => yes,
+                    Some(false) => no,
+                    None => break,
+                };
+            }
+            entry
+        };
+        let (left, right) = (selected(left), selected(right));
+        let choice = left.choice.as_deref().or(right.choice.as_deref());
+        if let Some((condition, ..)) = choice {
+            let mut branch = |taken| {
+                if condition.taken.is_some_and(|known| known != taken) {
+                    return Some(Entry::default());
+                }
+                path.insert(condition.key(), taken);
+                let joined = join(left, right, path);
+                path.remove(condition.key());
+                joined
+            };
+            let (yes, no) = (branch(true)?, branch(false)?);
+            let mut result = entry(
+                Condition::select(&condition.js, condition.taken, &yes.js, &no.js),
+                true,
+            );
+            result.choice = Some(Box::new((condition.clone(), yes, no)));
+            Some(result)
+        } else {
+            let left = left.value.as_ref()?.as_str()?;
+            let right = right.value.as_ref()?.as_str()?;
+            known(Value::str(&format!("{left}{right}")))
+        }
+    }
+    join(left, right, &mut BTreeMap::new())
+}
 
 /// Preserve the literal parts of interpolations. Only numeric holes may reach CSS.
 #[derive(Clone)]
@@ -197,6 +241,11 @@ fn is_const_derive(plan: &Plan, id: usize, memo: &mut [bool], state: &mut [u8]) 
             | Opcode::FailedResource
             | Opcode::FailureResource
             | Opcode::CurrentResource
+            | Opcode::HasMoreResource
+            | Opcode::CappedResource
+            | Opcode::PendingMoreResource
+            | Opcode::FailedMoreResource
+            | Opcode::FailureMoreResource
             | Opcode::PendingMutation
             | Opcode::FailedMutation
             | Opcode::FailureMutation

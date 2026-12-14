@@ -551,7 +551,12 @@ fn self_assigned(body: &[Stmt], out: &mut BTreeSet<String>) {
                 }
             }
             Stmt::Call { body, .. } => self_assigned(body, out),
-            Stmt::Let { .. } | Stmt::Command { .. } | Stmt::Send { .. } | Stmt::Refresh { .. } => {}
+            Stmt::Let { .. }
+            | Stmt::Command { .. }
+            | Stmt::Send { .. }
+            | Stmt::Refresh { .. }
+            | Stmt::More { .. }
+            | Stmt::Retry { .. } => {}
         }
     }
 }
@@ -605,7 +610,11 @@ fn assigned(
                 }
             }
             Stmt::Call { body, .. } => assigned(clock, body, locals, out),
-            Stmt::Command { .. } | Stmt::Send { .. } | Stmt::Refresh { .. } => {}
+            Stmt::Command { .. }
+            | Stmt::Send { .. }
+            | Stmt::Refresh { .. }
+            | Stmt::More { .. }
+            | Stmt::Retry { .. } => {}
         }
     }
     locals.truncate(scope);
@@ -662,7 +671,11 @@ fn sent(
                 }
             }
             Stmt::Call { body, .. } => sent(clock, body, locals, out),
-            Stmt::Assign { .. } | Stmt::Command { .. } | Stmt::Refresh { .. } => {}
+            Stmt::Assign { .. }
+            | Stmt::Command { .. }
+            | Stmt::Refresh { .. }
+            | Stmt::More { .. }
+            | Stmt::Retry { .. } => {}
         }
     }
     locals.truncate(scope);

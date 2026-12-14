@@ -6,7 +6,7 @@
 # bounded release resource.js history, and auth.js peer-leave TTL + CommitRefused backoff (LLP 1184).
 6f0e5e3ddb2762ca44637ed335a203aca637325bbdb51f674353f7a465dc9d56  root-false
 5d7745570db0896efd22b05fca3c10b0240ffea8cc15919379abfb153b15f559  root-true
-2468ca56145454a20fdc1701ed63b0e808e9292e3a5542427f3c7e3ecdf31d6e  keyed-false
-52b53ba0ea0141bfff654bbd64f213a2408ee8af823099aaab5eb263e8c0354b  keyed-true
+0db51c983be8c97769a35d7a0e1ff68e7ff035ed48b58aec19e3ba1d031c295a  keyed-false
+d953156a7fd5cae0a6e332eefa7fb46d89901477f316eaebfd761b5600f3d327  keyed-true
 3ab340cbe7e4440f469500c43262032e131900acbab4f83e6bb6088321cb13f3  auth-false
 0fa7232a1480d6a6aef0e33fd92f13d2f96d2728d9d6d7f425e473675fa62425  auth-true
