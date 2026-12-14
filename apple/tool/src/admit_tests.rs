@@ -44,6 +44,10 @@ fn select_uses_the_native_control_catalogue_during_admission() {
       canvas surface=rectangle(20,"#14954a") width=40 height=32
 "##,
     );
+    assert!(product_refusals(&plan, false, false).is_empty());
+    let build = product_refusals(&canvas, true, false);
+    assert_eq!(build.len(), 1);
+    assert!(build[0].contains("select"), "{build:?}");
     let drawers = crate::root().join("apple/tool/tests/canvas/resident");
     let refusals = admit_ios_plan(&canvas, &drawers, false).unwrap_err();
     assert_eq!(refusals.len(), 1);
