@@ -467,7 +467,11 @@ component App:
                 Some(Lower::Paint(_))
             ));
         } else {
-            assert!(matches!(lookup("style.transition"), Some(Lower::Metadata)));
+            if host == AdmissionHost::AppKit {
+                assert!(matches!(lookup("style.transition"), Some(Lower::Paint(_))));
+            } else {
+                assert!(matches!(lookup("style.transition"), Some(Lower::Metadata)));
+            }
             assert!(lookup("style.layout_transition").is_none());
             assert!(expected.remove("style.press_haptic"));
             assert!(expected.remove("style.filter"));

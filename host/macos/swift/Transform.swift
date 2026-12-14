@@ -1,6 +1,10 @@
 extension ExactSceneTransform {
-  fileprivate func offsetX(_ width: CGFloat) -> CGFloat {
+  func offsetX(_ width: CGFloat) -> CGFloat {
     CGFloat(tx) + width * (CGFloat(tx_pct) * 0.01 + (1 - CGFloat(scale)) / 2)
+  }
+
+  func offsetY(_ height: CGFloat) -> CGFloat {
+    CGFloat(ty) + height * (CGFloat(ty_pct) * 0.01 + (1 - CGFloat(scale)) / 2)
   }
 }
 
@@ -40,7 +44,6 @@ func macRouteTransform(_ snapshot: Snapshot, _ id: UInt32, _ width: CGFloat) -> 
   var angle: CGFloat = 0
   if let row: ExactSceneTransform = snapshot.row(id, .transform) {
     let scale = CGFloat(row.scale)
-    let dy = CGFloat(row.ty) + CGFloat(row.ty_pct) * 0.01 * layout.height
     // Core folds the authored pivot into the centre-relative translation.
     if scale == 0 {
       // A singular bounds transform would leave stale input coordinates.
@@ -50,7 +53,7 @@ func macRouteTransform(_ snapshot: Snapshot, _ id: UInt32, _ width: CGFloat) -> 
     }
     angle = scale < 0 ? 180 : 0
     frame.origin.x += row.offsetX(layout.width)
-    frame.origin.y += dy + layout.height * (1 - scale) / 2
+    frame.origin.y += row.offsetY(layout.height)
     frame.size.width *= abs(scale)
     frame.size.height *= abs(scale)
   }
@@ -58,6 +61,9 @@ func macRouteTransform(_ snapshot: Snapshot, _ id: UInt32, _ width: CGFloat) -> 
   // Restore the logical size when a transform disappears or a row is recycled.
   guard view.frameRotation != angle || view.frame != frame || view.bounds.size != layout.size else {
     return false
+  }
+  if view.bounds.size != layout.size && !view.bounds.isEmpty {
+    MacTransitions.settleScale(view)
   }
   if view.frameRotation != angle { view.frameRotation = angle }
   if view.frame != frame { view.frame = frame }

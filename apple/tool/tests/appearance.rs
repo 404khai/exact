@@ -734,6 +734,10 @@ final class SessionView: UIView {
                 .to_string(),
             root().join("apple/swift/Href.swift").display().to_string(),
             root()
+                .join("apple/transform/TransitionTiming.swift")
+                .display()
+                .to_string(),
+            root()
                 .join("apple/transform/TransformHost.swift")
                 .display()
                 .to_string(),

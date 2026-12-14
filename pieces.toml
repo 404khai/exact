@@ -880,6 +880,7 @@ grow = [
   [23, "Resolve presented editors against the current window and mounted view for keyboard delivery and dismissal (LLP 1263.002 D1–D2)."],
   [30, "Route editable hits through the scene and expose the mounted search editor outside the navigation bar (LLP 1263.002 D1)."],
   [36, "Keep viewless identifiers available while UIKit targets the controls inside their frames (LLP 1172.015 E1)."],
+  [2, "Share native timing construction between the two Apple hosts (LLP 1172.012 E1)."],
 ]
 
 [[piece]]
@@ -1298,6 +1299,7 @@ grow = [
   [6, "Admit immediate AppKit pivots while retaining the timed scale refusal (LLP 1252 D3)."],
   [27, "Resolve repeated Mac list declarations once per session plan (LLP 1250.003 D1)."],
   [7, "Remove departing nodes from the projection in one batch (LLP 1250.003 D1)."],
+  [6, "Classify Mac transition gates as paint and refuse unsupported timing lists (LLP 1252 D3)."],
 ]
 
 [[piece]]
@@ -2777,6 +2779,7 @@ grow = [
   [-16, "Share Mac dialog cleanup and release replaced presentations before placing views (LLP 1258.001 D2)."],
   [6, "Bind a Mac dialog button press to the opening that received it (LLP 1258.001 D2)."],
   [91, "Place, collapse and restore scaled native views using the scene transform and split column origin (LLP 1252 D3)."],
+  [158, "Use the backing layer for scale, opacity and translation playback with interruptible pivots (LLP 1252 D3)."],
 ]
 
 [[piece]]

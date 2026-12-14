@@ -134,6 +134,7 @@ extension SessionView {
   }
 
   private func resetRecycledMacView(_ view: NSView, oldId: UInt32, newId: UInt32) {
+    MacTransitions.reset(view)
     if view.alphaValue != 1 { view.alphaValue = 1 }
     if view.isHidden { view.isHidden = false }
     if let box = view as? SceneBoxView {
