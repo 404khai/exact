@@ -181,6 +181,32 @@ impl Sources {
     }
 }
 
+/// Check authored component or declaration files without lowering a plan.
+pub(crate) fn check_source_types(
+    file: &File,
+    strings: Option<Arc<contract_types::strings::Strings>>,
+) -> Result<
+    (contract_types::Types, Option<contract_syntax::Expanded>),
+    Vec<contract_types::TypeError>,
+> {
+    if file.components.is_empty() {
+        let shapes = contract_types::check_declarations(file, strings).map_err(|e| vec![e])?;
+        if !shapes.refused.is_empty() {
+            return Err(shapes.refused);
+        }
+        return Ok((
+            contract_types::Types {
+                shapes,
+                components: Vec::new(),
+            },
+            None,
+        ));
+    }
+    contract_types::check_all(file, false, contract_lower::tags::style, strings)
+        .map(|checked| (checked.types, Some(checked.expanded)))
+        .map_err(|errors| errors.into_iter().take(crate::MAX_DIAGNOSTICS).collect())
+}
+
 pub(crate) fn load(
     path: &Path,
     src: &str,
