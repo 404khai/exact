@@ -208,10 +208,10 @@ pub fn carries(plan: &Plan, binding: &BindingsRow) -> bool {
             || (selects(binding) && Presentation::default().style(plan, binding).is_some()))
 }
 
-/// AppKit plays scale, opacity and translation on the backing layer.
+/// AppKit plays layout, scale, opacity and translation on the backing layer.
 pub(crate) fn appkit_transition(plan: &Plan, binding: &BindingsRow) -> bool {
     let mut policy = Presentation::default();
-    policy.style(plan, binding).is_some() && policy.transitions & !0b111 == 0
+    policy.style(plan, binding).is_some() && policy.transitions & !(16 | 0b111) == 0
 }
 
 /// A gesture node uses its gesture row for transforms. Its affine matrix has no x or y axis rotation.

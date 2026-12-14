@@ -360,8 +360,7 @@ impl Engine for WorkerCore {
             return Verdict::Dropped;
         };
         let v = self.loaded.deliver(&exchange, reply);
-        let now = self.loaded.now();
-        self.loaded.settle(now);
+        self.loaded.settle(self.loaded.now());
         self.refresh_meta();
         v
     }
@@ -371,8 +370,9 @@ impl Engine for WorkerCore {
         self.apply_pending_fixtures();
         self.advance_loader_clock();
         let v = self.loaded.resize(viewport);
-        let now = self.loaded.now();
-        self.loaded.settle(now);
+        #[cfg(all(exact_host_appkit, exact_native))]
+        self.requests.geometry(v);
+        self.loaded.settle(self.loaded.now());
         self.refresh_meta();
         v
     }

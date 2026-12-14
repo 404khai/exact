@@ -469,7 +469,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         }
         #[cfg(not(exact_core_no_std))]
         if host == AdmissionHost::AppKit
-            && key == "style.transition"
+            && matches!(key.as_str(), "style.transition" | "style.layout_transition")
             && !presentation::appkit_transition(p, &b)
         {
             mapped(format!("value.{key}"), 1);

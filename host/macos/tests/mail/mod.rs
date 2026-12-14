@@ -921,6 +921,9 @@ component Cards:
   state step = 0
   state still = false
   state wide = false
+  state swapped = false
+  action reorder:
+    swapped = !swapped
   action resize:
     wide = true
   action toggle:
@@ -941,6 +944,22 @@ component Cards:
       view width=80 height=40 background-color="red" testId="slide" scale=(step == 1 ? 1 : 0.5) translate=(step == 1 ? "60px 0px" : "0px 0px") transition=(still ? "none" : "scale 350ms ease, translate 700ms linear")
       button "Stop" press=stop testId="stop"
       button "Resize" press=resize testId="resize"
+      button "Reorder" press=reorder testId="reorder"
+      view width="100%" height=60 background-color="gray" testId="fluid" -exact-layout-transition="300ms ease"
+      view width=160 height=70 background-color="gray" testId="tray":
+        column width=60 height=25 margin-left=(wide ? 40 : 0):
+          view width=50 height=25 background-color="blue" testId="nested" -exact-layout-transition="300ms ease"
+        view width=(wide ? 100 : 50) height=25 background-color="blue" testId="percent"
+          translate=(wide ? "50% 0px" : "0% 0px") transition="translate 300ms linear"
+          -exact-layout-transition="300ms linear"
+        view width=(wide ? 100 : 50) height=15 background-color="red" testId="immediate"
+          translate=(wide ? "50% 0px" : "0% 0px") transition="translate 300ms linear"
+          -exact-layout-transition=(wide ? "none" : "300ms linear")
+      row width=160 height=55:
+        for name in (swapped ? ["lake", "park"] : ["park", "lake"]) key=name:
+          view testId=name width=(wide ? 75 : 60) height=(wide ? 50 : 40) background-color="blue"
+            scale=(name == "lake" && swapped ? 0.5 : 1) transition="scale 350ms ease"
+            -exact-layout-transition=(still ? "none" : "-exact-spring(438.6, 41.9, 1)")
 "#,
         include_str!("CollectionWindow.swift"),
     );
