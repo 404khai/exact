@@ -10,7 +10,7 @@ pub(super) struct PaneQuery {
 
 #[derive(Clone, Default)]
 pub(super) struct Depths {
-    pub local: [i32; 5],
+    pub insets: [i32; 5],
     pub regions: Option<Rc<[[i32; 4]; 5]>>,
 }
 
@@ -196,8 +196,8 @@ impl CoreLayoutDriver {
             .regions
             .as_deref()
             .is_some_and(|previous| *previous != regions);
-        (changed || old.local != local).then(|| Depths {
-            local,
+        (changed || old.insets != local).then(|| Depths {
+            insets: local,
             regions: if changed {
                 Some(Rc::new(regions))
             } else {

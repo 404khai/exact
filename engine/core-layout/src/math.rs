@@ -680,7 +680,7 @@ impl CoreLayoutDriver {
         let read = Cell::new(InsetReads::default());
         let slot = self.math_slot;
         let reader = slot.and_then(|s| self.observations.as_ref()?.readers.get(&s));
-        let mut local = reader.map(|r| r.local).unwrap_or_default();
+        let mut local = reader.map(|r| r.insets).unwrap_or_default();
         if by != [0; 4] {
             for i in 0..4 {
                 local[i] = (local[i] - by[i]).max(0);
