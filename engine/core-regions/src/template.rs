@@ -301,7 +301,8 @@ pub trait Sole {
     /// that supplies a panel gate or a component scope.
     fn keeps(&self, plan: &Plan, region: u32, needs_parent: bool) -> bool;
     fn tracks_owned(&self) -> bool;
-    fn entered_fill(&self) {}
+    /// A window row can read an enclosing item directly through the fill's caller.
+    fn entered_fill(&self);
     fn keeps_window(&self, region: u32) -> bool;
     fn begin(&mut self);
 

@@ -276,6 +276,7 @@ impl Sole for Nest<'_> {
     fn tracks_owned(&self) -> bool {
         false
     }
+    fn entered_fill(&self) {}
     fn panel_facts(&mut self, _: Box<dyn Any>) {}
     fn collects_panel_facts(&self) -> bool {
         false

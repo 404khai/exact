@@ -75,6 +75,8 @@ impl Sole for Sites<'_> {
         false
     }
 
+    fn entered_fill(&self) {}
+
     fn selects_panels(&self) -> bool {
         self.preserved.is_none()
     }
