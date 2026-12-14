@@ -309,29 +309,6 @@ struct Blocks<'a> {
 }
 
 impl<'a> Blocks<'a> {
-    /// `top` in order, each with its address, and under each site its occurrences as
-    /// `under` gives them for the place of the occurrence that holds it.
-    #[inline]
-    fn of(
-        top: impl Iterator<Item = (String, &'a Facts)>,
-        mut under: impl FnMut(usize, &'a str) -> Vec<(String, &'a Facts)>,
-    ) -> Self {
-        let mut out = Self::default();
-        for (i, (address, facts)) in top.enumerate() {
-            out.order.push(address);
-            out.top.push(facts);
-            for hole in facts.nodes.iter().filter_map(Fact::keyed) {
-                let mut below = Vec::new();
-                for (address, facts) in under(i, hole) {
-                    out.order.push(address);
-                    below.push(facts);
-                }
-                out.below.insert(hole, below);
-            }
-        }
-        out
-    }
-
     #[inline]
     fn waiting(&self) -> impl Iterator<Item = &'a String> + '_ {
         let all = self.top.iter().chain(self.below.values().flatten());
@@ -618,8 +595,11 @@ fn render(
         // panels found waiting and one; a pass that would make none is not rendered.
         let before = asked.len();
         if !facts.waiting.is_empty() && hook.as_deref().is_none_or(Sole::selects_panels) {
-            let mut blocks = Blocks::of([(String::new(), &facts)].into_iter(), |_, _| Vec::new());
-            blocks.windows = hook.as_deref().map(|hook| WindowFacts::Hook(hook));
+            let blocks = Blocks {
+                top: vec![&facts],
+                windows: hook.as_deref().map(|hook| WindowFacts::Hook(hook)),
+                ..Blocks::default()
+            };
             let (tree, _) = tabbed.tree(p, scope, &blocks, &BTreeSet::new())?;
             asked.extend(tree.to_open());
         }
@@ -780,26 +760,31 @@ impl TabRows {
             return Blocks::default();
         };
         let patch = patch.and_then(|p| p.downcast_ref::<Patch>());
-        let facts = |address: &str| fresh.get(address).or_else(|| self.facts.get(address));
-        let ids = rows.identities(patch);
-        let top = (ids.iter()).filter_map(|id| {
-            let address = rows.address(id);
-            facts(&address).map(|f| (address, f))
-        });
-        // An occurrence without facts is not among `top`: places are counted over those
-        // with them, as `Blocks::of` counts.
-        let held: Vec<&str> = (ids.iter().copied())
-            .filter(|id| facts(&rows.address(id)).is_some())
-            .collect();
-        Blocks::of(top, |i, hole| {
-            let inner = rows.order_under(patch, held[i], hole);
-            (inner.into_iter())
-                .filter_map(|id| {
-                    let address = address(hole, id);
-                    facts(&address).map(|f| (address, f))
-                })
-                .collect()
-        })
+        let mut blocks = Blocks::default();
+        let mut pending = Vec::new();
+        for root in rows.identities(patch) {
+            pending.push((rows, patch, root, None));
+            while let Some((rows, patch, id, parent)) = pending.pop() {
+                let address = rows.address(id);
+                let Some(facts) = fresh.get(&address).or_else(|| self.facts.get(&address)) else {
+                    continue;
+                };
+                blocks.order.push(address);
+                match parent {
+                    None => blocks.top.push(facts),
+                    Some(hole) => blocks.below.entry(hole).or_default().push(facts),
+                }
+                // Visit sites and their occurrences in document order, at every depth.
+                for hole in facts.nodes.iter().rev().filter_map(Fact::keyed) {
+                    if let Some((inner, edit)) = rows.kept_under(patch, id, hole) {
+                        for child in inner.identities(edit).into_iter().rev() {
+                            pending.push((inner, edit, child, Some(hole)));
+                        }
+                    }
+                }
+            }
+        }
+        blocks
     }
 
     #[inline]
@@ -854,22 +839,17 @@ fn whole(
             (rows::FNS.whole)(program, p, region, scope, previous, &now, &mut made)
         });
         let (nodes, rows) = result?;
-        // An occurrence a region kept inside another rendered is at one of the sites the
-        // other's facts hold; the rest are the rows' own.
-        let holes: BTreeSet<&str> = (rendered.iter())
-            .flat_map(|(_, _, f)| f.nodes.iter().filter_map(Fact::keyed))
-            .collect();
-        let top = (rendered.iter())
-            .filter(|(path, ..)| !holes.contains(path.as_str()))
-            .map(|(path, id, f)| (address(path, id), f));
-        // The selection reads each window as the hook leaves it.
+        let mut kept = TabRows {
+            rows,
+            facts: addressed(rendered).collect(),
+            order: Vec::new(),
+            cells: BTreeSet::new(),
+            passes,
+        };
+        // Mount and later turns use the same occurrence order and the same nested sites.
+        let fresh = BTreeMap::new();
+        let mut blocks = kept.blocks(&fresh, None);
         let hook = program.hook.map(|hook| hook.borrow());
-        let mut blocks = Blocks::of(top, |_, hole| {
-            (rendered.iter())
-                .filter(|(path, ..)| path == hole)
-                .map(|(_, id, f)| (address(hole, id), f))
-                .collect()
-        });
         blocks.windows = hook.as_deref().map(|hook| WindowFacts::Hook(hook));
         seen.extend(blocks.waiting().cloned());
         let mut cells = BTreeSet::new();
@@ -883,17 +863,8 @@ fn whole(
         // As in [`render`]: a pass is rendered only to make a panel no pass made.
         if asked.len() == before || asked.len() > seen.len() {
             *live = made;
-            let order = blocks.order;
-            let facts = (rendered.into_iter())
-                .map(|(path, id, f)| (address(&path, &id), f))
-                .collect();
-            let kept = TabRows {
-                rows,
-                facts,
-                order,
-                cells,
-                passes,
-            };
+            kept.order = blocks.order;
+            kept.cells = cells;
             return Ok((nodes, Box::new(kept)));
         }
     }
@@ -1212,9 +1183,11 @@ impl Tree {
         for block in &blocks.top {
             let mut holes = Vec::new();
             self.add_block(block, parent, (waiting, reset), &mut holes, blocks.windows);
-            for (at, hole) in holes {
+            let mut cursor = 0;
+            while let Some(&(at, hole)) = holes.get(cursor) {
+                cursor += 1;
                 for inner in blocks.below.get(hole).into_iter().flatten() {
-                    self.add_block(inner, at, (waiting, reset), &mut Vec::new(), blocks.windows);
+                    self.add_block(inner, at, (waiting, reset), &mut holes, blocks.windows);
                 }
             }
         }

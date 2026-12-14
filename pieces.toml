@@ -1292,6 +1292,7 @@ grow = [
   [1, "Require an actual argument before treating a declared display prop as available (LLP 1190)."],
   [-1, "Select the component window scan at build time with the same condition as the outlet check (LLP 1190)."],
   [24, "Separate expression checks from the shared input order and name each frame lookup decision (LLP 1190)."],
+  [-24, "Use the same nested occurrence order for tab selection at mount and on edits (LLP 1190)."],
 ]
 
 [[piece]]

@@ -333,14 +333,26 @@ component LocalTabs:
         for j in range(100) key=j:
           view height=24 testId=`sibling-${j}`
 "#;
+    let deepen = |s: &str| {
+        s.replace(
+            "        LocalTabs()",
+            "        column:\n          for leaf in [1] key=leaf:\n            LocalTabs()",
+        )
+    };
+    let nested = deepen(&mixed);
+    let nested_eager = deepen(&eager);
+    let selected = nested.replace("state selected = \"a\"", "state selected = \"b\"");
     let development = Links {
         theme: Some(FULL_THEME),
         ..DYNAMIC
     };
-    for (source, links, padded, sibling) in [
-        (source, DYNAMIC, false, false),
-        (mixed.as_str(), development, true, true),
-        (eager.as_str(), development, true, false),
+    for (source, links, padded, sibling, starts_open) in [
+        (source, DYNAMIC, false, false, false),
+        (mixed.as_str(), development, true, true, false),
+        (eager.as_str(), development, true, false, false),
+        (selected.as_str(), development, true, true, true),
+        (nested.as_str(), development, true, true, false),
+        (nested_eager.as_str(), development, true, false, false),
     ] {
         let plan = contract::compile(source).unwrap();
         assert_eq!(crate::tab_panels(&plan), 2);
@@ -351,8 +363,12 @@ component LocalTabs:
         assert!(live.target("sibling-99").is_none());
         let port = live.target("feed").unwrap();
         let panel = live.target("waiting").unwrap();
-        assert!(live.target("body-a").is_some());
-        assert!(live.target("body-b").is_none());
+        assert_eq!(live.target("body-a").is_none(), starts_open);
+        assert_eq!(live.target("body-b").is_some(), starts_open);
+        if let Some(body) = live.target("body-b") {
+            assert_eq!(live.reader().get(body).unwrap().text, "old");
+            assert_eq!(live.core().layout_output(body).unwrap().parent, Some(panel));
+        }
         let open = live.target("open").unwrap();
         live.dispatch(open, EventKind::Press, None).unwrap();
         assert!(live.target("body-a").is_none());
