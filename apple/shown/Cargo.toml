@@ -15,6 +15,7 @@ crate-type = ["staticlib", "rlib"]
 default = ["captured-carrier", "shown-archive"]
 captured-carrier = []
 worker-haptics = []
+clipboard-writer = ["exact-apple-session/clipboard-writer"]
 shown-archive = []
 
 [dependencies]

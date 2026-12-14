@@ -642,6 +642,7 @@ final class SceneTextView: SceneIdentifiedView {
   override var wantsUpdateLayer: Bool { true }
 
   func resetForRecycle() {
+    MacParagraph.reader(self)?.removeFromSuperview()
     backgroundTransition.reset()
     label = nil
     axHidden = false
@@ -711,7 +712,13 @@ final class SceneTextView: SceneIdentifiedView {
     invalidateImage()
   }
 
-  private func makeAttributed(_ label: MacLabel, _ color: CGColor) -> NSAttributedString {
+  func readerText(_ label: MacLabel, dark: Bool? = nil) -> NSAttributedString {
+    let color =
+      hasAuthoredInk ? packedNSColor((dark ?? isDark) ? darkInk : lightInk) : NSColor.labelColor
+    return makeAttributed(label, color)
+  }
+
+  private func makeAttributed(_ label: MacLabel, _ color: Any) -> NSAttributedString {
     let style = NSMutableParagraphStyle()
     style.alignment = label.alignment
     if label.clips { style.lineBreakMode = .byClipping }
@@ -746,12 +753,14 @@ final class SceneTextView: SceneIdentifiedView {
   }
 
   override func hitTest(_ point: NSPoint) -> NSView? {
-    // Non-interactive static text passes pointer hits through to enclosing buttons/containers.
-    nil
+    guard MacParagraph.reader(self)?.isSelectable == true else { return nil }
+    let hit = super.hitTest(point)
+    return hit === self ? nil : hit
   }
 
   override func layout() {
     super.layout()
+    guard MacParagraph.reader(self) == nil else { return }
     let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
     if cachedImage == nil || cachedSize != bounds.size || cachedScale != scale {
       needsDisplay = true
@@ -776,6 +785,12 @@ final class SceneTextView: SceneIdentifiedView {
       clearBoxPaint()
     }
     backgroundTransition.painted(layer)
+    if let reader = MacParagraph.reader(self), let label {
+      layer.contents = nil
+      cachedImage = nil
+      MacParagraph.display(reader, readerText(label, dark: dark))
+      return
+    }
     guard let label, !label.text.isEmpty, bounds.width > 0.5, bounds.height > 0.5 else {
       layer.contents = nil
       cachedImage = nil
@@ -962,7 +977,7 @@ final class SceneTextView: SceneIdentifiedView {
       attributes: attributes)
   }
 
-  override func isAccessibilityElement() -> Bool { !axHidden }
+  override func isAccessibilityElement() -> Bool { !axHidden && MacParagraph.reader(self) == nil }
   override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
   override func accessibilityValue() -> Any? { label?.text ?? "" }
   override func accessibilityLabel() -> String? { label?.text ?? "" }

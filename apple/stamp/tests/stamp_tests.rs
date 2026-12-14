@@ -1,7 +1,7 @@
 //! W1 seeded refusal, portability, plist, and empirical LLP 1172.010 Q1 corpus tests
 //! for `exact-apple-stamp` (`LLP 1242` D2–D4, D6).
 
-use exact_apple_stamp::classify::{classify, ClassifyRequest};
+use exact_apple_stamp::classify::{classify, ClassifyRequest, DevelopmentHost};
 use exact_apple_stamp::host_manifest::{
     current_kernel_schema_digest, HostPackManifest, HostTemplate, PlanFormatContract,
     RequiredPrivacyApi, SdkMetadata, HOST_MANIFEST_REL_PATH, HOST_MANIFEST_SCHEMA_VERSION,
@@ -10,7 +10,7 @@ use exact_apple_stamp::plist::{
     render_info_plist, validate_apple_version, validate_bundle_id, xml_escape, PlistOptions,
 };
 use exact_apple_stamp::stamp::{stamp, StampRequest};
-use exact_apple_stamp::{Flavor, SdkTarget, StepPhase};
+use exact_apple_stamp::{SdkTarget, StepPhase};
 use exact_module_schema::closure::{ArtifactKind, ArtifactSurfaceSet};
 use exact_toolchain_api::{HostBuildMode, HostEnvironment, Target};
 use sha2::{Digest, Sha256};
@@ -143,12 +143,14 @@ fn seeded_unknown_manifest_key_fails_closed_at_every_scope() {
         write_hello_app(tmp.path(), app_json);
         let result = classify(&ClassifyRequest {
             app_dir: tmp.path(),
-            flavor: Flavor::Development,
+            overrides: Default::default(),
             sdk: SdkTarget::Device,
             host_target: Target::LinuxX64,
             host_env: HostEnvironment::default(),
-            host_manifest: &manifest,
-            part_pin: None,
+            development_host: Some(DevelopmentHost {
+                manifest: &manifest,
+                part_pin: None,
+            }),
         });
         let res = match result {
             Ok(classified) => classified,
@@ -223,12 +225,14 @@ fn seeded_native_blockers_and_raw_plist_entitlements_refused() {
         write_hello_app(tmp.path(), app_json);
         let res = classify(&ClassifyRequest {
             app_dir: tmp.path(),
-            flavor: Flavor::Development,
+            overrides: Default::default(),
             sdk: SdkTarget::Device,
             host_target: Target::LinuxX64,
             host_env: HostEnvironment::default(),
-            host_manifest: &manifest,
-            part_pin: None,
+            development_host: Some(DevelopmentHost {
+                manifest: &manifest,
+                part_pin: None,
+            }),
         })
         .unwrap();
         assert!(!res.stampable, "expected {want_kind} to block stamping");
@@ -263,6 +267,24 @@ fn page_status_in_a_dataset_keeps_gesture_keys_distinct_from_values() {
             exact_apple_stamp::gesture::needs_gesture_bridge(&plan),
             expected
         );
+    }
+}
+
+#[test]
+fn plan_grants_include_only_reachable_clipboard_writes() {
+    let source = r#"component App:
+  action copy:
+    copyText("Diary")
+  view:
+    button "Copy" press=copy
+"#;
+    for (source, required) in [
+        (source.to_owned(), true),
+        (source.replace(" press=copy", ""), false),
+    ] {
+        let plan = contract::compile(&source).unwrap();
+        let grants = exact_apple_stamp::plist::derive_plan_grants(&plan);
+        assert_eq!(grants.contains("clipboard.write"), required);
     }
 }
 
@@ -308,12 +330,14 @@ fn seeded_gesture_feedback_needs_a_per_app_host() {
         let classify_app = || {
             classify(&ClassifyRequest {
                 app_dir: app.path(),
-                flavor: Flavor::Development,
+                overrides: Default::default(),
                 sdk,
                 host_target: req.host_target,
                 host_env: HostEnvironment::default(),
-                host_manifest: &manifest,
-                part_pin: None,
+                development_host: Some(DevelopmentHost {
+                    manifest: &manifest,
+                    part_pin: None,
+                }),
             })
             .unwrap()
         };
@@ -359,6 +383,64 @@ fn seeded_gesture_feedback_needs_a_per_app_host() {
 }
 
 #[test]
+fn seeded_stamp_uses_uikit_admission_for_diary_styles() {
+    let app = TempDir::new().unwrap();
+    write_hello_app(
+        app.path(),
+        serde_json::json!({"app":{"id":"com.example.diary","name":"Diary"}}),
+    );
+    let source = r#"component App:
+  view:
+    column rotate="45deg":
+      text "Hello" filter="blur(2px)"
+      text "Diary entry" user-select="text"
+      button "Save" -exact-press-haptic="impact-light"
+"#;
+    let path = app.path().join("app.contract");
+    for sdk in [SdkTarget::Device, SdkTarget::Simulator] {
+        let manifest = HostPackManifest::default_for(sdk);
+        let req = ClassifyRequest {
+            app_dir: app.path(),
+            overrides: Default::default(),
+            sdk,
+            host_target: Target::LinuxX64,
+            host_env: HostEnvironment::default(),
+            development_host: Some(DevelopmentHost {
+                manifest: &manifest,
+                part_pin: None,
+            }),
+        };
+        fs::write(&path, source).unwrap();
+        let result = classify(&req).unwrap();
+        assert!(result.stampable, "{sdk:?}: {:?}", result.native_reasons);
+
+        for (refused, style) in [
+            (source.replace("blur(2px)", "brightness(2)"), "filter"),
+            (
+                source.replace("text \"Hello\"", "button \"Hello\""),
+                "filter",
+            ),
+            (
+                source.replace("text \"Diary entry\"", "button \"Diary entry\""),
+                "user_select",
+            ),
+        ] {
+            fs::write(&path, &refused).unwrap();
+            let result = classify(&req).unwrap();
+            assert!(!result.stampable, "{sdk:?}: {refused}");
+            assert!(
+                result
+                    .native_reasons
+                    .iter()
+                    .any(|r| r.detail.contains(style)),
+                "{:?}",
+                result.native_reasons
+            );
+        }
+    }
+}
+
+#[test]
 fn delivery_bootstrap_selects_per_app_link() {
     let app = TempDir::new().unwrap();
     write_hello_app(
@@ -368,12 +450,14 @@ fn delivery_bootstrap_selects_per_app_link() {
     let manifest = HostPackManifest::default_for(SdkTarget::Device);
     let request = ClassifyRequest {
         app_dir: app.path(),
-        flavor: Flavor::Development,
+        overrides: Default::default(),
         sdk: SdkTarget::Device,
         host_target: Target::LinuxX64,
         host_env: HostEnvironment::default(),
-        host_manifest: &manifest,
-        part_pin: None,
+        development_host: Some(DevelopmentHost {
+            manifest: &manifest,
+            part_pin: None,
+        }),
     };
     assert!(classify(&request).unwrap().stampable);
     fs::write(app.path().join("delivery.json"), b"{}").unwrap();
@@ -398,12 +482,14 @@ fn seeded_release_flavor_always_refuses_stamping_on_minimal_app() {
     let manifest = HostPackManifest::default_for(SdkTarget::Device);
     let dev = classify(&ClassifyRequest {
         app_dir: tmp.path(),
-        flavor: Flavor::Development,
+        overrides: Default::default(),
         sdk: SdkTarget::Device,
         host_target: Target::LinuxX64,
         host_env: HostEnvironment::default(),
-        host_manifest: &manifest,
-        part_pin: None,
+        development_host: Some(DevelopmentHost {
+            manifest: &manifest,
+            part_pin: None,
+        }),
     })
     .unwrap();
     assert!(dev.stampable);
@@ -411,12 +497,11 @@ fn seeded_release_flavor_always_refuses_stamping_on_minimal_app() {
 
     let rel = classify(&ClassifyRequest {
         app_dir: tmp.path(),
-        flavor: Flavor::Release,
+        overrides: Default::default(),
         sdk: SdkTarget::Device,
         host_target: Target::LinuxX64,
         host_env: HostEnvironment::default(),
-        host_manifest: &manifest,
-        part_pin: None,
+        development_host: None,
     })
     .unwrap();
     assert!(!rel.stampable);
@@ -854,12 +939,14 @@ fn empirical_q1_corpus_count_across_workspace_apps() {
         let name = dir.file_name().unwrap().to_string_lossy().into_owned();
         let dev = classify(&ClassifyRequest {
             app_dir: dir,
-            flavor: Flavor::Development,
+            overrides: Default::default(),
             sdk: SdkTarget::Device,
             host_target: Target::LinuxX64,
             host_env: HostEnvironment::default(),
-            host_manifest: &dev_device,
-            part_pin: None,
+            development_host: Some(DevelopmentHost {
+                manifest: &dev_device,
+                part_pin: None,
+            }),
         });
         if let Ok(c) = dev {
             if c.stampable {
@@ -872,12 +959,14 @@ fn empirical_q1_corpus_count_across_workspace_apps() {
         }
         let sim = classify(&ClassifyRequest {
             app_dir: dir,
-            flavor: Flavor::Development,
+            overrides: Default::default(),
             sdk: SdkTarget::Simulator,
             host_target: Target::MacArm64,
             host_env: HostEnvironment::default(),
-            host_manifest: &dev_sim,
-            part_pin: None,
+            development_host: Some(DevelopmentHost {
+                manifest: &dev_sim,
+                part_pin: None,
+            }),
         });
         if let Ok(c) = sim {
             if c.stampable {

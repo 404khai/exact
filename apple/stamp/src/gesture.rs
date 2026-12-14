@@ -1,7 +1,6 @@
 use exact_core_plan::presentation;
 pub use exact_core_plan::presentation::has_gesture;
-use exact_plan::{BindingKind, BindingsRow, EventKind, NodesRow, Plan};
-use exact_schema::StyleId;
+use exact_plan::{BindingKind, EventKind, Plan};
 
 /// A named drag handle needs the bridge even when it has no gesture program of its own.
 pub fn needs_gesture_bridge(plan: &Plan) -> bool {
@@ -20,18 +19,4 @@ pub fn needs_gesture_bridge(plan: &Plan) -> bool {
                     Some(ReorderFor | ReorderGroup | TransformDragFor | HeightDragFor)
                 )
         })
-}
-
-/// Check paired declarations once per node, even before product links exist.
-pub fn presentation_styles(plan: &Plan, node: NodesRow) -> impl FnMut(&BindingsRow) -> bool + '_ {
-    let mut rotation = None;
-    move |b| {
-        if presentation::rotates(b)
-            && !*rotation.get_or_insert_with(|| presentation::rotation_on_node::<true>(plan, &node))
-        {
-            return false;
-        }
-        !(b.id == StyleId::LayoutTransition as u16 && presentation::may_have_gesture(plan, &node))
-            && presentation::carries(plan, b)
-    }
 }

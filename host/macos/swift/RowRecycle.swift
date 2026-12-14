@@ -181,8 +181,28 @@ extension SessionView {
   }
 
   private var indices: [Key: Int] = [:]
-  private var slots: [Slot] = []
+  private var slots: [Slot?] = []
+  private var vacant: [Int] = []
+  private static let smallLimit = 64 * 1024
+  private var bytes = 0
+  private var smallBytes = 0
   private var next = 0
+  private var recent: [Int] = []
+  private var oldest = 0
+
+  // Remember one-off previews without retaining their text or pixels.
+  // A collision can admit a preview early. Only a full key can return pixels.
+  private func seenRecently(_ key: Key) -> Bool {
+    let fingerprint = key.hashValue
+    if recent.contains(fingerprint) { return true }
+    if recent.count < 64 {
+      recent.append(fingerprint)
+    } else {
+      recent[oldest] = fingerprint
+      oldest = (oldest + 1) % recent.count
+    }
+    return false
+  }
 
   func image(
     _ label: MacLabel, _ ink: CGColor, _ size: CGSize, _ scale: CGFloat, _ space: CGColorSpace,
@@ -190,29 +210,42 @@ extension SessionView {
   ) -> CGImage? {
     let key = Key(label: label, ink: ink, size: size, scale: scale, space: space)
     if let index = indices[key] {
-      slots[index].reused = true
-      return slots[index].image
+      slots[index]!.reused = true
+      return slots[index]!.image
     }
     guard let image = draw() else { return nil }
-    // At most 2 MiB per scroll view. Large paragraphs bypass the cache.
-    if image.bytesPerRow * image.height <= 65536 {
-      let slot = Slot(key: key, image: image)
-      if slots.count < 32 {
-        indices[key] = slots.count
-        slots.append(slot)
-      } else {
-        // Give a repeated label one more turn. Clear its bit as we pass
-        // so even a fully reused cache always has a victim within one lap.
-        while slots[next].reused {
-          slots[next].reused = false
-          next = (next + 1) % slots.count
-        }
-        indices.removeValue(forKey: slots[next].key)
-        slots[next] = slot
-        indices[key] = next
-        next = (next + 1) % slots.count
-      }
+    let cost = image.bytesPerRow * image.height
+    let small = cost <= Self.smallLimit
+    if !small {
+      guard scale >= 2, cost <= 128 * 1024, seenRecently(key) else { return image }
     }
+    let smallCost = small ? cost : 0
+
+    // A larger image may need several smaller slots to leave. Keep the
+    // clock moving across vacant slots and give repeated labels one pass.
+    let smallBudget = 2 * 1024 * 1024 - smallCost
+    while smallBytes > smallBudget || bytes + cost > 5 * 1024 * 1024 || indices.count >= 128 {
+      let index = next
+      next = (next + 1) % slots.count
+      guard let old = slots[index] else { continue }
+      let oldCost = old.image.bytesPerRow * old.image.height
+      if smallBytes > smallBudget && oldCost > Self.smallLimit { continue }
+      if old.reused {
+        slots[index]!.reused = false
+        continue
+      }
+      bytes -= oldCost
+      if oldCost <= Self.smallLimit { smallBytes -= oldCost }
+      indices.removeValue(forKey: old.key)
+      slots[index] = nil
+      vacant.append(index)
+    }
+    let index = vacant.popLast() ?? slots.count
+    if index == slots.count { slots.append(nil) }
+    slots[index] = Slot(key: key, image: image)
+    indices[key] = index
+    bytes += cost
+    smallBytes += smallCost
     return image
   }
 }

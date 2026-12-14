@@ -336,70 +336,13 @@ fn drag(plan: &Plan, handle: NodesId, photo: bool) -> Option<(NodesId, u32)> {
     found
 }
 
-/// Nodes above a mounted site, including the starting node. A definition can
-/// mount at every use. A fill mounts only at the outlets of its own caller.
-pub fn ancestor_nodes(
-    p: &Plan,
-    start: Option<NodesId>,
-    start_arm: Option<exact_plan::ArmsId>,
-) -> Vec<NodesId> {
-    use std::collections::BTreeSet;
-    let mut nodes = BTreeSet::new();
-    let mut arms = BTreeSet::new();
-    let mut out = Vec::new();
-    let mut stack = vec![(start, start_arm, false)];
-    while let Some((node, arm, outlet)) = stack.pop() {
-        if let Some(id) = node {
-            if nodes.insert((id.0, outlet)) {
-                if !nodes.contains(&(id.0, !outlet)) {
-                    out.push(id);
-                }
-                let n = p.node(id);
-                stack.push((n.parent, n.arm, outlet));
-            }
-            continue;
-        }
-        let Some(arm) = arm else { continue };
-        if !arms.insert((arm.0, outlet)) {
-            continue;
-        }
-        let r = p.region(p.arm(arm).region);
-        if r.parent.is_some() || r.arm.is_some() {
-            stack.push((r.parent, r.arm, outlet));
-            continue;
-        }
-        // Stop an outlet walk at its definition. The enclosing caller is
-        // already on the stack, even when the outlet forwards another fill.
-        if !outlet {
-            for u in &p.component_uses {
-                if p.component_def(u.def).arm == arm {
-                    stack.push((u.parent, u.arm, false));
-                }
-            }
-        }
-        for frame in crate::style_selection::fill_callers(p, arm) {
-            let u = p.component_use(frame.use_id);
-            let mut slots = p
-                .component_slots
-                .iter()
-                .filter(|s| s.def == u.def)
-                .peekable();
-            if slots.peek().is_some() {
-                stack.push((u.parent, u.arm, outlet));
-                stack.extend(slots.map(|s| (s.parent, s.arm, true)));
-            }
-        }
-    }
-    out
-}
-
 /// Photo drags use an unrotated coordinate system from the handle to the root.
 /// The target receives translation and scale from the gesture presenter.
 fn photo_rotation<const CHOICES: bool>(
     plan: &Plan,
     handle: NodesId,
 ) -> Option<(NodesId, BindingsId)> {
-    ancestor_nodes(plan, Some(handle), None)
+    crate::ancestor_nodes(plan, Some(handle), None)
         .into_iter()
         .find_map(|node| {
             let (id, angle) = plan

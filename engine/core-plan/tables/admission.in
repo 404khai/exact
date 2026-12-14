@@ -368,8 +368,8 @@ admission! {
         ContentVisibility,
         ContainIntrinsicHeight,
     }
-    // Native labels have no selection or focus ring. Only literal none on
-    // noninteractive text can use the same publication as a bare label.
+    // Literal none leaves a plain label unchanged. Literal user-select text
+    // requires a standalone native paragraph and publishes Text.selectable.
     plain_text_none {
         UserSelect,
         OutlineStyle,

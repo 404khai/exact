@@ -25,7 +25,7 @@ pub fn format_refusal_guidance(raw: &str) -> (Option<String>, Option<String>) {
     for (key, hint) in [
         ("value.style.rotate_axis", ROTATION_HINT),
         ("value.style.rotate", ROTATION_HINT),
-        ("style.backdrop_filter", "use `backgroundMaterial=\"thin\"` (or `\"regular\"` / `\"thick\"` / `\"ultra-thin\"`) on Apple hosts instead of CSS `backdrop-filter`"),
+        ("style.backdrop_filter", "use `backgroundMaterial=\"thin\"` (or `\"regular\"` / `\"thick\"` / `\"ultra-thin\"`) for a system material or its translucent fallback"),
         ("list.window-insets", "put padding and gap on the row wrapper inside the virtualized `<list>` rather than `padding`/`gap` directly on `<list>`"),
         ("handlers.event.transformgeometry", r#"If you only need the release, remove `transformDragFor` and `transformgeometry`. Put `gesture="photo-transform()"` and `transformrelease=` on the moving element."#),
         ("handlers.refresh-target", "attach `refresh=` only on `<scroll>` or `<list>` nodes"),
@@ -219,6 +219,16 @@ pub fn check_ios_plan(
         .and_then(|v| v.as_object())
         .is_some_and(|worlds| !worlds.is_empty());
     let canvas = !has_world && crate::selection::app_drawers_requested(plan, app_dir, false);
+    if let Err(message) =
+        crate::build::clipboard::select(plan, &manifest.json, !is_origin && !canvas && !has_world)
+    {
+        refusals.push(IosAdmissionRefusal {
+            nodes: Vec::new(),
+            key: Some("command.copyText".into()),
+            message,
+            guidance: None,
+        });
+    }
     for r in crate::selection::kind_refusals(plan, canvas || has_world) {
         refusals.push(IosAdmissionRefusal {
             key: Some(r.key),

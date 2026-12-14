@@ -10,6 +10,8 @@ name = "exact-apple-tool"
 path = "src/main.rs"
 
 [dependencies]
+exact-pkg-clipboard = { path = "../../modules/packages/clipboard" }
+exact-module-schema = { path = "../../modules/schema" }
 exact-apple-stamp = { path = "../stamp" }
 exact-vector = { path = "../../vector" }
 exact-canvas = { path = "../../canvas" }

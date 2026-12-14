@@ -311,6 +311,7 @@ extension SessionView {
               right: -CGFloat($0.right))
           } ?? .zero
       }
+      applySelectableParagraph(self, id, view)
       if let label = view as? UILabel, !paragraphOwner(self, id) {
         let ink: ExactSceneTextColour? = snapshot.row(id, .textcolour)
         let color = labelInk(ink)
@@ -672,5 +673,6 @@ private func notifyScrollRebalanceImages<T: UIView>(_: T) {}
 
 @inline(__always) private func detachBackgroundPaint<T: UIView>(_: T, _: UInt32) {}
 
+@inline(__always) private func applySelectableParagraph<T: UIView>(_: T, _: UInt32, _: UIView) {}
 @inline(__always) private func refreshGradient<T: UIView>(_: T) {}
 @inline(__always) private func syncGradient<T: UIView>(_: T, _: UInt32, _: Snapshot) {}

@@ -836,3 +836,16 @@ fn linear_background_selects_the_apple_paint_path() {
     assert!(crate::selection::emits_paint(&plan));
     assert!(!crate::selection::style_refusals_for_product(&plan, false, true).is_empty());
 }
+
+#[test]
+fn selectable_paragraph_selects_native_text_alone_and_in_mixed_apps() {
+    for extra in ["", "      text \"Other\" overflow-wrap=\"anywhere\"\n"] {
+        let plan=contract::compile(&format!("component App:\n  view:\n    column:\n      text \"Words\" user-select=\"text\"\n{extra}")).unwrap();
+        assert!(crate::selection::native_hints(&plan));
+        assert!(
+            crate::selection::style_refusals_for_product(&plan, !extra.is_empty(), false)
+                .is_empty()
+        );
+        assert!(!crate::selection::style_refusals_for_product(&plan, false, true).is_empty());
+    }
+}

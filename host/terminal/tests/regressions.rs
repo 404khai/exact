@@ -670,3 +670,20 @@ fn mouse_maps_the_password_mask_and_empty_hard_lines() {
     host.handle_key(Key::Char('!')).unwrap();
     assert_body(&mut host, "a\n!\nb");
 }
+
+#[test]
+fn tab_skips_the_negative_index_and_keeps_the_zero_index() {
+    let src = r#"component App
+  view
+    column
+      button "Back" tabindex=-1 testId="back"
+      button "Next" tabindex=0 testId="next"
+"#;
+    let mut host =
+        Host::boot(compile_terminal(src), "/", (), (), Mode::Fullscreen, 50, 12).unwrap();
+    let back = host.find_by_test_id("back").unwrap();
+    let next = host.find_by_test_id("next").unwrap();
+    let order = host.focusable_order();
+    assert!(!order.contains(&back));
+    assert!(order.contains(&next));
+}

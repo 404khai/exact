@@ -206,6 +206,8 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
 
 #### Linear backgrounds
 
+For a selectable paragraph (LLP 1263.001 D2), one read-only `NSTextView` draws the text and handles pointer selection, accessibility and Copy. Suppress the static glyph image and duplicate accessibility element. Remove the reader on reuse. Test range retention on repaint and clearing on replacement on both delivery paths.
+
 Paint a linear background (LLP 1263.001 D2) on the box's native fill during `updateLayer`. Use the box's effective appearance and corner geometry. Resize in the existing display pass. Clear the layer on reuse or removal. Sample a rendered box at three heights on both delivery paths.
 
 #### Scale and translation
@@ -247,9 +249,10 @@ where several outlets could go back.
 #### Opacity keyframes
 
 Select the shared Apple track builder only for a plan that uses keyframes.
-Check every choice at admission. AppKit accepts opacity tracks. Keep the
-clock with the mounted layer and generation across a move, a change of
-exit instructions or a new safe area. Removing the declaration clears
+AppKit accepts opacity tracks. Check every choice of each entry and exit
+animation. Report the authored binding if any choice uses an unsupported
+track. Keep the clock with the mounted layer and generation across a move,
+a change of exit instructions or a new safe area. Removing the declaration clears
 the track. Reduce Motion skips playback and retains a requested final fill.
 
 On removal, discard input and accessibility with the native view. For a
@@ -1331,10 +1334,19 @@ In §8 worker builds, a scroll view can reuse a short label's immutable
 image. The key includes the text, font, alignment, decoration, spacing,
 line height, clamp, ellipsis, resolved foreground color, exact point size,
 backing scale and bitmap color space. Labels with box paint draw separately
-because padding affects glyph placement. Each scroll view keeps up to 32
-images. Strings over 32 UTF-8 bytes and images over 64 KiB bypass
-storage. This bounds retained pixel data to 2 MiB per scroll view.
-Recycling the scroll view releases its cache.
+because padding affects glyph placement. Strings over 64 UTF-8 bytes
+bypass storage. Charge each image its actual row stride times its height,
+including padding. Each scroll view retains at most 128 images. Images
+up to 64 KiB share a 2 MiB allowance. Recycling the scroll view releases
+the cache.
+
+At 2× scale or higher, a single line of preview text can exceed 64 KiB.
+For images above 64 KiB through 128 KiB, remember the last 64 distinct
+key hashes in insertion order. Admit a preview when its hash recurs.
+A collision can admit an extra image, but retrieving pixels always
+requires the full key. This lets a list reuse previews across mailbox
+switches without keeping images for each message scrolled past once.
+Cap all cached pixels together at 5 MiB. Larger images bypass storage.
 
 Draw scroll-view labels without box paint or ellipsis in the window's
 RGB color space when it supports output in the standard range. This
@@ -1344,12 +1356,18 @@ Reconsider the profile when the backing changes, even at the same scale.
 The mail test switches between sRGB and Display P3 at a fixed scale. It
 checks the image profile, the premultiplied ink and reuse after recycling.
 
-Use second-chance replacement. A cache hit marks its slot. On a miss
-with a full cache, clear and skip marked slots in circular order and
-replace the first unmarked one. If all slots are marked, one pass clears
-them and the starting slot is replaced. Repeated senders can survive a
-stream of unique subjects. Once a sender stops recurring, it can be
-evicted on the next pass.
+Use second-chance replacement. A cache hit marks its slot. Before inserting
+an image, free enough slots to meet all limits. Visit slots in circular
+order, skipping vacancies. While the small images exceed their allowance,
+visit only small images. Clear and skip marked slots and evict unmarked
+ones. One pass clears all eligible marks. Reuse
+vacancies before growing the array. Repeated senders can survive a stream
+of unique subjects. Once a sender stops recurring, it can be evicted on
+the next pass. The scroll exercise fills the pixel budget with 64 padded
+bitmaps, hits the first, then inserts one twice their size. Only the
+second and third bitmaps leave. It also checks a pass over 65 distinct
+previews, readmission on repeat, the scale and size bounds, and eviction
+under each byte limit in a mixed list.
 
 The §7 mail test checks sharing for checkboxes and repeated senders, and
 separation for weight, text, selection, appearance, fractional width and

@@ -179,6 +179,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
     // instruction and call while charging every reference to shared bodies.
     let mut opcodes = [0; Opcode::ALL.len()];
     let mut calls = [0; Stdlib::ALL.len()];
+    let mut clipboard_writer = None;
     p.each_code(&mut |body| {
         scan.walk(p.code(body), |i| {
             opcodes[i.op as usize] += 1;
@@ -187,7 +188,12 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             }
             if i.op == exact_plan::Opcode::Command {
                 let name = p.str(i.string.unwrap());
-                if !controls() || name == support::ROOT_FONT_COMMAND {
+                // Named actions without a UIKit entry point contribute no host commands.
+                let dormant_copy = name == "copyText"
+                    && host == AdmissionHost::UIKit
+                    && p.module_named(name).is_none()
+                    && !*clipboard_writer.get_or_insert_with(|| clipboard_writer_required(p));
+                if !dormant_copy && (!controls() || name == support::ROOT_FONT_COMMAND) {
                     mapped(format!("command.{name}"), 1);
                 }
             }
@@ -798,6 +804,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         regions::in_forest(p, *span, n)
     };
     let mut horizontal_ports = None;
+    let mut glyph_sites = None;
     let mut offsets = styles
         .filter(|_| SELECT & BOUND_STYLE != 0)
         .and_then(|s| Some((s.offsets?, s.parse, Default::default())));
@@ -1136,6 +1143,12 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 && bindings[id.0 as usize].rule.is_some()
                 && plain_text_style(p, &n, &b) == Some(false)
                 && !(host == AdmissionHost::AppKit && style_selection::outline_none(p, &b))
+                && !((host == AdmissionHost::AppKit
+                    || native_tables::uikit_scene(host, links.style_column))
+                    && selection_binding(p, &b)
+                    && selectable_text::<SELECT>(p, exact_plan::NodesId(i as u32))
+                    && children[i] == 0
+                    && sites::native_paragraph(p, exact_plan::NodesId(i as u32), &mut glyph_sites))
             {
                 let key = format!("value.{}", bindings[id.0 as usize].name);
                 site(location, &key);

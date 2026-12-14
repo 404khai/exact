@@ -27,6 +27,114 @@ pub(super) fn enclosing_row(p: &Plan, node: &exact_plan::NodesRow) -> Option<Nod
     None
 }
 
+/// Nodes above a mounted site, including the starting node. A definition can
+/// mount at every use. A fill mounts only at the outlets of its own caller.
+pub fn ancestor_nodes(
+    p: &Plan,
+    start: Option<NodesId>,
+    start_arm: Option<exact_plan::ArmsId>,
+) -> Vec<NodesId> {
+    use alloc::collections::BTreeSet;
+    let mut nodes = BTreeSet::new();
+    let mut arms = BTreeSet::new();
+    let mut out = Vec::new();
+    let mut stack = alloc::vec![(start, start_arm, false)];
+    while let Some((node, arm, outlet)) = stack.pop() {
+        if let Some(id) = node {
+            if nodes.insert((id.0, outlet)) {
+                if !nodes.contains(&(id.0, !outlet)) {
+                    out.push(id);
+                }
+                let n = p.node(id);
+                stack.push((n.parent, n.arm, outlet));
+            }
+            continue;
+        }
+        let Some(arm) = arm else { continue };
+        if !arms.insert((arm.0, outlet)) {
+            continue;
+        }
+        let r = p.region(p.arm(arm).region);
+        if r.parent.is_some() || r.arm.is_some() {
+            stack.push((r.parent, r.arm, outlet));
+            continue;
+        }
+        // Stop an outlet walk at its definition. The enclosing caller is
+        // already on the stack, even when the outlet forwards another fill.
+        if !outlet {
+            for u in &p.component_uses {
+                if p.component_def(u.def).arm == arm {
+                    stack.push((u.parent, u.arm, false));
+                }
+            }
+        }
+        for frame in crate::style_selection::fill_callers(p, arm) {
+            let u = p.component_use(frame.use_id);
+            let mut slots = p
+                .component_slots
+                .iter()
+                .filter(|s| s.def == u.def)
+                .peekable();
+            if slots.peek().is_some() {
+                stack.push((u.parent, u.arm, outlet));
+                stack.extend(slots.map(|s| (s.parent, s.arm, true)));
+            }
+        }
+    }
+    out
+}
+
+/// The text view must own a single paragraph and be the one drawing its lines.
+pub(super) fn native_paragraph(
+    p: &Plan,
+    id: NodesId,
+    glyph_sites: &mut Option<alloc::collections::BTreeSet<u32>>,
+) -> bool {
+    if p.regions.iter().any(|r| r.parent == Some(id))
+        || p.component_uses.iter().any(|r| r.parent == Some(id))
+        || p.component_slots.iter().any(|r| r.parent == Some(id))
+    {
+        return false;
+    }
+    let promoted = glyph_sites.get_or_insert_with(|| {
+        crate::tier2_text_promotions(p, &Default::default())
+            .into_iter()
+            .map(|r| r.node)
+            .collect()
+    });
+    for at in ancestor_nodes(p, Some(id), None) {
+        let node = p.node(at);
+        if promoted.contains(&at.0)
+            || (at != id
+                && matches!(
+                    NodeType::from_wire(node.node_type),
+                    Some(
+                        NodeType::Control
+                            | NodeType::Pressable
+                            | NodeType::Text
+                            | NodeType::TextInput
+                    )
+                ))
+        {
+            return false;
+        }
+        for binding in node.bindings.iter().map(|b| p.binding(b)) {
+            use crate::vocab::StyleId as S;
+            if binding.kind == BindingKind::Style
+                && matches!(
+                    S::from_bit(binding.id.into()),
+                    Some(S::OverflowWrap | S::TextAlign)
+                )
+                && !promoted.is_empty()
+                && crate::direct(p.code(binding.expr), Opcode::Str).is_none()
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// A foreground text filter draws the label's own ink, including its font and colour.
 pub(super) fn foreground_text(plan: &Plan, id: NodesId) -> bool {
     use crate::vocab::StyleId as S;
