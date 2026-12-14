@@ -70,7 +70,12 @@ pub(crate) fn check_link_interactions(
     if let Some(a) = attrs.iter().find(|a| {
         matches!(
             a.name.as_str(),
-            "draggable" | "dataTransfer" | "dragstart" | "dragend"
+            "draggable"
+                | "dataTransfer"
+                | "dragstart"
+                | "dragend"
+                | "-exact-lift-shape"
+                | "-exact-lift-background"
         )
     }) {
         if tag != "link"

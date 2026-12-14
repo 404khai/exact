@@ -29,16 +29,65 @@ extension SessionView {
 final class LinkSource: NSObject, NSDraggingSource {
   let localTransfer: LocalLinkTransfer?
   let item = NSPasteboardItem()
+  private let style: LinkLiftStyle
 
   let lift: LinkLift?
 
   init?(_ offer: LinkOffer, lift: LinkLift?) {
     self.lift = lift
+    style = offer.style
     localTransfer = offer.localTransfer
     super.init()
     guard offer.plain.isEmpty || item.setString(offer.plain, forType: .string),
       offer.html.isEmpty || item.setData(offer.html, forType: .html)
     else { return nil }
+  }
+
+  func preview(_ image: NSImage, in rect: NSRect, on control: NSView) -> (NSRect, NSImage) {
+    guard let window = control.window else { return (rect, image) }
+    let content = control.convert(window.contentLayoutRect, from: nil)
+    let shape = style.outline(in: control.bounds, limit: content.size)
+    let color: NSColor?
+    switch style.ground {
+    case .automatic, .transparent: color = nil
+    case .background, .grouped: color = .windowBackgroundColor
+    case .secondaryGrouped: color = .underPageBackgroundColor
+    case .tertiaryGrouped: color = .controlBackgroundColor
+    }
+    guard shape != nil || color != nil else { return (rect, image) }
+    let (outline, requested) = shape ?? (control.bounds, control.layer?.cornerRadius ?? 0)
+    let radius = min(requested, min(outline.width, outline.height) / 2)
+    // The plate may grow past a card edge. Only the original visible crop
+    // supplies pixels, even if the card is partly hidden under a toolbar.
+    let pad = min(0, outline.minX - control.bounds.minX)
+    let frame = outline.intersection(rect.insetBy(dx: pad, dy: pad)).intersection(content)
+    let visible = frame.intersection(rect)
+    guard !visible.isEmpty else { return (rect, image) }
+    if radius > 0 {
+      // The rounded outline reaches one radius beyond its inner rectangle.
+      // With a corner-only crop the two boxes can overlap and the mask miss.
+      let dx = max(0, outline.minX + radius - visible.maxX, visible.minX - outline.maxX + radius)
+      let dy = max(0, outline.minY + radius - visible.maxY, visible.minY - outline.maxY + radius)
+      guard hypot(dx, dy) < radius else { return (rect, image) }
+    }
+    let box = outline.offsetBy(dx: -frame.minX, dy: -frame.minY)
+    let source = rect.offsetBy(dx: -frame.minX, dy: -frame.minY)
+    let appearance = control.effectiveAppearance
+    let plate = NSImage(size: frame.size, flipped: control.isFlipped) { _ in
+      let path = NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius)
+      path.addClip()
+      if let color {
+        appearance.performAsCurrentDrawingAppearance {
+          color.setFill()
+          path.fill()
+        }
+      }
+      image.draw(
+        in: source, from: .zero, operation: .sourceOver, fraction: 1,
+        respectFlipped: true, hints: nil)
+      return true
+    }
+    return (frame, plate)
   }
 
   func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
@@ -128,7 +177,8 @@ final class LinkDrag: NSPanGestureRecognizer {
     // Drawing can run application code. Recheck the original window hit at handoff.
     guard previewRect() == rect, let source = source(at: origin) else { return }
     let item = NSDraggingItem(pasteboardWriter: source.item)
-    item.setDraggingFrame(rect, contents: image)
+    let (frame, preview) = source.preview(image, in: rect, on: control)
+    item.setDraggingFrame(frame, contents: preview)
     if #available(macOS 27, *) {
       _ = control.beginDraggingSession(items: [item], gesture: self, source: source)
     } else if let event = NSApp.currentEvent, event.window === control.window,
