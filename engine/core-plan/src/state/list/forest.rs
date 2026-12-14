@@ -375,7 +375,7 @@ impl<'a> Sites<'a> {
         if !(previews || (panels && site.node.is_empty()))
             && !refresh_rows
             && !local
-            && !old.list.enclosing_changed(&site)
+            && !old.list.enclosing_changed(p, &site)
             && !old.list.reads_any(self.changed)
         {
             // The selection reads the rows' retained facts through the hook.

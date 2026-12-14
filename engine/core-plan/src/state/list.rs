@@ -629,8 +629,13 @@ impl List {
         )
     }
 
-    fn enclosing_changed(&self, site: &SoleSite) -> bool {
+    fn enclosing_changed(&self, p: &Plan, site: &SoleSite) -> bool {
         site.frames.len() != self.site.frames.len()
+            || (!p.component_defs.is_empty()
+                && !self
+                    .site
+                    .context
+                    .same_component_props(&site.context, rows::identical))
             || site.frames.iter().zip(&self.site.frames).any(|(a, b)| {
                 a.index != b.index
                     || match (&a.value, &b.value) {
@@ -670,7 +675,7 @@ impl List {
         let mut next = self.clone();
         let enclosing_changed = site
             .as_ref()
-            .is_some_and(|site| self.enclosing_changed(site));
+            .is_some_and(|site| self.enclosing_changed(p, site));
         if let Some(site) = site {
             next.site = site;
         }

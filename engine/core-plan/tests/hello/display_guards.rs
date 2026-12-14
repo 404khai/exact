@@ -943,6 +943,73 @@ fn window_in_component(plan: &mut exact_plan::Plan) -> exact_plan::Plan {
 }
 
 #[test]
+fn window_fill_uses_the_latest_captured_argument_on_edit_and_scroll() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_plan::StyleColumn;
+
+    let source = r#"component App:
+  state word = "old"
+  state extra = false
+  state status = "waiting"
+  action edit:
+    word = "new"
+  action start:
+    status = "started"
+  view:
+    column:
+      Panel(query=word)
+      text status testId="status"
+      if extra:
+        Panel(query="")
+        list virtualized=true listStyle="none" width=160 height=96 estimated-item-height=24 testId="port":
+          for t in range(1) key=t:
+            view height=24
+component Panel(query: string):
+  state local = true
+  view:
+    view:
+      for k in range(100) key=k:
+        view width=160 height=24:
+          Wrapper():
+            text query testId=`label-${k}`
+          Wrapper()
+component Wrapper:
+  slot
+  view:
+    view:
+      children
+"#;
+    let mut plan = contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
+    let def = plan.component_uses[0].def;
+    assert!(plan.def_frame(def).is_some());
+    assert_eq!(plan.str(plan.component_def(def).name), "Panel");
+    assert_eq!(plan.component_slots.len(), 1);
+    let wire = window_in_component(&mut plan);
+    exact_core_link::emit(&wire).unwrap();
+    let space = Constraints::new(320 * 64, 640 * 64);
+    let mut live = super::boot(&wire, 1, space, StyleColumn::Web).unwrap();
+    let port = live.target("port").unwrap();
+    let first = live.target("label-0").unwrap();
+    let text =
+        |s: &exact_core_plan::Session, id| s.reader().get(id).unwrap().text.try_string().unwrap();
+    assert_eq!(text(&live, first), "old");
+    assert!(live.target("label-99").is_none());
+    let before = live.core().table_work().read().rows_rendered;
+    live.action(exact_plan::ActionsId(1), &[]).unwrap();
+    assert_eq!(text(&live, live.target("status").unwrap()), "started");
+    // Only the port and its status label belong to the enclosing render.
+    assert!(live.core().table_work().read().rows_rendered - before <= 2);
+    live.action(exact_plan::ActionsId(0), &[]).unwrap();
+    let edited = text(&live, first);
+    while let Some(r) = live.take_revision() {
+        live.acknowledge(r.epoch).unwrap();
+    }
+    live.report_window(port, 2400.).unwrap();
+    let last = live.target("label-99").unwrap();
+    assert_eq!([edited, text(&live, last)], ["new", "new"]);
+}
+
+#[test]
 fn display_window_requires_inputs_that_survive_scroll() {
     use exact_core_plan::StyleColumn;
     use exact_plan::Plan;
