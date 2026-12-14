@@ -156,6 +156,7 @@ fn caption_window(output: &str, routes: &str, root: &str) {
         app.path().join("app.contract"),
         format!(r#"{routes}component App:
   state open = false
+  derive completed = open ? ["hike"] : []
   action toggle:
     open = !open
   view:
@@ -171,7 +172,7 @@ fn caption_window(output: &str, routes: &str, root: &str) {
               image "symbol:sf/star.fill" font-size=18
           row gap=12:
             button appearance="auto" press=toggle testId="activity" aria-label="Hike" width=68 height=46:
-              image "symbol:select-fill" font-size=24 -exact-symbol-rendering="palette" -exact-symbol-palette=(open ? "white -exact-system-indigo" : "white -exact-system-red")
+              image "symbol:select-fill" font-size=24 -exact-symbol-rendering="palette" -exact-symbol-palette=(completed.includes("hike") ? "white -exact-system-indigo" : "white -exact-system-red")
             button press=toggle testId="auto":
               image "symbol:sf/map.fill" font-size=18
               text (open ? "Clear trail" : "Trail") font-size=14
