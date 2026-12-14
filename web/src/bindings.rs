@@ -24,8 +24,8 @@ pub(crate) fn live_length(plan: &Plan, binding: &exact_plan::BindingsRow) -> boo
         && crate::active::depends(plan, binding.expr)
 }
 
-fn length_writes<'a>(plan: &'a Plan<'_>) -> &'a BTreeSet<u32> {
-    plan.facts.length_writes.get_or_init(|| {
+fn changing_slots<'a>(plan: &'a Plan<'_>) -> &'a BTreeSet<u32> {
+    plan.facts.changing_slots.get_or_init(|| {
         let scheduled = plan
             .timers
             .iter()
@@ -54,16 +54,20 @@ fn length_writes<'a>(plan: &'a Plan<'_>) -> &'a BTreeSet<u32> {
 
 pub(crate) fn fixed_slot(plan: &Plan, id: u32) -> bool {
     let slot = &plan.slots[id as usize];
-    slot.owner.is_none() && !slot.persist && !length_writes(plan).contains(&id)
+    slot.owner.is_none() && !slot.persist && !changing_slots(plan).contains(&id)
 }
 
-pub(crate) fn fixed_length(plan: &Plan, binding: &exact_plan::BindingsRow) -> bool {
-    length(binding) && fixed_value(plan, binding.expr).is_some()
+pub(crate) fn fixed_style(plan: &Plan, binding: &exact_plan::BindingsRow) -> bool {
+    use crate::projection::styles::{disposition, Disposition};
+    binding.kind == exact_plan::BindingKind::Style
+        && exact_kernel_style::StyleId::from_bit(binding.id.into())
+            .is_some_and(|id| matches!(disposition(id), Disposition::Print(_)))
+        && fixed_value(plan, binding.expr).is_some()
 }
 
 pub(crate) fn fixed_value(plan: &Plan, code: Code) -> Option<exact_plan::Value> {
     let key = (code.offset, code.len);
-    if let Some(value) = plan.facts.fixed_lengths.borrow().get(&key) {
+    if let Some(value) = plan.facts.fixed_values.borrow().get(&key) {
         return value.clone();
     }
     let slots = crate::active::access(plan, code, Opcode::LoadSlot);
@@ -71,7 +75,7 @@ pub(crate) fn fixed_value(plan: &Plan, code: Code) -> Option<exact_plan::Value> 
         .then(|| constants::evaluate(plan, code))
         .flatten();
     plan.facts
-        .fixed_lengths
+        .fixed_values
         .borrow_mut()
         .insert(key, value.clone());
     value
@@ -84,7 +88,7 @@ pub(crate) fn dead_length_arms<'a>(plan: &'a Plan<'_>) -> &'a BTreeSet<ArmsId> {
         if plan
             .bindings
             .iter()
-            .any(|b| live_length(plan, &b) || fixed_length(plan, &b))
+            .any(|b| live_length(plan, &b) || length(&b) && fixed_value(plan, b.expr).is_some())
         {
             let constants = Plan::new(plan);
             let scope = Scope::default();

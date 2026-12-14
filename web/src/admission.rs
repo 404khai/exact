@@ -397,7 +397,7 @@ pub(crate) fn admit_static(
             || node.bindings.iter().map(|id| plan.binding(id)).any(|b| {
                 !crate::projection::props::inert_binding(&b)
                     && !crate::projection::props::dataset(&b)
-                    && !crate::bindings::fixed_length(plan, &b)
+                    && !crate::bindings::fixed_style(plan, &b)
                     && crate::active::reads_state(plan, b.expr)
             });
         if active
