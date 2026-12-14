@@ -11,6 +11,7 @@ pub enum PaintField {
     Shadows,
     ZIndex,
     Opacity,
+    PressHaptic,
     Fill,
     Stroke,
     Translate,
@@ -55,6 +56,8 @@ pub fn field(name: &str) -> Option<PaintField> {
         Some(PaintField::Tint)
     } else if name == "z_index" {
         Some(PaintField::ZIndex)
+    } else if name == "press_haptic" {
+        Some(PaintField::PressHaptic)
     } else if name == "opacity" {
         Some(PaintField::Opacity)
     } else if name == "symbol_rendering" {

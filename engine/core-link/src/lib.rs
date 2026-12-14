@@ -771,10 +771,8 @@ fn emit_for(
     } else {
         "Some(exact_core_plan::THEME)"
     };
-    let native_mask = match native_target {
-        Some(target) => {
-            exact_core_plan::native_tables::selection_for_native(p, target.scene_admission)
-        }
+    let native_mask = match native_target.and_then(|target| target.scene_admission) {
+        Some(admission) => exact_core_plan::native_tables::selection_for_native(p, admission),
         None => exact_core_plan::native_tables::selection(p),
     };
     let native = match native_mask {
@@ -1050,6 +1048,7 @@ fn style_entries(
                         (F::Translate, V::Pair(p)) => format!("translate({p:?})"),
                         (F::TranslatePercent, V::Pair(p)) => format!("translate_percent({p:?})"),
                         (F::TranslateZ, V::Points(n)) => format!("translate_z({n})"),
+                        (F::PressHaptic, V::Fit(n)) => format!("press_haptic({n})"),
                         (F::Scale, V::Points(n)) => format!("scale({n})"),
                         (F::TransformOrigin, V::Origin(pair, axes)) => {
                             format!("transform_origin({pair:?}, {axes})")

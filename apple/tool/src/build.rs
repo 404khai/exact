@@ -650,7 +650,7 @@ fn build_at(
         }
         image_control_hit =
             images && (resident.is_some() || crate::selection::image_control_hit(&plan));
-        let universal_images = resident.is_some() || dynamic_core;
+        let reloadable = resident.is_some() || dynamic_core;
         image_load =
             images && ((resident.is_some() && !canvas) || images::plan_uses_image_load(&plan));
         accessibility =
@@ -1155,8 +1155,8 @@ fn build_at(
             hrefs,
             spring_links: resident.is_some() || crate::selection::spring_links(&plan),
             images,
-            image_edges: images && (universal_images || images::uses_edges(&plan)),
-            symbol_paint: images && (universal_images || images::uses_symbol_paint(&plan)),
+            image_edges: images && (reloadable || images::uses_edges(&plan)),
+            symbol_paint: images && (reloadable || images::uses_symbol_paint(&plan)),
             image_load,
             video,
             native_views,
@@ -1252,9 +1252,10 @@ fn build_at(
         hooks.emit(&mut registry);
         let haptic_commands = own.select_haptic_commands(&plan, &hooks);
         let prefix = haptics::action_prefix(origin.as_ref(), selected_inputs, worker_engine);
+        let press_feedback = haptics::link_press(&plan, reloadable, &mut registry, &mut sources);
         haptics.link(
             haptic_commands.then_some(prefix),
-            gestures || !app_worlds.is_empty(),
+            press_feedback || gestures || !app_worlds.is_empty(),
             &mut header,
             &mut registry,
             &mut sources,

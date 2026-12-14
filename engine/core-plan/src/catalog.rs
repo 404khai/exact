@@ -30,7 +30,7 @@ pub enum AdmissionHost {
 impl AdmissionHost {
     pub const CURRENT: Self = if cfg!(exact_host_appkit) {
         Self::AppKit
-    } else if cfg!(all(exact_native, target_os = "ios")) {
+    } else if cfg!(target_os = "ios") {
         Self::UIKit
     } else {
         Self::Portable

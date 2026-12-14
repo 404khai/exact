@@ -1119,6 +1119,8 @@ impl<const SELECT: u32> Sites<SELECT> {
                 state.1 = scaled;
             }
         }
+        #[cfg(exact_native)]
+        crate::native::press_feedback(sides, node, flags, paint.as_ref());
         let item = Node::new(node, generation, kind as u32, flags, x, y, width, height);
         if site.clips || flags & exact_scene::flag::SCROLLS != 0 {
             publish_overflow::<SELECT>(sides, &host, site.clips, extended, &item)?;
