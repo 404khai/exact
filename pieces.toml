@@ -1314,6 +1314,7 @@ grow = [
   [2, "Keep mounted rotation choices through a design change (LLP 1172.012 E1)."],
   [23, "Validate nested scalar choices in the frame of each derive and reuse the list guard’s slot rule (LLP 1172.012 E1)."],
   [21, "Resolve a rotation guard in the saved item frame of its slot caller (LLP 1172.012 E1)."],
+  [-12, "Read the gesture key with the native property decoder (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

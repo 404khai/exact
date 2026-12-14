@@ -258,12 +258,16 @@ mod native_projection {
         use super::*;
 
         fn build(source: &str, column: StyleColumn) -> Result<CoreEngine, String> {
+            build_plan(compile(source), column)
+        }
+
+        fn build_plan(plan: exact_plan::Plan, column: StyleColumn) -> Result<CoreEngine, String> {
             let host = HostInputs {
                 viewport: exact_engine_api::DEFAULT_VIEWPORT,
                 platform: Box::new(FixedMeasure),
                 column,
             };
-            CoreEngine::new(compile(source), 1, host)
+            CoreEngine::new(plan, 1, host)
         }
 
         fn open_ios(source: &str) -> (CoreEngine, Snapshot) {
@@ -306,6 +310,51 @@ mod native_projection {
         }
 
         #[test]
+        fn uikit_rotation_ignores_an_escaped_quote_in_a_dataset_key() {
+            let plan = contract::compile(
+                r#"component App:
+  state turned = false
+  action toggle:
+    turned = !turned
+  view:
+    column:
+      button "Turn" press=toggle testId="turn"
+      view data-a="pan" rotate=(turned ? "x 40deg" : "none") testId="target"
+"#,
+            )
+            .unwrap();
+            let mut builder = exact_plan::builder::PlanBuilder::from_plan(plan);
+            let mut props = exact_plan::asm::Asm::new();
+            props
+                .str(builder.str("a\"exact-gesture"))
+                .str(builder.str("pan"))
+                .native_props(1);
+            let expr = builder.code(props);
+            let mut plan = builder.finish().unwrap();
+            plan.bindings
+                .to_mut()
+                .iter_mut()
+                .find(|b| {
+                    b.kind == exact_plan::BindingKind::Prop
+                        && b.id == exact_schema::PropId::Dataset as u16
+                })
+                .unwrap()
+                .expr = expr;
+            let wire = exact_plan::Plan::decode(&plan.encode()).unwrap();
+            let mut engine = build_plan(wire, StyleColumn::Ios).unwrap();
+            let mut scene = Snapshot::default();
+            engine.open("/").unwrap();
+            apply_next(&mut engine, &mut scene);
+            let [turn, target] = ["turn", "target"].map(|id| find_by_test_id(&mut engine, id));
+            assert_eq!(rotation(&scene, target), None);
+            assert_eq!(engine.post(Event::Press { node: turn }), Verdict::Queued);
+            assert_eq!(engine.run(), Verdict::Accepted);
+            apply_next(&mut engine, &mut scene);
+            assert_eq!(rotation(&scene, target), Some(([1., 0., 0.], 40.)));
+            assert!(scene.row::<exact_scene::Gesture>(target).is_none());
+        }
+
+        #[test]
         fn uikit_rotation_in_a_slot_fill_changes_with_its_callers_item() {
             let plan = contract::compile_at_tier(
                 r#"component App:
@@ -329,12 +378,7 @@ component Panel:
             )
             .unwrap();
             assert_eq!(plan.component_use_frames.len(), 2);
-            let host = HostInputs {
-                viewport: exact_engine_api::DEFAULT_VIEWPORT,
-                platform: Box::new(FixedMeasure),
-                column: StyleColumn::Ios,
-            };
-            let mut engine = CoreEngine::new(&plan, 1, host).unwrap();
+            let mut engine = build_plan(plan, StyleColumn::Ios).unwrap();
             let mut scene = Snapshot::default();
             engine.open("/").unwrap();
             apply_next(&mut engine, &mut scene);

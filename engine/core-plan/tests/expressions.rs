@@ -79,6 +79,9 @@ fn uikit_rotation_checks_gesture_ownership_on_decoded_datasets() {
     assert!(exact_core_link::admit_ios(&p, false).is_err());
     let mut builder = PlanBuilder::from_plan(p);
     let gesture = builder.constant(&Value::str(r#"{"exact-gesture":"pan"}"#));
+    let unicode = builder.constant(&Value::str(r#"{ "exact\u002dgesture" : "pan" }"#));
+    let nested = builder.constant(&Value::str(r#"{"outer":{"exact-gesture":"pan"}}"#));
+    let quoted = builder.constant(&Value::str(r#"{"a\"exact-gesture":"pan"}"#));
     let data = builder.constant(&Value::str(r#"{"label":"pan"}"#));
     let mut asm = exact_plan::asm::Asm::new();
     asm.load_slot(SlotsId(1));
@@ -98,9 +101,12 @@ fn uikit_rotation_checks_gesture_ownership_on_decoded_datasets() {
     let p = builder.finish().unwrap();
     for (name, expr, allowed) in [
         ("ordinary", data, true),
+        ("quoted key", quoted, true),
+        ("nested key", nested, true),
         ("conditional key", conditional, false),
         ("open", opaque, false),
         ("serialized", gesture, false),
+        ("unicode", unicode, false),
     ] {
         let mut q = p.clone();
         q.bindings
@@ -112,7 +118,8 @@ fn uikit_rotation_checks_gesture_ownership_on_decoded_datasets() {
         let q = Plan::decode(&q.encode()).unwrap();
         assert_eq!(
             exact_core_plan::presentation::has_gesture(&q, &q.node(exact_plan::NodesId(0))),
-            name == "serialized"
+            matches!(name, "serialized" | "unicode"),
+            "{name}"
         );
         let ios = exact_core_link::admit_ios(&q, false);
         let generated = exact_core_link::emit_uikit(&q, false, false, true, true);
@@ -121,6 +128,20 @@ fn uikit_rotation_checks_gesture_ownership_on_decoded_datasets() {
             (allowed, allowed),
             "{name}"
         );
+    }
+}
+
+#[test]
+fn uikit_rotation_reads_the_last_top_level_gesture_string() {
+    use exact_core_plan::presentation::gesture_spec;
+    let text = r#"{"exact-gesture":"pan","exact-gesture":"a\"b\u002fc"}"#;
+    assert_eq!(gesture_spec(text).as_deref(), Some("a\"b/c"));
+    for dataset in [
+        r#"{"exact-gesture":"pan","exact-gesture":null}"#,
+        r#"{"label":"\"exact-gesture\":\"pan\""}"#,
+        r#"{"exact-gesture":"pan"}junk"#,
+    ] {
+        assert_eq!(gesture_spec(dataset), None, "{dataset}");
     }
 }
 

@@ -455,26 +455,7 @@ fn gesture_owner(plan: &Plan, node: &NodesRow) -> Option<Gesture> {
 }
 
 pub fn gesture_spec(dataset: &str) -> Option<String> {
-    // NativeProps emits compact JSON and escapes quotes inside dataset values.
-    let (_, rest) = dataset.split_once("\"exact-gesture\":\"")?;
-    let mut out = String::new();
-    let mut chars = rest.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '"' => return Some(out),
-            '\\' => match chars.next()? {
-                '"' => out.push('"'),
-                '\\' => out.push('\\'),
-                '/' => out.push('/'),
-                'n' => out.push('\n'),
-                'r' => out.push('\r'),
-                't' => out.push('\t'),
-                other => out.push(other),
-            },
-            other => out.push(other),
-        }
-    }
-    None
+    exact_core_eval::native_props::string_property(dataset, "exact-gesture")
 }
 
 // Dataset keys are unconditional literals. A branch may compute a value,
