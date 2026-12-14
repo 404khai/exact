@@ -506,7 +506,8 @@ impl Lowerer<'_> {
                     )?;
                     self.typed_code(&wire_value, scope, locals)?.0
                 } else {
-                    let (code, ty) = self.typed_code(&a.value, scope, locals)?;
+                    let (code, ty) =
+                        self.typed_value(&a.value, scope, locals, syntax == StyleSyntax::Motion)?;
                     self.check_style(a, rows, &ty, font, scope)?;
                     code
                 };
