@@ -18,7 +18,7 @@ pub struct IosAdmissionRefusal {
     pub nodes: Vec<exact_plan::NodesId>,
 }
 
-const ROTATION_HINT: &str = "Use one rotate declaration with a literal angle or a Boolean choice between literal angles. On a gesture node, rotate around the z axis.";
+const ROTATION_HINT: &str = "Use one rotate declaration with a literal angle or a Boolean choice between literal angles. Give the dataset literal keys and vary only their values. On a gesture node, rotate around the z axis. Move nonzero rotations off the transformDragFor handle and its ancestors.";
 
 /// Maps well-known refused admission keys to concrete author guidance (`LLP 1258.003` D4.3).
 pub fn format_refusal_guidance(raw: &str) -> (Option<String>, Option<String>) {

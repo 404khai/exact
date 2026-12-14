@@ -74,6 +74,54 @@ fn uikit_rotation_pairs_repeated_declarations_in_order() {
 }
 
 #[test]
+fn uikit_rotation_keeps_a_named_photo_drag_path_unrotated() {
+    use exact_core_plan::{AdmissionHost, AdmissionSite};
+    let source = r#"component App:
+  state size = 0
+  action geometry(w: number, h: number, pw: number, ph: number):
+    size = w
+  action release(dx: number, dy: number, scale: number, vx: number, vy: number, vs: number):
+    size = scale
+  view:
+    column overflow="hidden":
+      column id="photo" width="100%" height="100%" box-sizing="border-box":
+        column transformDragFor="photo" transformgeometry=geometry transformrelease=release
+        text "Caption"
+"#;
+    for (site, attr, angle, allowed) in [
+        (1, r#"id="photo""#, "x 0deg", true),
+        (3, r#""Caption""#, "30deg", true),
+        (1, r#"id="photo""#, "30deg", false),
+        (1, r#"id="photo""#, "y 60deg", false),
+        (0, r#"overflow="hidden""#, "30deg", false),
+        (2, r#"transformDragFor="photo""#, "30deg", false),
+    ] {
+        let choice = format!(r#"rotate=(size > 0 ? "{angle}" : "none")"#);
+        let src = source.replace(attr, &format!("{attr} {choice}"));
+        let plan = Plan::decode(&contract::compile(&src).unwrap().encode()).unwrap();
+        let mut sites = Vec::new();
+        let admission = exact_core_link::DYNAMIC
+            .admit_on(AdmissionHost::UIKit, &plan, |location, key| {
+                if let AdmissionSite::NodeBinding(node, _) = location {
+                    if key == "value.style.rotate" {
+                        sites.push(node.0);
+                    }
+                }
+            })
+            .unwrap();
+        let generated = exact_core_link::emit_uikit(&plan, false, false, true, false);
+        assert_eq!(
+            (admission.missing.is_empty(), generated.is_ok()),
+            (allowed, allowed),
+            "{attr} {angle} {:?} {:?}",
+            admission.missing,
+            generated.err()
+        );
+        assert_eq!(sites, if allowed { vec![] } else { vec![site] });
+    }
+}
+
+#[test]
 fn uikit_rotation_checks_gesture_ownership_on_decoded_datasets() {
     use exact_plan::{builder::PlanBuilder, BindingKind};
     let source = r#"component App:

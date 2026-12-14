@@ -96,6 +96,41 @@ fn uikit_rotation_refusals_agree_before_product_links_are_checked() {
         .unwrap()
         .expr = dataset;
     check(&unknown, &both);
+    let hints = check_ios_plan(&unknown, app.path(), false, false).unwrap_err();
+    assert!(hints.iter().any(|r| r
+        .guidance
+        .as_ref()
+        .is_some_and(|hint| hint.contains("dataset"))));
+}
+
+#[test]
+fn uikit_rotation_on_a_photo_target_reports_the_affected_node() {
+    let (app, plan) = compile_ios_plan(
+        r#"component App:
+  state width = 0
+  action measure(w: number, h: number, pw: number, ph: number):
+    width = w
+  action release(dx: number, dy: number, scale: number, vx: number, vy: number, vs: number):
+    width = scale
+  view:
+    column overflow="hidden":
+      column id="target" width="100%" height="100%" box-sizing="border-box" rotate=(width > 0 ? "30deg" : "none"):
+        column transformDragFor="target" transformgeometry=measure transformrelease=release
+"#,
+    );
+    let preflight = check_ios_plan(&plan, app.path(), false, false);
+    let expected = vec![(1, "rotate")];
+    assert_eq!(crate::selection::style_refusals(&plan), expected);
+    assert_eq!(
+        exact_apple_stamp::classify::uikit_style_refusals(&plan),
+        expected
+    );
+    assert!(preflight.unwrap_err().iter().any(|r| {
+        r.key.as_deref() == Some("host.ios.node.1.style.rotate")
+            && r.guidance
+                .as_ref()
+                .is_some_and(|hint| hint.contains("transformDragFor"))
+    }));
 }
 
 #[test]

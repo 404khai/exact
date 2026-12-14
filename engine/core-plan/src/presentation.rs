@@ -288,6 +288,25 @@ fn drag(plan: &Plan, handle: NodesId, photo: bool) -> Option<(NodesId, u32)> {
     found
 }
 
+/// Photo drags use an unrotated coordinate system from the handle to the root.
+/// The target receives translation and scale from the gesture presenter.
+pub(crate) fn photo_rotation(
+    plan: &Plan,
+    handle: NodesId,
+) -> Option<(NodesId, exact_plan::BindingsId)> {
+    std::iter::successors(Some(handle), |node| enclosing(plan, *node))
+        .take(plan.nodes.len())
+        .find_map(|node| {
+            plan.node(node).bindings.iter().find_map(|id| {
+                let b = plan.binding(id);
+                (b.kind == BindingKind::Style
+                    && b.id == StyleId::Rotate as u16
+                    && rotation_choices(plan, &b, false) == Some(true))
+                .then_some((node, id))
+            })
+        })
+}
+
 /// A missing, ambiguous or computed target must not leave an inert handle.
 pub fn invalid_handles(plan: &Plan) -> impl Iterator<Item = (u32, &'static str)> + '_ {
     plan.nodes.iter().enumerate().filter_map(|(i, node)| {
@@ -316,6 +335,9 @@ pub fn invalid_handles(plan: &Plan) -> impl Iterator<Item = (u32, &'static str)>
                     "heightDragFor"
                 },
             ));
+        }
+        if photo {
+            return photo_rotation(plan, handle).map(|(node, _)| (node.0, "rotate"));
         }
         None
     })

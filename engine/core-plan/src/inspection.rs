@@ -1025,6 +1025,21 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             let b = p.binding(id);
             let location = AdmissionSite::NodeBinding(exact_plan::NodesId(i as u32), id);
             #[cfg(not(exact_core_no_std))]
+            if b.kind == BindingKind::Prop
+                && b.id == exact_schema::PropId::TransformDragFor as u16
+                && native_tables::uikit_scene(host, links.style_column)
+            {
+                if let Some((node, angle)) =
+                    presentation::photo_rotation(p, exact_plan::NodesId(i as u32))
+                {
+                    site(
+                        AdmissionSite::NodeBinding(node, angle),
+                        "value.style.rotate",
+                    );
+                    mapped("value.style.rotate".into(), 1);
+                }
+            }
+            #[cfg(not(exact_core_no_std))]
             if native_tables::uikit_scene(host, links.style_column)
                 && presentation::rotates(&b)
                 && !*rotation.get_or_insert_with(|| presentation::rotation_on_node::<SELECT>(p, &n))
