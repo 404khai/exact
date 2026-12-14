@@ -12,6 +12,7 @@ func typographyBaseline(_ font: UIFont, _ height: CGFloat?) -> CGFloat {
 // A label may lay out a copy with extra break hints. Each insertion is one
 // UTF-16 unit at the reported boundary in the original string.
 @MainActor protocol ProjectedTextLabel: UILabel {
+  var textContentBounds: CGRect { get }
   func layoutText(_ source: NSAttributedString, insertedAt: (Int) -> Void) -> NSAttributedString
 }
 
@@ -118,6 +119,7 @@ class TypographyLabel: UILabel, TypographyApplied, ProjectedTextLabel {
   func layoutText(_ source: NSAttributedString, insertedAt: (Int) -> Void) -> NSAttributedString {
     wrapHints ? prewrappedLayout(source, insertedAt: insertedAt) : source
   }
+  var textContentBounds: CGRect { contentInsets.inset(bounds) }
   fileprivate var contentInsets = TextInsets() {
     didSet {
       if oldValue != contentInsets { setNeedsDisplay() }

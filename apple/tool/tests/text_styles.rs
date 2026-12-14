@@ -348,6 +348,35 @@ fn text_styles_presented() -> Result<()> {
 }
 
 #[test]
+fn selectable_prose_requires_passive_uikit_text_or_a_box() {
+    for (content, accepted) in [
+        (
+            "column user-select=\"text\":\n      text \"One\"\n      text \"Two\"",
+            true,
+        ),
+        (r#"text "One" user-select="text""#, true),
+        (r#"text "One" user-select="none""#, true),
+        (r#"text "One" user-select="all""#, false),
+        (r#"input aria-label="Name" user-select="text""#, false),
+    ] {
+        let source = format!("component App:\n  view:\n    {content}\n");
+        let plan = contract::compile(&source).unwrap();
+        if accepted {
+            assert_eq!(
+                exact_apple_tool::selection::native_hints(&plan),
+                content.contains("user-select=\"text\""),
+                "the scene must carry the selection row for {content}"
+            );
+        }
+        let refused = exact_apple_tool::selection::style_refusals(&plan);
+        assert_eq!(refused.is_empty(), accepted, "{source}\n{refused:?}");
+        if !accepted {
+            assert_eq!(refused[0].1, "user_select");
+        }
+    }
+}
+
+#[test]
 fn product_text_fixture_tracks_pending_styles() {
     let source = root().join("apps/apple-text/app.contract");
     let plan = contract::compile_path(&source).unwrap();

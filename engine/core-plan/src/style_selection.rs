@@ -153,9 +153,12 @@ pub fn plain_text_style(p: &Plan, node: &exact_plan::NodesRow, b: &BindingsRow) 
 }
 
 fn plain_label(p: &Plan, node: &exact_plan::NodesRow) -> bool {
-    use crate::vocab::{NodeType, PropId};
-    node.node_type == NodeType::Text as u8
-        && node.handlers.len == 0
+    node.node_type == crate::vocab::NodeType::Text as u8 && passive(p, node)
+}
+
+fn passive(p: &Plan, node: &exact_plan::NodesRow) -> bool {
+    use crate::vocab::PropId;
+    node.handlers.len == 0
         && !node.bindings.iter().any(|id| {
             let prop = p.binding(id);
             prop.kind == BindingKind::Prop
@@ -175,6 +178,44 @@ pub fn selection_binding(p: &Plan, b: &BindingsRow) -> bool {
 
 pub fn uses_text_selection(p: &Plan) -> bool {
     p.bindings.iter().any(|b| selection_binding(p, &b))
+}
+
+/// A single paragraph uses the native text view. Only an enclosing box
+/// needs an interaction shared by several labels.
+pub fn uses_selection_group(p: &Plan) -> bool {
+    uses_text_selection(p)
+        && p.nodes
+            .iter()
+            .any(|n| selection_boundary(p, &n) == Some(true))
+}
+
+pub fn selectable_group(p: &Plan, id: exact_plan::NodesId, b: &BindingsRow) -> bool {
+    if !selection_binding(p, b) {
+        return false;
+    }
+    let node = p.node(id);
+    node.node_type == crate::vocab::NodeType::View as u8
+        && passive(p, &node)
+        && (p.nodes.iter().any(|n| n.parent == Some(id))
+            || p.regions.iter().any(|r| r.parent == Some(id))
+            || p.component_uses.iter().any(|r| r.parent == Some(id))
+            || p.component_slots.iter().any(|r| r.parent == Some(id)))
+}
+
+/// Explicit exclusions and inner groups stop traversal. A selectable
+/// paragraph already has its own native presenter.
+pub(super) fn selection_boundary(p: &Plan, node: &exact_plan::NodesRow) -> Option<bool> {
+    node.bindings.iter().find_map(|id| {
+        let b = p.binding(id);
+        if b.kind != BindingKind::Style || b.id != crate::vocab::StyleId::UserSelect as u16 {
+            return None;
+        }
+        if literal_none(p, &b) {
+            return Some(false);
+        }
+        (node.node_type == crate::vocab::NodeType::View as u8 && selection_binding(p, &b))
+            .then_some(true)
+    })
 }
 
 /// Whether a native text row should present a read-only selectable paragraph.

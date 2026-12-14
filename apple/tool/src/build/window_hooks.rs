@@ -645,7 +645,20 @@ pub(crate) fn attach_effect_hosts(
 ) -> (bool, bool, bool) {
     let reloadable = resident || dynamic_core;
     if !canvas && (reloadable || exact_core_plan::uses_text_selection(plan)) {
-        sources.push(crate::root().join("apple/selection/SelectableParagraph.swift"));
+        if reloadable
+            || plan.nodes.iter().enumerate().any(|(i, _)| {
+                exact_core_plan::selectable_text::<{ u32::MAX }>(
+                    plan,
+                    exact_plan::NodesId(i as u32),
+                )
+            })
+        {
+            sources.push(crate::root().join("apple/selection/SelectableParagraph.swift"));
+        }
+        if reloadable || exact_core_plan::uses_selection_group(plan) {
+            sources.push(crate::root().join("apple/swift/TextSelection.swift"));
+            sources.push(crate::root().join("apple/swift/TextSelectionLayout.swift"));
+        }
     }
     if !canvas && (reloadable || exact_core_link::plan_uses_gradient(plan)) {
         sources.push(crate::root().join("apple/gradient/NativeGradient.swift"));

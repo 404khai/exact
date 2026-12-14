@@ -1308,6 +1308,9 @@ pub(super) fn present<const SELECT: u32>(
     paint: Option<&exact_core_plan::paint::PaintInputs<'_>>,
     presentation: exact_core_plan::presentation::Presentation,
 ) -> Result<(), String> {
+    if let Some(enabled) = presentation.selection {
+        side(sides, exact_scene::TextSelection::new(node, enabled.into()));
+    }
     if SELECT & exact_core_plan::CARRIED != 0 || presentation.depth != 0 {
         record_gesture(sides, node, row, style, paint, presentation);
     }

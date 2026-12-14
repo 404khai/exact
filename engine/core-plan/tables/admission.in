@@ -367,7 +367,7 @@ admission! {
         ContainIntrinsicHeight,
     }
     // Literal none leaves a plain label unchanged. Literal user-select text
-    // requires a standalone native paragraph and publishes Text.selectable.
+    // selects a native paragraph or a group of passive labels on UIKit.
     plain_text_none {
         UserSelect,
         OutlineStyle,
