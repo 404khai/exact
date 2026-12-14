@@ -63,6 +63,7 @@ component Commands:
       row height=28:
         button "Expand" testId="expand" press=expand
         button "Other" aria-keyshortcuts="Meta+J Meta+U" disabled=(!expanded) press=record("O")
+        button "Alternate" display=(expanded ? "flex" : "none") -exact-menu="edit" aria-keyshortcuts="Meta+U" press=record("A")
         button "Move" -exact-menu="edit" aria-keyshortcuts="Meta+U" press=record("M")
       input(bind=query, aria-label="Search", testId="search", width=180, height=28)
       text (flag ? "Flagged" : "Unflagged")
