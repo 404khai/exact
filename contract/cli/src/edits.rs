@@ -416,6 +416,25 @@ fn fixes_for_error_with_hole(
         }
     }
 
+    if error.id == "lower-level-without-heading" {
+        if let Some((at, _)) = range.filter(|&(start, end)| &text[start..end] == "aria-level") {
+            let role = if text[..at].trim_end().ends_with([',', '(']) {
+                "role=\"heading\", "
+            } else {
+                "role=\"heading\" "
+            };
+            return vec![single_edit_fix(
+                "Mark this element as a heading",
+                FixApplicability::PossiblyWrong,
+                file_display,
+                text,
+                at,
+                at,
+                role,
+            )];
+        }
+    }
+
     // 8. `lower-list-virtualized`: insert `virtualized=true` on `list`.
     if error.id == "lower-list-virtualized" {
         if let Some((start, end)) = range {
