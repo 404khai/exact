@@ -55,6 +55,13 @@ class PackHost(unittest.TestCase):
         self.assertEqual(executable.relative_to(root).parts, ("target", "core-triple", "release", "exact"))
         self.assertEqual(launcher.relative_to(root).parts, ("target", "bootstrap-triple", "release", "exact-bootstrap"))
 
+    @staticmethod
+    def stage_motion(root):
+        module = root / pack.BUILD_DIRECTORY / pack.WASM_TARGET / pack.BUILD_PROFILE / "exact_web_motion.wasm"
+        module.parent.mkdir(parents=True, exist_ok=True)
+        module.write_bytes(b"\0asm\1\0\0\0")
+        return module
+
     def test_builds_ignore_inherited_cross_targets(self):
         mac = "aarch64-apple-darwin"
         windows = "x86_64-pc-windows-msvc"
@@ -80,6 +87,7 @@ class PackHost(unittest.TestCase):
                     for product in pack.build_products(root, target, target):
                         product.parent.mkdir(parents=True, exist_ok=True)
                         product.write_bytes(bytes.fromhex(thin_arm) if system == "Darwin" else target.encode())
+                motion = self.stage_motion(root)
                 events = []
                 def fake_command(*args):
                     if args[-1:] == ("target",):
@@ -114,7 +122,11 @@ class PackHost(unittest.TestCase):
                         continue
                     pack.pack(root / "origin")
                 cargo_calls = [call for call in run.call_args_list if call.args[0][0] == "cargo"]
-                self.assertEqual(len(cargo_calls), 2)
+                self.assertEqual(len(cargo_calls), 3)
+                wasm = cargo_calls[2].args[0]
+                self.assertEqual((wasm[1], wasm[wasm.index("--target") + 1], wasm[wasm.index("-p") + 1]),
+                                 ("rustc", pack.WASM_TARGET, "exact-web-motion"))
+                self.assertNotIn("CARGO_BUILD_TARGET", cargo_calls[2].kwargs["env"])
                 for built, target, binary in zip(cargo_calls, (core, bootstrap), ("exact", "exact-bootstrap")):
                     words = built.args[0]
                     for flag, value in (("--target", target), ("--bin", binary), ("--profile", "release"),
@@ -135,6 +147,7 @@ class PackHost(unittest.TestCase):
                 self.assertEqual(staged.name, launcher.name)
                 packed_exact = stage / "core/bin" / executable.name
                 packed_bun = stage / "javascript/bin" / ("bun" + suffix)
+                copy.assert_any_call(motion, stage / "web-motion/motion.wasm")
                 copy.assert_any_call(executable, packed_exact)
                 copy.assert_any_call(bun, packed_bun)
                 self.assertEqual((root / "origin" / launcher.name).read_bytes(), launcher.read_bytes())
@@ -326,6 +339,7 @@ class PackHost(unittest.TestCase):
             for product in pack.build_products(root, mac, mac):
                 product.parent.mkdir(parents=True, exist_ok=True)
                 product.write_bytes(thin_arm)
+            self.stage_motion(root)
             buns = [root / name for name in ("first-bun", "second-bun")]
             for bun in buns:
                 bun.write_bytes(thin_arm + bun.name.encode())
@@ -670,7 +684,7 @@ class ExternalParts(unittest.TestCase):
 
                 def archive(argv, **kwargs):
                     directory, name = Path(argv[2]), argv[6]
-                    self.assertEqual(argv[4], target)
+                    self.assertEqual(argv[4], "any" if name == "web-motion" else target)
                     self.assertIn("--verify-payload", argv)
                     if name == "managed-rust":
                         self.assertEqual((directory / "rust/bin/rustc").read_bytes(), b"compiler")
@@ -689,11 +703,11 @@ class ExternalParts(unittest.TestCase):
                      patch.object(pack.subprocess, "check_output", archive):
                     if mode == "refused":
                         with self.assertRaises(subprocess.CalledProcessError):
-                            pack.pack_staged(origin, stage, "c" * 40, target, tool, tool, managed_rust=selected)
+                            pack.pack_staged(origin, stage, "c" * 40, target, tool, tool, tool, managed_rust=selected)
                         self.assertEqual(previous.read_bytes(), b"previous bootstrap")
                         self.assertFalse((origin / "pack.json").exists())
                         continue
-                    record = pack.pack_staged(origin, stage, "c" * 40, target, tool, tool, managed_rust=selected)
+                    record = pack.pack_staged(origin, stage, "c" * 40, target, tool, tool, tool, managed_rust=selected)
                 self.assertEqual(pins.keys(), record["parts"].keys())
                 self.assertEqual("managed-rust" in pins, mode == "with")
                 if selected:

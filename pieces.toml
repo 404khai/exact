@@ -316,6 +316,7 @@ grow = [
   [1, "Refuse local drop destinations without browser delivery (LLP 1263.003 D1)."],
   [2, "Reject link lift styling until browser drag delivery exists (LLP 1263.003 D1)."],
   [1, "Refuse picture and file delivery in the browser (LLP 1263.003 D1)."],
+  [13, "Read the pinned gesture module when publishing from a packed CLI."],
 ]
 
 [[piece]]
@@ -370,6 +371,7 @@ grow = [
   [-1, "Resolve UIKit refusals through the authored property or style binding"],
   [5, "Use UIKit admission when checking a Contract for iOS (LLP 1172.012)."],
   [-4, "Share the requested package target and use AppKit plan admission for macOS checks (LLP 1252 D2)."],
+  [-25, "Share packed-core optional part installation across CLI operations."],
 ]
 
 [[piece]]
@@ -1607,6 +1609,7 @@ grow = [[64, "Enroll a distributor root through the bootstrap, preserve trust fl
   [3, "Check all five published request paths in a local origin fixture on Windows and Unix."],
   [58, "Check Windows command and DLL image roles and expose the managed compiler from its archive entry (LLP 1214.002 D2)."],
   [22, "Validate the host Cargo command and executable modes in published compiler packs (LLP 1209.002 D1)."],
+  [40, "Select the portable web gesture module and install command parts through a shared core context."],
 ]
 
 [[piece]]

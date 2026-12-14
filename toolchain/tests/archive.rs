@@ -407,6 +407,38 @@ fn core_with_part(p: &Packed) -> Manifest {
     core
 }
 
+#[test]
+fn motion_is_portable_and_only_a_gesture_build_selects_it() {
+    let tree = Tree::new();
+    let mut request = tree.pack();
+    request.directory = tree.0.join("web-motion");
+    std::fs::create_dir(&request.directory).unwrap();
+    let module = b"\0asm\x01\0\0\0";
+    std::fs::write(request.directory.join("motion.wasm"), module).unwrap();
+    assert!(pack_component(&request, Component::WebMotion, BTreeMap::new()).is_err());
+    request.target = "any".into();
+    let part = pack_component(&request, Component::WebMotion, BTreeMap::new()).unwrap();
+    let mut core = manifest();
+    core.parts.insert(
+        "web-motion".into(),
+        Part {
+            sha256: part.hash.clone(),
+            archive_bytes: part.archive_bytes,
+        },
+    );
+    let fetch = tree.fetch(&part.hash, String::new());
+    assert!(part_directories(&fetch, &core).is_empty());
+    for usage in [Use::Hostless, Use::WebBuild, Use::Browser] {
+        assert!(!parts_for(usage).contains(&"web-motion"));
+    }
+    assert_eq!(parts_for(Use::WebMotion), &["web-motion"]);
+    for host in Target::ALL {
+        Component::WebMotion
+            .accepts_host_target("any", host.tag())
+            .unwrap();
+    }
+}
+
 fn two_parts(tree: &Tree) -> (Manifest, [Packed; 2]) {
     let javascript = javascript(tree);
     let helper = tree.0.join("browser/session/web");

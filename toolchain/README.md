@@ -15,6 +15,12 @@ prepared artifacts have identical bytes.
 `pack.json` records raw tar, compressed and per-file sizes. Individual gzip
 sizes do not sum to the archive's size.
 
+Install the release builder target with `rustup target add wasm32-unknown-unknown`.
+The packer builds the web gesture runtime for that target and
+pins it as `web-motion`. The first static build with a gesture installs
+this part. A plain Hello build downloads only core. Release builders need the
+WebAssembly Rust target from `rust-toolchain.toml`.
+
 To publish the managed compiler, pass `--managed-rust DIRECTORY` or set
 `EXACT_TOOLCHAIN_MANAGED_RUST` for an hourly pack. Prepare the archive tree
 under `DIRECTORY/rust`, with the release compiler at `bin/rustc` (Windows
