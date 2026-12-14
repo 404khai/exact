@@ -1295,6 +1295,7 @@ grow = [
   [-24, "Use the same nested occurrence order for tab selection at mount and on edits (LLP 1190)."],
   [-16, "Track the component arguments used by a window’s items and keys through one shared row frame (LLP 1190)."],
   [12, "Share the component capture rule across display admission and row replay (LLP 1190)."],
+  [6, "Propagate unavailable inputs through later initializers of the same arm (LLP 1190)."],
 ]
 
 [[piece]]

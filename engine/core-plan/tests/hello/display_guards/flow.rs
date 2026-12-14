@@ -242,7 +242,11 @@ fn display_does_not_relax_the_order_of_settled_derives() {
 
 #[test]
 fn display_depends_only_on_the_initializers_it_reads() {
-    for (input, local) in [("shown", false), ("first.length > 0", true)] {
+    for (input, local) in [
+        ("shown", false),
+        ("first.length > 0", true),
+        ("second.length > 0", true),
+    ] {
         let mut plan = compile(&format!(
             r#"component App:
   state query = "shown"
@@ -264,21 +268,26 @@ fn display_depends_only_on_the_initializers_it_reads() {
         let wire = Plan::decode(&plan.encode()).unwrap();
         exact_core_link::emit(&wire).unwrap();
 
-        // The earlier slot now needs the later one before that slot can exist.
-        let mut init = Asm::new();
-        init.load_slot(SlotsId(2));
-        let mut builder = PlanBuilder::from_plan(wire);
-        let body = builder.code(init);
-        builder.set_slot_init(SlotsId(1), body);
-        let wire = builder.finish().unwrap();
-        if local {
-            reject_display(&wire);
-            assert!(exact_core_link::emit(&wire).is_err());
-        } else {
-            exact_core_link::emit(&wire).unwrap();
-            let live =
-                exact_core_link::boot(&wire, 1, Default::default(), StyleColumn::Web).unwrap();
-            assert_eq!(live.derive(DerivesId(0)), Some(&Value::Bool(true)));
+        // The first initializer cannot read a later slot or an item in an if arm.
+        // In either case the second initializer never runs.
+        let mut forward = Asm::new();
+        forward.load_slot(SlotsId(2));
+        let mut missing = Asm::new();
+        missing.load_item(0);
+        for init in [forward, missing] {
+            let mut builder = PlanBuilder::from_plan(wire.clone());
+            let body = builder.code(init);
+            builder.set_slot_init(SlotsId(1), body);
+            let wire = builder.finish().unwrap();
+            if local {
+                reject_display(&wire);
+                assert!(exact_core_link::emit(&wire).is_err());
+            } else {
+                exact_core_link::emit(&wire).unwrap();
+                let live =
+                    exact_core_link::boot(&wire, 1, Default::default(), StyleColumn::Web).unwrap();
+                assert_eq!(live.derive(DerivesId(0)), Some(&Value::Bool(true)));
+            }
         }
     }
 }

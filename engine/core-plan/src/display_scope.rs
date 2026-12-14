@@ -330,18 +330,25 @@ impl DisplayScope<'_> {
         let ordered = callers.as_ref().map(|(_, ids)| ids).or(locals.as_ref());
         let slots = if ordered.is_some() { p.slots.len() } else { 0 };
         let mut ready = vec![unavailable; p.derives.len() + slots];
+        let mut blocked = vec![false; if slots == 0 { 0 } else { p.arms.len() }];
         for &i in ordered.map_or(self.order, Vec::as_slice) {
             let Some(row) = p.derives.get(i) else {
                 if ordered.is_some() {
                     let slot = &p.slots[i - p.derives.len()];
-                    // A captured value no longer needs the initializer's frame.
-                    if slot.owner.is_none()
-                        || !self
-                            .reads::<COMPONENTS>(slot.owner, slot.init, &ready, false)
-                            .unavailable
-                    {
-                        ready[i] = Readiness::default();
+                    if let Some(arm) = slot.owner {
+                        // An unavailable initializer stops this arm before the next slot.
+                        let failed = &mut blocked[arm.0 as usize];
+                        if *failed
+                            || self
+                                .reads::<COMPONENTS>(slot.owner, slot.init, &ready, false)
+                                .unavailable
+                        {
+                            *failed = true;
+                            continue;
+                        }
                     }
+                    // A captured value no longer needs the initializer's frame.
+                    ready[i] = Readiness::default();
                 }
                 continue;
             };
