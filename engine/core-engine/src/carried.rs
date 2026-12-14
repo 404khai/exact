@@ -577,8 +577,7 @@ impl<const SELECT: u32> crate::publication::Sites<SELECT> {
     }
 }
 
-/// Compositor `translate` (`tx`, `ty`, `tx_pct`, `ty_pct`, `tz`) projected onto `Table::Transform`.
-/// Returns `None` when all components are zero or absent.
+/// An identity transform still needs a row when it carries a presentation policy.
 #[cfg(exact_native)]
 pub(super) fn transform_row(
     node: u32,
@@ -623,8 +622,9 @@ pub(super) fn transform_row(
         clean(ty_pct),
         clean(tz),
     );
-    let ([axis_x, axis_y, axis_z], angle) =
-        paint.and_then(|p| p.rotation).unwrap_or(([0., 0., 1.], 0.));
+    let ([axis_x, axis_y, axis_z], angle) = paint
+        .and_then(|p| p.rotation)
+        .unwrap_or(exact_core_plan::paint::IDENTITY_ROTATION);
     if tx == 0.0
         && ty == 0.0
         && tx_pct == 0.0

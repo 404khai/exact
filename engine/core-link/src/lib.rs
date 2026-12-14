@@ -495,12 +495,6 @@ fn emit_for(
     let host = native_target.map_or(AdmissionHost::CURRENT, |t| t.host);
     let admission = base_links.admit_on(host, p, |_, _| {})?;
     admission.require_supported()?;
-    if host == AdmissionHost::UIKit
-        && native_target.is_some_and(|target| target.scene_admission.is_none())
-        && admission.used.contains_key("style.rotate")
-    {
-        return Err("Select the native UIKit transform presenter or remove `rotate`.".into());
-    }
     if native_target.is_none() && plan_uses_refresh(p) {
         return Err(
             "pull-to-refresh (`refresh=` / `refreshing=`) requires a native Table::Refresh presenter"

@@ -32,12 +32,30 @@ pub fn hears_pan(plan: &Plan) -> bool {
     plan.handlers.iter().any(|h| h.event == EventKind::Pan)
 }
 
-pub(crate) fn rotates(b: &BindingsRow) -> bool {
+pub fn rotates(b: &BindingsRow) -> bool {
     b.kind == BindingKind::Style
         && matches!(
             StyleId::from_bit(b.id.into()),
             Some(StyleId::Rotate | StyleId::RotateAxis)
         )
+}
+
+/// Both fields come from one expression. Repeated declarations must agree in
+/// order so the winning angle keeps its own axis.
+pub(crate) fn rotation_on_node(p: &Plan, node: &NodesRow) -> bool {
+    let fields = |style| {
+        node.bindings
+            .iter()
+            .map(|id| p.binding(id))
+            .filter(move |b| b.kind == BindingKind::Style && b.id == style as u16)
+    };
+    let mut axes = fields(StyleId::RotateAxis);
+    let gesture = has_gesture(p, node);
+    fields(StyleId::Rotate).all(|angle| {
+        axes.next()
+            .is_some_and(|axis| p.code(axis.expr) == p.code(angle.expr))
+            && (!gesture || carries_on_gesture(p, &angle))
+    }) && axes.next().is_none()
 }
 
 pub fn selects(b: &BindingsRow) -> bool {

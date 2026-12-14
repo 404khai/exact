@@ -2,6 +2,65 @@ use exact_core_link::{admit, boot};
 use exact_plan::{ActionsId, Plan, SlotsId, Value};
 
 #[test]
+fn uikit_rotation_keeps_the_angle_and_axis_together() {
+    use exact_plan::{builder::PlanBuilder, BindingKind};
+    use exact_schema::StyleId::{Opacity, Rotate, RotateAxis};
+    let p =
+        contract::compile("component App:\n  view:\n    view rotate=\"0 0 -1 30deg\"\n").unwrap();
+    exact_core_link::admit_ios(&p, false).unwrap();
+    for (original, replacement, value) in [
+        (Rotate, Opacity, Value::Number(1.)),
+        (RotateAxis, Opacity, Value::Number(1.)),
+        (RotateAxis, RotateAxis, Value::str("30deg")),
+    ] {
+        let mut builder = PlanBuilder::from_plan(p.clone());
+        let expr = builder.constant(&value);
+        let mut plan = builder.finish().unwrap();
+        let row = plan
+            .bindings
+            .to_mut()
+            .iter_mut()
+            .find(|b| b.kind == BindingKind::Style && b.id == original as u16)
+            .unwrap();
+        row.id = replacement as u16;
+        row.expr = expr;
+        let wire = Plan::decode(&plan.encode()).unwrap();
+        assert!(exact_core_link::admit_ios(&wire, false).is_err());
+        for native in [false, true] {
+            assert!(exact_core_link::emit_uikit(&wire, false, false, native, false).is_err());
+        }
+    }
+}
+
+#[test]
+fn uikit_rotation_pairs_repeated_declarations_in_order() {
+    use exact_schema::StyleId::{Rotate, RotateAxis};
+    let p = contract::compile("component App:\n  view:\n    view rotate=\"x 45deg\"\n").unwrap();
+    let mut builder = exact_plan::builder::PlanBuilder::from_plan(p);
+    let expr = builder.constant(&Value::str("-30deg"));
+    let mut plan = builder.finish().unwrap();
+    let field = |style| {
+        plan.bindings
+            .iter()
+            .find(|b| b.kind == exact_plan::BindingKind::Style && b.id == style as u16)
+            .unwrap()
+    };
+    let (angle, axis) = (field(Rotate), field(RotateAxis));
+    let (mut second, mut other) = (angle, axis);
+    second.expr = expr;
+    other.expr = expr;
+    let start = plan.bindings.len() as u32;
+    plan.nodes.to_mut()[0].bindings = exact_plan::BindingsRange { start, len: 4 };
+    plan.bindings.to_mut().extend([angle, other, second, axis]);
+    let wire = Plan::decode(&plan.encode()).unwrap();
+    assert!(exact_core_link::admit_ios(&wire, false).is_err());
+    let start = start as usize;
+    plan.bindings.to_mut().swap(start + 1, start + 3);
+    let wire = Plan::decode(&plan.encode()).unwrap();
+    exact_core_link::admit_ios(&wire, false).unwrap();
+}
+
+#[test]
 fn uikit_accepts_closed_rotation_choices_only() {
     use exact_core_plan::{AdmissionHost, AdmissionSite};
     let plan = |rotation: &str| {

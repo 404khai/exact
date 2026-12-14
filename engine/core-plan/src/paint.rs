@@ -27,6 +27,8 @@ pub enum PaintValue {
     Percent(u32),
 }
 
+pub const IDENTITY_ROTATION: ([f32; 3], f32) = ([0., 0., 1.], 0.);
+
 pub fn rotation(value: &exact_plan::Value) -> Option<([f32; 3], f32)> {
     match value {
         exact_plan::Value::Number(n) if (*n as f32).is_finite() => Some(([0., 0., 1.], *n as f32)),
@@ -352,7 +354,7 @@ impl PaintOp {
             field: PaintField::Rotate,
             value: PaintValue::Degrees(degrees),
             apply: |out, [bits, _], _, _| {
-                out.rotation.get_or_insert(([0., 0., 1.], 0.)).1 = f32::from_bits(bits);
+                out.rotation.get_or_insert(IDENTITY_ROTATION).1 = f32::from_bits(bits);
             },
         }
     }
@@ -361,7 +363,7 @@ impl PaintOp {
             field: PaintField::RotateAxis,
             value: PaintValue::Axis(axis),
             apply: |out, [x, y], z, _| {
-                out.rotation.get_or_insert_with(Default::default).0 =
+                out.rotation.get_or_insert(IDENTITY_ROTATION).0 =
                     [x, y, z as u32].map(f32::from_bits);
             },
         }

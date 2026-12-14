@@ -1011,14 +1011,15 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             }
             mapped(key, 1)
         });
+        #[cfg(not(exact_core_no_std))]
+        let mut rotation = None;
         for id in n.bindings.iter() {
             let b = p.binding(id);
             let location = AdmissionSite::NodeBinding(exact_plan::NodesId(i as u32), id);
             #[cfg(not(exact_core_no_std))]
-            if presentation::rotates(&b)
-                && native_tables::uikit_scene(host, links.style_column)
-                && presentation::has_gesture(p, &n)
-                && !presentation::carries_on_gesture(p, &b)
+            if native_tables::uikit_scene(host, links.style_column)
+                && presentation::rotates(&b)
+                && !*rotation.get_or_insert_with(|| presentation::rotation_on_node(p, &n))
             {
                 let key = format!("value.{}", bindings[id.0 as usize].name);
                 site(location, &key);
