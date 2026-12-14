@@ -264,7 +264,29 @@ extension ExactMacAppDelegate {
       let inline = mounted("inline-back")
     else { fatalError("missing Tab controls") }
     func checkOrder(_ ranked: Bool) {
-      host.rebuildKeyViewLoopIfNeeded()
+      // A new window or a removed editor can leave either responder at the root.
+      for origin in [host, nil] {
+        precondition(window.makeFirstResponder(origin))
+        let key = ranked ? "\t" : "\u{19}"
+        let tab = NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: ranked ? [] : .shift,
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
+          keyCode: 48)!
+        window.sendEvent(tab)
+        guard window.firstResponder === (ranked ? first : last) else {
+          fatalError(
+            "Tab from \(String(describing: origin)), ranked=\(ranked) reached \(String(describing: window.firstResponder))"
+          )
+        }
+        precondition(window.makeFirstResponder(origin))
+        if ranked {
+          window.selectNextKeyView(nil)
+        } else {
+          window.selectPreviousKeyView(nil)
+        }
+        precondition(window.firstResponder === (ranked ? first : last))
+      }
       let expected = ranked ? [first, order, last] : [order, first, last]
       if ranked { precondition(host.nextKeyView === first) }
       for (left, right) in zip(expected, expected.dropFirst()) {
