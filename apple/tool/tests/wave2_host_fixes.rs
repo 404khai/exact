@@ -1174,6 +1174,31 @@ fn detail_search_keeps_a_push_visible_across_result_replacement() {
             && String::from_utf8_lossy(&out.stdout).contains("Search replacement passed"),
         "{out:?}"
     );
+    let text = fs::read_to_string(&source).unwrap();
+    let seed = tmp.path().join("SearchResults.swift");
+    for (from, to, failure) in [
+        (
+            "page = secondary?.topViewController",
+            "page = nil",
+            "results kept the proposed sidebar width",
+        ),
+        (
+            "[.flexibleWidth, .flexibleHeight]",
+            "[]",
+            "results missed a native column resize",
+        ),
+    ] {
+        assert_eq!(text.matches(from).count(), 1, "{from}");
+        fs::write(&seed, text.replace(from, to)).unwrap();
+        let mutant = tmp.path().join("mutant");
+        compile_swift(&[&seed, &header, &probe], &[], &mutant);
+        let result = run_on_sim(&sim, &mutant);
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && error.contains(failure),
+            "search seed {from:?} should fail at {failure}: {error}"
+        );
+    }
 }
 
 #[test]
