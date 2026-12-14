@@ -399,6 +399,50 @@ mod native_projection {
         }
 
         #[test]
+        fn uikit_rotation_moves_with_an_optional_gesture() {
+            let (mut engine, mut scene) = open_ios(
+                r#"component App:
+  state spec: string? = none
+  action attach:
+    spec = some("pan")
+  action detach:
+    spec = none
+  view:
+    column:
+      button "Attach" press=attach testId="attach"
+      button "Detach" press=detach testId="detach"
+      view gesture=spec rotate="0 0 -1 45deg" scale=2 testId="target"
+"#,
+            );
+            let target = find_by_test_id(&mut engine, "target");
+            for id in [None, Some("attach"), Some("detach")] {
+                if let Some(id) = id {
+                    let node = find_by_test_id(&mut engine, id);
+                    assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+                    assert_eq!(engine.run(), Verdict::Accepted);
+                    apply_next(&mut engine, &mut scene);
+                }
+                let active = id == Some("attach");
+                assert_eq!(
+                    rotation(&scene, target),
+                    (!active).then_some(([0., 0., -1.], 45.))
+                );
+                assert_eq!(
+                    scene
+                        .row::<exact_scene::Transform>(target)
+                        .map(|(row, _)| row.scale),
+                    (!active).then_some(2.)
+                );
+                assert_eq!(
+                    scene
+                        .row::<exact_scene::Gesture>(target)
+                        .map(|(row, _)| (row.rotate, row.scale)),
+                    active.then_some((-45., 2.))
+                );
+            }
+        }
+
+        #[test]
         fn uikit_rotation_mounts_the_current_choice_and_leaves_unrelated_edits_alone() {
             let (mut engine, mut scene) = open_ios(
                 r#"component App:

@@ -495,6 +495,10 @@ pub fn native_hints(plan: &exact_plan::Plan) -> bool {
         .is_some()
         || field_insets(plan)
         || exact_core_link::plan_uses_foreground_blur(plan)
+        || plan
+            .bindings
+            .iter()
+            .any(|b| exact_core_plan::presentation::rotates(&b))
         || press_haptics(plan)
         || authored_native_hints(plan)
 }
@@ -698,14 +702,13 @@ pub(crate) fn uses_box_transforms(plan: &exact_plan::Plan) -> bool {
     plan.nodes.iter().enumerate().any(|(site, node)| {
         node.bindings.iter().any(|id| {
             let binding = plan.binding(id);
-            if binding.kind != exact_plan::BindingKind::Style
-                || binding.id != exact_schema::StyleId::Scale as u16
+            if binding.kind == exact_plan::BindingKind::Style
+                && binding.id == exact_schema::StyleId::Scale as u16
+                && vectors.contains(&(site as u32))
             {
-                return exact_core_plan::presentation::selects(&binding);
+                return false;
             }
-            !vectors.contains(&(site as u32))
-                && !matches!(exact_core_plan::literal_value(plan, &binding), Some(exact_plan::Value::Number(n)) if n as f32 == 1.0)
-                && !exact_apple_stamp::gesture::has_gesture(plan, &node)
+            exact_core_plan::presentation::uses_box_transform(plan, &node, &binding)
         })
     })
 }

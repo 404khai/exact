@@ -881,6 +881,7 @@ grow = [
   [30, "Route editable hits through the scene and expose the mounted search editor outside the navigation bar (LLP 1263.002 D1)."],
   [36, "Keep viewless identifiers available while UIKit targets the controls inside their frames (LLP 1172.015 E1)."],
   [2, "Share native timing construction between the two Apple hosts (LLP 1172.012 E1)."],
+  [3, "Select the UIKit scene for rotation even when no box transform can appear (LLP 1172.012 E1)."],
 ]
 
 [[piece]]
@@ -1305,6 +1306,7 @@ grow = [
   [43, "Resolve gesture ownership for decoded rotations and share the serialized gesture reader (LLP 1172.012 E1)."],
   [161, "Check the type and scope of every rotation predicate at its mounted node (LLP 1172.012 E1)."],
   [-12, "Select the complete rotation once and keep its checked axis row out of mounted paint (LLP 1172.012 E1)."],
+  [39, "Select a box presenter when a rotation or scale can outlive its gesture (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

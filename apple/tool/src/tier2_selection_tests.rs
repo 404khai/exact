@@ -492,26 +492,23 @@ fn uikit_carries_literal_rotation_and_rejects_unresolved_angles() {
 
 #[test]
 fn uikit_rotation_checks_every_axis_against_the_selected_presenter() {
-    let source = r#"component App:
-  state tilted = false
-  view:
-    view rotate=(tilted ? "x 40deg" : "0 0 -1 30deg")
-"#;
-    for (source, accepted) in [
-        (source.to_owned(), true),
-        (
-            source.replace("view rotate", "view gesture=\"pan\" rotate"),
-            false,
-        ),
-        (
-            source
-                .replace("view rotate", "view gesture=\"pan\" rotate")
-                .replace("x 40deg", "none"),
-            true,
-        ),
+    for (gesture, angle, transform, accepted) in [
+        ("", "x 40deg", true, true),
+        (r#"gesture="pan""#, "x 40deg", false, false),
+        (r#"gesture="pan""#, "none", false, true),
+        ("gesture=spec", "x 40deg", true, false),
+        ("gesture=spec", "none", true, true),
     ] {
-        let plan = contract::compile(&source).unwrap();
-        assert!(crate::selection::uses_box_transforms(&plan));
+        let plan = contract::compile(&format!(
+            r#"component App:
+  state tilted = false
+  state spec: string? = none
+  view:
+    view {gesture} rotate=(tilted ? "{angle}" : "0 0 -1 30deg")
+"#
+        ))
+        .unwrap();
+        assert_eq!(crate::selection::uses_box_transforms(&plan), transform);
         let expected = if accepted {
             vec![]
         } else {
@@ -526,6 +523,38 @@ fn uikit_rotation_checks_every_axis_against_the_selected_presenter() {
             crate::admit::ios_links(&plan, false, false, true, false).is_ok(),
             accepted
         );
+    }
+}
+
+#[test]
+fn uikit_rotation_selects_only_the_presenters_that_can_publish_a_row() {
+    for (attrs, transform, gesture) in [
+        (r#"rotate="none""#, false, false),
+        (r#"rotate="x 0deg""#, false, false),
+        (r#"rotate=(idle ? "none" : "0deg")"#, false, false),
+        (r#"rotate="x 45deg""#, true, false),
+        (r#"gesture="pan" rotate="45deg""#, false, true),
+        (r#"gesture=spec rotate="45deg""#, true, true),
+        (r#"gesture="pan" rotate="none" scale=2"#, false, true),
+        (r#"gesture=spec rotate="none" scale=2"#, true, true),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App:\n  state spec: string? = none\n  state idle = false\n  view:\n    view {attrs}\n"
+        ))
+        .unwrap();
+        assert!(style_refusals(&plan).is_empty(), "{attrs}");
+        assert_eq!(
+            crate::selection::uses_box_transforms(&plan),
+            transform,
+            "{attrs}"
+        );
+        assert_eq!(
+            exact_apple_stamp::gesture::needs_gesture_bridge(&plan),
+            gesture,
+            "{attrs}"
+        );
+        assert!(crate::selection::native_hints(&plan), "{attrs}");
+        exact_core_link::emit_uikit(&plan, false, false, true, false).unwrap();
     }
 }
 

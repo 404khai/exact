@@ -57,7 +57,7 @@ pub(crate) fn rotation_on_node<const SELECT: u32>(p: &Plan, node: &NodesRow) -> 
         axes.next()
             .is_some_and(|axis| p.code(axis.expr) == p.code(angle.expr))
             && (SELECT & crate::BOUND_STYLE == 0 || rotation_inputs(p, node, &angle).is_some())
-            && (!gesture || carries_on_gesture(p, &angle))
+            && (gesture == Gesture::Absent || carries_on_gesture(p, &angle))
     }) && axes.next().is_none()
 }
 
@@ -369,10 +369,12 @@ fn payload_kind(
     (ops.next()?.ok()?.op == Op::Return && ops.next().is_none()).then_some(kind?)
 }
 
-fn rotation_choices(plan: &Plan, b: &BindingsRow, planar: bool) -> Option<()> {
+/// Check all choices and report whether any can move the box.
+fn rotation_choices(plan: &Plan, b: &BindingsRow, planar: bool) -> Option<bool> {
     let ty =
         crate::direct(plan.code(b.expr), Opcode::LoadDerive).map(|id| plan.derives[id as usize].ty);
-    let check = |value: exact_plan::Value| {
+    let mut moves = false;
+    let mut check = |value: exact_plan::Value| {
         if ty.is_some_and(|ty| !value.conforms(plan, ty))
             || value
                 .as_str()
@@ -381,17 +383,20 @@ fn rotation_choices(plan: &Plan, b: &BindingsRow, planar: bool) -> Option<()> {
             return None;
         }
         let rotation = crate::paint::rotation(&value)?;
+        moves |= rotation.1 != 0.;
         (!planar || planar_rotation(rotation).is_some()).then_some(())
     };
     if let Some(value) = crate::literal_value(plan, b) {
-        return check(value);
+        check(value)?;
+    } else {
+        // Persisted or host-supplied state can select an angle but cannot bound its values.
+        let expr = crate::code::value_expr(plan, b)?;
+        if crate::direct(plan.code(expr), Opcode::LoadSlot).is_some() {
+            return None;
+        }
+        crate::code::guarded_values::<0>(plan, b, check)?;
     }
-    // Persisted or host-supplied state can select an angle but cannot bound its values.
-    let expr = crate::code::value_expr(plan, b)?;
-    if crate::direct(plan.code(expr), Opcode::LoadSlot).is_some() {
-        return None;
-    }
-    crate::code::guarded_values::<0>(plan, b, check)
+    Some(moves)
 }
 
 pub fn carries(plan: &Plan, binding: &BindingsRow) -> bool {
@@ -549,25 +554,58 @@ pub fn scale_origin(plan: &Plan, node: &NodesRow, b: &BindingsRow) -> bool {
 }
 
 pub fn has_gesture(plan: &Plan, node: &NodesRow) -> bool {
-    gesture_owner(plan, node) == Some(true)
+    matches!(
+        gesture_owner(plan, node),
+        Some(Gesture::Optional | Gesture::Present)
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Gesture {
+    Absent,
+    Optional,
+    Present,
+}
+
+/// A gesture row takes the transform while its key is present. NativeProps
+/// omits an absent optional value, so a changing gesture can need both hosts.
+pub fn uses_box_transform(plan: &Plan, node: &NodesRow, binding: &BindingsRow) -> bool {
+    if policy(binding) {
+        return true;
+    }
+    if binding.kind != BindingKind::Style {
+        return false;
+    }
+    let moves = match StyleId::from_bit(binding.id.into()) {
+        Some(StyleId::Rotate) => rotation_choices(plan, binding, false) != Some(false),
+        Some(StyleId::Scale) => {
+            !matches!(crate::literal_value(plan, binding), Some(exact_plan::Value::Number(n)) if n as f32 == 1.)
+        }
+        _ => false,
+    };
+    moves && gesture_owner(plan, node) != Some(Gesture::Present)
 }
 
 /// A decoded dataset can supply the serialized value directly. An open
 /// string cannot establish which presenter owns the transform.
-fn gesture_owner(plan: &Plan, node: &NodesRow) -> Option<bool> {
+fn gesture_owner(plan: &Plan, node: &NodesRow) -> Option<Gesture> {
     let mut datasets = node
         .bindings
         .iter()
         .map(|id| plan.binding(id))
         .filter(|b| b.kind == BindingKind::Prop && b.id == PropId::Dataset as u16);
     let Some(dataset) = datasets.next() else {
-        return Some(false);
+        return Some(Gesture::Absent);
     };
     if datasets.next().is_some() {
         return None;
     }
     if let Some(id) = crate::direct(plan.code(dataset.expr), Opcode::Str) {
-        return Some(gesture_spec(plan.str(StrId(id))).is_some());
+        return Some(if gesture_spec(plan.str(StrId(id))).is_some() {
+            Gesture::Present
+        } else {
+            Gesture::Absent
+        });
     }
     gesture_dataset(plan, dataset.expr)
 }
@@ -597,7 +635,7 @@ pub fn gesture_spec(dataset: &str) -> Option<String> {
 
 // Dataset keys are unconditional literals. A branch may compute a value,
 // but a key written on just one path cannot establish gesture ownership.
-fn gesture_dataset(plan: &Plan, code: exact_plan::Code) -> Option<bool> {
+fn gesture_dataset(plan: &Plan, code: exact_plan::Code) -> Option<Gesture> {
     use exact_plan::{bytecode::instructions, Opcode as Op, Stdlib, TypesId};
     let mut stack: Vec<Option<bool>> = Vec::new();
     let mut joins = BTreeMap::new();
@@ -624,10 +662,16 @@ fn gesture_dataset(plan: &Plan, code: exact_plan::Code) -> Option<bool> {
                 {
                     return None;
                 }
-                return stack
-                    .iter()
-                    .step_by(2)
-                    .try_fold(false, |has, key| Some(has || (*key)?));
+                let mut gesture = Gesture::Absent;
+                for pair in stack.chunks_exact(2) {
+                    if pair[0]? {
+                        if pair[1].is_some() {
+                            return Some(Gesture::Present);
+                        }
+                        gesture = Gesture::Optional;
+                    }
+                }
+                return Some(gesture);
             }
             Op::Jump | Op::JumpIfFalse | Op::JumpIfNone => {
                 if op.op == Op::JumpIfFalse {
