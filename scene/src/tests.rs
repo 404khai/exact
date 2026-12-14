@@ -345,7 +345,7 @@ fn projected_change(producer: &mut Producer, base: &mut Box<Tables>, value: &str
             &[],
             text(value).sides,
             vec![],
-            |held, _| assert_eq!(*held, before),
+            |held, _| assert_eq!(held.as_ref(), &before),
             |projection, rows, removed| {
                 assert!(removed.is_empty());
                 projection.sides = rows;
