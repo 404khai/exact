@@ -155,6 +155,7 @@ fn navigation_and_viewport_match_independent_uikit_controllers() -> Result<()> {
             },
             "apple-navigation",
         )?;
+        let mut reference_height = None;
         // The reset runs as two sequences: one uncovers the window with no bar and then
         // restores the bar, the other does both in one turn. The seed that drops the origin
         // write is held on the first only: the direct reset makes no such write, so the seed
@@ -194,6 +195,12 @@ fn navigation_and_viewport_match_independent_uikit_controllers() -> Result<()> {
             let f = row["failures"].as_array().ok_or("missing failures")?;
             if refusal.is_empty() {
                 eprintln!("{reset} {seed}: {}", row["geometry"]);
+                if reset == "uncover" && seed == "control" {
+                    reference_height = row["geometry"].as_array().and_then(|rows| {
+                        rows.iter()
+                            .find_map(|row| row["reference"]["header"][3].as_f64())
+                    });
+                }
                 // Each of six stages also holds the two outlet comparisons.
                 let counts = if reset == "direct" { (69, 8) } else { (70, 9) };
                 if !f.is_empty()
@@ -225,12 +232,13 @@ fn navigation_and_viewport_match_independent_uikit_controllers() -> Result<()> {
                 f.len()
             );
         }
-        // The covered stage with no bar is held to the independent controller's page. A
-        // fixture whose header is given a height, none (what a header's cover kept from the
-        // stage before leaves) or one point, is refused there by both of its lines.
+        // The no-bar stage must catch the missing header, a one-point substitute and a
+        // height exactly one layout unit below the independently measured UIKit header.
         let fixture = fs::read_to_string(root().join("apps/apple-navigation/app.contract"))
             .map_err(|error| error.to_string())?;
-        for height in [0, 1] {
+        let natural = reference_height.ok_or("missing reference header height")? as f32;
+        let adjacent = ((natural * 64.).round() - 1.) / 64.;
+        for height in [0., 1., adjacent] {
             let seeded = fixture.replacen("header ", &format!("header height={height} "), 1);
             assert_ne!(seeded, fixture, "the fixture's first header takes a height");
             let source = root().join(format!("target/navigation-header-height-{height}"));
