@@ -557,3 +557,72 @@ fn single_pass_inline_intrinsics_match_under_step_budget() {
         );
     }
 }
+
+#[test]
+fn absolute_inset_reaches_the_containing_block_across_static_wrappers() {
+    for (depth, position) in [
+        (1, Position::Absolute),
+        (3, Position::Absolute),
+        (2, Position::Fixed),
+    ] {
+        let mut tree = SimpleTree::default();
+        let root = tree.insert(
+            None,
+            BoxStyle {
+                display: Display::Block,
+                position: Position::Relative,
+                size: [lpx(400.), lpx(600.)],
+                ..Default::default()
+            },
+        );
+        let mut parent = root;
+        for _ in 0..depth {
+            parent = tree.insert(
+                Some(parent),
+                BoxStyle {
+                    display: Display::Block,
+                    size: [lpx(320.), lpx(400.)],
+                    ..Default::default()
+                },
+            );
+        }
+        let overlay = tree.insert(
+            Some(parent),
+            BoxStyle {
+                display: Display::Block,
+                position,
+                inset: [lpx(16.), LengthValue::Auto, LengthValue::Auto, lpx(8.)],
+                size: [lpx(120.), lpx(44.)],
+                ..Default::default()
+            },
+        );
+        let mut job = new_session(tree);
+        let check = |job: &mut LayoutJob, x, y| {
+            let (answer, _) = txn_run(job, root, 400, Solver::Block);
+            let fragment = job.arena().get(answer);
+            let placed = fragment.children.get(1).unwrap();
+            assert_eq!(job.arena().get(placed.fragment).node, overlay);
+            assert_eq!(
+                placed.offset,
+                LayoutPoint { x: u(x), y: u(y) },
+                "{position:?} beneath {depth} static ancestors"
+            );
+        };
+        check(&mut job, 8, 16);
+        for (x, y, rollback) in [(17, 63, true), (22, 40, false), (-14, 16, false)] {
+            job.begin_txn();
+            let mut style = job.tree().style(overlay).clone();
+            style.inset[0] = lpx(y as f32);
+            style.inset[3] = lpx(x as f32);
+            job.txn_set_style(overlay, style);
+            check(&mut job, x, y);
+            let mut budget = Budget::new(u32::MAX);
+            if rollback {
+                while job.rollback_txn(&mut budget).is_none() {}
+                check(&mut job, 8, 16);
+            } else {
+                while !job.commit_txn(&mut budget) {}
+            }
+        }
+    }
+}
