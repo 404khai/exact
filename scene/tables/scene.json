@@ -3645,6 +3645,22 @@
           "u32"
         ],
         [
+          "data_end",
+          "u32"
+        ],
+        [
+          "assets_end",
+          "u32"
+        ],
+        [
+          "has_pictures",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ],
+        [
           "drag_start",
           "u32",
           [
