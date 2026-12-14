@@ -1273,6 +1273,7 @@ grow = [
   [26, "Follow each window through the arms and slot fills it renders and report the affected list (LLP 1190)."],
   [5, "Use each call’s frame policy to check captured arguments during window replay (LLP 1190)."],
   [9, "Track captured local reads through components and slot fills in window rows (LLP 1190)."],
+  [19, "Stage a new caller context for a window that keeps all its rows and panel facts (LLP 1190)."],
 ]
 
 [[piece]]

@@ -39,7 +39,7 @@ pub(in crate::state) struct Landing {
 enum Pending {
     New(Window, Vec<Node<Value>>),
     Edit(PreparedList, Realized),
-    Kept(usize),
+    Kept(usize, Option<SoleSite>),
 }
 
 impl Pending {
@@ -47,7 +47,7 @@ impl Pending {
         match self {
             Self::New(window, _) => window.list.bytes,
             Self::Edit(_, realized) => realized.bytes,
-            Self::Kept(bytes) => *bytes,
+            Self::Kept(bytes, _) => *bytes,
         }
     }
 
@@ -61,7 +61,7 @@ impl Pending {
                 Some((old.node_path(), realized.panel_facts(old)))
             }
             Self::New(window, _) => Some((window.list.node_path(), window.list.panel_facts())),
-            Self::Kept(_) => None,
+            Self::Kept(..) => None,
         }
     }
 }
@@ -208,8 +208,14 @@ impl Sole for Sites<'_> {
             {
                 continue;
             }
-            let pending =
-                self.prepare_kept(id, p, scope, self.writes, self.landing.budget.remaining())?;
+            let pending = self.prepare_kept(
+                id,
+                None,
+                p,
+                scope,
+                self.writes,
+                self.landing.budget.remaining(),
+            )?;
             let region = self
                 .windows
                 .get(id)
@@ -367,7 +373,7 @@ impl<'a> Sites<'a> {
         #[cfg(not(test))]
         let previews = false;
         if !(previews || (panels && site.node.is_empty()))
-            && !enclosing_write
+            && !refresh_rows
             && !local
             && !old.list.enclosing_changed(&site)
             && !old.list.reads_any(self.changed)
@@ -378,7 +384,8 @@ impl<'a> Sites<'a> {
                 let authored = crate::lists::cells::authored(self.program.program);
                 crate::tabs::kept_window(authored, &site.node, rows);
             }
-            return Ok((Pending::Kept(old.list.bytes), Vec::new()));
+            let site = enclosing_write.then_some(site);
+            return Ok((Pending::Kept(old.list.bytes, site), Vec::new()));
         }
         let mut inside = self.writes.clone();
         if panels {
@@ -465,18 +472,19 @@ impl<'a> Sites<'a> {
     fn prepare_kept(
         &self,
         id: SlotId,
+        site: Option<&SoleSite>,
         p: &Plan,
         scope: &mut dyn Scope,
         writes: &LocalWrites<Value>,
         limit: usize,
     ) -> Result<Pending, Trap> {
         let old = self.windows.get(id).expect("affected window");
-        let frames = &old.list.site.frames;
+        let frames = &site.unwrap_or(&old.list.site).frames;
         let earlier = scope.reads().map(core::mem::take);
         let prepared = within(frames, scope, |scope| {
-            let prepared = old
-                .list
-                .prepare(None, &self.program, p, scope, self.changed, writes)?;
+            let prepared =
+                old.list
+                    .prepare(site.cloned(), &self.program, p, scope, self.changed, writes)?;
             let realized = prepared.next.realize(
                 &old.list,
                 &self.program,
@@ -611,11 +619,15 @@ impl<'a> Sites<'a> {
                         })?;
                         (region, Pending::New(Window { list, live }, nodes))
                     }
-                    _ => {
+                    kept => {
+                        let site = match &kept {
+                            Some(Pending::Kept(_, site)) => site.as_ref(),
+                            _ => None,
+                        };
                         let region = old.expect("retained window").list.site.region;
                         (
                             region,
-                            self.prepare_kept(id, p, scope, writes, budget.remaining())?,
+                            self.prepare_kept(id, site, p, scope, writes, budget.remaining())?,
                         )
                     }
                 };
@@ -634,7 +646,7 @@ impl<'a> Sites<'a> {
                     let path = match &change {
                         Pending::New(window, _) => &window.list.site.node,
                         Pending::Edit(prepared, _) => &prepared.next.site.node,
-                        Pending::Kept(_) => {
+                        Pending::Kept(..) => {
                             &self.windows.get(id).expect("kept window").list.site.node
                         }
                     };
@@ -740,7 +752,8 @@ impl<'a> Sites<'a> {
                 if retired.contains(&id) || pending.contains_key(&id) {
                     continue;
                 }
-                let change = self.prepare_kept(id, p, scope, self.writes, budget.remaining())?;
+                let change =
+                    self.prepare_kept(id, None, p, scope, self.writes, budget.remaining())?;
                 let region = windows.get(id).expect("affected window").list.site.region;
                 budget.charge(change.bytes(), region)?;
                 pending.insert(id, change);
@@ -807,7 +820,8 @@ impl<'a> Sites<'a> {
         for (id, change) in pending {
             turn.table_work().count(|count| count.ports_visited += 1);
             match change {
-                Pending::Kept(_) => {}
+                Pending::Kept(_, None) => {}
+                Pending::Kept(_, Some(site)) => result.sites.push((id, site)),
                 Pending::New(mut window, nodes) => {
                     turn.table_work().count(|count| {
                         count.keys_compared += window.list.len() as u64;
@@ -1247,6 +1261,7 @@ pub(in crate::state) struct Changes {
     registry: Option<Registry>,
     reads: Subscriptions,
     edited: Vec<(SlotId, Patch)>,
+    sites: Vec<(SlotId, SoleSite)>,
     budget: Option<Budget>,
     panels: Option<crate::tabs::Facts>,
     selection_cells: Option<BTreeSet<usize>>,
@@ -1266,6 +1281,7 @@ impl Changes {
     pub(in crate::state) fn is_empty(&self) -> bool {
         self.registry.is_none()
             && self.edited.is_empty()
+            && self.sites.is_empty()
             && self.budget.is_none()
             && self.panels.is_none()
     }
@@ -1284,6 +1300,9 @@ impl Changes {
             windows.registry = registry;
         }
         self.reads.install(windows);
+        for (id, site) in self.sites {
+            windows.get_mut(id).expect("retained window").list.site = site;
+        }
         for (id, patch) in self.edited {
             let window = windows.get_mut(id).expect("retained window");
             patch.install(&mut window.list, &mut window.live);
