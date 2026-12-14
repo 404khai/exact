@@ -1298,6 +1298,7 @@ grow = [
   [6, "Propagate unavailable inputs through later initializers of the same arm (LLP 1190)."],
   [1, "Pass the enclosing component context through stateless branches in both renderers (LLP 1190)."],
   [45, "Record enclosing item reads separately for window membership and mounted rows (LLP 1190)."],
+  [22, "Keep stateless item frames only on paths to slot fills (LLP 1190)."],
 ]
 
 [[piece]]

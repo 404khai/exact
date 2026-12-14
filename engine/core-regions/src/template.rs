@@ -38,7 +38,7 @@ pub struct Forest {
     use_args: Vec<Vec<Body>>,
     initializers: Vec<Vec<(SlotsId, Body)>>,
     stateful: bool,
-    scoped: bool,
+    fill_callers: Vec<bool>,
 }
 type Lower = fn(&[u8]) -> Result<Body, String>;
 /// Where a branch renders: its region, which arm, the path of its site and its key.
@@ -650,12 +650,6 @@ impl Template {
             || p.nodes
                 .iter()
                 .any(|n| n.arm.is_some() && !n.handlers.is_empty());
-        // A stateless fill captures its caller's item or match payload during traversal.
-        // Direct style updates on a leaf already replay the enclosing items.
-        let scoped = stateful
-            || p.component_use_frames
-                .iter()
-                .any(|f| f.slot_arm.is_some() && p.component_use(f.use_id).arm.is_some());
         Ok(Forest {
             tree: self.tree,
             nodes,
@@ -663,11 +657,41 @@ impl Template {
             use_args,
             initializers,
             stateful,
-            scoped,
+            fill_callers: if stateful {
+                Vec::new()
+            } else {
+                fill_callers(p)
+            },
         })
     }
 }
+
+// A stateless fill reads its caller's enclosing items and match payloads.
+fn fill_callers(p: &Plan) -> Vec<bool> {
+    let mut marked = Vec::new();
+    for frame in &p.component_use_frames {
+        let Some(start) = frame.slot_arm.and(p.component_use(frame.use_id).arm) else {
+            continue;
+        };
+        if marked.is_empty() {
+            marked.resize(p.arms.len(), false);
+        }
+        for arm in core::iter::successors(Some(start), |&a| p.region(p.arm(a).region).arm) {
+            let caller = &mut marked[arm.0 as usize];
+            if *caller {
+                break;
+            }
+            *caller = true;
+        }
+    }
+    marked
+}
+
 impl Forest {
+    fn scoped(&self, arm: usize) -> bool {
+        self.stateful || self.fill_callers.get(arm) == Some(&true)
+    }
+
     pub fn render(
         &self,
         p: &Plan,
@@ -723,7 +747,7 @@ impl Forest {
             keep.charge_outer(p, prefix.len())?;
         }
         let next = arm.0 as usize;
-        frame.context = if self.scoped {
+        frame.context = if self.scoped(next) {
             live.enter_in(
                 previous,
                 writes,

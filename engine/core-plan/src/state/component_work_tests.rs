@@ -176,3 +176,69 @@ component Panel:
         }
     }
 }
+
+#[test]
+fn a_dormant_fill_allocates_no_frames_in_a_sibling_loop() {
+    let source = r#"component App:
+  state count = 1
+  state show = false
+  action grow:
+    count = 64
+  action reveal:
+    show = true
+  view:
+    column:
+      for i in range(count) key=i:
+        text `row-${i}` testId=`row-${i}`
+      if show:
+        for word in ["caller"] key=word:
+          if word.length > 0:
+            Wrapper():
+              text word testId="fill"
+            Wrapper()
+component Wrapper:
+  slot
+  view:
+    view:
+      children
+"#;
+    let work = |source: &str, reveal| {
+        let plan = contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
+        assert_eq!(plan.component_uses.len(), 2);
+        assert_eq!(crate::tab_panels(&plan) != 0, source.contains("tabpanel"));
+        assert_eq!(
+            plan.component_use_frames
+                .iter()
+                .any(|f| f.slot_arm.is_some()),
+            reveal
+        );
+        let mut live = boot_components(&plan);
+        let n = super::work_tests::allocations(|| {
+            live.action(ActionsId(0), &[]).unwrap();
+        });
+        assert!(live.target("row-63").is_some());
+        assert!(live.target("fill").is_none());
+        if reveal {
+            live.action(ActionsId(1), &[]).unwrap();
+            let fill = live.target("fill").unwrap();
+            assert_eq!(live.reader().get(fill).unwrap().text, "caller");
+        }
+        n
+    };
+    let tabbed = source
+        .replace(
+            "    column:",
+            r#"    column navigationKey="none" navigationBack="back" position="relative":"#,
+        )
+        .replace(
+            "      if show:",
+            "      column position=\"static\" role=\"tabpanel\" id=\"panel\" height=0:\n        view height=0\n      if show:",
+        );
+    for source in [source, tabbed.as_str()] {
+        let bare = source.replace(
+            "Wrapper():\n              text word testId=\"fill\"",
+            "Wrapper()",
+        );
+        assert_eq!(work(source, true), work(&bare, false));
+    }
+}

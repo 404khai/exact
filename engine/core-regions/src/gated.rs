@@ -213,7 +213,7 @@ impl<G: Gate> Walk<'_, '_, G> {
         let prefix = format!("{path}:{}:{key}", key.len());
         self.outer(prefix.len(), &self.forest.regions[i].subject)?;
         let next = arm.0 as usize;
-        let inner = if self.forest.scoped {
+        let inner = if self.forest.scoped(next) {
             let (p, previous, writes) = (self.p, self.previous, self.writes);
             let initializers = &self.forest.initializers[next];
             let (value, index) = (frame.value.clone(), frame.index);
