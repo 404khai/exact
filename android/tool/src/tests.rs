@@ -257,7 +257,7 @@ fn android_piece_ceilings_are_independent() {
         // and --expect-dynamic-colours P9 packaged .dynsym/DEX verification (+238, LLP 1095) grow android/tool;
         // session-owned ExactWorldGlyphs + JNI OsTextCallbacks (+436, LLP 1244 D1) grow android/shell.
         ("android", 2895, false),
-        ("android/tool", 4001, false),
+        ("android/tool", 4014, false),
         ("android/hello", 85, true),
         ("android/shell", 5308, false),
     ] {

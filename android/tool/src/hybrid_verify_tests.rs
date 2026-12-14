@@ -1475,3 +1475,5 @@ fn seeded_hybrid_verify_admits_uncompressed_fonts_and_refuses_compressed_or_empt
 
 #[path = "hybrid_verify_dynamic_tests.rs"]
 mod dynamic_colour_tests;
+#[path = "hybrid_verify_path_tests.rs"]
+mod project_path_tests;

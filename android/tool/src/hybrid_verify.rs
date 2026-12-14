@@ -300,8 +300,21 @@ pub(crate) fn resolve_expectations(options: &HybridVerifyOptions) -> Result<Hybr
     let mut app_pkg: Option<String> = None;
     let mut app_world: Option<String> = None;
     if let Some(app_dir) = &options.app_dir {
+        if !app_dir.is_dir() {
+            return Err(format!(
+                "--app-dir {} does not exist or is not a directory",
+                app_dir.display()
+            ));
+        }
         let app_json = app_dir.join("app.json");
-        if app_json.is_file() {
+        if !matches!(app_json.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+        {
+            if !app_json.is_file() {
+                return Err(format!(
+                    "read {}: expected a regular file",
+                    app_json.display()
+                ));
+            }
             let text = fs::read_to_string(&app_json)
                 .map_err(|e| format!("read {}: {e}", app_json.display()))?;
             let value: serde_json::Value = serde_json::from_str(&text)
