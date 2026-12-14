@@ -865,7 +865,8 @@ pub fn uikit_style_refusals(plan: &Plan) -> Vec<(u32, &'static str)> {
                 .map(|id| plan.binding(id))
                 .filter(|b| b.kind == BindingKind::Style)
                 .filter_map(move |b| {
-                    let (name, carried) = uikit_node_style(plan, NodesId(i as u32), &b, gesture, false);
+                    let (name, carried) =
+                        uikit_node_style(plan, NodesId(i as u32), &b, gesture, false);
                     (!carried).then_some((i as u32, name))
                 })
         })

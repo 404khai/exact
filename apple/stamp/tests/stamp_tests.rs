@@ -416,8 +416,14 @@ fn seeded_stamp_uses_uikit_admission_for_diary_styles() {
 
         for (refused, style) in [
             (source.replace("blur(2px)", "brightness(2)"), "filter"),
-            (source.replace("text \"Hello\"", "button \"Hello\""), "filter"),
-            (source.replace("text \"Diary entry\"", "button \"Diary entry\""), "user_select"),
+            (
+                source.replace("text \"Hello\"", "button \"Hello\""),
+                "filter",
+            ),
+            (
+                source.replace("text \"Diary entry\"", "button \"Diary entry\""),
+                "user_select",
+            ),
         ] {
             fs::write(&path, &refused).unwrap();
             let result = classify(&req).unwrap();

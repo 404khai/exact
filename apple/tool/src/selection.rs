@@ -828,7 +828,11 @@ pub(crate) fn style_refusals_for_product(
                             || ancestor_nodes(plan, n.parent, n.arm)
                                 .any(|id| promoted.contains(&id.0)));
                     let (name, carried) = exact_apple_stamp::classify::uikit_node_style(
-                        plan, exact_plan::NodesId(i as u32), &b, gesture, conflicts,
+                        plan,
+                        exact_plan::NodesId(i as u32),
+                        &b,
+                        gesture,
+                        conflicts,
                     );
                     if canvas
                         && (id == StyleId::BackgroundImage as u32
