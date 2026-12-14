@@ -495,6 +495,17 @@ fn emit_for(
     let host = native_target.map_or(AdmissionHost::CURRENT, |t| t.host);
     let admission = base_links.admit_on(host, p, |_, _| {})?;
     admission.require_supported()?;
+    // A hostless session can use iOS metrics without linking a UIKit presenter.
+    let uikit = native_target.is_some_and(|target| {
+        target.host == AdmissionHost::UIKit && target.scene_admission.is_some()
+    });
+    if !uikit
+        && p.bindings
+            .iter()
+            .any(|b| exact_core_plan::presentation::rotates(&b))
+    {
+        return Err("Select the native UIKit transform presenter or remove `rotate`.".into());
+    }
     if native_target.is_none() && plan_uses_refresh(p) {
         return Err(
             "pull-to-refresh (`refresh=` / `refreshing=`) requires a native Table::Refresh presenter"

@@ -44,13 +44,6 @@ pub fn emit_uikit(
     native: bool,
     scene_admission: bool,
 ) -> Result<String, String> {
-    if !native
-        && p.bindings
-            .iter()
-            .any(|b| exact_core_plan::presentation::rotates(&b))
-    {
-        return Err("Select the native UIKit transform presenter or remove `rotate`.".into());
-    }
     let target = Some(NativeTarget {
         scene_admission: native.then_some(scene_admission),
         host: AdmissionHost::UIKit,
