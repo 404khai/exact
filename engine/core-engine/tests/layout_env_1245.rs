@@ -724,7 +724,7 @@ component App:
   view:
     main width="100%" height="100%":
       view testId="padded" padding-top="env(-exact-layout-margins-inset-top)" width="env(viewport-segment-width 0 0)" height=40:
-        view testId="inner" height=10
+        view testId="inner" height="calc(1rem + 3px)"
       text `${vp.devicePosture}:${vp.horizontalViewportSegments}:${vp.safeAreaTop}:${vp.keyboardHeight}` testId="facts"
       text "abcdefghijkl" font-size=3000000
       outlet
@@ -800,6 +800,7 @@ component NotFound:
     // Now issue a sample that overflows layout (`width = 1.0`, forcing 12 lines of 3M pt text)
     // while simultaneously changing safe_area, regions, keyboard, and fold.
     let mut overflowing = sample_at(1.0, 800.0);
+    overflowing.font = 31.;
     overflowing.safe_area.top = 99.0;
     overflowing.keyboard_height = 0.0;
     overflowing.regions = LayoutRegions::none();
@@ -824,7 +825,9 @@ component NotFound:
     assert_eq!(engine.resize_with_sample(followup), Verdict::Accepted);
     sync_snapshot(&mut engine, &mut scene);
     assert_eq!(node_text(&mut engine, &scene, "facts"), "folded:2:44:260");
-    assert_eq!(node_frame(&mut engine, &scene, "inner").1, 11.0);
+    let inner = node_frame(&mut engine, &scene, "inner");
+    assert_eq!(inner.1, 11.0);
+    assert_eq!(inner.3, 19., "refused body font leaked into box math");
 }
 
 #[test]
@@ -1471,3 +1474,6 @@ component App
         assert_eq!(node_frame(&mut engine, &scene, "marker").1, 140.);
     }
 }
+
+#[path = "layout_env_1245/root_lengths.rs"]
+mod root_lengths;

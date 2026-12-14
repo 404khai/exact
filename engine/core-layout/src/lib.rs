@@ -291,7 +291,7 @@ pub struct CoreLayoutDriver {
     env_before: Option<Option<Box<exact_core::layout_seam::LayoutEnv>>>,
     covered: BTreeSet<SlotId>,
     covered_before: Option<BTreeSet<SlotId>>,
-    math: Option<math::MathResolver>,
+    math: Option<Box<math::BoxMath>>,
     math_slot: Option<SlotId>,
     observations: Option<Rc<observations::Observations>>,
     observations_before: Option<Rc<observations::Observations>>,
@@ -384,6 +384,9 @@ impl CoreLayoutDriver {
         self.viewport_space_before = None;
         self.safe_area_before = None;
         self.env_before = None;
+        if let Some(math) = &mut self.math {
+            math.before = None;
+        }
         self.covered_before = None;
         self.tables_before = None;
         self.dirty_buttons_before = None;
@@ -431,6 +434,11 @@ impl CoreLayoutDriver {
         }
         if let Some(safe) = self.safe_area_before.take() {
             self.safe_area = safe;
+        }
+        if let Some(math) = &mut self.math {
+            if let Some(root) = math.before.take() {
+                math.root = root;
+            }
         }
         if let Some(env) = self.env_before.take() {
             self.env = env;
@@ -1353,6 +1361,10 @@ impl LayoutDriver for CoreLayoutDriver {
         self.update_safe_area(values)
     }
 
+    fn set_root_font(&mut self, body: exact_core::style_ir::BodyFont) -> Result<bool, CoreFault> {
+        unmounted!(self, "set_root_font");
+        self.update_root_font(body)
+    }
     fn set_env(&mut self, env: &exact_core::layout_seam::LayoutEnv) -> Result<(), CoreFault> {
         unmounted!(self, "set_env");
         self.update_env(env)

@@ -1305,6 +1305,7 @@ grow = [
   [6, "Classify Mac transition gates as paint and refuse unsupported timing lists (LLP 1252 D3)."],
   [2, "Allow membership checks to choose entry and exit animations (LLP 1190)."],
   [81, "Resolve sharing sources on the acknowledged scene in the existing command drain. LLP 1258.001 D3."],
+  [47, "Resolve box math against the host body and restore its root on rollback (LLP 1186.000 S13.1)."],
 ]
 
 [[piece]]
@@ -2285,6 +2286,7 @@ grow = [
   [13, "Validate item alignment and track changes in computed layout (LLP 1190 C7)."],
   [5, "Read parent links directly and check that keyed traversal skips layout output (LLP 1190 C3)."],
   [72, "Reuse a completed keyed style calculation after checking its inputs in one tree walk (LLP 1190 C4)."],
+  [7, "Pass the current body font to the layout driver at install and on resize (LLP 1186.000 S13.1)."],
 ]
 
 [[piece]]
