@@ -48,6 +48,7 @@ class ExactActivity : Activity() {
     private val deadlineWake = DeadlineWake(owner, { sessionHandle }, { nowMs() }) { drainOwner() }
     private val deferredUiCallbacks = ArrayDeque<DeferredUiCallback>(8)
     private var ownerSettleWaiters: ArrayList<OwnerSettleWaiter>? = null
+    private var lastIssuedFlightSeq: Long = 0L
     private var consecutiveDecodeFailures: Int = 0
     @Volatile private var activityDestroyed: Boolean = false
     private lateinit var httpTransport: HttpTransport
@@ -745,37 +746,34 @@ class ExactActivity : Activity() {
                 },
                 onInvoked = {
                     if (gen != backCallbackGen || !backCallbackRegistered) return@create
-                    if (::dialogHost.isInitialized && dialogHost.hasOpenDialog()) {
-                        canvasView.cancelPredictiveBackImmediate(clearGestureFence = true)
-                        return@create
-                    }
-                    val token = canvasView.onPredictiveBackInvoked()
-                    if (token == 0L) return@create
-                    val expectedVisit = canvasView.lastPredictiveBackExpectedVisit()
-                    owner.execute {
-                        val h = sessionHandle
-                        if (h != 0L) {
-                            Native.back(h, nowMs(), expectedVisit)
-                        }
-                        drainOwnerAndNotifyUi {
-                            canvasView.onPredictiveBackCommitSettled(
-                                token,
-                                ::dialogHost.isInitialized && dialogHost.hasOpenDialog(),
-                            )
-                        }
-                    }
+                    dispatchInvokedBack()
                 },
             )
         }
         return OnBackInvokedCallback {
             if (gen != backCallbackGen || !backCallbackRegistered) return@OnBackInvokedCallback
-            if (::dialogHost.isInitialized && dialogHost.hasOpenDialog()) return@OnBackInvokedCallback
-            owner.execute {
-                val h = sessionHandle
-                if (h != 0L) {
-                    Native.back(h, nowMs(), ExactPredictiveBack.UNSET_VISIT)
-                    drainOwner()
-                }
+            dispatchInvokedBack()
+        }
+    }
+
+    private fun dispatchInvokedBack() {
+        if (::dialogHost.isInitialized && dialogHost.hasOpenDialog()) {
+            canvasView.cancelPredictiveBackImmediate(clearGestureFence = true)
+            return
+        }
+        val token = canvasView.onPredictiveBackInvoked()
+        if (token == 0L) return
+        val expectedVisit = canvasView.lastPredictiveBackExpectedVisit()
+        owner.execute {
+            val h = sessionHandle
+            if (h != 0L) {
+                Native.back(h, nowMs(), expectedVisit)
+            }
+            drainOwnerAndNotifyUi {
+                canvasView.onPredictiveBackCommitSettled(
+                    token,
+                    ::dialogHost.isInitialized && dialogHost.hasOpenDialog(),
+                )
             }
         }
     }
@@ -893,13 +891,7 @@ class ExactActivity : Activity() {
             super.onBackPressed()
             return
         }
-        owner.execute {
-            val h = sessionHandle
-            if (h != 0L) {
-                Native.back(h, nowMs(), ExactPredictiveBack.UNSET_VISIT)
-                drainOwner()
-            }
-        }
+        dispatchInvokedBack()
     }
 
     // A plan without `viewport-fit="cover"` is laid out inside the system bars, as on iOS:
@@ -1037,7 +1029,7 @@ class ExactActivity : Activity() {
                 if (!activityDestroyed) onUiSettled()
             }
         } else {
-            val targetSeq = if (outcome == DrainOutcome.DELTA) curInFlight else curInFlight + 1L
+            val targetSeq = if (outcome == DrainOutcome.DELTA) curInFlight else maxOf(curInFlight, lastIssuedFlightSeq) + 1L
             val list = ownerSettleWaiters ?: ArrayList<OwnerSettleWaiter>(2).also { ownerSettleWaiters = it }
             list.add(OwnerSettleWaiter(targetSeq, followUpAllowed = true, action = onUiSettled))
         }
@@ -1048,6 +1040,7 @@ class ExactActivity : Activity() {
         if (h == 0L) return DrainOutcome.IDLE
         val delta = Native.takeDelta(h)
         val flightSeq = if (delta != null) Native.inFlightSeq(h) else 0L
+        if (flightSeq > lastIssuedFlightSeq) lastIssuedFlightSeq = flightSeq
         val err = Native.lastError(h)
         if (err.isNotEmpty()) {
             android.util.Log.w("Exact", "session error: $err")

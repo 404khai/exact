@@ -1130,23 +1130,50 @@ impl Session {
             &mut self.prev_gesture_styles,
             &self.snapshot,
         );
-        let col_rects = self.column_rects();
-        #[cfg(not(exact_native))]
-        let selected_orders = self.engine.selected_tab_orders();
-        #[cfg(exact_native)]
-        let selected_orders = None;
-        #[allow(unused_mut)]
-        let mut entry_rows = crate::entries_delta::extract_entries_with(
-            &self.snapshot,
-            &col_rects,
-            selected_orders,
-            self.snapshot_back_top,
-        );
-        #[cfg(exact_native)]
-        if let Some(top) = entry_rows.iter_mut().find(|r| r.is_back_top) {
-            top.back_guarded = self.snapshot_back_guarded;
+        #[cfg(any(exact_back_fence, not(target_os = "android")))]
+        if !self.snapshot.entries().is_empty() {
+            #[cfg(not(exact_native))]
+            let selected_orders = self.snapshot_selected_orders.clone();
+            #[cfg(exact_native)]
+            let selected_orders = None;
+            let mut entry_rows = crate::entries_delta::extract_entries_with(
+                &self.snapshot,
+                &self.snapshot_col_rects,
+                selected_orders,
+                self.snapshot_back_top,
+            );
+            #[cfg(all(exact_native, exact_dialogs))]
+            for r in &mut entry_rows {
+                if r.node_id != 0 && self.dialogs.hidden_roots.contains(&r.node_id) {
+                    r.is_back_top = false;
+                }
+            }
+            #[cfg(exact_native)]
+            if let Some(top) = entry_rows.iter_mut().find(|r| r.is_back_top) {
+                top.back_guarded = self.snapshot_back_guarded;
+            }
+            #[cfg(exact_native)]
+            let tabbed = self
+                .snapshot
+                .entries()
+                .iter()
+                .any(|(e, _)| e.stack().is_some());
+            #[cfg(not(exact_native))]
+            let tabbed = self.snapshot_selected_orders.is_some();
+            crate::entries_delta::mark_back_incoming(
+                &mut entry_rows,
+                &self.snapshot_back_popped,
+                &self.snapshot_col_rects,
+                tabbed,
+            );
+            #[cfg(all(exact_native, exact_dialogs))]
+            for r in &mut entry_rows {
+                if r.node_id != 0 && self.dialogs.hidden_roots.contains(&r.node_id) {
+                    r.is_back_incoming = false;
+                }
+            }
+            crate::entries_delta::encode_entries_tail(&mut buf, &entry_rows);
         }
-        crate::entries_delta::encode_entries_tail(&mut buf, &entry_rows);
         if !valued_entries.is_empty() {
             push_u32(&mut buf, AX_VALUE_TAIL_MAGIC);
             push_u32(&mut buf, valued_entries.len() as u32);

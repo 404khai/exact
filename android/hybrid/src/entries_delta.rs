@@ -24,6 +24,7 @@ pub struct EntryDeltaRow {
     pub selected: bool,
     pub back_guarded: bool,
     pub is_back_top: bool,
+    pub is_back_incoming: bool,
 }
 
 impl EntryDeltaRow {
@@ -82,9 +83,140 @@ pub fn extract_entries_with(
             selected,
             back_guarded: entry.back_guarded(),
             is_back_top: back_top_visit == Some(entry.visit),
+            is_back_incoming: false,
         });
     }
     out
+}
+
+fn entry_coverage_snapshot(
+    rows: &[EntryDeltaRow],
+    popped: &[u64],
+    tabbed: bool,
+) -> exact_scene::Snapshot {
+    let active: Vec<&EntryDeltaRow> = rows
+        .iter()
+        .filter(|r| !r.is_placeholder() && !popped.contains(&r.visit))
+        .collect();
+    if active.is_empty() {
+        return exact_scene::Snapshot::default();
+    }
+    let mut ids: Vec<u32> = active
+        .iter()
+        .flat_map(|r| [r.node_id, r.outlet])
+        .filter(|&id| id != 0)
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let root = (1u32..)
+        .find(|id| ids.binary_search(id).is_err())
+        .unwrap_or(u32::MAX);
+    let node_item = |node, children| exact_scene::Item {
+        node: exact_scene::Node {
+            node,
+            generation: 1,
+            ..exact_scene::Node::default()
+        },
+        children,
+    };
+    let mut items = Vec::with_capacity(ids.len() + 1);
+    items.push(node_item(root, ids.clone()));
+    items.extend(ids.into_iter().map(|id| node_item(id, Vec::new())));
+    let mut sides = exact_scene::Sides::default();
+    for r in active {
+        #[allow(unused_mut)]
+        let mut entry = exact_scene::Entry::new(
+            r.visit,
+            r.node_id,
+            r.outlet,
+            r.order,
+            u32::from(r.presentation),
+            1,
+            r.modal_group,
+            u32::from(r.column),
+        );
+        #[cfg(exact_native)]
+        {
+            entry.presented_stack = u32::from(tabbed && r.selected);
+        }
+        let _ = tabbed;
+        sides.entries.insert(r.visit, (entry, String::new()));
+    }
+    let mut snap = exact_scene::Snapshot::default();
+    if let Ok(mut producer) = exact_scene::Producer::new(1, 1) {
+        let tables = exact_scene::Tables {
+            roots: vec![root],
+            items,
+            sides,
+        };
+        if let Ok(Some(rev)) = producer.next(tables) {
+            let _ = snap.apply(&rev);
+        }
+    }
+    snap
+}
+
+/// Mark entries transitioning from covered to uncovered in `exact_scene::Snapshot` (`EntryIndex`)
+/// when `popped` visits are removed by `CoreEngine::back`, applying hidden split exclusion and
+/// active guard refusal (`LLP 1212.003` D3, `P11`/`P12`).
+pub fn mark_back_incoming(
+    rows: &mut [EntryDeltaRow],
+    popped: &[u64],
+    col_rects: &[ColumnRect],
+    tabbed: bool,
+) {
+    for r in rows.iter_mut() {
+        r.is_back_incoming = false;
+    }
+    if rows.is_empty() || popped.is_empty() {
+        return;
+    }
+    let mut tops = rows.iter().filter(|r| r.is_back_top);
+    let Some(top) = tops.next().filter(|r| {
+        r.selected && !r.is_placeholder() && !r.back_guarded && popped.contains(&r.visit)
+    }) else {
+        return;
+    };
+    if tops.next().is_some() {
+        return;
+    }
+    let top_node = top.node_id;
+    let before = entry_coverage_snapshot(rows, &[], tabbed);
+    let after = entry_coverage_snapshot(rows, popped, tabbed);
+    let mut hidden_cols = 0u8;
+    for rect in col_rects {
+        if !rect.visible && rect.column < 8 {
+            hidden_cols |= 1u8 << rect.column;
+        }
+    }
+    let mut split_outlets = Vec::<u32>::new();
+    for r in rows.iter() {
+        if r.selected
+            && !r.is_placeholder()
+            && !popped.contains(&r.visit)
+            && r.modal_group == 0
+            && r.col_w > 0.0
+            && !split_outlets.contains(&r.outlet)
+        {
+            split_outlets.push(r.outlet);
+        }
+    }
+    for r in rows.iter_mut() {
+        let col_hidden = r.modal_group == 0
+            && ((r.column < 8 && (hidden_cols & (1u8 << r.column)) != 0)
+                || (split_outlets.contains(&r.outlet) && r.col_w <= 0.0));
+        if r.selected
+            && r.node_id != 0
+            && r.node_id != top_node
+            && !r.is_placeholder()
+            && !popped.contains(&r.visit)
+            && before.navigation_covered(r.node_id)
+            && !after.navigation_covered(r.node_id)
+            && !col_hidden
+        {
+            r.is_back_incoming = true;
+        }
+    }
 }
 
 /// Append the optional compact `entries` block to `delta_buf`. Writes **0 bytes** when
@@ -99,7 +231,8 @@ pub fn encode_entries_tail(buf: &mut Vec<u8>, entries: &[EntryDeltaRow]) {
         let flags = u8::from(row.selected)
             | (u8::from(row.back_guarded) << 1)
             | (u8::from(row.is_placeholder()) << 2)
-            | (u8::from(row.is_back_top) << 3);
+            | (u8::from(row.is_back_top) << 3)
+            | (u8::from(row.is_back_incoming) << 4);
         buf.extend_from_slice(&row.visit.to_le_bytes());
         buf.extend_from_slice(&row.node_id.to_le_bytes());
         buf.extend_from_slice(&row.outlet.to_le_bytes());
@@ -154,6 +287,7 @@ pub fn decode_entries_tail(bytes: &[u8]) -> Option<Vec<EntryDeltaRow>> {
             selected: flags & 1 != 0,
             back_guarded: flags & 2 != 0,
             is_back_top: flags & 8 != 0,
+            is_back_incoming: flags & 16 != 0,
         });
     }
     Some(out)
