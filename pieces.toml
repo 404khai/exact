@@ -315,6 +315,7 @@ grow = [
   [1, "Refuse source actions without a browser transfer implementation (LLP 1263.003 D1)."],
   [1, "Refuse local drop destinations without browser delivery (LLP 1263.003 D1)."],
   [2, "Reject link lift styling until browser drag delivery exists (LLP 1263.003 D1)."],
+  [1, "Refuse picture and file delivery in the browser (LLP 1263.003 D1)."],
 ]
 
 [[piece]]
@@ -876,6 +877,7 @@ grow = [
   [98, "Apply link lift outlines and return to the current UIKit controller (LLP 1263.003 D1)."],
   [36, "Check native wrap admission and the visible lines of an overlong token (LLP 1258.003 D4)."],
   [13, "Check hyphenation selection for labels and the alternate glyph renderer (LLP 1258.003 D4)."],
+  [245, "Offer embedded photos and ordered files from native Apple links (LLP 1263.003 D1)."],
 ]
 
 [[piece]]
@@ -1283,6 +1285,7 @@ grow = [
   [85, "Publish drag listeners and admit typed local previews without items (LLP 1263.003 D2)."],
   [22, "Publish numeric lift geometry and the host background role (LLP 1263.003 D1)."],
   [33, "Publish the same soft hyphen policy as the measured text and exercise inherited runs (LLP 1258.003 D4)."],
+  [28, "Publish photo paths and names together on the drag offer (LLP 1263.003 D1)."],
 ]
 
 [[piece]]
@@ -2747,7 +2750,9 @@ grow = [
   [79, "Resolve typed drops through the AppKit window hit and spring links (LLP 1263.003 D1)."],
   [44, "Send AppKit hover changes and exits to the held link (LLP 1263.003 D2)."],
   [50, "Clip styled drag previews at the AppKit window content edge (LLP 1263.003 D1)."],
+  [68, "Keep AppKit document providers and named file promises alive across navigation (LLP 1263.003 D1)."],
   [19, "Defer viewport sampling during native scene application (LLP 1252 D3)."],
+  [-17, "Share single-line field styles and inset native address tokens on Mac (LLP 1253.000 D3 and D4)."],
 ]
 
 [[piece]]

@@ -1175,7 +1175,10 @@ pub fn local_drops(plan: &exact_plan::Plan) -> bool {
 }
 
 pub fn drag_links(plan: &exact_plan::Plan) -> bool {
-    native_property(plan, &[PropId::TransferText])
+    native_property(plan, &[PropId::TransferText, PropId::TransferFiles])
+}
+pub fn drag_assets(plan: &exact_plan::Plan) -> bool {
+    native_property(plan, &[PropId::TransferPictures, PropId::TransferFiles])
 }
 pub fn spring_links(plan: &exact_plan::Plan) -> bool {
     native_property(plan, &[PropId::Springload])
