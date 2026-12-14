@@ -86,6 +86,83 @@ extension ExactMacAppDelegate {
     guard let current = menus.statusStorage as? MacStatusItems,
       let next = current.items[find("pin")], next !== pinItem, next.button?.title == "Pinned"
     else { fatalError("retired action reached a new owner") }
+    guard let dialogs = host.dialogHostStorage as? MacDialogHost else {
+      fatalError("missing dialog presenter")
+    }
+    let popover = find("tools")
+    let source = find("toggle")
+    let content = host.views[popover]!
+    let priorSubviews = host.subviews.count
+    dialogs.showDialog(popover, invoker: source)
+    precondition(dialogs.openDialogIds == [popover] && !content.isHidden)
+    dialogs.popoverClosedByPlatform(popover)
+    let count = dialogs.presentedCount
+    precondition(dialogs.openDialogIds.isEmpty && content.isHidden)
+    precondition(content.superview === host && host.subviews.count == priorSubviews)
+    dialogs.showDialog(popover, invoker: source)
+    guard dialogs.openDialogIds.isEmpty, dialogs.presentedCount == count,
+      dialogs.inputWindow == nil, content.isHidden
+    else { fatalError("dismissal click left a popover open") }
+    dialogs.showDialog(popover, invoker: find("lock"))
+    precondition(dialogs.openDialogIds == [popover] && dialogs.presentedCount == count + 1)
+    dialogs.dismissDialog(popover, notifyClose: true)
+    dialogs.showDialog(popover, invoker: find("lock"))
+    precondition(dialogs.openDialogIds == [popover] && dialogs.presentedCount == count + 2)
+    dialogs.popoverClosedByPlatform(popover)
+    dialogs.showDialog(popover, invoker: nil)
+    precondition(dialogs.openDialogIds == [popover] && dialogs.presentedCount == count + 3)
+    dialogs.dismissDialog(popover, notifyClose: true)
+
+    let oldTray = find("tray")
+    let generation = scene.node(oldTray)!.generation
+    dialogs.showDialog(popover, invoker: oldTray)
+    dialogs.popoverClosedByPlatform(popover)
+    press("toggle")
+    press("toggle")
+    let newTray = find("tray")
+    precondition(newTray != oldTray || scene.node(newTray)!.generation != generation)
+    dialogs.showDialog(popover, invoker: newTray)
+    precondition(dialogs.openDialogIds == [popover])
+    dialogs.dismissDialog(popover, notifyClose: true)
+    let alert = find("alert")
+    let counts = find("counts")
+    press("review")
+    let first = dialogs.openAlerts[alert]!
+    dialogs.dismissDialog(alert, notifyClose: false)
+    press("review")
+    let reopened = dialogs.openAlerts[alert]!
+    precondition(first !== reopened && first.target.generation == reopened.target.generation)
+    dialogs.finishAlert(first, .cancel)
+    precondition(dialogs.openAlerts[alert] === reopened && scene.text(counts) == "0/0")
+    dialogs.finishAlert(first, .alertFirstButtonReturn)
+    guard dialogs.openAlerts[alert] === reopened, scene.text(counts) == "0/0" else {
+      fatalError("an old alert response reached the reopened alert")
+    }
+    precondition(!dialogs.ownsAlert(first) && dialogs.ownsAlert(reopened))
+    dialogs.finishAlert(reopened, .alertFirstButtonReturn)
+    dialogs.finishAlert(reopened, .alertFirstButtonReturn)
+    guard dialogs.openDialogIds.isEmpty, scene.text(counts) == "1/1" else {
+      fatalError("expected one activation and one close, got \(scene.text(counts))")
+    }
+    press("review")
+    dialogs.finishAlert(dialogs.openAlerts[alert]!, .cancel)
+    precondition(dialogs.openDialogIds.isEmpty && scene.text(counts) == "1/2")
+    press("review")
+    let disabled = dialogs.openAlerts[alert]!
+    press("lock")
+    dialogs.finishAlert(disabled, .alertFirstButtonReturn)
+    guard dialogs.openDialogIds.isEmpty, scene.text(counts) == "1/3" else {
+      fatalError("a disabled alert action ran or left a closed alert on the stack")
+    }
+    press("lock")
+    press("review")
+    let renamed = dialogs.openAlerts[alert]!
+    press("toggle")
+    dialogs.finishAlert(renamed, .alertFirstButtonReturn)
+    guard dialogs.openDialogIds.isEmpty, scene.text(counts) == "1/4" else {
+      fatalError("an old alert button activated a different command")
+    }
+    press("toggle")
     window.close()
     guard host.retired, current.items.isEmpty else { fatalError("leaked status items") }
   }

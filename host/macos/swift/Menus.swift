@@ -665,23 +665,16 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
   }
 }
 
-/// Native macOS `NSPopover` wrapper fixing the toolbar-button dismiss double-click race (`Trap 27`).
+/// Only the current native popover may report a transient dismissal.
 final class MacPopoverHost: NSObject, NSPopoverDelegate {
   private var popovers: [UInt32: NSPopover] = [:]
   private var onClose: [UInt32: (UInt32) -> Void] = [:]
-  private var lastCloseTime: Double = 0
-  private var lastClosedInvoker: UInt32 = 0
-
-  func shouldSuppressReopen(invokerId: UInt32) -> Bool {
-    invokerId == lastClosedInvoker && (CFAbsoluteTimeGetCurrent() - lastCloseTime) < 0.25
-  }
 
   func show(
-    nodeId: UInt32, invokerId: UInt32, contentView: NSView, relativeTo rect: NSRect,
+    nodeId: UInt32, contentView: NSView, relativeTo rect: NSRect,
     of positioningView: NSView, edge: NSRectEdge = .maxY,
     onClose closed: ((UInt32) -> Void)? = nil
   ) {
-    guard !shouldSuppressReopen(invokerId: invokerId) else { return }
     close(nodeId)
     contentView.removeFromSuperview()
     let vc = NSViewController()
@@ -693,7 +686,6 @@ final class MacPopoverHost: NSObject, NSPopoverDelegate {
     pop.contentSize = contentView.frame.size
     popovers[nodeId] = pop
     if let closed { onClose[nodeId] = closed }
-    lastClosedInvoker = invokerId
     pop.show(relativeTo: rect, of: positioningView, preferredEdge: edge)
   }
 
@@ -705,7 +697,6 @@ final class MacPopoverHost: NSObject, NSPopoverDelegate {
   }
 
   func popoverDidClose(_ notification: Notification) {
-    lastCloseTime = CFAbsoluteTimeGetCurrent()
     guard let pop = notification.object as? NSPopover else { return }
     let closedIds = popovers.compactMap { $0.value === pop ? $0.key : nil }
     for id in closedIds {
