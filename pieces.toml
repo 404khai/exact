@@ -2497,6 +2497,7 @@ grow = [
   [7, "Pass the current body font to the layout driver at install and on resize (LLP 1186.000 S13.1)."],
   [3, "Supply initial viewport preferences independently of layout geometry (LLP 1245.000 S1)."],
   [14, "Compute the inherited line length separately from font size and validate its expression id (LLP 1172.004 E3)."],
+  [43, "Check each row and remove consecutive rendered siblings together before retiring their subtrees (LLP 1190 C3)."],
 ]
 
 [[piece]]

@@ -637,8 +637,16 @@ fn a_shared_style_keeps_its_own_inheritance_and_rollback() {
     assert_eq!(s.layout.style(child).unwrap().color, red);
 }
 
-#[test]
-fn retiring_a_declared_branch_visits_its_children_without_matching_their_keys() {
+fn rows(s: &CoreSession, p: SlotId) -> Vec<SlotId> {
+    s.collection(p).unwrap().iter().collect()
+}
+
+fn rendered(s: &CoreSession, p: SlotId) -> Vec<SlotId> {
+    let order = s.reader().child_order(p);
+    (0..order.len()).map(|i| order.get(i).unwrap()).collect()
+}
+
+fn declared_branches() -> (CoreSession, SlotId, SlotId, SlotId) {
     use crate::keyed::{instances::Instances, text::Row, tree, KeyedEdit, KeyedReceipt};
     use alloc::{string::String, vec};
 
@@ -681,7 +689,6 @@ fn retiring_a_declared_branch_visits_its_children_without_matching_their_keys() 
         .unwrap();
     let revision = s.take_revision().unwrap();
     s.acknowledge(revision.epoch).unwrap();
-    let rows = |s: &CoreSession, p| s.collection(p).unwrap().iter().collect::<Vec<_>>();
     let roots = rows(&s, parent);
     // A pending move and a static sibling change the order to clear before the next take.
     let first = rows(&s, roots[0])[0];
@@ -714,15 +721,18 @@ fn retiring_a_declared_branch_visits_its_children_without_matching_their_keys() 
             )
         })
         .unwrap();
+    (s, parent, first, sibling)
+}
+
+#[test]
+fn retiring_a_declared_branch_visits_its_children_without_matching_their_keys() {
+    use crate::keyed::{KeyedEdit, KeyedReceipt};
+    use alloc::vec;
+    let (mut s, parent, first, sibling) = declared_branches();
+    let roots = rows(&s, parent);
     let children = rows(&s, roots[0]);
     assert_eq!(children.last(), Some(&first));
     let leaves: Vec<_> = children.iter().map(|&id| rows(&s, id)[0]).collect();
-    let rendered = |s: &CoreSession, p| {
-        let order = s.reader().child_order(p);
-        (0..order.len())
-            .map(|i| order.get(i).unwrap())
-            .collect::<Vec<_>>()
-    };
     s.turn(|t| t.set_local_count(parent, roots[1], 23)).unwrap();
     let delete = KeyedReceipt {
         base: s.collection(parent).unwrap().base(),
@@ -800,4 +810,67 @@ fn retiring_a_declared_branch_visits_its_children_without_matching_their_keys() 
         assert!(s.collection(id).is_none());
     }
     assert_eq!(s.table_work().read().keys_compared - before, 0);
+}
+
+#[test]
+fn nested_row_deletions_check_each_slot_and_cut_only_contiguous_runs() {
+    use crate::keyed::{KeyedEdit, KeyedReceipt};
+    use crate::splices::SpliceEdit;
+
+    let (mut s, root, _, tail) = declared_branches();
+    let p = rows(&s, root)[0];
+    let before = rows(&s, p);
+    let old = rendered(&s, p);
+    assert_eq!(&old[..40], before);
+    let receipt = KeyedReceipt {
+        base: s.collection(p).unwrap().base(),
+        edits: before[1..35]
+            .iter()
+            .chain(&before[36..])
+            .copied()
+            .map(KeyedEdit::Delete)
+            .collect(),
+    };
+    let refused = s.turn(|t| {
+        t.apply_keyed(receipt.clone())?;
+        t.apply_keyed(receipt.clone())
+    });
+    assert_eq!(
+        refused,
+        Err(CoreVerdict::Refused(RefusalCause::Fault(
+            CoreFault::StaleBase
+        )))
+    );
+    assert_eq!(rows(&s, p), before);
+    assert_eq!(rendered(&s, p), old);
+
+    s.turn(|t| {
+        t.apply_keyed(receipt)?;
+        let batches: Vec<_> = t
+            .session
+            .scratch
+            .splices
+            .iter()
+            .filter(|b| b.parent == p)
+            .collect();
+        assert_eq!(batches.len(), 1, "nested removals split their parent order");
+        let mut edits = batches[0].edits.iter();
+        for (at, run) in [(1, &before[1..35]), (2, &before[36..])] {
+            for (n, id) in run.iter().enumerate() {
+                assert!(
+                    matches!(edits.next(), Some(SpliceEdit::Require {index, handle})
+                    if *index == at + n as u32 && handle == id)
+                );
+            }
+            assert!(
+                matches!(edits.next(), Some(SpliceEdit::Replace {index, remove, insert})
+                if *index == at && *remove as usize == run.len() && insert.is_empty())
+            );
+        }
+        assert!(edits.next().is_none());
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(rows(&s, p), [before[0], before[35]]);
+    assert_eq!(rendered(&s, p), [before[0], before[35], tail]);
 }
