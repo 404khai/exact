@@ -212,18 +212,23 @@ fn spent(
     instances: &crate::routes::InstanceSlots<'_>,
     late: bool,
 ) -> Checked<String> {
-    let recovery = plan.facts.covered_regions.get() && !plan.fetches.is_empty();
+    let recovery = retry_turn(plan);
     let clock = if crate::admission::clock::enabled(plan) && reuse {
         "/*clock.release*/"
     } else {
         ""
     };
-    let release = if !recovery {
-        format!("scan(true);schedule();{clock}release();verdict='Accepted';")
-    } else if reuse {
-        format!("if(!retry){{scan(true);schedule();{clock}}}release();verdict='Accepted';")
+    let scan = if read_only(plan) {
+        ""
     } else {
-        format!("if(!retry){{scan(true);schedule();{clock}release();}}verdict='Accepted';")
+        "scan(true);schedule();"
+    };
+    let release = if !recovery || reuse && scan.is_empty() && clock.is_empty() {
+        format!("{scan}{clock}release();verdict='Accepted';")
+    } else if reuse {
+        format!("if(!retry){{{scan}{clock}}}release();verdict='Accepted';")
+    } else {
+        format!("if(!retry){{{scan}{clock}release();}}verdict='Accepted';")
     };
     if recovery {
         runtime = replace_once(
@@ -363,6 +368,14 @@ fn scalar_gate_rows(plan: &Plan, runtime: &str) -> Checked<String> {
     replace_once(&runtime, "/*gates.request*/", &request)
 }
 
+pub(crate) fn read_only(plan: &Plan) -> bool {
+    plan.mutations.is_empty() && !plan.resources.is_empty()
+}
+
+fn retry_turn(plan: &Plan) -> bool {
+    plan.facts.covered_regions.get() && !plan.fetches.is_empty()
+}
+
 pub(crate) fn wire(
     plan: &Plan,
     mut runtime: String,
@@ -370,22 +383,31 @@ pub(crate) fn wire(
     late: bool,
     development: bool,
 ) -> Checked<String> {
-    if keyed(plan) {
+    if read_only(plan) {
+        // A resource owns at most one pending request. Check its slot directly.
+        runtime = replace_once(
+            &runtime,
+            "const wanted=[...resources.map(r=>r.active).filter(Boolean),...mutations.flatMap(m=>m.active).sort((a,b)=>a.number-b.number)];",
+            "const wanted=resources.map(r=>r.active).filter(Boolean);",
+        )?;
+        runtime = replace_once(
+            &runtime,
+            "!wanted.includes(entry)",
+            "resources[entry.resource]?.active!==entry",
+        )?;
+    }
+    // Both the normal and recovery turns use routeGates on a scalar routed read.
+    let routed_reads = crate::routes::activated(plan, development)
+        && retry_turn(plan)
+        && read_only(plan)
+        && !keyed(plan)
+        && !crate::app_data::esm::enabled(plan)
+        && !platforms(plan)
+        && !plan.facts.worlds.enabled();
+    if routed_reads {
+        replace_section(&mut runtime, "function gates(){", GATES_END, "")?;
+    } else if keyed(plan) {
         let head = "function gates(){";
-        if plan.mutations.is_empty() {
-            // A resource owns at most one pending request. Check its slot directly.
-            replace_section(&mut runtime, "function send(", head, "")?;
-            runtime = replace_once(
-                &runtime,
-                "const wanted=[...resources.map(r=>r.active).filter(Boolean),...mutations.flatMap(m=>m.active).sort((a,b)=>a.number-b.number)];",
-                "const wanted=resources.map(r=>r.active).filter(Boolean);",
-            )?;
-            runtime = replace_once(
-                &runtime,
-                "!wanted.includes(entry)",
-                "resources[entry.resource]?.active!==entry",
-            )?;
-        }
         let gates = include_str!("sources-keyed.js");
         let app_families = plan
             .resources
@@ -409,7 +431,9 @@ pub(crate) fn wire(
     }
     runtime = replace_once(&runtime, GATES_END, "")?;
     runtime = platform_wire(plan, runtime)?;
-    runtime = crate::mutation::guard_gates(plan, runtime, keyed(plan))?;
+    if !routed_reads {
+        runtime = crate::mutation::guard_gates(plan, runtime, keyed(plan))?;
+    }
     let operations = graphql(plan).map(quote).collect::<Vec<_>>();
     if !operations.is_empty() {
         // A GraphQL service reports a failed operation in the reply's `errors`, often with

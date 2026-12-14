@@ -349,6 +349,7 @@ fn worker_mail_links_have_one_owner_and_no_direct_session_borrows() {
     assert!(selected.form_controls);
     assert!(selected.context_menus && selected.dialogs);
     let (_, swift) = emit_links(&selected);
+    assert!(swift.contains("let macOpensStore = true"));
     for kind in [
         "SceneSelectView",
         "SceneCheckboxView",
@@ -385,6 +386,7 @@ fn worker_mail_links_have_one_owner_and_no_direct_session_borrows() {
     ] {
         let (_, swift) = emit_links(&other);
         assert!(!swift.contains("exact_worker_"));
+        assert!(swift.contains("let macOpensStore = true"));
         assert!(swift.contains("image_sizes"));
         assert!(swift.contains("acknowledge_host_commands"));
         assert!(swift.contains("install_hover_receiver(session)"));
@@ -395,9 +397,12 @@ fn worker_mail_links_have_one_owner_and_no_direct_session_borrows() {
     assert!(scripted.archive_plan.ibex_carrier && scripted.worker_engine);
     let (header, links) = emit_links(&scripted);
     assert!(links.contains("macDeliveryIbc"));
+    assert!(links.contains("let macOpensStore = false"));
     assert!(links.contains("exact_worker_image_sizes"));
     assert!(!header.contains("exact_clock_shown_image_sizes"));
     assert!(links.contains("exact_worker_mac_calls_pump"));
+    assert!(links.contains("exact_worker_draft_ready(session)"));
+    assert!(links.contains("exact_mac_calls_idle(worker.raw)"));
     assert!(!header.contains("exact_mac_calls_pump("));
     let (_, args) = exact_macos::build::preview_recipe_args(&plan, &script, true).unwrap();
     assert!(args.iter().any(|arg| arg.contains("ibex-carrier")));
@@ -408,6 +413,7 @@ fn worker_mail_links_have_one_owner_and_no_direct_session_borrows() {
     assert!(fallback.archive_plan.ibex_carrier && !fallback.worker_engine);
     let (header, links) = emit_links(&fallback);
     assert!(header.contains("exact_mac_calls_pump(") && !links.contains("exact_worker_"));
+    assert!(links.contains("exact_mac_calls_idle(worker.raw)"));
     assert!(
         MacosAppConfig::parse_json(r#"{"host":{"macos":{"workerEngine":"yes"}}}"#, "Mail").is_err()
     );
@@ -435,6 +441,8 @@ fn only_virtualized_local_lists_select_the_worker_without_a_store() {
     let (_, links) = emit_links(&selected);
     assert!(links.contains("exact_worker_scrolled"));
     assert!(!links.contains("exact_worker_mac_calls_pump"));
+    assert!(links.contains("exact_worker_draft_ready(session)"));
+    assert!(!links.contains("exact_mac_calls_idle"));
     assert!(!links.contains("exact_worker_take_window_updates"));
     assert!(!links.contains("exact_worker_font_ref"));
     let shaped =

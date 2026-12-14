@@ -107,6 +107,7 @@ fn seeded_route_landing_hooks_refuse_missing_and_duplicate_anchors() {
     let landing = include_str!("../src/route-focus.js");
     let commit = include_str!("../src/route-commit.js");
     for (source, hook) in [
+        (landing, "/*arrival.cover*/"),
         (landing, "/*arrival.pane*/"),
         (landing, "/*arrival.overlay*/"),
         (commit, "/*route.blur*/"),
