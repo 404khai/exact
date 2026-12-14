@@ -1077,7 +1077,7 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
     for (index, n) in p.nodes.iter().enumerate() {
         if SELECT & LISTS != 0 && links.property_mask & LISTS != 0 {
             let id = exact_plan::NodesId(index as u32);
-            lists::inspect::<SELECT>(p, id, links, &mut |key, row| {
+            lists::inspect::<SELECT>(p, id, links, host, &mut |key, row| {
                 site(row, &key);
                 mapped(key, 1);
             });

@@ -18,6 +18,16 @@ fn assert_route_hook_seeds(source: &str, anchor: &str, hooks: &[(&str, &str)]) {
     }
 }
 #[test]
+fn seeded_shared_route_hooks_refuse_missing_and_duplicate_anchors() {
+    let session = include_str!("route-session.js");
+    for anchor in ["/*route.path*/", "/*route.valid*/", "/*route.ancestor*/"] {
+        assert_route_hook_seeds(session, anchor, &[(anchor, "")]);
+    }
+    let valid = "/*route.valid*/";
+    assert_route_hook_seeds(include_str!("region-capture.js"), valid, &[(valid, "")]);
+}
+
+#[test]
 fn seeded_plain_heading_hooks_refuse_missing_and_duplicate_anchors() {
     let plan =
         contract::compile(include_str!("../../apps/web-fixture/routes/app.contract")).unwrap();
@@ -97,6 +107,19 @@ fn routed_helpers_hold_their_raw_and_brotli_ceilings() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn seeded_instance_commit_requires_one_patch() {
+    let commit = "patch(r,prepared);";
+    let wire = |tail| kept::wire(tail, commit, true);
+    let runtime = include_str!("mutation.js");
+    let wired = wire(runtime.into()).unwrap();
+    assert!(wired.contains("patch(r,prepared);keptFinish();"));
+    for seed in [String::new(), commit.repeat(2)] {
+        let error = wire(runtime.replace(commit, &seed)).unwrap_err();
+        assert!(error.contains(commit), "{error}");
+    }
 }
 
 #[test]
@@ -491,7 +514,7 @@ fn search_param_lowering_preserves_embedded_question_and_equals() {
 /// (LLP 1245 Wave 3).
 #[test]
 fn route_ancestor_and_modal_arrival_guards_are_present_in_templates() {
-    let session_js = include_str!("route-session.js");
+    let session_js = session_template().unwrap();
     assert!(
         session_js.contains("routeURL(url).row!==row"),
         "routeAncestor must skip shadowed parameterized ancestors"
