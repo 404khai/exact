@@ -1195,11 +1195,15 @@ component App:
       button "Change" press=change testId="toggle"
       link href="/collection" draggable=enabled dataTransfer=DataTransfer(text=name, html=escapeHtml("A&B"), type="x-exact/landmark", data="42") testId="card":
         text "Collection"
-      link href="/detail" draggable=true dataTransfer=DataTransfer(text=name) testId="plain":
+      link href="/detail" draggable=true dataTransfer=DataTransfer(text=name) -exact-lift-background="-exact-secondary-grouped-background" -exact-lift-shape=`inset(-12px round ${enabled ? 27 : 9}px)` testId="plain":
         text "Plain"
 "#;
     let plan = contract::compile(source).unwrap();
     for bad in [
+        source.replace("inset(-12px", "inset(-12%"),
+        source.replace("-exact-secondary-grouped-background", "unknown"),
+        source.replace("${enabled ? 27 : 9}", "-9"),
+        source.replace("${enabled ? 27 : 9}", "${name}"),
         source.replace("draggable=enabled ", ""),
         source.replace("draggable=enabled", "draggable=1"),
         source.replace("type=\"x-exact/landmark\", ", ""),
@@ -1224,6 +1228,9 @@ component App:
             .scene
             .row::<exact_scene::DragOffer>(plain)
             .expect("plain offer");
+        assert_eq!((row.lift_ground, row.lift_shape), (4, 1));
+        assert_eq!(row.lift_inset, -12.);
+        assert_eq!(row.lift_radius, if enabled { 27. } else { 9. });
         assert_eq!(payload, name);
         assert_eq!(
             (row.plain_end, row.html_end, row.type_end),
@@ -1232,6 +1239,7 @@ component App:
         let offer = h.scene.row::<exact_scene::DragOffer>(id);
         assert_eq!(offer.is_some(), enabled);
         if let Some((row, payload)) = offer {
+            assert_eq!((row.lift_ground, row.lift_shape), (0, 0));
             let (a, b, c) = (
                 row.plain_end as usize,
                 row.html_end as usize,
@@ -1271,3 +1279,90 @@ component Card:
     let offer = h.scene.row::<exact_scene::DragOffer>(node).unwrap();
     assert_eq!(offer.1, "山&山&amp;place42");
 }
+
+#[test]
+fn link_drag_actions_require_a_source_offer() {
+    let source = r#"
+component App:
+  state phase = ""
+  action record(name: string):
+    phase = phase + name
+  view:
+    column:
+      link href="/detail" draggable=true dataTransfer=DataTransfer(text="Peak") dragstart=record("start") dragend=record("end") testId="card":
+        text "Peak"
+      text phase testId="phase"
+"#;
+    #[cfg(exact_native)]
+    {
+        use exact_scene::{DragOffer, NativeEvent, Target};
+        for attr in [
+            "",
+            r#"disabled=(phase == "start")"#,
+            r#"inert=(phase == "start")"#,
+        ] {
+            let app = source.replace("draggable=true", &format!("draggable=true {attr}"));
+            let (mut h, _) = host(&contract::compile(&app).unwrap());
+            let id = h.node("card");
+            let generation = h.scene.item(id).unwrap().node.generation;
+            let offer = h.scene.row::<DragOffer>(id).unwrap().0;
+            assert_eq!((offer.drag_start, offer.drag_end), (1, 1));
+            for (kind, phase) in [
+                (NativeEvent::DragStart, "start"),
+                (NativeEvent::DragEnd, "startend"),
+            ] {
+                let revision = h.scene.header.revision;
+                assert_eq!(generation, h.scene.item(id).unwrap().node.generation);
+                let shown = |generation| Event::Shown {
+                    revision,
+                    generation,
+                    input: Box::new(Event::Native {
+                        target: Target::new(revision, id, generation),
+                        kind,
+                        request: 0,
+                        value: String::new(),
+                    }),
+                };
+                assert!(h
+                    .engine
+                    .admit_shown_input(shown(generation + 1), true)
+                    .is_err());
+                let event = h.engine.admit_shown_input(shown(generation), true).unwrap();
+                assert_eq!(h.engine.post(event), Verdict::Queued);
+                h.engine.run();
+                h.apply(&Op::Present);
+                assert!(
+                    h.scene
+                        .all_reading_order()
+                        .into_iter()
+                        .filter_map(|n| h.scene.row::<exact_scene::Text>(n))
+                        .any(|(_, s)| s == phase),
+                    "{phase}"
+                );
+            }
+        }
+        for (without, flags) in [
+            ("dragstart=record(\"start\")", (0, 1)),
+            ("dragend=record(\"end\")", (1, 0)),
+        ] {
+            let (mut h, _) = host(&contract::compile(&source.replace(without, "")).unwrap());
+            let id = h.node("card");
+            let offer = h.scene.row::<DragOffer>(id).unwrap().0;
+            assert_eq!((offer.drag_start, offer.drag_end), flags);
+        }
+    }
+    contract::compile(source).unwrap();
+    for invalid in [
+        source.replace(
+            "draggable=true dataTransfer=DataTransfer(text=\"Peak\") ",
+            "",
+        ),
+        source.replace("dragstart=record(\"start\")", "dragstart=record"),
+        source.replace("dragend=record(\"end\")", "dragend=record"),
+        source.replace("link href=\"/detail\"", "view"),
+    ] {
+        assert!(contract::compile(&invalid).is_err(), "{invalid}");
+    }
+}
+
+mod local_drag;

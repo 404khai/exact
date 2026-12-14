@@ -2,9 +2,15 @@ import UIKit
 import UniformTypeIdentifiers
 
 struct ExactSceneDragOffer {
+  var drag_start: UInt32 = 0
+  var drag_end: UInt32 = 0
   var plain_end: UInt32 = 3
   var html_end: UInt32 = 11
   var type_end: UInt32 = 15
+  var lift_shape: UInt32 = 0
+  var lift_inset: Float = 0
+  var lift_radius: Float = 0
+  var lift_ground: UInt32 = 0
 }
 enum SceneTable: UInt32 { case dragoffer }
 func exact_snapshot_side_text(_ scene: Snapshot, _ table: UInt32, _ id: UInt64, _ count: inout Int)
@@ -26,7 +32,15 @@ struct ExactSceneHref {
   var springload: UInt32 = 1
   var external: UInt32 = 0
 }
+enum SceneNativeEvent: UInt32 { case dragstart, dragend }
+struct ExactSceneTarget {
+  let revision: UInt64
+  let node: UInt32
+  let generation: UInt32
+}
 final class Snapshot {
+  var header = (session: UInt64(2), generation: UInt32(3), revision: UInt64(4))
+  func nativeTarget(_ id: UInt32) -> UInt32? { id }
   var raw: Snapshot { self }
   var bytes = Data("山<b>A</b>type42".utf8) as NSData
   var offer: ExactSceneDragOffer? = ExactSceneDragOffer()
@@ -44,6 +58,14 @@ final class Snapshot {
   func hrefValue(_ id: UInt32) -> String { path }
 }
 final class SessionView: UIView {
+  var refuseStart = false
+  var actions: [SceneNativeEvent] = []
+  func nativeInput(_ id: UInt32, _ kind: SceneNativeEvent) -> Bool {
+    precondition(id == 9)
+    if refuseStart && kind == .dragstart { return false }
+    actions.append(kind)
+    return true
+  }
   var snapshot: Snapshot?
   var views: [UInt32: UIView] = [:]
   var presses = 0
@@ -59,7 +81,9 @@ enum Probe {
   @MainActor static func main() {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 350, height: 600))
     let host = SessionView(frame: window.bounds)
-    window.addSubview(host)
+    let root = UIViewController()
+    root.view = host
+    window.rootViewController = root
     window.isHidden = false
     let scroll = UIScrollView(frame: host.bounds.insetBy(dx: 0, dy: 60))
     scroll.contentSize = CGSize(width: 350, height: 1000)
@@ -135,6 +159,102 @@ enum Probe {
     precondition(lift.isEnabled && lift.view === control)
     func item() -> UIDragItem? { host.linkDragItem(lift, at: point) }
     let held = item()!
+    let original = control.frame
+    scene.offer?.lift_shape = 1
+    scene.offer?.lift_inset = -12
+    scene.offer?.lift_radius = 27
+    scene.offer?.lift_ground = 4
+    let preview = host.linkPreview(lift, held)!
+    let plate = control.bounds.insetBy(dx: -12, dy: -12)
+    let corner = CGPoint(x: plate.minX + 4, y: plate.minY + 4)
+    precondition(preview.target.container === host)
+    precondition(preview.parameters.visiblePath?.bounds == plate)
+    precondition(preview.parameters.visiblePath?.contains(corner) == false)
+    precondition(preview.parameters.backgroundColor == .secondarySystemGroupedBackground)
+    scroll.contentOffset.y = 25
+    scene.offer?.lift_radius = 9
+    scene.offer?.lift_ground = 1
+    let cancel = host.dragInteraction(lift, previewForCancelling: held, withDefault: preview)!
+    precondition(cancel.parameters.visiblePath?.contains(corner) == true)
+    precondition(cancel.parameters.backgroundColor == .clear)
+    precondition(cancel.target.center.y == preview.target.center.y - 25)
+    let strip = UIScrollView(frame: scroll.bounds)
+    strip.contentSize = CGSize(width: 700, height: 480)
+    scroll.addSubview(strip)
+    strip.addSubview(control)
+    strip.contentOffset.x = 17
+    strip.transform = CGAffineTransform(scaleX: 0.75, y: 0.5)
+    let scaled = host.linkPreview(lift, held)!
+    let liveCenter = CGPoint(x: control.bounds.midX, y: control.bounds.midY)
+    precondition(scaled.target.center == control.convert(liveCenter, to: host))
+    precondition(scaled.target.transform == strip.transform)
+    strip.transform = CGAffineTransform(scaleX: 0, y: 1)
+    precondition(host.linkPreview(lift, held) == nil)
+    scroll.addSubview(control)
+    strip.removeFromSuperview()
+    precondition(control.frame == original)
+    scroll.contentOffset.y = 0
+    scene.offer?.lift_inset = 40
+    precondition(host.linkPreview(lift, held)?.parameters.visiblePath == nil)
+    scene.offer = ExactSceneDragOffer()
+    scene.published.generation += 1
+    precondition(host.linkPreview(lift, held) == nil)
+    scene.published.generation -= 1
+    let id = scene.published.node
+    func actionPair() -> LinkLift? {
+      LinkLift(LinkOffer(scene, id)!, host, scene, id, scene.published.generation)
+    }
+    precondition(actionPair() == nil)
+    scene.offer?.drag_start = 1
+    scene.offer?.drag_end = 1
+    host.refuseStart = true
+    let refused = actionPair()!
+    refused.begin()
+    refused.finish()
+    refused.finish()
+    precondition(host.actions == [.dragend])
+    host.refuseStart = false
+    scene.offer?.drag_start = 0
+    let endOnly = actionPair()!
+    endOnly.begin()
+    endOnly.finish()
+    precondition(host.actions == [.dragend, .dragend])
+    scene.offer?.drag_start = 1
+    scene.offer?.drag_end = 0
+    let startOnly = actionPair()!
+    startOnly.begin()
+    startOnly.finish()
+    precondition(host.actions == [.dragend, .dragend, .dragstart])
+    scene.offer?.drag_end = 1
+    host.actions.removeAll()
+    let oldSession = actionPair()!
+    oldSession.begin()
+    scene.header.generation += 1
+    precondition(host.linkPreview(lift, held) == nil)
+    oldSession.finish()
+    precondition(host.actions == [.dragstart])
+    host.actions.removeAll()
+    let cancelled = actionPair()!
+    cancelled.finish()
+    precondition(host.actions.isEmpty)
+    let actions = actionPair()!
+    actions.begin()
+    actions.begin()
+    scene.header.revision += 1
+    actions.finish()
+    actions.finish()
+    precondition(host.actions == [.dragstart, .dragend])
+    let stale = actionPair()!
+    stale.begin()
+    scene.published.generation += 1
+    stale.finish()
+    scene.published.generation -= 1
+    let replaced = actionPair()!
+    scene.header.session += 1
+    replaced.begin()
+    replaced.finish()
+    precondition(host.actions == [.dragstart, .dragend, .dragstart])
+    scene.offer = ExactSceneDragOffer()
     scene.covered = true
     precondition(item() == nil)
     scene.covered = false

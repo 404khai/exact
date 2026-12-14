@@ -1,8 +1,17 @@
 import AppKit
 
 // Only committed addresses from this window participate in completion.
-private final class RecipientHistory {
+@MainActor private final class MacRecipients {
   private(set) var addresses: [String] = []
+  var idle: [SceneRecipientField] = []
+
+  static func store(in host: SessionView) -> MacRecipients {
+    let fields = host.fieldViews
+    if let store = fields.recipients as? MacRecipients { return store }
+    let store = MacRecipients()
+    fields.recipients = store
+    return store
+  }
 
   func remember(_ entries: [String]) {
     for address in entries where address.utf8.count <= 320 && address.contains("@") {
@@ -14,9 +23,9 @@ private final class RecipientHistory {
 }
 
 final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEditor {
-  let nodeId: UInt32
+  private(set) var nodeId: UInt32
   private weak var host: SessionView?
-  private weak var history: RecipientHistory?
+  private weak var history: MacRecipients?
   private var writingSettings = MacWritingSettings(nil) {
     didSet { writingSettings.apply(to: editor, replacing: oldValue) }
   }
@@ -27,13 +36,21 @@ final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEdi
   private var echoes: [String] = []
   var changeOnly = false
 
-  init(nodeId: UInt32, host: SessionView) {
+  static func mount(_ id: UInt32, in host: SessionView) -> (NSView, Bool) {
+    let parked = MacRecipients.store(in: host).idle.popLast()
+    parked?.prepareForReuse()
+    let field = parked ?? SceneRecipientField(nodeId: id)
+    field.nodeId = id
+    field.host = host
+    field.delegate = field
+    field.target = field
+    field.action = #selector(submitAddresses)
+    return (field, parked != nil)
+  }
+
+  private init(nodeId: UInt32) {
     self.nodeId = nodeId
-    self.host = host
     super.init(frame: .zero)
-    delegate = self
-    target = self
-    action = #selector(submitAddresses)
     tokenizingCharacterSet = CharacterSet(charactersIn: ",;\r\n")
     isSelectable = true
     usesSingleLineMode = true
@@ -45,6 +62,33 @@ final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEdi
   }
 
   private var editor: NSTextView? { currentEditor() as? NSTextView }
+
+  override func viewDidMoveToSuperview() {
+    super.viewDidMoveToSuperview()
+    guard superview == nil, let host, host.views[nodeId] !== self,
+      host.session != nil, currentEditor() == nil
+    else { return }
+    // Keep enough detached controls for To, Cc and Bcc. Never carry
+    // addresses, worker echoes or a completion policy into another draft.
+    let store = MacRecipients.store(in: host)
+    guard store.idle.count < 3 else { return }
+    self.host = nil
+    history = nil
+    delegate = nil
+    target = nil
+    action = nil
+    nextKeyView = nil
+    echoes.removeAll()
+    deferredValue = nil
+    authored = ""
+    published = ""
+    objectValue = [String]()
+    placeholderString = nil
+    appearance = nil
+    setAccessibilityLabel(nil)
+    setAccessibilityIdentifier("")
+    store.idle.append(self)
+  }
 
   override func becomeFirstResponder() -> Bool {
     let focused = super.becomeFirstResponder()
@@ -71,9 +115,7 @@ final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEdi
     setAccessibilityIdentifier(testId ?? "")
     // Email defaults to the email content type. autocomplete="off" clears it.
     if let row: ExactSceneFieldHints = snapshot.row(nodeId, .fieldhints), row.content != 0 {
-      let recent = host.recipientHistoryStorage as? RecipientHistory ?? RecipientHistory()
-      host.recipientHistoryStorage = recent
-      history = recent
+      history = MacRecipients.store(in: host)
     } else {
       history = nil
     }
@@ -157,8 +199,16 @@ final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEdi
       self.deferredValue = nil
       applyValue(deferredValue)
     } else {
+      // AppKit reports attachments through shouldAdd. On blur it can leave
+      // the final edit as plain text between existing tokens.
+      if let history, let content = editor?.attributedString() {
+        let text = content.string as NSString
+        content.enumerateAttribute(.attachment, in: NSRange(location: 0, length: content.length)) {
+          token, range, _ in
+          if token == nil { history.remember(self.split(text.substring(with: range))) }
+        }
+      }
       if let host { commitDraft(to: host, id: nodeId) }
-      history?.remember(entries)
     }
     host?.noteFieldBlur(nodeId)
   }
