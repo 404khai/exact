@@ -121,6 +121,96 @@ fn route_text_colour_tracks_the_selected_tab() {
 }
 
 #[test]
+fn display_slot_fill_keeps_the_callers_item_without_local_state() {
+    const LINKS: Links = include!(concat!(env!("OUT_DIR"), "/display-fill.links.rs"));
+    let plan = Plan::decode(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/display-fill.plan"
+    )))
+    .unwrap();
+    assert_eq!(
+        plan.component_use_frames
+            .iter()
+            .filter(|f| f.slot_arm.is_some())
+            .count(),
+        2
+    );
+    assert!(plan.slots.iter().all(|s| s.owner.is_none()));
+    assert!(plan
+        .nodes
+        .iter()
+        .all(|n| n.arm.is_none() || n.handlers.is_empty()));
+
+    fn check(mut engine: impl Engine) {
+        engine.open("/").unwrap();
+        let mut scene = Snapshot::default();
+        drain_scene(&mut engine, &mut scene);
+        let node = find(&mut engine, "apply");
+        assert_eq!(scene.item(node).unwrap().node.y, 32.);
+        for y in [8., 32.] {
+            assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+            assert_eq!(engine.run(), Verdict::Accepted);
+            drain_scene(&mut engine, &mut scene);
+            assert_eq!(scene.item(node).unwrap().node.y, y);
+        }
+    }
+    check(CoreEngine::new(&plan, 7, measured()).unwrap());
+    check(
+        CoreEngine::<
+            { LINKS.data.is_some() },
+            { edits(&LINKS) },
+            { routes(&LINKS) },
+            { LINKS.selection() },
+        >::product(&plan, 7, measured(), LINKS)
+        .unwrap(),
+    );
+}
+
+#[test]
+fn display_nested_rows_keep_component_arguments_and_slot_fills() {
+    const LINKS: Links = include!(concat!(env!("OUT_DIR"), "/display-nested.links.rs"));
+    let plan = Plan::decode(include_bytes!(concat!(
+        env!("OUT_DIR"),
+        "/display-nested.plan"
+    )))
+    .unwrap();
+    assert_eq!(plan.component_defs.len(), 2);
+    assert_eq!(plan.component_uses.len(), 4);
+    assert_eq!(
+        plan.component_use_frames
+            .iter()
+            .filter(|f| f.slot_arm.is_some())
+            .count(),
+        2
+    );
+
+    fn check(mut engine: impl Engine) {
+        engine.open("/").unwrap();
+        let mut scene = Snapshot::default();
+        drain_scene(&mut engine, &mut scene);
+        let query = find(&mut engine, "query");
+        let row = find(&mut engine, "row");
+        assert_eq!(scene.item(query).unwrap().node.y, 44.);
+        for (node, y) in [(query, 32.), (row, 8.), (query, 20.), (row, 44.)] {
+            assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+            assert_eq!(engine.run(), Verdict::Accepted);
+            drain_scene(&mut engine, &mut scene);
+            assert_eq!(scene.item(query).unwrap().node.y, y);
+        }
+    }
+    check(CoreEngine::new(&plan, 7, measured()).unwrap());
+    check(
+        CoreEngine::<
+            { LINKS.data.is_some() },
+            { edits(&LINKS) },
+            { routes(&LINKS) },
+            { LINKS.selection() },
+        >::product(&plan, 7, measured(), LINKS)
+        .unwrap(),
+    );
+}
+
+#[test]
 fn display_guards_accept_only_the_keyword_in_the_generated_plan() {
     use exact_kernel_style::{PropId, StyleId};
     use exact_plan::BindingKind;

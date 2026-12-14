@@ -355,8 +355,8 @@ struct Holes<'a, 'h> {
 }
 
 impl Sole for Holes<'_, '_> {
-    fn keeps(&self, p: &Plan, region: u32, inside_gate: bool) -> bool {
-        self.keep.keeps(p, region, inside_gate)
+    fn keeps(&self, p: &Plan, region: u32, needs_parent: bool) -> bool {
+        self.keep.keeps(p, region, needs_parent)
     }
 
     fn tracks_owned(&self) -> bool {

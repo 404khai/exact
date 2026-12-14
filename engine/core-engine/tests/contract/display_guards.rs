@@ -230,3 +230,217 @@ component Panel:
         check(&mut engine, marker, child);
     }
 }
+
+#[test]
+fn display_nested_rows_keep_the_callers_query_on_update() {
+    let source = r#"component App:
+  state query = "a"
+  action toggle:
+    query = (query.length == 0 ? "a" : "")
+  view:
+    column:
+      for i in range(1) key=i:
+        Panel(query=query)
+        Panel(query="")
+      button "Toggle" press=toggle
+component Panel(query: string):
+  view:
+    view:
+      for j in range(1) key=j:
+        view height=12 display=(query.length > 0 ? "flex" : "none")
+"#;
+    let plan = contract::compile(source).unwrap();
+    assert_eq!(plan.component_defs.len(), 1);
+    assert!(plan.component_def_frames.is_empty());
+    super::check_display_plan([&plan, &plan], &[12., 0.], &[0., 0.]);
+}
+
+#[test]
+fn display_nested_rows_keep_slot_fills_and_props_with_a_tab_panel() {
+    let source = include_str!("../../../core-plan/tests/fixtures/display-length-nested.contract")
+        .replace(
+            "    column:",
+            r#"    column navigationKey="none" navigationBack="back" position="relative":"#,
+        )
+        .replace(
+            r#"      button "Query""#,
+            r#"        column position="static" role="tabpanel" id="panel" height=0:
+          view height=0
+      button "Query""#,
+        );
+    let plan = contract::compile(&source).unwrap();
+    assert_eq!(exact_core_plan::tab_panels(&plan), 1);
+    assert_eq!(plan.component_defs.len(), 2);
+    assert_eq!(
+        plan.component_use_frames
+            .iter()
+            .filter(|f| f.slot_arm.is_some())
+            .count(),
+        2
+    );
+    let mut engine = exact_core_engine::CoreEngine::new(&plan, 1, host(VIEWPORT)).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    let mut check = |engine: &mut exact_core_engine::CoreEngine, y| {
+        let ack = received(engine, &mut scene);
+        assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
+        let root = scene.item(scene.tables().roots[0]).unwrap();
+        let [.., query, row] = root.children.as_slice() else {
+            panic!("missing buttons")
+        };
+        assert_eq!(scene.item(*query).unwrap().node.y, y);
+        (*query, *row)
+    };
+    let (query, row) = check(&mut engine, 44.);
+    for (node, y) in [(query, 32.), (row, 8.), (query, 20.), (row, 44.)] {
+        assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+        assert_eq!(engine.run(), Verdict::Accepted);
+        assert_eq!(check(&mut engine, y), (query, row));
+    }
+}
+
+#[test]
+fn display_nested_rows_in_a_fill_read_the_callers_item_on_update() {
+    let source = r#"component App:
+  state query = "a"
+  action toggle:
+    query = (query.length == 0 ? "a" : "")
+  view:
+    column:
+      for name, i in ["outer"] key=i:
+        Wrapper():
+          view:
+            for k in range(1) key=k:
+              view height=12 display=(query.length > 0 && name.length > 0 ? "flex" : "none")
+        Wrapper():
+          view height=8
+      button "Toggle" press=toggle
+component Wrapper:
+  slot
+  view:
+    view:
+      for j in range(1) key=j:
+        children
+"#;
+    let plan = contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
+    assert_eq!(plan.component_defs.len(), 1);
+    super::check_display_plan([&plan, &plan], &[12., 8.], &[0., 8.]);
+}
+
+#[test]
+fn display_window_in_a_slot_fill_keeps_the_callers_item_on_scroll() {
+    let source = r#"component App:
+  state rows = range(100)
+  view:
+    column:
+      for name, i in ["outer"] key=i:
+        Wrapper():
+          list virtualized=true listStyle="none" width=160 height=96 estimated-item-height=24 testId="list":
+            for k in rows key=k:
+              view width=160 height=24 testId=`row-${k}`:
+                view height=12 display=(name.length > 0 ? "flex" : "none") testId=`child-${k}`
+                view height=8 display=(name.length == 0 ? "flex" : "none") testId=`empty-${k}`
+        Wrapper():
+          view height=8
+component Wrapper:
+  slot
+  view:
+    view:
+      for j, n in [""] key=n:
+        children
+"#;
+    let gated = source
+        .replace(
+            "    column:",
+            r#"    column navigationKey="none" navigationBack="back" position="relative":"#,
+        )
+        .replace(
+            "        Wrapper():\n          view height=8",
+            r#"        Wrapper():
+          view height=8
+        column position="static" role="tabpanel" id="panel" height=0:
+          view height=0"#,
+        );
+    for (src, panels) in [(source, 0), (&gated, 1)] {
+        let plan = contract::compile_at_tier(src, contract::ComponentTier::Frames).unwrap();
+        assert_eq!(exact_core_plan::tab_panels(&plan), panels);
+        assert_eq!(plan.component_defs.len(), 1);
+        assert_eq!(
+            plan.component_use_frames
+                .iter()
+                .filter(|f| f.slot_arm.is_some())
+                .count(),
+            2
+        );
+        check_display_window(&plan, [12., 0.], [12., 0.]);
+    }
+}
+
+#[test]
+fn display_window_recreates_the_component_call_inside_each_row() {
+    let source = r#"component App:
+  state extra = false
+  view:
+    column:
+      if extra:
+        Panel(query="", index=333):
+          view height=8
+      list virtualized=true listStyle="none" width=160 height=96 estimated-item-height=24 testId="list":
+        for k in range(100) key=k:
+          view width=160 height=24 testId=`row-${k}`:
+            Panel(query=(k == 0 ? "" : "yes"), index=k):
+              view height=8 display=(k == 0 ? "flex" : "none") testId=`empty-${k}`
+component Panel(query: string, index: number):
+  slot
+  view:
+    view:
+      view height=12 display=(query.length > 0 ? "flex" : "none") testId=`child-${index}`
+      children
+"#;
+    let plan = contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
+    assert_eq!(plan.component_defs.len(), 1);
+    assert_eq!(plan.component_slots.len(), 1);
+    check_display_window(&plan, [0., 8.], [12., 0.]);
+}
+
+fn check_display_window(plan: &exact_plan::Plan, first: [f32; 2], last: [f32; 2]) {
+    use super::find;
+    use exact_engine_api::ScrollMotion;
+
+    let panels = exact_core_plan::tab_panels(plan);
+    exact_core_link::emit(plan).unwrap();
+    let mut engine = exact_core_engine::CoreEngine::new(plan, 1, host(VIEWPORT)).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    let mut check =
+        |engine: &mut exact_core_engine::CoreEngine, row, absent, [child, empty]: [f32; 2]| {
+            let ack = received(engine, &mut scene);
+            assert_eq!(engine.acknowledge(ack), Verdict::Accepted);
+            assert_eq!(find(engine, &format!("row-{absent}")), None);
+            for (id, height) in [("row", 24.), ("child", child), ("empty", empty)] {
+                let node = find(engine, &format!("{id}-{row}")).unwrap();
+                assert_eq!(
+                    scene.item(node).unwrap().node.height,
+                    height,
+                    "{id}-{row}, panels {panels}"
+                );
+            }
+            find(engine, "list").unwrap()
+        };
+    let node = check(&mut engine, 0, 99, first);
+    for (motion, row, absent, heights) in [
+        (ScrollMotion::End, 99, 0, last),
+        (ScrollMotion::Offset(0.), 0, 99, first),
+    ] {
+        assert_eq!(
+            engine.post(Event::Scroll {
+                node,
+                motion,
+                position: None
+            }),
+            Verdict::Queued
+        );
+        assert_eq!(engine.run(), Verdict::Accepted);
+        assert_eq!(check(&mut engine, row, absent, heights), node);
+    }
+}
