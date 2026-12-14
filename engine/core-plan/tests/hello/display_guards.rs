@@ -755,7 +755,7 @@ fn display_length_guard_balances_callback_locals() {
 #[test]
 fn display_length_guard_requires_callbacks_to_finish_even_without_parameter_reads() {
     use exact_plan::{Opcode, Plan};
-    for method in ["map", "filter"] {
+    for (method, op) in [("map", Opcode::Map), ("filter", Opcode::Filter)] {
         let mut plan = compile(&format!(
             r#"component App:
   state query = "a"
@@ -772,8 +772,23 @@ fn display_length_guard_requires_callbacks_to_finish_even_without_parameter_read
         )
         .unwrap();
         exact_core_link::emit(&plan).unwrap();
-        let pc = instruction_offset(&plan, plan.derives[0].body, Opcode::Not);
+        let body = plan.derives[0].body;
+        let callback = instruction_offset(&plan, body, op);
+        let pc = instruction_offset(&plan, body, Opcode::Not);
         plan.code.to_mut()[pc] = Opcode::Return as u8;
+        let wire = Plan::decode(&plan.encode()).unwrap();
+        reject_display(&wire);
+        assert!(exact_core_link::emit(&wire).is_err());
+
+        // Both an empty list and a completed iteration skip the final return.
+        let end = (pc + 6) as u32 - body.offset;
+        assert!(end <= body.len);
+        plan.derives[0].body.len = end;
+        let code = plan.code.to_mut();
+        code[callback + 1..callback + 5].copy_from_slice(&end.to_le_bytes());
+        code[pc] = Opcode::Jump as u8;
+        code[pc + 1..pc + 5].copy_from_slice(&end.to_le_bytes());
+        code[pc + 5] = Opcode::Return as u8;
         let wire = Plan::decode(&plan.encode()).unwrap();
         reject_display(&wire);
         assert!(exact_core_link::emit(&wire).is_err());

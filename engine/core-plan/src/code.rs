@@ -641,7 +641,8 @@ pub(crate) fn locals_in_scope(code: &[u8]) -> bool {
             return false;
         }
     }
-    true
+    // A reachable continuation past the last return leaves the caller without a result.
+    depths[code.len()] == u32::MAX
 }
 
 /// A length can read one root slot or choose literals with a root Boolean.
