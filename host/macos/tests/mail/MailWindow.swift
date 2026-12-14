@@ -491,12 +491,16 @@ extension ExactMacAppDelegate {
         if pasteboard.clearContents() > 0 {
           let html = """
             <p>Meet <strong>海🌊</strong> &amp; <em>review</em><br><a href="https://example.test/a">Plan</a></p>
+            <table><tr><th>Time</th><th>Place</th></tr><tr><td>9</td><td>Bay</td></tr></table>
+            <ul><li>Bring<ul><li>Map</li></ul></li></ul>
             """
           precondition(pasteboard.setString("plain alternative", forType: .string))
           precondition(pasteboard.setString(html, forType: .html))
           editor.setSelectedRange(NSRange(location: 1, length: 3))
           precondition(editor.readSelection(from: pasteboard))
-          let expected = "aMeet **海🌊** & *review*\n[Plan](https://example.test/a)"
+          let expected =
+            "aMeet **海🌊** & *review*\n[Plan](https://example.test/a)"
+            + "\n\n| Time | Place |\n| --- | --- |\n| 9 | Bay |\n\n- Bring\n  - Map"
           guard editor.string == expected else {
             fatalError("rich paste produced \(editor.string)")
           }
