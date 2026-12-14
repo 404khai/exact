@@ -549,7 +549,7 @@ pub unsafe extern "C" fn exact_snapshot_side_text(
 }
 
 /// Visits every `Table::Reorder` row in the held snapshot, supplying mounted row geometry
-/// (`row_y`, `row_height`) for row slots (`role == 1`).
+/// for slots. On an empty list, `row_y` is the published first insertion position.
 ///
 /// # Safety
 /// Consumer is live; `ctx` is passed through untouched to `emit`.
@@ -573,7 +573,7 @@ pub unsafe extern "C" fn exact_snapshot_visit_reorders(
                 .item(row.row_node)
                 .map_or((0.0, 0.0), |item| (item.node.y, item.node.height))
         } else {
-            (0.0, 0.0)
+            (row.first_y, 0.0)
         };
         let out = ExactReorderRow {
             node: row.node,

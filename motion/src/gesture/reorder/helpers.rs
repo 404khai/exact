@@ -464,7 +464,7 @@ pub(super) fn compute_destination_delta(
     };
     let dest_x = drag.landing_x(target);
     let dest_y = if target.slots.is_empty() {
-        target.document_y()
+        target.document_y() + target.first_y
     } else if let Some(before_k) = &drag.target_before_key {
         if let Some(slot) = target.slots.iter().find(|s| s.key == *before_k) {
             let adjust = if drag.target_list_node == drag.origin_list_node
