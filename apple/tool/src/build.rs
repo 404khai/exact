@@ -268,7 +268,6 @@ fn build_at(
     let mut standalone_drawers = Vec::new();
     let mut origin = None;
     let mut haptics = haptics::Patterns::default();
-    let mut clipboard_writer = false;
     let compiled = if reference {
         None
     } else {
@@ -326,24 +325,18 @@ fn build_at(
         if has_world && resident.is_some() {
             return Err("resident iOS sessions cannot mount declared worlds; build a standalone iOS app instead".into());
         }
-        if has_world && !reference {
-            own.set_worlds(true);
-        }
+        own.set_worlds(has_world);
         // Before the kind refusals: this one names each canvas and its surface.
         if selected_canvas.is_none() && !has_world {
             standalone_drawers = crate::selection::app_canvas(&compiled.0, app_dir, compile_only)?;
         }
         let has_canvas = selected_canvas.is_some() || !standalone_drawers.is_empty();
-        clipboard_writer = clipboard::select(
+        own.select_clipboard_writer(
             &compiled.0,
             &manifest.json,
             resident.is_none() && origin.is_none() && !has_canvas && !has_world,
         )
         .map_err(|message| Failure::finding(message, &fix))?;
-        if clipboard_writer {
-            own.link_clipboard_writer()
-                .map_err(|message| Failure::finding(message, &fix))?;
-        }
         if !has_canvas && !has_world {
             crate::recorded_canvas::check_plan(&compiled.0)
                 .map_err(|error| Failure::finding(error, &fix))?;
@@ -1260,7 +1253,7 @@ fn build_at(
         let haptic_commands = own.select_haptic_commands(&plan, &hooks);
         let prefix = haptics::action_prefix(origin.as_ref(), selected_inputs, worker_engine);
         swift_link::foreground_blur(&plan, reloadable, &mut registry, &mut sources);
-        if clipboard_writer {
+        if own.clipboard_writer {
             clipboard::link(prefix, &mut header, &mut registry, &mut sources);
         }
         let press_feedback = haptics::link_press(&plan, reloadable, &mut registry, &mut sources);
@@ -1384,7 +1377,7 @@ fn build_at(
     publication::add_launch_sources(&mut sources, &out, options, launch_marks, audit_launch)?;
     swift_link::compile_and_link(
         &swift_link::SwiftLinkInputs {
-            clipboard_writer,
+            clipboard_writer: own.clipboard_writer,
             manifest: &manifest,
             app,
             app_dir,

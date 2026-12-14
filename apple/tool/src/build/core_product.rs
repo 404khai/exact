@@ -52,7 +52,7 @@ pub(super) struct Selected {
     gestures: bool,
     ibex_carrier: bool,
     worker_haptics: bool,
-    clipboard_writer: bool,
+    pub(super) clipboard_writer: bool,
     pub(super) bar_menus: bool,
     links: Option<String>,
 }
@@ -188,7 +188,15 @@ impl Selected {
         self.own == Some(Own::Tier2)
     }
 
-    pub(super) fn link_clipboard_writer(&mut self) -> std::result::Result<(), String> {
+    pub(super) fn select_clipboard_writer(
+        &mut self,
+        plan: &exact_plan::Plan,
+        manifest: &serde_json::Value,
+        standalone: bool,
+    ) -> std::result::Result<(), String> {
+        if !super::clipboard::select(plan, manifest, standalone)? {
+            return Ok(());
+        }
         match self.own {
             None => self.own = Some(Own::Core),
             Some(Own::Core | Own::Tier2) => {}
