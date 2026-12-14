@@ -3,6 +3,7 @@
 use crate::expr::{lower, Scope};
 use crate::plan::Plan;
 use exact_kernel_style::{PropId, PropValue};
+use exact_plan_kernel_helpers::bridge;
 
 #[path = "destructive.rs"]
 pub(crate) mod destructive;
@@ -1000,6 +1001,9 @@ pub(crate) fn expression_scoped(
     }
     if id == PropId::ImageSource && tag == "svg" {
         let attributes = |source: &str| -> Result<String, String> {
+            let icon = (!plan.icons.is_empty())
+                .then(|| bridge::icon_source(plan, id, PropValue::Str(source.into())));
+            let source = icon.as_ref().and_then(PropValue::as_str).unwrap_or(source);
             let (view_box, paths) = symbol(source)?;
             let role = if has_prop(plan, site, PropId::AccessibilityRole) {
                 ""
