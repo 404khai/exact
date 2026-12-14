@@ -261,8 +261,8 @@ where
                                                 && !list_parents.is_empty()
                                             {
                                                 rev.replaces = (config.collect)(
-                                                    held,
-                                                    None,
+                                                    &held.tables,
+                                                    Some(&held.rows),
                                                     held_numbers,
                                                     &list_parents,
                                                     rev,
@@ -273,7 +273,8 @@ where
                                     #[cfg(target_os = "android")]
                                     let _ = (held, rev);
                                 },
-                                |last_mut, _, _| {
+                                |last_mut, rows, _| {
+                                    built.retain_native_rows(rows);
                                     built.install(core, &mut numbers, last_mut, pushed)?;
                                     sites.update_stacking_inputs(
                                         last_mut,
@@ -402,11 +403,23 @@ where
             if self.view.row_pairs.is_some() {
                 if let Some(rev) = next.as_mut() {
                     if rev.header.whole == 0 && !rev.removals.is_empty() {
-                        if let Some(held) = self.view.scene.acknowledged_tables().or(base) {
+                        // Only the projection's own tables share its row positions.
+                        let held = self
+                            .view
+                            .scene
+                            .acknowledged_tables()
+                            .map(|t| (t, None))
+                            .or_else(|| {
+                                self.view
+                                    .last
+                                    .as_ref()
+                                    .map(|last| (&last.tables, Some(&last.rows)))
+                            });
+                        if let Some((held, rows)) = held {
                             let list_parents = self.virtualized_list_node_ids_with(&numbers);
                             self.attach_row_pairs(
                                 held,
-                                None,
+                                rows,
                                 &self.view.numbers,
                                 &list_parents,
                                 rev,

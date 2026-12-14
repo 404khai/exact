@@ -134,14 +134,14 @@ impl Producer {
         items: &[&Item],
         rows: Sides,
         removals: Vec<Removal>,
-        attach_replaces: impl FnOnce(&Tables, &mut Revision),
+        attach_replaces: impl FnOnce(&P, &mut Revision),
         install: impl FnOnce(&mut P, Sides, &[Removal]) -> Refusal,
     ) -> Refused<Option<Revision>> {
         let held = projection.as_ref();
         let Some(mut made) = self.encode_delta(&held.roots, items, &rows, removals)? else {
             return Ok(None);
         };
-        attach_replaces(held, &mut made);
+        attach_replaces(projection, &mut made);
         self.walked.apply(&made)?;
         install(projection, rows, &made.removals)?;
         Ok(self.commit_delta(made, None))

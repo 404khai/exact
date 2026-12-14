@@ -37,15 +37,20 @@ impl Visit for Decode<'_> {
             let text = bytes
                 .and_then(|b| String::from_utf8(b).map_err(|_| "a string is not UTF-8".into()))
                 .and_then(|t| row.validate_text(&t).map(|()| t));
-            let (mut r, table) = (*row, R::TABLE.name());
+            let mut r = *row;
             r.set_text((0, 0));
             match text.map(|t| R::of_mut(&mut self.1).insert(r.key(), (r, t))) {
                 Ok(None) => {}
-                Ok(Some(_)) => self.2 = Err(format!("{table} {} has two rows", r.key())),
+                Ok(Some(_)) => self.2 = Err(duplicate(R::TABLE, r.key())),
                 Err(e) => self.2 = Err(e),
             }
         }
     }
+}
+
+#[cold]
+fn duplicate(table: Table, key: u64) -> String {
+    format!("{} {key} has two rows", table.name())
 }
 
 /// Roots, nodes with their child lists, and side rows.
@@ -137,19 +142,50 @@ fn refusal(table: Table, key: u64, removal: bool) -> String {
     }
 }
 
+impl Sides {
+    /// Remove the rows of departing nodes before installing their replacements.
+    /// Returns the number of candidate keys examined across node tables.
+    pub fn remove_nodes(&mut self, gone: &Ids) -> usize {
+        if gone.is_empty() {
+            return 0;
+        }
+        struct Retire<'a> {
+            sides: &'a mut Sides,
+            gone: &'a Ids,
+            reads: usize,
+        }
+        impl Visit for Retire<'_> {
+            fn side<R: Side>(&mut self) {
+                if !R::BY_NODE {
+                    return;
+                }
+                let held = R::of_mut(self.sides);
+                if held.is_empty() {
+                    return;
+                }
+                if held.len() < self.gone.len() {
+                    held.retain(|&key, _| {
+                        self.reads += 1;
+                        !self.gone.contains(&(key as u32))
+                    });
+                } else {
+                    for &node in self.gone {
+                        self.reads += 1;
+                        held.remove(&u64::from(node));
+                    }
+                }
+            }
+        }
+        let mut retire = Retire { sides: self, gone, reads: 0 };
+        each_side(&mut retire);
+        retire.reads
+    }
+}
+
 impl Pass<'_> {
     #[inline(always)]
     fn table<R: Side>(&mut self, commit: bool) {
         let (held, incoming, table) = (R::of_mut(self.held), R::of_mut(self.rows), R::TABLE);
-        if commit && R::BY_NODE && !held.is_empty() {
-            for &g in self.gone {
-                #[cfg(any(test, exact_canvas_measure))]
-                {
-                    *self.touched += 1;
-                }
-                held.remove(&u64::from(g));
-            }
-        }
         if self.removal_mask & (1u64 << table as u32) != 0 {
             for r in self.removals.iter().filter(|r| r.table == table as u32) {
                 #[cfg(any(test, exact_canvas_measure))]

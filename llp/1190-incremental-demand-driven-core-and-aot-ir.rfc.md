@@ -164,6 +164,14 @@ When the last live reader leaves a derive, retire its reverse subscriptions and 
 
 The keyed collection link unit maintains a **fixed-fanout counted order tree**, with fanout 32, over stable occurrence slots. Each internal entry carries logical occurrence count and rendered-child count. Leaves include zero-width filtered or conditional occurrences and the rendered widths of contributions that produce multiple children. Each rendered parent accounts for all its child contributions, including static and conditional siblings. A slot resolves to a leaf and its path by bounded-width parent references. Splitting or merging a node repairs at most one fixed-width block per level. The turn journal retains the committed orders once. Each shared directory node and block is copied on its first write. Further edits to that path use its private storage. A refusal restores the journaled collection and mixed child order together. A standalone order edit retains its own root until all reservations succeed. A single leaf finds a slot among its at most 32 entries. The first split installs locators and gives each half its own entry buffer. The first directory node lives in the order’s shared arena. Further nodes use pages of one, two, four and up to 64 slots. A radix directory allocates only the branches that lead to those pages. Releasing the last node returns the page and its empty directory branches. Discarding a prepared extension restores the directory’s prior allocation even when the original order already spans several pages. An insertion descends once, recording each block and the widths before the row: while no block splits, each block above the leaf counts the row under the child it holds, and the row's rank is the width the descent read. A slot that has a locator is refused where its locator would be placed, with nothing changed, so an insertion into an order of several blocks reads the slot's place once. A whole reconcile whose wanted rows repeat the parent's keys in order compares each row with the one at its place and indexes no key, and an empty parent takes every row as an insertion. That comparison is one pass, which reads each held row once through the collection's counted accessor and charges each comparison where it is made, the pairs before a mismatch included: 1,000 rows whose last key alone changed count 2,999 comparisons to the mismatch and 3,000 for the matching by key that follows, and each row read twice. The parent of a declared tree keeps no index of its keys, which a receipt's matcher asks only of a source's rows. A turn's insertions that each begin where the one before ends are coalesced as one span of the parent's order.
 
+A repeated row resolves its declaration through its current layout
+parent. Declaration lookup, document order and retirement read the
+generation-checked parent link alone. Document order distinguishes a
+root from a stale slot. The retirement check moves a child in a branch
+of 81 nodes, refuses an edit and then removes the branch. Reading the
+declaration and order and retiring the branch must request zero layout
+outputs. Reading the position and style together requests one.
+
 When a declared row leaves with its subtree, visit its mounted children
 in their current order without matching keys against an empty list.
 Record removals in tree order and unmount each child before its parent.
@@ -203,6 +211,21 @@ propagate inheritance once before the next kind of field or the first
 child. An unchanged block needs no cascade. A bad operand refuses the
 turn, including the earlier declarations. The pending block belongs
 only to the turn and the slot being published.
+
+A keyed tree walk keeps the last published slot in each of sixteen
+buckets indexed by declaration. A changed block may reuse that slot's
+computed style only if both slots are live and their layout kind,
+style program, selector state, inline operands and inherited inputs
+match. The slots must share a parent or their parents must share the
+same computed style. A collision can cost a miss. Each box still
+updates its own subscriptions, descendants, geometry and undo record.
+The walk discards the slot references when it ends.
+
+The repeated row test changes one height and then restores it. At
+both 12 and 120 rows, the first row, each height change and the last
+child need four cascades in total. Distinct widths need one per row.
+Separate checks cover stale slots, different programs, inherited
+colors, hover and rollback.
 
 First touch appends a slot to a turn-local list for its column. Settlement compares the final node, text, style, geometry or membership with its committed value and emits only net changes. A geometry receipt can add a record without an authored-field write. The producer takes these records directly through `exact-scene`. There is one revision in flight. An O(1) pending flag distinguishes publishable output, an empty take and a take blocked on acknowledgement. An empty or blocked take visits zero rows post-ingestion (streaming body comparisons remain accounted inside C9's ingestion subphase), publishes zero bytes and issues zero wakes. Presenter refusal after publication requests a whole snapshot under the existing host contract.
 
@@ -402,6 +425,8 @@ The panel and its direct children stay in normal flow. They may omit `position` 
 The format-6 style link lowers each proved alternative through the current binding bridge and its kernel style parser before mount. The generated link supplies the typed answers for that plan. The session retains paint and parsed constants together only when its plan needs them. A mounting or settlement turn borrows the constants while it publishes its fields. A computed binding selects its evaluator at link time and its declaration on each edit. An invalid alternative clears the row and records its diagnostic in the successful turn. Admission refuses an open domain or a parsed operand the scene cannot represent.
 
 A `display` guard may test a string’s prefix with `startsWith`, its suffix with `endsWith`, or a substring or list member with `includes`. It may also compare the result of `indexOf` with a number. The first match gives a zero-based UTF-16 offset in a string or an element index in a list. A miss gives −1. These calls read only their arguments. Admission checks every possible display keyword before the guard runs. The product must link both the guard and its evaluator body.
+
+An `animation` or `-exact-exit-animation` guard may use `includes` to test membership. A returning favorite can select an entrance while the other rows stay still. Both choices must pass the same track checks as a literal animation (`macos_plays_opacity_keyframes_only_when_selected`).
 
 A direct `display` binding can read a root string slot that an action toggles between literal keywords. The action compares that slot with a string and assigns one of two strings to the same slot. Admission checks both jump targets, the initial value and every writer. A product selects this check only for a binding that needs it. In `display_slot_toggle_selects_the_conditional_store_proof`, the button below a 24-point panel moves from 24 to 0 and back to 24 points over two presses. Removing the selection bit refuses the plan.
 

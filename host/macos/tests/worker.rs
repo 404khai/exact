@@ -243,6 +243,10 @@ fn worker_windows_only_buffer_opening_keys_when_the_plan_can_use_them() {
             assert_eq!(selected.worker_engine, worker);
             assert_eq!(swift.contains("openingKeys.hold("), worker && needed);
             assert_eq!(
+                swift.contains("override func performKeyEquivalent("),
+                worker && needed && selected.field
+            );
+            assert_eq!(
                 swift.contains("exact_worker_key_needs_wake"),
                 worker && ordered,
                 "{binding} {child}"

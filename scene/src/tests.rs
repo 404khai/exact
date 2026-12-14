@@ -162,6 +162,31 @@ fn an_acknowledgement_of_a_replaced_revision_is_refused_by_name() {
 }
 
 #[test]
+fn presentation_reports_the_first_kind_before_roles_even_with_a_drawer() {
+    let mut revision = Revision {
+        nodes: vec![
+            Node { kind: Kind::Canvas as u32, node: 9, ..Node::default() },
+            Node { kind: u32::MAX, node: 7, ..Node::default() },
+        ],
+        roles: vec![Authored::new(9, u32::MAX, 0, 0)],
+        ..Revision::default()
+    };
+    let check = |result: Refusal, name: &str, node: u32| {
+        assert_eq!(
+            result.unwrap_err(),
+            format!("appkit does not present {name} (node {node}); see scene/tables/scene.json")
+        );
+    };
+    let unknown = "a value outside the scene's table";
+    check(revision.presentable(Host::Appkit), "Canvas", 9);
+    check(revision.presentable_with_canvas(Host::Appkit), unknown, 7);
+    revision.nodes.pop();
+    check(revision.presentable_with_canvas(Host::Appkit), unknown, 9);
+    revision.nodes[0].kind = Kind::Text as u32;
+    check(revision.presentable(Host::Appkit), unknown, 9);
+}
+
+#[test]
 fn only_uikit_with_a_canvas_drawer_admits_a_canvas() {
     let mut fixture = Revision {
         nodes: vec![Node { kind: Kind::Canvas as u32, node: 4, ..Node::default() }],
@@ -195,6 +220,7 @@ fn appkit_host_inherits_uikit_and_presents_desktop_controls_while_uikit_refuses(
     assert!(Role::Checkbox.presented(Host::Appkit) && !Role::Checkbox.presented(Host::Uikit));
     assert!(Role::Switch.presented(Host::Appkit) && !Role::Switch.presented(Host::Uikit));
     assert!(Role::Slider.presented(Host::Appkit) && !Role::Slider.presented(Host::Uikit));
+    assert!(Role::Dialog.presented(Host::Appkit) && !Role::Dialog.presented(Host::Uikit));
     assert!(Role::Menu.presented(Host::Appkit) && !Role::Menu.presented(Host::Uikit));
     assert!(Role::Menuitem.presented(Host::Appkit) && !Role::Menuitem.presented(Host::Uikit));
     // Tiers match UIKit 1:1 (preventing Rust/Swift drift).
@@ -319,7 +345,7 @@ fn projected_change(producer: &mut Producer, base: &mut Box<Tables>, value: &str
             &[],
             text(value).sides,
             vec![],
-            |held, _| assert_eq!(*held, before),
+            |held, _| assert_eq!(held.as_ref(), &before),
             |projection, rows, removed| {
                 assert!(removed.is_empty());
                 projection.sides = rows;
@@ -651,30 +677,23 @@ fn motion_tables_append_after_glyph_lines_preserving_base_discriminants_across_c
     assert_eq!(pos("ColourRoles"), 59);
     assert_eq!(tables[pos("KeyframeAnim")]["text_codec"].as_str(), Some("exka"));
 
-    // Verify generated Swift enums across admission + vectors catalogues keep base discriminants.
-    let admission_swift = include_str!(concat!(env!("OUT_DIR"), "/Scene-images-admission.swift"));
-    assert!(admission_swift.contains("case `documenttitle` = 42\n"));
-    assert!(admission_swift.contains("case `colourscope` = 43\n"));
-    assert!(admission_swift.contains("case `dragoffer` = 49\n"));
-    assert!(admission_swift.contains("case `droptarget` = 50\n"));
-    assert!(admission_swift.contains("case `presscue` = 51\n"));
-    assert!(admission_swift.contains("case `foregroundblur` = 52\n"));
-    assert!(admission_swift.contains("case `scrolledge` = 53\n"));
-    assert!(admission_swift.contains("case `refresh` = 54\n"));
-    assert!(admission_swift.contains("case `pressfeedback` = 55\n"));
-    assert!(admission_swift.contains("case `keyframeanim` = 56\n"));
-
-    let vectors_admission_swift =
-        include_str!(concat!(env!("OUT_DIR"), "/Scene-images-vectors-admission.swift"));
-    assert!(vectors_admission_swift.contains("case `documenttitle` = 42\n"));
-    assert!(vectors_admission_swift.contains("case `colourscope` = 43\n"));
-    assert!(vectors_admission_swift.contains("case `vectorpaint` = 44\n"));
-    assert!(vectors_admission_swift.contains("case `dragoffer` = 50\n"));
-    assert!(vectors_admission_swift.contains("case `droptarget` = 51\n"));
-    assert!(vectors_admission_swift.contains("case `presscue` = 52\n"));
-    assert!(vectors_admission_swift.contains("case `foregroundblur` = 53\n"));
-    assert!(vectors_admission_swift.contains("case `scrolledge` = 54\n"));
-    assert!(vectors_admission_swift.contains("case `refresh` = 55\n"));
-    assert!(vectors_admission_swift.contains("case `pressfeedback` = 56\n"));
-    assert!(vectors_admission_swift.contains("case `keyframeanim` = 57\n"));
+    // The runtime catalogue includes the selected tables. The vectors header always
+    // includes VectorPaint and omits GlyphLines.
+    let admission = include_str!(concat!(env!("OUT_DIR"), "/Scene-images-admission.swift"));
+    let vectors = include_str!(concat!(env!("OUT_DIR"), "/Scene-images-vectors-admission.swift"));
+    for (swift, paint, glyphs) in
+        [(admission, cfg!(exact_vectors), cfg!(exact_tier2_text)), (vectors, true, false)]
+    {
+        let mut number = 42;
+        for row in &tables[42..=58] {
+            let name = row["name"].as_str().unwrap().to_ascii_lowercase();
+            let prefix = format!("case `{name}` = ");
+            if (name == "vectorpaint" && !paint) || (name == "glyphlines" && !glyphs) {
+                assert!(!swift.contains(&prefix), "{name}");
+                continue;
+            }
+            assert!(swift.contains(&format!("{prefix}{number}\n")), "{name} at {number}");
+            number += 1;
+        }
+    }
 }

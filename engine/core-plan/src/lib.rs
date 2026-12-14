@@ -224,7 +224,7 @@ impl Links {
         let appkit = host == AdmissionHost::AppKit;
         let uikit = native_tables::uikit_scene(host, self.style_column);
         move |key| {
-            support::lookup_for(key, uikit)
+            support::lookup_for(key, uikit, appkit)
                 .filter(|rule| {
                     (host == AdmissionHost::UIKit || !matches!(rule, Lower::Paint(id) if matches!(exact_schema::StyleId::from_bit(u32::from(*id)), Some(exact_schema::StyleId::PressHaptic | exact_schema::StyleId::Filter))))
                         && (appkit || (!matches!(rule, Lower::Style(p) if p.scroll_spacing())
@@ -240,9 +240,9 @@ impl Links {
                         .then_some(Lower::Metadata)
                 })
                 .or_else(|| {
-                    (appkit
-                        && SELECT & self.property_mask & HOST_COMMANDS != 0
-                        && (key == "command.scrollIntoView" || key.strip_prefix("command.").is_some_and(appkit_command)))
+                    (SELECT & self.property_mask & HOST_COMMANDS != 0
+                        && ((host != AdmissionHost::Portable && key == "command.share")
+                            || (appkit && (key == "command.scrollIntoView" || key.strip_prefix("command.").is_some_and(appkit_command)))))
                     .then_some(Lower::Metadata)
                 })
                 .or_else(|| {
