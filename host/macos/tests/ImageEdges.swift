@@ -30,6 +30,61 @@ extension MacImageLoader {
     try check(3, 80, 80, 40)
   }
 
+  @MainActor static func checkSymbols() {
+    let loader = MacImageLoader()
+    let view = SceneImageView(nodeId: 7, frame: NSMakeRect(0, 0, 24, 20))
+    let layer = view.layer!.sublayers!.first!
+    let parent = NSView(frame: view.frame)
+    parent.addSubview(view)
+    var reports: [CGSize] = []
+    func configure(_ scale: CGFloat, _ tint: NSColor = .red) {
+      view.configure(
+        source: "sf/star.fill", kind: 2, fit: 2, tint: tint, label: "Star",
+        scale: scale, loader: loader, onNatural: { if let size = $0 { reports.append(size) } })
+      view.layout()
+    }
+    for scale: CGFloat in [2, 1, 2] {
+      configure(scale)
+      let image = layer.contents as! CGImage
+      configure(scale)
+      precondition(image === view.currentImage, "unchanged symbol drew twice")
+      guard image.width == Int(24 * scale), image.height == Int(20 * scale),
+        layer.contentsScale == scale
+      else {
+        fatalError(
+          "symbol drew \(image.width) by \(image.height) at \(layer.contentsScale)x for \(scale)x")
+      }
+    }
+    func pixels() -> Data { view.currentImage!.dataProvider!.data! as Data }
+    let red = pixels()
+    let placed = view.currentImage
+    view.configure(
+      source: "sf/star.fill", kind: 2, fit: 2, tint: .red, label: "Star",
+      hintSize: CGSize(width: 24.125, height: 20.125), scale: 2, loader: loader, onNatural: nil)
+    precondition(view.currentImage === placed, "fractional hint replaced the placed symbol")
+    configure(2, .blue)
+    let blue = pixels()
+    precondition(red != blue)
+    configure(2, .red.withAlphaComponent(0.5))
+    let half = pixels()
+    precondition(half != red && half.max()! <= 128 && half.max()! > 0)
+    configure(2, .blue)
+    precondition(pixels() == blue, "translucent tint weakened the next color")
+    configure(2, .clear)
+    precondition(pixels().allSatisfy({ $0 == 0 }), "clear tint left symbol pixels")
+    configure(2, .red)
+    precondition(pixels() == red && reports.count == 1)
+    view.symbolPaintConfiguration = .init(hierarchicalColor: .green)
+    configure(2)
+    precondition(pixels() != red)
+    view.symbolPaintConfiguration = nil
+    configure(2)
+    precondition(pixels() == red, "symbol kept the old paint mode")
+    view.resetForRecycle(newId: 8)
+    configure(2, .blue)
+    precondition(pixels() == blue && reports.count == 2, "recycled symbol kept its previous state")
+  }
+
   @MainActor static func checkRasterChanges() {
     let loader = MacImageLoader()
     let source = "assets/photo.png"
@@ -42,6 +97,8 @@ extension MacImageLoader {
         data: nil, width: width, height: width / 2, bitsPerComponent: 8, bytesPerRow: 0,
         space: CGColorSpaceCreateDeviceRGB(),
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+      context.setFillColor(CGColor(gray: 1, alpha: 1))
+      context.fill(CGRect(x: 0, y: 0, width: width, height: width / 2))
       let bitmap = MacLoadedImage(cgImage: context.makeImage()!, natural: natural)
       for key in ["asset:\(source)", url] {
         loader.remember(bitmap, loader.cacheKey(key, pixels, fit))
@@ -55,15 +112,50 @@ extension MacImageLoader {
     for kind: UInt32 in [1, 0] {
       view.resetForRecycle(newId: 3 + kind)
       view.frame.size = CGSize(width: 96, height: 96)
-      func configure(_ fit: UInt32, _ scale: CGFloat = 1) {
+      func configure(_ fit: UInt32, _ scale: CGFloat = 1, tint: NSColor? = nil) {
         view.configure(
-          source: kind == 1 ? source : url, kind: kind, fit: fit, tint: nil, label: "Photo",
+          source: kind == 1 ? source : url, kind: kind, fit: fit, tint: tint, label: "Photo",
           hintSize: CGSize(width: 64, height: 64), scale: scale, loader: loader, onNatural: nil)
       }
       configure(2)
       precondition(view.currentImage?.width == 64, "Use the incoming size before placement")
       view.frame.size = CGSize(width: 64, height: 64)
+      let layer = view.layer!.sublayers!.first!
+      func rendered() -> CGImage { layer.contents as! CGImage }
+      view.applyBoxChrome(cornerRadius: 6, backgroundColor: NSColor.white.cgColor)
+      view.layout()
+      configure(2)
+      precondition(rendered() === view.currentImage)
+      precondition(view.layer!.backgroundColor == NSColor.white.cgColor)
+      configure(2, tint: .red)
+      let red = rendered()
+      precondition(red !== view.currentImage)
+      view.applyBoxChrome(
+        cornerRadius: 8, backgroundColor: nil, borderWidth: 1, borderColor: NSColor.red.cgColor)
+      precondition(view.layer!.masksToBounds && view.layer!.borderWidth == 1)
+      precondition(
+        view.layer!.backgroundColor == nil && view.layer!.borderColor == NSColor.red.cgColor)
+      precondition(rendered() === red, "A border change redrew the tinted pixels")
+      view.layout()
+      configure(2, tint: .red)
+      precondition(rendered() === red, "Layout or a repeated tint redrew the same pixels")
+      view.frame.size = CGSize(width: 52, height: 52)
+      view.layout()
+      precondition(rendered() === red && layer.frame == view.bounds)
+      view.frame.size = CGSize(width: 64, height: 64)
+      configure(2, tint: .blue)
+      let blue = rendered()
+      precondition(blue.dataProvider!.data! as Data != red.dataProvider!.data! as Data)
+      view.applyBoxChrome(cornerRadius: 0, backgroundColor: nil)
+      precondition(!view.layer!.masksToBounds && view.layer!.borderWidth == 0)
+      configure(2, tint: .clear)
+      guard (rendered().dataProvider!.data! as Data).allSatisfy({ $0 == 0 }) else {
+        fatalError("clear tint left raster pixels")
+      }
+      configure(3, tint: .blue)
+      precondition(rendered().width == 128 && rendered() !== view.currentImage)
       configure(3)
+      precondition(rendered() === view.currentImage && view.layer!.masksToBounds)
       precondition(view.currentImage?.width == 128, "Cover needs more detail than contain")
       configure(3, 2)
       precondition(view.currentImage?.width == 256, "Decode for the new display scale")
@@ -76,6 +168,12 @@ extension MacImageLoader {
       precondition(view.currentImage?.width == 384, "Keep a sufficient bitmap on shrink")
       configure(4)
       precondition(view.currentImage?.width == 512, "Center the full original")
+      view.configure(
+        source: "", kind: kind, fit: 2, tint: nil, label: "", scale: 1,
+        loader: loader, onNatural: nil)
+      precondition(
+        layer.contents == nil && !view.layer!.masksToBounds,
+        "Empty image retained the previous crop")
       precondition(!loader.hasPendingLoads)
     }
     loader.expectNoNetwork()
@@ -158,6 +256,7 @@ MainActor.assumeIsolated {
   MacImageLoader.checkCancelledStart()
   try! MacImageLoader().checkFreshDiskHit()
   MacImageLoader.checkRasterChanges()
+  MacImageLoader.checkSymbols()
   guard #available(macOS 26, *) else { return }
   NSApplication.shared.setActivationPolicy(.accessory)
   let frame = NSMakeRect(100, 100, 600, 400)

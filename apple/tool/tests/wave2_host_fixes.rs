@@ -210,8 +210,8 @@ fn native_appearance_respects_header_search_and_removed_nodes() {
 
     // W1 negative control: restoring force-unwrap in cssCanReceive must trap/fail.
     let seeded_receive = src.replacen(
-        "  guard let node = s.node(id) else { return false }\n  let effect: ExactSceneEffect? = s.row(id, .effect)\n  return effect?.interactive != 0 && !s.inert(id) && node.flags & SceneFlag.disabled == 0",
-        "  let effect: ExactSceneEffect? = s.row(id, .effect)\n  return effect?.interactive != 0 && !s.inert(id) && s.node(id)!.flags & SceneFlag.disabled == 0",
+        "guard let node = s.node(id) else { return false }\n  let effect: ExactSceneEffect? = s.row(id, .effect)\n  guard effect?.interactive != 0",
+        "let node = s.node(id)!\n  let effect: ExactSceneEffect? = s.row(id, .effect)\n  guard effect?.interactive != 0",
         1,
     );
     assert_ne!(
@@ -222,6 +222,17 @@ fn native_appearance_respects_header_search_and_removed_nodes() {
     let seeded_r_bin = tmp.path().join("na_seed_receive");
     fs::write(&seeded_r_path, &seeded_receive).unwrap();
     compile_swift(&[&seeded_r_path, &harness_path], &[], &seeded_r_bin);
+
+    let covered = src.replacen(
+        "return s.acceptsTarget(id, generation: node.generation)",
+        "return !s.inert(id)",
+        1,
+    );
+    assert_ne!(covered, src);
+    let covered_path = tmp.path().join("CoveredSeed.swift");
+    let covered_bin = tmp.path().join("na_seed_cover");
+    fs::write(&covered_path, covered).unwrap();
+    compile_swift(&[&covered_path, &harness_path], &[], &covered_bin);
 
     let ungated = src.replacen("!nativeSearchField(view) && ", "", 1);
     assert_ne!(ungated, src);
@@ -242,6 +253,10 @@ fn native_appearance_respects_header_search_and_removed_nodes() {
         "NativeAppearance nil-node hitTest failed:\nstatus={:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
         res.status
     );
+    let swallowed = run_on_sim(&sim, &covered_bin);
+    assert!(!swallowed.status.success());
+    assert!(String::from_utf8_lossy(&swallowed.stderr)
+        .contains("header cover swallowed the search hit"));
     let missed = run_on_sim(&sim, &search_bin);
     assert!(!missed.status.success());
     assert!(String::from_utf8_lossy(&missed.stderr)
@@ -875,7 +890,11 @@ struct StyleCornerClipMain {
     s.nodes[2] = ExactSceneNode(node: 2, flags: 0, frame: box.frame)
     s.clips[2] = ExactSceneClipRect(x: 0, y: 0, width: 120, height: 80)
     s.paints[2] = uniformPaint
+    // The applier styles a box before assigning its first frame.
+    let frame = box.frame
+    box.frame = .zero
     host.style(2)
+    box.frame = frame
 
     guard let boxMask = box.layer.mask as? CAShapeLayer, let boxPath = boxMask.path else {
       check(false, "rounded clipped SceneBox must install a CAShapeLayer clip mask")
@@ -1275,8 +1294,7 @@ struct ChromeBarItemsMain {
     profile.primaryAction?.performWithSender(nil, target: nil)
     check(session.pressed.last?.0 == 22, "badge action lost its node")
 
-    // A module may insert its own menus after mounting, including between
-    // two projected items. Rebuilding the header must leave those items live.
+    // Module menus between projected items must survive a header rebuild.
     let tools = UIBarButtonItem(title: "Tools", menu: UIMenu(children: []))
     let filter = UIBarButtonItem(title: "Filter", menu: UIMenu(children: []))
     let bar = detailVC.navigationItem
@@ -1315,13 +1333,12 @@ struct ChromeBarItemsMain {
 
 #[test]
 fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
-    let chrome_src = fs::read_to_string(repo_root().join("apple/swift/Chrome.swift")).unwrap();
+    let chrome_path = repo_root().join("apple/swift/Chrome.swift");
+    let chrome_src = fs::read_to_string(&chrome_path).unwrap();
     let tmp = tempfile::tempdir().unwrap();
-    let chrome_path = tmp.path().join("Chrome.swift");
     let harness_path = tmp.path().join("Harness.swift");
     let bin = tmp.path().join("chrome_bar_items");
 
-    fs::write(&chrome_path, &chrome_src).unwrap();
     fs::write(&harness_path, CHROME_BAR_ITEMS_HARNESS).unwrap();
     let badge_path = repo_root().join("apple/swift/ChromeBadge.swift");
     compile_swift(&[&chrome_path, &badge_path, &harness_path], &[], &bin);
@@ -1331,18 +1348,11 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
         "let _ = (c, entry.node, r, s)",
         2,
     );
-    assert_ne!(
-        seeded_chrome, chrome_src,
-        "W1 Chrome bar items seed anchor must exist"
-    );
-    let seeded_path = tmp.path().join("ChromeSeed.swift");
-    let seeded_bin = tmp.path().join("chrome_bar_items_seed");
-    fs::write(&seeded_path, &seeded_chrome).unwrap();
-    compile_swift(
-        &[&seeded_path, &badge_path, &harness_path],
-        &[],
-        &seeded_bin,
-    );
+    assert_ne!(seeded_chrome, chrome_src, "missing bar item seed anchor");
+    let seed = tmp.path().join("ChromeSeed.swift");
+    let mutant = tmp.path().join("chrome_bar_items_seed");
+    fs::write(&seed, &seeded_chrome).unwrap();
+    compile_swift(&[&seed, &badge_path, &harness_path], &[], &mutant);
 
     let Some(sim) = acquire_simulator() else {
         eprintln!("no simulator runtime; verified compilation only");
@@ -1355,16 +1365,13 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
         res.status.success() && stdout.contains("CHROME_BAR_ITEMS_PASSED"),
         "Chrome bar items test failed:\nstdout:\n{stdout}\nstderr:\n{stderr}"
     );
-    let seeded_res = run_on_sim(&sim, &seeded_bin);
-    assert!(
-        !seeded_res.status.success(),
-        "W1 seeded Chrome.swift omitting applyChromeBarItems MUST fail"
-    );
+    let seeded_res = run_on_sim(&sim, &mutant);
     let seeded_err = String::from_utf8_lossy(&seeded_res.stderr);
     assert!(
-        seeded_err.contains("leading items must supplement Back button")
-            || seeded_err.contains("expected 1 leading item"),
-        "unexpected Chrome bar items seed stderr: {seeded_err}"
+        !seeded_res.status.success()
+            && (seeded_err.contains("leading items must supplement Back button")
+                || seeded_err.contains("expected 1 leading item")),
+        "expected missing bar items to fail: {seeded_err}"
     );
     let badge_src = fs::read_to_string(&badge_path).unwrap();
     for (from, to, failure) in [
@@ -1435,9 +1442,9 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
             (&badge_src, &chrome_path)
         };
         assert_eq!(source.matches(from).count(), 1, "{from}");
-        fs::write(&seeded_path, source.replace(from, to)).unwrap();
-        compile_swift(&[&seeded_path, other, &harness_path], &[], &seeded_bin);
-        let result = run_on_sim(&sim, &seeded_bin);
+        fs::write(&seed, source.replace(from, to)).unwrap();
+        compile_swift(&[&seed, other, &harness_path], &[], &mutant);
+        let result = run_on_sim(&sim, &mutant);
         let error = String::from_utf8_lossy(&result.stderr);
         assert!(
             !result.status.success() && error.contains(failure),
