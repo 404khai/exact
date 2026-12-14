@@ -780,6 +780,7 @@ impl CoreLayoutDriver {
                 }
             }
         }
+        let owner = meta.parent;
         if !matches!(
             kind,
             LayoutKind::Button
@@ -797,6 +798,7 @@ impl CoreLayoutDriver {
                 }
             }
         }
+        self.table_on_mount(slot, owner, kind);
         Ok(())
     }
 

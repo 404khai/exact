@@ -597,3 +597,30 @@ fn recycled_children_start_with_the_same_layout_work_as_appended_children() {
     eprintln!("layout charges: appended {appended}, recycled {recycled}");
     assert_eq!(recycled, appended);
 }
+
+#[test]
+fn a_flex_item_keeps_its_parent_for_intrinsic_sizing_on_later_edits() {
+    let mut tree = SimpleTree::default();
+    let root = tree.insert(
+        None,
+        BoxStyle {
+            display: Display::Flex,
+            ..Default::default()
+        },
+    );
+    let mut style = block();
+    style
+        .flex_item_keywords
+        .set_preferred(0, Some(IntrinsicSizeKeyword::MinContent));
+    let item = tree.insert(Some(root), style);
+    tree.insert(Some(item), common::sized(40., 12.));
+    let mut job = new_session(tree);
+    let (before, _) = txn_run(&mut job, root, 600, Solver::Flex);
+    assert_eq!(job.arena().get(before).size.height, u(12));
+    job.begin_txn();
+    job.txn_insert(Some(item), common::sized(60., 20.));
+    let (id, _) = txn_run(&mut job, root, 600, Solver::Flex);
+    assert_eq!(job.arena().get(id).size.height, u(32));
+    while job.rollback_txn(&mut Budget::new(1)).is_none() {}
+    assert_eq!(job.accepted_root(), Some(before));
+}
