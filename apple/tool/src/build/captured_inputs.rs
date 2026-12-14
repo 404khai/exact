@@ -747,6 +747,25 @@ pub(super) fn add_editor_sources(
     }
 }
 
+pub(super) fn emit_commands(
+    selected: Option<CapturedInputs>,
+    sources: &mut Vec<PathBuf>,
+    header: &mut String,
+    swift: &mut String,
+) {
+    // The image companion shares its first member with the captured session.
+    let base = selected.map_or("exact_session_", CapturedInputs::prefix);
+    sources.push(crate::root().join("apple/swift/FieldCommands.swift"));
+    *header += &format!(
+        "uint32_t {base}take_host_commands(void *, void *, void (*)(void *, uint32_t, uint32_t));\n\
+         uint32_t {base}acknowledge_host_commands(void *, const ExactSceneAcknowledgement *, void *, void (*)(void *, uint32_t, uint32_t));\n"
+    );
+    *swift += &format!(
+        "let takeFieldCommands = {base}take_host_commands\n\
+         let acknowledgeFieldCommands = {base}acknowledge_host_commands\n"
+    );
+}
+
 pub(super) fn emit_field_entries(
     sources: &mut Vec<PathBuf>,
     header: &mut String,
@@ -783,17 +802,7 @@ pub(super) fn emit_field_entries(
             sources.push(root.join("apple/swift/FieldAutofocus.swift"));
         }
         if commands {
-            // The image companion shares its first member with the captured session.
-            let base = inputs.prefix();
-            sources.push(root.join("apple/swift/FieldCommands.swift"));
-            *header += &format!(
-                "uint32_t {base}take_host_commands(void *, void *, void (*)(void *, uint32_t, uint32_t));\n\
-                 uint32_t {base}acknowledge_host_commands(void *, const ExactSceneAcknowledgement *, void *, void (*)(void *, uint32_t, uint32_t));\n"
-            );
-            *swift += &format!(
-                "let takeFieldCommands = {base}take_host_commands\n\
-                 let acknowledgeFieldCommands = {base}acknowledge_host_commands\n"
-            );
+            emit_commands(Some(inputs), sources, header, swift);
         }
         if companion {
             inputs.image_prefix()

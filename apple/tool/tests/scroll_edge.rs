@@ -471,6 +471,10 @@ func commit(
   }
 }
 
+@MainActor func reorderCredit(_ view: SessionView, _ id: UInt32) -> UIEdgeInsets {
+  UIEdgeInsets(top: 6, left: 0, bottom: 0, right: 0)
+}
+
 @main
 struct ScrollEdgeProbe {
   @MainActor
@@ -622,9 +626,32 @@ struct ScrollEdgeProbe {
     require(scrollA.bottomEdgeEffect.style == .automatic && scrollA.bottomEdgeEffect.isHidden, "hidden only")
     require(scrollA.leftEdgeEffect.style == .automatic && !scrollA.leftEdgeEffect.isHidden, "clear previous sides")
 
+    // An element's frame can be relative to a layout-only box. The native
+    // content inset and the safe edge already paid by padding each count once.
+    test_scene_set_node(13, 1, SceneKind.box.rawValue, 0, 0, 430, 390, 200, 10, SceneRole.none.rawValue)
+    test_scene_set_node(14, 1, SceneKind.box.rawValue, 0, 0, 70, 100, 40, 13, SceneRole.none.rawValue)
+    commit(revision: 11, whole: false, nodes: [13, 14])
+    takeAndAck()
+    scrollA.contentInsetAdjustmentBehavior = .never
+    scrollA.contentInset = UIEdgeInsets(top: 14, left: 0, bottom: 10, right: 0)
+    scrollA.contentSize = CGSize(width: 390, height: 1200)
+    session.revealElement([
+      (48, 14), (49, 4 * 64), (50, 0), (51, 0), (52, 0),
+      (48, 10), (49, 16 * 64), (50, 0), (51, 0), (52, 0), (28, 14),
+    ])
+    require(scrollA.contentOffset.y == 460, "reveal start pays target margin and scroll padding")
+    session.revealElement([(31, 14)])
+    require(scrollA.contentOffset.y == 460, "nearest keeps a visible row still")
+    session.revealElement([(29, 14)])
+    require(scrollA.contentOffset.y == 365, "center in the unobscured port with fresh insets")
+    session.revealElement([(30, 14)])
+    require(scrollA.contentOffset.y == 250, "end at the trailing content inset")
+    session.revealElement([(28, 999)])
+    require(scrollA.contentOffset.y == 250, "a missing target leaves the scroll position alone")
+
     // 8. SessionView.dispose() -> closeScrollEdgeHost resets active views and detaches host (P12)
     test_scene_set_scroll_edge(10, 1)
-    commit(revision: 11, whole: false, edges: [10])
+    commit(revision: 12, whole: false, edges: [10])
     takeAndAck()
     checkUniform(scrollA, style: .soft, hidden: false, label: "before-dispose")
     require(ScrollEdgeHost.attached(to: session) != nil, "host must be attached before dispose")
@@ -818,6 +845,7 @@ fn compile_real_session_probe(dir: &Path, name: &str, host_swift: &Path) -> Path
         root().join("apple/swift/ApplierApply.swift"),
         root().join("apple/swift/Snapshot.swift"),
         root().join("apple/swift/Reports.swift"),
+        root().join("apple/swift/Reveal.swift"),
         root().join("apple/swift/RowRecycle.swift"),
         host_swift.to_path_buf(),
         harness_swift,

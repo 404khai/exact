@@ -1,6 +1,10 @@
 import UIKit
 
 extension SessionView {
+  // Concrete overloads are linked only for the commands the plan uses.
+  @inline(__always) private func focusEditor<T>(_ id: T) {}
+  @inline(__always) private func revealElement<T>(_ batch: T) {}
+
   @discardableResult
   func applyFieldCommands(_ owner: UnsafeMutableRawPointer, _ ack: ExactSceneAcknowledgement?)
     -> Bool
@@ -19,8 +23,10 @@ extension SessionView {
       return takeFieldCommands(owner, buffer, receive)
     }
     var explicit = false
-    for (kind, argument) in commands {
+    var start = commands.startIndex
+    for (index, command) in commands.enumerated() {
       guard session == owner else { return true }
+      let (kind, argument) = command
       switch kind {
       case 2:
         explicit = true
@@ -28,9 +34,14 @@ extension SessionView {
       case 3:
         explicit = true
         endEditing(false)
+      case 16...47:
+        revealElement(commands[start...index])
+      case 48...52:
+        continue
       default:
         break
       }
+      start = index + 1
     }
     return explicit
   }
