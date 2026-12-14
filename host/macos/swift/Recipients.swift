@@ -90,12 +90,12 @@ final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEdi
   private func applyValue(_ value: String) {
     // The worker can echo several earlier drafts while the caret is already
     // inside the next address. Assigning objectValue would tokenize that draft.
-    if let seen = echoes.lastIndex(of: value) {
+    if let seen = echoes.lastIndex(where: { sameMacFieldValue($0, value) }) {
       authored = value
       echoes.removeFirst(seen + 1)
       return
     }
-    guard value != authored else { return }
+    guard !sameMacFieldValue(value, authored) else { return }
     if editor?.hasMarkedText() == true {
       deferredValue = value
       return
@@ -113,13 +113,13 @@ final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEdi
   func commitDraft(to host: SessionView, id: UInt32) -> Bool {
     guard id == nodeId, host.views[nodeId] === self else { return false }
     let value = entries.flatMap(split).joined(separator: ", ")
-    guard value != published else { return true }
+    guard !sameMacFieldValue(value, published) else { return true }
     let previous = published
     published = value
     echoes.append(value)
     if echoes.count > 32 { echoes.removeFirst() }
     if host.deliverFieldText(nodeId: nodeId, value: value) { return true }
-    if echoes.last == value {
+    if let last = echoes.last, sameMacFieldValue(last, value) {
       published = previous
       echoes.removeLast()
     }
