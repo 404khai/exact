@@ -72,7 +72,7 @@ pub fn event_record(attr: &str) -> Option<&'static str> {
         // was.
         "pointerdown" | "pointerup" | "pointermove" | "contextmenu" => Some("PointerEvent"),
         "wheel" => Some("WheelEvent"),
-        "drop" | "dragenter" | "dragleave" => Some("DragEvent"),
+        "drop" | "dragenter" | "dragover" | "dragleave" => Some("DragEvent"),
         "atompress" => Some("AtomEvent"),
         "keydown" | "key" | "keycapture" | "keyup" => Some("KeyboardEvent"),
         "scroll" => Some("ScrollEvent"),

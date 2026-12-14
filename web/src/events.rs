@@ -132,6 +132,7 @@ pub(crate) const fn disposition(kind: EventKind) -> Disposition {
         E::Midimessage => Disposition::Refused("midimessage needs its own web delivery mechanism"),
         E::Dragstart | E::Dragend => Disposition::Refused("dragstart and dragend need a web transfer source"),
         E::Dragenter => Disposition::Refused("dragenter needs its own web delivery mechanism"),
+        E::Dragover => Disposition::Refused("dragover needs a web drag source"),
         E::Dragleave => Disposition::Refused("dragleave needs its own web delivery mechanism"),
         E::Currententrychange => Disposition::Refused("currententrychange needs its own web delivery mechanism"),
         E::Navigatesuccess => Disposition::Refused("navigatesuccess needs its own web delivery mechanism"),

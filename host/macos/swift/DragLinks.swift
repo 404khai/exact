@@ -48,6 +48,7 @@ final class LinkSource: NSObject, NSDraggingSource {
   func draggingSession(
     _ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation
   ) {
+    localTransfer?.end()?.finish()
     lift?.finish()
   }
 
