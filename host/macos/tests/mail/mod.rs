@@ -885,6 +885,11 @@ fn exercise_collection_sides(worker: bool) {
         worker,
         "Collection",
         r#"
+keyframes appear:
+  from opacity=0
+keyframes vanish:
+  to opacity=0
+
 routes nav:
   home "/" split width=280 minWidth=800:
     detail "/detail"
@@ -922,6 +927,9 @@ component Cards:
   state still = false
   state wide = false
   state swapped = false
+  state visible = false
+  action fade:
+    visible = !visible
   action reorder:
     swapped = !swapped
   action resize:
@@ -955,6 +963,13 @@ component Cards:
         view width=(wide ? 100 : 50) height=15 background-color="red" testId="immediate"
           translate=(wide ? "50% 0px" : "0% 0px") transition="translate 300ms linear"
           -exact-layout-transition=(wide ? "none" : "300ms linear")
+        if visible:
+          view position="absolute" left=5 top=3 width=90 height=40 background-color="green" opacity=0.8 testId="badge":
+            animation=(still ? "none" : "appear 200ms ease both")
+            -exact-exit-animation=(still ? "none" : "vanish 350ms ease both")
+            view position="absolute" top=0 right=0 width=30 height=14 background-color="red" testId="stripe"
+            button "Remove" press=fade testId="removeBadge" width=40 height=35
+      button "Fade" testId="fade" press=fade
       row width=160 height=55:
         for name in (swapped ? ["lake", "park"] : ["park", "lake"]) key=name:
           view testId=name width=(wide ? 75 : 60) height=(wide ? 50 : 40) background-color="blue"

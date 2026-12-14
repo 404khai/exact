@@ -109,6 +109,7 @@ extension SessionView {
     }
     restoreMacScaleVisibility(self, snapshot, revision)
     accessibilityRoots += try snapshot.apply(revision)
+    fades.retire(self, snapshot, removed, whole) { appRowRecycleContainsOld(recyclePlan, $0) }
     let changedRoots = routeRoots.update(self, snapshot, revision)
     refreshShownAuthority(session!, snapshot)
     if macosHasDialogs {
@@ -307,6 +308,7 @@ extension SessionView {
       syncEntryVisibility(in: snapshot)
     }
     transitions.apply(self, snapshot)
+    fades.apply(self, snapshot, updates)
     syncAppMenuCommands(
       self, snapshot, revision, whole: whole, changed: touched, removed: removed,
       reordered: !reorderedParents.isEmpty)

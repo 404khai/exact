@@ -8,6 +8,7 @@ package = "exact-macos"
 paths = [
     "host/macos",
     "apple/transform/TransitionTiming.swift",
+    "apple/motion/KeyframeTracks.swift",
     "layout/corpus/data/flow-square.ttf",
     "apps/fieldbook",
     "apps/web-fixture/data",
