@@ -415,7 +415,8 @@ fn local_values(p: &Plan, site: NodesId, b: &BindingsRow, allows: impl Fn(&Value
     });
     let minimum = b.id == StyleId::MinWidth as u16;
     scoped
-        && crate::code::binding_values::<0>(p, b, minimum, |v| accepted(&v).then_some(())).is_some()
+        && crate::code::binding_values::<0>(p, b, minimum, false, |v| accepted(&v).then_some(()))
+            .is_some()
 }
 
 fn keyed_min_width(p: &Plan, port: NodesId) -> bool {

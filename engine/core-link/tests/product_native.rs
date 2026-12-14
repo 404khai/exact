@@ -327,6 +327,378 @@ fn plan_uses_color_scheme_gates_only_color_scheme_bindings() {
 }
 
 #[test]
+fn plan_uses_colour_roles_and_accent_color_gate_p9_strictly() {
+    let compile = |body: &str| {
+        let src = format!("component App\n{body}");
+        contract::compile(&src).unwrap_or_else(|e| panic!("compile failed for `{src}`: {e}"))
+    };
+    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let hello =
+        contract::compile_path(&manifest_dir.join("../../apps/hello/app.contract")).unwrap();
+    assert!(!exact_core_link::plan_uses_colour_roles(&hello));
+    assert!(!exact_core_link::plan_uses_accent_color(&hello));
+
+    let notes =
+        contract::compile_path(&manifest_dir.join("../../apps/notes/app.contract")).unwrap();
+    assert!(!exact_core_link::plan_uses_colour_roles(&notes));
+    assert!(!exact_core_link::plan_uses_accent_color(&notes));
+
+    let literal_hex = compile(
+        r##"  state active = false
+  view
+    column background-color="#FFFFFF" border-width=1 border-style="solid" border-color=(active ? "#111111" : "#E6E1D9")
+      text "Literal" color="light-dark(#1C1B19, #F5F5F7)"
+"##,
+    );
+    assert!(
+        !exact_core_link::plan_uses_colour_roles(&literal_hex),
+        "literal hex and light-dark colours must not enable dynamic colours (P9)"
+    );
+
+    let role_bg = compile(
+        r#"  view
+    column background-color="Canvas"
+      text "Role" color="-exact-secondary-label"
+"#,
+    );
+    assert!(exact_core_link::plan_uses_colour_roles(&role_bg));
+    assert!(!exact_core_link::plan_uses_accent_color(&role_bg));
+
+    let dynamic_choice_role = compile(
+        r##"  state hot = false
+  view
+    column background-color=(hot ? "AccentColor" : "#00000000")
+      text "Choice"
+"##,
+    );
+    assert!(exact_core_link::plan_uses_colour_roles(
+        &dynamic_choice_role
+    ));
+
+    let accent_scope = compile(
+        r##"  view
+    column accent-color="light-dark(#a92d21, #ff9b90)"
+      text "Branded"
+"##,
+    );
+    assert!(exact_core_link::plan_uses_accent_color(&accent_scope));
+    assert!(exact_core_link::plan_uses_colour_roles(&accent_scope));
+
+    let uncoloured_border = compile(
+        r#"  view
+    column border-top-width=1 border-top-style="solid"
+      text "Rule"
+"#,
+    );
+    assert!(
+        exact_core_link::plan_uses_colour_roles(&uncoloured_border),
+        "border without explicit side colour falls back to ColourRole::CanvasText"
+    );
+
+    let unset_border = compile(
+        r##"  state active = false
+  view
+    column border-top-width=1 border-top-style="solid" border-top-color=(active ? "#112233" : "unset")
+      text "Cleared"
+"##,
+    );
+    assert!(
+        exact_core_link::plan_uses_colour_roles(&unset_border),
+        "border colour that can evaluate to \"unset\" falls back to ColourRole::CanvasText"
+    );
+
+    let zero_border = compile(
+        r#"  view
+    column border-top-width=0 border-top-style="none"
+      text "NoBorder"
+"#,
+    );
+    assert!(
+        !exact_core_link::plan_uses_colour_roles(&zero_border),
+        "zero-width or border-style: none must not enable dynamic colours (P9)"
+    );
+
+    let zero_width_solid = compile(
+        r#"  view
+    column border-top-width=0 border-top-style="solid"
+      text "ZeroSolid"
+"#,
+    );
+    assert!(
+        !exact_core_link::plan_uses_colour_roles(&zero_width_solid),
+        "solid border with explicit zero width never draws (P9)"
+    );
+
+    let positive_width_none_style = compile(
+        r#"  view
+    column border-top-width=1 border-top-style="none"
+      text "NoneStyle"
+"#,
+    );
+    assert!(
+        !exact_core_link::plan_uses_colour_roles(&positive_width_none_style),
+        "border with explicit style=none never draws (P9)"
+    );
+
+    let shorthand_none = compile(
+        r#"  view
+    column border="none"
+      text "ShorthandNone"
+"#,
+    );
+    assert!(
+        !exact_core_link::plan_uses_colour_roles(&shorthand_none),
+        "border=\"none\" shorthand must not enable dynamic colours via currentcolor"
+    );
+
+    let derived_unset_border = compile(
+        r##"  state active = false
+  derive bc = active ? "#112233" : "unset"
+  view
+    column border-top-width=1 border-top-style="solid" border-top-color=bc
+      text "DerivedUnset"
+"##,
+    );
+    assert!(
+        exact_core_link::plan_uses_colour_roles(&derived_unset_border),
+        "derived border colour with an unset arm falls back to ColourRole::CanvasText"
+    );
+
+    let inline_none_border = compile(
+        r##"  state active = false
+  view
+    column border-top-width=1 border-top-style="solid" border-top-color=(active ? "#112233" : none)
+      text "InlineNone"
+"##,
+    );
+    assert!(
+        exact_core_link::plan_uses_colour_roles(&inline_none_border),
+        "border colour with a none arm falls back to ColourRole::CanvasText"
+    );
+
+    let unparseable_border = compile(
+        r##"  state active = false
+  derive bc = active ? "#112233" : "not-a-colour"
+  view
+    column border-top-width=1 border-top-style="solid" border-top-color=bc
+      text "Unparseable"
+"##,
+    );
+    assert!(
+        exact_core_link::plan_uses_colour_roles(&unparseable_border),
+        "unparseable border colour falls back to ColourRole::CanvasText"
+    );
+
+    // Compiler-emitted inset-grouped list metrics expand to semantic colour roles at runtime.
+    let grouped_metric = compile(
+        r#"  action act
+    let _ = 1
+  view
+    list listStyle="inset-grouped"
+      section
+        button press=act
+          text "Action"
+"#,
+    );
+    assert!(
+        exact_core_link::plan_uses_colour_roles(&grouped_metric),
+        "compiler-emitted grouped list metric colours must enable dynamic colours"
+    );
+
+    // Non-literal and sliced theme tokens defined in app.forma fail closed (`true`).
+    let dir =
+        std::env::temp_dir().join(format!("exact-core-link-theme-role-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("app.forma"),
+        "forma sample\n\naxes\n  mode = default | alt\n\ntheme\n  sample.card = Canvas\n  sample.sliced = #ffffff\n    when mode=alt: Canvas\n  sample.hex_sliced = #ffffff\n    when mode=alt: #222222\n  sample.bw = 0px\n    when mode=alt: 2px\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("app.contract"),
+        "component App\n  view\n    column background-color=\"sample.card\"\n      text \"Hi\"\n",
+    )
+    .unwrap();
+    let themed = contract::compile_path(&dir.join("app.contract")).unwrap();
+    assert!(
+        exact_core_link::plan_uses_colour_roles(&themed),
+        "theme token resolving to a colour role must enable dynamic colours"
+    );
+
+    std::fs::write(
+        dir.join("app.contract"),
+        "component App\n  view\n    column background-color=\"sample.sliced\"\n      text \"Hi\"\n",
+    )
+    .unwrap();
+    let sliced = contract::compile_path(&dir.join("app.contract")).unwrap();
+    assert!(
+        sliced
+            .theme
+            .iter()
+            .any(|r| sliced.str(r.name) == "sample.sliced" && r.slices.len > 0),
+        "fixture must emit a sliced colour theme row"
+    );
+    assert!(
+        exact_core_link::plan_uses_colour_roles(&sliced),
+        "sliced theme token with hex default and role alternate must fail closed"
+    );
+
+    // Nested sliced theme token inside light-dark(...) must also fail closed via recorded reads.
+    std::fs::write(
+        dir.join("app.contract"),
+        "component App\n  view\n    column background-color=\"light-dark(sample.hex_sliced, #000000)\"\n      text \"Hi\"\n",
+    )
+    .unwrap();
+    let nested_sliced = contract::compile_path(&dir.join("app.contract")).unwrap();
+    assert!(
+        exact_core_link::plan_uses_colour_roles(&nested_sliced),
+        "sliced theme token nested inside light-dark(...) must fail closed"
+    );
+
+    // Sliced length token with 0px default on uncoloured solid border must fail closed.
+    std::fs::write(
+        dir.join("app.contract"),
+        "component App\n  view\n    column border-top-width=\"sample.bw\" border-top-style=\"solid\"\n      text \"Hi\"\n",
+    )
+    .unwrap();
+    let sliced_width = contract::compile_path(&dir.join("app.contract")).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        exact_core_link::plan_uses_colour_roles(&sliced_width),
+        "sliced border-width token with 0px default and non-zero alternate must fail closed"
+    );
+
+    // Omitted or currentColor border on a node with provably literal text colour stays role-free (`P9`).
+    let literal_current_border = compile(
+        r##"  view
+    column
+      column color="#123456" border-top-width=1 border-top-style="solid"
+        text "FixedCurrent"
+      column color="light-dark(#111111, #EEEEEE)" border-top-width=1 border-top-style="solid" border-top-color="currentColor"
+        text "PairedCurrent"
+"##,
+    );
+    assert!(
+        !exact_core_link::plan_uses_colour_roles(&literal_current_border),
+        "currentColor or omitted border-color on literal/light-dark text colour needs no colour roles"
+    );
+
+    // Persisted and late state slots start outside authored choices (`P13`), so a literal initializer is open.
+    let literal_state_bg = compile(
+        r##"  state bg = "#112233"
+  view
+    column background-color=bg
+      text "State"
+"##,
+    );
+    assert!(
+        !exact_core_link::plan_uses_colour_roles(&literal_state_bg),
+        "non-persisted state with only literal initializer stays role-free"
+    );
+    let mut persisted_bg = literal_state_bg.clone();
+    persisted_bg.slots[0].persist = true;
+    assert!(
+        exact_core_link::plan_uses_colour_roles(&persisted_bg),
+        "persisted colour state must fail closed instead of assuming its literal initializer"
+    );
+    let mut late_bg = literal_state_bg;
+    late_bg.slots[0].late = true;
+    assert!(
+        exact_core_link::plan_uses_colour_roles(&late_bg),
+        "late colour state must fail closed instead of assuming its literal initializer"
+    );
+
+    // Inset border without a role colour uses fixed INSET_SHADES (`P9`); with a role colour it links roles.
+    let inset_literal = compile(
+        r#"  view
+    column border-top-width=1 border-top-style="inset"
+      text "Inset"
+"#,
+    );
+    assert!(
+        !exact_core_link::plan_uses_colour_roles(&inset_literal),
+        "border-style=\"inset\" without a role colour uses fixed INSET_SHADES and needs no colour roles"
+    );
+    let inset_role = compile(
+        r#"  view
+    column border-top-width=1 border-top-style="inset" border-top-color="-exact-separator"
+      text "InsetRole"
+"#,
+    );
+    assert!(
+        exact_core_link::plan_uses_colour_roles(&inset_role),
+        "border-style=\"inset\" with a role border-color must enable dynamic colours"
+    );
+
+    // Later border-color binding overriding an earlier literal on the same node clears the literal
+    // guarantee so a fallback to ColourRole::CanvasText is detected.
+    let mut overridden = compile(
+        r##"  view
+    column border-top-width=1 border-top-style="solid" border-top-color="#112233"
+      text "Overridden"
+"##,
+    );
+    assert!(!exact_core_link::plan_uses_colour_roles(&overridden));
+    let none_off = overridden.code.len() as u32;
+    overridden.code.to_mut().extend_from_slice(&[
+        exact_plan::Opcode::None as u8,
+        exact_plan::Opcode::Return as u8,
+    ]);
+    let existing: Vec<_> = overridden
+        .node(exact_plan::NodesId(0))
+        .bindings
+        .iter()
+        .map(|bid| overridden.binding(bid))
+        .collect();
+    let new_start = overridden.bindings.len() as u32;
+    overridden.bindings.to_mut().extend(existing);
+    overridden.bindings.to_mut().push(exact_plan::BindingsRow {
+        kind: exact_plan::BindingKind::Style,
+        id: exact_kernel_style::StyleId::BorderColorTop as u16,
+        expr: exact_plan::Code {
+            offset: none_off,
+            len: 2,
+        },
+        written: true,
+    });
+    let new_len = overridden.bindings.len() as u32 - new_start;
+    let node0 = &mut overridden.nodes.to_mut()[0];
+    node0.bindings.start = new_start;
+    node0.bindings.len = new_len;
+    let top_color_bindings = overridden
+        .node(exact_plan::NodesId(0))
+        .bindings
+        .iter()
+        .filter(|&bid| {
+            let b = overridden.binding(bid);
+            b.kind == exact_plan::BindingKind::Style
+                && b.id == exact_kernel_style::StyleId::BorderColorTop as u16
+        })
+        .count();
+    assert_eq!(top_color_bindings, 2);
+    assert!(
+        exact_core_link::plan_uses_colour_roles(&overridden),
+        "later border-color binding failing literal check must override earlier literal binding"
+    );
+
+    // Corpus check: shipping apps with semantic colour roles enable dynamic colours.
+    for app in [
+        "../../apps/shop/app.contract",
+        "../../apps/caltrain/app.contract",
+        "../../apps/plant-life/app.contract",
+        "../../apps/duo-lab/app.contract",
+        "../../android/hybrid/tests/fixtures/dynamic-colours-demo/app.contract",
+    ] {
+        let plan = contract::compile_path(&manifest_dir.join(app)).unwrap();
+        assert!(
+            exact_core_link::plan_uses_colour_roles(&plan),
+            "{app} uses semantic colour roles and must select dynamic colours"
+        );
+    }
+}
+
+#[test]
 fn ios_literal_admission_admits_hr_form_controls_textarea_rows_and_fixed_forma_tokens() {
     let dir = std::env::temp_dir().join(format!("exact-core-link-w3-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

@@ -20,7 +20,9 @@ pub use catalog::{AdmissionHost, CATALOGUE};
 pub mod baked;
 pub use code::resource_evaluation_order;
 mod code;
-pub use code::{closed_words, display_toggles, literal_numbers, optional_displays};
+pub use code::{
+    binding_closed_values, closed_words, display_toggles, literal_numbers, optional_displays,
+};
 mod computed;
 pub mod paint;
 mod paint_field;

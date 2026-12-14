@@ -23,6 +23,7 @@ pub mod app;
 #[cfg(not(exact_core_no_std))]
 pub use app::{ExactApp, NavSnapshot, WindowWaker, NAV_SNAPSHOT_SCHEMA};
 mod border;
+pub use border::inset_rgba;
 mod carried;
 #[cfg(not(exact_core_no_std))]
 mod clock_arm;
@@ -120,6 +121,8 @@ pub use routing::checked as session_routes;
 mod sites;
 #[cfg(not(exact_core_no_std))]
 mod submit;
+#[cfg(all(exact_native, not(exact_core_no_std)))]
+pub use submit::ExternalHrefOutcome;
 #[cfg(not(exact_core_no_std))]
 mod terminal_companion;
 #[cfg(not(exact_core_no_std))]

@@ -78,6 +78,8 @@ internal class ExactDialogHost(
     private val scene: SceneState,
     private val measurer: TextMeasurer,
     private val images: ImageStore,
+    private val vectors: ExactVectorRenderer,
+    private val themeState: ExactThemeState,
     private val owner: OwnerGate,
     private val handleProvider: () -> Long,
     private val nowMsProvider: () -> Long,
@@ -297,11 +299,21 @@ internal class ExactDialogHost(
         }
     }
 
-    fun onDarkModeChanged(darkMode: Boolean) {
-        for (held in presented.values) {
+    private var pendingThemeRebuild: Boolean = false
+
+    fun onThemeChanged(darkMode: Boolean) {
+        // Mark alerts for rebuild on the next `sync(darkMode)` so open native `AlertDialog`s pick
+        // up both light/dark transitions and wallpaper palette updates.
+        pendingThemeRebuild = true
+        for ((id, held) in presented) {
+            if (held.isAlert) continue
             held.sheetCanvas?.let { cv ->
                 cv.isDarkMode = darkMode
                 cv.invalidate()
+            }
+            val spec = specs[id]
+            if (spec != null && spec.open) {
+                updateSheet(held, spec, darkMode)
             }
         }
     }
@@ -490,7 +502,8 @@ internal class ExactDialogHost(
     }
 
     fun sync(darkMode: Boolean) {
-        val themeChanged = darkMode != lastDarkMode
+        val themeChanged = pendingThemeRebuild || darkMode != lastDarkMode
+        pendingThemeRebuild = false
         lastDarkMode = darkMode
         if (activity.isFinishing || activity.isDestroyed) {
             dismissAll()
@@ -1051,6 +1064,8 @@ internal class ExactDialogHost(
             scene = scene,
             measurer = measurer,
             images = images,
+            vectors = vectors,
+            themeState = themeState,
             onPress = onPress,
             onScrollReport = { nodeId, offsetY -> onScrollReport(sheetCanvas, nodeId, offsetY) },
             onGestureCommit = { rev, node, gen, wireKind, payload ->
@@ -1210,7 +1225,11 @@ internal class ExactDialogHost(
             }
 
             val hasOwnBg = (node.bgColor ushr 24) != 0
-            val surfaceBg = if (hasOwnBg) Color.TRANSPARENT else if (darkMode) 0xFF1C1B1F.toInt() else 0xFFFFFFFF.toInt()
+            val surfaceBg = if (hasOwnBg) {
+                Color.TRANSPARENT
+            } else {
+                themeState.sheetSurfaceArgb(darkMode)
+            }
             val topRadiusPx = if (node.radiusTL > 0f || node.radiusTR > 0f) {
                 maxOf(node.radiusTL, node.radiusTR) * density
             } else {
