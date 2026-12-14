@@ -1,4 +1,5 @@
 use super::*;
+use exact_game_core::math::Vec3;
 
 #[cfg(debug_assertions)]
 fn assets() -> crate::ModelAssets {
