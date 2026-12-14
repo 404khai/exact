@@ -30,7 +30,8 @@ func fieldAcceptance(_ host: SessionView, _ id: UInt32, _ complete: @escaping ([
         stage = "rejected input"
         field.text = "Rejected"; settled {
             check(field.text == "Accepted" && host.snapshot!.text(id) == "Accepted", "engine-refused keystroke stays in the field")
-            check((inspect()["turns"] as! [[String: Any]]).last?["verdict"] as? String == "Dropped", "rejection did not reach the engine")
+            // A stale target drains without entering the engine turn log.
+            check(host.postedRuns == 0 && (inspect()["turns"] as! [[String: Any]]).count == turns.count, "rejected input added a turn")
             let start = field.position(from: field.beginningOfDocument, offset: 1)!, end = field.position(from: field.beginningOfDocument, offset: 3)!
             field.selectedTextRange = field.textRange(from: start, to: end)
             let before = selection()
@@ -44,24 +45,34 @@ func fieldAcceptance(_ host: SessionView, _ id: UInt32, _ complete: @escaping ([
                 settled {
                     check(field.markedTextRange.map { field.text(in: $0) ?? "" } == marked && marked != nil, "unchanged text revision drops marked text")
                     check(selection() == selected, "composition revision moves caret")
-                    field.unmarkText(); field.sendActions(for: .editingChanged)
                     stage = "composition commit"
                     // Opening the list destroys this incarnation, even while the keyboard is up.
                     settled {
                         stage = "destroyed responder"
                         settled {
-                            check(host.snapshot!.node(id) == nil && !field.isFirstResponder && field.superview == nil, "destroyed node keeps first responder")
-                            finish()
+                            func retired() {
+                                check(host.snapshot!.node(id) == nil && host.views[id] == nil && !field.isFirstResponder && field.window == nil, "destroyed node keeps first responder")
+                                finish()
+                            }
+                            // UIKit owns the outgoing view tree until the pop ends.
+                            if let pop = host.navigation.values.compactMap({ $0.transitionCoordinator }).first {
+                                pop.animate(alongsideTransition: nil) { _ in retired() }
+                            } else { retired() }
                         }
                         host.open("/")
                     }
+                    field.unmarkText(); field.sendActions(for: .editingChanged)
+                    // An identical unmarked edit needs no new presentation.
+                    if host.postedRuns == 0 && host.presentationIsSettled { host.afterPresentation?() }
                 }
                 revise()
             }
             revise()
         }
         host.seedOverride = "field-target-generation-zero"
+        let pending = host.postedRuns
         field.sendActions(for: .editingChanged)
+        check(host.postedRuns == pending + 1, "rejection did not reach the engine")
         host.seedOverride = priorSeed
     }
     field.sendActions(for: .editingChanged)
