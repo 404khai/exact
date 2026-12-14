@@ -1200,6 +1200,14 @@ fn draggable_link_is_opt_in() {
             r#"draggable=true dataTransfer=DataTransfer(text="Lake")"#,
             true,
         ),
+        (
+            r#"draggable=true dataTransfer=DataTransfer(files=["assets/z.jpg"], names=["Peak"])"#,
+            true,
+        ),
+        (
+            r#"draggable=true dataTransfer=DataTransfer(text="Peak", html=`<p>Peak</p><img src="assets/z.jpg">`, pictures=["assets/z.jpg"])"#,
+            true,
+        ),
     ] {
         let plan = contract::compile(&format!(
             "component App:\n  view:\n    link href=\"/items\" {attr}:\n      text \"Items\"\n"
@@ -1213,6 +1221,10 @@ fn draggable_link_is_opt_in() {
         let mut links = String::new();
         hooks.emit(&mut links);
         assert_eq!(links.contains("UIDragInteractionDelegate"), expected);
+        assert_eq!(
+            crate::selection::drag_assets(&plan),
+            attr.contains("assets/")
+        );
         assert!(!links.contains("UIDropInteractionDelegate"));
     }
 }

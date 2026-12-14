@@ -56,7 +56,7 @@ component App:
               list virtualized=true listStyle="none" width=240 height=240 estimated-item-height=96:
                 for i in rows key=`r${i}`:
                   row height=96:
-                    link href="/detail" springload=true dropAccept="x-exact/landmark" dropReject=members drop=collect(i) draggable=true -exact-lift-shape="inset(-12px round 27px)" -exact-lift-background="-exact-secondary-grouped-background" dataTransfer=DataTransfer(text="Landmark", html="<b>Landmark</b>", type="x-exact/landmark", data=`${i}`) dragstart=mark(i, "S") dragend=mark(i, "E") testId=`link-${i}` width=240 height=96:
+                    link href="/detail" springload=true dropAccept="x-exact/landmark" dropReject=members drop=collect(i) draggable=true -exact-lift-shape="inset(-12px round 27px)" -exact-lift-background="-exact-secondary-grouped-background" dataTransfer=DataTransfer(text="Landmark", html=`<p>Landmark</p><p><img src="assets/sender.png"></p>`, pictures=["assets/sender.png"], type="x-exact/landmark", data=`${i}`) dragstart=mark(i, "S") dragend=mark(i, "E") testId=`link-${i}` width=240 height=96:
                       text `Collection ${i}`
               row testId="tile" width=240 height=64 dropAccept="x-exact/landmark" drop=place:
                 scroll testId="nest" width=96 height=48 overflow-x="scroll" scroll=moved dropAccept="x-exact/landmark" drop=land dragenter=enter dragover=aim dragleave=leave:
