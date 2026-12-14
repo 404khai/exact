@@ -398,13 +398,15 @@ component App:
             .filter(|f| exact_core_eval::calls::handler(*f).is_some())
             .map(|f| format!("stdlib.{}", f.name())),
     );
-    // Only AppKit supports caret paint and scroll reveal insets.
-    let ios_styles = [
+    // Both transition styles have paint slots. Only UIKit uses the layout one.
+    assert!(positive.remove("style.layout_transition"));
+    let ios_keys = [
+        "handlers.event.pan",
         "style.layout_transition",
         "style.rotate",
         "style.rotate_axis",
     ];
-    keys.extend(ios_styles.map(String::from));
+    keys.extend(ios_keys.map(String::from));
     for host in [
         AdmissionHost::AppKit,
         AdmissionHost::UIKit,
@@ -421,7 +423,15 @@ component App:
         }
         let mut expected = positive.clone();
         if host == AdmissionHost::UIKit {
-            expected.extend(ios_styles.map(String::from));
+            expected.extend(ios_keys.map(String::from));
+            assert!(matches!(lookup("style.transition"), Some(Lower::Paint(_))));
+            assert!(matches!(
+                lookup("style.layout_transition"),
+                Some(Lower::Paint(_))
+            ));
+        } else {
+            assert!(matches!(lookup("style.transition"), Some(Lower::Metadata)));
+            assert!(lookup("style.layout_transition").is_none());
         }
         if host != AdmissionHost::AppKit {
             assert!(expected.remove("style.caret_color"));
