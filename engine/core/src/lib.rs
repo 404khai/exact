@@ -1278,9 +1278,13 @@ impl CoreSession {
         self.scratch.text_memos.push(text.clone());
         Ok(text)
     }
-    fn unmount_node(&mut self, id: SlotId) -> Result<(), CoreFault> {
+    fn unmount_node(
+        &mut self,
+        id: SlotId,
+        retiring_parent: Option<SlotId>,
+    ) -> Result<(), CoreFault> {
         self.end_bindings(id)?;
-        self.detach_order(id)?;
+        self.detach_order(id, retiring_parent)?;
         self.layout
             .unmount(id, &mut self.scratch.journal, &mut self.layout_links.driver)?;
         if self.arena.contains(id) {
@@ -1298,7 +1302,7 @@ impl CoreSession {
                 &mut self.scratch.journal,
                 &mut self.layout_links.driver,
             )?,
-            Write::Remove(id) => self.unmount_node(*id)?,
+            Write::Remove(id) => self.unmount_node(*id, None)?,
             Write::Create(..) | Write::Property(..) => {}
         }
         if let Write::Create(id, _) | Write::Set(id, _) = &write {

@@ -2258,6 +2258,7 @@ grow = [
   [14, "Invalidate a native height anchor when its insets change at the same frame (LLP 1215.003)."],
   [11, "Keep off-grid box lengths in the point representation through layout (LLP 1190)."],
   [46, "Resolve each changed run of keyed style declarations once before the next field or child (LLP 1190 C4)."],
+  [18, "Retire a declared row in child order and clear its rendered children together (LLP 1190 C3)."],
 ]
 
 [[piece]]
