@@ -9,6 +9,17 @@ pub(crate) fn emit_desktop_links(selected: &SelectedPlan, header: &mut String, s
     emit_video_and_world_links(selected, swift);
     emit_form_control_links(selected, swift);
     emit_box_shadow_links(selected, swift);
+    if selected.text_selection && selected.native_hints {
+        swift.push_str(include_str!("../swift/SelectableParagraph.swift"));
+    } else {
+        swift.push_str(r#"
+@MainActor enum MacParagraph {
+  @inline(__always) static func display(_ reader:NSTextView, _ text:NSAttributedString) {}
+  @inline(__always) static func reader(_ view: SceneTextView) -> NSTextView? { nil }
+  @inline(__always) static func configure(_ view: SceneTextView, _ snapshot: Snapshot, _ id: UInt32, _ enabled: Bool, _ pointerNone: Bool) {}
+}
+"#);
+    }
     if selected.gradient && selected.native_hints {
         swift.push_str(include_str!("../../../apple/gradient/NativeGradient.swift"));
     } else {

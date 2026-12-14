@@ -149,11 +149,11 @@ pub fn plain_text_style(p: &Plan, node: &exact_plan::NodesRow, b: &BindingsRow) 
     {
         return None;
     }
-    Some(
-        node.node_type == crate::vocab::NodeType::Text as u8
-            && literal_none(p, b)
-            && passive(p, node),
-    )
+    Some(literal_none(p, b) && plain_label(p, node))
+}
+
+fn plain_label(p: &Plan, node: &exact_plan::NodesRow) -> bool {
+    node.node_type == crate::vocab::NodeType::Text as u8 && passive(p, node)
 }
 
 fn passive(p: &Plan, node: &exact_plan::NodesRow) -> bool {
@@ -169,42 +169,67 @@ fn passive(p: &Plan, node: &exact_plan::NodesRow) -> bool {
         })
 }
 
-fn selection(p: &Plan, b: &BindingsRow) -> Option<bool> {
-    if b.kind != BindingKind::Style || b.id != crate::vocab::StyleId::UserSelect as u16 {
-        return None;
+pub fn selection_binding(p: &Plan, b: &BindingsRow) -> bool {
+    b.kind == BindingKind::Style
+        && b.id == crate::vocab::StyleId::UserSelect as u16
+        && crate::direct(p.code(b.expr), exact_plan::Opcode::Str)
+            .is_some_and(|id| p.str(exact_plan::StrId(id)) == "text")
+}
+
+pub fn uses_text_selection(p: &Plan) -> bool {
+    p.bindings.iter().any(|b| selection_binding(p, &b))
+}
+
+/// A single paragraph uses the native text view. Only an enclosing box
+/// needs an interaction shared by several labels.
+pub fn uses_selection_group(p: &Plan) -> bool {
+    uses_text_selection(p)
+        && p.nodes
+            .iter()
+            .any(|n| selection_boundary(p, &n) == Some(true))
+}
+
+pub fn selectable_group(p: &Plan, id: exact_plan::NodesId, b: &BindingsRow) -> bool {
+    if !selection_binding(p, b) {
+        return false;
     }
-    match p.str(exact_plan::StrId(crate::direct(
-        p.code(b.expr),
-        exact_plan::Opcode::Str,
-    )?)) {
-        "text" => Some(true),
-        "none" => Some(false),
-        _ => None,
+    let node = p.node(id);
+    node.node_type == crate::vocab::NodeType::View as u8
+        && passive(p, &node)
+        && (p.nodes.iter().any(|n| n.parent == Some(id))
+            || p.regions.iter().any(|r| r.parent == Some(id))
+            || p.component_uses.iter().any(|r| r.parent == Some(id))
+            || p.component_slots.iter().any(|r| r.parent == Some(id)))
+}
+
+/// Explicit exclusions and inner groups stop traversal. A selectable
+/// paragraph already has its own native presenter.
+pub(super) fn selection_boundary(p: &Plan, node: &exact_plan::NodesRow) -> Option<bool> {
+    node.bindings.iter().find_map(|id| {
+        let b = p.binding(id);
+        if b.kind != BindingKind::Style || b.id != crate::vocab::StyleId::UserSelect as u16 {
+            return None;
+        }
+        if literal_none(p, &b) {
+            return Some(false);
+        }
+        (node.node_type == crate::vocab::NodeType::View as u8 && selection_binding(p, &b))
+            .then_some(true)
+    })
+}
+
+/// Whether a native text row should present a read-only selectable paragraph.
+pub fn selectable_text<const SELECT: u32>(p: &Plan, id: exact_plan::NodesId) -> bool {
+    if const { SELECT & support::PLAIN_TEXT_NONE == 0 } {
+        return false;
     }
-}
-
-/// UIKit can share one non-editable input across the paragraphs of a passive box.
-pub fn selectable_prose(p: &Plan, node: &exact_plan::NodesRow, b: &BindingsRow) -> bool {
-    use crate::vocab::NodeType;
-    selection(p, b) == Some(true)
-        && matches!(
-            NodeType::from_wire(node.node_type),
-            Some(NodeType::Text | NodeType::View)
-        )
-        && passive(p, node)
-}
-
-/// A plan with only inert labels needs neither selection rows nor interaction code.
-pub fn uses_text_selection<const SELECT: u32>(p: &Plan) -> bool {
-    support::unread_style::<SELECT>(crate::vocab::StyleId::UserSelect as u16)
-        && p.bindings.iter().any(|b| selection(p, &b) == Some(true))
-}
-
-/// Explicit declarations form boundaries. Unspecified descendants inherit at the host.
-pub fn text_selection(p: &Plan, node: &exact_plan::NodesRow) -> Option<bool> {
-    node.bindings
-        .iter()
-        .find_map(|id| selection(p, &p.binding(id)))
+    let node = p.node(id);
+    node.node_type == crate::vocab::NodeType::Text as u8
+        && node
+            .bindings
+            .iter()
+            .any(|id| selection_binding(p, &p.binding(id)))
+        && plain_label(p, &node)
 }
 
 fn literal_none(p: &Plan, b: &BindingsRow) -> bool {

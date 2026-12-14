@@ -366,8 +366,8 @@ admission! {
         ContentVisibility,
         ContainIntrinsicHeight,
     }
-    // Literal none on passive labels needs no extra row. UIKit also reads
-    // text selection on passive prose into the native selection table.
+    // Literal none leaves a plain label unchanged. Literal user-select text
+    // selects a native paragraph or a group of passive labels on UIKit.
     plain_text_none {
         UserSelect,
         OutlineStyle,

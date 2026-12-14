@@ -90,6 +90,42 @@ extension ExactMacAppDelegate {
         }
       }
       checkGradient(true)
+      guard let paragraph = view("reader"),
+        let reader = paragraph.subviews.first as? NSTextView
+      else { fatalError("missing native selectable paragraph") }
+      paragraph.displayIfNeeded()
+      precondition(reader.string == "One mountain" && reader.isSelectable && !reader.isEditable)
+      precondition(reader.frame == paragraph.bounds && reader.textContainerInset == .zero)
+      precondition(
+        paragraph.hitTest(NSPoint(x: paragraph.frame.midX, y: paragraph.frame.midY)) === reader)
+      paragraph.isHidden = true
+      precondition(
+        paragraph.hitTest(NSPoint(x: paragraph.frame.midX, y: paragraph.frame.midY)) == nil)
+      paragraph.isHidden = false
+      guard let blocked = view("clamped-reader"),
+        let clamped = blocked.subviews.first as? NSTextView
+      else { fatalError("missing clamped text") }
+      precondition(blocked.hitTest(NSPoint(x: blocked.frame.midX, y: blocked.frame.midY)) == nil)
+      precondition(clamped.isSelectable && clamped.textContainer?.maximumNumberOfLines == 1)
+      precondition(clamped.textContainer?.lineBreakMode == .byTruncatingTail)
+      precondition(reader.textContainer?.maximumNumberOfLines == 0)
+      reader.setSelectedRange(NSRange(location: 4, length: 8))
+      let scratch = NSPasteboard.withUniqueName()
+      defer { scratch.releaseGlobally() }
+      let selected = reader.attributedString().attributedSubstring(from: reader.selectedRange())
+      precondition(selected.string == "mountain")
+      if scratch.setString("probe", forType: .string) {
+        scratch.declareTypes(reader.writablePasteboardTypes, owner: nil)
+        precondition(reader.writeSelection(to: scratch, types: reader.writablePasteboardTypes))
+        precondition(scratch.string(forType: .string) == selected.string)
+      } else {
+        FileHandle.standardError.write(
+          Data("Private pasteboard unavailable. Checked the native text range only.\n".utf8))
+      }
+      paragraph.needsDisplay = true
+      paragraph.displayIfNeeded()
+      precondition(reader.selectedRange() == NSRange(location: 4, length: 8))
+      precondition(paragraph.layer?.contents == nil && !paragraph.isAccessibilityElement())
       // The background window has no screen compositor. Attach the real
       // AppKit layer tree to an offscreen Core Animation destination.
       var root = cover
@@ -286,7 +322,10 @@ extension ExactMacAppDelegate {
       precondition(idle() && color.layer?.animation(forKey: background) == nil)
       precondition(host.performAccessiblePress(toggle.key))
       wait("expanded model") { abs(pivot.affineTransform().a - 1) < 0.01 }
+      precondition(reader.string == "Two lakes" && reader.selectedRange().length == 0)
       checkGradient(false)
+      paragraph.displayIfNeeded()
+      precondition(reader.string == "Two lakes" && reader.selectedRange().length == 0)
       color.displayIfNeeded()
       if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
         precondition(idle() && color.layer?.animation(forKey: background) == nil)

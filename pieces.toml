@@ -903,6 +903,8 @@ grow = [
   [408, "Admit and present route-owned link menus with current checkmarks. LLP 1245.000 S4."],
   [105, "Animate the current native background after UIKit paints. LLP 1172.012 E4."],
   [144, "Paint selected linear backgrounds with the local native appearance. LLP 1263."],
+  [41, "Use a native text view for selection and share the component traversal with plan admission. LLP 1263."],
+  [13, "Select the appropriate native presenter for standalone labels and multi-paragraph groups. LLP 1172.023.000."],
 ]
 
 [[piece]]
@@ -1330,6 +1332,7 @@ grow = [
   [144, "Select a measured label per paragraph and test inherited changes. LLP 1258.003 D4."],
   [1, "Admit string conversion in a closed display guard. LLP 1190 C7."],
   [45, "Admit literal UIKit selection owners and send their boundaries with the native scene."],
+  [7, "Resolve group boundaries and label exclusions once in the native presentation table. LLP 1172.023.000."],
   [6, "Distinguish a disabled route Back control from an absent one and share guard selection. LLP 1172.023.000 section 9."],
   [75, "Publish ranges of created list rows in preorder and check edits across moved subtrees (LLP 1250.003 D1)."],
   [-5, "Borrow staged items when publishing native changes (LLP 1250.003 D1)."],
@@ -1340,6 +1343,7 @@ grow = [
   [9, "Match borrowed list keys once and retain each match through placement (LLP 1250.003 D1)."],
   [125, "Resolve linear backgrounds at link time and publish typed stops. LLP 1263."],
   [5, "Walk mounted subtrees with one pending stack and retire dropped slots in order (LLP 1190 C3)."],
+  [164, "Check all mounts with the shared ancestor walk and publish selectable paragraphs. LLP 1263."],
 ]
 
 [[piece]]
@@ -2842,6 +2846,9 @@ grow = [
   [29, "Clear recycled Mac choice state without querying unchanged controls (LLP 1252 D3)."],
   [53, "Track background timing through deferred AppKit paint and reuse. LLP 1172.012 E4."],
   [24, "Apply the native gradient to the current box fill. LLP 1263."],
+  [6, "Skip empty layer writes when a Mac label has no box paint (LLP 1252 section 9)."],
+  [97, "Use the native reader in place of the static text image. LLP 1263."],
+  [6, "Charge Mac label bitmaps by row stride and reuse vacant slots within the pixel budget (LLP 1252 section 9)."],
 ]
 
 [[piece]]

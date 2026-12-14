@@ -796,6 +796,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         regions::in_forest(p, *span, n)
     };
     let mut horizontal_ports = None;
+    let mut glyph_sites = None;
     let mut offsets = styles
         .filter(|_| SELECT & BOUND_STYLE != 0)
         .and_then(|s| Some((s.offsets?, s.parse, Default::default())));
@@ -1100,8 +1101,15 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             if const { SELECT & support::PLAIN_TEXT_NONE != 0 }
                 && bindings[id.0 as usize].rule.is_some()
                 && plain_text_style(p, &n, &b) == Some(false)
-                && !(host == AdmissionHost::UIKit && style_selection::selectable_prose(p, &n, &b))
+                && !(native_tables::uikit_scene(host, links.style_column)
+                    && selectable_group(p, exact_plan::NodesId(i as u32), &b))
                 && !(host == AdmissionHost::AppKit && style_selection::outline_none(p, &b))
+                && !((host == AdmissionHost::AppKit
+                    || native_tables::uikit_scene(host, links.style_column))
+                    && selection_binding(p, &b)
+                    && selectable_text::<SELECT>(p, exact_plan::NodesId(i as u32))
+                    && children[i] == 0
+                    && sites::native_paragraph(p, exact_plan::NodesId(i as u32), &mut glyph_sites))
             {
                 let key = format!("value.{}", bindings[id.0 as usize].name);
                 site(location, &key);

@@ -297,7 +297,7 @@ pub fn invalid_handles(plan: &Plan) -> impl Iterator<Item = (u32, &'static str)>
 
 pub fn resolve(plan: &Plan) -> Policies {
     let mut rows = BTreeMap::<u32, Presentation>::new();
-    let selection = crate::uses_text_selection::<{ u32::MAX }>(plan);
+    let selection = crate::uses_selection_group(plan);
     for (i, node) in plan.nodes.iter().enumerate() {
         let mut row = Presentation::default();
         for b in node
@@ -330,7 +330,7 @@ pub fn resolve(plan: &Plan) -> Policies {
             };
         }
         if selection {
-            row.selection = crate::text_selection(plan, &node);
+            row.selection = crate::style_selection::selection_boundary(plan, &node);
         }
         if row.styled() || row.depth != 0 || row.selection.is_some() {
             let entry = rows.entry(i as u32).or_default();

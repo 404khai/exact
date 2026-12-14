@@ -1133,27 +1133,28 @@ extension ExactMacAppDelegate {
       checkProfile(.displayP3)
       checkProfile(.sRGB)
       window.colorSpace = original
-      // Fill one complete turn of the cache and check both ends after eviction.
+      // Use small images to reach the entry limit before the pixel budget.
+      sample.setFrameSize(NSSize(width: 32, height: 14))
       scroll.rowImages = nil
       let oldest = bitmap(text: "0")
       let second = bitmap(text: "1")
-      for n in 2...32 { _ = bitmap(text: String(n)) }
+      for n in 2...128 { _ = bitmap(text: String(n)) }
       precondition(bitmap(text: "1") === second)
       precondition(bitmap(text: "0") !== oldest)
       // One-off subjects must not displace a frequently drawn sender.
       let sender = bitmap(text: "Sender")
-      for n in 0..<96 {
+      for n in 0..<384 {
         _ = bitmap(text: "Subject \(n)")
         if n % 5 == 4 {
           precondition(bitmap(text: "Sender") === sender, "redrew a recurring sender")
         }
       }
       // A label that stops recurring must lose its second chance.
-      for n in 0..<64 { _ = bitmap(text: "New \(n)") }
+      for n in 0..<256 { _ = bitmap(text: "New \(n)") }
       precondition(bitmap(text: "Sender") !== sender, "held a stale sender indefinitely")
       // Hit every slot, then force a replacement with no cold slot left.
       scroll.rowImages = nil
-      let full = (0..<32).map { bitmap(text: "Full \($0)") }
+      let full = (0..<128).map { bitmap(text: "Full \($0)") }
       for n in full.indices { precondition(bitmap(text: "Full \(n)") === full[n]) }
       _ = bitmap(text: "Another")
       precondition(bitmap(text: "Full 1") === full[1])
@@ -1163,7 +1164,11 @@ extension ExactMacAppDelegate {
         _ = bitmap(text: "other")
         precondition(bitmap(text: text) !== image)
       }
-      checkBypass(String(repeating: "a", count: 33))
+      let preview = String(repeating: "é", count: 32)
+      let saved = bitmap(text: preview)
+      _ = bitmap(text: "other")
+      precondition(bitmap(text: preview) === saved)
+      checkBypass(preview + "a")
       sample.setFrameSize(NSSize(width: 750, height: 32))
       let compact = bitmap(text: "Status #42")
       let fullWidth = Int(ceil(sample.bounds.width * sample.layer!.contentsScale))

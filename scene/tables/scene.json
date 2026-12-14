@@ -1506,6 +1506,16 @@
     {
       "name": "Text",
       "rows": "texts",
+      "native_fields": [
+        [
+          "selectable",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ]
+      ],
       "presented": true,
       "key": [
         "node"
