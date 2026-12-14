@@ -1031,11 +1031,12 @@ fn facts_of(
             }
         }
         let panel = tabbed.panels.binary_search(&n.declaration).is_ok();
-        let window = tabbed.windows.binary_search(&n.declaration).is_ok();
         let filled = |hole: &&String| hole.strip_suffix("/0") == Some(n.row.key.as_str());
         let hole = holes.iter().find(filled).cloned();
         let read = panel || entry.selected || entry.strings.iter().any(Option::is_some);
         let kept = hole.is_some();
+        // A contextual host can keep a declared virtual list as eager keyed rows.
+        let window = !kept && tabbed.windows.binary_search(&n.declaration).is_ok();
         let below = match read || kept || window {
             true => {
                 out.push(Fact {

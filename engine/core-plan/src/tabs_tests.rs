@@ -199,6 +199,10 @@ const CROSS_WINDOW_PANELS: &str = r#"component App
 "#;
 
 fn panel_windows(p: &exact_plan::Plan) -> Session {
+    panel_windows_with(p, DYNAMIC)
+}
+
+fn panel_windows_with(p: &exact_plan::Plan, links: Links) -> Session {
     boot_selected(
         p,
         7,
@@ -208,7 +212,7 @@ fn panel_windows(p: &exact_plan::Plan) -> Session {
         Links {
             regions: Some(TAB_REGIONS),
             columns: Some(&TAB_COLUMNS),
-            ..DYNAMIC
+            ..links
         },
     )
     .unwrap()
@@ -294,10 +298,9 @@ fn a_refused_panel_opening_keeps_both_windows_at_their_previous_rows_and_offsets
 }
 
 #[test]
-fn a_panel_opened_in_a_kept_window_reads_the_local_written_on_that_turn() {
+fn a_panel_opened_in_a_kept_list_reads_the_local_written_on_that_turn() {
     use exact_plan::EventKind;
-    let plan = contract::compile(
-        r#"component App:
+    let source = r#"component App:
   view:
     column navigationKey="none" navigationBack="back" position="relative":
       for group in ["one"] key=group:
@@ -319,26 +322,47 @@ component LocalTabs:
           view navigationKey="none" height=12 testId="body-a"
       list virtualized=true listStyle="none" estimated-item-height=24 height=96 width=120 testId="feed":
         for item in range(100) key=item:
-          column height=24:
+          column height=24 testId=`item-${item}`:
             if item == 0:
               column role="tabpanel" id="panel-b" position="static" height=12 testId="waiting":
                 text label navigationKey="none" testId="body-b"
-"#,
-    ).unwrap();
-    assert_eq!(crate::tab_panels(&plan), 2);
-    assert!(plan.slots.iter().all(|s| s.owner.is_some()));
-    let mut live = panel_windows(&plan);
-    let port = live.target("feed").unwrap();
-    let panel = live.target("waiting").unwrap();
-    assert!(live.target("body-a").is_some());
-    assert!(live.target("body-b").is_none());
-    let open = live.target("open").unwrap();
-    live.dispatch(open, EventKind::Press, None).unwrap();
-    assert!(live.target("body-a").is_none());
-    let body = live.target("body-b").unwrap();
-    assert_eq!(live.reader().get(body).unwrap().text, "new");
-    assert_eq!(live.core().layout_output(body).unwrap().parent, Some(panel));
-    assert_eq!(live.target("feed"), Some(port));
+"#;
+    let eager = source.replace("virtualized=true", "virtualized=true padding=4");
+    let mixed = eager.clone()
+        + r#"      list virtualized=true listStyle="none" estimated-item-height=24 height=96 width=120 testId="sibling":
+        for j in range(100) key=j:
+          view height=24 testId=`sibling-${j}`
+"#;
+    let development = Links {
+        theme: Some(FULL_THEME),
+        ..DYNAMIC
+    };
+    for (source, links, padded, sibling) in [
+        (source, DYNAMIC, false, false),
+        (mixed.as_str(), development, true, true),
+        (eager.as_str(), development, true, false),
+    ] {
+        let plan = contract::compile(source).unwrap();
+        assert_eq!(crate::tab_panels(&plan), 2);
+        assert!(plan.slots.iter().all(|s| s.owner.is_some()));
+        let mut live = panel_windows_with(&plan, links);
+        assert_eq!(live.target("item-99").is_some(), padded);
+        assert_eq!(live.target("sibling-0").is_some(), sibling);
+        assert!(live.target("sibling-99").is_none());
+        let port = live.target("feed").unwrap();
+        let panel = live.target("waiting").unwrap();
+        assert!(live.target("body-a").is_some());
+        assert!(live.target("body-b").is_none());
+        let open = live.target("open").unwrap();
+        live.dispatch(open, EventKind::Press, None).unwrap();
+        assert!(live.target("body-a").is_none());
+        let body = live
+            .target("body-b")
+            .unwrap_or_else(|| panic!("missing panel with padded={padded}, sibling={sibling}"));
+        assert_eq!(live.reader().get(body).unwrap().text, "new");
+        assert_eq!(live.core().layout_output(body).unwrap().parent, Some(panel));
+        assert_eq!(live.target("feed"), Some(port));
+    }
 }
 
 #[test]
