@@ -18,6 +18,13 @@ builds, tests and native builds use stable. On a nightly a panic is a trap: the
 page reports `E0003` once and the loop stops. A refusal a capability raises keeps
 its sentence there: the capability writes its receipt before the trap.
 
+A page build requires at least 15 GiB free on each volume that holds
+Cargo targets, intermediate files, content bake outputs or the delivery
+directory (`GAME_WEB_DIST` when set). For a new directory the build checks
+the nearest existing parent. A low-space error names the destination,
+the path checked and the available GiB. Free space on that volume before
+retrying. Removing build files on another disk cannot help.
+
 Delivery builds run the pinned optimizer, the release's own `wasm-opt` 133, from
 `.cache/exact3/binaryen/version_133` under the home directory (or the directory
 `EXACT3_BINARYEN` names):

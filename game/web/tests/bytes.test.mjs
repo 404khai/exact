@@ -57,7 +57,6 @@ import {
   marked,
   assertHeard,
   assertFreeSpace,
-  freeSpace,
   servedFile,
   pageSeams,
   games,
@@ -118,11 +117,32 @@ test('check picture glue rebases every asset fetch and refuses an unchanged seed
   assert.throws(() => pictureCheck(source.replace('`./assets/${name}`', '`../assets/${name}`')), /picture check did not rebase/);
 });
 
-test('stubbed capacity and path.win32 containment report their platform-limited evidence', async () => {
-  assert.doesNotThrow(() => assertFreeSpace(15 * 1024 ** 3));
-  assert.throws(() => assertFreeSpace(15 * 1024 ** 3 - 1), error => error.name === 'DiskCapacityError' && /disk capacity.*15 GiB.*fix: remove/.test(error.message));
-  assert.equal(await freeSpace('C:\\', async path => (assert.equal(path, 'C:\\'), { bavail: 7, bsize: 4096 })), 7 * 4096);
-  await assert.rejects(freeSpace('C:\\', async () => { throw Error('unavailable'); }), error => error.name === 'DiskCapacityError' && /disk capacity could not be read.*fix: make/.test(error.message));
+test('disk capacity uses available blocks and never rounds a refusal up to the limit', async () => {
+  const disk = bytes => async path => {
+    assert.equal(path, 'C:\\');
+    return { bavail: BigInt(bytes), bsize: 1n, bfree: 32n * 1024n ** 3n };
+  };
+  const limit = 15 * 1024 ** 3;
+  await assertFreeSpace('C:\\', disk(limit));
+  await assert.rejects(assertFreeSpace('C:\\', disk(limit - 1)), error =>
+    error.name === 'DiskCapacityError' && error.message.includes('C:\\') && /14\.99 GiB.*15 GiB.*fix:.*volume/.test(error.message));
+});
+
+test('a missing output checks its nearest existing parent and other read errors stop there', async () => {
+  const dir = resolve('new', 'page'), parent = dirname(dir), seen = [];
+  const denied = Object.assign(Error('unavailable'), { code: 'EACCES' });
+  const missing = Object.assign(Error('absent'), { code: 'ENOENT' });
+  const read = async path => {
+    seen.push(path);
+    if (path === dir) throw missing;
+    throw denied;
+  };
+  await assert.rejects(assertFreeSpace(dir, read), error => error.name === 'DiskCapacityError'
+    && error.cause === denied && error.message.includes(dir) && /could not be read.*fix:/.test(error.message));
+  assert.deepEqual(seen, [dir, parent]);
+});
+
+test('served paths stay under a Windows root with path.win32', () => {
   assert.equal(servedFile('C:\\Games\\dist', '/', win32), 'C:\\Games\\dist\\index.html');
   assert.equal(servedFile('C:\\Games\\dist', '/../secret', win32), null);
 });

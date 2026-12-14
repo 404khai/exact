@@ -34,9 +34,8 @@ export function selectToolchain(argv, env) {
   if (/^nightly(-\d{4}-\d{2}-\d{2})?$/.test(name ?? '')) return { name, nightly: true, kind: 'nightly' };
   throw Error(`toolchain ${JSON.stringify(name ?? '')} is neither stable nor a nightly; ${named}`);
 }
-export function toolchainEnv(toolchain, { RUSTUP_TOOLCHAIN: _, ...native }) {
-  return { native, wasm: toolchain.nightly ? { ...native, RUSTUP_TOOLCHAIN: toolchain.name } : native };
-}
+export const toolchainEnv = (toolchain, { RUSTUP_TOOLCHAIN: _, ...native }) =>
+  ({ native, wasm: toolchain.nightly ? { ...native, RUSTUP_TOOLCHAIN: toolchain.name } : native });
 export const assertSeed = (seed, known) =>
   assert(known.includes(seed), `--seed ${JSON.stringify(seed ?? '')} names no seeded failure; fix: name one of ${known.join(', ')}`);
 export function assertToolchainsAgree(miriUnit, cargoCheck) {
@@ -494,14 +493,18 @@ export function servedFile(root, pathname, path = { resolve, relative, isAbsolut
   const within = path.relative(root, file);
   return within && within !== '..' && !within.startsWith(`..${path.sep}`) && !path.isAbsolute(within) ? file : null;
 }
-export function assertFreeSpace(bytes) {
-  if (bytes >= 15 * 1024 ** 3) return;
-  throw Object.assign(Error(`disk capacity is under 15 GiB; fix: remove this lane’s target directories and stop`), { name: 'DiskCapacityError' });
-}
-/** Reads available filesystem bytes without a platform shell command and names an unavailable reading as disk capacity. */
-export async function freeSpace(path = homedir(), read = statfs) {
-  try { const value = await read(path); return Number(value.bavail) * Number(value.bsize); }
-  catch (cause) { throw Object.assign(Error(`disk capacity could not be read for ${path}; fix: make the filesystem capacity available and repeat the build`, { cause }), { name: 'DiskCapacityError' }); }
+export async function assertFreeSpace(destination, read = statfs, path = destination) {
+  let disk;
+  try { disk = await read(path); }
+  catch (cause) {
+    if (cause.code === 'ENOENT' && path !== dirname(path)) return assertFreeSpace(destination, read, dirname(path));
+    throw Object.assign(Error(`disk capacity could not be read at ${path} for ${destination}. fix: check access to this volume and retry`, { cause }), { name: 'DiskCapacityError' });
+  }
+  const gib = Number(disk.bavail) * Number(disk.bsize) / 1024 ** 3;
+  if (gib >= 15) return;
+  const checked = await realpath(path).catch(() => path);
+  const where = checked === destination ? destination : `${destination} (checked ${checked})`;
+  throw Object.assign(Error(`disk capacity for ${where} is ${Math.floor(gib * 100) / 100} GiB free, below the 15 GiB minimum. fix: free space on this volume and retry`), { name: 'DiskCapacityError' });
 }
 /** Serves a build; `seen` is told each path asked for. */
 export function serve(port, root, seen = () => {}) {
@@ -521,17 +524,24 @@ export function assertOutputDirectory(dist, tree, home, hasGit) {
   assert(!containsTree && dist !== home && dirname(dist) !== dist && !hasGit, `protected delivery directory ${dist}; fix: choose a dedicated page output directory outside these protected locations`);
 }
 
-export function countsTowardRuntimeBudget(file) {
-  return !file.startsWith('examples/') && !/(^|\/)(dist(?:-kept)?|target|tests)\/|^check.mjs$|(^|\/)page\.mjs$/.test(file);
-}
+export const countsTowardRuntimeBudget = file =>
+  !file.startsWith('examples/') && !/(^|\/)(dist(?:-kept)?|target|tests)\/|^check.mjs$|(^|\/)page\.mjs$/.test(file);
 
 export async function build(argv = process.argv) {
   const game = await selectGame(argv), place = placeOf(game, RECORD);
-  return withPageContent(game, place, () => buildPage(argv, game, place));
+  const toolchain = argv.includes('--development') ? { name: 'stable', nightly: false, kind: null } : selectToolchain(argv, process.env);
+  const target = resolve(place.target(toolchain.nightly ? `game/target/web-${toolchain.name}` : 'game/web/target', toolchain.nightly && toolchain.name));
+  const dist = resolve(process.env.GAME_WEB_DIST ?? game.dist);
+  const { native, wasm } = toolchainEnv(toolchain, place.env ?? process.env);
+  const { target_directory, build_directory = target_directory } = game.own ? { target_directory: place.scratch }
+    : JSON.parse(await commandsFrom()(['cargo', 'metadata', '--locked', '--no-deps', '--format-version', '1', '--manifest-path', place.manifest], native));
+  const paths = new Set([target, dist, target_directory, build_directory]);
+  if (game.looks || game.assets) paths.add(resolve(place.scratch));
+  for (const path of paths) await assertFreeSpace(path);
+  return withPageContent(game, place, () => buildPage(argv, game, place, { dist, target, toolchain, native, wasm }));
 }
 
-async function buildPage(argv, game, place) {
-  let dist = resolve(process.env.GAME_WEB_DIST ?? game.dist);
+async function buildPage(argv, game, place, { dist, target, toolchain, native, wasm: base }) {
   const written = new Set();
   const output = path => {
     const name = relative(dist, resolve(path));
@@ -539,14 +549,17 @@ async function buildPage(argv, game, place) {
   };
   const writeFile = async (path, bytes) => { await writeDisk(path, bytes); const name = output(path); if (name) written.add(name); };
   const copyFile = async (from, to) => { await mkdir(dirname(to), { recursive: true }); await copyDisk(from, to); const name = output(to); if (name) written.add(name); };
-  const development = argv.includes('--development'), seeded = argv.includes('--seed');
+  const development = toolchain.kind === null, seeded = argv.includes('--seed');
   const seed = seeded ? argv[argv.indexOf('--seed') + 1] : '';
   if (seeded) {
     const { pageSeeds, pageSeed } = await import('./tests/inject.mjs');
     assertSeed(seed, [...(await import('./tests/browser.mjs')).seeds, ...pageSeeds, ...(game.check?.seeds ?? [])]);
     game = pageSeed(game, seed);
   }
-  assertFreeSpace(await freeSpace());
+  const { soundCfg } = await import('./tests/heard.mjs');
+  const cfg = { 'one-session': 'web_seed_sessions', 'raise-unwritten': 'exact_render_seed_unwritten', 'cap-unwritten': 'exact_cap_seed_unwritten', 'hook-drops-payload': 'web_seed_drop_payload', 'delivery-linked': 'web_seed_linked', 'proof-exported': 'exact_architecture', 'post-picture': 'exact_post_seed', 'bloom-linked': 'exact_post_seed_bloom', 'digest-unchecked': 'web_seed_digest_unchecked', 'rebuild-gate-open': 'web_seed_rebuild_gate_open', 'unlit-post': 'plant_life_seed_unlit', 'crop-late': 'plant_life_seed_crop_late', 'glow-dropped': 'greybox_seed_glow_dropped' }[seed] ?? (soundCfg[seed] && `exact_sound_seed="${soundCfg[seed]}"`);
+  const schemaEnv = cfg ? { ...native, CARGO_ENCODED_RUSTFLAGS: `--cfg=${cfg}`, CARGO_TARGET_DIR: resolve(place.scratch, 'web-seeded-native') } : native;
+  if (cfg) await assertFreeSpace(schemaEnv.CARGO_TARGET_DIR);
   let rustLines = 0, shippedJsLines = 0, buildJsLines = 0;
   for await (const file of new Bun.Glob('**/*.{rs,mjs}').scan('game/web')) {
     if (!countsTowardRuntimeBudget(file)) continue;
@@ -570,11 +583,9 @@ async function buildPage(argv, game, place) {
   assert(rustLines <= ceilings[0] && shippedJsLines <= ceilings[1] && buildJsLines <= ceilings[2], `source ceiling: Rust ${rustLines}/${ceilings[0]}, shipped JS ${shippedJsLines}/${ceilings[1]}, build.mjs ${buildJsLines}/${ceilings[2]}`);
   assertToolchainsAgree(await readFile('loop/tables/units/engine-game-miri.toml', 'utf8'), await readFile('tools/browser/cargo-check.mjs', 'utf8'));
   const markers = [...deliveryRefusalMarkers, ...storeRefusalMarkers(await readFile('game/store/src/refusal.rs', 'utf8')), ...(game.refusals?.marker ? [[`${game.name} refusal`, game.refusals.marker]] : [])];
-  const toolchain = development ? { name: 'stable', nightly: false, kind: null } : selectToolchain(argv, process.env);
   if (!development) await resolveOptimizer(); // Before anything is compiled: a delivery with no pinned optimizer is refused here.
   if (game.own) game = { ...game, dir: dirname(place.manifest) };
   const cwd = game.own ? game.dir : undefined, run = commandsFrom(cwd);
-  const { native, wasm: base } = toolchainEnv(toolchain, place.env ?? process.env);
   const stable = await run(['rustc', '--version'], native);
   assert(!stable.includes('nightly'), `native commands run on ${stable}; fix: pin a stable compiler in rust-toolchain.toml`);
   const probe = Bun.spawnSync(['rustc', '--version'], { cwd, env: base, stderr: 'pipe' });
@@ -599,13 +610,9 @@ async function buildPage(argv, game, place) {
   if (toolchain.nightly) for (const [path, component] of [['lib/rustlib/src/rust/library/Cargo.lock', 'rust-src'], ...(process.platform === 'darwin' ? [[`lib/rustlib/${process.arch === 'arm64' ? 'aarch64' : 'x86_64'}-apple-darwin/lib/libLLVM.dylib`, 'llvm-tools']] : [])]) {
     assert(await Bun.file(`${sysroot}/${path}`).exists(), `${toolchain.name} lacks ${component}; fix: rustup component add ${component} --toolchain ${toolchain.name}`);
   }
-  const target = place.target(toolchain.nightly ? `game/target/web-${toolchain.name}` : 'game/web/target', toolchain.nightly && toolchain.name);
   const flags = [...sourcePathFlags(sysroot), ...place.remap, ...(toolchain.nightly ? NIGHTLY_RUSTC : [])];
-  const env = { ...base, CARGO_ENCODED_RUSTFLAGS: flags.join('\x1f'), CARGO_TARGET_DIR: resolve(target), CARGO_PROFILE_RELEASE_STRIP: 'debuginfo', CARGO_PROFILE_RELEASE_OPT_LEVEL: 'z' };
-  const { soundCfg } = await import('./tests/heard.mjs');
-  const cfg = { 'one-session': 'web_seed_sessions', 'raise-unwritten': 'exact_render_seed_unwritten', 'cap-unwritten': 'exact_cap_seed_unwritten', 'hook-drops-payload': 'web_seed_drop_payload', 'delivery-linked': 'web_seed_linked', 'proof-exported': 'exact_architecture', 'post-picture': 'exact_post_seed', 'bloom-linked': 'exact_post_seed_bloom', 'digest-unchecked': 'web_seed_digest_unchecked', 'rebuild-gate-open': 'web_seed_rebuild_gate_open', 'unlit-post': 'plant_life_seed_unlit', 'crop-late': 'plant_life_seed_crop_late', 'glow-dropped': 'greybox_seed_glow_dropped' }[seed] ?? (soundCfg[seed] && `exact_sound_seed="${soundCfg[seed]}"`);
+  const env = { ...base, CARGO_ENCODED_RUSTFLAGS: flags.join('\x1f'), CARGO_TARGET_DIR: target, CARGO_PROFILE_RELEASE_STRIP: 'debuginfo', CARGO_PROFILE_RELEASE_OPT_LEVEL: 'z' };
   if (cfg) env.CARGO_ENCODED_RUSTFLAGS += `\x1f--cfg=${cfg}`;
-  const schemaEnv = cfg ? { ...native, CARGO_ENCODED_RUSTFLAGS: `--cfg=${cfg}`, CARGO_TARGET_DIR: resolve(place.scratch, 'web-seeded-native') } : native;
   const speed = (process.env.EXACT_GAME_WEB_SPEED ?? '').split(',').filter(Boolean).map(p => p.split(':'));
   assert(speed.every(([p, level = '3']) => ['render-core', 'store', 'core'].includes(p) && ['1', '2', '3', 's', 'z'].includes(level)), 'unknown speed package or level');
   const optimizations = development ? [] : speed.flatMap(([p, level = '3']) => ['--config', `profile.release.package.exact-game-${p}.opt-level=${isNaN(Number(level)) ? JSON.stringify(level) : level}`]);
