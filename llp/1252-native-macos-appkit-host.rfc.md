@@ -201,6 +201,16 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
      when recycling. The direct and worker keyboard windows inspect the
      AppKit tree before hiding the list, after scrolling it while hidden
      and after restoring it. Only the current rows return, in order.
+   - A rounded scroll area clips at its padding edge. Store the radius
+     and four border widths with its mask. The scene can configure the
+     mask while the frame is still empty. Fit the path to the placed
+     bounds during layout and update its scale on window and display
+     changes. A change of radius or border also changes the path. Reuse
+     it when the content moves inside an unchanged viewport. Use that
+     path for pointer hits and remove the mask when the style disappears
+     or the view is recycled. The navigation window checks three sizes,
+     corner hits and reuse. Both `scroll_actions` windows inspect the
+     rounded strip before and after scrolling.
    - **Responsive scrolling + `scroll_quiet` safety (Slice 1b):** `SceneScrollView: NSScrollView` sets `isCompatibleWithResponsiveScrolling = true` and **never** reads `exact_snapshot_*` FFI from any `draw(_:)` or `prepareContent(in:)` background tile call (every text/shape view snapshots immutable Swift/CoreText data on the main thread during `apply`). Wheel routing latches on the first movement with a per-event fallback for phase-less mice; scroll reports coalesce once per `CFRunLoopActivity.beforeWaiting`, cache `(revision, bounds, lo, hi)` from `exact_session_scroll_quiet` (unmasked by D1.3!), clamp rubber-band overscroll offsets, and flush final settled offsets on `NSScrollView.didEndLiveScrollNotification` and scrollbar knob-drag end. A mounted list reports its first nonempty viewport and subsequent viewport size changes even at offset zero, so the initial item count cannot leave a tall window partly empty.
    - **AppKit defaults (`plist.rs` & `App.swift`):** Default `window.isRestorable = false` unless restoration is requested, and support `NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac` (setting explicit `NSTextContentType` when authored; treated as a hypothesis to verify on hardware during Slice 1b focus benchmarks).
 
@@ -389,9 +399,10 @@ Report the end of a list gesture even when there is no scrollend
 listener, so the engine can distinguish a held position from a
 released jump (LLP 1172.002 E7).
 
-When the document grows under a clip at its old end, compare the
-logical row count with the previous extent. Read the count from the
-displayed worker frame or the direct session. Keep the end for the
+Record the logical row count from the displayed worker frame or the
+direct session at each scroll view placement. Different counts can
+produce the same estimated height. When the document grows under a
+clip at its old end, keep the end if the previous placement had the
 same positive count. A new page leaves the reader at the previous
 position. During a live gesture, defer the correction until release.
 A movement away, a different count, replacement or recycling cancels it.

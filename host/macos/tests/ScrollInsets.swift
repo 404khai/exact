@@ -209,6 +209,41 @@ class RecordingScrollView: NSScrollView {
   override func scrollWheel(with event: NSEvent) { wheels.append(event) }
 }
 
+@MainActor private func checkRoundedScrollClip(_ root: NSView) {
+  let scroll = SceneScrollView(nodeId: 101)
+  let border = NSEdgeInsets(top: 2, left: 3, bottom: 4, right: 5)
+  scroll.applyRoundedClip(radius: 16, border: border)
+  root.addSubview(scroll)
+  defer { scroll.removeFromSuperview() }
+  func hit(_ x: CGFloat, _ y: CGFloat) -> Bool {
+    scroll.hitTest(scroll.convert(CGPoint(x: x, y: y), to: root)) != nil
+  }
+  guard let mask = scroll.layer?.mask as? CAShapeLayer else { fatalError("missing scroll clip") }
+  for size in [NSMakeSize(180, 120), NSMakeSize(300, 180), NSMakeSize(94, 72)] {
+    scroll.frame = NSRect(origin: CGPoint(x: 31, y: 26), size: size)
+    root.layoutSubtreeIfNeeded()
+    let inset = NSMakeRect(3, 2, size.width - 8, size.height - 6)
+    guard mask.frame == scroll.bounds, let path = mask.path, path.boundingBox == inset else {
+      fatalError("scroll clip missed placement at \(size)")
+    }
+    precondition(mask.contentsScale == root.window!.backingScaleFactor)
+    precondition(hit(size.width / 2, size.height / 2))
+    guard !hit(4, 3), !hit(1, 32) else { fatalError("clipped scroll area captured a hit") }
+    scroll.updateExtent(NSMakeSize(size.width, 800))
+    scroll.contentView.scrollToPosition(NSMakePoint(0, 64))
+    scroll.applyRoundedClip(radius: 16, border: border)
+    scroll.needsLayout = true
+    root.layoutSubtreeIfNeeded()
+    precondition(mask.path === path, "stationary clip rebuilt while scrolling")
+  }
+  scroll.applyRoundedClip(radius: 1, border: border)
+  precondition(hit(4, 3) && !hit(1, 32))
+  scroll.applyRoundedClip(radius: 2, border: NSEdgeInsets())
+  precondition(hit(1, 32))
+  scroll.resetForRecycle(oldId: 101, newId: 102, host: nil)
+  precondition(scroll.layer?.mask == nil && hit(1, 1))
+}
+
 @MainActor private func checkNestedWheels(in root: NSView) {
   final class CountingClip: NSClipView {
     var rangeReads = 0
@@ -367,6 +402,19 @@ class RecordingScrollView: NSScrollView {
   precondition(list.mainAxis().offset == 750, "appending rows moved the reader")
   grow(1200)
   precondition(list.mainAxis().offset == 750, "late measurement overrode a reversal")
+  host.rowCount = 60
+  grow(1200)
+  move(1000)
+  grow(1300)
+  precondition(list.mainAxis().offset == 1100, "equal-height replacement lost the measured end")
+  list.isLiveScrolling = true
+  grow(1400)
+  host.rowCount = 50
+  grow(1400)
+  host.rowCount = 60
+  grow(1400)
+  list.finishScrollSettle()
+  precondition(list.mainAxis().offset == 1100, "returning to the old count revived a canceled jump")
   enum Change { case none, reverse, append, replace }
   for change in [Change.none, .reverse, .append, .replace] {
     let start = list.mainAxis().maximum
@@ -405,6 +453,7 @@ MainActor.assumeIsolated {
   let root = NSView(frame: frame)
   window.contentView = root
   window.setFrame(window.frameRect(forContentRect: frame), display: false)
+  checkRoundedScrollClip(root)
   let scroll = SceneScrollView(nodeId: 3, frame: root.bounds)
   let host = SessionView()
   scroll.host = host

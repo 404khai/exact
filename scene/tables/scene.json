@@ -4797,7 +4797,7 @@
     }
   ],
   "core_version": 61,
-  "typography_version": 94,
+  "typography_version": 97,
   "uikit_decoration": {
     "none": [],
     "underline": [
@@ -4811,8 +4811,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 95,
-  "admission_version": 96,
+  "native_version": 98,
+  "admission_version": 99,
   "field_traits": {
     "content": [
       [
@@ -5253,6 +5253,10 @@
     [
       "local-drop-previewed",
       36
+    ],
+    [
+      "pan-cancel",
+      37
     ]
   ],
   "native_field_events": [],
@@ -5423,9 +5427,9 @@
     ]
   },
   "vector_version": 147,
-  "typography_vector_version": 179,
-  "native_vector_version": 180,
-  "admission_vector_version": 181,
+  "typography_vector_version": 182,
+  "native_vector_version": 183,
+  "admission_vector_version": 184,
   "vector_kinds": [
     {
       "name": "Svg",
