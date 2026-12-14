@@ -1331,6 +1331,7 @@ grow = [
   [-4, "Borrow host node numbers for in-place edits and dialog targets (LLP 1250.003 D1)."],
   [8, "Resolve and gate background timing separately from layout. LLP 1172.012 E4."],
   [2, "Register boxes promoted out of a caption in table order (LLP 1186.000 S12)."],
+  [9, "Match borrowed list keys once and retain each match through placement (LLP 1250.003 D1)."],
 ]
 
 [[piece]]
