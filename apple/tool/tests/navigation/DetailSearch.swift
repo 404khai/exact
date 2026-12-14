@@ -206,8 +206,10 @@ enum Probe {
     scene.entries.append(detail)
     bind()
     precondition(resultParent(host, 20)?.isHidden == true)
+    precondition(coveredSearchRoots(host) == [20], "hidden results leaked through a detail")
     scene.target = 21
     bind()
+    precondition(coveredSearchRoots(host) == [21], "replacement leaked through a detail")
     precondition(resultParent(host, 21)?.isHidden == true, "replacement covered a push")
     scene.generation += 1
     precondition(replacedSearchRoot(host, scene))
@@ -227,6 +229,7 @@ enum Probe {
     bind()
     revealSearchResults(host, search.searchBar)
     precondition(resultParent(host, 21)?.isHidden == false, "editing did not reveal results")
+    precondition(coveredSearchRoots(host) == [40], "the detail leaked through results")
     let sidebar = UIView(frame: source.view.bounds)
     sidebar.layer.zPosition = 3
     source.view.addSubview(sidebar)
@@ -234,6 +237,7 @@ enum Probe {
     host.layoutEntries()
     let results = resultParent(host, 21)!
     precondition(results.superview === source.view && !results.isHidden)
+    precondition(coveredSearchRoots(host)?.isEmpty == true, "compact results hid their own route")
     precondition(results.layer.zPosition >= sidebar.layer.zPosition, "sidebar covers results")
     precondition(source.view.subviews.last === results)
     sidebar.layer.zPosition = 5
