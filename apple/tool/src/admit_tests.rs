@@ -52,16 +52,17 @@ fn select_uses_the_native_control_catalogue_during_admission() {
     main:
       select aria-label="Sort":
         option "A" value="a"
-      row role="article":
-        text "Read"
+      row role="combobox":
+        text "Other"
 "#,
     );
     let rejected = admit_ios_plan(&mixed, dir.path(), false).unwrap_err();
     assert_eq!(rejected.len(), 1);
     assert_eq!(
         rejected[0].key.as_deref(),
-        Some("host.ios.unpresented-role.article")
+        Some("host.ios.unpresented-role.combobox")
     );
+    assert_eq!(rejected[0].nodes, [NodesId(3)]);
 }
 
 #[test]
