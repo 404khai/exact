@@ -228,17 +228,24 @@ fn native_view_projects_payload_updates_props_and_dispatches_events() {
 
 #[test]
 fn captured_shown_image_load_event_dispatches_action_and_rejects_stale_generation() {
+    image_result(NativeEvent::Load, "loaded");
+    image_result(NativeEvent::ImageError, "error");
+}
+
+fn image_result(kind: NativeEvent, expected: &str) {
     use exact_engine_api::{ShownInput, ShownInputs};
 
     let manifest = r#"{"name":"ImgLoad","app":{"id":"dev.exact.imgload","name":"ImgLoad"}}"#;
     let source = r#"component App
-  state shown = false
+  state status = "pending"
   action onLoaded
-    shown = true
+    status = "loaded"
+  action onFailure(message: string)
+    status = message
   view
     column
-      image "symbol:star" load=onLoaded testId="pic"
-      text (shown ? "loaded" : "pending") testId="status"
+      image "symbol:star" load=onLoaded error=onFailure testId="pic"
+      text status testId="status"
 "#;
     let plan = compile_app(manifest, source).expect("image load plan compiles");
     let host = HostInputs {
@@ -248,7 +255,7 @@ fn captured_shown_image_load_event_dispatches_action_and_rejects_stale_generatio
             font: 16.0,
         },
         platform: Box::new(FixedMeasure),
-        column: StyleColumn::Web,
+        column: StyleColumn::Ios,
     };
     let mut engine = CoreEngine::new(plan, 1, host).unwrap();
     let mut snapshot = Snapshot::default();
@@ -276,7 +283,7 @@ fn captured_shown_image_load_event_dispatches_action_and_rejects_stale_generatio
         .expect("initial status text");
     assert_eq!(initial_text, "pending");
 
-    // Stale generation must not dispatch the load handler.
+    // Stale generation must not dispatch either image handler.
     let stale_target = Target::new(snapshot.header.revision, pic_node, pic_gen.wrapping_add(1));
     let _ = engine.post_shown(
         identity,
@@ -284,9 +291,9 @@ fn captured_shown_image_load_event_dispatches_action_and_rejects_stale_generatio
         stale_target.generation,
         ShownInput::from(Event::Native {
             target: stale_target,
-            kind: NativeEvent::Load,
+            kind,
             request: 0,
-            value: String::new(),
+            value: "internal transport detail".into(),
         }),
     );
     let _ = engine.run();
@@ -296,7 +303,7 @@ fn captured_shown_image_load_event_dispatches_action_and_rejects_stale_generatio
         .expect("status remains pending after stale generation");
     assert_eq!(still_pending, "pending");
 
-    // Live target via captured post_shown dispatches EventKind::Load and updates state.
+    // Live target via captured post_shown dispatches the bound handler and updates state.
     let target = Target::new(snapshot.header.revision, pic_node, pic_gen);
     assert_eq!(
         engine.post_shown(
@@ -305,9 +312,9 @@ fn captured_shown_image_load_event_dispatches_action_and_rejects_stale_generatio
             target.generation,
             ShownInput::from(Event::Native {
                 target,
-                kind: NativeEvent::Load,
+                kind,
                 request: 0,
-                value: String::new(),
+                value: "internal transport detail".into(),
             }),
         ),
         Verdict::Queued
@@ -318,7 +325,7 @@ fn captured_shown_image_load_event_dispatches_action_and_rejects_stale_generatio
     let (_, loaded_text) = snapshot
         .row::<exact_scene::Text>(status_node)
         .expect("updated status text");
-    assert_eq!(loaded_text, "loaded");
+    assert_eq!(loaded_text, expected);
 }
 
 #[test]

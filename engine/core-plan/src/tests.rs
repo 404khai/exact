@@ -537,6 +537,42 @@ component App:
 }
 
 #[test]
+fn only_uikit_images_admit_the_error_handler() {
+    let source = r#"component App:
+  state result = ""
+  action failed(message: string):
+    result = message
+  view:
+    column:
+      image "https://example.com/photo.png" error=failed
+      text result
+"#;
+    let image = contract::compile(source).unwrap();
+    let inspect = |host, plan: &Plan| DYNAMIC.admit_on(host, plan, |_, _| {}).unwrap();
+    let accepted = inspect(AdmissionHost::UIKit, &image);
+    assert_eq!(accepted.used.get("handlers.event.error"), Some(&1));
+    assert!(!accepted.missing.contains_key("handlers.event.error"));
+    assert!(!accepted.missing.contains_key("handlers.error-target"));
+    for host in [
+        AdmissionHost::Portable,
+        AdmissionHost::AppKit,
+        AdmissionHost::AndroidCanvas,
+    ] {
+        assert_eq!(
+            inspect(host, &image).missing.get("handlers.event.error"),
+            Some(&1)
+        );
+    }
+    let iframe = contract::compile(&source.replace("image \"", "iframe src=\"")).unwrap();
+    assert_eq!(
+        inspect(AdmissionHost::UIKit, &iframe)
+            .missing
+            .get("handlers.error-target"),
+        Some(&1)
+    );
+}
+
+#[test]
 fn census_and_lowering_counts_charge_each_reference_to_a_shared_body() {
     let mut p = hello();
     let one = p.bindings.get(0).unwrap();

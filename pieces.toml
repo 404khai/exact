@@ -1520,6 +1520,7 @@ grow = [
   [39, "Share spacing resolution for reveal and snap, and publish resolved target margins and port padding. LLP 1172.002 E7."],
   [8, "Admit Mac vertical list padding and keep scroll reports in document coordinates (LLP 1172.002 E7 and LLP 1258.003 D4)."],
   [5, "Publish signed Tab ranks with the AppKit scene (LLP 1172.015 E11)."],
+  [15, "Limit image errors to a current UIKit image and deliver a constant payload (LLP 1172.023.000 R9)."],
 ]
 
 [[piece]]
