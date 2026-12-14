@@ -945,3 +945,66 @@ component Panel(query: string):
         run(condition, true);
     }
 }
+
+#[test]
+fn a_window_rechecks_a_lazy_argument_after_a_local_edit() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_plan::StyleColumn;
+    use exact_plan::EventKind;
+
+    let source = r#"component App:
+  state extra = false
+  view:
+    column:
+      Parent()
+      if extra:
+        Parent()
+        list virtualized=true listStyle="none" width=160 height=96 estimated-item-height=24 testId="port":
+          for t in range(1) key=t:
+            view height=24
+component Parent:
+  state items = ["a", "b"]
+  state dormant = false
+  action grow:
+    items = ["a", "b", "c"]
+  view:
+    column:
+      button "Grow" press=grow testId="grow"
+      Child(values=items)
+      if dormant:
+        Child(values=["d"])
+component Child(values: string[]):
+  view:
+    view:
+      for value in values key=value:
+        text value height=24 testId=`row-${value}`
+"#;
+    let mut plan = contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
+    assert_eq!(plan.component_defs.len(), 2);
+    assert_eq!(plan.component_def_frames.len(), 1);
+    let child = plan
+        .component_uses
+        .iter()
+        .find(|u| plan.str(plan.component_def(u.def).name) == "Child")
+        .unwrap();
+    assert!(plan.def_frame(child.def).is_none());
+    assert!(plan.component_use_frames.is_empty());
+    let wire = window_in_branch(&mut plan);
+    exact_core_link::emit(&wire).unwrap();
+    let space = Constraints::new(320 * 64, 640 * 64);
+    let mut live = boot(&wire, 1, space, StyleColumn::Web).unwrap();
+    let first = live.target("row-a").unwrap();
+    assert!(live.target("row-c").is_none());
+    let grow = live.target("grow").unwrap();
+    live.dispatch(grow, EventKind::Press, None).unwrap();
+    assert_eq!(live.target("row-a"), Some(first));
+    let added = live
+        .target("row-c")
+        .expect("The third row should appear after Grow");
+    while let Some(revision) = live.take_revision() {
+        live.acknowledge(revision.epoch).unwrap();
+    }
+    live.report_window(live.target("port").unwrap(), 96.)
+        .unwrap();
+    assert_eq!(live.target("row-c"), Some(added));
+}
