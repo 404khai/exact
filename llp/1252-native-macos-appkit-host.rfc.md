@@ -60,6 +60,9 @@ Bringing up a fast, native macOS AppKit host requires solving three concrete pre
 ### D1. Crate Boundary (`host/macos/`) & Shared Single-Archive Selector (`P9`, `P11`)
 
 1. **Standalone `host/macos/` outside `apple/swift/`:**
+   - Share one list of required Swift files across release builds, development
+     builds and signed window exercises. A window exercise substitutes its
+     entry and, when needed, its input source in that list.
    - Keeps `apple/swift/` completely untouched (`apple/ratchets.toml` `applier_lines = 8500` / `swift_lines = 13500`, `apple/tests/source_contract.rs` `<= 568` `#if`s, `<= 53` flags, `240` `seed_patches.json` anchors, and iOS `apps/hello` `apple/ledger.toml` all remain at `+0 B`).
    - Adding `"host/macos"` to root `Cargo.toml` and updating `scene/build.rs` triggers a one-time iOS resident cache-key roll (because `apple/tool/src/build/prebuilt.rs:465-468,639` hashes root `Cargo.toml`, `Cargo.lock`, and dependency roots); every subsequent edit inside `host/macos/` leaves the iOS resident and prebuilt catalogue keys completely untouched.
 2. **One shared Core-product archive selector (`P11`):**
@@ -157,16 +160,21 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
      them in sibling order. Each position is visited a bounded number of
      times even when every entering child has a different shape.
      Restore opacity and visibility only when they differ from their defaults.
-     A view that resets its own appearance and accessibility identifier does
-     that work once. Clear both in the shared path for form controls and
-     other views without that reset. The scroll test counts the writes on
-     a visible row and checks hidden, dimmed views with old identifiers.
-   - **Accessibility updates.** For a mounted box, compare the role,
-     enabled and hidden states and the exact UTF-8 of the label and
-     identifier before writing to AppKit. Two canonically equivalent
-     spellings can have different glyphs. After recycling, apply the
-     first update even if every value is a default. Native buttons
-     follow LLP 1258.003 D1 for the accessible name.
+     Clear an assigned appearance and identifier once. Form controls and
+     other views without their own reset use the shared path. Boxes, text
+     and images remember identifier assignments, including direct writes.
+     Compare the assigned bytes without querying AppKit on every update.
+   - **Accessibility updates.** Install the initial role, label, identifier
+     and enabled state of a box. Write only the properties that change.
+     When recycling, immediately restore the native group role, empty
+     name and identifier and enabled state. Reset hidden state too.
+     A default row can then reuse those values without another write.
+     Compare identifiers and box and image labels by their exact UTF-8.
+     Two canonically equivalent spellings can have different glyphs.
+     The scroll window counts native reads and writes through reuse
+     and checks the reset before the next row arrives. The image test
+     changes the spelling of a symbol label and checks it after reuse.
+     Native buttons follow LLP 1258.003 D1 for the accessible name.
    - **Inherited accessibility.** A change to `aria-hidden` updates the
      mounted descendants of that node, even through layout-only parents.
      Recheck a retained subtree when it moves between parents. The snapshot

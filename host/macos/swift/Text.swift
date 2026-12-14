@@ -591,7 +591,7 @@ struct MacLabel: Hashable {
 
 /// CoreText-rendered layer-backed text view. Never reads `Snapshot` FFI inside `draw(_:)`,
 /// preserving responsive-scrolling thread safety (`LLP 1252` D3.4).
-final class SceneTextView: NSView {
+final class SceneTextView: SceneIdentifiedView {
   private(set) var label: MacLabel?
   private var lightInk: UInt32 = 0
   private var darkInk: UInt32 = 0
@@ -641,8 +641,8 @@ final class SceneTextView: NSView {
   func resetForRecycle() {
     label = nil
     axHidden = false
-    setAccessibilityIdentifier("")
-    appearance = nil
+    if !axIdentifier.isEmpty { setAccessibilityIdentifier("") }
+    if appearance != nil { appearance = nil }
     boxPaint = nil
     cachedImage = nil
     layer?.contents = nil
