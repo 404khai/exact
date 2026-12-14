@@ -36,11 +36,11 @@ func workerLabelText(_ owner: WorkerCoreTextMeasurer, _ text: String, _ whitespa
 func workerNeedsTextFrame(_: WorkerCoreTextMeasurer, _ text: String) -> Bool {
   macNeedsTextFrame(text, tabs: false)
 }
-func workerLineForFit(
-  _: WorkerCoreTextMeasurer, _ text: CFAttributedString, _ width: CGFloat, _ clamp: Int,
-  _ lineHeight: CGFloat?
-) -> MacTextFit {
-  macTextFit(text as NSAttributedString, width: width, clamp: clamp, lineHeight: lineHeight)
+func workerClampedLabel(
+  _: WorkerCoreTextMeasurer, _ text: String, _ font: CTFont, _ spacing: Float,
+  _ width: CGFloat, _ clamp: Int, _ lineHeight: CGFloat?
+) -> ExactSceneMetrics? {
+  measureMacLabel(text, font: font, spacing: spacing, width: width, clamp: clamp, lineHeight: lineHeight)
 }
 func workerTextFrame(
   _: WorkerCoreTextMeasurer, _ text: CFAttributedString, _ width: CGFloat, _ clamp: Int
@@ -933,23 +933,19 @@ func snapshotFieldHints(_ snapshot: Snapshot, _ id: UInt32) -> MacFieldHints? {
 
     if selected.field {
         swift.push_str(
-            r#"func makeMacFieldView(_ id: UInt32, multiline: Bool, hints: MacFieldHints?, host: SessionView) -> NSView {
-  if multiline {
-    let area = SceneTextAreaScroll(nodeId: id, frame: .zero)
-    area.textArea.host = host
-    return area
-  }
+            r#"func makeMacFieldView(_ id: UInt32, multiline: Bool, hints: MacFieldHints?, host: SessionView) -> (NSView, Bool) {
+  if multiline { return SceneTextAreaScroll.mount(id, in: host) }
   if hints?.secure == 1 {
     let field = SceneSecureTextField(nodeId: id, frame: .zero)
     field.host = host
-    return field
+    return (field, false)
   }
 "#,
         );
         if selected.recipient_fields {
             swift.push_str(
                 r#"  if hints?.multiple == 1 {
-    return SceneRecipientField(nodeId: id, host: host)
+    return SceneRecipientField.mount(id, in: host)
   }
 "#,
             );
@@ -957,7 +953,7 @@ func snapshotFieldHints(_ snapshot: Snapshot, _ id: UInt32) -> MacFieldHints? {
         swift.push_str(
             r#"  let field = SceneTextField(nodeId: id, frame: .zero)
   field.host = host
-  return field
+  return (field, false)
 }
 func matchesMacFieldView(_ view: NSView, multiline: Bool, hints: MacFieldHints?) -> Bool {
   if multiline { return view is SceneTextAreaScroll }
@@ -985,7 +981,7 @@ func macFieldNodeId(_ view: NSView) -> UInt32? {
             r#"  if let f = view as? SceneTextField { return f.nodeId }
   if let f = view as? SceneSecureTextField { return f.nodeId }
   if let a = view as? SceneTextAreaView { return a.nodeId }
-  if let s = view as? SceneTextAreaScroll { return s.textArea.nodeId }
+  if let s = view as? SceneTextAreaScroll { return (s.documentView as? SceneTextAreaView)?.nodeId }
   return nil
 }
 func deliverAppFieldSubmit(_ host: SessionView, _ id: UInt32) {
@@ -1135,7 +1131,7 @@ func deliverAppFieldFocus(_ host: SessionView, _ id: UInt32, _ focused: Bool) {
         );
     } else {
         swift.push_str(
-            r#"@inline(__always) func makeMacFieldView(_ id: UInt32, multiline: Bool, hints: MacFieldHints?, host: SessionView) -> NSView { SceneBoxView(nodeId: id, frame: .zero) }
+            r#"@inline(__always) func makeMacFieldView(_ id: UInt32, multiline: Bool, hints: MacFieldHints?, host: SessionView) -> (NSView, Bool) { (SceneBoxView(nodeId: id, frame: .zero), false) }
 @inline(__always) func matchesMacFieldView(_ view: NSView, multiline: Bool, hints: MacFieldHints?) -> Bool { false }
 @inline(__always) func macFieldNodeId(_ view: NSView) -> UInt32? { nil }
 @inline(__always) func deliverAppFieldSubmit(_ host: SessionView, _ id: UInt32) {}

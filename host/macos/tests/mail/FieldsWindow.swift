@@ -552,6 +552,55 @@ extension ExactMacAppDelegate {
     guard recent("team", 0) == [last, blue, green, red] else {
       fatalError("blur failed to remember only the unfinished recipient")
     }
+    guard window.makeFirstResponder(host) else { fatalError("leave copies after review") }
+    guard !draft.subviews.contains(where: { $0 is NSTextField }) else {
+      fatalError("a draft without a placeholder mounted a label")
+    }
+    let noteSpelling = area.isContinuousSpellCheckingEnabled
+    guard let scroll = draft.enclosingScrollView, let parent = scroll.superview,
+      draft.isContinuousSpellCheckingEnabled
+    else { fatalError("draft lost spelling on blur") }
+    scroll.removeFromSuperview()
+    parent.addSubview(scroll)
+    guard draft.isContinuousSpellCheckingEnabled else {
+      fatalError("moving the draft stopped spelling")
+    }
+    guard let to = host.views[find("draft-to")!] as? NSTokenField,
+      window.makeFirstResponder(to), let addressEditor = to.currentEditor() as? NSTextView
+    else { fatalError("focus draft recipients") }
+    addressEditor.insertText(red, replacementRange: addressEditor.selectedRange())
+    addressEditor.insertNewline(nil)
+    until("draft address") { text("addresses") == red }
+    guard window.makeFirstResponder(host) else { fatalError("leave draft address") }
+    press("open-filter")
+    until("close draft") { find("draft") == nil }
+    guard scroll.documentView == nil, (to.objectValue as? [String])?.isEmpty == true,
+      to.delegate == nil, to.target == nil
+    else { fatalError("detached controls still own draft state") }
+    guard !draft.isContinuousSpellCheckingEnabled,
+      area.isContinuousSpellCheckingEnabled == noteSpelling
+    else { fatalError("text checking survived draft removal or changed another editor") }
+    press("open-filter")
+    until("new draft") { find("draft") != nil }
+    guard let fresh = (host.views[find("draft")!] as? SceneTextAreaScroll)?.textArea,
+      fresh !== draft, fresh.isContinuousSpellCheckingEnabled, fresh.string == draft.string
+    else { fatalError("reopened draft lost text or spelling") }
+    guard fresh.enclosingScrollView === scroll, draft.enclosingScrollView == nil,
+      fresh.selectedRange().location == 0, !fresh.editorUndo.canUndo
+    else { fatalError("expected the same scroll view around a clean editor") }
+    guard host.views[find("draft-to")!] === to, window.makeFirstResponder(to),
+      let entered = to.currentEditor() as? NSTextView, entered.string.isEmpty,
+      entered.selectedRange() == NSRange(location: 0, length: 0), text("addresses") == ""
+    else { fatalError("expected a reused token field with no prior draft") }
+    entered.insertText(green, replacementRange: entered.selectedRange())
+    until("new recipient reached the new draft") { text("addresses") == green }
+    guard window.makeFirstResponder(fresh) else { fatalError("edit new draft") }
+    fresh.selectAll(nil)
+    fresh.deleteBackward(nil)
+    until("show new placeholder") { text("draft-value") == "" }
+    guard let label = fresh.subviews.compactMap({ $0 as? NSTextField }).first,
+      !label.isHidden, label.stringValue == "New message"
+    else { fatalError("missing placeholder after reopening the editor") }
     print("Checked field transitions and Tab order, worker=\(macCoreOffMain)")
   }
 }
