@@ -140,13 +140,13 @@ const nativeAdvance = advance;
   // The page's sound glue stands behind the build's `SOUND`, here set: a seed removes the whole statement.
   const hostSwap = (from, to) => { if (!from.test(host)) throw Error(`seed source missing: ${seed}`); host = host.replace(from, to); };
   if (seed === 'sound-suspend') hostSwap(/\w+ && sound\?\.then\(s => s\?\.suspend\(value\)\); /, '');
-  if (seed === 'sound-close') hostSwap(/\w+ && await gate\.heard\?\.close\(\); /, '');
+  if (seed === 'sound-close') hostSwap(/SOUND && ending\.push\(gate\.heard\?\.close\(\)\);/, '');
   // Closing waits for sound's module; a module that arrives after closing starts sound; one that does not load is not said;
   // the page's activation before `open` is not read; the gate's listeners outlive its gesture.
-  if (seed === 'sound-close-import') hostSwap(/close: async \(\) => \{ /, 'close: async () => { await sound; ');
+  if (seed === 'sound-close-import') hostSwap(/return closing = Promise\.resolve\(\)\.then/, 'return closing = Promise.resolve(sound).then');
   if (seed === 'sound-close-unguarded') hostSwap(/gate\.closed \? null : /, '');
-  if (seed === 'sound-console-unheard') hostSwap(/options\.onError \?\? console\.error/, 'options.onError ?? (() => {})');
-  if (seed === 'sound-import-unheard') hostSwap(/gate\.closed \|\| \(options\.onError \?\? console\.error\)\(/, 'gate.closed || console.debug(');
+  if (seed === 'sound-console-unheard') hostSwap(/ : console\.error\(reason\)/, ' : undefined');
+  if (seed === 'sound-import-unheard') hostSwap(/gate\.closed \|\| report\(/, 'gate.closed || console.debug(');
   if (seed === 'sound-activation-unread') hostSwap(/gestured: !!navigator\.userActivation\?\.hasBeenActive/, 'gestured: false');
   if (seed === 'sound-gate-kept') hostSwap(/serve: \(\) => served\.abort\(\)/, 'serve: () => {}');
   // The messages the instrumented host and worker add to the page's protocol.
@@ -193,8 +193,9 @@ export function pictureCheck(source) {
 /** The sounding page's seeded files: what a seed breaks in the worklet or the page's part. */
 export function soundSeed(name, source, seed) {
   const swap = (from, to) => { if (!source.includes(from)) throw Error(`seed source missing: ${seed}`); return source.replace(from, to); };
-  if (seed === 'sound-hidden' && name === 'sound.mjs') return swap("listen(document, 'visibilitychange', apply);", '');
+  if (seed === 'sound-hidden' && name === 'sound.mjs') return swap("listen(document, 'visibilitychange', () => { apply().catch(report); });", '');
   if (seed === 'sound-hidden' && name === 'worklet.mjs') return swap("if ('hidden' in data) this.pause(2, data.hidden);", '');
+  if (seed === 'sound-master-stale' && name === 'worklet.mjs') return swap("if ('volume' in data)", "if ('volume' in data && !this.bits)");
   if (seed === 'sound-refusal' && name === 'worklet.mjs') return swap('if (code === 0 || this.told) return;', 'return;');
   if (seed === 'sound-swap' && name === 'worklet.mjs') return swap('left[i] = f[i]; right[i] = f[n + i];', 'left[i] = f[n + i]; right[i] = f[i];');
   if (seed === 'sound-offset' && name === 'worklet.mjs') return swap('left[i] = f[i]; right[i] = f[n + i];', 'const j = i ? i - 1 : 0; left[i] = f[j]; right[i] = f[n + j];');
@@ -202,8 +203,8 @@ export function soundSeed(name, source, seed) {
   // A gesture made before the page's sound exists is lost; a cue taken while no output is linked is dropped; closing waits for the context.
   if (seed === 'sound-gesture-early' && name === 'sound.mjs') return swap('gestured = gate.gestured,', 'gestured = false,');
   if (seed === 'sound-take-closed' && name === 'sound-worker.mjs') return swap('    if (!port) return;\n', '    if (!port) { wasm.sound_take(sound, session); return; }\n');
-  if (seed === 'sound-close-waits' && name === 'sound.mjs') return swap('close: () => { closed = true; begin?.(); return apply(); },', 'close: async () => { await controller.ready; closed = true; return apply(); },');
-  if (seed === 'sound-reopen' && name === 'sound.mjs') return swap("if (opened.state === 'closed' && !closed) open();", '');
+  if (seed === 'sound-close-waits' && name === 'sound.mjs') return swap('close: () => {', 'close: async () => { await controller.ready;');
+  if (seed === 'sound-reopen' && name === 'sound.mjs') return swap("if (opened.state === 'closed' && current())", "if (false)");
   return source;
 }
 
