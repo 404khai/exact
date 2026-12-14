@@ -8,6 +8,13 @@ private final class HeaderSearch: UISearchController {
   let events = Events()
 }
 
+// The probe drives focus and the native clamp separately from the inset sample.
+@MainActor
+private final class FindField: UITextField {
+  var reportsFocus = true
+  override var isFirstResponder: Bool { reportsFocus }
+}
+
 extension FoldHostProbeMain {
   static func headerSearchOrigin() {
     let host = SessionView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
@@ -62,5 +69,75 @@ extension FoldHostProbeMain {
     host.entryByNode[7]?.visit = 43
     apply(347)
     check(list.contentOffset.y == 1677, "search reused a retired visit")
+
+    let field = FindField(frame: CGRect(x: 20, y: 700, width: 200, height: 44))
+    field.returnKeyType = .search
+    field.tag = 19
+    host.views[19] = field
+    host.addSubview(field)
+    func atEnd() {
+      apply(0)
+      list.contentOffset.y = 1330
+      host.rememberFloatingSearch(field)
+      apply(320)
+    }
+    atEnd()
+    check(list.contentOffset.y == 1650, "search changed an overlapping list on another route")
+    host.scrollInsets.locate(11, route: nil)
+    atEnd()
+    check(list.contentOffset.y == 1330, "overlaid search shifted the reader to the keyboard")
+    check(list.contentInset.bottom == 386, "overlaid search lost the final row")
+    list.contentOffset.y = 1650
+    apply(340)
+    check(list.contentOffset.y == 1670, "resize after search activation lost bottom attachment")
+    // UIKit drops the home-indicator inset before the host sees the keyboard.
+    func clampAtFocus() {
+      apply(0)
+      list.contentInset.bottom = 100
+      list.contentOffset.y = 1364
+      host.rememberFloatingSearch(field)
+      list.contentInset.bottom = 66
+      list.contentOffset.y = 1330
+    }
+    clampAtFocus()
+    apply(320)
+    check(list.contentOffset.y == 1364, "find lost the original bottom inset")
+    check(host.scrollInsets.floatingSearch.isEmpty, "find left a pending origin")
+    clampAtFocus()
+    list.contentOffset.y = 507
+    apply(320)
+    check(list.contentOffset.y == 507, "find overrode a new reading position")
+    clampAtFocus()
+    list.contentSize.height -= 20
+    list.contentOffset.y = 1310
+    apply(320)
+    check(list.contentOffset.y == 1630, "find restored a changed document")
+    list.contentSize.height += 20
+    clampAtFocus()
+    field.reportsFocus = false
+    apply(320)
+    check(list.contentOffset.y == 1650, "find restored a resigned field")
+    field.reportsFocus = true
+    clampAtFocus()
+    host.scrollInsets.locate(11, route: 8)
+    apply(320)
+    check(list.contentOffset.y == 1650, "find restored a moved list")
+    host.scrollInsets.locate(11, route: nil)
+    clampAtFocus()
+    host.views[19] = FindField()
+    apply(320)
+    check(list.contentOffset.y == 1650, "find restored a replaced editor")
+    host.views[19] = field
+    field.returnKeyType = .send
+    atEnd()
+    check(list.contentOffset.y == 1650, "message composer detached from the last row")
+    field.returnKeyType = .search
+    field.frame.origin.x = 450
+    atEnd()
+    check(list.contentOffset.y == 1650, "search in a different pane changed the list")
+    list.addSubview(field)
+    field.frame.origin = CGPoint(x: 20, y: 1570)
+    atEnd()
+    check(list.contentOffset.y == 1650, "inline editor detached from the last row")
   }
 }

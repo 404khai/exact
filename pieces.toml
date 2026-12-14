@@ -889,6 +889,7 @@ grow = [
   [17, "Share Apple keyframe timing and interpolation with AppKit (LLP 1172.012 E4)."],
   [25, "Encode the ordered sharing request for both AppKit presenters. LLP 1258.001 D3."],
   [349, "Share pictures in UIKit from the owning controller and reuse the Apple request decoder. LLP 1263.001 D3."],
+  [38, "Capture the same route's resting list when a floating search field gains focus before UIKit removes safe-area clearance (LLP 1263.002 D2)."],
 ]
 
 [[piece]]

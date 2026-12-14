@@ -168,24 +168,6 @@ private final class SearchEvents: NSObject, UISearchBarDelegate, UISearchControl
 }
 
 #if SCROLL && VIEWPORT
-  // The search editor is in native chrome, outside the list. UIKit may
-  // clamp the list as the bar moves, before reporting keyboard clearance.
-  @MainActor
-  private struct SearchListOrigin {
-    weak var scroll: UIScrollView?
-    let size: CGSize
-    let y: CGFloat
-
-    init?(_ view: UIScrollView) {
-      guard !view.isTracking, !view.isDragging, !view.isDecelerating,
-        ViewportScrollInsets.Position(view).bottom
-      else { return nil }
-      scroll = view
-      size = view.contentSize
-      y = view.contentOffset.y
-    }
-  }
-
   @MainActor
   func takeSearchOrigin(_ host: SessionView, _ id: UInt32, _ scroll: UIScrollView) -> CGFloat? {
     guard let route = host.scrollInsets.routes[id] ?? nil, let entry = host.entryByNode[route],
