@@ -45,7 +45,7 @@ pub(super) fn boot_admitted<const DATA: bool, const SELECT: u32, const CARRY: bo
         exact_core_data::viewport::Sample::from_env,
     );
     let viewport_sample = viewport_sample.with_host_body(
-        links.style_column == Some(crate::StyleColumn::Ios),
+        crate::AdmissionHost::CURRENT.uikit_viewport(links.style_column),
         inputs.body.points(),
     );
     let mut session = Session {
