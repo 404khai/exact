@@ -543,7 +543,7 @@ fn exercise_list_fixture(
     let app = tempfile::tempdir().unwrap();
     let dir = app.path();
     fs::write(dir.join("app.contract"), contract).unwrap();
-    if case == "Spring" {
+    if case == "Spring" || case == "Share" {
         fs::create_dir(dir.join("assets")).unwrap();
         fs::write(
             dir.join("assets/sender.png"),
@@ -622,7 +622,11 @@ fn exercise_mail(ibex: bool) {
         &app,
         &out,
         "MailBench",
-        include_str!("MailWindow.swift"),
+        concat!(
+            include_str!("MailMaterials.swift"),
+            "\n",
+            include_str!("MailWindow.swift")
+        ),
         visible,
     );
     // Each step depends on the preceding local turn, including the app reply to Tab.
@@ -885,6 +889,11 @@ fn exercise_collection_sides(worker: bool) {
         worker,
         "Collection",
         r#"
+keyframes appear:
+  from opacity=0
+keyframes vanish:
+  to opacity=0
+
 routes nav:
   home "/" split width=280 minWidth=800:
     detail "/detail"
@@ -922,6 +931,9 @@ component Cards:
   state still = false
   state wide = false
   state swapped = false
+  state visible = false
+  action fade:
+    visible = !visible
   action reorder:
     swapped = !swapped
   action resize:
@@ -955,6 +967,13 @@ component Cards:
         view width=(wide ? 100 : 50) height=15 background-color="red" testId="immediate"
           translate=(wide ? "50% 0px" : "0% 0px") transition="translate 300ms linear"
           -exact-layout-transition=(wide ? "none" : "300ms linear")
+        if visible:
+          view position="absolute" left=5 top=3 width=90 height=40 background-color="green" opacity=0.8 testId="badge":
+            animation=(still ? "none" : "appear 200ms ease both")
+            -exact-exit-animation=(still ? "none" : "vanish 350ms ease both")
+            view position="absolute" top=0 right=0 width=30 height=14 background-color="red" testId="stripe"
+            button "Remove" press=fade testId="removeBadge" width=40 height=35
+      button "Fade" testId="fade" press=fade
       row width=160 height=55:
         for name in (swapped ? ["lake", "park"] : ["park", "lake"]) key=name:
           view testId=name width=(wide ? 75 : 60) height=(wide ? 50 : 40) background-color="blue"
@@ -962,5 +981,26 @@ component Cards:
             -exact-layout-transition=(still ? "none" : "-exact-spring(438.6, 41.9, 1)")
 "#,
         include_str!("CollectionWindow.swift"),
+    );
+}
+
+#[test]
+#[ignore = "checks native sharing after a worker scene acknowledgement"]
+fn list_share_on_appkit() {
+    exercise_list_share(true);
+}
+
+#[test]
+#[ignore = "checks native sharing on a direct AppKit session"]
+fn list_share_on_main() {
+    exercise_list_share(false);
+}
+
+fn exercise_list_share(worker: bool) {
+    exercise_list_fixture(
+        worker,
+        "Share",
+        include_str!("share.contract"),
+        include_str!("ShareWindow.swift"),
     );
 }

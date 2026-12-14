@@ -426,6 +426,8 @@ The format-6 style link lowers each proved alternative through the current bindi
 
 A `display` guard may test a string’s prefix with `startsWith`, its suffix with `endsWith`, or a substring or list member with `includes`. It may also compare the result of `indexOf` with a number. The first match gives a zero-based UTF-16 offset in a string or an element index in a list. A miss gives −1. These calls read only their arguments. Admission checks every possible display keyword before the guard runs. The product must link both the guard and its evaluator body.
 
+An `animation` or `-exact-exit-animation` guard may use `includes` to test membership. A returning favorite can select an entrance while the other rows stay still. Both choices must pass the same track checks as a literal animation (`macos_plays_opacity_keyframes_only_when_selected`).
+
 A direct `display` binding can read a root string slot that an action toggles between literal keywords. The action compares that slot with a string and assigns one of two strings to the same slot. Admission checks both jump targets, the initial value and every writer. A product selects this check only for a binding that needs it. In `display_slot_toggle_selects_the_conditional_store_proof`, the button below a 24-point panel moves from 24 to 0 and back to 24 points over two presses. Removing the selection bit refuses the plan.
 
 A `display` guard may call `first(items)` on a list. It returns `none` for an empty list and `some(value)` for the first member. A retained tab can compare the first entry’s name with the selected tab using `first(t.stack)?.name == some(nav.tab)`. Admission checks both display keywords before mount. The product must link the guard and the `first` evaluator.

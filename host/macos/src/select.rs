@@ -61,6 +61,7 @@ pub struct SelectedPlan {
     pub context_menus: bool,
     pub multi_window: bool,
     pub host_commands: bool,
+    pub share: bool,
     pub reveal: bool,
     pub window_commands: bool,
     pub nav_chrome: bool,
@@ -71,6 +72,7 @@ pub struct SelectedPlan {
     pub material: bool,
     pub box_shadow: bool,
     pub transform: bool,
+    pub fades: bool,
     pub transitions: bool,
     pub layout_transitions: bool,
     pub hover: bool,
@@ -282,7 +284,8 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
     let typography =
         selection::typography(plan) || exact_core_link::plan_uses_font_typography(plan);
     let reveal = exact_core_plan::any_command(plan, |name, _| name == "scrollIntoView");
-    let host_commands = exact_core_link::plan_uses_host_commands(plan) || reveal;
+    let share = exact_core_plan::any_command(plan, |name, _| name == "share");
+    let host_commands = exact_core_link::plan_uses_host_commands(plan) || reveal || share;
     let multi_window = exact_core_link::plan_uses_open_window(plan)
         || !plan.route_windows.is_empty()
         || plan_uses_window_links(plan);
@@ -312,6 +315,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
     let hrefs = selection::hrefs(plan);
     let material = exact_core_link::plan_uses_material(plan);
     let box_shadow = exact_core_link::plan_uses_box_shadow(plan);
+    let fades = exact_core_link::plan_uses_animations(plan);
     let uses_timing = |id: exact_schema::StyleId| {
         plan.bindings.iter().any(|b| {
             b.kind == exact_plan::BindingKind::Style
@@ -393,6 +397,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         || hrefs
         || material
         || box_shadow
+        || fades
         || transform
         || webview
         || video
@@ -587,6 +592,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         context_menus,
         multi_window,
         host_commands,
+        share,
         reveal,
         window_commands: exact_core_link::plan_uses_window_commands(plan),
         nav_chrome,
@@ -597,6 +603,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         material,
         box_shadow,
         transform,
+        fades,
         transitions,
         layout_transitions,
         hover,
@@ -691,6 +698,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         context_menus: true,
         multi_window: true,
         host_commands: true,
+        share: true,
         reveal: true,
         window_commands: true,
         nav_chrome: true,
@@ -701,6 +709,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         material: true,
         box_shadow: true,
         transform: true,
+        fades: true,
         transitions: true,
         layout_transitions: true,
         hover: true,
