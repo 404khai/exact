@@ -238,6 +238,11 @@ extension SessionView {
   ) -> Bool {
     flushPendingFocusOut()
     guard let session, let snapshot else { return false }
+    // A native Back item replaces its covered header control. Send the
+    // same navigation command as the toolbar without pressing through the cover.
+    if !shortcut, queuedGeneration == nil, appToolbarBack(self)?.id == id {
+      return stillEligible() && performNavigationBack()
+    }
     // AppKit already consumed a queued shortcut. If its target changed, skip
     // this command without losing the keys waiting behind it.
     guard let node = pressTarget(id, in: snapshot) else { return queuedGeneration != nil }
