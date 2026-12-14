@@ -639,16 +639,15 @@ final class SceneImageView: NSView {
   private var kind: UInt32 = 0
   private var fit: UInt32 = 0
   private var natural: CGSize = .zero
-  private(set) var currentImage: CGImage?
+  private(set) var currentImage: CGImage? {
+    didSet { if currentImage !== oldValue { renderedTint = nil } }
+  }
+  private var renderedTint: CGColor?
   private var tintColor: NSColor?
   var symbolPaintConfiguration: NSImage.SymbolConfiguration?
   private var symbolAppearance: NSAppearance?
   private var symbolGeneration: UInt32 = 0
   private var lastSymbolBounds: CGSize = .zero
-  private var cornerRadius: CGFloat = 0
-  private var bgColor: CGColor?
-  private var borderWidth: CGFloat = 0
-  private var borderColor: CGColor?
   private var axLabel: String = ""
   var axHidden: Bool = false
   private var imageLayer = CALayer()
@@ -674,7 +673,9 @@ final class SceneImageView: NSView {
     updateClip()
   }
   private func updateClip() {
-    layer?.masksToBounds = ((fit == 3 || fit == 4) && backdrop == nil) || cornerRadius > 0
+    guard let layer else { return }
+    let clips = ((fit == 3 || fit == 4) && backdrop == nil) || layer.cornerRadius > 0
+    if layer.masksToBounds != clips { layer.masksToBounds = clips }
   }
 
   private var onNatural: ((CGSize?) -> Void)?
@@ -687,6 +688,7 @@ final class SceneImageView: NSView {
     imageLayer.actions = [
       "position": NSNull(), "bounds": NSNull(), "contents": NSNull(), "contentsGravity": NSNull(),
     ]
+    layer?.cornerCurve = .continuous
     layer?.addSublayer(imageLayer)
   }
 
@@ -728,21 +730,13 @@ final class SceneImageView: NSView {
     symbolPaintConfiguration = nil
     symbolAppearance = nil
     lastSymbolBounds = .zero
-    cornerRadius = 0
-    bgColor = nil
-    borderWidth = 0
-    borderColor = nil
     axLabel = ""
     axHidden = false
     setAccessibilityLabel(nil)
     setAccessibilityIdentifier("")
     appearance = nil
     onNatural = nil
-    layer?.backgroundColor = nil
-    layer?.cornerRadius = 0
-    layer?.borderWidth = 0
-    layer?.borderColor = nil
-    layer?.masksToBounds = false
+    applyBoxChrome(cornerRadius: 0, backgroundColor: nil)
   }
 
   func configure(
@@ -764,7 +758,10 @@ final class SceneImageView: NSView {
       setAccessibilityRole(.image)
     }
     let changed = self.source != source || self.kind != kind || self.loader !== loader
-    self.fit = fit
+    if self.fit != fit {
+      self.fit = fit
+      updateClip()
+    }
     if changed {
       clearImage()
       self.loader = loader
@@ -920,14 +917,18 @@ final class SceneImageView: NSView {
     cornerRadius: CGFloat, backgroundColor: CGColor?, borderWidth: CGFloat = 0,
     borderColor: CGColor? = nil
   ) {
-    self.cornerRadius = max(0, cornerRadius)
-    self.bgColor = backgroundColor
-    self.borderWidth = max(0, borderWidth)
-    self.borderColor = borderColor
-    applyImageLayer()
+    guard let layer else { return }
+    let radius = max(0, cornerRadius)
+    let width = max(0, borderWidth)
+    let border = width > 0 ? borderColor : nil
+    if layer.backgroundColor != backgroundColor { layer.backgroundColor = backgroundColor }
+    if layer.cornerRadius != radius { layer.cornerRadius = radius }
+    if layer.borderWidth != width { layer.borderWidth = width }
+    if layer.borderColor != border { layer.borderColor = border }
+    updateClip()
   }
 
-  private func tintedRasterImage(_ cg: CGImage, tint: NSColor) -> CGImage {
+  private func tintedRasterImage(_ cg: CGImage, tint: CGColor) -> CGImage {
     let w = cg.width
     let h = cg.height
     guard w > 0, h > 0,
@@ -939,31 +940,28 @@ final class SceneImageView: NSView {
     let rect = CGRect(x: 0, y: 0, width: w, height: h)
     ctx.draw(cg, in: rect)
     ctx.setBlendMode(.sourceAtop)
-    ctx.setFillColor(tint.cgColor)
+    ctx.setFillColor(tint)
     ctx.fill(rect)
     return ctx.makeImage() ?? cg
   }
 
   private func applyImageLayer() {
-    guard let root = layer else { return }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     defer { CATransaction.commit() }
     let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
-    root.backgroundColor = bgColor
-    root.cornerRadius = cornerRadius
-    root.cornerCurve = .continuous
-    root.borderWidth = borderWidth
-    root.borderColor = borderWidth > 0 ? borderColor : nil
-    updateClip()
-    imageLayer.frame = bounds
-    let displayCG: CGImage?
-    if let cg = currentImage, kind != 2, let tint = tintColor {
-      displayCG = tintedRasterImage(cg, tint: tint)
+    if imageLayer.frame != bounds { imageLayer.frame = bounds }
+    // The layer already holds the tinted pixels. Layout only changes how they fit.
+    if let cg = currentImage, kind != 2, let tint = tintColor?.cgColor {
+      if renderedTint != tint || imageLayer.contents == nil {
+        let result = tintedRasterImage(cg, tint: tint)
+        imageLayer.contents = result
+        renderedTint = result === cg ? nil : tint
+      }
     } else {
-      displayCG = currentImage
+      renderedTint = nil
+      if imageLayer.contents as AnyObject? !== currentImage { imageLayer.contents = currentImage }
     }
-    imageLayer.contents = displayCG
     let usesCenter =
       fit == 4
       || (fit == 5 && natural.width <= bounds.width && natural.height <= bounds.height)

@@ -2684,6 +2684,7 @@ grow = [
   [39, "Promote and evict decoded Mac images without scanning other entries (LLP 1252 section 8)."],
   [-37, "Replace the Mac thumbnail decoder with the shared Apple implementation (LLP 1252 section 8)."],
   [35, "Refresh Mac raster detail for size, fit and display changes while retaining live image requests (LLP 1252 section 8)."],
+  [-2, "Apply Mac image borders separately from bitmap changes and keep tinted pixels on the layer (LLP 1252 section 8)."],
   [12, "Select the matching worker or direct font lookup for shaped Mac lists (LLP 1252 section 8)."],
   [60, "Keep a measured list end through AppKit gesture settlement without following appended pages (LLP 1252 D3)."],
   [16, "Compare and hash Mac labels by the UTF-8 bytes drawn by Core Text (LLP 1252 section 11)."],

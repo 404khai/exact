@@ -927,6 +927,14 @@ so a second size can use the same response. Report natural dimensions
 only when they change. A failed upgrade preserves the displayed pixels.
 Changing the source or recycling the view clears them immediately.
 
+Keep the displayed tint on the image layer while the decoded bitmap
+and resolved tint match. A border, background or frame change can reuse
+those pixels. Removing the tint restores the decoded image. Apply the
+crop when the fit, radius or backdrop changes, including when the source
+is empty. The image test checks bitmap identity through layout and
+border changes, compares pixels across tints and replaces the raster
+at a higher resolution for both bundled and remote cache hits.
+
 The image test changes a 64-point square from contain to cover, doubles
 the scale and grows the square to 96 points. For a 512 by 256 source,
 the decoded widths are 64, 128, 256 and 384. Shrinking reuses the last
