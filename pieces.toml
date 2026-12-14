@@ -892,6 +892,7 @@ grow = [
   [2, "Check both rotation fields together before generating UIKit links (LLP 1172.012 E1)."],
   [5, "Give the same rotation repair in target preflight and product diagnostics (LLP 1172.012 E1)."],
   [45, "Compose UIKit press feedback with live gesture samples and retain the angle on release (LLP 1172.012 E1)."],
+  [-5, "Ask the paint owner once per node whether a box transform can appear (LLP 1172.012 E1)."],
 ]
 
 [[piece]]
@@ -1332,6 +1333,7 @@ grow = [
   [3, "Keep UIKit rotation failures visible when the host provides controls (LLP 1172.012 E1)."],
   [34, "Reject moving rotation choices along a named photo drag path (LLP 1172.012 E1)."],
   [69, "Select rotation and pivot checks with the paint that needs them (LLP 1172.012 E1)."],
+  [5, "Reserve one mounted rotation choice and select the winning literals (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

@@ -606,6 +606,25 @@ fn uikit_scale_and_rotation_keep_the_box_only_for_an_optional_gesture() {
 }
 
 #[test]
+fn uikit_rotation_selects_the_last_literal_override() {
+    let mut plan = contract::compile(
+        "component App:\n  view:\n    column:\n      view rotate=\"30deg\"\n      view rotate=\"none\"\n",
+    ).unwrap();
+    let source = plan.node(exact_plan::NodesId(1)).bindings;
+    let target = plan.node(exact_plan::NodesId(2)).bindings;
+    assert_eq!(source.start + source.len, target.start);
+    assert!(crate::selection::uses_box_transforms(&plan));
+    plan.nodes.to_mut()[1].bindings.len = 0;
+    plan.nodes.to_mut()[2].bindings = exact_plan::BindingsRange {
+        start: source.start,
+        len: source.len + target.len,
+    };
+    let wire = exact_plan::Plan::decode(&plan.encode()).unwrap();
+    exact_core_link::admit_ios(&wire, false).unwrap();
+    assert!(!crate::selection::uses_box_transforms(&wire));
+}
+
+#[test]
 fn uikit_rotation_selects_only_the_presenters_that_can_publish_a_row() {
     for (attrs, transform, gesture) in [
         (r#"rotate="none""#, false, false),

@@ -622,11 +622,10 @@ mod scalar {
     }
 
     pub(crate) fn scalar_choice(p: &Plan, arm: Option<ArmsId>, b: &BindingsRow) -> bool {
-        crate::literal_value(p, b).is_some()
-            || matches!(
-                result(p, arm, b, &mut BTreeSet::new(), 0),
-                Some(Kind::Number | Kind::String)
-            )
+        matches!(
+            result(p, arm, b, &mut BTreeSet::new(), 0),
+            Some(Kind::Number | Kind::String)
+        )
     }
 
     // The domain walk bounds the returned values. Check the stack on every path

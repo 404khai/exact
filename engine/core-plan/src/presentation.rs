@@ -69,8 +69,8 @@ impl crate::paint::PaintUnit {
     }
 }
 
-/// Both fields come from one expression. Repeated declarations must agree in
-/// order so the winning angle keeps its own axis.
+/// Repeated literals pair in declaration order. Each mounted node has only one
+/// choice index for rotation, so a computed declaration must stand alone.
 pub fn rotation_on_node<const CHOICES: bool>(p: &Plan, node: &NodesRow) -> bool {
     let fields = |style| {
         node.bindings
@@ -82,10 +82,12 @@ pub fn rotation_on_node<const CHOICES: bool>(p: &Plan, node: &NodesRow) -> bool 
     let Some(gesture) = gesture_owner(p, node) else {
         return false;
     };
-    fields(StyleId::Rotate).all(|angle| {
+    let mut computed = false;
+    fields(StyleId::Rotate).enumerate().all(|(index, angle)| {
+        computed |= CHOICES && crate::literal_value(p, &angle).is_none();
         axes.next()
             .is_some_and(|axis| p.code(axis.expr) == p.code(angle.expr))
-            && (!CHOICES || crate::code::scalar_choice(p, node.arm, &angle))
+            && (!computed || (index == 0 && crate::code::scalar_choice(p, node.arm, &angle)))
             && (gesture == Gesture::Absent
                 || rotation_choices::<CHOICES>(p, &angle, true).is_some())
     }) && axes.next().is_none()
@@ -475,20 +477,24 @@ enum Gesture {
 
 /// A gesture row takes the transform while its key is present. NativeProps
 /// omits an absent optional value, so a changing gesture can need both presenters.
-pub fn uses_box_transform(plan: &Plan, node: &NodesRow, binding: &BindingsRow) -> bool {
-    if resolves_policy(binding) {
-        return true;
-    }
-    if binding.kind != BindingKind::Style {
-        return false;
-    }
-    let moves = match StyleId::from_bit(binding.id.into()) {
-        Some(StyleId::Rotate) => rotation_choices::<true>(plan, binding, false) != Some(false),
-        Some(StyleId::Scale) => {
-            !matches!(crate::literal_value(plan, binding), Some(exact_plan::Value::Number(n)) if n as f32 == 1.)
+pub fn uses_box_transform(plan: &Plan, node: &NodesRow, vector: bool) -> bool {
+    let (mut rotation, mut scale) = (None, None);
+    for b in node.bindings.iter().map(|id| plan.binding(id)) {
+        if resolves_policy(&b) {
+            return true;
         }
-        _ => false,
-    };
+        if b.kind == BindingKind::Style {
+            match StyleId::from_bit(b.id.into()) {
+                Some(StyleId::Rotate) => rotation = Some(b),
+                Some(StyleId::Scale) if !vector => scale = Some(b),
+                _ => {}
+            }
+        }
+    }
+    let moves = rotation.is_some_and(|b| rotation_choices::<true>(plan, &b, false) != Some(false))
+        || scale.is_some_and(|b| {
+            !matches!(crate::literal_value(plan, &b), Some(exact_plan::Value::Number(n)) if n as f32 == 1.)
+        });
     moves && gesture_owner(plan, node) != Some(Gesture::Present)
 }
 

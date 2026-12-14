@@ -74,6 +74,34 @@ fn uikit_rotation_pairs_repeated_declarations_in_order() {
 }
 
 #[test]
+fn uikit_rotation_reserves_one_choice_per_node() {
+    let first = r#"(a ? "45deg" : "0deg")"#;
+    let last = r#"(b ? "90deg" : "180deg")"#;
+    for region in ["", "for i in [1] key=i:\n        "] {
+        for (earlier, later) in [(first, last), (first, r#""90deg""#), (r#""0deg""#, last)] {
+            let mut plan = contract::compile(&format!(
+                r#"component App:
+  state a = false
+  state b = false
+  view:
+    column:
+      view rotate={earlier}
+      {region}view rotate={later}
+"#,
+            ))
+            .unwrap();
+            let [left, right] = [1, 2].map(|i| plan.node(exact_plan::NodesId(i)).bindings);
+            assert_eq!(left.start + left.len, right.start);
+            plan.nodes.to_mut()[2].bindings = exact_plan::BindingsRange {
+                start: left.start,
+                len: left.len + right.len,
+            };
+            refuse_rotation(&plan);
+        }
+    }
+}
+
+#[test]
 fn uikit_rotation_keeps_a_named_photo_drag_path_unrotated() {
     use exact_core_plan::{AdmissionHost, AdmissionSite};
     let source = r#"component App:

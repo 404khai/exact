@@ -700,16 +700,11 @@ pub(crate) fn uses_box_transforms(plan: &exact_plan::Plan) -> bool {
     }
     let vectors = vector_sites(plan);
     plan.nodes.iter().enumerate().any(|(site, node)| {
-        node.bindings.iter().any(|id| {
-            let binding = plan.binding(id);
-            if binding.kind == exact_plan::BindingKind::Style
-                && binding.id == exact_schema::StyleId::Scale as u16
-                && vectors.contains(&(site as u32))
-            {
-                return false;
-            }
-            exact_core_plan::presentation::uses_box_transform(plan, &node, &binding)
-        })
+        exact_core_plan::presentation::uses_box_transform(
+            plan,
+            &node,
+            vectors.contains(&(site as u32)),
+        )
     })
 }
 
