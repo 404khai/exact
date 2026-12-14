@@ -474,3 +474,66 @@ fn multiline_line_height_measurement_matches_rendered_label() {
         "unexpected failure with the old measurement: {failure}"
     );
 }
+
+#[test]
+#[ignore = "measures native text selection rectangles on a dedicated iOS simulator"]
+fn selection_tracks_characters_and_excludes_newline_and_leading() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source = repo_root().join("apple/swift/TextSelectionLayout.swift");
+    let harness = tmp.path().join("SelectionCheck.swift");
+    let bin = tmp.path().join("selection");
+    fs::write(&harness, r#"
+import UIKit
+
+@main
+@MainActor
+struct SelectionCheck {
+  static func main() {
+    let font = UIFont.monospacedSystemFont(ofSize: 15, weight: .regular)
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.minimumLineHeight = 24
+    paragraph.maximumLineHeight = 24
+    let text = NSAttributedString(string: "Hi\nBuilding the project\nReady", attributes: [
+      .font: font, .paragraphStyle: paragraph, .baselineOffset: 24 + font.descender - 17,
+    ])
+    let label = UILabel(frame: CGRect(x: 0, y: 0, width: 310, height: 72))
+    label.numberOfLines = 0
+    label.attributedText = text
+    let layout = SelectionLayout(label, text)
+    let all = NSRange(location: 0, length: text.length)
+    let rows = layout.rectangles(all)
+    let word = layout.rectangles(NSRange(location: 0, length: 2))
+    guard rows.count == 3, word.count == 1, rows[0] == word[0], rows[0].width < 40,
+      rows.allSatisfy({ abs($0.height - (font.ascender - font.descender)) < 0.1 }),
+      abs(rows[0].minY + font.ascender - 17) < 0.35
+    else { print("bad selection bounds \(rows)"); exit(2) }
+    let visible = CGRect(x: 0, y: 48, width: 310, height: 24)
+    guard layout.rectangles(all, firstIn: visible) == [rows[2]] else { exit(3) }
+    let emoji = NSAttributedString(string: "👩‍💻", attributes: [.font: font])
+    label.attributedText = emoji
+    let other = SelectionLayout(label, emoji)
+    guard let box = other.rectangles(NSRange(location: 0, length: emoji.length)).first else { exit(4) }
+    for x in stride(from: box.minX, through: box.maxX, by: 0.5) {
+      let offset = other.index(CGPoint(x: x, y: box.midY))
+      guard offset == 0 || offset == emoji.length else { exit(5) }
+    }
+    print("SELECTION_BOUNDS_PASSED")
+  }
+}
+"#).unwrap();
+    compile_swift(&[&source, &harness], &bin);
+    let sim = Simulator::fresh_named("selection-bounds").expect("owned simulator");
+    let run = || simctl(&["spawn", &sim.id, bin.to_str().unwrap()]);
+    assert!(run().unwrap().contains("SELECTION_BOUNDS_PASSED"));
+
+    let layout = fs::read_to_string(&source).unwrap();
+    let unclipped = layout.replace("rect.intersection(used)", "rect");
+    assert_ne!(layout, unclipped);
+    let seeded = tmp.path().join("Unclipped.swift");
+    fs::write(&seeded, unclipped).unwrap();
+    compile_swift(&[&seeded, &harness], &bin);
+    let error = run()
+        .expect_err("the newline extends beyond the ink")
+        .to_string();
+    assert!(error.contains("bad selection bounds"), "{error}");
+}

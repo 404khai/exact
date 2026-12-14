@@ -67,76 +67,6 @@ private final class SelectionFragment: UITextSelectionRect {
   override var isVertical: Bool { false }
 }
 
-// Use the attributed string the label shows, including the authored fixed
-// line height, tab stops and run fonts. Coordinates are local to the label.
-@MainActor
-private final class ParagraphLayout {
-  let storage: NSTextStorage
-  let layout = NSLayoutManager()
-  let container: NSTextContainer
-  let offset: CGPoint
-
-  init(_ label: UILabel, _ source: NSAttributedString) {
-    storage = NSTextStorage(attributedString: source)
-    let area = label.textRect(forBounds: label.bounds, limitedToNumberOfLines: label.numberOfLines)
-    offset = CGPoint(x: 0, y: area.minY)
-    container = NSTextContainer(
-      size: CGSize(width: label.bounds.width, height: .greatestFiniteMagnitude))
-    container.lineFragmentPadding = 0
-    container.maximumNumberOfLines = label.numberOfLines
-    container.lineBreakMode = label.lineBreakMode
-    layout.addTextContainer(container)
-    storage.addLayoutManager(layout)
-    layout.ensureLayout(for: container)
-  }
-
-  func index(_ point: CGPoint) -> Int {
-    var fraction: CGFloat = 0
-    let position = layout.characterIndex(
-      for: CGPoint(x: point.x - offset.x, y: point.y - offset.y),
-      in: container, fractionOfDistanceBetweenInsertionPoints: &fraction)
-    guard position < storage.length else { return storage.length }
-    let cluster = (storage.string as NSString).rangeOfComposedCharacterSequence(at: position)
-    return fraction > 0.5 ? NSMaxRange(cluster) : cluster.location
-  }
-
-  func direction(_ position: Int) -> NSWritingDirection {
-    guard storage.length > 0 else { return .natural }
-    let glyph = layout.glyphIndexForCharacter(at: min(position, storage.length - 1))
-    var level: UInt8 = 0
-    _ = layout.getGlyphs(
-      in: NSRange(location: glyph, length: 1), glyphs: nil,
-      properties: nil, characterIndexes: nil, bidiLevels: &level)
-    return level & 1 == 0 ? .leftToRight : .rightToLeft
-  }
-
-  func rectangles(_ range: NSRange, firstIn clip: CGRect? = nil) -> [CGRect] {
-    let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-    var pieces: [CGRect] = []
-    layout.enumerateEnclosingRects(
-      forGlyphRange: glyphs,
-      withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: container
-    ) { rect, stop in
-      let local = rect.offsetBy(dx: self.offset.x, dy: self.offset.y)
-      let box = clip.map { $0.intersection(local) } ?? local
-      if box.isEmpty { return }
-      pieces.append(box)
-      if clip != nil { stop.pointee = true }
-    }
-    return pieces
-  }
-
-  func caret(_ position: Int) -> CGRect {
-    guard storage.length > 0 else { return .zero }
-    let atEnd = position == storage.length
-    let index = atEnd ? position - 1 : position
-    let cluster = (storage.string as NSString).rangeOfComposedCharacterSequence(at: index)
-    guard let rect = rectangles(cluster).first else { return .zero }
-    let right = atEnd != (direction(index) == .rightToLeft)
-    return CGRect(x: right ? rect.maxX : rect.minX, y: rect.minY, width: 1, height: rect.height)
-  }
-}
-
 // The document is allocated at gesture start. Only paragraphs queried for
 // hit testing or selection need a layout manager, even in a long document.
 @MainActor
@@ -147,7 +77,7 @@ private final class SelectionPart {
   let width: CGFloat
   var length: Int { source.length }
   var end: Int { start + length }
-  private var geometry: ParagraphLayout?
+  private var geometry: SelectionLayout?
 
   init(_ label: UILabel, _ text: NSAttributedString, _ start: Int) {
     self.label = label
@@ -161,9 +91,9 @@ private final class SelectionPart {
     return NSRange(location: cut.location - start, length: cut.length)
   }
 
-  func layout(_ label: UILabel) -> ParagraphLayout {
+  func layout(_ label: UILabel) -> SelectionLayout {
     if let geometry { return geometry }
-    let current = ParagraphLayout(label, source)
+    let current = SelectionLayout(label, source)
     geometry = current
     return current
   }
@@ -177,7 +107,6 @@ private final class SelectionInput: UIView, UITextInput, UITextInteractionDelega
   private var document: NSString = ""
   private var selection: NSRange?
   private lazy var touch = UITextInteraction(for: .nonEditable)
-  private lazy var expandedMenu = UIEditMenuInteraction(delegate: nil)
   private lazy var outside = UITapGestureRecognizer(target: self, action: #selector(tap(_:)))
 
   private static func key(_ token: SelectionToken) -> UnsafeRawPointer {
@@ -323,8 +252,11 @@ private final class SelectionInput: UIView, UITextInput, UITextInteractionDelega
   }
   override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
     if action == #selector(copy(_:)) { return (selection?.length ?? 0) > 0 }
-    if action == #selector(selectAll(_:)) { return document.length > (selection?.length ?? 0) }
-    return false
+    if action == #selector(selectAll(_:)) {
+      guard let selection else { return false }
+      return selection.length > 0 && selection.length < document.length
+    }
+    return super.canPerformAction(action, withSender: sender)
   }
 
   override func copy(_ sender: Any?) {
@@ -335,28 +267,12 @@ private final class SelectionInput: UIView, UITextInput, UITextInteractionDelega
 
   override func selectAll(_ sender: Any?) {
     guard document.length > 0 else { return }
+    if !isFirstResponder { _ = becomeFirstResponder() }
     setSelection(NSRange(location: 0, length: document.length))
-    // The menu that dispatched Select All dismisses at the end of that action.
-    DispatchQueue.main.async { [weak self] in
-      guard let self, self.window != nil, let span = self.selectedTextRange, !span.isEmpty else {
-        return
-      }
-      // The first selected paragraph can be several screens above the gesture.
-      var visible = self.bounds
-      var ancestor = self.superview
-      while let view = ancestor {
-        if view.clipsToBounds || view === self.window {
-          visible = visible.intersection(self.convert(view.bounds, from: view))
-        }
-        ancestor = view.superview
-      }
-      guard !visible.isEmpty, let rect = self.firstFragment(span, in: visible) else { return }
-      if self.expandedMenu.view == nil { self.addInteraction(self.expandedMenu) }
-      if !self.isFirstResponder { _ = self.becomeFirstResponder() }
-      self.expandedMenu.presentEditMenu(
-        with: UIEditMenuConfiguration(
-          identifier: nil,
-          sourcePoint: CGPoint(x: rect.midX, y: rect.midY)))
+    if #available(iOS 17.0, *) {
+      let display = interactions.lazy.compactMap { $0 as? UITextSelectionDisplayInteraction }.first
+      display?.isActivated = true
+      display?.setNeedsSelectionUpdate()
     }
   }
 

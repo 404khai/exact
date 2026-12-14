@@ -1248,6 +1248,7 @@ fn build_at(
         swift_link::foreground_blur(&plan, reloadable, &mut registry, &mut sources);
         if reloadable || exact_core_plan::uses_text_selection::<{ u32::MAX }>(&plan) {
             sources.push(root().join("apple/swift/TextSelection.swift"));
+            sources.push(root().join("apple/swift/TextSelectionLayout.swift"));
         }
         let press_feedback = haptics::link_press(&plan, reloadable, &mut registry, &mut sources);
         haptics.link(
