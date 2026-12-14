@@ -715,13 +715,13 @@ test('numeric styles reject unknown units and keep the last valid width', async 
     await page.goto(url.href);
     const widths = () => page.locator('[data-testid="box"], [data-testid="percent"], [data-testid="choice"], [data-testid="meter"]')
       .evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width));
-    expect(await widths()).toEqual([25, 50, 50, 50]);
+    expect(await widths()).toEqual([25, 50, 50, 50, 100]);
     for (const label of ['Invalid', 'Overflow', 'Invalid percentage']) {
       await page.getByRole('button', { name: label, exact: true }).click();
-      expect(await widths()).toEqual([25, 50, 50, 50]);
+      expect(await widths()).toEqual([25, 50, 50, 50, 100]);
     }
     await page.getByText('Recover').click();
-    expect(await widths()).toEqual([75, 150, 150, 150]);
+    expect(await widths()).toEqual([75, 150, 150, 150, 100]);
     expect(await page.getByTestId('root').evaluate(node => node.getBoundingClientRect().height / innerHeight)).toBeCloseTo(0.75, 3);
   });
 });
