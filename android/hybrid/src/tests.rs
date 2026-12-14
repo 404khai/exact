@@ -150,12 +150,7 @@ component App
         .snapshot()
         .all_reading_order()
         .into_iter()
-        .find(|&id| {
-            session
-                .snapshot()
-                .row::<exact_scene::Material>(id)
-                .is_some()
-        })
+        .find(|&id| session.snapshot().row::<Material>(id).is_some())
         .expect("material node");
     assert!(
         material::effective_dark(session.snapshot(), glass_id, false, false),
