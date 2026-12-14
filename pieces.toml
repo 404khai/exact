@@ -2419,6 +2419,7 @@ grow = [
   [853, "Resolve Android colour roles from the current system palette and update any affected nodes (LLP 1095)."],
   [203, "Apply the selected translations and dispatch links through the Android session (LLP 1215.005)."],
   [1, "Keep the existing origin for Android reorder lists (LLP 1215.004)."],
+  [192, "Project engine-authoritative is_back_incoming via exact_scene::Snapshot (EntryIndex) from CoreEngine::back_popped_visits onto ENTR with snapshot-locked column rects, explicit hidden foldable column visibility, and strict opt-in --cfg exact_back_fence / exact_dialogs gating (LLP 1212.003 D3)."],
 ]
 
 [[piece]]

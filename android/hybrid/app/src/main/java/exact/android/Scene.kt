@@ -1021,6 +1021,7 @@ class SceneState {
                         backGuarded = (flags and 2) != 0,
                         isPlaceholder = (flags and 4) != 0,
                         isBackTop = (flags and 8) != 0,
+                        isBackIncoming = (flags and 16) != 0,
                     )
                     entries.add(entry)
                     if (nodeId != 0) entryByNode[nodeId] = entry

@@ -214,8 +214,8 @@ pub struct CoreEngine<
     retired: bool,
     url: String,
     queue: VecDeque<QueuedInput>,
-    #[cfg(not(exact_core_no_std))]
-    back_fences: (u64, Vec<(u64, Option<u64>)>),
+    #[cfg(exact_back_fence_active)]
+    back_fences: (u64, Vec<(u64, Option<u64>)>, Verdict),
     #[cfg(not(exact_core_no_std))]
     receiver: submit::Receiver,
     reply_epoch: Option<reply_authority::ReplyEpoch>,
@@ -444,8 +444,8 @@ where
             retired: false,
             url: String::new(),
             queue: VecDeque::new(),
-            #[cfg(not(exact_core_no_std))]
-            back_fences: (0, Vec::new()),
+            #[cfg(exact_back_fence_active)]
+            back_fences: (0, Vec::new(), Verdict::Idle),
             #[cfg(not(exact_core_no_std))]
             receiver: submit::Receiver::new(epoch),
             reply_epoch,
@@ -850,21 +850,8 @@ where
         let Some(mut queued) = self.queue.pop_front() else {
             return Verdict::Idle;
         };
-        #[cfg(not(exact_core_no_std))]
-        let back_fence = if ROUTES || cfg!(exact_native) {
-            let seq = self.back_fences.0;
-            self.back_fences.0 = seq.wrapping_add(1);
-            while self.back_fences.1.first().is_some_and(|&(k, _)| k < seq) {
-                self.back_fences.1.remove(0);
-            }
-            self.back_fences
-                .1
-                .first()
-                .is_some_and(|&(k, _)| k == seq)
-                .then(|| self.back_fences.1.remove(0).1)
-        } else {
-            None
-        };
+        #[cfg(exact_back_fence_active)]
+        let back_fence = self.advance_back_fence_on_pop();
         #[cfg(not(exact_core_no_std))]
         if let Some((arm, end)) = queued.wake {
             return self.fire_deadline(arm, end);
@@ -934,19 +921,24 @@ where
             not(exact_core_product)
         ))]
         let dev_aimed = self.dev_aim_input(input);
-        #[cfg(not(exact_core_no_std))]
+        #[cfg(exact_back_fence_active)]
         if let Some(want) = back_fence {
             #[cfg(exact_native)]
             let blocked = self.has_pending_dialog_show();
             #[cfg(not(exact_native))]
             let blocked = false;
             if blocked || (ROUTES && want.is_some_and(|w| self.back_top_visit() != Some(w))) {
+                self.back_fences.2 = Verdict::Dropped;
                 self.finish_timed_arrival(false);
                 return Verdict::Dropped;
             }
         }
         let mut writes = Vec::new();
         let verdict = self.dispatch(input, &mut writes);
+        #[cfg(exact_back_fence_active)]
+        {
+            self.back_fences.2 = verdict;
+        }
         #[cfg(not(exact_core_no_std))]
         self.finish_timed_arrival(verdict == Verdict::Accepted);
         #[cfg(exact_native)]

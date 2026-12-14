@@ -276,6 +276,9 @@ fi
 if [ "$has_dialogs" = "1" ]; then
     rustflags="--cfg exact_dialogs $rustflags"
 fi
+if [ "$has_predictive_back" = "1" ]; then
+    rustflags="--cfg exact_back_fence $rustflags"
+fi
 if [ "$has_colour_roles" = "1" ]; then
     rustflags="--cfg exact_dynamic_colours $rustflags"
 fi
