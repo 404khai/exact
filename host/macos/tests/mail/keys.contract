@@ -148,10 +148,16 @@ component App:
       row keydown=listen height=32:
         button press=activateButton testId="plain-button":
           text "Plain"
-        row -exact-return-presses=(activate ? "descendants" : "none"):
+        row retainFocus=activate -exact-return-presses=(activate ? "descendants" : "none"):
           column:
-            button press=activateButton testId="return-button":
+            button press=activateButton tabindex=0 testId="return-button":
               text "Accept"
+          row keydown=listen tabindex=0 testId="key-stop" width=60 height=28:
+            text "Keys"
+          row tabindex=-1 testId="skip-stop" width=60 height=28:
+            text "Skip"
+          row role="button" press=activateButton tabindex=0 testId="custom-stop" width=60 height=28:
+            text "Pick"
           column -exact-return-presses="none":
             button press=activateButton testId="space-button":
               text "Skip"

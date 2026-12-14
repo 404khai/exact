@@ -188,9 +188,9 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             }
             if i.op == exact_plan::Opcode::Command {
                 let name = p.str(i.string.unwrap());
-                // Named actions without a UIKit entry point contribute no host commands.
+                // Named actions without an Apple host entry point contribute no host commands.
                 let dormant_copy = name == "copyText"
-                    && host == AdmissionHost::UIKit
+                    && matches!(host, AdmissionHost::UIKit | AdmissionHost::AppKit)
                     && p.module_named(name).is_none()
                     && !*clipboard_writer.get_or_insert_with(|| clipboard_writer_required(p));
                 if !dormant_copy && (!controls() || name == support::ROOT_FONT_COMMAND) {
@@ -801,6 +801,19 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             children[parent.0 as usize] += 1;
         }
     }
+    // Region arms, component bodies and slot fills mount children outside the direct node table.
+    let mount_parents = core::cell::LazyCell::new(|| {
+        p.regions
+            .iter()
+            .filter_map(|r| r.parent)
+            .chain(p.component_uses.iter().filter_map(|u| u.parent))
+            .chain(p.component_slots.iter().filter_map(|s| s.parent))
+            .collect::<alloc::collections::BTreeSet<_>>()
+    });
+    let fixed_children = |i: usize, count| {
+        children[i] == count && !mount_parents.contains(&exact_plan::NodesId(i as u32))
+    };
+    let is_leaf = |i| fixed_children(i, 0);
     let control_ancestors = if SELECT & BOUND_STYLE != 0 && bindings.iter().any(|b| b.computed) {
         computed::control_ancestors(p)
     } else {
@@ -833,7 +846,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 let b = p.binding(*id);
                 b.kind == BindingKind::Style && b.id == exact_schema::StyleId::Filter as u16
             }) {
-                if children[i] != 0 || !sites::foreground_text(p, exact_plan::NodesId(i as u32)) {
+                if !is_leaf(i) || !sites::foreground_text(p, exact_plan::NodesId(i as u32)) {
                     let key = "value.style.filter";
                     site(AdmissionSite::Binding(id), key);
                     mapped(key.into(), 1);
@@ -1048,7 +1061,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         let mut rotation = None;
         #[cfg(not(exact_core_no_std))]
         let painted_leaf = android_motion
-            && children[i] == 0
+            && is_leaf(i)
             && matches!(name, Some("Text" | "Image" | "View" | "Pressable"));
         for id in n.bindings.iter() {
             let b = p.binding(id);
@@ -1178,7 +1191,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
                     || native_tables::uikit_scene(host, links.style_column))
                     && selection_binding(p, &b)
                     && selectable_text::<SELECT>(p, exact_plan::NodesId(i as u32))
-                    && children[i] == 0
+                    && is_leaf(i)
                     && sites::native_paragraph(p, exact_plan::NodesId(i as u32), &mut glyph_sites))
             {
                 let key = format!("value.{}", bindings[id.0 as usize].name);
@@ -1264,13 +1277,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             {
             }
             if SELECT & links.property_mask & HIDDEN_TEXT != 0 && visibility::declaration(&b) {
-                let node = exact_plan::NodesId(i as u32);
-                if !visibility::hidden_label(p, &n)
-                    || children[i] != 0
-                    || p.regions.iter().any(|r| r.parent == Some(node))
-                    || p.component_uses.iter().any(|u| u.parent == Some(node))
-                    || p.component_slots.iter().any(|s| s.parent == Some(node))
-                {
+                if !visibility::hidden_label(p, &n) || !is_leaf(i) {
                     let key = format!("value.{}", support::VISIBILITY_KEY);
                     site(location, &key);
                     mapped(key, 1);
@@ -1363,8 +1370,8 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         caption_gaps(&boxes, layout_parent, |button, text| {
             let centered = links.property_mask & CENTERED_CAPTION != 0
                 && boxes[button].button
-                && children[button] == 1
-                && children[text] == 0
+                && fixed_children(button, 1)
+                && is_leaf(text)
                 && style_selection::centered_caption(p, button, text, |id| {
                     bindings[id.0 as usize].literal.as_ref()
                 });

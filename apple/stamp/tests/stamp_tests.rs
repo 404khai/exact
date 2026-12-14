@@ -707,6 +707,26 @@ fn seeded_xml_escaping_and_bundle_identity_validation() {
 }
 
 #[test]
+fn seeded_status_bar_follows_the_manifest_across_builds() {
+    let mut app = contract::Manifest::default();
+    for hidden in [None, Some(true), Some(false)] {
+        if let Some(value) = hidden {
+            app.json = serde_json::json!({"host":{"ios":{"statusBarHidden":value}}});
+        }
+        let options =
+            PlistOptions::minimal("com.example.gallery", "Gallery").with_app_preferences(&app);
+        let plist = render_info_plist(&options);
+        if hidden == Some(true) {
+            assert!(plist.contains("<key>UIStatusBarHidden</key><true/>"));
+            assert!(plist.contains("<key>UIViewControllerBasedStatusBarAppearance</key><false/>"));
+        } else {
+            assert!(!plist.contains("UIStatusBarHidden"));
+            assert!(!plist.contains("UIViewControllerBasedStatusBarAppearance"));
+        }
+    }
+}
+
+#[test]
 fn seeded_minimum_os_respects_the_host_floor_and_manifest() {
     use exact_apple_stamp::plist::minimum_os;
     let dir = TempDir::new().unwrap();
@@ -884,6 +904,7 @@ fn checkout_free_unsigned_stamp_emits_bundle_receipts_and_live_step_events() {
         "<dict><key>INAlternativeAppName</key><string>Notebook</string></dict></array>"
     );
     assert!(plist.contains(expected_names));
+    assert!(plist.contains("<key>UIStatusBarHidden</key><true/>"));
     assert!(plist.contains("<key>LSRequiresIPhoneOS</key><true/>"));
     assert!(plist.contains("<key>DTSDKName</key><string>iphoneos18.0</string>"));
     assert!(plist.contains("<key>UIUserInterfaceStyle</key><string>Dark</string>"));

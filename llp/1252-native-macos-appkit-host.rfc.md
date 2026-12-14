@@ -124,8 +124,12 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
    - Set `window.autorecalculatesKeyViewLoop = false` and set `window.initialFirstResponder = sessionView` at attach time so AppKit never builds an implicit loop on first key.
    - Invalidate the cached order when controls move, appear, disappear or change focus eligibility. Compare focus and editing flags and crossings between empty and positive sizes on changed nodes. When an ancestor gains or loses `inert`, refresh its descendants even through layout-only groups. The scene publishes the flag on the ancestor and each native control holds its own enabled state. Text, colour and highlight edits alone keep the cached order.
    - `list_fields_on_appkit` and `list_fields_on_main` check the links in both directions and the editor AppKit selects. Each eligibility change defers a single rebuild until traversal. An ordinary letter key leaves the order intact.
+   - Keep ordinary buttons subject to AppKit's Keyboard Navigation setting. Explicit nonnegative ranks participate even when it is off. A custom pressable with its own key handler or an explicit rank can take focus on a click. If it or an ancestor sets `retainFocus=true`, leave focus where it was. Resolve this through the current scene so a group needs no view and a binding can change between clicks.
+   - A focused box handles Tab and Shift-Tab before a key listener, including when explicit focus placed it at a negative rank. Leave modified shortcuts and ordinary keys to the responder chain. Hit test a focusable box after its children and before allowing a window drag. The mail key exercises check both directions through a custom listener, explicit focus at a skipped box, Control-Tab delivery and click eligibility.
+   - A button click leaves the first responder and its selection in place, including on a toolbar that sets `retainFocus`. Like a native button, a scene button declines key status on mouse-down. It still accepts explicit focus and keyboard traversal. An app action can request a different focus.
    - Space presses the focused control. Return and keypad Enter activate a link. For a button or pressable, read the nearest ancestor's `-exact-return-presses` from the displayed scene, including groups with no native view. Under `descendants`, activate it as for Space. Under `none` or with no declaration, leave Return to the responder chain. A modified key remains available to the shortcut or key handler. Link the ancestor lookup only for plans that use the property.
    - Select the native `KeyboardHints` rank reader when the plan uses `tabindex`. Keep negative ranks out of the key-view loop without changing explicit focus, click handling or accessibility order. Visit positive ranks first, in ascending order with ties in reading order. Follow with zero and implicit stops in reading order. Sort only the positive ranks. Adding, changing or removing a rank invalidates the loop for its next traversal. From a focused negative rank, resume at the next eligible stop in reading order in the requested direction. Leave native validation to AppKit.
+   - When the window or its content view holds focus, offer Tab and Shift-Tab to the app once. A handled key leaves the loop untouched. Otherwise start Tab at the first eligible control and Shift-Tab at the last. The content view points into the cycle, so start reverse traversal from its first link. The navigation exercises check both origins with key events and window commands. The mail key exercises check that a list can handle Tab without rebuilding the loop.
    - The navigation exercises change ranks on the same controls and restore natural order. A click on a focused Back control with `tabindex=-1` removes it while the mounted inbox retains the same list, row and native offset. The field exercises skip a negative rank with Tab and Shift-Tab and focus the same editor explicitly.
    - Keep the platform focus ring unless the control declares `outline="none"` or `outline-style="none"`. Apply `suppressFocusRing` to the wrapper and its native focus target, including the document view of a text area. Restore the normal ring when a recycled view loses the flag. Tab traversal and focus events are independent of this visual choice.
    - Rebuild the closed `nextKeyView` cycle only for sequential focus traversal. Prepare it when an editor receives `insertTab:` or `insertBacktab:` because AppKit checks the next valid view before calling the window. The window also prepares the cycle for `selectKeyView(following:)`, `selectKeyView(preceding:)`, `selectNextKeyView(_:)` and `selectPreviousKeyView(_:)`, covering Full Keyboard Access and VoiceOver traversal. Fieldbook checks the first Tab from title to tags. The mail composer checks both directions between To and Cc.
@@ -1201,6 +1205,11 @@ so a second size can use the same response. Report natural dimensions
 only when they change. A failed upgrade preserves the displayed pixels.
 Changing the source or recycling the view clears them immediately.
 
+During a PNG capture, clip each material backdrop to its own bounds.
+AppKit can otherwise clear the photo and text behind a glass button.
+Restore each changed clip after the copy, including on failure. The
+owner and the glass group keep their original overflow during capture.
+
 Keep the displayed tint on the image layer while the decoded bitmap
 and resolved tint match. A border, background or frame change can reuse
 those pixels. Removing the tint restores the decoded image. Apply the
@@ -1208,6 +1217,15 @@ crop when the fit, radius or backdrop changes, including when the source
 is empty. The image test checks bitmap identity through layout and
 border changes, compares pixels across tints and replaces the raster
 at a higher resolution for both bundled and remote cache hits.
+
+Publish the resolved font size for standalone symbols as well as
+button symbols. Ask AppKit for a standalone symbol's natural size at
+that point size. Use the system font size if the scene supplies none.
+The placed frame and display scale size the bitmap. Neither changes the
+intrinsic measurement. If a bitmap allocation fails, retry on layout at
+the requested point size, even when the frame stays the same.
+The image test places a hexagon at its measured
+size, resizes it, then changes its font size and checks the new report.
 
 The image test changes a 64-point square from contain to cover, doubles
 the scale and grows the square to 96 points. For a 512 by 256 source,

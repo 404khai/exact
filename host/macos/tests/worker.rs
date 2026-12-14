@@ -5,6 +5,21 @@ use exact_macos::{
 use std::path::Path;
 
 #[test]
+fn only_a_callable_copy_action_links_the_clipboard_writer() {
+    let config = MacosAppConfig::defaults_for("Copy");
+    for (button, reachable) in [("text \"Hi\"", false), ("button \"Copy\" press=copy", true)] {
+        let plan = contract::compile(&format!(
+            "component App:\n  action copy:\n    copyText(\"Hi\")\n  view:\n    {button}\n"
+        ))
+        .unwrap();
+        let selected = select_for_plan(&plan, &config, true);
+        assert_eq!(selected.archive_plan.clipboard_writer, reachable);
+        let (_, swift) = emit_links(&selected);
+        assert_eq!(swift.contains("let takeClipboardWrites = "), reachable);
+    }
+}
+
+#[test]
 fn pointer_drag_input_is_selected_for_appkit_only() {
     let config = MacosAppConfig::defaults_for("Divider");
     for (binding, expected) in [
@@ -276,6 +291,7 @@ fn tab_ranks_link_only_for_plans_with_a_tab_index() {
     for (attr, ranked) in [
         ("", false),
         (r#"outline="none""#, false),
+        ("tabindex=0", true),
         ("tabindex=-1", true),
         ("tabindex=3", true),
         ("tabindex=(first ? 1 : 0)", true),
@@ -312,10 +328,30 @@ fn return_presses_links_only_for_plans_with_a_policy() {
         .unwrap();
         let selected = select_for_plan(&plan, &config, true);
         let (_, swift) = emit_links(&selected);
-        assert_eq!(swift.contains("row.activation"), policy, "{attr}");
+        assert_eq!(swift.contains("row.flags >> 2"), policy, "{attr}");
         assert!(!policy || selected.native_hints);
         exact_core_link::emit_appkit(&plan, false, false, selected.native_hints, false)
             .unwrap_or_else(|error| panic!("{attr}: {error}"));
+    }
+}
+
+#[test]
+fn retain_focus_links_only_for_plans_with_a_policy() {
+    let config = MacosAppConfig::defaults_for("Keep");
+    for (attr, needed) in [
+        ("", false),
+        ("tabindex=0", false),
+        ("retainFocus=true", true),
+        ("retainFocus=hold", true),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App:\n  state hold = true\n  view:\n    column {attr}:\n      button:\n        text \"Go\"\n"
+        ))
+        .unwrap();
+        let selected = select_for_plan(&plan, &config, true);
+        let (_, swift) = emit_links(&selected);
+        assert_eq!(swift.contains("row.flags & 2"), needed, "{attr}");
+        assert!(!needed || selected.native_hints);
     }
 }
 

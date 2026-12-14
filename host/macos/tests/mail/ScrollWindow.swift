@@ -52,6 +52,33 @@ private final class RecycledBox: SceneBoxView {
     n.generation = 1
     return n
   }
+  // Several rows share a deep layout path to nested scroll containers.
+  for count in [100, 800] {
+    var updates = Set((0..<count).map { UInt32($0 + 100) })
+    var placement = Set<UInt32>()
+    var reads = 0
+    includeMacOwners(
+      &updates, &placement,
+      parent: { id in id >= 100 ? 12 + Int64(id % 10) : id >= 12 ? 11 : Int64(id) - 1 },
+      node: { id in
+        reads += 1
+        if id == 0 { return row(id, .scroll) }
+        return row(id, .box, id == 10 ? SceneFlag.scrolls : 0)
+      })
+    precondition(placement == [0, 10] && updates.count == count)
+    if reads != 22 { fatalError("read \(reads) ancestors for \(count) changes under 22 owners") }
+  }
+  // A walk above a button cannot satisfy another path looking for its first button.
+  for leaves: Set<UInt32> in [[5], [5, 6]] {
+    var updates = leaves
+    var placement = Set<UInt32>()
+    includeMacOwners(
+      &updates, &placement,
+      parent: { id in id == 6 ? 3 : Int64(id) - 1 },
+      node: { id in row(id, id == 0 ? .scroll : id == 2 || id == 4 ? .button : .box) })
+    precondition(placement == [0])
+    precondition(updates == (leaves.count == 1 ? [4, 5] : [2, 4, 5, 6]))
+  }
   func check(_ old: [ExactSceneNode], _ next: [ExactSceneNode], _ expected: [(UInt32, UInt32)]) {
     let before = [row(1, .box)] + old
     let held = Dictionary(uniqueKeysWithValues: before.map { ($0.node, $0) })

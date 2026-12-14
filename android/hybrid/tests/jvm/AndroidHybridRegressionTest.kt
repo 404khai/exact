@@ -54,6 +54,7 @@ object AndroidHybridRegressionTest {
         testCanvasMotion()
         testTranslationHitTargets()
         testParagraphRuns()
+        testPlainLineWidth()
         // A 40px trailing span puts the baseline below the requested 20px line box.
         requireHybridEquals(48f, paragraphHeight(48, 1, 20f, true, true), "retain the larger run's descent")
         requireHybridEquals(71f, paragraphHeight(71, 2, 20f, true, true), "retain wrapped extents")
@@ -284,6 +285,30 @@ object AndroidHybridRegressionTest {
         neg.flip()
         requireThrows("negative EXGL face count") {
             host.applyTail(neg, scene) {}
+        }
+    }
+
+    private fun testPlainLineWidth() {
+        val scratch = CharArray(64)
+        for (line in listOf(" W~", "Affi", "V".repeat(64), "X")) {
+            var calls = 0
+            val result = plainLineWidth(line, scratch, { error("missed short line") }) { chars, size ->
+                check(chars === scratch)
+                check(String(chars, 0, size) == line)
+                calls++
+                13.125f
+            }
+            check(calls == 1 && result == 14f)
+        }
+        check(plainLineWidth("AV", scratch, { error("short line") }) { _, _ -> 12f } == 12f)
+        for (line in listOf("", "X".repeat(65), "a\tb", "a\nb", "\r", "\u007f", "é", "א", "e\u0301", "🏔")) {
+            var calls = 0
+            val width = plainLineWidth(line, scratch, {
+                check(it === line)
+                calls++
+                9f
+            }) { _, _ -> error("ineligible line") }
+            check(calls == 1 && width == 9f)
         }
     }
 

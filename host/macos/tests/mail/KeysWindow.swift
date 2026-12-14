@@ -223,6 +223,15 @@ extension ExactMacAppDelegate {
     func type(_ value: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
       window.sendEvent(stroke(value, code, flags))
     }
+    // The inbox handles Tab itself, even before a control takes focus.
+    let loops = host.keyLoopRebuildCount
+    for origin in [nil, host] {
+      precondition(window.makeFirstResponder(origin))
+      type("\t", 48)
+      expected += "I"
+      until("inbox Tab") { text("log") == expected }
+      precondition(host.keyLoopRebuildCount == loops)
+    }
     // These events can all be waiting in the same AppKit run-loop turn.
     type("j", 38)
     type("/", 44)
@@ -376,6 +385,33 @@ extension ExactMacAppDelegate {
         text("activations") == expected,
         "button received \(text("activations")), expected \(expected)")
     }
+    guard let plain = host.views[find("plain-button")!] as? SceneControlView,
+      let accept = host.views[find("return-button")!] as? SceneControlView,
+      let custom = host.views[find("custom-stop")!] as? SceneControlView
+    else { fatalError("missing focus controls") }
+    guard plain.canBecomeKeyView == NSApp.isFullKeyboardAccessEnabled,
+      !plain.needsPanelToBecomeKey, !accept.needsPanelToBecomeKey,
+      accept.canBecomeKeyView, custom.canBecomeKeyView, !custom.needsPanelToBecomeKey
+    else { fatalError("retaining group changed Tab stops or took click focus") }
+    guard let keys = host.views[find("key-stop")!] as? SceneBoxView,
+      let skip = host.views[find("skip-stop")!] as? SceneBoxView,
+      keys.canBecomeKeyView, !skip.canBecomeKeyView, !keys.needsPanelToBecomeKey
+    else { fatalError("invalid custom Tab stops") }
+    func traverse(to target: NSView, backwards: Bool = false) {
+      type(backwards ? "\u{19}" : "\t", 48, backwards ? .shift : [])
+      guard window.firstResponder === target else {
+        fatalError("Tab expected \(target), received \(String(describing: window.firstResponder))")
+      }
+    }
+    focusButton("return-button")
+    traverse(to: keys)
+    traverse(to: custom)
+    traverse(to: keys, backwards: true)
+    traverse(to: accept, backwards: true)
+    precondition(window.makeFirstResponder(skip))
+    traverse(to: custom)
+    precondition(window.makeFirstResponder(skip))
+    traverse(to: keys, backwards: true)
     focusButton("plain-button")
     checkKey("\r", 36, "K")
     checkKey("\u{3}", 76, "KK", .numericPad)
@@ -387,9 +423,30 @@ extension ExactMacAppDelegate {
     checkKey("\u{3}", 76, "KKPKPP", .numericPad)
     checkKey("\r", 36, "KKPKPPK", .shift)
     press("use-space", "mode", "Space")
+    guard custom.canBecomeKeyView, custom.needsPanelToBecomeKey,
+      !accept.needsPanelToBecomeKey
+    else { fatalError("custom stop failed to regain click focus") }
     focusButton("return-button")
     checkKey("\r", 36, "KKPKPPKK")
     checkKey(" ", 49, "KKPKPPKKP")
+    for box in [keys, skip] {
+      let point = box.convert(NSPoint(x: box.bounds.midX, y: box.bounds.midY), to: nil)
+      guard box.needsPanelToBecomeKey, !box.mouseDownCanMoveWindow,
+        host.contentHit(at: point) === box
+      else {
+        fatalError("custom focus target missed click: \(box)")
+      }
+      box.pointerEventsNone = true
+      precondition(host.contentHit(at: point) !== box)
+      box.pointerEventsNone = false
+      box.isDisabled = true
+      precondition(!box.acceptsFirstResponder && host.contentHit(at: point) !== box)
+      box.isDisabled = false
+    }
+    precondition(window.makeFirstResponder(keys))
+    checkKey("k", 40, "KKPKPPKKPK")
+    checkKey("\t", 48, "KKPKPPKKPKK", .control)
+    precondition(window.firstResponder === keys)
     print("Checked key owners \(expected), worker=\(macCoreOffMain)")
   }
 }

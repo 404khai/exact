@@ -496,6 +496,7 @@ grow = [
   [4, "Admit an explicit literal break-word for native Apple word wrapping (LLP 1258.003 D4)."],
   [7, "Limit authored overflow wrapping and suppressed hyphenation to native labels (LLP 1258.003 D4)."],
   [10, "Validate the deployment requirement once for stamped and linked iOS bundles. LLP 1242 D3."],
+  [9, "Honor the iOS status bar preference for both stamped and linked apps. LLP 1242."],
 ]
 
 [[piece]]
@@ -1021,6 +1022,9 @@ grow = [
   [13, "Publish the logical list count and keyed displacement together to AppKit (LLP 1252 D3)."],
   [2, "Apply authored snap padding inside current visible bounds. LLP 1172.002 E7."],
   [-8, "Share caption sizing across Apple session constructors. LLP 1258.003 D1."],
+  [29, "Select controller reporting and clear the primary scroll under transparent bars. LLP 1245.000 S3."],
+  [4, "Keep Mac draft review pending while AppKit has unread window commands (LLP 1250.001 D3)."],
+  [95, "Give UIKit adjacent sidebar and inspector columns and confine extended image paint to the requested bands. LLP 1263.001."],
 ]
 
 [[piece]]
@@ -1585,7 +1589,9 @@ grow = [
   [8, "Admit Mac vertical list padding and keep scroll reports in document coordinates (LLP 1172.002 E7 and LLP 1258.003 D4)."],
   [5, "Publish signed Tab ranks with the AppKit scene (LLP 1172.015 E11)."],
   [23, "Publish Return policy alongside the signed Tab rank in the AppKit scene (LLP 1172.015 E11)."],
+  [2, "Mark explicit Tab ranks and retained focus in native keyboard hints (LLP 1172.015 E11)."],
   [1, "Omit native scroll spacing from products that build without the standard library (LLP 1172.002 E7, P9)."],
+  [-3, "Use the mounted leaf and native target checks for Android rotation and Apple presentation (LLP 1172.012 E1)."],
 ]
 
 [[piece]]
@@ -3148,6 +3154,12 @@ grow = [
   [9, "Share modified key dispatch across AppKit window delivery and replay and recognize keypad Enter (LLP 1253.001 D1, LLP 1258.001 D2.1)."],
   [63, "Select the signed Tab rank reader and invalidate and order the Mac key-view loop (LLP 1252 D3)."],
   [28, "Select and resolve the nearest Return policy for Mac buttons (LLP 1252 D3)."],
+  [15, "Keep the Mac editor focused and commit a changed draft before a press (LLP 1253.000 D3)."],
+  [38, "Separate click focus from keyboard traversal and respect explicit Tab stops and retaining groups (LLP 1252 D3)."],
+  [7, "Share Tab traversal across buttons and custom focus targets and let a click reach a focusable box (LLP 1252 D3)."],
+  [29, "Separate symbol measurement from pixel placement and bound native material backdrops during capture. LLP 1252."],
+  [27, "Start Tab traversal from the Mac window and content view while preserving app key handlers (LLP 1252 D3)."],
+  [16, "Visit shared ancestors once per button search state in Mac view updates (LLP 1253.000 D1)."],
 ]
 
 [[piece]]

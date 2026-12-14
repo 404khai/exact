@@ -78,7 +78,7 @@ extension AppleShareDecoder.Request {
     var views: [UIView] = []
     for id in pictures {
       guard let view = mounted(id) else { return nil }
-      if let image = view as? UIImageView, image.image == nil { return nil }
+      if let image = view as? UIImageView, resolvedSceneImage(image) == nil { return nil }
       views.append(view)
       if owner == nil { owner = view }
       if source == nil, visible(view, in: window) { source = view }
@@ -160,3 +160,6 @@ extension AppleShareDecoder.Request {
     }
   }
 }
+
+@MainActor @inline(__always)
+private func resolvedSceneImage<T: UIImageView>(_ view: T) -> UIImage? { view.image }

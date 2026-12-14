@@ -515,8 +515,8 @@ fn emit_for(
         base_links.property_mask |= exact_core_plan::IMAGES;
     }
     let host = native_target.map_or(AdmissionHost::CURRENT, |t| t.host);
-    let clipboard_writer =
-        host == AdmissionHost::UIKit && exact_core_plan::clipboard_writer_required(p);
+    let clipboard_writer = matches!(host, AdmissionHost::UIKit | AdmissionHost::AppKit)
+        && exact_core_plan::clipboard_writer_required(p);
     base_links = base_links.with_clipboard_writer(clipboard_writer);
     let admission = base_links.admit_on(host, p, |_, _| {})?;
     exact_core_plan::require_supported::<{ u32::MAX }>(&admission)?;

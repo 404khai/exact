@@ -916,7 +916,7 @@ extension SessionView {
     return true
   }
 
-  // A submit or a workspace close can arrive while AppKit still owns the draft.
+  // AppKit can still own a draft when a command, submit or workspace close arrives.
   func commitActiveFieldDraft(for target: UInt32? = nil) -> Bool {
     guard !macWorkspaceComposing(self) else { return false }
     guard let id = activeFocusedMacNodeId(), target == nil || target == id, let view = views[id],
@@ -948,6 +948,12 @@ extension SessionView {
     // flushes this first. Without another input, blur still needs a turn.
     DispatchQueue.main.async { [weak self] in self?.flushPendingFocusOut() }
   }
+}
+
+func prepareAppFieldPress(_ host: SessionView, _ valid: () -> Bool) -> Bool {
+  guard macInputWindow(host)?.firstResponder is NSTextView else { return true }
+  if finishAppFieldComposition(host), !valid() { return false }
+  return host.commitActiveFieldDraft() && valid()
 }
 
 func finishAppFieldComposition(_ host: SessionView) -> Bool {

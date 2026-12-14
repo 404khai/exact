@@ -53,6 +53,14 @@
       }
       precondition(wrapper.frame == owner.bounds && effect.frame == wrapper.bounds)
       precondition(wrapper.hitTest(.zero) == nil)
+      let ownerClip = owner.clipsToBounds
+      let previous = wrapper.clipsToBounds
+      var capture = MacMaterialCapture()
+      capture.prepare(owner)
+      capture.prepare(wrapper)
+      precondition(wrapper.clipsToBounds && owner.clipsToBounds == ownerClip)
+      capture.restore()
+      precondition(wrapper.clipsToBounds == previous)
     }
     #if compiler(>=6.4)
       if #available(macOS 27.0, *) {

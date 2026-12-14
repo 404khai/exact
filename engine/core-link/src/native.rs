@@ -59,8 +59,8 @@ pub fn emit_appkit(
     native: bool,
     scene_admission: bool,
 ) -> Result<String, String> {
-    let target = native.then_some(NativeTarget {
-        scene_admission: Some(scene_admission),
+    let target = Some(NativeTarget {
+        scene_admission: native.then_some(scene_admission),
         host: AdmissionHost::AppKit,
     });
     emit_for(p, false, with_images, tier2, target, true).map(|(src, _)| src)
@@ -79,20 +79,20 @@ pub(super) fn require_presenters(
         return Err("linear backgrounds require a native LinearGradient presenter".into());
     }
     // The metric column alone cannot supply a transform presenter.
-    let canvas = native_target.is_some_and(|target| target.host == AdmissionHost::AndroidCanvas);
-    let apple_scene = scene.is_some()
-        && native_target.is_some_and(|target| {
-            matches!(target.host, AdmissionHost::UIKit | AdmissionHost::AppKit)
-        });
-    if !apple_scene
-        && !canvas
+    let host = native_target.map(|t| t.host);
+    let presents_rotation = match host {
+        Some(AdmissionHost::UIKit | AdmissionHost::AppKit) => scene.is_some(),
+        Some(AdmissionHost::AndroidCanvas) => true,
+        _ => false,
+    };
+    if !presents_rotation
         && p.bindings
             .iter()
             .any(|b| exact_core_plan::presentation::rotates(&b))
     {
         return Err("Select the native UIKit transform presenter, use a literal z rotation on AppKit or an Android canvas leaf, or remove `rotate`.".into());
     }
-    if native_target.is_none() || canvas {
+    if scene.is_none() && host != Some(AdmissionHost::UIKit) {
         if super::plan_uses_refresh(p) {
             return Err(
                 "pull-to-refresh (`refresh=` / `refreshing=`) requires a native Table::Refresh presenter"
