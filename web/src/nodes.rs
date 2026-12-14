@@ -125,13 +125,12 @@ pub(crate) fn element<'a>(
         };
         return Err(format!("{kind:?} projection: {why}"));
     };
-    if kind == NodeType::Image
-        && props
-            .str(PropId::ImageSource)
-            .is_some_and(|s| s.starts_with("symbol:"))
-    {
-        super::props::symbol(plan, props.str(PropId::ImageSource).unwrap())?;
-        return Ok(("svg", SVG));
+    if kind == NodeType::Image {
+        let source = props.str(PropId::ImageSource).unwrap_or_default();
+        if source.starts_with("symbol:") {
+            super::props::symbol(plan, source)?;
+            return Ok(("svg", SVG));
+        }
     }
     if kind == NodeType::Control {
         let control =
@@ -555,16 +554,14 @@ pub(crate) fn plan_element_in(
             props.set(id, "".into());
         }
         if id == PropId::ImageSource {
+            let mut symbol = None;
             if let Ok(crate::lowering::Body {
                 value: crate::lowering::Expr::Text(value),
                 ..
             }) = crate::lowering::lower(plan, b.expr)
             {
-                if value.starts_with("symbol:") {
-                    props.set(id, value.into());
-                }
+                symbol = value.starts_with("symbol:").then_some(value);
             } else if let Some(scope) = scope {
-                let mut symbol = None;
                 let mut other_source = false;
                 let choices = crate::expr::finite(plan, b.expr, scope, &mut |value| {
                     if let Some(name) = value.as_str().filter(|s| s.starts_with("symbol:")) {
@@ -574,14 +571,14 @@ pub(crate) fn plan_element_in(
                     }
                     Ok(String::new())
                 });
-                if let Some(name) = symbol {
-                    if choices.is_err() || other_source {
-                        return Err(
-                            "Use separate image nodes for symbol and browser URL sources".into(),
-                        );
-                    }
-                    props.set(id, name.into());
+                if symbol.is_some() && (choices.is_err() || other_source) {
+                    return Err(
+                        "Use separate image nodes for symbol and browser URL sources".into(),
+                    );
                 }
+            }
+            if let Some(source) = symbol {
+                props.set(id, source.into());
             }
         }
         if matches!(id, PropId::Type | PropId::SemanticTag) {
