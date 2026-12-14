@@ -159,6 +159,24 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
    - **Responsive scrolling + `scroll_quiet` safety (Slice 1b):** `SceneScrollView: NSScrollView` sets `isCompatibleWithResponsiveScrolling = true` and **never** reads `exact_snapshot_*` FFI from any `draw(_:)` or `prepareContent(in:)` background tile call (every text/shape view snapshots immutable Swift/CoreText data on the main thread during `apply`). Wheel routing latches at gesture start (`event.phase == .began`) with a per-event fallback for phase-less mice; scroll reports coalesce once per `CFRunLoopActivity.beforeWaiting`, cache `(revision, bounds, lo, hi)` from `exact_session_scroll_quiet` (unmasked by D1.3!), clamp rubber-band overscroll offsets, and flush final settled offsets on `NSScrollView.didEndLiveScrollNotification` and scrollbar knob-drag end. A mounted list reports its first nonempty viewport and subsequent viewport size changes even at offset zero, so the initial item count cannot leave a tall window partly empty.
    - **AppKit defaults (`plist.rs` & `App.swift`):** Default `window.isRestorable = false` unless restoration is requested, and support `NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac` (setting explicit `NSTextContentType` when authored; treated as a hypothesis to verify on hardware during Slice 1b focus benchmarks).
 
+#### Nested wheel gestures
+
+Hold a zero-delta start until the first movement reveals its direction.
+Use the dominant axis and the available range to choose the inner scroll
+view or its enclosing scroll view. A view that first sees a movement
+without a start makes the same decision. Forward a held start before the
+movement. Discard it if the gesture ends without moving.
+
+Keep the choice through direction changes, release and momentum. A strip
+can move between lists while scrolling. Keep a weak reference to its
+original enclosing view and check its window and incarnation before
+forwarding. A recycled list must never inherit the gesture. A mouse wheel
+event without phases chooses independently and leaves the gesture intact.
+
+The AppKit navigation scroll test sends wheel events through nested views
+and records them at the native boundary. This avoids starting a tracking
+loop that would wait for physical input on a Mac with a graphical login.
+
 #### Pointer input on boxes and buttons
 
 Start a window hit at the top of the AppKit view hierarchy in window coordinates. A toolbar can take the point before the next scene moves the underlying control. For hover, cursor, context menus, pointer capture and text drops, use the hit only if it belongs to the session view. An uncovered control can accept input inside additional safe-area padding. A safe-area rectangle cannot decide which view owns the point.
