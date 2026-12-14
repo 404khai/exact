@@ -2,15 +2,14 @@
 // native binary once, captures one or more `--held --screenshot` frames, decodes
 // each PNG directly in JS, and reports objective luminance, clipping, contrast,
 // color dominance, and frame-to-frame pixel deltas alongside exact PNG paths.
-import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, resolve } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { cargoEnv, Refusal } from './line.mjs';
 
 const PNG_SIG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 const INSPECT_USAGE =
-  './game inspect [--playtest REPLIES.jsonl | --ticks 1,45] [--input FILE] [--shot NAME:TICKS[:INPUT]] [--size WxH] [--scale S] [--out DIR] [--bin NAME | --example NAME] [--report] [--json]';
+  './game inspect [--playtest REPLIES.jsonl | --ticks 1,45] [--input FILE] [--shot NAME:TICKS[:INPUT]] [--size WxH] [--scale S] [--out DIR] [--bin NAME | --example NAME] [--grouped] [--report] [--json]';
 const MAX_REPORT_SEEN = 4096;
 
 const u32be = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
@@ -188,6 +187,7 @@ export function analyzeImage(rgba, width, height, { prevRgba = null, hadInput = 
 /** Parses `./game inspect` CLI options and resolves the list of shots to capture. */
 export function parseInspectArgs(argv, gameDir) {
   let playtest = null, ticks = null, input = null, size = null, scale = null, out = null, bin = null, example = null, json = false, report = false;
+  let grouped = false;
   const explicitShots = [];
   const need = (flag, i) => {
     if (i + 1 >= argv.length) throw new Refusal(`${flag} needs a value`, INSPECT_USAGE);
@@ -202,6 +202,7 @@ export function parseInspectArgs(argv, gameDir) {
     const arg = argv[i];
     if (arg === '--json') json = true;
     else if (arg === '--report') report = true;
+    else if (arg === '--grouped') grouped = true;
     else if (arg === '--playtest') playtest = resolve(gameDir, need(arg, i++));
     else if (arg === '--ticks') {
       const raw = need(arg, i++);
@@ -286,14 +287,17 @@ export function parseInspectArgs(argv, gameDir) {
   }
 
   const names = new Set();
-  for (const { name } of shots) {
+  for (const { name, ticks } of shots) {
+    if (grouped && !Number.isSafeInteger(ticks)) {
+      throw new Refusal(`shot ${name} needs an exact integer tick for grouping`, 'use a tick at most 9007199254740991');
+    }
     const key = name.toLowerCase();
     if (names.has(key)) {
       throw new Refusal(`shot ${name} would overwrite another shot`, 'use distinct shot names even when ignoring case, or list each tick once');
     }
     names.add(key);
   }
-  return { shots, size, scale, out: out ?? join(gameDir, 'target', 'inspect'), bin, example, json, report };
+  return { shots, size, scale, out: out ?? join(gameDir, 'target', 'inspect'), bin, example, json, report, grouped };
 }
 
 const normalizeHash = value => typeof value === 'string' ? value.trim().toLowerCase().replace(/^0x/, '') : '';
@@ -542,6 +546,46 @@ export function formatReport(report, cwd) {
   return lines.join('\n');
 }
 
+/** Each input starts a separate held clock. Save replies always start their own. */
+async function captureGroup(shots, opts, stage, run) {
+  const [first] = shots;
+  const targets = [...new Set(shots.map(s => s.ticks))].sort((a, b) => a - b);
+  const png = join(stage, `${first.name}.png`);
+  const report = join(stage, `${first.name}.report.json`);
+  const args = ['--held', '--hash', '--screenshot', png];
+  const grouped = opts.grouped && !first.save;
+  if (grouped) args.push('--capture-at', targets.join(','));
+  else args.push('--ticks', first.save ? '0' : String(first.ticks));
+  if (opts.report) args.push('--report', report);
+  if (first.input) args.push('--input', first.input);
+  if (opts.size) args.push('--size', opts.size);
+  if (opts.scale) args.push('--scale', opts.scale);
+  const save = join(stage, 'playtest.save');
+  if (first.save) {
+    writeFileSync(save, first.save, { flag: 'wx', mode: 0o600 });
+    args.push('--load', save);
+  }
+  const { hash, stdout = '' } = await run(args);
+  if (first.save) rmSync(save, { force: true });
+  const last = targets.pop();
+  const hashes = new Map([[last, hash]]);
+  if (grouped) {
+    const tags = stdout.split(/\r?\n/).filter(line => line.startsWith('exact-inspect '));
+    const invalid = () => new Refusal(`group starting with ${first.name} has missing or invalid capture hashes`,
+      'use a native host with --capture-at support or omit --grouped');
+    if (tags.length !== targets.length || !/^[0-9a-f]{16}$/i.test(hash)) throw invalid();
+    for (const [i, tick] of targets.entries()) {
+      const match = /^exact-inspect (\d+) ([0-9a-f]{16})$/i.exec(tags[i]);
+      if (match?.[1] !== String(tick)) throw invalid();
+      hashes.set(tick, match[2]);
+    }
+  }
+  for (const shot of shots) {
+    const suffix = shot.ticks === last ? '' : `.${shot.ticks}`;
+    shot.capture = { png: png + suffix, report: report + suffix, hash: hashes.get(shot.ticks) };
+  }
+}
+
 /** `./game inspect`: builds once, captures deterministic `--held` screenshots, and prints objective diagnostics. */
 export async function inspect(game, argv = [], seams = {}) {
   const { env = process.env, buildBin = defaultBuildBin, runShot = defaultRunShot, print = console.log } = seams;
@@ -555,80 +599,80 @@ export async function inspect(game, argv = [], seams = {}) {
   mkdirSync(opts.out, { recursive: true });
   const results = [];
   let previous = null;
-  const runId = `${process.pid}-${randomUUID().slice(0, 8)}`;
-
-  for (const shot of opts.shots) {
-    const pngPath = join(opts.out, `${shot.name}.png`);
-    const capturePath = opts.report ? join(opts.out, `.${shot.name}.${runId}.png`) : pngPath;
-    const shotReportPath = opts.report ? join(opts.out, `${shot.name}.report.json`) : null;
-    const tmpReportPath = opts.report ? join(opts.out, `.${shot.name}.${runId}.report.json`) : null;
-    if (opts.report) {
-      rmSync(shotReportPath, { force: true });
-      rmSync(tmpReportPath, { force: true });
-      rmSync(capturePath, { force: true });
+  const key = shot => opts.grouped && !shot.save ? shot.input : shot;
+  const groups = Map.groupBy(opts.shots, key);
+  const stage = mkdtempSync(join(opts.out, '.inspect-'));
+  const pending = new Map();
+  const keep = (source, target) => {
+    // Two names at one tick own independent files, even if one is edited later.
+    if (pending.has(source)) {
+      const copy = `${source}.copy${pending.size}`;
+      copyFileSync(source, copy);
+      source = copy;
     }
-    const tmpSave = shot.save ? join(opts.out, `.${shot.name}.${runId}.save`) : null;
-    const args = ['--held', '--ticks', tmpSave ? '0' : String(shot.ticks), '--hash', '--screenshot', capturePath];
-    if (tmpReportPath) args.push('--report', tmpReportPath);
-    if (shot.input) args.push('--input', shot.input);
-    if (opts.size) args.push('--size', opts.size);
-    if (opts.scale) args.push('--scale', opts.scale);
-    rmSync(pngPath, { force: true });
-    if (tmpSave) {
-      writeFileSync(tmpSave, shot.save, { flag: 'wx', mode: 0o600 });
-      args.push('--load', tmpSave);
+    pending.set(source, target);
+  };
+  const publish = () => {
+    for (const [source, target] of pending) renameSync(source, target);
+    pending.clear();
+  };
+  try {
+    for (const shot of opts.shots) {
+      shot.png = join(opts.out, `${shot.name}.png`);
+      shot.report = join(opts.out, `${shot.name}.report.json`);
+      rmSync(shot.png, { force: true });
+      if (opts.report) rmSync(shot.report, { force: true });
     }
-    try {
-      const { hash } = await runShot(executable, args, game.dir, env);
+    for (const shot of opts.shots) {
+      if (!shot.capture) {
+        await captureGroup(groups.get(key(shot)), opts, stage, args => runShot(executable, args, game.dir, env));
+      }
+      // Playtest saves and expected hashes stay out of the published summary.
+      const { name, ticks, input, png, capture } = shot;
+      const { hash } = capture;
       if (shot.expected && normalizeHash(hash) !== shot.expected) {
-        throw new Refusal(`shot ${shot.name} world hash ${hash} differs from playtest ${shot.expected}`,
+        throw new Refusal(`shot ${name} world hash ${hash} differs from playtest ${shot.expected}`,
           'use a game and build compatible with the saved state');
       }
-      if (!existsSync(capturePath)) {
-        throw new Refusal(`shot ${shot.name} wrote no PNG to ${capturePath}`, 'check that src/main.rs forwards CLI flags through exact_game_native::run');
+      if (!existsSync(capture.png)) {
+        throw new Refusal(`shot ${name} wrote no PNG to ${capture.png}`, 'check that src/main.rs forwards CLI flags through exact_game_native::run');
       }
-      const decoded = decodePng(readFileSync(capturePath));
-      const metrics = analyzeImage(decoded.rgba, decoded.width, decoded.height, {
-        prevRgba: previous?.width === decoded.width && previous.height === decoded.height ? previous.rgba : null,
-        hadInput: Boolean(shot.input),
+      let decoded;
+      try { decoded = decodePng(readFileSync(capture.png)); }
+      catch (err) {
+        throw new Refusal(`shot ${name} wrote an unreadable PNG (${err.message})`, 'check the native --screenshot output');
+      }
+      const { width, height, rgba } = decoded;
+      const metrics = analyzeImage(rgba, width, height, {
+        prevRgba: previous?.width === width && previous.height === height ? previous.rgba : null,
+        hadInput: Boolean(input),
       });
-      // Playtest shots also carry the raw save and its expected hash. Keep both out of the report.
-      const { name, ticks, input } = shot;
-      const result = { name, ticks, input, png: pngPath, hash, metrics };
+      const result = { name, ticks, input, png, hash, metrics };
       if (opts.report) {
-        if (!existsSync(tmpReportPath)) {
-          throw new Refusal(
-            `shot ${shot.name} wrote no report JSON to ${tmpReportPath}`,
-            'check that src/main.rs forwards --report through exact_game_native::run',
-          );
+        if (!existsSync(capture.report)) {
+          throw new Refusal(`shot ${name} wrote no report JSON to ${capture.report}`,
+            'check that src/main.rs forwards --report through exact_game_native::run');
         }
-        const { render_workload, ...verified } = verifyLookReport(readFileSync(tmpReportPath, 'utf8'), {
-          width: decoded.width,
-          height: decoded.height,
-          tick: shot.ticks,
-          hash,
-          name: shot.name,
-        });
-        renameSync(capturePath, pngPath);
-        renameSync(tmpReportPath, shotReportPath);
+        const identity = { width, height, tick: ticks, hash, name };
+        const { render_workload, ...verified } = verifyLookReport(readFileSync(capture.report, 'utf8'), identity);
+        keep(capture.report, shot.report);
         if (verified.total_entries > 0 && verified.on_screen_entries === 0) {
           metrics.warnings.push('no_on_screen_looks');
         }
         for (const entry of [...(verified.rejections ?? []), ...(verified.capacities ?? [])]) {
           if ((entry.count || entry.refused) && !metrics.warnings.includes(entry.code)) metrics.warnings.push(entry.code);
         }
-        result.look_report = { path: shotReportPath, ...verified };
+        result.look_report = { path: shot.report, ...verified };
         result.render_workload = render_workload;
       }
       previous = decoded;
       results.push(result);
-    } finally {
-      if (tmpSave) rmSync(tmpSave, { force: true });
-      if (opts.report) {
-        rmSync(capturePath, { force: true });
-        rmSync(tmpReportPath, { force: true });
-      }
+      keep(capture.png, png);
+      if (!opts.grouped) publish();
     }
+    publish();
+  } finally {
+    rmSync(stage, { force: true, recursive: true });
   }
 
   const report = { game: game.name, ...(opts.example ? { example: opts.example } : {}), out: opts.out, reportPath, shots: results };

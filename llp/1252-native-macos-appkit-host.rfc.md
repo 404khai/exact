@@ -131,6 +131,7 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
    - A press on an eligible app command first finishes marked text in the active scene field. Let the input method release its candidate, then confirm the range only if it is still marked. Let AppKit publish the live input before posting the command. A synchronous edit may remove or disable the target, so validate the original generation again. Consume a shortcut whose target disappeared during the edit. Unhandled chords and editor operations stay with AppKit.
    - Foreground windows start from AppKit's launch notification and use its event loop. With `--exact-background`, start once and drive timers, main queue work and control requests with the main run loop. A launch notification may never arrive without an active console login. Ignore a late notification.
    - Keep a background window deferred and offscreen. Lay out its content at the requested size. Ordering it behind other windows can constrain it to the screen and wait for the desktop's text services. `cached_window_menus_follow_the_current_plan` checks the initial content size. `nested_buttons_survive_row_background_changes` checks a scripted resize, hit testing and a median below five seconds for five launches through report delivery and exit.
+   - Declare temporary offscreen window fixtures background-only in their own bundle. Otherwise the first field editor can wait for the login session's text service even for a deferred window. Keep native responders, editors and key events in these exercises. Leave the shipped bundle, visible fixtures and reusable live fixtures unchanged. The packaged probe still runs the shipped executable.
    - A scripted probe waits for the engine to finish publishing, the window to apply the revision and the local app to answer before reading its next target or the final scene. Recheck on the main queue so those replies can run. Refuse the probe if local work stays pending for five seconds at one step. Keep the repeats in a single `bench-press` burst together. Scripts still specify waits for timers and remote work. Both mailbox exercises switch inboxes, move the selection, reveal controls and change a slider in the packaged app without inserting waits.
    - A probe requires `--exact-probe <report.json>`. An optional `--exact-snapshot-png <image.png>` uses a distinct path. Check the paths before running the script. Replace the PNG atomically, then replace the report atomically so readers can use the new report as the completion signal. A capture or write failure leaves the previous report intact. Print a diagnostic and keep interactive sessions open. With `--exact-exit-after-probe`, remove the control socket and exit with status 1. Metal pixel availability remains a separate field under LLP 1258.000 D3. `seeded_probe_failures_do_not_claim_a_capture` checks invalid destinations and a successful capture.
    - **Standard menu commands** use the root's optional `-exact-menu-remove` and `-exact-menu-keys` settings while an Exact window is key (LLP 1253.001 D1). Both are literals in the app bundle.
@@ -341,6 +342,15 @@ archives that handle app calls use the SIMD UTF-8 validator, compiled
 for speed. It stops at the first invalid block. Mac archives without
 app calls keep the standard validator. Both paths check the declared
 byte count before validating the string (LLP 1208 D2).
+
+For a primary window with a native store, create the session view and
+start its app worker before constructing the window. The store can build
+its index while AppKit sets up the window. Reuse that worker when the
+view boots. Report a refused bytecode load even before the engine is
+attached. Open the engine only after attaching the view so its first
+layout has the window's scale and safe area. Other windows and apps
+without a store start their worker at boot. Both mailbox exercises
+check that starting again keeps the same worker.
 
 The window hands off one owned batch at a time. Typing and navigation may
 invalidate a ticket before its reply arrives. Core decides whether the
@@ -1259,6 +1269,11 @@ Restore the current document order before returning accessibility
 children or finishing the gesture. The mail test exercises overlap,
 overflow, clipped avatars, expanded hit areas, controls, the exact row
 boundary, accessibility and settlement.
+
+Updating the window title after a row change can walk the entire
+list. Ask for reading order only to break a tie among the deepest
+active titles (LLP 1172.001 E5). A later focus traversal can still
+request the current order from the applied snapshot.
 
 The live mail exercise observes wheel events as the window forwards
 them to AppKit. Keep the selected host event handler in place. Count

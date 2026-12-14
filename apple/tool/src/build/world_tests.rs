@@ -69,6 +69,21 @@ fn plant_lifes_table_mounts_its_declared_world_and_links_only_its_package() {
     plant_life_table(&worlds, "declared").unwrap();
 }
 
+#[test]
+fn greybox_resolves_as_a_baked_apple_world() {
+    let root = root();
+    let out = scratch("greybox");
+    let worlds = BTreeMap::from([("world".to_string(), "exact-game-greybox".to_string())]);
+    let (manifest, dirs) = table_crate_with_dirs(&root, &out, &worlds, &out).unwrap();
+    let (_, source) = written(&manifest);
+    let _ = fs::remove_dir_all(out);
+    assert!(source.contains(r#""world" => exact_game_greybox::apple_world,"#));
+    assert_eq!(
+        world_audit::resolve_renderer_policy(&dirs["world"], &worlds["world"]).unwrap(),
+        WorldRendererPolicy::Baked
+    );
+}
+
 /// Seed: a table that also names a world the manifest does not declare.
 #[test]
 fn seeded_table_with_an_undeclared_world_is_refused() {
@@ -729,6 +744,18 @@ return 0;
 
 #[test]
 fn world_swift_hooks_bind_hud_for_worlds_and_are_empty_for_hello() {
+    let mut sources = Vec::new();
+    let mut bridge = String::new();
+    attach(
+        &root(),
+        &BTreeMap::new(),
+        false,
+        false,
+        &mut bridge,
+        &mut sources,
+    );
+    assert!(sources.is_empty() && bridge.is_empty());
+
     let mut hello = String::new();
     emit_swift_hooks(&mut hello, false, None, &[]);
     assert!(hello.contains("@inline(__always) func worldFace(_ id: UInt32) {}"));
@@ -782,6 +809,8 @@ fn only_declared_two_finger_worlds_select_the_contact_view_and_bridge() {
             let mut bridge = String::new();
             let mut sources = Vec::new();
             attach(&root(), &worlds, false, selected, &mut bridge, &mut sources);
+            assert!(sources.contains(&root().join("apple/world/swift/WorldGamepads.swift")));
+            assert!(bridge.contains("exact_world_gamepad_left"));
             assert_eq!(bridge.contains("exact_world_contact("), selected);
             assert_eq!(
                 sources

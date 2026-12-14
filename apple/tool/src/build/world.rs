@@ -72,6 +72,7 @@ pub(super) fn attach(
         }
         sources.push(swift_source(root));
         sources.push(audio_swift_source(root));
+        sources.push(root.join("apple/world/swift/WorldGamepads.swift"));
     }
 }
 
