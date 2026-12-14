@@ -1322,6 +1322,7 @@ grow = [
   [-12, "Read the gesture key with the native property decoder (LLP 1172.012 E1)."],
   [45, "Check every dataset key and distinguish required gestures from optional values at branch joins (LLP 1172.012 E1)."],
   [-3, "Use one check for the rotation fields and gesture axis at a node (LLP 1172.012 E1)."],
+  [-3, "Keep the mounted rotation out of the plan-wide policy check (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

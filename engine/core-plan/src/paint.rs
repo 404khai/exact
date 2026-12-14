@@ -28,8 +28,8 @@ pub enum PaintValue {
 
 pub const IDENTITY_ROTATION: ([f32; 3], f32) = ([0., 0., 1.], 0.);
 
-/// An explicit `none` resets a gesture but leaves the box in flow. An angle
-/// of zero still establishes a stacking context (CSS Transforms 2).
+/// A zero angle establishes a stacking context (CSS Transforms 2).
+/// A value of `none` removes that context and resets the gesture angle.
 #[derive(Clone, Copy)]
 pub enum Rotation {
     Clear,

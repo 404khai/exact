@@ -272,7 +272,7 @@ pub fn check_ios_plan(
         || plan
             .bindings
             .iter()
-            .any(|b| exact_core_plan::presentation::selects(&b))
+            .any(|b| exact_core_plan::presentation::resolves_policy(&b))
         || scene_admission
         || crate::selection::alerts(plan)
         || exact_core_link::dialog_commands_required(plan)

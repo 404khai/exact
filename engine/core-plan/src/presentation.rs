@@ -61,12 +61,9 @@ pub fn rotation_on_node<const SELECT: u32>(p: &Plan, node: &NodesRow) -> bool {
     }) && axes.next().is_none()
 }
 
-pub fn selects(b: &BindingsRow) -> bool {
-    rotates(b) || resolves_policy(b)
-}
-
-/// Rotation selects the UIKit presenter but needs only the mounted paint values.
-pub(crate) fn resolves_policy(b: &BindingsRow) -> bool {
+/// These declarations need a plan-wide presentation policy. Each mounted
+/// row supplies its rotation directly from paint.
+pub fn resolves_policy(b: &BindingsRow) -> bool {
     match b.kind {
         BindingKind::Prop => matches!(
             PropId::from_wire(b.id),
