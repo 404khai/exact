@@ -837,3 +837,105 @@ fn fixed_shadow_tokens_exclude_roles_slices_and_empty_values() {
         assert_eq!(missing.get("theme.contextual"), Some(&1));
     }
 }
+
+#[test]
+fn scroll_edge_predicate_and_native_links_gate_opt_in() {
+    let hello =
+        contract::compile_path(std::path::Path::new("../../apps/hello/app.contract")).unwrap();
+    assert!(
+        !exact_core_link::plan_uses_scroll_edge(&hello),
+        "apps/hello must not pull in ScrollEdgeHost (P9)"
+    );
+
+    let plain_scroll = contract::compile(
+        r#"component App
+  view
+    scroll height=200
+      text "Plain"
+"#,
+    )
+    .unwrap();
+    assert!(!exact_core_link::plan_uses_scroll_edge(&plain_scroll));
+
+    let auto_only = contract::compile(
+        r#"component App
+  view
+    scroll height=200 -exact-scroll-edge-effect="automatic"
+      text "Auto"
+"#,
+    )
+    .unwrap();
+    assert!(!exact_core_link::plan_uses_scroll_edge(&auto_only));
+
+    let unset_only = contract::compile(
+        r#"component App
+  view
+    scroll height=200 -exact-scroll-edge-effect="unset"
+      text "Unset"
+"#,
+    )
+    .unwrap();
+    assert!(!exact_core_link::plan_uses_scroll_edge(&unset_only));
+
+    for src in [
+        r#"component App
+  view
+    scroll height=200 -exact-scroll-edge-effect="soft"
+      text "Soft"
+"#,
+        r#"component App
+  view
+    scroll height=200 -exact-scroll-edge-effect="hard"
+      text "Hard"
+"#,
+        r#"component App
+  view
+    scroll height=200 -exact-scroll-edge-effect="none"
+      text "None"
+"#,
+        r#"style Soft
+  -exact-scroll-edge-effect="soft"
+style Hard
+  -exact-scroll-edge-effect="hard"
+
+component App
+  state hard = false
+  action toggle
+    hard = !hard
+  view
+    column
+      scroll height=200 class=(hard ? Hard : Soft)
+        text "Classed"
+      button press=toggle
+        text "Toggle"
+"#,
+        r#"component App
+  state eff = "automatic"
+  action toggle
+    eff = eff == "automatic" ? "hard" : "automatic"
+  view
+    scroll height=200 -exact-scroll-edge-effect=eff
+      button press=toggle
+        text "Toggle"
+"#,
+    ] {
+        let plan = contract::compile(src).unwrap();
+        assert!(
+            exact_core_link::plan_uses_scroll_edge(&plan),
+            "expected plan_uses_scroll_edge == true for:\n{src}"
+        );
+        let links = exact_core_link::emit_native(&plan, false, false, true, false)
+            .expect("emit_native must admit scroll-edge plan");
+        if src.contains("-exact-scroll-edge-effect=\"") {
+            assert!(
+                links.contains("scroll_edge_effect("),
+                "expected scroll_edge_effect paint op in emitted links:\n{links}"
+            );
+        } else if src.contains("-exact-scroll-edge-effect=eff") {
+            assert!(
+                links.contains("parse_scalar_open"),
+                "expected open scalar parser for dynamic scroll-edge effect:\n{links}"
+            );
+        }
+    }
+}

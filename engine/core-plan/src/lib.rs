@@ -19,7 +19,9 @@ pub use catalog::IMAGE_NODES;
 pub use catalog::{AdmissionHost, CATALOGUE};
 pub mod baked;
 mod code;
-pub use code::{closed_words, display_toggles, literal_numbers, optional_displays};
+pub use code::{
+    closed_string_words, closed_words, display_toggles, literal_numbers, optional_displays,
+};
 mod computed;
 pub mod paint;
 mod paint_field;
@@ -208,14 +210,6 @@ impl Links {
         self.target_lookup::<SELECT>(AdmissionHost::CURRENT)
     }
 
-    // A hostless native scene run can explicitly request the iOS column.
-    fn uikit_scene(self, host: AdmissionHost) -> bool {
-        host == AdmissionHost::UIKit
-            || (cfg!(exact_native)
-                && host == AdmissionHost::Portable
-                && self.style_column == Some(StyleColumn::Ios))
-    }
-
     fn target_lookup<const SELECT: u32>(
         self,
         host: AdmissionHost,
@@ -230,7 +224,7 @@ impl Links {
                 .or_else(|| {
                     (host == AdmissionHost::UIKit && matches!(key, "style.rotate" | "style.rotate_axis" | "style.layout_transition")).then_some(Lower::Metadata)
                 })
-                .or_else(|| (self.uikit_scene(host) && key == "handlers.event.pan").then_some(Lower::Metadata))
+                .or_else(|| (native_tables::uikit_scene(host, self.style_column) && key == "handlers.event.pan").then_some(Lower::Metadata))
                 .or_else(|| {
                     (appkit && matches!(key,
                         "handlers.event.pointerdown" | "handlers.event.pointermove" | "handlers.event.pointerup"))
@@ -427,6 +421,8 @@ pub enum AdmissionSite {
     Binding(exact_plan::BindingsId),
     Resource(exact_plan::ResourcesId),
 }
+
+pub use native_tables::{is_refresh_owner, node_binds_refreshing};
 
 fn inspect_selected<const DATA: bool, const SELECT: u32>(
     p: &Plan,
@@ -1227,6 +1223,15 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             {
                 mapped("handlers.submit-target".into(), 1);
             }
+            if h.event == exact_plan::EventKind::Refresh
+                && lookup("handlers.event.refresh").is_some()
+                && !is_refresh_owner(n.node_type)
+            {
+                mapped("handlers.refresh-target".into(), 1);
+            }
+        }
+        if !is_refresh_owner(n.node_type) && node_binds_refreshing(p, &n) {
+            mapped("prop.refreshing-target".into(), 1);
         }
         let kind = BoxKind {
             plain_text: name == Some("Text")
@@ -1276,7 +1281,9 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             #[cfg(not(exact_core_no_std))]
             if b.kind == BindingKind::Style && b.id == exact_schema::StyleId::TransformOrigin as u16
             {
-                if !links.uikit_scene(host) || !presentation::scale_origin(p, &n, &b) {
+                if !native_tables::uikit_scene(host, links.style_column)
+                    || !presentation::scale_origin(p, &n, &b)
+                {
                     mapped("value.style.transform_origin".into(), 1);
                 }
             }

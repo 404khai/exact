@@ -708,6 +708,12 @@ grow = [
   [9, "Check every enclosing UIKit list before a height handle takes the pan (LLP 1215.003)."],
   [56, "Present authored alerts and announce grouped error text at the requested priority (LLP 1209.005)."],
   [36, "Retain the applied padding deductions for UIKit reorder edges only when the plan needs both (LLP 1245.000 S3)."],
+  [141, "Update the identifier on the visible UIKit Back and tab buttons as the controls change (LLP 1172.007 E7)."],
+  [57, "Expose each nested UIKit alert action once to automation while retaining its accessible button (LLP 1172.015 E2)."],
+  [111, "Keep each accessible item on one automation path through UIKit views, lists and modal containers (LLP 1172.015 E2)."],
+  [232, "Check the possible UIKit controls, roles and popover targets before building the app (LLP 1258.003 D4)."],
+  [193, "Present and reset native scroll edge effects for UIKit scroll views that select them (LLP 1172.002 E7)."],
+  [473, "Attach a refresh control to the active UIKit scroller and reconcile the spinner after its turn (LLP 1172.002 E7)."],
 ]
 
 [[piece]]
@@ -1064,6 +1070,10 @@ grow = [
   [10, "Publish the computed bottom anchor on a named drag target (LLP 1215.003)."],
   [4, "Share the literal viewport cover check with the AppKit builder (LLP 1252 D3)."],
   [19, "Scan UTF-8 prefixes in blocks for turn writes and native properties (LLP 1172.005 E12)."],
+  [21, "Resolve the navigationBack control inside its route for the UIKit bar (LLP 1172.007 E7)."],
+  [54, "Share popover and string binding checks between the UIKit build and the native engine (LLP 1258.001 D2)."],
+  [72, "Publish the scroll edge effect on scrollers and select its optional presenter (LLP 1172.002 E7)."],
+  [211, "Dispatch pull events to a live scroll or list owner and publish its refreshing state (LLP 1172.002 E7)."],
 ]
 
 [[piece]]
@@ -2441,6 +2451,7 @@ grow = [
   [24, "Open a worker window with the declared cover style before sending the first AppKit measurement (LLP 1252 D3)."],
   [18, "Use the live AppKit window hit across toolbar changes for pointer and drag input (LLP 1252 D3, LLP 1263.003 D2)."],
   [77, "Keep keystrokes in their Mac window until the first worker scene establishes focus (LLP 1258.001 D2.1)."],
+  [26, "Reject pull-to-refresh during AppKit checks and builds until the host presents this control (LLP 1252 D2)."],
 ]
 
 [[piece]]

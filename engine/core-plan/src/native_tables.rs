@@ -2,6 +2,37 @@
 use exact_plan::BindingKind;
 use exact_plan::Plan;
 
+/// Single source of truth for UIKit popover presentation semantics (`P11`), shared
+/// between `engine/core-engine` (`Dialogs::entry`/`publish`) and `apple/tool` (`admit_ios_plan`).
+#[inline]
+pub fn is_alertdialog_role(role: &str) -> bool {
+    role == "alertdialog"
+}
+
+#[inline]
+pub fn is_popover_command(cmd: &str) -> bool {
+    cmd.to_ascii_lowercase().ends_with("-popover")
+}
+
+#[inline]
+pub fn is_popover_hide_action(action: &str) -> bool {
+    action.eq_ignore_ascii_case("hide")
+}
+
+#[inline]
+pub fn uikit_refuses_popover_root(has_popover: bool, is_alertdialog: bool) -> bool {
+    has_popover && !is_alertdialog
+}
+
+#[inline]
+pub fn uikit_admits_popover_close(
+    has_commandfor: bool,
+    action_is_hide: bool,
+    target_is_alertdialog_popover: bool,
+) -> bool {
+    !has_commandfor && action_is_hide && target_is_alertdialog_popover
+}
+
 #[cfg(exact_native)]
 const FIELD: u8 = 1;
 #[cfg(exact_native)]
@@ -22,6 +53,14 @@ pub fn literal_viewport_cover(plan: &Plan, b: &exact_plan::BindingsRow) -> bool 
     b.kind == BindingKind::Prop
         && b.id == crate::vocab::PropId::ViewportFit as u16
         && crate::literal_value(plan, b).is_some_and(|value| value.as_str() == Some("cover"))
+}
+
+/// A hostless native scene run can explicitly request the iOS column.
+pub(crate) fn uikit_scene(host: crate::AdmissionHost, column: Option<crate::StyleColumn>) -> bool {
+    host == crate::AdmissionHost::UIKit
+        || (cfg!(exact_native)
+            && host == crate::AdmissionHost::Portable
+            && column == Some(crate::StyleColumn::Ios))
 }
 
 pub(crate) fn handlers(plan: &Plan) -> u8 {
@@ -241,8 +280,7 @@ mod rows {
                 let validate: fn(&str) -> bool = match PropId::from_wire(binding.id) {
                     Some(PropId::Command) if MASK & super::DIALOG_PART != 0 => {
                         let ok = crate::code::word_domain::<true>(plan, &binding, |s| {
-                            (cfg!(exact_host_appkit)
-                                || !s.to_ascii_lowercase().ends_with("-popover"))
+                            (cfg!(exact_host_appkit) || !super::is_popover_command(s))
                                 && exact_scene::native_command(s).is_ok()
                         });
                         if !ok {
@@ -586,4 +624,24 @@ mod rows {
             exact_scene::SnapArea::of_mut(sides).insert(row.key(), (row, String::new()));
         }
     }
+}
+
+/// Whether `node_type` is a `<scroll>` or `<list>` node eligible for pull-to-refresh.
+pub fn is_refresh_owner(node_type: u8) -> bool {
+    node_type == crate::vocab::NodeType::ScrollView as u8
+        || node_type == crate::vocab::NodeType::List as u8
+}
+
+/// Whether `node` binds a non-`None` `refreshing=` prop.
+pub fn node_binds_refreshing(p: &Plan, node: &exact_plan::NodesRow) -> bool {
+    node.bindings.iter().any(|id| {
+        let b = p.binding(id);
+        b.kind == BindingKind::Prop
+            && b.id == crate::vocab::PropId::Refreshing as u16
+            && p.code(b.expr)
+                != [
+                    exact_plan::Opcode::None as u8,
+                    exact_plan::Opcode::Return as u8,
+                ]
+    })
 }

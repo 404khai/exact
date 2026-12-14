@@ -34,7 +34,8 @@ pub use fonts::{
 pub use predicates::{
     plan_uses_color_scheme, plan_uses_dialogs, plan_uses_field_commands, plan_uses_host_commands,
     plan_uses_material, plan_uses_native_views, plan_uses_open_window, plan_uses_paragraphs,
-    plan_uses_set_scheme, plan_uses_video, plan_uses_window_commands,
+    plan_uses_refresh, plan_uses_scroll_edge, plan_uses_set_scheme, plan_uses_video,
+    plan_uses_window_commands,
 };
 pub use style::paint_values::{plan_uses_box_shadow, plan_uses_translate};
 
@@ -585,6 +586,12 @@ fn emit_for(
     let host = native_target.map_or(AdmissionHost::CURRENT, |t| t.host);
     let admission = base_links.admit_on(host, p, |_, _| {})?;
     admission.require_supported()?;
+    if native_target.is_none() && plan_uses_refresh(p) {
+        return Err(
+            "pull-to-refresh (`refresh=` / `refreshing=`) requires a native Table::Refresh presenter"
+                .into(),
+        );
+    }
     let session = exact_core_plan::needs_session(p, &admission.used, base_links.opcodes);
     let mut out = String::from("exact_core_plan::Links {\n    body: |wire| match wire {\n");
     if session {
@@ -1067,6 +1074,7 @@ fn style_entries(
                         (F::CaretColor, V::None) => "caret_color(None)".into(),
                         (F::CaretColor, V::Pair(p)) => format!("caret_color(Some({p:?}))"),
                         (F::GlassTint, V::Pair(p)) => format!("glass_tint({p:?})"),
+                        (F::ScrollEdgeEffect, V::Fit(c)) => format!("scroll_edge_effect({c})"),
                         _ => unreachable!("a paint operand has its field's type"),
                     };
                     format!("Paint(exact_core_plan::paint::PaintOp::{constructor})")

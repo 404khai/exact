@@ -84,6 +84,7 @@ pub struct PaintInputs<'a> {
     pub accent_color: Option<ScopeColor>,
     pub caret_color: Option<ScopeColor>,
     pub glass_tint: Option<[u32; 2]>,
+    pub scroll_edge_effect: Option<u8>,
 }
 
 impl PaintInputs<'_> {
@@ -385,6 +386,13 @@ impl PaintOp {
             apply: |out, pair, _, _| out.glass_tint = Some(pair),
         }
     }
+    pub fn scroll_edge_effect(code: u32) -> Self {
+        Self {
+            field: PaintField::ScrollEdgeEffect,
+            value: PaintValue::Fit(code),
+            apply: |out, [code, _], _, _| out.scroll_edge_effect = Some(code as u8),
+        }
+    }
 }
 
 enum Op {
@@ -454,7 +462,8 @@ impl Op {
                     | PaintField::ColorScheme
                     | PaintField::AccentColor
                     | PaintField::CaretColor
-                    | PaintField::GlassTint => 0,
+                    | PaintField::GlassTint
+                    | PaintField::ScrollEdgeEffect => 0,
                     PaintField::Border(i) | PaintField::Corner(i) if i < 4 => i,
                     _ => return None,
                 };

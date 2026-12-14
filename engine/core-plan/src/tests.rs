@@ -357,6 +357,25 @@ component App:
             .filter(|k| support::keys().any(|name| name == k.as_str()))
             .cloned(),
     );
+    let refresh_src = r#"
+component App:
+  state busy = false
+  action reload:
+    busy = true
+  view:
+    scroll refresh=reload refreshing=busy height=200:
+      text "Feed"
+"#;
+    let refresh_plan = Plan::decode(&contract::compile(refresh_src).unwrap().encode()).unwrap();
+    let refresh_adm = DYNAMIC.admit(&refresh_plan).unwrap();
+    assert!(refresh_adm.missing.is_empty(), "{:?}", refresh_adm.missing);
+    keys.extend(
+        refresh_adm
+            .used
+            .keys()
+            .filter(|k| support::keys().any(|name| name == k.as_str()))
+            .cloned(),
+    );
     let mut positive = BTreeSet::new();
     let stale: Vec<_> = support::keys().filter(|key| !keys.contains(*key)).collect();
     assert!(stale.is_empty(), "stale support declarations {stale:?}");

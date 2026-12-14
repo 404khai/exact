@@ -897,8 +897,8 @@
         "chrome-large"
       ],
       "infrastructure": false,
-      "find": "        }\n        nav.navigationBar.prefersLargeTitles = colGroup.contains { chrome($0.node)?.large == 1 }\n        for entry in colGroup {\n",
-      "replace": "        }\n        nav.navigationBar.prefersLargeTitles =\n          !seeded(\"chrome-large\") && colGroup.contains { chrome($0.node)?.large == 1 }\n        for entry in colGroup {\n"
+      "find": "        let hidden = syncChromeBackBindings(for: colGroup)\n        nav.navigationBar.prefersLargeTitles = colGroup.contains { chrome($0.node)?.large == 1 }\n        for entry in colGroup {\n",
+      "replace": "        let hidden = syncChromeBackBindings(for: colGroup)\n        nav.navigationBar.prefersLargeTitles =\n          !seeded(\"chrome-large\") && colGroup.contains { chrome($0.node)?.large == 1 }\n        for entry in colGroup {\n"
     },
     {
       "file": "Chrome.swift",
@@ -924,8 +924,8 @@
         "chrome-bar"
       ],
       "infrastructure": false,
-      "find": "          colGroup.last.flatMap { chrome($0.node) }.map { $0.bar == 2 } ?? (colGroup.count <= 1)\n        nav.setNavigationBarHidden(hidden, animated: false)\n        nav.view.layoutIfNeeded()\n",
-      "replace": "          colGroup.last.flatMap { chrome($0.node) }.map { $0.bar == 2 } ?? (colGroup.count <= 1)\n        nav.setNavigationBarHidden(seeded(\"chrome-bar\") ? !hidden : hidden, animated: false)\n        nav.view.layoutIfNeeded()\n"
+      "find": "        }\n        nav.setNavigationBarHidden(hidden, animated: false)\n        nav.view.layoutIfNeeded()\n",
+      "replace": "        }\n        nav.setNavigationBarHidden(seeded(\"chrome-bar\") ? !hidden : hidden, animated: false)\n        nav.view.layoutIfNeeded()\n"
     },
     {
       "file": "Chrome.swift",

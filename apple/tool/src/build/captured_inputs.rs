@@ -33,6 +33,7 @@ impl CapturedInputs {
             || crate::selection::hrefs(plan)
             || crate::selection::native(plan, "Field")
             || exact_core_link::plan_uses_native_views(plan)
+            || exact_core_link::plan_uses_refresh(plan)
             || plan.handlers.iter().any(|h| {
                 super::swift_hooks::is_gesture_commit(h.event)
                     || matches!(
@@ -48,14 +49,6 @@ impl CapturedInputs {
                     )
             });
         (clock || shown || scroll || companion).then_some(Self { clock, shown })
-    }
-
-    pub fn prefix(self) -> &'static str {
-        "exact_clock_shown_"
-    }
-
-    pub fn image_prefix(self) -> &'static str {
-        "exact_images_clock_shown_"
     }
 
     pub fn emit_worlds(self, header: &mut String, swift: &mut String) {
