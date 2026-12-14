@@ -73,6 +73,7 @@ enum Admission {
     Ordinary,
     ReserveSettlement,
     CoalesceScroll,
+    ScrollOrWake,
 }
 
 impl<C> Call<C> {
@@ -448,10 +449,11 @@ where
         admission: Admission,
     ) -> Result<Sequence, Verdict> {
         let synchronous = admission == Admission::Synchronous;
-        let reserve = matches!(
+        let scroll = matches!(
             admission,
-            Admission::ReserveSettlement | Admission::CoalesceScroll
+            Admission::CoalesceScroll | Admission::ScrollOrWake
         );
+        let reserve = scroll || admission == Admission::ReserveSettlement;
         let mut s = self.mailbox.shared.state.lock().unwrap();
         while synchronous && s.queue.len() >= s.capacity && !s.stopping {
             s = self.mailbox.shared.ready.wait(s).unwrap();
@@ -459,7 +461,7 @@ where
         if s.stopping {
             return Err(Verdict::Ended);
         }
-        let replace = admission == Admission::CoalesceScroll
+        let replace = scroll
             && s.queue
                 .back()
                 .is_some_and(|(_, tail)| call.replaces_scroll(tail));
@@ -476,7 +478,12 @@ where
                 {
                     Call::ReservedScrollEnd(event, arrival)
                 }
-                _ => return Err(Verdict::QueueFull),
+                _ => {
+                    if admission == Admission::ScrollOrWake && s.capacity > 1 {
+                        s.waiting_to_deliver = true;
+                    }
+                    return Err(Verdict::QueueFull);
+                }
             };
         }
         if let Call::Post(_, arrival) | Call::ReservedScrollEnd(_, arrival) = &mut call {
@@ -517,6 +524,11 @@ where
     /// A completion keeps its own sequence even under pressure (LLP 1250.001 D2).
     pub fn post_scroll_coalesced(&self, event: Event) -> Result<Sequence, Verdict> {
         self.enqueue(Call::Post(event, None), Admission::CoalesceScroll)
+    }
+    /// Like post_scroll_coalesced, but on QueueFull wake the host to sample
+    /// the live view again when another input fits, even after a quiet turn.
+    pub fn post_scroll_or_wake(&self, event: Event) -> Result<Sequence, Verdict> {
+        self.enqueue(Call::Post(event, None), Admission::ScrollOrWake)
     }
     pub fn deliver(&self, capability: E::Capability, reply: Reply) -> Result<Sequence, Verdict> {
         self.enqueue(Call::Deliver(capability, reply), Admission::Ordinary)

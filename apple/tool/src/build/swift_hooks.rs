@@ -282,6 +282,7 @@ pub(super) struct SwiftHooks {
     pub custom_fonts: bool,
     pub hover: bool,
     pub visual_effects: bool,
+    pub snap: bool,
     pub document_head: bool,
     pub test_identifiers: bool,
     pub scene_content: bool,

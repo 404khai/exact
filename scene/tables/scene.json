@@ -2535,14 +2535,6 @@
             0,
             1
           ]
-        ],
-        [
-          "width",
-          "f32"
-        ],
-        [
-          "height",
-          "f32"
         ]
       ]
     },
@@ -2564,27 +2556,35 @@
           "u32"
         ],
         [
-          "axes",
+          "x_align",
           "u32",
           [
-            1,
+            0,
             3
           ]
         ],
         [
-          "x_from",
+          "y_align",
+          "u32",
+          [
+            0,
+            3
+          ]
+        ],
+        [
+          "x",
           "f32"
         ],
         [
-          "x_to",
+          "y",
           "f32"
         ],
         [
-          "y_from",
+          "width",
           "f32"
         ],
         [
-          "y_to",
+          "height",
           "f32"
         ]
       ]
@@ -4797,7 +4797,7 @@
     }
   ],
   "core_version": 61,
-  "typography_version": 97,
+  "typography_version": 100,
   "uikit_decoration": {
     "none": [],
     "underline": [
@@ -4811,8 +4811,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 98,
-  "admission_version": 99,
+  "native_version": 101,
+  "admission_version": 102,
   "field_traits": {
     "content": [
       [
@@ -5427,9 +5427,9 @@
     ]
   },
   "vector_version": 147,
-  "typography_vector_version": 182,
-  "native_vector_version": 183,
-  "admission_vector_version": 184,
+  "typography_vector_version": 185,
+  "native_vector_version": 186,
+  "admission_vector_version": 187,
   "vector_kinds": [
     {
       "name": "Svg",

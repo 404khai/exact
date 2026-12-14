@@ -112,6 +112,23 @@ final class AppearanceChecks {
                 reference.delegate?.scrollViewWillEndDragging?(reference,withVelocity:.zero,targetContentOffset:&expected)
                 check(abs(actual.x-expected.x)<0.000001 && actual.y==expected.y,"snap at \(x): \(actual.x) expected \(expected.x)")
             }
+        let original = scroll.contentInset
+        scroll.contentInset = UIEdgeInsets(top: 0, left: 12, bottom: 0, right: 28)
+        scroll.layoutIfNeeded()
+        // The middle card covers offsets 188...328. The last one covers 588...628.
+        // The proximity threshold is one third of the remaining 260 points.
+        let probes: [(CGFloat, CGFloat)] =
+          stage == 0
+          ? [(320, 320), (360, 328), (650, 628)]
+          : stage == 1 ? [(96, 96), (106, 188)] : [(360, 360)]
+        for (x, expected) in probes {
+          var actual = CGPoint(x: x, y: 9)
+          host.scrollViewWillEndDragging(scroll, withVelocity: .zero, targetContentOffset: &actual)
+          check(
+            actual == CGPoint(x: expected, y: 9),
+            "inset snap at \(x): \(actual), expected \(expected)")
+        }
+        scroll.contentInset = original
         }else{check(false,"scroll missing")}
 #endif
         if stage<2 {

@@ -1149,7 +1149,6 @@ pub unsafe extern "C" fn exact_worker_scrolled(
     let Some(ref worker) = s.worker else {
         return false;
     };
-    // Coalescing can replace a valid queued sample before Core sees either one.
     if !offset.is_finite() || !maximum.is_finite() || maximum < 0. {
         s.error = "invalid worker scroll offset or range".into();
         return false;
@@ -1163,18 +1162,23 @@ pub unsafe extern "C" fn exact_worker_scrolled(
         maximum,
         completed,
     );
-    match worker.post_scroll_coalesced(Event::Observed { record, value }) {
+    let event = Event::Observed { record, value };
+    let result = if cfg!(exact_host_appkit) && !completed {
+        worker.post_scroll_or_wake(event)
+    } else {
+        worker.post_scroll_coalesced(event)
+    };
+    match result {
         Ok(_) if cfg!(exact_host_appkit) => true,
         Ok(_) => {
             let prev = s.last_scroll_offset.insert(t.node, offset);
-            let is_jump = prev.is_some_and(|p| (offset - p).abs() > s.viewport_height * 3.0);
-            if is_jump {
+            if prev.is_some_and(|p| (offset - p).abs() > s.viewport_height * 3.0) {
                 // Allow the next take to wait for rows at a distant destination.
                 s.wait_next_take_ms = 24;
             }
             true
         }
-        Err(Verdict::QueueFull) if !completed && !cfg!(exact_host_appkit) => true,
+        Err(Verdict::QueueFull) if !completed => !cfg!(exact_host_appkit),
         Err(v) => {
             s.error = format!("worker scroll {v:?}");
             false

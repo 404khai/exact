@@ -29,7 +29,7 @@ final class Snapshot {
   #if CAPTURED_SHOWN
     var authority: ShownAuthority?
   #endif
-  private(set) var snapAreas = MacSnapAreas()
+  private(set) var snapAreas = SnapAreas()
   private var hiddenRoots = Set<UInt32>()
   var hasHiddenRoots: Bool { !hiddenRoots.isEmpty }
   let raw = exact_snapshot_create()!

@@ -1150,6 +1150,7 @@ fn build_at(
             custom_fonts,
             hover,
             visual_effects,
+            snap,
             document_head,
             test_identifiers,
             scene_content: navigation || alerts,

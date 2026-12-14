@@ -425,7 +425,6 @@ impl<const SELECT: u32> Sites<SELECT> {
                             let Some(parent_row) = reader.get(parent_id) else {
                                 break;
                             };
-                            let parent_frame = core.host_frame(&parent_row);
                             let scrolls = self
                                 .site(core, parent_id)
                                 .is_some_and(|(k, _)| k.flags() & exact_scene::flag::SCROLLS != 0);
@@ -433,13 +432,9 @@ impl<const SELECT: u32> Sites<SELECT> {
                                 let owner = numbers.held(parent_id)?;
                                 let owner_type =
                                     core.reader_extended(parent_id).map_or(0, |e| e.snap & 0x0f);
-                                return Some((
-                                    owner,
-                                    owner_type,
-                                    [dx, dy],
-                                    [parent_frame[2], parent_frame[3]],
-                                ));
+                                return Some((owner, owner_type, [dx, dy]));
                             }
+                            let parent_frame = core.host_frame(&parent_row);
                             dx += parent_frame[0];
                             dy += parent_frame[1];
                             at = parent_row.layout.and_then(|l| l.parent);

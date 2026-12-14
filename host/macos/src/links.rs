@@ -867,10 +867,11 @@ func freeTestIdentifierCursor(_ cursor: OpaquePointer?) {
         );
     }
     if selected.snap && selected.scroll {
+        swift.push_str(include_str!("../../../apple/swift/SnapAreas.swift"));
         swift.push_str(include_str!("../swift/Snap.swift"));
     } else {
         swift.push_str(
-            "struct MacSnapAreas { @inline(__always) func apply(_ revision: Revision) {} }\n\
+            "struct SnapAreas { @inline(__always) func apply(_ revision: Revision) {} }\n\
              struct StubSnapPort { let axes: UInt32 = 0; let mandatory: UInt32 = 0 }\n\
              @inline(__always) func snapshotSnapPortRow(_ snapshot: Snapshot, _ id: UInt32) -> StubSnapPort? { nil }\n\
              @inline(__always) func snapMacScrollTarget(_ host: SessionView, _ id: UInt32, _ scrollView: NSView, _ proposed: CGPoint) -> CGPoint { proposed }\n",

@@ -455,8 +455,11 @@ When a gesture settles, use the snap areas of that scroll view in the
 accepted scene (LLP 1253.000 D1). Clamp each interval to the native
 range. Keep an offset inside an interval and otherwise choose the
 nearest endpoint, breaking ties toward the lower offset. Proximity
-snapping reaches up to one third of the port length. Leave an axis
-without targets alone. The worker and main-thread scroll action tests
+snapping reaches up to one third of the visible port length. Read the
+clip’s current bounds and content insets. Deduct the part of the safe
+area paid by document padding from the visible space on each side.
+The normalized leading edge already accounts for the content inset.
+Leave an axis without targets alone. The worker and main-thread scroll action tests
 check separate strips, ties, removed and resized targets, intervals
 wider than the port and proximity.
 
@@ -1521,6 +1524,13 @@ If the clip turns within this interval, the distance between reports
 can be small even at high speed. Core uses the previous lead on the
 first step back within the limits of LLP 1190 C10. This lets AppKit
 recycle the rows leaving the window before the next large step.
+
+If the worker queue fills, keep the unaccepted position in the window's
+pending reports. Retry after draining the worker, including a wake that
+brings no new scene (LLP 1250.001 D2). A later movement replaces the
+pending one. Check the session, publication generation, view and node
+generation before retrying. Across revisions, resample only live motion.
+A completed offset still uses the worker's reserved capacity.
 
 The first movement can outrun the initial window. In a 758-point
 viewport with 36-point rows, the usual 43 rows end at 1,548 points.

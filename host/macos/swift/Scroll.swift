@@ -668,7 +668,7 @@ final class SceneScrollView: NSScrollView {
     var hi = 0.0
     if !queryAppScrollQuiet(session, nodeId, &lo, &hi) {
       host.enqueueMacScroll(self, allowQuiet: false, interactive: false)
-      host.scrollReports.viewportPending = true
+      host.scrollReports.needsFlushAfterDrain = true
     }
   }
 
@@ -769,8 +769,8 @@ final class MacScrollReports {
 
   var pending: [UInt32: MacScrollReport] = [:]
   var observer: CFRunLoopObserver?
-  var viewportPending = false
-  var measuringViewport = false
+  var needsFlushAfterDrain = false
+  var flushingAfterDrain = false
   var quiet: [UInt32: (revision: UInt64, bounds: CGSize, lo: Double, hi: Double)] = [:]
   var skipped = Set<UInt32>()
   var settle = Set<UInt32>()
@@ -780,7 +780,7 @@ final class MacScrollReports {
   func cancel() {
     if let obs = observer { CFRunLoopObserverInvalidate(obs) }
     observer = nil
-    viewportPending = false
+    needsFlushAfterDrain = false
     pending.removeAll(keepingCapacity: true)
   }
 
@@ -790,6 +790,15 @@ final class MacScrollReports {
     skipped.remove(id)
     settle.remove(id)
   }
+}
+
+func flushAppScrollReports(_ host: SessionView) {
+  guard let reports = host.scrollReportsStorage as? MacScrollReports,
+    reports.needsFlushAfterDrain, !reports.flushingAfterDrain
+  else { return }
+  reports.flushingAfterDrain = true
+  defer { reports.flushingAfterDrain = false }
+  host.flushMacScrollReports()
 }
 
 extension SessionView {
@@ -924,19 +933,20 @@ extension SessionView {
     let scene = pending.count < 2 ? nil : snapshot
     let placed = pending.map { (scene?.place($0.key) ?? Int.max, $0.key, $0.value) }
     for (_, id, report) in placed.sorted(by: { $0.0 < $1.0 }) {
-      guard let scroll = report.view, views[id] === scroll else { continue }
+      guard let scroll = report.view, views[id] === scroll, let snapshot,
+        snapshot.header.session == report.session,
+        snapshot.header.generation == report.publicationGeneration,
+        snapshot.node(id)?.generation == report.target.generation
+      else { continue }
       var target = report.target
       var offset = report.offset
       var maximum = report.maximum
       // An adjacent completion may already have advanced the scene.
       // Sample live motion again only on the surviving native view.
-      if report.interactive, let snapshot, snapshot.header.revision != target.revision {
-        let header = snapshot.header
-        guard header.session == report.session, header.generation == report.publicationGeneration,
-          snapshot.node(id)?.generation == target.generation
-        else { continue }
+      if snapshot.header.revision != target.revision {
+        guard report.interactive else { continue }
         target = ExactSceneTarget(
-          revision: header.revision, node: id, generation: target.generation)
+          revision: snapshot.header.revision, node: id, generation: target.generation)
         let axis = scroll.mainAxis()
         guard axis.valid else { continue }
         offset = axis.offset
@@ -950,6 +960,10 @@ extension SessionView {
         sent = true
         scroll.lastReportedOffset = offset
         scrollReports.postedCount += 1
+      } else if macCoreOffMain && !report.completed {
+        // The worker wakes us when space returns. Newer positions can replace this one.
+        scrollReports.pending[id] = report
+        scrollReports.needsFlushAfterDrain = true
       }
     }
     setAppScrollInteractive(session, false)
