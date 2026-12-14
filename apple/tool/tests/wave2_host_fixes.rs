@@ -965,68 +965,9 @@ fn style_rounded_corner_clipping_on_scene_scroll_and_box_with_w1_seed() {
     );
 }
 
-const CHROME_BAR_ITEMS_HARNESS: &str = r##"
-import Foundation
-import UIKit
-
-enum SceneTable: UInt32 {
-  case chrome = 1
-  case chromeitem = 2
-  case covered = 3
-  case paint = 4
-}
-
-struct ExactScenePaint {
-  var background_light: UInt32 = 0x0000ffff
-  var background_dark: UInt32 = 0xff0000ff
-  var top_left_x: Float = 18
-  var top_left_y: Float = 18
-  var top_right_x: Float = 18
-  var top_right_y: Float = 18
-  var bottom_right_x: Float = 18
-  var bottom_right_y: Float = 18
-  var bottom_left_x: Float = 18
-  var bottom_left_y: Float = 18
-}
-
-struct ExactSceneEntry {
-  var visit: UInt64
-  var node: UInt32
-  var outlet: UInt32
-  var column: UInt32
-}
-
-struct ExactSceneChrome {
-  var node: UInt32
-  var bar: UInt32
-  var mode: UInt32
-  var large: UInt32
-  var scroll: UInt32
-  var header: UInt32
-  var back: UInt32 = 0
-}
-
-struct ExactSceneChromeItem {
-  var node: UInt32
-  var route: UInt32
-  var header: UInt32
-  var ordinal: UInt32
-  var flags: UInt32
-}
-
-struct ExactSceneCovered {
-  var node: UInt32
-  var whole: UInt32
-}
-
-enum SceneKind: UInt32 { case button, field, box, image, text }
-
-struct ExactSceneNode {
-  var kind = SceneKind.button.rawValue
-  var node: UInt32
-  var generation: UInt32
-}
-
+const CHROME_BAR_ITEMS_HARNESS: &str = concat!(
+    include_str!("navigation/BarItemScene.swift"),
+    r##"
 final class FakeSideStore {
   var texts: [UInt64: String] = [:]
 }
@@ -1304,7 +1245,8 @@ struct ChromeBarItemsMain {
     exit(0)
   }
 }
-"##;
+"##
+);
 
 #[test]
 fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
@@ -1362,21 +1304,6 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
     let badge_src = fs::read_to_string(badge_path).unwrap();
     for (from, to, failure) in [
         (
-            "let hides = face != nil && !glass",
-            "let hides = false",
-            "plain badge gained a glass background",
-        ),
-        (
-            "let glass = barHasGlass(host, id)",
-            "let glass = false",
-            "badge needs its own glass",
-        ),
-        (
-            "item.sharesBackground = !glass",
-            "item.sharesBackground = false",
-            "removed glass left a separate item",
-        ),
-        (
             "let face = BarFace(host, id)",
             "let face: BarFace = nil",
             "a loading badge became a text button",
@@ -1400,6 +1327,21 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
             "case .scaleAspectFill: factor = max",
             "case .scaleAspectFill: factor = min",
             "photo lost its circle or cover crop",
+        ),
+        (
+            "let hides = face != nil && !glass",
+            "let hides = false",
+            "plain badge gained a glass background",
+        ),
+        (
+            "let glass = barHasGlass(host, id)",
+            "let glass = false",
+            "badge needs its own glass",
+        ),
+        (
+            "item.sharesBackground = !glass",
+            "item.sharesBackground = false",
+            "removed glass left a separate item",
         ),
         (
             "guard old?.face != face else { return }",
