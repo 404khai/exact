@@ -1506,6 +1506,16 @@
     {
       "name": "Text",
       "rows": "texts",
+      "native_fields": [
+        [
+          "selectable",
+          "u32",
+          [
+            0,
+            1
+          ]
+        ]
+      ],
       "presented": true,
       "key": [
         "node"
@@ -3208,6 +3218,10 @@
         [
           "layout_timing",
           "TransitionTiming"
+        ],
+        [
+          "background_timing",
+          "TransitionTiming"
         ]
       ],
       "raises": {
@@ -3978,6 +3992,54 @@
       }
     },
     {
+      "name": "LinearGradient",
+      "rows": "gradients",
+      "feature": "native",
+      "presented": true,
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "start_x",
+          "f32"
+        ],
+        [
+          "start_y",
+          "f32"
+        ],
+        [
+          "end_x",
+          "f32"
+        ],
+        [
+          "end_y",
+          "f32"
+        ],
+        [
+          "light",
+          "GradientRamp"
+        ],
+        [
+          "dark",
+          "GradientRamp"
+        ]
+      ],
+      "raises": {
+        "uikit": "View",
+        "appkit": "View",
+        "painted": "Nothing",
+        "android": "Nothing"
+      },
+      "rules": {
+        "light": "Light and dark ramps each hold count ordered stops with a unit fraction and RGBA colour. Endpoints are relative to the box."
+      }
+    },
+    {
       "name": "ColourRoles",
       "rows": "colour_roles",
       "sparse_extension": true,
@@ -4245,6 +4307,35 @@
     }
   ],
   "records": [
+    {
+      "name": "GradientStop",
+      "fields": [
+        [
+          "at",
+          "f32"
+        ],
+        [
+          "rgba",
+          "u32"
+        ]
+      ]
+    },
+    {
+      "name": "GradientRamp",
+      "fields": [
+        [
+          "count",
+          "u32"
+        ],
+        [
+          "stops",
+          "GradientStop",
+          {
+            "repeat": 16
+          }
+        ]
+      ]
+    },
     {
       "name": "TransitionTiming",
       "fields": [
@@ -5128,6 +5219,7 @@
     "scroll_snap_align": "snap",
     "glass_tint": "material",
     "box_shadow": "shadows",
+    "background_image": "gradients",
     "translate": "transforms",
     "translate_percent": "transforms",
     "translate_z": "transforms",

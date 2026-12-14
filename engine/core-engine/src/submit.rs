@@ -138,6 +138,20 @@ fn is_literal(plan: &Plan, code: &[u8]) -> bool {
 }
 
 #[cfg(exact_native)]
+pub(super) fn text_record<const SELECT: u32>(
+    sites: &publication::Sites<SELECT>,
+    site: exact_core_plan::Site,
+    mut text: Text,
+) -> Text {
+    if site.node_type == NodeType::Text as u8 && site.declaration != exact_core_plan::lists::VIEW {
+        text.selectable =
+            exact_core_plan::selectable_text::<SELECT>(&sites.plan, NodesId(site.declaration))
+                as u32;
+    }
+    text
+}
+
+#[cfg(exact_native)]
 pub(super) fn native_flags<const SELECT: u32>(
     sites: &publication::Sites<SELECT>,
     site: exact_core_plan::Site,

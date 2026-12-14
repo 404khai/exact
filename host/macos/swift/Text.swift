@@ -592,6 +592,7 @@ struct MacLabel: Hashable {
 /// CoreText-rendered layer-backed text view. Never reads `Snapshot` FFI inside `draw(_:)`,
 /// preserving responsive-scrolling thread safety (`LLP 1252` D3.4).
 final class SceneTextView: SceneIdentifiedView {
+  var backgroundTransition = MacBackground()
   private(set) var label: MacLabel?
   private var lightInk: UInt32 = 0
   private var darkInk: UInt32 = 0
@@ -615,6 +616,8 @@ final class SceneTextView: SceneIdentifiedView {
   }
 
   private var boxPaint: LabelPaint?
+  // A new configuration can arrive before AppKit draws the previous one.
+  private var paintedBox = false
   private var lastFontHeight: CGFloat = 17
 
   private var cachedImage: CGImage?
@@ -639,6 +642,8 @@ final class SceneTextView: SceneIdentifiedView {
   override var wantsUpdateLayer: Bool { true }
 
   func resetForRecycle() {
+    MacParagraph.reader(self)?.removeFromSuperview()
+    backgroundTransition.reset()
     label = nil
     axHidden = false
     if !axIdentifier.isEmpty { setAccessibilityIdentifier("") }
@@ -646,6 +651,12 @@ final class SceneTextView: SceneIdentifiedView {
     boxPaint = nil
     cachedImage = nil
     layer?.contents = nil
+    clearBoxPaint()
+  }
+
+  private func clearBoxPaint() {
+    guard paintedBox else { return }
+    paintedBox = false
     layer?.backgroundColor = nil
     layer?.borderWidth = 0
     layer?.borderColor = nil
@@ -701,7 +712,13 @@ final class SceneTextView: SceneIdentifiedView {
     invalidateImage()
   }
 
-  private func makeAttributed(_ label: MacLabel, _ color: CGColor) -> NSAttributedString {
+  func readerText(_ label: MacLabel, dark: Bool? = nil) -> NSAttributedString {
+    let color =
+      hasAuthoredInk ? packedNSColor((dark ?? isDark) ? darkInk : lightInk) : NSColor.labelColor
+    return makeAttributed(label, color)
+  }
+
+  private func makeAttributed(_ label: MacLabel, _ color: Any) -> NSAttributedString {
     let style = NSMutableParagraphStyle()
     style.alignment = label.alignment
     if label.clips { style.lineBreakMode = .byClipping }
@@ -736,12 +753,14 @@ final class SceneTextView: SceneIdentifiedView {
   }
 
   override func hitTest(_ point: NSPoint) -> NSView? {
-    // Non-interactive static text passes pointer hits through to enclosing buttons/containers.
-    nil
+    guard MacParagraph.reader(self)?.isSelectable == true else { return nil }
+    let hit = super.hitTest(point)
+    return hit === self ? nil : hit
   }
 
   override func layout() {
     super.layout()
+    guard MacParagraph.reader(self) == nil else { return }
     let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
     if cachedImage == nil || cachedSize != bounds.size || cachedScale != scale {
       needsDisplay = true
@@ -761,11 +780,16 @@ final class SceneTextView: SceneIdentifiedView {
       layer.borderWidth = p.width
       let bc = dark ? p.borderDark : p.borderLight
       layer.borderColor = (p.width > 0 && (bc & 255) != 0) ? packedNSColor(bc).cgColor : nil
+      paintedBox = true
     } else {
-      layer.backgroundColor = nil
-      layer.cornerRadius = 0
-      layer.borderWidth = 0
-      layer.borderColor = nil
+      clearBoxPaint()
+    }
+    backgroundTransition.painted(layer)
+    if let reader = MacParagraph.reader(self), let label {
+      layer.contents = nil
+      cachedImage = nil
+      MacParagraph.display(reader, readerText(label, dark: dark))
+      return
     }
     guard let label, !label.text.isEmpty, bounds.width > 0.5, bounds.height > 0.5 else {
       layer.contents = nil
@@ -953,7 +977,7 @@ final class SceneTextView: SceneIdentifiedView {
       attributes: attributes)
   }
 
-  override func isAccessibilityElement() -> Bool { !axHidden }
+  override func isAccessibilityElement() -> Bool { !axHidden && MacParagraph.reader(self) == nil }
   override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
   override func accessibilityValue() -> Any? { label?.text ?? "" }
   override func accessibilityLabel() -> String? { label?.text ?? "" }

@@ -52,16 +52,16 @@ pub fn appkit_command(name: &str) -> bool {
 mod queries;
 #[cfg(not(exact_core_no_std))]
 pub use queries::{
-    any_command, app_source_names, app_sources, back_guards_required, dialog_commands_required,
-    haptic_commands_required, has_app_sources, list_seek_required, needs_dialogs, never_wakes,
-    root_font_command_required, surface_resource_reads,
+    any_command, app_source_names, app_sources, back_guards_required, clipboard_writer_required,
+    dialog_commands_required, haptic_commands_required, has_app_sources, list_seek_required,
+    needs_dialogs, never_wakes, root_font_command_required, surface_resource_reads,
 };
 mod regions;
 mod sites;
 mod state;
 pub use exact_core::layout_seam::read_border;
 pub use exact_core::style_ir::named::NAMED_STYLES;
-pub use sites::{bound_overflow, bound_overflows, button_box, needs_clips, Site};
+pub use sites::{ancestor_nodes, bound_overflow, bound_overflows, button_box, needs_clips, Site};
 pub mod visibility;
 #[cfg(not(exact_core_no_std))]
 pub use state::hooks::{ActionHook, CanonicalPlanOptions};
@@ -83,12 +83,12 @@ pub use links::{
     bound_clips, keyed_regions_with, needs_layout, regions_with, BodyLink, ClipUnit, IntoPlan,
     KeptLinks, LaunchRoute, PlanRef, Product, RegionOccurrence, RegionOccurrences, RegionRender,
     RegionShape, Repeated, RouteLinks, RouterCheck, RunLink, SourceLinks, ThemeLink, BORDERS,
-    BOUND_STYLE, CALL_SENDS, CARRIED, CENTERED_CAPTION, CLIPS, COMPONENTS, CONTROLS,
-    DECODE_COMPONENTS, DISPLAY_TOGGLE, GUARD_CALLS, HIDDEN_TEXT, HOST_COMMANDS, HTTP_SENDS, IMAGES,
-    KEYED_REGIONS, LAUNCH_ROOTED, LISTS, LITERAL_COLOURS, MOUNTED_STYLE, NATIVE_BAR,
-    OPTIONAL_DISPLAY, PAGINATED, PAINT_ORDER, PROPERTY_WORDS, READS, REGIONS, ROOT_FONT, ROUTES,
-    SCHEDULED, SCHEDULED_HTTP_SENDS, SCROLL_ACTIONS, SOURCES, STATEFUL, STYLED, TABS, THEME,
-    TIMERS, UNREAD_ROWS, VIEWPORT_MINIMA, WINDOWS,
+    BOUND_STYLE, CALL_SENDS, CARRIED, CENTERED_CAPTION, CLIPBOARD_WRITER, CLIPS, COMPONENTS,
+    CONTROLS, DECODE_COMPONENTS, DISPLAY_TOGGLE, GUARD_CALLS, HIDDEN_TEXT, HOST_COMMANDS,
+    HTTP_SENDS, IMAGES, KEYED_REGIONS, LAUNCH_ROOTED, LISTS, LITERAL_COLOURS, MOUNTED_STYLE,
+    NATIVE_BAR, OPTIONAL_DISPLAY, PAGINATED, PAINT_ORDER, PROPERTY_WORDS, READS, REGIONS,
+    ROOT_FONT, ROUTES, SCHEDULED, SCHEDULED_HTTP_SENDS, SCROLL_ACTIONS, SOURCES, STATEFUL, STYLED,
+    TABS, THEME, TIMERS, UNREAD_ROWS, VIEWPORT_MINIMA, WINDOWS,
 };
 pub(crate) use links::{forest, held};
 pub use regions::{DescriptionMargins, RegionLinks, RegionTree};
@@ -152,6 +152,15 @@ pub fn sets_root_font(used: &Counts) -> bool {
 }
 
 impl Links {
+    pub const fn with_clipboard_writer(mut self, linked: bool) -> Self {
+        if linked {
+            self.property_mask |= CLIPBOARD_WRITER;
+        } else {
+            self.property_mask &= !CLIPBOARD_WRITER;
+        }
+        self
+    }
+
     /// The Format-7 admitted-table mask for this product (`LLP 1248` D4).
     /// Admits `BASE_MASK` on plain products and adds `COMPONENT_MASK | FRAMES_MASK`
     /// whenever `DECODE_COMPONENTS` is set on `property_mask` (typed routes OR
@@ -231,7 +240,10 @@ impl Links {
                         && !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16)))
                 })
                 .or_else(|| {
-                    (host == AdmissionHost::UIKit && matches!(key, "style.rotate" | "style.rotate_axis")).then_some(Lower::Metadata)
+                    (host == AdmissionHost::UIKit
+                        && (matches!(key, "style.rotate" | "style.rotate_axis")
+                            || (key == "command.copyText" && self.property_mask & CLIPBOARD_WRITER != 0)))
+                        .then_some(Lower::Metadata)
                 })
                 .or_else(|| ((uikit || appkit) && key == "handlers.event.pan").then_some(Lower::Metadata))
                 .or_else(|| {
@@ -388,8 +400,9 @@ pub use exact_core::vm::{Admission, Counts};
 
 pub use style_selection::{
     grid_column_count, grid_guard_in_scope, grid_style_links, grid_template_id, grid_templates,
-    measures_typography, needs_offset_bases, needs_paint_order, plain_text_style, style_operand,
-    suppress_focus_ring, unread_rows, unread_style, unsupported_blocks, OffsetLink, OFFSET_BASES,
+    measures_typography, needs_offset_bases, needs_paint_order, plain_text_style, selectable_text,
+    selection_binding, style_operand, suppress_focus_ring, unread_rows, unread_style,
+    unsupported_blocks, uses_text_selection, OffsetLink, OFFSET_BASES,
     POSITIONED_VIEWPORT_GEOMETRY,
 };
 pub use translate::{linked_declaration, linked_literal, names_text_style};

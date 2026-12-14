@@ -135,7 +135,8 @@ pub(crate) fn emit_optional_host_links(
     if selected.choice_states {
         swift.push_str(include_str!("../swift/Choices.swift"));
     } else {
-        swift.push_str(r#"@inline(__always) func syncMacChoice(_ view: SceneControlView, _ snapshot: Snapshot) {}
+        swift.push_str(r#"typealias MacChoiceBox = SceneBoxView
+@inline(__always) func syncMacChoice(_ view: SceneControlView, _ snapshot: Snapshot) {}
 @inline(__always) func paintMacChoice(_ view: SceneControlView, _ layer: CALayer, _ pressed: Bool) {}
 "#);
     }
@@ -340,7 +341,7 @@ fn emit_scroll_and_recycle_links(selected: &SelectedPlan, swift: &mut String) {
     if selected.worker_engine {
         swift.push_str(
             r#"@MainActor func appRowImage(_ view: NSView, _ label: MacLabel, _ ink: CGColor, _ scale: CGFloat, _ space: CGColorSpace, _ draw: () -> CGImage?) -> CGImage? {
-  guard label.text.utf8.count <= 32, let list = view.enclosingScrollView as? SceneScrollView else { return draw() }
+  guard label.text.utf8.count <= 64, let list = view.enclosingScrollView as? SceneScrollView else { return draw() }
   let images = list.rowImages ?? MacRowImages()
   if list.rowImages == nil { list.rowImages = images }
   return images.image(label, ink, view.bounds.size, scale, space, draw)

@@ -20,7 +20,7 @@
 | `1252/scale-origin` | D3 places a view around its literal pivot. Select playback separately from immediate transforms. | `cargo test -p exact-macos --test select mac_scale_pivot` | holds |
 | `1252/opacity-keyframes` | D3 keeps a fade continuous through a safe-area change and removes the interactive view before its exit finishes. | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
 | `1252/layout-motion` | D3 moves retained cards with a native spring. Reversing during scale preserves their presented edges. Safe-area changes place the grid immediately. | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
-| `1252/transition` | D3 keeps the scaled corner fixed on presented frames, reverses from the displayed pose, runs independent translation and opacity clocks, and stops at the model values on `none`. | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
+| `1252/transition` | D3 keeps the scaled corner fixed on presented frames, reverses from the displayed pose, runs independent translation, opacity and background color clocks, and stops at the model values on `none`. | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
 | `1252/collection-sides` | A change to the safe sides of a covering window changes column count while preserving the vertical reading position, zero horizontal travel and the cover’s drawing and hit area (D3). | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
 | `1252/navigation-scroll` | A named primary scroll view keeps its first row and indicator clear of window chrome once. Its resting position reports zero (D3). | `cargo test -p exact-macos --test navigation_insets appkit_navigation_scroll_keeps_native_range_and_indicator_clearance` | holds |
 | `1252/header-back` | D3 keeps Back disabled in an editor and preserves the toolbar and reading position. | `cargo test -p exact-macos --test appkit_hardware mail::list_navigation_on_ -- --ignored --test-threads=1` | holds |
@@ -153,6 +153,7 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
 
 4. **Layer-backed bitmap-free AppKit views + `Revision::replaces` recycling + responsive scrolling safety:**
    - **AppKit-safe layer model (Slice 1):** Every materialized node is a flipped (`isFlipped = true`), layer-backed `NSView` (`wantsLayer = true`, `layerContentsRedrawPolicy = .onSetNeedsDisplay`). Non-custom uniform boxes (`Paint` with uniform background/border/continuous corner radius/opacity) override `wantsUpdateLayer -> true` and configure `layer.backgroundColor`, `layer.borderWidth`, `layer.borderColor`, `layer.cornerRadius`, `layer.cornerCurve = .continuous`, and `layer.maskedCorners` inside `CATransaction.setDisableActions(true)` without implementing `draw(_:)` (avoiding `CGContext` backing bitmaps on ordinary boxes while keeping native `NSView` subviews, z-ordering, hit-testing, and `NSAccessibility` 100% AppKit-compliant!). Per-side borders / uneven radii use `CAShapeLayer` or a dedicated `draw(_:)` subclass.
+   - A box or text view with a background transition reads the destination in `updateLayer()` after AppKit coalesces pending display work. Use the backing layer or its separate fill, including the shape layer for per-corner radii. Keep the initial paint immediate and reverse from the displayed color. Reuse clears the previous generation’s timing and fill history.
    - **Dynamic macOS environment updates:** Handle `viewDidChangeBackingProperties()` (updating `contentsScale` on every view/shape/text layer across Retina/non-Retina displays) and `viewDidChangeEffectiveAppearance()` (re-resolving `CGColor` light/dark pairs and accent colours on Dark Mode switches without an engine turn!).
    - **`RowRecycle` (`Revision::replaces`, `LLP 1251.000`):** On incremental non-whole revisions with `replaces` under a retained list parent (excluding `Kind::Field` rows per `scene/tables/scene.json`), detach, reset (`control`, `image`, `scroll`, `text`, `hover`, `accessibility`), and adopt existing `NSView` subtrees directly so steady-state warmed row replacements create `0` new `NSView`s (`created == 0` for compatible warmed rows on both scroll and full-dataset swap).
      Match each entering child to the first compatible departing sibling
@@ -171,6 +172,13 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
      and enabled state of a box. Write only the properties that change.
      When recycling, immediately restore the native group role, empty
      name and identifier and enabled state. Reset hidden state too.
+     For controls in plans with choices, clear selection and remove the
+     native value before assigning the next role. An unchecked radio
+     button reports false. A plain button has no value. Remember direct
+     selection and value assignments on the control, including values
+     of a different type. The tab window checks both radio states, a
+     direct assignment and reuse as a plain button. Applying an unchanged
+     choice reads and writes neither native property.
      A default row can then reuse those values without another write.
      Compare identifiers and box and image labels by their exact UTF-8.
      Two canonically equivalent spellings can have different glyphs.
@@ -195,6 +203,12 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
      and after restoring it. Only the current rows return, in order.
    - **Responsive scrolling + `scroll_quiet` safety (Slice 1b):** `SceneScrollView: NSScrollView` sets `isCompatibleWithResponsiveScrolling = true` and **never** reads `exact_snapshot_*` FFI from any `draw(_:)` or `prepareContent(in:)` background tile call (every text/shape view snapshots immutable Swift/CoreText data on the main thread during `apply`). Wheel routing latches on the first movement with a per-event fallback for phase-less mice; scroll reports coalesce once per `CFRunLoopActivity.beforeWaiting`, cache `(revision, bounds, lo, hi)` from `exact_session_scroll_quiet` (unmasked by D1.3!), clamp rubber-band overscroll offsets, and flush final settled offsets on `NSScrollView.didEndLiveScrollNotification` and scrollbar knob-drag end. A mounted list reports its first nonempty viewport and subsequent viewport size changes even at offset zero, so the initial item count cannot leave a tall window partly empty.
    - **AppKit defaults (`plist.rs` & `App.swift`):** Default `window.isRestorable = false` unless restoration is requested, and support `NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac` (setting explicit `NSTextContentType` when authored; treated as a hypothesis to verify on hardware during Slice 1b focus benchmarks).
+
+#### Linear backgrounds
+
+For a selectable paragraph (LLP 1263.001 D2), one read-only `NSTextView` draws the text and handles pointer selection, accessibility and Copy. Suppress the static glyph image and duplicate accessibility element. Remove the reader on reuse. Test range retention on repaint and clearing on replacement on both delivery paths.
+
+Paint a linear background (LLP 1263.001 D2) on the box's native fill during `updateLayer`. Use the box's effective appearance and corner geometry. Resize in the existing display pass. Clear the layer on reuse or removal. Sample a rendered box at three heights on both delivery paths.
 
 #### Scale and translation
 
@@ -235,9 +249,10 @@ where several outlets could go back.
 #### Opacity keyframes
 
 Select the shared Apple track builder only for a plan that uses keyframes.
-Check every choice at admission. AppKit accepts opacity tracks. Keep the
-clock with the mounted layer and generation across a move, a change of
-exit instructions or a new safe area. Removing the declaration clears
+AppKit accepts opacity tracks. Check every choice of each entry and exit
+animation. Report the authored binding if any choice uses an unsupported
+track. Keep the clock with the mounted layer and generation across a move,
+a change of exit instructions or a new safe area. Removing the declaration clears
 the track. Reduce Motion skips playback and retains a requested final fill.
 
 On removal, discard input and accessibility with the native view. For a
@@ -672,8 +687,11 @@ must fill the first viewport before input. End reaches the final thread,
 
 Launch times start at process creation. The first j must advance the cursor
 before the explicit 200 ms settling interval. Timed actions run from dispatch
-of a constructed key-down event through layout. Tab includes the worker reply
-and the new rows. The test verifies each visible subject through its native
+of a constructed key-down event through layout. The separate dispatch
+sample ends when the key handler returns. For selection, archive and undo,
+wait for the expected count because a pending update can publish first.
+Tab, End and Home include the worker reply, loaded count and visibility of
+the requested row. The test verifies each visible subject through its native
 accessibility label after the timer stops. The report retains all 50 switches
 in order in `tab_rows_ms`. The palette uses a native key equivalent. Insertion
 uses the native field editor or text view after explicit focus. Search filters
@@ -1305,14 +1323,30 @@ text only when drawing a new image. The accessibility label comes from the
 string even before the first draw. Recycling clears the old string, layer
 contents and accessibility identifier.
 
+Track whether the view drew a background, border or rounded corners.
+AppKit can coalesce updates, so the next label configuration alone cannot
+tell whether the layer still carries the previous paint. Clear that paint
+on the first plain draw or on reuse, whichever comes first. The scroll
+exercise counts zero writes to the four box properties when drawing and
+recycling a plain label. It checks both ways of clearing a badge.
+
 In §8 worker builds, a scroll view can reuse a short label's immutable
 image. The key includes the text, font, alignment, decoration, spacing,
 line height, clamp, ellipsis, resolved foreground color, exact point size,
 backing scale and bitmap color space. Labels with box paint draw separately
-because padding affects glyph placement. Each scroll view keeps up to 32
-images. Strings over 32 UTF-8 bytes and images over 64 KiB bypass
-storage. This bounds retained pixel data to 2 MiB per scroll view.
-Recycling the scroll view releases its cache.
+because padding affects glyph placement. Strings over 64 UTF-8 bytes
+bypass storage. Charge each image its actual row stride times its height,
+including padding. Each scroll view retains at most 128 images. Images
+up to 64 KiB share a 2 MiB allowance. Recycling the scroll view releases
+the cache.
+
+At 2× scale or higher, a single line of preview text can exceed 64 KiB.
+For images above 64 KiB through 128 KiB, remember the last 64 distinct
+key hashes in insertion order. Admit a preview when its hash recurs.
+A collision can admit an extra image, but retrieving pixels always
+requires the full key. This lets a list reuse previews across mailbox
+switches without keeping images for each message scrolled past once.
+Cap all cached pixels together at 5 MiB. Larger images bypass storage.
 
 Draw scroll-view labels without box paint or ellipsis in the window's
 RGB color space when it supports output in the standard range. This
@@ -1322,12 +1356,18 @@ Reconsider the profile when the backing changes, even at the same scale.
 The mail test switches between sRGB and Display P3 at a fixed scale. It
 checks the image profile, the premultiplied ink and reuse after recycling.
 
-Use second-chance replacement. A cache hit marks its slot. On a miss
-with a full cache, clear and skip marked slots in circular order and
-replace the first unmarked one. If all slots are marked, one pass clears
-them and the starting slot is replaced. Repeated senders can survive a
-stream of unique subjects. Once a sender stops recurring, it can be
-evicted on the next pass.
+Use second-chance replacement. A cache hit marks its slot. Before inserting
+an image, free enough slots to meet all limits. Visit slots in circular
+order, skipping vacancies. While the small images exceed their allowance,
+visit only small images. Clear and skip marked slots and evict unmarked
+ones. One pass clears all eligible marks. Reuse
+vacancies before growing the array. Repeated senders can survive a stream
+of unique subjects. Once a sender stops recurring, it can be evicted on
+the next pass. The scroll exercise fills the pixel budget with 64 padded
+bitmaps, hits the first, then inserts one twice their size. Only the
+second and third bitmaps leave. It also checks a pass over 65 distinct
+previews, readmission on repeat, the scale and size bounds, and eviction
+under each byte limit in a mixed list.
 
 The §7 mail test checks sharing for checkboxes and repeated senders, and
 separation for weight, text, selection, appearance, fractional width and

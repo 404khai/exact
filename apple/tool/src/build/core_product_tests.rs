@@ -294,7 +294,7 @@ fn dynamic_recipe_is_isolated_from_per_app_core_products() {
     );
     assert!(!hello.iter().any(|a| a.contains(DYNAMIC)), "{hello:?}");
     assert!(!notes.iter().any(|a| a.contains(DYNAMIC)), "{notes:?}");
-    let dev = dynamic_recipe("out", "aarch64-apple-ios", "rust-typography", "inputs");
+    let dev = dynamic_recipe("out", "aarch64-apple-ios", "rust-typography", "inputs", &[]);
     assert!(dev.iter().any(|a| a.contains(SELECTS)), "{dev:?}");
     assert!(dev.iter().any(|a| a.contains(DYNAMIC)), "{dev:?}");
     assert!(
@@ -306,15 +306,24 @@ fn dynamic_recipe_is_isolated_from_per_app_core_products() {
     let dev_img = dynamic_recipe(
         "out",
         "aarch64-apple-ios",
-        "rust-typography-images",
+        "rust-vectors-admission-images",
         "inputs",
+        &[],
     );
-    assert!(
-        dev_img
-            .iter()
-            .any(|a| a.contains("exact_typography") && a.contains("exact_canvas_images")),
-        "{dev_img:?}"
-    );
+    let flags = dev_img
+        .iter()
+        .find(|arg| arg.starts_with("build.rustflags="))
+        .unwrap();
+    for cfg in [
+        "exact_typography",
+        "exact_native",
+        "exact_scene_admission",
+        "exact_vectors",
+        "exact_vector_images",
+        "exact_canvas_images",
+    ] {
+        assert_eq!(flags.matches(&format!("'{cfg}'")).count(), 1, "{flags}");
+    }
 }
 
 /// The reference app links no engine, so neither build of the pair exists for it.

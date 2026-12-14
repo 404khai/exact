@@ -678,6 +678,7 @@ extension SessionView {
     }
 
     if let textView = view as? SceneTextView {
+      textView.backgroundTransition.configure(snapshot, node)
       let fontSize = CGFloat(snapshot.font(id) ?? Float(NSFont.systemFontSize))
       let ts: ExactSceneTextStyle? = snapshot.row(id, .textstyle)
       let headingRow: ExactSceneHeading? = snapshot.row(id, .heading)
@@ -730,6 +731,7 @@ extension SessionView {
         lineHeight: lh, clamp: effectiveClamp, ellipsis: clampInfo.overflow == 1,
         whitespace: clampInfo.whitespace, paint: paint)
       textView.syncMacIdentifier(testIds[id] ?? "")
+      MacParagraph.configure(textView, snapshot, id, !inert && !disabled, pointerNone)
       return
     }
 
@@ -738,6 +740,8 @@ extension SessionView {
     }
 
     if let box = view as? SceneBoxView {
+      NativeGradient.configure(box, snapshot, id)
+      box.backgroundTransition.configure(snapshot, node)
       let paint: ExactScenePaint? = snapshot.row(id, .paint)
       box.headerFace = MacHeaderFace()
       box.paint = paint

@@ -14,6 +14,8 @@ component App:
   state draftPrompt = ""
   state reviewed = ""
   action resetFields:
+    if draftPrompt != "":
+      addresses = "older@example.test"
     subject = "é"
     note = "é"
     code = "é"

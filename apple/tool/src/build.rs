@@ -35,12 +35,8 @@ pub fn prebuild(simulator: bool) -> Result<()> {
 /// Never run during default `prebuild` so pure Contract+Rust users pay zero Ibex build cost.
 pub fn prebuild_ibex_carrier(simulator: bool) -> Result<()> {
     let target = catalogue::target(simulator);
-    for (catalogue, piece) in [
-        ("rust-native", "session"),
-        ("rust-native", "shown"),
-        ("rust-native", "images_shown"),
-    ] {
-        swift_hooks::optional_feature_session_archive(target, catalogue, piece, false, true)?;
+    for piece in ["session", "shown", "images_shown"] {
+        swift_hooks::optional_feature_session_archive(target, "rust-native", piece, false, true)?;
     }
     Ok(())
 }
@@ -107,13 +103,6 @@ pub use catalogue::HostInputs;
 pub fn prebuild_resident() -> Result<()> {
     prebuilt::prepare(|_| Ok(())).map(|_| ())
 }
-pub fn catalogue_archive(simulator: bool, directory: &str, piece: &str) -> Result<PathBuf> {
-    Ok(catalogue::read(simulator)?
-        .join(directory)
-        .join(catalogue::target(simulator))
-        .join("release")
-        .join(format!("libexact_apple_{piece}.a")))
-}
 
 include!("build/archive_recipes.rs");
 
@@ -121,6 +110,7 @@ pub mod account_origin;
 mod ahap;
 mod auth;
 mod canvas;
+pub(crate) mod clipboard;
 pub mod delivery;
 pub(crate) mod haptics;
 mod motion;
@@ -164,7 +154,7 @@ mod scene_headers;
 mod sharing;
 mod swift_hooks;
 mod swift_link;
-pub use paths::{build_scroll_only_automation_seed, fold_sdk_source};
+pub use paths::{build_scroll_only_automation_seed, catalogue_archive, fold_sdk_source};
 pub use publication::outcome;
 use publication::{directory_bytes, launch_link, worlds};
 #[cfg(test)]
@@ -245,7 +235,7 @@ fn build_at(
     #[cfg(test)]
     let qualify_origin =
         qualify_origin || matches!(action, BuildAction::OriginLinkSeed { origin: true, .. });
-    let unpublished = compile_only || options.reference || own.is_some();
+    let unpublished = compile_only || options.reference;
     let app_dir = source
         .parent()
         .ok_or("app source needs a parent directory")?;
@@ -285,6 +275,7 @@ fn build_at(
         if qualify_origin && selected.is_none() {
             return Err("origin qualification requires a collection envelope".into());
         }
+
         haptics = haptics::Patterns::for_plan(app_dir, &manifest.json, &compiled.0)
             .map_err(|e| Failure::finding(e, &["exact", "check", "ios"]))?;
         origin = selected;
@@ -323,14 +314,18 @@ fn build_at(
         if has_world && resident.is_some() {
             return Err("resident iOS sessions cannot mount declared worlds; build a standalone iOS app instead".into());
         }
-        if has_world && !reference {
-            own.set_worlds(true);
-        }
+        own.set_worlds(has_world);
         // Before the kind refusals: this one names each canvas and its surface.
         if selected_canvas.is_none() && !has_world {
             standalone_drawers = crate::selection::app_canvas(&compiled.0, app_dir, compile_only)?;
         }
         let has_canvas = selected_canvas.is_some() || !standalone_drawers.is_empty();
+        own.select_clipboard_writer(
+            &compiled.0,
+            &manifest.json,
+            resident.is_none() && origin.is_none() && !has_canvas && !has_world,
+        )
+        .map_err(|message| Failure::finding(message, &fix))?;
         if !has_canvas && !has_world {
             crate::recorded_canvas::check_plan(&compiled.0)
                 .map_err(|error| Failure::finding(error, &fix))?;
@@ -388,7 +383,7 @@ fn build_at(
     };
     let prepared = match action {
         BuildAction::PrepareAndLink(prebuild)
-            if !reference && standalone_drawers.is_empty() && !own.is_tier2() =>
+            if !reference && standalone_drawers.is_empty() && !own.is_some() =>
         {
             Some(prebuild(simulator)?)
         }
@@ -397,6 +392,7 @@ fn build_at(
     let app = if reference { "reference" } else { app };
     let observed = simulator || own.observed();
     let archive_root = if unpublished
+        || own.is_some()
         || origin.is_some()
         || resident.is_some()
         || !standalone_drawers.is_empty()
@@ -1230,13 +1226,20 @@ fn build_at(
         has_acceptance = hooks.has_acceptance();
         hooks.select_header_search(search && origin.is_none(), &mut sources);
         hooks.select_chrome_badges(nav_chrome, &mut sources);
-        if nav_chrome {
-            if bar_menus && alerts {
-                sources.push(root().join("apple/swift/BarMenu.swift"));
-            } else {
-                registry += "@MainActor @inline(__always) func barMenu(_ host: SessionView, _ id: UInt32, _ item: UIBarButtonItem) -> UIMenu? { nil }\n";
-            }
-        }
+        swift_hooks::window_hooks::select_menus(
+            &mut registry,
+            &mut sources,
+            nav_chrome,
+            bar_menus && alerts,
+            hrefs
+                && (resident.is_some()
+                    || dynamic_core
+                    || crate::selection::native_property(
+                        &plan,
+                        &[exact_schema::PropId::ContextPopover],
+                    )),
+            images,
+        );
         hooks.pinned_headers = appearance
             && (dynamic_core || ordinary_resident || crate::selection::pinned_headers(&plan));
         if hooks.pinned_headers {
@@ -1246,6 +1249,9 @@ fn build_at(
         let haptic_commands = own.select_haptic_commands(&plan, &hooks);
         let prefix = haptics::action_prefix(origin.as_ref(), selected_inputs, worker_engine);
         swift_link::foreground_blur(&plan, reloadable, &mut registry, &mut sources);
+        if own.clipboard_writer {
+            clipboard::link(prefix, &mut header, &mut registry, &mut sources);
+        }
         let press_feedback = haptics::link_press(&plan, reloadable, &mut registry, &mut sources);
         haptics.link(
             haptic_commands.then_some(prefix),
@@ -1367,6 +1373,7 @@ fn build_at(
     publication::add_launch_sources(&mut sources, &out, options, launch_marks, audit_launch)?;
     swift_link::compile_and_link(
         &swift_link::SwiftLinkInputs {
+            clipboard_writer: own.clipboard_writer,
             manifest: &manifest,
             app,
             app_dir,

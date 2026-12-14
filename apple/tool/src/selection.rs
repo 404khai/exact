@@ -1,4 +1,5 @@
 use crate::Result;
+use exact_apple_stamp::classify::has_heading;
 use exact_engine_origin::{notebook_write_stamps, ClockEntries, CollectionLinks};
 use exact_plan::collection::{Admission, CollectionPlan};
 use exact_schema::{NodeType, PropId};
@@ -494,6 +495,8 @@ pub fn native_hints(plan: &exact_plan::Plan) -> bool {
         .nth(1)
         .is_some()
         || field_insets(plan)
+        || exact_core_plan::uses_text_selection(plan)
+        || exact_core_link::plan_uses_gradient(plan)
         || exact_core_link::plan_uses_foreground_blur(plan)
         || press_haptics(plan)
         || authored_native_hints(plan)
@@ -529,7 +532,7 @@ pub fn appearance(plan: &exact_plan::Plan) -> bool {
 
 pub(crate) fn emits_paint(plan: &exact_plan::Plan) -> bool {
     selects_style(plan, |_, field| {
-        field == "background_color" || field.starts_with("border_")
+        matches!(field, "background_color" | "background_image") || field.starts_with("border_")
     })
 }
 
@@ -676,13 +679,6 @@ pub(crate) fn kind_refusals(plan: &exact_plan::Plan, draws: bool) -> Vec<KindRef
         .collect()
 }
 
-fn has_heading(plan: &exact_plan::Plan, n: &exact_plan::NodesRow) -> bool {
-    n.bindings.iter().map(|id| plan.binding(id)).any(|b| {
-        b.kind == exact_plan::BindingKind::Prop
-            && u32::from(b.id) == exact_scene::UIKIT_HEADING_PROPERTY
-    })
-}
-
 fn has_reorder_handle(plan: &exact_plan::Plan, node: &exact_plan::NodesRow) -> bool {
     node.bindings.iter().map(|id| plan.binding(id)).any(|b| {
         b.kind == exact_plan::BindingKind::Prop
@@ -761,6 +757,38 @@ pub(crate) fn style_refusals_for_product(
 ) -> Vec<(u32, &'static str)> {
     use exact_schema::StyleId;
     let vectors = vector_sites(plan);
+    // An unrelated promotion can coexist with a native row. A promotion
+    // inherited by the row or introduced within its content cannot.
+    let mut promoted = std::collections::BTreeSet::new();
+    let mut parents = std::collections::BTreeSet::new();
+    if tier2 && requires_label_breaks(plan) {
+        promoted.extend(
+            exact_core_plan::tier2_text_promotions(plan, &vectors)
+                .into_iter()
+                .map(|p| p.node),
+        );
+        // A different paragraph may already have linked the glyph renderer.
+        // An unresolved wrap or alignment can select it later in this row.
+        for (i, node) in plan.nodes.iter().enumerate() {
+            if !vectors.contains(&(i as u32))
+                && node.bindings.iter().map(|id| plan.binding(id)).any(|b| {
+                    b.kind == exact_plan::BindingKind::Style
+                        && matches!(
+                            StyleId::from_bit(b.id.into()),
+                            Some(StyleId::OverflowWrap | StyleId::TextAlign)
+                        )
+                        && exact_core_plan::direct(plan.code(b.expr), exact_plan::Opcode::Str)
+                            .is_none()
+                })
+            {
+                promoted.insert(i as u32);
+            }
+        }
+        for &site in &promoted {
+            parents
+                .extend(ancestor_nodes(plan, Some(exact_plan::NodesId(site)), None).map(|id| id.0));
+        }
+    }
     plan.nodes
         .iter()
         .enumerate()
@@ -768,6 +796,7 @@ pub(crate) fn style_refusals_for_product(
         .flat_map(|(i, n)| {
             let gesture = exact_apple_stamp::gesture::has_gesture(plan, &n);
             let reorder_handle = has_reorder_handle(plan, &n);
+            let (parents, promoted) = (&parents, &promoted);
             let competing_pan = n
                 .handlers
                 .iter()
@@ -793,24 +822,31 @@ pub(crate) fn style_refusals_for_product(
                 .filter(|b| b.kind == exact_plan::BindingKind::Style)
                 .filter_map(move |b| {
                     let id = b.id as u32;
-                    let (name, carried, heading_only, _) =
-                        exact_scene_images::uikit_style(id).expect("a plan style has a kernel row");
-                    if canvas && !gesture && id == StyleId::Scale as u32 {
+                    let conflicts = id == StyleId::Hyphens as u32
+                        && !promoted.is_empty()
+                        && (parents.contains(&(i as u32))
+                            || ancestor_nodes(plan, n.parent, n.arm)
+                                .any(|id| promoted.contains(&id.0)));
+                    let (name, carried) = exact_apple_stamp::classify::uikit_node_style(
+                        plan,
+                        exact_plan::NodesId(i as u32),
+                        &b,
+                        gesture,
+                        conflicts,
+                    );
+                    if canvas
+                        && (id == StyleId::BackgroundImage as u32
+                            || (!gesture && id == StyleId::Scale as u32)
+                            || exact_core_plan::selection_binding(plan, &b))
+                    {
                         return Some((i as u32, name));
                     }
                     let carried = carried
-                        || exact_apple_stamp::gesture::presentation_style(plan, &b, gesture)
-                        || exact_core_plan::presentation::scale_origin(plan, &n, &b)
-                        || exact_scene::uikit_style(id).is_some_and(|r| r.1)
-                        || exact_apple_stamp::classify::native_row_default(plan, &b, tier2)
-                        || exact_core_plan::plain_text_style(plan, &n, &b) == Some(true)
                         || (tier2 && tier2_carried_style(id))
                         || (gesture && gesture_carried_style(id))
                         || (reorder_handle && id == StyleId::TouchAction as u32)
-                        || (is_input && id == StyleId::OverflowWrap as u32)
-                        || exact_core_plan::visibility::carried(plan, &n, &b);
-                    (!carried && !(heading_only && has_heading(plan, &n)))
-                        .then_some((i as u32, name))
+                        || (is_input && id == StyleId::OverflowWrap as u32);
+                    (!carried).then_some((i as u32, name))
                 })
                 .chain(competing_pan.then_some((i as u32, "pan")))
         })

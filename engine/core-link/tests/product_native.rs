@@ -1441,12 +1441,13 @@ fn uikit_blurs_standalone_text_and_refuses_other_filter_surfaces() {
     };
     let plan = contract::compile(source).unwrap();
     assert!(exact_core_link::plan_uses_foreground_blur(&plan));
-    for quiet in ["none", "blur(0px)"] {
-        let quiet = contract::compile(&source.replace(
-            r#"(active ? "blur(2px)" : "none")"#,
-            &format!(r#""{quiet}""#),
-        ))
-        .unwrap();
+    for quiet in [
+        r#""none""#,
+        r#""blur(0px)""#,
+        r#"(active ? "none" : "blur(0px)")"#,
+    ] {
+        let quiet = contract::compile(&source.replace(r#"(active ? "blur(2px)" : "none")"#, quiet))
+            .unwrap();
         assert!(!exact_core_link::plan_uses_foreground_blur(&quiet));
         exact_core_link::emit_uikit(&quiet, false, false, false, false).unwrap();
     }
@@ -1467,4 +1468,22 @@ fn uikit_blurs_standalone_text_and_refuses_other_filter_surfaces() {
         false
     )
     .is_err());
+}
+
+#[test]
+fn linear_background_needs_a_native_box_and_its_paint_table() {
+    let src = r#"component App:
+  view:
+    view width=80 height=40 background-image="linear-gradient(to top right, white, transparent)"
+"#;
+    let plan = contract::compile(src).unwrap();
+    assert!(exact_core_link::emit(&plan).is_err());
+    for emit in [exact_core_link::emit_uikit, exact_core_link::emit_appkit] {
+        let code = emit(&plan, false, false, true, false).unwrap();
+        assert!(code.contains("LinearFill"));
+        assert!(code.contains("corner: true"));
+        assert!(emit(&plan, false, false, false, false).is_err());
+        let text = contract::compile(&src.replace("view width", "text \"Title\" width")).unwrap();
+        assert!(emit(&text, false, false, true, false).is_err());
+    }
 }

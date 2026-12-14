@@ -9,6 +9,31 @@ pub(crate) fn emit_desktop_links(selected: &SelectedPlan, header: &mut String, s
     emit_video_and_world_links(selected, swift);
     emit_form_control_links(selected, swift);
     emit_box_shadow_links(selected, swift);
+    if selected.text_selection && selected.native_hints {
+        swift.push_str(include_str!("../swift/SelectableParagraph.swift"));
+    } else {
+        swift.push_str(r#"
+@MainActor enum MacParagraph {
+  @inline(__always) static func display(_ reader:NSTextView, _ text:NSAttributedString) {}
+  @inline(__always) static func reader(_ view: SceneTextView) -> NSTextView? { nil }
+  @inline(__always) static func configure(_ view: SceneTextView, _ snapshot: Snapshot, _ id: UInt32, _ enabled: Bool, _ pointerNone: Bool) {}
+}
+"#);
+    }
+    if selected.gradient && selected.native_hints {
+        swift.push_str(include_str!("../../../apple/gradient/NativeGradient.swift"));
+    } else {
+        swift.push_str(
+            r#"
+struct NativeGradient {
+  @inline(__always) static func current(_ view: AnyObject) -> NativeGradient? { nil }
+  @inline(__always) static func clear(_ view: AnyObject) {}
+  @inline(__always) static func configure(_ view: AnyObject, _ snapshot: Snapshot, _ id: UInt32) {}
+  @inline(__always) func paint(_ owner: CALayer, dark: Bool) {}
+}
+"#,
+        );
+    }
     if selected.share {
         swift.push_str(include_str!("../../../apple/swift/ShareRequest.swift"));
         swift.push_str(include_str!("../swift/Share.swift"));
@@ -82,6 +107,13 @@ struct MacLayoutViewport {
     } else {
         swift.push_str(
             r#"
+struct MacBackground {
+  @inline(__always) mutating func configure(_ snapshot: Snapshot, _ node: ExactSceneNode) {}
+  @inline(__always) mutating func reset() {}
+  @inline(__always) func detach() {}
+  var active: Bool { false }
+  @inline(__always) func painted(_ layer: CALayer) {}
+}
 struct MacTransitions {
   @inline(__always) init(_ host: SessionView, _ snapshot: Snapshot, _ revision: Revision) {}
   @inline(__always) mutating func placing(_ host: SessionView, _ snapshot: Snapshot, _ id: UInt32) {}

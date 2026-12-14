@@ -718,10 +718,7 @@ fn cases() -> serde_json::Value {
     let (temp, result) = build_source(source);
     assert_eq!(result.exit_code, 0, "{:?}", result.findings);
     let html = std::fs::read_to_string(temp.path().join("site/index.html")).unwrap();
-    for from in [
-        "if(pending)return;",
-        "const p0=e.key;write(4,finite(p0,\"keyName\"));",
-    ] {
+    for from in ["if(pending)return;", "const p0=e.key;write(4,p0);"] {
         assert_eq!(html.matches(from).count(), 1, "seed hook {from}");
     }
     let mut active_source = events::replace_once(
@@ -762,8 +759,8 @@ fn seeded_events_same_trace_refuses_wrong_value_and_extra_frame_work() {
         ("duplicate scroll frame", "if(pending)return;", ""),
         (
             "wrong key value",
-            "const p0=e.key;write(4,finite(p0,\"keyName\"));",
-            "const p0=\"wrong\";write(4,finite(p0,\"keyName\"));",
+            "const p0=e.key;write(4,p0);",
+            "const p0=\"wrong\";write(4,p0);",
         ),
         (
             "beforeinput cancels typing",

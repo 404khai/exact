@@ -9,6 +9,59 @@ fn root() -> PathBuf {
 }
 
 #[test]
+fn style_choices_activate_only_when_their_inputs_can_change() {
+    let app = tempfile::tempdir().unwrap();
+    std::fs::copy(
+        root().join("apps/hello/app.json"),
+        app.path().join("app.json"),
+    )
+    .unwrap();
+    let render = |source: &str, name: &str| {
+        std::fs::write(app.path().join("app.contract"), source).unwrap();
+        let out = app.path().join(name);
+        let result = exact_static_web::build(&exact_static_web::Build {
+            app: app.path().into(),
+            out: out.clone(),
+            development: false,
+            fragment: None,
+        });
+        assert_eq!(result.exit_code, 0, "{:?}", result.findings);
+        std::fs::read_to_string(out.join("index.html")).unwrap()
+    };
+    for (flag, filter, opacity) in [(true, "blur(2px)", 0.5), (false, "none", 1.0)] {
+        let literal = format!(
+            r#"component App:
+  view:
+    text "Diary" filter="{filter}" opacity={opacity}
+"#
+        );
+        let bound = format!(
+            r#"component App:
+  state flag = {flag}
+  view:
+    text "Diary" filter=(flag ? "blur(2px)" : "none") opacity=(flag ? 0.5 : 1)
+"#
+        );
+        let expected = render(&literal, &format!("literal-{flag}"));
+        assert!(!expected.contains("<script"));
+        assert_eq!(render(&bound, &format!("bound-{flag}")), expected);
+    }
+    let live = render(
+        r#"component App:
+  state flag = true
+  action toggle:
+    flag = !flag
+  view:
+    column:
+      text "Diary" filter=(flag ? "blur(2px)" : "none")
+      button "Toggle" press=toggle
+"#,
+        "live",
+    );
+    assert!(live.contains("<script") && live.contains("blur(2px)"));
+}
+
+#[test]
 fn root_style_choices() {
     let source = include_str!("root-styles.contract");
     let dir = tempfile::tempdir().unwrap();
@@ -43,23 +96,33 @@ fn root_style_choices() {
     assert_eq!(result.exit_code, 0, "{:?}", result.findings);
     let html = std::fs::read_to_string(dir.path().join("site/index.html")).unwrap();
     let plan = contract::compile_path(&dir.path().join("app.contract")).unwrap();
-    #[path = "support/core_engine.rs"]
-    mod core_engine;
-    let mut runner = core_engine::TestRunner::boot(plan, (), Default::default(), "/").unwrap();
     let mut states = vec![];
-    for _ in 0..3 {
+    for step in 0..3 {
+        let snapshot = exact_core_engine::project_static_snapshot(
+            &plan,
+            &[("step", exact_plan::Value::Number(f64::from(step)))],
+        )
+        .unwrap();
+        let tree = snapshot.tree();
         let mut styles = serde_json::Map::new();
         for id in ["choice", "row-red", "row-blue"] {
-            let key = runner.kernel().find_by_test_id(id)[0];
-            let node = runner.kernel().node_by_key(key).unwrap();
-            styles.insert(id.into(), serde_json::json!({"color":format!("#{:08x}", match node.computed(exact_kernel_style::StyleId::TextColor) {exact_kernel_style::RowValue::ColorValue(exact_kernel_style::ColorValue::Fixed(c))=>c.0, _=>panic!("fixed color fixture")}), "width":format!("{:?}", node.style.width)}));
+            let key = tree.find_by_test_id(id)[0];
+            let node = tree.node_by_key(key).unwrap();
+            let exact_kernel_style::RowValue::ColorValue(exact_kernel_style::ColorValue::Fixed(
+                color,
+            )) = node.computed(exact_kernel_style::StyleId::TextColor)
+            else {
+                panic!("fixed color fixture")
+            };
+            styles.insert(
+                id.into(),
+                serde_json::json!({
+                    "color": format!("#{:08x}", color.0),
+                    "width": format!("{:?}", node.style.width),
+                }),
+            );
         }
         states.push(styles);
-        let key = runner.kernel().find_by_test_id("next")[0];
-        let view = runner.kernel().node_by_key(key).unwrap().id;
-        runner
-            .dispatch(view, core_engine::TestEvent::Press)
-            .unwrap();
     }
     println!("STYLE_STATES={}", serde_json::to_string(&states).unwrap());
     if let Ok(path) = std::env::var("EXACT_ROOT_STYLES") {

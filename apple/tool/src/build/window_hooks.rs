@@ -629,10 +629,17 @@ pub(crate) fn attach_effect_hosts(
     uses_transform: bool,
     sources: &mut Vec<PathBuf>,
 ) -> (bool, bool, bool) {
-    let box_shadow = !canvas && (resident || exact_core_link::plan_uses_box_shadow(plan));
-    let transform = !canvas && (resident || uses_transform);
-    let scroll_edge =
-        !canvas && (resident || dynamic_core || exact_core_link::plan_uses_scroll_edge(plan));
+    let reloadable = resident || dynamic_core;
+    if !canvas && (reloadable || exact_core_plan::uses_text_selection(plan)) {
+        sources.push(crate::root().join("apple/selection/SelectableParagraph.swift"));
+    }
+    if !canvas && (reloadable || exact_core_link::plan_uses_gradient(plan)) {
+        sources.push(crate::root().join("apple/gradient/NativeGradient.swift"));
+        sources.push(crate::root().join("apple/gradient/UIKitGradient.swift"));
+    }
+    let box_shadow = !canvas && (reloadable || exact_core_link::plan_uses_box_shadow(plan));
+    let transform = !canvas && (reloadable || uses_transform);
+    let scroll_edge = !canvas && (reloadable || exact_core_link::plan_uses_scroll_edge(plan));
     for (enabled, path) in [
         (box_shadow, "apple/shadow/BoxShadowHost.swift"),
         (transform, "apple/transform/TransformHost.swift"),
@@ -644,4 +651,33 @@ pub(crate) fn attach_effect_hosts(
         }
     }
     (box_shadow, transform, scroll_edge)
+}
+
+pub(crate) fn select_menus(
+    out: &mut String,
+    sources: &mut Vec<PathBuf>,
+    chrome: bool,
+    menus: bool,
+    contexts: bool,
+    images: bool,
+) {
+    if menus {
+        sources.push(crate::root().join("apple/swift/BarMenu.swift"));
+        out.push_str("@MainActor func menuSymbol(_ host: SessionView, _ scene: Snapshot, _ id: UInt32) -> UIImage? {\n");
+        if contexts && images {
+            out.push_str(
+                "var ids = [id] + scene.children(id)\nreturn host.buttonSymbol(scene, &ids)?.1\n",
+            );
+        } else {
+            out.push_str("return nil\n");
+        }
+        out.push_str("}\n");
+    } else if chrome {
+        out.push_str("@MainActor @inline(__always) func barMenu(_ host: SessionView, _ id: UInt32, _ item: UIBarButtonItem) -> UIMenu? { nil }\n");
+    }
+    if menus && contexts {
+        sources.push(crate::root().join("apple/swift/LinkMenu.swift"));
+    } else {
+        out.push_str("@inline(__always) func bindLinkMenu(_ host: SessionView, _ view: UIView, _ node: ExactSceneNode?) {}\n");
+    }
 }

@@ -37,10 +37,11 @@ pub use predicates::{
     plan_uses_material, plan_uses_native_tab_bar, plan_uses_native_views, plan_uses_open_window,
     plan_uses_paragraphs, plan_uses_refresh, plan_uses_scroll_edge, plan_uses_set_scheme,
     plan_uses_standalone_translate, plan_uses_vectors, plan_uses_video, plan_uses_window_commands,
+    refresh_sites,
 };
 pub use style::paint_values::{
-    plan_uses_animations, plan_uses_box_shadow, plan_uses_foreground_blur,
-    plan_uses_press_feedback, plan_uses_translate,
+    animation_bindings, plan_uses_animations, plan_uses_box_shadow, plan_uses_foreground_blur,
+    plan_uses_gradient, plan_uses_press_feedback, plan_uses_translate, press_feedback_bindings,
 };
 
 pub use tier2::{
@@ -290,7 +291,9 @@ pub fn admit_ios(plan: &Plan, with_images: bool) -> Result<Admission, String> {
     if with_images {
         links.property_mask |= exact_core_plan::IMAGES;
     }
-    let admission = links.admit_on(AdmissionHost::UIKit, plan, |_, _| {})?;
+    let admission = links
+        .with_clipboard_writer(exact_core_plan::clipboard_writer_required(plan))
+        .admit_on(AdmissionHost::UIKit, plan, |_, _| {})?;
     admission.require_supported()?;
     Ok(admission)
 }
@@ -493,8 +496,19 @@ fn emit_for(
         base_links.property_mask |= exact_core_plan::IMAGES;
     }
     let host = native_target.map_or(AdmissionHost::CURRENT, |t| t.host);
+    let clipboard_writer =
+        host == AdmissionHost::UIKit && exact_core_plan::clipboard_writer_required(p);
+    base_links = base_links.with_clipboard_writer(clipboard_writer);
     let admission = base_links.admit_on(host, p, |_, _| {})?;
     admission.require_supported()?;
+    if native_target.and_then(|t| t.scene_admission).is_none()
+        && exact_core_plan::uses_text_selection(p)
+    {
+        return Err("selectable paragraphs require a native Apple text presenter".into());
+    }
+    if native_target.and_then(|t| t.scene_admission).is_none() && plan_uses_gradient(p) {
+        return Err("linear backgrounds require a native LinearGradient presenter".into());
+    }
     if native_target.is_none() && plan_uses_refresh(p) {
         return Err(
             "pull-to-refresh (`refresh=` / `refreshing=`) requires a native Table::Refresh presenter"
@@ -752,6 +766,9 @@ fn emit_for(
     };
     let edges: Vec<_> = edges.into_iter().collect();
     let mut property_mask = choices & DISPLAY_CHOICES;
+    if clipboard_writer {
+        property_mask |= exact_core_plan::CLIPBOARD_WRITER;
+    }
     if exact_core_plan::needs_property_words(p) {
         property_mask |= exact_core_plan::PROPERTY_WORDS;
     }
@@ -1056,6 +1073,11 @@ fn style_entries(
                     format!("Paint(exact_core_plan::paint::PaintOp::{constructor})")
                 }
                 Declaration::Clear => "Clear".into(),
+                Declaration::Gradient(None) => "Gradient(None)".into(),
+                Declaration::Gradient(Some(g)) => format!(
+                    "Gradient(Some(exact_core_plan::paint::LinearFill {{axis: {:?}, corner: {}, ramps: [Box::new({:?}),Box::new({:?})]}}.into()))",
+                    g.axis, g.corner, g.ramps[0],g.ramps[1]
+                ),
                 Declaration::Shadows(s) => format!(
                     "Shadows(exact_core_plan::paint::ShadowList::new(Box::new({:?})))",
                     s.layers()

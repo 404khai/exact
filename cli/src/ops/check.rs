@@ -1,13 +1,13 @@
 //! `exact check`: multi-file Contract compiler diagnostics with `exact fix`-compatible
 //! structured edits and P15 editor grammar generation (`LLP 1209.009` D3, `LLP 1223.003` D2).
 
+use exact_core_plan::AdmissionHost;
 use exact_diag::{ids, Applicability, Diagnostic, FileEdit, Fix, Id, Range, Replacement};
 use exact_op::{Outcome, Request};
 use serde_json::{json, Value};
 use std::path::Path;
 
-#[path = "check_admit.rs"]
-mod admit;
+use super::check_admit::{self as admit, rel_display};
 
 fn diag_id_for(error: &contract::CompileError) -> Id {
     if error.is_warning() {
@@ -23,19 +23,6 @@ fn diag_id_for(error: &contract::CompileError) -> Id {
         "lower-press-not-control" => ids::LOWER_PRESS_NOT_CONTROL,
         _ => ids::CHECK_FINDING,
     }
-}
-
-fn rel_display(cwd: &Path, file: &str) -> String {
-    let p = Path::new(file);
-    if let Ok(rel) = p.strip_prefix(cwd) {
-        return rel.to_string_lossy().to_string();
-    }
-    if let (Ok(canon_cwd), Ok(canon_p)) = (cwd.canonicalize(), p.canonicalize()) {
-        if let Ok(rel) = canon_p.strip_prefix(&canon_cwd) {
-            return rel.to_string_lossy().to_string();
-        }
-    }
-    file.to_string()
 }
 
 fn to_diag_fix(cwd: &Path, fix: &contract::DiagnosticFix) -> Fix {
@@ -260,12 +247,15 @@ pub fn run(request: &Request) -> Outcome {
                     is_origin && plan.needs_account_classification(),
                 )
             } else {
-                exact_core_link::dynamic_images(column)
+                exact_core_link::dynamic_images(column).with_clipboard_writer(
+                    host == "ios" && exact_core_plan::clipboard_writer_required(&plan),
+                )
             };
             let admission_host = match host {
-                "ios" => exact_core_plan::AdmissionHost::UIKit,
-                "macos" => exact_core_plan::AdmissionHost::AppKit,
-                _ => exact_core_plan::AdmissionHost::CURRENT,
+                "macos" => AdmissionHost::AppKit,
+                "ios" => AdmissionHost::UIKit,
+                "android" => AdmissionHost::Portable,
+                _ => AdmissionHost::CURRENT,
             };
             let admission = links.admit_on(admission_host, &plan, |id, key| {
                 admission_sites
@@ -299,28 +289,27 @@ pub fn run(request: &Request) -> Outcome {
         }
         let engine_admitted = error_count == 0;
         let previous = findings.len();
-        let mut refuse = |message: String,
-                          key: Option<String>,
-                          hint: Option<String>,
-                          nodes: &[exact_plan::NodesId]| {
-            let ranges = admit::refusal_ranges(&ctx, key.as_deref(), nodes);
+        let mut refuse = |message: String, key: Option<String>, hint: Option<String>, sites| {
+            let ranges = admit::refusal_ranges(&ctx, key.as_deref(), &sites);
             if admit::reported_host_style(&findings[..previous], key.as_deref(), &ranges) {
                 return;
             }
             error_count += 1;
-            let mut diag = Diagnostic::new(ids::CHECK_FINDING, message);
-            if let Some(key) = key {
-                diag = diag.actual(key);
-            }
-            if let Some(hint) = hint {
-                diag = diag.expected(hint);
-            }
-            findings.push(admit::locate(&ctx, diag, ranges, &mut text_lines));
+            findings.push(admit::host_finding(
+                &ctx,
+                message,
+                key,
+                hint,
+                ranges,
+                &mut text_lines,
+            ));
         };
-        if host == "macos" && engine_admitted {
-            if let Err(refusals) = exact_macos::admit_plan(&plan, app_dir, is_origin) {
+        if host == "macos" {
+            if let Err(refusals) =
+                exact_macos::admit::check_macos_plan(&plan, app_dir, is_origin, engine_admitted)
+            {
                 for r in refusals {
-                    refuse(r.message, r.key, r.guidance, &[]);
+                    refuse(r.message, r.key, r.guidance, r.sites);
                 }
             }
         } else if host == "ios" {
@@ -328,7 +317,12 @@ pub fn run(request: &Request) -> Outcome {
                 exact_apple_tool::admit::check_ios_plan(&plan, app_dir, is_origin, engine_admitted)
             {
                 for r in refusals {
-                    refuse(r.message, r.key, r.guidance, &r.nodes);
+                    let sites = r
+                        .nodes
+                        .into_iter()
+                        .map(exact_core_plan::AdmissionSite::Node)
+                        .collect();
+                    refuse(r.message, r.key, r.guidance, sites);
                 }
             }
         }

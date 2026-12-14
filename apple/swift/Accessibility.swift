@@ -67,16 +67,30 @@ import UIKit
   extension SessionView {
     func authored(_ id: UInt32) -> ExactSceneAuthored? { snapshot?.row(id, .authored) }
     func accessState(_ id: UInt32) -> UInt32 { authored(id)?.state ?? 0 }
-    private func accessHidden(_ id: UInt32) -> Bool { accessState(id) & SceneState.hidden != 0 }
+    private func hidesAccess(_ state: UInt32) -> Bool {
+      state & (SceneState.hidden | SceneState.displayNone) != 0
+    }
+    private func accessHidden(_ id: UInt32) -> Bool { hidesAccess(accessState(id)) }
     private func accessExposed(_ id: UInt32, in scene: Snapshot) -> Bool {
       scene.node(id) != nil && !scene.inert(id) && !accessHidden(id)
     }
-    private func accessReachable(_ id: UInt32, in scene: Snapshot) -> Bool {
-      guard accessExposed(id, in: scene), !nativeDialogOwnsAccessibility(id) else { return false }
+    func accessPathHidden(_ id: UInt32, in scene: Snapshot, covered: Set<UInt32>?) -> Bool {
+      var at = Int64(id)
+      while let node = UInt32(exactly: at) {
+        if accessHidden(node) || covered?.contains(node) == true { return true }
+        at = scene.parent(node)
+      }
+      return false
+    }
+    private func accessReachable(_ id: UInt32, in scene: Snapshot, covered: Set<UInt32>?) -> Bool {
+      guard covered?.contains(id) != true, accessExposed(id, in: scene),
+        !nativeDialogOwnsAccessibility(id)
+      else { return false }
       var parent = scene.parent(id)
       while parent >= 0 {
         let ancestor = UInt32(parent)
-        guard accessExposed(ancestor, in: scene), !nativeDialogOwnsAccessibility(ancestor),
+        guard covered?.contains(ancestor) != true, accessExposed(ancestor, in: scene),
+          !nativeDialogOwnsAccessibility(ancestor),
           !scene.role(ancestor).control
         else { return false }
         parent = scene.parent(ancestor)
@@ -86,9 +100,7 @@ import UIKit
     private func clearContainerElements(_ object: NSObject) {
       guard containerAccess.remove(ObjectIdentifier(object)) != nil else { return }
       object.accessibilityElements = nil
-      #if TEST_IDENTIFIERS
-        setContainerElements(object, nil, forAutomation: true)
-      #endif
+      setAutomationElements(object, nil)
     }
     func resetRecycledAccess(_ id: UInt32, _ view: UIView) {
       if let element = accessObjects.removeValue(forKey: id)?.1 {
@@ -182,7 +194,7 @@ import UIKit
       }
       #if !ACCESSIBILITY_HIDDEN
         view.accessibilityElementsHidden =
-          (inert() ?? snapshot.inert(id)) || state & SceneState.hidden != 0
+          (inert() ?? snapshot.inert(id)) || hidesAccess(state)
       #endif
       if role == .separator || previous & SceneState.valued != 0 {
         syncSeparatorHook(self, view, id, false)
@@ -195,6 +207,13 @@ import UIKit
     }
     func accessibleTree(_ root: UInt32?, forAutomation: Bool = false) -> [Any] {
       guard let snapshot = snapshot else { return [] }
+      let covered = coveredSearchRoots(self)
+      // UIKit can request a sheet or route directly, below a hidden group.
+      if let root, let parent = UInt32(exactly: snapshot.parent(root)),
+        accessPathHidden(parent, in: snapshot, covered: covered)
+      {
+        return []
+      }
       var modal: Any?
       func modalScoped(_ elements: [Any]) -> [Any] {
         guard
@@ -204,7 +223,7 @@ import UIKit
       }
       func accessContent(_ ids: [UInt32]) -> [Any] {
         ids.flatMap { id -> [Any] in
-          guard accessExposed(id, in: snapshot) else { return [] }
+          guard covered?.contains(id) != true, accessExposed(id, in: snapshot) else { return [] }
           let role = snapshot.role(id)
           let children = { accessContent(snapshot.children(id)) }
           // UIKit owns the presented subtree. A sheet asks for its own contents.
@@ -219,37 +238,21 @@ import UIKit
             if let view = views[id], isNativeViewHook(self, view) {
               return [view]
             }
-            #if TEST_IDENTIFIERS
-              if let identified = identifiedContainer(
-                id, forAutomation: forAutomation, children: children)
-              {
-                return identified
-              }
-            #endif
-            return children()
+            return identifiedContainer(id, forAutomation: forAutomation, children: children)
+              ?? children()
           }
           if let access = role.access, !access.element {
             let name = snapshot.name(id)
             let silent = access.container == .none && access.traits.isEmpty && !access.modal
             if silent || (access.named && name.isEmpty) {
-              #if TEST_IDENTIFIERS
-                if let identified = identifiedContainer(
-                  id, forAutomation: forAutomation, children: children)
-                {
-                  return identified
-                }
-              #endif
-              return children()
+              return identifiedContainer(id, forAutomation: forAutomation, children: children)
+                ?? children()
             }
             if let view = views[id] {
               if view.accessibilityViewIsModal { modal = view }
               let kids = modalScoped(children())
               containerAccess.insert(ObjectIdentifier(view))
-              #if TEST_IDENTIFIERS
-                setContainerElements(view, kids, forAutomation: forAutomation)
-              #else
-                view.accessibilityElements = kids
-              #endif
+              setContainerElements(view, kids, forAutomation: forAutomation)
               return [view]
             }
             guard let container = accessObject(id) else { return children() }
@@ -262,12 +265,8 @@ import UIKit
             if container.accessibilityViewIsModal { modal = container }
             let kids = modalScoped(children())
             containerAccess.insert(ObjectIdentifier(container))
-            #if TEST_IDENTIFIERS
-              setContainerElements(
-                container, kids, forAutomation: forAutomation, modal: modal as? NSObject)
-            #else
-              container.accessibilityElements = kids
-            #endif
+            setContainerElements(
+              container, kids, forAutomation: forAutomation, modal: modal as? NSObject)
             return [container]
           }
           let element: NSObject
@@ -291,12 +290,9 @@ import UIKit
             clearContainerElements(synthesized)
             element = synthesized
           }
-          #if TEST_IDENTIFIERS
-            if forAutomation && role.control {
-              setContainerElements(
-                element, children(), forAutomation: true, modal: modal as? NSObject)
-            }
-          #endif
+          if forAutomation && role.control {
+            setAutomationElements(element, children(), modal: modal as? NSObject)
+          }
           return [element] + (role.control ? [] : children())
         }
       }
@@ -328,17 +324,15 @@ import UIKit
       accessObjects[id] = (n.generation, element)
       element.accessibilityContainer = parent
       element.accessibilityFrameInContainerSpace = safeFrame
-      #if TEST_IDENTIFIERS
-        element.accessibilityIdentifier = testIdentifier(id) ?? String(id)
-      #else
-        element.accessibilityIdentifier = String(id)
-      #endif
+      element.accessibilityIdentifier = testIdentifier(id) ?? String(id)
       return element
     }
     func announceModal() {
       guard let snapshot = snapshot, openModal != nil || snapshot.hasModal else { return }
+      let covered = coveredSearchRoots(self)
       let open = snapshot.order.last {
-        snapshot.role($0).access?.modal == true && accessReachable($0, in: snapshot)
+        snapshot.role($0).access?.modal == true
+          && accessReachable($0, in: snapshot, covered: covered)
       }
       guard open != openModal else { return }
       openModal = open
@@ -362,15 +356,15 @@ import UIKit
     #if STATUS_ANNOUNCEMENTS
       // An alert can group a title and a description. Announce them together
       // without reading controls, hidden content or a nested live region twice.
-      private func alertText(_ id: UInt32, in scene: Snapshot) -> String {
+      private func alertText(_ id: UInt32, in scene: Snapshot, covered: Set<UInt32>?) -> String {
         var pending = [id]
         var parts: [String] = []
         while let child = pending.popLast() {
           let role = scene.role(child)
           if child != id {
             guard !role.control, role != .alert, role != .status,
-              accessExposed(child, in: scene),
-              accessState(child) & (SceneState.displayNone | SceneState.liveOff) == 0
+              covered?.contains(child) != true, accessExposed(child, in: scene),
+              accessState(child) & SceneState.liveOff == 0
             else { continue }
           }
           let text = scene.text(child)
@@ -394,7 +388,7 @@ import UIKit
             return UInt32(exactly: row.key)
           }
         let gates = revision.roles.filter { row in
-          (row.state & SceneState.hidden != 0) != accessHidden(row.node)
+          hidesAccess(row.state) != accessHidden(row.node)
             || SceneRole(rawValue: row.role)?.control != scene.role(row.node).control
         }.map(\.node)
         let removedGates = revision.removals.compactMap { row -> UInt32? in
@@ -429,15 +423,16 @@ import UIKit
           }
           return changed + alerts
         }
-        func status(_ id: UInt32) -> (UInt32, String)? {
-          guard let node = scene.node(id) else { return nil }
+        func status(_ id: UInt32, _ covered: Set<UInt32>?) -> (UInt32, String)? {
+          guard let node = scene.node(id), covered?.contains(id) != true else { return nil }
           let role = scene.role(id)
           guard role == .status || role == .alert, accessExposed(id, in: scene),
-            accessState(id) & (SceneState.liveOff | SceneState.displayNone) == 0
+            accessState(id) & SceneState.liveOff == 0
           else { return nil }
           var parent = scene.parent(id)
           while parent >= 0 {
             let ancestor = UInt32(parent)
+            guard covered?.contains(ancestor) != true else { return nil }
             guard !accessHidden(ancestor), !scene.role(ancestor).control else { return nil }
             #if ALERTS
               if nativeDialogOwnsAccessibility(ancestor) {
@@ -450,7 +445,10 @@ import UIKit
             #endif
             parent = scene.parent(ancestor)
           }
-          return (node.generation, role == .alert ? alertText(id, in: scene) : scene.text(id))
+          return (
+            node.generation,
+            role == .alert ? alertText(id, in: scene, covered: covered) : scene.text(id)
+          )
         }
         let before = scene.subtree(roots)
         #if AUTHORED_INERT
@@ -459,8 +457,11 @@ import UIKit
         #else
           let previous = candidates(before)
         #endif
+        let previousCover = previous.isEmpty ? nil : coveredSearchRoots(self)
         let prior = Dictionary(
-          uniqueKeysWithValues: previous.compactMap { id in status(id).map { (id, $0) } })
+          uniqueKeysWithValues: previous.compactMap { id in
+            status(id, previousCover).map { (id, $0) }
+          })
         let priorAlerts = previous.filter { scene.node($0) != nil && scene.role($0) == .alert }
         return { inertNodes in
           let after = scene.subtree(roots)
@@ -495,8 +496,9 @@ import UIKit
           // in the applied scene's order, whichever row named it. An id says which node
           // and never which is announced first.
           let now = CACurrentMediaTime()
+          let currentCover = visits.isEmpty ? nil : coveredSearchRoots(self)
           let changed = visits.compactMap { id -> (UInt32, String, Bool)? in
-            guard let (generation, text) = status(id), !text.isEmpty,
+            guard let (generation, text) = status(id, currentCover), !text.isEmpty,
               prior[id]?.0 != generation || prior[id]?.1 != text
             else { return nil }
             let revealed = prior[id] == nil || prior[id]?.0 != generation
@@ -547,7 +549,7 @@ import UIKit
         (UInt32, ((UInt32) -> Bool)?) -> Void, () -> Void
       ) {
         let changed =
-          revision.roles.filter { ($0.state & SceneState.hidden != 0) != accessHidden($0.node) }
+          revision.roles.filter { hidesAccess($0.state) != accessHidden($0.node) }
           .map(\.node)
           + revision.removals.compactMap {
             guard $0.table == SceneTable.authored.rawValue, let id = UInt32(exactly: $0.key) else {
@@ -596,6 +598,7 @@ import UIKit
   func disposeAccess(_ view: SessionView) { view.clearAccessibilityState() }
 #endif
 
+@inline(__always) func coveredSearchRoots<T: UIView>(_: T) -> Set<UInt32>? { nil }
 @inline(__always) private func syncSeparatorHook<T: UIView>(_: T, _: UIView, _: UInt32, _: Bool) {}
 @inline(__always) private func isNativeViewHook<T: UIView>(_: T, _: UIView) -> Bool { false }
 @inline(__always) private func spokenByParagraph<T: UIView>(_: T, _: UInt32, _: Bool) -> Bool {

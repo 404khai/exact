@@ -123,14 +123,15 @@ pub enum Placed<V> {
     Update { id: SlotId, node: Node<V> },
 }
 fn take_fields<V>(node: &mut Node<V>, text: fn(&V) -> &str) -> Vec<Scalar> {
-    let mut row = Row {
+    Row {
         key: core::mem::take(&mut node.row.key),
         text: node.row.text.take(),
         test_id: node.row.test_id.take(),
     }
-    .fields(text);
-    row.extend([Scalar::U32(node.declaration), Scalar::U32(node.kind as u32)]);
-    row
+    .fields(
+        text,
+        [Scalar::U32(node.declaration), Scalar::U32(node.kind as u32)],
+    )
 }
 fn scalars<V>(mut node: Node<V>, text: fn(&V) -> &str) -> (Vec<Scalar>, Fields<V>, Vec<Node<V>>) {
     (take_fields(&mut node, text), node.fields, node.children)
@@ -394,6 +395,7 @@ fn descend<V: Clone>(
 ) -> Result<(), CoreFault> {
     // One recent slot per bucket for this walk only. A collision costs a miss.
     let mut peers = [None; 16];
+    let mut ids = Vec::new();
     while let Some((parent, mut nodes)) = pending.pop() {
         if Some(parent) == region {
             turn.table_work()
@@ -411,12 +413,13 @@ fn descend<V: Clone>(
             let rows = nodes.iter_mut().map(take).collect();
             turn.replace_order(parent, rows)?;
         }
-        let ids: Vec<_> = turn
-            .collection(parent)
-            .ok_or(CoreFault::InvalidPlan)?
-            .iter()
-            .collect();
-        for (id, node) in ids.into_iter().zip(nodes) {
+        ids.clear();
+        ids.extend(
+            turn.collection(parent)
+                .ok_or(CoreFault::InvalidPlan)?
+                .iter(),
+        );
+        for (&id, node) in ids.iter().zip(nodes) {
             let Node {
                 declaration,
                 fields,

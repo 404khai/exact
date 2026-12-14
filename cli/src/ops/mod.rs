@@ -2,6 +2,7 @@
 //! in `tables/operations.toml`; nothing else calls them.
 
 pub mod check;
+mod check_admit;
 pub mod dev;
 pub mod explain;
 pub mod feedback;

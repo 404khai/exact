@@ -278,8 +278,7 @@ fn select_is_admitted_and_unpresented_form_controls_are_refused_at_build_time() 
 
 #[test]
 fn grouped_row_uses_native_paragraph_and_cleared_shape() {
-    let plan = contract::compile(
-        r#"component App:
+    let source = r#"component App:
   view:
     column width="100%" height="100%":
       list listStyle="inset-grouped" flex=1 min-height=0:
@@ -288,9 +287,8 @@ fn grouped_row_uses_native_paragraph_and_cleared_shape() {
             image "symbol:sf/building.columns"
             text "Landmarks"
             image "symbol:forward-chevron"
-"#,
-    )
-    .unwrap();
+"#;
+    let plan = contract::compile(source).unwrap();
     assert_eq!(style_refusals(&plan), vec![]);
     assert_eq!(
         exact_apple_stamp::classify::uikit_style_refusals(&plan),
@@ -299,7 +297,33 @@ fn grouped_row_uses_native_paragraph_and_cleared_shape() {
     assert!(crate::selection::typography(&plan));
     assert!(crate::selection::requires_label_breaks(&plan));
     assert!(!needs_tier2_text(&plan));
-    assert_eq!(style_refusals_for_tier(&plan, true), vec![(4, "hyphens")]);
+    let mixed = contract::compile(&format!(
+        "{source}      text \"No Results\" overflow-wrap=\"anywhere\"\n"
+    ))
+    .unwrap();
+    assert!(needs_tier2_text(&mixed));
+    assert_eq!(style_refusals_for_tier(&mixed, true), vec![]);
+    let switching = source
+        .replace("  view:", "  state wide = false\n  view:")
+        .replace(
+            "text \"Landmarks\"",
+            r#"text "Landmarks" overflow-wrap=(wide ? "anywhere" : "normal")"#,
+        );
+    for source in [
+        format!("{switching}      text \"Elsewhere\" overflow-wrap=\"anywhere\"\n"),
+        source.replace(
+            "text \"Landmarks\"",
+            "text \"Landmarks\" overflow-wrap=\"anywhere\"",
+        ),
+        source.replace("column width", "column text-wrap-style=\"balance\" width"),
+    ] {
+        let conflict = contract::compile(&source).unwrap();
+        assert!(needs_tier2_text(&conflict));
+        assert_eq!(
+            style_refusals_for_tier(&conflict, true),
+            vec![(4, "hyphens")]
+        );
+    }
     let plain = contract::compile("component App:\n  view:\n    text \"Landmarks\"\n").unwrap();
     assert!(!crate::selection::requires_label_breaks(&plain));
     assert!(!crate::selection::typography(&plain));
@@ -355,11 +379,12 @@ fn a_sheet_binds_its_ancestor_and_preserves_each_transition() {
     assert_eq!(delayed[0].1.timing[3].delay, 0.2);
     let mixed = contract::compile(&source.replace(
         "height 250ms ease-out",
-        "height -exact-spring(300, 30, 1), opacity 100ms linear 200ms, translate 350ms ease-in -50ms, scale 1s ease-out",
+        "height -exact-spring(300, 30, 1), opacity 100ms linear 200ms, translate 350ms ease-in -50ms, scale 1s ease-out, background-color 1s, background-color 350ms ease",
     )).unwrap();
     assert!(style_refusals(&mixed).is_empty());
     let row = exact_core_plan::presentation::resolve(&mixed)[0].1;
-    assert_eq!(row.transitions, 15);
+    assert_eq!(row.transitions, 15 | 64);
+    assert_eq!((row.background.duration, row.background.curve), (0.35, 1));
     let [scale, opacity, translate, height] = row.timing;
     assert_eq!((scale.duration, scale.curve), (1., 3));
     assert_eq!(
@@ -538,5 +563,30 @@ fn uikit_scale_origin_selects_the_transform_presenter() {
             exact_apple_stamp::classify::uikit_style_refusals(&bad),
             refused
         );
+    }
+}
+
+#[test]
+fn linear_background_selects_the_apple_paint_path() {
+    let plan = contract::compile(r#"component App:
+  view:
+    view width=160 height=100 background-image="linear-gradient(to top, rgba(0, 0, 0, 0.8) 0%, rgba(0, 0, 0, 0) 50%)"
+"#).unwrap();
+    assert!(style_refusals(&plan).is_empty());
+    assert!(crate::selection::native_hints(&plan));
+    assert!(crate::selection::emits_paint(&plan));
+    assert!(!crate::selection::style_refusals_for_product(&plan, false, true).is_empty());
+}
+
+#[test]
+fn selectable_paragraph_selects_native_text_alone_and_in_mixed_apps() {
+    for extra in ["", "      text \"Other\" overflow-wrap=\"anywhere\"\n"] {
+        let plan=contract::compile(&format!("component App:\n  view:\n    column:\n      text \"Words\" user-select=\"text\"\n{extra}")).unwrap();
+        assert!(crate::selection::native_hints(&plan));
+        assert!(
+            crate::selection::style_refusals_for_product(&plan, !extra.is_empty(), false)
+                .is_empty()
+        );
+        assert!(!crate::selection::style_refusals_for_product(&plan, false, true).is_empty());
     }
 }

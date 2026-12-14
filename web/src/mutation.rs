@@ -167,7 +167,7 @@ pub(crate) fn script(
     let kept_windows = if routed {
         crate::list_window::kept_ports(
             plan,
-            crate::resource::repeat_keys_qualified(plan, instances),
+            crate::resource::repeat_keys_qualified(plan, instances, census.session_selection),
         )
     } else {
         None
@@ -350,17 +350,22 @@ pub(crate) fn script(
         .collect::<Vec<_>>()
         .join(",");
     js.push_str(&format!(
-        "const read=()=>[{values}],restore=v=>{{[{values}]=v}},writes=[{}];",
-        reached
-            .iter()
-            .map(|id| plan
-                .mutations
-                .iter()
-                .position(|m| m.slot.0 == *id)
-                .map_or("-1".into(), |i| i.to_string()))
-            .collect::<Vec<_>>()
-            .join(",")
+        "const read=()=>[{values}],restore=v=>{{[{values}]=v}}"
     ));
+    if !plan.mutations.is_empty() {
+        let writes = reached
+            .iter()
+            .map(|id| {
+                plan.mutations
+                    .iter()
+                    .position(|m| m.slot.0 == *id)
+                    .map_or("-1".into(), |i| i.to_string())
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        js.push_str(&format!(",writes=[{writes}]"));
+    }
+    js.push(';');
     if crate::resource::sources::extended(plan) {
         js.push_str(&crate::resource::sources::helpers(plan));
     }
@@ -1056,7 +1061,7 @@ pub(crate) fn script(
             kinds.contains(&exact_plan::EventKind::Intersect),
             (
                 crate::bindings::scoped(plan),
-                crate::resource::repeat_keys_qualified(plan, instances),
+                crate::resource::repeat_keys_qualified(plan, instances, census.session_selection),
                 crate::projection::nodes::scoped_ids(plan),
             ),
         )?);

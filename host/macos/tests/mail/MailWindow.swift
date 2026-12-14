@@ -61,7 +61,10 @@ extension ExactMacAppDelegate {
     var richTransfer = false
     var samples = [String: [Double]]()
     var counts = [String: [String: Int]]()
-    func measure(_ label: String, _ action: () -> Void) {
+    func measure(
+      _ label: String, awaitRow: Int? = nil, expecting: (String, String)? = nil,
+      _ action: () -> Void
+    ) {
       var labels = [label]
       if label == "escape" {
         labels.append("escape_" + text("mode"))
@@ -76,11 +79,18 @@ extension ExactMacAppDelegate {
       let start = DispatchTime.now().uptimeNanoseconds
       action()
       let dispatched = DispatchTime.now().uptimeNanoseconds
+      if let row = awaitRow {
+        until("\(label) row \(row)") {
+          text("cursor") == "Thread \(row)" && text("count") == "200 loaded"
+            && selectionVisible(row)
+        }
+      }
       let isScroll = ["scroll", "flick", "sweep"].contains(label)
       if macCoreOffMain && !isScroll && label != "f13" && !label.hasSuffix("_focus") {
         until(label) {
           // A pending focus or selection change can publish first.
           guard host.snapshot?.header.revision != previous else { return false }
+          if let (field, value) = expecting { return text(field) == value }
           switch label {
           case "first_j", "j": return text("cursor") == "Thread 1"
           case "first_k", "k": return text("cursor") == "Thread 0"
@@ -124,26 +134,21 @@ extension ExactMacAppDelegate {
     }
     func key(
       _ label: String, _ value: String, _ code: UInt16, command: Bool = false,
-      repeated: Bool = false, awaitRow: Int? = nil
+      repeated: Bool = false, awaitRow: Int? = nil, expecting: (String, String)? = nil
     ) {
       let event = NSEvent.keyEvent(
         with: .keyDown, location: .zero, modifierFlags: command ? .command : [],
         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
         context: nil, characters: value, charactersIgnoringModifiers: value, isARepeat: repeated,
         keyCode: code)!
-      measure(label) {
+      measure(label, awaitRow: awaitRow, expecting: expecting) {
         if command {
           precondition(host.performKeyEquivalent(with: event), "shortcut not delivered")
         } else {
           host.keyDown(with: event)
         }
-        if let row = awaitRow {
-          until("\(label) row \(row)") {
-            text("cursor") == "Thread \(row)" && text("count") == "200 loaded"
-              && selectionVisible(row)
-          }
-        }
       }
+      if let (field, value) = expecting { expect(field, value) }
       // A changed cursor alone cannot prove that recycled views show the new mailbox.
       if label == "tab_rows" || label == "first_tab", let first = awaitRow {
         for index in first..<(first + required) {
@@ -200,29 +205,23 @@ extension ExactMacAppDelegate {
     key("first_tab", "\t", 48, awaitRow: 50_000)
     key("first_tab", "\t", 48, awaitRow: 0)
     for cycle in 0..<24 {
-      key("x", "x", 7)
-      expect("checked", "1 selected")
+      key("x", "x", 7, expecting: ("checked", "1 selected"))
       if cycle == 0 && macCoreOffMain {
         precondition(labelImage(0, 0) !== labelImage(1, 0), "stale checkmark")
       }
       key("j", "j", 38)
       expect("cursor", "Thread 1")
-      key("x", "x", 7)
-      expect("checked", "2 selected")
-      key("e", "e", 14)
-      expect("done", "2 done")
+      key("x", "x", 7, expecting: ("checked", "2 selected"))
+      key("e", "e", 14, expecting: ("done", "2 done"))
       expect("count", "198 loaded")
       expect("cursor", "Thread 3")
-      key("z", "z", 6)
-      expect("done", "0 done")
+      key("z", "z", 6, expecting: ("done", "0 done"))
       expect("count", "200 loaded")
       expect("cursor", "Thread 1")
-      key("x", "x", 7)
-      expect("checked", "1 selected")
+      key("x", "x", 7, expecting: ("checked", "1 selected"))
       key("k", "k", 40)
       expect("cursor", "Thread 0")
-      key("x", "x", 7)
-      expect("checked", "0 selected")
+      key("x", "x", 7, expecting: ("checked", "0 selected"))
       key("f13", "\u{f710}", 105)
       expect("cursor", "Thread 0")
       key("tab_rows", "\t", 48, awaitRow: 50_000)
@@ -1134,27 +1133,28 @@ extension ExactMacAppDelegate {
       checkProfile(.displayP3)
       checkProfile(.sRGB)
       window.colorSpace = original
-      // Fill one complete turn of the cache and check both ends after eviction.
+      // Use small images to reach the entry limit before the pixel budget.
+      sample.setFrameSize(NSSize(width: 32, height: 14))
       scroll.rowImages = nil
       let oldest = bitmap(text: "0")
       let second = bitmap(text: "1")
-      for n in 2...32 { _ = bitmap(text: String(n)) }
+      for n in 2...128 { _ = bitmap(text: String(n)) }
       precondition(bitmap(text: "1") === second)
       precondition(bitmap(text: "0") !== oldest)
       // One-off subjects must not displace a frequently drawn sender.
       let sender = bitmap(text: "Sender")
-      for n in 0..<96 {
+      for n in 0..<384 {
         _ = bitmap(text: "Subject \(n)")
         if n % 5 == 4 {
           precondition(bitmap(text: "Sender") === sender, "redrew a recurring sender")
         }
       }
       // A label that stops recurring must lose its second chance.
-      for n in 0..<64 { _ = bitmap(text: "New \(n)") }
+      for n in 0..<256 { _ = bitmap(text: "New \(n)") }
       precondition(bitmap(text: "Sender") !== sender, "held a stale sender indefinitely")
       // Hit every slot, then force a replacement with no cold slot left.
       scroll.rowImages = nil
-      let full = (0..<32).map { bitmap(text: "Full \($0)") }
+      let full = (0..<128).map { bitmap(text: "Full \($0)") }
       for n in full.indices { precondition(bitmap(text: "Full \(n)") === full[n]) }
       _ = bitmap(text: "Another")
       precondition(bitmap(text: "Full 1") === full[1])
@@ -1164,7 +1164,11 @@ extension ExactMacAppDelegate {
         _ = bitmap(text: "other")
         precondition(bitmap(text: text) !== image)
       }
-      checkBypass(String(repeating: "a", count: 33))
+      let preview = String(repeating: "é", count: 32)
+      let saved = bitmap(text: preview)
+      _ = bitmap(text: "other")
+      precondition(bitmap(text: preview) === saved)
+      checkBypass(preview + "a")
       sample.setFrameSize(NSSize(width: 750, height: 32))
       let compact = bitmap(text: "Status #42")
       let fullWidth = Int(ceil(sample.bounds.width * sample.layer!.contentsScale))

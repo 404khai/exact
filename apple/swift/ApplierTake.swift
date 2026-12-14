@@ -57,6 +57,7 @@ extension SessionView {
     #endif
     guard acknowledgement == nil, let session = session else {
       drainHapticCommands(self)
+      drainClipboardWrites(self)
       rearmWakeIfClock()
       return
     }
@@ -77,6 +78,7 @@ extension SessionView {
       let queuedEdits = fieldEditsQueued(session)
     #endif
     drainHapticCommands(self)
+    drainClipboardWrites(self)
     guard let raw = taken else {
       let error = sessionError()
       if !error.isEmpty { refuse(error) }
@@ -379,7 +381,7 @@ extension SessionView {
     typealias CapturedPress = Never
   #endif
 
-  func runPosted(shown: Bool = false) {
+  func runPosted(shown: Bool = false, completion: ((Bool) -> Void)? = nil) {
     #if FIELD
       postedRuns += 1
     #endif
@@ -388,7 +390,11 @@ extension SessionView {
     #endif
     let refreshTurn = beginRefreshPostedTurnHook(self)
     DispatchQueue.main.async { [weak self] in
-      guard let self = self, let session = self.session else { return }
+      guard let self = self, let session = self.session else {
+        completion?(false)
+        return
+      }
+      let ready = self.acknowledgement == nil
       // A recorded input turn requests a take even when it only changed focus.
       var publish = true
       #if CANVAS_FIELD_EVENTS
@@ -411,6 +417,7 @@ extension SessionView {
           self.take()
         } else {
           drainHapticCommands(self)
+          drainClipboardWrites(self)
         }
         if accepted && publish && observeClose { self.recordListCloseWake() }
       #else
@@ -419,6 +426,7 @@ extension SessionView {
       self.drainWindowIntents()
       self.drainWorldCommands()
       reconcileRefreshHost(self, refreshTurn)
+      completion?(ready && accepted && publish && self.session == session)
       #if FIELD
         self.postedRuns -= 1
         #if CAPTURED_SHOWN || CANVAS_FIELD_EVENTS
@@ -445,3 +453,5 @@ private func resumeImageLoadHost<T: UIView>(_: T) {}
 private func beginRefreshPostedTurnHook<T: UIView>(_: T) -> UInt64 { 0 }
 @MainActor @inline(__always)
 private func reconcileRefreshHost<T: UIView>(_: T, _: UInt64) {}
+
+@inline(__always) private func drainClipboardWrites<T: UIView>(_: T) {}
