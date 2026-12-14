@@ -146,6 +146,121 @@ func snapMacScrollTarget(_ host: SessionView, _ id: UInt32, _ view: NSView, _ po
     "transfer failed at \(heading.frame.minY)")
 }
 
+class RecordingScrollView: NSScrollView {
+  var wheels: [NSEvent] = []
+  override func scrollWheel(with event: NSEvent) { wheels.append(event) }
+}
+
+@MainActor private func checkNestedWheels(in root: NSView) {
+  final class CountingClip: NSClipView {
+    var rangeReads = 0
+    override var documentRect: NSRect {
+      rangeReads += 1
+      return super.documentRect
+    }
+  }
+  let bounds = NSRect(x: 0, y: 0, width: 200, height: 100)
+  let first = SceneScrollView(nodeId: 30, frame: bounds)
+  let second = SceneScrollView(nodeId: 31, frame: bounds)
+  let strip = SceneScrollView(nodeId: 32, frame: bounds)
+  let clip = CountingClip(frame: bounds)
+  strip.contentView = clip
+  strip.documentView = strip.flippedDoc
+  for list in [first, second] {
+    root.addSubview(list)
+    list.updateExtent(CGSize(width: 200, height: 600))
+  }
+  defer {
+    first.removeFromSuperview()
+    second.removeFromSuperview()
+  }
+  first.flippedDoc.addSubview(strip)
+  strip.updateExtent(CGSize(width: 600, height: 100))
+  root.layoutSubtreeIfNeeded()
+
+  func wheel(
+    _ phase: CGScrollPhase?, x: Int32 = 0, y: Int32 = 0, momentum: CGMomentumScrollPhase = .none
+  ) {
+    let raw = CGEvent(
+      scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
+      wheel1: y, wheel2: x, wheel3: 0)!
+    raw.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase?.rawValue ?? 0))
+    raw.setIntegerValueField(.scrollWheelEventMomentumPhase, value: Int64(momentum.rawValue))
+    strip.scrollWheel(with: NSEvent(cgEvent: raw)!)
+  }
+
+  wheel(.began)
+  wheel(.changed)
+  precondition(strip.wheelState.pendingBeganDecision)
+  precondition(first.wheels.isEmpty && strip.wheels.isEmpty)
+  wheel(.changed, y: -12)
+  precondition(first.wheelState.latchedToSelf && strip.wheelState.momentumChained)
+  clip.rangeReads = 0
+  wheel(.changed, x: -30)
+  precondition(clip.rangeReads == 0, "a latched drag measured the strip again")
+  second.flippedDoc.addSubview(strip)
+  wheel(.ended)
+  precondition(!first.wheelState.latchedToSelf, "scroll end missed the original list")
+  precondition(!second.wheelState.momentumChained, "scroll end moved to the new list")
+  clip.rangeReads = 0
+  wheel(nil, x: -12, momentum: .begin)
+  // Core Graphics uses 2 for kCGMomentumScrollPhaseContinue.
+  let continuing = CGMomentumScrollPhase(rawValue: 2)!
+  for _ in 0..<32 { wheel(nil, x: -8, momentum: continuing) }
+  wheel(nil, momentum: .end)
+  precondition(clip.rangeReads == 0 && !strip.wheelState.momentumChained)
+  precondition(first.wheels.prefix(4).map(\.phase) == [.began, .changed, .changed, .ended])
+  precondition(first.wheels[1].scrollingDeltaY == -12 && first.wheels[2].scrollingDeltaX == -30)
+  precondition(first.wheels.count == 38 && first.wheels[4].momentumPhase == .began)
+  precondition(first.wheels[5...36].allSatisfy { $0.momentumPhase == .changed })
+  precondition(first.wheels.last?.momentumPhase == .ended)
+  precondition(second.wheels.isEmpty && strip.wheels.isEmpty)
+
+  wheel(.began)
+  wheel(nil, y: -10)
+  precondition(strip.wheelState.pendingBeganDecision, "wheel input discarded the held start")
+  wheel(.changed, x: -20)
+  precondition(strip.wheelState.latchedToSelf, "horizontal movement escaped the strip")
+  precondition(strip.wheels.map(\.phase) == [.began, .changed])
+  precondition(second.wheels.count == 1 && second.wheels[0].phase.isEmpty)
+  wheel(.ended)
+  wheel(.began, y: -12)
+  precondition(second.wheelState.latchedToSelf)
+  wheel(.ended)
+  wheel(nil, x: -10)
+  precondition(strip.wheelState.momentumChained, "wheel input broke momentum routing")
+  wheel(nil, y: -10, momentum: .begin)
+  wheel(nil, momentum: .end)
+  precondition(!strip.wheelState.momentumChained)
+
+  wheel(.began, y: -12)
+  let beforeReuse = second.wheels.count
+  second.resetForRecycle(oldId: 31, newId: 33, host: nil)
+  wheel(.changed, y: -12)
+  precondition(
+    !second.wheelState.latchedToSelf && !second.wheelState.momentumChained,
+    "gesture reached a recycled list")
+  wheel(.ended)
+  wheel(nil, y: -12, momentum: .begin)
+  wheel(nil, momentum: .end)
+  precondition(second.wheels.count == beforeReuse, "momentum reached a recycled list")
+  wheel(.began)
+  wheel(.cancelled)
+  precondition(!strip.wheelState.pendingBeganDecision && !strip.wheelState.momentumChained)
+
+  // A view that starts receiving events mid-gesture has no saved start.
+  wheel(.changed, y: -12)
+  precondition(second.wheelState.latchedToSelf, "first movement missed the enclosing list")
+  wheel(.cancelled)
+  precondition(!second.wheelState.latchedToSelf && !strip.wheelState.momentumChained)
+  wheel(.began, x: -20)
+  precondition(strip.wheelState.latchedToSelf)
+  wheel(.changed, y: -14)
+  precondition(strip.wheelState.latchedToSelf && !second.wheelState.latchedToSelf)
+  wheel(.cancelled)
+  precondition(!strip.wheelState.latchedToSelf)
+}
+
 @MainActor func checkMeasuredListEnd() {
   let host = SessionView()
   let list = SceneScrollView(nodeId: 8, frame: NSMakeRect(0, 0, 320, 200))
@@ -641,4 +756,5 @@ MainActor.assumeIsolated {
   scroll.contentView.scrollToPosition(CGPoint(x: 0, y: 150))
   precondition(heading.frame == retired)
   checkHeaderTransfer()
+  checkNestedWheels(in: root)
 }

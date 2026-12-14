@@ -1,20 +1,14 @@
 import AppKit
 import QuartzCore
 
-/// Pure-function wheel router separated from AppKit side effects (`Exact2 Trap 3` — prevents stuck
-/// rubber-banding on zero-delta `.began`/`.ended` and supports deterministic hostless testing).
-enum MacWheelRouting: Equatable {
-  case appKit
-  case chain
-  case drop
-}
-
 struct MacWheelState {
-  var latchedToSelf = false
-  var pendingBeganDecision = false
   var unsentBegan: NSEvent?
-  var momentumChained = false
-  var snapDropsMomentum = false
+  var pendingBeganDecision: Bool { unsentBegan != nil }
+  var latchedToSelf = false
+  weak var parent: SceneScrollView?
+  // A retired parent must not hand its remaining events to a different list.
+  var parentIncarnation: UInt64?
+  var momentumChained: Bool { parentIncarnation != nil }
 }
 
 /// Flipped document view inside `SceneScrollView`.
@@ -185,91 +179,54 @@ final class SceneScrollView: NSScrollView {
   }
 
   override func scrollWheel(with event: NSEvent) {
-    // Pure wheel-gesture latching (`Exact2 Traps 2 & 3`):
-    // - On zero-delta `.began`, defer latching until the first nonzero `.changed` delta arrives
-    //   so we latch the scroller that can actually move in the gesture's real direction.
-    // - Once chained to an enclosing scroller, keep chaining both `.changed` and subsequent
-    //   momentum events until momentum ends or a new `.began` starts.
-    // - On phase-less wheel mice (`.phase == [] && .momentumPhase == []`), check per event.
-    let dx = event.scrollingDeltaX
-    let dy = event.scrollingDeltaY
-    let hasDelta = abs(dx) > 0.001 || abs(dy) > 0.001
-    let canScroll = hasDelta && canConsumeWheel(dx: dx, dy: dy)
-
-    if event.phase == .began {
-      wheelState.momentumChained = false
-      if !hasDelta {
-        wheelState.latchedToSelf = false
-        wheelState.pendingBeganDecision = true
-        wheelState.unsentBegan = event
-        return
-      }
-      wheelState.pendingBeganDecision = false
-      wheelState.unsentBegan = nil
-      wheelState.latchedToSelf = canScroll
-      if !canScroll {
-        wheelState.momentumChained = true
-        forwardWheelToEnclosingScroller(event)
-        return
-      }
-    } else if event.phase == .changed {
-      if wheelState.pendingBeganDecision {
-        guard hasDelta else { return }
-        wheelState.pendingBeganDecision = false
-        let heldBegan = wheelState.unsentBegan
-        wheelState.unsentBegan = nil
-        wheelState.latchedToSelf = canScroll
-        if canScroll {
-          if let heldBegan { super.scrollWheel(with: heldBegan) }
-        } else {
-          wheelState.momentumChained = true
-          if let heldBegan { forwardWheelToEnclosingScroller(heldBegan) }
-          forwardWheelToEnclosingScroller(event)
-          return
-        }
-      } else if !wheelState.latchedToSelf {
-        wheelState.momentumChained = true
-        forwardWheelToEnclosingScroller(event)
-        return
-      }
-    } else if event.phase == .ended || event.phase == .cancelled {
-      if wheelState.pendingBeganDecision {
-        wheelState.pendingBeganDecision = false
-        wheelState.unsentBegan = nil
-        wheelState.latchedToSelf = false
-        wheelState.momentumChained = false
-        return
-      }
-      let owned = wheelState.latchedToSelf
-      wheelState.latchedToSelf = false
-      if !owned {
-        wheelState.momentumChained = true
-        forwardWheelToEnclosingScroller(event)
-        return
-      }
-      wheelState.momentumChained = false
-    } else if event.momentumPhase != [] {
-      let chained = wheelState.momentumChained
-      if event.momentumPhase == .ended || event.momentumPhase == .cancelled {
-        wheelState.momentumChained = false
-      }
-      if chained {
-        forwardWheelToEnclosingScroller(event)
-        return
-      }
-    } else if event.phase == [] && event.momentumPhase == [] {
-      wheelState.pendingBeganDecision = false
-      wheelState.unsentBegan = nil
-      wheelState.momentumChained = false
-      if !canScroll {
-        forwardWheelToEnclosingScroller(event)
-        return
-      }
-    } else if !wheelState.latchedToSelf {
-      forwardWheelToEnclosingScroller(event)
+    let phase = event.phase
+    let momentum = event.momentumPhase
+    if phase.isEmpty && momentum.isEmpty {
+      // A mouse wheel has no gesture lifetime and can interleave with a trackpad.
+      let target = wheelParent(dx: event.scrollingDeltaX, dy: event.scrollingDeltaY)
+      deliverWheel(event, to: target)
       return
     }
+    // A zero-delta start carries no direction. The first movement can also
+    // reach this view without a start, for example after a hierarchy change.
+    let firstMove = phase == .changed && !wheelState.latchedToSelf && !wheelState.momentumChained
+    if phase == .began || firstMove {
+      let began = firstMove ? wheelState.unsentBegan : nil
+      let dx = event.scrollingDeltaX
+      let dy = event.scrollingDeltaY
+      guard abs(dx) > 0.001 || abs(dy) > 0.001 else {
+        if phase == .began { wheelState = MacWheelState(unsentBegan: event) }
+        return
+      }
+      let target = wheelParent(dx: dx, dy: dy)
+      wheelState = MacWheelState(
+        latchedToSelf: target == nil, parent: target, parentIncarnation: target?.incarnation)
+      if let began { deliverWheel(began, to: target) }
+    } else if wheelState.pendingBeganDecision {
+      if phase == .ended || phase == .cancelled { wheelState = MacWheelState() }
+      return
+    }
+    // The strip may have acquired a different parent since the first movement.
+    // Keep the original destination through release and the ensuing momentum.
+    if let incarnation = wheelState.parentIncarnation {
+      let target = wheelState.parent
+      if phase == .cancelled || momentum == .ended || momentum == .cancelled {
+        wheelState = MacWheelState()
+      }
+      guard let target, target.incarnation == incarnation, target.window === window else { return }
+      target.scrollWheel(with: event)
+      return
+    }
+    if phase == .ended || phase == .cancelled { wheelState.latchedToSelf = false }
     super.scrollWheel(with: event)
+  }
+
+  private func deliverWheel(_ event: NSEvent, to target: SceneScrollView?) {
+    if let target {
+      target.scrollWheel(with: event)
+    } else {
+      super.scrollWheel(with: event)
+    }
   }
 
   private func canConsumeWheel(dx: CGFloat, dy: CGFloat) -> Bool {
@@ -291,16 +248,14 @@ final class SceneScrollView: NSScrollView {
     }
   }
 
-  private func forwardWheelToEnclosingScroller(_ event: NSEvent) {
-    var cur = superview
-    while let v = cur {
-      if let outer = v as? SceneScrollView {
-        outer.scrollWheel(with: event)
-        return
-      }
-      cur = v.superview
+  private func wheelParent(dx: CGFloat, dy: CGFloat) -> SceneScrollView? {
+    guard !canConsumeWheel(dx: dx, dy: dy) else { return nil }
+    var ancestor = superview
+    while let view = ancestor {
+      if let outer = view as? SceneScrollView { return outer }
+      ancestor = view.superview
     }
-    super.scrollWheel(with: event)
+    return nil
   }
 
   private var primary = false

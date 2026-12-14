@@ -2705,6 +2705,7 @@ grow = [
   [56, "Refresh inherited Mac accessibility for retained views and native control children (LLP 1252 D3)."],
   [6, "Compare Mac field edits and recipient echoes by the bytes committed to the app (LLP 1253.000 D3 and D4)."],
   [47, "Index accepted Mac snap areas by scroll view so settlement visits only its own targets (LLP 1253.000 D1)."],
+  [-45, "Share one Mac wheel routing decision through drag and momentum and remove repeated parent walks (LLP 1252 D3)."],
   [3, "Clear Mac row appearance and accessibility once and preserve default visibility during recycling (LLP 1252 D3)."],
   [129, "Lift the current AppKit link at the original window hit and retain the offer across navigation (LLP 1263.003 D1, LLP 1252 D3)."],
 ]
