@@ -348,6 +348,15 @@ component App:
 "#;
     let (dir, plan) = compile_ios_plan(source);
     admit_ios_plan(&plan, dir.path(), false).unwrap();
+    let history = source.replace("header:", "head title=\"History\"\n          header:");
+    let conditional = source.replace(
+        "h2 \"Page\"",
+        "if checked:\n              head title=\"Checked\"\n            h2 \"Page\"",
+    );
+    for fixture in [history, conditional] {
+        let (dir, plan) = compile_ios_plan(&fixture);
+        admit_ios_plan(&plan, dir.path(), false).unwrap();
+    }
     for (from, to) in [
         ("popover=\"auto\"", "popover=\"manual\""),
         ("press=toggle ", ""),

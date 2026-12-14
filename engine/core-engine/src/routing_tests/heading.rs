@@ -58,3 +58,42 @@ component App:
         );
     }
 }
+
+#[cfg(exact_scene_admission)]
+#[test]
+fn metadata_preserves_the_native_header_and_primary_scroll() {
+    let source = r#"routes nav:
+  home "/"
+component App:
+  view:
+    main navigationBack="back" width="100%" height="100%":
+      column navigationKey="1" navigationScroll="rows":
+        head title="History"
+        head description="Section list"
+        header:
+          text "Sections" role="heading" aria-level=1
+        scroll id="rows" flex=1 min-height=0:
+          text "Places"
+"#;
+    for (before, projects) in [("", true), ("view height=10", false)] {
+        let plan = contract::compile(&source.replace(
+            "        header:",
+            &format!("        {before}\n        header:"),
+        ))
+        .unwrap();
+        let (h, _) = host(&plan);
+        let (chrome, title) = h
+            .scene
+            .all_reading_order()
+            .into_iter()
+            .find_map(|id| h.scene.row::<exact_scene::Chrome>(id))
+            .expect("route");
+        assert_ne!(chrome.scroll, 0);
+        assert_eq!(chrome.header != 0, projects, "{before}");
+        if projects {
+            assert_eq!(title, "Sections");
+            assert_eq!(chrome.large, 1);
+            assert!(h.scene.row::<exact_scene::Covered>(chrome.header).is_some());
+        }
+    }
+}

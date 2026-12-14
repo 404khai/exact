@@ -980,6 +980,7 @@ grow = [
   [-27, "Share field edit start and completion with the text input handlers while preserving end-of-edit delivery."],
   [19, "Use the app minimum for Swift compilation, linking and bundle metadata. LLP 1242 D3."],
   [34, "Expose the visible inspector before the overlapping detail in UIKit automation. LLP 1263."],
+  [3, "Ignore document metadata when checking for a stable native menu anchor. LLP 1172.007."],
 ]
 
 [[piece]]
