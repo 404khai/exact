@@ -489,6 +489,22 @@ fn fold_env_selection_omits_hello_and_selects_fold_regions_and_splits_1245() {
     )
     .unwrap();
     assert!(!crate::selection::fold_env(&plain_viewport_pointer));
+    assert!(!crate::selection::viewport_preferences(
+        &plain_viewport_pointer
+    ));
+    for (name, ty) in [
+        ("prefersReducedMotion", "bool"),
+        ("prefersReducedTransparency", "bool"),
+        ("prefersContrast", "string"),
+        ("prefersColorScheme", "string"),
+    ] {
+        let source = format!(
+            "type V = {{ {name}: {ty} }}\ncomponent App:\n  resource v = exactViewport() as shape V\n  view:\n    text `${{v.{name}}}`\n"
+        );
+        let plan = contract::compile(&source).unwrap();
+        assert!(crate::selection::viewport_preferences(&plan), "{name}");
+        assert!(crate::selection::fold_env(&plan), "{name}");
+    }
 }
 
 #[test]

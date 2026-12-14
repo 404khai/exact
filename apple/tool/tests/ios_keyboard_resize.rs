@@ -100,6 +100,7 @@ struct ExactViewportSample {
   var width: Float; var height: Float; var font: Float
   var safe_area: ExactSafeAreaInsets; var regions: ExactLayoutRegions
   var keyboard_height: Float; var fold: ExactViewportFold
+  var preferences: UInt32 = 0
 }
 struct ExactColumnRect { var column: UInt32 = 0; var x_px: Float = 0; var width_px: Float = 0; var visible: Bool = false }
 func exact_session_resize_placed(

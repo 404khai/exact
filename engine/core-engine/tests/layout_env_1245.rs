@@ -283,6 +283,9 @@ component App
     );
 }
 
+#[path = "viewport/preferences.rs"]
+mod preferences;
+
 #[test]
 fn page_projects_the_platform_alongside_viewport_display_mode() {
     let plan = compile(
@@ -767,6 +770,7 @@ component NotFound:
     let mut committed = ViewportSample::from_viewport(wide);
     committed.safe_area.top = 44.0;
     committed.keyboard_height = 260.0;
+    committed.preferences = 17;
     committed.regions = LayoutRegions::some(reported_regions());
     committed.fold = ViewportFold {
         posture: 1,

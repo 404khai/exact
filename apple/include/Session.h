@@ -167,6 +167,7 @@ typedef struct {
     ExactLayoutRegions regions;
     float keyboard_height;
     ExactViewportFold fold;
+    uint32_t preferences;
 } ExactViewportSample;
 typedef struct {
     uint32_t column;

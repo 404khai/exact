@@ -1234,11 +1234,27 @@ pub fn keyboard_geometry(plan: &exact_plan::Plan) -> bool {
         .any(|h| h.event == exact_plan::EventKind::Keyboardgeometrychange)
 }
 
+/// Preferences need reports on trait changes even at a fixed window size.
+pub fn viewport_preferences(plan: &exact_plan::Plan) -> bool {
+    plan.resources.iter().any(|res| {
+        plan.str(res.source) == "exactViewport"
+            && plan.type_(res.ty).fields.iter().any(|id| {
+                matches!(
+                    plan.str(plan.field(id).name),
+                    "prefersReducedMotion"
+                        | "prefersReducedTransparency"
+                        | "prefersContrast"
+                        | "prefersColorScheme"
+                )
+            })
+    })
+}
+
 /// Opt-in foldable posture & layout-region sampling selection (`LLP 1245.000` S1, `P9`).
 ///
 /// Select sampling for split routes, viewport fields and styles that read fold geometry.
 pub fn fold_env(plan: &exact_plan::Plan) -> bool {
-    if !plan.route_splits.is_empty() || keyboard_geometry(plan) {
+    if !plan.route_splits.is_empty() || keyboard_geometry(plan) || viewport_preferences(plan) {
         return true;
     }
     let reads_viewport_fold = plan.resources.iter().any(|res| {

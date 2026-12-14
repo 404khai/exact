@@ -18,6 +18,7 @@ final class FoldHost {
   private var lastFold = FoldHost.continuousFold()
   private var lastKeyboardHeight: Float = 0
   private var lastKeyboardGap: Float = 0
+  private var lastPreferences: UInt32 = 0
   private var lastVerticalBarEdgeRaw: Int = 0
   private var hasCommittedSample = false
   private var hinge = Hinge()
@@ -60,6 +61,7 @@ final class FoldHost {
 
   private init(view: SessionView) {
     self.view = view
+    observeViewportPreferences(view, active: true)
     if let interaction = Self.hingeInteraction({ [weak self] bent in
       self?.hinge.bent = bent
       self?.view?.scheduleViewportUpdate()
@@ -70,6 +72,7 @@ final class FoldHost {
   }
 
   private func teardown() {
+    if let view { observeViewportPreferences(view, active: false) }
     if let installedInteraction { view?.removeInteraction(installedInteraction) }
     installedInteraction = nil
     view = nil
@@ -248,7 +251,8 @@ final class FoldHost {
     let kb = Self.sampleKeyboardHeight(of: view)
     let gap = Self.keyboardGap(of: view, height: kb)
     let barEdge = Self.verticalBarEdgeRaw(of: view)
-    return !Self.sameRegions(regions, lastRegions) || !Self.sameFold(fold, lastFold)
+    return viewportPreferences(view) != lastPreferences
+      || !Self.sameRegions(regions, lastRegions) || !Self.sameFold(fold, lastFold)
       || kb != lastKeyboardHeight || gap != lastKeyboardGap || barEdge != lastVerticalBarEdgeRaw
   }
 
@@ -271,7 +275,8 @@ final class FoldHost {
       safe_area: insets,
       regions: regions,
       keyboard_height: kb,
-      fold: fold
+      fold: fold,
+      preferences: viewportPreferences(view)
     )
     let result = exact_session_resize_placed(session, &sample, gap)
     if result >= 0 {
@@ -282,6 +287,7 @@ final class FoldHost {
       lastFold = fold
       lastKeyboardHeight = kb
       lastKeyboardGap = gap
+      lastPreferences = sample.preferences
       lastVerticalBarEdgeRaw = barEdge
       hasCommittedSample = true
     }
@@ -318,3 +324,7 @@ final class FoldHost {
 }
 
 @inline(__always) private func refreshOwnerKeyboards<T: UIView>(_: T) {}
+
+// Products with no preference reads omit the observers and UIKit queries.
+@inline(__always) private func viewportPreferences<T: UIView>(_: T) -> UInt32 { 0 }
+@inline(__always) private func observeViewportPreferences<T: UIView>(_: T, active: Bool) {}

@@ -890,6 +890,7 @@ grow = [
   [349, "Share pictures in UIKit from the owning controller and reuse the Apple request decoder. LLP 1263.001 D3."],
   [372, "Present a flat navigation menu with UIKit and check the supported shape. LLP 1245.000 S4."],
   [70, "Keep native grouped rows in mixed UIKit text products. LLP 1258.003 D4."],
+  [65, "Sample UIKit appearance and accessibility changes only for documents requesting viewport preferences (LLP 1245.000 S1)."],
 ]
 
 [[piece]]
@@ -1315,6 +1316,7 @@ grow = [
   [-6, "Borrow published row positions when pairing native list changes (LLP 1250.003 D1)."],
   [167, "Bind native menu actions to the current route and test reused ids. LLP 1245.000 S4."],
   [144, "Select a measured label per paragraph and test inherited changes. LLP 1258.003 D4."],
+  [32, "Carry viewport preference bits through boot and settlement, and project live appearance and accessibility preferences (LLP 1245.000 S1)."],
 ]
 
 [[piece]]
@@ -2295,6 +2297,7 @@ grow = [
   [13, "Validate item alignment and track changes in computed layout (LLP 1190 C7)."],
   [5, "Read parent links directly and check that keyed traversal skips layout output (LLP 1190 C3)."],
   [72, "Reuse a completed keyed style calculation after checking its inputs in one tree walk (LLP 1190 C4)."],
+  [3, "Supply initial viewport preferences independently of layout geometry (LLP 1245.000 S1)."],
 ]
 
 [[piece]]

@@ -651,6 +651,9 @@ fn build_at(
         }
         if fold_env {
             sources.push(root().join("apple/swift/FoldHost.swift"));
+            if crate::selection::viewport_preferences(&plan) {
+                sources.push(root().join("apple/swift/ViewportPreferences.swift"));
+            }
             sources.push(fold_sdk_source(&sdk)?);
         }
         if nav_chrome {
