@@ -573,3 +573,52 @@ fn list_projection_handles_a_final_attribute_without_a_newline() {
         src.trim_end_matches(" appearance=\"auto\"")
     );
 }
+
+#[test]
+fn migration_refusals_locate_the_authored_expressions() {
+    let source = "// original\r\nshape Meal\r\n  label: string\r\n\r\ncomponent First\r\n  view\r\n    text \"été\" color=(1 + )\r\n\r\ncomponent Second\r\n  view\r\n    text \"été\" color=(1 + )\r\n";
+    let errors = migrate(source).unwrap_err();
+    let positions: Vec<_> = errors
+        .iter()
+        .map(|e| (e.id, e.span.line, e.span.col, e.span.end_col))
+        .collect();
+    let col = (source.lines().nth(6).unwrap().find(')').unwrap() + 1) as u32;
+    assert_eq!(
+        positions,
+        [
+            ("syntax-expected-expression", 7, col, col + 1),
+            ("syntax-expected-expression", 11, col, col + 1)
+        ]
+    );
+
+    let source = "shape Item\n  id: string\ncomponent App\n  state on = true\n  derive invalid = not on and )\n";
+    let error = migrate(source).unwrap_err().remove(0);
+    let col = (source.lines().last().unwrap().find(')').unwrap() + 1) as u32;
+    assert_eq!(
+        (error.span.line, error.span.col, error.span.end_col),
+        (5, col, col + 1)
+    );
+}
+
+#[test]
+fn migrated_shape_fields_and_enum_variants_keep_their_source_ranges() {
+    for (source, token) in [
+        (
+            "shape Meal\n  name: string\n  cost: [wrong]\n  served: bool\n",
+            "[",
+        ),
+        ("enum Course\n  Starter\n  Main(!)\n  Dessert\n", "!"),
+        (
+            "enum Course // menu\n  Starter\n  Main(!)\n  Dessert\n",
+            "!",
+        ),
+    ] {
+        let error = migrate(source).unwrap_err().remove(0);
+        let col = (source.lines().nth(2).unwrap().find(token).unwrap() + 1) as u32;
+        assert_eq!(
+            (error.span.line, error.span.col, error.span.end_col),
+            (3, col, col + 1),
+            "{error}"
+        );
+    }
+}

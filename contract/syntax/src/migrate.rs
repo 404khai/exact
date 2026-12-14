@@ -40,6 +40,9 @@ pub fn migrate(src: &str) -> Result<String, Vec<SyntaxError>> {
     if let Err(mut partial) = parsed {
         partial.errors.retain(|e| !is_retired(e.id));
         if !partial.errors.is_empty() {
+            if needs_slate {
+                crate::fmt_slate::authored_errors(src, &mut partial.errors);
+            }
             return Err(partial.errors);
         }
     }

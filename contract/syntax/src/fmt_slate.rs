@@ -6,6 +6,9 @@
 //! `T?`, `source ... -> T`, `Pattern:` match arms) while preserving comments and blank lines,
 //! gated fail-closed by [`crate::fmt::semantic_eq`] (`P11`, `P13`, `P17`).
 
+mod origin;
+pub(crate) use origin::authored_errors;
+
 use crate::fmt::{format, semantic_eq};
 use crate::lex_raw::{scan_raw, RawKind, RawToken};
 use crate::{parse_source_partial_raw, Span, SyntaxError};
@@ -29,7 +32,7 @@ pub fn format_slate(src: &str) -> Result<String, SyntaxError> {
 
 /// Rewrite legacy tokens and block headers before applying the parser's source edits.
 pub(crate) fn rewrite_legacy(src: &str) -> String {
-    rewrite_declarations_and_blocks_slate(&rewrite_tokens_slate(src))
+    rewrite_declarations_and_blocks_slate(&rewrite_tokens_slate(src, |_, _| {}), |_, _, _| {})
 }
 
 /// Phase 1: token-level Slate canonicalizations preserving comments, strings, templates,
@@ -39,13 +42,14 @@ pub(crate) fn rewrite_legacy(src: &str) -> String {
 /// - `and` / `or` / `not` -> `&&` / `||` / `!` (including inside `${...}` template interpolations,
 ///   outside string/comment/property/test lines)
 /// - `fn name(...): Ret` -> `fn name(...) -> Ret`
-fn rewrite_tokens_slate(src: &str) -> String {
+fn rewrite_tokens_slate(src: &str, mut boundary: impl FnMut(usize, usize)) -> String {
     let raw = scan_raw(src);
     let mut out = String::with_capacity(src.len() + 64);
     let mut i = 0usize;
 
     while i < raw.len() {
         let rt = raw[i];
+        boundary(out.len(), rt.start as usize);
         let text = rt.text(src);
 
         // 1. Non-nested `option<T>` -> `T?` (skip `option<T>[]` which would become `T?[]` vs `(T?)[]`)
@@ -186,7 +190,7 @@ fn rewrite_template_slate(tpl: &str) -> String {
             }
             if depth == 0 {
                 out.push_str("${");
-                out.push_str(&rewrite_tokens_slate(&tpl[expr_start..j]));
+                out.push_str(&rewrite_tokens_slate(&tpl[expr_start..j], |_, _| {}));
                 out.push('}');
                 i = j + 1;
                 continue;
@@ -215,7 +219,10 @@ enum BraceKind {
 /// - `else if` -> `elif`
 /// - block `case some(x)` / `case none` / `case Variant(...)` -> `some(x):` / `none:` / `Variant(...):`
 /// - `@media (prefers-reduced-motion: reduce)` in styles -> `when env.reducedMotion:`
-fn rewrite_declarations_and_blocks_slate(src: &str) -> String {
+fn rewrite_declarations_and_blocks_slate(
+    src: &str,
+    mut boundary: impl FnMut(usize, usize, usize),
+) -> String {
     let lines: Vec<&str> = src.lines().collect();
     if lines.is_empty() {
         return src.to_string();
@@ -230,6 +237,7 @@ fn rewrite_declarations_and_blocks_slate(src: &str) -> String {
     let mut multiline_start = 0;
 
     while i < lines.len() {
+        boundary(out.len(), i, 0);
         let raw_line = lines[i];
         let trimmed = raw_line.trim();
         if trimmed.is_empty() || trimmed.starts_with("//") {
@@ -302,7 +310,9 @@ fn rewrite_declarations_and_blocks_slate(src: &str) -> String {
 
         // Top-level `shape Name` (indented or braced) -> `type Name = { ... }`
         if indent == 0 && code_trimmed.starts_with("shape ") {
-            if let Some((converted, next_i)) = convert_shape_block(&lines, i) {
+            if let Some((converted, next_i)) =
+                convert_shape_block(&lines, i, |at, row, col| boundary(out.len() + at, row, col))
+            {
                 out.push_str(&converted);
                 i = next_i;
                 continue;
@@ -311,7 +321,9 @@ fn rewrite_declarations_and_blocks_slate(src: &str) -> String {
 
         // Top-level `enum Name` (non-`=` payload/unit enum) -> `enum Name = ...`
         if indent == 0 && code_trimmed.starts_with("enum ") && !code_trimmed.contains('=') {
-            if let Some((converted, next_i)) = convert_enum_block(&lines, i) {
+            if let Some((converted, next_i)) =
+                convert_enum_block(&lines, i, |at, row, col| boundary(out.len() + at, row, col))
+            {
                 out.push_str(&converted);
                 i = next_i;
                 continue;
@@ -761,7 +773,11 @@ fn is_attr_assignment_line(s: &str) -> bool {
     rest.starts_with('=') && !rest.starts_with("==")
 }
 
-fn convert_shape_block(lines: &[&str], start: usize) -> Option<(String, usize)> {
+fn convert_shape_block(
+    lines: &[&str],
+    start: usize,
+    mut boundary: impl FnMut(usize, usize, usize),
+) -> Option<(String, usize)> {
     let (head_code, head_comment) = split_line_comment(lines[start]);
     let head = head_code.trim();
     let rest = head.strip_prefix("shape ")?.trim();
@@ -790,51 +806,43 @@ fn convert_shape_block(lines: &[&str], start: usize) -> Option<(String, usize)> 
     out.push('\n');
 
     let mut i = start + 1;
-    let mut field_lines: Vec<String> = Vec::new();
     while i < lines.len() {
         let raw = lines[i];
-        let t = raw.trim();
-        if t.is_empty() {
-            field_lines.push(String::new());
-            i += 1;
-            continue;
-        }
-        if t.starts_with("//") {
-            let ind = raw.len() - raw.trim_start().len();
-            if !is_braced && ind == 0 {
-                break;
-            }
-            field_lines.push(raw.to_string());
-            i += 1;
-            continue;
-        }
-        if is_braced && t == "}" {
-            i += 1;
+        if (is_braced && raw.trim() == "}")
+            || (!is_braced && !raw.trim().is_empty() && !raw.starts_with(char::is_whitespace))
+        {
             break;
         }
-        let ind = raw.len() - raw.trim_start().len();
-        if !is_braced && ind == 0 {
-            break;
-        }
-        let (fc, fcmt) = split_line_comment(raw);
-        let mut ft = fc.trim().trim_end_matches(';').trim().to_string();
-        if !ft.ends_with(',') && !ft.is_empty() {
-            ft.push(',');
-        }
-        let mut line = format!("  {ft}");
-        push_comment(&mut line, fcmt);
-        field_lines.push(line);
         i += 1;
     }
-    // Trim trailing blank lines inside the type block so blank lines stay outside `}`.
-    let mut trailing_blanks = 0usize;
-    while field_lines.last().is_some_and(|l| l.is_empty()) {
-        field_lines.pop();
-        trailing_blanks += 1;
-    }
-    for l in field_lines {
-        out.push_str(&l);
+    let fields = &lines[start + 1..i];
+    let trailing_blanks = fields
+        .iter()
+        .rev()
+        .take_while(|raw| raw.trim().is_empty())
+        .count();
+    for (offset, &raw) in fields[..fields.len() - trailing_blanks].iter().enumerate() {
+        let row = start + 1 + offset;
+        boundary(out.len(), row, 0);
+        if raw.trim().starts_with("//") {
+            out.push_str(raw);
+        } else if !raw.trim().is_empty() {
+            let (code, comment) = split_line_comment(raw);
+            let field = code.trim().trim_end_matches(';').trim();
+            out.push_str("  ");
+            let col = raw.len() - raw.trim_start().len();
+            boundary(out.len(), row, col);
+            out.push_str(field);
+            boundary(out.len(), row, col + field.len());
+            if !field.ends_with(',') && !field.is_empty() {
+                out.push(',');
+            }
+            push_comment(&mut out, comment);
+        }
         out.push('\n');
+    }
+    if is_braced && i < lines.len() {
+        i += 1;
     }
     out.push_str("}\n");
     for _ in 0..trailing_blanks {
@@ -843,7 +851,11 @@ fn convert_shape_block(lines: &[&str], start: usize) -> Option<(String, usize)> 
     Some((out, i))
 }
 
-fn convert_enum_block(lines: &[&str], start: usize) -> Option<(String, usize)> {
+fn convert_enum_block(
+    lines: &[&str],
+    start: usize,
+    mut boundary: impl FnMut(usize, usize, usize),
+) -> Option<(String, usize)> {
     let (head_code, head_comment) = split_line_comment(lines[start]);
     let head = head_code.trim();
     let rest = head.strip_prefix("enum ")?.trim();
@@ -857,7 +869,7 @@ fn convert_enum_block(lines: &[&str], start: usize) -> Option<(String, usize)> {
     }
 
     let mut i = start + 1;
-    let mut variants: Vec<(String, String)> = Vec::new();
+    let mut variants = Vec::new();
     let mut has_comments = false;
     let mut trailing_blanks = 0usize;
     while i < lines.len() {
@@ -874,7 +886,7 @@ fn convert_enum_block(lines: &[&str], start: usize) -> Option<(String, usize)> {
                 break;
             }
             has_comments = true;
-            variants.push((String::new(), raw.trim().to_string()));
+            variants.push((i, "", raw.trim()));
             trailing_blanks = 0;
             i += 1;
             continue;
@@ -888,11 +900,11 @@ fn convert_enum_block(lines: &[&str], start: usize) -> Option<(String, usize)> {
             break;
         }
         let (vc, vcmt) = split_line_comment(raw);
-        let vt = vc.trim().trim_end_matches(';').trim().to_string();
+        let vt = vc.trim().trim_end_matches(';').trim();
         if !vcmt.is_empty() {
             has_comments = true;
         }
-        variants.push((vt, vcmt.to_string()));
+        variants.push((i, vt, vcmt));
         trailing_blanks = 0;
         i += 1;
     }
@@ -900,32 +912,49 @@ fn convert_enum_block(lines: &[&str], start: usize) -> Option<(String, usize)> {
         return None;
     }
 
-    let mut out = String::new();
-    let inline_candidate: Vec<&str> = variants
-        .iter()
-        .filter(|(v, _)| !v.is_empty())
-        .map(|(v, _)| v.as_str())
-        .collect();
-    let joined = format!("enum {name} = {}", inline_candidate.join(" | "));
-    if !has_comments && head_comment.is_empty() && joined.len() <= 100 {
-        out.push_str(&joined);
-        out.push('\n');
-    } else {
-        out.push_str(&format!("enum {name} ="));
+    let mut out = format!("enum {name} =");
+    let count = variants.iter().filter(|(_, v, _)| !v.is_empty()).count();
+    let width = out.len()
+        + 1
+        + variants.iter().map(|(_, v, _)| v.len()).sum::<usize>()
+        + count.saturating_sub(1) * 3;
+    let inline = !has_comments && head_comment.is_empty() && width <= 100;
+    if !inline {
         push_comment(&mut out, head_comment);
         out.push('\n');
-        for (v, cmt) in variants {
-            if v.is_empty() {
+    }
+    let mut first = true;
+    for (row, variant, comment) in variants {
+        if variant.is_empty() {
+            if !inline {
                 out.push_str("  ");
-                out.push_str(&cmt);
-                out.push('\n');
-            } else {
-                out.push_str("  | ");
-                out.push_str(&v);
-                push_comment(&mut out, &cmt);
+                out.push_str(comment);
                 out.push('\n');
             }
+            continue;
         }
+        out.push_str(if !inline {
+            "  | "
+        } else if first {
+            " "
+        } else {
+            " | "
+        });
+        let col = lines[row].len() - lines[row].trim_start().len();
+        boundary(out.len(), row, col);
+        out.push_str(variant);
+        boundary(out.len(), row, col + variant.len());
+        if !inline {
+            push_comment(&mut out, comment);
+            out.push('\n');
+        }
+        first = false;
+    }
+    if inline {
+        if first {
+            out.push(' ');
+        }
+        out.push('\n');
     }
     for _ in 0..trailing_blanks {
         out.push('\n');
