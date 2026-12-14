@@ -479,6 +479,7 @@ grow = [
   [-2, "Use the classified plist, entitlements and privacy declarations when assembling a development bundle (LLP 1242 D3)."],
   [4, "Admit an explicit literal break-word for native Apple word wrapping (LLP 1258.003 D4)."],
   [7, "Limit authored overflow wrapping and suppressed hyphenation to native labels (LLP 1258.003 D4)."],
+  [10, "Validate the deployment requirement once for stamped and linked iOS bundles. LLP 1242 D3."],
 ]
 
 [[piece]]
@@ -975,6 +976,7 @@ grow = [
   [96, "Move UIKit scroll views from their native offset and check both axes and inset limits (LLP 1172.002 E7 and LLP 1258.001 D3)."],
   [12, "Keep the detail stack during split collapse and release the inspector before sheet presentation. LLP 1263."],
   [-27, "Share field edit start and completion with the text input handlers while preserving end-of-edit delivery."],
+  [19, "Use the app minimum for Swift compilation, linking and bundle metadata. LLP 1242 D3."],
 ]
 
 [[piece]]
