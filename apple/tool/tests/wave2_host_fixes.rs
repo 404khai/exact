@@ -1275,11 +1275,35 @@ struct ChromeBarItemsMain {
     profile.primaryAction?.performWithSender(nil, target: nil)
     check(session.pressed.last?.0 == 22, "badge action lost its node")
 
-    // When bar is hidden (bar == 2), bar button items are cleared and header becomes visible.
+    // A module may insert its own menus after mounting, including between
+    // two projected items. Rebuilding the header must leave those items live.
+    let tools = UIBarButtonItem(title: "Tools", menu: UIMenu(children: []))
+    let filter = UIBarButtonItem(title: "Filter", menu: UIMenu(children: []))
+    let bar = detailVC.navigationItem
+    bar.leftBarButtonItems = [profile, tools]
+    let actions = bar.rightBarButtonItems!
+    bar.rightBarButtonItems = [actions[0], filter, actions[1]]
+    snap.store.texts[(UInt64(SceneTable.chromeitem.rawValue) << 32) | 23] = "4:Done0:0:"
+    session.applyNavigationChrome(changed: false, coverage: [], itemRoutes: [20])
+    let right = bar.rightBarButtonItems ?? []
+    check(right.count == 3 && right[0].accessibilityLabel == "Settings"
+      && right[1] === filter && right[2].title == "Done", "scoped update lost a trailing menu")
+    check(bar.leftBarButtonItems?.last === tools, "scoped update lost a leading menu")
+    snap.kids[21] = [22, 23]
+    session.applyNavigationChrome(changed: true, coverage: [])
+    check(bar.rightBarButtonItems?.count == 2 && bar.rightBarButtonItems?.last === filter,
+      "removing an action displaced its neighbour")
+
+    // Hiding the bar removes its projected buttons and reveals the header.
     snap.chromes[20] = ExactSceneChrome(node: 20, bar: 2, mode: 1, large: 0, scroll: 0, header: 0)
     snap.covered.removeValue(forKey: 21)
     session.applyNavigationChrome(changed: true, coverage: [21])
     check(!headerView.isHidden, "header view must unhide when Covered row is removed")
+    check(bar.leftBarButtonItems == [tools] && bar.rightBarButtonItems == [filter],
+      "withdrawing a header must leave module items in place")
+    bar.leftBarButtonItems = nil
+    bar.rightBarButtonItems = nil
+    session.applyNavigationChrome(changed: true, coverage: [])
     check(detailVC.navigationItem.rightBarButtonItems == nil, "hidden bar must clear rightBarButtonItems")
     check(detailVC.navigationItem.leftBarButtonItems == nil, "hidden bar must clear leftBarButtonItems")
 
@@ -1342,8 +1366,28 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
             || seeded_err.contains("expected 1 leading item"),
         "unexpected Chrome bar items seed stderr: {seeded_err}"
     );
-    let badge_src = fs::read_to_string(badge_path).unwrap();
+    let badge_src = fs::read_to_string(&badge_path).unwrap();
     for (from, to, failure) in [
+        (
+            "item is ProjectedBarButton ? replacements.next() : item",
+            "item is ProjectedBarButton ? replacements.next() : nil",
+            "scoped update lost a trailing menu",
+        ),
+        (
+            "bar.leftBarButtonItems = replacingProjectedButtons(bar.leftBarButtonItems, with: [])",
+            "bar.leftBarButtonItems = nil",
+            "withdrawing a header must leave module items in place",
+        ),
+        (
+            "bar.rightBarButtonItems, with: sig.trailing.reversed()",
+            "nil, with: sig.trailing.reversed()",
+            "scoped update lost a trailing menu",
+        ),
+        (
+            "bar.leftBarButtonItems, with: leftItems",
+            "nil, with: leftItems",
+            "scoped update lost a leading menu",
+        ),
         (
             "let face = BarFace(host, id)",
             "let face: BarFace = nil",
@@ -1385,15 +1429,19 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
             "removed badge retained a stale image",
         ),
     ] {
-        assert_eq!(badge_src.matches(from).count(), 1, "{from}");
-        let mutation = tmp.path().join("BadgeSeed.swift");
-        fs::write(&mutation, badge_src.replace(from, to)).unwrap();
-        compile_swift(&[&chrome_path, &mutation, &harness_path], &[], &seeded_bin);
+        let (source, other) = if chrome_src.contains(from) {
+            (&chrome_src, &badge_path)
+        } else {
+            (&badge_src, &chrome_path)
+        };
+        assert_eq!(source.matches(from).count(), 1, "{from}");
+        fs::write(&seeded_path, source.replace(from, to)).unwrap();
+        compile_swift(&[&seeded_path, other, &harness_path], &[], &seeded_bin);
         let result = run_on_sim(&sim, &seeded_bin);
         let error = String::from_utf8_lossy(&result.stderr);
         assert!(
             !result.status.success() && error.contains(failure),
-            "badge seed {from:?} should fail at {failure}: {error}"
+            "bar seed {from:?} should fail at {failure}: {error}"
         );
     }
 }
