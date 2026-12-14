@@ -43,6 +43,12 @@ use exact_game_audio::{Mixer, Receipt, Refused, Rendered};
 use exact_game_core::data::Hasher;
 use exact_game_core::Tick;
 
+fn validate_volume(level: u16) -> Result<(), &'static str> {
+    (level <= 1000)
+        .then_some(())
+        .ok_or("invalid master volume; fix: choose 0 through 1000")
+}
+
 /// Ticks of error past which the live clock resynchronizes instead of stretching.
 pub const RESYNC: i64 = 4;
 /// Ticks a quantum renders unheard at most, catching up: the rest wait for the next.
@@ -285,16 +291,14 @@ impl Player {
     /// Sets this output's volume in thousandths, from mute (0) to unity (1000).
     /// A change during playback takes five milliseconds, even between ticks.
     pub fn set_master_volume(&mut self, level: u16) -> Result<(), &'static str> {
-        if level > 1000 {
-            return Err("invalid master volume; fix: choose 0 through 1000");
-        }
-        self.set_volume(level, self.paused != 0 || self.level == 0.0);
+        validate_volume(level)?;
+        self.set_volume(level, self.paused != 0);
         Ok(())
     }
 
     fn set_volume(&mut self, level: u16, stopped: bool) {
         let target = f32::from(level) / 1000.0;
-        if stopped || self.counts[Count::Frames as usize] == 0 {
+        if stopped || self.level == 0.0 || self.counts[Count::Frames as usize] == 0 {
             self.remaining = 0;
         } else if self.target != target {
             let current = self.target + self.slope * self.remaining as f32;
