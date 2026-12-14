@@ -340,6 +340,7 @@ pub fn component_entry(component: Component, target: &str) -> &'static str {
         Component::Core => "bin/exact",
         Component::Javascript => "bin/bun",
         Component::Browser => "session/web/helper.mjs",
+        Component::WebMotion => "motion.wasm",
         Component::IosHost | Component::IosDevHost | Component::IosSimHost => "apple/manifest.json",
         Component::AndroidHost => "android/manifest.json",
         Component::GameEngine => "game/manifest.json",
@@ -350,6 +351,7 @@ pub fn component_entry(component: Component, target: &str) -> &'static str {
 pub(crate) const ALLOWED_PARTS: &[&str] = &[
     "javascript",
     "browser",
+    "web-motion",
     "ios-host",
     "ios-dev-host",
     "ios-sim-host",

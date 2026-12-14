@@ -126,6 +126,7 @@ pub enum Component {
     Core,
     Javascript,
     Browser,
+    WebMotion,
     IosHost,
     IosDevHost,
     IosSimHost,
@@ -140,6 +141,7 @@ impl Component {
             "core" => Some(Self::Core),
             "javascript" => Some(Self::Javascript),
             "browser" => Some(Self::Browser),
+            "web-motion" => Some(Self::WebMotion),
             "ios-host" => Some(Self::IosHost),
             "ios-dev-host" => Some(Self::IosDevHost),
             "ios-sim-host" => Some(Self::IosSimHost),
@@ -160,7 +162,9 @@ impl Component {
             Self::IosHost | Self::IosDevHost => parsed == ArtifactTarget::IosArm64,
             Self::IosSimHost => parsed == ArtifactTarget::IosSimArm64,
             Self::AndroidHost => parsed == ArtifactTarget::AndroidArm64,
-            Self::GameEngine | Self::DebugSymbols => parsed == ArtifactTarget::Any,
+            Self::WebMotion | Self::GameEngine | Self::DebugSymbols => {
+                parsed == ArtifactTarget::Any
+            }
             Self::Browser => matches!(parsed, ArtifactTarget::Any | ArtifactTarget::Host(_)),
         };
         if !valid {
@@ -184,7 +188,9 @@ impl Component {
             Self::IosHost | Self::IosDevHost => parsed == ArtifactTarget::IosArm64,
             Self::IosSimHost => parsed == ArtifactTarget::IosSimArm64,
             Self::AndroidHost => parsed == ArtifactTarget::AndroidArm64,
-            Self::GameEngine | Self::DebugSymbols => parsed == ArtifactTarget::Any,
+            Self::WebMotion | Self::GameEngine | Self::DebugSymbols => {
+                parsed == ArtifactTarget::Any
+            }
         };
         if !allowed {
             return Err(Refusal::with_remedy(
@@ -208,6 +214,7 @@ pub struct Part {
 pub enum Use {
     Hostless,
     WebBuild,
+    WebMotion,
     Browser,
     IosDeviceStamp,
     IosSimStamp,

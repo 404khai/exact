@@ -322,6 +322,7 @@ grow = [
   [8, "Select the mounted caller reader only for development publications with shared uses."],
   [5, "Specialize cold slot writes and caret handling and reuse committed timer keys on wake."],
   [10, "Classify fixed resource requests and retain only the inputs used by mounted style choices."],
+  [13, "Read the pinned gesture module when publishing from a packed CLI."],
 ]
 
 [[piece]]
@@ -379,6 +380,7 @@ grow = [
   [6, "Read development host metadata only for development plans and validate iOS bundle overrides during planning (LLP 1242 D4)."],
   [10, "Report native source failures with a command to check the affected host (LLP 1258.003 D4)."],
   [2, "Report every distinct authored call for command refusals from the host as well as the engine."],
+  [-25, "Share packed-core optional part installation across CLI operations."],
 ]
 
 [[piece]]
@@ -1666,6 +1668,7 @@ grow = [[64, "Enroll a distributor root through the bootstrap, preserve trust fl
   [3, "Read enrolled app release floors through the shared catalog reader on Windows and Unix."],
   [58, "Check Windows command and DLL image roles and expose the managed compiler from its archive entry (LLP 1214.002 D2)."],
   [22, "Validate the host Cargo command and executable modes in published compiler packs (LLP 1209.002 D1)."],
+  [40, "Select the portable web gesture module and install command parts through a shared core context."],
 ]
 
 [[piece]]

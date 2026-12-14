@@ -96,13 +96,15 @@ def examine_pack(pack):
                 raise AssertionError("non-system Mach-O dylib dependency was not refused")
     else:
         assert " INTERP " not in passed(command("readelf", "-lW", bootstrap))
-    assert {"javascript", "browser"} <= record["parts"].keys() <= {"javascript", "browser", "managed-rust"}
+    base_parts = {"javascript", "browser", "web-motion"}
+    assert base_parts <= record["parts"].keys() <= base_parts | {"managed-rust"}
     print(f"pack {record['commit']}, bootstrap {record['bootstrap_bytes']} bytes {record['bootstrap_sha256']}")
     required = {
         "core": {"bin/exact", "docs/REFERENCE.md", "examples/hello/app.contract",
                  "examples/hello/app.json", "examples/notes/app.contract",
                  "examples/notes/app.json", "examples/notes/app.forma"},
         "managed-rust": {"rust/bin/rustc"},
+        "web-motion": {"motion.wasm"},
         "javascript": {"bin/bun"},
         "browser": {"session/web/helper.mjs", "tools/browser/app.schema.json", "plan/tables/format.json"},
     }
@@ -118,7 +120,7 @@ def examine_pack(pack):
             assert required[component] <= set(archive.getnames())
             manifest = json.load(archive.extractfile("manifest.json"))
             assert (manifest["commit"], manifest["component"], manifest["target"]) == (
-                record["commit"], component, record["target"])
+                record["commit"], component, "any" if component == "web-motion" else record["target"])
             if component == "core":
                 assert manifest["parts"] == {
                     name: {"sha256": part["hash"], "archive_bytes": part["archive_bytes"]}
@@ -852,6 +854,24 @@ class Prebuilt(unittest.TestCase):
                 app_file = app / "app.json"
                 write(app_file, dict(json.loads(app_file.read_bytes()), toolchain=initial_pin))
                 return app
+
+            motion_cache = root / "gesture-cache"
+            installed_cli = motion_cache / digest / "bin/exact"
+            for name in ("hello", "apple-gestures"):
+                app = app_copy(name, "motion")
+                site = root / f"{name}-motion-site"
+                output, trace = clean_build(root, release, env, app, s.origin, motion_cache, site,
+                                            airgapped=True, trace=True, allow_execs=(release, installed_cli))
+                passed(output)
+                assert_execs(trace, release, installed_cli)
+                selected = {part for part, row in record["parts"].items()
+                            if (motion_cache / row["hash"]).exists()}
+                assert selected == ({"web-motion"} if name == "apple-gestures" else set())
+                if selected:
+                    module = motion_cache / record["parts"]["web-motion"]["hash"] / "motion.wasm"
+                    assert (site / "motion.wasm").read_bytes() == module.read_bytes()
+                else:
+                    assert not (site / "motion.wasm").exists()
 
             def enroll(launcher, app, path, clean_env):
                 return timed("bootstrap trust-root", [launcher, "trust-root", app, path],

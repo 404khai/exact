@@ -315,7 +315,10 @@ fn verify_walk(
                     verify_android_so(&bytes, rel)?;
                 }
             }
-            Component::Browser | Component::GameEngine | Component::DebugSymbols => {}
+            Component::Browser
+            | Component::WebMotion
+            | Component::GameEngine
+            | Component::DebugSymbols => {}
         }
     }
     Ok(())

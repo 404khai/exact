@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BUILD_DIRECTORY = "target"
 BUILD_PROFILE = "release"
 WINDOWS_X64 = "x86_64-pc-windows-msvc"
+WASM_TARGET = "wasm32-unknown-unknown"
 
 @contextmanager
 def locked_origin(origin):
@@ -278,6 +279,9 @@ def pack(origin, hourly=False, external_parts=None, version=None, managed_rust=N
                     "-p", "exact-cli", "--bin", executable.stem], cwd=ROOT, env=env, check=True)
     subprocess.run([*build, "--target", bootstrap_target, *bootstrap_flags,
                     "-p", "exact-toolchain", "--bin", bootstrap.stem], cwd=ROOT, env=env, check=True)
+    subprocess.run(["cargo", "rustc", *build[2:], "--target", WASM_TARGET, "-p", "exact-web-motion",
+                    "--lib", "--crate-type", "cdylib"], cwd=ROOT, env=env, check=True)
+    motion_module = ROOT / BUILD_DIRECTORY / WASM_TARGET / BUILD_PROFILE / "exact_web_motion.wasm"
     clean()
     if commit != command("git", "rev-parse", "HEAD"):
         raise SystemExit("toolchain.tree-moved: retry packing the committed tree")
@@ -291,12 +295,13 @@ def pack(origin, hourly=False, external_parts=None, version=None, managed_rust=N
             core_target,
             executable,
             bootstrap,
+            motion_module,
             external_parts=external_parts,
             version=version,
             managed_rust=managed_rust,
         )
 
-def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap, external_parts=None, version=None, managed_rust=None):
+def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap, motion_module, external_parts=None, version=None, managed_rust=None):
     bootstrap = stage / built_bootstrap.name
     shutil.copyfile(built_bootstrap, bootstrap)
     bootstrap.chmod(0o755)
@@ -351,16 +356,20 @@ def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap,
                 command(str(bootstrap), "verify-payload", name, target, str(root))
             except subprocess.CalledProcessError as error:
                 raise SystemExit(error.returncode) from None
+    motion = stage / "web-motion"
+    motion.mkdir()
+    shutil.copyfile(motion_module, motion / "motion.wasm")
     def component(root, name, parts):
         pins = stage / "parts.json"
         pins.write_text(json.dumps(parts))
-        args = [str(bootstrap), "pack", str(root), commit, target, str(origin), name, str(pins), "--verify-payload"]
+        part_target = "any" if name == "web-motion" else target
+        args = [str(bootstrap), "pack", str(root), commit, part_target, str(origin), name, str(pins), "--verify-payload"]
         first = json.loads(subprocess.check_output(args, text=True))
         second = json.loads(subprocess.check_output(args, text=True))
         if first != second:
             raise SystemExit("toolchain.not-reproducible: two packs of the same prepared tree differ")
         return first
-    inputs = {"javascript": javascript, "browser": browser}
+    inputs = {"javascript": javascript, "browser": browser, "web-motion": motion}
     if managed_rust is not None:
         prepared = Path(managed_rust)
         if not prepared.is_dir():
