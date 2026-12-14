@@ -1241,5 +1241,7 @@ private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView) {}
 
 @inline(__always) private func publishShownInputs<T>(_: T, _: UnsafeMutableRawPointer?) {}
 
-@inline(__always) private func foregroundTextType<T: UIView>(_: T, _: UInt32, _ type: UIView.Type) -> UIView.Type { type }
+@inline(__always) private func foregroundTextType<T: UIView>(_: T, _: UInt32, _ type: UIView.Type)
+  -> UIView.Type
+{ type }
 @inline(__always) private func applyForegroundBlur<T: UIView>(_: T, _: UInt32) {}
