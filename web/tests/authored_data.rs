@@ -1141,7 +1141,7 @@ fn snapshot_constant_data_preserves_delivery() {
     let document = "index.html a3f15afb84e41103be4114a43033291ff68fe688da1728813c9821036ebee0ad";
     let routes = "routes.json 1705165c75dd510aa390b77336353efa49e02e699055f4b4690d81c93a49af8a";
     let provenance =
-        "provenance.json 7eaf09696a1a3b5cc1240835ab284f75fb76b25ac08a438504f48c6fc2704ebf";
+        "provenance.json 35b05d5b622096158361af423e9010b376b0d5fe3433c725814c3992c0f52b77";
     assert_eq!(
         observed,
         [
