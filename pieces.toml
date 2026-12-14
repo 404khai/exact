@@ -902,6 +902,7 @@ grow = [
   [3, "Prune retired Back bindings only on navigation changes and removals. LLP 1172.007 E7."],
   [408, "Admit and present route-owned link menus with current checkmarks. LLP 1245.000 S4."],
   [105, "Animate the current native background after UIKit paints. LLP 1172.012 E4."],
+  [28, "Retire deferred UIKit keyframes before recycling their layers (LLP 1172.012 E1)."],
   [144, "Paint selected linear backgrounds with the local native appearance. LLP 1263."],
   [41, "Use a native text view for selection and share the component traversal with plan admission. LLP 1263."],
   [40, "Preserve UIKit field delegate decisions and distinguish sidebar Clear from Cancel. LLP 1263."],
