@@ -174,7 +174,7 @@ impl SourceMap {
                 {"literal": true, "range": range(yes)?, "guard": 0},
                 {"literal": true, "range": range(no)?, "guard": 1},
             ],
-            "conditions": [{"literal": false, "range": range(arm.condition)?, "leaves": [0, 1, 2]}],
+            "conditions": [{"literal": false, "range": range(arm.condition)?, "leaves": [0, 1]}],
         })))
     }
 }

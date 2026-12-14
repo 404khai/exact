@@ -282,7 +282,6 @@ fn condition_range_includes_the_closing_parenthesis() {
 }
 
 #[test]
-#[ignore = "awaits serialization of only the two authored leaves"]
 fn condition_lists_exactly_its_two_leaves() {
     let (_, condition) = condition_record("condition-leaves", "flag");
     assert_eq!(
