@@ -918,6 +918,7 @@ grow = [
   [3, "Prune retired Back bindings only on navigation changes and removals. LLP 1172.007 E7."],
   [408, "Admit and present route-owned link menus with current checkmarks. LLP 1245.000 S4."],
   [105, "Animate the current native background after UIKit paints. LLP 1172.012 E4."],
+  [28, "Retire deferred UIKit keyframes before recycling their layers (LLP 1172.012 E1)."],
   [144, "Paint selected linear backgrounds with the local native appearance. LLP 1263."],
   [41, "Use a native text view for selection and share the component traversal with plan admission. LLP 1263."],
   [40, "Preserve UIKit field delegate decisions and distinguish sidebar Clear from Cancel. LLP 1263."],
@@ -2288,6 +2289,7 @@ grow = [
   [11, "Reuse box dependencies for local width flags and count length scans on measured rows (LLP 1186.001 Wave 8A)."],
   [34, "Track the new generation of reused layout slots and check rollback through two replacements (LLP 1186 section 3.4)."],
   [1, "Keep intrinsic sizing keywords with their consuming flex parent (LLP 1186 section 3.4)."],
+  [7, "Revalidate the caller that places an absolute or fixed descendant across static parents (LLP 1186.001 W8D)."],
 ]
 
 [[piece]]
@@ -2427,6 +2429,8 @@ grow = [
   [171, "Use one Apple web configuration and navigation delegate for the isolated, script-free local reader."],
   [72, "Decode reactive HTML documents and invalidate previous reader loads and measurements on replacement."],
   [18, "Retry a deferred document height until accepted or superseded (LLP 1250.001 D3 and LLP 1253.002)."],
+  [5, "Refuse oversized clipboard writes before allocating a pending pasteboard operation (LLP 1172.008.000)."],
+  [32, "Keep module replies queued until granted and validate clipboard wakes before writing."],
 ]
 
 [[piece]]
