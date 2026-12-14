@@ -1218,7 +1218,12 @@ fn display_window_cannot_drop_a_callers_slot_fill() {
         error.contains("list.window-slot") && error.contains("eager list"),
         "{error}"
     );
-    assert!(exact_core_link::emit(&wire).is_err());
+    for error in [
+        exact_core_link::emit(&wire).unwrap_err(),
+        exact_core_link::admit_ios(&wire, false).err().unwrap(),
+    ] {
+        assert!(error.contains("eager list"), "{error}");
+    }
 }
 
 #[test]

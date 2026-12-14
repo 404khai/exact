@@ -292,7 +292,7 @@ pub fn admit_ios(plan: &Plan, with_images: bool) -> Result<Admission, String> {
         links.property_mask |= exact_core_plan::IMAGES;
     }
     let admission = links.admit_on(AdmissionHost::UIKit, plan, |_, _| {})?;
-    admission.require_supported()?;
+    exact_core_plan::require_supported::<{ u32::MAX }>(&admission)?;
     Ok(admission)
 }
 
@@ -495,7 +495,7 @@ fn emit_for(
     }
     let host = native_target.map_or(AdmissionHost::CURRENT, |t| t.host);
     let admission = base_links.admit_on(host, p, |_, _| {})?;
-    admission.require_supported()?;
+    exact_core_plan::require_supported::<{ u32::MAX }>(&admission)?;
     if native_target.is_none() && plan_uses_refresh(p) {
         return Err(
             "pull-to-refresh (`refresh=` / `refreshing=`) requires a native Table::Refresh presenter"
