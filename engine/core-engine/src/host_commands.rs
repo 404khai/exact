@@ -63,15 +63,16 @@ where
         let Some(session) = self.session.as_mut() else {
             return;
         };
-        let drained = session.drain_matching_commands(|name| {
+        let drained = session.drain_command_overloads(|name, n| {
             matches!(name, "setScheme" | "focus" | "blur")
-                || (cfg!(exact_host_appkit)
-                    && (name == "scrollIntoView" || exact_core_plan::appkit_command(name)))
+                || ((cfg!(exact_host_appkit) || (cfg!(target_os = "ios") && n == 4))
+                    && name == "scrollIntoView")
+                || (cfg!(exact_host_appkit) && exact_core_plan::appkit_command(name))
         });
         let session_id = self.view.scene.session();
         for (name, args) in drained {
             let command = match (name.as_str(), args.as_slice()) {
-                ("scrollIntoView", args) if cfg!(exact_host_appkit) => {
+                ("scrollIntoView", args) => {
                     let Some(command) = reveal(session, args) else {
                         continue;
                     };
@@ -238,7 +239,7 @@ where
                         }),
                     };
                     let Some((node, slot)) = node else { continue };
-                    if cfg!(exact_host_appkit) && matches!(position, RevealPosition::Align { .. }) {
+                    if matches!(position, RevealPosition::Align { .. }) {
                         self.reveal_insets(slot);
                     }
                     HostCommand::Reveal(node, position)

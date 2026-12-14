@@ -339,7 +339,7 @@ fn element_reveal_only_links_with_a_scroll_command() {
         let (_, swift) = emit_links(&selected);
         assert_eq!(swift.contains("macRevealOrigin("), enabled);
         exact_core_link::emit_appkit(&plan, false, false, true, selected.scene_admission).unwrap();
-        assert!(exact_core_link::admit_ios(&plan, false).is_err());
+        exact_core_link::admit_ios(&plan, false).unwrap();
     }
 }
 

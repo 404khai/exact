@@ -1281,6 +1281,7 @@ grow = [
   [85, "Publish drag listeners and admit typed local previews without items (LLP 1263.003 D2)."],
   [22, "Publish numeric lift geometry and the host background role (LLP 1263.003 D1)."],
   [28, "Publish photo paths and names together on the drag offer (LLP 1263.003 D1)."],
+  [42, "Route element reveals to UIKit while retaining virtual list seeks and their order (LLP 1258.001 D3)."],
 ]
 
 [[piece]]

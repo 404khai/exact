@@ -1257,11 +1257,12 @@ where
                 && !(cfg!(all(exact_host_appkit, not(exact_core_no_std)))
                     && SELECT & exact_core_plan::HOST_COMMANDS != 0)
         } {
-            for args in session.drain_named_commands("scrollIntoView") {
-                if args.len() == 7 {
-                    if let Some(list_id) = args[0].as_str() {
-                        let _ = session.seek_window_by_id(list_id, &args[1]);
-                    }
+            for (_, args) in
+                session.drain_command_overloads(|name, n| name == "scrollIntoView" && n == 7)
+            {
+                if let [id, key, _, _, _, _, _] = args.as_slice() {
+                    let Some(list_id) = id.as_str() else { continue };
+                    let _ = session.seek_window_by_id(list_id, key);
                 }
             }
         }

@@ -75,6 +75,29 @@ fn hello() -> Plan {
 }
 
 #[test]
+fn list_seeks_leave_element_reveals_in_order_with_field_commands() {
+    let plan = contract::compile(
+        "component App:\n  state count = 0\n  view:\n    text `Count ${count}`\n",
+    )
+    .unwrap();
+    let mut session = boot(&plan, 1, Constraints::new(640, 640)).unwrap();
+    let command = |name: &str, n: usize| (name.to_owned(), vec![Value::Number(0.); n]);
+    let focus = command("focus", 1);
+    let reveal = command("scrollIntoView", 4);
+    let seek = command("scrollIntoView", 7);
+    let blur = command("blur", 0);
+    session.restore_commands(vec![
+        focus.clone(),
+        seek.clone(),
+        reveal.clone(),
+        blur.clone(),
+    ]);
+    let seeks = session.drain_command_overloads(|name, n| name == "scrollIntoView" && n == 7);
+    assert_eq!(seeks, [seek]);
+    assert_eq!(session.drain_commands(), [focus, reveal, blur]);
+}
+
+#[test]
 fn a_page_table_requires_explicit_admission_even_without_tail_opcodes() {
     let plan = contract::compile(
         "component App:\n  resource feed = fetch() pages c: string next p => none limit 3 as shape string\n  view:\n    text \"ready\"\n",
@@ -474,6 +497,8 @@ component App:
         }
         if host != AdmissionHost::AppKit {
             assert!(expected.remove("style.caret_color"));
+        }
+        if host == AdmissionHost::Portable {
             for edge in ["top", "right", "bottom", "left"] {
                 assert!(expected.remove(&format!("style.scroll_margin_{edge}")));
                 assert!(expected.remove(&format!("style.scroll_padding_{edge}")));

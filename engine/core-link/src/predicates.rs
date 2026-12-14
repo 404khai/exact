@@ -154,6 +154,11 @@ pub fn plan_uses_material(p: &Plan) -> bool {
     })
 }
 
+/// A four-argument reveal names an element. List seeks have their own window driver.
+pub fn plan_uses_element_reveal(p: &Plan) -> bool {
+    exact_core_plan::any_command(p, |name, n| name == "scrollIntoView" && n == 4)
+}
+
 /// UIKit can install field commands independently of app appearance.
 pub fn plan_uses_field_commands(p: &Plan) -> bool {
     exact_core_plan::any_command(p, |name, _| matches!(name, "focus" | "blur"))
