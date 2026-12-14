@@ -1334,6 +1334,7 @@ grow = [
   [34, "Reject moving rotation choices along a named photo drag path (LLP 1172.012 E1)."],
   [69, "Select rotation and pivot checks with the paint that needs them (LLP 1172.012 E1)."],
   [5, "Reserve one mounted rotation choice and select the winning literals (LLP 1172.012 E1)."],
+  [6, "Resolve rotation state and items through the same active fill callers (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

@@ -402,6 +402,61 @@ component Panel:
 }
 
 #[test]
+fn uikit_rotation_reads_state_from_the_effective_fill_caller() {
+    let mut plan = contract::compile_at_tier(
+        r#"component App:
+  view:
+    column:
+      for i in range(2) key=i:
+        Panel()
+        Panel()
+component Panel:
+  state turned = true
+  view:
+    Wrapper():
+      text "Arrow" rotate=(turned ? "30deg" : "none")
+component Wrapper:
+  slot
+  view:
+    view:
+      children
+"#,
+        contract::ComponentTier::Frames,
+    )
+    .unwrap();
+    let mut frame = plan
+        .component_use_frames
+        .iter()
+        .find(|f| f.slot_arm.is_some())
+        .unwrap()
+        .clone();
+    let mut other = plan.component_use(frame.use_id).clone();
+    assert_eq!(other.arm, plan.slots[0].owner);
+    other.arm = None;
+    other.parent = Some(exact_plan::NodesId(0));
+    other.order = 1;
+    frame.use_id = exact_plan::ComponentUsesId(plan.component_uses.len() as u32);
+    plan.component_uses.push(other);
+    let mut empty = frame.clone();
+    empty.slot_arm = None;
+    let n = plan.component_use_frames.len();
+    plan.component_use_frames.extend([empty, frame]);
+    let wire = Plan::decode(&plan.encode()).unwrap();
+    exact_core_link::admit_ios(&wire, false).unwrap();
+    exact_core_link::emit_uikit(&wire, false, false, true, false).unwrap();
+    #[cfg(all(exact_native, not(exact_host_appkit)))]
+    boot(
+        &wire,
+        1,
+        Default::default(),
+        exact_core_plan::StyleColumn::Ios,
+    )
+    .unwrap();
+    plan.component_use_frames.swap(n, n + 1);
+    refuse_rotation(&plan);
+}
+
+#[test]
 fn uikit_rotation_uses_the_returned_list_to_type_an_item() {
     let p = contract::compile(
         r#"component App:

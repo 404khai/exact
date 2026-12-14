@@ -191,7 +191,19 @@ fn grid_binding(b: &BindingsRow) -> bool {
     b.kind == BindingKind::Style && b.id == crate::vocab::StyleId::GridTemplateColumns as u16
 }
 
-/// Whether a grid or list binding can read the frame that owns its guard.
+/// The renderer restores only the first frame for a component use.
+pub(super) fn fill_callers(
+    p: &Plan,
+    arm: exact_plan::ArmsId,
+) -> impl Iterator<Item = &exact_plan::ComponentUseFramesRow> {
+    p.component_use_frames.iter().filter(move |frame| {
+        frame.slot_arm == Some(arm)
+            && p.use_frame(frame.use_id)
+                .is_some_and(|first| core::ptr::eq(first, *frame))
+    })
+}
+
+/// Whether a binding can read the frame that owns its guard.
 pub fn grid_guard_in_scope(
     p: &Plan,
     mut arm: Option<exact_plan::ArmsId>,
@@ -200,7 +212,7 @@ pub fn grid_guard_in_scope(
     for _ in 0..=exact_plan::MAX_SITE_DEPTH {
         let Some(id) = arm else { return false };
         // A slot fill renders in its caller's frame. Its carrier has no state.
-        let mut fills = p.component_use_frames.iter().filter(|f| f.slot_arm == arm);
+        let mut fills = fill_callers(p, id);
         if let Some(fill) = fills.next() {
             if fills.next().is_some() || p.component_defs.iter().any(|d| d.arm == id) {
                 return false;

@@ -372,11 +372,7 @@ pub(crate) fn guard_source<const FILLS: bool>(
             if !FILLS || !exact_core_regions::template::captures_arm_context(p) {
                 return None;
             }
-            let mut frames = p.component_use_frames.iter().filter(|frame| {
-                frame.slot_arm == arm
-                    && p.use_frame(frame.use_id)
-                        .is_some_and(|first| core::ptr::eq(first, *frame))
-            });
+            let mut frames = crate::style_selection::fill_callers(p, id);
             let frame = frames.next()?;
             if frames.next().is_some() || p.component_defs.iter().any(|d| d.arm == id) {
                 return None;
