@@ -3050,6 +3050,7 @@ grow = [
   [15, "Match Mac image sources by exact bytes and keep the decode key with each request (LLP 1252 section 8)."],
   [-1, "Replace the unused Mac paint mask with the last drawn bounds and resize the clip after placement (LLP 1252 section 11)."],
   [31, "Keep Mac scroll clips aligned with their viewport through placement, hit testing and resize (LLP 1252 D3)."],
+  [-1, "Refresh the Mac list row count even when the estimated height stays the same (LLP 1252 D3)."],
 ]
 
 [[piece]]

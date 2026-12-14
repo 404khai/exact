@@ -625,14 +625,13 @@ final class SceneScrollView: NSScrollView {
     let target = CGSize(
       width: max(bounds.width, size.width), height: max(bounds.height, size.height))
     let prev = flippedDoc.frame.size
+    // A replacement can have the same estimated height with a different row count.
+    let rows = host?.session.map { appListRowCount($0, nodeId) } ?? 0
+    let sameList = rows > 0 && rows == listRowCount
+    listRowCount = rows
+    if !sameList { pendingEndGeneration = nil }
     if prev != target {
       if primary { beforeResize = ClipPosition(contentView) }
-      // Measured rows can grow the document after the clip reached its old end.
-      // Appending another page changes the logical count and leaves the reader there.
-      let rows = host?.session.map { appListRowCount($0, nodeId) } ?? 0
-      let sameList = rows > 0 && rows == listRowCount
-      listRowCount = rows
-      if !sameList { pendingEndGeneration = nil }
       let end = contentView.scrollRange
       let reached = end.height > 0 && contentView.bounds.minY >= end.maxY - 1e-7
       flippedDoc.frame = CGRect(origin: .zero, size: target)
