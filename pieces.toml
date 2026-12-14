@@ -1595,6 +1595,7 @@ grow = [
   [2, "Mark explicit Tab ranks and retained focus in native keyboard hints (LLP 1172.015 E11)."],
   [1, "Omit native scroll spacing from products that build without the standard library (LLP 1172.002 E7, P9)."],
   [-3, "Use the mounted leaf and native target checks for Android rotation and Apple presentation (LLP 1172.012 E1)."],
+  [5, "Share the theme collision check across native rotation presenters (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

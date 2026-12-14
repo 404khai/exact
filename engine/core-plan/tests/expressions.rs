@@ -40,42 +40,29 @@ fn uikit_rotation_needs_a_presenter_even_with_controls() {
 fn appkit_and_android_rotation_keep_their_literal_boundaries() {
     use exact_core_plan::{AdmissionHost, StyleColumn, CONTROLS};
     use AdmissionHost::{AndroidCanvas, AppKit};
-    for (node, mac, canvas) in [
-        (r#"view rotate="45deg""#, true, true),
-        (r#"text "Turn" rotate="0 0 -1 90deg""#, true, true),
-        (r#"view rotate="none""#, true, true),
-        (r#"view rotate="x 45deg""#, false, false),
-        (r#"view rotate="y 45deg""#, false, false),
-        (r#"view rotate=(on ? "45deg" : "none")"#, false, false),
-        ("column rotate=\"1turn\":\n      text \"Child\"", true, true),
-        (
-            "column rotate=\"30deg\":\n      text \"Child\"",
-            true,
-            false,
-        ),
-        (r#"input aria-label="Name" rotate="30deg""#, true, false),
-    ] {
-        let source = format!("component App:\n  state on = false\n  view:\n    {node}\n");
-        let plan = contract::compile(&source).unwrap();
-        exact_core_link::admit_ios(&plan, false).unwrap();
-        for (host, valid) in [(AppKit, mac), (AndroidCanvas, canvas)] {
+    fn check(plan: &Plan, node: &str, mac: bool, canvas: bool) {
+        for (name, host, valid) in [("AppKit", AppKit, mac), ("Android", AndroidCanvas, canvas)] {
             for controls in [0, CONTROLS] {
                 let mut links = exact_core_link::dynamic(StyleColumn::Web);
                 links.property_mask |= controls;
-                let report = links.admit_on(host, &plan, |_, _| {}).unwrap();
+                let report = links.admit_on(host, plan, |_, _| {}).unwrap();
                 assert_eq!(
                     report.missing.is_empty(),
                     valid,
-                    "{node} {:?}",
+                    "{name} {controls} {node} {:?}",
                     report.missing
                 );
                 for key in ["value.style.rotate", "value.style.rotate_axis"] {
-                    assert_eq!(report.missing.contains_key(key), !valid, "{key} {node}");
+                    assert_eq!(
+                        report.missing.contains_key(key),
+                        !valid,
+                        "{name} {controls} {key} {node}"
+                    );
                 }
             }
         }
         for scene in [false, true] {
-            let product = exact_core_link::emit_appkit(&plan, false, false, true, scene);
+            let product = exact_core_link::emit_appkit(plan, false, false, true, scene);
             assert_eq!(product.is_ok(), mac, "{node} {product:?}");
             if let Ok(product) = product {
                 assert!(product.contains(".with_rotation::<false, false>()"));
@@ -91,13 +78,43 @@ fn appkit_and_android_rotation_keep_their_literal_boundaries() {
                 );
             }
         }
-        assert!(exact_core_link::emit_appkit(&plan, false, false, false, false).is_err());
+        assert!(exact_core_link::emit_appkit(plan, false, false, false, false).is_err());
         if AdmissionHost::CURRENT == AndroidCanvas && cfg!(exact_native) {
-            let emitted = exact_core_link::emit(&plan);
+            let emitted = exact_core_link::emit(plan);
             assert_eq!(emitted.is_ok(), canvas, "{node} {emitted:?}");
-            assert!(exact_core_link::emit_terminal(&plan).is_err());
+            assert!(exact_core_link::emit_terminal(plan).is_err());
         }
     }
+    let compile = |node: &str| {
+        let source = format!("component App:\n  state on = false\n  view:\n    {node}\n");
+        contract::compile(&source).unwrap()
+    };
+    let full_turn = "column rotate=\"1turn\":\n      text \"Child\"";
+    for (node, mac, canvas) in [
+        (r#"view rotate="45deg""#, true, true),
+        (r#"text "Turn" rotate="0 0 -1 90deg""#, true, true),
+        (r#"view rotate="none""#, true, true),
+        (r#"view rotate="x 45deg""#, false, false),
+        (r#"view rotate="y 45deg""#, false, false),
+        (r#"view rotate=(on ? "45deg" : "none")"#, false, false),
+        (full_turn, true, true),
+        (
+            "column rotate=\"30deg\":\n      text \"Child\"",
+            true,
+            false,
+        ),
+        (r#"input aria-label="Name" rotate="30deg""#, true, false),
+    ] {
+        let plan = compile(node);
+        exact_core_link::admit_ios(&plan, false).unwrap();
+        check(&plan, node, mac, canvas);
+    }
+
+    let mut builder = exact_plan::builder::PlanBuilder::from_plan(compile(full_turn));
+    builder.theme_token("1turn", "", "30", 2, &[]);
+    let plan = Plan::decode(&builder.finish().unwrap().encode()).unwrap();
+    refuse_rotation(&plan);
+    check(&plan, "theme collision", false, false);
 }
 
 #[test]

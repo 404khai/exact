@@ -138,13 +138,25 @@ pub fn resolves_policy(b: &BindingsRow) -> bool {
     }
 }
 
+// Dynamic paint resolves token names before parsing. In a decoded plan, a
+// token named "1turn" could move a container admitted for an identity pose.
+fn rotation_value(plan: &Plan, value: &exact_plan::Value) -> Option<([f32; 3], f32)> {
+    if value
+        .as_str()
+        .is_some_and(|s| crate::theme::any_token(plan, s).is_some())
+    {
+        return None;
+    }
+    crate::paint::rotation(value)
+}
+
 /// Signed degrees for a literal rotation on AppKit or the Android canvas.
 pub fn planar_rotation(plan: &Plan, binding: &BindingsRow) -> Option<f32> {
     if !rotates(binding) {
         return None;
     }
     let value = crate::literal_value(plan, binding)?;
-    planar_degrees(crate::paint::rotation(&value)?)
+    planar_degrees(rotation_value(plan, &value)?)
 }
 
 /// Affine presenters turn a negative z axis into the opposite angle.
@@ -290,14 +302,10 @@ fn rotation_choices<const CHOICES: bool>(
         crate::direct(plan.code(b.expr), Opcode::LoadDerive).map(|id| plan.derives[id as usize].ty);
     let mut moves = false;
     let mut check = |value: exact_plan::Value| {
-        if ty.is_some_and(|ty| !value.conforms(plan, ty))
-            || value
-                .as_str()
-                .is_some_and(|s| crate::theme::any_token(plan, s).is_some())
-        {
+        if ty.is_some_and(|ty| !value.conforms(plan, ty)) {
             return None;
         }
-        let rotation = crate::paint::rotation(&value)?;
+        let rotation = rotation_value(plan, &value)?;
         moves |= rotation.1 != 0.;
         (!planar || planar_degrees(rotation).is_some()).then_some(())
     };
