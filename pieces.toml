@@ -994,6 +994,7 @@ grow = [
   [2, "Apply authored snap padding inside current visible bounds. LLP 1172.002 E7."],
   [-8, "Share caption sizing across Apple session constructors. LLP 1258.003 D1."],
   [8, "Keep scene text names accessible when UILabel has no direct text (LLP 1172.023.000 R8)."],
+  [29, "Select controller reporting and clear the primary scroll under transparent bars. LLP 1245.000 S3."],
 ]
 
 [[piece]]
@@ -3087,6 +3088,7 @@ grow = [
   [28, "Select and resolve the nearest Return policy for Mac buttons (LLP 1252 D3)."],
   [15, "Keep the Mac editor focused and commit a changed draft before a press (LLP 1253.000 D3)."],
   [38, "Separate click focus from keyboard traversal and respect explicit Tab stops and retaining groups (LLP 1252 D3)."],
+  [7, "Share Tab traversal across buttons and custom focus targets and let a click reach a focusable box (LLP 1252 D3)."],
 ]
 
 [[piece]]

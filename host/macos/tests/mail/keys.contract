@@ -152,6 +152,10 @@ component App:
           column:
             button press=activateButton tabindex=0 testId="return-button":
               text "Accept"
+          row keydown=listen tabindex=0 testId="key-stop" width=60 height=28:
+            text "Keys"
+          row tabindex=-1 testId="skip-stop" width=60 height=28:
+            text "Skip"
           row role="button" press=activateButton tabindex=0 testId="custom-stop" width=60 height=28:
             text "Pick"
           column -exact-return-presses="none":
