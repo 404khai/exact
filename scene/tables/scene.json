@@ -3681,6 +3681,25 @@
       ]
     },
     {
+      "name": "ForegroundBlur",
+      "rows": "foreground_blurs",
+      "feature": "native",
+      "presented": true,
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "radius",
+          "f32"
+        ]
+      ]
+    },
+    {
       "name": "ScrollEdge",
       "rows": "scroll_edges",
       "feature": "native",
@@ -4518,8 +4537,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 82,
-  "admission_version": 83,
+  "native_version": 84,
+  "admission_version": 85,
   "field_traits": {
     "content": [
       [
@@ -4976,6 +4995,7 @@
     "scroll_edge_effect": "scroll_edge",
     "scroll_edge_effect_hidden": "scroll_edge",
     "press_haptic": "press_feedback",
+    "filter": "foreground_blur",
     "press_opacity": "press_feedback",
     "press_opacity_to": "press_feedback",
     "press_scale": "press_feedback",
@@ -5101,8 +5121,8 @@
   },
   "vector_version": 147,
   "typography_vector_version": 148,
-  "native_vector_version": 167,
-  "admission_vector_version": 168,
+  "native_vector_version": 169,
+  "admission_vector_version": 170,
   "vector_kinds": [
     {
       "name": "Svg",

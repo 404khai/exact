@@ -460,6 +460,7 @@ component App:
             assert!(matches!(lookup("style.transition"), Some(Lower::Metadata)));
             assert!(lookup("style.layout_transition").is_none());
             assert!(expected.remove("style.press_haptic"));
+            assert!(expected.remove("style.filter"));
         }
         if host != AdmissionHost::AppKit {
             assert!(expected.remove("style.caret_color"));

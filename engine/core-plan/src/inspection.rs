@@ -792,7 +792,21 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
     let mut offsets = styles
         .filter(|_| SELECT & BOUND_STYLE != 0)
         .and_then(|s| Some((s.offsets?, s.parse, Default::default())));
+    let filters = host == AdmissionHost::UIKit
+        && rules.contains_key(&(BindingKind::Style, exact_schema::StyleId::Filter as u16));
     for (i, n) in p.nodes.iter().enumerate() {
+        if filters {
+            for id in n.bindings.iter().filter(|id| {
+                let b = p.binding(*id);
+                b.kind == BindingKind::Style && b.id == exact_schema::StyleId::Filter as u16
+            }) {
+                if children[i] != 0 || !sites::foreground_text(p, exact_plan::NodesId(i as u32)) {
+                    let key = "value.style.filter";
+                    site(AdmissionSite::Binding(id), key);
+                    mapped(key.into(), 1);
+                }
+            }
+        }
         if SELECT & BOUND_STYLE != 0
             && control_ancestors.contains(&(i as u32))
             && n.bindings.iter().any(|id| {

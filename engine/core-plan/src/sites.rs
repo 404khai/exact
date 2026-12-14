@@ -27,6 +27,61 @@ pub(super) fn enclosing_row(p: &Plan, node: &exact_plan::NodesRow) -> Option<Nod
     None
 }
 
+/// A foreground text filter draws the label's own ink, including its font and colour.
+pub(super) fn foreground_text(plan: &Plan, id: NodesId) -> bool {
+    use crate::vocab::StyleId as S;
+    let node = plan.node(id);
+    if node.node_type != NodeType::Text as u8
+        || !node.handlers.is_empty()
+        || plan.regions.iter().any(|r| r.parent == Some(id))
+    {
+        return false;
+    }
+    if node
+        .bindings
+        .iter()
+        .map(|b| plan.binding(b))
+        .any(|b| match b.kind {
+            BindingKind::Prop => b.id == PropId::Href as u16,
+            BindingKind::Style if b.written => !matches!(
+                S::from_bit(b.id.into()),
+                Some(
+                    S::Filter
+                        | S::TextColor
+                        | S::FontSize
+                        | S::FontWeight
+                        | S::FontStyle
+                        | S::FontFamily
+                        | S::TextAlign
+                        | S::LineHeight
+                        | S::LetterSpacing
+                        | S::Opacity
+                        | S::Width
+                        | S::Height
+                        | S::MaxWidth
+                        | S::MaxHeight
+                        | S::MinWidth
+                        | S::MinHeight
+                        | S::AlignSelf
+                        | S::MarginLeft
+                        | S::MarginRight
+                        | S::MarginTop
+                        | S::MarginBottom
+                )
+            ),
+            _ => false,
+        })
+    {
+        return false;
+    }
+    !core::iter::successors(enclosing(plan, id), |&n| enclosing(plan, n)).any(|n| {
+        matches!(
+            NodeType::from_wire(plan.node(n).node_type),
+            Some(NodeType::Control | NodeType::TextInput | NodeType::Text)
+        )
+    })
+}
+
 #[derive(Copy, Clone, Default)]
 pub struct Site {
     pub declaration: u32,

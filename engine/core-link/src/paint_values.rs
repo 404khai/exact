@@ -9,6 +9,20 @@ const _: () = {
     assert!(exact_motion::MAX_KEYFRAMES == exact_scene::motion::MAX_STOPS);
 };
 
+pub fn plan_uses_foreground_blur(plan: &Plan) -> bool {
+    use exact_kernel_style::svg::filter::{FilterFn, FilterList};
+    plan.bindings.iter().any(|b| {
+        b.kind == exact_plan::BindingKind::Style
+            && b.id == StyleId::Filter as u16
+            && !super::super::literal_value(plan, &b)
+                .and_then(|value| FilterList::parse(value.as_str()?))
+                .is_some_and(|f| {
+                    f.0.iter()
+                        .all(|op| matches!(op, FilterFn::Blur(radius) if *radius == 0.))
+                })
+    })
+}
+
 /// Whether `p` declares any `box-shadow` binding whose value is not statically `"none"`.
 pub fn plan_uses_box_shadow(p: &Plan) -> bool {
     let box_shadow = StyleId::BoxShadow as u16;
@@ -593,6 +607,15 @@ pub(super) fn parse(
         return Some(PaintOp::press_background_color(pair));
     }
     match (f, patch.get(k)) {
+        (PaintField::ForegroundBlur, RowValue::Filter(filters)) => {
+            use exact_kernel_style::svg::filter::FilterFn;
+            let radius = match filters.0.as_slice() {
+                [] => 0.,
+                [FilterFn::Blur(radius)] if (0. ..=64.).contains(radius) => *radius,
+                _ => return None,
+            };
+            Some(PaintOp::foreground_blur(radius.to_bits()))
+        }
         (PaintField::PressHaptic, RowValue::Enum("none")) => Some(PaintOp::press_haptic(0)),
         (PaintField::PressHaptic, RowValue::Enum(word)) => {
             let cue = exact_plan::HAPTIC_KINDS

@@ -39,7 +39,8 @@ pub use predicates::{
     plan_uses_standalone_translate, plan_uses_vectors, plan_uses_video, plan_uses_window_commands,
 };
 pub use style::paint_values::{
-    plan_uses_animations, plan_uses_box_shadow, plan_uses_press_feedback, plan_uses_translate,
+    plan_uses_animations, plan_uses_box_shadow, plan_uses_foreground_blur,
+    plan_uses_press_feedback, plan_uses_translate,
 };
 
 pub use tier2::{
@@ -1015,6 +1016,7 @@ fn style_entries(
                         (F::Translate, V::Pair(p)) => format!("translate({p:?})"),
                         (F::TranslatePercent, V::Pair(p)) => format!("translate_percent({p:?})"),
                         (F::TranslateZ, V::Points(n)) => format!("translate_z({n})"),
+                        (F::ForegroundBlur, V::Points(bits)) => format!("foreground_blur({bits})"),
                         (F::PressHaptic, V::Fit(n)) => format!("press_haptic({n})"),
                         (F::Scale, V::Points(n)) => format!("scale({n})"),
                         (F::Transition, V::Fit(i)) => format!("skip_transition({})", i != 0),
