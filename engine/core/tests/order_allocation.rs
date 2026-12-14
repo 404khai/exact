@@ -180,6 +180,38 @@ fn order_edits_survive_each_allocation_refusal() {
 }
 
 #[test]
+fn row_storage_borrows_plain_labels_from_the_receipt() {
+    use exact_core::keyed::{KeyedEdit, Scalar};
+    const BYTES: usize = 2039;
+    for copy in [false, true] {
+        let (mut s, p) = common::mount(false);
+        for ch in ["a", "b"] {
+            let label = ch.repeat(BYTES);
+            let fields = vec![Scalar::U32(0), Scalar::Utf8(label.clone())];
+            let edit = match s.collection(p).unwrap().iter().next() {
+                None => KeyedEdit::Insert { at: 0, fields },
+                Some(id) => KeyedEdit::Update { id, fields },
+            };
+            let receipt = common::receipt(&s, p, vec![edit]);
+            let allocations = s
+                .turn(|t| {
+                    REQUEST.set(Some((BYTES, usize::MAX)));
+                    let receipt = if copy { receipt.clone() } else { receipt };
+                    let result = t.apply_keyed(receipt);
+                    let (_, left) = REQUEST.replace(None).unwrap();
+                    result.map(|()| usize::MAX - left)
+                })
+                .unwrap();
+            let id = s.collection(p).unwrap().iter().next().unwrap();
+            assert_eq!(s.reader().get(id).unwrap().text, label.as_str());
+            // Scene and layout each retain the text. A cloned receipt adds a third copy.
+            assert_eq!(allocations, 2 + usize::from(copy), "{ch}, copy={copy}");
+            common::settle(&mut s);
+        }
+    }
+}
+
+#[test]
 fn a_position_label_reservation_can_refuse_after_an_insertion() {
     use exact_core::keyed::RowBinding;
     const BYTES: usize = 4109;
