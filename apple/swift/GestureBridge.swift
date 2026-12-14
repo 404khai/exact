@@ -4,7 +4,9 @@ import UIKit.UIGestureRecognizerSubclass
 
 // Measure travel from the adjusted top, even when a parent obscures it.
 @MainActor
-private func reorderViewport(_ v: UIView, in root: UIView, _ out: UnsafeMutablePointer<Double>)
+private func reorderViewport(
+  _ v: UIView, in root: UIView, _ out: UnsafeMutablePointer<Double>, credit: UIEdgeInsets = .zero
+)
   -> Bool
 {
   let r = v.convert(v.bounds, to: root)
@@ -17,10 +19,11 @@ private func reorderViewport(_ v: UIView, in root: UIView, _ out: UnsafeMutableP
   // Only the visible part can receive a drop or drive edge scrolling.
   // Parent scroll offsets are already included in the conversion to root.
   let top = r.minY + inset.top
-  var left = r.minX + max(0, inset.left)
-  var right = r.maxX - max(0, inset.right)
-  var upper = max(r.minY, top)
-  var lower = r.maxY - max(0, inset.bottom)
+  // Padding scrolls away. Restore its credit only at the visible edges.
+  var left = r.minX + max(0, inset.left + credit.left)
+  var right = r.maxX - max(0, inset.right + credit.right)
+  var upper = max(r.minY, top + credit.top)
+  var lower = r.maxY - max(0, inset.bottom + credit.bottom)
   guard inset.left.isFinite, inset.right.isFinite, !v.isHidden else { return false }
   var ancestor = v.superview
   while let parent = ancestor {
@@ -393,7 +396,8 @@ final class GestureSessionHost {
           if let s = v as? UIScrollView, p.pointee.reported.insert(lid).inserted {
             p.pointee.sv.reorderEnqueueScroll(s, interactive: false)
           }
-          return reorderViewport(v, in: p.pointee.sv, out)
+          let sv = p.pointee.sv
+          return reorderViewport(v, in: sv, out, credit: reorderCredit(sv, lid))
         }
       },
       { ptr, hid, disabled in
@@ -469,7 +473,7 @@ final class GestureSessionHost {
       return MainActor.assumeIsolated {
         let sv = Unmanaged<SessionView>.fromOpaque(ptr).takeUnretainedValue()
         guard let list = sv.views[lid] else { return false }
-        return reorderViewport(list, in: sv, out)
+        return reorderViewport(list, in: sv, out, credit: reorderCredit(sv, lid))
       }
     }
     reorderContact.retireIfLost(valid)?.interruptReorder()

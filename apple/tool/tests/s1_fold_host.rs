@@ -479,6 +479,7 @@ struct ProbeSnapshot {
   return revision == 9 && (node == 11 || node == 12) ? view.terms : nil
 }
 
+struct ReorderClearance: Equatable { let edges: UIEdgeInsets }
 final class SessionView: UIView {
   var observed: CGRect?
   var scrollInsets = ViewportScrollInsets()
@@ -1083,6 +1084,8 @@ struct FoldHostProbeMain {
     session.padding.top = 4
     session.applyReportedInsets()
     check(native.adjustedContentInset.top == paid - 1, "document padding cleared twice")
+    check(session.scrollInsets.applied[11]?.reorder.edges.top == 4,
+      "automatic inset lost the credited part")
     check(native.verticalScrollIndicatorInsets == .zero, "padding changed the automatic indicator")
     let writes = native.contentWrites
     session.applyReportedInsets()
@@ -1257,6 +1260,62 @@ struct FoldHostProbeMain {
     port.removeFromSuperview()
     other.removeFromSuperview()
     content.host = nil
+    // Controller clearance paid by the document scrolls away with the rows.
+    let cards = SessionView(frame: CGRect(x:0,y:0,width:360,height:400))
+    let list = UIScrollView(frame: cards.bounds)
+    list.contentSize = CGSize(width:500,height:900)
+    list.contentInsetAdjustmentBehavior = .never
+    list.automaticallyAdjustsScrollIndicatorInsets = false
+    cards.addSubview(list)
+    cards.views[11] = list
+    cards.snapshot?.header.revision = 9
+    cards.locateScrollInset(11, under: cards)
+    cards.terms.overlap.top = 64
+    cards.terms.overlap.left = 24
+    cards.terms.overlap.right = 16
+    cards.terms.overlap.bottom = 34
+    cards.terms.keyboard.bottom = 140
+    cards.padding = cards.terms.overlap
+    cards.padding.bottom = 140
+    cards.used = cards.padding
+    cards.used?.top = 110
+    cards.applyReportedInsets()
+    list.contentOffset = CGPoint(x:40,y:90)
+    var g = [Double](repeating: 0, count: 9)
+    func sampleList(_ top: Double = 64) {
+      let queries = cards.queries.count
+      let credit = cards.scrollInsets.applied[11]?.reorder.edges ?? .zero
+      check(reorderViewport(list, in: cards, &g, credit: credit), "missing reorder list")
+      check(cards.queries.count == queries, "drag re-read scroll terms")
+      check(g[0] == 24 && g[1] == top && g[2] == 320 && g[3] == 260 - top,
+        "drag entered controller or keyboard coverage: \(g)")
+      check(g[1] - g[8] - g[4] == -90 && g[7] == -40, "document moved with the drag edge")
+    }
+    sampleList()
+    check(g[4] == 90 && g[5] == 500 && g[8] == 64, "credit invented scroll travel")
+    cards.terms.overlap.top = 96
+    cards.padding.top = 96
+    cards.applyReportedInsets()
+    sampleList(96)
+    check(g[8] == 96 && g[4] == 90 && g[5] == 500, "stale credit at equal padding")
+    cards.terms.overlap.top = 64
+    cards.padding.top = 32
+    cards.applyReportedInsets()
+    sampleList()
+    check(g[4] == 122 && g[8] == 32, "partial credit applied twice")
+    cards.padding = ExactSafeAreaInsets()
+    cards.applyReportedInsets()
+    sampleList()
+    check(g[4] == 154 && g[5] == 704 && g[8] == 0, "lost native travel after padding switched")
+    cards.terms.keyboard.bottom = 360
+    cards.padding.bottom = 360
+    cards.used?.bottom = 360
+    cards.applyReportedInsets()
+    let covered = cards.scrollInsets.applied[11]?.reorder.edges ?? .zero
+    check(reorderViewport(list, in: cards, &g, credit: covered) && g[3] == 0,
+      "a keyboard covering the last row left an active target")
+    cards.retireScrollInset(11, list, keepingDisplay: false)
+    check(cards.scrollInsets.applied[11] == nil, "reused list retained reorder clearance")
     let embedded = SessionView(frame: CGRect(x:0, y:59, width:390, height:751))
     kbHost.addSubview(embedded)
     embedded.snapshot?.header.revision = 9
@@ -1320,6 +1379,9 @@ fn fold_host_and_viewport_verify_regions_segments_and_w1_seeds_on_simulator_1245
         );
     let fold_src = fs::read_to_string(root.join("apple/swift/FoldHost.swift")).unwrap();
     let vp_src = fs::read_to_string(root.join("apple/swift/Viewport.swift")).unwrap();
+    let (geometry, _) = include_str!("../../swift/GestureBridge.swift")
+        .split_once("@MainActor\nprivate func gestureScrollAxes")
+        .unwrap();
 
     let tmp = tempfile::tempdir().unwrap();
     let app_path = tmp.path().join("App.swift");
@@ -1337,7 +1399,7 @@ fn fold_host_and_viewport_verify_regions_segments_and_w1_seeds_on_simulator_1245
     let hinge = source.ends_with("FoldHinge.swift");
     fs::write(
         &harness_path,
-        format!("{FOLD_HOST_HARNESS}\nprivate let hasHingeSDK = {hinge}\n"),
+        format!("{geometry}\n{FOLD_HOST_HARNESS}\nprivate let hasHingeSDK = {hinge}\n"),
     )
     .unwrap();
     let compile = |fold: &Path, out: &Path| {

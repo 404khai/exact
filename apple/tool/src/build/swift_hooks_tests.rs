@@ -1251,3 +1251,56 @@ fn container_automation_hooks_prune_all_uiview_containers_and_support_scroll_onl
         "@inline(__always) func automationList(_ elements: [Any]) -> [Any] { elements }"
     ));
 }
+
+#[test]
+fn reorder_reads_applied_credit_only_with_scroll_padding() {
+    let src = r#"component App
+  state padded = true
+  state cards = ["a", "b"]
+  view
+    main viewport-fit="cover"
+      box height="env(safe-area-inset-top)"
+      list id="cards" virtualized=true estimated-item-height=40 height=200 padding-top="env(safe-area-inset-top)"
+        for card in cards key=card
+          column height=40
+            box reorderFor="cards" width=24 height=24
+            text card
+"#;
+    let fixed = src.replace(
+        r#"padding-top="env(safe-area-inset-top)""#,
+        r#"padding-top="64px""#,
+    );
+    let dynamic = src.replace(
+        r#"padding-top="env(safe-area-inset-top)""#,
+        r#"padding-top=(padded ? "env(safe-area-inset-top)" : "64px")"#,
+    );
+    for (gestures, scroll, viewport, padding, handle, fixture) in [
+        (true, true, true, true, true, src),
+        (true, true, true, true, false, src),
+        (false, true, true, true, false, src),
+        (true, false, true, true, true, src),
+        (true, true, false, true, true, src),
+        (true, true, true, false, true, fixed.as_str()),
+        (true, true, true, true, true, dynamic.as_str()),
+    ] {
+        let mut source = fixture.to_owned();
+        if !handle {
+            source = source.replace(r#"reorderFor="cards""#, "");
+        }
+        let plan = contract::compile(&source).unwrap();
+        let mut out = String::new();
+        SwiftHooks {
+            owner: super::owner_policy(&plan),
+            gestures,
+            scroll,
+            viewport,
+            ..Default::default()
+        }
+        .emit(&mut out);
+        let active = gestures && scroll && viewport && padding && handle;
+        assert_eq!(out.contains("func reorderCredit("), gestures);
+        assert_eq!(out.contains("scrollInsets.applied["), active);
+        assert_eq!(out.contains("let edges: UIEdgeInsets"), active);
+        assert_eq!(out.contains("struct ReorderClearance:"), scroll && viewport);
+    }
+}

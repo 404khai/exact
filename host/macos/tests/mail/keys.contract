@@ -49,7 +49,7 @@ component App:
         command = ""
         choosing = true
       else:
-        log = log + "I"
+        log = log + (k == "k" ? "K" : "I")
   action search(k: string):
     log = log + "S"
   action own(k: string):
@@ -64,7 +64,7 @@ component App:
           text (reversed ? "Restore" : "Swap") testId="order"
         button press=pause testId="pause":
           text (paused ? "Resume" : "Pause") testId="enabled"
-        button press=show testId="show":
+        button press=show aria-keyshortcuts="Meta+U" testId="show":
           text (shown ? "Close" : "Open") testId="palette"
       if shown:
         column keydown=palette:
