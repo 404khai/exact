@@ -1,7 +1,6 @@
 // The page's part of sound (LLP 1183.000 F8), fetched only by a game that registers it:
 // `page` is the one owner of the AudioContext: its gesture, visibility, suspension, closing and reopening.
 import { decodeRefusal, readSidecar } from './refusal.mjs';
-const COUNTS = ['frames', 'ticks', 'starved', 'lateBatches', 'lateCommands', 'held', 'shrunk', 'resyncs', 'skipped', 'starts', 'dropped', 'repeated', 'idle', 'refusals', 'digest', 'next', 'arrived', 'beyond'];
 /** A page session's reading of refusals from the audio thread: a development build's sentence, or a code and its
  * arguments, whose sentence is the sidecar's, fetched at the session's first and kept across its reopenings. */
 export const sentences = (load = () => readSidecar(new URL('./refusals.json', import.meta.url))) => {
@@ -22,18 +21,13 @@ export async function mixer(context, module, sounds, hz, held, sentence, current
   if (!current()) return null;
   const node = new AudioWorkletNode(context, 'exact-mixer', { numberOfInputs: 0, outputChannelCount: [2],
     processorOptions: { module, sounds, rate: context.sampleRate, hz, delay: DELAY, held } });
-  const channel = new MessageChannel(), asked = new Map(); let id = 0;
+  const channel = new MessageChannel();
   node.port.postMessage({ port: channel.port1 }, [channel.port1]);
   node.connect(context.destination);
   node.port.onmessage = ({ data }) => {
     if (data.refused) sentence(data.refused.subarray(0, data.length)).then(text => node.onrefused?.(text));
-    asked.get(data.count)?.(data.values); asked.delete(data.count);
   };
-  /** What the player counts, read on the audio thread. */
-  node.counts = () => new Promise(resolve => {
-    asked.set(++id, ({ values, ...rest }) => resolve({ ...Object.fromEntries(COUNTS.map((name, i) => [name, BigInt.asUintN(64, BigInt(values[i]))])), leads: values.slice(COUNTS.length).map(Number), ...rest }));
-    node.port.postMessage({ count: id });
-  });
+  // Test mixer seam.
   return { node, port: channel.port2 };
 }
 

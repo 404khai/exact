@@ -154,13 +154,32 @@ const nativeAdvance = advance;
   return { host, worker, html, messages };
 }
 
-/** The check page's sound chunks: emitted beside it, they fetch the page's worklet and mixer, and a test may post raw bytes. */
+/** The check page alone asks for counters and copies cue keys from the worker. */
 export function soundCheck(sources) {
-  const worker = sources['./sound-worker.mjs'], seam = '// Test sound seam.';
-  if (!worker.includes(seam)) throw Error('the sound worker\'s seam is missing');
+  const page = sources['./sound.mjs'], worker = sources['./sound-worker.mjs'];
+  const mixerSeam = '// Test mixer seam.', workerSeam = '// Test sound seam.';
+  if (!page.includes(mixerSeam) || !worker.includes(workerSeam)) throw Error('a sound check seam is missing');
+  const counters = `const COUNTS = ['frames', 'ticks', 'starved', 'lateBatches', 'lateCommands', 'held', 'shrunk', 'resyncs', 'skipped', 'starts', 'dropped', 'repeated', 'idle', 'refusals', 'digest', 'next', 'arrived', 'beyond'];
+  const asked = new Map(), receive = node.port.onmessage;
+  let id = 0;
+  node.port.onmessage = event => {
+    const { count, values } = event.data;
+    if (!count) return receive(event);
+    asked.get(count)?.(values);
+    asked.delete(count);
+  };
+  /** What the player counts, read on the audio thread. */
+  node.counts = () => new Promise(resolve => {
+    asked.set(++id, ({ values, ...rest }) => resolve({ ...Object.fromEntries(COUNTS.map((name, i) => [name, BigInt.asUintN(64, BigInt(values[i]))])), leads: values.slice(COUNTS.length).map(Number), ...rest }));
+    node.port.postMessage({ count: id });
+  });`;
+  const ledger = `if (value.raw) port.postMessage({ end: Number(wasm.next_tick(session)), paused, bytes: Uint8Array.from(value.raw) });
+      const words = new BigUint64Array(wasm.memory.buffer, wasm.sound_keys(sound), wasm.sound_keys_len(sound));
+      const keys = Array.from({ length: words.length / 5 }, (_, i) => words.slice(5 * i, 5 * i + 5).join(':'));
+      return { cues: Number(count(0)), history: Number(count(1)), dropped: Number(count(2)), paused: Number(count(3)), beyond: Number(count(4)), keys };`;
   return {
-    'sound.mjs': sources['./sound.mjs'].replaceAll("new URL('./", "new URL('../"),
-    'sound-worker.mjs': worker.replace(seam, 'if (value.raw) port.postMessage({ end: Number(wasm.next_tick(session)), paused, bytes: Uint8Array.from(value.raw) });'),
+    'sound.mjs': page.replaceAll("new URL('./", "new URL('../").replace(mixerSeam, counters),
+    'sound-worker.mjs': worker.replace(workerSeam, ledger),
   };
 }
 

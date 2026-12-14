@@ -150,3 +150,44 @@ describe('the game module a page build reads', () => {
   });
 });
 
+
+test('only the check page requests the player counters and copies the worker ledger', async () => {
+  const { soundCheck } = await import('./inject.mjs');
+  const { compile } = await import('./lifecycle-cases.mjs');
+  const sources = { './sound.mjs': await readFile('game/web/sound.mjs', 'utf8'), './sound-worker.mjs': await readFile('game/web/sound-worker.mjs', 'utf8') };
+  const checked = soundCheck(sources);
+  const words = new BigUint64Array([1n, 2n, 3n, 4n, 5n]);
+  let reads = 0;
+  const wasm = { memory: words, sound_new() {}, sound_open() {}, sound_count: (_, i) => BigInt(i), sound_keys: () => { reads++; return 0; }, sound_keys_len: () => words.length };
+  const worker = src => compile(src, {}, 'worker')(wasm, 1, 60);
+  worker(sources['./sound-worker.mjs']).message({ open: 48000 });
+  assert.equal(reads, 0, 'opening a game should leave the ledger in Wasm');
+  const snapshot = worker(checked['sound-worker.mjs']).message({});
+  assert.deepEqual(snapshot.keys, ['1:2:3:4:5']);
+  assert.equal(snapshot.paused, 3);
+
+  const env = {
+    AudioWorkletNode: class {
+      port = { postMessage: ({ count }) => {
+        const values = Array.from({ length: 34 }, (_, i) => String(i));
+        if (count) this.port.onmessage({ data: { count, values: { values } } });
+      } };
+      connect() {}
+    },
+    MessageChannel: class {
+      port1 = {};
+      port2 = {};
+    },
+  };
+  for (const [source, check] of [[sources['./sound.mjs'], false], [checked['sound.mjs'], true]]) {
+    const mixer = compile(source, env, 'mixer');
+    const { node } = await mixer({ audioWorklet: { addModule() {} } }, null, [], 60, true, async () => 'bad batch');
+    let refusal;
+    node.onrefused = text => { refusal = text; };
+    node.port.onmessage({ data: { refused: Uint8Array.of(1), length: 1 } });
+    await Promise.resolve();
+    assert.equal(refusal, 'bad batch');
+    if (check) assert.equal((await node.counts()).digest, 14n);
+    else assert.equal(node.counts, undefined);
+  }
+});
