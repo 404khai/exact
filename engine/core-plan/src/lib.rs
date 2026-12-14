@@ -230,7 +230,7 @@ impl Links {
                         && (appkit || (!matches!(rule, Lower::Style(p) if p.scroll_spacing())
                         && !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16)))
                 })
-                .or_else(|| (uikit && key == "handlers.event.pan").then_some(Lower::Metadata))
+                .or_else(|| ((uikit || appkit) && key == "handlers.event.pan").then_some(Lower::Metadata))
                 .or_else(|| {
                     (appkit && matches!(key,
                         "handlers.event.pointerdown" | "handlers.event.pointermove" | "handlers.event.pointerup"))

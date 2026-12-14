@@ -1,7 +1,7 @@
-//! A scroll of a routed page with nothing pending allocates nothing to learn whether a
-//! navigation entry covers its list, however many visits the router holds.
+//! Allocation bounds for routing scroll input and publishing list rows.
 use exact_core_engine::{CoreEngine, HostInputs};
 use exact_engine_api::*;
+use exact_scene::{Item, Node, Producer, Tables, Text};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -126,4 +126,119 @@ fn a_clean_scroll_allocates_nothing_for_what_was_visited() {
         .map(|at| read[at])
         .collect();
     assert!(taken.iter().all(|n| *n == plain), "{plain}: {read:?}");
+}
+
+fn rows(count: u32) -> Tables {
+    let mut tables = Tables {
+        roots: vec![1],
+        ..Tables::default()
+    };
+    let mut add = |node, children| {
+        tables.items.push(Item {
+            node: Node {
+                node,
+                generation: 1,
+                ..Node::default()
+            },
+            children,
+        })
+    };
+    add(1, (1..=count).map(|i| i * 2).collect());
+    for i in 1..=count {
+        let node = i * 2 + 1;
+        add(node - 1, vec![node]);
+        add(node, vec![]);
+        tables.sides.texts.insert(
+            node.into(),
+            (
+                Text {
+                    node,
+                    ..Text::default()
+                },
+                format!("✉ {i}"),
+            ),
+        );
+    }
+    tables
+}
+
+#[test]
+fn packing_a_window_allocates_for_arenas_instead_of_each_child_list_and_string() {
+    fn pack(count: u32, clone_children: bool, clone_text: bool) -> usize {
+        let tables = rows(count);
+        let before = tables.clone();
+        let mut producer = Producer::new(1, 1).unwrap();
+        ALLOCATIONS.with(|c| c.set(Some(0)));
+        if clone_children {
+            for item in &tables.items {
+                std::hint::black_box(item.children.clone());
+            }
+        }
+        if clone_text {
+            for (_, text) in tables.sides.texts.values() {
+                std::hint::black_box(text.clone());
+            }
+        }
+        let whole = producer.next(tables).unwrap().unwrap();
+        let made = ALLOCATIONS.with(|c| c.replace(None)).unwrap();
+        assert_eq!(Tables::of(&whole).unwrap(), before);
+        made
+    }
+
+    let window = pack(128, false, false);
+    let long = pack(1024, false, false);
+    println!("128 rows: {window}, 1024 rows: {long}");
+    let bounded = |n: usize| n <= window + 8;
+    assert!(bounded(long));
+    assert!(!bounded(pack(1024, true, false)));
+    assert!(!bounded(pack(1024, false, true)));
+}
+
+#[cfg(exact_native)]
+#[test]
+fn packing_a_list_change_adds_only_arena_storage_to_the_cost_of_applying_it() {
+    let mut producer = Producer::new(1, 1).unwrap();
+    let mut consumer = exact_scene::Snapshot::default();
+    let mut base = Box::new(rows(0));
+    let whole = producer.walked((*base).clone()).unwrap().unwrap();
+    consumer.apply(&whole).unwrap();
+    producer
+        .acknowledge(&exact_scene::Acknowledgement {
+            session: 1,
+            generation: 1,
+            revision: 1,
+        })
+        .unwrap();
+    let staged = rows(1024);
+    let children = staged.items[0].children.as_ptr();
+    let expected = staged.clone();
+    ALLOCATIONS.with(|c| c.set(Some(0)));
+    let delta = producer
+        .publish_projected_delta(
+            &mut base,
+            staged,
+            |next| {
+                (
+                    next.items.iter().collect(),
+                    std::mem::take(&mut next.sides),
+                    vec![],
+                )
+            },
+            |_, _| {},
+            |held, mut next, rows, _| {
+                next.sides = rows;
+                **held = next;
+                Ok(())
+            },
+        )
+        .unwrap()
+        .unwrap();
+    let published = ALLOCATIONS.with(|c| c.replace(Some(0))).unwrap();
+    consumer.apply(&delta).unwrap();
+    let applied = ALLOCATIONS.with(|c| c.replace(None)).unwrap();
+    println!("publish {published}, apply {applied}");
+    assert!(published <= applied + 32);
+    assert_eq!(base.items[0].children.as_ptr(), children);
+    assert_eq!(*base, expected);
+    assert_eq!(consumer.tables(), expected);
 }

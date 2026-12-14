@@ -626,7 +626,9 @@ extension SessionView {
         || revision.removals.contains { $0.table == SceneTable.chrome.rawValue }
       var itemRoutes = removedChromeItemRoutes
       for row in revision.chrome_items { itemRoutes.insert(row.route) }
-      applyNavigationChrome(changed: chromeChanged, coverage: coverage, itemRoutes: itemRoutes)
+      applyNavigationChrome(
+        changed: chromeChanged, coverage: coverage, itemRoutes: itemRoutes, gates: gates,
+        nodesRemoved: !removed.isEmpty)
       refreshChromeBadges(self, touched, ancestors)
     #endif
     #if VIEWPORT

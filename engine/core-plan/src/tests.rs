@@ -462,12 +462,12 @@ component App:
             assert!(expected.remove("style.layout_transition"));
             assert!(lookup("style.layout_transition").is_none());
         } else {
+            expected.insert("handlers.event.pan".into());
             for key in ["style.transition", "style.layout_transition"] {
                 assert!(matches!(lookup(key), Some(Lower::Paint(_))), "{key}");
             }
         }
         if host == AdmissionHost::UIKit {
-            expected.insert("handlers.event.pan".into());
             assert!(matches!(lookup("style.rotate"), Some(Lower::Paint(_))));
             assert!(matches!(lookup("style.rotate_axis"), Some(Lower::Metadata)));
         } else {

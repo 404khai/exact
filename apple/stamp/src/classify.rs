@@ -802,8 +802,8 @@ fn has_heading(plan: &Plan, node: &exact_plan::NodesRow) -> bool {
 /// owns rotation and layout transitions.
 pub fn uikit_style_nodes(
     plan: &Plan,
+    vectors: BTreeSet<u32>,
 ) -> impl Iterator<Item = (usize, NodesRow, impl Iterator<Item = BindingsRow> + '_)> + '_ {
-    let vectors = vector_sites(plan);
     plan.nodes.iter().enumerate().filter_map(move |(i, n)| {
         let vector = vectors.contains(&(i as u32));
         if vector && n.node_type != exact_schema::NodeType::Svg as u8 {
@@ -824,7 +824,7 @@ pub fn uikit_style_nodes(
 }
 
 pub fn uikit_style_refusals(plan: &Plan) -> Vec<(u32, &'static str)> {
-    uikit_style_nodes(plan)
+    uikit_style_nodes(plan, vector_sites(plan))
         .flat_map(|(i, n, styles)| {
             let mut presentation = crate::gesture::presentation_styles(plan, n);
             styles.filter_map(move |b| {
@@ -844,7 +844,7 @@ pub fn uikit_style_refusals(plan: &Plan) -> Vec<(u32, &'static str)> {
 
 /// A grouped card can clear its shape in the shared Apple column. Standard
 /// rows use UILabel word wrapping and the platform's automatic hyphenation.
-pub fn native_row_default(plan: &Plan, b: &exact_plan::BindingsRow, tier2: bool) -> bool {
+pub fn native_row_default(plan: &Plan, b: &exact_plan::BindingsRow, glyph_conflict: bool) -> bool {
     use exact_schema::{metrics, MetricValue, StyleId};
     if b.written || b.kind != BindingKind::Style {
         return false;
@@ -861,7 +861,7 @@ pub fn native_row_default(plan: &Plan, b: &exact_plan::BindingsRow, tier2: bool)
             )
         }),
         Some(StyleId::OverflowWrap) => value == "break-word",
-        Some(StyleId::Hyphens) => !tier2 && value == "auto",
+        Some(StyleId::Hyphens) => !glyph_conflict && value == "auto",
         _ => false,
     }
 }
