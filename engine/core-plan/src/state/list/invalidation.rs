@@ -56,7 +56,7 @@ impl List {
                 (Some(a), Some(b)) if same(a, b) => {}
                 // A lazy argument records its own cells. Its other inputs are
                 // the enclosing item and the values captured by outer calls.
-                (None, None) if !props_changed && !moved => {}
+                (None, None) if !props_changed && !moved || self.site.literal_argument(p, id) => {}
                 _ => return EnclosingChange::Membership,
             }
         }

@@ -1010,13 +1010,7 @@ component Panel(label: string):
           text label height=12 testId=`label-${k}`
           view height=12 testId=`guard-${k}` display=(label == "new" ? "none" : "flex")
 "#;
-    let tabbed = with_tab_panel(source);
-    for (source, fixed) in [
-        (source, false),
-        (source, true),
-        (tabbed.as_str(), false),
-        (tabbed.as_str(), true),
-    ] {
+    let check = |source: &str, fixed: bool, rekey: bool| {
         let source = if fixed {
             source.replace("label=group", r#"label="fixed""#)
         } else {
@@ -1055,11 +1049,15 @@ component Panel(label: string):
             "new"
         );
         let edited = if fixed { "fixed" } else { "new" };
-        assert_eq!(live.reader().get(first).unwrap().text, edited);
+        let current = live.target("label-0").unwrap();
+        assert_eq!(first != current, rekey);
+        assert_eq!(live.reader().get(current).unwrap().text, edited);
+        let current_guard = live.target("guard-0").unwrap();
+        assert_eq!(guard != current_guard, rekey);
         let height = if fixed { 12 * 64 } else { 0 };
         assert_eq!(
             live.reader()
-                .get(guard)
+                .get(current_guard)
                 .unwrap()
                 .layout
                 .unwrap()
@@ -1087,6 +1085,9 @@ component Panel(label: string):
             height
         );
         if cfg!(debug_assertions) {
+            if !rekey {
+                assert_eq!(after.rows_visited - before.rows_visited, 0);
+            }
             if fixed {
                 // The group label, the port and the optional panel belong to the outer render.
                 let outer = 2 + exact_core_plan::tab_panels(&plan) as u64;
@@ -1095,7 +1096,13 @@ component Panel(label: string):
                     "{rendered} nodes rendered for a literal argument"
                 );
             }
-            assert_eq!(after.rows_visited, before.rows_visited);
+        }
+    };
+    for source in [source, &with_tab_panel(source)] {
+        let keyed = source.replace("range(100) key=k", "range(100) key=`${label}-${k}`");
+        for fixed in [true, false] {
+            check(source, fixed, false);
+            check(&keyed, fixed, !fixed);
         }
     }
 }
