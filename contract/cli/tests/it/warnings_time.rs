@@ -152,4 +152,49 @@ component Child:
         [],
         "clockZero + performanceNow() is wall clock"
     );
+    let helper = src.replace(
+        "    send wrote = keep(clockZero + performanceNow())",
+        "    record(clockZero)\n  action record(zero: number):\n    send wrote = keep(zero + performanceNow())",
+    );
+    assert_eq!(warned(&helper), []);
+}
+
+#[test]
+fn composed_actions_keep_the_clock_arguments_of_each_entry() {
+    let source = r#"type Time = { epochAtZero: number }
+type Ack = { ok: bool }
+component App:
+  resource clock = exactTime() as shape Time
+  mutation wrote as shape Ack
+  state saved = 0 persist
+  action store(offset: number, mark: number):
+    saved = offset + mark
+    send wrote = keep(offset + mark)
+  action relay(zero: number):
+    let mark = performanceNow()
+    store(zero, mark)
+  view:
+    column:
+      button "save" press=relay(clock.epochAtZero)
+      button "also save" press=store(performanceNow(), clock.epochAtZero)
+"#;
+    let direct = "      button \"also save\" press=store(performanceNow(), clock.epochAtZero)";
+    assert_eq!(warned(&source.replace(direct, "")), []);
+    let both = format!(
+        "{source}      button \"third\" press=store(clock.epochAtZero, performanceNow())\n"
+    );
+    assert_eq!(warned(&both), []);
+    assert_eq!(warned(source), []);
+    let raw = [(PERSISTED.into(), 6), (PERSISTED.into(), 9)];
+    for caller in ["relay(0)", "store(0, performanceNow())"] {
+        assert_eq!(
+            warned(&source.replace("relay(clock.epochAtZero)", caller)),
+            raw
+        );
+    }
+    let tool = source.replace(
+        "  view:",
+        "  tool save writes \"Save a reading.\" = relay\n  view:",
+    );
+    assert_eq!(warned(&tool), raw);
 }
