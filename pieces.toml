@@ -453,6 +453,7 @@ grow = [
   [-2, "Select the full rotation check directly in preflight (LLP 1172.012 E1)."],
   [13, "Share the UIKit style walk over native boxes and SVG roots with product admission (LLP 1172.012 E1)."],
   [-4, "Check layout transition ownership where the gesture bridge is selected (LLP 1172.012 E1)."],
+  [-53, "Use CoreEngine’s mounted ancestors for component bodies and slot outlets (LLP 1172.012 E1)."],
 ]
 
 [[piece]]
@@ -1348,6 +1349,7 @@ grow = [
   [6, "Resolve rotation state and items through the same active fill callers (LLP 1172.012 E1)."],
   [1, "Use item and payload types to select the box presenter only when a gesture can be absent (LLP 1172.012 E1)."],
   [3, "Keep missing rotation presenters and conflicting pivots visible with host controls (LLP 1172.012 E1)."],
+  [52, "Share the mounted ancestor walk across photo admission and UIKit product selection (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

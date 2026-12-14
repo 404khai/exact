@@ -750,63 +750,7 @@ fn check_surfaces(plan: &Plan, template: &HostTemplate, reasons: &mut Vec<Native
     }
 }
 
-/// Walk every ancestor `NodesId` reachable from `(start, start_arm)`, traversing regions,
-/// compiled-once `component_defs`/`component_uses`, and `component_slots` call-site boundaries
-/// (`LLP 1243.002` D1/D4).
-pub fn ancestor_nodes(
-    plan: &Plan,
-    start: Option<NodesId>,
-    start_arm: Option<exact_plan::ArmsId>,
-) -> Vec<NodesId> {
-    let mut visited_nodes = BTreeSet::new();
-    let mut visited_arms = BTreeSet::new();
-    let mut out = Vec::new();
-    let mut stack = vec![(start, start_arm)];
-    while let Some((node, arm)) = stack.pop() {
-        if let Some(id) = node {
-            if visited_nodes.insert(id.0) {
-                out.push(id);
-                let row = plan.node(id);
-                stack.push((row.parent, row.arm));
-            }
-            continue;
-        }
-        let Some(arm_id) = arm else { continue };
-        if !visited_arms.insert(arm_id.0) {
-            continue;
-        }
-        let region_id = plan.arm(arm_id).region;
-        let region = plan.region(region_id);
-        if region.parent.is_some() || region.arm.is_some() {
-            stack.push((region.parent, region.arm));
-            continue;
-        }
-        for (def_idx, def) in plan.component_defs.iter().enumerate() {
-            if plan.arm(def.arm).region == region_id {
-                for u in &plan.component_uses {
-                    if u.def.0 == def_idx as u32 {
-                        stack.push((u.parent, u.arm));
-                    }
-                }
-            }
-        }
-        for uf in &plan.component_use_frames {
-            if uf
-                .slot_arm
-                .is_some_and(|slot_arm| plan.arm(slot_arm).region == region_id)
-            {
-                let u = plan.component_use(uf.use_id);
-                for sl in &plan.component_slots {
-                    if sl.def == u.def {
-                        stack.push((sl.parent, sl.arm));
-                    }
-                }
-                stack.push((u.parent, u.arm));
-            }
-        }
-    }
-    out
-}
+pub use exact_core_plan::presentation::ancestor_nodes;
 
 /// All plan node indices that are SVG roots lowered by `exact_vector` or descendants of one,
 /// crossing conditional arms, `component_uses`, and `component_slots`.

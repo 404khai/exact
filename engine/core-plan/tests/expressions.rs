@@ -144,10 +144,7 @@ fn uikit_rotation_reserves_one_choice_per_node() {
     }
 }
 
-#[test]
-fn uikit_rotation_keeps_a_named_photo_drag_path_unrotated() {
-    use exact_core_plan::{AdmissionHost, AdmissionSite};
-    let source = r#"component App:
+const PHOTO: &str = r#"component Photo:
   state size = 0
   action geometry(w: number, h: number, pw: number, ph: number):
     size = w
@@ -159,6 +156,11 @@ fn uikit_rotation_keeps_a_named_photo_drag_path_unrotated() {
         column transformDragFor="photo" transformgeometry=geometry transformrelease=release
         text "Caption"
 "#;
+
+#[test]
+fn uikit_rotation_keeps_a_named_photo_drag_path_unrotated() {
+    use exact_core_plan::{AdmissionHost, AdmissionSite};
+    let source = PHOTO.replace("component Photo:", "component App:");
     for (site, attr, angle, allowed) in [
         (1, r#"id="photo""#, "x 0deg", true),
         (3, r#""Caption""#, "30deg", true),
@@ -189,6 +191,104 @@ fn uikit_rotation_keeps_a_named_photo_drag_path_unrotated() {
             generated.err()
         );
         assert_eq!(sites, if allowed { vec![] } else { vec![site] });
+    }
+}
+
+fn check_photo_mounts(p: &Plan, allowed: bool) {
+    let issues: Vec<_> = exact_core_plan::presentation::invalid_handles(p).collect();
+    let dynamic = exact_core_link::admit_ios(p, false);
+    let generated = exact_core_link::emit_uikit(p, false, false, true, false);
+    assert_eq!(
+        (issues.is_empty(), dynamic.is_ok(), generated.is_ok()),
+        (allowed, allowed, allowed),
+        "{issues:?} {:?} {:?}",
+        dynamic.err(),
+        generated.err()
+    );
+    assert_eq!(
+        uikit_with_controls(p)
+            .missing
+            .contains_key("value.style.rotate"),
+        !allowed
+    );
+}
+
+#[test]
+fn uikit_rotation_checks_every_mount_of_a_photo() {
+    for angle in ["0deg", "30deg"] {
+        let source = format!(
+            r#"component App:
+  state turned = false
+  view:
+    column:
+      Photo()
+      column rotate=(turned ? "{angle}" : "none"):
+        Photo()
+{PHOTO}"#
+        );
+        let p = contract::compile_at_tier(&source, contract::ComponentTier::Frames).unwrap();
+        assert_eq!(p.component_uses.len(), 2);
+        let p = Plan::decode(&p.encode()).unwrap();
+        check_photo_mounts(&p, angle == "0deg");
+    }
+}
+
+#[test]
+fn uikit_rotation_checks_only_the_outlets_that_mount_a_photo() {
+    for (second, outlet, allowed) in [
+        (r#"text "Sibling""#, "0deg", true),
+        ("Photo()", "0deg", false),
+        (r#"text "Sibling""#, "x 30deg", false),
+    ] {
+        let source = format!(
+            r#"component App:
+  state turned = false
+  view:
+    column:
+      Photo()
+      Panel():
+        Photo()
+      column rotate=(turned ? "30deg" : "none"):
+        Frame():
+          text "Outside"
+        Panel():
+          {second}
+component Panel:
+  slot
+  view:
+    column:
+      Frame():
+        children
+component Frame:
+  slot
+  state tilted = false
+  view:
+    column rotate=(tilted ? "{outlet}" : "none"):
+      children
+{PHOTO}"#
+        );
+        let p = contract::compile_at_tier(&source, contract::ComponentTier::Frames).unwrap();
+        let p = Plan::decode(&p.encode()).unwrap();
+        assert_eq!(p.component_slots.len(), 2);
+        assert_eq!(
+            p.component_use_frames
+                .iter()
+                .filter(|f| f.slot_arm.is_some())
+                .count(),
+            4
+        );
+        check_photo_mounts(&p, allowed);
+        if allowed {
+            let mut p = p;
+            let mut panels = p
+                .component_use_frames
+                .iter()
+                .filter(|f| p.str(p.component_def(p.component_use(f.use_id).def).name) == "Panel");
+            let mut shadowed = panels.next().unwrap().clone();
+            shadowed.use_id = panels.next().unwrap().use_id;
+            p.component_use_frames.push(shadowed);
+            check_photo_mounts(&Plan::decode(&p.encode()).unwrap(), true);
+        }
     }
 }
 
