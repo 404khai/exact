@@ -92,7 +92,10 @@ impl Scope for Item<'_> {
         pc: usize,
         depth: usize,
     ) -> Result<Option<Value>, Trap> {
-        let value = self.outer.component_prop(plan, derive, pc, depth)?;
+        let value = match self.context.component_prop(derive) {
+            Some(value) => Some(value.clone()),
+            None => self.outer.component_prop(plan, derive, pc, depth)?,
+        };
         if value.is_some() {
             if let Some(record) = &mut self.track_prop {
                 record(derive);

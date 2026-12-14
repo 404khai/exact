@@ -125,13 +125,24 @@ enum ComponentLink<'a> {
     Call(SlotLink<'a>),
 }
 
-/// A saved enclosing frame can restore the carrier and its local state.
-/// Arguments and supplied children need the original component call.
-pub fn needs_component_call(
-    caller: &exact_plan::ComponentUsesRow,
-    frame: Option<&exact_plan::ComponentUseFramesRow>,
-) -> bool {
-    caller.args.len != 0 || frame.is_some_and(|f| f.slot_arm.is_some())
+/// A saved frame can replay captured arguments and local state. Lazy arguments
+/// and supplied children still need the original component call.
+pub struct ComponentScope {
+    pub captured: bool,
+    pub needs_call: bool,
+    slot_arm: Option<u32>,
+}
+
+pub fn component_scope(p: &Plan, id: exact_plan::ComponentUsesId) -> ComponentScope {
+    let caller = p.component_use(id);
+    let frame = p.use_frame(id);
+    let captured = frame.is_some() || p.def_frame(caller.def).is_some();
+    let slot_arm = frame.and_then(|f| f.slot_arm.map(|a| a.0));
+    ComponentScope {
+        captured,
+        needs_call: slot_arm.is_some() || !captured && caller.args.len != 0,
+        slot_arm,
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -1061,7 +1072,7 @@ impl Forest {
         let u = p.component_use(use_id);
         let def = p.component_def(u.def);
         let path = address(path, &format!("u{id}"));
-        let use_frame = p.use_frame(use_id);
+        let scope = component_scope(p, use_id);
         let args = &self.use_args[id as usize];
         let mut frame = super::ComponentFrame {
             carrier_region: p.arm(def.arm).region.0,
@@ -1075,7 +1086,7 @@ impl Forest {
         };
         // Handlers and slot fills need the caller's argument values even
         // when the frame that evaluated them is no longer on the stack.
-        if use_frame.is_some() || p.def_frame(u.def).is_some() {
+        if scope.captured {
             let mut props = Vec::with_capacity(args.len());
             for (body, cached) in args.iter().zip(&mut frame.cache) {
                 let value = run(body, p, frame.outer)?;
@@ -1107,8 +1118,7 @@ impl Forest {
                 },
             )?;
         }
-        let slot_arm = use_frame.and_then(|f| f.slot_arm.map(|a| a.0));
-        let link = if !needs_component_call(u, use_frame) {
+        let link = if !scope.needs_call {
             ComponentLink::Frame(Link {
                 frame: Enclosing {
                     region: frame.carrier_region,
@@ -1121,7 +1131,7 @@ impl Forest {
         } else {
             ComponentLink::Call(SlotLink {
                 def: u.def.0,
-                slot_arm,
+                slot_arm: scope.slot_arm,
                 context: caller.context,
                 caller: slots,
             })

@@ -1201,7 +1201,8 @@ component Tile(word: string):
     );
     for (source, replayable) in [
         (source.to_owned(), false),
-        (local.clone(), false),
+        // A framed Panel captures query even when no row reads its local word.
+        (local.clone(), true),
         (independent.replace("state word =", "derive word ="), true),
         (independent, true),
         (with_fill, false),
@@ -1209,16 +1210,16 @@ component Tile(word: string):
         (derived.clone(), true),
         (
             derived.replace("state word = \"hi\"", "state word = query"),
-            false,
+            true,
         ),
-        (forwarded, false),
-        (initial.clone(), false),
+        (forwarded, true),
+        (initial.clone(), true),
         (
             initial.replace(
                 "state initial = word",
                 "state seed = word\n  state initial = seed",
             ),
-            false,
+            true,
         ),
         (
             initial.replace("Tile(word=query)", "Tile(word=\"ok\")"),
@@ -1227,7 +1228,7 @@ component Tile(word: string):
         (lazy.clone(), true),
         (
             lazy.replace("state word = \"hi\"", "state word = query"),
-            false,
+            true,
         ),
         (
             framed.replace("state word = \"hi\"", "state word = query"),
@@ -1240,7 +1241,7 @@ component Tile(word: string):
         exact_core_link::emit(&plan).unwrap();
         let owner = plan.component_def(plan.component_uses[0].def).arm;
         let has_derive = source.contains("derive ok");
-        let check = |wire: Plan| {
+        let check = |wire: Plan, replayable: bool| {
             if replayable {
                 exact_core_link::emit(&wire).unwrap();
                 let mut live = super::boot(
@@ -1284,7 +1285,15 @@ component Tile(word: string):
                 .is_err());
             }
         };
-        check(window_in_component(&mut plan));
+        check(window_in_component(&mut plan), replayable);
+        // Without the panel's capture, a tile cannot initialize its state
+        // from the panel's argument on scroll, even through another slot.
+        if source.contains("Tile(word=query)") && source.contains("state initial =") {
+            assert_eq!(plan.component_def_frames.len(), 2);
+            let panel = plan.component_uses[0].def;
+            plan.component_def_frames.retain(|f| f.def != panel);
+            check(Plan::decode(&plan.encode()).unwrap(), false);
+        }
         if has_derive {
             let i = plan
                 .derives
@@ -1294,7 +1303,7 @@ component Tile(word: string):
             // A row-owned derive also needs the carrier frame to reach the slot.
             let row = plan.regions.iter().find(|r| r.arm == Some(owner)).unwrap();
             plan.derives[i].owner = row.arms.iter().next();
-            check(Plan::decode(&plan.encode()).unwrap());
+            check(Plan::decode(&plan.encode()).unwrap(), replayable);
         }
     }
 }

@@ -126,7 +126,23 @@ component Panel:
   derive prefix = `${word}-`"#,
         )
         .replace("`leaf-${i}`", "`${prefix}${i}`");
-    for (source, panels) in [(source, 0), (tabbed.as_str(), 1)] {
+    let captured = |s: &str| {
+        s.replace("Panel()", r#"Panel(kind="leaf")"#)
+            .replace(
+                "component Panel:",
+                "component Panel(kind: string):\n  state local = true",
+            )
+            .replace("`leaf-${i}`", "`${kind}-${i}`")
+            .replace("`${word}-`", "`${kind}-`")
+    };
+    let framed = captured(source);
+    let framed_tabs = captured(&tabbed);
+    for (source, panels, props) in [
+        (source, 0, 0),
+        (tabbed.as_str(), 1, 0),
+        (framed.as_str(), 0, 1),
+        (framed_tabs.as_str(), 1, 1),
+    ] {
         // A second child prevents the inner region from owning the whole row.
         let seed = source.replace("      for i in", "      view height=0\n      for i in");
         for (source, independent) in [(source, true), (seed.as_str(), false)] {
@@ -135,10 +151,12 @@ component Panel:
                 let plan =
                     contract::compile_at_tier(&contract, contract::ComponentTier::Frames).unwrap();
                 assert_eq!(crate::tab_panels(&plan), panels);
-                assert!(plan
-                    .component_defs
-                    .iter()
-                    .any(|d| plan.str(d.name) == "Panel" && d.props.len == 0));
+                let panel = plan.component_uses[0].def;
+                assert_eq!(plan.str(plan.component_def(panel).name), "Panel");
+                assert_eq!(plan.component_def(panel).props.len, props);
+                if props > 0 {
+                    assert!(plan.def_frame(panel).is_some());
+                }
                 let mut live = boot_components(&plan);
                 let leaf = live.target("leaf-2").unwrap();
                 let other = live.target(&format!("leaf-{}", size - 1)).unwrap();

@@ -1294,6 +1294,7 @@ grow = [
   [24, "Separate expression checks from the shared input order and name each frame lookup decision (LLP 1190)."],
   [-24, "Use the same nested occurrence order for tab selection at mount and on edits (LLP 1190)."],
   [-16, "Track the component arguments used by a window’s items and keys through one shared row frame (LLP 1190)."],
+  [12, "Share the component capture rule across display admission and row replay (LLP 1190)."],
 ]
 
 [[piece]]

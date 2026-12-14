@@ -1,6 +1,7 @@
 //! Inputs available to display choices at mount and during row replay.
 use alloc::{vec, vec::Vec};
 use exact_core::demand::bindings::DependencyOrder;
+use exact_core_regions::template::component_scope;
 use exact_plan::{ArmsId, BindingsRow, ComponentUsesId, Opcode, Plan, RegionKind};
 
 // A fill enters its caller without adding a frame, as in core-regions' CallerScope.
@@ -74,7 +75,7 @@ pub(super) fn guard_in_scope<const SHARED: bool>(
 }
 
 fn framed(p: &Plan, id: ComponentUsesId) -> bool {
-    p.def_frame(p.component_use(id).def).is_some() || p.use_frame(id).is_some()
+    component_scope(p, id).captured
 }
 
 fn captured(p: &Plan, owner: ArmsId) -> bool {
@@ -110,24 +111,24 @@ pub(super) fn guard_payload<const COMPONENTS: bool, const FILLS: bool>(
 }
 
 fn needs_live_call(p: &Plan, owner: ArmsId) -> bool {
-    let needs = |u: &exact_plan::ComponentUsesRow, frame| {
-        p.component_def(u.def).arm == owner
-            && exact_core_regions::template::needs_component_call(u, frame)
-    };
-    // Scan the sparse fill table once, even for a body with many callers.
-    p.component_uses.iter().any(|u| needs(u, None))
-        || p.component_use_frames
-            .iter()
-            .any(|f| f.slot_arm == Some(owner) || needs(p.component_use(f.use_id), Some(f)))
+    p.component_use_frames
+        .iter()
+        .any(|f| f.slot_arm == Some(owner))
+        || p.component_uses.iter().enumerate().any(|(i, u)| {
+            p.component_def(u.def).arm == owner
+                && component_scope(p, ComponentUsesId(i as u32)).needs_call
+        })
 }
 
-// An unframed call without arguments can replay in a window but leaves no
-// captured frame for a fill. A framed call with arguments has the opposite constraint.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Readiness {
+    /// Must wait until root setup has initialized the late slots.
     late: bool,
+    /// Scrolling cannot restore a call that supplies this input.
     live_call: bool,
+    /// The owner has no captured frame for use in a slot fill.
     caller_only: bool,
+    /// The input cannot be evaluated where it is read.
     unavailable: bool,
 }
 
