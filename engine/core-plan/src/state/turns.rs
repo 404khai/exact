@@ -1,11 +1,18 @@
 //! The session's turns on its core: its layout turns, the host's publication, and the
 //! core's records of its transactions.
-use super::Session;
+use super::{Demand, Session};
 #[cfg(exact_core_no_std)]
 #[allow(unused_imports)]
 use crate::vocab::no_std_prelude::*;
 use exact_core::layout_seam::Constraints;
 use exact_core::{CoreSession, SlotId};
+
+fn refresh_rows(rows: &[usize]) -> super::ActionIntents {
+    super::ActionIntents {
+        demands: rows.iter().map(|&i| (i, Demand::Refresh)).collect(),
+        ..Default::default()
+    }
+}
 
 impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
     /// Take the layout release queue at shutdown, leaving the session ready to drop.
@@ -212,17 +219,8 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let result = self.settle(
             &Default::default(),
             |_, state| {
-                Ok(super::ActionIntents {
-                    refresh: state
-                        .data
-                        .as_ref()
-                        .expect("viewport source")
-                        .sampled_rows()
-                        .iter()
-                        .copied()
-                        .collect(),
-                    ..Default::default()
-                })
+                let data = state.data.as_ref().expect("viewport source");
+                Ok(refresh_rows(data.sampled_rows()))
             },
             |turn, _| edit(turn),
         );
@@ -313,17 +311,8 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let result = self.settle(
             &Default::default(),
             |_, state| {
-                Ok(super::ActionIntents {
-                    refresh: state
-                        .data
-                        .as_ref()
-                        .expect("viewport source")
-                        .sampled_rows()
-                        .iter()
-                        .copied()
-                        .collect(),
-                    ..Default::default()
-                })
+                let data = state.data.as_ref().expect("viewport source");
+                Ok(refresh_rows(data.sampled_rows()))
             },
             |turn, _| edit(turn),
         );
@@ -361,17 +350,8 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let result = self.settle(
             &Default::default(),
             |_, state| {
-                Ok(super::ActionIntents {
-                    refresh: state
-                        .data
-                        .as_ref()
-                        .expect("terminal surface source")
-                        .surface_rows()
-                        .iter()
-                        .copied()
-                        .collect(),
-                    ..Default::default()
-                })
+                let data = state.data.as_ref().expect("terminal surface source");
+                Ok(refresh_rows(data.surface_rows()))
             },
             |_, _| Ok(()),
         );
@@ -397,7 +377,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         if !DATA {
             return Ok(false);
         }
-        let refresh: alloc::collections::BTreeSet<usize> = self
+        let refresh: alloc::collections::BTreeMap<usize, Demand> = self
             .plan
             .resources
             .iter()
@@ -409,7 +389,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
                 }
                 sources.is_empty() || sources.contains(&name)
             })
-            .map(|(i, _)| i)
+            .map(|(i, _)| (i, Demand::Refresh))
             .collect();
         if refresh.is_empty() {
             return Ok(false);
@@ -418,7 +398,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             &Default::default(),
             |_, _| {
                 Ok(super::ActionIntents {
-                    refresh: refresh.clone(),
+                    demands: refresh.clone(),
                     ..Default::default()
                 })
             },
@@ -454,19 +434,19 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         if current == page {
             return Ok(false);
         }
-        let refresh: alloc::collections::BTreeSet<usize> = data
+        let demands: alloc::collections::BTreeMap<usize, Demand> = data
             .host_fact_rows()
             .iter()
-            .copied()
-            .filter(|&i| {
+            .filter_map(|&i| {
                 exact_core_data::host_facts::reads_window(
                     &self.plan,
                     &self.plan.resources[i],
                     Some((current, page)),
                 )
+                .then_some((i, Demand::Refresh))
             })
             .collect();
-        if refresh.is_empty() {
+        if demands.is_empty() {
             return Ok(false);
         }
         let previous = data.replace_window_page(Some(page));
@@ -474,7 +454,7 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
             &Default::default(),
             |_, _| {
                 Ok(super::ActionIntents {
-                    refresh: refresh.clone(),
+                    demands,
                     ..Default::default()
                 })
             },
@@ -515,17 +495,8 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         let result = self.settle(
             &Default::default(),
             |_, state| {
-                Ok(super::ActionIntents {
-                    refresh: state
-                        .data
-                        .as_ref()
-                        .expect("host facts source")
-                        .host_fact_rows()
-                        .iter()
-                        .copied()
-                        .collect(),
-                    ..Default::default()
-                })
+                let data = state.data.as_ref().expect("host facts source");
+                Ok(refresh_rows(data.host_fact_rows()))
             },
             |_, _| Ok(()),
         );

@@ -3142,6 +3142,7 @@ dependencies = [
  "exact-core-eval",
  "exact-core-link",
  "exact-core-plan",
+ "exact-core-regions",
  "exact-core-route",
  "exact-data-seam",
  "exact-delivery",

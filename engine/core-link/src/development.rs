@@ -4,6 +4,7 @@ use exact_plan::Plan;
 
 pub(super) const DATA: SourceLinks = SOURCES
     .with_members()
+    .with_pages()
     .with_viewport()
     .with_host_facts()
     .with_page();
