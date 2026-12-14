@@ -88,6 +88,8 @@ The painted hosts' renderer measured direct Metal 21 to 30 % faster than wgpu on
 
 **iOS Simulator.** The simulator aborts when `wgpu` 31.0.1 probes Metal indirect command buffers at device creation. Strict WebGPU compliance excludes its adapter. The simulator alone uses the published 30.0.2 backend until a release includes the [probe guard](https://github.com/gfx-rs/wgpu/commit/041e89aec1b949a283e8568d9f0b9d20d3a7e82e). Windowed, headless and comparison devices use the same backend.
 
+**Frame encoding.** The encoder reserves room for the arena and the frame's eight-byte checksum together. Appending the checksum can otherwise double the output buffer and copy the entire arena again. A live handoff checks commands and lengths. A recording also checks the arena.
+
 **What every implementation holds:**
 - **Handles carry a device generation.** A lost device ends its generation; the world is untouched and its GPU state is rebuilt in the next (LLP 1172.018 E12).
 - **A picture reaches the screen without a readback, by one of three stated routes.** Where the platform composes the canvas (the web, Apple, and Android's surfaces), the game presents to its own surface. Where Exact's renderer composes the window and its backend can share a device with the game's (Linux), the canvas is a texture the painter samples. Where it cannot (Windows, where the painter is on Direct3D 11 and `wgpu` on Direct3D 12), the game hands over a completed image by LLP 1149 D10's contract: the adapter's identity, the format, the generation, the producer's completion and the consumer's release. The interface carries all three targets from the slice; the second and third are built with LLP 1177's M3.
