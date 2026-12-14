@@ -75,7 +75,7 @@ pub(crate) fn encode_transform_tail(
         }
         for &(id, mask) in node_entries {
             if !upserts.contains_key(&id)
-                && (mask == crate::MASK_ALL || !live_transforms.contains(&id))
+                && (mask == crate::delta::MASK_ALL || !live_transforms.contains(&id))
             {
                 if let Some((tr, _)) = snapshot.row::<Transform>(id) {
                     if non_zero(tr) {
