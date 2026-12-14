@@ -173,6 +173,7 @@ fn swift_files_are_formatted() {
         "native-views",
         "glass",
         "shadow",
+        "motion",
         "tabs",
         "fonts",
         "worker",

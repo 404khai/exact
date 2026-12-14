@@ -135,6 +135,7 @@ admission! {
         ("table.args", Metadata),
         ("table.hatches", Metadata),
         ("table.icons", Metadata),
+        ("table.keyframes", Metadata),
         ("node.Control", Node(LayoutKind::Container)),
         ("node.Pressable", Node(LayoutKind::Container)),
         ("table.params", Metadata),

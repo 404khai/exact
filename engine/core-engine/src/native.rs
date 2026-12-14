@@ -940,7 +940,7 @@ pub(super) fn present<const SELECT: u32>(
     style: Option<&exact_core::style_ir::ComputedStyle>,
     paint: Option<&exact_core_plan::paint::PaintInputs<'_>>,
     presentation: exact_core_plan::presentation::Presentation,
-) {
+) -> Result<(), String> {
     if SELECT & exact_core_plan::CARRIED != 0 || presentation.depth != 0 {
         record_gesture(sides, node, row, style, paint, presentation);
     }
@@ -957,6 +957,13 @@ pub(super) fn present<const SELECT: u32>(
             side(sides, tr);
         }
     }
+    if let Some(press) = crate::carried::press_feedback_row(node, paint) {
+        side(sides, press);
+    }
+    if let Some((animation, wire)) = crate::carried::keyframe_anim_row(node, paint)? {
+        insert(sides, animation, wire);
+    }
+    Ok(())
 }
 
 fn record_gesture(

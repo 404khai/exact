@@ -279,6 +279,7 @@ fn build_compiled(
         .out_dir
         .clone()
         .unwrap_or_else(|| app_dir.join(".exact/build/macos"));
+    crate::admit::refuse_unsupported_motion(&plan)?;
     crate::admit::refuse_pull_to_refresh(&plan)?;
     // Keep build caches outside the disposable generation.
     let work_dir = compiler_work_dir(&out_dir)?;
@@ -959,6 +960,7 @@ pub fn build_or_stamp_dev_host_generation(
 
     let config = MacosAppConfig::load(&app_dir)?;
     let compiled = compile_app_or_origin(&app_dir)?;
+    crate::admit::refuse_unsupported_motion(&compiled.0)?;
     let (plan, _, origin_envelope) = &compiled;
     crate::admit::refuse_pull_to_refresh(plan)?;
     let needs_tier2 = selection::needs_tier2_text(plan);

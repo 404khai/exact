@@ -294,6 +294,9 @@ pub(super) fn populate_all_sides_for_node(
         sides.gestures.insert(key, (Gesture { node, ..Gesture::default() }, String::new()));
         sides.reorders.insert(key, (Reorder { node, ..Reorder::default() }, String::new()));
         sides.videos.insert(key, (VideoMedia { node, ..VideoMedia::default() }, String::new()));
+        sides
+            .native_views
+            .insert(key, (NativeViewData { node, ..NativeViewData::default() }, String::new()));
         sides.materials.insert(key, (Material { node, ..Material::default() }, String::new()));
         sides.tab_bars.insert(key, (TabBar { node, outlet, ..TabBar::default() }, String::new()));
         sides
@@ -314,6 +317,26 @@ pub(super) fn populate_all_sides_for_node(
             .insert(key, (Shortcut { node, ..Shortcut::default() }, format!("Meta+{node}")));
         sides.context_menus.insert(key, (ContextMenu { node, target: outlet }, String::new()));
         sides.refreshes.insert(key, (Refresh::new(node, 0b10), String::new()));
+        sides.press_feedback.insert(
+            key,
+            (
+                PressFeedback {
+                    node,
+                    opacity: 0.8,
+                    scale: 0.96,
+                    flags: 5,
+                    ..PressFeedback::default()
+                },
+                String::new(),
+            ),
+        );
+        sides.keyframe_anims.insert(
+            key,
+            (
+                KeyframeAnim { node, flags: 0, ..KeyframeAnim::default() },
+                crate::motion::encode_base64_wire(&[], &[]).unwrap(),
+            ),
+        );
         sides.viewports.insert(key, (ViewportFit { node, cover: 0 }, String::new()));
         sides.covered.insert(key, (Covered { node, whole: 0 }, String::new()));
     }

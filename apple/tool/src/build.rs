@@ -123,6 +123,7 @@ mod auth;
 mod canvas;
 pub mod delivery;
 pub(crate) mod haptics;
+mod motion;
 pub mod native_views;
 mod sdui;
 mod world;
@@ -500,6 +501,7 @@ fn build_at(
     let mut transform = false;
     let mut scroll_edge = false;
     let mut refresh = false;
+    let mut motion = false;
     let mut native_tab_bar = false;
     let mut custom_fonts = false;
     let mut app_fonts: Vec<String> = Vec::new();
@@ -611,6 +613,7 @@ fn build_at(
         native_tab_bar = hosts.native_tab_bar;
         custom_fonts = hosts.custom_fonts;
         app_fonts = hosts.app_fonts;
+        motion = hosts.motion;
         image_control_hit =
             images && (resident.is_some() || crate::selection::image_control_hit(&plan));
         let universal_images = resident.is_some() || dynamic_core;
@@ -748,6 +751,7 @@ fn build_at(
             || transform
             || scroll_edge
             || refresh
+            || motion
             || native_tab_bar
             || image_load;
         if alerts {
@@ -790,6 +794,7 @@ fn build_at(
             || material
             || box_shadow
             || transform
+            || motion
             || native_tab_bar
             || crate::selection::appearance(&plan);
         let plan_paints = crate::selection::emits_paint(&plan);
@@ -866,6 +871,7 @@ fn build_at(
             && !box_shadow
             && !scroll_edge
             && !refresh
+            && !motion
             && !native_tab_bar
             && !hover
             && !visual_effects
@@ -1133,6 +1139,7 @@ fn build_at(
             transform,
             scroll_edge,
             refresh,
+            motion,
             native_tab_bar,
             custom_fonts,
             hover,
@@ -1290,16 +1297,7 @@ fn build_at(
         );
         fs::write(out.join("Scene.h"), scene_h).map_err(|e| e.to_string())?;
         fs::write(out.join("Scene.swift"), scene_swift).map_err(|e| e.to_string())?;
-        if own.is_tier2() {
-            fs::write(out.join("ExglWire.swift"), exact_scene::EXGL_SWIFT)
-                .map_err(|e| e.to_string())?;
-            sources.push(out.join("ExglWire.swift"));
-        }
-        if box_shadow {
-            fs::write(out.join("ShadowWire.swift"), exact_scene::SHADOW_SWIFT)
-                .map_err(|e| e.to_string())?;
-            sources.push(out.join("ShadowWire.swift"));
-        }
+        motion::emit_wire_sources(&out, own.is_tier2(), box_shadow, motion, &mut sources)?;
         sources.extend([
             out.join("Scene.swift"),
             root().join("apple/swift/Applier.swift"),
@@ -1388,6 +1386,7 @@ fn build_at(
             transform,
             scroll_edge,
             refresh,
+            motion,
             native_tab_bar,
             custom_fonts,
             app_fonts: &app_fonts,
