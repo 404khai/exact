@@ -124,7 +124,7 @@ pub fn occurrence<G: Gate>(
         region,
         value: Some(keyed.item.clone()),
         index: Some(index),
-        context: Default::default(),
+        context: context.clone(),
     };
     let at = (region, 0, path, keyed.identity.as_str());
     let result = (|| {

@@ -1010,6 +1010,69 @@ component Wrapper:
 }
 
 #[test]
+fn display_window_initializes_a_new_rows_local_from_the_enclosing_call() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_plan::StyleColumn;
+
+    let source = r#"component App:
+  state extra = false
+  view:
+    column:
+      Panel(query="hello")
+      if extra:
+        Panel(query="")
+        list virtualized=true listStyle="none" width=160 height=96 estimated-item-height=24 testId="port":
+          for t in range(1) key=t:
+            view height=24
+component Panel(query: string):
+  state word = query
+  state initial = word
+  view:
+    view:
+      for k in range(100) key=k:
+        view width=160 height=24:
+          text initial display=(initial.length > 0 ? "flex" : "none") testId=`label-${k}`
+"#;
+    let tabbed = source.replacen(
+        "    column:",
+        r#"    column navigationKey="none" navigationBack="back" position="relative":
+      column position="static" role="tabpanel" id="panel" height=0:
+        view height=0"#,
+        1,
+    );
+    for (source, panels) in [(source, 0), (tabbed.as_str(), 1)] {
+        let mut plan = contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
+        assert_eq!(exact_core_plan::tab_panels(&plan), panels);
+        let def = plan.component_uses[0].def;
+        let owner = plan.component_def(def).arm;
+        let row = plan.regions.iter().find(|r| r.arm == Some(owner)).unwrap();
+        // Give each row its own initial value, captured from the panel's word.
+        let frame = plan
+            .component_def_frames
+            .iter_mut()
+            .find(|f| f.def == def)
+            .unwrap();
+        assert_eq!(frame.slots.len, 2);
+        frame.slots.len = 1;
+        plan.slots[frame.slots.start as usize + 1].owner = row.arms.iter().next();
+        let wire = window_in_component(&mut plan);
+        exact_core_link::emit(&wire).unwrap();
+        let space = Constraints::new(320 * 64, 640 * 64);
+        let mut live = super::boot(&wire, 1, space, StyleColumn::Web).unwrap();
+        let port = live.target("port").unwrap();
+        assert!(live.target("label-99").is_none());
+        for (offset, name) in [(0., "label-0"), (2400., "label-99"), (0., "label-0")] {
+            while let Some(r) = live.take_revision() {
+                live.acknowledge(r.epoch).unwrap();
+            }
+            live.report_window(port, offset).unwrap();
+            let label = live.target(name).unwrap();
+            assert_eq!(live.reader().get(label).unwrap().text, "hello");
+        }
+    }
+}
+
+#[test]
 fn display_window_requires_inputs_that_survive_scroll() {
     use exact_core_plan::StyleColumn;
     use exact_plan::Plan;

@@ -1001,7 +1001,7 @@ impl Forest {
             value: Some(&keyed.item),
             index: Some(index),
             outer: scope,
-            context: Default::default(),
+            context: context.clone(),
             initializing: Default::default(),
             track_owned: false,
         };
