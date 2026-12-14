@@ -268,6 +268,21 @@ extension MotionHost: AppleKeyframeTracks {
     layer.add(anim, forKey: key)
   }
 
+  // The box presenter may already have written the new model transform. The
+  // release curve still masks it until the curve reaches its old destination.
+  func cancelStalePressTransform(
+    _ id: UInt32, layer: CALayer, target: CATransform3D, on session: SessionView
+  ) {
+    let key = "exact.press.transform"
+    guard let animation = layer.animation(forKey: key) as? CABasicAnimation,
+      let end = animation.toValue as? NSValue,
+      !CATransform3DEqualToTransform(end.caTransform3DValue, target)
+    else { return }
+    layer.removeAnimation(forKey: key)
+    paintLayerFor(id, on: session)?.removeAnimation(forKey: key)
+    clearShadowPress(id, on: session)
+  }
+
   func removePressAnimations(from layer: CALayer) {
     layer.removeAnimation(forKey: "exact.press.opacity")
     layer.removeAnimation(forKey: "exact.press.transform")

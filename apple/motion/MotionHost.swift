@@ -173,8 +173,11 @@ final class MotionHost: NSObject {
           CATransaction.commit()
         }
       }
-      if let press = pressStates[id], press.isPressed {
+      guard let press = pressStates[id] else { continue }
+      if press.isPressed {
         applyPressVisual(id, row: press.row, pressed: true, animated: false, on: session)
+      } else if press.row.flags & MotionPressFlag.hasScale != 0, let layer = press.control?.layer {
+        cancelStalePressTransform(id, layer: layer, target: layer.transform, on: session)
       }
     }
   }
@@ -501,7 +504,7 @@ final class MotionHost: NSObject {
     CATransaction.commit()
   }
 
-  private func clearShadowPress(_ id: UInt32, on session: SessionView) {
+  func clearShadowPress(_ id: UInt32, on session: SessionView) {
     for layer in pressShadowLayers(session, id) {
       layer.removeAnimation(forKey: "exact.press.transform")
     }
@@ -521,12 +524,9 @@ final class MotionHost: NSObject {
     // over while a stationary one finishes its press curve.
     if let press, let layer = press.control?.layer, let session {
       if press.row.flags & MotionPressFlag.hasScale != 0,
-        !CATransform3DEqualToTransform(layer.transform, matrix),
-        layer.animation(forKey: "exact.press.transform") != nil
+        !CATransform3DEqualToTransform(layer.transform, matrix)
       {
-        layer.removeAnimation(forKey: "exact.press.transform")
-        paintLayerFor(id, on: session)?.removeAnimation(forKey: "exact.press.transform")
-        clearShadowPress(id, on: session)
+        cancelStalePressTransform(id, layer: layer, target: matrix, on: session)
       }
       if press.row.flags & MotionPressFlag.hasOpacity != 0, layer.opacity != Float(opacity),
         layer.animation(forKey: "exact.press.opacity") != nil

@@ -12,22 +12,14 @@ pub(super) fn checks() -> String {
     let angle_wire = wire(&[angle], &[]);
     format!(
         r#"
-  snap.transforms.removeValue(forKey: btnId)
   let gesture = GestureProbe(session, btnId)
-  session.gesture = gesture
-  gesture.paintLayer = paintLayer
-  gesture.values = [7, 9, 2, -90, 0.8, -1]
+  session.pressShadows[btnId] = gesture.hostSession.shadow
   let motion = MotionHost.attached(to: session)!
   motion.reduceMotionOverride = false
-  triggerEvent(control, .touchDown)
-  let held = control.layer.transform
-  check(abs(held.m12 + 1.9) < 0.001 && abs(held.m41 - 7) < 0.001,
-    "the press scales the current gesture pose")
-  gesture.sampleAndApply(now: 1)
   func checkPressCurve(_ expected: Bool) {{
     let key = "exact.press.transform"
     let curve = control.layer.animation(forKey: key) as? CABasicAnimation
-    check((curve != nil) == expected, "gesture and press disagreed on the transform owner")
+    check((curve != nil) == expected, "unexpected press curve on the control")
     for layer in [paintLayer, gesture.hostSession.shadow] {{
       let other = layer.animation(forKey: key) as? CABasicAnimation
       check(curve?.duration == other?.duration &&
@@ -36,6 +28,41 @@ pub(super) fn checks() -> String {
         "paint or shadow departed from the press curve")
     }}
   }}
+
+  // The box presenter writes all three model layers before motion sees the delta.
+  let nextBox = ExactSceneTransform(
+    node: btnId, tx: 0, ty: 0, tx_pct: 0, ty_pct: 0, tz: 0, angle: 45)
+  for (current, next) in [(turned, Optional(nextBox)), (nextBox, nil)] {{
+    triggerEvent(control, .touchDown)
+    triggerEvent(control, .touchUpOutside)
+    session.reapplyMotionTransforms(MockRevision(transforms: [current]))
+    checkPressCurve(true)
+    snap.transforms[btnId] = next
+    let target = next == nil ? CATransform3DIdentity : CATransform3DMakeRotation(.pi / 4, 0, 0, 1)
+    let delta = next.map {{ MockRevision(transforms: [$0]) }} ?? MockRevision(removals: [
+      ExactSceneRemoval(key: UInt64(btnId), table: SceneTable.transform.rawValue)
+    ])
+    let layers = [control.layer, paintLayer, gesture.hostSession.shadow]
+    for layer in layers {{ layer.transform = target }}
+    session.reapplyMotionTransforms(delta)
+    for layer in layers {{
+      check(layer.animation(forKey: "exact.press.transform") == nil &&
+        CATransform3DEqualToTransform(layer.transform, target), "release masked the new box pose")
+    }}
+    for layer in [control.layer, paintLayer] {{
+      check(layer.animation(forKey: "exact.press.opacity") != nil,
+        "a transform edit stopped the opacity release")
+    }}
+  }}
+
+  session.gesture = gesture
+  gesture.paintLayer = paintLayer
+  gesture.values = [7, 9, 2, -90, 0.8, -1]
+  triggerEvent(control, .touchDown)
+  let held = control.layer.transform
+  check(abs(held.m12 + 1.9) < 0.001 && abs(held.m41 - 7) < 0.001,
+    "the press scales the current gesture pose")
+  gesture.sampleAndApply(now: 1)
   checkPressCurve(true)
   gesture.values[3] = 90
   gesture.sampleAndApply(now: 2)
@@ -136,6 +163,7 @@ pub(super) fn checks() -> String {
   checkAngle(30, "authored change")
   snap.gestures.removeValue(forKey: btnId)
   session.gesture = nil
+  session.pressShadows.removeValue(forKey: btnId)
   motion.reduceMotionOverride = nil
   snap.keyframeAnims.removeValue(forKey: btnId)
   snap.keyframeWires.removeValue(forKey: btnId)

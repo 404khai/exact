@@ -654,6 +654,7 @@ final class SessionView: UIView {{
   var paintCache: [ObjectIdentifier: (ExactScenePaint, CGSize, Int)] = [:]
   var departingLayers: Set<CALayer> = []
   var shadowTransforms: [UInt32: CATransform3D] = [:]
+  var pressShadows: [UInt32: CALayer] = [:]
   fileprivate var gesture: GestureProbe?
   var activateCount = 0
 
@@ -672,8 +673,7 @@ enum GestureSessionHost {{
 }}
 {gesture_hooks}
 @MainActor func pressShadowLayers(_ view: SessionView, _ id: UInt32) -> [CALayer] {{
-  guard let gesture = view.gesture, gesture.nodeId == id else {{ return [] }}
-  return [gesture.hostSession.shadow]
+  view.pressShadows[id].map {{ [$0] }} ?? []
 }}
 @MainActor @inline(__always)
 func syncBoxShadowTransformHook(_ view: SessionView, _ id: UInt32, _ transform: CATransform3D) {{
