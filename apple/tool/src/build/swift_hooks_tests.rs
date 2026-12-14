@@ -1449,3 +1449,22 @@ fn motion_hooks_are_emitted_only_when_selected() {
     assert!(wired.contains("func closeMotionHost("));
     assert!(wired.contains("CATransform3DIsIdentity(v.layer.transform)"));
 }
+
+#[test]
+fn video_retirement_forwards_the_departure_only_when_video_is_linked() {
+    let applier = include_str!("../../../swift/ApplierApply.swift");
+    assert!(applier.contains("retireVideo(self, view, keepingDisplay: departing)"));
+    for video in [false, true] {
+        let mut out = String::new();
+        SwiftHooks {
+            video,
+            ..SwiftHooks::default()
+        }
+        .emit_host_hooks(&mut out);
+        let hook = out.lines().find(|line| line.contains("func retireVideo("));
+        assert_eq!(hook.is_some(), video);
+        if let Some(hook) = hook {
+            assert!(hook.contains("view.retireVideoView(child, keepingDisplay: keepingDisplay)"));
+        }
+    }
+}
