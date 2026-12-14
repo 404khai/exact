@@ -1278,6 +1278,7 @@ grow = [
   [-45, "Share component argument capture and local initialization between ordinary and tabbed renders (LLP 1190)."],
   [30, "Follow display inputs through caller arguments and local initialization before a new window row can use them (LLP 1190)."],
   [26, "Keep component rows without arguments or supplied children independently replayable in ordinary and tabbed renders (LLP 1190)."],
+  [8, "Check a shared display fill at each caller and use the same item and match payload rules for list geometry (LLP 1190)."],
 ]
 
 [[piece]]

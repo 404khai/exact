@@ -3,47 +3,69 @@ use alloc::{vec, vec::Vec};
 use exact_core::demand::bindings::DependencyOrder;
 use exact_plan::{ArmsId, BindingsRow, ComponentUsesId, Opcode, Plan, RegionKind};
 
-// Match core-regions’ CallerScope. A fill enters its caller without adding a frame.
-fn guard_frames<const COMPONENTS: bool>(
+// A fill enters its caller without adding a frame, as in core-regions' CallerScope.
+// A shared fill can run at several sites. Check the read at each distinct caller
+// depth, bounding the whole walk even if the decoded arms form a cycle.
+fn guard_frames<const FILLS: bool, const SHARED: bool>(
     p: &Plan,
     mut arm: Option<ArmsId>,
-) -> impl Iterator<Item = (ArmsId, bool)> + '_ {
+    check: impl Fn(ArmsId, usize, bool) -> Option<bool>,
+) -> bool {
+    let mut pending = Vec::new();
+    let mut depth = 0;
     let mut across_fill = false;
-    let mut steps = 0..=exact_plan::MAX_SITE_DEPTH;
-    core::iter::from_fn(move || {
-        for _ in steps.by_ref() {
-            let id = arm?;
-            if COMPONENTS {
-                let mut fills = p.component_use_frames.iter().filter(|f| f.slot_arm == arm);
-                if let Some(fill) = fills.next() {
-                    if fills.next().is_some() || p.component_defs.iter().any(|d| d.arm == id) {
-                        return None;
-                    }
-                    across_fill = true;
-                    arm = p.component_use(fill.use_id).arm;
-                    continue;
+    for _ in 0..=exact_plan::MAX_SITE_DEPTH {
+        let Some(id) = arm else { return false };
+        if FILLS {
+            let mut callers = p
+                .component_use_frames
+                .iter()
+                .filter(|f| f.slot_arm == arm)
+                .map(|f| p.component_use(f.use_id).arm);
+            if let Some(first) = callers.next() {
+                if p.component_defs.iter().any(|d| d.arm == id) {
+                    return false;
                 }
+                for other in callers {
+                    if !SHARED {
+                        return false;
+                    }
+                    if other != first && !pending.contains(&(other, depth)) {
+                        if pending.len() == exact_plan::MAX_SITE_DEPTH {
+                            return false;
+                        }
+                        pending.push((other, depth));
+                    }
+                }
+                arm = first;
+                across_fill = true;
+                continue;
             }
-            arm = p.region(p.arm(id).region).arm;
-            return Some((id, across_fill));
         }
-        None
-    })
+        match check(id, depth, across_fill) {
+            None => {
+                arm = p.region(p.arm(id).region).arm;
+                depth += 1;
+            }
+            Some(false) => return false,
+            Some(true) => match pending.pop() {
+                Some(next) => (arm, depth) = next,
+                None => return true,
+            },
+        }
+    }
+    false
 }
 
-pub(super) fn guard_in_scope(
+pub(super) fn guard_in_scope<const SHARED: bool>(
     p: &Plan,
     arm: Option<ArmsId>,
     owner: ArmsId,
     derive: Option<Readiness>,
 ) -> bool {
-    let Some((_, across_fill)) = guard_frames::<true>(p, arm).find(|&(id, _)| id == owner) else {
-        return false;
-    };
-    if let Some(ready) = derive {
-        return !across_fill || ready != Readiness::CallerOnly;
-    }
-    captured(p, owner)
+    guard_frames::<true, SHARED>(p, arm, |id, _, across_fill| {
+        (id == owner).then_some(!across_fill || derive != Some(Readiness::CallerOnly))
+    }) && (derive.is_some() || captured(p, owner))
 }
 
 fn framed(p: &Plan, id: ComponentUsesId) -> bool {
@@ -57,25 +79,27 @@ fn captured(p: &Plan, owner: ArmsId) -> bool {
         .all(|(i, u)| p.component_def(u.def).arm != owner || framed(p, ComponentUsesId(i as u32)))
 }
 
-fn guard_payload<const COMPONENTS: bool>(
+pub(super) fn guard_payload<const COMPONENTS: bool, const FILLS: bool>(
     p: &Plan,
     arm: Option<ArmsId>,
     depth: usize,
     op: Opcode,
 ) -> bool {
-    let Some((id, _)) = guard_frames::<COMPONENTS>(p, arm).nth(depth) else {
-        return false;
-    };
-    let region = p.arm(id).region;
-    if COMPONENTS && p.is_component_region(region) {
-        return false;
-    }
-    let row = p.region(region);
-    if op == Opcode::LoadBound {
-        row.kind == RegionKind::Match && row.arms.start == id.0
-    } else {
-        row.kind == RegionKind::Each
-    }
+    guard_frames::<FILLS, true>(p, arm, |id, level, _| {
+        if level != depth {
+            return None;
+        }
+        let region = p.arm(id).region;
+        if COMPONENTS && p.is_component_region(region) {
+            return Some(false);
+        }
+        let row = p.region(region);
+        Some(if op == Opcode::LoadBound {
+            row.kind == RegionKind::Match && row.arms.start == id.0
+        } else {
+            row.kind == RegionKind::Each
+        })
+    })
 }
 
 // The most restrictive input determines where a derive can run.
@@ -192,7 +216,7 @@ pub fn display_in_scope<const COMPONENTS: bool>(
                     p.derives[index].owner
                 }
                 Opcode::LoadItem | Opcode::LoadIndex | Opcode::LoadBound => {
-                    if !guard_payload::<COMPONENTS>(p, arm, index, step.op) {
+                    if !guard_payload::<COMPONENTS, COMPONENTS>(p, arm, index, step.op) {
                         ready = Unavailable;
                     }
                     return;
@@ -222,7 +246,7 @@ pub fn display_in_scope<const COMPONENTS: bool>(
                     {
                         ready = ready.max(Component);
                     }
-                    guard_in_scope(p, arm, owner, derive)
+                    guard_in_scope::<true>(p, arm, owner, derive)
                 } else {
                     p.frame_cut(arm, Some(owner)).is_some()
                 };

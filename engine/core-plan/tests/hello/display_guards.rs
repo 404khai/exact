@@ -1272,6 +1272,65 @@ fn display_window_cannot_drop_a_callers_slot_fill() {
     }
 }
 
+fn share_fill(plan: &mut exact_plan::Plan, fill: exact_plan::ArmsId) -> exact_plan::Plan {
+    let mut shared = plan
+        .component_use_frames
+        .iter()
+        .find(|f| f.slot_arm == Some(fill))
+        .unwrap()
+        .clone();
+    let def = plan.component_use(shared.use_id).def;
+    let (other, _) = plan
+        .component_uses
+        .iter()
+        .enumerate()
+        .find(|(i, u)| u.def == def && *i != shared.use_id.0 as usize)
+        .unwrap();
+    shared.use_id = exact_plan::ComponentUsesId(other as u32);
+    plan.component_use_frames.push(shared);
+    exact_plan::Plan::decode(&plan.encode()).unwrap()
+}
+
+#[test]
+fn display_guard_checks_the_item_from_every_caller_of_a_shared_fill() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_plan::StyleColumn;
+    for (second, remaining) in [
+        ("        Wrapper()", Some(0)),
+        (
+            "      for other in [\"b\"] key=other:\n        Wrapper()",
+            Some(24),
+        ),
+        ("      Wrapper()", None),
+    ] {
+        let source = include_str!("../fixtures/display-length-fill.contract")
+            .replace("        Wrapper():\n          view height=8", second);
+        let mut plan = contract::compile_at_tier(&source, contract::ComponentTier::Frames).unwrap();
+        let fill = plan
+            .component_use_frames
+            .iter()
+            .find_map(|f| f.slot_arm)
+            .unwrap();
+        let wire = share_fill(&mut plan, fill);
+        let Some(remaining) = remaining else {
+            reject_display(&wire);
+            assert!(exact_core_link::emit(&wire).is_err());
+            continue;
+        };
+        exact_core_link::emit(&wire).unwrap();
+        let space = Constraints::new(320 * 64, 640 * 64);
+        let mut live = super::boot(&wire, 1, space, StyleColumn::Web).unwrap();
+        let button = live.target("apply").unwrap();
+        for (turn, y) in [48, remaining, 48].into_iter().enumerate() {
+            if turn != 0 {
+                live.action(exact_plan::ActionsId(0), &[]).unwrap();
+            }
+            let scene = live.reader();
+            assert_eq!(scene.get(button).unwrap().layout.unwrap().rect.y, y * 64);
+        }
+    }
+}
+
 #[test]
 fn display_window_checks_all_callers_of_a_shared_fill() {
     let nested = WINDOW_OUTLET.replace(
@@ -1292,22 +1351,7 @@ component Wrapper:
         .find(|s| plan.str(plan.component_def(s.def).name) == "Panel")
         .unwrap();
     let fill = outlet.arm.unwrap();
-    let mut shared = plan
-        .component_use_frames
-        .iter()
-        .find(|f| f.slot_arm == Some(fill))
-        .unwrap()
-        .clone();
-    let def = plan.component_use(shared.use_id).def;
-    let (other, _) = plan
-        .component_uses
-        .iter()
-        .enumerate()
-        .find(|(i, u)| u.def == def && *i != shared.use_id.0 as usize)
-        .unwrap();
-    shared.use_id = exact_plan::ComponentUsesId(other as u32);
-    plan.component_use_frames.push(shared);
-    let mut eager = exact_plan::Plan::decode(&plan.encode()).unwrap();
+    let mut eager = share_fill(&mut plan, fill);
     exact_core_link::emit(&eager).unwrap();
     let wire = window_in_component(&mut eager);
     let gaps = admit(&wire).unwrap().missing;
