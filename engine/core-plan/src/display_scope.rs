@@ -9,7 +9,8 @@ use exact_plan::{ArmsId, BindingsRow, ComponentUsesId, Opcode, Plan, RegionKind}
 fn guard_frames<const FILLS: bool, const SHARED: bool>(
     p: &Plan,
     mut arm: Option<ArmsId>,
-    check: impl Fn(ArmsId, usize, bool) -> Option<bool>,
+    target: impl Fn(ArmsId, usize) -> bool,
+    accepts: impl Fn(ArmsId, bool) -> bool,
 ) -> bool {
     let mut pending = Vec::new();
     let mut depth = 0;
@@ -42,17 +43,18 @@ fn guard_frames<const FILLS: bool, const SHARED: bool>(
                 continue;
             }
         }
-        match check(id, depth, across_fill) {
-            None => {
-                arm = p.region(p.arm(id).region).arm;
-                depth += 1;
-            }
-            Some(false) => return false,
-            Some(true) => match pending.pop() {
-                Some(next) => (arm, depth) = next,
-                None => return true,
-            },
+        if !target(id, depth) {
+            arm = p.region(p.arm(id).region).arm;
+            depth += 1;
+            continue;
         }
+        if !accepts(id, across_fill) {
+            return false;
+        }
+        let Some(next) = pending.pop() else {
+            return true;
+        };
+        (arm, depth) = next;
     }
     false
 }
@@ -63,9 +65,12 @@ pub(super) fn guard_in_scope<const SHARED: bool>(
     owner: ArmsId,
     derive: Option<Readiness>,
 ) -> bool {
-    guard_frames::<true, SHARED>(p, arm, |id, _, across_fill| {
-        (id == owner).then_some(!across_fill || !derive.is_some_and(|d| d.caller_only))
-    }) && (derive.is_some() || captured(p, owner))
+    guard_frames::<true, SHARED>(
+        p,
+        arm,
+        |id, _| id == owner,
+        |_, across_fill| !across_fill || !derive.is_some_and(|d| d.caller_only),
+    ) && (derive.is_some() || captured(p, owner))
 }
 
 fn framed(p: &Plan, id: ComponentUsesId) -> bool {
@@ -85,21 +90,23 @@ pub(super) fn guard_payload<const COMPONENTS: bool, const FILLS: bool>(
     depth: usize,
     op: Opcode,
 ) -> bool {
-    guard_frames::<FILLS, true>(p, arm, |id, level, _| {
-        if level != depth {
-            return None;
-        }
-        let region = p.arm(id).region;
-        if COMPONENTS && p.is_component_region(region) {
-            return Some(false);
-        }
-        let row = p.region(region);
-        Some(if op == Opcode::LoadBound {
-            row.kind == RegionKind::Match && row.arms.start == id.0
-        } else {
-            row.kind == RegionKind::Each
-        })
-    })
+    guard_frames::<FILLS, true>(
+        p,
+        arm,
+        |_, level| level == depth,
+        |id, _| {
+            let region = p.arm(id).region;
+            if COMPONENTS && p.is_component_region(region) {
+                return false;
+            }
+            let row = p.region(region);
+            if op == Opcode::LoadBound {
+                row.kind == RegionKind::Match && row.arms.start == id.0
+            } else {
+                row.kind == RegionKind::Each
+            }
+        },
+    )
 }
 
 fn needs_live_call(p: &Plan, owner: ArmsId) -> bool {
@@ -114,8 +121,8 @@ fn needs_live_call(p: &Plan, owner: ArmsId) -> bool {
             .any(|f| f.slot_arm == Some(owner) || needs(p.component_use(f.use_id), Some(f)))
 }
 
-// A stateless carrier survives window replay but is absent from a fill's
-// captured context. A framed call with arguments has the opposite constraint.
+// An unframed call without arguments can replay in a window but leaves no
+// captured frame for a fill. A framed call with arguments has the opposite constraint.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Readiness {
     late: bool,
@@ -214,15 +221,32 @@ pub fn display_in_scope<const COMPONENTS: bool>(
     node: &exact_plan::NodesRow,
     binding: &BindingsRow,
 ) -> bool {
-    let p = scope.plan;
-    if !COMPONENTS && !p.component_defs.is_empty() {
+    if !COMPONENTS && !scope.plan.component_defs.is_empty() {
         return false;
     }
-    let unavailable = Readiness {
-        unavailable: true,
-        ..Readiness::default()
+    let check = |inputs: &[Readiness]| {
+        !scope
+            .reads::<COMPONENTS>(node.arm, binding.expr, inputs, false)
+            .unavailable
     };
-    let reads = |arm, expr, inputs: &[Readiness], nested: bool| {
+    if let Some(inputs) = &scope.inputs {
+        return check(inputs);
+    }
+    let inputs = scope.input_readiness::<COMPONENTS>();
+    let valid = check(&inputs);
+    scope.inputs = Some(inputs);
+    valid
+}
+
+impl DisplayScope<'_> {
+    fn reads<const COMPONENTS: bool>(
+        &self,
+        arm: Option<ArmsId>,
+        expr: exact_plan::Code,
+        inputs: &[Readiness],
+        nested: bool,
+    ) -> Readiness {
+        let p = self.plan;
         let mut ready = Readiness::default();
         let code = p.code(expr);
         let mut check_flow = false;
@@ -270,7 +294,7 @@ pub fn display_in_scope<const COMPONENTS: bool>(
                     let derive = (step.op == Opcode::LoadDerive).then(|| inputs[index]);
                     // A direct slot read can use the captured value. Nested evaluation
                     // also checks the owner's position in the live frame chain.
-                    if !scope.windows.is_empty()
+                    if !self.windows.is_empty()
                         && (nested || derive.is_some())
                         && needs_live_call(p, owner)
                     {
@@ -285,31 +309,35 @@ pub fn display_in_scope<const COMPONENTS: bool>(
                 }
             }
         });
-        if check_flow && !crate::code::valid_guard_flow(code) {
-            return unavailable;
-        }
-        if COMPONENTS
+        ready.unavailable |= check_flow && !crate::code::valid_guard_flow(code);
+        ready.unavailable |= COMPONENTS
             && ready.live_call
-            && arm.is_some_and(|a| scope.windows.get(a.0 as usize).is_some_and(Option::is_some))
-        {
-            return unavailable;
-        }
+            && arm.is_some_and(|a| self.windows.get(a.0 as usize).is_some_and(Option::is_some));
         ready
-    };
-    let inputs = scope.inputs.get_or_insert_with(|| {
+    }
+
+    fn input_readiness<const COMPONENTS: bool>(&self) -> Vec<Readiness> {
+        let p = self.plan;
+        let unavailable = Readiness {
+            unavailable: true,
+            ..Readiness::default()
+        };
+
         let callers = (COMPONENTS && !p.component_defs.is_empty()).then(|| caller_inputs(p));
         let locals = (callers.is_none() && p.slots.iter().any(|s| s.owner.is_some()))
             .then(|| input_order(p, &[]));
         let ordered = callers.as_ref().map(|(_, ids)| ids).or(locals.as_ref());
         let slots = if ordered.is_some() { p.slots.len() } else { 0 };
         let mut ready = vec![unavailable; p.derives.len() + slots];
-        for &i in ordered.map_or(scope.order, Vec::as_slice) {
+        for &i in ordered.map_or(self.order, Vec::as_slice) {
             let Some(row) = p.derives.get(i) else {
                 if ordered.is_some() {
                     let slot = &p.slots[i - p.derives.len()];
                     // A captured value no longer needs the initializer's frame.
                     if slot.owner.is_none()
-                        || !reads(slot.owner, slot.init, &ready, false).unavailable
+                        || !self
+                            .reads::<COMPONENTS>(slot.owner, slot.init, &ready, false)
+                            .unavailable
                     {
                         ready[i] = Readiness::default();
                     }
@@ -324,8 +352,8 @@ pub fn display_in_scope<const COMPONENTS: bool>(
                 .map(|&(id, expr)| {
                     // Framed calls capture arguments at depth zero. Lazy arguments
                     // run inside component_prop and need the live owner's frame.
-                    let lazy = !scope.windows.is_empty() && !framed(p, id);
-                    reads(p.component_use(id).arm, expr, &ready, lazy)
+                    let lazy = !self.windows.is_empty() && !framed(p, id);
+                    self.reads::<COMPONENTS>(p.component_use(id).arm, expr, &ready, lazy)
                 })
                 .reduce(Readiness::combine)
             {
@@ -336,7 +364,7 @@ pub fn display_in_scope<const COMPONENTS: bool>(
                 ready[i] = input;
                 continue;
             }
-            let mut inputs = reads(row.owner, row.body, &ready, true);
+            let mut inputs = self.reads::<COMPONENTS>(row.owner, row.body, &ready, true);
             // state::mount installs a direct alias without reading the slot. Other settled
             // derives evaluate before late slot initialization.
             if row.unsettled
@@ -348,6 +376,5 @@ pub fn display_in_scope<const COMPONENTS: bool>(
             }
         }
         ready
-    });
-    !reads(node.arm, binding.expr, inputs, false).unavailable
+    }
 }
