@@ -30,6 +30,66 @@ extension MacImageLoader {
     try check(3, 80, 80, 40)
   }
 
+  @MainActor static func checkIntrinsicSymbol() {
+    let loader = MacImageLoader()
+    let view = SceneImageView(nodeId: 8, frame: NSMakeRect(0, 0, 48, 48))
+    let parent = NSView(frame: view.frame)
+    parent.addSubview(view)
+    var reports: [CGSize] = []
+    func render(_ points: CGFloat = 48) {
+      view.configure(
+        source: "sf/hexagon.fill", kind: 2, fit: 2, tint: .blue, label: "Badge",
+        symbolPointSize: points,
+        scale: 2, loader: loader, onNatural: { if let size = $0 { reports.append(size) } })
+      view.layout()
+    }
+    render()
+    let first = reports.first!
+    view.setFrameSize(first)
+    render()
+    precondition(reports.count == 1, "placing the intrinsic hexagon changed its natural size")
+    view.setFrameSize(NSSize(width: 80, height: 60))
+    render()
+    precondition(reports.count == 1, "resizing the drawing changed the intrinsic size")
+    precondition(view.currentImage?.width == 160 && view.currentImage?.height == 120)
+    func intrinsic(_ points: CGFloat) -> CGSize {
+      NSImage(systemSymbolName: "hexagon.fill", accessibilityDescription: nil)!
+        .withSymbolConfiguration(.init(pointSize: points, weight: .regular))!.size
+    }
+    precondition(first == intrinsic(48))
+    render(24)
+    precondition(reports == [first, intrinsic(24)], "a new point size needs a fresh measurement")
+    view.setFrameSize(NSSize(width: 40, height: 40))
+    view.layout()
+    precondition(reports.count == 2 && view.currentImage?.width == 80)
+
+    // A detached symbol can get an undrawable size hint before placement.
+    // The bitmap guard rejects it without allocating a large buffer.
+    view.removeFromSuperview()
+    let prior = view.currentImage
+    view.configure(
+      source: "sf/hexagon.fill", kind: 2, fit: 2, tint: .blue, label: "Badge",
+      symbolPointSize: 48, hintSize: CGSize(width: CGFloat.greatestFiniteMagnitude, height: 32),
+      scale: 2, loader: loader, onNatural: { if let size = $0 { reports.append(size) } })
+    precondition(view.currentImage === prior && reports.count == 2)
+    view.setFrameSize(NSSize(width: 32, height: 32))
+    view.layout()
+    precondition(reports == [first, intrinsic(24), first], "retry lost the requested size")
+    precondition(view.currentImage?.width == 64)
+
+    let blue = view.currentImage
+    view.configure(
+      source: "sf/hexagon.fill", kind: 2, fit: 2, tint: .red, generation: 1, label: "Badge",
+      symbolPointSize: 48, hintSize: CGSize(width: CGFloat.greatestFiniteMagnitude, height: 32),
+      scale: 2, loader: loader, onNatural: { if let size = $0 { reports.append(size) } })
+    precondition(view.currentImage === blue && reports.count == 3)
+    view.layout()
+    precondition(
+      reports == [first, intrinsic(24), first, first], "retry skipped at the same bounds")
+    let redPixels = view.currentImage!.dataProvider!.data! as Data
+    precondition(redPixels != blue!.dataProvider!.data! as Data, "retry kept the old tint")
+  }
+
   @MainActor static func checkSymbols() {
     let loader = MacImageLoader()
     let view = SceneImageView(nodeId: 7, frame: NSMakeRect(0, 0, 24, 20))
@@ -288,6 +348,7 @@ MainActor.assumeIsolated {
   try! MacImageLoader().checkFreshDiskHit()
   MacImageLoader.checkRasterChanges()
   MacImageLoader.checkSymbols()
+  MacImageLoader.checkIntrinsicSymbol()
   guard #available(macOS 26, *) else { return }
   NSApplication.shared.setActivationPolicy(.accessory)
   let frame = NSMakeRect(100, 100, 600, 400)

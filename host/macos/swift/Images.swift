@@ -660,8 +660,10 @@ final class SceneImageView: SceneIdentifiedView {
   var symbolPaintConfiguration: NSImage.SymbolConfiguration?
   private var symbolAppearance: NSAppearance?
   private var symbolGeneration: UInt32 = 0
+  private var requestedPointSize: CGFloat = 0
   private struct SymbolDrawing: Equatable {
     let size: CGSize
+    let pointSize: CGFloat
     let scale: CGFloat
     let appearance: NSAppearance
     let tint: NSColor?
@@ -752,6 +754,7 @@ final class SceneImageView: SceneIdentifiedView {
     tintColor = nil
     symbolPaintConfiguration = nil
     symbolAppearance = nil
+    requestedPointSize = 0
     if !axLabel.isEmpty {
       axLabel = ""
       setAccessibilityLabel(nil)
@@ -765,7 +768,7 @@ final class SceneImageView: SceneIdentifiedView {
 
   func configure(
     source: String, kind: UInt32, fit: UInt32, tint: NSColor?, drawing: NSAppearance? = nil,
-    generation: UInt32 = 0, label: String,
+    generation: UInt32 = 0, label: String, symbolPointSize: CGFloat? = nil,
     hintSize: CGSize = .zero, scale: CGFloat, loader: MacImageLoader,
     onNatural: ((CGSize?) -> Void)?
   ) {
@@ -800,6 +803,7 @@ final class SceneImageView: SceneIdentifiedView {
     }
     displayScale = scale
     if kind == 2 {
+      requestedPointSize = symbolPointSize ?? NSFont.systemFontSize
       renderSymbol(source, tint: tint, hintSize: hintSize)
       return
     }
@@ -879,13 +883,16 @@ final class SceneImageView: SceneIdentifiedView {
     loadRaster()
   }
 
-  private func renderSymbol(_ name: String, tint: NSColor?, hintSize: CGSize) {
+  private func renderSymbol(
+    _ name: String, tint: NSColor?, hintSize: CGSize
+  ) {
+    let pointSize = requestedPointSize
     let drawing = symbolAppearance ?? effectiveAppearance
     // The scene hint can differ from the placed frame by a fraction of a pixel.
     let placed = superview != nil && bounds.width > 1 && bounds.height > 1
     let size = placed || hintSize.width <= 1 || hintSize.height <= 1 ? bounds.size : hintSize
     let next = SymbolDrawing(
-      size: size, scale: displayScale, appearance: drawing, tint: tint,
+      size: size, pointSize: pointSize, scale: displayScale, appearance: drawing, tint: tint,
       paint: symbolPaintConfiguration)
     if symbolDrawing == next && currentImage != nil && natural != .zero {
       applyImageLayer()
@@ -895,7 +902,7 @@ final class SceneImageView: SceneIdentifiedView {
       // Opaque template ink preserves the entire mask. Recolor it without
       // keeping another bitmap or asking AppKit to draw the symbol again.
       if let previous = symbolDrawing, previous.paint == nil, next.paint == nil,
-        previous.size == size, previous.scale == displayScale,
+        previous.size == size, previous.pointSize == pointSize, previous.scale == displayScale,
         previous.tint?.cgColor.alpha == 1, let tint, let image = currentImage, natural != .zero
       {
         let result = tintedRasterImage(image, tint: tint.cgColor)
@@ -913,10 +920,8 @@ final class SceneImageView: SceneIdentifiedView {
   private func drawSymbol(_ name: String, _ drawing: SymbolDrawing) {
     let refSize = drawing.size
     let symbolName = name.hasPrefix("sf/") ? String(name.dropFirst(3)) : name
-    let ptSize =
-      refSize.width > 1 && refSize.height > 1
-      ? max(12, min(refSize.width, refSize.height) * 0.85) : 16
-    var cfg = NSImage.SymbolConfiguration(pointSize: ptSize, weight: .regular)
+    // Feeding the placed frame into AppKit's measurement can make the next frame grow.
+    var cfg = NSImage.SymbolConfiguration(pointSize: drawing.pointSize, weight: .regular)
     let paint = drawing.paint
     if let paint { cfg = cfg.applying(paint) }
     guard
@@ -938,6 +943,9 @@ final class SceneImageView: SceneIdentifiedView {
       natural = img.size
       applyImageLayer()
       if resized && natural.width > 0 && natural.height > 0 { onNatural?(natural) }
+    } else {
+      // Keep the previous pixels visible but retry even if placement is unchanged.
+      symbolDrawing = nil
     }
   }
 

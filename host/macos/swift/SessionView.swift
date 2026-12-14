@@ -728,6 +728,7 @@ final class SessionView: NSView {
   private func captureSnapshotPNG(to url: URL) throws -> Bool {
     layoutSubtreeIfNeeded()
     displayIfNeeded()
+    var materials = MacMaterialCapture()
     var preparedWorlds: [NSView] = []
     var anyWorldFound = false
     var allWorldsCaptured = true
@@ -735,6 +736,7 @@ final class SessionView: NSView {
       if v.wantsUpdateLayer && v.layer != nil && (v is SceneTextView || v is SceneBoxView) {
         v.updateLayer()
       }
+      materials.prepare(v)
       prepareMacVideoSnapshot(v)
       if isMacWorldView(v) {
         anyWorldFound = true
@@ -756,6 +758,7 @@ final class SessionView: NSView {
       }
     }
     defer {
+      materials.restore()
       for w in preparedWorlds { cleanupMacWorldSnapshot(w) }
       if prevBg == nil { layer?.backgroundColor = nil }
     }

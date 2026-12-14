@@ -1204,6 +1204,11 @@ so a second size can use the same response. Report natural dimensions
 only when they change. A failed upgrade preserves the displayed pixels.
 Changing the source or recycling the view clears them immediately.
 
+During a PNG capture, clip each material backdrop to its own bounds.
+AppKit can otherwise clear the photo and text behind a glass button.
+Restore each changed clip after the copy, including on failure. The
+owner and the glass group keep their original overflow during capture.
+
 Keep the displayed tint on the image layer while the decoded bitmap
 and resolved tint match. A border, background or frame change can reuse
 those pixels. Removing the tint restores the decoded image. Apply the
@@ -1211,6 +1216,15 @@ crop when the fit, radius or backdrop changes, including when the source
 is empty. The image test checks bitmap identity through layout and
 border changes, compares pixels across tints and replaces the raster
 at a higher resolution for both bundled and remote cache hits.
+
+Publish the resolved font size for standalone symbols as well as
+button symbols. Ask AppKit for a standalone symbol's natural size at
+that point size. Use the system font size if the scene supplies none.
+The placed frame and display scale size the bitmap. Neither changes the
+intrinsic measurement. If a bitmap allocation fails, retry on layout at
+the requested point size, even when the frame stays the same.
+The image test places a hexagon at its measured
+size, resizes it, then changes its font size and checks the new report.
 
 The image test changes a 64-point square from contain to cover, doubles
 the scale and grows the square to 96 points. For a 512 by 256 source,

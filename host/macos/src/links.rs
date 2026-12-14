@@ -1286,7 +1286,8 @@ func configureMacImageView(
     borderColor: borderColor)
   imgView.configure(
     source: source, kind: row?.kind ?? 0, fit: style?.fit ?? 0, tint: tint, drawing: drawing, generation: gen,
-    label: snapshot.name(id), hintSize: node.frame.size, scale: host.window?.backingScaleFactor ?? host.textScale,
+    label: snapshot.name(id), symbolPointSize: row?.kind == 2 ? snapshot.font(id).map {{ CGFloat($0) }} : nil,
+    hintSize: node.frame.size, scale: host.window?.backingScaleFactor ?? host.textScale,
     loader: macWindowImages(host).loader
   ) {{ [weak host] size in
     {status_image}
