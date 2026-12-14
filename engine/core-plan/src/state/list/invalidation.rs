@@ -50,17 +50,16 @@ impl List {
             |a: &Value, b: &Value| rows::identical(a, b) || a.is_str() && a.as_str() == b.as_str();
         let old = &self.site.context;
         let new = &site.context;
-        let props_changed = !p.component_defs.is_empty() && !old.same_component_props(new, same);
-        if !moved && !props_changed {
-            return EnclosingChange::Same;
-        }
-        // A lazy argument may depend on any caller input. Captured arguments can
-        // be compared individually for the subject and the keys it evaluated.
+        // A lazy argument can change while the captured frames stay identical.
         for &id in &self.subject_props {
             match (old.component_prop(id), new.component_prop(id)) {
                 (Some(a), Some(b)) if same(a, b) => {}
                 _ => return EnclosingChange::Membership,
             }
+        }
+        let props_changed = !p.component_defs.is_empty() && !old.same_component_props(new, same);
+        if !moved && !props_changed {
+            return EnclosingChange::Same;
         }
         if props_changed || self.row_enclosing.get() {
             EnclosingChange::Rows

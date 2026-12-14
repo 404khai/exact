@@ -1304,6 +1304,7 @@ grow = [
   [1, "Pass the enclosing component context through stateless branches in both renderers (LLP 1190)."],
   [45, "Record enclosing item reads separately for window membership and mounted rows (LLP 1190)."],
   [22, "Keep stateless item frames only on paths to slot fills (LLP 1190)."],
+  [16, "Keep lazy window membership subscribed through the caller that evaluates its arguments (LLP 1190)."],
 ]
 
 [[piece]]

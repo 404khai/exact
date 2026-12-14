@@ -13,6 +13,21 @@ fn window_in_component(plan: &mut exact_plan::Plan) -> exact_plan::Plan {
     install_window(plan, body)
 }
 
+fn window_in_branch(plan: &mut exact_plan::Plan) -> exact_plan::Plan {
+    let port = plan
+        .regions
+        .iter()
+        .find(|r| {
+            r.kind == exact_plan::RegionKind::Each
+                && r.parent
+                    .is_some_and(|n| plan.node(n).node_type != exact_schema::NodeType::List as u8)
+        })
+        .unwrap()
+        .parent
+        .unwrap();
+    install_window(plan, port.0 as usize)
+}
+
 fn install_window(plan: &mut exact_plan::Plan, body: usize) -> exact_plan::Plan {
     let nodes = plan.nodes.to_mut();
     let list = nodes
@@ -31,7 +46,7 @@ fn install_window(plan: &mut exact_plan::Plan, body: usize) -> exact_plan::Plan 
 fn a_stateless_branch_preserves_the_captured_label_of_its_window() {
     use exact_core::layout_seam::Constraints;
     use exact_core_plan::StyleColumn;
-    use exact_plan::{ActionsId, RegionKind};
+    use exact_plan::ActionsId;
 
     let source = r#"component App:
   state word = "old"
@@ -76,19 +91,7 @@ component Panel(query: string):
             .map(|f| plan.component_use(f.use_id).arm)
             .collect();
         assert_eq!(fills, [None]);
-        let port = plan
-            .regions
-            .iter()
-            .find(|r| {
-                r.kind == RegionKind::Each
-                    && r.parent.is_some_and(|n| {
-                        plan.node(n).node_type != exact_schema::NodeType::List as u8
-                    })
-            })
-            .unwrap()
-            .parent
-            .unwrap();
-        let wire = install_window(&mut plan, port.0 as usize);
+        let wire = window_in_branch(&mut plan);
         exact_core_link::emit(&wire).unwrap();
         let space = Constraints::new(320 * 64, 640 * 64);
         let mut live = boot(&wire, 1, space, StyleColumn::Web).unwrap();
@@ -778,4 +781,63 @@ fn window_item_dependencies_survive_outer_edits() {
         .unwrap();
     let last = live.target("label-99").unwrap();
     assert_eq!(live.reader().get(last).unwrap().text, "new");
+}
+
+#[test]
+fn a_window_rechecks_its_lazy_argument_with_and_without_an_earlier_read() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_plan::StyleColumn;
+    use exact_plan::ActionsId;
+
+    let source = r#"component App:
+  state word = "old"
+  state extra = false
+  action edit:
+    word = "new"
+  view:
+    column:
+      Panel(query=word)
+      if extra:
+        Panel(query="")
+        list virtualized=true listStyle="none" width=160 height=96 estimated-item-height=24 testId="port":
+          for t in range(1) key=t:
+            view height=24
+component Panel(query: string):
+  view:
+    column:
+      if query.length > 0:
+        view:
+          for k in (query == "old" ? [0] : [0, 1]) key=k:
+            text `item-${k}` height=24 testId=`label-${k}`
+"#;
+    let run = |condition: &str, rekey: bool| {
+        let mut source = source.replace("if query.length > 0:", &format!("if {condition}:"));
+        if rekey {
+            source = source.replace(
+                r#"(query == "old" ? [0] : [0, 1]) key=k"#,
+                "[0] key=`${query}-${k}`",
+            );
+        }
+        let mut plan = contract::compile_at_tier(&source, contract::ComponentTier::Frames).unwrap();
+        assert_eq!(plan.component_defs.len(), 1);
+        assert_eq!(plan.component_defs[0].props.len, 1);
+        assert!(plan.component_use_frames.is_empty() && plan.component_def_frames.is_empty());
+        let wire = window_in_branch(&mut plan);
+        exact_core_link::emit(&wire).unwrap();
+        let space = Constraints::new(320 * 64, 640 * 64);
+        let mut live = boot(&wire, 1, space, StyleColumn::Web).unwrap();
+        let first = live.target("label-0").unwrap();
+        assert!(live.target("label-1").is_none());
+        live.action(ActionsId(0), &[]).unwrap();
+        assert_eq!(
+            live.target("label-0").unwrap() != first,
+            rekey,
+            "{condition}"
+        );
+        assert_eq!(live.target("label-1").is_none(), rekey, "{condition}");
+    };
+    for condition in ["query.length > 0", "true"] {
+        run(condition, false);
+        run(condition, true);
+    }
 }

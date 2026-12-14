@@ -43,6 +43,20 @@ enum Pending {
 }
 
 impl Pending {
+    // A lazy argument needs the live call to re-evaluate membership.
+    // Subscribe the enclosing occurrence to the source and key inputs.
+    fn caller_reads(&self) -> Option<&BTreeSet<usize>> {
+        let list = match self {
+            Self::New(window, _) => &window.list,
+            Self::Edit(edit, _) => &edit.next,
+            Self::Kept(..) => return None,
+        };
+        list.subject_props
+            .iter()
+            .any(|&id| list.site.context.component_prop(id).is_none())
+            .then_some(&list.subject)
+    }
+
     fn bytes(&self) -> usize {
         match self {
             Self::New(window, _) => window.list.bytes,
@@ -265,6 +279,11 @@ impl Sole for Sites<'_> {
             *reads = earlier;
         }
         let (pending, preview) = result?;
+        if let Some(inputs) = pending.caller_reads() {
+            if let Some(reads) = scope.reads() {
+                reads.extend(inputs);
+            }
+        }
         #[cfg(test)]
         self.windows
             .previewed
