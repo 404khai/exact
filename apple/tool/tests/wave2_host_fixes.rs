@@ -1075,8 +1075,8 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
             "styled edge stopped being transparent",
         ),
         (
-            "let face = BarFace(host, id)",
-            "let face: BarFace? = nil",
+            "item.image = face.render()",
+            "item.image = nil",
             "a loading badge became a text button",
         ),
         (
