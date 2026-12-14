@@ -144,11 +144,11 @@ pub(crate) fn emit_optional_host_links(
         swift.push_str(
             r#"let macHasTabRanks = true
 func macTabRank(_ snapshot: Snapshot, _ id: UInt32) -> Int64 {
-  let row: ExactSceneTabIndex? = snapshot.row(id, .tabindex)
+  let row: ExactSceneKeyboardHints? = snapshot.row(id, .keyboardhints)
   return row?.rank ?? 0
 }
 func macTabRanksChanged(_ revision: Revision) -> Bool {
-  !revision.tab_indices.isEmpty || revision.removals.contains { $0.table == SceneTable.tabindex.rawValue }
+  !revision.keyboard_hints.isEmpty || revision.removals.contains { $0.table == SceneTable.keyboardhints.rawValue }
 }
 "#,
         );
@@ -158,6 +158,26 @@ func macTabRanksChanged(_ revision: Revision) -> Bool {
 @inline(__always) func macTabRank(_ snapshot: Snapshot, _ id: UInt32) -> Int64 { 0 }
 @inline(__always) func macTabRanksChanged(_ revision: Revision) -> Bool { false }
 "#,
+        );
+    }
+    if selected.return_presses {
+        swift.push_str(
+            r#"func macReturnPresses(_ control: SceneControlView) -> Bool {
+  guard let snapshot = control.enclosingSessionView()?.snapshot else { return false }
+  var node = control.nodeId
+  while let parent = UInt32(exactly: snapshot.parent(node)) {
+    if let row: ExactSceneKeyboardHints = snapshot.row(parent, .keyboardhints), row.activation != 0 {
+      return row.activation == 2
+    }
+    node = parent
+  }
+  return false
+}
+"#,
+        );
+    } else {
+        swift.push_str(
+            "@inline(__always) func macReturnPresses(_ control: SceneControlView) -> Bool { false }\n",
         );
     }
     if selected.tooltips {

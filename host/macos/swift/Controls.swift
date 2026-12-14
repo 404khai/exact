@@ -685,7 +685,10 @@ class SceneControlView: MacChoiceBox {
       }
       return
     }
-    if modifiers.isEmpty && (event.keyCode == 49 || event.keyCode == 36 || event.keyCode == 76) {
+    let enter = event.keyCode == 36 || event.keyCode == 76
+    if modifiers.isEmpty
+      && (event.keyCode == 49 || (enter && (axRole == .link || macReturnPresses(self))))
+    {
       enclosingSessionView()?.flushPendingFocusOut()
       onPress?()
       return
