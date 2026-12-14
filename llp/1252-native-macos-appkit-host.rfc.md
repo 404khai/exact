@@ -1425,8 +1425,12 @@ normal and nowrap text, a carriage return or CRLF between words
 becomes one space. Pre-line keeps the break and trims the spaces
 around it. Pre and pre-wrap keep spacing and convert line endings to
 LF. Return the original string when its UTF-8 bytes need no changes.
-The font fixture compares label text and dimensions with equivalent
-spaces and line breaks in direct and worker sessions.
+Measure pre and nowrap at intrinsic width. Clip each line at the
+available edge. Pre starts a new line only at an explicit break.
+Nowrap displays one line. Include clipping in the bitmap key so a
+change between pre-wrap and pre redraws identical text. The list font
+windows compare the second line with a standalone line after a long
+first line and check that switching back restores the wrapped pixels.
 
 After whitespace handling, compare and hash the exact UTF-8 bytes
 for label updates, row bitmaps and measured text (LLP 1250.001 D1).
@@ -1480,8 +1484,9 @@ Japanese, Chinese and Korean text without spaces to use a short trial.
 An unbroken word still requires the full string. The two list font
 tests compare the visible line ranges and advances with a full frame.
 
-The estimate decides only how much text to try. Keep the trial frame
-only if two complete lines beyond the clamp fit before the cut.
+The estimate decides only how much text to try. For wrapped text keep
+the trial frame only if two complete lines beyond the clamp fit before
+the cut.
 A line feed or paragraph separator ends the paragraph and fixes its
 direction. If the last visible paragraph continues beyond the frame,
 check its direction independently of earlier paragraphs. Require a letter
@@ -1508,11 +1513,17 @@ twice the offer after subtracting trailing whitespace on each line,
 reuse that frame for the visible metrics. Otherwise check the fit
 as for a one-line title.
 
-For a single run with wrapping enabled and a positive clamp, the direct
-session and worker use the same Core Text measurement. A one-line label
-without mandatory breaks keeps its intrinsic advance up to the available
-width. If it overflows, use the full offer. A word break can fall short
-of the room AppKit needs to tighten the title and place the ellipsis.
+For a clipped single line aligned left or naturally, the same proof
+of overflow and stable left-to-right direction allows drawing the
+prefix. Keep the full width for centered and right-aligned lines.
+For a one-line ellipsis, use wrapped lines to bound the tail supplied
+to AppKit. Only the first line is visible.
+
+Direct and worker sessions share Core Text measurement for nonempty
+single runs. A wrapping label clamped to one line without mandatory
+breaks keeps its intrinsic advance up to the available width. If it
+overflows, use the full offer. A word break can fall short of the
+room AppKit needs to tighten the title and place the ellipsis.
 
 Measure height and baseline from the visible lines. A fallback font in
 the first line can change both, while one beyond the clamp must change
@@ -1812,6 +1823,32 @@ thread, including cache misses and excluding drawing and presentation.
 Mixed titles took longer in all twelve pairs. With 13-point system
 text and a visible Arabic fallback, the measured line needed 17 points
 of natural height. The nominal font alone gave it 16.
+
+### Line breaks and clipping on the M5 MacBook Air, 2026-12-13
+
+Compare width, height and baseline for 16 strings at four widths,
+three clamps, two spacings, two line heights and five whitespace
+modes. Of 3,840 offers, the direct and worker sessions disagreed on
+1,064 before sharing all single-run measurements and none afterward.
+The two width windows also check each path against Core Text.
+
+Eight pairs of signed background launches alternated order. Each
+launch drew seven batches of 20 labels at 280 by 34 points with
+13-point system text and 16-point line height. Discard the first batch.
+The medians measure main-thread CPU to update the layers offscreen.
+
+| Median ms per 20 labels | Prior | Shared |
+| --- | ---: | ---: |
+| Long title with ellipsis | 3.293 | 3.327 |
+| Long clipped title | 1.412 | 1.445 |
+| Two explicit lines, pre | 0.871 | 0.805 |
+| Same text, pre-wrap | 0.858 | 0.857 |
+| Short label | 0.469 | 0.478 |
+
+The long titles contained 120 repetitions of a short sentence.
+Clipping cost more in all eight pairs. Pre took less time in all
+eight. Only clipped titles and pre changed pixels. In two more pairs
+all five sets of bitmaps matched full-string clipping at double scale.
 
 ### Writing Ibex3 replies on the M5 MacBook Air, 2026-12-13
 
