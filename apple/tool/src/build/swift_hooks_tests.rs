@@ -947,6 +947,32 @@ component App
 }
 
 #[test]
+fn bar_faces_need_both_native_chrome_and_box_paint() {
+    for (chrome, appearance, selected) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (true, true, true),
+    ] {
+        let mut hooks = SwiftHooks {
+            appearance,
+            ..Default::default()
+        };
+        let mut sources = vec![];
+        hooks.select_chrome_badges(chrome, &mut sources);
+        let mut out = String::new();
+        hooks.emit(&mut out);
+        assert_eq!(
+            sources.iter().any(|p| p.ends_with("ChromeBadge.swift")),
+            selected
+        );
+        for name in ["func projectChromeBadge(", "func refreshChromeBadges("] {
+            assert_eq!(out.contains(name), !selected);
+        }
+    }
+}
+
+#[test]
 fn only_header_candidates_link_pinning() {
     for (style, selected) in [
         ("", false),

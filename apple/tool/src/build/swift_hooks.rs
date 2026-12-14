@@ -293,6 +293,7 @@ pub(super) struct SwiftHooks {
     pub scroll: bool,
     pub scroll_touch: bool,
     pub pinned_headers: bool,
+    pub chrome_badges: bool,
     pub viewport: bool,
     pub fold_env: bool,
     pub keyboard_geometry: bool,

@@ -838,6 +838,7 @@ grow = [
   [20, "Ignore a stale keyboard guide across rotation and test safe-width docking, floating guides and shortcut bars (LLP 1172.015 E10)."],
   [222, "Expose splitters to UIKit and deliver guarded accessibility adjustments to their key handlers, with simulator coverage (LLP 1209.005)."],
   [60, "Apply scale pivot offsets on the scale clock and verify resizing and conflicts (LLP 1172.012 E1)."],
+  [353, "Project filled header badges into UIKit bar items and check late image delivery, fallback and reuse (LLP 1172.001 E9, E14)."],
   [19, "Measure the visible reorder rectangle separately from native scroll travel and row positions (LLP 1215.004)."],
   [9, "Check every enclosing UIKit list before a height handle takes the pan (LLP 1215.003)."],
   [56, "Present authored alerts and announce grouped error text at the requested priority (LLP 1209.005)."],

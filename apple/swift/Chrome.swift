@@ -167,6 +167,9 @@ extension SessionView {
     #endif
     return hidden
   }
+  var projectedBarItems: [UInt32: UIBarButtonItem] {
+    ChromeBarCache.attached(to: self)?.itemsByNode ?? [:]
+  }
   func updateChromeBarItemTestIdentifier(_ id: UInt32, _ identifier: String?) {
     guard let cache = ChromeBarCache.attached(to: self) else { return }
     let next = (identifier?.isEmpty == false) ? identifier : nil
@@ -287,6 +290,7 @@ extension SessionView {
       if let testId = item.testId {
         barButton.accessibilityIdentifier = testId
       }
+      projectChromeBadge(self, id, barButton)
       cache.itemsByNode[id] = barButton
       cache.routeOfItem[id] = routeNode
       return barButton

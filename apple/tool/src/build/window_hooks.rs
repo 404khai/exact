@@ -387,6 +387,9 @@ pub(crate) fn owner_policy(plan: &exact_plan::Plan) -> OwnerPolicy {
 }
 
 pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
+    if !hooks.chrome_badges {
+        no_chrome_badges(out);
+    }
     if hooks.owner.scroll_indicators || hooks.resident || (hooks.development && hooks.scroll) {
         out.push_str(r#"@MainActor func applyScrollIndicators(_ view: UIView, _ node: ExactSceneNode) {
   guard node.flags & SceneFlag.scrolls != 0, let scroll = view as? UIScrollView else { return }
@@ -542,7 +545,21 @@ pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
     }
 }
 
+fn no_chrome_badges(out: &mut String) {
+    out.push_str(
+        "@MainActor @inline(__always) func projectChromeBadge(_ host: SessionView, _ id: UInt32, _ item: UIBarButtonItem) {}\n\
+         @MainActor @inline(__always) func refreshChromeBadges(_ host: SessionView, _ touched: Set<UInt32>?, _ ancestors: Set<UInt32>?) {}\n",
+    );
+}
+
 impl super::SwiftHooks {
+    pub(crate) fn select_chrome_badges(&mut self, chrome: bool, sources: &mut Vec<PathBuf>) {
+        self.chrome_badges = chrome && self.appearance;
+        if self.chrome_badges {
+            sources.push(crate::root().join("apple/swift/ChromeBadge.swift"));
+        }
+    }
+
     pub(super) fn emit_scroll_base(&self, out: &mut String, scroll: &str) {
         if !self.appearance {
             return;
