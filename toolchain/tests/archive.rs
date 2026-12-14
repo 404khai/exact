@@ -439,6 +439,38 @@ fn motion_is_portable_and_only_a_gesture_build_selects_it() {
     }
 }
 
+#[test]
+fn rust_publication_selects_both_pins_and_keeps_the_evaluator_off_path() {
+    assert_eq!(parts_for(Use::WebBake), &["managed-rust", "web-bake"]);
+    for usage in [Use::Hostless, Use::WebBuild, Use::WebMotion, Use::Browser] {
+        assert!(parts_for(usage)
+            .iter()
+            .all(|part| !matches!(*part, "web-bake" | "managed-rust")));
+    }
+    let mut core = manifest();
+    let hash = "e".repeat(64);
+    core.parts.insert(
+        "web-bake".into(),
+        Part {
+            sha256: hash.clone(),
+            archive_bytes: 100,
+        },
+    );
+    let tree = Tree::new();
+    let fetch = tree.fetch(&hash, String::new());
+    assert!(part_directories(&fetch, &core).is_empty());
+    assert!(Component::WebBake.validate_pack_target("any").is_err());
+    for host in Target::ALL {
+        Component::WebBake
+            .accepts_host_target(host.tag(), host.tag())
+            .unwrap();
+    }
+    assert_eq!(
+        component_entry(Component::WebBake, Target::WindowsX64.tag()),
+        "libexec/exact-web-bake.exe"
+    );
+}
+
 fn two_parts(tree: &Tree) -> (Manifest, [Packed; 2]) {
     let javascript = javascript(tree);
     let helper = tree.0.join("browser/session/web");

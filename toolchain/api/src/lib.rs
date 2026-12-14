@@ -127,6 +127,7 @@ pub enum Component {
     Javascript,
     Browser,
     WebMotion,
+    WebBake,
     IosHost,
     IosDevHost,
     IosSimHost,
@@ -142,6 +143,7 @@ impl Component {
             "javascript" => Some(Self::Javascript),
             "browser" => Some(Self::Browser),
             "web-motion" => Some(Self::WebMotion),
+            "web-bake" => Some(Self::WebBake),
             "ios-host" => Some(Self::IosHost),
             "ios-dev-host" => Some(Self::IosDevHost),
             "ios-sim-host" => Some(Self::IosSimHost),
@@ -156,7 +158,7 @@ impl Component {
     pub fn validate_pack_target(self, target: &str) -> Result<ArtifactTarget> {
         let parsed = ArtifactTarget::parse(target)?;
         let valid = match self {
-            Self::Core | Self::Javascript | Self::ManagedRust => {
+            Self::Core | Self::Javascript | Self::WebBake | Self::ManagedRust => {
                 matches!(parsed, ArtifactTarget::Host(_))
             }
             Self::IosHost | Self::IosDevHost => parsed == ArtifactTarget::IosArm64,
@@ -181,7 +183,7 @@ impl Component {
         let host = Target::parse(host_target)?;
         let parsed = self.validate_pack_target(archive_target)?;
         let allowed = match self {
-            Self::Core | Self::Javascript | Self::ManagedRust => {
+            Self::Core | Self::Javascript | Self::WebBake | Self::ManagedRust => {
                 parsed == ArtifactTarget::Host(host)
             }
             Self::Browser => parsed == ArtifactTarget::Any || parsed == ArtifactTarget::Host(host),
@@ -215,6 +217,7 @@ pub enum Use {
     Hostless,
     WebBuild,
     WebMotion,
+    WebBake,
     Browser,
     IosDeviceStamp,
     IosSimStamp,

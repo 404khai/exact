@@ -262,6 +262,38 @@ def load_external_parts(external_dir, origin, core_dir):
             (manifest_dir / f"{name}.json").write_bytes(content.encode("utf-8"))
     return parts, pins
 
+def build_web_bake(managed_rust, target, bootstrap, build, env):
+    if managed_rust is None:
+        return None
+    compiler = Path(managed_rust).resolve() / "rust"
+    target_lib = compiler / "lib/rustlib" / WASM_TARGET
+    if not target_lib.exists():
+        return None
+    suffix = ".exe" if target == WINDOWS_X64 else ""
+    commands = [compiler / "bin" / ("cargo" + suffix),
+                compiler / "lib/rustlib" / target / "bin" / ("rust-lld" + suffix)]
+    if not all(path.is_file() and os.access(path, os.X_OK) for path in commands) or not any((target_lib / "lib").glob("libstd-*.rlib")):
+        raise SystemExit("toolchain.web-bake-incomplete: stage Cargo, the host rust-lld and the wasm32-unknown-unknown standard library with the managed compiler")
+    command(str(bootstrap), "verify-payload", "managed-rust", target, str(compiler.parent))
+    subprocess.run([*build, "--target", target, "-p", "exact-web-bake", "--bin", "exact-web-bake"],
+                   cwd=ROOT, env=env, check=True)
+    wasm_dir = ROOT / BUILD_DIRECTORY / WASM_TARGET
+    compiler_env = dict(env, RUSTC=str(compiler / "bin" / ("rustc" + suffix)))
+    output = subprocess.check_output(["cargo", "build", "--locked", "--target-dir", str(ROOT / BUILD_DIRECTORY),
+                                      "--profile", "web", "--target", WASM_TARGET, "-p", "exact-plan",
+                                      "--lib", "--message-format=json-render-diagnostics"],
+                                     cwd=ROOT, env=compiler_env, text=True)
+    libraries = []
+    for line in output.splitlines():
+        artifact = json.loads(line)
+        if artifact.get("reason") == "compiler-artifact":
+            libraries.extend(path for name in artifact["filenames"]
+                             if (path := Path(name)).suffix == ".rlib" and path.is_relative_to(wasm_dir))
+    if "libexact_plan.rlib" not in {path.name for path in libraries}:
+        raise SystemExit("toolchain.web-bake-incomplete: Cargo did not report the target exact-plan library")
+    helper = ROOT / BUILD_DIRECTORY / target / BUILD_PROFILE / ("exact-web-bake" + suffix)
+    return helper, libraries
+
 def pack(origin, hourly=False, external_parts=None, version=None, managed_rust=None):
     core_target, bootstrap_target = build_targets()
     executable, bootstrap = build_products(ROOT, core_target, bootstrap_target)
@@ -282,6 +314,7 @@ def pack(origin, hourly=False, external_parts=None, version=None, managed_rust=N
     subprocess.run(["cargo", "rustc", *build[2:], "--target", WASM_TARGET, "-p", "exact-web-motion",
                     "--lib", "--crate-type", "cdylib"], cwd=ROOT, env=env, check=True)
     motion_module = ROOT / BUILD_DIRECTORY / WASM_TARGET / BUILD_PROFILE / "exact_web_motion.wasm"
+    web_bake = build_web_bake(managed_rust, core_target, bootstrap, build, env)
     clean()
     if commit != command("git", "rev-parse", "HEAD"):
         raise SystemExit("toolchain.tree-moved: retry packing the committed tree")
@@ -296,12 +329,13 @@ def pack(origin, hourly=False, external_parts=None, version=None, managed_rust=N
             executable,
             bootstrap,
             motion_module,
+            web_bake=web_bake,
             external_parts=external_parts,
             version=version,
             managed_rust=managed_rust,
         )
 
-def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap, motion_module, external_parts=None, version=None, managed_rust=None):
+def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap, motion_module, external_parts=None, version=None, managed_rust=None, web_bake=None):
     bootstrap = stage / built_bootstrap.name
     shutil.copyfile(built_bootstrap, bootstrap)
     bootstrap.chmod(0o755)
@@ -370,6 +404,18 @@ def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap,
             raise SystemExit("toolchain.not-reproducible: two packs of the same prepared tree differ")
         return first
     inputs = {"javascript": javascript, "browser": browser, "web-motion": motion}
+    if web_bake is not None:
+        helper, libraries = web_bake
+        evaluator = stage / "web-bake"
+        libexec = evaluator / "libexec"
+        libexec.mkdir(parents=True)
+        shutil.copyfile(helper, libexec / helper.name)
+        (libexec / helper.name).chmod(0o755)
+        lib = evaluator / "lib" / WASM_TARGET
+        lib.mkdir(parents=True)
+        for path in libraries:
+            shutil.copyfile(path, lib / path.name)
+        inputs["web-bake"] = evaluator
     if managed_rust is not None:
         prepared = Path(managed_rust)
         if not prepared.is_dir():

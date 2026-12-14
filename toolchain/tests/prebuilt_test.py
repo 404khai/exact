@@ -97,7 +97,8 @@ def examine_pack(pack):
     else:
         assert " INTERP " not in passed(command("readelf", "-lW", bootstrap))
     base_parts = {"javascript", "browser", "web-motion"}
-    assert base_parts <= record["parts"].keys() <= base_parts | {"managed-rust"}
+    assert base_parts <= record["parts"].keys() <= base_parts | {"managed-rust", "web-bake"}
+    assert "web-bake" not in record["parts"] or "managed-rust" in record["parts"]
     print(f"pack {record['commit']}, bootstrap {record['bootstrap_bytes']} bytes {record['bootstrap_sha256']}")
     required = {
         "core": {"bin/exact", "docs/REFERENCE.md", "examples/hello/app.contract",
@@ -105,6 +106,7 @@ def examine_pack(pack):
                  "examples/notes/app.json", "examples/notes/app.forma"},
         "managed-rust": {"rust/bin/rustc"},
         "web-motion": {"motion.wasm"},
+        "web-bake": {"libexec/exact-web-bake", "lib/wasm32-unknown-unknown/libexact_plan.rlib"},
         "javascript": {"bin/bun"},
         "browser": {"session/web/helper.mjs", "tools/browser/app.schema.json", "plan/tables/format.json"},
     }
@@ -825,6 +827,41 @@ def clean_env(root):
     return env
 
 
+def check_packed_rust(root, release, record, origin, env):
+    cache = root / "rust-cache"
+    app = root / "letter counts"
+    shutil.copytree(CHECKOUT / "apps/web-fixture/data", app)
+    (app / "app.ts").unlink()
+    config = json.loads((app / "app.rust.json").read_bytes())
+    write(app / "app.json", dict(config, toolchain="sha256:" + record["hash"]))
+    # The in-tree fixture also serves native builds against checkout-relative SDK paths.
+    # A standalone app names the interfaces by version.
+    (app / "rust/Cargo.toml").write_text(
+        '[workspace]\n[package]\nname="web-fixture-rust-data"\nversion="0.1.0"\nedition="2021"\n'
+        '[lib]\ncrate-type=["cdylib"]\n[dependencies]\nexact-logic-abi="0.1"\nexact-data-seam="0.1"\n')
+    parts = record["parts"]
+    rust = cache / parts["managed-rust"]["hash"] / "rust"
+    commands = (release, cache / record["hash"] / "bin/exact", cache / parts["web-bake"]["hash"] / "libexec/exact-web-bake",
+                rust / "bin/cargo", rust / "bin/rustc", rust / "lib/rustlib" / record["target"] / "bin/rust-lld")
+    for mode in ("cold", "warm"):
+        site = root / ("rust-" + mode)
+        output, trace = clean_build(root, release, env, app, origin, cache, site,
+                                    airgapped=True, trace=True, allow_execs=commands)
+        report = json.loads(passed(output))
+        assert report["exit_code"] == 0
+        assert re.search(r'data-testid="data-answer"[^>]*>6<', (site / "answer/index.html").read_text())
+        if trace is not None:
+            assert not any(str(CHECKOUT) in line for line in trace)
+            allowed = set(map(str, commands))
+            programs = {match[1] for line in trace if line.rstrip().endswith("= 0")
+                        and (match := re.search(r'\bexecve\("([^"]+)"', line))}
+            assert programs <= allowed and str(commands[2]) in programs, programs
+        selected = {name for name, part in parts.items() if (cache / part["hash"]).exists()}
+        assert selected == {"web-bake", "managed-rust"}
+        for name in selected:
+            fetched = parts[name]["archive_bytes"] if mode == "cold" else 0
+            assert f"part={name} fetched_bytes={fetched} " in output.stderr
+
 class Prebuilt(unittest.TestCase):
     def test_signed_release_builds_without_rust(self):
         assert PACK, "set EXACT_TOOLCHAIN_TEST_PACK to a pack of the current committed revision"
@@ -872,6 +909,9 @@ class Prebuilt(unittest.TestCase):
                     assert (site / "motion.wasm").read_bytes() == module.read_bytes()
                 else:
                     assert not (site / "motion.wasm").exists()
+
+            if "web-bake" in record["parts"]:
+                check_packed_rust(root, release, record, s.origin, env)
 
             def enroll(launcher, app, path, clean_env):
                 return timed("bootstrap trust-root", [launcher, "trust-root", app, path],

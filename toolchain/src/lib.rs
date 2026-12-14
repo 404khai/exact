@@ -340,6 +340,8 @@ pub fn component_entry(component: Component, target: &str) -> &'static str {
         Component::Javascript => "bin/bun",
         Component::Browser => "session/web/helper.mjs",
         Component::WebMotion => "motion.wasm",
+        Component::WebBake if windows => "libexec/exact-web-bake.exe",
+        Component::WebBake => "libexec/exact-web-bake",
         Component::IosHost | Component::IosDevHost | Component::IosSimHost => "apple/manifest.json",
         Component::AndroidHost => "android/manifest.json",
         Component::GameEngine => "game/manifest.json",
@@ -351,6 +353,7 @@ pub(crate) const ALLOWED_PARTS: &[&str] = &[
     "javascript",
     "browser",
     "web-motion",
+    "web-bake",
     "ios-host",
     "ios-dev-host",
     "ios-sim-host",
@@ -394,6 +397,10 @@ fn validate_manifest_structure(m: &Manifest) -> Result<()> {
         || !m
             .files
             .contains_key(component_entry(m.component, &m.target))
+        || (m.component == Component::WebBake
+            && !m
+                .files
+                .contains_key("lib/wasm32-unknown-unknown/libexact_plan.rlib"))
         || m.files.keys().any(|p| p.starts_with("bin/exact-"))
         || (m.component != Component::Core && !m.parts.is_empty())
         || m.parts.iter().any(|(name, part)| {

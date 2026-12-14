@@ -278,7 +278,10 @@ fn verify_walk(
                     *verified_mobile += 1;
                 }
             }
-            Component::Core | Component::Javascript | Component::ManagedRust => {
+            Component::Core
+            | Component::Javascript
+            | Component::WebBake
+            | Component::ManagedRust => {
                 let windows = target == Target::WindowsX64.tag();
                 let is_bin = if component == Component::ManagedRust {
                     rel == crate::component_entry(component, target)
@@ -287,17 +290,19 @@ fn verify_walk(
                         } else {
                             rel == "rust/bin/cargo"
                         }
+                } else if component == Component::WebBake {
+                    rel == crate::component_entry(component, target)
                 } else {
                     rel.starts_with("bin/")
                 };
-                if component == Component::ManagedRust
+                if matches!(component, Component::ManagedRust | Component::WebBake)
                     && is_bin
                     && strict_host
                     && !crate::archive_executable(&path, &meta, target)
                 {
                     return Err(bad(
                         rel,
-                        "managed Rust command lacks executable permission",
+                        "toolchain command lacks executable permission",
                         "stage the executable with its execute bits set",
                     ));
                 }
