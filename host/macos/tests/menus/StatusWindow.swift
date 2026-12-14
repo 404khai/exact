@@ -163,6 +163,48 @@ extension ExactMacAppDelegate {
       fatalError("an old alert button activated a different command")
     }
     press("toggle")
+
+    for name in ["editor", "options"] {
+      let id = find(name)
+      let view = host.views[id]!
+      let parent = view.superview
+      let generation = scene.node(id)!.generation
+      let kind = snapshotDialogSpec(scene, id)!.kind
+      precondition(kind == (name == "editor" ? 1 : 3))
+      let opening = MacDialogOpening(node: id, generation: generation, kind: kind)
+      let stale = MacDialogOpening(node: id, generation: generation &+ 1, kind: kind)
+      precondition(opening.matches(scene) && !stale.matches(scene))
+      let originalCount = host.subviews.count
+      dialogs.showDialog(id, invoker: source)
+      precondition(dialogs.isExternallyHostedDialog(id) && !view.isHidden)
+      if name == "editor" {
+        guard scene.role(id) == .dialog, view.accessibilityRole() == .group,
+          view.accessibilityLabel() == "Edit item"
+        else { fatalError("lost the sheet's authored role or name") }
+      }
+      let container = view.superview
+      press("lock")
+      press("lock")
+      guard dialogs.openDialogIds == [id], view.superview === container, !view.isHidden
+      else { fatalError("an unrelated edit closed or moved the dialog") }
+      press("warn")
+      guard find(name) == id, scene.node(id)?.generation == generation,
+        snapshotDialogSpec(scene, id)?.kind == 0
+      else { fatalError("expected a new presentation kind on the same node") }
+      guard dialogs.openDialogIds.isEmpty, dialogs.inputWindow == nil,
+        view.superview === parent, view.isHidden, host.subviews.count == originalCount,
+        !opening.matches(scene), scene.text(counts) == "1/4"
+      else { fatalError("old \(name) presentation survived its replacement") }
+      dialogs.showDialog(id, invoker: source)
+      let replacement = dialogs.openAlerts[id]!
+      press("warn")
+      precondition(opening.matches(scene) && dialogs.openDialogIds.isEmpty && view.isHidden)
+      dialogs.showDialog(id, invoker: source)
+      dialogs.finishAlert(replacement, .alertFirstButtonReturn)
+      guard dialogs.openDialogIds == [id], !view.isHidden, scene.text(counts) == "1/4"
+      else { fatalError("a stale alert dismissed the replacement") }
+      dialogs.dismissDialog(id, notifyClose: false)
+    }
     window.close()
     guard host.retired, current.items.isEmpty else { fatalError("leaked status items") }
   }
