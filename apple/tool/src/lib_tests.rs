@@ -1,11 +1,20 @@
 use super::*;
 
 #[test]
-fn hidden_text_passes_uikit_selection_only_on_a_label() {
-    for (element, accepted) in [(r#"text "hello""#, true), ("view", false)] {
-        let source = format!("component App:\n  view:\n    {element} visibility=\"hidden\"\n");
-        let plan = contract::compile(&source).unwrap();
-        assert_eq!(selection::style_refusals(&plan).is_empty(), accepted);
+fn plain_label_styles_agree_in_per_app_and_stamped_hosts() {
+    for style in [
+        r#"visibility="hidden""#,
+        r#"user-select="none""#,
+        r#"outline-style="none""#,
+    ] {
+        for (element, accepted) in [(r#"text "hello""#, true), ("view", false)] {
+            let source = format!("component App:\n  view:\n    {element} {style}\n");
+            let plan = contract::compile(&source).unwrap();
+            let per_app = selection::style_refusals(&plan);
+            let stamped = exact_apple_stamp::classify::uikit_style_refusals(&plan);
+            assert_eq!(per_app.is_empty(), accepted, "{source}");
+            assert_eq!(stamped, per_app, "{source}");
+        }
     }
 }
 
@@ -180,6 +189,30 @@ fn build_request_checks_the_plan_before_prebuilding() {
     )
     .unwrap();
     let admitted = build_request_from(&request, &cross_platform, prebuild_probe);
+    let clipboard_app = staging.join("app.json");
+    let source = "component App:\n  action copy:\n    copyText(\"diary entry\")\n  view:\n    button \"Copy\" press=copy\n";
+    fs::write(&cross_platform, source).unwrap();
+    fs::write(
+        &clipboard_app,
+        r#"{"app":{"id":"org.example.diary","name":"Diary"},"grants":["clipboard.read"]}"#,
+    )
+    .unwrap();
+    let denied = build_request_from(&request, &cross_platform, prebuild_probe);
+    assert!(
+        denied
+            .findings
+            .iter()
+            .any(|f| f.message.contains("clipboard.write")),
+        "{:?}",
+        denied.findings
+    );
+    fs::write(&cross_platform, source.replace(" press=copy", "")).unwrap();
+    let unused = build_request_from(&request, &cross_platform, prebuild_probe);
+    assert_eq!(
+        unused.findings[0].message, PREBUILD,
+        "{:?}",
+        unused.findings
+    );
     fs::remove_dir_all(staging).unwrap();
     assert_eq!(
         admitted.findings[0].message, PREBUILD,

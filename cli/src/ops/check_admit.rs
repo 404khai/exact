@@ -1,4 +1,4 @@
-//! Target-host plan-admission diagnostics with source ranges for `exact check [host]`.
+//! Target-host plan-admission diagnostics with source ranges for native checks and builds.
 
 use exact_core_plan::AdmissionSite;
 use exact_diag::{ids, Diagnostic, Range};
@@ -43,24 +43,32 @@ pub(super) fn push_admission_missing(
                 if count == 1 { "" } else { "s" }
             ),
         };
-        let mut diag = Diagnostic::new(ids::CHECK_FINDING, msg).actual(key.clone());
-        if let Some(h) = hint {
-            diag = diag.expected(h);
-        }
         let ranges = match admission_sites.get(key) {
             Some(ids) => mapped_ranges(ctx, &sources, ids),
             None => ranges_for_key(ctx, &sources, key),
         };
-        findings.push(locate(ctx, diag, ranges, text_lines));
+        findings.push(host_finding(
+            ctx,
+            msg,
+            Some(key.clone()),
+            hint,
+            ranges,
+            text_lines,
+        ));
     }
 }
 
-pub(super) fn locate(
+pub(super) fn host_finding(
     ctx: &AdmissionContext<'_>,
-    mut diag: Diagnostic,
+    message: String,
+    key: Option<String>,
+    hint: Option<String>,
     ranges: Vec<(String, Range)>,
     text_lines: &mut Vec<String>,
 ) -> Diagnostic {
+    let mut diag = Diagnostic::new(ids::CHECK_FINDING, message);
+    diag.actual = key;
+    diag.expected = hint;
     let mut ranges = ranges.into_iter();
     if let Some((file, range)) = ranges.next() {
         text_lines.push(format!(
@@ -86,36 +94,31 @@ pub(super) fn locate(
 pub(super) fn refusal_ranges(
     ctx: &AdmissionContext<'_>,
     key: Option<&str>,
-    nodes: &[exact_plan::NodesId],
+    sites: &BTreeSet<AdmissionSite>,
 ) -> Vec<(String, Range)> {
     let sources = ctx.map.compiled_sources().collect();
-    if nodes.is_empty() {
+    if sites.is_empty() {
         return key
-            .and_then(|k| range_for_refusal_key(ctx, &sources, k))
-            .into_iter()
-            .collect();
+            .map(|key| ranges_for_key(ctx, &sources, key))
+            .unwrap_or_default();
     }
-    let ids = nodes.iter().copied().map(AdmissionSite::Node).collect();
-    mapped_ranges(ctx, &sources, &ids)
+    mapped_ranges(ctx, &sources, sites)
 }
 
-/// Attach a best-effort source range to a host refusal message when its key maps to a plan site.
-fn range_for_refusal_key(
+fn host_style_range(
     ctx: &AdmissionContext<'_>,
     sources: &BTreeMap<&Path, &str>,
-    key: &str,
+    index: usize,
+    name: &str,
 ) -> Option<(String, Range)> {
-    if let Some((index, name)) = host_style(key) {
-        let (kind, id) = style_id_by_key(name)
-            .map(|id| (BindingKind::Style, id as u16))
-            .or_else(|| prop_id_by_key(name).map(|id| (BindingKind::Prop, id)))?;
-        let (file, span) = ctx
-            .map
-            .binding_source(index, kind, id)
-            .or_else(|| ctx.map.node(index).map(|(file, (start, _))| (file, start)))?;
-        return span_to_range(ctx.cwd, sources, file, span);
-    }
-    ranges_for_key(ctx, sources, key).into_iter().next()
+    let (kind, id) = style_id_by_key(name)
+        .map(|id| (BindingKind::Style, id as u16))
+        .or_else(|| prop_id_by_key(name).map(|id| (BindingKind::Prop, id)))?;
+    let (file, span) = ctx
+        .map
+        .binding_source(index, kind, id)
+        .or_else(|| ctx.map.node(index).map(|(file, (start, _))| (file, start)))?;
+    span_to_range(ctx.cwd, sources, file, span)
 }
 
 fn host_style(key: &str) -> Option<(usize, &str)> {
@@ -149,6 +152,11 @@ fn ranges_for_key(
     sources: &BTreeMap<&Path, &str>,
     key: &str,
 ) -> Vec<(String, Range)> {
+    if let Some((index, name)) = host_style(key) {
+        return host_style_range(ctx, sources, index, name)
+            .into_iter()
+            .collect();
+    }
     if let Some(name) = key.strip_prefix("command.") {
         let sites = call_sites(ctx, |op, id| {
             op == Opcode::Command && ctx.plan.str(id) == name
@@ -243,12 +251,18 @@ fn mapped_ranges(
             .binding_source(index, binding.kind, binding.id)
             .or_else(|| ctx.map.node(index).map(|(file, (span, _))| (file, span)))
     };
+    let node_source = |node: exact_plan::NodesId| {
+        ctx.map
+            .node(node.0 as usize)
+            .map(|(file, (span, _))| (file, span))
+    };
     for row in ids {
         match row {
-            AdmissionSite::Node(id) => sites.extend(
+            AdmissionSite::Node(node) => sites.extend(node_source(*node)),
+            AdmissionSite::Handler(node, handler) => sites.extend(
                 ctx.map
-                    .node(id.0 as usize)
-                    .map(|(file, (span, _))| (file, span)),
+                    .handler_source(node.0 as usize, ctx.plan.handler(*handler).event)
+                    .or_else(|| node_source(*node)),
             ),
             AdmissionSite::ModuleSource(_) | AdmissionSite::Send(_) => {}
             AdmissionSite::Resource(id) => sites.extend(ctx.map.resource_source(*id)),
@@ -303,6 +317,19 @@ fn style_id_by_key(name: &str) -> Option<StyleId> {
     })
 }
 
+pub(super) fn rel_display(cwd: &Path, file: &str) -> String {
+    let p = Path::new(file);
+    if let Ok(rel) = p.strip_prefix(cwd) {
+        return rel.to_string_lossy().to_string();
+    }
+    if let (Ok(canon_cwd), Ok(canon_p)) = (cwd.canonicalize(), p.canonicalize()) {
+        if let Ok(rel) = canon_p.strip_prefix(&canon_cwd) {
+            return rel.to_string_lossy().to_string();
+        }
+    }
+    file.to_string()
+}
+
 fn span_to_range(
     cwd: &Path,
     sources: &BTreeMap<&Path, &str>,
@@ -311,7 +338,7 @@ fn span_to_range(
 ) -> Option<(String, Range)> {
     let text = sources.get(file).copied()?;
     let (start, end) = contract::edits::span_byte_range(text, span)?;
-    let display = super::rel_display(cwd, &file.to_string_lossy());
+    let display = rel_display(cwd, &file.to_string_lossy());
     Some((display.clone(), Range::in_text(&display, text, start, end)))
 }
 

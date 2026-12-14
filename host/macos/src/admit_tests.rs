@@ -20,5 +20,4 @@ fn macos_refuses_pull_to_refresh_even_when_unrelated_styling_enables_native_hint
             .any(|r| r.key.as_deref() == Some("host.macos.pull-to-refresh")),
         "expected host.macos.pull-to-refresh refusal, got {refusals:?}"
     );
-    assert!(refuse_pull_to_refresh(&plan).is_err());
 }

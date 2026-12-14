@@ -441,7 +441,26 @@ fn fixes_for_error_with_hole(
     }
 
     // 9. `PossiblyWrong` suggestions (never auto-applied).
-    if error.id == "syntax-no-out-member" {
+    if error.id == "lower-level-without-heading" {
+        if let Some((_, end)) = range {
+            let rest = &text[end..];
+            let args = rest.trim_start_matches([' ', '\t']);
+            let (at, role) = if args.starts_with('(') {
+                (end + rest.len() - args.len() + 1, "role=\"heading\", ")
+            } else {
+                (end, " role=\"heading\"")
+            };
+            fixes.push(single_edit_fix(
+                "Mark this element as a heading",
+                FixApplicability::PossiblyWrong,
+                file_display,
+                text,
+                at,
+                at,
+                role,
+            ));
+        }
+    } else if error.id == "syntax-no-out-member" {
         if let Some((start, end)) = range {
             let (ts, te, tok) = ident_at(text, start, end);
             if tok == "out" {

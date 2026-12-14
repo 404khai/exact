@@ -214,6 +214,19 @@ impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
 where
     Self: DataPath,
 {
+    /// Deliver each committed clipboard argument in action order.
+    pub fn take_clipboard_writes(&mut self, mut write: impl FnMut(&str)) {
+        if let Some(session) = self.session.as_mut() {
+            for args in session.drain_named_commands("copyText") {
+                if let [value] = args.as_slice() {
+                    if let Some(text) = value.as_str() {
+                        write(text);
+                    }
+                }
+            }
+        }
+    }
+
     /// Deliver committed cues in action order as indices into [`exact_plan::HAPTIC_KINDS`].
     pub fn take_haptics(&mut self, mut emit: impl FnMut(u8)) {
         let Some(session) = self.session.as_mut() else {
