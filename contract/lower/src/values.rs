@@ -354,7 +354,14 @@ impl crate::Lowerer<'_> {
         fonts: &[FontUse],
         scope: &Scope,
     ) -> Result<(), LowerError> {
-        check_style_value(&self.cx, a, rows, ty, fonts, scope, &self.types.shapes)
+        let check = |attr: &Attr| {
+            check_style_value(&self.cx, attr, rows, ty, fonts, scope, &self.types.shapes)
+        };
+        check(a)?;
+        if matches!(rows.first(), Some(StyleId::RowGap | StyleId::ColumnGap)) && ty.is_string() {
+            self.check_gap_results(a, check)?;
+        }
+        Ok(())
     }
 }
 pub(crate) fn check_style_value(

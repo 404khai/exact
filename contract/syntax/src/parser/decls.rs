@@ -584,9 +584,22 @@ impl Parser<'_> {
                 TypeExpr::Enum(values, span)
             }
             "option" => {
-                self.expect_punct("<")?;
+                let open = self.expect_punct("<")?;
                 let inner = self.type_expr()?;
-                self.expect_punct(">")?;
+                let close = self.expect_punct(">")?;
+                // A suffix cannot follow an action or another option, or precede a list bound.
+                if !matches!(inner, TypeExpr::Option(..) | TypeExpr::Action(..))
+                    && !self.at_punct("[")
+                {
+                    if let Some(edits) = &mut self.canonical_option_edits {
+                        use crate::migrate::Edit;
+                        edits.extend([
+                            Edit::new(span, span, ""),
+                            Edit::new(open, open, ""),
+                            Edit::new(close, close, "?"),
+                        ]);
+                    }
+                }
                 TypeExpr::Option(Box::new(inner), span)
             }
             // @ref LLP 1116.015 D2 — a list type is `T[]`.

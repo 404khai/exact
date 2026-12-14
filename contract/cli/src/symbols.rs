@@ -375,24 +375,18 @@ pub(crate) fn symbols_in(
         }
     };
     let checked = strings.and_then(|strings| {
-        let typed = if file.components.is_empty() {
-            contract_types::check_declarations(&file, strings)
-                .map_err(|e| vec![e])
-                .and_then(|shapes| match &shapes.refused[..] {
-                    [] => Ok((shapes, Vec::new(), None)),
-                    refused => Err(refused.to_vec()),
+        let typed = sources::check_source_types(&file, strings).map_err(|all| {
+            all.into_iter()
+                .map(|e| {
+                    let error = if file.components.is_empty() {
+                        e.into()
+                    } else {
+                        authored_action_hint(&file, e.into())
+                    };
+                    sources.resolve(error)
                 })
-                .map_err(|all| all.into_iter().map(|e| sources.resolve(e.into())))
-                .map_err(Vec::from_iter)
-        } else {
-            contract_types::check_all(&file, false, contract_lower::tags::style, strings)
-                .map(|c| (c.types.shapes, c.types.components, Some(c.expanded)))
-                .map_err(|all| {
-                    (all.into_iter().take(crate::MAX_DIAGNOSTICS))
-                        .map(|e| sources.resolve(authored_action_hint(&file, e.into())))
-                        .collect()
-                })
-        };
+                .collect::<Vec<_>>()
+        });
         // A target without the port refuses the collection whatever else is refused.
         let port = contract_lower::check_collection_port(&file);
         match (typed, port) {
@@ -404,7 +398,7 @@ pub(crate) fn symbols_in(
     });
     let typed = checked.is_ok();
     let mut left_out = Vec::new();
-    let ((shapes, components, expanded), errors) = match checked {
+    let ((types, expanded), errors) = match checked {
         Ok(checked) => (checked, refused.join(Ok(())).err().unwrap_or_default()),
         // A refused check's inferences may be wrong where it refused; its
         // declarations' types are checked before anything is inferred.
@@ -412,12 +406,17 @@ pub(crate) fn symbols_in(
             let (shapes, out) = partial::declared(&file, &tables);
             left_out = out;
             (
-                (shapes, Vec::new(), None),
+                (
+                    Types {
+                        shapes,
+                        components: Vec::new(),
+                    },
+                    None,
+                ),
                 refused.join::<()>(Err(all)).unwrap_err(),
             )
         }
     };
-    let types = Types { shapes, components };
     let aliases = types::aliases(&types.shapes, editor);
     let mut r = Resolver {
         file: &file,

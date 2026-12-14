@@ -413,6 +413,7 @@ pub(super) fn prefer(a: Input, b: Input) -> Input {
             Input::Reply(_)
             | Input::Mutation(_)
             | Input::Route
+            | Input::RouteStack
             | Input::RouteParameter(_)
             | Input::Query(_),
         ) => b,

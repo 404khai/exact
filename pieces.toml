@@ -383,6 +383,7 @@ grow = [
   [10, "Report native source failures with a command to check the affected host (LLP 1258.003 D4)."],
   [2, "Report every distinct authored call for command refusals from the host as well as the engine."],
   [-25, "Share packed-core optional part installation across CLI operations."],
+  [1, "Preview typed record-copy repairs with the project import policy (LLP 1249)."],
 ]
 
 [[piece]]

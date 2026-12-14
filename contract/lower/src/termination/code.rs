@@ -760,7 +760,12 @@ impl Pass<'_> {
             },
             Sin | Cos => Value::measured(ONE, Form::Number, input),
             Trim => Value::measured(first.size, Form::Text, input),
-            Stack | Top | Open | Push | Replace | Back | Select | Go | Reset | Depth => {
+            Stack => {
+                let size = self.graph.input(Input::RouteStack);
+                let entry = self.opaque(Input::Route);
+                self.list(size, entry, Input::RouteStack)
+            }
+            Top | Open | Push | Replace | Back | Select | Go | Reset | Depth => {
                 self.opaque(Input::Route)
             }
             Params | SearchParam => {

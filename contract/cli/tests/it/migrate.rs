@@ -3,6 +3,99 @@
 use super::diagnostics::{diagnostics, App};
 use std::process::Command;
 
+fn migrate(file: &std::path::Path) {
+    let output = Command::new(env!("CARGO_BIN_EXE_contract"))
+        .arg("migrate")
+        .arg(file)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
+fn migrate_resolves_nested_record_copies_in_the_named_file() {
+    let app = App::new("migrate-records");
+    app.write("model.contract", "type Entry = { label: string }\n");
+    let before = r#"use Entry from "./model.contract"
+component App
+  state first = Entry(label="old")
+  derive label = Entry(Entry(Entry(first, label="é"), label="b"), label="c").label
+  view
+    text label
+"#;
+    let path = app.write("app.contract", before);
+    migrate(&path);
+    let after = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(after.matches(" with {").count(), 3, "{after}");
+    assert!(after.contains("Entry(label=\"old\")") && after.contains("é"));
+    assert!(diagnostics(&app.run(&["app.contract", "--json"]), 0).is_empty());
+    migrate(&path);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), after);
+
+    let invalid = after.replace("Entry(label=\"old\")", "Entry(42, label=\"old\")");
+    app.write("app.contract", &invalid);
+    migrate(&path);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), invalid);
+
+    let row = before.replace("component App", "component Row");
+    let imported = app.write("row.contract", &row);
+    let root = "use Row from \"./row.contract\"\ncomponent App:\n  view:\n    Row()\n";
+    app.write("app.contract", root);
+    let report = contract::check_path(&path);
+    assert!(report
+        .diagnostics
+        .iter()
+        .any(|d| d.error.id == "type-legacy-record-copy"));
+    migrate(&path);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), root);
+    assert_eq!(std::fs::read_to_string(imported).unwrap(), row);
+}
+
+#[test]
+fn migrate_checks_exported_functions_with_their_imports_and_localization_tables() {
+    let app = App::new("migrate-functions");
+    app.write("model.contract", "type Entry = { label: string }\n");
+    let functions = app.write(
+        "labels.contract",
+        "use Entry from \"./model.contract\"\nfn rename(entry: Entry) -> Entry = Entry(entry, label=\"new\")\n",
+    );
+    migrate(&functions);
+    assert!(std::fs::read_to_string(functions)
+        .unwrap()
+        .contains("entry with { label: \"new\" }"));
+
+    app.write(
+        "app.json",
+        r#"{"app":{"id":"com.exact.labels","name":"Labels"},"strings":{"base":"fr"}}"#,
+    );
+    app.write("strings/fr.json", r#"{"label":"Étiquette"}"#);
+    let localized = r#"use Entry from "./model.contract"
+fn rename(entry: Entry) -> Entry = Entry(entry, label=t("label"))
+"#;
+    let labels = app.write("labels.contract", localized);
+    let policy = contract::WorkspacePolicy::new(&app.0, 1024, 4096).unwrap();
+    let preview = contract::CompileSession::with_workspace_policy(policy)
+        .migrate_path_source(&labels, localized)
+        .unwrap();
+    assert!(
+        preview.contains("entry with { label: t(\"label\") }"),
+        "{preview}"
+    );
+    assert_eq!(std::fs::read_to_string(&labels).unwrap(), localized);
+    migrate(&labels);
+    assert_eq!(std::fs::read_to_string(&labels).unwrap(), preview);
+
+    app.write(
+        "strings/fr.json",
+        &format!(r#"{{"label":"{}"}}"#, "é".repeat(128)),
+    );
+    let bounded = contract::WorkspacePolicy::new(&app.0, 128, 4096).unwrap();
+    let preview = contract::CompileSession::with_workspace_policy(bounded)
+        .migrate_path_source(&labels, localized)
+        .unwrap();
+    assert_eq!(preview, localized);
+}
+
 #[test]
 fn retired_spellings_are_reported_together_and_migrated_in_one_command() {
     let app = App::new("migrate");
@@ -82,6 +175,39 @@ component App:
         std::fs::read_to_string(path).unwrap(),
         before.to_owned() + "broken\n"
     );
+}
+
+#[test]
+fn a_multiline_match_ends_before_the_next_action() {
+    let src = r#"component App
+  state n = 0
+  derive v = (n == 0 ? 2 : match [1].at(0) {
+    case some(x) => x,
+    case none => 0 })
+  action inc
+    if n == 0
+      n = 1
+    else if n == 1
+      n = 2
+  view
+    button press=inc
+      text (v == 2 ? "Go" : "Stop")
+"#;
+    let nested = src.replace(
+        "=> x,",
+        r#"=> match ["}"].at(0) {
+      case some(_) => x,
+      case none => 1 },"#,
+    );
+    for input in [src, &nested] {
+        let control = contract::migrate_source(&input.replace("0 })", "0\n  })")).unwrap();
+        let after = contract::migrate_source(input).unwrap();
+        assert_eq!(contract::migrate_source(&after).unwrap(), after);
+        assert_eq!(
+            contract::compile(&after).unwrap().encode(),
+            contract::compile(&control).unwrap().encode()
+        );
+    }
 }
 
 #[test]
@@ -344,4 +470,30 @@ fn migration_refuses_properties_whose_value_or_read_would_move() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("5:14"));
     assert_eq!(std::fs::read_to_string(path).unwrap(), source);
+}
+
+#[test]
+fn press_feedback_keeps_block_children_and_trailing_attributes() {
+    let source = r#"component App
+  state n = 0
+  derive enabled = n >= 0 and n < 9
+  action inc
+    n = n + 1
+  view
+    button disabled=(not enabled) press=inc PAINT
+      text "Go"
+"#;
+    let paint = "-exact-press-scale=(enabled ? 0.97 : 1)";
+    let expected = source.replace(
+        "PAINT",
+        "padding=4\n      :active\n        scale=(enabled ? 0.97 : 1)",
+    );
+    let expected = contract::compile(&contract::migrate_source(&expected).unwrap())
+        .unwrap()
+        .encode();
+    for attrs in [format!("{paint} padding=4"), format!("padding=4 {paint}")] {
+        let after = contract::migrate_source(&source.replace("PAINT", &attrs)).unwrap();
+        assert_eq!(contract::migrate_source(&after).unwrap(), after);
+        assert_eq!(contract::compile(&after).unwrap().encode(), expected);
+    }
 }
