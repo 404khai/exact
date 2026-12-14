@@ -801,6 +801,7 @@ a fixed length and back. Require the same revision and scroll view,
 unchanged used padding and automatic adjustment only for the fixed length.
 At a scroll position of 120 points the document must stay within half a
 point of its original position in the window.
+They then check the hit targets and all four edges of a stationary overlay (LLP 1263.000 D1).
 
 Lists with `scroll`, `reachstart` or `reachend` can use the worker. The
 window posts the latest position through the same observation path as
