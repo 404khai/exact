@@ -600,7 +600,7 @@ pub(crate) fn guard_slot(
 }
 
 #[cfg(not(exact_core_no_std))]
-pub(crate) use scalar::scalar_choice;
+pub(crate) use scalar::{frame_kind, scalar_choice};
 
 #[cfg(not(exact_core_no_std))]
 mod scalar {
@@ -681,17 +681,7 @@ mod scalar {
                     row.kind
                 }
                 Op::LoadItem | Op::LoadBound | Op::LoadIndex => {
-                    let source = crate::lists::guard_source::<true>(
-                        plan,
-                        arm,
-                        arg,
-                        step.op == Op::LoadBound,
-                    )?;
-                    if step.op == Op::LoadIndex {
-                        Kind::Number
-                    } else {
-                        payload_kind(plan, source, step.op)?
-                    }
+                    frame_kind(plan, arm, step.op, arg)?
                 }
                 Op::Neg if stack.last() == Some(&Kind::Number) => continue,
                 Op::Not if stack.last() == Some(&Kind::Bool) => continue,
@@ -740,7 +730,11 @@ mod scalar {
         None
     }
 
-    fn payload_kind(p: &Plan, source: &exact_plan::RegionsRow, op: Op) -> Option<Kind> {
+    pub(crate) fn frame_kind(p: &Plan, arm: Option<ArmsId>, op: Op, depth: u64) -> Option<Kind> {
+        let source = crate::lists::guard_source::<true>(p, arm, depth, op == Op::LoadBound)?;
+        if op == Op::LoadIndex {
+            return Some(Kind::Number);
+        }
         let body = p.code(source.subject);
         for load in [Op::LoadSlot, Op::LoadDerive] {
             if let Some(id) = crate::direct(body, load) {

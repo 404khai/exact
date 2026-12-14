@@ -79,7 +79,7 @@ pub fn rotation_on_node<const CHOICES: bool>(p: &Plan, node: &NodesRow) -> bool 
             .filter(move |b| b.kind == BindingKind::Style && b.id == style as u16)
     };
     let mut axes = fields(StyleId::RotateAxis);
-    let Some(gesture) = gesture_owner(p, node) else {
+    let Some(gesture) = gesture_owner::<false>(p, node) else {
         return false;
     };
     let mut computed = false;
@@ -457,7 +457,7 @@ pub fn scale_origin(plan: &Plan, node: &NodesRow, b: &BindingsRow) -> bool {
 
 pub fn has_gesture(plan: &Plan, node: &NodesRow) -> bool {
     matches!(
-        gesture_owner(plan, node),
+        gesture_owner::<false>(plan, node),
         Some(Gesture::Optional | Gesture::Present)
     )
 }
@@ -465,7 +465,7 @@ pub fn has_gesture(plan: &Plan, node: &NodesRow) -> bool {
 /// An opaque dataset can still publish a gesture. Keep the bridge available
 /// and leave its translation channel free.
 pub fn may_have_gesture(plan: &Plan, node: &NodesRow) -> bool {
-    gesture_owner(plan, node) != Some(Gesture::Absent)
+    gesture_owner::<false>(plan, node) != Some(Gesture::Absent)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -495,12 +495,13 @@ pub fn uses_box_transform(plan: &Plan, node: &NodesRow, vector: bool) -> bool {
         || scale.is_some_and(|b| {
             !matches!(crate::literal_value(plan, &b), Some(exact_plan::Value::Number(n)) if n as f32 == 1.)
         });
-    moves && gesture_owner(plan, node) != Some(Gesture::Present)
+    moves && gesture_owner::<true>(plan, node) != Some(Gesture::Present)
 }
 
 /// A decoded dataset can supply the serialized value directly. An open
 /// string cannot establish which presenter owns the transform.
-fn gesture_owner(plan: &Plan, node: &NodesRow) -> Option<Gesture> {
+/// Only product selection needs to prove that a key is always present.
+fn gesture_owner<const PRESENCE: bool>(plan: &Plan, node: &NodesRow) -> Option<Gesture> {
     let mut datasets = node
         .bindings
         .iter()
@@ -519,7 +520,7 @@ fn gesture_owner(plan: &Plan, node: &NodesRow) -> Option<Gesture> {
             Gesture::Absent
         });
     }
-    gesture_dataset(plan, dataset.expr)
+    gesture_dataset::<PRESENCE>(plan, node.arm, dataset.expr)
 }
 
 pub fn gesture_spec(dataset: &str) -> Option<String> {
@@ -528,7 +529,11 @@ pub fn gesture_spec(dataset: &str) -> Option<String> {
 
 // Dataset keys are unconditional literals. A branch may compute a value,
 // but a key written on just one path cannot establish gesture ownership.
-fn gesture_dataset(plan: &Plan, code: exact_plan::Code) -> Option<Gesture> {
+fn gesture_dataset<const PRESENCE: bool>(
+    plan: &Plan,
+    arm: Option<exact_plan::ArmsId>,
+    code: exact_plan::Code,
+) -> Option<Gesture> {
     use exact_plan::{bytecode::instructions, Opcode as Op, Stdlib, TypeKind, TypesId};
     #[derive(Clone, Copy, PartialEq)]
     enum Input {
@@ -552,12 +557,7 @@ fn gesture_dataset(plan: &Plan, code: exact_plan::Code) -> Option<Gesture> {
         }
         Some(())
     }
-    let scalar = |ty| {
-        matches!(
-            plan.type_(ty).kind,
-            TypeKind::String | TypeKind::Bool | TypeKind::Number
-        )
-    };
+    let scalar = |kind| matches!(kind, TypeKind::String | TypeKind::Bool | TypeKind::Number);
     let mut stack = Vec::new();
     let mut joins: BTreeMap<usize, Vec<Input>> = BTreeMap::new();
     let mut callback_end = 0;
@@ -676,13 +676,21 @@ fn gesture_dataset(plan: &Plan, code: exact_plan::Code) -> Option<Gesture> {
         stack.push(match op.op {
             Op::Str if joins.is_empty() => Literal(plan.str(StrId(id as u32)) == "exact-gesture"),
             Op::Str | Op::Bool | Op::Number | Op::Some | Op::Concat => Present,
-            Op::LoadSlot if scalar(plan.slots.get(id)?.ty) => Present,
+            Op::LoadSlot if PRESENCE && scalar(plan.type_(plan.slots.get(id)?.ty).kind) => Present,
+            Op::LoadItem | Op::LoadBound | Op::LoadIndex
+                if PRESENCE
+                    && crate::code::frame_kind(plan, arm, op.op, op.args[0])
+                        .is_some_and(scalar) =>
+            {
+                Present
+            }
             // At-read derives and component arguments can bypass settlement's type check.
             Op::LoadDerive
-                if plan
-                    .derives
-                    .get(id)
-                    .is_some_and(|d| !d.unsettled && scalar(d.ty)) =>
+                if PRESENCE
+                    && plan
+                        .derives
+                        .get(id)
+                        .is_some_and(|d| !d.unsettled && scalar(plan.type_(d.ty).kind)) =>
             {
                 Present
             }

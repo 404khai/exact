@@ -606,6 +606,53 @@ fn uikit_scale_and_rotation_keep_the_box_only_for_an_optional_gesture() {
 }
 
 #[test]
+fn uikit_rotation_and_scale_select_box_fallback_for_optional_rows_only() {
+    for (subject, fallback) in [
+        (r#"["pan", "tap"]"#, false),
+        ("fixed", false),
+        ("optional", true),
+    ] {
+        for style in ["scale=2", r#"rotate=(turned ? "30deg" : "none")"#] {
+            let plan = contract::compile(&format!(
+                r#"component App:
+  state turned = true
+  state fixed = ["pan", "tap"]
+  state optional = [some("pan"), none]
+  view:
+    column:
+      for spec, i in {subject} key=i:
+        view gesture=spec {style}
+"#
+            ))
+            .unwrap();
+            assert!(style_refusals(&plan).is_empty(), "{subject} {style}");
+            assert!(exact_apple_stamp::gesture::needs_gesture_bridge(&plan));
+            assert_eq!(
+                crate::selection::uses_box_transforms(&plan),
+                fallback,
+                "{subject} {style}"
+            );
+            exact_core_link::emit_uikit(&plan, false, false, true, true).unwrap();
+        }
+    }
+    let plan = contract::compile(
+        r#"component App:
+  state selected = some("pan")
+  view:
+    column:
+      match selected:
+        some(spec):
+          view gesture=spec rotate="30deg"
+        none:
+          text "Choose"
+"#,
+    )
+    .unwrap();
+    assert!(exact_apple_stamp::gesture::needs_gesture_bridge(&plan));
+    assert!(!crate::selection::uses_box_transforms(&plan));
+}
+
+#[test]
 fn uikit_rotation_selects_the_last_literal_override() {
     let mut plan = contract::compile(
         "component App:\n  view:\n    column:\n      view rotate=\"30deg\"\n      view rotate=\"none\"\n",

@@ -1335,6 +1335,7 @@ grow = [
   [69, "Select rotation and pivot checks with the paint that needs them (LLP 1172.012 E1)."],
   [5, "Reserve one mounted rotation choice and select the winning literals (LLP 1172.012 E1)."],
   [6, "Resolve rotation state and items through the same active fill callers (LLP 1172.012 E1)."],
+  [1, "Use item and payload types to select the box presenter only when a gesture can be absent (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

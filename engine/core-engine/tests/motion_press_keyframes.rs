@@ -574,6 +574,43 @@ component Panel:
         }
 
         #[test]
+        fn uikit_rotation_keeps_only_the_presenter_for_each_mounted_gesture() {
+            let (mut engine, mut scene) = open_ios(
+                r#"component App:
+  state turned = true
+  state optional = [some("pan"), none]
+  action toggle:
+    turned = !turned
+  view:
+    column:
+      button "Turn" press=toggle testId="turn"
+      for name in ["pan", "tap"] key=name:
+        view testId=name gesture=name rotate=(turned ? "30deg" : "-15deg")
+      for spec, i in optional key=i:
+        view testId=`opt-${i}` gesture=spec rotate=(turned ? "30deg" : "-15deg")
+"#,
+            );
+            let [turn, pan, tap, active, absent] =
+                ["turn", "pan", "tap", "opt-0", "opt-1"].map(|s| find_by_test_id(&mut engine, s));
+            for angle in [30., -15.] {
+                if angle < 0. {
+                    assert_eq!(engine.post(Event::Press { node: turn }), Verdict::Queued);
+                    assert_eq!(engine.run(), Verdict::Accepted);
+                    apply_next(&mut engine, &mut scene);
+                }
+                for node in [pan, tap, active] {
+                    assert_eq!(
+                        scene.row::<exact_scene::Gesture>(node).unwrap().0.rotate,
+                        angle
+                    );
+                    assert!(rotation(&scene, node).is_none());
+                }
+                assert!(scene.row::<exact_scene::Gesture>(absent).is_none());
+                assert_eq!(rotation(&scene, absent), Some(([0., 0., 1.], angle)));
+            }
+        }
+
+        #[test]
         fn uikit_rotation_moves_with_an_optional_gesture() {
             let (mut engine, mut scene) = open_ios(
                 r#"component App:

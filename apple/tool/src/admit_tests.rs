@@ -19,6 +19,20 @@ fn compile_ios_plan(source: &str) -> (tempfile::TempDir, exact_plan::Plan) {
 }
 
 #[test]
+fn uikit_optional_gesture_keeps_the_translation_presenter() {
+    let (app, plan) = compile_ios_plan(
+        r#"component App:
+  state spec: string? = none
+  view:
+    view gesture=spec translate="8px 0px"
+"#,
+    );
+    assert!(crate::selection::uses_box_transforms(&plan));
+    assert!(exact_apple_stamp::gesture::needs_gesture_bridge(&plan));
+    check_ios_plan(&plan, app.path(), false, true).unwrap();
+}
+
+#[test]
 fn uikit_rotation_refusals_agree_before_product_links_are_checked() {
     use exact_plan::Opcode;
     use exact_schema::StyleId::{Rotate, RotateAxis};
