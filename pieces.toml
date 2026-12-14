@@ -887,6 +887,7 @@ grow = [
   [17, "Share Apple keyframe timing and interpolation with AppKit (LLP 1172.012 E4)."],
   [25, "Encode the ordered sharing request for both AppKit presenters. LLP 1258.001 D3."],
   [349, "Share pictures in UIKit from the owning controller and reuse the Apple request decoder. LLP 1263.001 D3."],
+  [372, "Present a flat navigation menu with UIKit and check the supported shape. LLP 1245.000 S4."],
 ]
 
 [[piece]]
@@ -1310,6 +1311,7 @@ grow = [
   [81, "Resolve sharing sources on the acknowledged scene in the existing command drain. LLP 1258.001 D3."],
   [-1, "Select sharing on both Apple hosts in the existing command drain. LLP 1263.001 D3."],
   [-6, "Borrow published row positions when pairing native list changes (LLP 1250.003 D1)."],
+  [167, "Bind native menu actions to the current route and test reused ids. LLP 1245.000 S4."],
 ]
 
 [[piece]]
@@ -2805,6 +2807,7 @@ grow = [
   [-34, "Use the common Apple request decoder for the Mac picker. LLP 1263.001 D3."],
   [33, "Reuse matching system fonts while updating Mac labels, links and buttons (LLP 1252 section 8)."],
   [59, "Recognize layout pans and deliver window deltas and release speed on Mac pointer capture (LLP 1215.003 D3 and LLP 1252)."],
+  [2, "Keep the UIKit menu reader out of AppKit archives. LLP 1245.000 S4."],
 ]
 
 [[piece]]
