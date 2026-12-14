@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BUILD_DIRECTORY = "target"
 BUILD_PROFILE = "release"
 WINDOWS_X64 = "x86_64-pc-windows-msvc"
+WASM_TARGET = "wasm32-unknown-unknown"
 
 @contextmanager
 def locked_origin(origin):
@@ -261,7 +262,39 @@ def load_external_parts(external_dir, origin, core_dir):
             (manifest_dir / f"{name}.json").write_bytes(content.encode("utf-8"))
     return parts, pins
 
-def pack(origin, hourly=False, external_parts=None, version=None):
+def build_web_bake(managed_rust, target, bootstrap, build, env):
+    if managed_rust is None:
+        return None
+    compiler = Path(managed_rust).resolve() / "rust"
+    target_lib = compiler / "lib/rustlib" / WASM_TARGET
+    if not target_lib.exists():
+        return None
+    suffix = ".exe" if target == WINDOWS_X64 else ""
+    commands = [compiler / "bin" / ("cargo" + suffix),
+                compiler / "lib/rustlib" / target / "bin" / ("rust-lld" + suffix)]
+    if not all(path.is_file() and os.access(path, os.X_OK) for path in commands) or not any((target_lib / "lib").glob("libstd-*.rlib")):
+        raise SystemExit("toolchain.web-bake-incomplete: stage Cargo, the host rust-lld and the wasm32-unknown-unknown standard library with the managed compiler")
+    command(str(bootstrap), "verify-payload", "managed-rust", target, str(compiler.parent))
+    subprocess.run([*build, "--target", target, "-p", "exact-web-bake", "--bin", "exact-web-bake"],
+                   cwd=ROOT, env=env, check=True)
+    wasm_dir = ROOT / BUILD_DIRECTORY / WASM_TARGET
+    compiler_env = dict(env, RUSTC=str(compiler / "bin" / ("rustc" + suffix)))
+    output = subprocess.check_output(["cargo", "build", "--locked", "--target-dir", str(ROOT / BUILD_DIRECTORY),
+                                      "--profile", "web", "--target", WASM_TARGET, "-p", "exact-plan",
+                                      "--lib", "--message-format=json-render-diagnostics"],
+                                     cwd=ROOT, env=compiler_env, text=True)
+    libraries = []
+    for line in output.splitlines():
+        artifact = json.loads(line)
+        if artifact.get("reason") == "compiler-artifact":
+            libraries.extend(path for name in artifact["filenames"]
+                             if (path := Path(name)).suffix == ".rlib" and path.is_relative_to(wasm_dir))
+    if "libexact_plan.rlib" not in {path.name for path in libraries}:
+        raise SystemExit("toolchain.web-bake-incomplete: Cargo did not report the target exact-plan library")
+    helper = ROOT / BUILD_DIRECTORY / target / BUILD_PROFILE / ("exact-web-bake" + suffix)
+    return helper, libraries
+
+def pack(origin, hourly=False, external_parts=None, version=None, managed_rust=None):
     core_target, bootstrap_target = build_targets()
     executable, bootstrap = build_products(ROOT, core_target, bootstrap_target)
     build = ["cargo", "build", "--target-dir", str(ROOT / BUILD_DIRECTORY), "--locked", "--profile", BUILD_PROFILE]
@@ -278,6 +311,10 @@ def pack(origin, hourly=False, external_parts=None, version=None):
                     "-p", "exact-cli", "--bin", executable.stem], cwd=ROOT, env=env, check=True)
     subprocess.run([*build, "--target", bootstrap_target, *bootstrap_flags,
                     "-p", "exact-toolchain", "--bin", bootstrap.stem], cwd=ROOT, env=env, check=True)
+    subprocess.run(["cargo", "rustc", *build[2:], "--target", WASM_TARGET, "-p", "exact-web-motion",
+                    "--lib", "--crate-type", "cdylib"], cwd=ROOT, env=env, check=True)
+    motion_module = ROOT / BUILD_DIRECTORY / WASM_TARGET / BUILD_PROFILE / "exact_web_motion.wasm"
+    web_bake = build_web_bake(managed_rust, core_target, bootstrap, build, env)
     clean()
     if commit != command("git", "rev-parse", "HEAD"):
         raise SystemExit("toolchain.tree-moved: retry packing the committed tree")
@@ -291,11 +328,14 @@ def pack(origin, hourly=False, external_parts=None, version=None):
             core_target,
             executable,
             bootstrap,
+            motion_module,
+            web_bake=web_bake,
             external_parts=external_parts,
             version=version,
+            managed_rust=managed_rust,
         )
 
-def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap, external_parts=None, version=None):
+def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap, motion_module, external_parts=None, version=None, managed_rust=None, web_bake=None):
     bootstrap = stage / built_bootstrap.name
     shutil.copyfile(built_bootstrap, bootstrap)
     bootstrap.chmod(0o755)
@@ -344,26 +384,44 @@ def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap,
                 shutil.copyfile(path, destination / path.name)
     (core / "docs").mkdir()
     shutil.copyfile(ROOT / "cli/REFERENCE.md", core / "docs/REFERENCE.md")
-    installed_bootstrap = origin / bootstrap.name
     if core_target == WINDOWS_X64:
         for name, root in (("core", core), ("javascript", javascript)):
             try:
                 command(str(bootstrap), "verify-payload", name, target, str(root))
             except subprocess.CalledProcessError as error:
                 raise SystemExit(error.returncode) from None
-    shutil.copyfile(bootstrap, installed_bootstrap)
-    installed_bootstrap.chmod(0o755)
-    bootstrap_sha256 = hashlib.sha256(installed_bootstrap.read_bytes()).hexdigest()
+    motion = stage / "web-motion"
+    motion.mkdir()
+    shutil.copyfile(motion_module, motion / "motion.wasm")
     def component(root, name, parts):
         pins = stage / "parts.json"
         pins.write_text(json.dumps(parts))
-        args = [str(bootstrap), "pack", str(root), commit, target, str(origin), name, str(pins), "--verify-payload"]
+        part_target = "any" if name == "web-motion" else target
+        args = [str(bootstrap), "pack", str(root), commit, part_target, str(origin), name, str(pins), "--verify-payload"]
         first = json.loads(subprocess.check_output(args, text=True))
         second = json.loads(subprocess.check_output(args, text=True))
         if first != second:
             raise SystemExit("toolchain.not-reproducible: two packs of the same prepared tree differ")
         return first
-    parts = {name: component(root, name, {}) for name, root in (("javascript", javascript), ("browser", browser))}
+    inputs = {"javascript": javascript, "browser": browser, "web-motion": motion}
+    if web_bake is not None:
+        helper, libraries = web_bake
+        evaluator = stage / "web-bake"
+        libexec = evaluator / "libexec"
+        libexec.mkdir(parents=True)
+        shutil.copyfile(helper, libexec / helper.name)
+        (libexec / helper.name).chmod(0o755)
+        lib = evaluator / "lib" / WASM_TARGET
+        lib.mkdir(parents=True)
+        for path in libraries:
+            shutil.copyfile(path, lib / path.name)
+        inputs["web-bake"] = evaluator
+    if managed_rust is not None:
+        prepared = Path(managed_rust)
+        if not prepared.is_dir():
+            raise SystemExit(f"toolchain.managed-rust-missing: stage the compiler pack at {prepared}")
+        inputs["managed-rust"] = prepared
+    parts = {name: component(directory, name, {}) for name, directory in inputs.items()}
     pins = {name: {"sha256": p["hash"], "archive_bytes": p["archive_bytes"]} for name, p in parts.items()}
     if external_parts is not None:
         ext_parts, ext_pins = load_external_parts(external_parts, origin, core)
@@ -372,7 +430,7 @@ def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap,
     packed = component(core, "core", pins)
     packed.update(commit=commit, tree=command("git", "rev-parse", commit + "^{tree}"),
                   committed_at=int(command("git", "show", "-s", "--format=%ct", commit)),
-                  target=target, bootstrap_bytes=bootstrap.stat().st_size, bootstrap_sha256=bootstrap_sha256, parts=parts,
+                  target=target, bootstrap_bytes=bootstrap.stat().st_size, bootstrap_sha256=hashlib.sha256(bootstrap.read_bytes()).hexdigest(), parts=parts,
                   reproducible=True, rust=command("rustc", "--version"), bun=command(str(packed_bun), "--version"))
     if version is not None:
         packed["version"] = version
@@ -382,6 +440,10 @@ def pack_staged(origin, stage, commit, core_target, executable, built_bootstrap,
     temporary = record.with_suffix(".new")
     record_bytes = (json.dumps(packed, indent=2) + "\n").encode("utf-8")
     temporary.write_bytes(record_bytes)
+    staged_bootstrap = origin / f".{bootstrap.name}.new"
+    shutil.copyfile(bootstrap, staged_bootstrap)
+    staged_bootstrap.chmod(0o755)
+    staged_bootstrap.replace(origin / bootstrap.name)
     temporary.replace(record)
     temporary = origin / ".pack.json"
     temporary.write_bytes(record_bytes)
@@ -422,39 +484,34 @@ def retain(origin, keep):
 
 def parse_cli(argv):
     hourly = False
-    external_parts = os.environ.get("EXACT_TOOLCHAIN_EXTERNAL_PARTS") or None
-    version = None
+    usage = "Use pack.py (LOCAL_ORIGIN_DIRECTORY | --hourly) [--external-parts DIR] [--managed-rust DIR] [--version SEMVER]"
+    options = {
+        "--external-parts": os.environ.get("EXACT_TOOLCHAIN_EXTERNAL_PARTS") or None,
+        "--managed-rust": os.environ.get("EXACT_TOOLCHAIN_MANAGED_RUST") or None,
+        "--version": None,
+    }
     positional = []
-    i = 0
-    while i < len(argv):
-        arg = argv[i]
+    args = iter(argv)
+    for arg in args:
         if arg == "--hourly":
             hourly = True
-            i += 1
-        elif arg == "--external-parts":
-            if i + 1 >= len(argv):
-                raise SystemExit("Use pack.py LOCAL_ORIGIN_DIRECTORY [--external-parts DIR] [--version SEMVER] or --hourly [--external-parts DIR] [--version SEMVER]")
-            external_parts = argv[i + 1]
-            i += 2
-        elif arg == "--version":
-            if i + 1 >= len(argv):
-                raise SystemExit("Use pack.py LOCAL_ORIGIN_DIRECTORY [--external-parts DIR] [--version SEMVER] or --hourly [--external-parts DIR] [--version SEMVER]")
-            version = argv[i + 1]
-            if not re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", version):
-                raise SystemExit(f"toolchain.version-invalid: {version!r} is not a valid SemVer label")
-            i += 2
+        elif arg in options:
+            value = next(args, None)
+            if not value or value.startswith("--"):
+                raise SystemExit(usage)
+            options[arg] = value
         else:
             positional.append(arg)
-            i += 1
-    if hourly and positional:
-        raise SystemExit("Use pack.py LOCAL_ORIGIN_DIRECTORY [--external-parts DIR] [--version SEMVER] or --hourly [--external-parts DIR] [--version SEMVER]")
-    if not hourly and len(positional) != 1:
-        raise SystemExit("Use pack.py LOCAL_ORIGIN_DIRECTORY [--external-parts DIR] [--version SEMVER] or --hourly [--external-parts DIR] [--version SEMVER]")
+    version = options["--version"]
+    if version is not None and not re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", version):
+        raise SystemExit(f"toolchain.version-invalid: {version!r} is not a valid SemVer label")
+    if len(positional) != (0 if hourly else 1):
+        raise SystemExit(usage)
     selected = os.environ.get("EXACT_TOOLCHAIN_PACK_ORIGIN") if hourly else positional[0]
-    return hourly, selected, external_parts, version
+    return hourly, selected, options["--external-parts"], version, options["--managed-rust"]
 
 def main():
-    hourly, selected, external_parts, version = parse_cli(sys.argv[1:])
+    hourly, selected, external_parts, version, managed_rust = parse_cli(sys.argv[1:])
     if not selected:
         raise SystemExit("toolchain.origin-missing: set EXACT_TOOLCHAIN_PACK_ORIGIN under your home directory")
     origin = Path(selected).resolve()
@@ -469,7 +526,7 @@ def main():
         raise SystemExit("toolchain.retention-invalid: set EXACT_TOOLCHAIN_KEEP to a positive integer")
     origin.mkdir(parents=True, exist_ok=True)
     with locked_origin(origin):
-        packed = pack(origin, hourly, external_parts=external_parts, version=version)
+        packed = pack(origin, hourly, external_parts=external_parts, version=version, managed_rust=managed_rust)
         retain(origin, keep)
     print(json.dumps(packed, indent=2))
 

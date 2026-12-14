@@ -369,7 +369,12 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
     fs::write(&nav_path, &nav_src).unwrap();
     fs::write(&modal_path, &modal_src).unwrap();
     fs::write(&content_path, &scene_content_src).unwrap();
-    fs::write(&harness_path, MODAL_BOUNDS_HARNESS).unwrap();
+    let inspector = fs::read_to_string(swift_dir.join("Inspector.swift")).unwrap();
+    fs::write(
+        &harness_path,
+        format!("{MODAL_BOUNDS_HARNESS}\n{inspector}"),
+    )
+    .unwrap();
 
     let control = build_probe_app(
         tmp.path(),
@@ -382,6 +387,31 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
             &content_path,
             &harness_path,
         ],
+    )?;
+
+    let collapse_seed = |name: &str, from: &str, to: &str| {
+        let seed = inspector.replace(from, to);
+        assert_ne!(seed, inspector);
+        let path = tmp.path().join("CollapseSeed.swift");
+        fs::write(&path, format!("{MODAL_BOUNDS_HARNESS}\n{seed}")).unwrap();
+        build_probe_app(
+            tmp.path(),
+            name,
+            &[
+                &anim_path,
+                &depart_path,
+                &nav_path,
+                &modal_path,
+                &content_path,
+                &path,
+            ],
+        )
+    };
+    let merge_seed = collapse_seed("merge-seed", "setViewController(detail, for: .compact)", "")?;
+    let late_seed = collapse_seed(
+        "late-seed",
+        "clear()\n    return proposed",
+        "return proposed",
     )?;
 
     // W1 seed 1: disabling `scheduleModalBoundsSync()` body MUST fail presentation bounds check.
@@ -571,6 +601,23 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
     let mut device =
         ModalBoundsSim::acquire(&format!("modal-sheet-bounds-{}", std::process::id()))?;
     let outcome = (|| -> exact_apple_tool::Result<()> {
+        let collapse = run_probe(&mut device, &control, &["--only=collapse"])?;
+        if collapse != ["requires iOS 26"] {
+            assert!(
+                collapse.is_empty(),
+                "inspector collapse failures: {collapse:?}"
+            );
+            let merged = run_probe(&mut device, &merge_seed, &["--only=collapse"])?;
+            assert!(
+                merged.iter().any(|f| f == "collapse posted Back"),
+                "automatic column merge escaped the Back check: {merged:?}"
+            );
+            let late = run_probe(&mut device, &late_seed, &["--only=collapse"])?;
+            assert!(
+                late.iter().any(|f| f == "late inspector release"),
+                "late release escaped the inspector check: {late:?}"
+            );
+        }
         let push = run_probe(&mut device, &control, &["--only=push"])?;
         assert!(push.is_empty(), "push failures: {push:?}");
         let missing = run_probe(&mut device, &push_seed, &["--only=push"])?;
