@@ -571,6 +571,7 @@ fn render(
                             node: ROOT.into(),
                             frames: Vec::new(),
                             context: Context::default(),
+                            call: None,
                         };
                         let mut live = Instances::default();
                         let (rows, _) = keep.render(forest, site, p, scope, &now, &mut live)?;

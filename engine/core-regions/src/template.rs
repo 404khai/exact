@@ -108,6 +108,7 @@ pub struct Occurrences {
 /// window will replay when it scrolls (LLP 1243.002 D2).
 struct SlotLink<'a> {
     def: u32,
+    use_id: exact_plan::ComponentUsesId,
     slot_arm: Option<u32>,
     context: &'a Context<Value>,
     caller: ScopePath<'a>,
@@ -211,13 +212,20 @@ impl<'a> ScopePath<'a> {
         Some((link.context, arm, link.caller))
     }
 
-    fn frames(self) -> Vec<Enclosing> {
+    fn site(self, region: u32, node: String, context: &Context<Value>) -> SoleSite {
         let mut frames = Vec::new();
         for link in core::iter::successors(self.chain, |link| link.up) {
             frames.push(link.frame.clone());
         }
         frames.reverse();
-        frames
+        SoleSite {
+            region,
+            path: format!("{node}/0"),
+            node,
+            frames,
+            context: context.clone(),
+            call: self.call.map(|link| link.use_id),
+        }
     }
 }
 
@@ -325,6 +333,18 @@ pub struct SoleSite {
     pub path: String,
     pub frames: Vec<Enclosing>,
     pub context: Context<Value>,
+    pub call: Option<exact_plan::ComponentUsesId>,
+}
+
+impl SoleSite {
+    pub fn literal_argument(&self, p: &Plan, derive: u32) -> bool {
+        let Some(id) = self.call else { return false };
+        let caller = p.component_use(id);
+        derive
+            .checked_sub(p.component_def(caller.def).props.start)
+            .and_then(|i| caller.args.iter().nth(i as usize))
+            .is_some_and(|arg| is_literal_code(p.code(p.arg(arg).expr)))
+    }
 }
 /// Renders a keyed region that is a node's only content, so that its caller can keep it:
 /// the node's children and the bytes they charge.
@@ -1203,6 +1223,7 @@ impl Forest {
         } else {
             ComponentLink::Call(SlotLink {
                 def: u.def.0,
+                use_id,
                 slot_arm: scope.slot_arm,
                 context: caller.context,
                 caller: slots,
@@ -1285,13 +1306,7 @@ impl Forest {
                     });
                     match sole {
                         Some((region, sole)) => {
-                            let site = SoleSite {
-                                region,
-                                path: format!("{path}/0"),
-                                node: path,
-                                frames: slots.frames(),
-                                context: context.clone(),
-                            };
+                            let site = slots.site(region, path, context);
                             let (children, bytes) =
                                 sole.render(self, site, p, scope, writes, live)?;
                             budget

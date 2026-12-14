@@ -351,6 +351,7 @@ const FNS: rows::Fns = rows::Fns {
             node: String::new(),
             frames: Vec::new(),
             context: Context::default(),
+            call: None,
         };
         let (nodes, list) = List::new(site, program, p, scope, previous, writes, live, MAX_STRING)?;
         Ok((nodes, Box::new(list)))

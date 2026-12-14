@@ -121,7 +121,13 @@ impl List {
                     window_inputs(
                         &self.site.context,
                         scope,
-                        &|_| self.row_enclosing.set(true),
+                        &|read| match read {
+                            // A lazy expression can read a caller's item outside this observer.
+                            WindowRead::Prop(id)
+                                if self.site.context.component_prop(id).is_some()
+                                    || self.site.literal_argument(p, id) => {}
+                            _ => self.row_enclosing.set(true),
+                        },
                         render,
                     )?
                 };

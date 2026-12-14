@@ -42,6 +42,16 @@ fn install_window(plan: &mut exact_plan::Plan, body: usize) -> exact_plan::Plan 
     exact_plan::Plan::decode(&plan.encode()).unwrap()
 }
 
+fn with_tab_panel(source: &str) -> String {
+    source.replacen(
+        "    column:",
+        r#"    column navigationKey="none" navigationBack="back" position="relative":
+      column position="static" role="tabpanel" id="panel" height=0:
+        view height=0"#,
+        1,
+    )
+}
+
 fn check_call_frames(mut plan: exact_plan::Plan) {
     use exact_plan::{ComponentUsesId, Plan};
 
@@ -96,13 +106,7 @@ component Panel(query: string):
           for k in range(100) key=k:
             text query height=24 display=(query.length > 0 ? "flex" : "none") testId=`label-${k}`
 "#;
-    let tabbed = source.replacen(
-        "    column:",
-        r#"    column navigationKey="none" navigationBack="back" position="relative":
-      column position="static" role="tabpanel" id="panel" height=0:
-        view height=0"#,
-        1,
-    );
+    let tabbed = with_tab_panel(source);
     for (source, panels) in [(source, 0), (tabbed.as_str(), 1)] {
         let mut plan = contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
         assert_eq!(exact_core_plan::tab_panels(&plan), panels);
@@ -285,13 +289,7 @@ component Panel(query: string):
         view width=160 height=24:
           text initial display=(initial.length > 0 ? "flex" : "none") testId=`label-${k}`
 "#;
-    let tabbed = source.replacen(
-        "    column:",
-        r#"    column navigationKey="none" navigationBack="back" position="relative":
-      column position="static" role="tabpanel" id="panel" height=0:
-        view height=0"#,
-        1,
-    );
+    let tabbed = with_tab_panel(source);
     for (source, panels) in [(source, 0), (tabbed.as_str(), 1)] {
         let mut plan = contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
         assert_eq!(exact_core_plan::tab_panels(&plan), panels);
@@ -882,13 +880,7 @@ fn window_item_dependencies_survive_outer_edits() {
         "            text (k == 99 ? group : \"fixed\") height=24 testId=`label-${k}`",
         "            view height=24:\n              Wrapper():\n                text group testId=`label-${k}`\n              Wrapper()",
     ) + "component Wrapper:\n  slot\n  view:\n    view:\n      children\n";
-    let tabbed = filled.replacen(
-        "    column:",
-        r#"    column navigationKey="none" navigationBack="back" position="relative":
-      column position="static" role="tabpanel" id="panel" height=0:
-        view height=0"#,
-        1,
-    );
+    let tabbed = with_tab_panel(&filled);
     for source in [&filled, &tabbed] {
         let plan = contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
         assert_eq!(plan.component_slots.len(), 1);
@@ -1037,4 +1029,79 @@ component Child(values: string[]):
     live.report_window(live.target("port").unwrap(), 96.)
         .unwrap();
     assert_eq!(live.target("row-c"), Some(added));
+}
+
+#[test]
+fn window_row_using_a_lazy_argument_observes_the_outer_item() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_plan::StyleColumn;
+    use exact_plan::ActionsId;
+
+    let source = r#"component App:
+  state word = "old"
+  state extra = false
+  action edit:
+    word = "new"
+  view:
+    column:
+      for group, i in [word] key=i:
+        text group testId="group"
+        Panel(label=group)
+      if extra:
+        Panel(label="other")
+        list virtualized=true listStyle="none" width=160 height=96 estimated-item-height=24 testId="port":
+          for t in range(1) key=t:
+            view height=24
+component Panel(label: string):
+  view:
+    view:
+      for k in range(4) key=k:
+        text label height=24 testId=`label-${k}`
+"#;
+    let tabbed = with_tab_panel(source);
+    for (source, fixed) in [
+        (source, false),
+        (source, true),
+        (tabbed.as_str(), false),
+        (tabbed.as_str(), true),
+    ] {
+        let source = if fixed {
+            source.replace("label=group", r#"label="fixed""#)
+        } else {
+            source.to_owned()
+        };
+        let mut plan = contract::compile_at_tier(&source, contract::ComponentTier::Frames).unwrap();
+        assert!(plan.component_def_frames.is_empty() && plan.component_use_frames.is_empty());
+        assert_eq!(plan.component_defs[0].props.len, 1);
+        let plan = window_in_component(&mut plan);
+        let space = Constraints::new(320 * 64, 640 * 64);
+        let mut live = boot(&plan, 1, space, StyleColumn::Web).unwrap();
+        let first = live.target("label-0").unwrap();
+        let text = if fixed { "fixed" } else { "old" };
+        assert_eq!(live.reader().get(first).unwrap().text, text);
+        let before = live.core().table_work().read();
+        live.action(ActionsId(0), &[]).unwrap();
+        let after = live.core().table_work().read();
+        let rendered = after.rows_rendered - before.rows_rendered;
+        assert_eq!(
+            live.reader()
+                .get(live.target("group").unwrap())
+                .unwrap()
+                .text,
+            "new"
+        );
+        let edited = if fixed { "fixed" } else { "new" };
+        assert_eq!(live.reader().get(first).unwrap().text, edited);
+        if cfg!(debug_assertions) {
+            if fixed {
+                // The group label, the port and the optional panel belong to the outer render.
+                let outer = 2 + exact_core_plan::tab_panels(&plan) as u64;
+                assert!(
+                    rendered <= outer,
+                    "{rendered} nodes rendered for a literal argument"
+                );
+            }
+            assert_eq!(after.rows_visited, before.rows_visited);
+        }
+    }
 }

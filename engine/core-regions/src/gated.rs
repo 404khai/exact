@@ -5,7 +5,7 @@
 //! keep their own renderer. Only products with the panel link use this traversal.
 use super::{
     address, within_tracking, CallerScope, Enclosing, Forest, Fresh, Hook, Keyed, Link, Rendered,
-    ScopePath, Sole, SoleSite,
+    ScopePath, Sole,
 };
 #[cfg(exact_core_no_std)]
 #[allow(unused_imports)]
@@ -325,13 +325,7 @@ impl<G: Gate> Walk<'_, '_, G> {
                     match (sole, self.keep.as_deref_mut()) {
                         _ if stand == Stand::Held => {}
                         (Some(region), Some(keep)) if keep.keeps(p, region, needs_parent) => {
-                            let site = SoleSite {
-                                region,
-                                path: format!("{path}/0"),
-                                node: path,
-                                frames: slots.frames(),
-                                context: context.clone(),
-                            };
+                            let site = slots.site(region, path, context);
                             let (children, bytes) =
                                 keep.render(forest, site, p, scope, self.writes, live)?;
                             self.charge(bytes, &[])
