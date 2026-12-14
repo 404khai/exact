@@ -1259,7 +1259,7 @@ fn rewrite_exact_idiom(
 }
 
 fn needs_argument_comma(prefix: &str) -> bool {
-    use contract_syntax::lex_raw::{scan_raw, RawKind};
+    use contract_syntax::lex_raw::scan_raw;
 
     // A line comment can hide the delimiter only across a line break.
     let prev = prefix.trim_end_matches([' ', '\t']);
@@ -1268,12 +1268,7 @@ fn needs_argument_comma(prefix: &str) -> bool {
     }
     scan_raw(prefix)
         .into_iter()
-        .rfind(|t| {
-            !matches!(
-                t.kind,
-                RawKind::Whitespace | RawKind::Newline | RawKind::Comment
-            )
-        })
+        .rfind(|t| !t.is_trivia())
         .is_some_and(|t| matches!(t.text(prefix), "," | "("))
 }
 
