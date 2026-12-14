@@ -359,6 +359,54 @@ fn seeded_gesture_feedback_needs_a_per_app_host() {
 }
 
 #[test]
+fn seeded_stamp_uses_uikit_admission_for_diary_styles() {
+    let app = TempDir::new().unwrap();
+    write_hello_app(
+        app.path(),
+        serde_json::json!({"app":{"id":"com.example.diary","name":"Diary"}}),
+    );
+    let source = r#"component App:
+  view:
+    column rotate="45deg":
+      text "Hello" filter="blur(2px)"
+      button "Save" -exact-press-haptic="impact-light"
+"#;
+    let path = app.path().join("app.contract");
+    for sdk in [SdkTarget::Device, SdkTarget::Simulator] {
+        let manifest = HostPackManifest::default_for(sdk);
+        let req = ClassifyRequest {
+            app_dir: app.path(),
+            flavor: Flavor::Development,
+            sdk,
+            host_target: Target::LinuxX64,
+            host_env: HostEnvironment::default(),
+            host_manifest: &manifest,
+            part_pin: None,
+        };
+        fs::write(&path, source).unwrap();
+        let result = classify(&req).unwrap();
+        assert!(result.stampable, "{sdk:?}: {:?}", result.native_reasons);
+
+        for refused in [
+            source.replace("blur(2px)", "brightness(2)"),
+            source.replace("text \"Hello\"", "button \"Hello\""),
+        ] {
+            fs::write(&path, &refused).unwrap();
+            let result = classify(&req).unwrap();
+            assert!(!result.stampable, "{sdk:?}: {refused}");
+            assert!(
+                result
+                    .native_reasons
+                    .iter()
+                    .any(|r| r.detail.contains("filter")),
+                "{:?}",
+                result.native_reasons
+            );
+        }
+    }
+}
+
+#[test]
 fn delivery_bootstrap_selects_per_app_link() {
     let app = TempDir::new().unwrap();
     write_hello_app(

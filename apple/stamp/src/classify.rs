@@ -563,12 +563,13 @@ fn classify_plan(
             );
         }
     }
-    if plan
-        .nodes
-        .iter()
-        .any(|n| n.node_type == exact_schema::NodeType::Image as u8)
-        && template.engine == "core"
-        && !template.supports_surface("exact/images", "image")
+    let core = template.engine == "core";
+    let images = !core || template.supports_surface("exact/images", "image");
+    if !images
+        && plan
+            .nodes
+            .iter()
+            .any(|n| n.node_type == exact_schema::NodeType::Image as u8)
     {
         push(
             reasons,
@@ -673,22 +674,33 @@ fn classify_plan(
             None,
         );
     }
-    if template.engine == "core" {
-        let column = template.parse_style_column()?;
-        let core_res = exact_core_link::dynamic(column).admit(plan).and_then(|a| {
+    let column = template.parse_style_column()?;
+    let links = if images {
+        exact_core_link::dynamic_images(column)
+    } else {
+        exact_core_link::dynamic(column)
+    };
+    let admission = links
+        .admit_on(exact_core_plan::AdmissionHost::UIKit, plan, |_, _| {})
+        .and_then(|mut report| {
+            // The resident simulator has its own engine surface but projects the
+            // same UIKit style values as the device host.
+            if !core {
+                report
+                    .missing
+                    .retain(|key, _| key.starts_with("value.style."));
+            }
             exact_core_plan::require_supported::<
                 { exact_core_link::dynamic(exact_core_plan::StyleColumn::Web).selection() },
-            >(&a)
+            >(&report)
         });
-        if let Err(err) = core_res {
-            push(
-                reasons,
-                "core_engine_unsupported",
-                err,
-                Some("app.contract"),
-                None,
-            );
-        }
+    if let Err(err) = admission {
+        let kind = if core {
+            "core_engine_unsupported"
+        } else {
+            "uikit_style_unsupported"
+        };
+        push(reasons, kind, err, Some("app.contract"), None);
     }
     Ok(())
 }

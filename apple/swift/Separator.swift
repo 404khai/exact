@@ -5,8 +5,7 @@ import UIKit
 // VoiceOver acts, but never transfer a delayed adjustment to a recycled view.
 @MainActor
 private final class SeparatorAdjustment {
-  static let token = NSObject()
-  static var key: UnsafeRawPointer { UnsafeRawPointer(Unmanaged.passUnretained(token).toOpaque()) }
+  static let key = unsafeBitCast(SeparatorAdjustment.self, to: UnsafeRawPointer.self)
 
   weak var session: SessionView?
   weak var view: UIView?
