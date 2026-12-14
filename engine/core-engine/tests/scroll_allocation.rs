@@ -242,3 +242,81 @@ fn packing_a_list_change_adds_only_arena_storage_to_the_cost_of_applying_it() {
     assert_eq!(*base, expected);
     assert_eq!(consumer.tables(), expected);
 }
+
+#[cfg(exact_native)]
+#[test]
+fn editing_a_label_after_a_list_rebind_does_not_copy_host_numbers() {
+    fn measure(count: usize) -> usize {
+        let source = r#"component App
+  state shift = 0
+  state n = 0
+  action swap
+    shift = shift + 2000
+  action bump
+    n = n + 1
+  view
+    column
+      button testId="swap" press=swap
+        text "swap"
+      button testId="bump" press=bump
+        for j in range(1) key=j + shift
+          text n.toString()
+      for i in range(SIZE) key=i + shift
+        text i.toString()
+"#
+        .replace("SIZE", &count.to_string());
+        let plan = contract::compile(&source).unwrap();
+        let mut engine = CoreEngine::new(
+            &plan,
+            7,
+            HostInputs {
+                viewport: Viewport {
+                    width: 320.,
+                    height: 640.,
+                    font: 16.,
+                },
+                platform: Box::new(Fixed),
+                column: exact_kernel_style::style::metrics::Column::Web,
+            },
+        )
+        .unwrap();
+        engine.open("/").unwrap();
+        settle(&mut engine);
+        let mut press = |id: &str| {
+            let node = find(&mut engine, id);
+            assert_eq!(engine.post(Event::Press { node }), Verdict::Queued);
+            assert_eq!(engine.run(), Verdict::Accepted);
+            ALLOCATIONS.with(|c| c.set(Some(0)));
+            let rev = engine.take_revision().unwrap().unwrap();
+            let made = ALLOCATIONS.with(|c| c.replace(None)).unwrap();
+            let h = rev.header;
+            assert_eq!(
+                engine.acknowledge(Acknowledgement::new(h.session, h.revision, h.generation)),
+                Verdict::Accepted
+            );
+            (rev, made)
+        };
+        // Replace enough windows that even the edited label occupies a reused slot.
+        press("swap");
+        press("swap");
+        let (window, _) = press("swap");
+        let reused = window
+            .nodes
+            .iter()
+            .filter(|row| row.node > exact_core::slot::SLOT_LIMIT)
+            .count();
+        assert!(reused >= count, "{reused} reused for {count} rows");
+        let (first, _) = press("bump");
+        let (rev, made) = press("bump");
+        assert_eq!(rev.header.whole, 0);
+        assert_eq!(rev.texts.len(), 1);
+        assert!(rev.texts[0].node > exact_core::slot::SLOT_LIMIT);
+        assert_eq!(rev.texts[0].node, first.texts[0].node);
+        assert_eq!(rev.utf8, b"2");
+        made
+    }
+    let short = measure(32);
+    let long = measure(1024);
+    println!("edit after 32 rows: {short}, 1024 rows: {long}");
+    assert!(long <= short + 8);
+}
