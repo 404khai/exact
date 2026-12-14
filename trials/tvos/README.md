@@ -21,7 +21,8 @@ out, = [r["out_dir"] for r in rows if r["reason"] == "build-script-executed"
         and "#exact-scene@" in r["package_id"]]
 print(out)' < target/score-build.jsonl
 }
-cargo build --locked -p contract -p exact-apple-session \
+cargo build --locked -p contract --bin contract
+cargo rustc --locked -p exact-apple-session --lib --crate-type staticlib \
   --message-format=json-render-diagnostics > target/score-build.jsonl
 scene=$(scene_dir)
 target/debug/contract build "$trial/app.contract" --target tvos -o target/score.plan
@@ -38,7 +39,7 @@ Install a tvOS runtime in Xcode. Boot an Apple TV simulator and set `TV` to its 
 ```sh
 triple=aarch64-apple-tvos-sim
 rustup target add "$triple"
-cargo build --locked -p exact-apple-session --target "$triple" \
+cargo rustc --locked -p exact-apple-session --lib --crate-type staticlib --target "$triple" \
   --message-format=json-render-diagnostics > target/score-build.jsonl
 scene=$(scene_dir)
 app=target/Score.app
