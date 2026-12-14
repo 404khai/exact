@@ -418,6 +418,7 @@ impl CoreSession {
             session: self,
             baked: None,
             fault: None,
+            style_run: None,
         };
         let result = action(&mut turn);
         let result = turn.fault.map_or(result, Err);
@@ -654,6 +655,7 @@ pub struct Turn<'a> {
     session: &'a mut CoreSession,
     baked: Option<&'a dyn style_ir::literal::Baked>,
     fault: Option<CoreFault>,
+    style_run: Option<(SlotId, bool)>,
 }
 impl Turn<'_> {
     /// Use the mounting plan's parsed constants while publishing this turn's fields.
@@ -669,9 +671,11 @@ impl Turn<'_> {
             session: self.session,
             baked,
             fault: self.fault,
+            style_run: self.style_run,
         };
         let result = publish(&mut scoped);
         self.fault = scoped.fault;
+        self.style_run = scoped.style_run;
         result
     }
     pub fn table_work(&self) -> &table_work::TableWork {
