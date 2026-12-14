@@ -711,3 +711,120 @@ fn walking_an_order_uses_no_heap_stack() {
         }
     }
 }
+
+#[test]
+fn staging_host_numbers_shares_both_indexes_and_keeps_the_old_generation() {
+    use exact_core::scene_names::{NodeNumbers, StagedNumbers};
+
+    fn send_sync<T: Send + Sync>() {}
+    send_sync::<NodeNumbers>();
+    fn mount(session: &mut exact_core::CoreSession, old: &[SlotId], n: usize) -> Vec<SlotId> {
+        if !old.is_empty() {
+            session
+                .turn(|t| old.iter().try_for_each(|&id| t.remove(id)))
+                .unwrap();
+            let epoch = session.take_revision().unwrap().epoch;
+            session.acknowledge(epoch).unwrap();
+        }
+        let ids = session
+            .turn(|t| {
+                (0..n)
+                    .map(|_| t.create_text("row"))
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .unwrap();
+        let epoch = session.take_revision().unwrap().epoch;
+        session.acknowledge(epoch).unwrap();
+        ids
+    }
+
+    let mut session = exact_core::CoreSession::new(17);
+    let initial = mount(&mut session, &[], 1536);
+    let mut ids = mount(&mut session, &initial, initial.len());
+    let mut held = NodeNumbers::default();
+    let mut staged = StagedNumbers::default();
+    let mut numbers = Vec::new();
+    let reader = session.reader();
+    for &id in &ids {
+        assert_ne!(id.generation, 0);
+        numbers.push(held.stage(&reader, &mut staged, id).unwrap());
+    }
+    held.install(staged).unwrap();
+    let mut alternate = NodeNumbers::default();
+    REQUEST.set(Some((0, usize::MAX)));
+    for &id in ids.iter().step_by(256) {
+        alternate.number(&reader, id).unwrap();
+    }
+    let (_, left) = REQUEST.replace(None).unwrap();
+    assert!(
+        usize::MAX - left <= 12,
+        "allocated a page per sparse number"
+    );
+    for &id in ids.iter().rev() {
+        alternate.number(&reader, id).unwrap();
+    }
+    assert_eq!(alternate, held, "numbering depended on insertion order");
+    held.remember_offset(ids[207], 4.);
+    held.remember_offset(ids[256], 8.);
+    REQUEST.set(Some((0, usize::MAX)));
+    let mut candidate = held.clone();
+    let (_, left) = REQUEST.replace(None).unwrap();
+    assert_eq!(usize::MAX - left, 0, "copied unchanged host numbers");
+
+    let before = ids[207];
+    let old = numbers[207];
+    assert_eq!(candidate.scroll_offset(before), 4.);
+    let after = mount(&mut session, &[before], 1)[0];
+    assert_eq!(before.slot, after.slot);
+    let updated = session.reader();
+    REQUEST.set(Some((0, usize::MAX)));
+    let new = candidate.number(&updated, after).unwrap();
+    let (_, left) = REQUEST.replace(None).unwrap();
+    assert!(
+        usize::MAX - left <= 16,
+        "copied unaffected host number ranges"
+    );
+    assert_eq!(candidate.number(&reader, before), Err(CoreFault::StaleSlot));
+    assert_eq!(
+        candidate.stage(&reader, &mut StagedNumbers::default(), before),
+        Err(CoreFault::StaleSlot)
+    );
+    assert_ne!(new, old);
+    assert_eq!(candidate.id(old), None);
+    assert_eq!(candidate.held(before), None);
+    assert_eq!(candidate.scroll_offset(before), 0.);
+    assert_eq!(candidate.scroll_offset(ids[256]), 8.);
+    candidate.remember_offset(ids[256], 0.);
+    assert_eq!(candidate.scroll_offset(ids[256]), 0.);
+    assert_eq!(held.scroll_offset(ids[256]), 8.);
+    assert_eq!(candidate.held(after), Some(new));
+    assert_eq!(candidate.id(new), Some(after));
+    assert_eq!(held.scroll_offset(before), 4.);
+    assert_eq!(held.held(after), None);
+    assert_eq!(held.id(new), None);
+    for (&id, n) in ids.iter().zip(numbers) {
+        assert_eq!(held.id(n), Some(id));
+        assert_eq!(held.held(id), Some(n));
+        if id != before {
+            assert_eq!(candidate.id(n), Some(id));
+            assert_eq!(candidate.held(id), Some(n));
+        }
+    }
+
+    // Empty entire pages of reverse lookups and compare with a fresh publication.
+    ids[207] = after;
+    let fresh = mount(&mut session, &ids, ids.len());
+    let reader = session.reader();
+    let mut whole = NodeNumbers::default();
+    for &id in fresh.iter().rev() {
+        whole.number(&reader, id).unwrap();
+    }
+    for &id in fresh
+        .iter()
+        .step_by(2)
+        .chain(fresh.iter().skip(1).step_by(2))
+    {
+        candidate.number(&reader, id).unwrap();
+    }
+    assert_eq!(candidate, whole);
+}
