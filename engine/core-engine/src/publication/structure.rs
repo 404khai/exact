@@ -391,7 +391,8 @@ impl Built {
                 for (node, entry) in self.dialog_updates {
                     last.dialogs.apply(node, entry);
                 }
-                last.dialogs.publish(&mut last.tables, self.links)?;
+                last.dialogs
+                    .publish(&mut last.tables, self.links, numbers, &last.rows)?;
             }
         }
         Ok(())

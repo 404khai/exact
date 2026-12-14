@@ -264,6 +264,7 @@ grow = [
   [12, "Cover the narrow navigationSplit subtree and distinguish detail focus from adaptive list selection (LLP 1172.007.000 D3, D6)."],
   [14, "Select the list or adaptive columns at publication and omit unused split inertness and embedding support (LLP 1172.007.000 D3)."],
   [31, "Reuse formatted Markdown on keyed resource rows through direct list props (LLP 1264.002 D4)."],
+  [2, "Refuse link transfers until browser delivery is available (LLP 1263.003 D1)."],
 ]
 
 [[piece]]
@@ -788,6 +789,7 @@ grow = [
   [2, "Carry the first insertion position through the existing snapshot visitor (LLP 1215.004)."],
   [128, "Link touch-down feedback only for controls that declare a cue and read the mounted cue on each press."],
   [64, "Check that Apple title lookup requests reading order only for a tie among the deepest active titles (LLP 1172.001 E5)."],
+  [115, "Offer text and HTML at lift, keep the typed id local and share hit checks with spring navigation (LLP 1263.003 D1)."],
 ]
 
 [[piece]]
@@ -1147,6 +1149,8 @@ grow = [
   [4, "Use the presenter to admit vertical virtual list padding with shared UIKit metrics (LLP 1263.003 D2)."],
   [7, "Publish the settled first slot of an empty reorder list (LLP 1215.004)."],
   [33, "Compile touch-down cues and publish them for interactive UIKit nodes."],
+  [55, "Read native dialog descendants at published row positions and check nested titles and stale positions (LLP 1258.001 D2.2)."],
+  [32, "Carry a live draggable link offer in the native scene (LLP 1263.003 D1)."],
 ]
 
 [[piece]]
