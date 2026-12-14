@@ -290,6 +290,7 @@ fn nonfinite_rect_json_guard_and_live_region_debounce_pass_with_w1_seeds() {
     let harness_path = tmp.path().join("Harness.swift");
     let bin = tmp.path().join("access_obs_fix");
     let separator = repo_root().join("apple/swift/Separator.swift");
+    let identifiers = repo_root().join("apple/swift/NoTestIdentifiers.swift");
 
     fs::write(&obs_path, &obs_src).unwrap();
     fs::write(&acc_path, &acc_src).unwrap();
@@ -299,11 +300,14 @@ fn nonfinite_rect_json_guard_and_live_region_debounce_pass_with_w1_seeds() {
         "STATUS_ANNOUNCEMENTS",
         "STATUS_OBSERVATION",
     ];
-    compile_swift(
-        &[&obs_path, &acc_path, &separator, &harness_path],
-        &defines,
-        &bin,
-    );
+    let compile = |observation: &Path, access: &Path, output: &Path| {
+        compile_swift(
+            &[observation, access, &separator, &identifiers, &harness_path],
+            &defines,
+            output,
+        );
+    };
+    compile(&obs_path, &acc_path, &bin);
 
     // W1 seed 1: raw Double.init in Observation.swift must fail non-finite rect test.
     let seeded_obs = obs_src.replacen(
@@ -318,11 +322,7 @@ fn nonfinite_rect_json_guard_and_live_region_debounce_pass_with_w1_seeds() {
     let seeded_obs_path = tmp.path().join("ObservationSeed.swift");
     let seeded_obs_bin = tmp.path().join("access_obs_seed_rect");
     fs::write(&seeded_obs_path, &seeded_obs).unwrap();
-    compile_swift(
-        &[&seeded_obs_path, &acc_path, &separator, &harness_path],
-        &defines,
-        &seeded_obs_bin,
-    );
+    compile(&seeded_obs_path, &acc_path, &seeded_obs_bin);
 
     // W1 seed 2: bypassing shouldAnnounceLiveText in Accessibility.swift must fail debounce test.
     let seeded_acc = acc_src.replacen(
@@ -337,22 +337,14 @@ fn nonfinite_rect_json_guard_and_live_region_debounce_pass_with_w1_seeds() {
     let seeded_acc_path = tmp.path().join("AccessibilitySeed.swift");
     let seeded_acc_bin = tmp.path().join("access_obs_seed_live");
     fs::write(&seeded_acc_path, &seeded_acc).unwrap();
-    compile_swift(
-        &[&obs_path, &seeded_acc_path, &separator, &harness_path],
-        &defines,
-        &seeded_acc_bin,
-    );
+    compile(&obs_path, &seeded_acc_path, &seeded_acc_bin);
 
     let ungrouped = acc_src.replace("return changed + alerts", "return changed");
     assert_ne!(ungrouped, acc_src);
     let ungrouped_path = tmp.path().join("Ungrouped.swift");
     let ungrouped_bin = tmp.path().join("ungrouped");
     fs::write(&ungrouped_path, ungrouped).unwrap();
-    compile_swift(
-        &[&obs_path, &ungrouped_path, &separator, &harness_path],
-        &defines,
-        &ungrouped_bin,
-    );
+    compile(&obs_path, &ungrouped_path, &ungrouped_bin);
 
     let Some(sim) = acquire_simulator() else {
         eprintln!("no simulator runtime; verified compilation only");
@@ -1084,7 +1076,7 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
         ),
         (
             "let face = BarFace(host, id)",
-            "let face: BarFace = nil",
+            "let face: BarFace? = nil",
             "a loading badge became a text button",
         ),
         (
