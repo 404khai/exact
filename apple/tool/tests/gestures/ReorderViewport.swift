@@ -173,19 +173,52 @@
     let inner = UIScrollView(frame: CGRect(x: 0, y: 0, width: 160, height: 100))
     handle.addSubview(inner)
     var down = CGPoint(x: 0, y: 30)
-    precondition(sheetCanBegin(down, over: nil))
+    precondition(sheetCanBegin(down, at: handle, within: handle))
     inner.contentSize = CGSize(width: 160, height: 92)
     inner.contentInset = UIEdgeInsets(top: 20, left: 0, bottom: 8, right: 0)
     inner.contentOffset.y = -20
     precondition(gestureScrollAxes(inner) == 2, "both adjusted insets contribute to travel")
     precondition(sheetScroll(at: inner, within: handle) === inner)
     precondition(sheetScroll(at: inner, within: inner) === inner)
-    precondition(sheetCanBegin(down, over: inner))
+    precondition(sheetCanBegin(down, at: inner, within: handle))
+    let outer = UIScrollView(frame: inner.frame)
+    outer.contentSize = CGSize(width: 160, height: 300)
+    outer.contentInset.top = 12
+    handle.addSubview(outer)
+    outer.addSubview(inner)
+    let cell = UIView()
+    inner.addSubview(cell)
+    outer.contentOffset.y = 10
+    precondition(
+      !sheetCanBegin(down, at: cell, within: handle),
+      "the outer list still has content above the first inner row")
+    precondition(
+      sheetCanBegin(down, at: cell, within: inner), "lists outside the handle do not own its pull")
+    outer.contentOffset.y = -12
+    precondition(sheetCanBegin(down, at: cell, within: handle))
+    precondition(!sheetCanBegin(CGPoint(x: 0, y: -30), at: cell, within: handle))
+    precondition(!sheetCanBegin(CGPoint(x: 30, y: 10), at: cell, within: handle))
+    outer.contentOffset.y = -12.75
+    precondition(sheetCanBegin(down, at: cell, within: handle), "the outer list bounced at the top")
+    outer.contentOffset.y = -11.25
+    precondition(!sheetCanBegin(down, at: cell, within: handle), "the outer list can still scroll")
+    outer.contentOffset.y = -12
+    inner.contentOffset.y = 5
+    precondition(!sheetCanBegin(down, at: cell, within: handle))
+    inner.isScrollEnabled = false
+    precondition(sheetCanBegin(down, at: cell, within: handle))
+    inner.isScrollEnabled = true
+    outer.removeFromSuperview()
+    precondition(
+      !sheetCanBegin(down, at: cell, within: handle), "the touched row has left the handle")
+    handle.addSubview(inner)
     inner.contentOffset.y = -9
-    precondition(!sheetCanBegin(down, over: inner), "a scrolled list owns the pan")
+    precondition(!sheetCanBegin(down, at: inner, within: handle), "a scrolled list owns the pan")
     inner.contentOffset.y = -20
     down.y = -30
-    precondition(!sheetCanBegin(down, over: inner), "an upward drag at the top belongs to the list")
+    precondition(
+      !sheetCanBegin(down, at: inner, within: handle),
+      "an upward drag at the top belongs to the list")
     inner.isScrollEnabled = false
     precondition(sheetScroll(at: inner, within: handle) == nil)
     // A shrinking bottom sheet follows the pull. The opposite edge survives
