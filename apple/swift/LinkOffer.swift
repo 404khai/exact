@@ -25,7 +25,35 @@ final class LocalLinkTransfer {
   }
 }
 
+struct LinkLiftStyle {
+  enum Ground: UInt32 {
+    case automatic, transparent, background, grouped, secondaryGrouped, tertiaryGrouped
+  }
+
+  let ground: Ground
+  let inset: CGFloat?
+  let radius: CGFloat
+
+  init(_ offer: ExactSceneDragOffer) {
+    ground = Ground(rawValue: offer.lift_ground) ?? .automatic
+    inset = offer.lift_shape == 0 ? nil : CGFloat(offer.lift_inset)
+    radius = CGFloat(offer.lift_radius)
+  }
+
+  // A collapsed inset has no outline. Never standardize a negative width
+  // into a second rectangle on the other side of the source.
+  func outline(in bounds: CGRect, limit: CGSize) -> (CGRect, CGFloat)? {
+    guard let inset, inset.isFinite, radius.isFinite, radius >= 0,
+      inset > -max(limit.width, limit.height),
+      inset * 2 < min(bounds.width, bounds.height)
+    else { return nil }
+    let box = bounds.insetBy(dx: inset, dy: inset)
+    return (box, min(radius, min(box.width, box.height) / 2))
+  }
+}
+
 struct LinkOffer {
+  let style: LinkLiftStyle
   let plain: String
   let html: Data
   let localTransfer: LocalLinkTransfer?
@@ -49,6 +77,7 @@ struct LinkOffer {
     else { return nil }
     // Providers outlive the originating node and the borrowed scene bytes.
     self.plain = plain
+    style = LinkLiftStyle(offer)
     dragStart = offer.drag_start != 0
     dragEnd = offer.drag_end != 0
     html = Data(bytes[a..<b])

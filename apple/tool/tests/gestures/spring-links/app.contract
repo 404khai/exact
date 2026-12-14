@@ -53,9 +53,9 @@ component App:
                     text "Collections"
                   link href="/tiles" springload=true aria-label="Tiles" flex=1 height=76:
                     text "Tiles"
-                link href="/detail" draggable=true dataTransfer=DataTransfer(text="Sierra", html="<b>Sierra</b>", type="x-exact/landmark", data="42") dragstart=mark("S") dragend=mark("E") aria-label="Card" height=68:
+                link href="/detail" draggable=true dataTransfer=DataTransfer(text="Sierra", html="<b>Sierra</b>", type="x-exact/landmark", data="42") dragstart=mark("S") dragend=mark("E") aria-label="Card" -exact-lift-shape=`inset(-12px round ${count + 27}px)` -exact-lift-background="-exact-secondary-grouped-background" height=68:
                   text "Lift this place"
-                link href="/detail" draggable=true dataTransfer=DataTransfer(text="Lake", type="x-exact/landmark", data="43") dragstart=mark("S") dragend=mark("E") aria-label="Existing" height=68:
+                link href="/detail" draggable=true -exact-lift-background="transparent" dataTransfer=DataTransfer(text="Lake", type="x-exact/landmark", data="43") dragstart=mark("S") dragend=mark("E") aria-label="Existing" height=68:
                   text "Already in collection"
                 text `Card phases ${phases}`
         if e.name == "detail":

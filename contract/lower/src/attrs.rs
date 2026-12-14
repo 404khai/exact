@@ -28,6 +28,55 @@ pub(super) fn compile_positional_prop(
     Ok(l.b.code(asm))
 }
 
+// A uniform inset and radius can both vary with the card. Bind the two
+// numbers directly so a live update never constructs or parses CSS.
+fn lift_geometry(a: &Attr) -> Option<(Expr, Expr)> {
+    use contract_syntax::TemplatePart;
+    let mut values = Vec::new();
+    let mut shape = String::new();
+    match &a.value {
+        Expr::Str(s, _) if !s.contains('@') => shape.push_str(s),
+        Expr::Template(parts, _) => {
+            for part in parts {
+                match part {
+                    TemplatePart::Text(text) if !text.contains('@') => shape.push_str(text),
+                    TemplatePart::Expr(expr) => {
+                        shape.push('@');
+                        values.push(expr);
+                    }
+                    _ => return None,
+                }
+            }
+        }
+        _ => return None,
+    }
+    let mut values = values.into_iter();
+    let mut pixels = |word: &str| {
+        let raw = if word == "0" {
+            word
+        } else {
+            word.strip_suffix("px")?
+        };
+        if raw == "@" {
+            return values.next().cloned();
+        }
+        let n = raw.parse::<f32>().ok()?;
+        n.is_finite().then_some(Expr::Number(f64::from(n), a.span))
+    };
+    let body = shape.trim().strip_prefix("inset(")?.strip_suffix(')')?;
+    let mut words = body.split_ascii_whitespace();
+    let inset = pixels(words.next()?)?;
+    let radius = match words.next() {
+        None => Expr::Number(0., a.span),
+        Some("round") => pixels(words.next()?)?,
+        _ => return None,
+    };
+    if words.next().is_some() || matches!(radius, Expr::Number(n, _) if n < 0.) {
+        return None;
+    }
+    Some((inset, radius))
+}
+
 impl Lowerer<'_> {
     fn bind_transfer(
         &mut self,
@@ -432,6 +481,32 @@ impl Lowerer<'_> {
             }
             tags::AttrTarget::Prop(prop) => {
                 use exact_kernel_style::PropId;
+                if prop == PropId::LiftInset {
+                    let Some((inset, radius)) = lift_geometry(a) else {
+                        return err(
+                            "lower-attr-value",
+                            "use inset(4px) or inset(-12px round 20px)",
+                            a.span,
+                        );
+                    };
+                    for (key, term) in [(prop, inset), (PropId::LiftRadius, radius)] {
+                        let code =
+                            compile_positional_prop(self, &a.name, &term, key, scope, locals)?;
+                        bindings.push(prop_row(key, code, a.written));
+                    }
+                    return Ok(());
+                }
+                if prop == PropId::LiftBackground
+                    && !matches!(&a.value, Expr::Str(s, _) if matches!(s.as_str(),
+                    "auto" | "transparent" | "-exact-background" | "-exact-grouped-background"
+                    | "-exact-secondary-grouped-background" | "-exact-tertiary-grouped-background"))
+                {
+                    return err(
+                        "lower-attr-value",
+                        "use auto, transparent or a supported background role",
+                        a.span,
+                    );
+                }
                 use values::PropSyntax;
                 if matches!(
                     prop,
