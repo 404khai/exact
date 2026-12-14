@@ -1110,9 +1110,8 @@ fn apple_ios_host_lifecycle_safety_and_parity_contracts_hold() {
     let dialogs = include_str!("../swift/Dialogs.swift");
     assert!(chrome.contains("weak var controller: UIViewController?"));
     assert!(chrome.contains("func prune(liveControllers:"));
-    assert!(chrome.split_whitespace().collect::<Vec<_>>().join(" ").contains(
-        "controller.navigationItem.leftItemsSupplementBackButton = sig.back == nil && !sig.leading.isEmpty"
-    ));
+    assert!(chrome.contains("hidesBackButton = bound != nil"));
+    assert!(chrome.contains("leftItemsSupplementBackButton = bound == nil && !items.isEmpty"));
     assert!(nav.contains("modalEntryGroups().first(where: { $0.group == entry.modal_group })"));
     assert!(carrier.contains("guard let status = UInt16(exactly: response.statusCode) else"));
     assert!(!carrier.contains("exact_carrier_response(UInt16(response.statusCode))"));
