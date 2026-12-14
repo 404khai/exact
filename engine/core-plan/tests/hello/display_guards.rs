@@ -967,6 +967,10 @@ fn window_in_component(plan: &mut exact_plan::Plan) -> exact_plan::Plan {
 
 #[test]
 fn window_fill_uses_the_latest_captured_argument_on_edit_and_scroll() {
+    assert_eq!([100, 10_000].map(edit_window_label), [0, 0]);
+}
+
+fn captured_window(count: usize, rows: &str) -> exact_core_plan::Session {
     use exact_core::layout_seam::Constraints;
     use exact_core_plan::StyleColumn;
 
@@ -980,14 +984,14 @@ fn window_fill_uses_the_latest_captured_argument_on_edit_and_scroll() {
     status = "started"
   view:
     column:
-      Panel(query=`Current value is ${word}`)
+      Panel(query=`Current value is ${word}`, size=100)
       text status testId="status"
       if extra:
-        Panel(query="")
+        Panel(query="", size=1)
         list virtualized=true listStyle="none" width=160 height=96 estimated-item-height=24 testId="port":
           for t in range(1) key=t:
             view height=24
-component Panel(query: string):
+component Panel(query: string, size: number):
   state local = true
   view:
     view:
@@ -1002,7 +1006,10 @@ component Wrapper:
     view:
       children
 "#;
-    let mut plan = contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
+    let source = source
+        .replace("size=100", &format!("size={count}"))
+        .replace("range(100) key=k", rows);
+    let mut plan = contract::compile_at_tier(&source, contract::ComponentTier::Frames).unwrap();
     let def = plan.component_uses[0].def;
     assert!(plan.def_frame(def).is_some());
     assert_eq!(plan.str(plan.component_def(def).name), "Panel");
@@ -1010,7 +1017,29 @@ component Wrapper:
     let wire = window_in_component(&mut plan);
     exact_core_link::emit(&wire).unwrap();
     let space = Constraints::new(320 * 64, 640 * 64);
-    let mut live = super::boot(&wire, 1, space, StyleColumn::Web).unwrap();
+    super::boot(&wire, 1, space, StyleColumn::Web).unwrap()
+}
+
+#[test]
+fn window_membership_and_keys_follow_the_captured_argument() {
+    let mut live = captured_window(
+        2,
+        r#"(query == "Current value is old" ? [0] : [0, 1]) key=k"#,
+    );
+    let first = live.target("label-0").unwrap();
+    assert!(live.target("label-1").is_none());
+    live.action(exact_plan::ActionsId(0), &[]).unwrap();
+    assert_eq!(live.target("label-0"), Some(first));
+    assert!(live.target("label-1").is_some());
+
+    let mut live = captured_window(2, "range(size) key=`${query}-${k}`");
+    let first = live.target("label-0").unwrap();
+    live.action(exact_plan::ActionsId(0), &[]).unwrap();
+    assert_ne!(live.target("label-0").unwrap(), first);
+}
+
+fn edit_window_label(count: usize) -> u64 {
+    let mut live = captured_window(count, "range(size) key=k");
     let port = live.target("port").unwrap();
     let first = live.target("label-0").unwrap();
     let text =
@@ -1026,7 +1055,9 @@ component Wrapper:
         rendered <= 2,
         "{rendered} nodes rendered for a status change"
     );
+    let before = live.core().table_work().read().rows_visited;
     live.action(exact_plan::ActionsId(0), &[]).unwrap();
+    let visits = live.core().table_work().read().rows_visited - before;
     let edited = text(&live, first);
     while let Some(r) = live.take_revision() {
         live.acknowledge(r.epoch).unwrap();
@@ -1037,6 +1068,7 @@ component Wrapper:
         [edited, text(&live, last)],
         ["Current value is new", "Current value is new"]
     );
+    visits
 }
 
 #[test]

@@ -68,6 +68,21 @@ pub(crate) struct Item<'a> {
     context: exact_core::keyed::instances::Context<Value>,
     initializing: BTreeMap<u32, Value>,
     track_owned: bool,
+    track_prop: Option<&'a mut dyn FnMut(u32)>,
+}
+impl<'a> Item<'a> {
+    fn row(outer: &'a mut dyn Scope, region: Option<u32>, value: &'a Value, index: usize) -> Self {
+        Self {
+            region,
+            value: Some(value),
+            index: Some(index),
+            outer,
+            context: Default::default(),
+            initializing: BTreeMap::new(),
+            track_owned: false,
+            track_prop: None,
+        }
+    }
 }
 impl Scope for Item<'_> {
     fn component_prop(
@@ -77,7 +92,13 @@ impl Scope for Item<'_> {
         pc: usize,
         depth: usize,
     ) -> Result<Option<Value>, Trap> {
-        self.outer.component_prop(plan, derive, pc, depth)
+        let value = self.outer.component_prop(plan, derive, pc, depth)?;
+        if value.is_some() {
+            if let Some(record) = &mut self.track_prop {
+                record(derive);
+            }
+        }
+        Ok(value)
     }
     fn slot(&mut self, id: SlotsId, pc: usize) -> Result<Value, Trap> {
         if let Some(v) = self.initializing.get(&id.0) {
@@ -362,6 +383,7 @@ impl Region {
                     context: Default::default(),
                     initializing: BTreeMap::new(),
                     track_owned: false,
+                    track_prop: None,
                 },
                 budget,
                 hook,
@@ -375,15 +397,7 @@ impl Region {
         let mut repeats = BTreeMap::new();
         let mut identities = Vec::with_capacity(items.len());
         for (index, value) in items.iter().enumerate() {
-            let mut frame = Item {
-                region: Some(region),
-                value: Some(value),
-                index: Some(index),
-                outer: scope,
-                context: Default::default(),
-                initializing: BTreeMap::new(),
-                track_owned: false,
-            };
+            let mut frame = Item::row(scope, Some(region), value, index);
             let (identity, bytes) = self.identity(key, p, &mut frame, &mut repeats, budget)?;
             if let Some(keep) = hook.as_deref_mut() {
                 keep.charge_outer(p, bytes)?;
@@ -391,15 +405,7 @@ impl Region {
             identities.push(identity);
         }
         for ((index, value), identity) in items.iter().enumerate().zip(identities) {
-            let mut frame = Item {
-                region: Some(region),
-                value: Some(value),
-                index: Some(index),
-                outer: scope,
-                context: Default::default(),
-                initializing: BTreeMap::new(),
-                track_owned: false,
-            };
+            let mut frame = Item::row(scope, Some(region), value, index);
             emit(0, identity, &mut frame, budget, hook)?;
         }
         Ok(())
@@ -512,15 +518,7 @@ impl Region {
         for (offset, value) in suffix.iter().enumerate() {
             let index = old_len + offset;
             let mut frame = Own {
-                frame: Item {
-                    region: Some(region),
-                    value: Some(value),
-                    index: Some(index),
-                    outer: scope,
-                    context: Default::default(),
-                    initializing: BTreeMap::new(),
-                    track_owned: false,
-                },
+                frame: Item::row(scope, Some(region), value, index),
                 beyond: core::cell::Cell::new(false),
             };
             let (raw, bytes) = self.raw(key, p, &mut frame, &mut budget)?;
@@ -619,15 +617,7 @@ impl Region {
                     let mut collision = false;
                     for (index, value) in items[..delta].iter().enumerate() {
                         let mut frame = Own {
-                            frame: Item {
-                                region: Some(region),
-                                value: Some(value),
-                                index: Some(index),
-                                outer: scope,
-                                context: Default::default(),
-                                initializing: BTreeMap::new(),
-                                track_owned: false,
-                            },
+                            frame: Item::row(scope, Some(region), value, index),
                             beyond: core::cell::Cell::new(false),
                         };
                         let (raw, bytes) = self.raw(key, p, &mut frame, &mut budget)?;
@@ -736,15 +726,7 @@ impl Region {
                 }
             }
             let mut frame = Own {
-                frame: Item {
-                    region,
-                    value: Some(value),
-                    index: Some(index),
-                    outer: scope,
-                    context: Default::default(),
-                    initializing: BTreeMap::new(),
-                    track_owned: false,
-                },
+                frame: Item::row(scope, region, value, index),
                 beyond: core::cell::Cell::new(false),
             };
             // A key is charged as it is read, before its type is checked, as a whole

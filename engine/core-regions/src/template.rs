@@ -352,6 +352,7 @@ pub(crate) fn within_tracking<T>(
                 context: e.context.clone(),
                 initializing: Default::default(),
                 track_owned,
+                track_prop: None,
             };
             within_tracking(rest, &mut item, track_owned, f)
         }
@@ -362,6 +363,7 @@ pub(crate) fn within_tracking<T>(
 pub fn window_subject<T>(
     context: &Context<Value>,
     scope: &mut dyn Scope,
+    track_prop: &mut dyn FnMut(u32),
     f: impl FnOnce(&mut dyn Scope) -> T,
 ) -> T {
     f(&mut super::Item {
@@ -372,6 +374,7 @@ pub fn window_subject<T>(
         context: context.clone(),
         initializing: Default::default(),
         track_owned: true,
+        track_prop: Some(track_prop),
     })
 }
 
@@ -926,6 +929,7 @@ impl Forest {
                     context: Default::default(),
                     initializing: Default::default(),
                     track_owned: false,
+                    track_prop: None,
                 };
                 return eval_nested_when(rest, indices, fields, p, &mut inner, emit);
             }
@@ -947,15 +951,7 @@ impl Forest {
             }
             Ok(())
         }
-        let mut frame = super::Item {
-            region: Some(region),
-            value: Some(item),
-            index: Some(index),
-            outer: scope,
-            context: Default::default(),
-            initializing: Default::default(),
-            track_owned: false,
-        };
+        let mut frame = super::Item::row(scope, Some(region), item, index);
         eval_nested_when(
             &plan.branch_regions,
             &plan.dynamic_indices,
@@ -1006,13 +1002,8 @@ impl Forest {
     ) -> Result<Rendered, Trap> {
         let earlier = scope.reads().map(core::mem::take);
         let mut frame = super::Item {
-            region: Some(region),
-            value: Some(&keyed.item),
-            index: Some(index),
-            outer: scope,
             context: context.clone(),
-            initializing: Default::default(),
-            track_owned: false,
+            ..super::Item::row(scope, Some(region), &keyed.item, index)
         };
         let mut rows = Vec::new();
         let mut budget = Budget(0);

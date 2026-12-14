@@ -23,6 +23,7 @@ pub(crate) use forest::Windows;
 mod generations;
 mod invalidation;
 pub use feedback::WindowFeedback;
+use invalidation::EnclosingChange;
 mod nodes;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -62,6 +63,7 @@ pub(crate) struct List {
     duplicates: bool,
     index: Rc<RefCell<SizeIndex>>,
     subject: BTreeSet<usize>,
+    subject_props: BTreeSet<u32>,
     body_reads: BTreeSet<usize>,
     measured_reads: MeasuredReads,
     bytes: usize,
@@ -550,6 +552,7 @@ impl List {
             compare_unchanged: false,
             index: Rc::new(RefCell::new(index)),
             subject: Default::default(),
+            subject_props: Default::default(),
             body_reads: Default::default(),
             measured_reads: Default::default(),
             bytes: 0,
@@ -629,26 +632,6 @@ impl List {
         )
     }
 
-    fn enclosing_changed(&self, p: &Plan, site: &SoleSite) -> bool {
-        site.frames.len() != self.site.frames.len()
-            || (!p.component_defs.is_empty()
-                && !self
-                    .site
-                    .context
-                    .same_component_props(&site.context, |a, b| {
-                        // Formatting can rebuild equal text on every parent render.
-                        rows::identical(a, b) || a.is_str() && a.as_str() == b.as_str()
-                    }))
-            || site.frames.iter().zip(&self.site.frames).any(|(a, b)| {
-                a.index != b.index
-                    || match (&a.value, &b.value) {
-                        (Some(a), Some(b)) => !rows::identical(a, b),
-                        (None, None) => false,
-                        _ => true,
-                    }
-            })
-    }
-
     fn enclosing_reads(
         &self,
         mut reads: impl Iterator<Item = usize>,
@@ -676,16 +659,17 @@ impl List {
         writes: &LocalWrites<Value>,
     ) -> Result<PreparedList, Trap> {
         let mut next = self.clone();
-        let enclosing_changed = site
+        let change = site
             .as_ref()
-            .is_some_and(|site| self.enclosing_changed(p, site));
+            .map_or(EnclosingChange::Same, |site| self.enclosing_change(p, site));
+        let enclosing_changed = change != EnclosingChange::Same;
         if let Some(site) = site {
             next.site = site;
         }
         let body_changed = enclosing_changed
             || self.body_reads_any(changed)
             || !writes.is_empty() && next.enclosing_reads(self.body_cells(), writes);
-        let subject_changed = enclosing_changed
+        let subject_changed = change == EnclosingChange::Membership
             || !self.subject.is_disjoint(changed)
             || !writes.is_empty() && next.enclosing_reads(self.subject.iter().copied(), writes);
         let index_turn = (subject_changed || body_changed).then(|| IndexTurn::arm(self));
@@ -830,11 +814,18 @@ impl List {
         let (found, mut visits) = {
             let index = geometry.borrow();
             let kept = Standing(self, &index, Default::default());
-            let found =
-                exact_core_regions::template::window_subject(&self.site.context, scope, |scope| {
-                    program.occurrences(p, self.site.region, scope, &kept)
-                })?;
-            (found, kept.2.get())
+            let mut props = BTreeSet::new();
+            let found = exact_core_regions::template::window_subject(
+                &self.site.context,
+                scope,
+                &mut |id| {
+                    props.insert(id);
+                },
+                |scope| program.occurrences(p, self.site.region, scope, &kept),
+            )?;
+            let visits = kept.2.get();
+            self.subject_props = props;
+            (found, visits)
         };
         if let Some(reads) = scope.reads() {
             self.subject = reads.clone();

@@ -1,6 +1,45 @@
 use super::*;
 
+#[derive(PartialEq, Eq)]
+pub(super) enum EnclosingChange {
+    Same,
+    Rows,
+    Membership,
+}
+
 impl List {
+    pub(super) fn enclosing_change(&self, p: &Plan, site: &SoleSite) -> EnclosingChange {
+        let moved = site.frames.len() != self.site.frames.len()
+            || site.frames.iter().zip(&self.site.frames).any(|(a, b)| {
+                a.index != b.index
+                    || match (&a.value, &b.value) {
+                        (Some(a), Some(b)) => !rows::identical(a, b),
+                        (None, None) => false,
+                        _ => true,
+                    }
+            });
+        if moved {
+            return EnclosingChange::Membership;
+        }
+        // Formatting can rebuild equal text on every parent render.
+        let same =
+            |a: &Value, b: &Value| rows::identical(a, b) || a.is_str() && a.as_str() == b.as_str();
+        let old = &self.site.context;
+        let new = &site.context;
+        if p.component_defs.is_empty() || old.same_component_props(new, same) {
+            return EnclosingChange::Same;
+        }
+        // A lazy argument may depend on any caller input. Captured arguments can
+        // be compared individually for the subject and the keys it evaluated.
+        for &id in &self.subject_props {
+            match (old.component_prop(id), new.component_prop(id)) {
+                (Some(a), Some(b)) if same(a, b) => {}
+                _ => return EnclosingChange::Membership,
+            }
+        }
+        EnclosingChange::Rows
+    }
+
     /// Invalidate only the mounted rows that read a changed cell when a strict subset
     /// of mounted rows depend on `changed` and no offscreen measured row reads `changed`
     /// (e.g. a streaming tail message or inline widget cell), avoiding O(N) whole-index
