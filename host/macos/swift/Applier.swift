@@ -731,6 +731,7 @@ extension SessionView {
         lineHeight: lh, clamp: effectiveClamp, ellipsis: clampInfo.overflow == 1,
         whitespace: clampInfo.whitespace, paint: paint)
       textView.syncMacIdentifier(testIds[id] ?? "")
+      MacParagraph.configure(textView, snapshot, id, !inert && !disabled, pointerNone)
       return
     }
 

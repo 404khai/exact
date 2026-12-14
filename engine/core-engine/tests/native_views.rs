@@ -708,3 +708,58 @@ fn linear_background_keeps_the_alpha_ramp_and_removes_it_on_none() {
         apply_next(&mut engine, &mut scene);
     }
 }
+
+#[test]
+fn selectable_paragraph_survives_a_text_update_without_affecting_other_labels() {
+    let plan = contract::compile(
+        r#"component App:
+  state enabled = true
+  action toggle:
+    enabled = !enabled
+  view:
+    column:
+      button "Toggle" testId="trigger" press=toggle
+      text (enabled ? "One mountain" : "Two lakes") testId="reader" user-select="text"
+      text "Title" testId="label" user-select="none"
+"#,
+    )
+    .unwrap();
+    let host = HostInputs {
+        column: StyleColumn::Ios,
+        platform: Box::new(FixedMeasure),
+        viewport: Viewport {
+            width: 390.,
+            height: 844.,
+            font: 16.,
+        },
+    };
+    let mut engine = CoreEngine::new(plan, 1, host).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    apply_next(&mut engine, &mut scene);
+    let mut find = |name: &str| match engine
+        .sync(Question::Find {
+            test_id: name.into(),
+        })
+        .unwrap()
+    {
+        Answered::Node(Some(id)) => id,
+        _ => panic!("missing {name}"),
+    };
+    let trigger = find("trigger");
+
+    let reader = find("reader");
+    let label = find("label");
+    for expected in ["One mountain", "Two lakes", "One mountain"] {
+        let (row, value) = scene.row::<exact_scene::Text>(reader).unwrap();
+        assert_eq!(value, expected);
+        assert_eq!(row.selectable, 1);
+        assert_eq!(
+            scene.row::<exact_scene::Text>(label).unwrap().0.selectable,
+            0
+        );
+        assert_eq!(engine.post(Event::Press { node: trigger }), Verdict::Queued);
+        assert_eq!(engine.run(), Verdict::Accepted);
+        apply_next(&mut engine, &mut scene);
+    }
+}
