@@ -42,6 +42,30 @@ fn install_window(plan: &mut exact_plan::Plan, body: usize) -> exact_plan::Plan 
     exact_plan::Plan::decode(&plan.encode()).unwrap()
 }
 
+fn check_call_frames(mut plan: exact_plan::Plan) {
+    use exact_plan::{ComponentUsesId, Plan};
+
+    let call = plan.component_uses[1].clone();
+    let mut frame = plan.component_use_frames[0].clone();
+    frame.slot_arm = None;
+    // Each call captures the prop, with its frame stored in reverse order.
+    for i in 1..64 {
+        if i > 1 {
+            let mut other = call.clone();
+            other.order = i + 1;
+            plan.component_uses.push(other);
+        }
+        frame.use_id = ComponentUsesId(i);
+        plan.component_use_frames.push(frame.clone());
+    }
+    plan.component_use_frames.reverse();
+    exact_core_link::emit(&Plan::decode(&plan.encode()).unwrap()).unwrap();
+    plan.component_use_frames.remove(17);
+    let mixed = Plan::decode(&plan.encode()).unwrap();
+    reject_display(&mixed);
+    assert!(exact_core_link::emit(&mixed).is_err());
+}
+
 #[test]
 fn a_stateless_branch_preserves_the_captured_label_of_its_window() {
     use exact_core::layout_seam::Constraints;
@@ -102,6 +126,7 @@ component Panel(query: string):
         let mixed = exact_plan::Plan::decode(&plan.encode()).unwrap();
         reject_display(&mixed);
         assert!(exact_core_link::emit(&mixed).is_err());
+        check_call_frames(mixed);
         exact_core_link::emit(&wire).unwrap();
         let space = Constraints::new(320 * 64, 640 * 64);
         let mut live = boot(&wire, 1, space, StyleColumn::Web).unwrap();

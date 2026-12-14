@@ -1,7 +1,7 @@
 //! Inputs available to display choices at mount and during row replay.
 use alloc::{collections::BTreeSet, vec, vec::Vec};
 use exact_core::demand::bindings::DependencyOrder;
-use exact_core_regions::template::component_scope;
+use exact_core_regions::template::{component_scope, component_scopes};
 use exact_plan::{ArmsId, BindingsRow, ComponentUsesId, Opcode, Plan, RegionKind};
 
 // A fill enters its caller without adding a frame, as in core-regions' CallerScope.
@@ -60,29 +60,12 @@ fn guard_frames<const FILLS: bool, const SHARED: bool>(
     false
 }
 
-pub(super) fn guard_in_scope<const SHARED: bool>(
-    p: &Plan,
-    arm: Option<ArmsId>,
-    owner: ArmsId,
-    derive: Option<Readiness>,
-) -> bool {
-    guard_frames::<true, SHARED>(
-        p,
-        arm,
-        |id, _| id == owner,
-        |_, across_fill| !across_fill || !derive.is_some_and(|d| d.caller_only),
-    ) && (derive.is_some() || captured(p, owner))
-}
-
-fn framed(p: &Plan, id: ComponentUsesId) -> bool {
-    component_scope(p, id).captured
-}
-
-fn captured(p: &Plan, owner: ArmsId) -> bool {
-    p.component_uses
-        .iter()
-        .enumerate()
-        .all(|(i, u)| p.component_def(u.def).arm != owner || framed(p, ComponentUsesId(i as u32)))
+pub(super) fn guard_in_scope(p: &Plan, arm: Option<ArmsId>, owner: ArmsId) -> bool {
+    guard_frames::<true, false>(p, arm, |id, _| id == owner, |_, _| true)
+        && p.component_uses.iter().enumerate().all(|(i, u)| {
+            p.component_def(u.def).arm != owner
+                || component_scope(p, ComponentUsesId(i as u32)).captured
+        })
 }
 
 pub(super) fn guard_payload<const COMPONENTS: bool, const FILLS: bool>(
@@ -110,18 +93,8 @@ pub(super) fn guard_payload<const COMPONENTS: bool, const FILLS: bool>(
     )
 }
 
-fn needs_live_call(p: &Plan, owner: ArmsId) -> bool {
-    p.component_use_frames
-        .iter()
-        .any(|f| f.slot_arm == Some(owner))
-        || p.component_uses.iter().enumerate().any(|(i, u)| {
-            p.component_def(u.def).arm == owner
-                && component_scope(p, ComponentUsesId(i as u32)).needs_call
-        })
-}
-
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub(super) struct Readiness {
+struct Readiness {
     /// Must wait until root setup has initialized the late slots.
     late: bool,
     /// Scrolling cannot restore a call that supplies this input.
@@ -147,22 +120,57 @@ impl Readiness {
 pub struct DisplayScope<'p> {
     pub(super) plan: &'p Plan,
     pub(super) order: &'p [usize],
-    pub(super) inputs: Option<Vec<Readiness>>,
+    pub(super) inputs: Option<Inputs>,
     pub(super) windows: Vec<Option<exact_plan::NodesId>>,
 }
 
-type GuardInput = (ComponentUsesId, exact_plan::Code);
+pub(super) struct Inputs {
+    ready: Vec<Readiness>,
+    calls: Vec<BodyCalls>,
+}
+
+impl Inputs {
+    fn calls(&self, owner: ArmsId) -> BodyCalls {
+        self.calls
+            .get(owner.0 as usize)
+            .copied()
+            .unwrap_or_default()
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct BodyCalls {
+    count: usize,
+    unframed: bool,
+    needs_call: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Argument {
+    arm: Option<ArmsId>,
+    expr: exact_plan::Code,
+    captured: bool,
+}
 
 // The ordinary derive order sees prop placeholders. Here the caller's
 // arguments and local initializers can also supply a display input.
-fn caller_inputs(p: &Plan) -> (Vec<Vec<GuardInput>>, Vec<usize>) {
+fn caller_inputs(p: &Plan, calls: &mut [BodyCalls]) -> (Vec<Vec<Argument>>, Vec<usize>) {
     let mut inputs = vec![Vec::new(); p.derives.len()];
-    let mut calls = vec![0usize; p.arms.len()];
-    for (i, caller) in p.component_uses.iter().enumerate() {
+    for arm in p.component_use_frames.iter().filter_map(|f| f.slot_arm) {
+        calls[arm.0 as usize].needs_call = true;
+    }
+    for (caller, scope) in component_scopes(p) {
         let def = p.component_def(caller.def);
-        calls[def.arm.0 as usize] += 1;
+        let body = &mut calls[def.arm.0 as usize];
+        body.count += 1;
+        body.unframed |= !scope.captured;
+        body.needs_call |= scope.needs_call;
         for (prop, argument) in def.props.iter().zip(caller.args.iter()) {
-            inputs[prop.0 as usize].push((ComponentUsesId(i as u32), p.arg(argument).expr));
+            inputs[prop.0 as usize].push(Argument {
+                arm: caller.arm,
+                expr: p.arg(argument).expr,
+                captured: scope.captured,
+            });
         }
     }
     // Definitions can share a body. Leave a prop unavailable if any call
@@ -171,14 +179,14 @@ fn caller_inputs(p: &Plan) -> (Vec<Vec<GuardInput>>, Vec<usize>) {
     order.retain(|&i| {
         i >= p.derives.len()
             || p.derives[i].owner.is_none_or(|owner| {
-                (!inputs[i].is_empty() && inputs[i].len() == calls[owner.0 as usize])
+                (!inputs[i].is_empty() && inputs[i].len() == calls[owner.0 as usize].count)
                     || p.component_prop(i as u32).is_none()
             })
     });
     (inputs, order)
 }
 
-fn input_order(p: &Plan, inputs: &[Vec<GuardInput>]) -> Vec<usize> {
+fn input_order(p: &Plan, inputs: &[Vec<Argument>]) -> Vec<usize> {
     let slot_base = p.derives.len();
     let mut order = DependencyOrder::new(slot_base + p.slots.len());
     let rank = |order: &mut DependencyOrder, i, expr| {
@@ -196,8 +204,8 @@ fn input_order(p: &Plan, inputs: &[Vec<GuardInput>]) -> Vec<usize> {
         if arguments.is_empty() {
             rank(&mut order, i, row.body);
         } else {
-            for &(_, expr) in arguments {
-                rank(&mut order, i, expr);
+            for argument in arguments {
+                rank(&mut order, i, argument.expr);
             }
         }
     }
@@ -225,7 +233,7 @@ pub fn display_in_scope<const COMPONENTS: bool>(
     if !COMPONENTS && !scope.plan.component_defs.is_empty() {
         return false;
     }
-    let check = |inputs: &[Readiness]| {
+    let check = |inputs: &Inputs| {
         !scope
             .reads::<COMPONENTS>(node.arm, binding.expr, inputs, false)
             .unavailable
@@ -244,7 +252,7 @@ impl DisplayScope<'_> {
         &self,
         arm: Option<ArmsId>,
         expr: exact_plan::Code,
-        inputs: &[Readiness],
+        inputs: &Inputs,
         nested: bool,
     ) -> Readiness {
         let p = self.plan;
@@ -257,13 +265,13 @@ impl DisplayScope<'_> {
                 Opcode::LoadSlot => {
                     let slot = &p.slots[index];
                     if slot.owner.is_some() {
-                        ready.unavailable |= inputs[p.derives.len() + index].unavailable;
+                        ready.unavailable |= inputs.ready[p.derives.len() + index].unavailable;
                     }
                     ready.late |= slot.late;
                     slot.owner
                 }
                 Opcode::LoadDerive => {
-                    ready = ready.combine(inputs[index]);
+                    ready = ready.combine(inputs.ready[index]);
                     p.derives[index].owner
                 }
                 Opcode::LoadItem | Opcode::LoadIndex | Opcode::LoadBound => {
@@ -292,17 +300,22 @@ impl DisplayScope<'_> {
             };
             if let Some(owner) = owner {
                 let visible = if COMPONENTS {
-                    let derive = (step.op == Opcode::LoadDerive).then(|| inputs[index]);
+                    let calls = inputs.calls(owner);
+                    let derive = (step.op == Opcode::LoadDerive).then(|| inputs.ready[index]);
                     // The evaluator looks up a captured prop before it asks for
                     // the owner's frame. A local derive still needs that frame.
-                    if !self.windows.is_empty()
-                        && (nested || derive.is_some())
-                        && needs_live_call(p, owner)
+                    if !self.windows.is_empty() && (nested || derive.is_some()) && calls.needs_call
                     {
                         let prop = derive.is_some() && p.component_prop(index as u32).is_some();
-                        ready.live_call |= !prop || !captured(p, owner);
+                        ready.live_call |= !prop || calls.unframed;
                     }
-                    guard_in_scope::<true>(p, arm, owner, derive)
+                    (derive.is_some() || !calls.unframed)
+                        && guard_frames::<true, true>(
+                            p,
+                            arm,
+                            |id, _| id == owner,
+                            |_, across_fill| !across_fill || !derive.is_some_and(|d| d.caller_only),
+                        )
                 } else {
                     p.frame_cut(arm, Some(owner)).is_some()
                 };
@@ -318,19 +331,26 @@ impl DisplayScope<'_> {
         ready
     }
 
-    fn input_readiness<const COMPONENTS: bool>(&self) -> Vec<Readiness> {
+    fn input_readiness<const COMPONENTS: bool>(&self) -> Inputs {
         let p = self.plan;
         let unavailable = Readiness {
             unavailable: true,
             ..Readiness::default()
         };
 
-        let callers = (COMPONENTS && !p.component_defs.is_empty()).then(|| caller_inputs(p));
+        let mut calls = Vec::new();
+        let callers = (COMPONENTS && !p.component_defs.is_empty()).then(|| {
+            calls.resize(p.arms.len(), BodyCalls::default());
+            caller_inputs(p, &mut calls)
+        });
         let locals = (callers.is_none() && p.slots.iter().any(|s| s.owner.is_some()))
             .then(|| input_order(p, &[]));
         let ordered = callers.as_ref().map(|(_, ids)| ids).or(locals.as_ref());
         let slots = if ordered.is_some() { p.slots.len() } else { 0 };
-        let mut ready = vec![unavailable; p.derives.len() + slots];
+        let mut inputs = Inputs {
+            ready: vec![unavailable; p.derives.len() + slots],
+            calls,
+        };
         let mut blocked = vec![false; if slots == 0 { 0 } else { p.arms.len() }];
         for &i in ordered.map_or(self.order, Vec::as_slice) {
             let Some(row) = p.derives.get(i) else {
@@ -341,7 +361,7 @@ impl DisplayScope<'_> {
                         let failed = &mut blocked[arm.0 as usize];
                         if *failed
                             || self
-                                .reads::<COMPONENTS>(slot.owner, slot.init, &ready, false)
+                                .reads::<COMPONENTS>(slot.owner, slot.init, &inputs, false)
                                 .unavailable
                         {
                             *failed = true;
@@ -349,7 +369,7 @@ impl DisplayScope<'_> {
                         }
                     }
                     // A captured value no longer needs the initializer's frame.
-                    ready[i] = Readiness::default();
+                    inputs.ready[i] = Readiness::default();
                 }
                 continue;
             };
@@ -358,11 +378,11 @@ impl DisplayScope<'_> {
                 .map_or(&[][..], |(args, _)| args[i].as_slice());
             if let Some(mut input) = arguments
                 .iter()
-                .map(|&(id, expr)| {
+                .map(|arg| {
                     // Framed calls capture arguments at depth zero. Lazy arguments
                     // run inside component_prop and need the live owner's frame.
-                    let lazy = !self.windows.is_empty() && !framed(p, id);
-                    self.reads::<COMPONENTS>(p.component_use(id).arm, expr, &ready, lazy)
+                    let lazy = !self.windows.is_empty() && !arg.captured;
+                    self.reads::<COMPONENTS>(arg.arm, arg.expr, &inputs, lazy)
                 })
                 .reduce(Readiness::combine)
             {
@@ -370,20 +390,21 @@ impl DisplayScope<'_> {
                 // the resulting value without entering the argument's frame.
                 input.late |= input.caller_only;
                 input.caller_only = false;
-                ready[i] = input;
+                inputs.ready[i] = input;
                 continue;
             }
-            let mut inputs = self.reads::<COMPONENTS>(row.owner, row.body, &ready, true);
+            let mut input = self.reads::<COMPONENTS>(row.owner, row.body, &inputs, true);
             // state::mount installs a direct alias without reading the slot. Other settled
             // derives evaluate before late slot initialization.
             if row.unsettled
-                || inputs == Readiness::default()
+                || input == Readiness::default()
                 || crate::direct(p.code(row.body), Opcode::LoadSlot).is_some()
             {
-                inputs.caller_only |= COMPONENTS && row.owner.is_some_and(|id| !captured(p, id));
-                ready[i] = inputs;
+                input.caller_only |=
+                    COMPONENTS && row.owner.is_some_and(|id| inputs.calls(id).unframed);
+                inputs.ready[i] = input;
             }
         }
-        ready
+        inputs
     }
 }

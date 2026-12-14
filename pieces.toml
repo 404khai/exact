@@ -1306,6 +1306,7 @@ grow = [
   [22, "Keep stateless item frames only on paths to slot fills (LLP 1190)."],
   [16, "Keep lazy window membership subscribed through the caller that evaluates its arguments (LLP 1190)."],
   [1, "Check whether every caller captures a prop before requiring the component frame on scroll (LLP 1190)."],
+  [51, "Index sparse component frames for template traversal and reuse caller facts across display guards (LLP 1190)."],
 ]
 
 [[piece]]

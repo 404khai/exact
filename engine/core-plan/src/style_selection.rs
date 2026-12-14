@@ -197,7 +197,7 @@ pub fn grid_guard_in_scope(
     arm: Option<exact_plan::ArmsId>,
     owner: exact_plan::ArmsId,
 ) -> bool {
-    crate::display_scope::guard_in_scope::<false>(p, arm, owner, None)
+    crate::display_scope::guard_in_scope(p, arm, owner)
 }
 
 /// Whether the plan has a bound grid choice and whether it needs a mounted

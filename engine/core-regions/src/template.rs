@@ -135,8 +135,44 @@ pub struct ComponentScope {
 
 pub fn component_scope(p: &Plan, id: exact_plan::ComponentUsesId) -> ComponentScope {
     let caller = p.component_use(id);
-    let frame = p.use_frame(id);
-    let captured = frame.is_some() || p.def_frame(caller.def).is_some();
+    call_scope(caller, p.use_frame(id), || {
+        p.def_frame(caller.def).is_some()
+    })
+}
+
+/// Classify all calls in plan order without searching both frame tables per call.
+pub fn component_scopes(
+    p: &Plan,
+) -> impl Iterator<Item = (&exact_plan::ComponentUsesRow, ComponentScope)> {
+    let mut defs = vec![false; p.component_defs.len()];
+    for frame in &p.component_def_frames {
+        defs[frame.def.0 as usize] = true;
+    }
+    let frame = use_frames(p);
+    p.component_uses.iter().enumerate().map(move |(i, caller)| {
+        let scope = call_scope(caller, frame(i), || defs[caller.def.0 as usize]);
+        (caller, scope)
+    })
+}
+
+fn use_frames<'p>(p: &'p Plan) -> impl Fn(usize) -> Option<&'p exact_plan::ComponentUseFramesRow> {
+    let mut uses = Vec::new();
+    if !p.component_use_frames.is_empty() {
+        uses.resize(p.component_uses.len(), None);
+        // Plan::use_frame takes the first matching row.
+        for frame in p.component_use_frames.iter().rev() {
+            uses[frame.use_id.0 as usize] = Some(frame);
+        }
+    }
+    move |i| uses.get(i).copied().flatten()
+}
+
+fn call_scope(
+    caller: &exact_plan::ComponentUsesRow,
+    frame: Option<&exact_plan::ComponentUseFramesRow>,
+    def_framed: impl FnOnce() -> bool,
+) -> ComponentScope {
+    let captured = frame.is_some() || def_framed();
     let slot_arm = frame.and_then(|f| f.slot_arm.map(|a| a.0));
     ComponentScope {
         captured,
@@ -574,6 +610,7 @@ impl Template {
         }) {
             return Err("regions.arm-shape");
         }
+        let frame = use_frames(p);
         let sites = tree.descendants_with_uses(
             |i| {
                 let a = p.regions[i as usize].arms;
@@ -584,9 +621,7 @@ impl Template {
                     return (None, None);
                 };
                 let def_arm = Some(p.component_def(u.def).arm.0);
-                let slot_arm = p
-                    .use_frame(exact_plan::ComponentUsesId(use_idx))
-                    .and_then(|uf| uf.slot_arm.map(|a| a.0));
+                let slot_arm = frame(use_idx as usize).and_then(|uf| uf.slot_arm.map(|a| a.0));
                 (def_arm, slot_arm)
             },
         )?;
