@@ -750,41 +750,50 @@ fn pinned_heading_tracks_native_clearance() -> Result<()> {
 #[test]
 #[ignore = "checks native window inset changes at fixed padding and scroll position"]
 fn window_padding_tracks_insets_without_a_new_scene() -> Result<()> {
-    check_scroll_clearance(
-        "window-padding",
-        include_str!("navigation/window_padding.contract"),
-        "--window-padding",
-        |row| {
-            let stages = row["geometry"]
-                .as_array()
-                .ok_or("missing window readings")?;
-            assert_eq!(stages.len(), 4, "{row}");
-            let number = |i: usize, key: &str| stages[i][key].as_f64().unwrap();
-            for (i, (top, bottom)) in [(0., 0.), (28., 17.), (12., 5.), (0., 0.)]
-                .into_iter()
-                .enumerate()
-            {
-                assert_eq!(number(i, "revision"), number(0, "revision"), "{row}");
-                assert!(
-                    (number(i, "marker") - number(0, "marker")).abs() <= 0.5,
-                    "{row}"
-                );
-                for (edge, extra, native, paid) in [
-                    ("top", top, "nativeTop", "paidTop"),
-                    ("bottom", bottom, "nativeBottom", "paidBottom"),
-                ] {
+    let source = include_str!("navigation/window_padding.contract");
+    for clear in [false, true] {
+        let mode = if clear { "transparent" } else { "auto" };
+        check_scroll_clearance(
+            &format!("window-padding-{mode}"),
+            &source.replace("transparent", mode),
+            "--window-padding",
+            |row| {
+                let stages = row["geometry"]
+                    .as_array()
+                    .ok_or("missing window readings")?;
+                assert_eq!(stages.len(), 4, "{row}");
+                let number = |i: usize, key: &str| stages[i][key].as_f64().unwrap();
+                for (i, (top, bottom)) in [(0., 0.), (28., 17.), (12., 5.), (0., 0.)]
+                    .into_iter()
+                    .enumerate()
+                {
+                    assert_eq!(number(i, "revision"), number(0, "revision"), "{row}");
                     assert!(
-                        (number(i, edge) - number(0, edge) - extra).abs() <= 0.5,
+                        (number(i, "marker") - number(0, "marker")).abs() <= 0.5,
                         "{row}"
                     );
-                    assert!(number(i, native) + 0.5 >= number(i, edge), "{row}");
-                    let expected = number(i, edge).min(number(i, native));
-                    assert!((number(i, paid) - expected).abs() <= 0.5, "{row}");
+                    for (edge, extra, native, paid) in [
+                        ("top", top, "nativeTop", "paidTop"),
+                        ("bottom", bottom, "nativeBottom", "paidBottom"),
+                    ] {
+                        assert!(
+                            (number(i, edge) - number(0, edge) - extra).abs() <= 0.5,
+                            "{row}"
+                        );
+                        assert!(number(i, native) + 0.5 >= number(i, edge), "{row}");
+                        let expected = if clear && edge == "top" {
+                            number(i, native)
+                        } else {
+                            number(i, edge).min(number(i, native))
+                        };
+                        assert!((number(i, paid) - expected).abs() <= 0.5, "{row}");
+                    }
                 }
-            }
-            Ok(())
-        },
-    )
+                Ok(())
+            },
+        )?;
+    }
+    Ok(())
 }
 
 #[test]

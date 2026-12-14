@@ -360,6 +360,13 @@ final class NavigationChecks {
     }
     let adjusted = scroll.adjustedContentInset
     let end = scroll.contentSize.height - scroll.bounds.height + adjusted.bottom
+    check(!nav.isNavigationBarHidden && scroll.safeAreaInsets.top > 0, "missing bar")
+    check(scroll.contentInsetAdjustmentBehavior == .automatic, "lost automatic adjustment")
+    check(scroll.automaticallyAdjustsScrollIndicatorInsets, "lost automatic indicators")
+    check(abs(adjusted.top) < 0.5, "transparent bar reserved \(adjusted.top) points")
+    if stage == 0 {
+      check(abs(scroll.contentOffset.y) < 0.5, "content starts below the clear bar")
+    }
     if stage < 2 {
       // A large title can collapse during the first jump. Let UIKit settle
       // the new inset before asking for the document's exact trailing edge.
