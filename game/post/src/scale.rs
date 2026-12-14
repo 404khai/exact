@@ -36,7 +36,7 @@ impl Producer for ScaledScene {
     fn register(&mut self, r: &mut Registrar<'_>) {
         r.name("scaled-scene");
         r.post();
-        r.look::<SceneScale>();
+        r.named_look::<SceneScale>("scene_scale");
         r.shader_part(1, &[1]);
         exact_game_render_core::shader_baked_or!(r, include_str!("scale.wgsl"));
         r.sampler(1, exact_game_render_core::Filter::Linear);
