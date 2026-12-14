@@ -299,6 +299,12 @@ extension SessionView {
         self.dispatchPress(node.node, generation: node.generation, snapshot: snap)
       }
       let barButton = UIBarButtonItem(primaryAction: action)
+      if let menu = barMenu(self, id, barButton) {
+        barButton.primaryAction = nil
+        barButton.title = image == nil ? title : nil
+        barButton.image = image
+        barButton.menu = menu
+      }
       if image == nil && title.isEmpty && !label.isEmpty {
         barButton.title = label
       }
