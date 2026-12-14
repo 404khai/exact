@@ -882,8 +882,7 @@ pub fn uikit_style_nodes(
 pub fn uikit_style_refusals(plan: &Plan) -> Vec<(u32, &'static str)> {
     uikit_style_nodes(plan)
         .flat_map(|(i, n, styles)| {
-            let gesture = crate::gesture::has_gesture(plan, &n);
-            let mut presentation = crate::gesture::presentation_styles(plan, n, gesture);
+            let mut presentation = crate::gesture::presentation_styles(plan, n);
             styles.filter_map(move |b| {
                 let (name, carried, heading_only, _) =
                     exact_scene_images::uikit_style(b.id.into()).expect("plan style row");

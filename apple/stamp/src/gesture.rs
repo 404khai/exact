@@ -23,11 +23,7 @@ pub fn needs_gesture_bridge(plan: &Plan) -> bool {
 }
 
 /// Check paired declarations once per node, even before product links exist.
-pub fn presentation_styles(
-    plan: &Plan,
-    node: NodesRow,
-    gesture: bool,
-) -> impl FnMut(&BindingsRow) -> bool + '_ {
+pub fn presentation_styles(plan: &Plan, node: NodesRow) -> impl FnMut(&BindingsRow) -> bool + '_ {
     let mut rotation = None;
     move |b| {
         if presentation::rotates(b)
@@ -35,6 +31,7 @@ pub fn presentation_styles(
         {
             return false;
         }
-        !(gesture && b.id == StyleId::LayoutTransition as u16) && presentation::carries(plan, b)
+        !(b.id == StyleId::LayoutTransition as u16 && presentation::may_have_gesture(plan, &node))
+            && presentation::carries(plan, b)
     }
 }

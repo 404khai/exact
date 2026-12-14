@@ -531,6 +531,56 @@ fn uikit_rotation_checks_every_axis_against_the_selected_presenter() {
 }
 
 #[test]
+fn uikit_reserves_geometry_when_a_dataset_can_publish_a_gesture() {
+    use exact_plan::{BindingKind, Plan, Value};
+    let plan = contract::compile(
+        r#"component App:
+  state raw = "{}"
+  state x = 0
+  action shift(dx: number, dy: number):
+    x = x + dx
+  view:
+    view gesture="pan" pan=shift -exact-layout-transition="120ms ease"
+"#,
+    )
+    .unwrap();
+    let mut builder = exact_plan::builder::PlanBuilder::from_plan(plan);
+    let empty = builder.constant(&Value::str("{}"));
+    let mut asm = exact_plan::asm::Asm::new();
+    asm.load_slot(exact_plan::SlotsId(0));
+    let open = builder.code(asm);
+    let mut plan = builder.finish().unwrap();
+    let dataset = plan
+        .bindings
+        .iter()
+        .position(|b| b.kind == BindingKind::Prop && b.id == exact_schema::PropId::Dataset as u16)
+        .unwrap();
+    for (name, expr, possible) in [
+        ("empty", empty, false),
+        ("fixed", plan.bindings.get(dataset).unwrap().expr, true),
+        ("open", open, true),
+    ] {
+        plan.bindings.to_mut()[dataset].expr = expr;
+        let wire = Plan::decode(&plan.encode()).unwrap();
+        assert_eq!(
+            exact_apple_stamp::gesture::needs_gesture_bridge(&wire),
+            possible
+        );
+        let stamp = exact_apple_stamp::classify::uikit_style_refusals(&wire);
+        let tool = style_refusals(&wire);
+        let expected = if possible {
+            (
+                vec![(0, "layout_transition")],
+                vec![(0, "layout_transition"), (0, "pan")],
+            )
+        } else {
+            (vec![], vec![])
+        };
+        assert_eq!((stamp, tool), expected, "{name}");
+    }
+}
+
+#[test]
 fn uikit_requires_an_unambiguous_owner_for_a_scale_origin() {
     use exact_plan::{BindingKind, Plan};
     let source = r#"component App:

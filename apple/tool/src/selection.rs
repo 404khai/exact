@@ -761,15 +761,14 @@ pub(crate) fn style_refusals_for_product(
     exact_apple_stamp::classify::uikit_style_nodes(plan)
         .flat_map(|(i, n, styles)| {
             let gesture = exact_apple_stamp::gesture::has_gesture(plan, &n);
-            let mut presentation =
-                exact_apple_stamp::gesture::presentation_styles(plan, n, gesture);
+            let mut presentation = exact_apple_stamp::gesture::presentation_styles(plan, n);
             let reorder_handle = has_reorder_handle(plan, &n);
             let competing_pan = n
                 .handlers
                 .iter()
                 .any(|h| plan.handler(h).event == exact_plan::EventKind::Pan)
                 && (canvas
-                    || gesture
+                    || exact_core_plan::presentation::may_have_gesture(plan, &n)
                     || reorder_handle
                     || n.bindings.iter().any(|id| {
                         let b = plan.binding(id);
