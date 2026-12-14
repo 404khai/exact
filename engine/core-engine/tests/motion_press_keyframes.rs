@@ -666,11 +666,13 @@ component Panel:
             assert_eq!(engine.run(), Verdict::Accepted);
             let delta = engine.take_revision().unwrap().unwrap();
             assert!(delta.transforms.is_empty() && delta.gestures.is_empty());
+            assert!(delta.stacking.is_empty());
             assert!(!delta
                 .removals
                 .iter()
                 .any(|r| r.table == exact_scene::Table::Transform as u32
-                    || r.table == exact_scene::Table::Gesture as u32));
+                    || r.table == exact_scene::Table::Gesture as u32
+                    || r.table == exact_scene::Table::PaintOrder as u32));
             scene.apply(&delta).unwrap();
             assert_eq!(scene.row::<exact_scene::Text>(label).unwrap().1, "new");
         }
