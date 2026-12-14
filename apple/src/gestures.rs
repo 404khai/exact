@@ -602,27 +602,29 @@ pub unsafe extern "C" fn exact_gesture_take_commits(
     emitted
 }
 
-/// Callback queried once per reorderable list to fill `[vp_x, vp_y, vp_w, vp_h, scroll_y, max_scroll_y, content_extent, document_x]`.
+/// Callback queried once per reorderable list to fill `[vp_x, vp_y, vp_w, vp_h, scroll_y, max_scroll_y, content_extent, document_x, top_clip]`.
 pub type ExactReorderListQuery =
-    extern "C" fn(ctx: *mut c_void, list_node: u32, out8: *mut f64) -> bool;
+    extern "C" fn(ctx: *mut c_void, list_node: u32, out9: *mut f64) -> bool;
 
 fn reorder_viewport(
     query: ExactReorderListQuery,
     ctx: *mut c_void,
     node: u32,
 ) -> Option<ReorderViewport> {
-    let mut g = [0.; 8];
+    let mut g = [0.; 9];
     if !query(ctx, node, g.as_mut_ptr())
         || !g.iter().all(|v| v.is_finite())
         || g[2] <= 0.
         || g[3] <= 0.
         || g[5] < 0.
         || g[6] < 0.
+        || g[8] < 0.
     {
         return None;
     }
     Some(ReorderViewport {
         document_x: g[7],
+        top_clip: g[8],
         origin: [g[0], g[1]],
         size: [g[2], g[3]],
         offset: g[4],
@@ -655,7 +657,7 @@ pub unsafe extern "C" fn exact_gesture_reorder_sync_snapshot(
     if raw.is_null() || snapshot_raw.is_null() {
         return false;
     }
-    let Some(visit) = visit else {
+    let (Some(visit), Some(query_list)) = (visit, query_list) else {
         return false;
     };
     let session = &mut *raw.cast::<AppleGestureSession>();
@@ -685,16 +687,12 @@ pub unsafe extern "C" fn exact_gesture_reorder_sync_snapshot(
     if rows.is_empty() && !session.runtime.reorder().has_lists() {
         return false;
     }
-    let Some(query_list) = query_list else {
-        return false;
-    };
     let mut lists: Vec<ReorderListDesc> = Vec::new();
     for (row, text) in &rows {
         if row.role != 0 {
             continue;
         }
-        // An inset can obscure a mounted list until the next native layout.
-        // Retain its handles so a later input can query the viewport again.
+        // Keep covered lists mounted so a later input can measure them again.
         let port = reorder_viewport(query_list, ctx, row.node).unwrap_or_default();
         let split = (row.id_len as usize).min(text.len());
         let list_id = text.get(..split).unwrap_or(text.as_str()).to_owned();
@@ -707,6 +705,7 @@ pub unsafe extern "C" fn exact_gesture_reorder_sync_snapshot(
             list_id,
             group,
             document_x: port.document_x,
+            top_clip: port.top_clip,
             viewport_origin: port.origin,
             viewport_size: port.size,
             scroll_y: port.offset,
@@ -1323,6 +1322,7 @@ mod tests {
                     list_id: "tasks".into(),
                     group: None,
                     document_x: 0.,
+                    top_clip: 0.,
                     viewport_origin: [0.0, 100.0],
                     viewport_size: [320.0, 200.0],
                     scroll_y: 0.0,
@@ -1402,10 +1402,10 @@ mod tests {
 
             let refresh = |height: f64, offset: f64, maximum: f64, now: f64| {
                 extern "C" fn query(ctx: *mut c_void, id: u32, out: *mut f64) -> bool {
-                    unsafe { core::ptr::copy_nonoverlapping(ctx.cast::<f64>(), out, 8) };
+                    unsafe { core::ptr::copy_nonoverlapping(ctx.cast::<f64>(), out, 9) };
                     id == 100
                 }
-                let mut geometry = [0., 100., 320., height, offset, maximum, 800., 0.];
+                let mut geometry = [0., 100., 320., height, offset, maximum, 800., 0., 0.];
                 exact_gesture_reorder_refresh(
                     raw,
                     now,

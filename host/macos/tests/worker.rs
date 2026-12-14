@@ -168,6 +168,45 @@ fn idle_editor_preparation_requires_keyboard_focus_and_a_shared_editor() {
 }
 
 #[test]
+fn worker_windows_only_buffer_opening_keys_when_the_plan_can_use_them() {
+    for (binding, child, needed) in [
+        ("", "text \"No keys\"", false),
+        ("keydown=record", "text \"List\"", true),
+        (
+            "",
+            "input autofocus=true bind=query aria-label=\"Find\"",
+            true,
+        ),
+    ] {
+        let plan = contract::compile(&format!(
+            r#"component App:
+  state rows = range(80)
+  state query = ""
+  action record(key: string):
+    query = key
+  view:
+    column {binding}:
+      {child}
+      list virtualized=true width=320 height=180:
+        for i in rows key=`r${{i}}`:
+          row height=40:
+            text `Row ${{i}}`
+"#
+        ))
+        .unwrap();
+        for worker in [true, false] {
+            let mut config = MacosAppConfig::defaults_for("Keys");
+            config.worker_engine = worker;
+            let selected = select_for_plan(&plan, &config, true);
+            let (_, swift) = emit_links(&selected);
+            assert_eq!(selected.worker_engine, worker);
+            assert_eq!(swift.contains("openingKeys.hold("), worker && needed);
+            assert!(!swift.contains("exact_worker_key_needs_wake"));
+        }
+    }
+}
+
+#[test]
 fn only_authored_mac_focus_rings_select_the_override() {
     let config = MacosAppConfig::defaults_for("Focus");
     for (node, expected) in [

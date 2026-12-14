@@ -741,6 +741,38 @@ fn mutations_require_a_global_option_slot_of_their_result_type() {
 }
 
 #[test]
+fn value_text_validates_utf8_across_blocks_and_at_the_declared_end() {
+    let broken: &[&[u8]] = &[
+        &[0x80],
+        &[0xc0, 0xaf],
+        &[0xe0, 0x9f, 0xbf],
+        &[0xed, 0xa0, 0x80],
+        &[0xf0, 0x8f, 0xbf, 0xbf],
+        &[0xf4, 0x90, 0x80, 0x80],
+        &[0xf5, 0x80, 0x80, 0x80],
+        &[0xf0, 0x9f, 0x92],
+    ];
+    for pad in 0..192 {
+        let prefix = "x".repeat(pad);
+        let text = format!("{prefix}é日📬\u{10ffff}{}", "🦉".repeat(40));
+        let value = Value::str(&text);
+        assert_eq!(Value::from_bytes(&value.to_bytes()).unwrap(), value);
+        for bad in broken {
+            for tail in [0, 128] {
+                let mut bytes = Value::str(&"x".repeat(pad + bad.len() + tail)).to_bytes();
+                let start = bytes.len() - tail - bad.len();
+                bytes[start..start + bad.len()].copy_from_slice(bad);
+                // Even a continuation just beyond a truncated value belongs to the next read.
+                bytes.push(0x80);
+                let mut reader = Reader::new(&bytes);
+                assert_eq!(Value::decode(&mut reader), Err(PlanError::BadUtf8));
+                assert_eq!(reader.u8(), Ok(0x80));
+            }
+        }
+    }
+}
+
+#[test]
 fn values_round_trip_and_conform_to_shapes() {
     let plan = sample();
     let station = exact_plan::TypesId(2);
