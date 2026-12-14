@@ -904,10 +904,14 @@ pub(super) fn keyboard_hints(
 ) {
     use exact_core::scene_delta::columns::Value;
     use exact_core_plan::vocab::PropId;
-    let rank = match carried.get(PropId::TabIndex as u16) {
-        Some(Value::Int(rank)) => *rank,
-        _ => 0,
+    let (rank, explicit) = match carried.get(PropId::TabIndex as u16) {
+        Some(Value::Int(rank)) => (*rank, 1),
+        _ => (0, 0),
     };
+    let retain = matches!(
+        carried.get(PropId::RetainFocus as u16),
+        Some(Value::Bool(true))
+    );
     let activation = match carried.get(PropId::ReturnPresses as u16) {
         Some(Value::Str(policy)) => policy.with_str(|word| match word {
             "descendants" => 2,
@@ -916,11 +920,9 @@ pub(super) fn keyboard_hints(
         }),
         _ => 0,
     };
-    if rank != 0 || activation != 0 {
-        crate::publication::side(
-            sides,
-            exact_scene::KeyboardHints::new(node, activation, rank),
-        );
+    let flags = explicit | (u32::from(retain) << 1) | (activation << 2);
+    if flags != 0 {
+        crate::publication::side(sides, exact_scene::KeyboardHints::new(node, flags, rank));
     }
 }
 

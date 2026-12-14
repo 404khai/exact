@@ -276,6 +276,7 @@ fn tab_ranks_link_only_for_plans_with_a_tab_index() {
     for (attr, ranked) in [
         ("", false),
         (r#"outline="none""#, false),
+        ("tabindex=0", true),
         ("tabindex=-1", true),
         ("tabindex=3", true),
         ("tabindex=(first ? 1 : 0)", true),
@@ -312,10 +313,30 @@ fn return_presses_links_only_for_plans_with_a_policy() {
         .unwrap();
         let selected = select_for_plan(&plan, &config, true);
         let (_, swift) = emit_links(&selected);
-        assert_eq!(swift.contains("row.activation"), policy, "{attr}");
+        assert_eq!(swift.contains("row.flags >> 2"), policy, "{attr}");
         assert!(!policy || selected.native_hints);
         exact_core_link::emit_appkit(&plan, false, false, selected.native_hints, false)
             .unwrap_or_else(|error| panic!("{attr}: {error}"));
+    }
+}
+
+#[test]
+fn retain_focus_links_only_for_plans_with_a_policy() {
+    let config = MacosAppConfig::defaults_for("Keep");
+    for (attr, needed) in [
+        ("", false),
+        ("tabindex=0", false),
+        ("retainFocus=true", true),
+        ("retainFocus=hold", true),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App:\n  state hold = true\n  view:\n    column {attr}:\n      button:\n        text \"Go\"\n"
+        ))
+        .unwrap();
+        let selected = select_for_plan(&plan, &config, true);
+        let (_, swift) = emit_links(&selected);
+        assert_eq!(swift.contains("row.flags & 2"), needed, "{attr}");
+        assert!(!needed || selected.native_hints);
     }
 }
 

@@ -25,7 +25,7 @@ extension SessionView {
   func traversalOrigin(_ view: NSView, forward: Bool) -> NSView {
     guard macHasTabRanks, let snapshot, let owner = macInputWindow(self),
       let id = activeFocusedMacNodeId(),
-      macTabRank(snapshot, id) < 0,
+      (macTabRank(snapshot, id) ?? 0) < 0,
       view === owner.firstResponder || view === eligibleKeyView(id, in: snapshot, owner: owner)
     else { return view }
     let order = snapshot.order
@@ -33,7 +33,7 @@ extension SessionView {
     for step in 1..<order.count {
       let other = order[(current + (forward ? step : order.count - step)) % order.count]
       guard let target = eligibleKeyView(other, in: snapshot, owner: owner),
-        macTabRank(snapshot, other) >= 0, target.canBecomeKeyView
+        (macTabRank(snapshot, other) ?? 0) >= 0, target.canBecomeKeyView
       else { continue }
       return (forward ? target.previousKeyView : target.nextKeyView) ?? view
     }
@@ -52,7 +52,7 @@ extension SessionView {
     // The scene's reading order already excludes inert and covered subtrees.
     for id in snapshot.order {
       guard let view = eligibleKeyView(id, in: snapshot, owner: owner) else { continue }
-      let rank = macTabRank(snapshot, id)
+      let rank = macTabRank(snapshot, id) ?? 0
       if rank > 0 {
         ranked.append((rank, view))
       } else if rank == 0 {
@@ -285,12 +285,12 @@ extension SessionView {
     // this command without losing the keys waiting behind it.
     guard let node = pressTarget(id, in: snapshot) else { return queuedGeneration != nil }
     if let queuedGeneration, queuedGeneration != node.generation { return true }
-    if finishAppFieldComposition(self) {
-      // The edit can remove or disable the command before the press is posted.
-      guard !macWorkspaceComposing(self), self.session == session, self.snapshot === snapshot,
-        pressTarget(id, in: snapshot)?.generation == node.generation
-      else { return shortcut }
+    // The edit can remove or disable the command before the press is posted.
+    let ready = prepareAppFieldPress(self) {
+      self.session == session && self.snapshot === snapshot
+        && pressTarget(id, in: snapshot)?.generation == node.generation
     }
+    guard ready else { return shortcut }
     guard stillEligible() else { return false }
     // 1. Check dialog invoker or dialog action part first (`apps/apple-alerts`).
     if macosHasDialogs && handleAppDialogPress(self, id, snapshot) {

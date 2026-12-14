@@ -376,6 +376,14 @@ extension ExactMacAppDelegate {
         text("activations") == expected,
         "button received \(text("activations")), expected \(expected)")
     }
+    guard let plain = host.views[find("plain-button")!] as? SceneControlView,
+      let accept = host.views[find("return-button")!] as? SceneControlView,
+      let custom = host.views[find("custom-stop")!] as? SceneControlView
+    else { fatalError("missing focus controls") }
+    guard plain.canBecomeKeyView == NSApp.isFullKeyboardAccessEnabled,
+      !plain.needsPanelToBecomeKey, !accept.needsPanelToBecomeKey,
+      accept.canBecomeKeyView, custom.canBecomeKeyView, !custom.needsPanelToBecomeKey
+    else { fatalError("retaining group changed Tab stops or took click focus") }
     focusButton("plain-button")
     checkKey("\r", 36, "K")
     checkKey("\u{3}", 76, "KK", .numericPad)
@@ -387,6 +395,9 @@ extension ExactMacAppDelegate {
     checkKey("\u{3}", 76, "KKPKPP", .numericPad)
     checkKey("\r", 36, "KKPKPPK", .shift)
     press("use-space", "mode", "Space")
+    guard custom.canBecomeKeyView, custom.needsPanelToBecomeKey,
+      !accept.needsPanelToBecomeKey
+    else { fatalError("custom stop failed to regain click focus") }
     focusButton("return-button")
     checkKey("\r", 36, "KKPKPPKK")
     checkKey(" ", 49, "KKPKPPKKP")

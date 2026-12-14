@@ -51,6 +51,30 @@ class SceneBoxView: SceneIdentifiedView {
   override var isFlipped: Bool { true }
   override var wantsUpdateLayer: Bool { true }
   override var acceptsFirstResponder: Bool { isFocusableNode && !isDisabled }
+
+  // A click on a button leaves the editor alone, even when Tab can reach it.
+  override var needsPanelToBecomeKey: Bool {
+    guard acceptsFirstResponder, let snapshot = enclosingSessionView()?.snapshot else {
+      return false
+    }
+    if isPressable {
+      guard snapshot.node(nodeId)?.kind != SceneKind.button.rawValue,
+        listensKey || macTabRank(snapshot, nodeId) != nil
+      else { return false }
+    }
+    return !macRetainsFocus(snapshot, nodeId)
+  }
+
+  override var canBecomeKeyView: Bool {
+    guard acceptsFirstResponder, window != nil, !isHiddenOrHasHiddenAncestor else { return false }
+    if macHasTabRanks, let snapshot = enclosingSessionView()?.snapshot,
+      let rank = macTabRank(snapshot, nodeId)
+    {
+      return rank >= 0
+    }
+    return listensKey || (isPressable ? NSApp.isFullKeyboardAccessEnabled : super.canBecomeKeyView)
+  }
+
   /// Painted pressables in `.fullSizeContentView` titlebars must receive clicks instead of dragging
   /// the window (`Exact2 #4124`).
   override var mouseDownCanMoveWindow: Bool {

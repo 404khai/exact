@@ -138,11 +138,47 @@ extension ExactMacAppDelegate {
     guard editor.string == "x", text("saved-subject") == "" else {
       fatalError("refresh replaced or committed the single-line draft: \(editor.string)")
     }
+    guard let preview = host.views[find("option")!] as? SceneControlView else {
+      fatalError("missing preview")
+    }
+    guard let finish = host.views[find("finish")!] as? SceneControlView,
+      [preview, finish].allSatisfy({ $0.acceptsFirstResponder && !$0.needsPanelToBecomeKey })
+    else { fatalError("button click would take the editor's focus") }
+    func clickPreview() {
+      window.layoutIfNeeded()
+      let point = preview.convert(NSPoint(x: preview.bounds.midX, y: preview.bounds.midY), to: nil)
+      precondition(preview.acceptsPointerPress(at: point))
+      func mouse(_ type: NSEvent.EventType) -> NSEvent {
+        NSEvent.mouseEvent(
+          with: type, location: point, modifierFlags: [],
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
+      }
+      preview.mouseDown(with: mouse(.leftMouseDown))
+      preview.mouseUp(with: mouse(.leftMouseUp))
+    }
+    let selection = NSRange(location: 0, length: 1)
+    editor.setSelectedRange(selection)
+    clickPreview()
+    until("read single-line draft") { text("preview") != "" }
+    guard text("preview") == "x|", field.activeEditor === editor,
+      editor.selectedRange() == selection
+    else {
+      fatalError("preview read \(text("preview") ?? "-") with \(text("events") ?? "-")")
+    }
+    expect("CP")
+    clickPreview()
+    expect("P")
+    editor.insertText("block", replacementRange: editor.selectedRange())
+    clickPreview()
+    until("commit disabled preview") { preview.isDisabled && text("saved-subject") == "block" }
+    expect("C")
+    editor.insertText("x", replacementRange: NSRange(location: 0, length: 5))
     press("finish")
     until("return to list") { window.firstResponder === host }
     key()
     expect("CBj")
-    precondition(text("saved-subject") == "x")
+    precondition(text("saved-subject") == "x" && text("preview") == "x|")
     guard window.makeFirstResponder(area) else { fatalError("focus note") }
     expect("F")
     guard area.focusRingType == .none,
@@ -166,8 +202,21 @@ extension ExactMacAppDelegate {
       fatalError("a text area refresh reset the user's replacement setting")
     }
     guard area.string == "海🌊", text("saved-note") == "" else { fatalError("lost multiline draft") }
+    let wave = NSRange(location: 1, length: 2)
+    area.setSelectedRange(wave)
+    let previewKey = NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: .command,
+      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+      context: nil, characters: "y", charactersIgnoringModifiers: "y", isARepeat: false,
+      keyCode: 16)!
+    precondition(window.performKeyEquivalent(with: previewKey))
+    expect("CP")
+    guard text("preview") == "x|海🌊", window.firstResponder === area, area.selectedRange() == wave
+    else {
+      fatalError("shortcut lost the multiline draft or selection")
+    }
     guard window.makeFirstResponder(secure) else { fatalError("focus secure field") }
-    expect("CBF")
+    expect("BF")
     precondition(text("saved-note") == "海🌊")
     guard let hidden = secure.currentEditor() as? NSTextView else { fatalError("missing editor") }
     guard let cell = secure.cell as? NSSecureTextFieldCell, cell.echosBullets,
