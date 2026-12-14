@@ -40,19 +40,25 @@ final class Observe: XCTestCase {
     XCTAssertTrue(photo.waitForExistence(timeout: 5), "photo-card missing (\(flavor))")
     let initialPhotoMinX = photo.frame.minX
     let photoStart = photo.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+    // The action counts the release but leaves both authored transforms unchanged.
+    photoStart.press(forDuration: 0.05, thenDragTo: photoStart.withOffset(CGVector(dx: 46, dy: 0)))
+    XCTAssertTrue(app.staticTexts["Photo commits: 1"].waitForExistence(timeout: 5))
+    let centered = NSPredicate { element, _ in
+      guard let card = element as? XCUIElement else { return false }
+      return abs(card.frame.minX - initialPhotoMinX) < 1
+    }
+    expectation(for: centered, evaluatedWith: photo)
+    waitForExpectations(timeout: 3)
     let photoEnd = photo.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
     photoStart.press(forDuration: 0.05, thenDragTo: photoEnd)
     XCTAssertTrue(
-      app.staticTexts["Photo commits: 1"].waitForExistence(timeout: 5),
+      app.staticTexts["Photo commits: 2"].waitForExistence(timeout: 5),
       "transformrelease commit action did not fire (\(flavor))"
     )
+    XCTAssertGreaterThan(photo.frame.minX - initialPhotoMinX, 60)
     photo.doubleTap()
-    Thread.sleep(forTimeInterval: 0.7)
-    XCTAssertLessThan(
-      abs(photo.frame.minX - initialPhotoMinX),
-      16,
-      "Double-tap did not spring photo-card back to origin (\(flavor))"
-    )
+    expectation(for: centered, evaluatedWith: photo)
+    waitForExpectations(timeout: 3)
 
     // 4. Hold + Drag (sequence(long-press, pan)) -> 0.55s hold commits longpress, drag commits panrelease!
     let holdCard = app.descendants(matching: .any).matching(identifier: "hold-drag-card").firstMatch
