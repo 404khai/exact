@@ -116,7 +116,7 @@ export function assertNoNames(wasm, names, held) {
 }
 export const AUDIO_LIST = 'exact-game-audio::exact_game_audio', POST_LISTS = 'exact-game-post::', HEARD_SET = /^<exact_game_audio::sound::heard::Heard>::set\b/;
 const hasPost = sidecar => Object.values(sidecar).some(name => name.startsWith(POST_LISTS));
-export const frameMipCommands = names => names.some(name => /(?:Registrar>?::mip_array|Renderer>?::write_layer_mip)/.test(name));
+export const frameMipCommands = names => names.some(name => /(?:Registrar>?::mip_(?:array|texture)\b|Renderer>?::write_layer_mip)/.test(name));
 export const frameComputeCommands = names => names.some(name => /(?:Registrar>?::(?:compute_pipeline|storage_texture|mip_view)|Renderer>?::(?:compute_pass|read_buffer)|::compute_histogram_pass\b)/.test(name));
 export const wireMode = (source, reading) => source.replace(/const strict = .+; let offset = 0;/, `const strict = ${reading}, sizing = false, reading = ${reading}; let offset = 0;`).replace('function encode(value, shape, bytes)', reading ? 'function encode(value, shape, bytes)' : 'function encode(value, shape)');
 export const soundGate = (source, sounds, assets = false, embed = false, bridge = false, gamepad = false, osText = false) => `const SOUND = ${sounds}, ASSETS = ${assets}, EMBED = ${embed}, BRIDGE = ${bridge}, GAMEPAD = ${gamepad}, OS_TEXT = ${osText};\n${source}`;
@@ -167,7 +167,7 @@ export function assertKindCeilings(kinds, allow = {}, wasm, functions = []) {
 }
 export const refusalSources = game => [
   ['game/data/src/refusal.rs', 8], ['game/session/src/refusal.rs', 77], ['game/2d/src/refusal.rs', 38],
-  ['game/render-core/src/refusal.rs', 73], ['game/collide/src/refusal.rs', 18], ['game/kinematic/src/refusal.rs', 8],
+  ['game/render-core/src/refusal.rs', 74], ['game/collide/src/refusal.rs', 18], ['game/kinematic/src/refusal.rs', 8],
   ['game/steer/src/refusal.rs', 18], ['game/camera/src/refusal.rs', 21], ['game/clips/src/refusal.rs', 45], ['game/replay/src/refusal.rs', 119],
   ['game/store/src/lending.rs', 1], ['game/store/src/refusal.rs', 6], ['game/core/src/scratch.rs', 1], ['game/core/src/present/scopes.rs', 5], ['game/core/src/content.rs', 10], ['game/scene/src/refusal.rs', 18], ['game/input/src/refusal.rs', 3], ['game/input/src/errors.rs', 8], ['game/mesh/src/refusal.rs', 1],
   ['game/core/src/save/migration.rs', 2], ['game/render-core/src/lit.rs', 2],

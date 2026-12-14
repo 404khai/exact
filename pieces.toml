@@ -1663,6 +1663,7 @@ grow = [
   [3, "Release a pass's pane order when it no longer has a deferred batch (LLP 1183.007 L7)."],
   [13, "Resolve a refused WGSL source to its producer and count its generated lines, including the optional time field."],
   [29, "Report each producer’s resource pool use, lifetime peak and refusals independently."],
+  [88, "Proposed pending owner approval (LLP 1183.007 L7). Validate immutable RGBA8 mip chains, upload them once per device generation and check frame range overflow."],
 ]
 
 [[piece]]
