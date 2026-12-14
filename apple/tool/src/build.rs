@@ -1,6 +1,4 @@
-use crate::{
-    artifact, ledger, root, run, run_swift, sdk_tool, strings, tool_command, Failure, Result,
-};
+use crate::{artifact, ledger, root, run, run_swift, sdk_tool, strings, Failure, Result};
 use exact_op::Outcome;
 use prebuilt::ResidentKind;
 use serde::{Deserialize, Serialize};
@@ -97,7 +95,7 @@ pub(crate) fn core_product_tier2_plan_check(
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 pub(crate) use catalogue::device_cargo;
 pub use catalogue::HostInputs;
 pub fn prebuild_resident() -> Result<()> {
@@ -122,6 +120,7 @@ pub use canvas::typecheck_caltrain_canvas_inputs;
 pub use world_target::{build_target_world_archive, build_target_world_archive_with_options};
 mod captured_inputs;
 pub use captured_inputs::{CapturedInputs, LinkSelection};
+#[cfg_attr(not(unix), path = "build/catalogue_remote.rs")]
 mod catalogue;
 mod core_product;
 pub use core_product::{

@@ -924,6 +924,7 @@ grow = [
   [41, "Use a native text view for selection and share the component traversal with plan admission. LLP 1263."],
   [40, "Preserve UIKit field delegate decisions and distinguish sidebar Clear from Cancel. LLP 1263."],
   [52, "Read display state and mounted search pane visibility for accessibility, adjustments and announcements. LLP 1263."],
+  [34, "Keep Apple plan admission available on Windows and direct native archive builds to a Mac (LLP 1209.002 D1)."],
 ]
 
 [[piece]]

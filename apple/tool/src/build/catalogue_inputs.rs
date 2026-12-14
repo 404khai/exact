@@ -1333,17 +1333,6 @@ fn config_bypass(bytes: &[u8], tool_roots: [&Path; 2], release: bool) -> Option<
     None
 }
 
-pub(super) fn declared_build_environment(name: &str) -> bool {
-    // The build-script output records for the catalogue's Cargo units.
-    matches!(
-        name,
-        "ICU4X_DATA_DIR"
-            | "LIBC_BUILD_VERBOSE"
-            | "RUSTC_BOOTSTRAP"
-            | "RUST_LIBC_UNSTABLE_FREEBSD_VERSION"
-    )
-}
-
 fn cargo_home(workspace: &Path) -> Option<PathBuf> {
     std::env::var_os("CARGO_HOME")
         .map(PathBuf::from)

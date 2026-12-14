@@ -1,3 +1,4 @@
+#[cfg(any(unix, test))]
 fn rust_archive_args(target: &str, catalogue: &str, package: &str) -> Vec<String> {
     rust_archive_in(target, &format!("target/skelios/{catalogue}"), package)
 }
@@ -67,6 +68,7 @@ fn both_sdk_catalogues_declare_fifty_archives() {
     assert_eq!(archive_recipes(false).len(), 50, "device");
 }
 
+#[cfg(any(unix, test))]
 fn archive_recipes(simulator: bool) -> Vec<Vec<String>> {
     let mut recipes = vectors::archive_recipes(simulator);
     let target = catalogue::target(simulator);
