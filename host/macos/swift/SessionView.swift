@@ -317,6 +317,7 @@ final class SessionView: NSView {
   }
 
   private(set) var textScale: CGFloat = 1
+  var layoutViewport = MacLayoutViewport()
   var placementScale: CGFloat = 1
 
   private func updateWindowTextScale() {

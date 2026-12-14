@@ -18,6 +18,7 @@
 | `1252/package-target` | The builder and checker use the macOS package target (D2). | `cargo test -p exact-cli --test table macos_checks_keyboard_overlay_support_for_the_window_host` | holds |
 | `1252/check-scroll` | The checker accepts AppKit scroll padding and margins (D2). | `cargo test -p exact-cli --test table macos_check_recognizes_native_scroll_padding_and_margins` | holds |
 | `1252/scale-origin` | D3 places a view around its literal pivot. Select playback separately from immediate transforms. | `cargo test -p exact-macos --test select mac_scale_pivot` | holds |
+| `1252/layout-motion` | D3 moves retained cards with a native spring. Reversing during scale preserves their presented edges. Safe-area changes place the grid immediately. | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
 | `1252/transition` | D3 keeps the scaled corner fixed on presented frames, reverses from the displayed pose, runs independent translation and opacity clocks, and stops at the model values on `none`. | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
 | `1252/collection-sides` | A change to the safe sides of a covering window changes column count while preserving the vertical reading position, zero horizontal travel and the cover’s drawing and hit area (D3). | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
 | `1252/navigation-scroll` | A named primary scroll view keeps its first row and indicator clear of window chrome once. Its resting position reports zero (D3). | `cargo test -p exact-macos --test navigation_insets appkit_navigation_scroll_keeps_native_range_and_indicator_clearance` | holds |
@@ -227,6 +228,26 @@ together while opacity and translation continue. Start a reversal at the
 presentation layer. Cancel playback on
 `none`, reduced motion or identity change. A recycled view inherits no
 animation. The release host has no per-frame callback for this work.
+
+A mounted view can independently select `-exact-layout-transition`.
+Animate its local position and bounds between completed placements (LLP
+1172.012 E4). Insertions and changes of parent start at the new frame.
+Capture the retained views that placement moves, including a card whose
+layout-only parent moved. Compute percentage translation against the
+starting size during box playback. The box clock already accounts for
+the size change. Use the new box for input throughout playback. When a moving card scales
+about its centre, remove the live scale correction from its displayed
+displacement before reversing the two clocks. Switching the layout timing
+to `none` settles the box without stopping property transitions.
+
+A direct window compares the content view’s size, safe area and backing
+scale across placements. Both modes settle a change of pixel grid on
+the placement that uses it. The worker marks the frame produced by a geometry
+change. Reading an older frame cannot consume a newer resize. Clear the
+mark if no frame is due and none awaits acknowledgement. A host change
+places the affected cards immediately. A retained card whose ancestor moves keeps
+its local coordinates. The host reads no intermediate frame to lay out
+the next one.
 
 The background window test gives the AppKit layer tree a Core Animation
 renderer backed by an offscreen Metal texture. It samples the presented

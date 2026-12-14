@@ -55,6 +55,7 @@ extension SessionView {
         _ = postAppNativeEvent(session, hTarget, 8, "", snapshot)
       }
     }
+    var transitions = MacTransitions(self, snapshot, revision)
     var focusTopologyChanged = whole || !removed.isEmpty
     var inertRoots: [UInt32] = []
     var accessibilityRoots: [UInt32] = []
@@ -95,6 +96,7 @@ extension SessionView {
           }
         }
         guard let before else { continue }
+        if before.generation != row.generation { transitions.placing(self, snapshot, row.node) }
         let changed = before.flags ^ row.flags
         if changed & SceneFlag.authoredInert != 0 { inertRoots.append(row.node) }
         if changed & focusFlags != 0
@@ -105,7 +107,6 @@ extension SessionView {
         }
       }
     }
-    let transitions = MacTransitions(self, snapshot, revision)
     restoreMacScaleVisibility(self, snapshot, revision)
     accessibilityRoots += try snapshot.apply(revision)
     let changedRoots = routeRoots.update(self, snapshot, revision)
@@ -264,6 +265,7 @@ extension SessionView {
       }
       let (targetParent, frame, absOrigin) = placement(id, in: snapshot)
       let snapped = grid.snapRect(frame, origin: absOrigin)
+      if !whole { transitions.placing(self, snapshot, id) }
       var attachedOrMoved = false
       if view.superview !== targetParent {
         if let oldParent = view.superview {

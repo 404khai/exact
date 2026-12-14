@@ -72,6 +72,7 @@ pub struct SelectedPlan {
     pub box_shadow: bool,
     pub transform: bool,
     pub transitions: bool,
+    pub layout_transitions: bool,
     pub hover: bool,
     pub pointer: bool,
     pub field_keys: bool,
@@ -311,10 +312,16 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
     let hrefs = selection::hrefs(plan);
     let material = exact_core_link::plan_uses_material(plan);
     let box_shadow = exact_core_link::plan_uses_box_shadow(plan);
-    let transitions = plan.bindings.iter().any(|b| {
-        b.kind == exact_plan::BindingKind::Style && b.id == exact_schema::StyleId::Transition as u16
-            && !matches!(exact_core_plan::literal_value(plan, &b), Some(v) if v.as_str().is_some_and(|s| s.trim() == "none"))
-    });
+    let uses_timing = |id: exact_schema::StyleId| {
+        plan.bindings.iter().any(|b| {
+            b.kind == exact_plan::BindingKind::Style
+                && b.id == id as u16
+                && !exact_core_plan::literal_value(plan, &b)
+                    .is_some_and(|v| v.as_str().is_some_and(|s| s.trim() == "none"))
+        })
+    };
+    let layout_transitions = uses_timing(exact_schema::StyleId::LayoutTransition);
+    let transitions = layout_transitions || uses_timing(exact_schema::StyleId::Transition);
     let transform = transitions || exact_core_link::plan_uses_translate(plan)
         || plan.bindings.iter().any(|b| {
             b.kind == exact_plan::BindingKind::Style
@@ -591,6 +598,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
         box_shadow,
         transform,
         transitions,
+        layout_transitions,
         hover,
         pointer,
         field_keys,
@@ -694,6 +702,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
         box_shadow: true,
         transform: true,
         transitions: true,
+        layout_transitions: true,
         hover: true,
         pointer: true,
         field_keys: true,
