@@ -418,7 +418,7 @@ fn fixes_for_error_with_hole(
 
     if error.id == "lower-level-without-heading" {
         if let Some((at, _)) = range.filter(|&(start, end)| &text[start..end] == "aria-level") {
-            let role = if text[..at].trim_end().ends_with([',', '(']) {
+            let role = if needs_argument_comma(&text[..at]) {
                 "role=\"heading\", "
             } else {
                 "role=\"heading\" "
@@ -1250,6 +1250,25 @@ fn rewrite_exact_idiom(
         }
     }
     None
+}
+
+fn needs_argument_comma(prefix: &str) -> bool {
+    use contract_syntax::lex_raw::{scan_raw, RawKind};
+
+    // A line comment can hide the delimiter only across a line break.
+    let prev = prefix.trim_end_matches([' ', '\t']);
+    if !prev.ends_with(['\n', '\r']) {
+        return prev.ends_with([',', '(']);
+    }
+    scan_raw(prefix)
+        .into_iter()
+        .rfind(|t| {
+            !matches!(
+                t.kind,
+                RawKind::Whitespace | RawKind::Newline | RawKind::Comment
+            )
+        })
+        .is_some_and(|t| matches!(t.text(prefix), "," | "("))
 }
 
 fn insert_virtualized_attr(text: &str, start: usize, end: usize) -> Option<(usize, String)> {

@@ -784,6 +784,8 @@ fn a_heading_edit_keeps_the_level_in_both_attribute_spellings() {
     for element in [
         r#"text "Café (aria-level)" aria-level=2"#,
         r#"text("Title", aria-level=2)"#,
+        "text(\"Title\", // heading level\n      aria-level=2)",
+        "text(\"Title // literal\", // note\n      // more\n      aria-level=2)",
     ] {
         let mut src = format!("component App:\n  view:\n    {element}\n");
         let (_, warnings) = contract::compile_warned(&src);
