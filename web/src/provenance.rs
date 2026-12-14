@@ -266,29 +266,24 @@ pub(crate) fn sites(
             if !css.is_empty() {
                 site["style_css"] = serde_json::json!(css);
             }
-            let mut selections = serde_json::Map::new();
-            for row in exact_kernel_style::StyleId::ALL {
-                if let Some(record) = table.selection(((id as u64) << 32) | row as u64) {
-                    selections.insert(row.name().into(), record.clone());
-                }
-            }
-            if !selections.is_empty() {
-                site["selections"] = serde_json::Value::Object(
-                    selections
-                        .iter()
-                        .map(|(name, row)| {
-                            (
-                                name.clone(),
-                                serde_json::json!({"candidates":row["candidates"]}),
-                            )
-                        })
-                        .collect(),
-                );
-                programs.rows.insert(id, selections);
-            }
             Ok(site)
         })
         .collect::<Result<Vec<_>, String>>()?;
+    for key in map.selection_keys() {
+        let id = (key >> 32) as usize;
+        let Some(site) = sites.get_mut(id).filter(|site| !site.is_null()) else {
+            continue;
+        };
+        let style = exact_kernel_style::StyleId::from_bit(key as u32)
+            .ok_or("Unknown style in the selection table. Rebuild the mapped plan")?;
+        let record = table.selection(key).ok_or("missing style selection")?;
+        site["selections"][style.name()] = serde_json::json!({"candidates":record["candidates"]});
+        programs
+            .rows
+            .entry(id)
+            .or_default()
+            .insert(style.name().into(), record.clone());
+    }
     // Document metadata follows the node ordinals through publication and live edits.
     let mut document = serde_json::Map::new();
     if !modes.is_empty() {
