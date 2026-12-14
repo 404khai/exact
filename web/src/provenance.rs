@@ -248,7 +248,7 @@ pub(crate) fn sites(
                 .get(0, id as u64)
                 .ok_or("A node has no development site; rebuild the mapped plan")?;
             let mut site = serde_json::json!({"file":at.path,"position":at.position,
-            "origins":style_origins(&table,plan,id as u64),
+            "origins":style_origins(&table,plan,map,id),
             "site":{"source":{"file":0,"start":at.range[0],"end":at.range[1]},"tokens":[]}});
             let css = node
                 .bindings
@@ -328,14 +328,15 @@ mod tests;
 fn style_origins(
     table: &exact_style::SelectionTable,
     plan: &exact_plan::Plan,
-    site: u64,
+    map: &contract::SourceMap,
+    site: usize,
 ) -> serde_json::Value {
     use serde_json::json;
     let range = |s: &contract::DevelopmentLocation| json!({"file":s.path,"start":s.range[0],"end":s.range[1],"line":s.position[0],"col":s.position[1],"end_line":s.position[2],"end_col":s.position[3]});
     let mut origins = serde_json::Map::new();
     let mut omitted = serde_json::Map::new();
-    for row in exact_kernel_style::StyleId::ALL {
-        let key = (site << 32) | row as u64;
+    for row in map.style_rows(site) {
+        let key = ((site as u64) << 32) | row as u64;
         match table.omitted(key) {
             Ok(Some(record)) => {
                 omitted.insert(row.name().into(), json!({"record":record}));
