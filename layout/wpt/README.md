@@ -106,8 +106,9 @@ refuse lost matches by name, and the ordinary replay names new matches.
   declarations and inline declarations are refused by name. Before ranking
   declarations, the converter discards a literal `left` or `right` on
   `align-self` or its `-webkit-` alias. These keywords are valid on
-  `justify-self`. The cascade applies importance, inline precedence, specificity
-  and source order.
+  `justify-self`. The pinned browser also discards `position: -webkit-sticky`,
+  so it cannot override `position: sticky` even with `!important`. The cascade
+  applies importance, inline precedence, specificity and source order.
   [CSS Align 3 §6](https://www.w3.org/TR/css-align-3/#self-alignment) ·
   [CSS Cascade 5 §5](https://www.w3.org/TR/css-cascade-5/#filtering)
 - **Properties.** [The declaration and value allowlist](tests/values.rs) covers
@@ -246,16 +247,42 @@ parent, the reader uses the browser's canvas origin when it is static and its
 border-box origin when it is positioned.
 [Chromium's body offset handling](https://chromium.googlesource.com/chromium/src/+/9e85c2dcfd5346dc545992315b13e8cac5ce3155/third_party/blink/renderer/core/layout/layout_box_model_object.cc#1054)
 
+For `position: sticky`, each check uses the current layout's sticky constraints
+at zero scroll. The checker adds the box's shift before rounding its offset.
+A descendant and its offset parent move together. The shift leaves their
+relative offset, box sizes and scrollable overflow unchanged. A sticky
+box's own offset can change when text moves its parent within the scrollport.
+Checks of that offset require measured paragraph text before floated grids
+and measured spaces between atomic inlines. Even an empty inline-block
+shares its line with a strut from the parent font. Its height can move a box
+beside a float or into another flex column. Checks on either axis require
+those metrics and rule out treating a body `<br>` as a zero-height separator.
+The converter refuses sticky root and body boxes, non-atomic inlines,
+`display: contents`, automatic margins, padded scrollports and nested sticky
+boxes in the same scrollport.
+It also refuses percentage margins when the sticky box and its containing
+block have perpendicular inline axes. The projection uses the box's own
+inline basis for those margins.
+[CSS Position 3 §3.4](https://www.w3.org/TR/css-position-3/#sticky-pos)
+
 Padding and margin string checks admit only fixed integer px values.
 
 The layout viewport is 800 by 600 CSS px. Root overflow, or body overflow
 when the root is visible on both axes, propagates to the viewport. The
-source box then has used overflow visible. The published bounds, with each
-box's end margin, must fit the viewport on both axes; a percentage or `calc()`
-margin is bounded by the widest box or the viewport. When the root or the body
-is right-to-left, no box may reach left of the viewport either. Forced scrollbar values and inner scroll boxes
-with undetermined scrollbar space are refused.
-[CSS Overflow 3 §3.3](https://www.w3.org/TR/css-overflow-3/#overflow-propagation) Visible inline geometry requiring fragment unions and other
+source box then has used overflow visible. The bounds that reach the viewport
+must fit on both axes, including end margins. A percentage or `calc()` margin
+is bounded by the widest box or the viewport. When the root or the body is
+right-to-left, the check also covers the left edge.
+
+An inner scroll container clips its contents at the scrollport. Its border
+box and end margins still count toward viewport overflow. A live replay
+checks that downward overflow in an `overflow: auto` box leaves both client
+dimensions unchanged in the pinned browser. The converter refuses automatic
+horizontal scrollbars, negative automatic scroll origins and forced scrollbars.
+[CSS Overflow 3 §2.2](https://www.w3.org/TR/css-overflow-3/#scrollable) ·
+[§3.3](https://www.w3.org/TR/css-overflow-3/#overflow-propagation)
+
+Visible inline geometry requiring fragment unions and other
 unavailable CSSOM values are refused. The ledger preserves the first difference
 in checker order and counts expectation occurrences, including repeated visits.
 Layout families are assigned in the order positioned, grid, flex, block.

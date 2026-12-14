@@ -165,10 +165,11 @@ macro_rules! companion {
                 session: u64,
                 target: *const Target,
                 offset: f64,
+                maximum: f64,
                 completed: bool,
             ) -> bool {
                 scroll_input::<0>(
-                    &mut *raw.cast::<SelectedSession>(), DISPATCH, session, target, offset, completed,
+                    &mut *raw.cast::<SelectedSession>(), DISPATCH, session, target, offset, maximum, completed,
                 )
             }
 

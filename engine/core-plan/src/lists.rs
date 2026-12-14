@@ -15,6 +15,7 @@ pub(super) fn lookup(key: &str) -> Option<Lower> {
 
 use crate::code::{Scan, Value as Literal};
 use crate::vocab::{NodeType, PropId, StyleId};
+use crate::AdmissionSite;
 use exact_plan::{ArmsId, BindingKind, BindingsRow, EventKind, NodesId, Plan, RegionKind, Value};
 mod margin;
 use margin::Margin;
@@ -72,7 +73,14 @@ pub(crate) fn owned_option(b: &BindingsRow) -> bool {
 }
 
 fn bindings(p: &Plan, id: NodesId) -> impl Iterator<Item = BindingsRow> + '_ {
-    p.node(id).bindings.iter().map(|b| p.binding(b))
+    binding_sites(p, id).map(|(_, binding)| binding)
+}
+
+fn binding_sites(p: &Plan, id: NodesId) -> impl Iterator<Item = (AdmissionSite, BindingsRow)> + '_ {
+    p.node(id)
+        .bindings
+        .iter()
+        .map(|id| (AdmissionSite::Binding(id), p.binding(id)))
 }
 
 // Keep the inset test inside the selected list paths in release products.
@@ -365,7 +373,7 @@ fn keyed_min_width(p: &Plan, port: NodesId) -> bool {
     positive
 }
 
-fn box_shape(p: &Plan, id: NodesId, window: bool, count: &mut impl FnMut(String, usize)) {
+fn box_shape(p: &Plan, id: NodesId, window: bool, count: &mut impl FnMut(String, AdmissionSite)) {
     let parent = exact_core_regions::template::layout_parent(p, &p.node(id));
     let display = parent.and_then(|id| style(p, id, StyleId::Display));
     let flex = display.is_some_and(|b| !every_value(p, &b, |v| v.as_str() != Some("flex")));
@@ -398,10 +406,11 @@ fn box_shape(p: &Plan, id: NodesId, window: bool, count: &mut impl FnMut(String,
                 .all(|(i, n)| n.parent != Some(id) || positive_width(NodesId(i as u32)))
         };
         if !rows_have_width {
-            count("list.eager-cross-size".into(), 1);
+            count("list.eager-cross-size".into(), AdmissionSite::Node(id));
         }
     }
-    for b in bindings(p, id).filter(|b| b.kind == BindingKind::Style && b.written) {
+    for (site, b) in binding_sites(p, id).filter(|(_, b)| b.kind == BindingKind::Style && b.written)
+    {
         let Some(key) = StyleId::from_bit(u32::from(b.id)) else {
             continue;
         };
@@ -450,8 +459,70 @@ fn box_shape(p: &Plan, id: NodesId, window: bool, count: &mut impl FnMut(String,
             }
             _ => continue,
         };
-        count(refusal.into(), 1);
+        count(refusal.into(), site);
     }
+}
+
+// A full cross size copies the strip's resolved height without rounding
+// another fraction per card. Every intervening box must supply a basis.
+fn full_strip_height(
+    p: &Plan,
+    port: NodesId,
+    id: NodesId,
+    styles: Option<&crate::StyleUnit>,
+) -> bool {
+    use exact_core::style_ir::StyleValue;
+    let plain = |s: &str| crate::theme::any_token(p, s).is_none();
+    let unique = |node, key: StyleId| {
+        let mut values =
+            bindings(p, node).filter(|b| b.kind == BindingKind::Style && b.id == key as u16);
+        let first = values.next()?;
+        values.next().is_none().then_some(first)
+    };
+    let keyword = |key, word: &str| {
+        unique(port, key)
+            .is_some_and(|b| every_value(p, &b, |v| v.as_str() == Some(word) && plain(word)))
+    };
+    if !keyword(StyleId::Display, "flex")
+        || (style(p, port, StyleId::FlexDirection).is_some()
+            && !keyword(StyleId::FlexDirection, "row"))
+        || !plain("100%")
+    {
+        return false;
+    }
+    let mut parent = crate::sites::enclosing(p, id);
+    while let Some(box_id) = parent {
+        let Some(b) = unique(box_id, StyleId::Height) else {
+            return false;
+        };
+        if !every_value(p, &b, |v| {
+            if let Some(s) = v.as_str() {
+                if !plain(s) {
+                    return false;
+                }
+                if s == "100%" {
+                    return box_id != port;
+                }
+                if s.contains('%') || s.contains("var(") {
+                    return false;
+                }
+            }
+            positive_layout_length(v)
+                || matches!(
+                    styles.and_then(|s| (s.parse)(p, &b, v)),
+                    Some(crate::Declaration::Set(
+                        StyleValue::Math(_) | StyleValue::Inset(_) | StyleValue::Length(_)
+                    ))
+                )
+        }) {
+            return false;
+        }
+        if box_id == port {
+            return true;
+        }
+        parent = crate::sites::enclosing(p, box_id);
+    }
+    false
 }
 
 /// Both the flow of eager siblings and the measured index add each row's extent.
@@ -461,7 +532,8 @@ fn row_geometry(
     port: NodesId,
     window: bool,
     images: bool,
-    count: &mut impl FnMut(String, usize),
+    styles: Option<&crate::StyleUnit>,
+    count: &mut impl FnMut(String, AdmissionSite),
 ) {
     for i in 0..p.nodes.len() {
         let id = NodesId(i as u32);
@@ -470,10 +542,12 @@ fn row_geometry(
             continue;
         }
         if !images && p.node(id).node_type == NodeType::Image as u8 {
-            count("list.row-image".into(), 1);
+            count("list.row-image".into(), AdmissionSite::Node(id));
         }
         let root = parent == Some(port);
-        for b in bindings(p, id).filter(|b| b.written && b.kind == BindingKind::Style) {
+        for (site, b) in
+            binding_sites(p, id).filter(|(_, b)| b.written && b.kind == BindingKind::Style)
+        {
             let Some(key) = StyleId::from_bit(b.id.into()) else {
                 continue;
             };
@@ -511,7 +585,13 @@ fn row_geometry(
                     "list.window-flex-percentage-height"
                 }
                 "height" | "min_height" | "max_height"
-                    if !window && !every_value(p, &b, absolute) =>
+                    if !window
+                        && !every_value(p, &b, |v| {
+                            absolute(v)
+                                || key == StyleId::Height
+                                    && v.as_str() == Some("100%")
+                                    && full_strip_height(p, port, id, styles)
+                        }) =>
                 {
                     "list.row-percentage-height"
                 }
@@ -532,7 +612,7 @@ fn row_geometry(
                 }
                 _ => continue,
             };
-            count(reason.into(), 1);
+            count(reason.into(), site);
         }
     }
 }
@@ -541,16 +621,16 @@ pub(super) fn inspect<const SELECT: u32>(
     p: &Plan,
     id: NodesId,
     links: crate::Links,
-    count: &mut impl FnMut(String, usize),
+    count: &mut impl FnMut(String, AdmissionSite),
 ) {
     let n = p.node(id);
     let list = n.node_type == NodeType::List as u8;
     let virtualized = list && enabled(p, id);
     if virtualized && SELECT & links.property_mask & crate::WINDOWS == 0 {
-        count("list.window-unlinked".into(), 1);
+        count("list.window-unlinked".into(), AdmissionSite::Node(id));
         return;
     }
-    for b in bindings(p, id) {
+    for (site, b) in binding_sites(p, id) {
         let name = if option(&b, PropId::Virtualized) {
             "virtualized"
         } else if option(&b, PropId::InitialItemCount) {
@@ -565,7 +645,7 @@ pub(super) fn inspect<const SELECT: u32>(
                 && name == "virtualized"
                 && crate::literal_value(p, &b) == Some(Value::Bool(false)))
         {
-            count(format!("value.prop.{name}"), 1);
+            count(format!("value.prop.{name}"), site);
         }
     }
     if n.handlers.iter().any(|h| {
@@ -575,38 +655,46 @@ pub(super) fn inspect<const SELECT: u32>(
         )
     }) && !virtualized
     {
-        count("list.edge-without-window".into(), 1);
+        count("list.edge-without-window".into(), AdmissionSite::Node(id));
     }
     if list {
         let images = crate::IMAGE_NODES || (SELECT & links.property_mask & crate::IMAGES != 0);
         box_shape(p, id, virtualized, count);
-        row_geometry(p, id, virtualized, images, count);
+        row_geometry(p, id, virtualized, images, links.styles, count);
     }
     if !virtualized {
         return;
     }
     if let Err(reason) = Options::read(p, id) {
-        count(reason.into(), 1);
+        count(reason.into(), AdmissionSite::Node(id));
     }
     if links.regions.is_none_or(|r| r.kept.is_none()) {
-        count("list.window-content".into(), 1);
+        count("list.window-content".into(), AdmissionSite::Node(id));
     } else if let Err(reason) = single_row_template(p, id) {
-        count(reason.into(), 1);
+        count(reason.into(), AdmissionSite::Node(id));
     }
     if core::iter::successors(crate::sites::enclosing(p, id), |&n| {
         crate::sites::enclosing(p, n)
     })
     .any(|n| enabled(p, n))
     {
-        count("list.nested-window".into(), 1);
+        count("list.nested-window".into(), AdmissionSite::Node(id));
     }
     if !crate::theme::contextual(links) {
-        for b in bindings(p, id) {
-            if unsupported_window_inset(p, &b) {
-                count("list.window-insets".into(), 1);
+        for (site, b) in binding_sites(p, id) {
+            // UIKit's window geometry carries vertical padding through the
+            // size index and corrects the scroll anchor as insets change.
+            let vertical = links.style_column == Some(crate::StyleColumn::Ios)
+                && b.kind == BindingKind::Style
+                && matches!(
+                    StyleId::from_bit(u32::from(b.id)),
+                    Some(StyleId::PaddingTop | StyleId::PaddingBottom)
+                );
+            if !vertical && unsupported_window_inset(p, &b) {
+                count("list.window-insets".into(), site);
             }
             if let Some(reason) = window_policy_gap(p, &b) {
-                count(reason.into(), 1);
+                count(reason.into(), site);
             }
         }
     }
@@ -657,7 +745,7 @@ pub(super) fn repair(missing: &crate::Counts, reason: &mut String) {
         ),
         (
             "list.row-percentage-height",
-            "Give eager row content fixed height bounds so the row extents add exactly",
+            "Use fixed height bounds or height 100% through definite boxes in a horizontal flex strip",
         ),
         (
             "list.row-percentage-inset",

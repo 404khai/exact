@@ -738,9 +738,9 @@ component Detail:
     );
     assert!(controls.contains("zPosition"));
     assert!(controls.contains("clipMaskLayer"));
-    assert!(controls.contains("if expandedHitBounds.contains(local)"));
+    assert!(include_str!("../swift/WindowHit.swift").contains("expandedHitBounds.contains("));
     assert!(applier.contains("SceneLinkTextView(nodeId: id, frame: .zero)"));
-    assert!(drag_drop.contains("view.superview.map"));
+    assert!(drag_drop.contains("view.contentHit(at: point)"));
     assert!(input.contains("!view.isHiddenOrHasHiddenAncestor"));
     assert!(snapshot.contains("func isAccessibilityHidden(_ id: UInt32)"));
     assert!(text.contains("macWhitespaceIsPreLine(whitespace)"));
@@ -754,9 +754,8 @@ component Detail:
     assert!(links_full.contains(
         "let dark = field.superview != nil ? macViewIsDark(field) : host.isDarkAppearance"
     ));
-    assert!(links_full.contains(
-        "let dark = imgView.superview != nil ? macViewIsDark(imgView) : host.isDarkAppearance"
-    ));
+    assert!(links_full
+        .contains("let drawing = macViewAppearance(imgView.superview == nil ? host : imgView)"));
     assert!(links_full.contains(
         "let dark = areaScroll.superview != nil ? macViewIsDark(areaScroll) : host.isDarkAppearance"
     ));
@@ -1039,8 +1038,8 @@ fn macos_1253_incremental_apply_and_o1_key_dispatch_hold() {
     assert!(input.contains("sessionView?.isWindowKey = false"));
 
     // 4. Both editors take their writing settings from the field row.
-    assert!(field.contains("view.applySubstitutionHints(field.fieldHints)"));
-    assert!(links.contains("area.applySubstitutionHints(hints)"));
+    assert!(field.contains("MacWritingSettings(field.fieldHints).apply(to: view)"));
+    assert!(links.contains("areaScroll.writingSettings = MacWritingSettings(hints)"));
     assert!(links.contains("substitutionsOff: row.substitutions_off"));
     assert!(links.contains("correctionOff: row.correction_off, spellingOff: row.spelling_off"));
 
@@ -1260,8 +1259,9 @@ fn macos_wave6_dogfood_regressions_hold() {
     // 4. `Images.swift`: post-decode EXIC persistence, `object-fit: none` full-res decode,
     //    broken-URL clear on failure, raster tinting, and SF Symbol layout crispness (`Wave 6b`).
     assert!(images.contains("var pendingMeta: DiskMeta?"));
-    assert!(images.contains("if fit == 4 {"));
-    assert!(images.contains("case .failure:\n          // Clear stale bitmap"));
+    assert!(images.contains("try ImagePixels.decode("));
+    assert!(include_str!("../../../apple/image-pipeline/ImagePixels.swift").contains("fit == 4"));
+    assert!(images.contains("if self.currentImage == nil { self.onNatural?(nil) }"));
     assert!(images.contains("private func tintedRasterImage("));
     assert!(images.contains("imageLayer.contentsScale = usesCenter && kind != 2 ? 1.0 : scale"));
     assert!(images.contains("bounds.size != lastSymbolBounds"));

@@ -526,6 +526,25 @@ describe('the launcher and the engine command', () => {
     assert.deepEqual(seen, ['old', 'new', 'old', 'new']);
   });
 
+  test('a move to a different commit gives both commands before touching the game', async () => {
+    const { engine, game } = fresh(), current = readGame(game).line;
+    git(engine, 'commit', '--quiet', '--allow-empty', '-m', 'candidate');
+    const target = git(engine, 'rev-parse', 'HEAD').trim();
+    git(engine, 'checkout', '--quiet', current);
+    const { ran, commands } = spied();
+    const move = lock => main(['--dir', game, 'engine', target], { commands, lock });
+    await assert.rejects(move(() => assert.fail('started a lock before checking the checkout')), {
+      message: `the engine checkout is at ${current}, but you requested ${target}; fix: git -C engine checkout ${target} && ./game engine ${target}`,
+    });
+    assert.equal(readGame(game).line, current);
+    assert.equal(engineState(engine).commit, current);
+    assert.deepEqual(ran, []);
+    git(engine, 'checkout', '--quiet', target);
+    await move(copiedLock);
+    assert.equal(readGame(game).line, target);
+    assert.deepEqual(ran, ['test', 'prove']);
+  });
+
   test('a move of the line that is refused puts the manifest, the lock and the toolchain file back', async () => {
     const { engine, game } = fresh(), kept = ['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'].map(file => read(game, file));
     git(engine, 'commit', '--quiet', '--allow-empty', '-m', 'another');

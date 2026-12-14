@@ -273,11 +273,14 @@ fn captured_shown_image_load_event_dispatches_action_and_rejects_stale_generatio
 #[test]
 fn field_insets_follow_the_content_box_through_restyle() {
     let manifest = r#"{"name":"Fields","app":{"id":"org.example.fields","name":"Fields"}}"#;
-    let plan = compile_app(
-        manifest,
-        include_str!("../../../apps/apple-fields/app.contract"),
-    )
-    .unwrap();
+    let fields = include_str!("../../../apps/apple-fields/app.contract");
+    check_field_insets(compile_app(manifest, fields).unwrap());
+    let area = fields.replacen("input value=", "textarea value=", 1);
+    assert_ne!(fields, area);
+    check_field_insets(compile_app(manifest, &area).unwrap());
+}
+
+fn check_field_insets(plan: Plan) {
     let host = HostInputs {
         viewport: Viewport {
             width: 390.,
@@ -406,4 +409,59 @@ fn completed_field_value_dispatches_change_once_without_repeating_input() {
         apply_next(&mut engine, &mut scene);
         assert_eq!(scene.row::<exact_scene::Text>(status).unwrap().1, "1|2|");
     }
+}
+
+#[test]
+fn scale_origin_tracks_the_mounted_border_box() {
+    let plan = contract::compile(r#"component App:
+  state wide = false
+  action resize:
+    wide = !wide
+  view:
+    column:
+      button "Resize" press=resize testId="resize"
+      view testId="panel" width=(wide ? 240 : 180) height=100 scale=0.5 transform-origin="left center" transition="scale 200ms ease-in"
+      view testId="badge" width=120 height=80 scale=1.25 transform-origin="75% 10px"
+      view testId="default" width=120 height=80 scale=1.25
+"#).unwrap();
+    let host = HostInputs {
+        viewport: Viewport {
+            width: 390.,
+            height: 844.,
+            font: 16.,
+        },
+        platform: Box::new(FixedMeasure),
+        column: StyleColumn::Ios,
+    };
+    let mut engine = CoreEngine::new(plan, 1, host).unwrap();
+    let mut snapshot = Snapshot::default();
+    engine.open("/").unwrap();
+    apply_next(&mut engine, &mut snapshot);
+    let mut find = |name: &str| match engine
+        .sync(Question::Find {
+            test_id: name.into(),
+        })
+        .unwrap()
+    {
+        Answered::Node(Some(id)) => id,
+        _ => panic!("missing {name}"),
+    };
+    let resize = find("resize");
+    let panel = find("panel");
+    let badge = find("badge");
+    let centered = find("default");
+    let row = |s: &Snapshot, id| s.row::<exact_scene::Transform>(id).unwrap().0;
+    let initial = row(&snapshot, panel);
+    assert_eq!((initial.tx, initial.ty, initial.scale), (-45., 0., 0.5));
+    assert_eq!(initial.transitions, 1 | 32);
+    assert_eq!(initial.scale_timing.duration, 0.2);
+    assert_eq!(initial.scale_timing.curve, 2);
+    let corner = row(&snapshot, badge);
+    assert_eq!((corner.tx, corner.ty), (-7.5, 7.5));
+    let middle = row(&snapshot, centered);
+    assert_eq!((middle.tx, middle.ty), (0., 0.));
+    assert_eq!(engine.post(Event::Press { node: resize }), Verdict::Queued);
+    assert_eq!(engine.run(), Verdict::Accepted);
+    apply_next(&mut engine, &mut snapshot);
+    assert_eq!(row(&snapshot, panel).tx, -60.);
 }

@@ -609,12 +609,27 @@ fn dynamic_transform_values_are_not_rejected_from_their_initial_values() {
         "overflow=clipping padding=pad border-width=pad border-style=line",
         "width=size height=size box-sizing=sizing padding=pad border-width=pad border-style=line margin=offset inset=offset scale=factor translate=shift transform-origin=origin",
     ).replace("  state value = 0\n", "  state value = 0\n  state clipping = \"hidden\"\n  state size = \"100%\"\n  state sizing = \"border-box\"\n  state pad = 0\n  state line = \"none\"\n  state offset = 0\n  state factor = 1\n  state shift = \"0px\"\n  state origin = \"50% 50%\"\n");
-    assert!(eligibility(&src, true).is_empty());
     let invalid = src.replace(
         "state sizing = \"border-box\"",
         "state sizing = \"content-box\"",
     );
-    assert!(eligibility(&invalid, false).is_empty());
+    for (source, binds) in [(&src, true), (&invalid, false)] {
+        let (plan, warnings) = contract::compile_warned(source);
+        assert!(warnings.iter().all(|w| w.id != ELIGIBILITY), "{warnings:?}");
+        // The layout solver requires fixed clipping even when the compiler accepts
+        // dynamic transform geometry. Exercise both sides of that boundary.
+        let error = Runner::boot(
+            plan.unwrap(),
+            NoData,
+            Kernel::with_monospace(),
+            Default::default(),
+            "/",
+        )
+        .err()
+        .expect("an open overflow binding cannot select the clip axes");
+        assert!(error.contains("style.overflow_x"), "{error}");
+        assert!(eligibility(&source.replace("overflow=clipping", CLIP), binds).is_empty());
+    }
     // A length relative to a font size is resolved only when the app runs.
     let relative = eligibility_source(CLIP, &format!("{FULL} padding=\"1rem\""));
     let (result, warnings) = contract::compile_warned(&relative);

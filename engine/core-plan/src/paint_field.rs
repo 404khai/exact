@@ -5,6 +5,8 @@ use crate::vocab::no_std_prelude::*;
 pub enum PaintField {
     Background,
     ObjectFit,
+    SymbolRendering,
+    SymbolPalette,
     Tint,
     Shadows,
     ZIndex,
@@ -15,8 +17,10 @@ pub enum PaintField {
     TranslatePercent,
     TranslateZ,
     Scale,
+    TransformOrigin,
     ColorScheme,
     AccentColor,
+    CaretColor,
     GlassTint,
     Border(usize),
     Corner(usize),
@@ -53,6 +57,10 @@ pub fn field(name: &str) -> Option<PaintField> {
         Some(PaintField::ZIndex)
     } else if name == "opacity" {
         Some(PaintField::Opacity)
+    } else if name == "symbol_rendering" {
+        Some(PaintField::SymbolRendering)
+    } else if name == "symbol_palette" {
+        Some(PaintField::SymbolPalette)
     } else if name == "object_fit" {
         Some(PaintField::ObjectFit)
     } else if name == "fill" {
@@ -65,12 +73,16 @@ pub fn field(name: &str) -> Option<PaintField> {
         Some(PaintField::TranslatePercent)
     } else if name == "translate_z" {
         Some(PaintField::TranslateZ)
+    } else if name == "transform_origin" {
+        Some(PaintField::TransformOrigin)
     } else if name == "scale" {
         Some(PaintField::Scale)
     } else if name == "color_scheme" {
         Some(PaintField::ColorScheme)
     } else if name == "accent_color" {
         Some(PaintField::AccentColor)
+    } else if name == "caret_color" {
+        Some(PaintField::CaretColor)
     } else if name == "glass_tint" {
         Some(PaintField::GlassTint)
     } else if let Some(side) = name.strip_prefix("border_color_") {

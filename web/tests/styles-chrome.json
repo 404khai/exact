@@ -6485,6 +6485,60 @@
    "same": true,
    "absent": true,
    "inherited": false
+  },
+  "clip_path=\"none\"": {
+   "generated": "position:relative;display:flex;clip-path:none;",
+   "same": true,
+   "absent": false,
+   "inherited": false
+  },
+  "clip_path=\"inset(50%)\"": {
+   "generated": "position:relative;display:flex;clip-path:inset(50% 50% 50% 50% round 0px);",
+   "same": true,
+   "absent": false,
+   "inherited": false
+  },
+  "clip_path=\"inset(2px 5% round 3px)\"": {
+   "generated": "position:relative;display:flex;clip-path:inset(2px 5% 2px 5% round 3px);",
+   "same": true,
+   "absent": false,
+   "inherited": false
+  },
+  "clip_path=\"ellipse(45% 30% at 50% 50%)\"": {
+   "generated": "position:relative;display:flex;clip-path:ellipse(45% 30% at 50% 50%);",
+   "same": true,
+   "absent": false,
+   "inherited": false
+  },
+  "clip_path=\"circle(8px)\"": {
+   "generated": "position:relative;display:flex;clip-path:circle(8px);",
+   "same": true,
+   "absent": false,
+   "inherited": false
+  },
+  "clip_path=\"circle(8px at center)\"": {
+   "generated": "position:relative;display:flex;clip-path:circle(8px at 50% 50%);",
+   "same": true,
+   "absent": false,
+   "inherited": false
+  },
+  "clip_path=\"polygon(0 0, 100% 0, 0 100%)\"": {
+   "generated": "position:relative;display:flex;clip-path:polygon(0px 0px, 100% 0px, 0px 100%);",
+   "same": true,
+   "absent": false,
+   "inherited": false
+  },
+  "clip_path=\"path('M0 0 L10 0 L10 10 Z')\"": {
+   "generated": "position:relative;display:flex;clip-path:path(\"M 0 0 L 10 0 L 10 10 Z\");",
+   "same": true,
+   "absent": false,
+   "inherited": false
+  },
+  "clip_path=<absent>": {
+   "generated": "position:relative;display:flex;",
+   "same": true,
+   "absent": true,
+   "inherited": false
   }
  }
 }

@@ -2,6 +2,24 @@
 //! helpers extracted from `build.rs`.
 use super::*;
 
+pub(super) fn text_sources(sources: &mut Vec<PathBuf>, text_styles: bool, typography: bool) {
+    if text_styles {
+        sources.extend(
+            ["TextStyle", "TextMeasurement"]
+                .map(|name| root().join(format!("apple/swift/{name}.swift"))),
+        );
+        let sizing = if typography {
+            "TextMeasureTypography"
+        } else {
+            "TextMeasureLabel"
+        };
+        sources.push(root().join(format!("apple/swift/{sizing}.swift")));
+    }
+    if typography {
+        sources.push(root().join("apple/swift/Typography.swift"));
+    }
+}
+
 pub(super) struct SwiftLinkInputs<'a> {
     pub app: &'a str,
     pub app_dir: &'a Path,
@@ -31,6 +49,7 @@ pub(super) struct SwiftLinkInputs<'a> {
     pub probe: Option<origin_product::Probe<'a>>,
     pub selected_inputs: Option<captured_inputs::CapturedInputs>,
     pub app_worlds: &'a BTreeMap<String, String>,
+    pub two_contacts: bool,
     pub delivery_json: Option<&'a [u8]>,
     pub auth: Option<&'a str>,
     pub own: &'a core_product::Selected,
@@ -147,6 +166,7 @@ pub(super) fn compile_and_link(
         &root(),
         ctx.app_worlds,
         ctx.selected_inputs.is_some(),
+        ctx.two_contacts,
         &mut bridge,
         &mut sources,
     );
@@ -171,6 +191,9 @@ pub(super) fn compile_and_link(
     ]);
     args.push(ctx.out.join("Bridge.h").display().to_string());
     source_paths(&mut args, ctx.out, ctx.sdk);
+    if ctx.native_views {
+        native_views::link_frameworks(ctx.app_dir, ctx.sdk_name, ctx.bundle, &mut args)?;
+    }
     for directory in [ctx.out.to_path_buf(), root().join("apple/include")] {
         args.extend(["-I".into(), directory.display().to_string()]);
     }
@@ -610,7 +633,7 @@ fn link_and_finalize(
         .filter(|name| symbols.contains(name))
         .collect();
     if !ctx.transform && !transform_roots.is_empty() {
-        return Err(format!("an app without translate reaches {transform_roots:?}; select TransformHost.swift only by use").into());
+        return Err(format!("an app without box transforms reaches {transform_roots:?}; select TransformHost.swift only by use").into());
     }
     let tab_bar_roots: Vec<&str> = ["TabBarHost", "UITabAccessory"]
         .into_iter()

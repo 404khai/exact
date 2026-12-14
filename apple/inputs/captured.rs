@@ -492,11 +492,12 @@ macro_rules! host_entries {
             publication_generation: u32,
             target: *const Target,
             offset: f64,
+            maximum: f64,
             completed: bool,
         ) -> bool {
             let s = &mut *raw.cast::<Session<$e>>();
             let (record, value) = exact_engine_api::scroll_observation(
-                session, publication_generation, *target, offset, completed,
+                session, publication_generation, *target, offset, maximum, completed,
             );
             match drain(s, &mut false) {
                 Ok(()) => s.post(Event::Observed { record, value }) && s.run(),
@@ -523,6 +524,14 @@ macro_rules! host_entries {
             *min = lo;
             *max = hi;
             true
+        }
+        /// # Safety
+        /// Supply the live, exclusive session for this constructor family.
+        #[cfg(exact_host_appkit)]
+        #[export_name = concat!($prefix, "list_row_count")]
+        pub unsafe extern "C" fn list_row_count(raw: *mut c_void, node: u32) -> usize {
+            let s = &mut *raw.cast::<Session<$e>>();
+            s.engine().ok().and_then(|e| e.engine.list_row_count(node)).unwrap_or(0)
         }
         /// # Safety
         /// Session is live and exclusive.

@@ -34,9 +34,15 @@ extension SessionView {
     for (index, view) in focusables.enumerated() {
       view.nextKeyView = focusables[(index + 1) % focusables.count]
     }
-    if owner === window && !focusables.isEmpty && owner.firstResponder === owner {
-      owner.makeFirstResponder(self)
-    }
+    restoreRootResponder()
+  }
+
+  // A window can remain its own responder at launch or after an editor is removed.
+  // AppKit does not forward those keys to its content view.
+  func restoreRootResponder() {
+    guard let window, !retired, window.firstResponder === window, macInputWindow(self) === window
+    else { return }
+    window.makeFirstResponder(self)
   }
 
   /// Synchronously enqueue any owed `blur` / `focusout` event before processing the next key,
@@ -52,12 +58,9 @@ extension SessionView {
 
   /// Resolves hover (`hover-enter = 7`, `hover-leave = 8`) and cursor from one root pointer
   /// coordinate without per-node `NSTrackingArea`s or `resetCursorRects()` overrides (`D3.2`).
-  func updatePointerTarget(windowPoint: NSPoint) {
-    let local = convert(windowPoint, from: nil)
-    // In AppKit, `NSView.hitTest(_:)` expects the point in the receiver's SUPERview coordinate
-    // space (not bounds space)! Convert `windowPoint` into `superview` for `self.hitTest`.
-    let inSuper = superview.map { $0.convert(windowPoint, from: nil) } ?? local
-    let hit = bounds.contains(local) ? hitTest(inSuper) : nil
+  func updatePointerTarget(windowPoint: NSPoint, motion: NSEvent? = nil) {
+    let hit = contentHit(at: windowPoint)
+    if let motion { pointerInput.moved(self, motion, hit) }
     // A nested action owns the click and cursor. Its row can still own hover.
     let nextId = appHoverTarget(hit, self)
     let prevId = hoveredNode
@@ -85,7 +88,13 @@ extension SessionView {
       if posted { take() }
     }
 
-    if hit is NSTextField || hit is NSTextView {
+    if let cursor = pointerInput.cursor(hit) {
+      currentCursor = cursor
+    } else if hit == nil {
+      // Leave the cursor of a toolbar or another window alone.
+      currentCursor = .arrow
+      return
+    } else if hit is NSTextField || hit is NSTextView {
       currentCursor = .iBeam
     } else if let box = hit as? SceneBoxView, box.isPressable && !box.isDisabled {
       currentCursor = .pointingHand
@@ -96,7 +105,7 @@ extension SessionView {
   }
 
   override func mouseMoved(with event: NSEvent) {
-    updatePointerTarget(windowPoint: event.locationInWindow)
+    updatePointerTarget(windowPoint: event.locationInWindow, motion: event)
   }
 
   override func mouseExited(with event: NSEvent) {
@@ -110,7 +119,7 @@ extension SessionView {
         revision: snapshot.header.revision, node: prev, generation: node.generation)
       if postAppNativeEvent(session, target, 8, "", snapshot) { take() }
     }
-    currentCursor = .arrow
+    currentCursor = pointerInput.cursor(nil) ?? .arrow
     currentCursor.set()
   }
 
@@ -121,8 +130,7 @@ extension SessionView {
   override func rightMouseDown(with event: NSEvent) {
     flushPendingFocusOut()
     let local = convert(event.locationInWindow, from: nil)
-    let inSuper = superview.map { $0.convert(event.locationInWindow, from: nil) } ?? local
-    let hit = bounds.contains(local) ? appContextHit(self, inSuper) : nil
+    let hit = appContextHit(self, event.locationInWindow)
     var cur: NSView? = hit
     var targetId: UInt32?
     while let v = cur {
@@ -179,13 +187,16 @@ extension SessionView {
       current = UInt32(exactly: snapshot.parent(id))
     }
     for id in keyListeners.order {
-      if let listener = eligible(id) { return listener }
+      if let listener = eligible(id), listener.kind != SceneKind.field.rawValue { return listener }
     }
     return nil
   }
 
   @discardableResult
   func dispatchMacKeyEvent(_ event: NSEvent) -> Bool {
+    editorIdle.activity()
+    // AppKit can forward a key the native editor did not consume.
+    if editorKeys.delivered === event { return true }
     flushPendingFocusOut()
     guard let session, let snapshot else { return false }
     let modalOpen = macosHasDialogs && appOpenDialogsCount(self) > 0
@@ -194,10 +205,9 @@ extension SessionView {
       return true
     }
     if let node = keyListener(in: snapshot, modalOpen: modalOpen) {
-      let payload = macKeyboardPayload(event, composing: false)
       let target = ExactSceneTarget(
         revision: snapshot.header.revision, node: node.node, generation: node.generation)
-      if postAppNativeEvent(session, target, 6, payload, snapshot) {
+      if shortcutInput.postKey(self, session, target, snapshot, event) {
         take()
         return true
       }
@@ -210,17 +220,29 @@ extension SessionView {
     return false
   }
 
-  func performAccessiblePress(_ id: UInt32) -> Bool {
-    flushPendingFocusOut()
-    guard let session, let snapshot, let node = snapshot.node(id),
-      snapshot.acceptsTarget(id, generation: node.generation),
+  private func pressTarget(_ id: UInt32, in snapshot: Snapshot) -> ExactSceneNode? {
+    guard let node = snapshot.node(id), snapshot.acceptsTarget(id, generation: node.generation),
       node.flags & (SceneFlag.pressable | SceneFlag.disabled) == SceneFlag.pressable
-    else { return false }
-    // Refuse presses on `display: none` (zero-sized) controls unless they are native toolbar
-    // chrome items projected into `NSToolbar` (`Wave 6h Bug #4`).
+    else { return nil }
+    // The native toolbar owns the size of its projected controls.
     if node.width <= 0 && node.height <= 0 && !isAppToolbarChromeNode(snapshot, id) {
-      return false
+      return nil
     }
+    return node
+  }
+
+  func performAccessiblePress(
+    _ id: UInt32, shortcut: Bool = false, stillEligible: () -> Bool = { true }
+  ) -> Bool {
+    flushPendingFocusOut()
+    guard let session, let snapshot, let node = pressTarget(id, in: snapshot) else { return false }
+    if finishAppFieldComposition(self) {
+      // The edit can remove or disable the command before the press is posted.
+      guard !macWorkspaceComposing(self), self.session == session, self.snapshot === snapshot,
+        pressTarget(id, in: snapshot)?.generation == node.generation
+      else { return shortcut }
+    }
+    guard stillEligible() else { return false }
     // 1. Check dialog invoker or dialog action part first (`apps/apple-alerts`).
     if macosHasDialogs && handleAppDialogPress(self, id, snapshot) {
       return true
@@ -231,7 +253,11 @@ extension SessionView {
     }
     let target = ExactSceneTarget(
       revision: snapshot.header.revision, node: id, generation: node.generation)
-    guard postAppPress(session, target, snapshot) else { return false }
+    if shortcut {
+      guard shortcutInput.post(session, target, snapshot) else { return false }
+    } else if !postAppPress(session, target, snapshot) {
+      return false
+    }
     take()
     return true
   }
@@ -372,6 +398,7 @@ final class ExactWindow: NSWindow {
 
   override func becomeKey() {
     super.becomeKey()
+    sessionView?.restoreRootResponder()
     sessionView?.isWindowKey = true
     if let sessionView {
       activateAppWindowMenus(sessionView)

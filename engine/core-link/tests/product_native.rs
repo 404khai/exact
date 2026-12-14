@@ -628,3 +628,212 @@ fn a_product_carries_an_answer_for_each_column_and_refuses_what_it_cannot() {
         assert!(dynamic.admit(&plan).unwrap().missing.is_empty());
     }
 }
+
+#[test]
+fn transfer_html_is_linked_only_for_a_string_call() {
+    let source = r#"component App:
+  state name = "Bay"
+  view:
+    text `<p>${escapeHtml(name)}</p><img alt="${escapeHtml(name)}">`
+"#;
+    let plan = contract::compile(source).unwrap();
+    let unchanged = contract::compile(&source.replace("escapeHtml(name)", "name")).unwrap();
+    for native in [true, false] {
+        let links = |plan| exact_core_link::emit_native(plan, false, false, native, false).unwrap();
+        assert!(links(&plan).contains("calls::escape_html"));
+        assert!(!links(&unchanged).contains("calls::escape_html"));
+    }
+    for bad in ["escapeHtml(1)", "escapeHtml()", "escapeHtml(name, name)"] {
+        assert!(
+            contract::compile(&source.replace("escapeHtml(name)", bad)).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn rem_line_height_tracks_the_body_under_a_fixed_font_size() {
+    let plan = contract::compile(
+        r#"component App:
+  state tall = true
+  view:
+    column font-size=12:
+      text "Literal" line-height="1.5rem"
+      text "Choice" line-height=(tall ? "1.5rem" : "14px")
+      text "Fixed" line-height="24px"
+      text "Multiplier" line-height=1.5
+"#,
+    )
+    .unwrap();
+    let space = exact_core::layout_seam::Constraints::new(320 * 64, 640 * 64);
+    let mut session =
+        exact_core_link::boot(&plan, 1, space, exact_core_plan::StyleColumn::Ios).unwrap();
+    let root = session.reader().node_at(0).unwrap().id;
+    for size in [17., 24., 15.] {
+        let body = exact_core::style_ir::BodyFont::from_points(size).unwrap();
+        session.resize_session(&[root], space, body).unwrap();
+        for (index, height) in [(1, size * 1.5), (2, size * 1.5), (3, 24.), (4, 18.)] {
+            let text = session.reader().node_at(index).unwrap().id;
+            let style = session.core().computed_style(text).unwrap();
+            assert_eq!(
+                style
+                    .text
+                    .start
+                    .line_height(style.text.size(style.font_size)),
+                Some(height),
+                "node {index}, body {size}"
+            );
+        }
+    }
+    let links = exact_core_link::emit_native(&plan, false, false, false, false).unwrap();
+    assert!(links.contains("Rem("));
+}
+
+#[test]
+fn fractional_border_choices_preserve_paint_and_match_literal_layout() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_plan::StyleColumn;
+    let source = r##"component App:
+  state wide = false
+  action toggle:
+    wide = !wide
+  view:
+    column width=160:
+      column border-style="solid" border-color="#000000" border-width=(wide ? 1 : 0.333):
+        view height=16
+      column border-style="solid" border-color="#000000" border-width=0.333:
+        view height=16
+"##;
+    let plan = contract::compile(source).unwrap();
+    exact_core_link::admit_ios(&plan, false).unwrap();
+    exact_core_link::emit(&plan).unwrap();
+    let mut session = exact_core_link::boot(
+        plan,
+        3,
+        Constraints::new(320 * 64, 640 * 64),
+        StyleColumn::Ios,
+    )
+    .unwrap();
+    for (width, units) in [(0.333_f32, 21), (1., 64), (0.333, 21)] {
+        let id = session.reader().node_at(1).unwrap().id;
+        let literal = session.reader().node_at(3).unwrap().id;
+        assert_eq!(
+            session.core().computed_style(id).unwrap().painted_border(),
+            [width; 4]
+        );
+        let height = |id| session.core().layout_output(id).unwrap().rect.height;
+        assert_eq!(height(literal), 16 * 64 + 2 * 21);
+        assert_eq!(height(id), 16 * 64 + 2 * units);
+        session.action(exact_plan::ActionsId(0), &[]).unwrap();
+    }
+}
+
+#[test]
+fn fractional_border_admission_still_checks_the_coordinate_limit() {
+    for (width, reason) in [
+        ("33554432", "layout.border-width-grid"),
+        ("(wide ? 33554432 : 0.333)", "style-binding.computed"),
+    ] {
+        let source = format!(
+            r##"component App:
+  state wide = false
+  view:
+    column border-top-style="solid" border-top-color="#000000" border-top-width={width}
+"##
+        );
+        let plan = contract::compile(&source).unwrap();
+        let links = exact_core_link::dynamic(exact_core_plan::StyleColumn::Ios);
+        let missing = links.admit(&plan).unwrap().missing;
+        assert_eq!(missing.get(reason), Some(&1), "{width}: {missing:?}");
+    }
+}
+
+#[test]
+fn fixed_shadow_tokens_match_inline_layers_and_switch_off() {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_plan::paint::ShadowColour;
+    use exact_core_plan::StyleColumn;
+
+    let dir = std::env::temp_dir().join(format!("exact-product-shadow-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let css = "1px 2px 3px light-dark(#11223344, #55667788), inset 0 1px 4px #abcdef";
+    std::fs::write(
+        dir.join("app.forma"),
+        format!("forma sample\n\ntheme\n  shadow.tile: box-shadow = {css}\n"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("app.contract"),
+        format!(
+            r#"component App:
+  state raised = true
+  action toggle:
+    raised = !raised
+  view:
+    column:
+      view width=40 height=20 box-shadow="{css}"
+      view width=40 height=20 box-shadow="shadow.tile"
+      view width=40 height=20 box-shadow=(raised ? "shadow.tile" : "none")
+"#
+        ),
+    )
+    .unwrap();
+    let plan = contract::compile_path(&dir.join("app.contract")).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    exact_core_link::admit_ios(&plan, false).unwrap();
+    let emitted = exact_core_link::emit(&plan).unwrap();
+    let resolved = exact_core_plan::theme_fixed_literal(&plan, "shadow.tile").unwrap();
+    assert!(emitted.contains(&format!("{resolved:?}")));
+    let mut session = exact_core_link::boot(
+        plan,
+        3,
+        Constraints::new(320 * 64, 640 * 64),
+        StyleColumn::Ios,
+    )
+    .unwrap();
+    for raised in [true, false, true] {
+        let layers = |site| {
+            let row = session.reader().node_at(site).unwrap();
+            let paint = session
+                .style_reader()
+                .paint(site, &row, [40., 20.])
+                .unwrap();
+            paint.shadows.to_vec()
+        };
+        let literal = layers(1);
+        assert_eq!(literal.len(), 2);
+        assert_eq!(
+            literal[0].colour,
+            ShadowColour::Pair([0x11223344, 0x55667788])
+        );
+        assert!(literal[1].inset);
+        assert_eq!(layers(2), literal);
+        assert_eq!(layers(3), if raised { literal } else { Vec::new() });
+        session.action(exact_plan::ActionsId(0), &[]).unwrap();
+    }
+}
+
+#[test]
+fn fixed_shadow_tokens_exclude_roles_slices_and_empty_values() {
+    let layer = "1px 2px 3px #112233";
+    for (role, value, slices) in [
+        ("AccentColor", layer, &[][..]),
+        ("", layer, &[layer, "none"][..]),
+        ("", " ", &[][..]),
+    ] {
+        let mut builder = exact_plan::builder::PlanBuilder::from_plan(
+            contract::compile("component App:\n  view:\n    text \"Sample\"\n").unwrap(),
+        );
+        builder.theme_token("shadow.tile", role, value, 3, slices);
+        let plan = builder.finish().unwrap();
+        assert_eq!(
+            exact_core_plan::theme_fixed_literal(&plan, "shadow.tile"),
+            None
+        );
+        let missing = exact_core_link::dynamic(exact_core_plan::StyleColumn::Ios)
+            .admit(&plan)
+            .unwrap()
+            .missing;
+        assert_eq!(missing.get("theme.contextual"), Some(&1));
+    }
+}

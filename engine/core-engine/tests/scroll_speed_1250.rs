@@ -586,3 +586,241 @@ fn scrollend_horizontal_favorites_read_the_last_position_for_the_bound_visit() {
         .iter()
         .any(|w| w.value.contains("17:271")));
 }
+
+#[test]
+fn stationary_pointer_tracks_a_card_through_two_scrollports() {
+    use exact_scene::Phase::{Changed, Completed};
+    let (mut engine, mut strip) = boot_report(
+        r#"component App
+  state aim = ""
+  state end = ""
+  action moved(left: number, top: number)
+    let card = frame("card")
+    let strip = frame("strip")
+    let before = card.x + card.width / 2 > 147
+    aim = `${strip.x}:${strip.y}:${card.x}:${card.y}:${before}`
+  action settled
+    end = `end:${measure("card").x}:${frame("card").y}`
+  view
+    column width="100%" height="100%"
+      scroll width=320 height=180 testId="page"
+        column width=320 height=500 flex-shrink=0 padding-left="env(safe-area-inset-left)" padding-top="env(safe-area-inset-top)"
+          scroll id="strip" testId="list" width=200 height=80 overflow-x="auto" overflow-y="hidden" scroll=moved scrollend=settled
+            row width=600 height=80 flex-shrink=0
+              view width=60 height=80
+              view id="card" width=80 height=80
+"#,
+    );
+    let mut sample = engine.viewport_sample();
+    sample.safe_area.left = 84.;
+    sample.safe_area.top = 60.;
+    assert_eq!(engine.resize_with_sample(sample), Verdict::Accepted);
+    let h = engine.take_revision().unwrap().unwrap().header;
+    assert_eq!(
+        engine.acknowledge(Acknowledgement::new(h.session, h.revision, h.generation)),
+        Verdict::Accepted
+    );
+    strip.revision = h.revision;
+    strip.generation = h.generation;
+    let Ok(Answered::Node(Some(page))) = engine.sync(Question::Find {
+        test_id: "page".into(),
+    }) else {
+        panic!("missing page");
+    };
+    assert!(scroll_and_take(&mut engine, page, ScrollMotion::Offset(22.)).is_none());
+    for (offset, phase, expected) in [
+        ("12.5", Changed, "84:38:131.5:38:true"),
+        ("52", Completed, "84:38:92:38:false"),
+        ("0", Changed, "84:38:144:38:true"),
+    ] {
+        assert_eq!(report(&mut engine, strip, offset, phase), Verdict::Accepted);
+        let writes = engine.turns(0).pop().unwrap().writes;
+        assert!(
+            writes.iter().any(|w| w.value.contains(expected)),
+            "{writes:?}"
+        );
+        if phase == Completed {
+            assert!(
+                writes.iter().any(|w| w.value.contains("end:92:38")),
+                "{writes:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn stationary_pointer_reads_the_mounted_row_after_a_window_jump() {
+    let source = VIRTUAL_LIST
+        .replace(
+            "  view",
+            r#"  state aim = ""
+  action moved(left: number, top: number)
+    aim = `${frame("messages").y}:${frame("row62").y}`
+  view"#,
+        )
+        .replace("list id=", "list scroll=moved id=")
+        .replace("row width=", "row id=`row${i}` width=");
+    let (mut engine, node) = boot(&source);
+    scroll_and_take(&mut engine, node, ScrollMotion::Offset(2480.));
+    scroll_and_take(&mut engine, node, ScrollMotion::By(5.));
+    let writes = engine.turns(0).pop().unwrap().writes;
+    assert!(
+        writes.iter().any(|w| w.value.contains("0:-5")),
+        "{writes:?}"
+    );
+}
+
+#[test]
+fn native_scroll_range_keeps_adjusted_end_and_rejects_bad_reports() {
+    use exact_scene::Phase::{Changed, Completed};
+    let (mut engine, strip) = boot_report(
+        r#"component App
+  state mark = ""
+  state end = ""
+  action moved(x: number, y: number, e: ScrollEvent)
+    mark = `${x}:${y}:${e.scrollLeft}:${e.scrollWidth}:${e.clientWidth}`
+  action settled
+    end = `at:${mark}`
+  view
+    column width="100%" height="100%"
+      scroll width=240 height=100 overflow-x="auto" overflow-y="hidden" testId="list" scroll=moved scrollend=settled
+        row width=720 height=40 flex-shrink=0
+          text "Cards"
+"#,
+    );
+    for bad in ["4/NaN", "2/inf", "NaN/564", "3/-1", "1/3/4", "7/"] {
+        assert_eq!(report(&mut engine, strip, bad, Completed), Verdict::Dropped);
+    }
+    for (value, phase, want) in [
+        ("480/564", Changed, "480:0:480:804:240"),
+        ("556.5/564", Changed, "556.5:0:556.5:804:240"),
+        ("580/564", Completed, "at:564:0:564:804:240"),
+        ("500/430", Changed, "430:0:430:670:240"),
+        ("-24/430", Changed, "0:0:0:670:240"),
+        ("700", Changed, "480:0:480:720:240"),
+    ] {
+        assert_eq!(report(&mut engine, strip, value, phase), Verdict::Accepted);
+        let writes = engine.turns(0).pop().unwrap().writes;
+        assert!(
+            writes.iter().any(|w| w.value == format!("\"{want}\"")),
+            "{writes:?}"
+        );
+    }
+}
+
+#[test]
+fn native_scroll_range_accepts_a_fractional_position_in_the_follow_end_margin() {
+    let source = VIRTUAL_LIST.replace("virtualized=true", "virtualized=true scrollFollowEnd=true");
+    let (mut engine, list) = boot_report(&source);
+    for offset in ["0/3000", "2999.5/3000", "3000/3000"] {
+        assert_eq!(
+            report(&mut engine, list, offset, exact_scene::Phase::Changed),
+            Verdict::Accepted,
+            "{offset}"
+        );
+    }
+}
+
+#[test]
+fn native_scroll_range_keeps_list_window_bounded_while_reporting_the_real_end() {
+    use exact_scene::Phase::{Changed, Completed};
+    let source = VIRTUAL_LIST
+        .replace("row width=", "row testId=`item-${i}` width=")
+        .replace(
+            "  view",
+            r#"  state position = ""
+  action moved(x: number, y: number, e: ScrollEvent)
+    position = `${y}:${e.scrollHeight}:${e.clientHeight}`
+  view"#,
+        )
+        .replace("list id=", "list scroll=moved id=");
+    let (mut engine, list) = boot_report(&source);
+    assert_eq!(
+        report(&mut engine, list, "0/3084", Changed),
+        Verdict::Accepted
+    );
+    let mut landing = None;
+    for (phase, expected) in [
+        (Changed, Some("\"3084:3284:200\"")),
+        (Changed, None),
+        (Completed, None),
+    ] {
+        assert_eq!(
+            report(&mut engine, list, "3084/3084", phase),
+            Verdict::Accepted
+        );
+        let writes = engine.turns(0).pop().unwrap().writes;
+        assert_eq!(writes.first().map(|w| w.value.as_str()), expected);
+        let mounted: Vec<_> = (0..80)
+            .filter_map(|i| {
+                let test_id = format!("item-{i}");
+                let Answered::Node(node) = engine.sync(Question::Find { test_id }).unwrap() else {
+                    panic!("expected a row lookup");
+                };
+                node.map(|node| (i, node))
+            })
+            .collect();
+        assert_eq!(mounted.last().unwrap().0, 79);
+        assert_eq!(landing.get_or_insert_with(|| mounted.clone()), &mounted);
+        #[cfg(debug_assertions)]
+        {
+            let window = engine.probe_window_position(list.node).unwrap();
+            assert_eq!((window.offset, window.maximum), (3084., 3000.));
+        }
+    }
+}
+
+#[test]
+fn native_scroll_range_remeasures_a_grown_row_before_a_single_final_jump() {
+    use exact_scene::Phase::{Changed, Completed};
+    let source = VIRTUAL_LIST
+        .replace(
+            "  view",
+            r#"  state grown = false
+  state position = 0
+  action moved(x: number, y: number)
+    position = y
+  action grow
+    grown = true
+  view"#,
+        )
+        .replace("list id=", "list scroll=moved id=")
+        .replace(
+            "row width=\"100%\" height=40",
+            r#"row testId=`item-${i}` width="100%" height=(grown && i == 75 ? 2040 : 40)"#,
+        )
+        + "      button \"Grow\" testId=\"grow\" height=0 press=grow\n";
+    let (mut engine, mut list) = boot_report(&source);
+    let find = |engine: &mut CoreEngine, name: &str| {
+        let Answered::Node(node) = engine
+            .sync(Question::Find {
+                test_id: name.into(),
+            })
+            .unwrap()
+        else {
+            panic!("expected node");
+        };
+        node
+    };
+    assert_eq!(
+        report(&mut engine, list, "3000/3000", Changed),
+        Verdict::Accepted
+    );
+    let grow = find(&mut engine, "grow").unwrap();
+    assert_eq!(engine.post(Event::Press { node: grow }), Verdict::Queued);
+    assert_eq!(engine.run(), Verdict::Accepted);
+    let h = engine.take_revision().unwrap().unwrap().header;
+    assert_eq!(
+        engine.acknowledge(Acknowledgement::new(h.session, h.revision, h.generation)),
+        Verdict::Accepted
+    );
+    list.revision = h.revision;
+    list.generation = h.generation;
+    assert_eq!(
+        report(&mut engine, list, "5000/5000", Completed),
+        Verdict::Accepted
+    );
+    let writes = engine.turns(0).pop().unwrap().writes;
+    assert!(writes.iter().any(|w| w.value == "5000"), "{writes:?}");
+    assert!(find(&mut engine, "item-79").is_some(), "missing last row");
+}

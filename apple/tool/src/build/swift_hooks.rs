@@ -260,9 +260,11 @@ pub(super) struct SwiftHooks {
     pub native_hints: bool,
     pub vectors: bool,
     pub hrefs: bool,
+    pub spring_links: bool,
     pub images: bool,
     pub image_load: bool,
     pub image_edges: bool,
+    pub symbol_paint: bool,
     pub video: bool,
     pub native_views: bool,
     pub select_control: bool,
@@ -284,6 +286,7 @@ pub(super) struct SwiftHooks {
     pub worker_engine: bool,
     pub scroll: bool,
     pub scroll_touch: bool,
+    pub pinned_headers: bool,
     pub viewport: bool,
     pub fold_env: bool,
     pub keyboard_geometry: bool,
@@ -295,6 +298,7 @@ pub(super) struct SwiftHooks {
     pub canvas: bool,
     pub worlds: bool,
     pub world_surface: Option<String>,
+    pub contact_surfaces: Vec<String>,
     pub sdui: bool,
     pub canvas_field_events: bool,
     pub resident: bool,
@@ -461,9 +465,7 @@ impl SwiftHooks {
                 "UILabel"
             }
         );
-        if self.appearance {
-            let _ = writeln!(out, "typealias SceneScrollBase = {scroll}");
-        }
+        self.emit_scroll_base(out, scroll);
         if self.scroll_touch {
             if self.appearance {
                 out.push_str("extension SceneControl: SceneTapTarget {}\n");
@@ -515,18 +517,7 @@ impl SwiftHooks {
             out.push_str("  @inline(__always) func refreshAppearance() {}\n");
             out.push_str("  @inline(__always) func mountOrder(_ roots: [UInt32]) -> [UInt32] { snapshot?.subtree(roots) ?? [] }\n");
         }
-        let canvas_type = if self.worlds {
-            "WorldView.self"
-        } else if self.canvas {
-            "SceneCanvas.self"
-        } else {
-            "nil"
-        };
-        let _ = writeln!(
-            out,
-            "  @inline(__always) func canvasViewType() -> UIView.Type? {{ {canvas_type} }}"
-        );
-        super::world::emit_swift_hooks(out, self.worlds, self.world_surface.as_deref());
+        super::world::emit_view_hooks(out, self);
         if self.tier2_text {
             out.push_str("  func tier2TextViewType(_ id: UInt32) -> UIView.Type? { (snapshot?.row(id, .glyphlines) as ExactSceneGlyphLines?) != nil ? GlyphTextView.self : nil }\n");
             out.push_str("  func isNonInteractiveTextView(_ view: UIView) -> Bool {\n");
@@ -572,7 +563,7 @@ impl SwiftHooks {
             };
             let _ = writeln!(
                 out,
-                "  @MainActor func gestureFace(_ id: UInt32) {{ guard let view = views[id], let s = snapshot else {{ return }}; let row: ExactSceneGesture? = s.row(id, .gesture); let dsl: String? = row.map {{ _ in stringBytes {{ exact_snapshot_side_text(s.raw, SceneTable.gesture.rawValue, UInt64(id), $0) }} }}; ExactGestureBridge.sync(view, in: self, nodeId: UInt64(id), dsl: dsl, paintLayer: {paint}{commit_arg}, styleMask: row?.style_mask ?? 0, tx: Double(row?.tx ?? 0), ty: Double(row?.ty ?? 0), scale: Double(row?.scale ?? 1), rotate: Double(row?.rotate ?? 0), opacity: Double(row?.opacity ?? 1), height: Double(row?.height ?? 0)) }}"
+                "  @MainActor func gestureFace(_ id: UInt32) {{ guard let view = views[id], let s = snapshot else {{ return }}; let row: ExactSceneGesture? = s.row(id, .gesture); let dsl: String? = row.map {{ _ in stringBytes {{ exact_snapshot_side_text(s.raw, SceneTable.gesture.rawValue, UInt64(id), $0) }} }}; ExactGestureBridge.sync(view, in: self, nodeId: UInt64(id), dsl: dsl, paintLayer: {paint}{commit_arg}, styleMask: row?.style_mask ?? 0, tx: Double(row?.tx ?? 0), ty: Double(row?.ty ?? 0), scale: Double(row?.scale ?? 1), rotate: Double(row?.rotate ?? 0), opacity: Double(row?.opacity ?? 1), height: Double(row?.height ?? 0), targetDepth: row?.target_depth ?? 0) }}"
             );
             let _ = writeln!(
                 out,
@@ -960,10 +951,24 @@ impl SwiftHooks {
                 out,
                 "@inline(__always) func isSceneScrollSurface(_ view: UIView) -> Bool {{ {surface} }}"
             );
-            let gesture = if self.gestures {
-                "view.gestureRecognizers?.contains(where: { $0 is ExactGestureBridge || $0 is ExactReorderRecognizer }) == true"
+            let mut kinds = vec![];
+            if self.gestures {
+                kinds.extend([
+                    "$0 is ExactGestureBridge",
+                    "$0 is ExactReorderRecognizer",
+                    "$0 is ExactHeightDrag",
+                ]);
+            }
+            if self.transform {
+                kinds.push("$0 is ScrollPolicyPan");
+            }
+            let gesture = if kinds.is_empty() {
+                "false".to_owned()
             } else {
-                "false"
+                format!(
+                    "view.gestureRecognizers?.contains(where: {{ {} }}) == true",
+                    kinds.join(" || ")
+                )
             };
             let _ = writeln!(
                 out,
@@ -1103,7 +1108,7 @@ impl SwiftHooks {
             }
             if self.worker_engine {
                 out.push_str(
-                    "@inline(__always) func resolveWorkerCustomFontHook(_ measurer: WorkerCoreTextMeasurer, _ family: UInt32, _ size: CGFloat, _ weight: UInt32, _ slant: UInt32) -> CTFont? { workerCustomFontsHost(for: measurer).resolveCTFont(family: family, size: size, weight: weight, slant: slant) }\n",
+                    "@inline(__always) func resolveWorkerCustomFontHook(_ measurer: WorkerCoreTextMeasurer, _ family: UInt32, _ size: CGFloat, _ weight: UInt32, _ slant: UInt32) -> CTFont? { family >= 3 ? workerCustomFontsHost(for: measurer).resolveCTFont(family: family, size: size, weight: weight, slant: slant) : nil }\n",
                 );
             }
         }
@@ -1117,6 +1122,10 @@ impl SwiftHooks {
             out.push_str(
                 "@MainActor @inline(__always) func notifyScrollRebalanceImages(_ view: SessionView) { view.scheduleImagePriorityRebalance() }\n",
             );
+        }
+        if self.images && self.symbol_paint {
+            out.push_str(exact_scene_images::SYMBOL_INK_SWIFT);
+            out.push_str(include_str!("../../../image-pipeline/SymbolPaint.swift"));
         }
         if self.image_edges {
             out.push_str(super::images::IMAGE_EDGES);

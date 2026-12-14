@@ -1357,7 +1357,11 @@ fn build_window_fixture(
             "-dead_strip",
             "-import-objc-header",
         ])
-        .arg(work.join("Bridge.h"))
+        .arg(if live {
+            mail::live_bridge(&root, selected.worker_engine)
+        } else {
+            work.join("Bridge.h")
+        })
         .arg("-I")
         .arg(&work)
         .arg("-I")
@@ -1370,8 +1374,15 @@ fn build_window_fixture(
         "Text",
         "Controls",
         "Input",
+        "WindowHit",
     ] {
-        compile.arg(host.join(format!("{source}.swift")));
+        if live && source == "Input" {
+            compile.arg(mail::window_input(&root, "MailWheelWindow"));
+        } else if name == "ListWeights" && source == "Input" {
+            compile.arg(mail::window_input(&root, "LabelScaleWindow"));
+        } else {
+            compile.arg(host.join(format!("{source}.swift")));
+        }
     }
     let menus = selected.dialogs || selected.menus || selected.shortcuts || selected.context_menus;
     let chrome = selected.nav_chrome
@@ -1402,6 +1413,7 @@ fn build_window_fixture(
         ),
         (chrome, "Chrome"),
         (selected.archive_plan.images, "Images"),
+        (selected.tier2, "GlyphText"),
         (selected.vectors, "Vectors"),
         (selected.custom_fonts, "Fonts"),
         (selected.clock, "Wake"),
@@ -1410,6 +1422,9 @@ fn build_window_fixture(
         if enabled {
             compile.arg(host.join(format!("{file}.swift")));
         }
+    }
+    if selected.tier2 {
+        compile.arg(work.join("ExglWire.swift"));
     }
     if selected.transport {
         compile.arg(ws.join("apple/transport/Carrier.swift"));
@@ -1429,18 +1444,18 @@ fn build_window_fixture(
     if selected.vectors {
         compile.arg(ws.join("apple/vectors/swift/VectorRecord.swift"));
     }
+    let core = if selected.tier2 {
+        "rust-core-tier2"
+    } else {
+        "rust-core"
+    };
+    let target = exact_macos::select::macos_target_triple();
+    let library = format!("release/libexact_apple_{}.a", product.piece);
     let status = compile
         .arg(work.join("Scene.swift"))
         .arg(work.join("Links.swift"))
         .arg(work.join("Clock.o"))
-        .arg(
-            work.join("rust-core")
-                .join(exact_macos::select::macos_target_triple())
-                .join(format!(
-                    "release/libexact_apple_{}.a",
-                    selected.archive_plan.piece
-                )),
-        )
+        .arg(work.join(core).join(target).join(library))
         .arg("-o")
         .arg(&executable)
         .status()

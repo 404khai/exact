@@ -907,6 +907,7 @@ pub(crate) fn reached(plan: &Plan) -> Vec<u32> {
         .map(|b| b.expr)
         .collect::<Vec<_>>();
     codes.extend(plan.regions.iter().flat_map(|r| [r.subject, r.key]));
+    codes.extend(plan.facts.replies.actions().map(|id| plan.action(id).body));
     codes.extend(
         plan.component_uses
             .iter()
@@ -979,6 +980,7 @@ fn written(plan: &Plan) -> BTreeSet<u32> {
     plan.view_handlers()
         .map(|h| h.action)
         .chain(plan.component_use_actions.iter().map(|ua| ua.target))
+        .chain(plan.facts.replies.actions())
         .flat_map(|action| {
             access(
                 plan,
@@ -990,6 +992,17 @@ fn written(plan: &Plan) -> BTreeSet<u32> {
 }
 pub(crate) fn depends(plan: &Plan, code: exact_plan::Code) -> bool {
     !access(plan, code, exact_plan::Opcode::LoadSlot).is_disjoint(writable(plan))
+}
+pub(crate) fn changing_regions(plan: &Plan) -> bool {
+    plan.regions.iter().any(|region| {
+        plan.baked_path(region.parent, region.arm)
+            && [region.subject, region.key].into_iter().any(|code| {
+                access(plan, code, Opcode::LoadSlot).into_iter().any(|id| {
+                    plan.router != Some(exact_plan::SlotsId(id))
+                        && !crate::bindings::fixed_slot(plan, id)
+                })
+            })
+    })
 }
 pub(crate) fn reads_state(plan: &Plan, code: exact_plan::Code) -> bool {
     access(plan, code, exact_plan::Opcode::LoadSlot)

@@ -28,7 +28,12 @@ struct MacKeyChord: Hashable {
 
   var belongsToEditor: Bool {
     if modifiers.intersection([.command, .control]).isEmpty { return true }
+    if modifiers == [.command, .option] && key == "V" { return true }
     return modifiers == .command && ["a", "c", "v", "x", "z", "Z"].contains(key)
+  }
+
+  var formatsMarkdown: Bool {
+    modifiers == .command && macMarkdownCommand(key) != nil
   }
 
   func hash(into hasher: inout Hasher) {
@@ -258,8 +263,9 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
   private var mounted: [UInt32: NSMenuItem] = [:]
   private var insertedCommands: [NSMenuItem] = []
   private var documentCommands: [NSMenuItem] = []
-  private var editorKeys: [(command: NSMenuItem, standard: NSMenuItem?, key: String)] = []
+  private var editorKeys: [(command: NSMenuItem, standard: NSMenuItem?, chord: MacKeyChord)] = []
   private var editorOwnsKeys = true
+  private var markdownOwnsKeys = true
   private(set) var activeContextMenu: NSMenu?
   var locatingOwner = false
   private var menuRequest: UInt64 = 0
@@ -358,12 +364,12 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
           title: entry.title, action: #selector(handleProjectedMenuItem(_:)),
           keyEquivalent: entry.chord?.key ?? "")
         item.keyEquivalentModifierMask = entry.chord?.modifiers ?? []
-        if let chord = entry.chord, chord.belongsToEditor {
+        if let chord = entry.chord, chord.belongsToEditor || chord.formatsMarkdown {
           let standard = edit.first {
             $0.keyEquivalent == chord.key && $0.keyEquivalentModifierMask == chord.modifiers
           }
           item.keyEquivalent = ""
-          editorKeys.append((item, standard, chord.key))
+          editorKeys.append((item, standard, chord))
         }
         item.target = self
         item.tag = Int(entry.nodeId)
@@ -390,21 +396,25 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
   // Remove the equivalent while editing, keeping the action clickable.
   @MainActor
   func syncEditorKeys(restoring: Bool = false, refresh: Bool = false) {
-    let native = restoring || host.flatMap(macInputWindow)?.firstResponder is NSTextView
-    guard refresh || native != editorOwnsKeys else { return }
+    let editor = host.flatMap(macInputWindow)?.firstResponder as? NSTextView
+    let native = restoring || editor != nil
+    let markdown = restoring || macEditsMarkdown(editor)
+    guard refresh || native != editorOwnsKeys || markdown != markdownOwnsKeys else { return }
     editorOwnsKeys = native
+    markdownOwnsKeys = markdown
     // Several commands can share a chord. Restore the native equivalent only
     // when the last enabled owner gives it up or an editor takes focus.
     var claimed = Set<ObjectIdentifier>()
-    for (command, standard, key) in editorKeys {
-      let showKey = !native && (standard == nil || command.isEnabled)
+    for (command, standard, chord) in editorKeys {
+      let editing = chord.formatsMarkdown ? markdown : native
+      let showKey = !editing && (standard == nil || command.isEnabled)
       if showKey, let standard { claimed.insert(ObjectIdentifier(standard)) }
-      let equivalent = showKey ? key : ""
+      let equivalent = showKey ? chord.key : ""
       if command.keyEquivalent != equivalent { command.keyEquivalent = equivalent }
     }
-    for (_, standard, key) in editorKeys {
+    for (_, standard, chord) in editorKeys {
       guard let standard else { continue }
-      let equivalent = claimed.contains(ObjectIdentifier(standard)) ? "" : key
+      let equivalent = claimed.contains(ObjectIdentifier(standard)) ? "" : chord.key
       if standard.keyEquivalent != equivalent { standard.keyEquivalent = equivalent }
     }
   }
@@ -497,12 +507,16 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
     guard host.isWindowKey, event.window == nil || event.window === host.window else {
       return false
     }
-    if macInputWindow(host)?.firstResponder is NSTextView && chord.belongsToEditor { return false }
+    if let editor = macInputWindow(host)?.firstResponder as? NSTextView,
+      chord.belongsToEditor || (chord.formatsMarkdown && macEditsMarkdown(editor))
+    {
+      return false
+    }
     for id in nodes {
       guard let node = snapshot.node(id), !snapshot.inert(id),
         (node.flags & SceneFlag.disabled) == 0
       else { continue }
-      if host.performAccessiblePress(id) { return true }
+      if host.performAccessiblePress(id, shortcut: true) { return true }
     }
     return false
   }
@@ -595,7 +609,8 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
 
   @objc private func handleProjectedMenuItem(_ sender: NSMenuItem) {
     guard validateMenuItem(sender) else { return }
-    _ = host?.performAccessiblePress(UInt32(clamping: sender.tag))
+    _ = host?.performAccessiblePress(
+      UInt32(clamping: sender.tag), shortcut: !sender.keyEquivalent.isEmpty)
   }
 
   @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {

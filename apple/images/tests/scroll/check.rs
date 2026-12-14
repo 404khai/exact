@@ -1,7 +1,7 @@
 use super::*;
 use std::path::Path;
 
-const SCROLL_ENTRY: unsafe extern "C" fn(*mut c_void, u64, *const Target, f64, bool) -> bool =
+const SCROLL_ENTRY: unsafe extern "C" fn(*mut c_void, u64, *const Target, f64, f64, bool) -> bool =
     scroll;
 const SESSION: u64 = 28;
 
@@ -109,6 +109,7 @@ unsafe fn scroll_checked<const SEED: u8>(
         session,
         t,
         offset,
+        10_000.,
         false,
     )
 }
@@ -173,7 +174,7 @@ impl Host {
     }
 
     fn report(&self, target: Target) -> bool {
-        unsafe { SCROLL_ENTRY(self.0, 28, &target, 10_000., false) }
+        unsafe { SCROLL_ENTRY(self.0, 28, &target, 10_000., 10_000., false) }
     }
 
     fn seeded_report<const SEED: u8>(&self, target: Target) -> bool {
@@ -333,6 +334,7 @@ fn core_also_drops_the_middle_offset_after_rows_are_replaced() {
             snapshot.header.generation,
             &first,
             115.,
+            200.,
             false,
         )
     });
@@ -740,8 +742,8 @@ fn image_scrollend_batch_keeps_surviving_targets_only() {
         let first = host.target("first");
         let second = host.target("second");
         let count = host.target("count");
-        assert!(unsafe { SCROLL_ENTRY(host.0, SESSION, &first, 65., true) });
-        assert!(unsafe { SCROLL_ENTRY(host.0, SESSION, &second, 95., true) });
+        assert!(unsafe { SCROLL_ENTRY(host.0, SESSION, &first, 65., 10_000., true) });
+        assert!(unsafe { SCROLL_ENTRY(host.0, SESSION, &second, 95., 10_000., true) });
         assert_eq!(
             host.edges(count),
             [if retire { "Count: 1" } else { "Count: 11" }]
@@ -784,7 +786,9 @@ fn malformed_scroll_refuses_before_running_earlier_input() {
     let remove = host.target("remove");
     assert!(host.press(remove));
     let before = host.turns().len();
-    assert!(!unsafe { SCROLL_ENTRY(host.0, 28, &first, f64::NAN, false) });
+    for (offset, maximum) in [(f64::NAN, 10_000.), (20., f64::INFINITY), (20., -1.)] {
+        assert!(!unsafe { SCROLL_ENTRY(host.0, 28, &first, offset, maximum, false) });
+    }
     assert_eq!(host.turns().len(), before);
     assert_eq!(host.session().pending.len(), 1);
     assert!(host.session().base.image_error().contains("finite offset"));

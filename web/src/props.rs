@@ -145,6 +145,8 @@ pub(crate) const fn disposition(id: PropId) -> Disposition {
         P::Autocapitalize => Attribute("autocapitalize", Printer::String, Target::Input),
         P::Autocorrect => Attribute("autocorrect", Printer::String, Target::Input),
         P::Spellcheck => Attribute("spellcheck", Printer::String, Target::Input),
+        P::Springload =>
+            Inert("the browser owns drag navigation for ordinary links"),
         P::SearchResultsPlacement =>
             Inert("the browser lays out the results in the authored tree and exposes aria-controls"),
         P::SmartQuotes | P::SmartDashes | P::TextReplacement =>
@@ -263,7 +265,7 @@ pub(crate) const fn disposition(id: PropId) -> Disposition {
         P::MenuPlacement => Inert("desktop menu placement retains the ordinary button on the web"),
         P::RetainFocus => Attribute("data-exact-retain-focus", Printer::Presence, Target::HtmlButton),
         P::HeightDragFor => Inert("the validated target site supplies the drag attachment"),
-        P::TransformDragFor => Attribute("data-transformdragfor", Printer::String, Target::Any),
+        P::TransformDragFor => Attribute("data-transformdragfor", Printer::Reference, Target::Any),
         P::ReorderFor => Attribute("data-reorderfor", Printer::String, Target::Any),
         P::ReorderGroup => Attribute("data-reordergroup", Printer::String, Target::Any),
         P::ShowsScrollIndicator | P::Selectable | P::Focusable |
@@ -362,6 +364,7 @@ const DATA_MARKERS: &[&str] = &[
     "route-window",
     "selection",
     "submit",
+    "tooltip-shortcut",
     "window-item",
     "world-cursor",
     "world-options",
@@ -995,25 +998,33 @@ pub(crate) fn expression_scoped(
             _ => Err("a changing input type needs text or password in every arm".into()),
         })?;
     }
-    if id == PropId::ImageSource {
+    if id == PropId::ImageSource && tag == "svg" {
+        let attributes = |source: &str| -> Result<String, String> {
+            let (view_box, paths) = symbol(source)?;
+            let role = if has_prop(plan, site, PropId::AccessibilityRole) {
+                ""
+            } else {
+                ",role:'img'"
+            };
+            let symbol = crate::grouped::symbol_mark(plan, site, source)
+                .map(|(name, value)| format!(",'{name}':'{value}'"))
+                .unwrap_or_default();
+            Ok(format!(
+                "viewBox:{},width:'1em',height:'1em'{role},'data-symbol':{}{symbol}",
+                crate::resource::quote(&view_box),
+                crate::resource::quote(&paths)
+            ))
+        };
         if let Ok(source) = serde_json::from_str::<String>(value) {
-            if source.starts_with("symbol:") {
-                let (view_box, paths) = symbol(&source)?;
-                let role = if has_prop(plan, site, PropId::AccessibilityRole) {
-                    ""
-                } else {
-                    ",role:'img'"
-                };
-                let symbol = crate::grouped::symbol_mark(plan, site, &source)
-                    .map(|(name, value)| format!(",'{name}':'{value}'"))
-                    .unwrap_or_default();
-                return Ok(format!(
-                    "viewBox:{},width:'1em',height:'1em'{role},'data-symbol':{}{symbol}",
-                    crate::resource::quote(&view_box),
-                    crate::resource::quote(&paths)
-                ));
-            }
+            return attributes(&source);
         }
+        let (choices, _) = crate::expr::finite(plan, code, scope, &mut |value| {
+            let source = value
+                .as_str()
+                .ok_or("a symbol needs a literal image source")?;
+            Ok(format!("{{{}}}", attributes(source)?))
+        })?;
+        return Ok(format!("...({choices})"));
     }
     if matches!(
         disposition(id),

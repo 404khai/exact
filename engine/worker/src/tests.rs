@@ -165,7 +165,13 @@ fn harness(capacity: usize, slow: bool, seed: Seed) -> Harness {
             let _ = wake.send(());
         },
         Some(|probe: &mut Probe, event| match event {
-            WindowEvent::Focus(key) => probe.record(format!("focus {key}")),
+            WindowEvent::Page {
+                focused,
+                kept,
+                restores,
+            } => probe.record(format!("page {focused} {kept} {restores}")),
+            #[cfg(exact_host_appkit)]
+            WindowEvent::TextScale(scale) => probe.record(format!("scale {scale}")),
             WindowEvent::ResizeWithInsets(v, safe) => {
                 probe.record(format!("insets {} {}", v.width, safe.top))
             }
@@ -344,7 +350,7 @@ fn bounded(seed: Seed) -> bool {
     let second = h.worker.post(Event::Press { node: 2 }).unwrap();
     let start = Instant::now();
     let full = h.worker.post(Event::Press { node: 3 });
-    let focus = h.worker.set_window_focus(false);
+    let page = h.worker.set_window_page(false, true, 1);
     let dialogs = h.worker.set_presented_dialogs(vec![1]);
     let insets = h
         .worker
@@ -356,7 +362,7 @@ fn bounded(seed: Seed) -> bool {
     let log: Vec<_> = h.log.try_iter().collect();
     reserved == Err(Verdict::QueueFull)
         && full == Err(Verdict::QueueFull)
-        && focus == Err(Verdict::QueueFull)
+        && page == Err(Verdict::QueueFull)
         && insets == Err(Verdict::QueueFull)
         && dialogs == Err(Verdict::QueueFull)
         && elapsed < Duration::from_millis(5)
@@ -433,8 +439,8 @@ fn ordered(seed: Seed) -> bool {
                 }
                 3 => {
                     let key = i % 2 == 0;
-                    h.worker.set_window_focus(key).unwrap();
-                    expected.push(format!("focus {key}"));
+                    h.worker.set_window_page(key, !key, i as u16).unwrap();
+                    expected.push(format!("page {key} {} {i}", !key));
                     h.worker.set_presented_dialogs(vec![i, i + 1]).unwrap();
                     expected.push(format!("dialogs [{i}, {}]", i + 1));
                 }
@@ -920,7 +926,7 @@ fn scroll_coalesce_preserves_completion_order_under_pressure() {
     let h = harness(3, true, Seed::None);
     let scroll = |completed| {
         let (record, value) =
-            scroll_observation(1, 1, exact_scene::Target::new(1, 7, 1), 60., completed);
+            scroll_observation(1, 1, exact_scene::Target::new(1, 7, 1), 60., 90., completed);
         Event::Observed { record, value }
     };
     h.worker.post(Event::Press { node: 99 }).unwrap();
@@ -942,7 +948,7 @@ fn scroll_coalesce_preserves_completion_order_under_pressure() {
     barrier(&h.worker);
     let log: Vec<_> = h.log.try_iter().collect();
     assert_eq!(log.len(), 5, "{log:?}");
-    assert!(log[2].contains("[54, 48]"), "{log:?}");
+    assert!(log[2].contains(&format!("{:?}", b"60/90")), "{log:?}");
     assert!(log[3].contains("Press { node: 6 }"), "{log:?}");
     assert_eq!(log[4], "ack 1");
 }
@@ -952,7 +958,7 @@ fn scroll_coalesce_bounds_the_completion_reserve_and_keeps_room_to_acknowledge()
     let h = harness(3, true, Seed::None);
     let end = || {
         let (record, value) =
-            scroll_observation(1, 1, exact_scene::Target::new(1, 7, 1), 60., true);
+            scroll_observation(1, 1, exact_scene::Target::new(1, 7, 1), 60., 90., true);
         Event::Observed { record, value }
     };
     h.worker.post(Event::Press { node: 99 }).unwrap();

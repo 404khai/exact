@@ -149,19 +149,31 @@ pub(super) fn parse(
         return Some(PaintOp::color_scheme(patch.color_scheme as u32));
     }
     if f == PaintField::AccentColor {
-        use super::super::paint::AccentColor;
+        use super::super::paint::ScopeColor;
         let accent = match patch.accent_color {
-            None => AccentColor::Auto,
+            None => ScopeColor::Auto,
             Some(ColorValue::Role(id)) if exact_kernel_style::style::roles::is_tint_role(id) => {
-                AccentColor::Inherit
+                ScopeColor::Inherit
             }
             Some(colour) => match colour.fallback() {
-                ColorValue::Fixed(c) => AccentColor::Pair([c.0; 2]),
-                ColorValue::LightDark(l, d) => AccentColor::Pair([l.0, d.0]),
+                ColorValue::Fixed(c) => ScopeColor::Pair([c.0; 2]),
+                ColorValue::LightDark(l, d) => ScopeColor::Pair([l.0, d.0]),
                 _ => return None,
             },
         };
         return Some(PaintOp::accent_color(accent));
+    }
+    if f == PaintField::CaretColor {
+        let pair = match patch.caret_color {
+            None => None,
+            Some(ColorValue::Role(id)) => Some(super::resolve_role_pair(p, id)?),
+            Some(colour) => Some(match colour.fallback() {
+                ColorValue::Fixed(c) => [c.0; 2],
+                ColorValue::LightDark(l, d) => [l.0, d.0],
+                _ => return None,
+            }),
+        };
+        return Some(PaintOp::caret_color(pair));
     }
     if f == PaintField::GlassTint {
         let pair = match patch.rare.glass_tint.fallback() {
@@ -186,12 +198,31 @@ pub(super) fn parse(
     if f == PaintField::TranslateZ {
         return Some(PaintOp::translate_z(patch.translate_z.to_bits()));
     }
+    if f == PaintField::TransformOrigin {
+        let mut percent = 0;
+        let mut axis = |value: &Dimension, bit| match value {
+            Dimension::Points(n) => Some(n.to_bits()),
+            Dimension::Percent(n) => {
+                percent |= bit;
+                Some(n.to_bits())
+            }
+            _ => None,
+        };
+        let bits = [
+            axis(&patch.transform_origin.x, 1)?,
+            axis(&patch.transform_origin.y, 2)?,
+        ];
+        return Some(PaintOp::transform_origin(bits, percent));
+    }
     if f == PaintField::Scale {
         return Some(PaintOp::scale(patch.scale.to_bits()));
     }
     match (f, patch.get(k)) {
         (PaintField::ZIndex, _) => Some(PaintOp::z_index(patch.z_index)),
         (PaintField::Opacity, _) => Some(PaintOp::opacity(patch.opacity.clamp(0., 1.).to_bits())),
+        (PaintField::SymbolRendering, RowValue::Enum(_)) => {
+            Some(PaintOp::symbol_rendering(patch.symbol_rendering as u32))
+        }
         (PaintField::ObjectFit, RowValue::Enum(_)) => {
             Some(PaintOp::fit(patch.object_fit as u32 + 1))
         }
