@@ -283,6 +283,13 @@ fn origin_startup_resolves_delivery_before_its_start_and_hands_the_host_to_its_v
 
 #[test]
 fn a_gesture_takes_the_box_transform_before_its_first_sample() {
+    let bridge = include_str!("../../../swift/GestureBridge.swift");
+    let (attach, _) = bridge
+        .split_once("let bridge = ExactGestureBridge(")
+        .unwrap();
+    let (_, seed) = attach.rsplit_once("let raw = sessionHost?.raw").unwrap();
+    assert!(seed.contains("[(tx, ty), (scale, 0), (rotate, 0), (opacity, 0)]"));
+    assert!(seed.contains("exact_gesture_observe_style("));
     for transform in [false, true] {
         let mut links = String::new();
         SwiftHooks {

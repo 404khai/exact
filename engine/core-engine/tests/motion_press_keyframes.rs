@@ -586,7 +586,7 @@ component Panel:
     column:
       button "Attach" press=attach testId="attach"
       button "Detach" press=detach testId="detach"
-      view gesture=spec rotate="0 0 -1 45deg" scale=2 testId="target"
+      view gesture=spec rotate="0 0 -1 45deg" scale=2 opacity=0.5 testId="target"
 "#,
             );
             let target = find_by_test_id(&mut engine, "target");
@@ -609,10 +609,17 @@ component Panel:
                     (!active).then_some(2.)
                 );
                 assert_eq!(
-                    scene
-                        .row::<exact_scene::Gesture>(target)
-                        .map(|(row, _)| (row.rotate, row.scale)),
-                    active.then_some((-45., 2.))
+                    scene.row::<exact_scene::Gesture>(target).map(|(row, _)| (
+                        row.rotate,
+                        row.scale,
+                        row.opacity,
+                        row.style_mask & 14
+                    )),
+                    active.then_some((-45., 2., 0.5, 14))
+                );
+                assert_eq!(
+                    scene.row::<exact_scene::Effect>(target).unwrap().0.opacity,
+                    0.5
                 );
             }
         }

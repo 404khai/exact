@@ -717,19 +717,14 @@ final class ExactGestureBridge: UIGestureRecognizer, UIGestureRecognizerDelegate
         height: height, immediate: false)
       return
     }
-    // The box presenter applies its incoming matrix later in this revision.
-    let returningToBox =
-      dsl == nil && !existing.isEmpty
-      && (host as? SessionView)?.snapshot?.row(UInt32(nodeId), .transform) as ExactSceneTransform?
-        != nil
-    detach(view, keepingTransform: returningToBox)
+    detach(view, returningTo: dsl == nil ? host as? SessionView : nil)
     if let dsl {
       view.isMultipleTouchEnabled = true
       let sessionHost = host.map(GestureSessionHost.forHost)
       if let onCommit { sessionHost?.onCommit = onCommit }
       // Registration installs the spring for later edits. Start it at the authored pose.
       if targetDepth == 0, let raw = sessionHost?.raw {
-        for (p, pair) in [(tx, ty), (scale, 0), (rotate, 0)].enumerated()
+        for (p, pair) in [(tx, ty), (scale, 0), (rotate, 0), (opacity, 0)].enumerated()
         where styleMask & (1 << p) != 0 {
           _ = exact_gesture_observe_style(raw, nodeId, UInt32(p), pair.0, pair.1, 0)
         }
@@ -760,13 +755,13 @@ final class ExactGestureBridge: UIGestureRecognizer, UIGestureRecognizerDelegate
     if immediate || (mask & 16 != 0) { sampleAndApply(now: now) }
   }
 
-  static func detach(_ view: UIView, keepingTransform: Bool = false) {
+  static func detach(_ view: UIView, returningTo host: SessionView? = nil) {
     for pan in (view.gestureRecognizers ?? []).compactMap({ $0 as? ExactHeightDrag }) {
       pan.cancelHold()
       view.removeGestureRecognizer(pan)
     }
     for bridge in (view.gestureRecognizers ?? []).compactMap({ $0 as? ExactGestureBridge }) {
-      bridge.close(keepingTransform: keepingTransform)
+      bridge.close(returningTo: host)
       view.removeGestureRecognizer(bridge)
     }
   }
@@ -798,9 +793,14 @@ final class ExactGestureBridge: UIGestureRecognizer, UIGestureRecognizerDelegate
     }
   }
 
-  func close(keepingTransform: Bool = false) {
+  func close(returningTo host: SessionView? = nil) {
     (handoffScroll, dragOriginCenter) = (nil, nil)
-    setVisual(keepingTransform && targetDepth == 0 ? nil : .identity, alpha: 1.0)
+    // A live box applies its matrix later in this revision. Resetting opacity
+    // to one in the meantime would expose a fully opaque frame.
+    let snapshot = targetDepth == 0 ? host?.snapshot : nil
+    let box: ExactSceneTransform? = snapshot?.row(UInt32(nodeId), .transform)
+    let effect: ExactSceneEffect? = snapshot?.row(UInt32(nodeId), .effect)
+    setVisual(box == nil ? .identity : nil, alpha: CGFloat(effect?.opacity ?? 1))
     hostSession.releaseTouches(ownedBy: self, cancelAt: max(lastTime, CACurrentMediaTime()))
     hostSession.unregister(self)
     if ownsSession { hostSession.close() }
