@@ -893,6 +893,8 @@ grow = [
   [70, "Keep native grouped rows in mixed UIKit text products. LLP 1258.003 D4."],
   [59, "Reuse unchanged AppKit worker identifiers and store changed names together (LLP 1250.001 D3)."],
   [1, "Select native dialog commands and Back guards before opening each app window. LLP 1172.023.000 section 9."],
+  [66, "Give the visible Back button sole ownership of the route guard and reflect disabled changes. LLP 1172.007 E7."],
+  [3, "Prune retired Back bindings only on navigation changes and removals. LLP 1172.007 E7."],
 ]
 
 [[piece]]
