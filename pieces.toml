@@ -2542,6 +2542,7 @@ grow = [
   [43, "Check each row and remove consecutive rendered siblings together before retiring their subtrees (LLP 1190 C3)."],
   [106, "Share sorted pages of host numbers and scroll offsets across staged revisions (LLP 1190 C9.2)."],
   [18, "Share space between live values and free links and verify pool growth, refusal and reuse across the full slot range (LLP 1190 C1)."],
+  [12, "Resolve UIKit line pitch at the body size only for named styles (LLP 1115 D3)."],
 ]
 
 [[piece]]

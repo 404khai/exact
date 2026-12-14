@@ -146,7 +146,8 @@ struct RoleRow {
 
 /// A `textStyles` row: name, WebKit alias, UIFont's and NSFont's text
 /// style, the weight in each metric column, the size at each of
-/// `textStyleBodies`, and the leading in each column (`None`: `normal`).
+/// `textStyleBodies`, and the leading in each column. UIKit uses a pitch
+/// per body. The other columns hold ratios or `None` for `normal`.
 type TextStyleRow = (
     String,
     String,
@@ -154,7 +155,7 @@ type TextStyleRow = (
     String,
     [u16; 4],
     Vec<f32>,
-    [Option<f32>; 4],
+    (Option<f32>, Vec<f32>, Option<f32>, Option<f32>),
 );
 
 /// A `metrics` cell: a number (px on a length row), or the CSS text of the
