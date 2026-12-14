@@ -1450,11 +1450,12 @@ fn reorder_viewport_tracks_the_native_row_during_inset_changes() {
 #[test]
 fn pan_reports_incremental_window_points_and_one_release() {
     let src = include_str!("../../transform/TransformHost.swift");
-    let start = src.find("final class ScrollPolicyPan:").unwrap();
+    let start = src.find("class ScrollPolicyPan:").unwrap();
     let end = src.find("private final class PresentationPolicy").unwrap();
     let gate = src[start..end].trim_end().trim_end_matches("@MainActor");
+    let layout = include_str!("../../transform/LayoutPan.swift");
     check_gesture_probe(
-        &format!("import UIKit\n@MainActor {gate}"),
+        &format!("@MainActor {gate}\n{layout}"),
         include_str!("gestures/Pan.swift"),
         "incremental pan passed",
     );
@@ -1464,7 +1465,8 @@ fn check_gesture_probe(source: &str, probe: &str, success: &str) {
     let tmp = tempfile::tempdir().unwrap();
     let harness = tmp.path().join("List.swift");
     let bin = tmp.path().join("list");
-    fs::write(&harness, format!("{source}\n{probe}")).unwrap();
+    let scroll = include_str!("../../swift/GestureScroll.swift");
+    fs::write(&harness, format!("{scroll}\n{source}\n{probe}")).unwrap();
     let out = Command::new("xcrun")
         .args([
             "swiftc",

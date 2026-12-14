@@ -16,13 +16,23 @@ fn a_pan_without_styles_selects_input_and_the_uikit_scroll_policy() {
     let mut wired = String::new();
     SwiftHooks {
         transform: true,
-        gesture_commits: true,
+        layout_pan: exact_core_plan::presentation::hears_pan(&plan),
         ..Default::default()
     }
     .emit(&mut wired);
     assert!(wired.contains("release ? .panrelease : .pan"));
     assert!(wired.contains("target.target.generation == generation"));
     assert!(!wired.contains("ExactGestureBridge"));
+
+    let mut passive = String::new();
+    SwiftHooks {
+        transform: true,
+        gesture_commits: true,
+        ..Default::default()
+    }
+    .emit(&mut passive);
+    assert!(passive.contains("return ScrollPolicyPan("));
+    assert!(!passive.contains("return LayoutPan"));
 }
 
 #[test]

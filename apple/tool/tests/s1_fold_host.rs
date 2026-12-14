@@ -1380,7 +1380,7 @@ fn fold_host_and_viewport_verify_regions_segments_and_w1_seeds_on_simulator_1245
     let fold_src = fs::read_to_string(root.join("apple/swift/FoldHost.swift")).unwrap();
     let vp_src = fs::read_to_string(root.join("apple/swift/Viewport.swift")).unwrap();
     let (geometry, _) = include_str!("../../swift/GestureBridge.swift")
-        .split_once("@MainActor\nprivate func gestureScrollAxes")
+        .split_once("@MainActor\nprivate func resizeHeightDrag")
         .unwrap();
 
     let tmp = tempfile::tempdir().unwrap();

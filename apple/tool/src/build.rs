@@ -718,6 +718,7 @@ fn build_at(
             || crate::selection::field_handles(&plan, exact_plan::EventKind::Input);
         gestures = swift_hooks::needs_gesture_bridge(&plan);
         own.set_gestures(gestures);
+        let layout_pan = exact_core_plan::presentation::hears_pan(&plan);
         let gesture_commits = swift_hooks::plan_uses_gesture_commits(&plan);
         let native_interactions =
             alerts || hrefs || field_keys || hover || gesture_commits || search || refresh;
@@ -1093,7 +1094,7 @@ fn build_at(
         }
         let (has_ibex, row_raster) = swift_hooks::attach_optional_bridges(
             app_dir,
-            (gestures, reports, development, simulator),
+            (gestures, layout_pan, reports, development, simulator),
             &root(),
             &mut header,
             &mut sources,
@@ -1193,6 +1194,7 @@ fn build_at(
             native_callback_acceptance,
             ibex_carrier,
             gestures,
+            layout_pan,
             gesture_commits,
             tier2_text: own.is_tier2(),
             tier2_stress_lab: own.has_tier2_stress_lab(),

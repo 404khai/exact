@@ -333,6 +333,7 @@ pub(super) struct SwiftHooks {
     pub auth: Option<String>,
     pub gestures: bool,
     pub gesture_commits: bool,
+    pub layout_pan: bool,
     pub window_host: bool,
     pub in_app_abi: bool,
     pub in_app_styled: bool,
@@ -1074,7 +1075,7 @@ impl SwiftHooks {
             );
         }
         if self.transform {
-            gesture_hooks::emit_pan(out, self.gesture_commits);
+            gesture_hooks::emit_pan(out, self.layout_pan);
             out.push_str(
                 "@MainActor @inline(__always) func applyTransformOnlyHook(_ view: SessionView, _ revision: SceneRevision, _ tables: UInt64, _ whole: Bool) -> Bool { view.tryApplyTransformOnly(revision, tables: tables, whole: whole) }\n\
                  @MainActor @inline(__always) func applyTransformDeltaHook(_ view: SessionView, _ revision: SceneRevision) { view.applyTransformDelta(revision) }\n\
