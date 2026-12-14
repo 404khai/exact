@@ -223,6 +223,7 @@ exact2's reading (LLP 1182.000 §6) found that drawing a voxel terrain through r
 - **Serial when it fits; overlapped when it must, where memory is shared.** When the tick and the encode fit one display period, they run in order against the platform's presentation time, which keeps input-to-photon latency lowest. When they do not, a native world encodes tick N from a render snapshot (D5) while simulating N+1, with frames in flight capped. On the web this needs shared memory, so it is available only under D11's opt-in; the default web world is serial.
 - **The view may be latched late.** The engine reads the newest aim input just before encoding, for the view matrix alone, where a view's rig asks for it. Hits and projectiles read the inputs their tick admitted. Under the agent's clock the latch reads the same admitted input, so pictures repeat (D9).
 - **Audio is its own domain:** a real-time thread fed commands stamped with their tick.
+- A listener's volume can change while the world is held. The host sets it directly on the output, outside the game's command stream, save and hash (LLP 1183.000 C4).
 - **Rest is rest.** A world with nothing moving, no job pending and no input stops its display callback and submits nothing. A finished job wakes it.
 
 ### D11. The web first
