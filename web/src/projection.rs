@@ -887,7 +887,9 @@ fn emit_checked(
     } else {
         crate::css_sheet::dynamic_style_ids(plan, site.0 as usize, tag, &census.pointer)
     };
-    let share = crate::css_sheet::can_share_class(plan, site, census);
+    // A static route has no activation that could remount a row in a different document.
+    let share = (census.native && census.css_sheet.enabled)
+        || crate::css_sheet::can_share_class(plan, site, census);
     let split_prefix = !census.development
         && share
         && !excluded.is_empty()

@@ -317,6 +317,7 @@ grow = [
   [2, "Reject link lift styling until browser drag delivery exists (LLP 1263.003 D1)."],
   [4, "Emit printable styles with fixed inputs as markup and select the filter writer when an action can change its value"],
   [1, "Refuse picture and file delivery in the browser (LLP 1263.003 D1)."],
+  [5, "Specialize cold slot writes and caret handling and reuse committed timer keys on wake."],
 ]
 
 [[piece]]
