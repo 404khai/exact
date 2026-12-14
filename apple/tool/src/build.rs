@@ -340,7 +340,8 @@ fn build_at(
         )
         .map_err(|message| Failure::finding(message, &fix))?;
         if clipboard_writer {
-            own.link_clipboard_writer();
+            own.link_clipboard_writer()
+                .map_err(|message| Failure::finding(message, &fix))?;
         }
         if !has_canvas && !has_world {
             crate::recorded_canvas::check_plan(&compiled.0)

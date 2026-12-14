@@ -186,11 +186,16 @@ impl Selected {
         self.own == Some(Own::Tier2)
     }
 
-    pub(super) fn link_clipboard_writer(&mut self) {
-        self.clipboard_writer = true;
-        if self.own.is_none() {
-            self.own = Some(Own::Core);
+    pub(super) fn link_clipboard_writer(&mut self) -> std::result::Result<(), String> {
+        match self.own {
+            None => self.own = Some(Own::Core),
+            Some(Own::Core | Own::Tier2) => {}
+            Some(Own::Seed | Own::DynamicCore) => {
+                return Err("copyText requires a per-app core or Tier-2 UIKit archive".into());
+            }
         }
+        self.clipboard_writer = true;
+        Ok(())
     }
 
     /// Auto-promotes an ordinary or core product to Tier-2 inline text (`LLP 1186.003` D1)
