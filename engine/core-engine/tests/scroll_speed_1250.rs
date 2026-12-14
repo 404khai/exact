@@ -741,6 +741,43 @@ fn native_scroll_range_keeps_adjusted_end_and_rejects_bad_reports() {
     }
 }
 
+#[cfg(exact_host_appkit)]
+#[test]
+fn native_scroll_range_reports_the_key_preserved_by_reachstart() {
+    use exact_scene::Phase::Completed;
+    let source = VIRTUAL_LIST
+        .replace(
+            "  view",
+            r#"  state position = ""
+  action earlier
+    if rows.length == 80
+      rows = [-3, -2, -1].concat(rows)
+  action moved(x: number, y: number, e: ScrollEvent)
+    position = `${y}:${e.firstVisibleKey ?? "-"}:${e.firstVisibleOffset}:${e.scrollHeight}`
+  view"#,
+        )
+        .replace(
+            "list id=",
+            r#"list scroll=moved reachstart=earlier reach-margin="40px" id="#,
+        );
+    let (mut engine, list) = boot_report(&source);
+    assert_eq!(
+        report(&mut engine, list, "23/3084", Completed),
+        Verdict::Accepted
+    );
+    let writes = engine.turns(0).pop().unwrap().writes;
+    assert!(
+        writes.iter().any(|w| w.value.contains("143:r0:23:3404")),
+        "{writes:?}"
+    );
+    assert_eq!(engine.list_placement(list.node), Some((83, 120.)));
+    assert_eq!(
+        report(&mut engine, list, "143/3204", Completed),
+        Verdict::Accepted
+    );
+    assert!(engine.turns(0).pop().unwrap().writes.is_empty());
+}
+
 #[test]
 fn native_scroll_range_accepts_a_fractional_position_in_the_follow_end_margin() {
     let source = VIRTUAL_LIST.replace("virtualized=true", "virtualized=true scrollFollowEnd=true");

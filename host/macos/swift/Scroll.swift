@@ -159,6 +159,8 @@ final class SceneScrollView: NSScrollView {
   private var measuredPort: CGSize = .zero
   private var pendingEndGeneration: UInt32?
   fileprivate var listRowCount = 0
+  private var listAnchor: (generation: UInt32, shift: Double)?
+  private var pendingShift = 0.0
   private var roundedClip: (mask: CAShapeLayer, radius: CGFloat, border: NSEdgeInsets)?
   private var observers: [NSObjectProtocol] = []
   private var axHidden = false
@@ -564,7 +566,7 @@ final class SceneScrollView: NSScrollView {
         reflectScrolledClipView(contentView)
       }
     }
-    if movedGeneration != nil {
+    if movedGeneration != nil || pendingShift != 0 {
       finishScrollSettle()
     } else {
       isLiveScrolling = false
@@ -575,10 +577,17 @@ final class SceneScrollView: NSScrollView {
   /// Apply CSS `scroll-snap-type` / `scroll-snap-align` alignment (matching iOS `Snap.swift`)
   /// and flush the final settled scroll position to `CoreEngine` (`Wave 5d Bug #5`).
   func finishScrollSettle() {
+    if pendingShift != 0 {
+      let shift = pendingShift
+      pendingShift = 0
+      if let listAnchor, host?.snapshot?.node(nodeId)?.generation == listAnchor.generation {
+        shiftReadingRow(contentView.scrollPosition, by: shift)
+      }
+    }
     if let generation = pendingEndGeneration {
       pendingEndGeneration = nil
       if let host, host.snapshot?.node(nodeId)?.generation == generation,
-        let session = host.session, appListRowCount(session, nodeId) == listRowCount
+        let session = host.session, appListPlacement(session, nodeId, nil) == listRowCount
       {
         moveToMeasuredEnd()
       }
@@ -618,6 +627,17 @@ final class SceneScrollView: NSScrollView {
     reflectScrolledClipView(contentView)
   }
 
+  private func shiftReadingRow(_ position: CGPoint, by shift: Double) {
+    guard position.y > 0 else { return }
+    let adjusting = adjustingGeometry
+    adjustingGeometry = true
+    defer { adjustingGeometry = adjusting }
+    let y = max(0, min(contentView.scrollRange.height, position.y + shift))
+    contentView.scrollToPosition(CGPoint(x: position.x, y: y))
+    reflectScrolledClipView(contentView)
+    if primary { beforeResize = ClipPosition(contentView) }
+  }
+
   func updateExtent(_ size: CGSize) {
     let adjusting = adjustingGeometry
     adjustingGeometry = true
@@ -626,16 +646,35 @@ final class SceneScrollView: NSScrollView {
       width: max(bounds.width, size.width), height: max(bounds.height, size.height))
     let prev = flippedDoc.frame.size
     // A replacement can have the same estimated height with a different row count.
-    let rows = host?.session.map { appListRowCount($0, nodeId) } ?? 0
-    let sameList = rows > 0 && rows == listRowCount
+    var shift = 0.0
+    let rows = host?.session.map { appListPlacement($0, nodeId, &shift) } ?? 0
+    let previous = listAnchor?.generation
+    if rows > 0, let generation = host?.snapshot?.node(nodeId)?.generation {
+      if let listAnchor, listAnchor.generation == generation {
+        pendingShift += shift - listAnchor.shift
+      } else {
+        pendingShift = 0
+      }
+      listAnchor = (generation, shift)
+    } else {
+      listAnchor = nil
+      pendingShift = 0
+    }
+    let sameList =
+      rows > 0 && rows == listRowCount && previous == listAnchor?.generation && pendingShift == 0
     listRowCount = rows
     if !sameList { pendingEndGeneration = nil }
-    if prev != target {
+    let correction = isLiveScrolling ? 0 : pendingShift
+    if prev != target || correction != 0 {
+      let position = contentView.scrollPosition
       if primary { beforeResize = ClipPosition(contentView) }
       let end = contentView.scrollRange
       let reached = end.height > 0 && contentView.bounds.minY >= end.maxY - 1e-7
-      flippedDoc.frame = CGRect(origin: .zero, size: target)
-      if target.height > prev.height, sameList, reached, let host {
+      if prev != target { flippedDoc.frame = CGRect(origin: .zero, size: target) }
+      if correction != 0 {
+        pendingShift = 0
+        shiftReadingRow(position, by: correction)
+      } else if target.height > prev.height, sameList, reached, let host {
         if isLiveScrolling {
           pendingEndGeneration = host.snapshot?.node(nodeId)?.generation
         } else {
@@ -728,6 +767,8 @@ final class SceneScrollView: NSScrollView {
     lastReportedOffset = 0
     measuredPort = .zero
     listRowCount = 0
+    listAnchor = nil
+    pendingShift = 0
     pendingEndGeneration = nil
     nodeId = newId
     incarnation &+= 1

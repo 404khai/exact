@@ -394,6 +394,25 @@ the native offsets after pagination, repeated keys in both directions,
 a missing key, unequal top and bottom padding, signed restoration and
 horizontal element alignment with both a margin and padding.
 
+#### Loading rows above the reader
+
+When a keyed edit moves the first visible row, keep the same part of
+that row in view. Publish the cumulative movement and logical count
+together from the direct session or the displayed worker frame.
+Subtract the previous reading for the same view and node generation.
+This accounts for several edits between frames and applies a repeated
+placement only once. Use the clip's position before resizing the
+document, even if the total height stays the same.
+
+While a gesture runs, accumulate the change and apply it to the final
+native position on release. Keep a reader at the start there to show
+the new first row. Discard pending movement on replacement or reuse.
+
+Both Mac scroll action tests insert 15 rows above a partially visible
+message, load another page from `reachstart` and check the first
+reported key and offset. The navigation inset test moves the live clip
+between updates and trims rows at constant height.
+
 #### Jumping to the end of a list
 
 An estimated row can be shorter than the first layout of that row.

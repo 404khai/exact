@@ -111,6 +111,12 @@ impl<const DATA: bool, const SELECT: u32> Session<DATA, SELECT> {
         self.list(id).map(List::len)
     }
 
+    #[cfg(exact_host_appkit)]
+    pub fn list_placement(&self, id: SlotId) -> Option<(usize, f64)> {
+        let list = self.list(id)?;
+        Some((list.len(), list.anchor_shift))
+    }
+
     /// Seek a virtualized list window named by `id="list_id"` to the logical row matching `key`.
     /// When multiple sibling or nested windows share `list_id`, resolves `(list_id, key)` together
     /// before moving any window so an unrelated sibling is never scrolled or misrouted.

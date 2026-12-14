@@ -66,8 +66,12 @@ func queryAppScrollQuiet(
   hi = .infinity
   return true
 }
-func appListRowCount(_ raw: UnsafeMutableRawPointer, _ id: UInt32) -> Int {
-  Unmanaged<SessionView>.fromOpaque(raw).takeUnretainedValue().rowCount
+func appListPlacement(
+  _ raw: UnsafeMutableRawPointer, _ id: UInt32, _ shift: UnsafeMutablePointer<Double>?
+) -> Int {
+  let host = Unmanaged<SessionView>.fromOpaque(raw).takeUnretainedValue()
+  shift?.pointee = host.anchorShift
+  return host.rowCount
 }
 func setAppScrollInteractive(_ raw: UnsafeMutableRawPointer, _ active: Bool) {}
 func postAppNativeEvent(
@@ -91,6 +95,7 @@ struct AppEditorIdle {
 final class SessionView {
   var full = false
   var rowCount = 0
+  var anchorShift = 0.0
   var editorIdle = AppEditorIdle()
   var rowRecycleAllowed = false
   var scrollReportsStorage: AnyObject?
@@ -442,6 +447,27 @@ class RecordingScrollView: NSScrollView {
     list.finishScrollSettle()
     precondition(list.mainAxis().offset == expected, "wrong position after \(change)")
   }
+  grow(2480)
+  move(300)
+  list.isLiveScrolling = true
+  host.anchorShift = 120
+  grow(2600)
+  grow(2600)
+  precondition(list.mainAxis().offset == 300, "a keyed edit interrupted a gesture")
+  move(280)
+  host.anchorShift += 40
+  grow(2640)
+  list.finishScrollSettle()
+  precondition(list.mainAxis().offset == 440, "lost live motion or counted a placement twice")
+  host.anchorShift -= 80
+  grow(2640)
+  precondition(list.mainAxis().offset == 360, "a trim at constant height lost the reading row")
+  list.isLiveScrolling = true
+  host.anchorShift += 80
+  grow(2800)
+  host.snapshot?.generation += 1
+  list.finishScrollSettle()
+  precondition(list.mainAxis().offset == 360, "a replacement inherited the old correction")
 }
 
 MainActor.assumeIsolated {

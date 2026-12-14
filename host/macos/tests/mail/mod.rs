@@ -189,6 +189,8 @@ fn exercise_scroll_actions(worker: bool) {
         dir.join("app.contract"),
         r#"component App
   state count = 80
+  state older = 0
+  state landing = "-"
   state starts = 0
   state moves = 0
   state position = "-"
@@ -203,11 +205,18 @@ fn exercise_scroll_actions(worker: bool) {
     scrollIntoView("inbox", `r${next}`, block="nearest", behavior="instant")
   action started
     starts = starts + 1
+    if older == 15
+      older = older + 15
+  action prepend
+    older = older + 15
   action more(batch: number)
     count = count + batch
   action moved(label: string, x: number, y: number, e: ScrollEvent)
     moves = moves + 1
-    position = `${label}:${x}:${y}:${e.firstVisibleKey ?? "-"}:${e.firstVisibleOffset}`
+    let here = `${label}:${x}:${y}:${e.firstVisibleKey ?? "-"}:${e.firstVisibleOffset}`
+    position = here
+    if older == 30 && landing == "-"
+      landing = here
   action seek(rowId: string, place: number)
     if place == 0
       scrollIntoView("inbox", rowId, block="nearest", behavior="instant")
@@ -226,11 +235,14 @@ fn exercise_scroll_actions(worker: bool) {
   view
     column width="100%" height="100%" keydown=step
       text `${starts}:${count}:${moves}:${position}` testId="status"
-      list id="inbox" virtualized=true listStyle="none" width=320 height=200 scroll-padding-top=12 scroll-padding-bottom=28 estimated-item-height=40 testId="rows" reach-margin="0px" reachstart=started reachend=more(10) scroll=moved("row")
-        for i in range(count) key=`r${i}`
+      list id="inbox" virtualized=true listStyle="none" width=320 height=200 scroll-padding-top=12 scroll-padding-bottom=28 estimated-item-height=40 testId="rows" reach-margin="40px" reachstart=started reachend=more(10) scroll=moved("row")
+        for i in range(count + older) key=`r${i - older}`
           row width="100%" height=40
-            text `Row ${i}` testId=`item-${i}`
+            text `Row ${i - older}` testId=`item-${i - older}`
       text `${selected}` testId="selection"
+      button "Earlier messages" press=prepend testId="prepend"
+      text `${older}` testId="older"
+      text landing testId="landing"
       text page testId="page"
       scroll width=240 height=60 border-radius=12 overflow-x="auto" overflow-y="hidden" scroll=paged testId="strip" scroll-padding-right=20
         row width=720 height=40 flex-shrink=0
