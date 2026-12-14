@@ -897,6 +897,7 @@ grow = [
   [66, "Give the visible Back button sole ownership of the route guard and reflect disabled changes. LLP 1172.007 E7."],
   [3, "Prune retired Back bindings only on navigation changes and removals. LLP 1172.007 E7."],
   [5, "Keep native selection heights and widths within the text on each displayed line."],
+  [3, "Share custom word breaks between drawn text and native selection geometry."],
 ]
 
 [[piece]]

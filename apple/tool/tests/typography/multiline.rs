@@ -485,6 +485,15 @@ fn selection_tracks_characters_and_excludes_newline_and_leading() {
     fs::write(&harness, r#"
 import UIKit
 
+final class PathLabel: UILabel, NSLayoutManagerDelegate {
+  func layoutManager(
+    _ layoutManager: NSLayoutManager, shouldBreakLineByWordBeforeCharacterAt i: Int
+  ) -> Bool {
+    guard let raw = layoutManager.textStorage?.mutableString, i > 0, i < raw.length else { return true }
+    return raw.character(at: i - 1) != 0x2F
+  }
+}
+
 @main
 @MainActor
 struct SelectionCheck {
@@ -517,6 +526,17 @@ struct SelectionCheck {
       let offset = other.index(CGPoint(x: x, y: box.midY))
       guard offset == 0 || offset == emoji.length else { exit(5) }
     }
+    let path = NSAttributedString(string: "Output abc/def/ghi", attributes: [.font: font])
+    let custom = PathLabel(frame: CGRect(x: 0, y: 0, width: 125, height: 120))
+    custom.numberOfLines = 0
+    custom.lineBreakMode = .byWordWrapping
+    custom.attributedText = path
+    let wrapped = SelectionLayout(custom, path)
+    let lines = wrapped.rectangles(NSRange(location: 0, length: path.length))
+    guard lines.count == 2, lines[0].width < lines[1].width,
+      wrapped.index(CGPoint(x: lines[1].minX + 0.1, y: lines[1].midY)) == 7,
+      wrapped.storage.string == path.string
+    else { print("bad custom break"); exit(6) }
     print("SELECTION_BOUNDS_PASSED")
   }
 }
@@ -536,4 +556,13 @@ struct SelectionCheck {
         .expect_err("the newline extends beyond the ink")
         .to_string();
     assert!(error.contains("bad selection bounds"), "{error}");
+
+    let native = layout.replace("layout.delegate = label as? NSLayoutManagerDelegate", "");
+    assert_ne!(layout, native);
+    fs::write(&seeded, native).unwrap();
+    compile_swift(&[&seeded, &harness], &bin);
+    let error = run()
+        .expect_err("a slash produces a premature word break")
+        .to_string();
+    assert!(error.contains("bad custom break"), "{error}");
 }

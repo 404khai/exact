@@ -15,6 +15,9 @@ final class SelectionLayout {
     offset = CGPoint(x: 0, y: area.minY)
     container = NSTextContainer(
       size: CGSize(width: label.bounds.width, height: .greatestFiniteMagnitude))
+    // Let labels with custom wrapping apply the same break decisions to
+    // selection without inserting layout-only characters in the document.
+    layout.delegate = label as? NSLayoutManagerDelegate
     container.lineFragmentPadding = 0
     container.maximumNumberOfLines = label.numberOfLines
     container.lineBreakMode = label.lineBreakMode
