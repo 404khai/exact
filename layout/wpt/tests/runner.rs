@@ -1,8 +1,5 @@
-//! Incremental style-mutation execution via real `LayoutJob::txn_set_style`.
-//!
-//! Executes WPT documents with `support/style-change.js` or straight-line
-//! `.style.<prop> = "..."` mutations by re-resolving CSS declarations and
-//! revalidating and committing the changed styles on the original job.
+//! Replay literal style writes in a persistent layout job. Offset reads and
+//! checker calls flush pending edits through transactional revalidation.
 
 use crate::{
     ahem::Font,
@@ -14,7 +11,7 @@ use crate::{
     Outcome,
 };
 use exact_layout::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Execute a scripted WPT document (with `doc.actions` non-empty) using real
 /// `LayoutJob` incremental transactions and return the combined `Outcome`,
@@ -68,17 +65,28 @@ pub fn evaluate_scripted(
     }
 
     let resolve_target = |t: &ElementRef| -> Result<usize, String> {
-        doc.elements
-            .iter()
-            .position(|el| match t {
-                ElementRef::Body => el.name == "body",
-                ElementRef::Id(id) => el.attrs.get("id") == Some(id),
-                ElementRef::FirstClass(class) => el
-                    .attrs
-                    .get("class")
-                    .is_some_and(|names| names.split(crate::css::space).any(|name| name == class)),
-            })
-            .ok_or_else(|| "script".to_owned())
+        match t {
+            ElementRef::Index(index) => Ok(*index),
+            ElementRef::FirstClass(class) => doc
+                .elements
+                .iter()
+                .position(|el| {
+                    el.attrs.get("class").is_some_and(|names| {
+                        names.split(crate::css::space).any(|name| name == class)
+                    })
+                })
+                .ok_or_else(|| "script".to_owned()),
+            ElementRef::Body => doc
+                .elements
+                .iter()
+                .position(|el| el.name == "body")
+                .ok_or_else(|| "script".to_owned()),
+            ElementRef::Id(id) => doc
+                .elements
+                .iter()
+                .position(|el| el.attrs.get("id").map(String::as_str) == Some(id.as_str()))
+                .ok_or_else(|| "script".to_owned()),
+        }
     };
 
     let mut dirty = false;
@@ -105,6 +113,7 @@ pub fn evaluate_scripted(
         let resize_only = overrides
             .values()
             .all(|props| props.keys().all(|p| p == "font-size"));
+        let elements: BTreeSet<_> = nodes.iter().copied().collect();
         for (i, &key) in nodes.iter().enumerate() {
             let new_key = updated.nodes[i];
             if resize_only
@@ -126,6 +135,22 @@ pub fn evaluate_scripted(
                     || updated.tree().children(new_key).len() != elements
                 {
                     return Err("script dynamic font".into());
+                }
+            }
+            // The transaction only targets DOM elements. Anonymous text
+            // and generated boxes must keep their original content and style.
+            let old = laid.job.tree();
+            let new = updated.tree();
+            if key != new_key || old.children(key) != new.children(key) {
+                return Err("script dynamic structure".into());
+            }
+            for &child in old.children(key) {
+                if !elements.contains(&child)
+                    && (old.style(child) != new.style(child)
+                        || old.text_style(child) != new.text_style(child)
+                        || old.text(child) != new.text(child))
+                {
+                    return Err("script dynamic structure".into());
                 }
             }
             if updated.tree().has_measured_leaf(new_key) != laid.job.tree().has_measured_leaf(key) {
@@ -161,6 +186,10 @@ pub fn evaluate_scripted(
             let new_ts = updated.tree().text_style(new_key).clone();
             if new_ts != *laid.job.tree().text_style(key) {
                 laid.job.txn_set_text_style(key, new_ts);
+            }
+            let text = updated.tree().text(new_key);
+            if text != laid.job.tree().text(key) {
+                laid.job.txn_set_text(key, text.to_owned());
             }
         }
         *hidden = updated.hidden;
@@ -230,6 +259,22 @@ pub fn evaluate_scripted(
                     .or_default()
                     .insert(attr.clone(), value.clone());
             }
+            ScriptAction::SetViewportSize {
+                target,
+                axis,
+                deduction,
+            } => {
+                let mut size = f64::from(crate::VIEWPORT[*axis]);
+                if let Some((id, factor)) = deduction {
+                    let width = crate::compare::width_difference(doc, &nodes, &hidden, &laid, id)?;
+                    size -= f64::from(*factor) * width;
+                }
+                let attr = ["data-expected-width", "data-expected-height"][*axis];
+                attr_overrides
+                    .entry(resolve_target(target)?)
+                    .or_default()
+                    .insert(attr.into(), size.to_string());
+            }
             ScriptAction::ForceLayout => {
                 if dirty {
                     match relayout_now(
@@ -284,6 +329,11 @@ pub fn evaluate_scripted(
                     }
                 }
                 let indices = doc.select_indices(selectors);
+                if let Some(ScriptAction::SetViewportSize { target, .. }) = doc.actions.first() {
+                    if !indices.contains(&resolve_target(target)?) {
+                        return Err("unchecked target".into());
+                    }
+                }
                 let mut visit_lists = Vec::with_capacity(indices.len());
                 for idx in indices {
                     let parent = doc.elements[idx].parent;
