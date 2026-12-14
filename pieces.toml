@@ -1307,6 +1307,7 @@ grow = [
   [161, "Check the type and scope of every rotation predicate at its mounted node (LLP 1172.012 E1)."],
   [-12, "Select the complete rotation once and keep its checked axis row out of mounted paint (LLP 1172.012 E1)."],
   [39, "Select a box presenter when a rotation or scale can outlive its gesture (LLP 1172.012 E1)."],
+  [-17, "Share presentation policy selection between the build tool and the native scene (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

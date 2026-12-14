@@ -62,11 +62,11 @@ pub(crate) fn rotation_on_node<const SELECT: u32>(p: &Plan, node: &NodesRow) -> 
 }
 
 pub fn selects(b: &BindingsRow) -> bool {
-    rotates(b) || policy(b)
+    rotates(b) || resolves_policy(b)
 }
 
 /// Rotation selects the UIKit presenter but needs only the mounted paint values.
-pub(crate) fn policy(b: &BindingsRow) -> bool {
+pub(crate) fn resolves_policy(b: &BindingsRow) -> bool {
     match b.kind {
         BindingKind::Prop => matches!(
             PropId::from_wire(b.id),
@@ -405,7 +405,7 @@ pub fn carries(plan: &Plan, binding: &BindingsRow) -> bool {
     }
     binding.kind == BindingKind::Style
         && (binding.id == StyleId::Scale as u16
-            || (policy(binding) && Presentation::default().style(plan, binding).is_some()))
+            || (resolves_policy(binding) && Presentation::default().style(plan, binding).is_some()))
 }
 
 /// AppKit plays scale, opacity and translation on the backing layer.
@@ -492,7 +492,7 @@ pub fn resolve(plan: &Plan) -> Policies {
             .bindings
             .iter()
             .map(|id| plan.binding(id))
-            .filter(policy)
+            .filter(resolves_policy)
         {
             if b.kind == BindingKind::Style {
                 row.style(plan, &b);
@@ -570,7 +570,7 @@ enum Gesture {
 /// A gesture row takes the transform while its key is present. NativeProps
 /// omits an absent optional value, so a changing gesture can need both hosts.
 pub fn uses_box_transform(plan: &Plan, node: &NodesRow, binding: &BindingsRow) -> bool {
-    if policy(binding) {
+    if resolves_policy(binding) {
         return true;
     }
     if binding.kind != BindingKind::Style {
