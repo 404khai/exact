@@ -331,3 +331,41 @@ fn carrier_digest_uses_framed_hashing_and_fails_closed_on_missing_dep() {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_private_drawing_worker_pins_the_selected_data_directory() {
+    use std::os::unix::fs::symlink;
+    let temp = tempfile::tempdir().unwrap();
+    let app = temp.path().join("app");
+    let target = temp.path().join("build");
+    fs::create_dir(&app).unwrap();
+    let select = |name: &str| {
+        let directory = temp.path().join(name);
+        fs::create_dir_all(directory.join("src")).unwrap();
+        fs::write(
+            directory.join("Cargo.toml"),
+            format!("[package]\nname='{name}'"),
+        )
+        .unwrap();
+        fs::write(
+            directory.join("src/lib.rs"),
+            format!("impl DataSource for {name} {{}}"),
+        )
+        .unwrap();
+        symlink(&directory, app.join("data")).unwrap();
+        let (data, package, source) = drawing_module(&app).unwrap();
+        assert_eq!(data, directory.canonicalize().unwrap());
+        assert_eq!((package.as_str(), source.as_str()), (name, name));
+        private_drawing_cache(&app, &data, &target).unwrap()
+    };
+    let first = select("First");
+    assert_eq!(
+        first,
+        private_drawing_cache(&app, &app.join("data").canonicalize().unwrap(), &target).unwrap()
+    );
+    fs::remove_file(app.join("data")).unwrap();
+    let second = select("Second");
+    assert_ne!(first, second);
+    assert!(first.starts_with(&target) && second.starts_with(&target));
+}

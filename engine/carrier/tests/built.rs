@@ -3,7 +3,7 @@
 //! runner.
 use exact_data_seam::Value;
 use exact_engine_api::Reply;
-use exact_engine_carrier::{built, Answered, Asked, Carrier, Heard};
+use exact_engine_carrier::{built, built_drawing_in, Answered, Asked, Carrier, Heard};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -67,6 +67,23 @@ fn caltrains_carrier_builds_once_and_answers() {
     let heard = heard.recv_timeout(Duration::from_secs(30)).unwrap();
     assert_eq!(heard, Heard::Answered(answered));
     drop(carrier);
+}
+
+#[test]
+#[ignore = "hourly: a cold build of the drawing worker"]
+fn a_private_worker_reads_caltrain_drawers_and_reuses_its_executable() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("Caltrain source");
+    let target = dir.path().join("Private build");
+    caltrain_app(&app);
+    let worker = built_drawing_in(&app, &target).unwrap();
+    assert!(worker.starts_with(&target));
+    let output = Command::new(&worker).arg("--drawers").output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let drawers: Vec<(String, usize)> = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(drawers, [("map".into(), 5)]);
+    assert_eq!(built_drawing_in(&app, &target).unwrap(), worker);
+    assert!(!app.join(".exact").exists());
 }
 
 #[test]

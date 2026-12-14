@@ -36,7 +36,7 @@ impl Resident {
         )?;
         haptics::Patterns::for_plan(app, &manifest.json, &plan)?;
         let mut admission = Admission::default();
-        inspect(&plan, &map, app, app, &mut admission)?;
+        inspect(&plan, &map, app, None, &mut admission)?;
         let names = Self::app_sources(&plan.encode())?;
         let worker = if names.is_empty() {
             None
@@ -201,10 +201,10 @@ pub(super) fn admit(
     plan: &exact_plan::Plan,
     map: &contract::SourceMap,
     source_app: &Path,
-    data_app: &Path,
+    target: &Path,
 ) -> Result<(crate::selection::CanvasSelection, Vec<u8>)> {
     let mut admission = Admission::default();
-    let qualified = inspect(plan, map, source_app, data_app, &mut admission)?;
+    let qualified = inspect(plan, map, source_app, Some(target), &mut admission)?;
     admission.finish()?;
     Ok(qualified)
 }
@@ -213,10 +213,10 @@ fn inspect(
     plan: &exact_plan::Plan,
     map: &contract::SourceMap,
     source_app: &Path,
-    data_app: &Path,
+    target: Option<&Path>,
     admission: &mut Admission,
 ) -> Result<(crate::selection::CanvasSelection, Vec<u8>)> {
-    let mut canvas = crate::selection::resident_canvas(plan, data_app)?;
+    let mut canvas = crate::selection::resident_canvas(plan, source_app, target)?;
     let located = |node, finding: &str| {
         let message = finding.replace('\n', " ");
         if let Some((file, (start, _))) = map.node(node) {

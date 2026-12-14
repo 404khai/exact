@@ -14,16 +14,39 @@ const FIX: &str = "an app's sources are answered by its data crate: a Cargo pack
 /// kept under `<app>/.exact/carrier`. Building is long work: a first build compiles the
 /// runner the crate is written against.
 pub fn built(app: &Path) -> Result<PathBuf, String> {
-    build(app, false)
+    build(drawing_module(app)?, false, &app.join(".exact/carrier"))
 }
 
 /// Build the worker selected by a plan that declares Canvas 2D surfaces.
 pub fn built_drawing(app: &Path) -> Result<PathBuf, String> {
-    build(app, true)
+    build(drawing_module(app)?, true, &app.join(".exact/drawing"))
 }
 
-fn build(app: &Path, drawing: bool) -> Result<PathBuf, String> {
-    let (data, package, source) = drawing_module(app)?;
+/// Build a Canvas worker from the app's data, keeping its outputs under a private target.
+pub fn built_drawing_in(app: &Path, target: &Path) -> Result<PathBuf, String> {
+    let module = drawing_module(app)?;
+    let root = private_drawing_cache(app, &module.0, target)?;
+    build(module, true, &root)
+}
+
+fn private_drawing_cache(app: &Path, data: &Path, target: &Path) -> Result<PathBuf, String> {
+    let app = app.canonicalize().map_err(|e| e.to_string())?;
+    let key = Sha256::new()
+        .chain_update(app.as_os_str().as_encoded_bytes())
+        .chain_update([0])
+        .chain_update(data.as_os_str().as_encoded_bytes())
+        .finalize();
+    Ok(target
+        .join("canvas-workers")
+        .join(format!("{key:x}"))
+        .join(".exact/drawing"))
+}
+
+fn build(
+    (data, package, source): (PathBuf, String, String),
+    drawing: bool,
+    root: &Path,
+) -> Result<PathBuf, String> {
     let toolchain = std::env::current_exe().and_then(std::fs::metadata);
     let toolchain = toolchain.map_err(|e| format!("the session's own executable: {e}"))?;
     let tree = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -45,13 +68,8 @@ fn build(app: &Path, drawing: bool) -> Result<PathBuf, String> {
         &env,
         Some((toolchain.len(), toolchain.modified().ok())),
     )?;
-    let root = app.join(if drawing {
-        ".exact/drawing"
-    } else {
-        ".exact/carrier"
-    });
     let dir = root.join(&digest);
-    build_cached(&root, &dir, |dir, target| {
+    build_cached(root, &dir, |dir, target| {
         let write = |name: &str, text: &str| {
             std::fs::write(dir.join(name), text)
                 .map_err(|e| format!("{}: {e}", dir.join(name).display()))
@@ -193,9 +211,11 @@ fn stage_copy(from: &Path, dir: &Path, exe: &Path) -> Result<(), String> {
 /// Locate the unit data source that the generated carrier owns.
 pub fn drawing_module(app: &Path) -> Result<(PathBuf, String, String), String> {
     let data = app.join("data");
+    let data = data
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}; {FIX}", data.join("Cargo.toml").display()))?;
     let manifest = std::fs::read_to_string(data.join("Cargo.toml"))
         .map_err(|e| format!("{}: {e}; {FIX}", data.join("Cargo.toml").display()))?;
-    let data = data.canonicalize().map_err(|e| e.to_string())?;
     let package = package(&manifest).ok_or(format!("data/Cargo.toml names no package; {FIX}"))?;
     let lib = std::fs::read_to_string(data.join("src/lib.rs")).unwrap_or_default();
     let source = source(&lib)?;

@@ -1,5 +1,4 @@
 use super::*;
-use std::os::fd::AsRawFd;
 
 pub(super) struct CanvasProduct {
     pub archive: PathBuf,
@@ -164,13 +163,9 @@ pub(super) fn prepare(
         .open(target_dir.join("archive.lock"))
         .map_err(|error| error.to_string())?;
     // Cargo releases its target lock before the caller can copy the named archive.
-    if unsafe { libc::flock(build_lock.as_raw_fd(), libc::LOCK_EX) } != 0 {
-        return Err(format!(
-            "lock the Canvas archive: {}",
-            std::io::Error::last_os_error()
-        )
-        .into());
-    }
+    build_lock
+        .lock()
+        .map_err(|error| format!("lock the Canvas archive: {error}"))?;
     let mut args = cargo_args(
         &["build", "--message-format=json-render-diagnostics"],
         target,
@@ -323,20 +318,13 @@ pub fn typecheck_caltrain_canvas_inputs(compiler: &Path) -> Result<()> {
     let app = root().join("apps/caltrain");
     let (plan, map) = contract::compile_path_mapped(&app.join("app.contract"))
         .map_err(|error| Failure::Compile(Box::new(error)))?;
-    let staged = compiler.join("caltrain");
-    fs::create_dir_all(&staged).map_err(|error| error.to_string())?;
-    let staged_data = staged.join("data");
-    if !staged_data.exists() {
-        std::os::unix::fs::symlink(app.join("data"), &staged_data)
-            .map_err(|error| error.to_string())?;
-    }
-    let (canvas, _) = resident::admit(&plan, &map, &app, &staged)?;
+    let (canvas, _) = resident::admit(&plan, &map, &app, compiler)?;
     let kind = ResidentKind::for_plan(&plan.encode(), !canvas.drawers.is_empty())?;
     let configuration = Configuration::for_plan(&plan);
     if !kind.draws() || !configuration.seek_clock {
         return Err("Caltrain type-check requires its Canvas field and deadline selection".into());
     }
-    let (manifest, _) = write_shim(&staged, compiler, kind, canvas.has_undrawn)?;
+    let (manifest, _) = write_shim(&app, compiler, kind, canvas.has_undrawn)?;
     let clockless = Configuration {
         seek_clock: false,
         ..configuration
