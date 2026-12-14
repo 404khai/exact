@@ -1284,6 +1284,7 @@ grow = [
   [22, "Publish numeric lift geometry and the host background role (LLP 1263.003 D1)."],
   [28, "Publish photo paths and names together on the drag offer (LLP 1263.003 D1)."],
   [79, "Publish independent list edits in native windows with dialogs and context menus (LLP 1250.003 D1)."],
+  [102, "Select and resolve live px terms on linked pane and window calculations (LLP 1263.000 D4)."],
 ]
 
 [[piece]]
@@ -2259,6 +2260,7 @@ grow = [
   [11, "Keep off-grid box lengths in the point representation through layout (LLP 1190)."],
   [46, "Resolve each changed run of keyed style declarations once before the next field or child (LLP 1190 C4)."],
   [18, "Retire a declared row in child order and clear its rendered children together (LLP 1190 C3)."],
+  [22, "Carry the linked calculation and its finite px term in one size operand (LLP 1263.000 D4)."],
 ]
 
 [[piece]]
