@@ -973,6 +973,7 @@ grow = [
   [6, "Preserve the resolved heading face through optional typography and check semantic headings against UIKit (LLP 1172.004 E8)."],
   [22, "Use the same breaks in pre-wrapped identifiers for native text layout and selection (LLP 1258.003 D4)."],
   [96, "Move UIKit scroll views from their native offset and check both axes and inset limits (LLP 1172.002 E7 and LLP 1258.001 D3)."],
+  [12, "Keep the detail stack during split collapse and release the inspector before sheet presentation. LLP 1263."],
 ]
 
 [[piece]]

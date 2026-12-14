@@ -37,6 +37,15 @@ final class Snapshot {
   func place(_ id: UInt32) -> Int? { all.firstIndex(of: id) }
 }
 
+struct ExactContentOwnerId {
+  let node: UInt32
+  let generation: UInt32
+}
+
+func exact_session_attach_inspector(
+  _ raw: UnsafeMutableRawPointer?, _ visit: UInt64, _ id: ExactContentOwnerId, _ attached: Bool
+) -> Int32 { 0 }
+
 final class BoundsRecorder {
   var calls: [(group: UInt32, width: Float, height: Float)] = []
   var returnStatus: Int32 = 1
@@ -117,8 +126,11 @@ final class SessionView: UIView {
   var columns = 1
   func splitColumnCount(_ outlet: UInt32) -> Int { columns }
   func layoutSplitColumns(_ outlet: UInt32) {}
-  func splitColumnNavs() -> [UINavigationController] { [] }
-  func splitColumnOwner(_ nav: UINavigationController) -> (outlet: UInt32, column: UInt32)? { nil }
+  var secondary: UINavigationController?
+  func splitColumnNavs() -> [UINavigationController] { secondary.map { [$0] } ?? [] }
+  func splitColumnOwner(_ nav: UINavigationController) -> (outlet: UInt32, column: UInt32)? {
+    nav === secondary ? (100, 1) : nil
+  }
   func splitColumnNav(_ outlet: UInt32, _ column: UInt32) -> UINavigationController? { nil }
   func teardownSplitColumns(_ outlet: UInt32) {}
 }
@@ -248,6 +260,70 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       visit: 3, node: 30, outlet: 100, order: 1,
       presentation: ScenePresentation.fullscreen.rawValue, route: 3, modal_group: 3, column: 0)
 
+    if shouldRun("collapse") && !shouldRun("present") {
+      if #available(iOS 26, *) {
+        let parent = window.rootViewController!
+        let snap = Snapshot()
+        var gallery = home
+        gallery.column = 1
+        let detail = ExactSceneEntry(visit: 3, node: 30, outlet: 100, order: 1, column: 1)
+        var info = sheet
+        info.presentation = ScenePresentation.inspector.rawValue
+        info.column = 3
+        info.modal_group = 0
+        snap.entries = [gallery, detail, info]
+        host.snapshot = snap
+        host.entryByNode = [10: gallery, 30: detail, 20: info]
+        let nav = UINavigationController()
+        host.secondary = nav
+        nav.delegate = host
+        let stack = [gallery, detail].map { host.modalEntryController($0) }
+        nav.setViewControllers(stack, animated: false)
+        let split = makeColumnContainer(host, nav) as! UISplitViewController
+        split.traitOverrides.horizontalSizeClass = .regular
+        parent.addChild(split)
+        host.addSubview(split.view)
+        split.view.frame = CGRect(x: 0, y: 0, width: 1050, height: 700)
+        split.didMove(toParent: parent)
+        split.view.layoutIfNeeded()
+        let attached = syncInspector(host, snap.entries)
+        check(attached == info.visit && !split.isCollapsed, "missing initial inspector")
+        let panel = host.controllers[info.visit]
+        await drainPendingMainTurns()
+        split.traitOverrides.horizontalSizeClass = .compact
+        split.view.layoutIfNeeded()
+        let collapsed = await waitUntil { split.isCollapsed && split.transitionCoordinator == nil }
+        await drainPendingMainTurns()
+        check(collapsed, "compact size class did not collapse")
+        check(host.posts == 0 && host.refused == nil, "collapse posted Back")
+        check(
+          panel != nil && panel?.navigationController == nil
+            && split.presentedViewController == nil,
+          "inspector unavailable for sheet handoff")
+        check(nav.viewControllers == stack && nav.view.window === window, "lost compact detail")
+        split.traitOverrides.horizontalSizeClass = .regular
+        split.view.layoutIfNeeded()
+        let expanded = await waitUntil {
+          !split.isCollapsed && split.transitionCoordinator == nil
+            && mountedInspector(host) == info.visit
+        }
+        check(
+          expanded && nav.viewControllers == stack && host.controllers[info.visit] === panel
+            && panel?.view.window === window && host.posts == 0,
+          "lost detail or inspector on expansion")
+        // Check the handoff before UIKit gets the proposed column back.
+        // A later reconciliation can hide a second presentation.
+        _ = split.delegate?.splitViewController?(
+          split, topColumnForCollapsingToProposedTopColumn: .secondary)
+        check(
+          panel?.navigationController == nil && split.viewController(for: .inspector) == nil,
+          "late inspector release")
+      } else {
+        failures.append("requires iOS 26")
+      }
+      writeReport(failures: failures)
+      return
+    }
     if shouldRun("push") && !shouldRun("present") {
       let snap = Snapshot()
       let detail = ExactSceneEntry(visit: 4, node: 40, outlet: 100, order: 1)

@@ -17,6 +17,9 @@ private final class DetailSplit: UISplitViewController, UISplitViewControllerDel
     displayModeButtonVisibility = .never
     presentsWithGesture = false
     setViewController(detail, for: .secondary)
+    // The outer split already moves the stack. Letting UIKit merge it
+    // again can report a pop while the viewport is still expanded.
+    setViewController(detail, for: .compact)
     delegate = self
   }
 
@@ -97,6 +100,15 @@ private final class DetailSplit: UISplitViewController, UISplitViewControllerDel
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
     if entry != nil { reconcile() }
+  }
+
+  func splitViewController(
+    _ svc: UISplitViewController,
+    topColumnForCollapsingToProposedTopColumn proposed: UISplitViewController.Column
+  ) -> UISplitViewController.Column {
+    // Release the panel before UIKit can present it over the route's sheet.
+    clear()
+    return proposed
   }
 
   func splitViewControllerDidCollapse(_ svc: UISplitViewController) { reconcile() }
