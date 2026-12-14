@@ -988,6 +988,7 @@ grow = [
   [-1, "Pass changes to title eligibility in one flag and keep focus order independent. LLP 1172.023.000 R8."],
   [5, "Let AppKit retry a full scroll queue without refusing the window (LLP 1250.001 D2)."],
   [80, "Share snap selection, index the active targets, and read the current visible bounds. LLP 1172.002 E7."],
+  [13, "Publish the logical list count and keyed displacement together to AppKit (LLP 1252 D3)."],
 ]
 
 [[piece]]
@@ -1511,6 +1512,7 @@ grow = [
   [-5, "Share queue admission and clock validation for scroll observations and ordinary events (LLP 1250.001 D2)."],
   [10, "Wake a waiting scroll presenter when the next input fits after a quiet turn (LLP 1250.001 D2)."],
   [-21, "Publish scroll target bounds and alignment without predicting native insets. LLP 1172.002 E7."],
+  [40, "Track the reading row across keyed edits and report the resulting Mac page position (LLP 1172.002 E7)."],
 ]
 
 [[piece]]
@@ -3062,6 +3064,7 @@ grow = [
   [-1, "Refresh the Mac list row count even when the estimated height stays the same (LLP 1252 D3)."],
   [8, "Retry unaccepted positions on surviving Mac scroll views after a worker drain (LLP 1252 section 10)."],
   [-49, "Use shared snap selection with the current clip range and clearance. LLP 1172.002 E7."],
+  [41, "Preserve the reading row as earlier messages load and settle live gestures (LLP 1252 D3)."],
 ]
 
 [[piece]]

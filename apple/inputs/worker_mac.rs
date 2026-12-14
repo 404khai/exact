@@ -763,7 +763,7 @@ pub(super) struct Frame {
     #[cfg(all(exact_host_appkit, exact_native))]
     resized: bool,
     #[cfg(exact_host_appkit)]
-    list_counts: BTreeMap<u32, usize>,
+    list_placements: BTreeMap<u32, (usize, f64)>,
     #[cfg(all(exact_core_product, exact_tier2_text))]
     fonts: exact_apple_session::tier2_text::appkit::DrawFonts,
     pub(super) quiet: BTreeMap<u32, (f64, f64)>,
@@ -864,18 +864,28 @@ pub unsafe extern "C" fn exact_worker_font_ref(
 }
 
 /// # Safety
-/// Supply the live worker session for the presenting window.
+/// Supply the live worker session for the presenting window and a null
+/// or writable pointer for the cumulative reading row displacement.
 #[cfg(exact_host_appkit)]
 #[no_mangle]
-pub unsafe extern "C" fn exact_worker_list_row_count(raw: *mut c_void, node: u32) -> usize {
+pub unsafe extern "C" fn exact_worker_list_placement(
+    raw: *mut c_void,
+    node: u32,
+    shift: *mut f64,
+) -> usize {
     let s = &*raw.cast::<WorkerSession>();
     let meta = s.meta.0.lock().unwrap();
-    meta.appkit
+    let (count, delta) = meta
+        .appkit
         .visible
         .as_ref()
-        .and_then(|frame| frame.list_counts.get(&node))
+        .and_then(|frame| frame.list_placements.get(&node))
         .copied()
-        .unwrap_or(0)
+        .unwrap_or_default();
+    if !shift.is_null() {
+        *shift = delta;
+    }
+    count
 }
 
 impl Projection {
@@ -899,11 +909,11 @@ impl WorkerCore {
             shown: Some(self.loaded.engine.shown_identity()),
             quiet: self.quiet_intervals(),
             #[cfg(exact_host_appkit)]
-            list_counts: self
+            list_placements: self
                 .live_scroll_nodes
                 .iter()
                 .copied()
-                .filter_map(|node| Some((node, self.loaded.engine.list_row_count(node)?)))
+                .filter_map(|node| Some((node, self.loaded.engine.list_placement(node)?)))
                 .collect(),
             #[cfg(exact_native)]
             revision: revision.header.revision,
