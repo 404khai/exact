@@ -90,7 +90,7 @@ pub(crate) fn named(field: Field) -> Option<&'static str> {
 pub(crate) fn lookup_for(key: &str, uikit: bool, appkit: bool) -> Option<Lower> {
     match key {
         "style.transition" if !uikit && !appkit => Some(Metadata),
-        "style.layout_transition" if !uikit && !appkit => None,
+        "style.layout_transition" | "style.background_image" if !uikit && !appkit => None,
         _ => lookup(key),
     }
 }

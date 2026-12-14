@@ -652,3 +652,59 @@ fn native_view_callbacks_keep_field_submit_and_refused_revisions_separate() {
         );
     }
 }
+
+#[test]
+fn linear_background_keeps_the_alpha_ramp_and_removes_it_on_none() {
+    let plan = contract::compile(r#"component App:
+  state enabled = true
+  action toggle:
+    enabled = !enabled
+  view:
+    column:
+      button "Toggle" testId="trigger" press=toggle
+      view testId="panel" width=240 height=120 background-image=(enabled ? "linear-gradient(to top, rgba(0,0,0,0.8) 0%, transparent 50%)" : "none")
+"#).unwrap();
+    let host = HostInputs {
+        column: StyleColumn::Ios,
+        platform: Box::new(FixedMeasure),
+        viewport: Viewport {
+            width: 390.,
+            height: 844.,
+            font: 16.,
+        },
+    };
+    let mut engine = CoreEngine::new(plan, 1, host).unwrap();
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    apply_next(&mut engine, &mut scene);
+    let mut find = |name: &str| match engine
+        .sync(Question::Find {
+            test_id: name.into(),
+        })
+        .unwrap()
+    {
+        Answered::Node(Some(id)) => id,
+        _ => panic!("missing {name}"),
+    };
+    let trigger = find("trigger");
+    let panel = find("panel");
+    for enabled in [true, false, true] {
+        let row = scene.row::<exact_scene::LinearGradient>(panel);
+        assert_eq!(row.is_some(), enabled);
+        if let Some((line, _)) = row {
+            assert_eq!(
+                [line.start_x, line.start_y, line.end_x, line.end_y],
+                [0.5, 1., 0.5, 0.]
+            );
+            assert_eq!(line.light.count, 3);
+            assert_eq!(
+                line.light.stops[..3],
+                [(0., 204), (0.5, 0), (1., 0)].map(|(at, c)| exact_scene::GradientStop::new(at, c))
+            );
+            assert_eq!(line.light, line.dark);
+        }
+        assert_eq!(engine.post(Event::Press { node: trigger }), Verdict::Queued);
+        assert_eq!(engine.run(), Verdict::Accepted);
+        apply_next(&mut engine, &mut scene);
+    }
+}

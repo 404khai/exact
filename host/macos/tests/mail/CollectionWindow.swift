@@ -71,6 +71,25 @@ extension ExactMacAppDelegate {
         let resize = host.testIds.first(where: { $0.value == "resize" }),
         let stop = host.testIds.first(where: { $0.value == "stop" })
       else { fatalError("missing motion views") }
+      guard let shade = view("shade") else { fatalError("missing shaded tile") }
+      func checkGradient(_ visible: Bool) {
+        shade.displayIfNeeded()
+        let fills = shade.layer?.sublayers?.compactMap { $0 as? CAGradientLayer } ?? []
+        guard fills.count == (visible ? 1 : 0) else { fatalError("gradient count \(fills.count)") }
+        if !visible { return }
+        guard let image = shade.bitmapImageRepForCachingDisplay(in: shade.bounds) else {
+          fatalError("missing gradient pixels")
+        }
+        shade.cacheDisplay(in: shade.bounds, to: image)
+        func red(_ y: Int) -> CGFloat {
+          image.colorAt(x: image.pixelsWide / 2, y: y * image.pixelsHigh / 8)!.usingColorSpace(
+            .sRGB)!.redComponent
+        }
+        guard red(1) > 0.95, red(5) < 0.91, red(7) < 0.55, red(7) > 0.25 else {
+          fatalError("wrong top, middle and bottom gradient samples \(red(1)) \(red(5)) \(red(7))")
+        }
+      }
+      checkGradient(true)
       // The background window has no screen compositor. Attach the real
       // AppKit layer tree to an offscreen Core Animation destination.
       var root = cover
@@ -267,6 +286,7 @@ extension ExactMacAppDelegate {
       precondition(idle() && color.layer?.animation(forKey: background) == nil)
       precondition(host.performAccessiblePress(toggle.key))
       wait("expanded model") { abs(pivot.affineTransform().a - 1) < 0.01 }
+      checkGradient(false)
       color.displayIfNeeded()
       if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
         precondition(idle() && color.layer?.animation(forKey: background) == nil)
@@ -362,6 +382,7 @@ extension ExactMacAppDelegate {
       }
       precondition(host.performAccessiblePress(reverse.key))
       wait("reverse model") { abs(pivot.affineTransform().a - 0.5) < 0.01 }
+      checkGradient(true)
       if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
         color.displayIfNeeded()
         guard let reverseColor = color.layer?.animation(forKey: background) as? CABasicAnimation,
