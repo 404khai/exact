@@ -376,7 +376,7 @@ pub fn scale_origin(plan: &Plan, node: &NodesRow, b: &BindingsRow) -> bool {
     b.kind == BindingKind::Style
         && b.id == StyleId::TransformOrigin as u16
         && crate::direct(plan.code(b.expr), Opcode::Str).is_some()
-        && !has_gesture(plan, node)
+        && !may_have_gesture(plan, node)
         && !node
             .bindings
             .iter()
@@ -404,6 +404,12 @@ pub fn has_gesture(plan: &Plan, node: &NodesRow) -> bool {
     )
 }
 
+/// An opaque dataset can still publish a gesture. Keep the bridge available
+/// and leave its translation channel free.
+pub fn may_have_gesture(plan: &Plan, node: &NodesRow) -> bool {
+    gesture_owner(plan, node) != Some(Gesture::Absent)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Gesture {
     Absent,
@@ -412,7 +418,7 @@ enum Gesture {
 }
 
 /// A gesture row takes the transform while its key is present. NativeProps
-/// omits an absent optional value, so a changing gesture can need both hosts.
+/// omits an absent optional value, so a changing gesture can need both presenters.
 pub fn uses_box_transform(plan: &Plan, node: &NodesRow, binding: &BindingsRow) -> bool {
     if resolves_policy(binding) {
         return true;
@@ -461,21 +467,54 @@ pub fn gesture_spec(dataset: &str) -> Option<String> {
 // Dataset keys are unconditional literals. A branch may compute a value,
 // but a key written on just one path cannot establish gesture ownership.
 fn gesture_dataset(plan: &Plan, code: exact_plan::Code) -> Option<Gesture> {
-    use exact_plan::{bytecode::instructions, Opcode as Op, Stdlib, TypesId};
-    let mut stack: Vec<Option<bool>> = Vec::new();
-    let mut joins = BTreeMap::new();
-    let mut next = 0;
+    use exact_plan::{bytecode::instructions, Opcode as Op, Stdlib, TypeKind, TypesId};
+    #[derive(Clone, Copy, PartialEq)]
+    enum Input {
+        Literal(bool),
+        Present,
+        Optional,
+    }
+    use Input::*;
+    fn merge(stack: &mut [Input], other: &[Input]) -> Option<()> {
+        if stack.len() != other.len() {
+            return None;
+        }
+        for (a, b) in stack.iter_mut().zip(other) {
+            if a != b {
+                *a = if *a == Optional || *b == Optional {
+                    Optional
+                } else {
+                    Present
+                };
+            }
+        }
+        Some(())
+    }
+    let scalar = |ty| {
+        matches!(
+            plan.type_(ty).kind,
+            TypeKind::String | TypeKind::Bool | TypeKind::Number
+        )
+    };
+    let mut stack = Vec::new();
+    let mut joins: BTreeMap<usize, Vec<Input>> = BTreeMap::new();
+    let mut callback_end = 0;
+    let mut falls_through = true;
     let mut ops = instructions(plan.code(code));
     while let Some(instruction) = ops.next() {
         let op = instruction.ok()?;
-        if op.pc < next {
+        if op.pc < callback_end {
             continue;
         }
-        if let Some(depth) = joins.remove(&op.pc) {
-            if op.pc != next && depth != stack.len() {
-                return None;
+        if let Some(incoming) = joins.remove(&op.pc) {
+            if falls_through {
+                merge(&mut stack, &incoming)?;
+            } else {
+                stack = incoming;
+                falls_through = true;
             }
-            stack.resize(depth, None);
+        } else if !falls_through {
+            continue;
         }
         let id = op.args[0] as usize;
         let pop = match op.op {
@@ -489,11 +528,13 @@ fn gesture_dataset(plan: &Plan, code: exact_plan::Code) -> Option<Gesture> {
                 }
                 let mut gesture = Gesture::Absent;
                 for pair in stack.chunks_exact(2) {
-                    if pair[0]? {
-                        if pair[1].is_some() {
-                            return Some(Gesture::Present);
-                        }
-                        gesture = Gesture::Optional;
+                    let Literal(key) = pair[0] else { return None };
+                    if key && gesture != Gesture::Present {
+                        gesture = if pair[1] == Optional {
+                            Gesture::Optional
+                        } else {
+                            Gesture::Present
+                        };
                     }
                 }
                 return Some(gesture);
@@ -502,19 +543,16 @@ fn gesture_dataset(plan: &Plan, code: exact_plan::Code) -> Option<Gesture> {
                 if op.op == Op::JumpIfFalse {
                     stack.pop()?;
                 }
-                if joins
-                    .insert(id, stack.len())
-                    .is_some_and(|n| n != stack.len())
-                {
-                    return None;
+                if let Some(incoming) = joins.get_mut(&id) {
+                    merge(incoming, &stack)?;
+                } else {
+                    joins.insert(id, stack.clone());
                 }
-                if op.op == Op::Jump {
-                    next = *joins.first_key_value()?.0;
-                }
+                falls_through = op.op != Op::Jump;
                 continue;
             }
             Op::Map | Op::Filter => {
-                next = id;
+                callback_end = id;
                 1
             }
             Op::DropLocal => continue,
@@ -573,10 +611,21 @@ fn gesture_dataset(plan: &Plan, code: exact_plan::Code) -> Option<Gesture> {
         };
         let start = stack.len().checked_sub(pop)?;
         stack.truncate(start);
-        stack.push(
-            (joins.is_empty() && op.op == Op::Str)
-                .then(|| plan.str(StrId(id as u32)) == "exact-gesture"),
-        );
+        stack.push(match op.op {
+            Op::Str if joins.is_empty() => Literal(plan.str(StrId(id as u32)) == "exact-gesture"),
+            Op::Str | Op::Bool | Op::Number | Op::Some | Op::Concat => Present,
+            Op::LoadSlot if scalar(plan.slots.get(id)?.ty) => Present,
+            // At-read derives and component arguments can bypass settlement's type check.
+            Op::LoadDerive
+                if plan
+                    .derives
+                    .get(id)
+                    .is_some_and(|d| !d.unsettled && scalar(d.ty)) =>
+            {
+                Present
+            }
+            _ => Optional,
+        });
     }
     None
 }

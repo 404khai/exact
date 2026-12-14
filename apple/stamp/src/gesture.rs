@@ -6,7 +6,9 @@ use exact_schema::StyleId;
 /// A named drag handle needs the bridge even when it has no gesture program of its own.
 pub fn needs_gesture_bridge(plan: &Plan) -> bool {
     use exact_schema::PropId::{self, HeightDragFor, ReorderFor, ReorderGroup, TransformDragFor};
-    plan.nodes.iter().any(|node| has_gesture(plan, &node))
+    plan.nodes
+        .iter()
+        .any(|node| presentation::may_have_gesture(plan, &node))
         || plan
             .handlers
             .iter()

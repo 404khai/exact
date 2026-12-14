@@ -132,6 +132,32 @@ fn uikit_rotation_checks_gesture_ownership_on_decoded_datasets() {
 }
 
 #[test]
+fn uikit_rotation_requires_all_dataset_keys_to_be_known() {
+    let plan = contract::compile(
+        "component App:\n  state key = \"label\"\n  view:\n    view gesture=\"pan\" rotate=\"30deg\"\n"
+    ).unwrap();
+    let mut builder = exact_plan::builder::PlanBuilder::from_plan(plan);
+    let mut props = exact_plan::asm::Asm::new();
+    props
+        .str(builder.str("exact-gesture"))
+        .str(builder.str("pan"))
+        .load_slot(SlotsId(0))
+        .str(builder.str("tap"))
+        .native_props(2);
+    let expr = builder.code(props);
+    let mut plan = builder.finish().unwrap();
+    plan.bindings
+        .to_mut()
+        .iter_mut()
+        .find(|b| {
+            b.kind == exact_plan::BindingKind::Prop && b.id == exact_schema::PropId::Dataset as u16
+        })
+        .unwrap()
+        .expr = expr;
+    refuse_rotation(&plan);
+}
+
+#[test]
 fn uikit_rotation_reads_the_last_top_level_gesture_string() {
     use exact_core_plan::presentation::gesture_spec;
     let text = r#"{"exact-gesture":"pan","exact-gesture":"a\"b\u002fc"}"#;

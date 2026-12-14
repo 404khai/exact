@@ -446,6 +446,7 @@ grow = [
   [22, "Check grouped defaults against the native paragraph and column settings (LLP 1258.003 D4)."],
   [35, "Bake SVG-only Forma icons into the optional UIKit vector catalogue (LLP 1177.019)."],
   [14, "Check rotation against the gesture presenter’s affine transform (LLP 1172.012)."],
+  [2, "Keep the gesture bridge when a decoded dataset can publish a gesture (LLP 1172.012 E1)."],
 ]
 
 [[piece]]
@@ -1315,6 +1316,7 @@ grow = [
   [23, "Validate nested scalar choices in the frame of each derive and reuse the list guard’s slot rule (LLP 1172.012 E1)."],
   [21, "Resolve a rotation guard in the saved item frame of its slot caller (LLP 1172.012 E1)."],
   [-12, "Read the gesture key with the native property decoder (LLP 1172.012 E1)."],
+  [45, "Check every dataset key and distinguish required gestures from optional values at branch joins (LLP 1172.012 E1)."],
 ]
 
 [[piece]]
