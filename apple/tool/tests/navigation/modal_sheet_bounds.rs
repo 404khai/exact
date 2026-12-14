@@ -419,6 +419,11 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
             ],
         )
     };
+    let gap_seed = collapse_seed(
+        "gap-seed",
+        "frames[0].maxX == frames[1].minX",
+        "frames[0].maxX <= frames[1].minX",
+    )?;
     let flat_seed = collapse_seed("flat-seed", "return [panel] + content", "return content")?;
     let merge_seed = collapse_seed("merge-seed", "setViewController(detail, for: .compact)", "")?;
     let late_seed = collapse_seed(
@@ -619,6 +624,11 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
             assert!(
                 collapse.is_empty(),
                 "inspector collapse failures: {collapse:?}"
+            );
+            let gap = run_probe(&mut device, &gap_seed, &["--only=collapse"])?;
+            assert!(
+                gap.iter().any(|f| f == "split crossed hinge"),
+                "split across a physical gap escaped the inspector check: {gap:?}"
             );
             let flat = run_probe(&mut device, &flat_seed, &["--only=collapse"])?;
             assert!(

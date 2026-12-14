@@ -347,6 +347,33 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         check(
           panel?.navigationController == nil && split.viewController(for: .inspector) == nil,
           "late inspector release")
+        let sidebar = UINavigationController(rootViewController: UIViewController())
+        parent.addChild(sidebar)
+        host.addSubview(sidebar.view)
+        sidebar.didMove(toParent: parent)
+        let leading = CGRect(x: 0, y: 0, width: 320, height: 700)
+        let trailing = CGRect(x: 320, y: 0, width: 730, height: 700)
+        func pair(_ frames: [CGRect]) -> Bool {
+          shareSplitColumns(sidebar, nav, frames)
+        }
+        check(
+          pair([leading, trailing]) && split.viewController(for: .primary) === sidebar,
+          "sidebar outside inspector split")
+        check(
+          !pair([leading, trailing.offsetBy(dx: 1, dy: 0)]) && sidebar.parent === parent
+            && sidebar.view.superview === host, "split crossed hinge")
+        check(
+          pair([trailing, leading]) && split.view.frame == leading.union(trailing),
+          "split lost reversed columns")
+        check(
+          pair([leading, trailing]) && nav.viewControllers == stack,
+          "changed detail on repeated placement")
+        check(syncInspector(host, snap.entries) == info.visit, "paired inspector unavailable")
+        split.willMove(toParent: nil)
+        split.view.removeFromSuperview()
+        split.removeFromParent()
+        check(
+          sidebar.parent === parent && sidebar.view.superview === host, "lost sidebar on teardown")
       } else {
         failures.append("requires iOS 26")
       }

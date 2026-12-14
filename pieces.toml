@@ -488,6 +488,7 @@ grow = [
   [4, "Admit an explicit literal break-word for native Apple word wrapping (LLP 1258.003 D4)."],
   [7, "Limit authored overflow wrapping and suppressed hyphenation to native labels (LLP 1258.003 D4)."],
   [10, "Validate the deployment requirement once for stamped and linked iOS bundles. LLP 1242 D3."],
+  [9, "Honor the iOS status bar preference for both stamped and linked apps. LLP 1242."],
 ]
 
 [[piece]]
@@ -996,6 +997,7 @@ grow = [
   [29, "Select controller reporting and clear the primary scroll under transparent bars. LLP 1245.000 S3."],
   [4, "Keep Mac draft review pending while AppKit has unread window commands (LLP 1250.001 D3)."],
   [30, "Publish app-owned view measurements after mounting and suppress stale or duplicate reports (LLP 1024)."],
+  [95, "Give UIKit adjacent sidebar and inspector columns and confine extended image paint to the requested bands. LLP 1263.001."],
 ]
 
 [[piece]]
@@ -3093,6 +3095,7 @@ grow = [
   [7, "Share Tab traversal across buttons and custom focus targets and let a click reach a focusable box (LLP 1252 D3)."],
   [29, "Separate symbol measurement from pixel placement and bound native material backdrops during capture. LLP 1252."],
   [27, "Start Tab traversal from the Mac window and content view while preserving app key handlers (LLP 1252 D3)."],
+  [16, "Visit shared ancestors once per button search state in Mac view updates (LLP 1253.000 D1)."],
 ]
 
 [[piece]]

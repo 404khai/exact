@@ -25,6 +25,47 @@ struct PixelGrid {
   }
 }
 
+// Changes to a caption or option can affect its control. Refresh scroll
+// extents even when the container's own geometry did not change.
+func includeMacOwners(
+  _ set: inout Set<UInt32>, _ placement: inout Set<UInt32>,
+  parent: (UInt32) -> Int64, node: (UInt32) -> ExactSceneNode?
+) {
+  let shared = set.count > 1
+  var seekingButton = Set<UInt32>()
+  var aboveButton = Set<UInt32>()
+  for id in set {
+    var at = parent(id)
+    var foundButton = false
+    while at >= 0 {
+      let aid = UInt32(at)
+      // Each path needs only its nearest button but every enclosing scroll and select.
+      // A sibling can reach this ancestor without passing through the same button.
+      if shared {
+        if foundButton {
+          if !aboveButton.insert(aid).inserted { break }
+        } else if !seekingButton.insert(aid).inserted {
+          break
+        }
+      }
+      if let pn = node(aid) {
+        // An option can change its title or availability without changing the select's value.
+        if isFormControlSceneKind(pn.kind) && pn.kind == SceneKind.select.rawValue {
+          set.insert(aid)
+        }
+        if !foundButton && pn.kind == SceneKind.button.rawValue {
+          set.insert(aid)
+          foundButton = true
+        }
+        if pn.kind == SceneKind.scroll.rawValue || (pn.flags & SceneFlag.scrolls) != 0 {
+          placement.insert(aid)
+        }
+      }
+      at = parent(aid)
+    }
+  }
+}
+
 extension SessionView {
   func apply(_ revision: Revision) throws {
     let whole = revision.header.whole != 0
@@ -158,31 +199,7 @@ extension SessionView {
       }
       addGlyphTextTouched(&set, revision)
       addVectorTouched(&set, revision, snapshot)
-      // Also touch enclosing button views when a descendant text node updates (e.g. unstyled
-      // button title faces whose child text changed), and mark any enclosing scroll container
-      // so `updateAppScrollExtent` refreshes `flippedDoc.frame.size` when descendants grow/shrink.
-      var dirtyScrollIds = Set<UInt32>()
-      for id in Array(set) {
-        var at = snapshot.parent(id)
-        var foundButton = false
-        while at >= 0 {
-          let aid = UInt32(at)
-          if let pn = snapshot.node(aid) {
-            // An option can change its title or availability without changing the select's value.
-            if isFormControlSceneKind(pn.kind) && pn.kind == SceneKind.select.rawValue {
-              set.insert(aid)
-            }
-            if !foundButton && pn.kind == SceneKind.button.rawValue {
-              set.insert(aid)
-              foundButton = true
-            }
-            if pn.kind == SceneKind.scroll.rawValue || (pn.flags & SceneFlag.scrolls) != 0 {
-              dirtyScrollIds.insert(aid)
-            }
-          }
-          at = snapshot.parent(aid)
-        }
-      }
+      includeMacOwners(&set, &placementSet, parent: snapshot.parent, node: snapshot.node)
       // `O(changed)` incremental touched list — never scan `snapshot.all` (`LLP 1253.000` D1).
       // Inert is published on the ancestor, even when only its children have native views.
       if !inertRoots.isEmpty {
@@ -202,7 +219,6 @@ extension SessionView {
         placementSet.formUnion(snapshot.subtree(resnapRoots))
       }
       placementSet.formUnion(set)
-      placementSet.formUnion(dirtyScrollIds)
     }
 
     // A layout-only node can own keydown without mounting an AppKit view.
