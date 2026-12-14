@@ -4,14 +4,17 @@ import UIKit
 final class PresentedFrame: NSObject {
     var link: CADisplayLink?, ticks = 0, previous: NSDictionary?, pixels: Data?
     var transitions = Set<ObjectIdentifier>()
+    let expectedChrome: NSArray?
     let host: SessionView, body: (String?) -> Void
-    init(_ host: SessionView, _ body: @escaping (String?) -> Void) {
+    init(_ host: SessionView, matching reference: SessionView? = nil, _ body: @escaping (String?) -> Void) {
+        expectedChrome = reference.map { chromeElements(windowAccessibility($0)) }
         self.host = host; self.body = body; super.init()
         link = CADisplayLink(target: self, selector: #selector(frame)); link!.add(to: .main, forMode: .common)
     }
     @objc func frame() {
         ticks += 1; host.window?.layoutIfNeeded(); host.layoutIfNeeded()
-        let current: NSDictionary = ["platform": platformTree(host), "accessibility": windowAccessibility(host)]
+        let elements = windowAccessibility(host)
+        let current: NSDictionary = ["platform": platformTree(host), "accessibility": elements]
         for nav in host.navigation.values {
             if let transition = nav.transitionCoordinator, transitions.insert(ObjectIdentifier(transition)).inserted {
                 transition.animate(alongsideTransition:nil) { [self] context in
@@ -23,13 +26,19 @@ final class PresentedFrame: NSObject {
         func animates(_ view: UIView) -> Bool { !(view.layer.animationKeys() ?? []).isEmpty || view.subviews.contains(where:animates) }
         let animating = !transitions.isEmpty || animates(host)
         let drawn = contentPixels(host)
-        let stable = previous == current && pixels.map { samePixels($0, drawn) } == true && !animating
+        // UIKit can retain the departing Back element, or report an intermediate
+        // scale twice, after the transition coordinator and layer animations end.
+        let settled = expectedChrome.map { $0 == chromeElements(elements) } ?? true
+        let stable = settled && previous == current && pixels.map { samePixels($0, drawn) } == true && !animating
         pixels = drawn
         previous = current
         guard stable || ticks == 120 else { return }
         link?.invalidate(); link = nil
         body(stable ? nil : "presentation did not settle within 120 display frames; inspect the platform tree")
     }
+}
+private func chromeElements(_ elements: [[String: Any]]) -> NSArray {
+    NSArray(array: elements.filter { $0["node"] == nil })
 }
 func fixtureRuns(_ host: SessionView, completion: @escaping ([[String: Any]]) -> Void) throws {
     let data = try Data(contentsOf: Bundle.main.url(forResource: "fixtures-scenes", withExtension: "json")!)

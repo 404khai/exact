@@ -76,7 +76,9 @@ func comparePresentation(_ host: SessionView, expected: Snapshot? = nil, _ compl
     renderingSeed(host)
     for nav in host.navigation.values { backSeed(host, nav) }
     _ = PresentedFrame(fresh) { error in
-        _ = PresentedFrame(host) { hostError in finish([error, hostError].compactMap { $0 }) }
+        _ = PresentedFrame(host, matching: host.navigation.isEmpty ? nil : fresh) { hostError in
+            finish([error, hostError].compactMap { $0 })
+        }
     }
 }
 
