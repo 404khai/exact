@@ -117,7 +117,12 @@ struct ComponentCall<'a> {
     body: Group,
     path: String,
     frame: super::ComponentFrame<'a>,
-    slot: SlotLink<'a>,
+    link: ComponentLink<'a>,
+}
+
+enum ComponentLink<'a> {
+    Frame(Link<'a>),
+    Call(SlotLink<'a>),
 }
 
 #[derive(Clone, Copy, Default)]
@@ -127,6 +132,19 @@ struct ScopePath<'a> {
 }
 
 impl<'a> ScopePath<'a> {
+    fn enter(self, link: &'a ComponentLink<'a>) -> Self {
+        match link {
+            ComponentLink::Frame(frame) => Self {
+                chain: Some(frame),
+                ..self
+            },
+            ComponentLink::Call(call) => Self {
+                call: Some(call),
+                ..self
+            },
+        }
+    }
+
     fn fill(self, def: u32) -> Option<(&'a Context<Value>, u32, Self)> {
         let link = core::iter::successors(self.call, |link| link.caller.call)
             .find(|link| link.def == def)?;
@@ -1089,16 +1107,32 @@ impl Forest {
                 },
             )?;
         }
+        let slot_arm = use_frame.and_then(|f| f.slot_arm.map(|a| a.0));
+        // With no arguments or supplied children, an ordinary enclosing frame
+        // restores the carrier depth and local state for independent row replay.
+        let link = if args.is_empty() && slot_arm.is_none() {
+            ComponentLink::Frame(Link {
+                frame: Enclosing {
+                    region: frame.carrier_region,
+                    value: None,
+                    index: None,
+                    context: frame.context.clone(),
+                },
+                up: slots.chain,
+            })
+        } else {
+            ComponentLink::Call(SlotLink {
+                def: u.def.0,
+                slot_arm,
+                context: caller.context,
+                caller: slots,
+            })
+        };
         Ok(ComponentCall {
             body: Group::Arm(def.arm.0),
             path,
             frame,
-            slot: SlotLink {
-                def: u.def.0,
-                slot_arm: use_frame.and_then(|f| f.slot_arm.map(|a| a.0)),
-                context: caller.context,
-                caller: slots,
-            },
+            link,
         })
     }
 
@@ -1249,10 +1283,7 @@ impl Forest {
                         rows,
                         budget,
                         hook,
-                        ScopePath {
-                            call: Some(&call.slot),
-                            ..slots
-                        },
+                        slots.enter(&call.link),
                     )?;
                 }
                 Site::Slot(slot_idx) => {

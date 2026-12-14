@@ -1439,6 +1439,8 @@ pub use delivered::{
 #[cfg(test)]
 mod budget_tests;
 #[cfg(test)]
+mod component_work_tests;
+#[cfg(test)]
 mod landed_tests;
 #[cfg(test)]
 mod remount_tests;

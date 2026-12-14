@@ -374,10 +374,7 @@ impl<G: Gate> Walk<'_, '_, G> {
                         &child,
                         live,
                         rows,
-                        ScopePath {
-                            call: Some(&call.slot),
-                            ..slots
-                        },
+                        slots.enter(&call.link),
                     )?;
                 }
                 Site::Slot(slot_idx) => {
