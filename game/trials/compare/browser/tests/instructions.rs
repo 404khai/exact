@@ -16,6 +16,8 @@ fn arm64_darwin_development_advance_instruction_bound() {
     use std::io::{BufRead, BufReader, Write};
     use std::process::{Command, Stdio};
 
+    // The counter covers the entire test process. Finish the write check first.
+    warmed_advance_batches_pose_writes();
     let script = r#"
 import ctypes, os, sys
 usage = (ctypes.c_uint64 * 64)()
@@ -77,7 +79,7 @@ fn warmed(n: u32) -> (Sim, Renderer, Settings) {
 }
 
 /// Count pose batches even on hosts without Darwin's instruction counter.
-#[test]
+#[cfg_attr(not(all(target_os = "macos", target_arch = "aarch64")), test)]
 fn warmed_advance_batches_pose_writes() {
     for n in [512, 4096] {
         let (mut sim, mut renderer, settings) = warmed(n);
