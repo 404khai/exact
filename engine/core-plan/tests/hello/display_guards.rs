@@ -1111,6 +1111,13 @@ component Tile(word: string):
   view:
     view height=12 display=(word.length > 0 ?"#,
     );
+    let lazy = forwarded
+        .replace(panel, &format!("{panel}\n  state word = \"hi\""))
+        .replace("Tile(word=query)", "Tile(word=word)");
+    let framed = lazy.replace(
+        "component Tile(word: string):",
+        "component Tile(word: string):\n  state selected = true",
+    );
     for (source, replayable) in [
         (source.to_owned(), false),
         (local.clone(), false),
@@ -1119,6 +1126,8 @@ component Tile(word: string):
             false,
         ),
         (forwarded, false),
+        (lazy, false),
+        (framed, true),
         (source.replace("query.length", "[k].length"), true),
         (local.replace("query.length", "word.length"), true),
     ] {

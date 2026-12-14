@@ -1,6 +1,6 @@
 //! Inputs available to display choices at mount and during row replay.
 use alloc::{vec, vec::Vec};
-use exact_plan::{ArmsId, BindingsRow, Opcode, Plan, RegionKind};
+use exact_plan::{ArmsId, BindingsRow, ComponentUsesId, Opcode, Plan, RegionKind};
 
 // Match core-regions’ CallerScope. A fill enters its caller without adding a frame.
 fn guard_frames<const COMPONENTS: bool>(
@@ -45,12 +45,15 @@ pub(super) fn guard_in_scope(
     captured(p, owner)
 }
 
+fn framed(p: &Plan, id: ComponentUsesId) -> bool {
+    p.def_frame(p.component_use(id).def).is_some() || p.use_frame(id).is_some()
+}
+
 fn captured(p: &Plan, owner: ArmsId) -> bool {
-    p.component_uses.iter().enumerate().all(|(i, u)| {
-        p.component_def(u.def).arm != owner
-            || p.def_frame(u.def).is_some()
-            || p.use_frame(exact_plan::ComponentUsesId(i as u32)).is_some()
-    })
+    p.component_uses
+        .iter()
+        .enumerate()
+        .all(|(i, u)| p.component_def(u.def).arm != owner || framed(p, ComponentUsesId(i as u32)))
 }
 
 fn guard_payload<const COMPONENTS: bool>(
@@ -94,18 +97,18 @@ pub struct DisplayScope<'p> {
     pub(super) windows: Vec<Option<exact_plan::NodesId>>,
 }
 
-type GuardInput = (Option<ArmsId>, exact_plan::Code);
+type GuardInput = (ComponentUsesId, exact_plan::Code);
 
 // A forwarded prop depends on its callers' expressions. These edges are
 // absent from the normal derive order, which sees only prop placeholders.
 fn caller_inputs(p: &Plan) -> (Vec<Vec<GuardInput>>, Vec<usize>) {
     let mut inputs = vec![Vec::new(); p.derives.len()];
     let mut calls = vec![0usize; p.arms.len()];
-    for caller in &p.component_uses {
+    for (i, caller) in p.component_uses.iter().enumerate() {
         let def = p.component_def(caller.def);
         calls[def.arm.0 as usize] += 1;
         for (prop, argument) in def.props.iter().zip(caller.args.iter()) {
-            inputs[prop.0 as usize].push((caller.arm, p.arg(argument).expr));
+            inputs[prop.0 as usize].push((ComponentUsesId(i as u32), p.arg(argument).expr));
         }
     }
     let mut order = exact_core::demand::bindings::DependencyOrder::new(p.derives.len());
@@ -230,7 +233,12 @@ pub fn display_in_scope<const COMPONENTS: bool>(
                 .map_or(&[][..], |(args, _)| args[i].as_slice());
             if let Some(input) = arguments
                 .iter()
-                .map(|&(arm, expr)| reads(arm, expr, &ready, true))
+                .map(|&(id, expr)| {
+                    // Framed calls capture arguments at depth zero. Lazy arguments
+                    // run inside component_prop and need the live owner's frame.
+                    let lazy = !scope.windows.is_empty() && !framed(p, id);
+                    reads(p.component_use(id).arm, expr, &ready, lazy)
+                })
                 .max()
             {
                 // A prop evaluates its argument in the caller. The fill reads

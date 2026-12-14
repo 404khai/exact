@@ -1271,6 +1271,7 @@ grow = [
   [3, "Keep direct style updates on leaf rows when a stateless slot fill captures its caller (LLP 1190)."],
   [-1, "Check all declared props against the callers of their body (LLP 1190)."],
   [26, "Follow each window through the arms and slot fills it renders and report the affected list (LLP 1190)."],
+  [5, "Use each call’s frame policy to check captured arguments during window replay (LLP 1190)."],
 ]
 
 [[piece]]
