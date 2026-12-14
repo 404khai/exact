@@ -491,8 +491,7 @@ fn compile_call(
         return crate::tagged_enums::compile_format_id(l, asm, args, span, scope, locals);
     }
     if name == "path" && !l.fns.contains_key(name) {
-        let template = l.path_expr(args, span, scope)?;
-        return compile(l, asm, &template, scope, locals);
+        return l.compile_path(asm, args, span, scope, locals);
     }
     if !l.fns.contains_key(name) && contract_types::strings::is_text_call(name, scope) {
         return l.text_call(asm, args, span, scope, locals);
