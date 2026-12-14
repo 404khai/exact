@@ -25,6 +25,17 @@ pub fn format_refusal_guidance(raw: &str) -> (Option<String>, Option<String>) {
     (None, None)
 }
 
+/// The iOS archive omits the scene colour table, even when the build host has one.
+pub(crate) fn ios_links(
+    plan: &Plan,
+    images: bool,
+    tier2: bool,
+    native_hints: bool,
+    scene_admission: bool,
+) -> Result<String, String> {
+    exact_core_link::emit_uikit(plan, images, tier2, native_hints, scene_admission)
+}
+
 /// Checks whether `plan` is admitted for native iOS without spawning Cargo or Swift.
 pub fn admit_ios_plan(
     plan: &Plan,
@@ -47,11 +58,21 @@ pub fn admit_ios_plan(
         });
     }
     let tier2 = !is_origin && crate::selection::needs_tier2_text(plan);
-    for (site, name) in crate::selection::style_refusals_for_tier(plan, tier2) {
+    let canvas = crate::selection::app_drawers_requested(plan, app_dir, false)
+        && !manifest
+            .json
+            .get("worlds")
+            .and_then(|v| v.as_object())
+            .is_some_and(|worlds| !worlds.is_empty());
+    for (site, name) in crate::selection::style_refusals_for_product(plan, tier2, canvas) {
         refusals.push(IosAdmissionRefusal {
             key: Some(format!("host.ios.node.{site}.style.{name}")),
             message: format!("UIKit cannot present {name} on plan node {site}"),
-            guidance: Some(format!("remove {name} from this node")),
+            guidance: Some(if name.ends_with("DragFor") {
+                format!("Give {name} one literal ancestor id and bind its release action on the handle. A photo also needs transformgeometry and a clipping parent.")
+            } else {
+                format!("remove {name} from this node")
+            }),
         });
     }
     if is_origin {
@@ -64,6 +85,10 @@ pub fn admit_ios_plan(
         || crate::selection::colour_scopes(plan)
         || exact_core_link::plan_uses_set_scheme(plan);
     let native_hints = crate::selection::native_hints(plan)
+        || plan
+            .bindings
+            .iter()
+            .any(|b| exact_core_plan::presentation::selects(&b))
         || scene_admission
         || crate::selection::alerts(plan)
         || exact_core_link::dialog_commands_required(plan)
@@ -73,6 +98,7 @@ pub fn admit_ios_plan(
         || crate::selection::hrefs(plan)
         || exact_core_link::plan_uses_material(plan)
         || exact_core_link::plan_uses_box_shadow(plan)
+        || crate::selection::uses_box_transforms(plan)
         || exact_core_link::plan_uses_video(plan)
         || exact_core_link::plan_uses_native_views(plan)
         || crate::selection::viewport(plan);
@@ -130,9 +156,7 @@ pub fn admit_ios_plan(
         }
     }
 
-    if let Err(err) =
-        exact_core_link::emit_native(plan, images, tier2, native_hints, scene_admission)
-    {
+    if let Err(err) = ios_links(plan, images, tier2, native_hints, scene_admission) {
         let raw = err.to_string();
         let (key, guidance) = format_refusal_guidance(&raw);
         let message = match &guidance {

@@ -903,24 +903,52 @@ fn gesture_spec(dataset: &str) -> Option<String> {
     None
 }
 
-pub(super) fn record_gesture(
+pub(super) fn present<const SELECT: u32>(
     sides: &mut Sides,
     node: u32,
     row: &exact_core::scene_delta::TextNode,
     style: Option<&exact_core::style_ir::ComputedStyle>,
     paint: Option<&exact_core_plan::paint::PaintInputs<'_>>,
+    presentation: exact_core_plan::presentation::Presentation,
 ) {
-    let Some(columns) = row.properties.carried() else {
-        return;
-    };
-    let Some(Value::Str(raw)) = columns.get(PropId::Dataset as u16) else {
-        return;
-    };
-    let Ok(raw) = raw.try_string() else {
-        return;
-    };
-    let Some(spec) = gesture_spec(&raw) else {
-        return;
+    if SELECT & exact_core_plan::CARRIED != 0 || presentation.depth != 0 {
+        record_gesture(sides, node, row, style, paint, presentation);
+    }
+    if let Some((shadow, wire)) = crate::carried::box_shadow_row(node, paint) {
+        insert(sides, shadow, wire);
+    }
+    if presentation.depth != 0 || !sides.gestures.contains_key(&u64::from(node)) {
+        if let Some(tr) = crate::carried::transform_row(node, paint, presentation) {
+            side(sides, tr);
+        }
+    }
+}
+
+fn record_gesture(
+    sides: &mut Sides,
+    node: u32,
+    row: &exact_core::scene_delta::TextNode,
+    style: Option<&exact_core::style_ir::ComputedStyle>,
+    paint: Option<&exact_core_plan::paint::PaintInputs<'_>>,
+    presentation: exact_core_plan::presentation::Presentation,
+) {
+    let spec = if presentation.depth != 0 {
+        if presentation.photo {
+            "photo-transform()".to_owned()
+        } else {
+            String::new()
+        }
+    } else {
+        let Some(columns) = row.properties.carried() else {
+            return;
+        };
+        let Some(Value::Str(raw)) = columns.get(PropId::Dataset as u16) else {
+            return;
+        };
+        let Some(spec) = raw.try_string().ok().and_then(|text| gesture_spec(&text)) else {
+            return;
+        };
+        spec
     };
     let mut mask = 0u32;
     let (tx, ty) = match paint.and_then(|p| p.translate) {
@@ -937,6 +965,10 @@ pub(super) fn record_gesture(
         }
         None => 1.0,
     };
+    let rotate = presentation.planar_rotation().map_or(0., |angle| {
+        mask |= 1 << 2;
+        angle
+    });
     let opacity = match paint.and_then(|p| p.opacity) {
         Some(o) => {
             mask |= 1 << 3;
@@ -957,7 +989,17 @@ pub(super) fn record_gesture(
     };
     insert(
         sides,
-        exact_scene::Gesture::new(node, mask, tx, ty, scale, 0.0, opacity, height),
+        exact_scene::Gesture::new(
+            node,
+            mask,
+            tx,
+            ty,
+            scale,
+            rotate,
+            opacity,
+            height,
+            presentation.depth,
+        ),
         spec,
     );
 }
@@ -968,7 +1010,7 @@ pub(super) fn record_colour_scope(
     node: u32,
     paint: Option<&exact_core_plan::paint::PaintInputs<'_>>,
 ) {
-    use exact_core_plan::paint::AccentColor;
+    use exact_core_plan::paint::ScopeColor;
     use exact_scene::{ColourScope, ScopeAccent, ScopeScheme};
     let Some(paint) = paint else {
         return;
@@ -978,15 +1020,29 @@ pub(super) fn record_colour_scope(
         Some(2) => ScopeScheme::Dark,
         _ => ScopeScheme::Inherit,
     };
-    let (accent, light, dark) = match paint.accent_color {
-        Some(AccentColor::Auto) => (ScopeAccent::Auto, 0, 0),
-        Some(AccentColor::Pair([l, d])) => (ScopeAccent::Rgba, l, d),
-        Some(AccentColor::Inherit) | None => (ScopeAccent::Inherit, 0, 0),
+    let resolve = |color| match color {
+        Some(ScopeColor::Auto) => (ScopeAccent::Auto, 0, 0),
+        Some(ScopeColor::Pair([l, d])) => (ScopeAccent::Rgba, l, d),
+        Some(ScopeColor::Inherit) | None => (ScopeAccent::Inherit, 0, 0),
     };
-    if scheme != ScopeScheme::Inherit || accent != ScopeAccent::Inherit {
+    let (accent, light, dark) = resolve(paint.accent_color);
+    let (caret, caret_light, caret_dark) = resolve(paint.caret_color);
+    if scheme != ScopeScheme::Inherit
+        || accent != ScopeAccent::Inherit
+        || caret != ScopeAccent::Inherit
+    {
         side(
             sides,
-            ColourScope::new(node, scheme as u32, accent as u32, light, dark),
+            ColourScope::new(
+                node,
+                scheme as u32,
+                accent as u32,
+                light,
+                dark,
+                caret as u32,
+                caret_light,
+                caret_dark,
+            ),
         );
     }
 }

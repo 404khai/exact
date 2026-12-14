@@ -132,6 +132,7 @@ pub use producer::{
 };
 pub use records::Record;
 pub use renderer::{RenderCounters, RenderFault, Renderer};
+pub use report::Capacity;
 pub use schedule::{PassCamera, PassTarget, ScheduledPass, SCHEDULE};
 pub use shader::Shader;
 pub use snippet::{FieldBlend, ShaderSnippet, SnippetField, SnippetValue};

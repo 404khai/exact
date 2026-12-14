@@ -14,9 +14,7 @@ use crate::{parse_source_partial_raw, Span, SyntaxError};
 /// semantic AST equivalence before returning (`P13`, `P17`, `LLP 1248` D3).
 pub fn format_slate(src: &str) -> Result<String, SyntaxError> {
     let before = parse_source_partial_raw(src, 0).map_err(|mut p| p.errors.swap_remove(0))?;
-    let step1 = rewrite_tokens_slate(src);
-    let step2 = rewrite_declarations_and_blocks_slate(&step1);
-    let out = format(&step2)?;
+    let out = format(&rewrite_legacy(src))?;
     let after = parse_source_partial_raw(&out, 0).map_err(|mut p| p.errors.swap_remove(0))?;
     if !semantic_eq(before, after) {
         return Err(SyntaxError {
@@ -29,15 +27,9 @@ pub fn format_slate(src: &str) -> Result<String, SyntaxError> {
     Ok(out)
 }
 
-/// Rewrite legacy pre-Slate Contract source into canonical Contract Slate v1 syntax without
-/// requiring the retired legacy parser, validating that the rewritten result parses cleanly
-/// as Slate v1 (`P13`, `P17`, `LLP 1248` D3).
-pub(crate) fn migrate_to_slate(src: &str) -> Result<String, Vec<SyntaxError>> {
-    let step1 = rewrite_tokens_slate(src);
-    let step2 = rewrite_declarations_and_blocks_slate(&step1);
-    let out = format(&step2).map_err(|e| vec![e])?;
-    parse_source_partial_raw(&out, 0).map_err(|p| p.errors)?;
-    Ok(out)
+/// Rewrite legacy tokens and block headers before applying the parser's source edits.
+pub(crate) fn rewrite_legacy(src: &str) -> String {
+    rewrite_declarations_and_blocks_slate(&rewrite_tokens_slate(src))
 }
 
 /// Phase 1: token-level Slate canonicalizations preserving comments, strings, templates,

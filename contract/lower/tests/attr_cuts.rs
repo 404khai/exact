@@ -84,18 +84,18 @@ fn refused(view: &str, hint: &str, mapped: bool) {
 
 // Plans emitted by the legacy spellings in their matching SVG contexts.
 const SVG_DIGESTS: &[&str] = &[
-    "cf17d7e9a9e895426bafe9ac82fc9318f99ee7dbaf2a346d04fca871ea5efddc",
-    "45e8cfc328cd6f9ad1f3c6ba9b9f91e1431c18527da50c6e89e82710b5c5c216",
-    "96b604c4668d2d5132ebfa1b39abfb57a100aca44721994cc5730756c0b35beb",
-    "a54c9c5c102428e04fa08d43f2dc5575036b9293be23d55508fa18b985f22eda",
-    "32e354e1774d0951ebcb7735ea5effa0a0a2f7b17b2adeb2dfd97e1927ffaf03",
-    "d9e6a3d1dc89fe3962efb53b3a31988d756b14ec752c6c5295d46f983a3d051d",
-    "6f3eafe6a611757199a38c2f48ef7e6de7c8af304671e02667fa3d0fe874d985",
-    "1b45a827415403917486cee9ae35454622aaa69909481011117d2d68184958ad",
-    "c91c36ae14e45bce0bc27e04a00949e9685096c3ba20f93e91a72210645735b6",
-    "95c9bf9c7cc2265fdb72bb83f4cd0b57ab24b45643d4f377ab0b84aaf936e6db",
-    "925c11f17f6e941dc14cc06d0918775277a6ac0bdbd360179b419721254d78ac",
-    "3dbe53dc68a4fb65519a55e4d3d0f6a4047d584503f562367ec527a4cfdd28ba",
+    "0babe58bebf5364c1b8483b8b0faadb86a34d0d76b2bc5c35343520da9501379",
+    "2aaa3a54c4381900a7113899ad675e9fa13570fb86b9a068f98319ec2c99d5ae",
+    "cbc64699c3f27357f61223f59040e18b09804bb31616b4ff97e008246d4f34f7",
+    "7e991fde86ac404d075c3dd89dca4e6f6783da0a2ffd91ffb29088eea750a2f0",
+    "59aa8d03a65e2ff909039d6eaa13c24f1005b52720b333907d98d6260fe68fc9",
+    "1c2c809d8929ecb298df03ac85d6a6120b1720c089d5af3832d4c8927421499e",
+    "adc60bf750cf5b544da780c8ee614bb96c51678345d34639b0f09f2ae10056ee",
+    "81b517b7665e6158a608e5aff6f91f3748d71f421c8098dfa98b5af79dbb2e1e",
+    "f4b89b78ead5223d7645d22111b14f54db5a80b43592a22270bc255ce94cdeec",
+    "2bcd84caaf13a7198898504be21014b06b3299c5fca9f7eaff576c1804acf566",
+    "e836d179a763a478eb056a662136b305feaaf8b5470b45ae6fc4fc221d7e7700",
+    "3375d1d62911e942ff28486157eee0829230870774ae951632c06d9a7a96d1d8",
 ];
 
 #[test]
@@ -128,7 +128,7 @@ component App
         let (plan, sites) = compile_with_sites(source, mapped).unwrap();
         assert_eq!(
             sha(&plan),
-            "4d40f44a99689f9ecb59a3673e62fa43605cb3ee8090710d9252c1652346c5ef",
+            "e25cc9a1e4b8cf7c1a719716f211acc93509f15e5fd4df7679b4b6cf1d24fefc",
         );
         if mapped {
             let sites = sites.unwrap();
@@ -339,7 +339,7 @@ fn authatt2_retired_spellings_are_refused_with_replacements() {
 
 /// The plan `list appearance="none"` lowered to before `listStyle` held the
 /// projection choice (the base control's build of the same view).
-const OWN_ROWS_DIGEST: &str = "38d1d2518e4a616f7411d89567d4cdbfab6e84ecd988d7c125defd687a430d74";
+const OWN_ROWS_DIGEST: &str = "c8f5ffbdb22e3752e4b2ad4b1f018b64fbc4b7876e3d8661177684626e62e338";
 
 #[test]
 fn a_lists_projection_is_its_list_style() {
@@ -404,22 +404,22 @@ const PRESS_FIXTURES: &[(&str, &str, &str)] = &[
     (
         "press",
         include_str!("fixtures/press.contract"),
-        "d69a105e8d7d09b7e7da9d2da35092b7dcb198ae9401ce5f5746f57bc082b802",
+        "da536e17df43b252e4e815c42772c1bad3d728ca8e7811e1463aa7714ea09e35",
     ),
     (
         "press-paint",
         include_str!("fixtures/press-paint.contract"),
-        "aa8aaaa688d71c16aa657e117df1f6c892173de353108a90746b6c0dc61ce241",
+        "42d1697b06a75ccecebab813c953398865149a4fa49edccf851317f42eece53d",
     ),
     (
         "rowsmore",
         include_str!("fixtures/rowsmore.contract"),
-        "ee3cdcb6665d97fd553aabdce699912a3cc5ec0ac6b6a2764d157c0739b3d10a",
+        "c45f142d392ee0d6e5d81a83cc4ad15a719d45aed6fddad3b8cebf21cf7a15ce",
     ),
     (
         "motion-feel",
         include_str!("../../corpus/motion-feel.contract"),
-        "bc7814d0ed420845e545e45a013c31e4c42980de3818cded31376c99da585c2a",
+        "8eef0564c5f494eef8811ec0e272cc164f170b3b1efc45e324151de6049b4215",
     ),
 ];
 
@@ -518,6 +518,30 @@ fn detail_search_requires_a_header_search_and_a_named_result_root() {
                 errs.iter()
                     .any(|e| e.message.contains("searchResultsPlacement")),
                 "{errs:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn spring_loading_belongs_to_a_link_with_a_destination() {
+    for mapped in [false, true] {
+        let source = r#"component App
+  state loading = true
+  view:
+    link href="/collections" springload=loading:
+      text "Collections"
+"#;
+        compile(source, mapped).unwrap();
+        for bad in [
+            source.replace("link href=\"/collections\"", "view"),
+            source.replace("href=\"/collections\" ", ""),
+            source.replace("springload=loading", "springload=1"),
+        ] {
+            let errors = compile(&bad, mapped).err().expect("invalid spring loading");
+            assert!(
+                errors.iter().any(|e| e.message.contains("springload")),
+                "{errors:?}"
             );
         }
     }

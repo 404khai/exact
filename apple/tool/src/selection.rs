@@ -443,6 +443,29 @@ fn canvas_selection(
             }
         }
     }
+    if !selected.is_empty() {
+        for (site, node) in plan.nodes.iter().enumerate() {
+            for b in node
+                .bindings
+                .iter()
+                .map(|id| plan.binding(id))
+                .filter(|b| b.kind == exact_plan::BindingKind::Style)
+            {
+                if let Some(
+                    id @ (exact_schema::StyleId::Rotate | exact_schema::StyleId::LayoutTransition),
+                ) = exact_schema::StyleId::from_bit(b.id.into())
+                {
+                    refusals.push((
+                        site,
+                        format!(
+                            "The UIKit canvas drawer cannot present {} on plan node {site}",
+                            id.name()
+                        ),
+                    ));
+                }
+            }
+        }
+    }
     Ok(CanvasSelection {
         drawers: selected,
         has_undrawn,
@@ -777,24 +800,32 @@ fn selects_style(
     })
 }
 
-/// A leaf's authored state is already applied by the accessibility presenter.
-pub(crate) fn accessibility_hidden(plan: &exact_plan::Plan) -> bool {
+fn container_nodes(plan: &exact_plan::Plan) -> impl Iterator<Item = exact_plan::NodesId> + '_ {
     plan.nodes
         .iter()
         .filter_map(|node| node.parent)
         .chain(plan.regions.iter().filter_map(|region| region.parent))
         .chain(plan.component_uses.iter().filter_map(|u| u.parent))
         .chain(plan.component_slots.iter().filter_map(|sl| sl.parent))
-        .any(|parent| {
-            plan.node(parent)
-                .bindings
-                .iter()
-                .map(|id| plan.binding(id))
-                .any(|binding| {
-                    binding.kind == exact_plan::BindingKind::Prop
-                        && binding.id == exact_schema::PropId::AccessibilityElementsHidden as u16
-                })
-        })
+}
+
+/// A text container needs the styled measurer even when its runs use the default font.
+pub(crate) fn inline_paragraphs(plan: &exact_plan::Plan) -> bool {
+    container_nodes(plan).any(|parent| plan.node(parent).node_type == NodeType::Text as u8)
+}
+
+/// A leaf's authored state is already applied by the accessibility presenter.
+pub(crate) fn accessibility_hidden(plan: &exact_plan::Plan) -> bool {
+    container_nodes(plan).any(|parent| {
+        plan.node(parent)
+            .bindings
+            .iter()
+            .map(|id| plan.binding(id))
+            .any(|binding| {
+                binding.kind == exact_plan::BindingKind::Prop
+                    && binding.id == exact_schema::PropId::AccessibilityElementsHidden as u16
+            })
+    })
 }
 
 /// A dynamic role can produce a heading; the property id comes from the kernel table.
@@ -880,13 +911,31 @@ fn has_reorder_handle(plan: &exact_plan::Plan, node: &exact_plan::NodesRow) -> b
             && exact_schema::PropId::from_wire(b.id) == Some(exact_schema::PropId::ReorderFor)
     })
 }
+pub(crate) fn uses_box_transforms(plan: &exact_plan::Plan) -> bool {
+    if exact_core_link::plan_uses_translate(plan) {
+        return true;
+    }
+    let vectors = vector_sites(plan);
+    plan.nodes.iter().enumerate().any(|(site, node)| {
+        node.bindings.iter().any(|id| {
+            let binding = plan.binding(id);
+            if binding.kind != exact_plan::BindingKind::Style
+                || binding.id != exact_schema::StyleId::Scale as u16
+            {
+                return exact_core_plan::presentation::selects(&binding);
+            }
+            !vectors.contains(&(site as u32))
+                && !matches!(exact_core_plan::literal_value(plan, &binding), Some(exact_plan::Value::Number(n)) if n as f32 == 1.0)
+                && !exact_apple_stamp::gesture::has_gesture(plan, &node)
+        })
+    })
+}
+
 fn gesture_carried_style(id: u32) -> bool {
     id == exact_schema::StyleId::Translate as u32
         || id == exact_schema::StyleId::TranslatePercent as u32
         || id == exact_schema::StyleId::TranslateZ as u32
         || id == exact_schema::StyleId::Scale as u32
-        || id == exact_schema::StyleId::Rotate as u32
-        || id == exact_schema::StyleId::RotateAxis as u32
         || id == exact_schema::StyleId::Opacity as u32
         || id == exact_schema::StyleId::TouchAction as u32
 }
@@ -923,6 +972,14 @@ pub fn style_refusals(plan: &exact_plan::Plan) -> Vec<(u32, &'static str)> {
 
 /// Unsupported authored style refusals for Tier 1 (`tier2 = false`) or Tier 2 (`tier2 = true`).
 pub fn style_refusals_for_tier(plan: &exact_plan::Plan, tier2: bool) -> Vec<(u32, &'static str)> {
+    style_refusals_for_product(plan, tier2, false)
+}
+
+pub(crate) fn style_refusals_for_product(
+    plan: &exact_plan::Plan,
+    tier2: bool,
+    canvas: bool,
+) -> Vec<(u32, &'static str)> {
     use exact_schema::StyleId;
     let vectors = vector_sites(plan);
     plan.nodes
@@ -941,8 +998,14 @@ pub fn style_refusals_for_tier(plan: &exact_plan::Plan, tier2: bool) -> Vec<(u32
                     let id = b.id as u32;
                     let (name, carried, heading_only, _) =
                         exact_scene_images::uikit_style(id).expect("a plan style has a kernel row");
+                    if canvas && !gesture && id == StyleId::Scale as u32 {
+                        return Some((i as u32, name));
+                    }
                     let carried = carried
+                        || exact_apple_stamp::gesture::presentation_style(plan, &b, gesture)
+                        || exact_core_plan::presentation::scale_origin(plan, &n, &b)
                         || exact_scene::uikit_style(id).is_some_and(|r| r.1)
+                        || exact_apple_stamp::classify::native_row_default(plan, &b, tier2)
                         || exact_core_plan::plain_text_style(plan, &n, &b) == Some(true)
                         || (tier2 && tier2_carried_style(id))
                         || (gesture && gesture_carried_style(id))
@@ -953,15 +1016,22 @@ pub fn style_refusals_for_tier(plan: &exact_plan::Plan, tier2: bool) -> Vec<(u32
                         .then_some((i as u32, name))
                 })
         })
+        .chain(exact_core_plan::presentation::invalid_handles(plan))
         .collect()
 }
 
-/// A list's window and edges read the offset UIKit's scroll views report (LLP 1172.005 E2):
-/// an app with no list carries no report.
+/// Lists read offsets for windowing and edges. Plain scrollers need reports
+/// only for authored callbacks (LLP 1172.005 E2).
 pub fn reports(plan: &exact_plan::Plan) -> bool {
     plan.nodes
         .iter()
         .any(|n| n.node_type == NodeType::List as u8)
+        || plan.handlers.iter().any(|handler| {
+            matches!(
+                handler.event,
+                exact_plan::EventKind::Scroll | exact_plan::EventKind::Scrollend
+            )
+        })
 }
 /// Select a native wake handler when the engine can report a deadline.
 pub fn clock(plan: &exact_plan::Plan) -> bool {
@@ -995,6 +1065,7 @@ pub fn image_roots(symbols: &str) -> Vec<&'static str> {
         "ImageLoader",
         "ImageDecodeScheduler",
         "ImageDiskCache",
+        "ImagePixels",
         "exact_images_clock_shown_create",
         "exact_images_snapshot_source",
     ]
@@ -1108,6 +1179,13 @@ fn names_role(plan: &exact_plan::Plan, code: exact_plan::Code, roles: &[String])
     false
 }
 
+/// The worker's line breaker does not apply the label's hyphenation factor.
+pub fn requires_label_breaks(plan: &exact_plan::Plan) -> bool {
+    plan.bindings.iter().any(|b| {
+        b.kind == exact_plan::BindingKind::Style && b.id == exact_schema::StyleId::Hyphens as u16
+    })
+}
+
 /// Optional typography fields select a separate catalogue; unused styles change no core records.
 pub fn typography(plan: &exact_plan::Plan) -> bool {
     let table: serde_json::Value =
@@ -1188,13 +1266,24 @@ pub fn appearance_effects(plan: &exact_plan::Plan) -> bool {
     visual_effects(plan) || snap(plan)
 }
 
-fn native_property(plan: &exact_plan::Plan, props: &[PropId]) -> bool {
+pub(crate) fn native_property(plan: &exact_plan::Plan, props: &[PropId]) -> bool {
     plan.bindings.iter().any(|b| {
         b.kind == exact_plan::BindingKind::Prop && props.iter().any(|&prop| b.id == prop as u16)
     })
 }
 pub fn autofocus(plan: &exact_plan::Plan) -> bool {
     native_property(plan, &[PropId::Autofocus])
+}
+
+pub fn pinned_headers(plan: &exact_plan::Plan) -> bool {
+    plan.nodes.iter().enumerate().any(|(index, node)| {
+        node.bindings.iter().any(|id| {
+            let b = plan.binding(id);
+            b.kind == exact_plan::BindingKind::Style
+                && b.id == exact_schema::StyleId::PositionType as u16
+                && literal_string(plan, b.expr).is_none_or(|v| v == "sticky")
+        }) && exact_core_plan::Site::section_header(plan, exact_plan::NodesId(index as u32))
+    })
 }
 
 pub(crate) fn header_search(plan: &exact_plan::Plan) -> bool {
@@ -1231,6 +1320,9 @@ pub fn navigation_chrome(plan: &exact_plan::Plan) -> bool {
             .handlers
             .iter()
             .any(|h| h.event == exact_plan::EventKind::Navigate))
+}
+pub fn spring_links(plan: &exact_plan::Plan) -> bool {
+    native_property(plan, &[PropId::Springload])
 }
 pub fn hrefs(plan: &exact_plan::Plan) -> bool {
     native_property(plan, &[PropId::Href])
@@ -1278,7 +1370,7 @@ pub fn fold_env(plan: &exact_plan::Plan) -> bool {
     if reads_viewport_fold {
         return true;
     }
-    style_reads(plan, |text| {
+    style_reads(plan, |_, _, text| {
         text.contains("viewport-segment-")
             || text.contains("env(-exact-")
             || text.contains("-exact-safe-area-corners-inset-")
@@ -1289,7 +1381,10 @@ pub fn fold_env(plan: &exact_plan::Plan) -> bool {
     })
 }
 
-pub(crate) fn style_reads(plan: &exact_plan::Plan, reads: fn(&str) -> bool) -> bool {
+pub(crate) fn style_reads(
+    plan: &exact_plan::Plan,
+    reads: impl Fn(u16, exact_plan::Code, &str) -> bool,
+) -> bool {
     plan.bindings
         .iter()
         .filter(|b| b.kind == exact_plan::BindingKind::Style)
@@ -1314,7 +1409,7 @@ pub(crate) fn style_reads(plan: &exact_plan::Plan, reads: fn(&str) -> bool) -> b
                         let text = plan.str(exact_plan::StrId(u32::from_le_bytes(
                             word.try_into().unwrap(),
                         )));
-                        if reads(text) {
+                        if reads(b.id, code, text) {
                             return true;
                         }
                     }

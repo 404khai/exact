@@ -45,13 +45,8 @@ pub fn prebuild_ibex_carrier(simulator: bool) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn prepare_catalogue(simulator: bool) -> Result<PathBuf> {
-    catalogue::prepare(simulator)
-}
-/// The optimized host inputs `input-check` reads, where Cargo put them.
-pub fn prebuild_host() -> Result<HostInputs> {
-    catalogue::prepare_host()
-}
+pub(crate) use catalogue::prepare as prepare_catalogue;
+pub use catalogue::prepare_host as prebuild_host;
 #[cfg(test)]
 pub(crate) fn core_product_tier2_plan_check(
     plan: &exact_plan::Plan,
@@ -61,7 +56,7 @@ pub(crate) fn core_product_tier2_plan_check(
     if !promotions.is_empty() && !own.is_tier2() {
         let _ = own.promote_tier2();
     }
-    let vectors = crate::selection::native(plan, "Svg");
+    let vectors = exact_apple_stamp::vectors::needed(plan);
     let images = crate::selection::native(plan, "Image");
     let typography = crate::selection::typography(plan);
     let native_hints = crate::selection::native_hints(plan);
@@ -167,7 +162,7 @@ pub use publication::build_app_with_launch_audit;
 mod scene_headers;
 mod swift_hooks;
 mod swift_link;
-pub use paths::build_scroll_only_automation_seed;
+pub use paths::{build_scroll_only_automation_seed, fold_sdk_source};
 pub use publication::outcome;
 use publication::{directory_bytes, launch_link, worlds};
 #[cfg(test)]
@@ -254,6 +249,7 @@ fn build_at(
     let manifest = contract::Manifest::read(app_dir)?;
     let launch_link = launch_link(&manifest.json)?;
     let app_worlds = worlds(&manifest.json)?;
+    let contact_surfaces = world::contact_surfaces(&manifest.json, &app_worlds)?;
     let Options {
         simulator,
         development,
@@ -337,7 +333,7 @@ fn build_at(
                 .map_err(|error| Failure::finding(error, &fix))?;
         }
         let mut refusals = crate::selection::kind_refusals(&compiled.0, has_canvas || has_world);
-        if has_canvas && crate::selection::native(&compiled.0, "Svg") {
+        if has_canvas && exact_apple_stamp::vectors::needed(&compiled.0) {
             refusals.push(
                 "this Canvas 2D catalogue has no Svg companion; separate those compositions".into(),
             );
@@ -371,7 +367,8 @@ fn build_at(
                 );
             }
         }
-        let styles = crate::selection::style_refusals_for_tier(&compiled.0, own.is_tier2());
+        let styles =
+            crate::selection::style_refusals_for_product(&compiled.0, own.is_tier2(), has_canvas);
         if !styles.is_empty() {
             let names: Vec<_> = styles
                 .iter()
@@ -396,8 +393,8 @@ fn build_at(
             })?;
         }
         let vector_data = (!has_canvas
-            && (resident.is_some() || crate::selection::native(&compiled.0, "Svg")))
-        .then(|| exact_vector::bake(&compiled.0))
+            && (resident.is_some() || exact_apple_stamp::vectors::needed(&compiled.0)))
+        .then(|| exact_apple_stamp::vectors::bake(&compiled.0))
         .transpose()?;
         Some((compiled, bytes, vector_data))
     };
@@ -627,7 +624,7 @@ fn build_at(
         if box_shadow {
             sources.push(root().join("apple/shadow/BoxShadowHost.swift"));
         }
-        let uses_transform = exact_core_link::plan_uses_translate(&plan);
+        let uses_transform = crate::selection::uses_box_transforms(&plan);
         transform = !canvas && (resident.is_some() || uses_transform);
         if transform {
             sources.push(root().join("apple/transform/TransformHost.swift"));
@@ -653,8 +650,7 @@ fn build_at(
         }
         image_control_hit =
             images && (resident.is_some() || crate::selection::image_control_hit(&plan));
-        let image_edges =
-            images && (resident.is_some() || dynamic_core || images::uses_edges(&plan));
+        let universal_images = resident.is_some() || dynamic_core;
         image_load =
             images && ((resident.is_some() && !canvas) || images::plan_uses_image_load(&plan));
         accessibility =
@@ -699,6 +695,7 @@ fn build_at(
         }
         if fold_env {
             sources.push(root().join("apple/swift/FoldHost.swift"));
+            sources.push(fold_sdk_source(&sdk)?);
         }
         if nav_chrome {
             sources.push(root().join("apple/swift/Chrome.swift"));
@@ -794,8 +791,12 @@ fn build_at(
         if (development || simulator) && app == "apple-alerts" {
             sources.push(root().join("apple/tool/tests/alerts/Checks.swift"));
         }
-        typography |=
-            crate::selection::typography(&plan) || native_hints || (own.is_core() && images);
+        let paragraphs =
+            resident.is_some() || dynamic_core || crate::selection::inline_paragraphs(&plan);
+        typography |= paragraphs
+            || crate::selection::typography(&plan)
+            || native_hints
+            || (own.is_core() && images);
         let every_row = resident.is_some() || (canvas && alerts && authored_inert);
         let ((mut header, mut registry), router) = if let Some(origin) = &origin {
             crate::selection::swift_origin_registry(&origin.envelope)?
@@ -835,20 +836,9 @@ fn build_at(
             || crate::selection::text_styles(&plan)
             || typography;
         typography |= canvas;
-        if text_styles {
-            sources.extend(
-                ["TextStyle", "TextMeasurement"]
-                    .map(|name| root().join(format!("apple/swift/{name}.swift"))),
-            );
-            let sizing = if typography {
-                "TextMeasureTypography"
-            } else {
-                "TextMeasureLabel"
-            };
-            sources.push(root().join(format!("apple/swift/{sizing}.swift")));
-        }
-        if typography {
-            sources.push(root().join("apple/swift/Typography.swift"));
+        swift_link::text_sources(&mut sources, text_styles, typography);
+        if paragraphs {
+            registry += include_str!("../../swift/InlineParagraph.swift");
         }
         request_catalogue = resident.is_some() || {
             let links = crate::selection::required_links(&bytes)?;
@@ -916,6 +906,7 @@ fn build_at(
             && !nav_chrome
             && !field_policy
             && !crate::selection::native_hints(&plan)
+            && !crate::selection::requires_label_breaks(&plan)
             && !scene_admission
             && dialogs.is_none()
             && selected_inputs.is_some();
@@ -1162,8 +1153,10 @@ fn build_at(
             native_hints,
             vectors,
             hrefs,
+            spring_links: resident.is_some() || crate::selection::spring_links(&plan),
             images,
-            image_edges,
+            image_edges: images && (universal_images || images::uses_edges(&plan)),
+            symbol_paint: images && (universal_images || images::uses_symbol_paint(&plan)),
             image_load,
             video,
             native_views,
@@ -1202,6 +1195,7 @@ fn build_at(
             canvas,
             worlds: !app_worlds.is_empty(),
             world_surface: app_worlds.keys().next().cloned(),
+            contact_surfaces: contact_surfaces.clone(),
             sdui,
             canvas_field_events,
             resident: resident.is_some(),
@@ -1250,6 +1244,11 @@ fn build_at(
         );
         has_acceptance = hooks.has_acceptance();
         hooks.select_header_search(search && origin.is_none(), &mut sources);
+        hooks.pinned_headers = appearance
+            && (dynamic_core || ordinary_resident || crate::selection::pinned_headers(&plan));
+        if hooks.pinned_headers {
+            sources.push(root().join("apple/swift/SectionHeaders.swift"));
+        }
         hooks.emit(&mut registry);
         let haptic_commands = own.select_haptic_commands(&plan, &hooks);
         let prefix = haptics::action_prefix(origin.as_ref(), selected_inputs, worker_engine);
@@ -1406,6 +1405,7 @@ fn build_at(
             probe,
             selected_inputs,
             app_worlds: &app_worlds,
+            two_contacts: !contact_surfaces.is_empty(),
             delivery_json: delivery_json.as_deref(),
             auth: auth.as_deref(),
             own: &own,

@@ -5,27 +5,45 @@ import Foundation
 final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
   private var window: ExactWindow?
   private var sessionView: SessionView?
+  private let headless = ProcessInfo.processInfo.arguments.contains("--exact-background")
+  private var started = false
   private var sigtermSource: DispatchSourceSignal?
   var windowRegistryStorage: AnyObject?
+  var keptWindow = MacKeptWindow()
   var appHandle: UnsafeMutableRawPointer?
   var planData: Data = Data()
   var mainMenuControllerStorage: AnyObject?
 
-  static func main() {
+  @MainActor static func main() {
     let app = NSApplication.shared
     let delegate = ExactMacAppDelegate()
     app.delegate = delegate
-    let headless = ProcessInfo.processInfo.arguments.contains("--exact-background")
-    app.setActivationPolicy(headless ? .accessory : .regular)
+    let headless = delegate.headless
+    app.setActivationPolicy(headless || macAccessory ? .accessory : .regular)
     withExtendedLifetime(delegate) {
-      app.run()
+      if headless {
+        // Offscreen sessions use timers and the main queue. AppKit's event
+        // loop can wait on the login session's text services before either.
+        delegate.startIfNeeded()
+        RunLoop.main.run()
+      } else {
+        app.run()
+      }
     }
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    startIfNeeded()
+  }
+
+  @MainActor private func startIfNeeded() {
+    guard !started else { return }
+    started = true
     installSigtermHandler()
-    installStandardMenuBar()
-    installMacDocumentCommands()
+    if !macAccessory {
+      installStandardMenuBar()
+      installMacDocumentCommands()
+    }
     let planData: Data
     if macosUsesOrigin {
       planData = Data()
@@ -63,7 +81,7 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
       contentRect: contentRect,
       styleMask: [.titled, .closable, .miniaturizable, .resizable],
       backing: .buffered,
-      defer: false)
+      defer: headless)
     win.title = title
     win.minSize = NSSize(width: minWidth, height: minHeight)
     // Optional `--exact-appearance light|dark` flag so automated screenshots can verify both
@@ -100,8 +118,9 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
     installMacWorkspace(win, view)
 
     view.bootIfNeeded()
-    if ProcessInfo.processInfo.arguments.contains("--exact-background") {
-      win.orderBack(nil)
+    if headless || macAccessory || keptWindow.active {
+      // Ordering even a background window can clamp its size to the screen.
+      win.layoutIfNeeded()
     } else {
       win.makeKeyAndOrderFront(nil)
       NSApp.activate(ignoringOtherApps: true)
@@ -115,7 +134,7 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-    true
+    !keptWindow.active
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -152,7 +171,7 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
     sigtermSource = src
   }
 
-  private func installStandardMenuBar() {
+  @MainActor private func installStandardMenuBar() {
     let mainMenu = NSMenu()
 
     let appItem = NSMenuItem()
@@ -172,6 +191,7 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
     editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
     editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
     editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+    addMacPlainPaste(to: editMenu)
     editMenu.addItem(
       withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
     editItem.submenu = editMenu
@@ -187,5 +207,17 @@ final class ExactMacAppDelegate: NSObject, NSApplicationDelegate {
 
     NSApp.mainMenu = mainMenu
     NSApp.windowsMenu = windowMenu
+  }
+}
+
+@MainActor func showMacWindow(_ window: ExactWindow) {
+  clearMacReopen(window)
+  guard !ProcessInfo.processInfo.arguments.contains("--exact-background") else { return }
+  if window.isMiniaturized { window.deminiaturize(nil) }
+  window.makeKeyAndOrderFront(nil)
+  if #available(macOS 14, *) {
+    NSApp.activate()
+  } else {
+    NSApp.activate(ignoringOtherApps: true)
   }
 }

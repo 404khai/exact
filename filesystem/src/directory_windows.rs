@@ -56,13 +56,14 @@ fn name(value: &str) -> io::Result<Vec<u16>> {
     }
     Ok(encoded)
 }
-fn validate(file: &File) -> io::Result<()> {
-    if file.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+fn validate(file: &File) -> io::Result<std::fs::Metadata> {
+    let metadata = file.metadata()?;
+    if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return Err(refuse(
             "static app files cannot be symlinks or reparse points; root must be a real directory",
         ));
     }
-    Ok(())
+    Ok(metadata)
 }
 fn open(
     parent: &File,
@@ -151,6 +152,20 @@ pub fn lock_exclusive(file: &File) -> io::Result<()> {
     Ok(())
 }
 
+/// Validate the entire spelling before looking up a possibly missing component.
+/// Only a missing name can mean that an optional toolchain record is absent.
+pub fn open_confined(root: &File, relative: &Path) -> io::Result<File> {
+    if !validate(root)?.is_dir() {
+        return Err(refuse("expected a directory handle"));
+    }
+    let path = relative
+        .to_str()
+        .ok_or_else(|| refuse("non-Unicode path"))?;
+    let (parent, leaf) =
+        Directory(root.try_clone()?).into_parent(&path.replace('\\', "/"), false)?;
+    parent.file(&leaf, libc::O_RDONLY)
+}
+
 pub struct Directory(pub File);
 impl Directory {
     pub fn root(path: &str, create: bool) -> io::Result<Self> {
@@ -198,15 +213,17 @@ impl Directory {
         .map(Self)
     }
     pub fn parent(&self, relative: &str, create: bool) -> io::Result<(Self, String)> {
+        Self(self.0.try_clone()?).into_parent(relative, create)
+    }
+    fn into_parent(mut self, relative: &str, create: bool) -> io::Result<(Self, String)> {
         let parts: Vec<_> = relative.split('/').collect();
         for part in &parts {
             name(part)?;
         }
-        let mut dir = Self(self.0.try_clone()?);
         for part in &parts[..parts.len() - 1] {
-            dir = dir.child(part, create)?;
+            self = self.child(part, create)?;
         }
-        Ok((dir, parts.last().unwrap().to_string()))
+        Ok((self, parts.last().unwrap().to_string()))
     }
     pub fn file(&self, leaf: &str, flags: i32) -> io::Result<File> {
         let mut access = 0;

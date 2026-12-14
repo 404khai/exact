@@ -636,3 +636,485 @@ fn tier2_android_session_emits_exgl_v3_tail_and_invalidates_env() {
     assert_eq!(session.invalidate_tier2_env(), 1);
     assert_eq!(session.invalidate_tier2_env(), 2);
 }
+
+#[test]
+fn reparented_subtree_updates_wire_inert_incrementally() {
+    use exact_scene::{Header, Kind, Node, Revision, SCHEMA};
+
+    let plan = contract::compile("component App\n  view\n    column\n      text \"boot\"\n")
+        .unwrap()
+        .encode();
+    let viewport = Viewport {
+        width: 390.0,
+        height: 844.0,
+        font: 16.0,
+    };
+    let mut session =
+        Session::boot(&plan, 1, viewport, SafeAreaInsets::default(), FixedMeasure).unwrap();
+    let _ = session.take_and_acknowledge_delta();
+
+    let mk_node = |id: u32, flags: u32, off: u32, cnt: u32| Node {
+        node: id,
+        generation: 1,
+        kind: Kind::Box as u32,
+        flags,
+        x: 0.0,
+        y: 0.0,
+        width: 100.0,
+        height: 40.0,
+        children_offset: off,
+        children_count: cnt,
+    };
+    let parse_geom_inert = |delta: &[u8]| -> HashMap<u32, bool> {
+        let u32_at = |at: usize| u32::from_le_bytes(delta[at..at + 4].try_into().unwrap());
+        let mut at = 13;
+        for _ in 0..3 {
+            let n = u32_at(at) as usize;
+            at += 4 + n * 4;
+        }
+        let count = u32_at(at) as usize;
+        at += 4;
+        let mut out = HashMap::new();
+        for _ in 0..count {
+            let id = u32_at(at);
+            at += 4;
+            let mask = delta[at];
+            at += 1;
+            if mask & (1 << 0) != 0 {
+                out.insert(id, delta[at + 30] != 0);
+                at += 31;
+            }
+            if mask & (1 << 1) != 0 {
+                at += 52;
+            }
+            if mask & (1 << 2) != 0 {
+                at += 23;
+            }
+            if mask & (1 << 3) != 0 {
+                at += 17;
+            }
+            if mask & (1 << 4) != 0 {
+                at += 16;
+            }
+            if mask & (1 << 5) != 0 {
+                let c = u32_at(at) as usize;
+                at += 4 + c * 4;
+            }
+            if mask & (1 << 6) != 0 {
+                let len = u32_at(at) as usize;
+                at += 4 + len;
+            }
+            if mask & (1 << 7) != 0 {
+                for _ in 0..4 {
+                    let len = u32_at(at) as usize;
+                    at += 4 + len;
+                }
+                let hints = delta[at];
+                at += 1 + if hints == 1 { 8 } else { 0 };
+            }
+        }
+        out
+    };
+
+    // Whole revision 10: root 1 -> [inert parent 2 -> [child 4 -> [grandchild 5]], live parent 3].
+    let rev1 = Revision {
+        header: Header {
+            schema: SCHEMA,
+            session: 1,
+            generation: 1,
+            revision: 10,
+            base: 0,
+            whole: 1,
+            roots: 1,
+            ..Header::default()
+        },
+        // [root=1, 1's children=[2,3], 2's children=[4], 4's children=[5]]
+        children: vec![1, 2, 3, 4, 5],
+        nodes: vec![
+            mk_node(1, 0, 1, 2),
+            mk_node(2, flag::AUTHOREDINERT, 3, 1),
+            mk_node(3, 0, 0, 0),
+            mk_node(4, 0, 4, 1),
+            mk_node(5, 0, 0, 0),
+        ],
+        ..Revision::default()
+    };
+    session.snapshot = Snapshot::default();
+    session.snapshot.apply(&rev1).expect("apply whole rev1");
+    session.encode_delta(&rev1, &[], false);
+    let init = parse_geom_inert(&session.delta_buf);
+    assert_eq!(init.get(&2), Some(&true));
+    assert_eq!(init.get(&4), Some(&true));
+    assert_eq!(init.get(&5), Some(&true));
+
+    // Incremental revision 11: reparent retained subtree 4 -> 5 from inert parent 2 to live parent 3
+    // (`Snapshot::apply` requires moved node 4 in `rev.nodes`; descendant 5 is untouched).
+    // Both 4 and untouched grandchild 5 MUST emit MASK_GEOM with inert=false.
+    let rev2 = Revision {
+        header: Header {
+            schema: SCHEMA,
+            session: 1,
+            generation: 1,
+            revision: 11,
+            base: 10,
+            whole: 0,
+            roots: 1,
+            ..Header::default()
+        },
+        children: vec![1, 4, 5],
+        nodes: vec![
+            mk_node(2, flag::AUTHOREDINERT, 0, 0),
+            mk_node(3, 0, 1, 1),
+            mk_node(4, 0, 2, 1),
+        ],
+        ..Revision::default()
+    };
+    session.snapshot.apply(&rev2).expect("apply reparent rev2");
+    session.encode_delta(&rev2, &[], false);
+    let moved_out = parse_geom_inert(&session.delta_buf);
+    assert_eq!(
+        moved_out.get(&4),
+        Some(&false),
+        "reparented child clears inert"
+    );
+    assert_eq!(
+        moved_out.get(&5),
+        Some(&false),
+        "untouched grandchild clears inert"
+    );
+    assert!(!session.sent_inert.contains(&4));
+    assert!(!session.sent_inert.contains(&5));
+
+    // Incremental revision 12: move 4 -> 5 back under inert parent 2 (descendant 5 untouched).
+    let rev3 = Revision {
+        header: Header {
+            schema: SCHEMA,
+            session: 1,
+            generation: 1,
+            revision: 12,
+            base: 11,
+            whole: 0,
+            roots: 1,
+            ..Header::default()
+        },
+        children: vec![1, 4, 5],
+        nodes: vec![
+            mk_node(2, flag::AUTHOREDINERT, 1, 1),
+            mk_node(3, 0, 0, 0),
+            mk_node(4, 0, 2, 1),
+        ],
+        ..Revision::default()
+    };
+    session.snapshot.apply(&rev3).expect("apply reparent rev3");
+    session.encode_delta(&rev3, &[], false);
+    let moved_back = parse_geom_inert(&session.delta_buf);
+    assert_eq!(
+        moved_back.get(&4),
+        Some(&true),
+        "reparented child restores inert"
+    );
+    assert_eq!(
+        moved_back.get(&5),
+        Some(&true),
+        "untouched grandchild restores inert"
+    );
+    assert!(session.sent_inert.contains(&4));
+    assert!(session.sent_inert.contains(&5));
+}
+
+#[test]
+fn in_place_replacement_and_deep_chain_propagate_wire_inert_accurately() {
+    use exact_scene::{Entry, Header, Kind, Node, Presentation, Removal, Revision, Table, SCHEMA};
+
+    let plan = contract::compile("component App\n  view\n    column\n      text \"boot\"\n")
+        .unwrap()
+        .encode();
+    let viewport = Viewport {
+        width: 390.0,
+        height: 844.0,
+        font: 16.0,
+    };
+    let mut session =
+        Session::boot(&plan, 1, viewport, SafeAreaInsets::default(), FixedMeasure).unwrap();
+    let _ = session.take_and_acknowledge_delta();
+
+    let mk_node = |id: u32, gen: u32, flags: u32, off: u32, cnt: u32| Node {
+        node: id,
+        generation: gen,
+        kind: Kind::Box as u32,
+        flags,
+        x: 0.0,
+        y: 0.0,
+        width: 100.0,
+        height: 40.0,
+        children_offset: off,
+        children_count: cnt,
+    };
+    let parse_geom_inert = |delta: &[u8]| -> HashMap<u32, bool> {
+        let u32_at = |at: usize| u32::from_le_bytes(delta[at..at + 4].try_into().unwrap());
+        let mut at = 13;
+        for _ in 0..3 {
+            let n = u32_at(at) as usize;
+            at += 4 + n * 4;
+        }
+        let count = u32_at(at) as usize;
+        at += 4;
+        let mut out = HashMap::new();
+        for _ in 0..count {
+            let id = u32_at(at);
+            at += 4;
+            let mask = delta[at];
+            at += 1;
+            if mask & (1 << 0) != 0 {
+                out.insert(id, delta[at + 30] != 0);
+                at += 31;
+            }
+            if mask & (1 << 1) != 0 {
+                at += 52;
+            }
+            if mask & (1 << 2) != 0 {
+                at += 23;
+            }
+            if mask & (1 << 3) != 0 {
+                at += 17;
+            }
+            if mask & (1 << 4) != 0 {
+                at += 16;
+            }
+            if mask & (1 << 5) != 0 {
+                let c = u32_at(at) as usize;
+                at += 4 + c * 4;
+            }
+            if mask & (1 << 6) != 0 {
+                let len = u32_at(at) as usize;
+                at += 4 + len;
+            }
+            if mask & (1 << 7) != 0 {
+                for _ in 0..4 {
+                    let len = u32_at(at) as usize;
+                    at += 4 + len;
+                }
+                let hints = delta[at];
+                at += 1 + if hints == 1 { 8 } else { 0 };
+            }
+        }
+        out
+    };
+
+    // 1. In-place replacement of an inert parent (id=2, gen 1 -> gen 2 non-inert) while retaining
+    //    untouched child 4, plus in-place replacement of modal entry node 3 (gen 1 -> gen 2)
+    //    without touching rev.entries, followed by toggling ancestor 1 inert=true.
+    let rev1 = Revision {
+        header: Header {
+            schema: SCHEMA,
+            session: 1,
+            generation: 1,
+            revision: 10,
+            base: 0,
+            whole: 1,
+            roots: 1,
+            ..Header::default()
+        },
+        // root 1 -> [2, 3], 2 -> [4], 3 (modal entry) -> [5]
+        children: vec![1, 2, 3, 4, 5],
+        nodes: vec![
+            mk_node(1, 1, 0, 1, 2),
+            mk_node(2, 1, flag::AUTHOREDINERT, 3, 1),
+            mk_node(3, 1, 0, 4, 1),
+            mk_node(4, 1, 0, 0, 0),
+            mk_node(5, 1, 0, 0, 0),
+        ],
+        entries: vec![Entry::new(1, 3, 1, 0, Presentation::Sheet as u32, 1, 0, 0)],
+        ..Revision::default()
+    };
+    session.snapshot = Snapshot::default();
+    session.snapshot.apply(&rev1).expect("apply whole rev1");
+    session.encode_delta(&rev1, &[], false);
+    assert!(session.sent_inert.contains(&2));
+    assert!(session.sent_inert.contains(&4));
+    assert!(session.sent_entry_nodes.contains(&3));
+
+    // Replace inert parent 2 with non-inert gen 2 AND replace modal entry 3 with gen 2 in place
+    // (`rev.removals` + `rev.nodes`), leaving children 4 and 5 untouched.
+    let rev2 = Revision {
+        header: Header {
+            schema: SCHEMA,
+            session: 1,
+            generation: 1,
+            revision: 11,
+            base: 10,
+            whole: 0,
+            roots: 1,
+            ..Header::default()
+        },
+        children: vec![1, 4, 5],
+        removals: vec![
+            Removal::new(2 | (1u64 << 32), Table::Node as u32),
+            Removal::new(3 | (1u64 << 32), Table::Node as u32),
+        ],
+        nodes: vec![mk_node(2, 2, 0, 1, 1), mk_node(3, 2, 0, 2, 1)],
+        ..Revision::default()
+    };
+    session.snapshot.apply(&rev2).expect("apply in-place rev2");
+    session.encode_delta(&rev2, &[], false);
+    let after_replace = parse_geom_inert(&session.delta_buf);
+    assert_eq!(
+        after_replace.get(&4),
+        Some(&false),
+        "in-place non-inert parent replacement must clear untouched child 4"
+    );
+    assert!(!session.sent_inert.contains(&4));
+
+    // Now set ancestor 1 inert=true: modal entry 3 and its child 5 must STILL escape inertness.
+    let rev3 = Revision {
+        header: Header {
+            schema: SCHEMA,
+            session: 1,
+            generation: 1,
+            revision: 12,
+            base: 11,
+            whole: 0,
+            roots: 1,
+            ..Header::default()
+        },
+        children: vec![1, 2, 3],
+        nodes: vec![mk_node(1, 1, flag::AUTHOREDINERT, 1, 2)],
+        ..Revision::default()
+    };
+    session
+        .snapshot
+        .apply(&rev3)
+        .expect("apply ancestor inert rev3");
+    session.encode_delta(&rev3, &[], false);
+    let after_root_inert = parse_geom_inert(&session.delta_buf);
+    assert_eq!(after_root_inert.get(&2), Some(&true));
+    assert_eq!(after_root_inert.get(&4), Some(&true));
+    assert!(!session.sent_inert.contains(&3));
+    assert!(!session.sent_inert.contains(&5));
+
+    // 2. Deep 260-node chain (> 256) under an inert root propagates cleanly on both whole and
+    //    incremental revisions without truncating the tail.
+    let depth = 260u32;
+    let mut children = Vec::with_capacity(depth as usize);
+    let mut nodes = Vec::with_capacity(depth as usize);
+    children.push(1); // root
+    for id in 1..=depth {
+        let (off, cnt) = if id < depth {
+            let o = children.len() as u32;
+            children.push(id + 1);
+            (o, 1)
+        } else {
+            (0, 0)
+        };
+        let fl = if id == 1 { flag::AUTHOREDINERT } else { 0 };
+        nodes.push(mk_node(id, 1, fl, off, cnt));
+    }
+    let deep_whole = Revision {
+        header: Header {
+            schema: SCHEMA,
+            session: 2,
+            generation: 1,
+            revision: 1,
+            base: 0,
+            whole: 1,
+            roots: 1,
+            ..Header::default()
+        },
+        children,
+        nodes,
+        ..Revision::default()
+    };
+    session.snapshot = Snapshot::default();
+    session
+        .snapshot
+        .apply(&deep_whole)
+        .expect("apply 260-deep whole");
+    session.encode_delta(&deep_whole, &[], false);
+    let whole_inert = parse_geom_inert(&session.delta_buf);
+    assert_eq!(
+        whole_inert.get(&depth),
+        Some(&true),
+        "260th node must be inert on whole delta"
+    );
+
+    let deep_clear = Revision {
+        header: Header {
+            schema: SCHEMA,
+            session: 2,
+            generation: 1,
+            revision: 2,
+            base: 1,
+            whole: 0,
+            roots: 1,
+            ..Header::default()
+        },
+        children: vec![1, 2],
+        nodes: vec![mk_node(1, 1, 0, 1, 1)],
+        ..Revision::default()
+    };
+    session
+        .snapshot
+        .apply(&deep_clear)
+        .expect("apply 260-deep incremental clear");
+    session.encode_delta(&deep_clear, &[], false);
+    let inc_inert = parse_geom_inert(&session.delta_buf);
+    assert_eq!(
+        inc_inert.get(&depth),
+        Some(&false),
+        "260th node must clear inert on incremental delta"
+    );
+    assert!(session.sent_inert.is_empty());
+}
+
+#[cfg(exact_native)]
+#[test]
+fn named_motion_survives_snapshot_and_recovery() {
+    let plan = contract::compile(r#"
+component App:
+  state h = 140
+  action release(height: number, velocity: number):
+    h = height
+  action photo(x: number, y: number, scale: number, vx: number, vy: number, vs: number):
+    h = 1
+  action geometry(w: number, h1: number, w2: number, h2: number):
+    h = w
+  view:
+    column width=300:
+      column id="sheet" box-sizing="border-box" height=h:
+        column heightDragFor="sheet" heightrelease=release height=24 touch-action="none"
+      column width=260 height=135 overflow="hidden":
+        column id="photo" width=230 height=110 box-sizing="border-box":
+          column transformDragFor="photo" transformrelease=photo transformgeometry=geometry width=170 height=75
+      column scale=1.25 transition="scale 150ms ease" width=160 height=60
+"#).unwrap().encode();
+    let viewport = Viewport {
+        width: 390.0,
+        height: 844.0,
+        font: 16.0,
+    };
+    let mut session =
+        Session::boot(&plan, 1, viewport, SafeAreaInsets::default(), FixedMeasure).unwrap();
+    for _ in 0..2 {
+        let bytes = session.take_delta().unwrap().to_vec();
+        let rev = u64::from_le_bytes(bytes[..8].try_into().unwrap());
+        let gen = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
+        assert_eq!(bytes[12], 1);
+        let start = bytes
+            .windows(4)
+            .position(|w| w == b"MOTN")
+            .expect("missing named motion projection");
+        let section = &bytes[start + 4..];
+        let count = u32::from_le_bytes(section[..4].try_into().unwrap()) as usize;
+        let rows: Vec<_> = section[4..].chunks_exact(56).take(count).collect();
+        let word =
+            |row: &[u8], offset| u32::from_le_bytes(row[offset..offset + 4].try_into().unwrap());
+        assert!(rows
+            .iter()
+            .any(|r| word(r, 4) == 12 && word(r, 8) == 1 && word(r, 12) == 1));
+        assert!(rows.iter().any(|r| word(r, 4) == 24 && word(r, 8) == 1));
+        assert!(rows
+            .iter()
+            .any(|r| word(r, 24) == 1.25f32.to_bits() && word(r, 36) == 0.15f32.to_bits()));
+        assert!(session.refuse_delta(session.in_flight_seq(), rev, gen));
+    }
+}

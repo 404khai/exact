@@ -63,10 +63,10 @@ impl Writer {
     /// element is the buffer's element `base`.
     pub(crate) fn upload(&mut self, buffer: Handle<Buffer>, base: u32, mirror: &mut Mirror) {
         let stride = mirror.stride() as u64;
-        for (start, end) in mirror.take() {
+        mirror.drain(|start, bytes| {
             let offset = (base + start) as u64 * stride;
-            self.write(buffer, offset, mirror.bytes(start, end));
-        }
+            self.write(buffer, offset, bytes);
+        });
     }
 
     pub(crate) fn destroy<K>(&mut self, kind: Kind, handle: Handle<K>) {

@@ -68,6 +68,8 @@ impl Session {
     pub(crate) fn invalidate_encoder_caches(&mut self) {
         self.sent_nodes.clear();
         self.sent_children.clear();
+        self.sent_inert.clear();
+        self.sent_entry_nodes.clear();
         self.cover_roots.clear();
         self.prev_quiet.clear();
         self.gesture_nodes.clear();
@@ -204,6 +206,11 @@ impl Session {
                             self.invalidate_encoder_caches();
                             self.need_whole_delta = true;
                             continue;
+                        }
+                        self.snapshot_back_top = self.engine.back_top_visit();
+                        #[cfg(exact_native)]
+                        {
+                            self.snapshot_back_guarded = self.engine.back_top_is_guarded();
                         }
                         chosen = Some(rev);
                         break;

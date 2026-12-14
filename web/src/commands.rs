@@ -104,6 +104,31 @@ pub(crate) fn handler_body(
     (body, captures_row)
 }
 
+fn command_roots(plan: &Plan) -> Vec<Code> {
+    if plan.facts.cold_region.is_some() {
+        crate::regions::codes(plan)
+    } else {
+        plan.view_handlers()
+            .map(|h| plan.action(h.action).body)
+            .chain(
+                plan.component_use_actions
+                    .iter()
+                    .map(|ua| plan.action(ua.target).body),
+            )
+            .chain(
+                plan.mutations
+                    .iter()
+                    .filter_map(|m| m.then.map(|a| plan.action(a).body)),
+            )
+            .chain(plan.timers.iter().map(|t| plan.action(t.action).body))
+            .collect()
+    }
+}
+
+pub(crate) fn reaches_command(plan: &Plan, name: &str) -> bool {
+    reached(plan, command_roots(plan)).any(|op| op == name)
+}
+
 pub(crate) fn selected<'a>(plan: &'a Plan) -> &'a Selection {
     plan.facts.commands.get_or_init(|| {
         let mut seen = Selection {
@@ -112,25 +137,7 @@ pub(crate) fn selected<'a>(plan: &'a Plan) -> &'a Selection {
                 .any(|h| h.event == exact_plan::EventKind::Close),
             ..Default::default()
         };
-        let codes = if plan.facts.cold_region.is_some() {
-            crate::regions::codes(plan)
-        } else {
-            plan.view_handlers()
-                .map(|h| plan.action(h.action).body)
-                .chain(
-                    plan.component_use_actions
-                        .iter()
-                        .map(|ua| plan.action(ua.target).body),
-                )
-                .chain(
-                    plan.mutations
-                        .iter()
-                        .filter_map(|m| m.then.map(|a| plan.action(a).body)),
-                )
-                .chain(plan.timers.iter().map(|t| plan.action(t.action).body))
-                .collect()
-        };
-        for instruction in crate::active::walk(plan, codes) {
+        for instruction in crate::active::walk(plan, command_roots(plan)) {
             if instruction.op == Opcode::Call
                 && matches!(
                     exact_plan::Stdlib::from_wire(instruction.args[0] as u8),
@@ -151,7 +158,7 @@ pub(crate) fn selected<'a>(plan: &'a Plan) -> &'a Selection {
                 "openWindow" => seen.open_window = true,
                 "postMessage" if plan.facts.worlds.enabled() => seen.post_message = true,
                 "sendGameMessage" => seen.game_message = true,
-                _ if plan.facts.modules.has_operation(name) => {
+                _ if plan.facts.modules.has_command(name) => {
                     seen.module_command = true;
                     seen.browser = true;
                 }
@@ -318,11 +325,13 @@ pub(crate) fn lower(
             "browserCommands.push([worldPost,{text},{target}]);"
         ));
     }
-    if let Some(call) = plan.facts.modules.call(plan, name, args)? {
+    if let Some(call) = plan.facts.modules.command(plan, name, args)? {
         return Ok(format!("browserCommands.push([moduleCommand,[{call}]]);"));
     }
     match (name, args) {
-        ("copyText", _) => return Err("Replace `copyText(value)` with the web clipboard package operation `writeText(text=value)`. Run `contract vocab native-module` for the import and write grant.".into()),
+        ("copyText", _) => {
+            return Err("`copyText(value)` needs the `clipboard.write` grant in app.json.".into())
+        }
         ("preventDefault" | "stopPropagation", [])
             if handler.is_some_and(|site| {
                 crate::events::keyboard(site.event)
@@ -332,7 +341,12 @@ pub(crate) fn lower(
             return Ok(format!("browserCommands.push([()=>e.{name}()]);"));
         }
         ("preventDefault", [])
-            if handler.is_some_and(|site| matches!(site.event, exact_plan::EventKind::Wheel | exact_plan::EventKind::Cancel)) =>
+            if handler.is_some_and(|site| {
+                matches!(
+                    site.event,
+                    exact_plan::EventKind::Wheel | exact_plan::EventKind::Cancel
+                )
+            }) =>
         {
             return Ok("browserCommands.push([()=>e.preventDefault()]);".into());
         }

@@ -33,7 +33,8 @@ fn extended_events(plan: &Plan) -> bool {
     )
 }
 fn independent_turns(plan: &Plan) -> bool {
-    crate::list_window::enabled(plan)
+    plan.facts.replies.enabled()
+        || crate::list_window::enabled(plan)
         || crate::web_persist::has_persisted_slots(plan)
         || crate::app_data::esm::enabled(plan)
         || !plan.component_defs.is_empty()
@@ -43,9 +44,7 @@ fn independent_turns(plan: &Plan) -> bool {
         || crate::projection::nodes::discrete_control(plan)
         || crate::projection::nodes::controlled(plan)
             && (!plan.resources.is_empty()
-                || (!plan.handlers.is_empty()
-                    || !plan.timers.is_empty()
-                    || !plan.mutations.is_empty())
+                || (!plan.handlers.is_empty() || !plan.timers.is_empty())
                     && !crate::active::admits_text_plan(plan))
         || crate::commands::enabled(plan)
         || plan
@@ -60,6 +59,7 @@ fn independent_turns(plan: &Plan) -> bool {
             && crate::active::writable(plan)
                 .iter()
                 .any(|&id| crate::list_maximum::contains(plan, plan.slots[id as usize].ty))
+        || active::changing_regions(plan)
 }
 fn turns(plan: &Plan) -> bool {
     independent_turns(plan) || extended_events(plan)
@@ -223,7 +223,7 @@ fn nested(
             crate::active::events::reach::admit(plan, id),
             (),
         );
-        let element_result = crate::projection::nodes::plan_element(plan, &node);
+        let element_result = crate::projection::nodes::plan_element_in(plan, &node, Some(scope));
         let invalid_element = element_result.is_err();
         let (element, namespace) = census.take(
             format!("node:{id}"),
@@ -264,9 +264,9 @@ fn nested(
         census.editable_button_layout |= editable_button;
         let (mut attrs, mut text, mut press, mut inert) =
             (vec![], None, "null".to_string(), String::new());
-        if crate::height_drag::target(plan, node_id) {
-            attrs.push("'data-exact-height-target':''".into());
-        }
+        crate::projection::nodes::input_attributes(plan, node_id, tag, |name, value| {
+            attrs.push(format!("'{name}':'{value}'"));
+        });
         let mut style_parts = crate::bindings::styles::Parts::default();
         let mut split_key = None;
         let mut always_shown = false;
@@ -407,7 +407,8 @@ fn nested(
                         && census
                             .unreachable_destructive
                             .contains(&NodesId(node_site as u32)))
-                        || (split && crate::routes::split::owns_property(plan, node_site, prop))
+                        || split && crate::routes::split::owns_property(plan, node_site, prop)
+                        || crate::routes::split::default_binding(plan, prop, b.expr)
                     {
                         return Ok(());
                     }
@@ -842,7 +843,7 @@ fn nested(
         } else if let Some(markup) = crate::static_pages::live_node_markup(plan, id, census)? {
             format!("children:{}", markup.rows(id))
         } else if let Some(t) = text {
-            format!("text:{t}")
+            crate::live_replies::content(plan, id, t)
         } else {
             let children = {
                 let children = nested(
@@ -1083,7 +1084,7 @@ fn nested(
             }
         };
         // Each arm is one frame; a row binds its item (and its index, where the plan reads one), a match's first arm its value.
-        let joined = crate::routes::joined(plan) && scope.component_def.is_none();
+        let joined = scope.uses_route_frames(plan);
         let v = scope.next(joined);
         let indexed = joined && crate::expr::indexed(plan);
         let index = crate::expr::indexed(plan);

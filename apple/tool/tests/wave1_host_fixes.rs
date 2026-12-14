@@ -168,6 +168,7 @@ enum SceneTable { case paintorder, cliprect, slop, textcolour, paint }
 enum SceneFlag {
   static let pressable: UInt32 = 1 << 0
   static let editable: UInt32 = 1 << 1
+  static let stickyTopHeader: UInt32 = 1 << 30
 }
 struct ExactSceneNode {
   var node: UInt32
@@ -1426,4 +1427,55 @@ fn tab_bar_host_propagates_accent_color_and_refuses_seed() {
         "unexpected TabBarHost accent seed stderr: {}",
         String::from_utf8_lossy(&seeded_res.stderr)
     );
+}
+
+#[test]
+fn reorder_viewport_tracks_the_native_row_during_inset_changes() {
+    let src = fs::read_to_string(repo_root().join("apple/swift/GestureBridge.swift")).unwrap();
+    let geometry = src
+        .split_once("private let gestureSessionAssocKey")
+        .unwrap()
+        .0;
+    let tmp = tempfile::tempdir().unwrap();
+    let harness = tmp.path().join("List.swift");
+    let bin = tmp.path().join("list");
+    let probe = include_str!("gestures/ReorderViewport.swift");
+    let recognizer = src
+        .split_once("final class ExactReorderRecognizer:")
+        .unwrap()
+        .1;
+    let reset = &recognizer[recognizer.find("override func reset()").unwrap()
+        ..recognizer.find("  func gestureRecognizer(").unwrap()];
+    let probe = probe.replace("// Recognizer reset implementation", reset);
+    fs::write(&harness, format!("{geometry}\n{probe}")).unwrap();
+    let out = Command::new("xcrun")
+        .args([
+            "swiftc",
+            "-parse-as-library",
+            "-sdk",
+            &sim_sdk(),
+            "-target",
+            &sim_target(),
+        ])
+        .arg(&harness)
+        .arg("-o")
+        .arg(&bin)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let Some(sim) = acquire_simulator() else {
+        eprintln!("no simulator runtime; verified compilation only");
+        return;
+    };
+    let result = run_on_sim(&sim, &bin);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(String::from_utf8_lossy(&result.stdout).contains("reorder geometry passed"));
 }

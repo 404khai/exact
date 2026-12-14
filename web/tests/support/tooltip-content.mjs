@@ -1,4 +1,9 @@
+import {readFileSync} from 'node:fs';
 import { expect } from 'bun:test';
+
+export function tooltipFixture() {
+  return readFileSync(new URL('../fixtures/tooltip/app.contract', import.meta.url), 'utf8');
+}
 
 export async function tooltipContent(page, url) {
   await page.goto(url.href);

@@ -290,6 +290,18 @@ pub(crate) fn turns(plan: &crate::plan::Plan) -> bool {
         || (crate::routes::enabled(plan) && crate::routes::stateful(plan))
 }
 
+pub(crate) fn input_attributes(
+    plan: &crate::plan::Plan,
+    id: exact_plan::NodesId,
+    tag: &str,
+    mut emit: impl FnMut(&str, &str),
+) {
+    crate::height_drag::attributes(plan, id, |name, target| emit(name, &target.to_string()));
+    if let Some(name) = crate::press_haptic::marker(plan, id, tag) {
+        emit(name, "");
+    }
+}
+
 /// A text field that writes: a reader receives its edits, or a turn can change
 /// the value the app gives it (LLP 1172.011.000 §7). A field with only a
 /// press, key, focus or blur handler, or bound on a page where no turn runs, is
@@ -512,6 +524,14 @@ pub(crate) fn plan_element(
     plan: &crate::plan::Plan,
     node: &exact_plan::NodesRow,
 ) -> Result<(String, &'static str), String> {
+    plan_element_in(plan, node, None)
+}
+
+pub(crate) fn plan_element_in(
+    plan: &crate::plan::Plan,
+    node: &exact_plan::NodesRow,
+    scope: Option<&crate::expr::Scope>,
+) -> Result<(String, &'static str), String> {
     super::props::editor_scope(
         node.node_type == NodeType::Control as u8,
         node.bindings.iter().any(|id| {
@@ -538,6 +558,25 @@ pub(crate) fn plan_element(
             {
                 if value.starts_with("symbol:") {
                     props.set(id, value.into());
+                }
+            } else if let Some(scope) = scope {
+                let mut symbol = None;
+                let mut other_source = false;
+                let choices = crate::expr::finite(plan, b.expr, scope, &mut |value| {
+                    if let Some(name) = value.as_str().filter(|s| s.starts_with("symbol:")) {
+                        symbol.get_or_insert_with(|| name.to_owned());
+                    } else {
+                        other_source = true;
+                    }
+                    Ok(String::new())
+                });
+                if let Some(name) = symbol {
+                    if choices.is_err() || other_source {
+                        return Err(
+                            "Use separate image nodes for symbol and browser URL sources".into(),
+                        );
+                    }
+                    props.set(id, name.into());
                 }
             }
         }

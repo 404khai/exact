@@ -635,6 +635,8 @@ where
         // `self.view.generation` stays bound to `self.view.scene`'s immutable consumer generation;
         // `apply_local_fence_reset` mints disjoint VisitIds and fresh mounted node ids.
         self.queue.clear();
+        #[cfg(not(exact_core_no_std))]
+        self.back_fences.1.clear();
         if let Some(reply_epoch) = self.reply_epoch.as_mut() {
             reply_epoch.rotate();
         }

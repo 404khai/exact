@@ -90,6 +90,7 @@ pub(super) fn merge_entries(
                 .unwrap_or_else(|| value.js.clone())
         };
         let (yes_js, no_js) = (source(&yes), source(no));
+        no.needs_resource_projection |= yes.needs_resource_projection;
         if yes_js != no_js {
             let js = if let Some((yes, no, prefix)) = arms.as_mut() {
                 let name = format!("{prefix}{index}");
@@ -101,11 +102,28 @@ pub(super) fn merge_entries(
             };
             *no = Entry {
                 option: yes.option || no.option,
+                needs_resource_projection: no.needs_resource_projection,
                 ..entry(js, yes.scalar && no.scalar)
             };
         }
     }
     Ok(())
+}
+
+pub(super) fn unprojected_payload(js: String) -> Entry {
+    Entry {
+        needs_resource_projection: true,
+        ..entry(js, false)
+    }
+}
+
+pub(super) fn resource_value(plan: &Plan, id: u32) -> Entry {
+    use crate::resource::sources::{form, Form};
+    let js = format!("resources[{id}].value");
+    match form(plan.type_(plan.resources[id as usize].ty).kind) {
+        Form::Scalar(_) => entry(js, true),
+        _ => unprojected_payload(js),
+    }
 }
 
 /// A constant as script, where it has one.
@@ -299,9 +317,6 @@ pub(super) fn call(
             "resource standard function:{f:?} in a format locale's table"
         ));
     }
-    let scalarless = [".value", ".failure"]
-        .iter()
-        .any(|s| args.first().is_some_and(|arg| arg.js.ends_with(s)));
     let lists = [
         Stdlib::Concat,
         Stdlib::Flat,
@@ -311,7 +326,7 @@ pub(super) fn call(
         Stdlib::SortBy,
     ];
     let mut value = match function(f) {
-        Disposition::Lowered(_) if f == Stdlib::ToString && (args[0].js == "v" || scalarless) => {
+        Disposition::Lowered(_) if f == Stdlib::ToString && args[0].needs_resource_projection => {
             Err("resource text needs a scalar projection".into())
         }
         Disposition::Lowered(form) => {
@@ -331,7 +346,10 @@ pub(super) fn call(
         }
         _ => Err(format!("resource standard function:{f:?}")),
     }?;
-    if ordered && super::calls::check(f) == super::calls::CallCheck::StringExtent {
+    // The escape helper checks expansion before allocating its output on every path.
+    if ordered && f == Stdlib::EscapeHtml {
+        *traps = true;
+    } else if ordered && super::calls::check(f) == super::calls::CallCheck::StringExtent {
         Helper::CheckedText.require(plan);
         *traps = true;
         value.js = format!(

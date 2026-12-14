@@ -42,24 +42,29 @@ fn run_with_probe_and_script(
     if let Some(s) = script {
         cmd.args(["--exact-script", s]);
     }
-    let mut child = cmd
-        .spawn()
-        .unwrap_or_else(|e| panic!("spawn {}: {e}", exec.display()));
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let status = loop {
-        if let Some(st) = child.try_wait().unwrap() {
-            break st;
-        }
-        if Instant::now() > deadline {
-            let _ = child.kill();
-            panic!("timed out waiting for {}", exec.display());
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    };
+    let status = run_probe_command(exec, &mut cmd);
     assert!(status.success(), "{} exited with {status}", exec.display());
     let text = fs::read_to_string(probe_path)
         .unwrap_or_else(|e| panic!("read probe {}: {e}", probe_path.display()));
     serde_json::from_str(&text).unwrap()
+}
+
+fn run_probe_command(exec: &Path, cmd: &mut Command) -> std::process::ExitStatus {
+    let mut child = cmd
+        .spawn()
+        .unwrap_or_else(|e| panic!("spawn {}: {e}", exec.display()));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return status;
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("timed out waiting for {}", exec.display());
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
 }
 
 fn probe_texts(probe: &serde_json::Value) -> Vec<&str> {
@@ -1317,20 +1322,16 @@ fn build_window_fixture(
         .status()
         .unwrap()
         .success());
-    // The display server is optional for a deferred window. Keep all production session,
-    // menu and view construction, replacing only presentation and the outer event loop.
+    // Exercise the same window setup as the executable. Replace only the event loop.
     let source = fs::read_to_string(host.join("App.swift")).unwrap();
-    assert!(source.contains("app.run()") && source.contains("win.orderBack(nil)"));
     let fixture = if live {
         mail::live_entry(source)
     } else {
+        let exercise = "MainActor.assumeIsolated { delegate.exerciseWindow() }";
+        assert!(source.contains("app.run()") && source.contains("RunLoop.main.run()"));
         source
-            .replace(
-                "app.run()",
-                "MainActor.assumeIsolated { delegate.exerciseWindow() }",
-            )
-            .replace("defer: false)", "defer: true)")
-            .replace("win.orderBack(nil)", "_ = win.contentView")
+            .replace("app.run()", exercise)
+            .replace("RunLoop.main.run()", exercise)
     };
     let entry = root.join("App.swift");
     fs::write(&entry, format!("{fixture}\n{exercise}")).unwrap();
@@ -1356,7 +1357,11 @@ fn build_window_fixture(
             "-dead_strip",
             "-import-objc-header",
         ])
-        .arg(work.join("Bridge.h"))
+        .arg(if live {
+            mail::live_bridge(&root, selected.worker_engine)
+        } else {
+            work.join("Bridge.h")
+        })
         .arg("-I")
         .arg(&work)
         .arg("-I")
@@ -1369,8 +1374,15 @@ fn build_window_fixture(
         "Text",
         "Controls",
         "Input",
+        "WindowHit",
     ] {
-        compile.arg(host.join(format!("{source}.swift")));
+        if live && source == "Input" {
+            compile.arg(mail::window_input(&root, "MailWheelWindow"));
+        } else if name == "ListWeights" && source == "Input" {
+            compile.arg(mail::window_input(&root, "LabelScaleWindow"));
+        } else {
+            compile.arg(host.join(format!("{source}.swift")));
+        }
     }
     let menus = selected.dialogs || selected.menus || selected.shortcuts || selected.context_menus;
     let chrome = selected.nav_chrome
@@ -1380,7 +1392,7 @@ fn build_window_fixture(
         || selected.workspace;
     for (enabled, file) in [
         (
-            selected.workspace || selected.field || menus || chrome,
+            selected.workspace || selected.field || selected.field_keys || menus || chrome,
             "WorkspaceRules",
         ),
         (config.store || app.join("app.ts").is_file(), "Calls"),
@@ -1401,6 +1413,7 @@ fn build_window_fixture(
         ),
         (chrome, "Chrome"),
         (selected.archive_plan.images, "Images"),
+        (selected.tier2, "GlyphText"),
         (selected.vectors, "Vectors"),
         (selected.custom_fonts, "Fonts"),
         (selected.clock, "Wake"),
@@ -1409,6 +1422,9 @@ fn build_window_fixture(
         if enabled {
             compile.arg(host.join(format!("{file}.swift")));
         }
+    }
+    if selected.tier2 {
+        compile.arg(work.join("ExglWire.swift"));
     }
     if selected.transport {
         compile.arg(ws.join("apple/transport/Carrier.swift"));
@@ -1428,18 +1444,18 @@ fn build_window_fixture(
     if selected.vectors {
         compile.arg(ws.join("apple/vectors/swift/VectorRecord.swift"));
     }
+    let core = if selected.tier2 {
+        "rust-core-tier2"
+    } else {
+        "rust-core"
+    };
+    let target = exact_macos::select::macos_target_triple();
+    let library = format!("release/libexact_apple_{}.a", product.piece);
     let status = compile
         .arg(work.join("Scene.swift"))
         .arg(work.join("Links.swift"))
         .arg(work.join("Clock.o"))
-        .arg(
-            work.join("rust-core")
-                .join(exact_macos::select::macos_target_triple())
-                .join(format!(
-                    "release/libexact_apple_{}.a",
-                    selected.archive_plan.piece
-                )),
-        )
+        .arg(work.join(core).join(target).join(library))
         .arg("-o")
         .arg(&executable)
         .status()
