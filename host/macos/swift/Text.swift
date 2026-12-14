@@ -291,6 +291,18 @@ private func macPreviewPrefix(_ text: NSAttributedString, width: CGFloat, clamp:
   }
   let budget = min(text.length / 2, units * (clamp + 2))
   let string = text.string as NSString
+  // In a series of short paragraphs the visible lines and both context
+  // lines can end well before the estimate. Leave one more break for overflow.
+  var start = 0
+  for count in 1...(clamp + 3) {
+    let next = string.range(
+      of: "\n", options: .literal, range: NSRange(location: start, length: budget - start))
+    if next.location == NSNotFound { break }
+    start = NSMaxRange(next)
+    if count == clamp + 3 {
+      return text.attributedSubstring(from: NSRange(location: 0, length: start))
+    }
+  }
   var end = string.range(
     of: " ", options: .backwards, range: NSRange(location: budget / 2, length: budget / 2)
   ).location
@@ -391,7 +403,7 @@ private func macPreviewLayout(
   let lines = CTFrameGetLines(trial.0) as! [CTLine]
   guard lines.count >= clamp + 2,
     lines.count > clamp + 2 || CTFrameGetVisibleStringRange(trial.0).length < part.length,
-    macStableDirection(lines[...], text: part.string as NSString)
+    macPreviewHasContext(lines, clamp: clamp, text: part.string as NSString)
   else { return nil }
   return trial
 }
@@ -406,6 +418,21 @@ func macTextFrame(
     return trial
   }
   return macLayoutFrame(text, width: width, clamp: clamp, maximum: maximum)
+}
+
+// A paragraph separator fixes the direction of everything before it. A soft
+// wrap or line separator can still share direction with text beyond the cut.
+private func macEndsParagraph(_ line: CTLine, in text: NSString) -> Bool {
+  let range = CTLineGetStringRange(line)
+  guard range.length > 0 else { return false }
+  let last = text.character(at: range.location + range.length - 1)
+  return last == 10 || last == 0x2029
+}
+
+private func macPreviewHasContext(_ lines: [CTLine], clamp: Int, text: NSString) -> Bool {
+  if macStableDirection(lines[...], text: text) { return true }
+  guard let end = lines.lastIndex(where: { macEndsParagraph($0, in: text) }) else { return false }
+  return end >= clamp - 1 || macStableDirection(lines[(end + 1)...], text: text)
 }
 
 // A later word can determine the direction of a neutral prefix. Keep the full text
@@ -428,21 +455,23 @@ private func macStableDirection(_ lines: ArraySlice<CTLine>, text: NSString) -> 
 }
 
 // Leave enough shaped text for AppKit to tighten the line and choose its own break.
-// Stop only on a Core Text line boundary, well beyond a full line of non-space advances.
+// A complete paragraph needs no more advances to decide its last visible line.
 func macTruncationEnd(_ lines: [CTLine], from first: Int, width: CGFloat, text: NSString) -> Int {
   let length = text.length
   guard lines.count >= first + 3 else { return length }
   var advance: CGFloat = 0
+  var complete = false
   for i in first..<lines.count {
     let line = lines[i]
+    complete = complete || macEndsParagraph(line, in: text)
     advance +=
       CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
       - CTLineGetTrailingWhitespaceWidth(line)
-    if i >= first + 2 && advance >= 2 * width {
+    if i >= first + 2 && (complete || advance >= 2 * width) {
       let range = CTLineGetStringRange(line)
       let end = range.location + range.length
       guard end < length else { return length }
-      return macStableDirection(lines[first...i], text: text) ? end : length
+      return complete || macStableDirection(lines[first...i], text: text) ? end : length
     }
   }
   return length
