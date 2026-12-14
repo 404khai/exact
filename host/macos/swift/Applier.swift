@@ -707,7 +707,7 @@ extension SessionView {
       return
     }
 
-    if configureMacScrollView(view, id, snapshot, self, testIds[id]) {
+    if configureMacScrollView(view, id, snapshot, self, testIds[id], axHidden) {
       return
     }
 

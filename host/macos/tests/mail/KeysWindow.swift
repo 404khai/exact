@@ -68,7 +68,34 @@ extension ExactMacAppDelegate {
     press("flip", "order", "Restore")
     send("S")
     send("I", focus: "inbox")
+    func checkScrolls(_ exposed: Bool, _ title: String) {
+      let elements = host.accessibilityChildren() ?? []
+      for (name, label) in [("messages", title), ("preview", "Preview")] {
+        guard let id = find(name), let view = host.views[id] as? SceneScrollView,
+          !view.isHiddenOrHasHiddenAncestor, host.snapshot?.isAccessibilityHidden(id) == !exposed
+        else { fatalError("missing scroll ancestry for \(name)") }
+        let matches = elements.filter { ($0 as AnyObject) === view }
+        guard matches.count == (exposed ? 1 : 0), view.isAccessibilityElement() == exposed else {
+          fatalError("wrong scroll exposure for \(name), expected \(exposed)")
+        }
+        if exposed {
+          guard view.accessibilityLabel() == label, view.accessibilityIdentifier() == name,
+            view.accessibilityChildren()?.isEmpty == false
+          else { fatalError("missing \(label) or children in \(name)") }
+        } else {
+          let leaked = elements.contains { ($0 as? NSView)?.isDescendant(of: view) == true }
+          guard !leaked, view.accessibilityChildren()?.isEmpty != false,
+            view.accessibilityChildrenInNavigationOrder()?.isEmpty != false,
+            view.accessibilityVisibleChildren()?.isEmpty != false,
+            view.accessibilityContents()?.isEmpty != false,
+            view.accessibilityHorizontalScrollBar() == nil,
+            view.accessibilityVerticalScrollBar() == nil
+          else { fatalError("exposed hidden children in \(name)") }
+        }
+      }
+    }
     func checkElements(_ exposed: Bool) {
+      checkScrolls(exposed, "Search results")
       let elements = host.accessibilityChildren() ?? []
       for name in [
         "details", "caption", "decoration", "detail-field", "mark", "flag", "size", "notes",
@@ -96,18 +123,40 @@ extension ExactMacAppDelegate {
         }
       }
     }
+    guard let messages = find("messages"), let list = host.views[messages] as? SceneScrollView
+    else { fatalError("missing message list") }
+    func checkMessages(_ index: Int) {
+      var rows: [String] = []
+      until("accessible message \(index)") {
+        rows = (list.accessibilityChildren() ?? []).compactMap {
+          ($0 as? SceneTextView)?.accessibilityLabel()
+        }
+        return rows.contains("Message \(index)")
+      }
+      let numbers = rows.compactMap { Int($0.dropFirst("Message ".count)) }
+      guard numbers.count == rows.count, numbers == Set(numbers).sorted(),
+        !numbers.contains(index == 0 ? 79 : 0)
+      else { fatalError("wrong accessible message order \(numbers)") }
+    }
     checkElements(true)
+    checkMessages(0)
     press("pause", "enabled", "Resume")
     checkElements(false)
+    precondition(
+      scriptAppScroll(host, messages, list.mainAxis().maximum)
+        && scriptAppScrollSettle(host, messages))
     send("I")
+    checkElements(false)
     press("pause", "enabled", "Pause")
     checkElements(true)
+    checkMessages(79)
     send("S")
     press("show", "palette", "Close")
     send("P")
     press("show", "palette", "Open")
     send("S")
     press("flip", "order", "Swap")
+    checkScrolls(true, "Inbox")
     send("I")
     guard text("log") == expected else {
       fatalError("expected key owners \(expected), got \(text("log"))")
