@@ -369,7 +369,8 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
     fs::write(&nav_path, &nav_src).unwrap();
     fs::write(&modal_path, &modal_src).unwrap();
     fs::write(&content_path, &scene_content_src).unwrap();
-    fs::write(&harness_path, MODAL_BOUNDS_HARNESS).unwrap();
+    let ground = include_str!("../../../swift/FitSheet.swift");
+    fs::write(&harness_path, format!("{ground}\n{MODAL_BOUNDS_HARNESS}")).unwrap();
 
     let control = build_probe_app(
         tmp.path(),

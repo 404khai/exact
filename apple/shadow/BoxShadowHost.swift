@@ -82,10 +82,10 @@ final class BoxShadowHost {
     }
 
     let frame = session.placement(id)?.1 ?? node.frame
-    let z = CGFloat((snapshot.row(id, .paintorder) as ExactScenePaintOrder?)?.rank ?? 0)
     let paint: ExactScenePaint? = snapshot.row(id, .paint)
 
     let targetHostLayer: CALayer? = session.layers[id] ?? session.views[id]?.layer
+    let z = targetHostLayer?.zPosition ?? 0
 
     // Render outer layers in reverse authored order so layer 0 paints topmost behind the box.
     for (idx, spec) in outerSpecs.reversed().enumerated() {

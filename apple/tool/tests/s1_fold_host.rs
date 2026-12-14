@@ -1320,6 +1320,8 @@ struct FoldHostProbeMain {
     let embedded = SessionView(frame: CGRect(x:0, y:59, width:390, height:751))
     kbHost.addSubview(embedded)
     embedded.snapshot?.header.revision = 9
+    // Mount under the new owner so UIKit drops the previous controller’s safe area.
+    embedded.addSubview(port)
     embedded.views[11] = port
     embedded.locateScrollInset(11, under: embedded)
     // The placed-session report already deducted the 34-point host gap.
@@ -1360,6 +1362,7 @@ struct FoldHostProbeMain {
       && port.contentOffset.y == 900, "guarded pop changed the outgoing list before detachment")
     check(view.scrollInsets.applied.isEmpty && view.scrollInsets.routes.isEmpty,
       "outgoing list left a contribution on a reusable id")
+    headerSearchOrigin()
     movingTitle()
     FoldHost.detach(from: view)
     print("S1_FOLD_HOST_SIM_PASSED")
@@ -1380,6 +1383,14 @@ fn fold_host_and_viewport_verify_regions_segments_and_w1_seeds_on_simulator_1245
         );
     let fold_src = fs::read_to_string(root.join("apple/swift/FoldHost.swift")).unwrap();
     let vp_src = fs::read_to_string(root.join("apple/swift/Viewport.swift")).unwrap();
+    let search = include_str!("../../swift/HeaderSearch.swift")
+        .split_once("\n#if SCROLL && VIEWPORT\n")
+        .unwrap()
+        .1
+        .split_once("\n  @MainActor\n  private func headerSearchOrigin")
+        .unwrap()
+        .0;
+    let probe = include_str!("navigation/HeaderSearchOrigin.swift");
     let (geometry, _) = include_str!("../../swift/GestureBridge.swift")
         .split_once("@MainActor\nprivate func resizeHeightDrag")
         .unwrap();
@@ -1400,7 +1411,7 @@ fn fold_host_and_viewport_verify_regions_segments_and_w1_seeds_on_simulator_1245
     let hinge = source.ends_with("FoldHinge.swift");
     fs::write(
         &harness_path,
-        format!("{geometry}\n{FOLD_HOST_HARNESS}\nprivate let hasHingeSDK = {hinge}\n"),
+        format!("{geometry}\n{FOLD_HOST_HARNESS}\n{search}\n{probe}\nprivate let hasHingeSDK = {hinge}\n"),
     )
     .unwrap();
     let compile = |fold: &Path, out: &Path| {

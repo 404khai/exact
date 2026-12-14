@@ -1169,8 +1169,7 @@ extension SessionView: UINavigationControllerDelegate, UISheetPresentationContro
       }
       nav.view.frame = convert(frame, to: target)
       #if APPEARANCE
-        let outletZ = CGFloat(
-          (snapshot?.row(outlet, .paintorder) as ExactScenePaintOrder?)?.rank ?? 0)
+        let outletZ = snapshot.map { mountedRank(outlet, $0) } ?? 0
         if nav.view.layer.zPosition != outletZ { nav.view.layer.zPosition = outletZ }
       #endif
       nav.view.layoutIfNeeded()

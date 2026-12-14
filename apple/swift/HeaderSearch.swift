@@ -33,6 +33,7 @@ private final class SearchEvents: NSObject, UISearchBarDelegate, UISearchControl
   var generation: UInt32 = 0
 
   weak var editor: UISearchTextField?
+  var origin: SearchListOrigin?
   private var cancellation: UInt64 = 0
   private var cancelled = false
   private let clear = SearchClear()
@@ -109,7 +110,10 @@ private final class SearchEvents: NSObject, UISearchBarDelegate, UISearchControl
     guard let host = current(bar), host.textInputPermitsEdit(bar.searchTextField) else {
       return false
     }
-    return (host as UITextFieldDelegate).textFieldShouldBeginEditing?(bar.searchTextField) ?? true
+    let begin =
+      (host as UITextFieldDelegate).textFieldShouldBeginEditing?(bar.searchTextField) ?? true
+    origin = begin ? headerSearchOrigin(host, id) : nil
+    return begin
   }
 
   func searchBarTextDidBeginEditing(_ bar: UISearchBar) {
@@ -120,6 +124,7 @@ private final class SearchEvents: NSObject, UISearchBarDelegate, UISearchControl
   }
 
   func searchBarTextDidEndEditing(_ bar: UISearchBar) {
+    origin = nil
     current(bar)?.textInputDidEnd(bar.searchTextField)
   }
 
@@ -130,6 +135,7 @@ private final class SearchEvents: NSObject, UISearchBarDelegate, UISearchControl
   }
 
   func searchBar(_ bar: UISearchBar, textDidChange text: String) {
+    origin = nil
     guard !cancelled, let host = current(bar) else { return }
     clear.pending = false
     if host.fieldValues[id] == nil, bar.searchTextField.markedTextRange == nil { draft = text }
@@ -185,6 +191,32 @@ private final class SearchEvents: NSObject, UISearchBarDelegate, UISearchControl
     _ = (host as UITextFieldDelegate).textFieldShouldReturn?(bar.searchTextField)
   }
 }
+
+#if SCROLL && VIEWPORT
+  @MainActor
+  func takeSearchOrigin(_ host: SessionView, _ id: UInt32, _ scroll: UIScrollView) -> CGFloat? {
+    guard let route = host.scrollInsets.routes[id] ?? nil, let entry = host.entryByNode[route],
+      let search = host.controllers[entry.visit]?.navigationItem.searchController as? HeaderSearch,
+      let origin = search.events.origin, origin.scroll === scroll
+    else { return nil }
+    search.events.origin = nil
+    return origin.size == scroll.contentSize ? origin.y : nil
+  }
+
+  @MainActor
+  private func headerSearchOrigin(_ host: SessionView, _ id: UInt32) -> SearchListOrigin? {
+    guard let item: ExactSceneChromeItem = host.snapshot?.row(id, .chromeitem),
+      let port = host.chrome(item.route)?.scroll, port != 0,
+      let scroll = host.views[port] as? UIScrollView
+    else { return nil }
+    return SearchListOrigin(scroll)
+  }
+#else
+  private typealias SearchListOrigin = Never
+  @inline(__always) private func headerSearchOrigin(
+    _ host: SessionView, _ id: UInt32
+  ) -> SearchListOrigin? { nil }
+#endif
 
 @MainActor
 private final class HeaderSearch: UISearchController {
