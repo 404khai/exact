@@ -223,6 +223,15 @@ extension ExactMacAppDelegate {
     func type(_ value: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
       window.sendEvent(stroke(value, code, flags))
     }
+    // The inbox handles Tab itself, even before a control takes focus.
+    let loops = host.keyLoopRebuildCount
+    for origin in [nil, host] {
+      precondition(window.makeFirstResponder(origin))
+      type("\t", 48)
+      expected += "I"
+      until("inbox Tab") { text("log") == expected }
+      precondition(host.keyLoopRebuildCount == loops)
+    }
     // These events can all be waiting in the same AppKit run-loop turn.
     type("j", 38)
     type("/", 44)
