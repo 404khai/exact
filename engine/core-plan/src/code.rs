@@ -771,21 +771,7 @@ pub fn closed_string_words(
     b: &exact_plan::BindingsRow,
     mut word: impl FnMut(&str),
 ) -> bool {
-    if let Ok(value) = Scan::default().literal(p.code(b.expr)) {
-        return match value {
-            Value::Str(id) => {
-                word(p.str(id));
-                true
-            }
-            Value::Number(_) | Value::Bool(_) => false,
-        };
-    }
-    domain::values::<0>(p, b, true, |value| {
-        value.as_str().map(|s| {
-            word(s);
-        })
-    })
-    .is_some()
+    binding_closed_values(p, b, |value| value.as_str().map(&mut word)).is_some()
 }
 
 /// A numeric value coerces to text in a string column and cannot name a native keyword.
