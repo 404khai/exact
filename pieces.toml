@@ -886,6 +886,7 @@ grow = [
   [-12, "Share per-node UIKit style admission between per-app and stamped builds (LLP 1242 D2)."],
   [98, "Apply link lift outlines and return to the current UIKit controller (LLP 1263.003 D1)."],
   [245, "Offer embedded photos and ordered files from native Apple links (LLP 1263.003 D1)."],
+  [23, "Resolve presented editors against the current window and mounted view for keyboard delivery and dismissal (LLP 1263.002 D1–D2)."],
 ]
 
 [[piece]]
@@ -1295,6 +1296,7 @@ grow = [
   [22, "Publish numeric lift geometry and the host background role (LLP 1263.003 D1)."],
   [5, "Carry each mounted node’s negative tab index in the focus metadata shared by Linux and the terminal."],
   [28, "Publish photo paths and names together on the drag offer (LLP 1263.003 D1)."],
+  [79, "Publish independent list edits in native windows with dialogs and context menus (LLP 1250.003 D1)."],
 ]
 
 [[piece]]
@@ -2765,6 +2767,7 @@ grow = [
   [68, "Keep AppKit document providers and named file promises alive across navigation (LLP 1263.003 D1)."],
   [19, "Defer viewport sampling during native scene application (LLP 1252 D3)."],
   [-17, "Share single-line field styles and inset native address tokens on Mac (LLP 1253.000 D3 and D4)."],
+  [4, "Separate active Mac drags from the destination kept for momentum (LLP 1252 D3)."],
 ]
 
 [[piece]]

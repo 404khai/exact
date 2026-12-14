@@ -809,6 +809,44 @@ impl Dialogs {
         }
     }
 
+    fn context_menu(&self, node: u32, props: &Properties) -> Option<exact_scene::ContextMenu> {
+        let columns = props.carried()?;
+        let Value::Str(id) = columns.get(PropId::ContextPopover as u16)? else {
+            return None;
+        };
+        let target = id.with_str(|id| self.targets.get(id)?.first().copied())?;
+        Some(exact_scene::ContextMenu::new(node, target))
+    }
+
+    /// A dialog's title and parts read its entire subtree. Outside it, a changed
+    /// id can retarget a command or menu on a node absent from the delta.
+    pub fn independent(
+        &self,
+        scene: &exact_scene::Snapshot,
+        node: u32,
+        next: Option<&DialogEntry>,
+    ) -> bool {
+        if self.ids.get(&node) != next.and_then(|e| e.id.as_ref())
+            || next.is_some_and(|e| e.root.is_some())
+            || std::iter::successors(Some(node), |&n| scene.parent(n))
+                .any(|n| self.roots.contains_key(&n))
+        {
+            return false;
+        }
+        !next
+            .and_then(|e| e.part.as_ref())
+            .and_then(|(props, _)| props.carried())
+            .is_some_and(|cols| {
+                [PropId::Commandfor, PropId::Command, PropId::Popovertarget]
+                    .iter()
+                    .any(|p| cols.get(*p as u16).is_some())
+            })
+    }
+
+    pub fn menu_for(&self, node: u32, entry: &DialogEntry) -> Option<exact_scene::ContextMenu> {
+        self.context_menu(node, &entry.part.as_ref()?.0)
+    }
+
     /// The dialog, part, context-menu, and command invocation rows, replacing those the tables held.
     pub fn publish(
         &self,
@@ -817,7 +855,7 @@ impl Dialogs {
         numbers: &NodeNumbers,
         rows: &PublishedRows,
     ) -> Result<(), String> {
-        use exact_scene::{ContextMenu, Dialog, DialogPart, Invocation};
+        use exact_scene::{Dialog, DialogPart, Invocation};
         tables.sides.dialogs.clear();
         tables.sides.dialogparts.clear();
         tables.sides.invocations.clear();
@@ -886,17 +924,8 @@ impl Dialogs {
             Some((target, action))
         };
         for (&node, (props, _)) in &self.parts {
-            // Resolve `contextPopover` -> `Table::ContextMenu` (`LLP 1258.001` D2).
-            if let Some(columns) = props.carried() {
-                if let Some(Value::Str(target_id)) = columns.get(PropId::ContextPopover as u16) {
-                    if let Some(target) = target_id.with_str(|id| {
-                        self.targets
-                            .get(id)
-                            .and_then(|nodes| nodes.first().copied())
-                    }) {
-                        side(&mut tables.sides, ContextMenu::new(node, target));
-                    }
-                }
+            if let Some(menu) = self.context_menu(node, props) {
+                side(&mut tables.sides, menu);
             }
             let has_popovertarget = props
                 .carried()
