@@ -356,6 +356,7 @@ grow = [
   [3, "Generate the hyphenation enum beside the paragraph fields (LLP 1172.023.000 R4)."],
   [58, "Generate the symbol modes and named colors and share the image style constructor (LLP 1172.023.000 R15)."],
   [13, "Read the first text baseline when the linked scene typography reports it."],
+  [1, "Exercise native pointer targets in the full scene fixture used by incremental apply tests (LLP 1172.023.000 R6)."],
 ]
 
 [[piece]]
@@ -725,6 +726,7 @@ grow = [
   [56, "Present authored alerts and announce grouped error text at the requested priority (LLP 1209.005)."],
   [36, "Retain the applied padding deductions for UIKit reorder edges only when the plan needs both (LLP 1245.000 S3)."],
   [2, "Carry the first insertion position through the existing snapshot visitor (LLP 1215.004)."],
+  [64, "Check that Apple title lookup requests reading order only for a tie among the deepest active titles (LLP 1172.001 E5)."],
 ]
 
 [[piece]]
