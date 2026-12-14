@@ -87,10 +87,8 @@ extension SessionView {
   }
 
   private func resetRecycledMacView(_ view: NSView, oldId: UInt32, newId: UInt32) {
-    view.alphaValue = 1
-    view.isHidden = false
-    view.appearance = nil
-    view.setAccessibilityIdentifier("")
+    if view.alphaValue != 1 { view.alphaValue = 1 }
+    if view.isHidden { view.isHidden = false }
     if let box = view as? SceneBoxView {
       box.resetForRecycle(newId: newId)
     } else if let text = view as? SceneTextView {
@@ -105,8 +103,13 @@ extension SessionView {
       resetRecycledMacVideo(view, newId: newId)
     } else if isMacScrollView(view) {
       resetRecycledMacScroll(view, oldId: oldId, newId: newId, host: self)
-    } else if isMacFormControlView(view) {
-      resetRecycledMacFormControl(view, newId: newId)
+    } else {
+      // The typed resets above clear appearance and accessibility on direct reuse too.
+      view.appearance = nil
+      view.setAccessibilityIdentifier("")
+      if isMacFormControlView(view) {
+        resetRecycledMacFormControl(view, newId: newId)
+      }
     }
     retireAppBoxShadow(self, oldId)
   }
