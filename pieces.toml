@@ -374,6 +374,7 @@ grow = [
   [-4, "Share the requested package target and use AppKit plan admission for macOS checks (LLP 1252 D2)."],
   [6, "Read development host metadata only for development plans and validate iOS bundle overrides during planning (LLP 1242 D4)."],
   [10, "Report native source failures with a command to check the affected host (LLP 1258.003 D4)."],
+  [2, "Report every distinct authored call for command refusals from the host as well as the engine."],
 ]
 
 [[piece]]

@@ -91,30 +91,26 @@ pub(super) fn refusal_ranges(
     let sources = ctx.map.compiled_sources().collect();
     if sites.is_empty() {
         return key
-            .and_then(|k| range_for_refusal_key(ctx, &sources, k))
-            .into_iter()
-            .collect();
+            .map(|key| ranges_for_key(ctx, &sources, key))
+            .unwrap_or_default();
     }
     mapped_ranges(ctx, &sources, sites)
 }
 
-/// Attach a best-effort source range to a host refusal message when its key maps to a plan site.
-fn range_for_refusal_key(
+fn host_style_range(
     ctx: &AdmissionContext<'_>,
     sources: &BTreeMap<&Path, &str>,
-    key: &str,
+    index: usize,
+    name: &str,
 ) -> Option<(String, Range)> {
-    if let Some((index, name)) = host_style(key) {
-        let (kind, id) = style_id_by_key(name)
-            .map(|id| (BindingKind::Style, id as u16))
-            .or_else(|| prop_id_by_key(name).map(|id| (BindingKind::Prop, id)))?;
-        let (file, span) = ctx
-            .map
-            .binding_source(index, kind, id)
-            .or_else(|| ctx.map.node(index).map(|(file, (start, _))| (file, start)))?;
-        return span_to_range(ctx.cwd, sources, file, span);
-    }
-    ranges_for_key(ctx, sources, key).into_iter().next()
+    let (kind, id) = style_id_by_key(name)
+        .map(|id| (BindingKind::Style, id as u16))
+        .or_else(|| prop_id_by_key(name).map(|id| (BindingKind::Prop, id)))?;
+    let (file, span) = ctx
+        .map
+        .binding_source(index, kind, id)
+        .or_else(|| ctx.map.node(index).map(|(file, (start, _))| (file, start)))?;
+    span_to_range(ctx.cwd, sources, file, span)
 }
 
 fn host_style(key: &str) -> Option<(usize, &str)> {
@@ -148,6 +144,11 @@ fn ranges_for_key(
     sources: &BTreeMap<&Path, &str>,
     key: &str,
 ) -> Vec<(String, Range)> {
+    if let Some((index, name)) = host_style(key) {
+        return host_style_range(ctx, sources, index, name)
+            .into_iter()
+            .collect();
+    }
     if let Some(name) = key.strip_prefix("command.") {
         let sites = call_sites(ctx, |op, id| {
             op == Opcode::Command && ctx.plan.str(id) == name
