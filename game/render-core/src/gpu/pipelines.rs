@@ -351,11 +351,7 @@ impl Gpu {
             topology: Topology::TriangleList,
             strip_index: None,
             samples,
-            cull: if pipeline.cull_back {
-                Cull::Back
-            } else {
-                Cull::None
-            },
+            cull: pipeline.cull_mode(),
             front: FrontFace::Ccw,
         }
     }
