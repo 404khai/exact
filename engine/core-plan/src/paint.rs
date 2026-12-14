@@ -226,14 +226,14 @@ impl PaintOp {
             apply: background,
         }
     }
-    pub fn border(side: usize, pair: [u32; 2]) -> Self {
+    pub fn border(side: u8, pair: [u32; 2]) -> Self {
         Self {
             field: PaintField::Border(side),
             value: PaintValue::Pair(pair),
             apply: border,
         }
     }
-    pub fn border_current(side: usize) -> Self {
+    pub fn border_current(side: u8) -> Self {
         Self {
             field: PaintField::Border(side),
             value: PaintValue::Current,
@@ -319,21 +319,21 @@ impl PaintOp {
             apply: object_fit,
         }
     }
-    pub fn points(corner: usize, n: u32) -> Self {
+    pub fn points(corner: u8, n: u32) -> Self {
         Self {
             field: PaintField::Corner(corner),
             value: PaintValue::Points(n),
             apply: corner_points,
         }
     }
-    pub fn em(corner: usize, n: u32) -> Self {
+    pub fn em(corner: u8, n: u32) -> Self {
         Self {
             field: PaintField::Corner(corner),
             value: PaintValue::Em(n),
             apply: corner_em,
         }
     }
-    pub fn percent(corner: usize, n: u32) -> Self {
+    pub fn percent(corner: u8, n: u32) -> Self {
         Self {
             field: PaintField::Corner(corner),
             value: PaintValue::Percent(n),
@@ -597,7 +597,7 @@ impl Op {
                     | PaintField::PressScale
                     | PaintField::PressBackgroundColor
                     | PaintField::ScrollEdgeHidden => [0; 2],
-                    PaintField::Border(i) | PaintField::Corner(i) if i < 4 => [i as u32, 0],
+                    PaintField::Border(i) | PaintField::Corner(i) if i < 4 => [u32::from(i), 0],
                     _ => return None,
                 };
                 let value = match op.value {

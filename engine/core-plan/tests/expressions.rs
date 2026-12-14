@@ -1032,6 +1032,54 @@ fn uikit_accepts_closed_rotation_choices_only() {
     }
 }
 
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn uikit_rotation_fits_the_paint_declaration_budget() {
+    use exact_core_plan::{paint::PaintOp, Declaration};
+    use std::mem::size_of;
+    // Every closed paint alternative pays for the largest value, even on an unrotated box.
+    let sizes = [size_of::<PaintOp>(), size_of::<Declaration>()];
+    assert!(sizes.iter().all(|&n| n <= 40), "{sizes:?}");
+}
+
+#[cfg(all(exact_native, not(exact_host_appkit)))]
+#[test]
+fn uikit_rotation_preserves_each_painted_side_and_corner() {
+    let plan = contract::compile(concat!(
+        "component App:\n  state on = true\n  action toggle:\n    on = !on\n  view:\n",
+        r#"    view width=100 height=60 border-width=1 border-style="solid" "#,
+        r##"border-top-color="#102030" border-right-color="#203040" "##,
+        r##"border-bottom-color="#304050" border-left-color="#405060" "##,
+        "border-top-left-radius=2 border-top-right-radius=3 ",
+        "border-bottom-right-radius=4 border-bottom-left-radius=5 ",
+        r#"rotate=(on ? "y 60deg" : "none")"#,
+        "\n",
+    ))
+    .unwrap();
+    let mut session = boot(
+        plan,
+        1,
+        Default::default(),
+        exact_core_plan::StyleColumn::Ios,
+    )
+    .unwrap();
+    let tilted = ([0., 1., 0.], 60.);
+    for (i, expected) in [tilted, ([0., 0., 1.], 0.), tilted].into_iter().enumerate() {
+        if i != 0 {
+            session.action(ActionsId(0), &[]).unwrap();
+        }
+        let row = session.reader().node_at(0).unwrap();
+        let reader = session.style_reader();
+        let paint = reader.paint(0, &row, [100., 60.]).unwrap();
+        assert_eq!(
+            paint.borders,
+            [0x102030ff, 0x203040ff, 0x304050ff, 0x405060ff].map(|c| Some([c; 2]))
+        );
+        assert_eq!(paint.corners, [2., 3., 4., 5.].map(|r| [r; 2]));
+        assert_eq!(paint.rotation.unwrap().transform(), expected);
+    }
+}
+
 #[cfg(all(exact_native, not(exact_host_appkit)))]
 #[test]
 fn uikit_rotation_keeps_one_choice_per_mounted_row() {

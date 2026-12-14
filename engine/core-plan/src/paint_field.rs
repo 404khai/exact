@@ -34,8 +34,8 @@ pub enum PaintField {
     Animation,
     ExitAnimation,
     ScrollEdgeHidden,
-    Border(usize),
-    Corner(usize),
+    Border(u8),
+    Corner(u8),
 }
 
 impl PaintField {
@@ -131,12 +131,12 @@ pub fn field(name: &str) -> Option<PaintField> {
         SIDES
             .iter()
             .position(|&s| s == side)
-            .map(PaintField::Border)
+            .map(|i| PaintField::Border(i as u8))
     } else {
         let corner = name.strip_prefix("border_radius_")?;
         CORNERS
             .iter()
             .position(|&s| s == corner)
-            .map(PaintField::Corner)
+            .map(|i| PaintField::Corner(i as u8))
     }
 }
