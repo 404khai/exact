@@ -652,6 +652,45 @@ component Panel:
 }
 
 #[test]
+fn virtual_list_padding_follows_the_presenter_with_shared_metrics() {
+    use exact_core_plan::{AdmissionHost as Host, StyleColumn as Column};
+    let source = include_str!("fixtures/window-padding.contract");
+    for (style, vertical) in [
+        (r#"padding-top="max(12px, env(safe-area-inset-top))""#, true),
+        ("padding-bottom=16", true),
+        ("padding-left=16", false),
+        ("padding-right=16", false),
+    ] {
+        let plan =
+            contract::compile(&source.replace(r#"padding-left="0%" padding-right="0%""#, style))
+                .unwrap();
+        for (host, column, supported) in [
+            (Host::UIKit, Column::Web, vertical),
+            (Host::AppKit, Column::Web, false),
+            (Host::AppKit, Column::Ios, false),
+            (Host::Portable, Column::Web, false),
+            (Host::Portable, Column::Ios, vertical),
+        ] {
+            let result = exact_core_link::DYNAMIC
+                .in_column(column)
+                .admit_on(host, &plan, |_, _| {})
+                .unwrap();
+            assert_eq!(
+                result.missing.get("list.window-insets").copied(),
+                (!supported).then_some(1),
+                "{style}, host {}, column {}, {:?}",
+                host as u8,
+                column as u8,
+                result.missing
+            );
+            if supported {
+                assert!(result.missing.is_empty(), "{:?}", result.missing);
+            }
+        }
+    }
+}
+
+#[test]
 fn window_padding_accepts_only_literal_zero_percent_on_horizontal_edges() {
     use exact_plan::BindingKind;
     use exact_schema::StyleId;
