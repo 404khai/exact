@@ -1320,6 +1320,8 @@ struct FoldHostProbeMain {
     let embedded = SessionView(frame: CGRect(x:0, y:59, width:390, height:751))
     kbHost.addSubview(embedded)
     embedded.snapshot?.header.revision = 9
+    // Mount under the new owner so UIKit drops the previous controller’s safe area.
+    embedded.addSubview(port)
     embedded.views[11] = port
     embedded.locateScrollInset(11, under: embedded)
     // The placed-session report already deducted the 34-point host gap.
