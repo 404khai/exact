@@ -336,8 +336,8 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
     let video = exact_core_link::plan_uses_video(plan);
     let viewport = selection::viewport(plan);
     let pointer = plan.handlers.iter().any(|h| {
-        use exact_plan::EventKind::{Pointerdown, Pointermove, Pointerup};
-        matches!(h.event, Pointerdown | Pointermove | Pointerup)
+        use exact_plan::EventKind::{Pan, Pointerdown, Pointermove, Pointerup};
+        matches!(h.event, Pan | Pointerdown | Pointermove | Pointerup)
     }) || plan.bindings.iter().any(|b| {
         b.kind == exact_plan::BindingKind::Style && b.id == exact_schema::StyleId::Cursor as u16
     });
