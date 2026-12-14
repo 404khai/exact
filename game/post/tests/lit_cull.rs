@@ -116,14 +116,16 @@ fn face_culling_selects_opposite_windings_on_one_geometry() {
 #[test]
 #[cfg(debug_assertions)]
 fn seeded_dropped_culling_is_refused_by_the_same_pixels() {
-    let mut frame = frame(SampleCount::One);
-    for command in &mut frame.commands {
-        let Command::CreateRenderPipeline(_, desc) = command else {
-            continue;
-        };
-        if desc.cull == Cull::Front {
-            desc.cull = Cull::None;
+    for dropped in [Cull::Back, Cull::Front] {
+        let mut frame = frame(SampleCount::One);
+        for command in &mut frame.commands {
+            let Command::CreateRenderPipeline(_, desc) = command else {
+                continue;
+            };
+            if desc.cull == dropped {
+                desc.cull = Cull::None;
+            }
         }
+        assert_ne!(centres(&pixels(&frame)), EXPECTED, "{dropped:?}");
     }
-    assert_ne!(centres(&pixels(&frame)), EXPECTED);
 }
