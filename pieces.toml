@@ -488,6 +488,7 @@ grow = [
   [4, "Admit an explicit literal break-word for native Apple word wrapping (LLP 1258.003 D4)."],
   [7, "Limit authored overflow wrapping and suppressed hyphenation to native labels (LLP 1258.003 D4)."],
   [10, "Validate the deployment requirement once for stamped and linked iOS bundles. LLP 1242 D3."],
+  [9, "Honor the iOS status bar preference for both stamped and linked apps. LLP 1242."],
 ]
 
 [[piece]]
@@ -995,6 +996,7 @@ grow = [
   [-8, "Share caption sizing across Apple session constructors. LLP 1258.003 D1."],
   [29, "Select controller reporting and clear the primary scroll under transparent bars. LLP 1245.000 S3."],
   [4, "Keep Mac draft review pending while AppKit has unread window commands (LLP 1250.001 D3)."],
+  [95, "Give UIKit adjacent sidebar and inspector columns and confine extended image paint to the requested bands. LLP 1263.001."],
 ]
 
 [[piece]]

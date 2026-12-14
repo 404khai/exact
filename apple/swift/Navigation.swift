@@ -1209,8 +1209,8 @@ extension SessionView: UINavigationControllerDelegate, UISheetPresentationContro
           #endif
         }
         if splitColumnCount(id) > 1 {
-          if let primary = navigation[id]?.view {
-            primary.superview?.bringSubviewToFront(primary)
+          if let primary = navigation[id]?.view, primary.superview === self {
+            bringSubviewToFront(primary)
           }
           for sec in splitColumnNavs() where splitColumnOwner(sec)?.outlet == id {
             let container = columnContainer(sec)
