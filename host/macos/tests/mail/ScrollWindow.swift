@@ -108,6 +108,52 @@ private final class LabelLayer: CALayer {
   override var borderColor: CGColor? { didSet { writes += 1 } }
 }
 
+@MainActor private func checkRowPaint() {
+  final class Box: SceneBoxView {
+    var requests = 0
+    override var needsDisplay: Bool {
+      get { super.needsDisplay }
+      set {
+        if newValue { requests += 1 }
+        super.needsDisplay = newValue
+      }
+    }
+  }
+  let box = Box(nodeId: 1)
+  var paint = ExactScenePaint()
+  paint.background_light = 0xff00_00ff
+  paint.background_dark = paint.background_light
+  box.hasAuthoredPaint = true
+  box.paint = paint
+  // Configuration precedes placement, including on a recycled row.
+  box.applyClip(ExactSceneClipRect(node: 1, x: 4, y: 0, width: 68, height: 24))
+  box.frame = NSRect(x: 0, y: 0, width: 72, height: 24)
+  func checkStable() {
+    box.updateLayer()
+    box.requests = 0
+    for _ in 0..<8 { box.layout() }
+    guard box.requests == 0 else { fatalError("unchanged row scheduled a repaint") }
+  }
+  checkStable()
+  guard let mask = box.layer?.mask as? CAShapeLayer, mask.frame == box.bounds,
+    mask.path?.boundingBox == NSRect(x: 4, y: 0, width: 68, height: 24)
+  else { fatalError("clip missed first placement") }
+  box.applyClip(nil)
+  precondition(box.layer?.mask == nil)
+  paint.bottom = 1
+  paint.bottom_light = 0x0000_ffff
+  paint.bottom_dark = paint.bottom_light
+  box.paint = paint
+  checkStable()
+  precondition(box.layer?.sublayers?.last?.frame.width == 72)
+  box.frame.size.width = 96
+  box.requests = 0
+  box.layout()
+  guard box.requests > 0 else { fatalError("resized row kept its old border") }
+  checkStable()
+  precondition(box.layer?.sublayers?.last?.frame.width == 96)
+}
+
 @MainActor private func checkLabelPaint() {
   let label = SceneTextView(frame: NSRect(x: 0, y: 0, width: 72, height: 24))
   let layer = LabelLayer()
@@ -433,6 +479,7 @@ extension ExactMacAppDelegate {
     host.views[id] = strip
     checkRowMatches(host)
     checkRowReset(host)
+    checkRowPaint()
     checkLabelPaint()
     checkRowImageBudget()
     print("Checked scroll callbacks, pagination, key repeat, list alignment and element reveal")
