@@ -97,7 +97,6 @@ extension SessionView: UINavigationControllerDelegate, UISheetPresentationContro
       return false
     #endif
   }
-
   private func makeNavigationController(outlet: UInt32) -> UINavigationController {
     #if BACK_GUARDS && RESIDENT
       return usesBackGuards
@@ -108,7 +107,6 @@ extension SessionView: UINavigationControllerDelegate, UISheetPresentationContro
       return UINavigationController()
     #endif
   }
-
   func entriesForPop(_ outlet: UInt32, column: UInt32? = nil) -> [ExactSceneEntry] {
     let rows = (entryGroups()[outlet] ?? []).filter { $0.visit < Self.placeholderVisitBit }
     if let column { return rows.filter { $0.column == column } }
@@ -120,8 +118,11 @@ extension SessionView: UINavigationControllerDelegate, UISheetPresentationContro
     #else
       let nav =
         entry.column > 0 ? splitColumnNav(entry.outlet, entry.column) : navigation[entry.outlet]
-      return (controllers[entry.visit] ?? nav?.topViewController)?.view.safeAreaLayoutGuide
-        .layoutFrame ?? bounds
+      let page = controllers[entry.visit] ?? nav?.topViewController
+      // A freshly covered entry has no bounds until UIKit presents it.
+      let front = page?.navigationController?.topViewController?.viewIfLoaded
+      let guide = page?.view.bounds.isEmpty == true ? front ?? page?.view : page?.view
+      return guide?.safeAreaLayoutGuide.layoutFrame ?? bounds
     #endif
   }
   func presentEntries(animatePush: Bool = false) throws {
