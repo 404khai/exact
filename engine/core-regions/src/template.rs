@@ -113,6 +113,13 @@ struct SlotLink<'a> {
     caller: ScopePath<'a>,
 }
 
+struct ComponentCall<'a> {
+    body: Group,
+    path: String,
+    frame: super::ComponentFrame<'a>,
+    slot: SlotLink<'a>,
+}
+
 #[derive(Clone, Copy, Default)]
 struct ScopePath<'a> {
     chain: Option<&'a Link<'a>>,
@@ -1022,6 +1029,79 @@ impl Forest {
             bytes: budget.0 + keyed.bytes,
         })
     }
+
+    fn enter_component<'a>(
+        &'a self,
+        p: &Plan,
+        (id, path, slots): (u32, &str, ScopePath<'a>),
+        caller: CallerScope<'a>,
+        previous: &Instances<Value>,
+        writes: &LocalWrites<Value>,
+        live: &mut Instances<Value>,
+    ) -> Result<ComponentCall<'a>, Trap> {
+        let use_id = exact_plan::ComponentUsesId(id);
+        let u = p.component_use(use_id);
+        let def = p.component_def(u.def);
+        let path = address(path, &format!("u{id}"));
+        let use_frame = p.use_frame(use_id);
+        let args = &self.use_args[id as usize];
+        let mut frame = super::ComponentFrame {
+            carrier_region: p.arm(def.arm).region.0,
+            props_start: def.props.start,
+            args,
+            cache: vec![None; args.len()],
+            context: caller.context.clone(),
+            initializing: Default::default(),
+            outer: caller.base,
+            track_owned: caller.track_owned,
+        };
+        // Handlers and slot fills need the caller's argument values even
+        // when the frame that evaluated them is no longer on the stack.
+        if use_frame.is_some() || p.def_frame(u.def).is_some() {
+            let mut props = Vec::with_capacity(args.len());
+            for (body, cached) in args.iter().zip(&mut frame.cache) {
+                let value = run(body, p, frame.outer)?;
+                *cached = Some(value.clone());
+                props.push(value);
+            }
+            frame.context = live.enter_component(
+                previous,
+                writes,
+                caller.context,
+                path.clone(),
+                frame.carrier_region,
+                id,
+                def.props.start,
+                props.into(),
+                || {
+                    for (slot, body) in &self.initializers[def.arm.0 as usize] {
+                        let value = run(body, p, &mut frame)?;
+                        let ty = p.slot(*slot).ty;
+                        if !value.conforms(p, ty) {
+                            return Err(Trap::SlotValue {
+                                slot: slot.0 as usize,
+                                typed: value.typed(p, ty),
+                            });
+                        }
+                        frame.initializing.insert(slot.0, value);
+                    }
+                    Ok(core::mem::take(&mut frame.initializing))
+                },
+            )?;
+        }
+        Ok(ComponentCall {
+            body: Group::Arm(def.arm.0),
+            path,
+            frame,
+            slot: SlotLink {
+                def: u.def.0,
+                slot_arm: use_frame.and_then(|f| f.slot_arm.map(|a| a.0)),
+                context: caller.context,
+                caller: slots,
+            },
+        })
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn append(
         &self,
@@ -1143,86 +1223,26 @@ impl Forest {
                         },
                     )
                     .map_err(|e| e.at(ReadSite::Region(*i)))?,
-                Site::Use(use_idx) => {
-                    let u = &p.component_uses[*use_idx as usize];
-                    let def = p.component_def(u.def);
-                    let carrier_region = p.arm(def.arm).region.0;
-                    let args = &self.use_args[*use_idx as usize];
-                    let use_tag = format!("u{use_idx}");
-                    let use_path = format!("{path}:{}:{use_tag}", use_tag.len());
-                    let use_frame = p.use_frame(exact_plan::ComponentUsesId(*use_idx));
-                    let def_frame = p.def_frame(u.def);
-                    let framed = def_frame.is_some() || use_frame.is_some();
-                    // For framed uses, eagerly evaluate value props so they can be captured on the
-                    // `Context` frame for event/action dispatch and slot-fill restoration.
-                    let (cache, prop_vals) = if framed {
-                        let mut vals = Vec::with_capacity(args.len());
-                        let mut cached = Vec::with_capacity(args.len());
-                        for body in args {
-                            let v = exact_core_eval::run(body, p, scope)?;
-                            vals.push(v.clone());
-                            cached.push(Some(v));
-                        }
-                        (cached, alloc::rc::Rc::<[Value]>::from(vals))
-                    } else {
-                        (
-                            vec![None; args.len()],
-                            alloc::rc::Rc::<[Value]>::from(&[][..]),
-                        )
-                    };
-                    let mut frame = super::ComponentFrame {
-                        carrier_region,
-                        props_start: def.props.start,
-                        args,
-                        cache,
-                        context: context.clone(),
-                        initializing: alloc::collections::BTreeMap::new(),
-                        outer: scope,
-                        track_owned: hook.as_deref().is_some_and(Sole::tracks_owned),
-                    };
-                    let next_context = if framed {
-                        let initializers = &self.initializers[def.arm.0 as usize];
-                        let entered = live.enter_component(
-                            previous,
-                            writes,
-                            context,
-                            use_path.clone(),
-                            carrier_region,
-                            *use_idx,
-                            def.props.start,
-                            prop_vals,
-                            || {
-                                for (slot, body) in initializers {
-                                    let value = exact_core_eval::run(body, p, &mut frame)?;
-                                    let ty = p.slot(*slot).ty;
-                                    if !value.conforms(p, ty) {
-                                        return Err(Trap::SlotValue {
-                                            slot: slot.0 as usize,
-                                            typed: value.typed(p, ty),
-                                        });
-                                    }
-                                    frame.initializing.insert(slot.0, value);
-                                }
-                                Ok(core::mem::take(&mut frame.initializing))
-                            },
-                        )?;
-                        frame.context = entered.clone();
-                        entered
-                    } else {
-                        context.clone()
-                    };
-                    let next_slot = SlotLink {
-                        def: u.def.0,
-                        slot_arm: use_frame.and_then(|uf| uf.slot_arm.map(|a| a.0)),
-                        context,
-                        caller: slots,
-                    };
-                    self.append(
-                        Group::Arm(def.arm.0),
-                        &use_path,
+                Site::Use(id) => {
+                    let mut call = self.enter_component(
                         p,
-                        &mut frame,
-                        &next_context,
+                        (*id, &path, slots),
+                        CallerScope {
+                            context,
+                            base: scope,
+                            track_owned: hook.as_deref().is_some_and(Sole::tracks_owned),
+                        },
+                        previous,
+                        writes,
+                        live,
+                    )?;
+                    let child = call.frame.context.clone();
+                    self.append(
+                        call.body,
+                        &call.path,
+                        p,
+                        &mut call.frame,
+                        &child,
                         previous,
                         writes,
                         live,
@@ -1230,7 +1250,7 @@ impl Forest {
                         budget,
                         hook,
                         ScopePath {
-                            call: Some(&next_slot),
+                            call: Some(&call.slot),
                             ..slots
                         },
                     )?;
@@ -1238,8 +1258,7 @@ impl Forest {
                 Site::Slot(slot_idx) => {
                     let sl = &p.component_slots[*slot_idx as usize];
                     if let Some((context, fill_arm, caller_path)) = slots.fill(sl.def.0) {
-                        let slot_tag = format!("s{slot_idx}");
-                        let slot_path = format!("{path}:{}:{slot_tag}", slot_tag.len());
+                        let slot_path = address(&path, &format!("s{slot_idx}"));
                         let mut caller = CallerScope {
                             context,
                             base: scope,

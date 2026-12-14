@@ -4,8 +4,8 @@
 //! need a panel gate or component call render with their parent. List windows
 //! keep their own renderer. Only products with the panel link use this traversal.
 use super::{
-    within_tracking, CallerScope, Enclosing, Forest, Fresh, Hook, Keyed, Link, Rendered, ScopePath,
-    SlotLink, Sole, SoleSite,
+    address, within_tracking, CallerScope, Enclosing, Forest, Fresh, Hook, Keyed, Link, Rendered,
+    ScopePath, Sole, SoleSite,
 };
 #[cfg(exact_core_no_std)]
 #[allow(unused_imports)]
@@ -354,88 +354,28 @@ impl<G: Gate> Walk<'_, '_, G> {
                 Site::Branch(i) => self
                     .branch(*i, &path, scope, context, live, rows, slots)
                     .map_err(|e| e.at(ReadSite::Region(*i)))?,
-                Site::Use(use_idx) => {
-                    let u = &self.p.component_uses[*use_idx as usize];
-                    let def = self.p.component_def(u.def);
-                    let carrier_region = self.p.arm(def.arm).region.0;
-                    let args = &forest.use_args[*use_idx as usize];
-                    let use_tag = format!("u{use_idx}");
-                    let use_path = format!("{path}:{}:{use_tag}", use_tag.len());
-                    let use_frame = self.p.use_frame(exact_plan::ComponentUsesId(*use_idx));
-                    let def_frame = self.p.def_frame(u.def);
-                    let framed = def_frame.is_some() || use_frame.is_some();
-                    let (cache, prop_vals) = if framed {
-                        let mut vals = Vec::with_capacity(args.len());
-                        let mut cached = Vec::with_capacity(args.len());
-                        for body in args {
-                            let v = run(body, self.p, scope)?;
-                            vals.push(v.clone());
-                            cached.push(Some(v));
-                        }
-                        (cached, alloc::rc::Rc::<[Value]>::from(vals))
-                    } else {
-                        (
-                            vec![None; args.len()],
-                            alloc::rc::Rc::<[Value]>::from(&[][..]),
-                        )
-                    };
-                    let mut frame = crate::ComponentFrame {
-                        carrier_region,
-                        props_start: def.props.start,
-                        args,
-                        cache,
-                        context: context.clone(),
-                        initializing: BTreeMap::new(),
-                        outer: scope,
-                        track_owned: self.track_owned,
-                    };
-                    let next_context = if framed {
-                        let p = self.p;
-                        let initializers = &forest.initializers[def.arm.0 as usize];
-                        let entered = live.enter_component(
-                            self.previous,
-                            self.writes,
+                Site::Use(id) => {
+                    let mut call = forest.enter_component(
+                        self.p,
+                        (*id, &path, slots),
+                        CallerScope {
                             context,
-                            use_path.clone(),
-                            carrier_region,
-                            *use_idx,
-                            def.props.start,
-                            prop_vals,
-                            || {
-                                for (slot, body) in initializers {
-                                    let value = run(body, p, &mut frame)?;
-                                    let ty = p.slot(*slot).ty;
-                                    if !value.conforms(p, ty) {
-                                        return Err(Trap::SlotValue {
-                                            slot: slot.0 as usize,
-                                            typed: value.typed(p, ty),
-                                        });
-                                    }
-                                    frame.initializing.insert(slot.0, value);
-                                }
-                                Ok(core::mem::take(&mut frame.initializing))
-                            },
-                        )?;
-                        frame.context = entered.clone();
-                        entered
-                    } else {
-                        context.clone()
-                    };
-                    let next_slot = SlotLink {
-                        def: u.def.0,
-                        slot_arm: use_frame.and_then(|uf| uf.slot_arm.map(|a| a.0)),
-                        context,
-                        caller: slots,
-                    };
-                    let at = (Group::Arm(def.arm.0), use_path.as_str());
+                            base: scope,
+                            track_owned: self.track_owned,
+                        },
+                        self.previous,
+                        self.writes,
+                        live,
+                    )?;
+                    let child = call.frame.context.clone();
                     self.append(
-                        at,
-                        &mut frame,
-                        &next_context,
+                        (call.body, &call.path),
+                        &mut call.frame,
+                        &child,
                         live,
                         rows,
                         ScopePath {
-                            call: Some(&next_slot),
+                            call: Some(&call.slot),
                             ..slots
                         },
                     )?;
@@ -443,8 +383,7 @@ impl<G: Gate> Walk<'_, '_, G> {
                 Site::Slot(slot_idx) => {
                     let sl = &self.p.component_slots[*slot_idx as usize];
                     if let Some((context, fill_arm, caller_path)) = slots.fill(sl.def.0) {
-                        let slot_tag = format!("s{slot_idx}");
-                        let slot_path = format!("{path}:{}:{slot_tag}", slot_tag.len());
+                        let slot_path = address(&path, &format!("s{slot_idx}"));
                         let mut caller = CallerScope {
                             context,
                             base: scope,
