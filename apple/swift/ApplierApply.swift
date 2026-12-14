@@ -900,6 +900,7 @@ extension SessionView {
         {
           type = PlainTypographyLabel.self
         }
+        type = textBoxType(self, id, type)
       #endif
       if n.kind == SceneKind.text.rawValue { type = selectableParagraphType(self, id, type) }
       type = foregroundTextType(self, id, type)
@@ -1245,6 +1246,9 @@ private func retireMaterial<T: UIView>(_: T, _: UInt32, _: UIView, keepingDispla
   _: T, _: UInt32, _: UIView, _: CGRect, _: Bool
 ) -> Bool { false }
 @inline(__always) private func retireTabBarAccessoryHook<T: UIView>(_: T, _: UInt32) {}
+@inline(__always) private func textBoxType<T: UIView>(_: T, _: UInt32, _ type: UIView.Type)
+  -> UIView.Type
+{ type }
 @inline(__always) private func labelFrame<T: UIView>(_: T, _: UInt32, _: UIView, _ f: CGRect)
   -> CGRect
 { f }

@@ -45,6 +45,8 @@ fn compile_swift(files: &[&Path], out_bin: &Path) {
         "5".to_owned(),
         "-D".to_owned(),
         "TYPOGRAPHY".to_owned(),
+        "-D".to_owned(),
+        "NATIVE_HINTS".to_owned(),
     ];
     for file in files {
         args.push(file.to_str().unwrap().to_owned());
@@ -126,8 +128,13 @@ enum SceneKernelTextBoxTrim: UInt32 { case none, trimstart, trimend, trimboth }
 enum SceneKernelTextBoxEdge: UInt32 {
   case auto, text, cap, ex, textalphabetic, capalphabetic, exalphabetic
 }
-enum SceneTable: UInt32 { case textstyle, font }
+enum SceneTable: UInt32 { case textstyle, font, fieldinsets }
+struct ExactSceneFieldInsets {
+  var node: UInt32 = 1
+  var top: Float = 8, right: Float = 0, bottom: Float = 8, left: Float = 0
+}
 struct SceneRevision {
+  var field_insets: [ExactSceneFieldInsets] = []
   var typography: [ExactSceneTextStyle] = []
   var fonts: [ExactSceneTextStyle] = []
   var removals: [(table: UInt32, key: UInt32)] = []
@@ -136,7 +143,10 @@ enum SceneKind: UInt32 { case box = 0, text = 1, button = 2, field = 3, select =
 struct ExactSceneNode { var kind: UInt32 = 0 }
 final class Snapshot {
   var style = ExactSceneTextStyle()
-  func row<T>(_ id: UInt32, _ table: SceneTable) -> T? { style as? T }
+  var insets: ExactSceneFieldInsets?
+  func row<T>(_ id: UInt32, _ table: SceneTable) -> T? {
+    table == .fieldinsets ? insets as? T : style as? T
+  }
   func text(_ id: UInt32) -> String { "" }
   func parent(_ id: UInt32) -> Int32 { -1 }
   func parent(_ id: Int32) -> Int32 { -1 }
@@ -307,7 +317,11 @@ struct MultilineLineHeightMain {
 
   static func textBoxes() {
     let view = SessionView()
-    let label = UILabel()
+    view.snapshot!.style.trim = SceneKernelTextBoxTrim.trimboth.rawValue
+    let label = textBoxType(view, 1, PlainTypographyLabel.self).init() as! UILabel
+    view.views[1] = label
+    check(separateTextPaint(view, label), "trimmed background follows the layout box")
+    check(!separateTextPaint(view, TypographyLabel()), "ordinary label keeps direct paint")
     let font = UIFont.systemFont(ofSize: 24)
     label.font = font
     for height: CGFloat in [40, 24.5] {
@@ -340,8 +354,35 @@ struct MultilineLineHeightMain {
           let frame = labelFrame(view, 1, label, CGRect(x: 0, y: 35, width: 300, height: sceneHeight))
           check(abs(frame.height - CGFloat(lines) * height) < 0.001, "complete label height")
           check(abs(frame.minY + baseline - 35 - over) < 0.001, "displayed baseline")
+          label.frame = frame
+          let bottom = 35 + sceneHeight - frame.minY
+          check(!label.point(inside: CGPoint(x: 2, y: bottom + 0.01), with: nil), "hit below")
+          check(label.point(inside: CGPoint(x: 2, y: bottom - 0.01), with: nil), "hit at bottom")
+          check(label.point(inside: CGPoint(x: 2, y: 36 - frame.minY), with: nil), "hit inside")
+          check(!label.point(inside: CGPoint(x: 2, y: 34 - frame.minY), with: nil), "hit above")
+          check(textBoxType(view, 1, TypographyLabel.self) == type(of: label), "preserve identity")
         }
       }
+    }
+    // A rounded-down padded label used to lose its last line in drawText(in:).
+    let insets = ExactSceneFieldInsets()
+    view.snapshot!.insets = insets
+    for (height, lines): (CGFloat, CGFloat) in [(21, 2), (34.5, 3)] {
+      var row = ExactSceneTextStyle()
+      row.trim = SceneKernelTextBoxTrim.trimboth.rawValue
+      row.edge = SceneKernelTextBoxEdge.capalphabetic.rawValue
+      row.line_height_set = 1
+      row.line_height = Float(height)
+      view.snapshot!.style = row
+      let h = 16 + (lines - 1) * height + font.capHeight - 1.0 / 256
+      let frame = labelFrame(view, 1, label, CGRect(x: 0, y: 35, width: 268, height: h))
+      check(frame.height == lines * height + 16, "padded text needs the full last line")
+      var ids: [UInt32] = []
+      addTextBoxFrames(view, SceneRevision(field_insets: [insets]), &ids)
+      check(ids == [1], "inset-only update must reframe a trimmed label")
+      ids.removeAll()
+      addTextBoxFrames(view, SceneRevision(removals: [(SceneTable.fieldinsets.rawValue, 1)]), &ids)
+      check(ids == [1], "inset removal must reframe a trimmed label")
     }
   }
 
@@ -672,6 +713,29 @@ fn multiline_line_height_measurement_matches_rendered_label() {
         "missing pass marker in {stdout}"
     );
 
+    for (find, replace, failure_text) in [
+        (
+            "over = font.capHeight",
+            "over = font.ascender",
+            "FAIL: trimmed height",
+        ),
+        (
+            "insets.map { CGFloat($0.top) + CGFloat($0.bottom) }",
+            "insets.map { _ in CGFloat.zero }",
+            "FAIL: padded text needs the full last line",
+        ),
+    ] {
+        let seed = typo_src.replace(find, replace);
+        assert_ne!(seed, typo_src);
+        fs::write(&typo_path, seed).unwrap();
+        let changed = tmp.path().join("changed_text_box");
+        compile_swift(
+            &[&tm_path, &tmt_path, &typo_path, &ts_path, &harness_path],
+            &changed,
+        );
+        let failure = run(&changed).expect_err("text box regression").to_string();
+        assert!(failure.contains(failure_text), "{failure}");
+    }
     let split_leading = typo_src.replace(
         "floor((height + font.ascender.rounded() + font.descender.rounded()) / 2)",
         "(height + font.ascender + font.descender) / 2",

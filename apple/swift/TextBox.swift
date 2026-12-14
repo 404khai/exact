@@ -36,23 +36,58 @@ func trimMetrics(
     baseline: clampBaseline(CGFloat(metrics.baseline) - cuts.top, height: h))
 }
 
+// Leave hit testing, accessibility and backgrounds in the layout box. Only
+// the backing store for the glyphs needs room for ink outside that box.
+private final class TextBoxLabel: TypographyLabel {
+  var layoutBox: CGRect?
+  override var accessibilityFrame: CGRect {
+    get {
+      guard let layoutBox else { return super.accessibilityFrame }
+      return UIAccessibility.convertToScreenCoordinates(layoutBox, in: self)
+    }
+    set { super.accessibilityFrame = newValue }
+  }
+  override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+    layoutBox?.contains(point) ?? super.point(inside: point, with: event)
+  }
+}
+
+@MainActor func textBoxType(_ host: SessionView, _ id: UInt32, _ type: UIView.Type) -> UIView.Type {
+  guard type == TypographyLabel.self || type == PlainTypographyLabel.self else { return type }
+  return (host.textStyle(id)?.trim ?? 0) != 0 || host.views[id] is TextBoxLabel
+    ? TextBoxLabel.self : type
+}
+
+@MainActor func separateTextPaint(_ host: SessionView, _ view: UIView) -> Bool {
+  view is TextBoxLabel
+}
+
 // The scene box includes only the requested edges. Give UILabel the complete
 // lines to draw so accents and descenders can extend beyond those edges.
 @MainActor func labelFrame(_ host: SessionView, _ id: UInt32, _ view: UIView, _ box: CGRect)
   -> CGRect
 {
-  guard let label = view as? UILabel, let row = host.textStyle(id), row.trim != 0,
-    box.height > 0
-  else { return box }
+  guard let label = view as? TextBoxLabel else { return box }
+  guard let row = host.textStyle(id), row.trim != 0, box.height > 0 else {
+    label.layoutBox = nil
+    return box
+  }
   let height = row.line_height_set == 0 ? nil : CGFloat(row.line_height)
   let cuts = TextBoxCuts(row.trim, row.edge, label.font, height)
+  label.layoutBox = CGRect(x: 0, y: cuts.top, width: box.width, height: box.height)
+  #if NATIVE_HINTS
+    let insets: ExactSceneFieldInsets? = host.snapshot?.row(id, .fieldinsets)
+    let padding = insets.map { CGFloat($0.top) + CGFloat($0.bottom) } ?? 0
+  #else
+    let padding: CGFloat = 0
+  #endif
   // The scene rounds heights to 1/64 point. Recover a complete line when
   // that rounding alone would make UILabel drop the last one.
-  let restored = max(0, box.height + cuts.top + cuts.bottom)
+  let restored = max(0, box.height - padding + cuts.top + cuts.bottom)
   let unit = height ?? (1 / max(1, label.traitCollection.displayScale))
   let complete = unit > 0 ? (restored / unit).rounded() * unit : restored
   let drawn = abs(complete - restored) <= 1.0 / 64 ? complete : restored
-  return CGRect(x: box.minX, y: box.minY - cuts.top, width: box.width, height: drawn)
+  return CGRect(x: box.minX, y: box.minY - cuts.top, width: box.width, height: drawn + padding)
 }
 
 // A style or font can change the ink's origin without moving its layout box.
@@ -63,8 +98,17 @@ func trimMetrics(
   func trimmed(_ id: UInt32) -> Bool { (host.textStyle(id)?.trim ?? 0) != 0 }
   for row in revision.typography where row.trim != 0 || trimmed(row.node) { ids.append(row.node) }
   for font in revision.fonts where trimmed(font.node) { ids.append(font.node) }
-  for r in revision.removals
-  where r.table == SceneTable.textstyle.rawValue || r.table == SceneTable.font.rawValue {
+  #if NATIVE_HINTS
+    for row in revision.field_insets where trimmed(row.node) { ids.append(row.node) }
+  #endif
+  for r in revision.removals {
+    switch r.table {
+    case SceneTable.textstyle.rawValue, SceneTable.font.rawValue: break
+    #if NATIVE_HINTS
+      case SceneTable.fieldinsets.rawValue: break
+    #endif
+    default: continue
+    }
     let id = UInt32(truncatingIfNeeded: r.key)
     if trimmed(id) { ids.append(id) }
   }
