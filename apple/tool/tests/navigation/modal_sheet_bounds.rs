@@ -18,8 +18,11 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
 
 use exact_apple_tool::simulator::Simulator;
+use exact_apple_tool::Failure;
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -30,7 +33,8 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-const MODAL_BOUNDS_HARNESS: &str = r##"
+const MODAL_BOUNDS_HARNESS: &str = concat!(
+    r##"
 import Foundation
 import UIKit
 
@@ -107,6 +111,17 @@ final class SessionView: UIView {
   var routeDetents: [UInt32: [UISheetPresentationController.Detent]] = [:]
   var entryByNode: [UInt32: ExactSceneEntry] = [:]
   var installing = false
+  var departingLayers: Set<CALayer> = []
+  var pendingPops: [UInt32: UIViewController] = [:]
+  var pendingModalPops: Set<UInt32> = []
+  var pendingBarHidden: [UInt32: Bool] = [:]
+  var pendingModalBarHidden: [UInt32: Bool] = [:]
+  var interactiveReconcileOutlets: [UInt32: ObjectIdentifier] = [:]
+  var interactiveReconcileModals: [UInt32: ObjectIdentifier] = [:]
+  var interactiveDivergedNavs: [ObjectIdentifier: ObjectIdentifier] = [:]
+  var interactiveChromeCoords: [ObjectIdentifier: ObjectIdentifier] = [:]
+  var interactiveDriver: UIPercentDrivenInteractiveTransition?
+  var interactiveAnimator: InteractivePopAnimator?
   var takeCount = 0
   var refused: String?
 
@@ -134,6 +149,48 @@ final class SessionView: UIView {
   func splitColumnOwner(_ nav: UINavigationController) -> (outlet: UInt32, column: UInt32)? { nil }
   func splitColumnNav(_ outlet: UInt32, _ column: UInt32) -> UINavigationController? { nil }
   func teardownSplitColumns(_ outlet: UInt32) {}
+}
+
+final class InteractivePopAnimator: NSObject, UIViewControllerAnimatedTransitioning {
+  func transitionDuration(using transitionContext: UIViewControllerContextTransitioning?)
+    -> TimeInterval
+  { 0.25 }
+  func animateTransition(using transitionContext: UIViewControllerContextTransitioning) {
+    guard let fromView = transitionContext.view(forKey: .from),
+      let toView = transitionContext.view(forKey: .to)
+    else {
+      transitionContext.completeTransition(!transitionContext.transitionWasCancelled)
+      return
+    }
+    let container = transitionContext.containerView
+    container.insertSubview(toView, belowSubview: fromView)
+    let width = container.bounds.width
+    UIView.animate(
+      withDuration: transitionDuration(using: transitionContext),
+      animations: { fromView.frame.origin.x = width },
+      completion: { _ in
+        let completed = !transitionContext.transitionWasCancelled
+        if !completed { fromView.frame.origin.x = 0 }
+        transitionContext.completeTransition(completed)
+      })
+  }
+}
+
+extension SessionView {
+  func navigationController(
+    _ navigationController: UINavigationController,
+    animationControllerFor operation: UINavigationController.Operation,
+    from fromVC: UIViewController,
+    to toVC: UIViewController
+  ) -> UIViewControllerAnimatedTransitioning? {
+    operation == .pop ? interactiveAnimator : nil
+  }
+  func navigationController(
+    _ navigationController: UINavigationController,
+    interactionControllerFor animationController: UIViewControllerAnimatedTransitioning
+  ) -> UIViewControllerInteractiveTransitioning? {
+    interactiveDriver
+  }
 }
 
 @main
@@ -334,6 +391,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       host.modals.retire(keeping: [])
       await drainPendingMainTurns()
     }
+"##,
+    include_str!("InteractiveNavigation.swift"),
+    r##"
     if shouldRun("present") || shouldRun("detent_layout") {
       let snap = Snapshot()
       snap.all = [100, 10, 20]
@@ -451,7 +511,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     writeReport(failures: failures)
   }
 }
-"##;
+"##
+);
 
 fn extract_scene_content(app_swift: &str) -> String {
     let start = app_swift
@@ -540,24 +601,227 @@ fn build_probe_app(
     })
 }
 
+enum ProbeDevice {
+    Pinned(Simulator),
+    Ephemeral(String),
+}
+
+struct ModalBoundsSim(Option<ProbeDevice>);
+
+impl Drop for ModalBoundsSim {
+    fn drop(&mut self) {
+        if let Some(ProbeDevice::Ephemeral(udid)) = self.0.take() {
+            let _ = Command::new("xcrun")
+                .args(["simctl", "shutdown", &udid])
+                .output();
+            let _ = Command::new("xcrun")
+                .args(["simctl", "delete", &udid])
+                .output();
+        }
+    }
+}
+
+impl ModalBoundsSim {
+    fn acquire(name: &str) -> exact_apple_tool::Result<Self> {
+        match Simulator::named(name) {
+            Ok(sim) => Ok(Self(Some(ProbeDevice::Pinned(sim)))),
+            Err(Failure::Environment(_)) => Self::create_ephemeral(name),
+            Err(other) => Err(other),
+        }
+    }
+
+    fn create_ephemeral(name: &str) -> exact_apple_tool::Result<Self> {
+        let out = Command::new("xcrun")
+            .args(["simctl", "list", "runtimes", "-j"])
+            .output()
+            .map_err(|e| format!("list runtimes: {e}"))?;
+        let json: serde_json::Value =
+            serde_json::from_slice(&out.stdout).map_err(|e| format!("parse runtimes: {e}"))?;
+        let mut runtimes: Vec<&serde_json::Value> = json["runtimes"]
+            .as_array()
+            .ok_or("missing runtimes")?
+            .iter()
+            .filter(|r| {
+                r["isAvailable"].as_bool() == Some(true)
+                    && r["identifier"]
+                        .as_str()
+                        .is_some_and(|id| id.contains(".SimRuntime.iOS-"))
+            })
+            .collect();
+        runtimes.sort_by(|a, b| {
+            let id_a = a["identifier"].as_str().unwrap_or("");
+            let id_b = b["identifier"].as_str().unwrap_or("");
+            id_a.matches('-')
+                .count()
+                .cmp(&id_b.matches('-').count())
+                .then_with(|| id_b.cmp(id_a))
+        });
+        let runtime = runtimes
+            .first()
+            .ok_or("no available iOS simulator runtime")?;
+        let runtime_id = runtime["identifier"].as_str().ok_or("missing runtime id")?;
+        let device_type = runtime["supportedDeviceTypes"]
+            .as_array()
+            .and_then(|arr| {
+                arr.iter()
+                    .find(|d| {
+                        d["identifier"]
+                            .as_str()
+                            .is_some_and(|id| id.contains("iPhone"))
+                    })
+                    .and_then(|d| d["identifier"].as_str())
+            })
+            .ok_or("no iPhone device type for runtime")?;
+        let created = Command::new("xcrun")
+            .args(["simctl", "create", name, device_type, runtime_id])
+            .output()
+            .map_err(|e| format!("simctl create: {e}"))?;
+        if !created.status.success() {
+            return Err(format!(
+                "simctl create failed: {}",
+                String::from_utf8_lossy(&created.stderr)
+            )
+            .into());
+        }
+        let udid = String::from_utf8_lossy(&created.stdout).trim().to_owned();
+        let sim = Self(Some(ProbeDevice::Ephemeral(udid.clone())));
+        let _ = Command::new("xcrun")
+            .args(["simctl", "boot", &udid])
+            .status();
+        let status = Command::new("xcrun")
+            .args(["simctl", "bootstatus", &udid, "-b"])
+            .status()
+            .map_err(|e| format!("bootstatus: {e}"))?;
+        if !status.success() {
+            return Err("ephemeral simulator failed to boot".into());
+        }
+        Ok(sim)
+    }
+
+    fn delete(mut self) -> exact_apple_tool::Result<()> {
+        match self.0.take() {
+            Some(ProbeDevice::Pinned(mut device)) => device.delete(),
+            Some(ProbeDevice::Ephemeral(udid)) => {
+                let _ = Command::new("xcrun")
+                    .args(["simctl", "shutdown", &udid])
+                    .output();
+                let del = Command::new("xcrun")
+                    .args(["simctl", "delete", &udid])
+                    .output()
+                    .map_err(|e| format!("simctl delete: {e}"))?;
+                if !del.status.success() {
+                    return Err(format!(
+                        "simctl delete failed: {}",
+                        String::from_utf8_lossy(&del.stderr)
+                    )
+                    .into());
+                }
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
+}
+
 fn run_probe(
-    device: &mut Simulator,
+    device: &mut ModalBoundsSim,
     product: &exact_apple_tool::build::Product,
     args: &[&str],
 ) -> exact_apple_tool::Result<Vec<String>> {
-    device.install(product)?;
     let record = "modal-sheet-bounds.json";
-    let _ = fs::remove_file(device.documents(product)?.join(record));
-    let pid = device.start(product, args)?;
-    let out = device.tree(product, record, pid);
-    device.stop(pid)?;
-    let failures = out?["failures"]
-        .as_array()
-        .ok_or("missing failures array")?
-        .iter()
-        .map(|v| v.as_str().unwrap_or_default().to_owned())
-        .collect();
-    Ok(failures)
+    match device.0.as_mut().expect("simulator active") {
+        ProbeDevice::Pinned(sim) => {
+            sim.install(product)?;
+            let _ = fs::remove_file(sim.documents(product)?.join(record));
+            let pid = sim.start(product, args)?;
+            let out = sim.tree(product, record, pid);
+            sim.stop(pid)?;
+            let failures = out?["failures"]
+                .as_array()
+                .ok_or("missing failures array")?
+                .iter()
+                .map(|v| v.as_str().unwrap_or_default().to_owned())
+                .collect();
+            Ok(failures)
+        }
+        ProbeDevice::Ephemeral(udid) => {
+            let inst = Command::new("xcrun")
+                .args([
+                    "simctl",
+                    "install",
+                    udid,
+                    &product.bundle.display().to_string(),
+                ])
+                .output()
+                .map_err(|e| format!("simctl install: {e}"))?;
+            if !inst.status.success() {
+                return Err(format!(
+                    "simctl install failed: {}",
+                    String::from_utf8_lossy(&inst.stderr)
+                )
+                .into());
+            }
+            let data_out = Command::new("xcrun")
+                .args([
+                    "simctl",
+                    "get_app_container",
+                    udid,
+                    &product.identifier,
+                    "data",
+                ])
+                .output()
+                .map_err(|e| format!("get_app_container: {e}"))?;
+            let docs =
+                PathBuf::from(String::from_utf8_lossy(&data_out.stdout).trim()).join("Documents");
+            let report_path = docs.join(record);
+            let _ = fs::remove_file(&report_path);
+            let stderr_path = docs.join(format!("{record}.stderr"));
+            let _ = fs::remove_file(&stderr_path);
+            let mut launch = Command::new("xcrun");
+            launch.args([
+                "simctl",
+                "launch",
+                &format!("--stderr={}", stderr_path.display()),
+                udid,
+                &product.identifier,
+            ]);
+            launch.args(args);
+            let launched = launch.output().map_err(|e| format!("simctl launch: {e}"))?;
+            if !launched.status.success() {
+                return Err(format!(
+                    "simctl launch failed: {}",
+                    String::from_utf8_lossy(&launched.stderr)
+                )
+                .into());
+            }
+            let deadline = Instant::now() + Duration::from_secs(30);
+            let content = loop {
+                if let Ok(bytes) = fs::read(&report_path) {
+                    if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                        break Ok(val);
+                    }
+                }
+                if Instant::now() >= deadline {
+                    let log = fs::read_to_string(&stderr_path).unwrap_or_default();
+                    break Err(Failure::Internal(format!(
+                        "timed out waiting for {record} in {} (stderr: {log})",
+                        docs.display()
+                    )));
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            };
+            let _ = Command::new("xcrun")
+                .args(["simctl", "terminate", udid, &product.identifier])
+                .output();
+            let failures = content?["failures"]
+                .as_array()
+                .ok_or("missing failures array")?
+                .iter()
+                .map(|v| v.as_str().unwrap_or_default().to_owned())
+                .collect();
+            Ok(failures)
+        }
+    }
 }
 
 #[test]
@@ -633,7 +897,67 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
         &[&push_path, &modal_path, &content_path, &harness_path],
     )?;
 
-    let mut device = Simulator::named(&format!("modal-sheet-bounds-{}", std::process::id()))?;
+    // W1 seed: forcing unanimated pop MUST fail main and modal pop animation checks.
+    let pop_seed_src = nav_src.replace(
+        "nav.popViewController(animated: !UIAccessibility.isReduceMotionEnabled)",
+        "nav.popViewController(animated: false)",
+    );
+    assert_ne!(pop_seed_src, nav_src);
+    let pop_path = tmp.path().join("PopSeed.swift");
+    fs::write(&pop_path, pop_seed_src).unwrap();
+    let pop_seed = build_probe_app(
+        tmp.path(),
+        "pop-seed",
+        &[&pop_path, &modal_path, &content_path, &harness_path],
+    )?;
+
+    // W1 seed: disabling interactivePopGestureRecognizer MUST fail the swipe-back check.
+    let swipe_seed_src = nav_src.replacen(
+        "        navigation[outlet] = nav\n      }\n",
+        "        navigation[outlet] = nav\n        nav.interactivePopGestureRecognizer?.isEnabled = false\n      }\n",
+        1,
+    );
+    assert_ne!(swipe_seed_src, nav_src);
+    let swipe_path = tmp.path().join("SwipeSeed.swift");
+    fs::write(&swipe_path, swipe_seed_src).unwrap();
+    let swipe_seed = build_probe_app(
+        tmp.path(),
+        "swipe-seed",
+        &[&swipe_path, &modal_path, &content_path, &harness_path],
+    )?;
+
+    // W1 seed: disabling interactive swipe deferral MUST fail mid-drag overwrite check.
+    let interactive_seed_src = nav_src.replacen(
+        "if let coordinator = nav.transitionCoordinator, isInteractiveTransition(coordinator) {",
+        "if false, let coordinator = nav.transitionCoordinator, isInteractiveTransition(coordinator) {",
+        1,
+    );
+    assert_ne!(interactive_seed_src, nav_src);
+    let interactive_path = tmp.path().join("InteractiveSeed.swift");
+    fs::write(&interactive_path, interactive_seed_src).unwrap();
+    let interactive_seed = build_probe_app(
+        tmp.path(),
+        "interactive-seed",
+        &[&interactive_path, &modal_path, &content_path, &harness_path],
+    )?;
+
+    // W1 seed: reverting isInteractiveTransition to coordinator.isInteractive MUST fail post-lift checks.
+    let post_lift_seed_src = nav_src.replacen(
+        "return coordinator.isInteractive || coordinator.initiallyInteractive",
+        "return coordinator.isInteractive",
+        1,
+    );
+    assert_ne!(post_lift_seed_src, nav_src);
+    let post_lift_path = tmp.path().join("PostLiftSeed.swift");
+    fs::write(&post_lift_path, post_lift_seed_src).unwrap();
+    let post_lift_seed = build_probe_app(
+        tmp.path(),
+        "post-lift-seed",
+        &[&post_lift_path, &modal_path, &content_path, &harness_path],
+    )?;
+
+    let mut device =
+        ModalBoundsSim::acquire(&format!("modal-sheet-bounds-{}", std::process::id()))?;
     let outcome = (|| -> exact_apple_tool::Result<()> {
         let push = run_probe(&mut device, &control, &["--only=push"])?;
         assert!(push.is_empty(), "push failures: {push:?}");
@@ -641,6 +965,48 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
         assert!(
             missing.iter().any(|f| f.contains("missing native push")),
             "{missing:?}"
+        );
+        let interactive = run_probe(&mut device, &control, &["--only=interactive"])?;
+        assert!(
+            interactive.is_empty(),
+            "interactive failures: {interactive:?}"
+        );
+        let overwritten_interactive =
+            run_probe(&mut device, &interactive_seed, &["--only=interactive"])?;
+        assert!(
+            overwritten_interactive
+                .iter()
+                .any(|f| f.contains("interactive swipe-back overwritten mid-drag")),
+            "W1 interactive seed must fail mid-drag overwrite check, got: {overwritten_interactive:?}"
+        );
+        let broken_post_lift = run_probe(&mut device, &post_lift_seed, &["--only=interactive"])?;
+        assert!(
+            broken_post_lift.iter().any(|f| f.contains("post-lift")),
+            "W1 post-lift seed must fail post-lift checks, got: {broken_post_lift:?}"
+        );
+        let pop = run_probe(&mut device, &control, &["--only=pop"])?;
+        assert!(pop.is_empty(), "pop failures: {pop:?}");
+        let missing_modal_push = run_probe(&mut device, &push_seed, &["--only=pop"])?;
+        assert!(
+            missing_modal_push
+                .iter()
+                .any(|f| f.contains("missing modal native push")),
+            "W1 push seed must fail modal push check, got: {missing_modal_push:?}"
+        );
+        let missing_pop = run_probe(&mut device, &pop_seed, &["--only=pop"])?;
+        assert!(
+            missing_pop.iter().any(|f| f.contains("missing native pop"))
+                && missing_pop
+                    .iter()
+                    .any(|f| f.contains("missing modal native pop")),
+            "W1 pop seed must fail main and modal pop checks, got: {missing_pop:?}"
+        );
+        let disabled_swipe = run_probe(&mut device, &swipe_seed, &["--only=pop"])?;
+        assert!(
+            disabled_swipe
+                .iter()
+                .any(|f| f.contains("interactivePopGestureRecognizer disabled")),
+            "W1 swipe seed must fail interactivePopGestureRecognizer check, got: {disabled_swipe:?}"
         );
         let failures = run_probe(&mut device, &control, &[])?;
         assert!(
