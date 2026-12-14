@@ -3029,6 +3029,7 @@ grow = [
   [97, "Use the native reader in place of the static text image. LLP 1263."],
   [6, "Charge Mac label bitmaps by row stride and reuse vacant slots within the pixel budget (LLP 1252 section 9)."],
   [27, "Reuse recurring Retina previews and bound their cost in each Mac scroll view (LLP 1252 section 9)."],
+  [15, "Match Mac image sources by exact bytes and keep the decode key with each request (LLP 1252 section 8)."],
 ]
 
 [[piece]]
