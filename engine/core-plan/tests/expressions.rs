@@ -487,6 +487,44 @@ fn uikit_rotation_accepts_short_circuit_guards_and_checks_each_local() {
 }
 
 #[test]
+fn uikit_rotation_keeps_comparison_operands_across_short_circuit_guards() {
+    let with_prefix = |inner: &str, count| {
+        format!(
+            "{}{inner}{}",
+            "expected == (".repeat(count),
+            ")".repeat(count)
+        )
+    };
+    for op in ["&&", "||"] {
+        let inner = format!("(enabled {op} turned)");
+        for (test, valid) in [
+            (format!("{inner} == expected"), true),
+            (with_prefix(&inner, 1), true),
+            // The short-circuit result also occupies one of the 32 saved positions.
+            (with_prefix(&inner, 31), true),
+            (with_prefix(&inner, 32), false),
+        ] {
+            let plan = contract::compile(&format!(
+                r#"component App:
+  state enabled = true
+  state turned = false
+  state expected = false
+  view:
+    view rotate=({test} ? "90deg" : "none")
+"#
+            ))
+            .unwrap();
+            if valid {
+                exact_core_link::admit_ios(&plan, false).unwrap_or_else(|e| panic!("{test}: {e}"));
+                exact_core_link::emit_uikit(&plan, false, false, true, false).unwrap();
+            } else {
+                refuse_rotation(&plan);
+            }
+        }
+    }
+}
+
+#[test]
 fn uikit_rotation_types_signed_literal_items_and_payloads() {
     use exact_plan::{asm::Asm, builder::PlanBuilder, Opcode};
     // Equality works for both strings and numbers. The invalid subject must
@@ -896,31 +934,43 @@ fn uikit_rotation_checks_guards_and_types_inside_each_derived_arm() {
 
 #[test]
 fn uikit_rotation_checks_both_paths_to_a_decision() {
-    let p = contract::compile("component App:\n  view:\n    view rotate=\"90deg\"\n").unwrap();
-    let mut builder = exact_plan::builder::PlanBuilder::from_plan(p);
-    let mut asm = exact_plan::asm::Asm::new();
-    let (other, test, no, end) = (asm.label(), asm.label(), asm.label(), asm.label());
-    asm.bool(true)
-        .jump_if_false(other)
-        .str(builder.str("not a Boolean"))
-        .jump(test)
-        .place(other)
-        .bool(false)
-        .place(test)
-        .jump_if_false(no)
-        .str(builder.str("90deg"))
-        .jump(end)
-        .place(no)
-        .str(builder.str("none"))
-        .place(end);
-    let expr = builder.code(asm);
-    let mut p = builder.finish().unwrap();
-    for b in p.bindings.to_mut().iter_mut() {
-        if exact_core_plan::presentation::rotates(b) {
-            b.expr = expr;
+    for mismatch in ["condition", "operand", "scope"] {
+        let p = contract::compile("component App:\n  view:\n    view rotate=\"90deg\"\n").unwrap();
+        let mut builder = exact_plan::builder::PlanBuilder::from_plan(p);
+        let mut asm = exact_plan::asm::Asm::new();
+        let (other, test, no, end) = (asm.label(), asm.label(), asm.label(), asm.label());
+        asm.bool(true).jump_if_false(other);
+        if mismatch == "scope" {
+            asm.bool(true).bind_local().bool(true);
+        } else {
+            asm.str(builder.str("not a Boolean"));
         }
+        if mismatch == "operand" {
+            asm.bool(true);
+        }
+        asm.jump(test).place(other).bool(false);
+        if mismatch == "operand" {
+            asm.bool(true);
+        }
+        asm.place(test);
+        if mismatch == "operand" {
+            asm.simple(exact_plan::Opcode::Eq);
+        }
+        asm.jump_if_false(no)
+            .str(builder.str("90deg"))
+            .jump(end)
+            .place(no)
+            .str(builder.str("none"))
+            .place(end);
+        let expr = builder.code(asm);
+        let mut p = builder.finish().unwrap();
+        for b in p.bindings.to_mut().iter_mut() {
+            if exact_core_plan::presentation::rotates(b) {
+                b.expr = expr;
+            }
+        }
+        refuse_rotation(&p);
     }
-    refuse_rotation(&p);
 }
 
 const LITERAL_ROTATION: exact_core_plan::Links = exact_core_plan::Links {

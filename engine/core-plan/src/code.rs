@@ -656,7 +656,7 @@ mod scalar {
             Some(ty)
         };
         let mut stack = Vec::new();
-        let mut joins = BTreeMap::new();
+        let mut joins: BTreeMap<usize, (Vec<Kind>, u64)> = BTreeMap::new();
         // Short-circuit guards save their left Boolean until the deciding arm
         // uses or drops it. Both paths must return to the same local scope.
         let mut locals = 0u64;
@@ -664,15 +664,11 @@ mod scalar {
         let mut ops = instructions(plan.code(b.expr));
         while let Some(step) = ops.next() {
             let step = step.ok()?;
-            let incoming: Option<(Option<Kind>, u64)> = joins.remove(&step.pc);
+            let incoming = joins.remove(&step.pc);
             if !falls_through {
-                let (value, depth) = incoming?;
-                stack.clear();
-                stack.extend(value);
-                locals = depth;
+                (stack, locals) = incoming?;
                 falls_through = true;
-            } else if incoming.is_some_and(|(ty, depth)| ty.as_slice() != stack || depth != locals)
-            {
+            } else if incoming.is_some_and(|(other, depth)| other != stack || depth != locals) {
                 return None;
             }
             let arg = step.args[0];
@@ -733,21 +729,16 @@ mod scalar {
                     Kind::Bool
                 }
                 Op::JumpIfFalse | Op::Jump => {
-                    let target = match (step.op, stack.as_slice()) {
-                        (Op::JumpIfFalse, [Kind::Bool]) => {
-                            stack.clear();
-                            None
-                        }
-                        (Op::Jump, [value]) => {
-                            falls_through = false;
-                            Some(*value)
-                        }
-                        _ => return None,
-                    };
-                    let state = (target, locals);
-                    if joins
-                        .insert(arg as usize, state)
-                        .is_some_and(|incoming| incoming != state)
+                    // A short-circuit expression on the right of a comparison
+                    // leaves its left operand on the stack across both jumps.
+                    falls_through = step.op == Op::JumpIfFalse;
+                    if falls_through && stack.pop()? != Kind::Bool {
+                        return None;
+                    }
+                    if stack.len() > super::MAX_CHOICE_DEPTH
+                        || joins
+                            .insert(arg as usize, (stack.clone(), locals))
+                            .is_some_and(|(other, depth)| other != stack || depth != locals)
                     {
                         return None;
                     }

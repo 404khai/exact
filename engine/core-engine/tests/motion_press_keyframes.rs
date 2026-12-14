@@ -423,6 +423,7 @@ component Panel:
                 r#"component App:
   state enabled = false
   state turned = false
+  state expected = true
   action enable:
     enabled = !enabled
   action turn:
@@ -433,10 +434,13 @@ component Panel:
       button "Turn" press=turn testId="turn"
       text "Both" testId="both" rotate=(enabled && turned ? "90deg" : "none")
       text "Either" testId="either" rotate=(enabled || turned ? "30deg" : "none")
+      text "Pair" testId="pair" rotate=(expected == (enabled && turned) ? "90deg" : "none")
+      text "Single" testId="single" rotate=(expected == (enabled || turned) ? "30deg" : "none")
 "#,
             );
-            let [enable, turn, both, either] =
-                ["enable", "turn", "both", "either"].map(|id| find_by_test_id(&mut engine, id));
+            let [enable, turn, both, either, pair, single] =
+                ["enable", "turn", "both", "either", "pair", "single"]
+                    .map(|id| find_by_test_id(&mut engine, id));
             assert!(rotation(&scene, both).is_none() && rotation(&scene, either).is_none());
             for (node, and, or) in [
                 (turn, false, true),
@@ -451,6 +455,8 @@ component Panel:
                 apply_next(&mut engine, &mut scene);
                 assert_eq!(rotation(&scene, both), and.then_some(([0., 0., 1.], 90.)));
                 assert_eq!(rotation(&scene, either), or.then_some(([0., 0., 1.], 30.)));
+                assert_eq!(rotation(&scene, pair), rotation(&scene, both));
+                assert_eq!(rotation(&scene, single), rotation(&scene, either));
             }
         }
 
