@@ -394,6 +394,26 @@ the native offsets after pagination, repeated keys in both directions,
 a missing key, unequal top and bottom padding, signed restoration and
 horizontal element alignment with both a margin and padding.
 
+#### Padding a virtual list
+
+AppKit supports top and bottom padding on virtual lists (LLP 1258.003 D4).
+Read the resolved top padding from the first child's origin. The leading
+spacer and the first row start at the same position. Track that position
+even when the document height stays the same, since the bottom padding
+can change by the opposite amount.
+
+Keep the top and bottom attached. Inside the top padding keep the native
+position. In the rows, add the change in top padding to the reading row's
+movement. Defer this adjustment during a gesture. For a primary scroll
+view at rest, navigation already accounts for leading padding when it
+updates the safe area.
+
+The two Mac scroll action tests swap 24 points of padding between the
+ends, reveal a distant key and remove the padding. Check the position
+and signed offset in every scroll callback. The navigation inset test
+combines a live padding change with a keyed edit and checks that primary
+navigation applies the change once.
+
 #### Loading rows above the reader
 
 When a keyed edit moves the first visible row, keep the same part of

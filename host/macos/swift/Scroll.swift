@@ -159,7 +159,7 @@ final class SceneScrollView: NSScrollView {
   private var measuredPort: CGSize = .zero
   private var pendingEndGeneration: UInt32?
   fileprivate var listRowCount = 0
-  private var listAnchor: (generation: UInt32, shift: Double)?
+  private var listAnchor: (generation: UInt32, shift: Double, top: CGFloat)?
   private var pendingShift = 0.0
   private var roundedClip: (mask: CAShapeLayer, radius: CGFloat, border: NSEdgeInsets)?
   private var observers: [NSObjectProtocol] = []
@@ -649,13 +649,27 @@ final class SceneScrollView: NSScrollView {
     var shift = 0.0
     let rows = host?.session.map { appListPlacement($0, nodeId, &shift) } ?? 0
     let previous = listAnchor?.generation
-    if rows > 0, let generation = host?.snapshot?.node(nodeId)?.generation {
+    var paddingChanged = false
+    if rows > 0, let snapshot = host?.snapshot, let generation = snapshot.node(nodeId)?.generation {
+      // The first child is the leading spacer or the first row. Both
+      // start immediately after the list's resolved top padding.
+      let first = snapshot.firstChild(nodeId).flatMap { snapshot.node($0) }
+      let top = CGFloat(first?.y ?? 0)
       if let listAnchor, listAnchor.generation == generation {
         pendingShift += shift - listAnchor.shift
+        paddingChanged = top != listAnchor.top
+        // Navigation applies the primary view's padding with its safe
+        // area, except during a gesture when the clip belongs to AppKit.
+        if paddingChanged, !primary || isLiveScrolling,
+          contentView.scrollPosition.y > listAnchor.top,
+          contentView.bounds.minY < contentView.scrollRange.maxY
+        {
+          pendingShift += Double(top - listAnchor.top)
+        }
       } else {
         pendingShift = 0
       }
-      listAnchor = (generation, shift)
+      listAnchor = (generation, shift, top)
     } else {
       listAnchor = nil
       pendingShift = 0
@@ -665,7 +679,7 @@ final class SceneScrollView: NSScrollView {
     listRowCount = rows
     if !sameList { pendingEndGeneration = nil }
     let correction = isLiveScrolling ? 0 : pendingShift
-    if prev != target || correction != 0 {
+    if prev != target || correction != 0 || paddingChanged {
       let position = contentView.scrollPosition
       if primary { beforeResize = ClipPosition(contentView) }
       let end = contentView.scrollRange
@@ -689,7 +703,7 @@ final class SceneScrollView: NSScrollView {
         contentView.scroll(to: clamped)
         reflectScrolledClipView(contentView)
       }
-      if originClamped || (abs(prev.height - target.height) > 1.0 && cur.y > 0.5)
+      if originClamped || paddingChanged || (abs(prev.height - target.height) > 1.0 && cur.y > 0.5)
         || (abs(prev.width - target.width) > 1.0 && cur.x > 0.5)
       {
         host?.enqueueMacScroll(self, allowQuiet: false, interactive: false)

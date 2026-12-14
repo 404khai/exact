@@ -666,8 +666,8 @@ fn virtual_list_padding_follows_the_presenter_with_shared_metrics() {
                 .unwrap();
         for (host, column, supported) in [
             (Host::UIKit, Column::Web, vertical),
-            (Host::AppKit, Column::Web, false),
-            (Host::AppKit, Column::Ios, false),
+            (Host::AppKit, Column::Web, vertical),
+            (Host::AppKit, Column::Ios, vertical),
             (Host::Portable, Column::Web, false),
             (Host::Portable, Column::Ios, vertical),
         ] {
