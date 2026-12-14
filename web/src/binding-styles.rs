@@ -12,13 +12,13 @@ use std::collections::BTreeMap;
 
 pub(crate) fn live_choice(plan: &Plan, b: &BindingsRow) -> bool {
     b.kind == exact_plan::BindingKind::Style
-        && matches!(
-            StyleId::from_bit(b.id.into()),
+        && match StyleId::from_bit(b.id.into()) {
+            Some(StyleId::Filter) => crate::active::depends(plan, b.expr),
             Some(
-                StyleId::BoxShadow | StyleId::Animation | StyleId::ClipPath | StyleId::PressHaptic
-            )
-        )
-        && crate::active::reads_state(plan, b.expr)
+                StyleId::BoxShadow | StyleId::Animation | StyleId::ClipPath | StyleId::PressHaptic,
+            ) => crate::active::reads_state(plan, b.expr),
+            _ => false,
+        }
 }
 
 pub(crate) fn numeric(b: &BindingsRow) -> Option<StyleId> {
