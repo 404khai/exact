@@ -2,7 +2,7 @@
 use super::publication::{insert, side};
 use exact_core::{
     scene_delta::{columns::Value, Properties, ReaderProjection, StringProperty, Text},
-    scene_names::{HostRow, NodeNumbers},
+    scene_names::{HostRow, NodeNumbers, PublishedRows},
     style_ir::Display,
 };
 use exact_core_plan::Site;
@@ -629,6 +629,8 @@ impl Dialogs {
         &self,
         tables: &mut exact_scene::Tables,
         links: Option<NativeTables>,
+        numbers: &NodeNumbers,
+        rows: &PublishedRows,
     ) -> Result<(), String> {
         use exact_scene::{ContextMenu, Dialog, DialogPart, Invocation};
         tables.sides.dialogs.clear();
@@ -771,18 +773,23 @@ impl Dialogs {
                 side(&mut tables.sides, Invocation::new(node, target, command));
             }
         }
-        if self.roots.is_empty() {
-            return Ok(());
-        }
-        let items: BTreeMap<_, _> = tables.items.iter().map(|i| (i.node.node, i)).collect();
+        // The projection has already placed every row, including rows shifted by splices.
+        let item_at = |node| {
+            numbers
+                .id(node)
+                .and_then(|id| rows.index(id))
+                .and_then(|at| tables.items.get(at))
+                .filter(|item| item.node.node == node)
+                .ok_or_else(|| format!("dialog node {node} has no matching published row"))
+        };
         for (&node, root) in &self.roots {
             let mut lines = Vec::new();
-            let mut stack: Vec<_> = items[&node].children.iter().copied().rev().collect();
+            let mut stack: Vec<_> = item_at(node)?.children.iter().copied().rev().collect();
             while let Some(child) = stack.pop() {
                 if self.roots.contains_key(&child) {
                     continue;
                 }
-                let item = items[&child];
+                let item = item_at(child)?;
                 let authored = self.parts.get(&child);
                 let (part, destructive) = authored
                     .zip(links.and_then(|l| l.dialog_part))
@@ -833,6 +840,53 @@ impl Dialogs {
         }
         Ok(())
     }
+}
+
+#[test]
+fn dialog_rows_follow_published_positions() {
+    let numbers = NodeNumbers::default();
+    let mut rows = PublishedRows::default();
+    let mut tables = exact_scene::Tables::default();
+    let mut dialogs = Dialogs::default();
+    for node in [7, 4] {
+        dialogs.roots.insert(
+            node,
+            DialogRoot {
+                id: None,
+                label: None,
+                kind: 1,
+                commanded: true,
+                closes: 0,
+                popover: false,
+            },
+        );
+    }
+    for (node, kind, children) in [
+        (7, Kind::Box, vec![4, 2, 1]),
+        (4, Kind::Box, vec![3]),
+        (3, Kind::Text, vec![]),
+        (2, Kind::Text, vec![]),
+        (1, Kind::Button, vec![]),
+    ] {
+        rows.insert(numbers.id(node).unwrap(), tables.items.len());
+        tables.items.push(exact_scene::Item {
+            node: exact_scene::Node::new(node, 0, kind as u32, 0, 0., 0., 0., 0.),
+            children,
+        });
+    }
+    insert(&mut tables.sides, exact_scene::Text::new(3), "Inner".into());
+    insert(&mut tables.sides, exact_scene::Text::new(2), "Outer".into());
+    dialogs.publish(&mut tables, None, &numbers, &rows).unwrap();
+    assert_eq!(tables.sides.dialogs[&7].1, "Outer");
+    assert_eq!(tables.sides.dialogs[&4].1, "Inner");
+    assert_eq!(tables.sides.dialogparts.len(), 3);
+
+    // A splice moved the title. Refuse a stale position pointing at the other dialog.
+    let title = numbers.id(2).unwrap();
+    rows.place(title, 2);
+    assert!(dialogs.publish(&mut tables, None, &numbers, &rows).is_err());
+    rows.remove(title);
+    assert!(dialogs.publish(&mut tables, None, &numbers, &rows).is_err());
 }
 
 fn command_of(props: &Properties) -> Option<(Option<Text>, Text)> {

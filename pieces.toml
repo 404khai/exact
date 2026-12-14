@@ -1247,6 +1247,7 @@ grow = [
   [314, "Select platform colour roles from the values a plan can produce and preserve scoped paint (LLP 1095)."],
   [737, "Resolve declared press styles and keyframes and project them onto the native scene (LLP 1172.012 E1)."],
   [7, "Publish the settled first slot of an empty reorder list (LLP 1215.004)."],
+  [55, "Read native dialog descendants at published row positions and check nested titles and stale positions (LLP 1258.001 D2.2)."],
 ]
 
 [[piece]]
