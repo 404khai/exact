@@ -1224,6 +1224,9 @@ impl LayoutSeam {
         }
         j.before_body(self.body)?;
         self.body = body;
+        if let Some(driver) = driver.as_deref_mut() {
+            self.needs_flush |= driver.set_root_font(body)?;
+        }
         self.clear_mount_memo();
         for &root in roots {
             self.restyle(root, j, driver)?;
