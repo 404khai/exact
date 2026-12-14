@@ -2270,6 +2270,7 @@ grow = [
   [11, "Reuse box dependencies for local width flags and count length scans on measured rows (LLP 1186.001 Wave 8A)."],
   [34, "Track the new generation of reused layout slots and check rollback through two replacements (LLP 1186 section 3.4)."],
   [1, "Keep intrinsic sizing keywords with their consuming flex parent (LLP 1186 section 3.4)."],
+  [7, "Revalidate the caller that places an absolute or fixed descendant across static parents (LLP 1186.001 W8D)."],
 ]
 
 [[piece]]
