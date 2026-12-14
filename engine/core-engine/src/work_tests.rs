@@ -417,6 +417,10 @@ fn list_changes_do_not_compare_the_window_for_an_unrelated_dialog() {
                 ("swap", 1),
             ];
             for (index, (op, menus)) in steps.into_iter().enumerate() {
+                // A live design edit discards the projection before the next walk.
+                if !full && op == "rename" && retained == 8 {
+                    host.engine.view.last = None;
+                }
                 host.apply(&Op::Press(op));
                 let before = host.engine.table_work().unwrap();
                 let mut revision = host.engine.take_revision().unwrap().unwrap();
@@ -436,6 +440,12 @@ fn list_changes_do_not_compare_the_window_for_an_unrelated_dialog() {
                 println!("{op}, {retained} retained, full {full}: {compared} entries");
                 in_place_equals_rebuild(&mut host.engine);
                 if matches!(op, "advance" | "swap") {
+                    assert_eq!(
+                        host.engine.view.scene.acknowledged_tables().is_some(),
+                        full,
+                        "{op} retained a second copy of the projection"
+                    );
+                    assert!(host.engine.view.scene.based());
                     work.push(compared);
                 }
             }
