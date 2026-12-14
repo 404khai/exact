@@ -197,17 +197,86 @@ describe('delivery byte table', () => {
     );
   });
 
-  test('stable Wasm identifies the float panic from a clamp with a runtime bound', () => {
+  test('a single refusal lists each exceeded function budget and its three largest bodies', () => {
+    const kinds = {
+      'ordered map': { bytes: 12_001 },
+      'slice sort': { bytes: 12_376 },
+      'float formatting': { bytes: 18_893 },
+    };
+    const functions = Object.freeze([
+      { name: 'other::larger', bytes: 90_000 },
+      { name: 'alloc::collections::btree::map::insert', bytes: 12_001 },
+      { name: 'core::slice::sort::small', bytes: 76 },
+      { name: 'core::slice::sort::third', bytes: 2_300 },
+      { name: 'core::slice::sort::first', bytes: 6_000 },
+      { name: 'core::slice::sort::second', bytes: 4_000 },
+      { name: 'core::fmt::float::float_to_decimal_common_exact::<f32>', bytes: 18_893 },
+      { name: '<f32>::clamp', bytes: 45 },
+    ]);
+    const check = allow => assertKindCeilings(kinds, allow, Buffer.alloc(0), functions);
+    assert.throws(() => check({}), error => {
+      const text = error.message;
+      assert.match(text, /ordered map function bodies are 12001 bytes; the ceiling is 12000.*shared engine index/);
+      assert.match(text, /12001 bytes +alloc::collections::btree::map::insert/);
+      assert.match(text, /slice sort function bodies are 12376 bytes; the ceiling is 9000.*sort_unstable_by_key.*insertion/);
+      assert.match(text, /6000 bytes +core::slice::sort::first.*4000 bytes +core::slice::sort::second.*2300 bytes +core::slice::sort::third/s);
+      assert.doesNotMatch(text, /::small|other::larger/);
+      assert.match(text, /float formatting function bodies are 18893 bytes; the ceiling is 0.*<f32>::clamp.*runtime bounds.*format!/);
+      assert.match(text, /18893 bytes +core::fmt::float::float_to_decimal_common_exact::<f32>/);
+      assert.match(text, /<f32>::clamp \(45 bytes\)/);
+      assert.doesNotMatch(text, /clamp panic text/);
+      return true;
+    });
+    const covered = { ordered: 12_001, float: 18_893 };
+    assert.throws(() => check(covered), error => {
+      assert.match(error.message, /slice sort/);
+      assert.doesNotMatch(error.message, /ordered map|btree|float formatting|clamp/);
+      return true;
+    });
+    check({ ...covered, sort: 12_376 });
+  });
+
+  test('only float clamp symbols or panic text suggest runtime bounds', () => {
+    const kinds = { 'float formatting': { bytes: 2 } };
+    const check = name => assertKindCeilings(kinds, {}, undefined, [{ name, bytes: 3 }]);
+    for (const symbol of ['<f64>::clamp', 'core::f32::<impl f32>::clamp', 'f32::clamp']) {
+      assert.throws(() => check(symbol), error => {
+        assert(error.message.includes(symbol));
+        assert.match(error.message, /runtime bounds.*format!/);
+        return true;
+      });
+    }
+    for (const symbol of ['<u32>::clamp', 'game::Point::clamp', 'game::f32::clamp', '<f32>::clamp_factor']) {
+      assert.throws(() => check(symbol), error => {
+        assert.match(error.message, /format!.*assert_eq!/);
+        assert.doesNotMatch(error.message, /clamp|runtime bounds/);
+        return true;
+      });
+    }
+  });
+
+  test('stable Wasm reports a sort and a runtime clamp together with their linked bodies', () => {
     const { native } = toolchainEnv({ nightly: false }, process.env);
     const result = Bun.spawnSync(['rustc', '--target', 'wasm32-unknown-unknown', '--crate-type', 'cdylib', '-Copt-level=z', '-Cstrip=debuginfo', '-o', '-', '-'], {
       env: native,
-      stdin: Buffer.from('#[no_mangle] pub extern "C" fn limit(x: f32, upper: f32) -> f32 { x.clamp(0., upper) }'),
+      stdin: Buffer.from(`
+        #[no_mangle]
+        pub extern "C" fn limit(x: f32, upper: f32) -> f32 { x.clamp(0., upper) }
+        #[no_mangle]
+        pub fn order(slots: &mut [(u32, u32); 24]) {
+            slots.sort_unstable_by_key(|entry| entry.1);
+        }
+      `),
     });
     assert.equal(result.exitCode, 0, result.stderr.toString());
-    assert.throws(
-      () => assertCompilerLinks(result.stdout, { game: { name: 'fixture' }, kind: 'stable' }),
-      /float formatting function bodies are [1-9]\d* bytes.*min > max, or either was NaN.*fix:.*clamp.*runtime bounds.*assert!\(min <= max.*README\.md/,
-    );
+    const game = { name: 'fixture', allowances: { stable: { sort: 0 } } };
+    assert.throws(() => assertCompilerLinks(result.stdout, { game, kind: 'stable' }), error => {
+      assert.match(error.message, /slice sort function bodies are [1-9]\d* bytes; the ceiling is 0/);
+      assert.match(error.message, /[1-9]\d* bytes +core::slice::sort::/);
+      assert.match(error.message, /float formatting function bodies are [1-9]\d* bytes.*min > max, or either was NaN.*fix:.*clamp.*runtime bounds.*assert!\(min <= max.*README\.md/);
+      assert.match(error.message, /[1-9]\d* bytes +core::(?:num::imp::flt2dec|fmt::float)::/);
+      return true;
+    });
   });
 
   test('classifies a generic by its defining path', () => {

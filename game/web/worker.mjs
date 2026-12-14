@@ -5,7 +5,6 @@ import { decodeReport, encode } from './wire.mjs';
 import { record } from './record.mjs';
 import { input, argumentsShape, tickRate, seed } from './schema.mjs';
 /* BRIDGE_IMPORTS */
-
 export function serve() {
 let wasm, pointer, device, submitFrame, raw, refusals, names, startRefusal, held = true, suspended = false, failed = false;
 let meter, callback, submission = 0n, heard, pendingLooks, looksReady = false;
