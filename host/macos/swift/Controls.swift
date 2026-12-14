@@ -6,6 +6,7 @@ import QuartzCore
 class SceneBoxView: SceneIdentifiedView {
   var nodeId: UInt32
   var incarnation: UInt64 = 1
+  var backgroundTransition = MacBackground()
   var paint: ExactScenePaint?
   var hasAuthoredPaint: Bool = false
   var headerFace = MacHeaderFace()
@@ -19,7 +20,14 @@ class SceneBoxView: SceneIdentifiedView {
   var axHidden: Bool = false
   private var hasAccessibilityState = false
   private var borderLayers: [CALayer] = []
-  private var fillLayer: CALayer?
+  private var fillLayer: CALayer? {
+    willSet {
+      if let fillLayer, fillLayer !== newValue {
+        backgroundTransition.detach()
+        fillLayer.removeFromSuperlayer()
+      }
+    }
+  }
   private var clipMaskLayer: CAShapeLayer?
   private var paintMaskLayer: CAShapeLayer?
   var isHoveringNode: Bool = false
@@ -61,6 +69,8 @@ class SceneBoxView: SceneIdentifiedView {
   }
 
   func resetForRecycle(newId: UInt32) {
+    NativeGradient.clear(self)
+    backgroundTransition.reset()
     nodeId = newId
     incarnation &+= 1
     paint = nil
@@ -81,7 +91,6 @@ class SceneBoxView: SceneIdentifiedView {
     removeAppMaterialFromBox(self)
     applyClip(nil)
     clearBorderLayers()
-    fillLayer?.removeFromSuperlayer()
     fillLayer = nil
     paintMaskLayer = nil
     layer?.mask = nil
@@ -147,14 +156,17 @@ class SceneBoxView: SceneIdentifiedView {
     guard let layer else { return }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    defer { CATransaction.commit() }
     let dark = macViewIsDark(self)
+    defer {
+      NativeGradient.current(self)?.paint(fillLayer ?? layer, dark: dark)
+      backgroundTransition.painted(fillLayer ?? layer)
+      CATransaction.commit()
+    }
     guard hasAuthoredPaint, let p = paint else {
       layer.backgroundColor = headerFace.ground(dark)
       layer.borderWidth = 0
       layer.borderColor = nil
       layer.cornerRadius = 0
-      fillLayer?.removeFromSuperlayer()
       fillLayer = nil
       clearBorderLayers()
       if clipMaskLayer == nil {
@@ -211,7 +223,6 @@ class SceneBoxView: SceneIdentifiedView {
         layer.borderColor = nil
         layer.cornerRadius = 0
         let fill = (fillLayer != nil && !(fillLayer is CAShapeLayer)) ? fillLayer! : CALayer()
-        if fill !== fillLayer { fillLayer?.removeFromSuperlayer() }
         suppress(fill)
         fill.frame = bounds
         fill.backgroundColor = bgColor
@@ -223,7 +234,6 @@ class SceneBoxView: SceneIdentifiedView {
         if fill.superlayer !== layer { layer.insertSublayer(fill, at: 0) }
         fillLayer = fill
       } else {
-        fillLayer?.removeFromSuperlayer()
         fillLayer = nil
         layer.backgroundColor = bgColor
         layer.cornerRadius = clampedR
@@ -242,7 +252,9 @@ class SceneBoxView: SceneIdentifiedView {
     clearBorderLayers()
 
     // Background fill (with exact per-corner rounded path when any radius is nonzero).
-    if let bgColor, w > 0, h > 0 {
+    if bgColor != nil || backgroundTransition.active || NativeGradient.current(self) != nil, w > 0,
+      h > 0
+    {
       if anyRadius {
         let shape = (fillLayer as? CAShapeLayer) ?? CAShapeLayer()
         suppress(shape)
@@ -255,7 +267,6 @@ class SceneBoxView: SceneIdentifiedView {
         fillLayer = shape
       } else {
         let fill = (fillLayer != nil && !(fillLayer is CAShapeLayer)) ? fillLayer! : CALayer()
-        if fill !== fillLayer { fillLayer?.removeFromSuperlayer() }
         suppress(fill)
         fill.frame = bounds
         fill.backgroundColor = bgColor
@@ -266,7 +277,6 @@ class SceneBoxView: SceneIdentifiedView {
         fillLayer = fill
       }
     } else {
-      fillLayer?.removeFromSuperlayer()
       fillLayer = nil
     }
 
@@ -495,7 +505,9 @@ class SceneBoxView: SceneIdentifiedView {
 
   override func layout() {
     super.layout()
-    if hasAuthoredPaint && (fillLayer?.frame != bounds || !borderLayers.isEmpty) {
+    if NativeGradient.current(self) != nil
+      || (hasAuthoredPaint && (fillLayer?.frame != bounds || !borderLayers.isEmpty))
+    {
       needsDisplay = true
     }
   }
@@ -564,7 +576,7 @@ func macCaptionColor(_ light: UInt32, _ dark: UInt32) -> NSColor {
 
 /// Interactive pressable control (`Kind::Pressable` / `Kind::Button`). Never installs per-node
 /// tracking areas or cursor rects; hover/cursor come from `SessionView`'s single root tracker.
-class SceneControlView: SceneBoxView {
+class SceneControlView: MacChoiceBox {
   var onPress: (() -> Void)?
   private var pressed = false
   private var face: MacButtonFace?

@@ -96,7 +96,7 @@ where
 
     pub(super) fn resolve_dialog_commands(
         &mut self,
-        numbers: &exact_core::scene_names::NodeNumbers,
+        staged: Option<&exact_core::scene_names::NodeNumbers>,
     ) {
         if !self.view.dialogs.selected {
             return;
@@ -109,6 +109,7 @@ where
         let Some(session) = self.session.as_ref() else {
             return;
         };
+        let numbers = staged.unwrap_or(&self.view.numbers);
         let reader = session.reader();
         let mut by_id = std::collections::BTreeMap::new();
         let mut stack: Vec<_> = self.view.sites.roots.iter().copied().rev().collect();
@@ -148,8 +149,7 @@ where
 
     /// Resolve and take any queued native dialog commands for a companion publisher.
     pub fn take_companion_dialog_commands(&mut self) -> Vec<DialogCommand> {
-        let numbers = self.view.numbers.clone();
-        self.resolve_dialog_commands(&numbers);
+        self.resolve_dialog_commands(None);
         core::mem::take(&mut self.view.dialogs.pending)
     }
 

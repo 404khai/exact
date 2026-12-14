@@ -1,3 +1,24 @@
+private final class RecycledChoice: SceneControlView {
+  var reads = 0
+  var writes = 0
+  override func isAccessibilitySelected() -> Bool {
+    reads += 1
+    return super.isAccessibilitySelected()
+  }
+  override func accessibilityValue() -> Any? {
+    reads += 1
+    return super.accessibilityValue()
+  }
+  override func setAccessibilitySelected(_ selected: Bool) {
+    writes += 1
+    super.setAccessibilitySelected(selected)
+  }
+  override func setAccessibilityValue(_ value: Any?) {
+    writes += 1
+    super.setAccessibilityValue(value)
+  }
+}
+
 extension ExactMacAppDelegate {
   @MainActor func exerciseWindow() {
     applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
@@ -36,6 +57,28 @@ extension ExactMacAppDelegate {
     }
     checkChoice(all, true)
     checkChoice(open, false)
+    let recycled = RecycledChoice(nodeId: all.nodeId)
+    for selected in [true, false] {
+      syncMacChoice(recycled, scene)
+      checkChoice(recycled, selected)
+      recycled.reads = 0
+      recycled.writes = 0
+      syncMacChoice(recycled, scene)
+      precondition(recycled.reads == 0 && recycled.writes == 0, "unchanged choice queried AppKit")
+      recycled.resetForRecycle(newId: open.nodeId)
+      guard !recycled.isAccessibilitySelected(), recycled.accessibilityValue() == nil
+      else { fatalError("recycled control exposed the previous choice") }
+    }
+    let reload = choice("Reload")
+    recycled.setAccessibilitySelected(true)
+    recycled.setAccessibilityValue("Previous")
+    recycled.resetForRecycle(newId: reload.nodeId)
+    precondition(!recycled.isAccessibilitySelected() && recycled.accessibilityValue() == nil)
+    recycled.reads = 0
+    recycled.writes = 0
+    syncMacChoice(recycled, scene)
+    precondition(recycled.reads == 0 && recycled.writes == 0, "ordinary control queried AppKit")
+    precondition(!recycled.isAccessibilitySelected() && recycled.accessibilityValue() == nil)
     guard let group = all.superview,
       let filter = group.subviews.compactMap({ $0 as? NSSegmentedControl }).first,
       filter.accessibilityLabel() == "Filter", filter.segmentCount == 2,

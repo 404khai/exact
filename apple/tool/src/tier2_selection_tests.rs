@@ -437,11 +437,12 @@ fn a_sheet_binds_its_ancestor_and_preserves_each_transition() {
     assert_eq!(delayed[0].1.timing[3].delay, 0.2);
     let mixed = contract::compile(&source.replace(
         "height 250ms ease-out",
-        "height -exact-spring(300, 30, 1), opacity 100ms linear 200ms, translate 350ms ease-in -50ms, scale 1s ease-out",
+        "height -exact-spring(300, 30, 1), opacity 100ms linear 200ms, translate 350ms ease-in -50ms, scale 1s ease-out, background-color 1s, background-color 350ms ease",
     )).unwrap();
     assert!(style_refusals(&mixed).is_empty());
     let row = exact_core_plan::presentation::resolve(&mixed)[0].1;
-    assert_eq!(row.transitions, 15);
+    assert_eq!(row.transitions, 15 | 64);
+    assert_eq!((row.background.duration, row.background.curve), (0.35, 1));
     let [scale, opacity, translate, height] = row.timing;
     assert_eq!((scale.duration, scale.curve), (1., 3));
     assert_eq!(
@@ -621,4 +622,16 @@ fn uikit_scale_origin_selects_the_transform_presenter() {
             refused
         );
     }
+}
+
+#[test]
+fn linear_background_selects_the_apple_paint_path() {
+    let plan = contract::compile(r#"component App:
+  view:
+    view width=160 height=100 background-image="linear-gradient(to top, rgba(0, 0, 0, 0.8) 0%, rgba(0, 0, 0, 0) 50%)"
+"#).unwrap();
+    assert!(style_refusals(&plan).is_empty());
+    assert!(crate::selection::native_hints(&plan));
+    assert!(crate::selection::emits_paint(&plan));
+    assert!(!crate::selection::style_refusals_for_product(&plan, false, true).is_empty());
 }

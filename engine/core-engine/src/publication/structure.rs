@@ -365,7 +365,7 @@ impl Built {
             if !dialogs.independent(scene, *node, Some(entry)) {
                 return false;
             }
-            if let Some(menu) = dialogs.menu_for(*node, entry) {
+            if let Some(menu) = dialogs.menu_for(scene, *node, entry) {
                 side(&mut self.rows, menu);
                 resolved.push(menu);
             }
@@ -590,8 +590,13 @@ impl Built {
                         side(&mut last.tables.sides, menu);
                     }
                 } else {
-                    last.dialogs
-                        .publish(&mut last.tables, self.links, numbers, &last.rows)?;
+                    last.dialogs.publish(
+                        &mut last.tables,
+                        self.links,
+                        numbers,
+                        &last.rows,
+                        &core.reader(),
+                    )?;
                 }
             }
         }

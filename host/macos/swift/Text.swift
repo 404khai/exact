@@ -592,6 +592,7 @@ struct MacLabel: Hashable {
 /// CoreText-rendered layer-backed text view. Never reads `Snapshot` FFI inside `draw(_:)`,
 /// preserving responsive-scrolling thread safety (`LLP 1252` D3.4).
 final class SceneTextView: SceneIdentifiedView {
+  var backgroundTransition = MacBackground()
   private(set) var label: MacLabel?
   private var lightInk: UInt32 = 0
   private var darkInk: UInt32 = 0
@@ -639,6 +640,7 @@ final class SceneTextView: SceneIdentifiedView {
   override var wantsUpdateLayer: Bool { true }
 
   func resetForRecycle() {
+    backgroundTransition.reset()
     label = nil
     axHidden = false
     if !axIdentifier.isEmpty { setAccessibilityIdentifier("") }
@@ -767,6 +769,7 @@ final class SceneTextView: SceneIdentifiedView {
       layer.borderWidth = 0
       layer.borderColor = nil
     }
+    backgroundTransition.painted(layer)
     guard let label, !label.text.isEmpty, bounds.width > 0.5, bounds.height > 0.5 else {
       layer.contents = nil
       cachedImage = nil
