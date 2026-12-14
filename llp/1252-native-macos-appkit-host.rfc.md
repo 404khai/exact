@@ -1522,6 +1522,13 @@ can be small even at high speed. Core uses the previous lead on the
 first step back within the limits of LLP 1190 C10. This lets AppKit
 recycle the rows leaving the window before the next large step.
 
+If the worker queue fills, keep the unaccepted position in the window's
+pending reports. Retry after draining the worker, including a wake that
+brings no new scene (LLP 1250.001 D2). A later movement replaces the
+pending one. Check the session, publication generation, view and node
+generation before retrying. Across revisions, resample only live motion.
+A completed offset still uses the worker's reserved capacity.
+
 The first movement can outrun the initial window. In a 758-point
 viewport with 36-point rows, the usual 43 rows end at 1,548 points.
 A first step of 805.25 points needs coverage through 1,563.25.
