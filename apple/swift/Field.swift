@@ -123,15 +123,7 @@ extension SessionView: UITextFieldDelegate {
   #if CANVAS_FIELD_EVENTS || FIELD_KEYS || ((FIELD_CHANGE || FIELD_POLICY) && CAPTURED_SHOWN) || (SCROLL && VIEWPORT)
     func textFieldDidBeginEditing(_ field: UITextField) {
       rememberFloatingSearch(field)
-      #if FIELD_CHANGE && (CAPTURED_SHOWN || CANVAS_FIELD_EVENTS)
-        beginFieldChange(field)
-      #endif
-      #if FIELD_KEYS
-        (field.window as? KeyWindow)?.editing = field
-      #endif
-      #if CANVAS_FIELD_EVENTS || CAPTURED_SHOWN
-        textInputFocus(field, SceneNativeEvent.focus)
-      #endif
+      textInputDidBegin(field)
     }
   #endif
   #if CANVAS_FIELD_EVENTS || FIELD_KEYS || FIELD_INPUT || ACCEPTANCE || (FIELD_POLICY && CAPTURED_SHOWN)
@@ -158,27 +150,8 @@ extension SessionView: UITextFieldDelegate {
     #endif
   }
   #if FIELD_CHANGE && (CAPTURED_SHOWN || CANVAS_FIELD_EVENTS)
-    private func beginFieldChange(_ field: UITextField) {
-      let id = UInt32(clamping: field.tag)
-      guard views[id] === field, let node = snapshot?.node(id),
-        node.flags & SceneFlag.fieldChange != 0
-      else { return }
-      if fieldCompletion(field, .begin) || node.flags & SceneFlag.fieldInput != 0 { return }
-      changeDrafts[id] = FieldChangeDraft(original: readField(id, field), owner: nil)
-    }
     @objc private func finishFieldChange(_ field: UITextField) {
-      let id = UInt32(clamping: field.tag)
-      guard views[id] === field, !fieldCompletion(field, .end),
-        let draft = changeDrafts.removeValue(forKey: id),
-        let owner = draft.owner
-      else { return }
-      let value = readField(id, field)
-      if draft.original?.utf8.elementsEqual(value.utf8) == true {
-        settleFields()
-        return
-      }
-      dirtyFields[id] = value
-      deliverText(owner, value, capture: draft.capture)
+      finishTextInputChange(UInt32(clamping: field.tag), field)
     }
     func cancelFieldChange(_ id: UInt32) {
       if cancelFieldCompletion(id) {
