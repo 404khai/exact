@@ -1106,6 +1106,10 @@ describe('delivery JavaScript bundling and minification', () => {
       assert(tableA.sourceModules?.['host.mjs']?.length >= 3, 'host bundle attributes source modules');
       assert(tableA.sourceModules?.['worker.mjs']?.length >= 10, 'worker bundle attributes source modules');
       assert(tableA.sourceModules['worker.mjs'].some(r => r.file === 'ring/ring.mjs'), 'ring.mjs attributed');
+      assert(!tableA.sourceModules['worker.mjs'].some(r => r.file === 'frames.mjs'));
+      for (const file of ['host.mjs', 'worker.mjs']) {
+        assert.doesNotMatch(await readFile(join(a.dir, file), 'utf8'), /watchFrames|frameStats/);
+      }
       for (const rows of Object.values(tableA.sourceModules)) {
         const sum = rows.reduce((n, r) => n + r.share, 0);
         assert(Math.abs(sum - 1) < 0.01, `shares sum near 1, got ${sum}`);
@@ -1115,6 +1119,27 @@ describe('delivery JavaScript bundling and minification', () => {
     } finally {
       await rm(a.dir, { recursive: true, force: true });
       await rm(b.dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test('an opt-in delivery and its check copy expose the rate without development commands or pass timings', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'game-frame-rate-'));
+    try {
+      const page = await readFile('game/web/fixture/page.mjs', 'utf8');
+      await writeFile(join(dir, 'page.mjs'), page.replace('export default {', 'export default { frameRate: true,'));
+      for (const file of ['Cargo.toml', 'index.html']) await copyFile(join('game/web/fixture', file), join(dir, file));
+      const built = await runBuild(['--game', dir, '--check'], false, join(dir, 'dist'));
+      assert.equal(built.code, 0, built.err);
+      const table = JSON.parse(await readFile(join(built.dir, 'bytes.json'), 'utf8'));
+      assert(table.sourceModules['worker.mjs'].some(r => r.file === 'frames.mjs'));
+      for (const file of ['host.mjs', 'worker.mjs', 'check/host.mjs', 'check/worker.mjs']) {
+        const code = await readFile(join(built.dir, file), 'utf8');
+        assert.match(code, /watchFrames/);
+        assert.match(code, /frameStats/);
+        assert.doesNotMatch(code, /\bdevelopment\b|gpuFrames|intervals|timestamp-query/);
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
   }, 120_000);
 
