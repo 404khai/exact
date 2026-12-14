@@ -533,6 +533,50 @@ pub(super) fn shortcut_prop(properties: &exact_core::scene_delta::Properties) ->
     }
 }
 
+#[cfg(exact_native)]
+pub(super) fn uses_reorder(uses: &exact_core_plan::Counts) -> bool {
+    uses.contains_key("handlers.event.reorderdrop")
+        || uses.contains_key("prop.reorderFor")
+        || uses.contains_key("prop.reorderGroup")
+}
+
+#[cfg(exact_native)]
+impl<const SELECT: u32> crate::publication::Sites<SELECT> {
+    /// Refresh rows exist only for scrollers with an authored pull handler or spinner state.
+    pub(super) fn publish_refresh(
+        &self,
+        sides: &mut exact_scene::Sides,
+        node: u32,
+        kind: exact_scene::Kind,
+        declaration: u32,
+        properties: &exact_core::scene_delta::Properties,
+    ) {
+        if !self.refresh || kind != exact_scene::Kind::Scroll {
+            return;
+        }
+        let has_handler = declaration != exact_core_plan::lists::VIEW
+            && self
+                .plan
+                .node(exact_plan::NodesId(declaration))
+                .handlers
+                .iter()
+                .any(|id| self.plan.handler(id).event == exact_plan::EventKind::Refresh);
+        let carried = properties.carried();
+        let refreshing_prop = carried
+            .as_ref()
+            .and_then(|set| set.get(exact_core_plan::vocab::PropId::Refreshing as u16));
+        if !has_handler && refreshing_prop.is_none() {
+            return;
+        }
+        let refreshing = matches!(
+            refreshing_prop,
+            Some(exact_core::scene_delta::columns::Value::Bool(true))
+        );
+        let flags = u32::from(refreshing) | (u32::from(has_handler) << 1);
+        crate::publication::side(sides, exact_scene::Refresh::new(node, flags));
+    }
+}
+
 /// Compositor `translate` (`tx`, `ty`, `tx_pct`, `ty_pct`, `tz`) projected onto `Table::Transform`.
 /// Returns `None` when all components are zero or absent.
 #[cfg(exact_native)]
@@ -547,6 +591,16 @@ pub(super) fn transform_row(
         .unwrap_or(1.0);
     let [mut tx, mut ty] = paint.and_then(|p| p.translate).unwrap_or_default();
     let mut policy = policy;
+    if let Some(paint) = paint {
+        // Keep the same policy and keys. The next change starts at the model
+        // value reached during direct manipulation, including a reversal.
+        if paint.skip_transition[0] {
+            policy.timing = Default::default();
+        }
+        if paint.skip_transition[1] {
+            policy.layout = Default::default();
+        }
+    }
     if let Some([x, y]) = paint.and_then(|p| p.scale_origin) {
         // Scaling around P with a centre-anchored layer adds (P - centre) * (1 - scale).
         tx += x * (1. - scale);
@@ -601,6 +655,18 @@ pub(super) fn transform_row(
         policy.timing[3],
         policy.layout,
     ))
+}
+
+/// Project `-exact-scroll-edge-effect` onto `Table::ScrollEdge` (`LLP 1172.002` E7).
+/// Returns `None` when absent or `automatic` (`0`).
+#[cfg(exact_native)]
+pub(super) fn scroll_edge_row(
+    node: u32,
+    paint: Option<&exact_core_plan::paint::PaintInputs<'_>>,
+) -> Option<exact_scene::ScrollEdge> {
+    let effect = exact_schema::ScrollEdgeEffect::from_wire(paint?.scroll_edge_effect?)?;
+    (effect != exact_schema::ScrollEdgeEffect::Automatic)
+        .then(|| exact_scene::ScrollEdge::new(node, u32::from(effect as u8)))
 }
 
 /// Remove a single `(table, key)` entry from a `Sides` container.

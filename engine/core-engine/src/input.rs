@@ -72,6 +72,13 @@ where
                 Some(Verdict::AppRefused)
             }
             #[cfg(exact_native)]
+            Event::Native {
+                kind: exact_scene::NativeEvent::Refresh,
+                request,
+                value,
+                ..
+            } => self.validate_refresh_input(None, *request, value),
+            #[cfg(exact_native)]
             Event::Submit { .. } => Some(Verdict::AppRefused),
             _ => None,
         }
@@ -198,6 +205,12 @@ where
                 && scene.item(t.node).is_some_and(|i| {
                     i.node.generation == t.generation
                         && i.node.flags & exact_scene::flag::DISABLED == 0
+                        && (i.node.kind != Kind::NativeView as u32
+                            || self
+                                .receiver
+                                .refused
+                                .binary_search(&target.revision)
+                                .is_err())
                 })
                 && (!scene.inert(t.node)
                     || matches!(
@@ -475,13 +488,20 @@ where
                     exact_scene::NativeEvent::Submit => exact_plan::EventKind::Submit,
                     _ => unreachable!(),
                 };
-                let has = self
-                    .session
-                    .as_ref()
-                    .expect("displayed document")
-                    .handler(id, event_kind)
-                    .is_some();
-                if !has {
+                // Field Return goes through submit_field. A native view
+                // supplies its own Submit. Images also use Load.
+                let session = self.session.as_ref().expect("displayed document");
+                let node = self
+                    .view
+                    .sites
+                    .site(session.core(), id)
+                    .map(|(kind, _)| kind);
+                if node == Some(Kind::Field)
+                    || (*kind == exact_scene::NativeEvent::Submit && node != Some(Kind::NativeView))
+                {
+                    return Verdict::Dropped;
+                }
+                if session.handler(id, event_kind).is_none() {
                     return Verdict::Accepted;
                 }
                 let payload = if event_kind == exact_plan::EventKind::Message {
@@ -491,6 +511,13 @@ where
                 };
                 self.deliver_action(id, event_kind, payload, writes)
             }
+            #[cfg(exact_native)]
+            Event::Native {
+                target,
+                kind: exact_scene::NativeEvent::Refresh,
+                request,
+                value,
+            } => self.dispatch_native_refresh(*target, *request, value, writes),
             #[cfg(exact_native)]
             Event::Native {
                 target,
@@ -580,6 +607,7 @@ where
                     | exact_scene::NativeEvent::TransformGeometry
                     | exact_scene::NativeEvent::DoubleTap
                     | exact_scene::NativeEvent::LongPress
+                    | exact_scene::NativeEvent::Pan
                     | exact_scene::NativeEvent::PanRelease),
                 value,
                 ..

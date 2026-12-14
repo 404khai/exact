@@ -410,6 +410,17 @@ pub fn parse_scalar_open(_p: &Plan, b: &BindingsRow, value: &Value) -> Option<De
                         _ => unreachable!(),
                     }));
                 }
+                PaintField::ScrollEdgeEffect => {
+                    let raw = value.as_str()?;
+                    let trimmed = raw.trim();
+                    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("unset") {
+                        return Some(Declaration::Clear);
+                    }
+                    let effect = crate::vocab::ScrollEdgeEffect::from_name(trimmed)?;
+                    return Some(Declaration::Paint(PaintOp::scroll_edge_effect(
+                        effect as u32,
+                    )));
+                }
                 _ => {}
             }
         }

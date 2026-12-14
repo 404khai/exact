@@ -427,7 +427,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
     let mut need_stacking = SELECT & links.property_mask & PAINT_ORDER == 0;
     let (mut missing_typography, mut missing_stacking) = (false, false);
     #[cfg(exact_native)]
-    let mut native_required = 0;
+    let mut native_required = native_tables::handlers(p);
     for (index, b) in p.bindings.iter().enumerate() {
         let id = exact_plan::BindingsId(index as u32);
         let mut mapped = |key: String, count| {
@@ -458,10 +458,10 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         }
         let rule = *rule;
         #[cfg(not(exact_core_no_std))]
-        if host == AdmissionHost::UIKit
+        if native_tables::uikit_scene(host, links.style_column)
             && matches!(
-                key.as_str(),
-                "style.rotate" | "style.rotate_axis" | "style.layout_transition"
+                key.strip_prefix("style."),
+                Some("rotate" | "rotate_axis" | "layout_transition" | "transition")
             )
             && !presentation::carries(p, &b)
         {
@@ -909,6 +909,7 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
         for h in n.handlers.iter().map(|id| p.handler(id)) {
             if h.event == exact_plan::EventKind::Submit
                 && lookup("handlers.event.submit").is_some()
+                && name != Some("NativeView")
                 && (name != Some("TextInput")
                     || n.bindings.iter().map(|id| p.binding(id)).any(|b| {
                         b.kind == BindingKind::Prop
@@ -919,6 +920,15 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             {
                 mapped("handlers.submit-target".into(), 1);
             }
+            if h.event == exact_plan::EventKind::Refresh
+                && lookup("handlers.event.refresh").is_some()
+                && !is_refresh_owner(n.node_type)
+            {
+                mapped("handlers.refresh-target".into(), 1);
+            }
+        }
+        if !is_refresh_owner(n.node_type) && node_binds_refreshing(p, &n) {
+            mapped("prop.refreshing-target".into(), 1);
         }
         let kind = BoxKind {
             plain_text: name == Some("Text")
@@ -984,12 +994,9 @@ pub(super) fn inspect_selected<const DATA: bool, const SELECT: u32>(
             #[cfg(not(exact_core_no_std))]
             if b.kind == BindingKind::Style && b.id == exact_schema::StyleId::TransformOrigin as u16
             {
-                // A hostless native scene run can explicitly request the iOS column.
-                let uikit = host == AdmissionHost::UIKit
-                    || (cfg!(exact_native)
-                        && host == AdmissionHost::Portable
-                        && links.style_column == Some(StyleColumn::Ios));
-                if !uikit || !presentation::scale_origin(p, &n, &b) {
+                if !native_tables::uikit_scene(host, links.style_column)
+                    || !presentation::scale_origin(p, &n, &b)
+                {
                     mapped("value.style.transform_origin".into(), 1);
                 }
             }

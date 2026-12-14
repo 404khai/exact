@@ -384,6 +384,25 @@ component App:
             .filter(|k| support::keys().any(|name| name == k.as_str()))
             .cloned(),
     );
+    let refresh_src = r#"
+component App:
+  state busy = false
+  action reload:
+    busy = true
+  view:
+    scroll refresh=reload refreshing=busy height=200:
+      text "Feed"
+"#;
+    let refresh_plan = Plan::decode(&contract::compile(refresh_src).unwrap().encode()).unwrap();
+    let refresh_adm = DYNAMIC.admit(&refresh_plan).unwrap();
+    assert!(refresh_adm.missing.is_empty(), "{:?}", refresh_adm.missing);
+    keys.extend(
+        refresh_adm
+            .used
+            .keys()
+            .filter(|k| support::keys().any(|name| name == k.as_str()))
+            .cloned(),
+    );
     let mut positive = BTreeSet::new();
     let stale: Vec<_> = support::keys().filter(|key| !keys.contains(*key)).collect();
     assert!(stale.is_empty(), "stale support declarations {stale:?}");
@@ -406,13 +425,15 @@ component App:
             .filter(|f| exact_core_eval::calls::handler(*f).is_some())
             .map(|f| format!("stdlib.{}", f.name())),
     );
-    // Only AppKit supports caret paint and scroll reveal insets.
-    let ios_styles = [
+    // Both transition styles have paint slots. Only UIKit uses the layout one.
+    assert!(positive.remove("style.layout_transition"));
+    let ios_keys = [
+        "handlers.event.pan",
         "style.layout_transition",
         "style.rotate",
         "style.rotate_axis",
     ];
-    keys.extend(ios_styles.map(String::from));
+    keys.extend(ios_keys.map(String::from));
     for host in [
         AdmissionHost::AppKit,
         AdmissionHost::UIKit,
@@ -429,7 +450,15 @@ component App:
         }
         let mut expected = positive.clone();
         if host == AdmissionHost::UIKit {
-            expected.extend(ios_styles.map(String::from));
+            expected.extend(ios_keys.map(String::from));
+            assert!(matches!(lookup("style.transition"), Some(Lower::Paint(_))));
+            assert!(matches!(
+                lookup("style.layout_transition"),
+                Some(Lower::Paint(_))
+            ));
+        } else {
+            assert!(matches!(lookup("style.transition"), Some(Lower::Metadata)));
+            assert!(lookup("style.layout_transition").is_none());
         }
         if host != AdmissionHost::AppKit {
             assert!(expected.remove("style.caret_color"));

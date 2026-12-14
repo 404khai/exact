@@ -1,7 +1,7 @@
 import ObjectiveC
 import UIKit
 
-private final class TransformHostAssocKey {
+@MainActor private final class TransformHostAssocKey {
   static let token = TransformHostAssocKey()
 }
 
@@ -274,6 +274,60 @@ extension SessionView {
 @MainActor
 final class ScrollPolicyPan: UIPanGestureRecognizer, UIGestureRecognizerDelegate {
   var policy: UInt32 = 0
+  var deliver: ((Bool, CGPoint) -> Void)?
+  private var previous: CGPoint?
+  private var contact: CGPoint?
+
+  func touchDown(_ point: CGPoint) {
+    if contact == nil { contact = point }
+  }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    if deliver != nil, let first = touches.first { touchDown(first.location(in: nil)) }
+    super.touchesBegan(touches, with: event)
+  }
+
+  override func reset() {
+    super.reset()
+    contact = nil
+    previous = nil
+  }
+
+  func retire() {
+    contact = nil
+    previous = nil
+    deliver = nil
+  }
+
+  @objc func changed() {
+    // Translation omits the distance travelled before UIKit recognized the pan.
+    let point = contact == nil ? translation(in: nil) : location(in: nil)
+    track(state, translation: point, velocity: velocity(in: nil))
+  }
+
+  // Window points stay stable even when
+  // the handler moves the view under the finger. Flush the last delta before lift.
+  func track(_ phase: UIGestureRecognizer.State, translation point: CGPoint, velocity: CGPoint) {
+    if phase == .began { previous = contact ?? .zero }
+    guard let last = previous else { return }
+    let cancelled = phase == .cancelled || phase == .failed
+    let finished = cancelled || phase == .ended
+    previous = finished ? nil : point
+    if !cancelled && point != last {
+      deliver?(false, CGPoint(x: point.x - last.x, y: point.y - last.y))
+    }
+    if finished && policy & 8 != 0 {
+      deliver?(true, cancelled ? .zero : velocity)
+    }
+  }
+
+  func accepts(_ direction: CGPoint) -> Bool {
+    switch policy & 3 {
+    case 2: return abs(direction.y) > abs(direction.x)
+    case 3: return abs(direction.x) > abs(direction.y)
+    default: return policy != 0
+    }
+  }
 
   override func canPrevent(_ other: UIGestureRecognizer) -> Bool {
     guard let scroll = other.view as? UIScrollView else { return false }
@@ -286,21 +340,35 @@ final class ScrollPolicyPan: UIPanGestureRecognizer, UIGestureRecognizerDelegate
 
   func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
     let v = velocity(in: nil)
-    if policy == 2 { return abs(v.y) > abs(v.x) }
-    if policy == 3 { return abs(v.x) > abs(v.y) }
-    return policy == 1
+    return accepts(v == .zero ? translation(in: nil) : v)
+  }
+
+  func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer
+  ) -> Bool {
+    guard deliver != nil else { return false }
+    if other is UIScreenEdgePanGestureRecognizer { return true }
+    guard let child = other as? ScrollPolicyPan, child.deliver != nil,
+      let parent = view, let descendant = child.view
+    else { return false }
+    return descendant !== parent && descendant.isDescendant(of: parent)
   }
 
   func gestureRecognizer(
     _ gestureRecognizer: UIGestureRecognizer,
     shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
-  ) -> Bool { !canPrevent(other) }
+  ) -> Bool {
+    !canPrevent(other)
+      && (deliver == nil
+        || !(other is ScrollPolicyPan || other is UIScreenEdgePanGestureRecognizer))
+  }
 }
 
 @MainActor
 private final class PresentationPolicy {
   weak var view: UIView?
   var pan: ScrollPolicyPan?
+  private var panGeneration: UInt32?
   var row: ExactSceneTransform
   private var previous: [ObjectIdentifier: [String: CGFloat]] = [:]
   private var layers: [CALayer] = []
@@ -312,8 +380,16 @@ private final class PresentationPolicy {
   init(_ row: ExactSceneTransform) { self.row = row }
 
   func clear() {
-    if let pan { view?.removeGestureRecognizer(pan) }
+    if let pan {
+      pan.retire()
+      view?.removeGestureRecognizer(pan)
+    }
     pan = nil
+    panGeneration = nil
+    clearAnimations()
+  }
+
+  private func clearAnimations() {
     for layer in layers {
       if row.continuous != 0 { layer.cornerCurve = .circular }
       for key in keys { layer.removeAnimation(forKey: "exact." + key) }
@@ -324,20 +400,30 @@ private final class PresentationPolicy {
 
   func sync(_ next: ExactSceneTransform, in host: SessionView) {
     let target = host.views[next.node]
-    if target !== view || row.touch_action != next.touch_action || row.continuous != next.continuous
-      || row.transitions != next.transitions
-    {
+    let generation = next.touch_action & 4 != 0 ? host.snapshot?.node(next.node)?.generation : nil
+    if target !== view || row.touch_action != next.touch_action || generation != panGeneration {
       clear()
+    } else if row.continuous != next.continuous || row.transitions != next.transitions {
+      // A pan handler can turn easing off during the drag without losing its contact.
+      clearAnimations()
     }
     row = next
     view = target
     if let target, row.touch_action != 0, pan == nil {
       let gate = ScrollPolicyPan(target: nil, action: nil)
       gate.delegate = gate
-      gate.cancelsTouchesInView = false
       gate.policy = row.touch_action
+      gate.cancelsTouchesInView = row.touch_action & 4 != 0
+      if gate.cancelsTouchesInView {
+        #if !os(tvOS)
+          gate.maximumNumberOfTouches = 1
+        #endif
+        connectPan(gate, to: host, node: row.node)
+        gate.addTarget(gate, action: #selector(ScrollPolicyPan.changed))
+      }
       target.addGestureRecognizer(gate)
       pan = gate
+      panGeneration = generation
     }
   }
 

@@ -21,7 +21,8 @@ pub mod baked;
 pub use code::resource_evaluation_order;
 mod code;
 pub use code::{
-    binding_closed_values, closed_words, display_toggles, literal_numbers, optional_displays,
+    binding_closed_values, closed_string_words, closed_words, display_toggles, literal_numbers,
+    optional_displays,
 };
 mod computed;
 pub mod paint;
@@ -221,15 +222,17 @@ impl Links {
         host: AdmissionHost,
     ) -> impl Fn(&str) -> Option<Lower> {
         let appkit = host == AdmissionHost::AppKit;
+        let uikit = native_tables::uikit_scene(host, self.style_column);
         move |key| {
-            support::lookup(key)
+            support::lookup_for(key, uikit)
                 .filter(|rule| {
                     appkit || (!matches!(rule, Lower::Style(p) if p.scroll_spacing())
                         && !matches!(rule, Lower::Paint(id) if *id == crate::vocab::StyleId::CaretColor as u16))
                 })
                 .or_else(|| {
-                    (host == AdmissionHost::UIKit && matches!(key, "style.rotate" | "style.rotate_axis" | "style.layout_transition")).then_some(Lower::Metadata)
+                    (host == AdmissionHost::UIKit && matches!(key, "style.rotate" | "style.rotate_axis")).then_some(Lower::Metadata)
                 })
+                .or_else(|| (uikit && key == "handlers.event.pan").then_some(Lower::Metadata))
                 .or_else(|| {
                     (appkit && matches!(key,
                         "handlers.event.pointerdown" | "handlers.event.pointermove" | "handlers.event.pointerup"))
@@ -395,6 +398,7 @@ pub(crate) use terminal::style as terminal_style;
 
 mod inspection;
 use inspection::inspect_selected;
+pub use native_tables::{is_refresh_owner, node_binds_refreshing};
 mod admission_support;
 pub(crate) use admission_support::boot_refused;
 use admission_support::inspect;

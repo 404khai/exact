@@ -17,6 +17,11 @@ final class DialogHost: NSObject, UIAdaptivePresentationControllerDelegate {
     private var identifierActions: [UInt32: UIAlertAction] = [:]
     func setTestIdentifier(_ node: UInt32, _ identifier: String?) {
       identifierActions[node]?.accessibilityIdentifier = identifier
+      guard identifierActions[node] != nil,
+        let part: ExactSceneDialogPart = host?.snapshot?.row(node, .dialogpart),
+        let alert = controllers[part.owner] as? UIAlertController
+      else { return }
+      DialogHost.scheduleAlertActionDeduplication(alert)
     }
     private func clearIdentifierActions() { identifierActions.removeAll() }
   #else
@@ -548,6 +553,7 @@ final class DialogHost: NSObject, UIAdaptivePresentationControllerDelegate {
             if action.isEnabled != enabled { action.isEnabled = enabled }
           }
         }
+        DialogHost.scheduleAlertActionDeduplication(alert)
       } else if row(id)?.kind == 1 {
         controllers[id]?.viewIfLoaded?.accessibilityLabel = s.name(id)
       }
@@ -628,6 +634,11 @@ final class DialogHost: NSObject, UIAdaptivePresentationControllerDelegate {
           self.auditDialogInnerCover(content)
         }
       }
+    } else if let alert = controller as? UIAlertController {
+      owner.present(alert, animated: false) { [weak alert] in
+        if let alert { DialogHost.scheduleAlertActionDeduplication(alert) }
+      }
+      DialogHost.scheduleAlertActionDeduplication(alert)
     } else {
       owner.present(controller, animated: false)
     }
@@ -643,6 +654,56 @@ final class DialogHost: NSObject, UIAdaptivePresentationControllerDelegate {
         generation: presentedTarget.target.generation, owner: owner, controller: controller)
     }
     if !(controller is UIAlertController) { controller.presentationController?.delegate = self }
+  }
+  private static func scheduleAlertActionDeduplication(_ alert: UIAlertController) {
+    guard #available(iOS 17.0, *), alert.presentingViewController != nil, !alert.isBeingDismissed
+    else { return }
+    deduplicateAlertActionViews(alert)
+    DispatchQueue.main.async { [weak alert] in
+      if let alert, alert.presentingViewController != nil, !alert.isBeingDismissed {
+        deduplicateAlertActionViews(alert)
+      }
+    }
+  }
+  /// On iOS 27 an alert action can have two nested buttons in the automation tree.
+  /// Keep the accessible outer button and leave VoiceOver's hierarchy intact.
+  @available(iOS 17.0, *)
+  static func deduplicateAlertActionViews(_ alert: UIAlertController) {
+    guard let root = alert.viewIfLoaded else { return }
+    var pending = root.subviews
+    while let sub = pending.popLast() {
+      if sub is UITextInput { continue }
+      if sub.isAccessibilityElement, sub.accessibilityTraits.contains(.button) {
+        let id = sub.accessibilityIdentifier.flatMap { $0.isEmpty ? nil : $0 }
+        let label = sub.accessibilityLabel.flatMap { $0.isEmpty ? nil : $0 }
+        if id != nil || label != nil {
+          var hasDuplicate = false
+          var hasOtherControl = false
+          var stack = sub.subviews
+          while let child = stack.popLast() {
+            if child is UITextInput {
+              hasOtherControl = true
+              break
+            }
+            if child.accessibilityTraits.contains(.button) {
+              if let id, let childId = child.accessibilityIdentifier, !childId.isEmpty {
+                hasOtherControl = id != childId
+              } else {
+                hasOtherControl = label == nil || child.accessibilityLabel != label
+              }
+              if hasOtherControl { break }
+              hasDuplicate = true
+            }
+            stack.append(contentsOf: child.subviews)
+          }
+          if hasDuplicate && !hasOtherControl {
+            sub.automationElements = []
+            continue
+          }
+        }
+      }
+      pending.append(contentsOf: sub.subviews)
+    }
   }
   private func focusSheet(_ phase: String, _ target: UIView?) {
     UIAccessibility.post(notification: .screenChanged, argument: target)

@@ -304,6 +304,8 @@ pub(super) fn populate_all_sides_for_node(
             (TabBarItem { node, bar: outlet, ..TabBarItem::default() }, String::new()),
         );
         sides.shadows.insert(key, (BoxShadow { node, ..BoxShadow::default() }, String::new()));
+        sides.pointer_targets.insert(key, (PointerTarget::new(node, 1, 0, 0), "pointer".into()));
+        sides.scroll_edges.insert(key, (ScrollEdge { node, effect: 1 }, String::new()));
         sides
             .form_controls
             .insert(key, (FormControl { node, ..FormControl::default() }, String::new()));
@@ -311,6 +313,7 @@ pub(super) fn populate_all_sides_for_node(
             .shortcuts
             .insert(key, (Shortcut { node, ..Shortcut::default() }, format!("Meta+{node}")));
         sides.context_menus.insert(key, (ContextMenu { node, target: outlet }, String::new()));
+        sides.refreshes.insert(key, (Refresh::new(node, 0b10), String::new()));
         sides.viewports.insert(key, (ViewportFit { node, cover: 0 }, String::new()));
         sides.covered.insert(key, (Covered { node, whole: 0 }, String::new()));
     }
@@ -610,4 +613,38 @@ fn clone_reference_counts_incoming_rows_without_installing_an_index() {
     assert_eq!(held.entries()[0].0.visit, 7);
     #[cfg(any(not(target_os = "ios"), exact_native))]
     assert!(held.entry_index.is_none(), "the reference ran navigation maintenance");
+}
+
+#[cfg(exact_native)]
+#[test]
+fn scroll_edge_effect_outside_range_is_refused() {
+    let root = node_item(1, 1, 0., 0, vec![]);
+    let h = Header {
+        schema: SCHEMA,
+        session: 1,
+        generation: 1,
+        revision: 1,
+        whole: 1,
+        ..Header::default()
+    };
+    let mut bad = Sides::default();
+    bad.scroll_edges.insert(1, (ScrollEdge::new(1, 4), String::new()));
+    let rev = encode(h, &[1], &[&root], &bad, vec![]).unwrap();
+    let err = Snapshot::default().apply(&rev).unwrap_err();
+    assert!(err.contains("ScrollEdge.effect outside 0..=3"), "unexpected refusal: {err}");
+}
+
+#[cfg(feature = "native_headers")]
+#[test]
+fn scroll_edge_appends_without_shifting_existing_catalogue_discriminants() {
+    let admission = crate::ADMISSION_HEADERS[0].1;
+    assert!(admission.contains("case `documenttitle` = 40"), "DocumentTitle shifted in admission");
+    assert!(admission.contains("case `colourscope` = 41"), "ColourScope shifted in admission");
+    assert!(admission.contains("case `scrolledge` = 47"), "ScrollEdge missing at 47 in admission");
+    let native_tier2 = crate::TIER2_HEADERS[2].1;
+    assert!(native_tier2.contains("case `glyphlines` = 41"), "GlyphLines shifted in native-tier2");
+    assert!(
+        native_tier2.contains("case `scrolledge` = 46"),
+        "ScrollEdge missing at 46 in native-tier2"
+    );
 }

@@ -42,8 +42,8 @@ impl Default for RotateAxis {
     }
 }
 
-/// `rotate`'s value: `none`, `<angle>`, `x|y|z <angle>`, or
-/// `<number>{3} <angle>`, as its axis and its angle in degrees.
+/// CSS rotation as an axis and an angle in degrees. A keyword or numeric axis
+/// can appear on either side of the angle.
 pub fn rotate(text: &str) -> Option<([f32; 3], f32)> {
     #[cfg(target_arch = "wasm32")]
     return LINKED.get().and_then(|p| (p.0)(text));
@@ -268,7 +268,12 @@ mod tests {
         assert_eq!(rotate("45deg"), Some(([0.0, 0.0, 1.0], 45.0)));
         assert_eq!(rotate("x 0.25turn"), Some(([1.0, 0.0, 0.0], 90.0)));
         assert_eq!(rotate("30deg y"), Some(([0.0, 1.0, 0.0], 30.0)));
-        assert_eq!(rotate("1 1 0 10deg"), Some(([1.0, 1.0, 0.0], 10.0)));
+        for css in ["1 2 -3 0.25turn", "0.25turn 1 2 -3", "1 2 -3 90"] {
+            assert_eq!(rotate(css), Some(([1.0, 2.0, -3.0], 90.0)), "{css}");
+        }
+        for invalid in ["10deg 1 2", "10deg 1 2 3deg", "0 0 0 10"] {
+            assert_eq!(rotate(invalid), None, "{invalid}");
+        }
         assert_eq!(rotate("none"), Some(([0.0, 0.0, 1.0], 0.0)));
         assert_eq!(rotate("12"), Some(([0.0, 0.0, 1.0], 12.0)));
         assert_eq!(rotate("w 10deg"), None);

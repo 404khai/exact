@@ -78,12 +78,15 @@ pub struct PaintInputs<'a> {
     pub translate_percent: Option<[f32; 2]>,
     pub translate_z: Option<f32>,
     pub scale: Option<f32>,
+    /// An authored none cancels playback without discarding the latest pose.
+    pub skip_transition: [bool; 2],
     /// Position of the authored pivot relative to the centre of the mounted box.
     pub scale_origin: Option<[f32; 2]>,
     pub color_scheme: Option<u8>,
     pub accent_color: Option<ScopeColor>,
     pub caret_color: Option<ScopeColor>,
     pub glass_tint: Option<[u32; 2]>,
+    pub scroll_edge_effect: Option<u8>,
 }
 
 impl PaintInputs<'_> {
@@ -335,6 +338,13 @@ impl PaintOp {
             },
         }
     }
+    pub fn skip_transition(layout: bool) -> Self {
+        Self {
+            field: PaintField::Transition,
+            value: PaintValue::Fit(layout.into()),
+            apply: |out, [layout, _], _, _| out.skip_transition[usize::from(layout != 0)] = true,
+        }
+    }
     pub fn scale(bits: u32) -> Self {
         Self {
             field: PaintField::Scale,
@@ -383,6 +393,13 @@ impl PaintOp {
             field: PaintField::GlassTint,
             value: PaintValue::Pair(pair),
             apply: |out, pair, _, _| out.glass_tint = Some(pair),
+        }
+    }
+    pub fn scroll_edge_effect(code: u32) -> Self {
+        Self {
+            field: PaintField::ScrollEdgeEffect,
+            value: PaintValue::Fit(code),
+            apply: |out, [code, _], _, _| out.scroll_edge_effect = Some(code as u8),
         }
     }
 }
@@ -450,11 +467,13 @@ impl Op {
                     | PaintField::TranslatePercent
                     | PaintField::TranslateZ
                     | PaintField::Scale
+                    | PaintField::Transition
                     | PaintField::TransformOrigin
                     | PaintField::ColorScheme
                     | PaintField::AccentColor
                     | PaintField::CaretColor
-                    | PaintField::GlassTint => 0,
+                    | PaintField::GlassTint
+                    | PaintField::ScrollEdgeEffect => 0,
                     PaintField::Border(i) | PaintField::Corner(i) if i < 4 => i,
                     _ => return None,
                 };

@@ -1,4 +1,4 @@
-//! Literal UIKit policies are resolved once per plan. Dynamic scale, opacity and
+//! UIKit timings are resolved once per plan and gated per mounted row. Dynamic scale, opacity and
 //! dimensions continue to come from the mounted row, including in keyed lists.
 use crate::sites::{enclosing, literal_prop};
 use exact_motion::{Easing, Property, TimingFunction, Transition, TransitionProperty, Transitions};
@@ -14,7 +14,8 @@ pub type Policies = Box<[(u32, Presentation)]>;
 pub struct Presentation {
     pub continuous: bool,
     pub rotation: Option<([f32; 3], f32)>,
-    /// 0 = default, 1 = none, 2 = pan-x, 3 = pan-y.
+    /// Low two bits select auto, none, pan-x or pan-y. Bits 2 and 3
+    /// request incremental pan deltas and the matching release velocity.
     pub touch: u32,
     /// Bits 0..3 select scale, opacity, translate and height respectively.
     /// Bit 5 binds translation to a scale pivot instead of a separate transition.
@@ -26,6 +27,10 @@ pub struct Presentation {
     pub depth: u32,
     pub photo: bool,
     pub target: bool,
+}
+
+pub fn hears_pan(plan: &Plan) -> bool {
+    plan.handlers.iter().any(|h| h.event == EventKind::Pan)
 }
 
 pub fn selects(b: &BindingsRow) -> bool {
@@ -148,6 +153,27 @@ impl Presentation {
             };
             self.rotation = Some(rotation);
             return Some(());
+        }
+        if matches!(id, StyleId::Transition | StyleId::LayoutTransition)
+            && crate::direct(plan.code(b.expr), Opcode::Str).is_none()
+        {
+            // Compile one timing list per declaration. Each mounted instance
+            // chooses between the list and none without parsing on a drag.
+            let mut list = None;
+            crate::code::guarded_values::<{ u32::MAX }>(plan, b, |value| {
+                let text = value.as_str()?.trim();
+                if text != "none" {
+                    if list.as_deref().is_some_and(|old| old != text) {
+                        return None;
+                    }
+                    list = Some(text.to_owned());
+                }
+                Some(())
+            })?;
+            return self.transition(
+                list.as_deref().unwrap_or("none"),
+                id == StyleId::LayoutTransition,
+            );
         }
         let text = plan.str(StrId(crate::direct(plan.code(b.expr), Opcode::Str)?));
         match id {
@@ -274,6 +300,18 @@ pub fn resolve(plan: &Plan) -> Policies {
                     row.photo = photo;
                 }
             }
+        }
+        let hears = |event| {
+            node.handlers
+                .iter()
+                .any(|id| plan.handler(id).event == event)
+        };
+        if hears(EventKind::Pan) {
+            row.touch |= if hears(EventKind::Panrelease) {
+                4 | 8
+            } else {
+                4
+            };
         }
         if row.styled() || row.depth != 0 {
             let entry = rows.entry(i as u32).or_default();

@@ -39,8 +39,6 @@ a_product_with_no_secure_field_links_no_secure_capture = "Require Navigation to 
 native_field_policy_counts_entries = "Publish an engine with one field and 8 then 64 retained labels, with the field slot installed on its own and beside hover. Count entries at the start of the production field policy and require 1 per publication, and 0 with the slot absent. Seed calling the policy on the retained labels and refuse the extra entries. Report counts and time."
 
 [test_identifiers]
-native_back_uses_bound_control_identifier = 'In development and release, open a route with a visible UINavigationBar whose navigationBack names a control with testId. Activate app.navigationBars.buttons[id], then verify that rename and removal on the retained control update that same native Back button. Awaits the scene binding from the authored node to the native Back item.'
-native_tab_uses_authored_control_identifier = 'In development and release, activate app.tabBars.buttons[id] on a route tab whose authored control has testId. Rename and clear testId while that tab stays mounted and check that the previous identifier disappears and the untagged item selects the route. Awaits a native tab bar and the binding from its authored controls to its items.'
 ios_16_roleless_view_keeps_identifier_without_voiceover_container = 'On iOS 16, query a tagged roleless UIView by its accessibilityIdentifier and verify that a VoiceOver traversal adds neither a stop nor an empty-label container.'
 ios_16_viewless_tag_under_synthesized_control = 'On iOS 16, query a tagged viewless child under a synthesized accessibility control. Verify that the outside tree exposes the parent control by role and name and exposes no separate child with the authored identifier.'
 

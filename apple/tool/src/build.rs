@@ -168,6 +168,7 @@ use publication::{directory_bytes, launch_link, worlds};
 #[cfg(test)]
 use publication::{plist, plist_for_world};
 pub use scene_headers::scene_headers;
+pub use swift_hooks::window_hooks::SCROLL_EDGE_HOOKS;
 pub use swift_hooks::{
     emit_image_loader_hooks, emit_row_raster_list_links, scene_catalogue, TIER2_TEXT_C_HEADER,
     WORKER_ENGINE_C_HEADER,
@@ -497,6 +498,8 @@ fn build_at(
     let mut material = false;
     let mut box_shadow = false;
     let mut transform = false;
+    let mut scroll_edge = false;
+    let mut refresh = false;
     let mut native_tab_bar = false;
     let mut custom_fonts = false;
     let mut app_fonts: Vec<String> = Vec::new();
@@ -588,66 +591,26 @@ fn build_at(
         }
         images = canvas_images
             || !canvas && (resident.is_some() || crate::selection::native(&plan, "Image"));
-        let uses_video = exact_core_link::plan_uses_video(&plan);
-        if canvas && uses_video {
-            return Err("plans combining Canvas and <video> are not yet supported on Apple".into());
-        }
-        video = !canvas && (resident.is_some() || uses_video);
-        if video {
-            sources.push(root().join("apple/video/VideoView.swift"));
-        }
-        let (has_native_views, app_native_sources) =
-            native_views::select(&plan, app_dir, canvas, resident.is_some())?;
-        native_views = has_native_views;
-        if native_views {
-            sources.push(root().join("apple/native-views/NativeViewHost.swift"));
-            sources.extend(app_native_sources);
-        }
-        let uses_select = exact_core_link::plan_uses_select(&plan);
-        select_control = !canvas && (resident.is_some() || dynamic_core || uses_select);
-        if select_control {
-            sources.push(root().join("apple/swift/Select.swift"));
-        }
-        let uses_material = exact_core_link::plan_uses_material(&plan);
-        if canvas && uses_material {
-            return Err(
-                "plans combining Canvas and native glass/materials are not yet supported on Apple"
-                    .into(),
-            );
-        }
-        material = !canvas && (resident.is_some() || uses_material);
-        if material {
-            sources.push(root().join("apple/glass/GlassHost.swift"));
-        }
-        let uses_box_shadow = exact_core_link::plan_uses_box_shadow(&plan);
-        box_shadow = !canvas && (resident.is_some() || uses_box_shadow);
-        if box_shadow {
-            sources.push(root().join("apple/shadow/BoxShadowHost.swift"));
-        }
-        let uses_transform = crate::selection::uses_box_transforms(&plan);
-        transform = !canvas && (resident.is_some() || uses_transform);
-        if transform {
-            sources.push(root().join("apple/transform/TransformHost.swift"));
-        }
-        let uses_native_tab_bar = exact_core_link::plan_uses_native_tab_bar(&plan);
-        if canvas && uses_native_tab_bar {
-            return Err(
-                "plans combining Canvas and native UITabBarController are not yet supported on Apple"
-                    .into(),
-            );
-        }
-        native_tab_bar = !canvas && (resident.is_some() || uses_native_tab_bar);
-        if native_tab_bar {
-            sources.push(root().join("apple/tabs/TabBarHost.swift"));
-        }
-        app_fonts = exact_apple_stamp::plist::collect_bundled_fonts(app_dir, &plan);
-        let uses_custom_fonts = !app_fonts.is_empty()
-            || exact_core_link::plan_uses_custom_fonts(&plan)
-            || exact_core_link::plan_uses_font_typography(&plan);
-        custom_fonts = resident.is_some() || dynamic_core || uses_custom_fonts;
-        if custom_fonts {
-            sources.push(root().join("apple/fonts/FontsHost.swift"));
-        }
+        let hosts = swift_link::select_opt_in_hosts(
+            &plan,
+            app_dir,
+            canvas,
+            resident.is_some(),
+            dynamic_core,
+            &mut sources,
+        )?;
+        video = hosts.video;
+        native_views = hosts.native_views;
+        select_control = hosts.select_control;
+        material = hosts.material;
+        box_shadow = hosts.box_shadow;
+        let uses_transform = hosts.uses_transform;
+        transform = hosts.transform;
+        refresh = hosts.refresh;
+        scroll_edge = hosts.scroll_edge;
+        native_tab_bar = hosts.native_tab_bar;
+        custom_fonts = hosts.custom_fonts;
+        app_fonts = hosts.app_fonts;
         image_control_hit =
             images && (resident.is_some() || crate::selection::image_control_hit(&plan));
         let universal_images = resident.is_some() || dynamic_core;
@@ -757,7 +720,7 @@ fn build_at(
         own.set_gestures(gestures);
         let gesture_commits = swift_hooks::plan_uses_gesture_commits(&plan);
         let native_interactions =
-            alerts || hrefs || field_keys || hover || gesture_commits || search;
+            alerts || hrefs || field_keys || hover || gesture_commits || search || refresh;
         captured_inputs::add_event_sources(
             &mut sources,
             &plan,
@@ -783,6 +746,8 @@ fn build_at(
             || material
             || box_shadow
             || transform
+            || scroll_edge
+            || refresh
             || native_tab_bar
             || image_load;
         if alerts {
@@ -899,6 +864,8 @@ fn build_at(
             && !select_control
             && !material
             && !box_shadow
+            && !scroll_edge
+            && !refresh
             && !native_tab_bar
             && !hover
             && !visual_effects
@@ -1164,6 +1131,8 @@ fn build_at(
             material,
             box_shadow,
             transform,
+            scroll_edge,
+            refresh,
             native_tab_bar,
             custom_fonts,
             hover,
@@ -1417,6 +1386,8 @@ fn build_at(
             material,
             box_shadow,
             transform,
+            scroll_edge,
+            refresh,
             native_tab_bar,
             custom_fonts,
             app_fonts: &app_fonts,

@@ -684,8 +684,8 @@
         "image-retired-view"
       ],
       "infrastructure": false,
-      "find": "    #if IMAGES\n      #if !(NAVIGATION && BACK_GUARDS)\n",
-      "replace": "    #if IMAGES\n      if views[id] is SceneImageView && seeded(\"image-retired-view\") { return }\n      #if !(NAVIGATION && BACK_GUARDS)\n"
+      "find": "    #if IMAGES\n      #if !NAVIGATION\n",
+      "replace": "    #if IMAGES\n      if views[id] is SceneImageView && seeded(\"image-retired-view\") { return }\n      #if !NAVIGATION\n"
     },
     {
       "file": "ApplierApply.swift",
@@ -897,8 +897,8 @@
         "chrome-large"
       ],
       "infrastructure": false,
-      "find": "        }\n        nav.navigationBar.prefersLargeTitles = colGroup.contains { chrome($0.node)?.large == 1 }\n        for entry in colGroup {\n",
-      "replace": "        }\n        nav.navigationBar.prefersLargeTitles =\n          !seeded(\"chrome-large\") && colGroup.contains { chrome($0.node)?.large == 1 }\n        for entry in colGroup {\n"
+      "find": "        let hidden = syncChromeBackBindings(for: colGroup)\n        nav.navigationBar.prefersLargeTitles = colGroup.contains { chrome($0.node)?.large == 1 }\n        for entry in colGroup {\n",
+      "replace": "        let hidden = syncChromeBackBindings(for: colGroup)\n        nav.navigationBar.prefersLargeTitles =\n          !seeded(\"chrome-large\") && colGroup.contains { chrome($0.node)?.large == 1 }\n        for entry in colGroup {\n"
     },
     {
       "file": "Chrome.swift",
@@ -924,8 +924,8 @@
         "chrome-bar"
       ],
       "infrastructure": false,
-      "find": "          colGroup.last.flatMap { chrome($0.node) }.map { $0.bar == 2 } ?? (colGroup.count <= 1)\n        nav.setNavigationBarHidden(hidden, animated: false)\n        nav.view.layoutIfNeeded()\n",
-      "replace": "          colGroup.last.flatMap { chrome($0.node) }.map { $0.bar == 2 } ?? (colGroup.count <= 1)\n        nav.setNavigationBarHidden(seeded(\"chrome-bar\") ? !hidden : hidden, animated: false)\n        nav.view.layoutIfNeeded()\n"
+      "find": "        if col != 0 || !deferPendingNavigationBarHidden(self, outlet: outlet, hidden: hidden) {\n          nav.setNavigationBarHidden(hidden, animated: false)\n          nav.view.layoutIfNeeded()\n",
+      "replace": "        if col != 0 || !deferPendingNavigationBarHidden(self, outlet: outlet, hidden: hidden) {\n          nav.setNavigationBarHidden(seeded(\"chrome-bar\") ? !hidden : hidden, animated: false)\n          nav.view.layoutIfNeeded()\n"
     },
     {
       "file": "Chrome.swift",
@@ -1928,8 +1928,8 @@
         "skips-guarded-pop-animation"
       ],
       "infrastructure": false,
-      "find": "        guard let nav = navigation[outlet] else { continue }\n        nav.popViewController(animated: true)\n        #if DEVELOPMENT\n",
-      "replace": "        guard let nav = navigation[outlet] else { continue }\n        nav.popViewController(animated: !seeded(\"skips-guarded-pop-animation\"))\n        #if DEVELOPMENT\n"
+      "find": "      guard let nav = navigation[outlet] else { continue }\n      nav.popViewController(animated: !UIAccessibility.isReduceMotionEnabled)\n      #if DEVELOPMENT\n",
+      "replace": "      guard let nav = navigation[outlet] else { continue }\n      nav.popViewController(\n        animated: !UIAccessibility.isReduceMotionEnabled && !seeded(\"skips-guarded-pop-animation\"))\n      #if DEVELOPMENT\n"
     },
     {
       "file": "Navigation.swift",
@@ -1937,8 +1937,8 @@
         "clears-departing-image"
       ],
       "infrastructure": false,
-      "find": "      #if IMAGES\n        (view as? SceneImageView)?.retireImage(keepingDisplay: departing)\n      #endif\n",
-      "replace": "      #if IMAGES\n        (view as? SceneImageView)?.retireImage(\n          keepingDisplay: departing && !seeded(\"clears-departing-image\"))\n      #endif\n"
+      "find": "    #if IMAGES\n      (view as? SceneImageView)?.retireImage(keepingDisplay: departing)\n    #endif\n",
+      "replace": "    #if IMAGES\n      (view as? SceneImageView)?.retireImage(\n        keepingDisplay: departing && !seeded(\"clears-departing-image\"))\n    #endif\n"
     },
     {
       "file": "Navigation.swift",
@@ -1946,8 +1946,8 @@
         "duplicates-pop-attachment-check"
       ],
       "infrastructure": false,
-      "find": "      #if DEVELOPMENT\n        if !departingLayers.isEmpty { worked(\"back-pop-removed-attachment\", 0) }\n      #endif\n",
-      "replace": "      #if DEVELOPMENT\n        if !departingLayers.isEmpty {\n          worked(\"back-pop-removed-attachment\", 0)\n          if seeded(\"duplicates-pop-attachment-check\") { _ = leavesWithPop(layer) }\n        }\n      #endif\n"
+      "find": "    #if DEVELOPMENT\n      if !departingLayers.isEmpty { worked(\"back-pop-removed-attachment\", 0) }\n    #endif\n",
+      "replace": "    #if DEVELOPMENT\n      if !departingLayers.isEmpty {\n        worked(\"back-pop-removed-attachment\", 0)\n        if seeded(\"duplicates-pop-attachment-check\") { _ = leavesWithPop(layer) }\n      }\n    #endif\n"
     },
     {
       "file": "Navigation.swift",
@@ -1955,8 +1955,8 @@
         "rechecks-pop-content"
       ],
       "infrastructure": false,
-      "find": "      }\n      return containsDeparture()\n",
-      "replace": "      }\n      #if DEVELOPMENT\n        if seeded(\"rechecks-pop-content\") { for _ in 0..<16 { _ = containsDeparture() } }\n      #endif\n      return containsDeparture()\n"
+      "find": "    }\n    return containsDeparture()\n",
+      "replace": "    }\n    #if DEVELOPMENT\n      if seeded(\"rechecks-pop-content\") { for _ in 0..<16 { _ = containsDeparture() } }\n    #endif\n    return containsDeparture()\n"
     },
     {
       "file": "Navigation.swift",
@@ -2060,8 +2060,8 @@
         "root-paint-clears-nonfill"
       ],
       "infrastructure": false,
-      "find": "          }\n          let clear =\n            backing.flatMap {\n              (layers[UInt32($0.tag)]?.backgroundColor ?? $0.layer.backgroundColor)?.alpha\n            } == 1\n          let backingEntry = destination\n          for entry in nav.viewControllers {\n            #if BACK_GUARDS\n",
-      "replace": "          }\n          let clear =\n            backing.flatMap {\n              (layers[UInt32($0.tag)]?.backgroundColor ?? $0.layer.backgroundColor)?.alpha\n            } == 1\n            || (backing != nil && seeded(\"root-paint-clears-nonfill\"))\n          #if BACK_GUARDS\n            let backingEntry =\n              seeded(\"keeps-outgoing-backing\") ? nav.topViewController : destination\n          #else\n            let backingEntry = destination\n          #endif\n          for entry in nav.viewControllers\n          where entry === backingEntry || !seeded(\"keeps-covered-backing\") {\n            #if BACK_GUARDS\n"
+      "find": "          }\n          let clear =\n            backing.flatMap {\n              (layers[UInt32($0.tag)]?.backgroundColor ?? $0.layer.backgroundColor)?.alpha\n            } == 1\n          let backingEntry = destination\n          for entry in nav.viewControllers {\n            if pendingPops[outlet] != nil && entry === nav.topViewController\n",
+      "replace": "          }\n          let clear =\n            backing.flatMap {\n              (layers[UInt32($0.tag)]?.backgroundColor ?? $0.layer.backgroundColor)?.alpha\n            } == 1\n            || (backing != nil && seeded(\"root-paint-clears-nonfill\"))\n          let backingEntry =\n            seeded(\"keeps-outgoing-backing\") ? nav.topViewController : destination\n          for entry in nav.viewControllers\n          where entry === backingEntry || !seeded(\"keeps-covered-backing\") {\n            if pendingPops[outlet] != nil && entry === nav.topViewController\n"
     },
     {
       "file": "Navigation.swift",

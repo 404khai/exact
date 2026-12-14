@@ -82,9 +82,13 @@ final class SessionView: UIView {
     var windowHost: AnyObject?
     var splitHost: AnyObject?
     var installing = false
-    #if BACK_GUARDS
-      var departingLayers: Set<CALayer> = [], pendingGuardedPops: [UInt32: UIViewController] = [:]
-    #endif
+    var departingLayers: Set<CALayer> = [], pendingPops: [UInt32: UIViewController] = [:],
+      pendingModalPops: Set<UInt32> = [], pendingBarHidden: [UInt32: Bool] = [:],
+      pendingModalBarHidden: [UInt32: Bool] = [:],
+      interactiveReconcileOutlets: [UInt32: ObjectIdentifier] = [:],
+      interactiveReconcileModals: [UInt32: ObjectIdentifier] = [:],
+      interactiveDivergedNavs: [ObjectIdentifier: ObjectIdentifier] = [:],
+      interactiveChromeCoords: [ObjectIdentifier: ObjectIdentifier] = [:]
     #if ROUTED_PAINT
       var navigationAncestors: [UInt32: Set<UInt32>] = [:]
     #endif
@@ -601,6 +605,8 @@ final class SessionView: UIView {
     closeMaterialHost(self)
     closeBoxShadowHost(self)
     closeTransformHost(self)
+    closeScrollEdgeHost(self)
+    closeRefreshHost(self)
     closeTabBarHost(self)
     closeCustomFontsHook(self)
     closeIbexCarrierHost(self)
@@ -650,6 +656,15 @@ final class SessionView: UIView {
         $0.removeFromParent()
       }
       (navigation, controllers) = ([:], [:])
+      departingLayers.removeAll()
+      pendingPops.removeAll()
+      pendingModalPops.removeAll()
+      pendingBarHidden.removeAll()
+      pendingModalBarHidden.removeAll()
+      interactiveReconcileOutlets.removeAll()
+      interactiveReconcileModals.removeAll()
+      interactiveDivergedNavs.removeAll()
+      interactiveChromeCoords.removeAll()
     #endif
   }
 }
@@ -687,6 +702,8 @@ private func closeAuthHost<T: UIView>(_: T) {}
 @inline(__always) private func closeMaterialHost<T: UIView>(_: T) {}
 @inline(__always) private func closeBoxShadowHost<T: UIView>(_: T) {}
 @inline(__always) private func closeTransformHost<T: UIView>(_: T) {}
+@inline(__always) private func closeScrollEdgeHost<T: UIView>(_: T) {}
+@inline(__always) private func closeRefreshHost<T: UIView>(_: T) {}
 @inline(__always) private func closeTabBarHost<T: UIView>(_: T) {}
 @inline(__always) private func attachTabBarControllerHook<T: UIView>(_: T, _: UIViewController) {}
 @inline(__always) private func prepareCustomFontsHook<T: UIView>(_: T) {}
