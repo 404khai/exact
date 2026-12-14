@@ -1270,6 +1270,28 @@ component App:
     }
 
     #[test]
+    fn bake_keeps_the_authored_percentage_until_the_basis_is_known() {
+        let plan = crate::compile(
+            r#"component App:
+  view:
+    view height=10000:
+      view height="70%" testId="whole"
+      view height="45.67%" testId="hundredths"
+      view height="0.78125%" testId="finer"
+"#,
+        )
+        .unwrap();
+        let mut session = BakedSession::boot(plan, NoData, BootOptions::default()).unwrap();
+        session
+            .compute_layout(session.roots()[0], 200., 100.)
+            .unwrap();
+        for (name, height) in [("whole", 7000.), ("hundredths", 4567.), ("finer", 78.125)] {
+            let id = session.tree().find_by_test_id(name)[0];
+            assert_eq!(session.frame(id).height, height, "{name}");
+        }
+    }
+
+    #[test]
     fn bake_projects_framed_components_slots_and_arm_local_state_without_traps() {
         let text_of = |session: &BakedSession, tid: &str| -> String {
             let t = session.tree();

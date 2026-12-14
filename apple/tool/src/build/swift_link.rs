@@ -82,8 +82,7 @@ pub(super) fn select_opt_in_hosts(
         sources.push(root().join("apple/native-views/NativeViewHost.swift"));
         sources.extend(app_native_sources);
     }
-    let uses_select = exact_core_link::plan_uses_select(plan);
-    let select_control = !canvas && (resident || dynamic_core || uses_select);
+    let select_control = crate::selection::select_control(plan, canvas, resident || dynamic_core);
     if select_control {
         sources.push(root().join("apple/swift/Select.swift"));
     }
@@ -155,6 +154,7 @@ pub(super) fn select_opt_in_hosts(
 }
 
 pub(super) struct SwiftLinkInputs<'a> {
+    pub clipboard_writer: bool,
     pub app: &'a str,
     pub app_dir: &'a Path,
     pub manifest: &'a contract::Manifest,
@@ -328,6 +328,9 @@ pub(super) fn compile_and_link(
     ]);
     args.push(ctx.out.join("Bridge.h").display().to_string());
     source_paths(&mut args, ctx.out, ctx.sdk);
+    if ctx.clipboard_writer {
+        super::clipboard::attach(ctx, &mut args)?;
+    }
     if ctx.native_views {
         native_views::link_frameworks(ctx.app_dir, ctx.sdk_name, ctx.bundle, &mut args)?;
     }
@@ -627,7 +630,7 @@ fn link_and_finalize(
                 ctx.options,
                 ctx.archive_root,
                 (&catalogue, target, piece),
-                ctx.test_identifiers || ctx.text_styles || ctx.navigation,
+                ctx.clipboard_writer || ctx.test_identifiers || ctx.text_styles || ctx.navigation,
             )?
         };
         if !archive.is_file() {

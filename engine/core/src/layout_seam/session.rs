@@ -136,6 +136,8 @@ pub struct SessionInputs {
     pub insets: [i32; 4],
     /// Optional full document layout environment for boot (`LLP 1245.000` S1).
     pub layout_env: Option<LayoutEnv>,
+    /// Preferences for the first exactViewport record, independent of geometry.
+    pub viewport_preferences: u32,
     pub id: u64,
     pub measure: Option<MeasurePoints>,
     pub column: named::FontColumn,
@@ -155,6 +157,7 @@ impl From<u64> for SessionInputs {
             viewport_points: None,
             insets: [0; 4],
             layout_env: None,
+            viewport_preferences: 0,
             measure: None,
             column: Default::default(),
             body: Default::default(),
@@ -174,6 +177,7 @@ impl SessionInputs {
             viewport_points: None,
             insets: [0; 4],
             layout_env: None,
+            viewport_preferences: 0,
             measure: None,
             column: named::FontColumn::from_index(index)?,
             body: Default::default(),

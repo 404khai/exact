@@ -628,6 +628,24 @@ func exact_snapshot_side_text(
   return bytes.withUnsafeBufferPointer {{ $0.baseAddress }}
 }}
 
+// A detached page can queue property animations outside the layer's live
+// animation dictionary. Only the last submission for each key will replay.
+final class DeferredLayer: CALayer {{
+  var queued: [String: CAPropertyAnimation] = [:]
+  override func add(_ animation: CAAnimation, forKey key: String?) {{
+    if let key, key.hasPrefix("exact.keyframe."), let track = animation as? CAPropertyAnimation {{
+      queued[key] = track
+      if track is CABasicAnimation {{ super.add(animation, forKey: key) }}
+    }} else {{
+      super.add(animation, forKey: key)
+    }}
+  }}
+}}
+
+final class DeferredView: UIView {{
+  override class var layerClass: AnyClass {{ DeferredLayer.self }}
+}}
+
 @MainActor
 final class SessionView: UIView {{
   var snapshot: Snapshot?
@@ -725,6 +743,54 @@ func runProbe() {{
   window.makeKeyAndVisible()
   let snap = Snapshot()
   session.snapshot = snap
+
+  for (id, wire, suffix, path) in [
+    (UInt32(301), enterWire, "opacity", "opacity"),
+    (302, spinWire, "transform.scale", "transform.scale"),
+    (303, zeroDurDelayFwdWire, "delay", "zPosition")
+  ] {{
+    let detached = DeferredView(frame: CGRect(x: 0, y: 0, width: 80, height: 20))
+    let backing = detached.layer as! DeferredLayer
+    let paint = DeferredLayer()
+    session.views[id] = detached
+    session.layers[id] = paint
+    snap.nodes[id] = ExactSceneNode(node: id, generation: 1, width: 80, height: 20)
+    snap.keyframeAnims[id] = ExactSceneKeyframeAnim(node: id, flags: 1)
+    snap.keyframeWires[id] = Array(wire.utf8)
+    session.syncMotionApply([id])
+    let key = "exact.keyframe.0." + suffix
+    let targets = suffix == "delay" ? [backing] : [backing, paint]
+    for layer in targets {{
+      check(layer.queued[key] is CAKeyframeAnimation, "expected a deferred \(path) track")
+      check(layer.animation(forKey: key) == nil, "deferred track must be outside the live dictionary")
+    }}
+    if id == 301 {{
+      session.retireMotion(id)
+    }} else {{
+      session.views[id] = nil
+      session.resetRecycledMotionView(id, detached)
+    }}
+    for layer in targets {{
+      let track = layer.queued[key]
+      check(track?.keyPath == path && track?.isRemovedOnCompletion == true
+        && track?.repeatCount == 0 && (track?.duration ?? 1) < 0.001,
+        "retired \(path) must not replay on the next occupant of either layer")
+    }}
+    let extra = CABasicAnimation(keyPath: "position")
+    extra.duration = 1
+    paint.add(extra, forKey: "existing")
+    session.resetPooledMotionLayer(paint)
+    check(paint.animation(forKey: "existing") == nil, "pooling must remove unrelated animations")
+    if targets.contains(paint) {{
+      check(paint.animation(forKey: key) is CABasicAnimation,
+        "pooling must keep the \(path) replacement until the transaction commits")
+    }}
+    session.views[id] = nil
+    session.layers[id] = nil
+    snap.nodes[id] = nil
+    snap.keyframeAnims[id] = nil
+    snap.keyframeWires[id] = nil
+  }}
 
   // --- 1. Tactile Press Feedback + Transform Reapply + Disabled Mid-Press ---
   let btnId: UInt32 = 10

@@ -377,6 +377,9 @@ grow = [
   [5, "Use UIKit admission when checking a Contract for iOS (LLP 1172.012)."],
   [-4, "Share the requested package target and use AppKit plan admission for macOS checks (LLP 1252 D2)."],
   [1, "Preview typed record-copy repairs with the project import policy (LLP 1249)."],
+  [6, "Read development host metadata only for development plans and validate iOS bundle overrides during planning (LLP 1242 D4)."],
+  [10, "Report native source failures with a command to check the affected host (LLP 1258.003 D4)."],
+  [2, "Report every distinct authored call for command refusals from the host as well as the engine."],
 ]
 
 [[piece]]
@@ -429,6 +432,8 @@ grow = [
   [27, "Share one membership check across side tables for consecutive node removals (LLP 1172.023.000 R6)."],
   [-8, "Pack whole and incremental scenes directly from borrowed rows and child lists (LLP 1172.023.000 R7)."],
   [37, "Generate repeated stop records and matching layout readers. LLP 1263."],
+  [24, "Check transparent clip owners and clip-only updates on Apple hosts (LLP 1172.023.000 R15)."],
+  [40, "Generate image-free SVG headers and pin scene IDs for scroll edges and motion across Apple catalogues (LLP 1236.000 D3)."],
 ]
 
 [[piece]]
@@ -459,6 +464,11 @@ grow = [
   [22, "Check grouped defaults against the native paragraph and column settings (LLP 1258.003 D4)."],
   [35, "Bake SVG-only Forma icons into the optional UIKit vector catalogue (LLP 1177.019)."],
   [14, "Check rotation against the gesture presenter’s affine transform (LLP 1172.012)."],
+  [10, "Check UIKit style values with the host template’s scene catalogue (LLP 1242 D2)."],
+  [13, "Share per-node UIKit style admission between per-app and stamped builds (LLP 1242 D2)."],
+  [38, "Classify the clipboard grant, argument count and per-app writer before stamping a UIKit app."],
+  [3, "Report the clipboard grant for a callable write in the iOS build plan (LLP 1172.008)."],
+  [-2, "Use the classified plist, entitlements and privacy declarations when assembling a development bundle (LLP 1242 D3)."],
 ]
 
 [[piece]]
@@ -858,7 +868,10 @@ grow = [
   [18, "Coordinate UIKit sheet drags with scrollable content insets and the window-space pan (LLP 1215.003)."],
   [32, "Select native transform presentation and preserve authored rotation with scale (LLP 1172.012)."],
   [17, "Preserve the layout edge and layer anchor during a UIKit height drag (LLP 1215.003)."],
+  [155, "Keep the native font of each header search editor and test restoration across replacements (LLP 1172.015 E9)."],
+  [110, "Project scene clips and rounded corners on native surfaces while keeping visible overflow, with a reusable UIKit panel probe (LLP 1172.008 E4)."],
   [76, "Commit scale and translation with their animations and check the first frame in the UIKit appearance probe (LLP 1172.012 E1)."],
+  [72, "Match the Apple SVG reader and C bridge to image-free Core publishers and test IDs and headers for both catalogues (LLP 1236.000 D3)."],
   [20, "Ignore a stale keyboard guide across rotation and test safe-width docking, floating guides and shortcut bars (LLP 1172.015 E10)."],
   [222, "Expose splitters to UIKit and deliver guarded accessibility adjustments to their key handlers, with simulator coverage (LLP 1209.005)."],
   [60, "Apply scale pivot offsets on the scale clock and verify resizing and conflicts (LLP 1172.012 E1)."],
@@ -870,6 +883,7 @@ grow = [
   [141, "Update the identifier on the visible UIKit Back and tab buttons as the controls change (LLP 1172.007 E7)."],
   [57, "Expose each nested UIKit alert action once to automation while retaining its accessible button (LLP 1172.015 E2)."],
   [111, "Keep each accessible item on one automation path through UIKit views, lists and modal containers (LLP 1172.015 E2)."],
+  [21, "Use the UIKit select presenter choice to admit the control and its default role (LLP 1258.003)."],
   [232, "Check the possible UIKit controls, roles and popover targets before building the app (LLP 1258.003 D4)."],
   [193, "Present and reset native scroll edge effects for UIKit scroll views that select them (LLP 1172.002 E7)."],
   [473, "Attach a refresh control to the active UIKit scroller and reconcile the spinner after its turn (LLP 1172.002 E7)."],
@@ -888,28 +902,40 @@ grow = [
   [63, "Route native link drag actions through the current session and generation (LLP 1263.003 D1)."],
   [160, "Select local UIKit drop interactions and share Apple policy checks (LLP 1263.003 D1)."],
   [217, "Track typed link previews and dispatch them through native hits (LLP 1263.003 D2)."],
+  [-7, "Share scene catalogue flags between stamped and per-app archives (LLP 1242 D2)."],
+  [2, "Count drag offer reads and launch measurements in the total Swift source budget (LLP 1190 C8)."],
+  [-1, "Share back-button identifier ownership and use immutable association keys (LLP 1172.001 E9)."],
+  [-12, "Share per-node UIKit style admission between per-app and stamped builds (LLP 1242 D2)."],
   [98, "Apply link lift outlines and return to the current UIKit controller (LLP 1263.003 D1)."],
   [245, "Offer embedded photos and ordered files from native Apple links (LLP 1263.003 D1)."],
   [23, "Resolve presented editors against the current window and mounted view for keyboard delivery and dismissal (LLP 1263.002 D1–D2)."],
+  [67, "Carry the paint rank of a viewless wrapper to its mounted siblings and check their tap order (LLP 1172.023.000 R15)."],
   [30, "Route editable hits through the scene and expose the mounted search editor outside the navigation bar (LLP 1263.002 D1)."],
   [36, "Keep viewless identifiers available while UIKit targets the controls inside their frames (LLP 1172.015 E1)."],
+  [2, "Mount the keyboard probe list under its placed session before reading local insets (LLP 1245.000 S1)."],
+  [133, "Keep a navigation list at its reading position through header search activation and test the keyboard handoff (LLP 1263.002 D2)."],
   [2, "Share native timing construction between the two Apple hosts (LLP 1172.012 E1)."],
   [34, "Keep Mac geometry changes with the worker frame they produce (LLP 1252 D3)."],
   [17, "Share Apple keyframe timing and interpolation with AppKit (LLP 1172.012 E4)."],
   [25, "Encode the ordered sharing request for both AppKit presenters. LLP 1258.001 D3."],
   [349, "Share pictures in UIKit from the owning controller and reuse the Apple request decoder. LLP 1263.001 D3."],
+  [38, "Capture the same route's resting list when a floating search field gains focus before UIKit removes safe-area clearance (LLP 1263.002 D2)."],
   [372, "Present a flat navigation menu with UIKit and check the supported shape. LLP 1245.000 S4."],
   [70, "Keep native grouped rows in mixed UIKit text products. LLP 1258.003 D4."],
+  [65, "Sample UIKit appearance and accessibility changes only for documents requesting viewport preferences (LLP 1245.000 S1)."],
   [59, "Reuse unchanged AppKit worker identifiers and store changed names together (LLP 1250.001 D3)."],
   [1, "Select native dialog commands and Back guards before opening each app window. LLP 1172.023.000 section 9."],
   [66, "Give the visible Back button sole ownership of the route guard and reflect disabled changes. LLP 1172.007 E7."],
   [3, "Prune retired Back bindings only on navigation changes and removals. LLP 1172.007 E7."],
   [408, "Admit and present route-owned link menus with current checkmarks. LLP 1245.000 S4."],
   [105, "Animate the current native background after UIKit paints. LLP 1172.012 E4."],
+  [28, "Retire deferred UIKit keyframes before recycling their layers (LLP 1172.012 E1)."],
   [144, "Paint selected linear backgrounds with the local native appearance. LLP 1263."],
   [41, "Use a native text view for selection and share the component traversal with plan admission. LLP 1263."],
   [40, "Preserve UIKit field delegate decisions and distinguish sidebar Clear from Cancel. LLP 1263."],
   [52, "Read display state and mounted search pane visibility for accessibility, adjustments and announcements. LLP 1263."],
+  [23, "Reconcile UIKit photo releases with unchanged authored transforms and exercise both accepted and discarded pans (LLP 1215.003 D4)."],
+  [57, "Continue opaque fit sheet fills through the native safe area and verify selection and repainting (LLP 1245.000 S3)."],
 ]
 
 [[piece]]
@@ -1288,6 +1314,9 @@ grow = [
   [125, "Select the scroll policy for layout pans and test bounded incremental input and release ownership (LLP 1215.003 D1)."],
   [129, "Keep independent timing gates on mounted rows and verify the drag and release values (LLP 1172.012 E1, E4)."],
   [47, "Select UIKit layout transitions and carry independent frame timing and cubic curves (LLP 1215.003)."],
+  [53, "Publish the padding clip on a native view with platform children and cover all four overflow cases (LLP 1172.008 E4)."],
+  [115, "Sample the iOS accessibility text category on launch and resize with tests for pinned roots and refused turns (LLP 1172.015 E5)."],
+  [11, "Select the live UIKit viewport independently of the typography column and test both shared and portable metrics (LLP 1172.015 E5)."],
   [60, "Anchor a visible row across vertical padding changes, lay out opposing insets and report native display mode."],
   [52, "Carry the declared rotation axis and angle to the UIKit presenter and gesture row (LLP 1172.012)."],
   [45, "Carry explicit tabindex focus and test splitter orientation, focus and range normalization (LLP 1209.005)."],
@@ -1318,7 +1347,9 @@ grow = [
   [61, "Publish link drag listeners and deliver bound actions to the mounted source (LLP 1263.003 D1)."],
   [102, "Recheck the live membership before dispatching a typed drop (LLP 1263.003 D1)."],
   [85, "Publish drag listeners and admit typed local previews without items (LLP 1263.003 D2)."],
+  [1, "Share the admitted text blur radius with link selection and omit the presenter for closed zero-radius choices."],
   [22, "Publish numeric lift geometry and the host background role (LLP 1263.003 D1)."],
+  [5, "Carry each mounted node’s negative tab index in the focus metadata shared by Linux and the terminal."],
   [28, "Publish photo paths and names together on the drag offer (LLP 1263.003 D1)."],
   [79, "Publish independent list edits in native windows with dialogs and context menus (LLP 1250.003 D1)."],
   [102, "Select and resolve live px terms on linked pane and window calculations (LLP 1263.000 D4)."],
@@ -1328,6 +1359,7 @@ grow = [
   [17, "Retain unrelated dialogs and install resolved menus on accepted splices (LLP 1250.003 D1)."],
   [-3, "Keep the identity and item of each created node in splice order (LLP 1250.003 D1)."],
   [3, "Carry the mounted plan node in development inspection replies (LLP 1172.025)."],
+  [34, "Prove every eager block row percentage against each fixed parent height on the layout grid (LLP 1190)."],
   [62, "Move native side tables through publication and check storage reuse on install (LLP 1250.003 D1)."],
   [6, "Admit immediate AppKit pivots while retaining the timed scale refusal (LLP 1252 D3)."],
   [27, "Resolve repeated Mac list declarations once per session plan (LLP 1250.003 D1)."],
@@ -1342,6 +1374,7 @@ grow = [
   [47, "Link fixed box math and insets from closed helper templates (LLP 1190)."],
   [167, "Bind native menu actions to the current route and test reused ids. LLP 1245.000 S4."],
   [144, "Select a measured label per paragraph and test inherited changes. LLP 1258.003 D4."],
+  [32, "Carry viewport preference bits through boot and settlement, and project live appearance and accessibility preferences (LLP 1245.000 S1)."],
   [1, "Admit string conversion in a closed display guard. LLP 1190 C7."],
   [6, "Distinguish a disabled route Back control from an absent one and share guard selection. LLP 1172.023.000 section 9."],
   [75, "Publish ranges of created list rows in preorder and check edits across moved subtrees (LLP 1250.003 D1)."],
@@ -1718,6 +1751,11 @@ grow = [
     [1182, "LLP 1232.001 D1-D5: real capability admission across Metal, Vulkan (incl. F16 SPIR-V and lazily allocated transients), WebGPU ring, and wgpu, plus submission-owned per-pass TimestampQueries on Metal, Vulkan, and opt-in Web."],
     [1543, "LLP 1232.002 D1-D5: cross-executor compute, read-write storage, mip views, ReadBuffer, Metal FILE_VERSION=4 workgroup_size, Vulkan GLCompute/COMPUTE_SHADER hazards/LocalSize preflight, shared binding_kind_compatible, and EXACT_GPU_COMPUTE-gated WebGPU ring compute."],
     [5, "Reconcile LLP 1232.001/1232.002 with LLP 1226.001/1226.002 Vulkan present drawer and zero_compressed_image plus MetalStageSlots workgroup_size in quads manifest."],
+    [99, "LLP 1187.003 D1: optional runtime creation hooks with mandatory Vulkan adapter selection."],
+    [153, "LLP 1187.003 D2: draw shared textures into borrowed color attachments and retire views on completion."],
+    [109, "Select runtime creation and borrowed presentation independently, validate runtime extensions, and allow fence-based completion (LLP 1187.003)."],
+    [7, "Expose the graphics binding to a host that borrows images on an ordinary Vulkan device (LLP 1187.003 D2)."],
+    [-4, "Fill compressed Vulkan uploads by block and remove duplicate swapchain imports."],
 ]
 
 [[piece]]
@@ -2273,6 +2311,7 @@ grow = [
   [11, "Reuse box dependencies for local width flags and count length scans on measured rows (LLP 1186.001 Wave 8A)."],
   [34, "Track the new generation of reused layout slots and check rollback through two replacements (LLP 1186 section 3.4)."],
   [1, "Keep intrinsic sizing keywords with their consuming flex parent (LLP 1186 section 3.4)."],
+  [7, "Revalidate the caller that places an absolute or fixed descendant across static parents (LLP 1186.001 W8D)."],
 ]
 
 [[piece]]
@@ -2343,6 +2382,7 @@ grow = [
   [15, "Reuse row positions and rendered counts when editing child orders (LLP 1190 C3)."],
   [11, "Accept finite linked position calculations on the four physical edges (LLP 1263.000 D4)."],
   [7, "Pass the current body font to the layout driver at install and on resize (LLP 1186.000 S13.1)."],
+  [3, "Supply initial viewport preferences independently of layout geometry (LLP 1245.000 S1)."],
 ]
 
 [[piece]]
@@ -2414,6 +2454,8 @@ grow = [
   [171, "Use one Apple web configuration and navigation delegate for the isolated, script-free local reader."],
   [72, "Decode reactive HTML documents and invalidate previous reader loads and measurements on replacement."],
   [18, "Retry a deferred document height until accepted or superseded (LLP 1250.001 D3 and LLP 1253.002)."],
+  [5, "Refuse oversized clipboard writes before allocating a pending pasteboard operation (LLP 1172.008.000)."],
+  [32, "Keep module replies queued until granted and validate clipboard wakes before writing."],
 ]
 
 [[piece]]
@@ -2642,6 +2684,8 @@ grow = [
   [-83, "Move the Flipper One's system interface and key table into its app, which gives the host a keypad's table and the system's keyboard and background (LLP 1231 D4, D8)"],
   [41, "Gate unshown open_modals and modal keydown on live_focus, prune unmounted typed/scroll state, fix nested reveal offsets, commit Wayland configures/pointer_leave, and fix Frame border-radius overflow/dividers."],
   [30, "Let the toolkit draw selected faces during the existing paint walk and read the same pending field value (LLP 1231)."],
+
+  [6, "Exclude the current negative tab index from D-pad and Tab navigation."],
 ]
 
 [[piece]]
@@ -2705,6 +2749,7 @@ grow = [
   [57, "Match AppKit shifted characters and give editing shortcuts to the focused text view (LLP 1253.001)."],
   [39, "Reuse one image layer through native safe-area extension and recycling (LLP 1263.001 D2)."],
   [2, "Set typing hints before the first keystroke in a shared Mac field editor (LLP 1253.000)."],
+  [-3, "Use the generated ClipRect view tier on AppKit (LLP 1172.023.000 R15)."],
   [-7, "Share the native field row between the two Mac editors (LLP 1253.000 D3)."],
   [230, "Select and configure the native recipient field with window-local completion (LLP 1253.000 D4)."],
   [16, "Prepare the key-view cycle when the field editor requests traversal (LLP 1252 D3)."],
@@ -2882,6 +2927,7 @@ grow = [
   [11, "Update host/terminal vt100 0.18 NonZeroU16 sizing, screen_mut scrollback calls, and mutually exclusive bold/dim SGR test assertions."],
   [169, "Preserve breaking whitespace glyph, byte span, and display column in terminal pre-wrap mode with unit and paint regressions."],
   [541, "Fix terminal VT/OSC 8 escape sanitization, per-cell overlay grid, nowrap/pre swap, split wide-grapheme cleanup, POLLHUP/ERR exit, post-flush ack/arming, authored inert modality, scroll/focus repaint/events, unmounted field pruning, nested reveal, reload/inline/keys/raster edges, and unit tests (extracting src/input.rs)."],
+  [1, "Skip a node with a negative tab index when moving keyboard focus."],
 ]
 
 [[piece]]

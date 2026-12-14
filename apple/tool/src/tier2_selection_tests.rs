@@ -443,7 +443,8 @@ fn layout_transition_keeps_its_own_curve_and_uses_the_final_matching_declaration
     crate::admit::ios_links(&plan, false, false, true, true).unwrap();
     assert!(exact_core_link::emit_native(&plan, false, false, true, true).is_err());
     assert!(exact_core_link::emit(&plan).is_err());
-    exact_core_link::emit_appkit(&plan, false, false, true, true).unwrap();
+    let mac = exact_core_link::emit_appkit(&plan, false, false, true, true).unwrap();
+    assert!(mac.contains("skip_transition(true)"));
     let rows = exact_core_plan::presentation::resolve(&plan);
     let [(0, row)] = rows.as_ref() else {
         panic!("only the mounted box should carry a layout transition: {rows:?}");

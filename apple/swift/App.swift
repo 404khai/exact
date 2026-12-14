@@ -403,11 +403,7 @@ final class ScreenController: LaunchScreen {
           #else
             let element = UIAccessibilityElement(accessibilityContainer: parent)
           #endif
-          #if TEST_IDENTIFIERS
-            element.accessibilityIdentifier = testIdentifier(id) ?? String(id)
-          #else
-            element.accessibilityIdentifier = String(id)
-          #endif
+          element.accessibilityIdentifier = testIdentifier(id) ?? String(id)
           element.accessibilityLabel = snapshot.name(id)
           element.accessibilityTraits = snapshot.role(id).traits
           element.accessibilityFrameInContainerSpace =

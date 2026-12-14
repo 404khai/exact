@@ -634,14 +634,16 @@ pub fn is_refresh_owner(node_type: u8) -> bool {
 
 /// Whether `node` binds a non-`None` `refreshing=` prop.
 pub fn node_binds_refreshing(p: &Plan, node: &exact_plan::NodesRow) -> bool {
-    node.bindings.iter().any(|id| {
-        let b = p.binding(id);
-        b.kind == BindingKind::Prop
-            && b.id == crate::vocab::PropId::Refreshing as u16
-            && p.code(b.expr)
-                != [
-                    exact_plan::Opcode::None as u8,
-                    exact_plan::Opcode::Return as u8,
-                ]
-    })
+    node.bindings.iter().any(|id| binding_is_refreshing(p, id))
+}
+
+pub fn binding_is_refreshing(p: &Plan, id: exact_plan::BindingsId) -> bool {
+    let b = p.binding(id);
+    b.kind == BindingKind::Prop
+        && b.id == crate::vocab::PropId::Refreshing as u16
+        && p.code(b.expr)
+            != [
+                exact_plan::Opcode::None as u8,
+                exact_plan::Opcode::Return as u8,
+            ]
 }

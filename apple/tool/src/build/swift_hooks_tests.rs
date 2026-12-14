@@ -489,6 +489,22 @@ fn fold_env_selection_omits_hello_and_selects_fold_regions_and_splits_1245() {
     )
     .unwrap();
     assert!(!crate::selection::fold_env(&plain_viewport_pointer));
+    assert!(!crate::selection::viewport_preferences(
+        &plain_viewport_pointer
+    ));
+    for (name, ty) in [
+        ("prefersReducedMotion", "bool"),
+        ("prefersReducedTransparency", "bool"),
+        ("prefersContrast", "string"),
+        ("prefersColorScheme", "string"),
+    ] {
+        let source = format!(
+            "type V = {{ {name}: {ty} }}\ncomponent App:\n  resource v = exactViewport() as shape V\n  view:\n    text `${{v.{name}}}`\n"
+        );
+        let plan = contract::compile(&source).unwrap();
+        assert!(crate::selection::viewport_preferences(&plan), "{name}");
+        assert!(crate::selection::fold_env(&plan), "{name}");
+    }
 }
 
 #[test]
@@ -681,11 +697,12 @@ component App
 
 #[test]
 fn window_padding_refreshes_for_viewport_samples_without_a_controller_report() {
-    let plan = contract::compile(include_str!(
-        "../../tests/navigation/window_padding.contract"
-    ))
-    .unwrap();
-    let policy = super::owner_policy(&plan);
+    let source = include_str!("../../tests/navigation/window_padding.contract");
+    // Naming the route's scroll adds local side insets beside the window padding.
+    let named = super::owner_policy(&contract::compile(source).unwrap());
+    assert!(named.enabled && named.inset_padding && !named.dynamic_inset_padding);
+    let unnamed = source.replace(r#" navigationScroll="places""#, "");
+    let policy = super::owner_policy(&contract::compile(&unnamed).unwrap());
     assert!(policy.inset_padding && !policy.enabled && !policy.dynamic_inset_padding);
     for (scroll, viewport) in [(true, true), (false, true), (true, false)] {
         let mut out = String::new();
@@ -860,6 +877,15 @@ fn fit_sheet_keeps_owner_and_refreshes_its_measurement_only_on_selected_routes()
     hooks.emit(&mut output);
     assert!(output.contains("refreshFitDetents") && output.contains("invalidateDetents()"));
     assert!(output.contains("[3] as [UInt32]") && output.contains("Bool { route != 0 }"));
+    assert!(!output.contains("paintFitSheet"));
+    hooks.appearance = true;
+    output.clear();
+    hooks.emit(&mut output);
+    assert!(output.contains("paintFitSheet") && output.contains("applyFitSheetGround"));
+    hooks.route_detents.pop();
+    output.clear();
+    hooks.emit(&mut output);
+    assert!(!output.contains("paintFitSheet"));
 }
 
 #[test]
@@ -1051,6 +1077,11 @@ component App:
             selected
         );
         assert_eq!(links.contains("func prepareHeaderSearch("), !selected);
+        assert_eq!(
+            sources.iter().any(|p| p.ends_with("SearchFont.swift")),
+            selected
+        );
+        assert_eq!(links.contains("func preserveSearchFont("), !selected);
         let stack = contract::compile(&format!(
             "routes nav:\n  home \"/\"\ncomponent App:\n  view:\n    main navigationBack=\"back\":\n      header:\n        input type=\"{kind}\" aria-label=\"Find\"\n"
         )).unwrap();

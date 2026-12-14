@@ -938,6 +938,7 @@ where
         let flags = item.node.flags;
         let disabled = flags & exact_scene::flag::DISABLED != 0;
         let focusable = !disabled
+            && !meta.is_some_and(|m| m.negative_tab_index)
             && (flags
                 & (exact_scene::flag::FOCUSABLE
                     | exact_scene::flag::PRESSABLE

@@ -1,4 +1,5 @@
 use crate::Result;
+use exact_apple_stamp::classify::has_heading;
 use exact_engine_origin::{notebook_write_stamps, ClockEntries, CollectionLinks};
 use exact_plan::collection::{Admission, CollectionPlan};
 use exact_schema::{NodeType, PropId};
@@ -618,6 +619,11 @@ fn native_kind(
     exact_scene_images::kind_of_schema(ty, control)
 }
 
+/// Whether this UIKit product links `Select.swift`.
+pub(crate) fn select_control(plan: &exact_plan::Plan, canvas: bool, all_controls: bool) -> bool {
+    !canvas && (all_controls || exact_core_link::plan_uses_select(plan))
+}
+
 /// Select Swift sources with the complete catalogue. The base catalogue omits Image.
 pub fn native(plan: &exact_plan::Plan, kind: &str) -> bool {
     let Some(want) = exact_scene_images::Kind::named(kind).filter(|k| k.name() == kind) else {
@@ -676,13 +682,6 @@ pub(crate) fn kind_refusals(plan: &exact_plan::Plan, draws: bool) -> Vec<KindRef
             })
         })
         .collect()
-}
-
-fn has_heading(plan: &exact_plan::Plan, n: &exact_plan::NodesRow) -> bool {
-    n.bindings.iter().map(|id| plan.binding(id)).any(|b| {
-        b.kind == exact_plan::BindingKind::Prop
-            && u32::from(b.id) == exact_scene::UIKIT_HEADING_PROPERTY
-    })
 }
 
 fn has_reorder_handle(plan: &exact_plan::Plan, node: &exact_plan::NodesRow) -> bool {
@@ -828,38 +827,31 @@ pub(crate) fn style_refusals_for_product(
                 .filter(|b| b.kind == exact_plan::BindingKind::Style)
                 .filter_map(move |b| {
                     let id = b.id as u32;
-                    let (name, carried, heading_only, _) =
-                        exact_scene_images::uikit_style(id).expect("a plan style has a kernel row");
-                    if canvas
-                        && (id == StyleId::BackgroundImage as u32
-                            || (!gesture && id == StyleId::Scale as u32))
-                    {
-                        return Some((i as u32, name));
-                    }
                     let conflicts = id == StyleId::Hyphens as u32
                         && !promoted.is_empty()
                         && (parents.contains(&(i as u32))
                             || ancestor_nodes(plan, n.parent, n.arm)
                                 .any(|id| promoted.contains(&id.0)));
+                    let (name, carried) = exact_apple_stamp::classify::uikit_node_style(
+                        plan,
+                        exact_plan::NodesId(i as u32),
+                        &b,
+                        gesture,
+                        conflicts,
+                    );
+                    if canvas
+                        && (id == StyleId::BackgroundImage as u32
+                            || (!gesture && id == StyleId::Scale as u32)
+                            || exact_core_plan::selection_binding(plan, &b))
+                    {
+                        return Some((i as u32, name));
+                    }
                     let carried = carried
-                        || exact_apple_stamp::gesture::presentation_style(plan, &b, gesture)
-                        || exact_core_plan::presentation::scale_origin(plan, &n, &b)
-                        || exact_scene::uikit_style(id).is_some_and(|r| r.1)
-                        || exact_apple_stamp::classify::native_row_default(plan, &b, conflicts)
-                        || exact_core_plan::plain_text_style(plan, &n, &b) == Some(true)
-                        || (!canvas
-                            && exact_core_plan::selection_binding(plan, &b)
-                            && exact_core_plan::selectable_text::<{ u32::MAX }>(
-                                plan,
-                                exact_plan::NodesId(i as u32),
-                            ))
                         || (tier2 && tier2_carried_style(id))
                         || (gesture && gesture_carried_style(id))
                         || (reorder_handle && id == StyleId::TouchAction as u32)
-                        || (is_input && id == StyleId::OverflowWrap as u32)
-                        || exact_core_plan::visibility::carried(plan, &n, &b);
-                    (!carried && !(heading_only && has_heading(plan, &n)))
-                        .then_some((i as u32, name))
+                        || (is_input && id == StyleId::OverflowWrap as u32);
+                    (!carried).then_some((i as u32, name))
                 })
                 .chain(competing_pan.then_some((i as u32, "pan")))
         })
@@ -1245,11 +1237,27 @@ pub fn keyboard_geometry(plan: &exact_plan::Plan) -> bool {
         .any(|h| h.event == exact_plan::EventKind::Keyboardgeometrychange)
 }
 
+/// Preferences need reports on trait changes even at a fixed window size.
+pub fn viewport_preferences(plan: &exact_plan::Plan) -> bool {
+    plan.resources.iter().any(|res| {
+        plan.str(res.source) == "exactViewport"
+            && plan.type_(res.ty).fields.iter().any(|id| {
+                matches!(
+                    plan.str(plan.field(id).name),
+                    "prefersReducedMotion"
+                        | "prefersReducedTransparency"
+                        | "prefersContrast"
+                        | "prefersColorScheme"
+                )
+            })
+    })
+}
+
 /// Opt-in foldable posture & layout-region sampling selection (`LLP 1245.000` S1, `P9`).
 ///
 /// Select sampling for split routes, viewport fields and styles that read fold geometry.
 pub fn fold_env(plan: &exact_plan::Plan) -> bool {
-    if !plan.route_splits.is_empty() || keyboard_geometry(plan) {
+    if !plan.route_splits.is_empty() || keyboard_geometry(plan) || viewport_preferences(plan) {
         return true;
     }
     let reads_viewport_fold = plan.resources.iter().any(|res| {

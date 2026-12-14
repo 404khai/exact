@@ -260,7 +260,7 @@ fn flow_block(p: &Plan, id: NodesId) -> bool {
 }
 
 // A border style alone can consume the default width inside the declared height.
-fn exact_block_height(p: &Plan, id: NodesId) -> bool {
+fn exact_block_heights(p: &Plan, id: NodesId) -> Option<Vec<i32>> {
     use StyleId::*;
     let in_flow = match crate::sites::enclosing(p, id) {
         Some(outer) => flow_block(p, outer),
@@ -268,51 +268,79 @@ fn exact_block_height(p: &Plan, id: NodesId) -> bool {
         None => p.node(id).arm.is_none(),
     };
     if !in_flow || !flow_block(p, id) {
-        return false;
+        return None;
     }
-    let mut definite = false;
+    let mut heights = Vec::new();
     for b in bindings(p, id).filter(|b| b.kind == BindingKind::Style) {
         match StyleId::from_bit(b.id.into()) {
-            Some(Height) if local_values(p, id, &b, |v| layout_length(v).is_some()) => {
-                definite = true
-            }
+            Some(Height)
+                if local_values(p, id, &b, |v| {
+                    let Some(units) = layout_units(v) else {
+                        return false;
+                    };
+                    heights.push(units);
+                    true
+                }) => {}
             Some(
                 Height | MinHeight | MaxHeight | PaddingTop | PaddingBottom | BorderWidthTop
                 | BorderWidthBottom | BorderStyleTop | BorderStyleBottom,
-            ) => return false,
+            ) => return None,
             _ => {}
         }
     }
-    definite
+    heights.sort_unstable();
+    heights.dedup();
+    (!heights.is_empty()).then_some(heights)
 }
 
 fn absolute(v: &Value) -> bool {
     v.as_str().is_none_or(|s| !s.contains('%'))
 }
 
-// Zero and the full height resolve exactly even when the basis is an odd number of units.
-fn eager_height_value(v: &Value) -> bool {
-    use exact_core::style_ir::literal::basis_points;
-    let percent = v
-        .as_str()
-        .and_then(|s| s.strip_suffix('%'))
-        .filter(|s| crate::computed::parse_css_number_open(s).is_some());
-    layout_length(v).is_some() || matches!(percent.and_then(basis_points), Some(0 | 10_000))
+fn eager_height_value(v: &Value, bases: &[i32]) -> bool {
+    if layout_units(v).is_some() {
+        return true;
+    }
+    let Some(text) = v.as_str().and_then(|s| s.strip_suffix('%')) else {
+        return false;
+    };
+    let Some(percent) = crate::computed::parse_css_number_open(text) else {
+        return false;
+    };
+    let Some(bp) = exact_core::style_ir::literal::basis_points(text) else {
+        return false;
+    };
+    // The baker stores the percentage in f32. Large adjacent hundredths can alias.
+    if exact_num::roundtrip_basis_points(percent as f32) != Some(bp) {
+        return false;
+    }
+    bases.iter().all(|&basis| {
+        let product = i64::from(basis) * i64::from(bp);
+        let units = product / 10_000;
+        product % 10_000 == 0
+            && units <= i64::from(i32::MAX)
+            && f64::from(units as f32) == units as f64
+    })
 }
 
 fn exact_eager_height(p: &Plan, id: NodesId) -> bool {
     use StyleId::*;
-    p.node(id).node_type == NodeType::View as u8
-        && flow_block(p, id)
-        && crate::sites::enclosing(p, id).is_some_and(|parent| exact_block_height(p, parent))
-        // An implied limit can clamp a full height between grid points.
-        && bindings(p, id)
-            .filter(|b| b.kind == BindingKind::Style)
-            .all(|b| match StyleId::from_bit(b.id.into()) {
-                Some(Height) => local_values(p, id, &b, eager_height_value),
-                Some(MinHeight | MaxHeight) => local_values(p, id, &b, |v| layout_length(v).is_some()),
-                _ => true,
-            })
+    if p.node(id).node_type != NodeType::View as u8 || !flow_block(p, id) {
+        return false;
+    }
+    let Some(bases) =
+        crate::sites::enclosing(p, id).and_then(|parent| exact_block_heights(p, parent))
+    else {
+        return false;
+    };
+    // An implied limit can clamp the height between grid points.
+    bindings(p, id)
+        .filter(|b| b.kind == BindingKind::Style)
+        .all(|b| match StyleId::from_bit(b.id.into()) {
+            Some(Height) => local_values(p, id, &b, |v| eager_height_value(v, &bases)),
+            Some(MinHeight | MaxHeight) => local_values(p, id, &b, |v| layout_units(v).is_some()),
+            _ => true,
+        })
 }
 
 fn indefinite_flex_row(p: &Plan, id: NodesId) -> bool {
@@ -348,12 +376,13 @@ fn single_row_template(p: &Plan, port: NodesId) -> Result<(ArmsId, NodesId), &'s
     Ok((arm, NodesId(index as u32)))
 }
 
-fn layout_length(v: &Value) -> Option<f64> {
+fn layout_units(v: &Value) -> Option<i32> {
     let n = v
         .as_number()
         .or_else(|| crate::computed::parse_css_number_open(v.as_str()?.strip_suffix("px")?))?;
     let units = n * 64.;
-    (n >= 0. && units == f64::from(units as i32) && n == f64::from(n as f32)).then_some(n)
+    (n >= 0. && units == f64::from(units as i32) && n == f64::from(n as f32))
+        .then_some(units as i32)
 }
 
 fn guard_frame(p: &Plan, mut arm: Option<ArmsId>, depth: u64, bound: bool) -> bool {
@@ -378,9 +407,14 @@ fn guard_frame(p: &Plan, mut arm: Option<ArmsId>, depth: u64, bound: bool) -> bo
     false
 }
 
-fn local_values(p: &Plan, site: NodesId, b: &BindingsRow, allows: impl Fn(&Value) -> bool) -> bool {
+fn local_values(
+    p: &Plan,
+    site: NodesId,
+    b: &BindingsRow,
+    mut allows: impl FnMut(&Value) -> bool,
+) -> bool {
     use exact_plan::{Opcode, SlotsId};
-    let accepted = |v: &Value| {
+    let mut accepted = |v: &Value| {
         v.as_str()
             .is_none_or(|s| crate::theme::any_token(p, s).is_none())
             && allows(v)
@@ -443,7 +477,7 @@ fn keyed_min_width(p: &Plan, port: NodesId) -> bool {
         match StyleId::from_bit(b.id.into()) {
             Some(MinWidth)
                 if b.written
-                    && local_values(p, row, &b, |v| layout_length(v).is_some_and(|n| n > 0.)) =>
+                    && local_values(p, row, &b, |v| layout_units(v).is_some_and(|n| n > 0)) =>
             {
                 positive = true
             }
@@ -591,7 +625,7 @@ fn full_strip_height(
                     return false;
                 }
             }
-            layout_length(v).is_some_and(|n| n > 0.)
+            layout_units(v).is_some_and(|n| n > 0)
                 || matches!(
                     styles.and_then(|s| (s.parse)(p, &b, v)),
                     Some(crate::Declaration::Set(
@@ -766,11 +800,7 @@ pub(super) fn inspect<const SELECT: u32>(
         count("list.nested-window".into(), AdmissionSite::Node(id));
     }
     if !crate::theme::contextual(links) {
-        // UIKit tracks vertical padding in the size index even with shared web
-        // metrics. Hostless layout tests can request the iOS column directly.
-        let uikit = host == crate::AdmissionHost::UIKit
-            || (host == crate::AdmissionHost::Portable
-                && links.style_column == Some(crate::StyleColumn::Ios));
+        let uikit = host.uikit_viewport(links.style_column);
         for (site, b) in binding_sites(p, id) {
             let vertical = uikit
                 && b.kind == BindingKind::Style
@@ -833,7 +863,7 @@ pub(super) fn repair(missing: &crate::Counts, reason: &mut String) {
         ),
         (
             "list.row-percentage-height",
-            "Use fixed height bounds or height 100% through definite boxes in a horizontal flex strip. For 0% or 100% height on a block view, give its block parent a fixed height on the layout grid. Keep the parent in block flow without vertical padding, borders or height limits",
+            "Use fixed height bounds or height 100% through definite boxes in a horizontal flex strip. For a block view, choose a fixed parent height and a percentage that resolves exactly on the 1/64-point grid in every branch. Keep the parent in block flow without vertical padding, borders or height limits",
         ),
         (
             "list.row-percentage-inset",

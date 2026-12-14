@@ -87,8 +87,7 @@ pub trait Book: Any {
     fn member_work(&self, family: usize) -> Option<(usize, usize)>;
     fn resources(&self) -> ResourceRows<'_>;
     fn sampled_rows(&self) -> &[usize];
-    fn replace_viewport(&mut self, points: [f32; 2]) -> Option<[f32; 2]>;
-    fn replace_viewport_sample(&mut self, sample: viewport::Sample) -> Option<viewport::Sample>;
+    fn viewport_sample_mut(&mut self) -> Option<&mut viewport::Sample>;
     fn surface_rows(&self) -> &[usize];
     fn replace_terminal_surface(
         &mut self,
@@ -279,13 +278,8 @@ impl<const SENDS: bool, const CALLS: bool, const MEMBERS: bool, const PAGINATED:
     fn sampled_rows(&self) -> &[usize] {
         self.viewport.as_ref().map_or(&[], |view| &view.rows)
     }
-    fn replace_viewport(&mut self, points: [f32; 2]) -> Option<[f32; 2]> {
-        let view = self.viewport.as_mut()?;
-        (view.sample.points != points).then(|| core::mem::replace(&mut view.sample.points, points))
-    }
-    fn replace_viewport_sample(&mut self, sample: viewport::Sample) -> Option<viewport::Sample> {
-        let view = self.viewport.as_mut()?;
-        (view.sample != sample).then(|| core::mem::replace(&mut view.sample, sample))
+    fn viewport_sample_mut(&mut self) -> Option<&mut viewport::Sample> {
+        Some(&mut self.viewport.as_mut()?.sample)
     }
     fn surface_rows(&self) -> &[usize] {
         self.terminal_surface

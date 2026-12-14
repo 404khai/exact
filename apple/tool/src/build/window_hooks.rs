@@ -534,6 +534,20 @@ pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
         })
         .collect();
     if !fit.is_empty() {
+        if hooks.appearance {
+            out.push_str(include_str!("../../../swift/FitSheet.swift"));
+            let _ = writeln!(
+                out,
+                r#"@MainActor func paintFitSheet(_ host: SessionView, _ id: UInt32) {{
+  guard !host.modals.navigation.isEmpty, let entry = host.entryByNode[id],
+    entry.modal_group != 0, ({fit:?} as [UInt32]).contains(entry.route),
+    let content = host.controllers[entry.visit]?.viewIfLoaded,
+    let frame = host.snapshot?.node(id)?.frame
+  else {{ return }}
+  applyFitSheetGround(content, frame, host.layers[id] ?? host.views[id]?.layer)
+}}"#
+            );
+        }
         let _ = writeln!(
             out,
             r#"@MainActor func refreshFitDetents(_ view: SessionView, _ geometry: [UInt32]) {{
@@ -629,17 +643,17 @@ pub(crate) fn attach_effect_hosts(
     uses_transform: bool,
     sources: &mut Vec<PathBuf>,
 ) -> (bool, bool, bool) {
-    if !canvas && (resident || exact_core_plan::uses_text_selection(plan)) {
+    let reloadable = resident || dynamic_core;
+    if !canvas && (reloadable || exact_core_plan::uses_text_selection(plan)) {
         sources.push(crate::root().join("apple/selection/SelectableParagraph.swift"));
     }
-    if !canvas && (resident || exact_core_link::plan_uses_gradient(plan)) {
+    if !canvas && (reloadable || exact_core_link::plan_uses_gradient(plan)) {
         sources.push(crate::root().join("apple/gradient/NativeGradient.swift"));
         sources.push(crate::root().join("apple/gradient/UIKitGradient.swift"));
     }
-    let box_shadow = !canvas && (resident || exact_core_link::plan_uses_box_shadow(plan));
-    let transform = !canvas && (resident || uses_transform);
-    let scroll_edge =
-        !canvas && (resident || dynamic_core || exact_core_link::plan_uses_scroll_edge(plan));
+    let box_shadow = !canvas && (reloadable || exact_core_link::plan_uses_box_shadow(plan));
+    let transform = !canvas && (reloadable || uses_transform);
+    let scroll_edge = !canvas && (reloadable || exact_core_link::plan_uses_scroll_edge(plan));
     for (enabled, path) in [
         (box_shadow, "apple/shadow/BoxShadowHost.swift"),
         (transform, "apple/transform/TransformHost.swift"),

@@ -761,7 +761,13 @@ where
             let flags = self.snapshot.item(node).map_or(0, |item| item.node.flags);
             let takes =
                 flags & flag::DISABLED == 0 && flags & (flag::FOCUSABLE | flag::EDITABLE) != 0;
-            takes && (keyed || !self.keyed(node))
+            takes
+                && !self
+                    .companion
+                    .nodes
+                    .get(&node)
+                    .is_some_and(|meta| meta.negative_tab_index)
+                && (keyed || !self.keyed(node))
         };
         let all: Vec<(u32, Rect)> = shown
             .controls

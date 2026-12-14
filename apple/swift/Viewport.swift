@@ -1,6 +1,25 @@
 import UIKit
 
 #if SCROLL && VIEWPORT
+  // A search field in chrome or over a sibling list can move the safe
+  // area before the keyboard frame arrives. UIKit clamps the list then.
+  @MainActor
+  struct SearchListOrigin {
+    weak var scroll: UIScrollView?
+    weak var field: UITextField?
+    let size: CGSize
+    let y: CGFloat
+
+    init?(_ view: UIScrollView) {
+      guard !view.isTracking, !view.isDragging, !view.isDecelerating,
+        ViewportScrollInsets.Position(view).bottom
+      else { return nil }
+      scroll = view
+      size = view.contentSize
+      y = view.contentOffset.y
+    }
+  }
+
   struct ViewportScrollInsets {
     var cover = false
     // UIKit can clamp the offset as soon as the document shrinks. Record
@@ -24,6 +43,7 @@ import UIKit
       var indicators = UIEdgeInsets.zero
       var padding = UIEdgeInsets.zero
       var reorder = ReorderClearance(edges: .zero)
+      var keyboard = false
 
       @MainActor func replace(_ old: Contribution, on scroll: UIScrollView) {
         func changed(_ value: UIEdgeInsets, _ next: UIEdgeInsets, _ before: UIEdgeInsets)
@@ -48,6 +68,7 @@ import UIKit
     }
     var applied: [UInt32: Contribution] = [:]
     var beforeWindowChange: [UInt32: Position] = [:]
+    var floatingSearch: [UInt32: SearchListOrigin] = [:]
     // A nil route names scrolls directly in the window's viewport.
     var routes: [UInt32: UInt32?] = [:]
     var scrolls: [UInt32?: Set<UInt32>] = [:]
@@ -55,6 +76,7 @@ import UIKit
     mutating func locate(_ id: UInt32, route: UInt32?) {
       let previous = routes[id]
       guard previous != .some(route) else { return }
+      floatingSearch[id] = nil
       routes[id] = .some(route)
       if let previous { unlink(id, from: previous) }
       scrolls[route, default: []].insert(id)
@@ -62,6 +84,7 @@ import UIKit
     }
     mutating func remove(_ id: UInt32) -> Contribution? {
       if let route = routes.removeValue(forKey: id) { unlink(id, from: route) }
+      floatingSearch[id] = nil
       mounted.removeValue(forKey: id)
       beforeWindowChange.removeValue(forKey: id)
       return applied.removeValue(forKey: id)
@@ -72,6 +95,34 @@ import UIKit
     }
   }
   extension SessionView {
+    func rememberFloatingSearch(_ field: UITextField) {
+      scrollInsets.floatingSearch.removeAll(keepingCapacity: true)
+      guard field.returnKeyType == .search,
+        let ids = scrollInsets.scrolls[scrollRoute(field)]
+      else { return }
+      for id in ids {
+        guard scrollInsets.applied[id]?.keyboard != true,
+          let scroll = views[id] as? UIScrollView,
+          overlays(field, scroll),
+          var origin = SearchListOrigin(scroll)
+        else { continue }
+        origin.field = field
+        scrollInsets.floatingSearch[id] = origin
+      }
+    }
+    private func overlays(_ field: UITextField, _ scroll: UIScrollView) -> Bool {
+      scroll.window === field.window && !scroll.isHidden && !field.isDescendant(of: scroll)
+        && scroll.bounds.intersects(field.convert(field.bounds, to: scroll))
+    }
+    private func takeFloatingSearch(_ id: UInt32, _ scroll: UIScrollView) -> CGFloat? {
+      guard let saved = scrollInsets.floatingSearch.removeValue(forKey: id),
+        saved.scroll === scroll, saved.size == scroll.contentSize,
+        let field = saved.field, field.isFirstResponder, field.returnKeyType == .search,
+        let key = UInt32(exactly: field.tag), views[key] === field,
+        scrollInsets.routes[id] == .some(scrollRoute(field)), overlays(field, scroll)
+      else { return nil }
+      return saved.y
+    }
     func retireScrollInset(_ id: UInt32, _ view: UIView?, keepingDisplay: Bool) {
       let old = scrollInsets.remove(id)
       guard !keepingDisplay, let scroll = view as? UIScrollView else { return }
@@ -80,18 +131,19 @@ import UIKit
     }
     func locateScrollInset(_ id: UInt32, under parent: UIView) {
       if views[id] is UITextView { return }
-      var route: UInt32?
+      scrollInsets.locate(id, route: scrollRoute(parent))
+    }
+    private func scrollRoute(_ parent: UIView) -> UInt32? {
       #if NAV_CHROME
         var ancestor: UIView? = parent
         while let view = ancestor, view !== self {
           if let content = view as? SceneContent {
-            route = UInt32(exactly: content.tag)
-            break
+            return UInt32(exactly: content.tag)
           }
           ancestor = view.superview
         }
       #endif
-      scrollInsets.locate(id, route: route)
+      return nil
     }
     private func hasScrollInsetBar(_ route: UInt32?) -> Bool {
       #if NAV_CHROME
@@ -162,7 +214,7 @@ import UIKit
           : remainder(0, 0, 0, 0)
         let next = ViewportScrollInsets.Contribution(
           content: content, indicators: indicators, padding: padding,
-          reorder: ReorderClearance(edges: deducted))
+          reorder: ReorderClearance(edges: deducted), keyboard: bottom > overlap.bottom)
         // Padding can trade places with native clearance without changing
         // the applied contribution. The pin still needs the credited amount.
         defer { setHeaderCredit(scroll, deducted.top) }
@@ -174,6 +226,10 @@ import UIKit
         scrollInsets.applied[id] = next == .init() ? nil : next
         next.replace(old, on: scroll)
         guard next.content != old.content || padding != old.padding else { continue }
+        let floatingY = next.keyboard && !old.keyboard ? takeFloatingSearch(id, scroll) : nil
+        let searchY =
+          terms.keyboard.bottom > 0 && content.bottom > old.content.bottom
+          ? takeSearchOrigin(self, id, scroll) ?? floatingY : nil
         // Leave a live pull or momentum with UIKit, including elastic offsets.
         guard !scroll.isTracking, !scroll.isDragging, !scroll.isDecelerating else { continue }
         let after = scroll.adjustedContentInset
@@ -186,12 +242,14 @@ import UIKit
           if end { return max(low, high) }
           return max(low, min(high, value))
         }
+        let origin = position.bottom ? searchY : nil
         let restored = CGPoint(
           x: resolve(
             offset.x + (padding.left - old.padding.left), position.left, position.right,
             -after.left, scroll.contentSize.width + after.right - scroll.bounds.width),
           y: resolve(
-            offset.y + (padding.top - old.padding.top), position.top, position.bottom,
+            (origin ?? offset.y) + (padding.top - old.padding.top), position.top,
+            position.bottom && origin == nil,
             -after.top, scroll.contentSize.height + after.bottom - scroll.bounds.height))
         if restored != scroll.contentOffset { scroll.contentOffset = restored }
       }
@@ -400,6 +458,9 @@ private func sendViewportSample<T: UIView>(
 @inline(__always) private func scrollTermsHook<T: UIView>(
   _: T, _: UInt64, _: UInt32
 ) -> ExactScrollTerms? { nil }
+@inline(__always) private func takeSearchOrigin<T: UIView>(
+  _: T, _: UInt32, _: UIScrollView
+) -> CGFloat? { nil }
 @inline(__always) private func setHeaderCredit<T: UIScrollView>(_: T, _: CGFloat) {}
 @inline(__always) func usesScrollPadding<T: UIView>(_: T) -> Bool { false }
 @inline(__always) private func scrollPaddingHook<T: UIView>(

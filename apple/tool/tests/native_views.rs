@@ -491,6 +491,39 @@ final class MapSurface: ExactNativeInstance {
 }
 
 #[cfg(target_os = "macos")]
+#[test]
+#[ignore = "drives native view clipping on an owned iOS simulator"]
+fn native_view_clips_follow_the_scene_and_clear_on_reuse() -> exact_apple_tool::Result<()> {
+    let temp = tempfile::tempdir().unwrap();
+    let app = temp.path();
+    fs::create_dir_all(app.join("modules/apple")).unwrap();
+    fs::write(
+        app.join("app.json"),
+        r#"{"name":"Clip","app":{"id":"dev.exact.clip","name":"Clip"},"modules":["clip-panel"]}"#,
+    )
+    .unwrap();
+    let source = app.join("app.contract");
+    fs::write(
+        &source,
+        r#"component App:
+  view:
+    main:
+      column:
+        clip-panel width=200 height=56
+        clip-panel width=200 height=56 border-radius=12
+        clip-panel width=200 height=56 overflow="hidden"
+"#,
+    )
+    .unwrap();
+    fs::write(
+        app.join("modules/apple/Clip.swift"),
+        include_str!("appearance/NativeViewClip.swift"),
+    )
+    .unwrap();
+    run_native_panel(&source, "clip")
+}
+
+#[cfg(target_os = "macos")]
 fn run_native_panel(source: &Path, fixture: &str) -> exact_apple_tool::Result<()> {
     use exact_apple_tool::{build, simulator::Simulator};
     use std::time::{Duration, Instant};

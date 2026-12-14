@@ -31,7 +31,7 @@ pub(super) fn boot_admitted<const DATA: bool, const SELECT: u32, const CARRY: bo
         .unwrap_or([space.width as f32 / 64., space.height as f32 / 64.]);
     let insets = inputs.insets;
     let initial_env = inputs.layout_env;
-    let viewport_sample = initial_env.as_ref().map_or_else(
+    let mut viewport_sample = initial_env.as_ref().map_or_else(
         || exact_core_data::viewport::Sample {
             points,
             safe_area: [
@@ -43,6 +43,11 @@ pub(super) fn boot_admitted<const DATA: bool, const SELECT: u32, const CARRY: bo
             ..exact_core_data::viewport::Sample::from_points(points)
         },
         exact_core_data::viewport::Sample::from_env,
+    );
+    viewport_sample.preferences = inputs.viewport_preferences;
+    let viewport_sample = viewport_sample.with_host_body(
+        crate::AdmissionHost::CURRENT.uikit_viewport(links.style_column),
+        inputs.body.points(),
     );
     let mut session = Session {
         plan: plan.clone(),
