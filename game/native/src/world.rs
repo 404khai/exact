@@ -299,7 +299,7 @@ pub trait Consume {
     /// Reads what it has not; returns a note the host reports.
     fn take(&mut self, sim: &Sim, unread: Unread<'_>) -> Option<String>;
     /// A committed player setting in thousandths, on attachment and on change.
-    fn volume(&mut self, _bus: u64, _level: u16) {}
+    fn volume(&mut self, bus: u64, level: u16);
     /// The window left the foreground (true) or came back.
     fn suspend(&mut self, on: bool);
     /// What a held run writes with its other outputs, at its end.
@@ -335,6 +335,7 @@ impl<F: FnMut(&Sim, Unread<'_>)> Consume for F {
         self(sim, unread);
         None
     }
+    fn volume(&mut self, _: u64, _: u16) {}
     fn suspend(&mut self, _: bool) {}
     fn finish(&mut self) -> Option<String> {
         None
