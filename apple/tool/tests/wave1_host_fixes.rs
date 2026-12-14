@@ -494,6 +494,21 @@ struct ViewportKeyboardMain {
       "viewSafeAreaInsetsDidChange must re-fit non-routed cover=false SessionView to \(settled); got \(session.lastResize)"
     )
 
+    // During rotation iOS can move the resting portrait guide to the new bottom
+    // before updating its width or height. There is no editing notification.
+    root.bounds = CGRect(x: 0, y: 0, width: 844, height: 390)
+    root.overrideSafeAreaInsets = UIEdgeInsets(top: 0, left: 47, bottom: 20, right: 47)
+    func landscape(_ rect: CGRect, _ height: CGFloat, _ reason: String) {
+      root.fakeKeyboard.overrideFrame = rect
+      controller.fitViewport(session, cover: true)
+      check(session.lastResize.height == height, "\(reason), got \(session.lastResize)")
+    }
+    landscape(CGRect(x: 0, y: 356, width: 390, height: 34), 390, "stale portrait guide")
+    landscape(CGRect(x: 390, y: 178, width: 454, height: 212), 390, "right floating guide")
+    landscape(CGRect(x: 0, y: 60, width: 844, height: 210), 390, "undocked guide")
+    landscape(CGRect(x: 47, y: 166, width: 750, height: 224), 166, "docked across safe width")
+    landscape(CGRect(x: 0, y: 346, width: 844, height: 44), 346, "landscape shortcut bar")
+
     _ = window
     print("APP_VIEWPORT_COVER_KEYBOARD_PASSED")
     exit(0)
