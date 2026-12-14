@@ -626,7 +626,9 @@ extension SessionView {
         || revision.removals.contains { $0.table == SceneTable.chrome.rawValue }
       var itemRoutes = removedChromeItemRoutes
       for row in revision.chrome_items { itemRoutes.insert(row.route) }
-      applyNavigationChrome(changed: chromeChanged, coverage: coverage, itemRoutes: itemRoutes)
+      applyNavigationChrome(
+        changed: chromeChanged, coverage: coverage, itemRoutes: itemRoutes, gates: gates,
+        nodesRemoved: !removed.isEmpty)
       refreshChromeBadges(self, touched, ancestors)
     #endif
     #if VIEWPORT
@@ -736,6 +738,7 @@ extension SessionView {
       containerAccess.remove(ObjectIdentifier(view))
       bindSpringLink(self, view, nil)
       bindDragLink(self, view, nil)
+      bindLinkMenu(self, view, nil)
       detachGestureBridge(id)
       retireVideo(self, view)
       retireNativeView(self, view)
@@ -944,6 +947,7 @@ extension SessionView {
       updateHover(view, n)
       bindSpringLink(self, view, n)
       bindDragLink(self, view, n)
+      bindLinkMenu(self, view, n)
       if !skipAccess { syncAccess(view, id, n, snapshot) }
     }
     style(id)
