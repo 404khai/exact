@@ -457,7 +457,7 @@ impl<const SELECT: u32> Sites<SELECT> {
         }
         #[cfg(exact_native)]
         if SELECT & exact_core_plan::PROPERTY_WORDS != 0 && self.dialogs {
-            dialogs.publish(&mut tables, native_links, numbers, &rows)?;
+            dialogs.publish(&mut tables, native_links, numbers, &rows, &reader)?;
         }
         #[cfg(exact_native)]
         if self.reorder {
@@ -667,8 +667,13 @@ impl<const SELECT: u32> Sites<SELECT> {
         }
         #[cfg(exact_native)]
         if SELECT & exact_core_plan::PROPERTY_WORDS != 0 && self.dialogs {
-            next.dialogs
-                .publish(&mut next.tables, self.native.copied(), numbers, &next.rows)?;
+            next.dialogs.publish(
+                &mut next.tables,
+                self.native.copied(),
+                numbers,
+                &next.rows,
+                &reader,
+            )?;
         }
         Ok(next)
     }
@@ -728,7 +733,7 @@ impl<const SELECT: u32> Sites<SELECT> {
                 if !last.dialogs.independent(scene, node, Some(&entry)) {
                     return Ok(None);
                 }
-                if let Some(menu) = last.dialogs.menu_for(node, &entry) {
+                if let Some(menu) = last.dialogs.menu_for(scene, node, &entry) {
                     side(&mut fresh, menu);
                 }
                 staged.dialog_updates.push((node, entry));
