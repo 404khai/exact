@@ -61,6 +61,70 @@ fn uikit_rotation_pairs_repeated_declarations_in_order() {
 }
 
 #[test]
+fn uikit_rotation_checks_gesture_ownership_on_decoded_datasets() {
+    use exact_plan::{builder::PlanBuilder, BindingKind};
+    let source = r#"component App:
+  state turned = false
+  state raw = "payload"
+  view:
+    view gesture="pan" rotate=(turned ? "x 40deg" : "-30deg")
+"#;
+    let label = source.replace(
+        r#"gesture="pan""#,
+        r#"data-a=(turned ? "exact-gesture" : raw)"#,
+    );
+    let label = contract::compile(&label).unwrap();
+    exact_core_link::emit_uikit(&label, false, false, true, true).unwrap();
+    let p = contract::compile(source).unwrap();
+    assert!(exact_core_link::admit_ios(&p, false).is_err());
+    let mut builder = PlanBuilder::from_plan(p);
+    let gesture = builder.constant(&Value::str(r#"{"exact-gesture":"pan"}"#));
+    let data = builder.constant(&Value::str(r#"{"label":"pan"}"#));
+    let mut asm = exact_plan::asm::Asm::new();
+    asm.load_slot(SlotsId(1));
+    let opaque = builder.code(asm);
+    let mut asm = exact_plan::asm::Asm::new();
+    let (otherwise, join) = (asm.label(), asm.label());
+    asm.load_slot(SlotsId(0))
+        .jump_if_false(otherwise)
+        .str(builder.str("label"))
+        .jump(join)
+        .place(otherwise)
+        .str(builder.str("exact-gesture"))
+        .place(join)
+        .str(builder.str("pan"))
+        .native_props(1);
+    let conditional = builder.code(asm);
+    let p = builder.finish().unwrap();
+    for (name, expr, allowed) in [
+        ("ordinary", data, true),
+        ("conditional key", conditional, false),
+        ("open", opaque, false),
+        ("serialized", gesture, false),
+    ] {
+        let mut q = p.clone();
+        q.bindings
+            .to_mut()
+            .iter_mut()
+            .find(|b| b.kind == BindingKind::Prop && b.id == exact_schema::PropId::Dataset as u16)
+            .unwrap()
+            .expr = expr;
+        let q = Plan::decode(&q.encode()).unwrap();
+        assert_eq!(
+            exact_core_plan::presentation::has_gesture(&q, &q.node(exact_plan::NodesId(0))),
+            name == "serialized"
+        );
+        let ios = exact_core_link::admit_ios(&q, false);
+        let generated = exact_core_link::emit_uikit(&q, false, false, true, true);
+        assert_eq!(
+            (ios.is_ok(), generated.is_ok()),
+            (allowed, allowed),
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn uikit_accepts_closed_rotation_choices_only() {
     use exact_core_plan::{AdmissionHost, AdmissionSite};
     let plan = |rotation: &str| {

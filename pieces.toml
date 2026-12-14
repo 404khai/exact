@@ -1294,6 +1294,7 @@ grow = [
   [78, "Compile UIKit rotation choices and select the angle and axis for each mounted row (LLP 1172.012 E1)."],
   [17, "Retain unrelated dialogs and install resolved menus on accepted splices (LLP 1250.003 D1)."],
   [-3, "Keep the identity and item of each created node in splice order (LLP 1250.003 D1)."],
+  [43, "Resolve gesture ownership for decoded rotations and share the serialized gesture reader (LLP 1172.012 E1)."],
   [19, "Match each rotation angle to its axis in declaration order and require the native presenter (LLP 1172.012 E1)."],
 ]
 

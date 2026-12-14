@@ -50,7 +50,9 @@ pub(crate) fn rotation_on_node(p: &Plan, node: &NodesRow) -> bool {
             .filter(move |b| b.kind == BindingKind::Style && b.id == style as u16)
     };
     let mut axes = fields(StyleId::RotateAxis);
-    let gesture = has_gesture(p, node);
+    let Some(gesture) = gesture_owner(p, node) else {
+        return false;
+    };
     fields(StyleId::Rotate).all(|angle| {
         axes.next()
             .is_some_and(|axis| p.code(axis.expr) == p.code(angle.expr))
@@ -381,50 +383,112 @@ pub fn scale_origin(plan: &Plan, node: &NodesRow, b: &BindingsRow) -> bool {
 }
 
 pub fn has_gesture(plan: &Plan, node: &NodesRow) -> bool {
-    node.bindings.iter().map(|id| plan.binding(id)).any(|b| {
-        b.kind == BindingKind::Prop
-            && b.id == exact_schema::PropId::Dataset as u16
-            && gesture_dataset(plan, b.expr)
-    })
+    gesture_owner(plan, node) == Some(true)
 }
 
-// Dataset keys are unconditional literals. Follow one path through each value
-// expression and track which stack entries still hold the reserved literal.
-fn gesture_dataset(plan: &Plan, code: exact_plan::Code) -> bool {
+/// A decoded dataset can supply the serialized value directly. An open
+/// string cannot establish which presenter owns the transform.
+fn gesture_owner(plan: &Plan, node: &NodesRow) -> Option<bool> {
+    let mut datasets = node
+        .bindings
+        .iter()
+        .map(|id| plan.binding(id))
+        .filter(|b| b.kind == BindingKind::Prop && b.id == PropId::Dataset as u16);
+    let Some(dataset) = datasets.next() else {
+        return Some(false);
+    };
+    if datasets.next().is_some() {
+        return None;
+    }
+    if let Some(id) = crate::direct(plan.code(dataset.expr), Opcode::Str) {
+        return Some(gesture_spec(plan.str(StrId(id))).is_some());
+    }
+    gesture_dataset(plan, dataset.expr)
+}
+
+pub fn gesture_spec(dataset: &str) -> Option<String> {
+    // NativeProps emits compact JSON and escapes quotes inside dataset values.
+    let (_, rest) = dataset.split_once("\"exact-gesture\":\"")?;
+    let mut out = String::new();
+    let mut chars = rest.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => return Some(out),
+            '\\' => match chars.next()? {
+                '"' => out.push('"'),
+                '\\' => out.push('\\'),
+                '/' => out.push('/'),
+                'n' => out.push('\n'),
+                'r' => out.push('\r'),
+                't' => out.push('\t'),
+                other => out.push(other),
+            },
+            other => out.push(other),
+        }
+    }
+    None
+}
+
+// Dataset keys are unconditional literals. A branch may compute a value,
+// but a key written on just one path cannot establish gesture ownership.
+fn gesture_dataset(plan: &Plan, code: exact_plan::Code) -> Option<bool> {
     use exact_plan::{bytecode::instructions, Opcode as Op, Stdlib, TypesId};
-    let mut stack = Vec::new();
+    let mut stack: Vec<Option<bool>> = Vec::new();
+    let mut joins = BTreeMap::new();
     let mut next = 0;
-    for instruction in instructions(plan.code(code)) {
-        let Ok(op) = instruction else { return false };
+    let mut ops = instructions(plan.code(code));
+    while let Some(instruction) = ops.next() {
+        let op = instruction.ok()?;
         if op.pc < next {
             continue;
+        }
+        if let Some(depth) = joins.remove(&op.pc) {
+            if op.pc != next && depth != stack.len() {
+                return None;
+            }
+            stack.resize(depth, None);
         }
         let id = op.args[0] as usize;
         let pop = match op.op {
             Op::NativeProps => {
-                return stack.len() == 2 * id && stack.iter().step_by(2).any(|&key| key)
+                if !joins.is_empty()
+                    || stack.len() != 2 * id
+                    || ops.next()?.ok()?.op != Op::Return
+                    || ops.next().is_some()
+                {
+                    return None;
+                }
+                return stack
+                    .iter()
+                    .step_by(2)
+                    .try_fold(false, |has, key| Some(has || (*key)?));
             }
-            Op::Jump | Op::Map | Op::Filter => {
+            Op::Jump | Op::JumpIfFalse | Op::JumpIfNone => {
+                if op.op == Op::JumpIfFalse {
+                    stack.pop()?;
+                }
+                if joins
+                    .insert(id, stack.len())
+                    .is_some_and(|n| n != stack.len())
+                {
+                    return None;
+                }
+                if op.op == Op::Jump {
+                    next = *joins.first_key_value()?.0;
+                }
+                continue;
+            }
+            Op::Map | Op::Filter => {
                 next = id;
+                1
+            }
+            Op::DropLocal => continue,
+            Op::Some | Op::Unwrap | Op::Field | Op::Neg | Op::Not => 1,
+            Op::Pop | Op::BindLocal => {
+                stack.pop()?;
                 continue;
             }
-            Op::JumpIfNone
-            | Op::DropLocal
-            | Op::Some
-            | Op::Unwrap
-            | Op::Field
-            | Op::Neg
-            | Op::Not => continue,
-            Op::JumpIfFalse | Op::Pop | Op::BindLocal => {
-                stack.pop();
-                continue;
-            }
-            Op::Call => {
-                let Some(f) = Stdlib::from_wire(id as u8) else {
-                    return false;
-                };
-                f.arity()
-            }
+            Op::Call => Stdlib::from_wire(id as u8)?.arity(),
             Op::List => id,
             Op::Record => plan.type_(TypesId(id as u32)).fields.len as usize,
             Op::Add
@@ -445,7 +509,7 @@ fn gesture_dataset(plan: &Plan, code: exact_plan::Code) -> bool {
             | Op::StoreSlot
             | Op::Refresh
             | Op::MoreResource
-            | Op::RetryResource => return false,
+            | Op::RetryResource => return None,
             Op::Number
             | Op::Bool
             | Op::Str
@@ -472,11 +536,12 @@ fn gesture_dataset(plan: &Plan, code: exact_plan::Code) -> bool {
             | Op::FailedMutation
             | Op::FailureMutation => 0,
         };
-        let Some(start) = stack.len().checked_sub(pop) else {
-            return false;
-        };
+        let start = stack.len().checked_sub(pop)?;
         stack.truncate(start);
-        stack.push(op.op == Op::Str && plan.str(StrId(id as u32)) == "exact-gesture");
+        stack.push(
+            (joins.is_empty() && op.op == Op::Str)
+                .then(|| plan.str(StrId(id as u32)) == "exact-gesture"),
+        );
     }
-    false
+    None
 }

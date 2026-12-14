@@ -1181,29 +1181,6 @@ pub(super) fn field(
     Ok(())
 }
 
-fn gesture_spec(dataset: &str) -> Option<String> {
-    // NativeProps emits compact JSON and escapes quotes inside dataset values.
-    let (_, rest) = dataset.split_once("\"exact-gesture\":\"")?;
-    let mut out = String::new();
-    let mut chars = rest.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '"' => return Some(out),
-            '\\' => match chars.next()? {
-                '"' => out.push('"'),
-                '\\' => out.push('\\'),
-                '/' => out.push('/'),
-                'n' => out.push('\n'),
-                'r' => out.push('\r'),
-                't' => out.push('\t'),
-                other => out.push(other),
-            },
-            other => out.push(other),
-        }
-    }
-    None
-}
-
 pub(super) fn press_feedback(
     sides: &mut Sides,
     node: u32,
@@ -1275,7 +1252,11 @@ fn record_gesture(
         let Some(Value::Str(raw)) = columns.get(PropId::Dataset as u16) else {
             return;
         };
-        let Some(spec) = raw.try_string().ok().and_then(|text| gesture_spec(&text)) else {
+        let Some(spec) = raw
+            .try_string()
+            .ok()
+            .and_then(|text| exact_core_plan::presentation::gesture_spec(&text))
+        else {
             return;
         };
         spec
