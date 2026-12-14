@@ -738,6 +738,7 @@ grow = [
   [43, "Share touched-list arbitration and select incremental UIKit input only for a layout pan (LLP 1215.003)."],
   [821, "Keep retiring sheets and dialogs attached until UIKit finishes their transition and reconcile late requests (LLP 1172.007 E6)."],
   [2679, "Play press feedback and keyframes in UIKit and keep outgoing views with their current transition (LLP 1172.012 E1 and E4)."],
+  [2, "Carry the first insertion position through the existing snapshot visitor (LLP 1215.004)."],
 ]
 
 [[piece]]
@@ -1105,6 +1106,7 @@ grow = [
   [28, "Initialize state slots in the enclosing arm of each repeated or conditional view during static publication."],
   [4, "Use the presenter to admit vertical virtual list padding with shared UIKit metrics (LLP 1263.003 D2)."],
   [737, "Resolve declared press styles and keyframes and project them onto the native scene (LLP 1172.012 E1)."],
+  [7, "Publish the settled first slot of an empty reorder list (LLP 1215.004)."],
 ]
 
 [[piece]]
@@ -2209,6 +2211,7 @@ grow = [
   [1, "Carry the vertical list document origin in the shared reorder description (LLP 1215.004)."],
   [245, "Carry typed gesture targets, pan policy and scale timing through Android deltas. Reuse motion for free height release, action settlement and scale sampling (LLP 1215.005)."],
   [1, "Supply zero top clipping for the shared reorder viewport (LLP 1215.004)."],
+  [1, "Keep the existing origin for Android reorder lists (LLP 1215.004)."],
 ]
 
 [[piece]]

@@ -636,10 +636,8 @@ fn reorder_viewport(
 /// Callback invoked once per mounted reorder handle `(handle_node, disabled)`.
 pub type ExactReorderHandleEmit = extern "C" fn(ctx: *mut c_void, handle_node: u32, disabled: bool);
 
-/// Synchronizes `ReorderSession` from a held snapshot's `Table::Reorder` side table via the
-/// snapshot's own `visit` C ABI entry (`exact_snapshot_visit_reorders` or
-/// `exact_images_snapshot_visit_reorders`), querying Swift only for each mounted list's live
-/// viewport rect and scroll offset. Returns whether the session still owns a touch.
+/// Read rows through the snapshot's visitor and query UIKit once per list for live
+/// geometry. Returns whether the session still owns a touch.
 ///
 /// # Safety
 /// `raw` must be a live `AppleGestureSession` handle, `snapshot_raw` must match the snapshot
@@ -689,7 +687,7 @@ pub unsafe extern "C" fn exact_gesture_reorder_sync_snapshot(
     }
     let mut lists: Vec<ReorderListDesc> = Vec::new();
     for (row, text) in &rows {
-        if row.role != 0 {
+        if row.role != 0 || !row.row_y.is_finite() {
             continue;
         }
         // Keep covered lists mounted so a later input can measure them again.
@@ -706,6 +704,7 @@ pub unsafe extern "C" fn exact_gesture_reorder_sync_snapshot(
             group,
             document_x: port.document_x,
             top_clip: port.top_clip,
+            first_y: f64::from(row.row_y),
             viewport_origin: port.origin,
             viewport_size: port.size,
             scroll_y: port.offset,
@@ -1323,6 +1322,7 @@ mod tests {
                     group: None,
                     document_x: 0.,
                     top_clip: 0.,
+                    first_y: 0.,
                     viewport_origin: [0.0, 100.0],
                     viewport_size: [320.0, 200.0],
                     scroll_y: 0.0,
