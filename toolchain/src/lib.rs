@@ -22,6 +22,7 @@ pub mod trust_publish;
 mod trust_publish_install;
 #[cfg(unix)]
 mod trust_publish_origin;
+mod trust_state;
 mod update;
 use flate2::{read::MultiGzDecoder, Compression, GzBuilder};
 pub use parts::*;
