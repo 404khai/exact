@@ -290,11 +290,39 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         check(attached == info.visit && !split.isCollapsed, "missing initial inspector")
         let panel = host.controllers[info.visit]
         await drainPendingMainTurns()
+        let scroll = UIScrollView()
+        stack.last?.view.addSubview(scroll)
+        let button = UIButton()
+        panel?.view.addSubview(button)
+        func ordered(_ content: [Any]) -> [Any] {
+          inspectorAutomation(host, content, container: accessibilityContainerView)
+        }
+        let group = UIAccessibilityElement(accessibilityContainer: button)
+        func checkOrder() {
+          for item: NSObject in [button, group] {
+            let roots = host.rootAutomationList(ordered([scroll, item]))
+            check(
+              roots.count == 2 && roots.first as? UIView === inspectorChrome(host)?.0.viewIfLoaded
+                && roots[1] as? UIView === scroll, "flat inspector automation")
+          }
+        }
+        checkOrder()
+        check(
+          ordered([scroll, host]).count == 2, "exposed excluded inspector")
+        button.accessibilityViewIsModal = true
+        check(ordered([button]).count == 1, "expanded a modal scope")
+        button.accessibilityViewIsModal = false
+        let column = inspectorChrome(host)?.0.viewIfLoaded
+        column?.accessibilityElementsHidden = true
+        check(ordered([scroll, button]).count == 2, "exposed hidden inspector")
+        column?.accessibilityElementsHidden = false
         split.traitOverrides.horizontalSizeClass = .compact
         split.view.layoutIfNeeded()
         let collapsed = await waitUntil { split.isCollapsed && split.transitionCoordinator == nil }
         await drainPendingMainTurns()
         check(collapsed, "compact size class did not collapse")
+        check(
+          ordered([scroll, button]).count == 2, "exposed collapsed inspector")
         check(host.posts == 0 && host.refused == nil, "collapse posted Back")
         check(
           panel != nil && panel?.navigationController == nil
@@ -311,6 +339,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
           expanded && nav.viewControllers == stack && host.controllers[info.visit] === panel
             && panel?.view.window === window && host.posts == 0,
           "lost detail or inspector on expansion")
+        checkOrder()
         // Check the handoff before UIKit gets the proposed column back.
         // A later reconciliation can hide a second presentation.
         _ = split.delegate?.splitViewController?(

@@ -977,6 +977,7 @@ grow = [
   [12, "Keep the detail stack during split collapse and release the inspector before sheet presentation. LLP 1263."],
   [-27, "Share field edit start and completion with the text input handlers while preserving end-of-edit delivery."],
   [19, "Use the app minimum for Swift compilation, linking and bundle metadata. LLP 1242 D3."],
+  [34, "Expose the visible inspector before the overlapping detail in UIKit automation. LLP 1263."],
 ]
 
 [[piece]]

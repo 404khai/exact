@@ -607,7 +607,14 @@ final class SessionView: UIView {
   #if TEST_IDENTIFIERS
     @available(iOS 17.0, *)
     override var automationElements: [Any]? {
-      get { rootAutomationList(rootAccessibility { accessibleContent(nil, forAutomation: true) }) }
+      get {
+        rootAutomationList(
+          rootAccessibility {
+            inspectorAutomation(
+              self, accessibleContent(nil, forAutomation: true),
+              container: accessibilityContainerView)
+          })
+      }
       set { super.automationElements = newValue }
     }
   #endif
@@ -798,6 +805,11 @@ private func closeAuthHost<T: UIView>(_: T) {}
 @inline(__always) private func closeMaterialHost<T: UIView>(_: T) {}
 @inline(__always) private func closeBoxShadowHost<T: UIView>(_: T) {}
 @inline(__always) private func closeTransformHost<T: UIView>(_: T) {}
+@inline(__always) private func inspectorAutomation<T: UIView>(
+  _: T, _ content: [Any], container _: @MainActor (NSObject) -> UIView?
+) -> [Any] {
+  content
+}
 @inline(__always) private func closeScrollEdgeHost<T: UIView>(_: T) {}
 @inline(__always) private func closeRefreshHost<T: UIView>(_: T) {}
 @inline(__always) private func closeMotionHost<T: UIView>(_: T) {}
