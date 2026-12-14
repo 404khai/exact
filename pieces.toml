@@ -1266,6 +1266,8 @@ grow = [
   [16, "Render nested components and slot fills with the caller’s enclosing items and arguments (LLP 1190)."],
   [310, "Check the scope and initialization of each display input, including callback locals and component arguments (LLP 1190)."],
   [24, "Detect outlets whose caller is missing from a windowed row and suggest an eager list (LLP 1190)."],
+  [8, "Generate product links for the slot fill and nested component fixtures (LLP 1190)."],
+  [-11, "Replay a fill directly from its caller’s frames without a separate fill flag (LLP 1190)."],
 ]
 
 [[piece]]

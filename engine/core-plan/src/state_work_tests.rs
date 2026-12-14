@@ -1094,6 +1094,41 @@ fn revealing_press_sites_in_a_window_row_installs_without_allocating() {
     );
 }
 
+#[test]
+fn a_row_in_a_slot_fill_replays_only_the_changed_leaf_in_its_callers_scope() {
+    let source = r#"component App:
+  state label = "old"
+  action change:
+    label = "new"
+  view:
+    view:
+      for name in ["caller"] key=name:
+        Wrapper():
+          view:
+            for k in range(8) key=k:
+              text (k == 2 ? `${name} ${label}` : name) testId=`label-${k}`
+        Wrapper():
+          view
+component Wrapper:
+  slot
+  view:
+    view:
+      for word in ["wrapper"] key=word:
+        children
+"#;
+    let plan = contract::compile_at_tier(source, contract::ComponentTier::Frames).unwrap();
+    assert_eq!(plan.component_defs.len(), 1);
+    let mut links = crate::DYNAMIC;
+    links.property_mask |= crate::COMPONENTS;
+    let mut live = crate::boot_selected(&plan, 1, Default::default(), "/", 0., links).unwrap();
+    let label = live.target("label-2").unwrap();
+    assert_eq!(live.reader().get(label).unwrap().text, "caller old");
+    let before = live.state.as_ref().unwrap().evaluations;
+    live.action(ActionsId(0), &[]).unwrap();
+    assert_eq!(live.reader().get(label).unwrap().text, "caller new");
+    assert_eq!(live.state.as_ref().unwrap().evaluations - before, 1);
+}
+
 /// Keyed regions nested more than one level deep are kept at every depth: a change read
 /// only by one leaf renders only that leaf occurrence, a local write inside a depth-2 leaf
 /// renders only that leaf, and edits at every depth (and refused edits) equal a cold boot.

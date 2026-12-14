@@ -1,7 +1,7 @@
 //! A navigation panel defers its children until its first selection (LLP 1190 C4).
 //! Like [`Forest::render`] and [`Forest::occurrence`], this traversal lets the caller
-//! keep a keyed region that is a node's only content. Ordinary nested rows inside
-//! panels, component bodies and slot fills render with their parent. List windows
+//! keep a keyed region that is a node's only content. Ordinary nested rows that
+//! need a panel gate or component call render with their parent. List windows
 //! keep their own renderer. Only products with the panel link use this traversal.
 use super::{
     within_tracking, CallerScope, Enclosing, Forest, Fresh, Hook, Keyed, Link, Rendered, ScopePath,
@@ -322,7 +322,7 @@ impl<G: Gate> Walk<'_, '_, G> {
                     let stand = (self.gate).holds(*id, &path, self.previous, self.writes, live);
                     let sole = forest.sole(Group::Node(*id));
                     let needs_parent =
-                        slots.needs_parent() || stand != Stand::Free || self.inside != 0;
+                        slots.call.is_some() || stand != Stand::Free || self.inside != 0;
                     match (sole, self.keep.as_deref_mut()) {
                         _ if stand == Stand::Held => {}
                         (Some(region), Some(keep)) if keep.keeps(p, region, needs_parent) => {

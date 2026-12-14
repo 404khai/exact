@@ -116,26 +116,13 @@ struct SlotLink<'a> {
 struct ScopePath<'a> {
     chain: Option<&'a Link<'a>>,
     call: Option<&'a SlotLink<'a>>,
-    in_fill: bool,
 }
 
 impl<'a> ScopePath<'a> {
-    fn needs_parent(self) -> bool {
-        // Even an outermost fill needs its caller's scope.
-        self.call.is_some() || self.in_fill
-    }
-
     fn fill(self, def: u32) -> Option<(&'a Context<Value>, u32, Self)> {
         let link = core::iter::successors(self.call, |link| link.caller.call)
             .find(|link| link.def == def)?;
-        Some((
-            link.context,
-            link.slot_arm?,
-            Self {
-                in_fill: true,
-                ..link.caller
-            },
-        ))
+        Some((link.context, link.slot_arm?, link.caller))
     }
 
     fn frames(self) -> Vec<Enclosing> {
@@ -1097,7 +1084,7 @@ impl Forest {
                             })?;
                     let sole = hook.as_deref_mut().and_then(|h| {
                         let region = self.sole(Group::Node(*id))?;
-                        h.keeps(p, region, slots.needs_parent())
+                        h.keeps(p, region, slots.call.is_some())
                             .then_some((region, h))
                     });
                     match sole {

@@ -3,8 +3,9 @@
 //! the bytes it charged and its rows' slots. A turn renders the occurrences whose reads,
 //! item or local state changed and places only their rows. Other occurrences keep their
 //! rows, bindings and receipts. A nested keyed region that is a node's only content can
-//! replay its enclosing items independently. Inside a panel, component body or slot fill,
-//! ordinary rows render with their parent. List windows render separately.
+//! replay its enclosing items independently, including in a caller's slot fill. Ordinary
+//! rows that need a panel gate or a component call render with their parent. List
+//! windows render separately.
 use super::*;
 pub(in crate::state) mod readers;
 #[cfg(exact_core_no_std)]
