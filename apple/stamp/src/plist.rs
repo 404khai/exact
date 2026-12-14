@@ -60,6 +60,32 @@ pub fn validate_apple_version(field: &str, raw: &str) -> Result<(), StampError> 
     }
 }
 
+/// Resolve the same deployment requirement for a stamped host and a per-app link.
+pub fn minimum_os(
+    manifest: &contract::Manifest,
+    host_minimum: Option<&str>,
+) -> Result<String, StampError> {
+    let version = match manifest.json.pointer("/host/ios/minimumOS") {
+        Some(value) => value.as_str().ok_or_else(|| {
+            StampError::new(
+                "stamp.invalid-version",
+                "host.ios.minimumOS must be a string",
+            )
+        })?,
+        None => host_minimum.unwrap_or("17.0"),
+    };
+    validate_apple_version("MinimumOSVersion", version)?;
+    if let Some(floor) = host_minimum {
+        if parse_ver(version) < parse_ver(floor) {
+            return Err(StampError::new(
+                "stamp.minimum-os-too-low",
+                format!("host.ios.minimumOS {version:?} < host minimum {floor}"),
+            ));
+        }
+    }
+    Ok(version.to_owned())
+}
+
 pub fn sanitize_bundle_stem(name: &str) -> String {
     let stem: String = name
         .chars()
@@ -526,24 +552,10 @@ pub(crate) fn options_from_manifest(
         .and_then(|v| v.as_str())
         .unwrap_or(&manifest.name)
         .to_string();
-    let minimum_os = ios
-        .get("minimumOS")
-        .and_then(|v| v.as_str())
-        .map(str::to_string)
-        .or_else(|| sdk.as_ref().map(|s| s.minimum_os_version.clone()))
-        .unwrap_or_else(|| "17.0".into());
-    validate_apple_version("MinimumOSVersion", &minimum_os)?;
-    if let Some(sdk_meta) = &sdk {
-        if parse_ver(&minimum_os) < parse_ver(&sdk_meta.minimum_os_version) {
-            return Err(StampError::new(
-                "stamp.minimum-os-too-low",
-                format!(
-                    "host.ios.minimumOS {minimum_os:?} < host minimum {}",
-                    sdk_meta.minimum_os_version
-                ),
-            ));
-        }
-    }
+    let minimum_os = minimum_os(
+        manifest,
+        sdk.as_ref().map(|s| s.minimum_os_version.as_str()),
+    )?;
 
     let device_family = match ios.get("deviceFamily").and_then(|v| v.as_array()) {
         Some(arr) if !arr.is_empty() => arr

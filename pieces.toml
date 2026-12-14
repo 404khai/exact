@@ -470,6 +470,7 @@ grow = [
   [38, "Classify the clipboard grant, argument count and per-app writer before stamping a UIKit app."],
   [3, "Report the clipboard grant for a callable write in the iOS build plan (LLP 1172.008)."],
   [-2, "Use the classified plist, entitlements and privacy declarations when assembling a development bundle (LLP 1242 D3)."],
+  [10, "Validate the deployment requirement once for stamped and linked iOS bundles. LLP 1242 D3."],
 ]
 
 [[piece]]
@@ -926,6 +927,7 @@ grow = [
   [40, "Preserve UIKit field delegate decisions and distinguish sidebar Clear from Cancel. LLP 1263."],
   [52, "Read display state and mounted search pane visibility for accessibility, adjustments and announcements. LLP 1263."],
   [43, "Publish native controls beside the top page once and respect covered navigation. LLP 1263."],
+  [19, "Use the app minimum for Swift compilation, linking and bundle metadata. LLP 1242 D3."],
 ]
 
 [[piece]]

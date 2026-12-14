@@ -442,10 +442,13 @@ fn build_at(
     fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     let bundle = out.join("Hello.app");
     fs::create_dir_all(&bundle).map_err(|e| e.to_string())?;
-    let (sdk_name, triple) = match simulator {
-        true => ("iphonesimulator", prebuilt::TRIPLE),
-        false => ("iphoneos", "arm64-apple-ios16.0"),
+    let sdk_name = if simulator {
+        "iphonesimulator"
+    } else {
+        "iphoneos"
     };
+    let app_target = (resident.is_none() && !reference).then_some(&manifest);
+    let (triple, minimum_os) = swift_link::deployment_target(simulator, app_target)?;
     let sdk = sdk_tool("xcrun", &strings(&["--sdk", sdk_name, "--show-sdk-path"]))?;
     let identifier = format!(
         "org.exact.skeleton.{app}{engine}.{flavor}{}",
@@ -1344,7 +1347,7 @@ fn build_at(
                 &plan,
                 &out,
                 &sdk,
-                triple,
+                &triple,
                 development,
                 carrier_prefix,
                 dynamic_core,
@@ -1383,7 +1386,8 @@ fn build_at(
             identifier: &identifier,
             sdk_name,
             sdk: &sdk,
-            triple,
+            triple: &triple,
+            minimum_os: &minimum_os,
             swift_cache_root,
             archive_root: &archive_root,
             options,
