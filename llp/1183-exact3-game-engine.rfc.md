@@ -88,6 +88,13 @@ The painted hosts' renderer measured direct Metal 21 to 30 % faster than wgpu on
 
 **iOS Simulator.** The simulator aborts when `wgpu` 31.0.1 probes Metal indirect command buffers at device creation. Strict WebGPU compliance excludes its adapter. The simulator alone uses the published 30.0.2 backend until a release includes the [probe guard](https://github.com/gfx-rs/wgpu/commit/041e89aec1b949a283e8568d9f0b9d20d3a7e82e). Windowed, headless and comparison devices use the same backend.
 
+**Optional pipeline warmup.** After the first playing frame commits, a web game can ask the
+worker to prepare one producer’s unused pipelines. The ring starts at most two predictions
+at once and pauses new work while held. A prediction can serve a matching descriptor on
+the same device. Only the submitting frame validates and publishes the handle. Losing the
+device or closing the session discards the predictions. A game without the export ships
+neither the request nor the cache.
+
 **Frame encoding.** The encoder reserves room for the arena and the frame's eight-byte checksum together. Appending the checksum can otherwise double the output buffer and copy the entire arena again. A live handoff checks commands and lengths. A recording also checks the arena.
 
 **What every implementation holds:**
