@@ -678,18 +678,23 @@ fn tab_order_follows_the_current_tab_index() {
   action enableBack
     index = 0
   view
-    column
-      button "Back" tabindex=index testId="back"
-      button "Next" tabindex=0 testId="next" press=enableBack aria-keyshortcuts="n"
+    column width="100%" height="100%"
+      button id="back" tabindex=index testId="back"
+        text "Back"
+      button id="next" tabindex=0 testId="next" press=enableBack aria-keyshortcuts="n"
+        text `Index=${index}`
 "#;
     let mut host =
         Host::boot(compile_terminal(src), "/", (), (), Mode::Fullscreen, 50, 12).unwrap();
+    let _ = host.frame();
     let back = host.find_by_test_id("back").unwrap();
     let next = host.find_by_test_id("next").unwrap();
     let order = host.focusable_order();
     assert!(!order.contains(&back));
     assert!(order.contains(&next));
     host.handle_key(Key::Char('n')).unwrap();
-    let _ = host.frame();
-    assert!(host.focusable_order().contains(&back));
+    assert!(host.frame().grid.text().contains("Index=0"));
+    assert!(host
+        .focusable_order()
+        .contains(&host.find_by_test_id("back").unwrap()));
 }
