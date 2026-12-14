@@ -1206,10 +1206,10 @@ fn rename_nodes(
         .collect()
 }
 
-// Style and surface names are syntax; only their conditions and arguments are values.
+// Class names, surface names and transfer constructors are syntax. Share only their values.
 enum AttrValue<'a> {
     ClassChoice(&'a Expr, &'a Expr, &'a Expr, crate::Span),
-    SurfaceCall(&'a str, &'a [Expr], crate::Span),
+    AttributeCall(&'a str, &'a [Expr], crate::Span),
     Syntax,
     Value(&'a Expr),
 }
@@ -1219,7 +1219,9 @@ fn attr_value(a: &Attr) -> AttrValue<'_> {
         ("class", Expr::Ternary(cond, yes, no, span)) => {
             AttrValue::ClassChoice(cond, yes, no, *span)
         }
-        ("surface", Expr::Call(name, args, span)) => AttrValue::SurfaceCall(name, args, *span),
+        ("surface" | "dataTransfer", Expr::Call(name, args, span)) => {
+            AttrValue::AttributeCall(name, args, *span)
+        }
         ("class" | "surface", _) => AttrValue::Syntax,
         (_, e) => AttrValue::Value(e),
     }
@@ -1229,7 +1231,7 @@ fn attr_value(a: &Attr) -> AttrValue<'_> {
 pub fn attribute_values(a: &Attr) -> &[Expr] {
     match attr_value(a) {
         AttrValue::ClassChoice(value, ..) | AttrValue::Value(value) => std::slice::from_ref(value),
-        AttrValue::SurfaceCall(_, args, _) => args,
+        AttrValue::AttributeCall(_, args, _) => args,
         AttrValue::Syntax => &[],
     }
 }
@@ -1242,8 +1244,14 @@ fn map_attr_value(a: &Attr, mut f: impl FnMut(&Expr) -> Expr) -> Expr {
             Box::new(no.clone()),
             span,
         ),
-        AttrValue::SurfaceCall(name, args, span) => {
-            Expr::Call(name.into(), args.iter().map(f).collect(), span)
+        AttrValue::AttributeCall(name, args, span) => {
+            let fields = args.iter().map(|arg| match arg {
+                Expr::NamedArg(key, value, at) if a.name == "dataTransfer" => {
+                    Expr::NamedArg(key.clone(), Box::new(f(value)), *at)
+                }
+                _ => f(arg),
+            });
+            Expr::Call(name.into(), fields.collect(), span)
         }
         AttrValue::Syntax => a.value.clone(),
         AttrValue::Value(e) => f(e),

@@ -1104,3 +1104,95 @@ component App:
         h.apply(&Op::Present);
     }
 }
+
+#[cfg(exact_native)]
+#[test]
+fn draggable_link_publishes_only_complete_offers() {
+    let source = r#"
+component App:
+  state enabled = true
+  state name = "山"
+  action change:
+    enabled = !enabled
+    name = "É"
+  view:
+    column:
+      button "Change" press=change testId="toggle"
+      link href="/collection" draggable=enabled dataTransfer=DataTransfer(text=name, html=escapeHtml("A&B"), type="x-exact/landmark", data="42") testId="card":
+        text "Collection"
+      link href="/detail" draggable=true dataTransfer=DataTransfer(text=name) testId="plain":
+        text "Plain"
+"#;
+    let plan = contract::compile(source).unwrap();
+    for bad in [
+        source.replace("draggable=enabled ", ""),
+        source.replace("draggable=enabled", "draggable=1"),
+        source.replace("type=\"x-exact/landmark\", ", ""),
+        source.replace("text=name)", "text=name, text=name)"),
+        source.replace("text=name)", "text=1)"),
+        source.replace("text=name)", "text=name, pictures=[name])"),
+        source.replace("draggable=true", "draggable=true draggable=false"),
+        source.replace("text=name)", "files=[name])"),
+        source.replace("link href=\"/detail\"", "view"),
+    ] {
+        assert!(contract::compile(&bad).is_err(), "{bad}");
+    }
+    let (mut h, _) = host(&plan);
+    for (name, enabled) in [("山", true), ("É", false), ("É", true)] {
+        let id = h.node("card");
+        let plain = h.node("plain");
+        assert_eq!(
+            h.scene.row::<exact_scene::Href>(id).unwrap().1,
+            "/collection"
+        );
+        let (row, payload) = h
+            .scene
+            .row::<exact_scene::DragOffer>(plain)
+            .expect("plain offer");
+        assert_eq!(payload, name);
+        assert_eq!(
+            (row.plain_end, row.html_end, row.type_end),
+            (name.len() as u32, name.len() as u32, name.len() as u32)
+        );
+        let offer = h.scene.row::<exact_scene::DragOffer>(id);
+        assert_eq!(offer.is_some(), enabled);
+        if let Some((row, payload)) = offer {
+            let (a, b, c) = (
+                row.plain_end as usize,
+                row.html_end as usize,
+                row.type_end as usize,
+            );
+            assert_eq!(
+                (&payload[..a], &payload[a..b], &payload[b..c], &payload[c..]),
+                (name, "A&amp;B", "x-exact/landmark", "42")
+            );
+        }
+        h.apply(&Op::Press("toggle"));
+        h.apply(&Op::Take);
+        h.apply(&Op::Present);
+    }
+}
+
+#[cfg(exact_native)]
+#[test]
+fn draggable_link_keeps_named_fields_when_a_component_shares_its_argument() {
+    let plan = contract::compile(r#"
+type Place = {
+  name: string,
+  id: string,
+}
+component App:
+  view:
+    Card(place=Place(name="山&", id="42"))
+component Card:
+  props:
+    place: Place
+  view:
+    link href="/detail" draggable=true dataTransfer=DataTransfer(text=place.name, html=escapeHtml(place.name), type="place", data=place.id) testId="card":
+      text place.name
+"#).unwrap();
+    let (mut h, _) = host(&plan);
+    let node = h.node("card");
+    let offer = h.scene.row::<exact_scene::DragOffer>(node).unwrap();
+    assert_eq!(offer.1, "山&山&amp;place42");
+}
