@@ -1340,7 +1340,9 @@ pub(super) fn publish_overflow<const SELECT: u32>(
     if item.flags & exact_scene::flag::SCROLLS == 0 {
         // An overflow clip can have no scrollport. Its padding edge is
         // the inner edge of each painted border, even without travel.
-        if !host.children.is_empty() {
+        // Module children live in the platform view tree.
+        if !host.children.is_empty() || (cfg!(exact_native) && item.kind == Kind::NativeView as u32)
+        {
             let [top, right, bottom, left] = extended
                 .map_or_else(Default::default, |e| e.border)
                 .widths

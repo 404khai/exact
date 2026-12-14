@@ -338,6 +338,7 @@ extension SessionView {
         (views[id] as? SceneImageView)?.clipCorners(from: nil)
       #endif
       clipVideoCornersHook(self, id, nil)
+      clipNativeViewCornersHook(self, id, nil)
       clipMaterialCornersHook(self, id, nil)
       clipBoxCorners(id, nil)
       boxShadowFaceHook(self, id)

@@ -315,11 +315,9 @@ final class SceneNativeViewContainer: UIView {
   private(set) var instance: ExactNativeInstance?
   private(set) var lastIntrinsicSize: CGSize = .zero
   private var nonce: UInt64 = 0
-  private var hasCornerClip = false
 
   override init(frame: CGRect) {
     super.init(frame: frame)
-    clipsToBounds = true
     isOpaque = false
   }
 
@@ -375,28 +373,25 @@ final class SceneNativeViewContainer: UIView {
   }
 
   func clipCorners(from paintLayer: CALayer?, hasClipRect: Bool = false) {
+    // Style installs the scene clip before projecting the paint layer.
     if hasClipRect {
-      if hasCornerClip {
-        hasCornerClip = false
-        if layer.cornerRadius != 0 { layer.cornerRadius = 0 }
-      }
-      return
-    }
-    if let mask = paintLayer?.mask as? CAShapeLayer, let path = mask.path {
+      if layer.cornerRadius != 0 { layer.cornerRadius = 0 }
+    } else if let mask = paintLayer?.mask as? CAShapeLayer, let path = mask.path {
       let copy = (layer.mask as? CAShapeLayer) ?? CAShapeLayer()
       (copy.frame, copy.contentsScale, copy.path) = (mask.frame, mask.contentsScale, path)
       if layer.mask !== copy { layer.mask = copy }
       if layer.cornerRadius != 0 { layer.cornerRadius = 0 }
-      hasCornerClip = true
     } else if let l = paintLayer, l.cornerRadius > 0 {
       if layer.mask != nil { layer.mask = nil }
       if layer.cornerRadius != l.cornerRadius { layer.cornerRadius = l.cornerRadius }
       if layer.cornerCurve != l.cornerCurve { layer.cornerCurve = l.cornerCurve }
       if layer.maskedCorners != l.maskedCorners { layer.maskedCorners = l.maskedCorners }
-      hasCornerClip = true
-    } else if hasCornerClip {
-      (hasCornerClip, layer.cornerRadius, layer.mask) = (false, 0, nil)
+    } else {
+      if layer.mask != nil { layer.mask = nil }
+      if layer.cornerRadius != 0 { layer.cornerRadius = 0 }
     }
+    let clipped = hasClipRect || layer.mask != nil || layer.cornerRadius > 0
+    if clipsToBounds != clipped { clipsToBounds = clipped }
   }
 
   func teardown() {
