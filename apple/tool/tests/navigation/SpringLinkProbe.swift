@@ -1,4 +1,19 @@
 import UIKit
+import UniformTypeIdentifiers
+
+struct ExactSceneDragOffer {
+  var plain_end: UInt32 = 3
+  var html_end: UInt32 = 11
+  var type_end: UInt32 = 15
+}
+enum SceneTable: UInt32 { case dragoffer }
+func exact_snapshot_side_text(_ scene: Snapshot, _ table: UInt32, _ id: UInt64, _ count: inout Int)
+  -> UnsafePointer<UInt8>?
+{
+  precondition(table == SceneTable.dragoffer.rawValue && id == 9)
+  count = scene.bytes.length
+  return scene.bytes.bytes.assumingMemoryBound(to: UInt8.self)
+}
 
 enum SceneFlag { static let disabled: UInt32 = 2 }
 enum Table { case href }
@@ -12,6 +27,10 @@ struct ExactSceneHref {
   var external: UInt32 = 0
 }
 final class Snapshot {
+  var raw: Snapshot { self }
+  var bytes = Data("山<b>A</b>type42".utf8) as NSData
+  var offer: ExactSceneDragOffer? = ExactSceneDragOffer()
+  func row(_ id: UInt32, _ table: SceneTable) -> ExactSceneDragOffer? { offer }
   var link = ExactSceneHref()
   var published = ExactSceneNode()
   var path = "/first"
@@ -109,6 +128,43 @@ enum Probe {
     precondition(installed() != nil)
     bindSpringLink(host, control, nil)
     precondition(installed() == nil && unrelated.view === control)
+    func bindLift() { bindDragLink(host, control, scene.published) }
+    bindLift()
+    let lift = control.interactions.compactMap { $0 as? UIDragInteraction }.first!
+    bindLift()
+    precondition(lift.isEnabled && lift.view === control)
+    func item() -> UIDragItem? { host.linkDragItem(lift, at: point) }
+    let held = item()!
+    scene.covered = true
+    precondition(item() == nil)
+    scene.covered = false
+    scene.offer?.html_end = 99
+    precondition(item() == nil)
+    scene.offer = ExactSceneDragOffer()
+    scroll.contentOffset.y = 120
+    precondition(item() == nil)
+    scroll.contentOffset.y = 0
+    scene.published.generation += 1
+    precondition(item() == nil)
+    bindLift()
+    precondition(lift.view == nil)
+    scene.offer = nil
+    scene.bytes = NSData()
+    bindLift()
+    precondition(!control.interactions.contains { $0 is UIDragInteraction })
+    precondition((held.localObject as? LocalLinkTransfer)?.data == "42")
+    let provider = held.itemProvider
+    precondition(provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier))
+    precondition(!provider.registeredTypeIdentifiers.contains("type"))
+    var received: Data?
+    provider.loadDataRepresentation(forTypeIdentifier: UTType.html.identifier) { bytes, _ in
+      DispatchQueue.main.async { received = bytes }
+    }
+    let deadline = Date(timeIntervalSinceNow: 3)
+    while received == nil && Date() < deadline {
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+    }
+    precondition(received == Data("<b>A</b>".utf8))
     print("Spring link passed")
   }
 }

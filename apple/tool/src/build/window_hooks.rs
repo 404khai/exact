@@ -398,6 +398,14 @@ pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
     } else {
         out.push_str("@inline(__always) func applyScrollIndicators(_ view: UIView, _ node: ExactSceneNode) {}\n");
     }
+    if hooks.hrefs && (hooks.drag_links || hooks.spring_links) {
+        out.push_str(include_str!("../../../swift/LinkHit.swift"));
+    }
+    if hooks.hrefs && hooks.drag_links {
+        out.push_str(include_str!("../../../swift/DragLinks.swift"));
+    } else {
+        out.push_str("@inline(__always) func bindDragLink(_ host: SessionView, _ view: UIView, _ node: ExactSceneNode?) {}\n");
+    }
     if hooks.hrefs && hooks.spring_links {
         out.push_str(include_str!("../../../swift/SpringLinks.swift"));
     } else {

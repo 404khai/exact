@@ -3608,6 +3608,43 @@
       ]
     },
     {
+      "name": "DragOffer",
+      "rows": "drag_offers",
+      "feature": "native",
+      "presented": true,
+      "key": [
+        "node"
+      ],
+      "fields": [
+        [
+          "node",
+          "u32"
+        ],
+        [
+          "plain_end",
+          "u32"
+        ],
+        [
+          "html_end",
+          "u32"
+        ],
+        [
+          "type_end",
+          "u32"
+        ],
+        [
+          "payload",
+          "str"
+        ]
+      ],
+      "raises": {
+        "uikit": "View",
+        "appkit": "View",
+        "painted": "Nothing",
+        "android": "Nothing"
+      }
+    },
+    {
       "name": "PressCue",
       "rows": "press_cues",
       "feature": "native",
@@ -4469,8 +4506,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 80,
-  "admission_version": 81,
+  "native_version": 82,
+  "admission_version": 83,
   "field_traits": {
     "content": [
       [
@@ -5052,8 +5089,8 @@
   },
   "vector_version": 147,
   "typography_vector_version": 148,
-  "native_vector_version": 165,
-  "admission_vector_version": 166,
+  "native_vector_version": 167,
+  "admission_vector_version": 168,
   "vector_kinds": [
     {
       "name": "Svg",

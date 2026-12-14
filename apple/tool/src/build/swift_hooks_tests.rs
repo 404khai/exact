@@ -1167,6 +1167,30 @@ fn plain_scroll_selects_reports_only_with_a_listener() {
 }
 
 #[test]
+fn draggable_link_is_opt_in() {
+    for (attr, expected) in [
+        ("", false),
+        (
+            r#"draggable=true dataTransfer=DataTransfer(text="Lake")"#,
+            true,
+        ),
+    ] {
+        let plan = contract::compile(&format!(
+            "component App:\n  view:\n    link href=\"/items\" {attr}:\n      text \"Items\"\n"
+        ))
+        .unwrap();
+        let hooks = SwiftHooks {
+            hrefs: crate::selection::hrefs(&plan),
+            drag_links: crate::selection::drag_links(&plan),
+            ..Default::default()
+        };
+        let mut links = String::new();
+        hooks.emit(&mut links);
+        assert_eq!(links.contains("UIDragInteractionDelegate"), expected);
+    }
+}
+
+#[test]
 fn spring_link_behavior_is_opt_in() {
     for (attr, expected) in [("", false), ("springload=true", true)] {
         let plan = contract::compile(&format!(

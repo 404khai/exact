@@ -471,6 +471,40 @@ impl Navigation {
     }
 }
 
+// Each native side owns one string. Byte boundaries keep fields independent
+// even when a combining character starts the next representation.
+pub(super) fn publish_drag_offer(
+    node: u32,
+    props: &Properties,
+    sides: &mut Sides,
+) -> Result<(), String> {
+    if props.flag(PropId::Draggable as u16) != Some(true) {
+        return Ok(());
+    }
+    let Some(columns) = props.carried() else {
+        return Ok(());
+    };
+    let mut payload = String::new();
+    let mut append = |prop: PropId| {
+        if let Some(Value::Str(text)) = columns.get(prop as u16) {
+            text.with_str(|s| payload.push_str(s));
+        }
+        u32::try_from(payload.len()).map_err(|_| "link transfer exceeds scene capacity")
+    };
+    let plain_end = append(PropId::TransferText)?;
+    let html_end = append(PropId::TransferHtml)?;
+    let type_end = append(PropId::TransferType)?;
+    append(PropId::TransferData)?;
+    if html_end > 0 {
+        insert(
+            sides,
+            exact_scene::DragOffer::new(node, plain_end, html_end, type_end),
+            payload,
+        );
+    }
+    Ok(())
+}
+
 /// Length-prefixed UTF-8 encoding (`<tlen>:<title><slen>:<symbol><llen>:<label>`) so
 /// arbitrary authored text (including `U+0000`) round-trips unambiguously across the scene wire.
 fn encode_chrome_spec(title: &str, symbol: &str, label: &str) -> String {
