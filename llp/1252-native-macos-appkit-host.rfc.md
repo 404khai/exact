@@ -1320,6 +1320,13 @@ text only when drawing a new image. The accessibility label comes from the
 string even before the first draw. Recycling clears the old string, layer
 contents and accessibility identifier.
 
+Track whether the view drew a background, border or rounded corners.
+AppKit can coalesce updates, so the next label configuration alone cannot
+tell whether the layer still carries the previous paint. Clear that paint
+on the first plain draw or on reuse, whichever comes first. The scroll
+exercise counts zero writes to the four box properties when drawing and
+recycling a plain label. It checks both ways of clearing a badge.
+
 In §8 worker builds, a scroll view can reuse a short label's immutable
 image. The key includes the text, font, alignment, decoration, spacing,
 line height, clamp, ellipsis, resolved foreground color, exact point size,

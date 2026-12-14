@@ -616,6 +616,8 @@ final class SceneTextView: SceneIdentifiedView {
   }
 
   private var boxPaint: LabelPaint?
+  // A new configuration can arrive before AppKit draws the previous one.
+  private var paintedBox = false
   private var lastFontHeight: CGFloat = 17
 
   private var cachedImage: CGImage?
@@ -648,6 +650,12 @@ final class SceneTextView: SceneIdentifiedView {
     boxPaint = nil
     cachedImage = nil
     layer?.contents = nil
+    clearBoxPaint()
+  }
+
+  private func clearBoxPaint() {
+    guard paintedBox else { return }
+    paintedBox = false
     layer?.backgroundColor = nil
     layer?.borderWidth = 0
     layer?.borderColor = nil
@@ -763,11 +771,9 @@ final class SceneTextView: SceneIdentifiedView {
       layer.borderWidth = p.width
       let bc = dark ? p.borderDark : p.borderLight
       layer.borderColor = (p.width > 0 && (bc & 255) != 0) ? packedNSColor(bc).cgColor : nil
+      paintedBox = true
     } else {
-      layer.backgroundColor = nil
-      layer.cornerRadius = 0
-      layer.borderWidth = 0
-      layer.borderColor = nil
+      clearBoxPaint()
     }
     backgroundTransition.painted(layer)
     guard let label, !label.text.isEmpty, bounds.width > 0.5, bounds.height > 0.5 else {

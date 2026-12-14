@@ -100,6 +100,56 @@ private final class RecycledBox: SceneBoxView {
     [row(11, .text), replacement, row(22, .text)], [(10, 10), (11, 22)])
 }
 
+private final class LabelLayer: CALayer {
+  var writes = 0
+  override var backgroundColor: CGColor? { didSet { writes += 1 } }
+  override var cornerRadius: CGFloat { didSet { writes += 1 } }
+  override var borderWidth: CGFloat { didSet { writes += 1 } }
+  override var borderColor: CGColor? { didSet { writes += 1 } }
+}
+
+@MainActor private func checkLabelPaint() {
+  let label = SceneTextView(frame: NSRect(x: 0, y: 0, width: 72, height: 24))
+  let layer = LabelLayer()
+  label.layer = layer
+  func bind(_ paint: ExactScenePaint?) {
+    label.configure(
+      text: "Row", font: .systemFont(ofSize: 13), lightInk: 0, darkInk: 0, hasInk: false,
+      alignment: .left, decoration: 0, spacing: 0, lineHeight: nil, clamp: 1, ellipsis: false,
+      whitespace: 0, paint: paint)
+  }
+  func checkClear() {
+    precondition(layer.backgroundColor == nil && layer.cornerRadius == 0)
+    precondition(layer.borderWidth == 0 && layer.borderColor == nil)
+  }
+  var badge = ExactScenePaint()
+  badge.background_dark = 0xff00_00ff
+  badge.background_light = badge.background_dark
+  badge.top_dark = 0x0000_ffff
+  badge.top_light = badge.top_dark
+  badge.top = 2
+  badge.top_left_x = 5
+  for reuse in [false, true] {
+    bind(badge)
+    label.updateLayer()
+    precondition(layer.backgroundColor != nil && layer.cornerRadius == 5)
+    precondition(layer.borderWidth == 2 && layer.borderColor != nil)
+    bind(nil)
+    // The next row may arrive before AppKit draws the pending change.
+    if reuse { label.resetForRecycle() } else { label.updateLayer() }
+    checkClear()
+  }
+  layer.writes = 0
+  bind(nil)
+  label.updateLayer()
+  precondition(layer.contents != nil)
+  label.resetForRecycle()
+  precondition(layer.contents == nil && label.accessibilityLabel() == "")
+  guard layer.writes == 0 else {
+    fatalError("plain label wrote box paint \(layer.writes) times")
+  }
+}
+
 @MainActor private func checkRowReset(_ host: SessionView) {
   let old = UInt32.max
   let box = RecycledBox(nodeId: old)
@@ -315,6 +365,7 @@ extension ExactMacAppDelegate {
     host.views[id] = strip
     checkRowMatches(host)
     checkRowReset(host)
+    checkLabelPaint()
     print("Checked scroll callbacks, pagination, key repeat, list alignment and element reveal")
   }
 }
