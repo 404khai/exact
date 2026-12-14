@@ -480,8 +480,8 @@
         "back-reads-last"
       ],
       "infrastructure": false,
-      "find": "            + splitColumnNavs().map(\\.navigationBar)\n          return bars + content()\n        }\n",
-      "replace": "            + splitColumnNavs().map(\\.navigationBar)\n          return seeded(\"back-reads-last\") ? content() + bars : bars + content()\n        }\n"
+      "find": "          return bars + content()\n        }\n",
+      "replace": "          return seeded(\"back-reads-last\") ? content() + bars : bars + content()\n        }\n"
     },
     {
       "file": "App.swift",

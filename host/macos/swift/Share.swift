@@ -2,48 +2,20 @@ import AppKit
 
 /// Assemble a single acknowledged command before entering the system picker.
 @MainActor final class MacShare: NSObject, @MainActor NSSharingServicePickerDelegate {
-  private struct Request {
-    var origin: UInt32?
-    var title = ""
-    var text = ""
-    var url = ""
-    var pictures: [UInt32] = []
-  }
-  private var request: Request?
+  private var decoder = AppleShareDecoder()
   private var subject = ""
   private(set) var picker: NSSharingServicePicker?
 
   func apply(_ host: SessionView, _ kind: UInt32, _ arg: UInt32) {
-    switch kind {
-    case 10, 53:
-      request = Request(origin: kind == 10 ? arg : nil)
-    case 11...13:
-      guard let scalar = Unicode.Scalar(arg) else {
-        request = nil
-        return
-      }
-      if kind == 11 {
-        request?.title.unicodeScalars.append(scalar)
-      } else if kind == 12 {
-        request?.text.unicodeScalars.append(scalar)
-      } else {
-        request?.url.unicodeScalars.append(scalar)
-      }
-    case 14:
-      request?.pictures.append(arg)
-    case 15:
-      let next = request
-      request = nil
-      guard arg == 1, let next, present(next, in: host) else {
-        NSLog(
-          "Share unavailable. Check the URL and mounted #id pictures. File paths require a grant.")
-        return
-      }
-    default: break
+    let request = decoder.read(kind, arg)
+    guard kind == 15 else { return }
+    guard let request, present(request, in: host) else {
+      AppleShareDecoder.refused()
+      return
     }
   }
 
-  private func present(_ request: Request, in host: SessionView) -> Bool {
+  private func present(_ request: AppleShareDecoder.Request, in host: SessionView) -> Bool {
     guard let owner = macInputWindow(host), let content = owner.contentView else { return false }
     func mounted(_ id: UInt32) -> NSView? {
       guard let view = host.views[id], view.window === owner, !view.isHiddenOrHasHiddenAncestor,
@@ -51,14 +23,7 @@ import AppKit
       else { return nil }
       return view
     }
-    var items: [Any] = []
-    if !request.text.isEmpty { items.append(request.text) }
-    if !request.url.isEmpty {
-      guard let url = URL(string: request.url), url.scheme != nil, !url.isFileURL else {
-        return false
-      }
-      items.append(url)
-    }
+    guard var items = request.initialItems() else { return false }
     var anchor = request.origin.flatMap(mounted)
     if anchor?.visibleRect.isEmpty == true { anchor = nil }
     for id in request.pictures {
