@@ -1310,6 +1310,7 @@ grow = [
   [81, "Resolve sharing sources on the acknowledged scene in the existing command drain. LLP 1258.001 D3."],
   [-1, "Select sharing on both Apple hosts in the existing command drain. LLP 1263.001 D3."],
   [-6, "Borrow published row positions when pairing native list changes (LLP 1250.003 D1)."],
+  [47, "Link fixed box math and insets from closed helper templates (LLP 1190)."],
 ]
 
 [[piece]]

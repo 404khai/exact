@@ -977,3 +977,45 @@ pub(super) fn open_padding(
     }
     Some(())
 }
+
+/// A helper can construct a fixed CSS expression after lowering its arguments
+/// to locals. Evaluate only straight-line templates with the plan's own text
+/// conversions. The emitted guard still compares the entire runtime string.
+pub(super) fn fixed_template(p: &Plan, b: &BindingsRow) -> Option<Value> {
+    use exact_core_eval::{Scope, Step, Trap};
+    use exact_plan::{Opcode, Stdlib};
+    struct Closed;
+    impl Scope for Closed {
+        fn slot(&mut self, _: exact_plan::SlotsId, pc: usize) -> Result<Value, Trap> {
+            Err(Trap::Malformed { pc })
+        }
+        fn executable(&self, _: u32) -> Option<std::rc::Rc<[Step]>> {
+            None
+        }
+        fn cut(&self, _: Option<u32>) -> Option<u16> {
+            None
+        }
+    }
+    let code = p.code(b.expr);
+    let mut reader = exact_plan::bytes::Reader::new(code);
+    let mut joined = false;
+    while !reader.is_empty() {
+        let (op, args) = exact_core_eval::instruction(&mut reader).ok()?;
+        match op {
+            Opcode::Number
+            | Opcode::Str
+            | Opcode::BindLocal
+            | Opcode::LoadLocal
+            | Opcode::DropLocal
+            | Opcode::Neg
+            | Opcode::Return => {}
+            Opcode::Call if args[0] == Stdlib::ToString as u64 => {}
+            Opcode::Concat => joined = true,
+            _ => return None,
+        }
+    }
+    if !joined {
+        return None;
+    }
+    exact_core_eval::run(&exact_core_eval::lower(code).ok()?, p, &mut Closed).ok()
+}

@@ -651,3 +651,30 @@ fn item_alignment_shares_center_but_only_align_self_allows_auto() {
     assert!(!P::JUSTIFY_ITEMS.scroll_spacing());
     assert!(!P::JUSTIFY_ITEMS.scroll_margin());
 }
+
+#[test]
+fn static_links_keep_constant_box_templates_from_helpers() {
+    let p = contract::compile(r#"fn gapSize(lo: number, hi: number) -> string = `clamp(${lo}px, calc(100vh - 16rem - 160px), ${hi}px)`
+component App:
+  state width = 12
+  view:
+    column width="100%" height="100%":
+      text "First" margin-top=gapSize(8, 20)
+      text "Second" margin-top=gapSize(12, 40)
+      text "Live" margin-top=gapSize(width, 48)
+"#).unwrap();
+    for links in [exact_core_link::emit(&p), exact_core_link::emit_tier2(&p)] {
+        let links = links.unwrap();
+        assert!(
+            links.contains("MATH_TABLE"),
+            "the scalar parser cannot read a clamp"
+        );
+        for expected in [
+            "clamp(8px, calc(100vh - 16rem - 160px), 20px)",
+            "clamp(12px, calc(100vh - 16rem - 160px), 40px)",
+        ] {
+            assert!(links.contains(expected), "missing {expected}");
+        }
+        assert!(!links.contains("clamp(12px, calc(100vh - 16rem - 160px), 48px)"));
+    }
+}
