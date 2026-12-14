@@ -1282,6 +1282,7 @@ grow = [
   [85, "Publish drag listeners and admit typed local previews without items (LLP 1263.003 D2)."],
   [22, "Publish numeric lift geometry and the host background role (LLP 1263.003 D1)."],
   [28, "Publish photo paths and names together on the drag offer (LLP 1263.003 D1)."],
+  [79, "Publish independent list edits in native windows with dialogs and context menus (LLP 1250.003 D1)."],
 ]
 
 [[piece]]
