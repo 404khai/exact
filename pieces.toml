@@ -317,6 +317,7 @@ grow = [
   [31, "Locate each refused module operation at the calls and resources that use it."],
   [-1, "Resolve UIKit refusals through the authored property or style binding"],
   [5, "Use UIKit admission when checking a Contract for iOS (LLP 1172.012)."],
+  [4, "Point contextual style findings to the binding on the refused node (LLP 1258.003 D4)."],
 ]
 
 [[piece]]
@@ -1083,6 +1084,7 @@ grow = [
   [28, "Initialize state slots in the enclosing arm of each repeated or conditional view during static publication."],
   [4, "Use the presenter to admit vertical virtual list padding with shared UIKit metrics (LLP 1263.003 D2)."],
   [7, "Publish the settled first slot of an empty reorder list (LLP 1215.004)."],
+  [6, "Identify the node that caused a contextual style refusal (LLP 1258.003 D4)."],
 ]
 
 [[piece]]

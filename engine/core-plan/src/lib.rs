@@ -297,7 +297,7 @@ impl Links {
         mut site: impl FnMut(exact_plan::BindingsId, &str),
     ) -> Result<Admission, String> {
         self.admit_with_sites(p, |row, key| {
-            if let AdmissionSite::Binding(id) = row {
+            if let AdmissionSite::Binding(id) | AdmissionSite::NodeBinding(_, id) = row {
                 site(id, key);
             }
         })
@@ -416,6 +416,7 @@ pub enum AdmissionSite {
     ModuleSource(exact_plan::StrId),
     Send(exact_plan::StrId),
     Binding(exact_plan::BindingsId),
+    NodeBinding(exact_plan::NodesId, exact_plan::BindingsId),
     Resource(exact_plan::ResourcesId),
 }
 
@@ -1264,6 +1265,34 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
             BoxStyle::inspect(kind, direct_child, declarations, |key| mapped(key, 1));
         for id in n.bindings.iter() {
             let b = p.binding(id);
+            let location = AdmissionSite::NodeBinding(exact_plan::NodesId(i as u32), id);
+            if SELECT & BOUND_STYLE != 0
+                && bindings[id.0 as usize].3
+                && b.kind == BindingKind::Style
+                && b.id == crate::vocab::StyleId::GridTemplateColumns as u16
+            {
+                duplicate_grid = duplicate_grid
+                    || n.bindings.iter().any(|other| {
+                        let row = p.binding(other);
+                        other != id && row.kind == b.kind && row.id == b.id
+                    });
+                // A wire binding may be shared by nodes in different arms.
+                scan.walk(p.code(b.expr), |step| {
+                    if step.op == Opcode::LoadSlot {
+                        let owner = p.slot(SlotsId(step.operand as u32)).owner;
+                        if owner
+                            .is_some_and(|id| !grid_guard.is_some_and(|check| check(p, n.arm, id)))
+                        {
+                            site(location, "style-binding.computed");
+                            refused_grids += 1;
+                        }
+                    }
+                });
+            }
+            let mut mapped = |key: String, count| {
+                site(location, &key);
+                mapped(key, count);
+            };
             #[cfg(not(exact_core_no_std))]
             if b.kind == BindingKind::Style && b.id == exact_schema::StyleId::TransformOrigin as u16
             {
@@ -1295,29 +1324,6 @@ fn inspect_selected<const DATA: bool, const SELECT: u32>(
                 && !(host == AdmissionHost::AppKit && style_selection::outline_none(p, &b))
             {
                 mapped(format!("value.{}", bindings[id.0 as usize].0), 1);
-            }
-            if SELECT & BOUND_STYLE != 0
-                && bindings[id.0 as usize].3
-                && b.kind == BindingKind::Style
-                && b.id == crate::vocab::StyleId::GridTemplateColumns as u16
-            {
-                duplicate_grid = duplicate_grid
-                    || n.bindings.iter().any(|other| {
-                        let row = p.binding(other);
-                        other != id && row.kind == b.kind && row.id == b.id
-                    });
-                // A wire binding may be shared by nodes in different arms.
-                scan.walk(p.code(b.expr), |step| {
-                    if step.op == Opcode::LoadSlot {
-                        let owner = p.slot(SlotsId(step.operand as u32)).owner;
-                        if owner
-                            .is_some_and(|id| !grid_guard.is_some_and(|check| check(p, n.arm, id)))
-                        {
-                            site(AdmissionSite::Binding(id), "style-binding.computed");
-                            refused_grids += 1;
-                        }
-                    }
-                });
             }
             if let Some(translate::Binding::Paint(paint::PaintField::Border(side), is_current)) =
                 bindings[id.0 as usize].2

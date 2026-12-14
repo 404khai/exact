@@ -688,6 +688,36 @@ component App:
 }
 
 #[test]
+fn ios_style_findings_locate_only_refused_declarations() {
+    let app = br#"component App:
+  view:
+    column:
+      text "Plain" user-select="none"
+      text "Selectable" user-select="text"
+      button "Act" user-select="none"
+"#;
+    let (out, _) = run("exact check ios", &[("app.contract", app)]);
+    let finding = out
+        .findings
+        .iter()
+        .find(|f| f.actual.as_deref() == Some("value.style.user_select"))
+        .unwrap_or_else(|| panic!("missing style refusal: {:?}", out.findings));
+    let locations = finding
+        .range
+        .iter()
+        .chain(finding.related.iter().map(|loc| &loc.range))
+        .map(|r| (r.line, &app[r.start..r.end]))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        locations,
+        [
+            (5, b"user-select".as_slice()),
+            (6, b"user-select".as_slice())
+        ]
+    );
+}
+
+#[test]
 fn module_refusals_locate_only_the_calls_that_contribute_to_each_key() {
     let entry = r#"// A clipboard action for café notes.
 use readText, writeText as copy, writeHtml, ClipboardText from "@exact/clipboard"

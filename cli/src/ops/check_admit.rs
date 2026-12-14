@@ -183,6 +183,12 @@ fn mapped_ranges(
     ids: &BTreeSet<AdmissionSite>,
 ) -> Vec<(String, Range)> {
     let mut sites = BTreeSet::new();
+    let binding_source = |index: usize, id| {
+        let binding = ctx.plan.binding(id);
+        ctx.map
+            .binding_source(index, binding.kind, binding.id)
+            .or_else(|| ctx.map.node(index).map(|(file, (span, _))| (file, span)))
+    };
     for row in ids {
         match row {
             AdmissionSite::Node(id) => sites.extend(
@@ -192,6 +198,9 @@ fn mapped_ranges(
             ),
             AdmissionSite::ModuleSource(_) | AdmissionSite::Send(_) => {}
             AdmissionSite::Resource(id) => sites.extend(ctx.map.resource_source(*id)),
+            AdmissionSite::NodeBinding(node, id) => {
+                sites.extend(binding_source(node.0 as usize, *id))
+            }
             AdmissionSite::Binding(_) => {}
         }
     }
@@ -222,12 +231,7 @@ fn mapped_ranges(
                 .iter()
                 .filter(|id| ids.contains(&AdmissionSite::Binding(*id)))
             {
-                let binding = ctx.plan.binding(id);
-                let source = ctx
-                    .map
-                    .binding_source(idx, binding.kind, binding.id)
-                    .or_else(|| ctx.map.node(idx).map(|(file, (start, _))| (file, start)));
-                sites.extend(source);
+                sites.extend(binding_source(idx, id));
             }
         }
     }
