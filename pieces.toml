@@ -1945,6 +1945,10 @@ grow = [
   [37, "Exclude physical controller clearance from flexible content when sharing space (LLP 1263.001 D2)."],
   [44, "Resolve repeated grid line names with the placement repeat count (LLP 1186.000 S6.1)."],
   [15, "Share the live boundary lookup between receipt comparison and walks of committed layout (LLP 1186 §6)."],
+  [152, "Resolve adjoining margins for CSS Box 4 §3.3.1 and apply the trimmed edges during sizing, placement and incremental layout."],
+  [59, "Group horizontal baselines across writing modes and preserve intrinsic contributions on grid tracks (LLP 1186.000 S6.8)."],
+  [4, "Check cross-axis stretch on the flex fast path and during incremental reuse (LLP 1186.000 S5.5)."],
+  [24, "Resolve intrinsic ratio-only leaf sizes against a definite offer, including positioned stretch and inline margins (LLP 1186.000 S3.3, S5.3)."],
 ]
 
 [[piece]]
