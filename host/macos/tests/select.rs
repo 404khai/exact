@@ -246,3 +246,29 @@ fn sharing_requires_an_appkit_picker_only_when_used() {
         }
     }
 }
+
+#[test]
+fn linear_background_uses_native_paint_and_refuses_unrepresented_stops() {
+    let config = MacosAppConfig::defaults_for("Cards");
+    for (css, accepted, selected) in [
+        ("linear-gradient(to top, rgba(0,0,0,0.8) 0%, transparent 50%)", true,true),
+        ("linear-gradient(30deg, light-dark(red, blue), white, black)",true,true),
+        ("none",true,false),
+        ("linear-gradient(red 5px, green)",false,false),
+        ("linear-gradient(red,blue,red,blue,red,blue,red,blue,red,blue,red,blue,red,blue,red,blue,red,blue)",false,false),
+        ("radial-gradient(red, green)",false,false),
+        ("linear-gradient(red, green), linear-gradient(red, blue)",false,false),
+    ] {
+        let source = format!("component App:\n  view:\n    view width=120 height=60 background-image=\"{css}\"\n");
+        let plan = contract::compile(&source).unwrap();
+        let report = exact_core_link::dynamic_images(exact_core_plan::StyleColumn::Web).admit_appkit(&plan).unwrap();
+        assert_eq!(report.missing.is_empty(),accepted,"{css}: {:?}",report.missing);
+        if !accepted { continue; }
+        for release in [false,true] {
+            let features = select_for_plan(&plan,&config,release);
+            let (_,links) = emit_links(&features);
+            assert_eq!(links.contains("CAGradientLayer"),selected,"{css}");
+            if selected { assert!(features.native_hints); }
+        }
+    }
+}
