@@ -2321,6 +2321,7 @@ grow = [
   [5, "Read parent links directly and check that keyed traversal skips layout output (LLP 1190 C3)."],
   [72, "Reuse a completed keyed style calculation after checking its inputs in one tree walk (LLP 1190 C4)."],
   [18, "Keep the counted order path in the cursor and reuse sibling storage (LLP 1190 C3)."],
+  [22, "Reserve complete keyed rows and borrow plain labels from incoming receipts (LLP 1190 C3)."],
 ]
 
 [[piece]]
