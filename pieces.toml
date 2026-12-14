@@ -714,7 +714,6 @@ grow = [
   [232, "Check the possible UIKit controls, roles and popover targets before building the app (LLP 1258.003 D4)."],
   [193, "Present and reset native scroll edge effects for UIKit scroll views that select them (LLP 1172.002 E7)."],
   [473, "Attach a refresh control to the active UIKit scroller and reconcile the spinner after its turn (LLP 1172.002 E7)."],
-  [36, "Retain the applied padding deductions for UIKit reorder edges only when the plan needs both (LLP 1245.000 S3)."],
 ]
 
 [[piece]]
