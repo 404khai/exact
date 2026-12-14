@@ -345,3 +345,29 @@ fn migration_refuses_properties_whose_value_or_read_would_move() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("5:14"));
     assert_eq!(std::fs::read_to_string(path).unwrap(), source);
 }
+
+#[test]
+fn press_feedback_keeps_block_children_and_trailing_attributes() {
+    let source = r#"component App
+  state n = 0
+  derive enabled = n >= 0 and n < 9
+  action inc
+    n = n + 1
+  view
+    button disabled=(not enabled) press=inc PAINT
+      text "Go"
+"#;
+    let paint = "-exact-press-scale=(enabled ? 0.97 : 1)";
+    let expected = source.replace(
+        "PAINT",
+        "padding=4\n      :active\n        scale=(enabled ? 0.97 : 1)",
+    );
+    let expected = contract::compile(&contract::migrate_source(&expected).unwrap())
+        .unwrap()
+        .encode();
+    for attrs in [format!("{paint} padding=4"), format!("padding=4 {paint}")] {
+        let after = contract::migrate_source(&source.replace("PAINT", &attrs)).unwrap();
+        assert_eq!(contract::migrate_source(&after).unwrap(), after);
+        assert_eq!(contract::compile(&after).unwrap().encode(), expected);
+    }
+}

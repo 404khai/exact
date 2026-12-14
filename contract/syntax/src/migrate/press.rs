@@ -493,9 +493,14 @@ impl Paints<'_> {
         let next_line = self.src[finish..]
             .find('\n')
             .map_or(self.src.len(), |i| finish + i + 1);
-        // A positional after the first row keeps the owner's line whole: the
-        // part follows its rows, as a part written after them does.
-        if (owner.positional.iter()).any(|p| self.offset(p.span(), false) > start) {
+        // Splitting the header would strand its block colon or a positional
+        // argument on an attribute continuation.
+        if self.tokens[line - 1].kind == TokenKind::Punct(":")
+            || owner
+                .positional
+                .iter()
+                .any(|p| self.offset(p.span(), false) > start)
+        {
             let last = attrs
                 .iter()
                 .map(|a| a.span.line)
