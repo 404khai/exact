@@ -89,41 +89,15 @@ pub fn extract_entries_with(
     out
 }
 
-fn entry_coverage_snapshot(
+fn covered_roots(
     rows: &[EntryDeltaRow],
     popped: &[u64],
     tabbed: bool,
-) -> exact_scene::Snapshot {
-    let active: Vec<&EntryDeltaRow> = rows
+) -> std::collections::BTreeSet<u32> {
+    let active = rows
         .iter()
-        .filter(|r| !r.is_placeholder() && !popped.contains(&r.visit))
-        .collect();
-    if active.is_empty() {
-        return exact_scene::Snapshot::default();
-    }
-    let mut ids: Vec<u32> = active
-        .iter()
-        .flat_map(|r| [r.node_id, r.outlet])
-        .filter(|&id| id != 0)
-        .collect();
-    ids.sort_unstable();
-    ids.dedup();
-    let root = (1u32..)
-        .find(|id| ids.binary_search(id).is_err())
-        .unwrap_or(u32::MAX);
-    let node_item = |node, children| exact_scene::Item {
-        node: exact_scene::Node {
-            node,
-            generation: 1,
-            ..exact_scene::Node::default()
-        },
-        children,
-    };
-    let mut items = Vec::with_capacity(ids.len() + 1);
-    items.push(node_item(root, ids.clone()));
-    items.extend(ids.into_iter().map(|id| node_item(id, Vec::new())));
-    let mut sides = exact_scene::Sides::default();
-    for r in active {
+        .filter(|r| !r.is_placeholder() && !popped.contains(&r.visit));
+    exact_scene::Snapshot::covered_entry_roots(active.map(|r| {
         #[allow(unused_mut)]
         let mut entry = exact_scene::Entry::new(
             r.visit,
@@ -140,20 +114,8 @@ fn entry_coverage_snapshot(
             entry.presented_stack = u32::from(tabbed && r.selected);
         }
         let _ = tabbed;
-        sides.entries.insert(r.visit, (entry, String::new()));
-    }
-    let mut snap = exact_scene::Snapshot::default();
-    if let Ok(mut producer) = exact_scene::Producer::new(1, 1) {
-        let tables = exact_scene::Tables {
-            roots: vec![root],
-            items,
-            sides,
-        };
-        if let Ok(Some(rev)) = producer.next(tables) {
-            let _ = snap.apply(&rev);
-        }
-    }
-    snap
+        entry
+    }))
 }
 
 /// Mark entries transitioning from covered to uncovered in `exact_scene::Snapshot` (`EntryIndex`)
@@ -181,8 +143,8 @@ pub fn mark_back_incoming(
         return;
     }
     let top_node = top.node_id;
-    let before = entry_coverage_snapshot(rows, &[], tabbed);
-    let after = entry_coverage_snapshot(rows, popped, tabbed);
+    let before = covered_roots(rows, &[], tabbed);
+    let after = covered_roots(rows, popped, tabbed);
     let mut hidden_cols = 0u8;
     for rect in col_rects {
         if !rect.visible && rect.column < 8 {
@@ -210,8 +172,8 @@ pub fn mark_back_incoming(
             && r.node_id != top_node
             && !r.is_placeholder()
             && !popped.contains(&r.visit)
-            && before.navigation_covered(r.node_id)
-            && !after.navigation_covered(r.node_id)
+            && before.contains(&r.node_id)
+            && !after.contains(&r.node_id)
             && !col_hidden
         {
             r.is_back_incoming = true;
