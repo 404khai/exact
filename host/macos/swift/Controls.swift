@@ -695,6 +695,7 @@ class SceneControlView: SceneBoxView {
   }
   override func resetForRecycle(newId: UInt32) {
     super.resetForRecycle(newId: newId)
+    bindDragLink(self, nil, nil)
     onPress = nil
     pressed = false
     clearNativeButton()

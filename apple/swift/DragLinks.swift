@@ -1,11 +1,6 @@
 import UIKit
 import UniformTypeIdentifiers
 
-struct LocalLinkTransfer {
-  let type: String
-  let data: String
-}
-
 @MainActor
 private final class LinkDrag: UIDragInteraction {
   let id: UInt32
@@ -52,22 +47,10 @@ extension SessionView: UIDragInteractionDelegate {
   func linkDragItem(_ interaction: UIDragInteraction, at point: CGPoint) -> UIDragItem? {
     guard let drag = interaction as? LinkDrag,
       linkAtPoint(drag.view, point, drag.id, drag.generation) != nil, let scene = snapshot,
-      let offer: ExactSceneDragOffer = scene.row(drag.id, .dragoffer)
+      let offer = LinkOffer(scene, drag.id)
     else { return nil }
-    var count = 0
-    guard
-      let base = exact_snapshot_side_text(
-        scene.raw, SceneTable.dragoffer.rawValue, UInt64(drag.id), &count)
-    else { return nil }
-    let bytes = UnsafeBufferPointer(start: base, count: count)
-    let (a, b, c) = (Int(offer.plain_end), Int(offer.html_end), Int(offer.type_end))
-    guard a <= b, b <= c, c <= count, b > 0,
-      let plain = String(bytes: bytes[..<a], encoding: .utf8),
-      let type = String(bytes: bytes[b..<c], encoding: .utf8),
-      let data = String(bytes: bytes[c...], encoding: .utf8)
-    else { return nil }
-    // Providers outlive the originating node and the borrowed scene bytes.
-    let html = Data(bytes[a..<b])
+    let plain = offer.plain
+    let html = offer.html
     let provider = plain.isEmpty ? NSItemProvider() : NSItemProvider(object: plain as NSString)
     if !html.isEmpty {
       provider.registerDataRepresentation(
@@ -78,7 +61,7 @@ extension SessionView: UIDragInteractionDelegate {
       }
     }
     let item = UIDragItem(itemProvider: provider)
-    if !type.isEmpty { item.localObject = LocalLinkTransfer(type: type, data: data) }
+    item.localObject = offer.localTransfer
     return item
   }
 }

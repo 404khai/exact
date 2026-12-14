@@ -24,6 +24,8 @@ fn spring_link_rechecks_the_window_hit_and_presented_destination() {
     assert!(spring.contains("acceptsPointerPress(at: point)"));
     run_appkit(&[
         include_str!("../swift/WindowHit.swift"),
+        include_str!("../../../apple/swift/LinkOffer.swift"),
+        include_str!("../swift/DragLinks.swift"),
         spring,
         include_str!("SpringLinkProbe.swift"),
     ]);

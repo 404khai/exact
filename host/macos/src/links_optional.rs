@@ -515,6 +515,14 @@ extension SessionView {
         );
     }
 
+    if selected.drag_links && selected.hrefs && selected.native_hints {
+        swift.push_str(include_str!("../../../apple/swift/LinkOffer.swift"));
+        swift.push_str(include_str!("../swift/DragLinks.swift"));
+    } else {
+        swift.push_str(
+            "@inline(__always) func bindDragLink(_ view: SceneControlView, _ node: ExactSceneNode?, _ snapshot: Snapshot?) {}\n",
+        );
+    }
     if selected.spring_links && selected.hrefs && selected.native_hints {
         swift.push_str(include_str!("../swift/SpringLinks.swift"));
     } else {
