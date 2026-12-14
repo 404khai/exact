@@ -107,7 +107,7 @@ pub(crate) fn emit(
         .mac_store_sources
         .iter()
         .any(|name| name == "discardDraft");
-    if (discard || selected.workspace) && selected.worker_engine {
+    if selected.worker_engine {
         header.push_str("bool exact_worker_draft_ready(void *);\n");
         swift.push_str(
             r#"@MainActor func macEditsSettled(_ host: SessionView) -> Bool {
@@ -116,13 +116,28 @@ pub(crate) fn emit(
 }
 "#,
         );
-    } else if discard || selected.workspace {
+    } else {
         swift.push_str(
             "@inline(__always) func macEditsSettled(_ host: SessionView) -> Bool { true }\n",
         );
     }
+    let calls = selected.archive_plan.ibex_carrier || selected.archive_plan.mac_store.is_some();
+    if calls {
+        header.push_str("bool exact_mac_calls_idle(void *);\n");
+        swift.push_str(
+            r#"@MainActor func macLocalTurnsSettled(_ host: SessionView) -> Bool {
+  guard let worker = host.callsStorage as? MacCalls else { return false }
+  return macEditsSettled(host) && exact_mac_calls_idle(worker.raw)
+}
+"#,
+        );
+    } else {
+        swift.push_str(
+            "@MainActor @inline(__always) func macLocalTurnsSettled(_ host: SessionView) -> Bool { macEditsSettled(host) }\n",
+        );
+    }
     if discard {
-        header.push_str("bool exact_mac_calls_idle(void *);\nvoid exact_mac_calls_discard(void *, void *, void (*)(void *, bool), void (*)(void *));\n");
+        header.push_str("void exact_mac_calls_discard(void *, void *, void (*)(void *, bool), void (*)(void *));\n");
         swift.push_str(r#"private final class MacDiscardReply: @unchecked Sendable {
   let completion: @MainActor (Bool) -> Void
   var ok = false
@@ -134,8 +149,7 @@ pub(crate) fn emit(
 }
 @MainActor func macDraftReady(_ host: SessionView) -> Bool {
   guard let worker = host.callsStorage as? MacCalls else { return false }
-  return !worker.reviewing && !macWorkspaceComposing(host) && macEditsSettled(host)
-    && exact_mac_calls_idle(worker.raw)
+  return !worker.reviewing && !macWorkspaceComposing(host) && macLocalTurnsSettled(host)
 }
 @MainActor func pauseMacDraft(_ host: SessionView, _ paused: Bool) {
   (host.callsStorage as? MacCalls)?.reviewing = paused
@@ -161,7 +175,7 @@ pub(crate) fn emit(
 @MainActor func discardMacDraft(_ host: SessionView, _ completion: @escaping @MainActor (Bool) -> Void) { completion(true) }
 "#);
     }
-    if !selected.archive_plan.ibex_carrier && selected.archive_plan.mac_store.is_none() {
+    if !calls {
         swift.push_str(
             "@inline(__always) func startMacCalls(_ host: SessionView, _ plan: Data) -> Bool { true }\n\
              @inline(__always) func pumpMacCalls(_ host: SessionView) {}\n",
