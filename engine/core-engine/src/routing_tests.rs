@@ -1195,11 +1195,15 @@ component App:
       button "Change" press=change testId="toggle"
       link href="/collection" draggable=enabled dataTransfer=DataTransfer(text=name, html=escapeHtml("A&B"), type="x-exact/landmark", data="42") testId="card":
         text "Collection"
-      link href="/detail" draggable=true dataTransfer=DataTransfer(text=name) testId="plain":
+      link href="/detail" draggable=true dataTransfer=DataTransfer(text=name) -exact-lift-background="-exact-secondary-grouped-background" -exact-lift-shape=`inset(-12px round ${enabled ? 27 : 9}px)` testId="plain":
         text "Plain"
 "#;
     let plan = contract::compile(source).unwrap();
     for bad in [
+        source.replace("inset(-12px", "inset(-12%"),
+        source.replace("-exact-secondary-grouped-background", "unknown"),
+        source.replace("${enabled ? 27 : 9}", "-9"),
+        source.replace("${enabled ? 27 : 9}", "${name}"),
         source.replace("draggable=enabled ", ""),
         source.replace("draggable=enabled", "draggable=1"),
         source.replace("type=\"x-exact/landmark\", ", ""),
@@ -1224,6 +1228,9 @@ component App:
             .scene
             .row::<exact_scene::DragOffer>(plain)
             .expect("plain offer");
+        assert_eq!((row.lift_ground, row.lift_shape), (4, 1));
+        assert_eq!(row.lift_inset, -12.);
+        assert_eq!(row.lift_radius, if enabled { 27. } else { 9. });
         assert_eq!(payload, name);
         assert_eq!(
             (row.plain_end, row.html_end, row.type_end),
@@ -1232,6 +1239,7 @@ component App:
         let offer = h.scene.row::<exact_scene::DragOffer>(id);
         assert_eq!(offer.is_some(), enabled);
         if let Some((row, payload)) = offer {
+            assert_eq!((row.lift_ground, row.lift_shape), (0, 0));
             let (a, b, c) = (
                 row.plain_end as usize,
                 row.html_end as usize,
@@ -1356,3 +1364,5 @@ component App:
         assert!(contract::compile(&invalid).is_err(), "{invalid}");
     }
 }
+
+mod local_drag;

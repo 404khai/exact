@@ -642,12 +642,14 @@ final class MacMenuHost: NSObject, NSMenuDelegate {
   }
 
   @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
-    if item.action == #selector(handleProjectedMenuItem(_:)) {
-      guard let main = NSApp.mainMenu, item.menu?.supermenu === main else { return false }
-    }
     guard let host, host.isWindowKey, let snapshot = host.snapshot,
       let id = UInt32(exactly: item.tag), let node = snapshot.node(id)
     else { return false }
+    if item.action == #selector(handleProjectedMenuItem(_:)) {
+      guard let main = NSApp.mainMenu, item.menu?.supermenu === main,
+        host.hasCommandLayout(node, in: snapshot)
+      else { return false }
+    }
     return (node.flags & SceneFlag.disabled) == 0 && !snapshot.inert(id)
   }
 

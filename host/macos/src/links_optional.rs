@@ -298,6 +298,17 @@ fn emit_host_init_and_window_links(selected: &SelectedPlan, swift: &mut String) 
             "  let dd = MacDragDropHost(); dd.host = host; dd.register(on: host); host.dragDropHostStorage = dd\n",
         );
     }
+    if selected.local_drops {
+        init_body.push_str("  host.registerForDraggedTypes([.string, .html, .fileURL])\n");
+        swift.push_str(include_str!("../../../apple/swift/LocalDrop.swift"));
+        swift.push_str(include_str!("../swift/DropLinks.swift"));
+    } else {
+        swift.push_str(
+            "@inline(__always) func isLocalDropHit(_ box: SceneBoxView) -> Bool { false }\n",
+        );
+        swift.push_str("extension SessionView { @inline(__always) func exitLocalDrag(_ sender: NSDraggingInfo?) {} }\n");
+        swift.push_str("extension SessionView { @inline(__always) func localLinkDrop(_ sender: NSDraggingInfo, commit: Bool) -> Bool? { nil } }\n");
+    }
     if init_body.is_empty() {
         swift.push_str("@inline(__always) func initMacOptionalHosts(_ host: SessionView) {}\n");
     } else {
@@ -690,7 +701,7 @@ private func decodeLenPrefixed3(_ raw: String) -> (String, String, String) {
     let shortcut: ExactSceneShortcut? = snapshot.row(id, .shortcut)
     guard menu != nil || shortcut != nil, let node = snapshot.node(id) else { return nil }
     let enabled = (node.flags & SceneFlag.disabled) == 0 && !snapshot.inert(id)
-      && ((menu?.flags ?? 0) & 1) == 0
+      && ((menu?.flags ?? 0) & 1) == 0 && host.hasCommandLayout(node, in: snapshot)
     let spec = menu.map { _ in
       decodeLenPrefixed3(stringBytes {
         exact_snapshot_side_text(snapshot.raw, SceneTable.menucommand.rawValue, UInt64(id), $0)
