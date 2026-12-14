@@ -584,8 +584,24 @@ pub(super) fn publish_drag_offer(
     let plain_end = append(PropId::TransferText)?;
     let html_end = append(PropId::TransferHtml)?;
     let type_end = append(PropId::TransferType)?;
-    append(PropId::TransferData)?;
-    if html_end > 0 {
+    let data_end = append(PropId::TransferData)?;
+    let files = columns.get(PropId::TransferFiles as u16).is_some();
+    // An empty picture list still constrains which images HTML may use.
+    let pictures = columns.get(PropId::TransferPictures as u16).is_some();
+    let assets_end = append(if files {
+        PropId::TransferFiles
+    } else {
+        PropId::TransferPictures
+    })?;
+    if files {
+        append(PropId::TransferNames)?;
+        let assets = &payload[data_end as usize..assets_end as usize];
+        let names = &payload[assets_end as usize..];
+        if assets.is_empty() || assets.lines().count() != names.lines().count() {
+            return Ok(());
+        }
+    }
+    if html_end > 0 || files {
         let (mut start, mut end) = (0, 0);
         if site.declaration != exact_core_plan::lists::VIEW {
             let declaration = plan.node(exact_plan::NodesId(site.declaration));
@@ -620,7 +636,19 @@ pub(super) fn publish_drag_offer(
         insert(
             sides,
             exact_scene::DragOffer::new(
-                node, plain_end, html_end, type_end, start, end, shape, inset, radius, ground,
+                node,
+                plain_end,
+                html_end,
+                type_end,
+                data_end,
+                assets_end,
+                u32::from(pictures),
+                start,
+                end,
+                shape,
+                inset,
+                radius,
+                ground,
             ),
             payload,
         );

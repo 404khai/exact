@@ -5,18 +5,21 @@ import UniformTypeIdentifiers
 private final class LinkDrag: UIDragInteraction {
   let id: UInt32
   let generation: UInt32
-  private weak var held: UIDragItem?
+  private var held: NSHashTable<UIDragItem>?
   private var owner: UInt64 = 0
   private var epoch: UInt32 = 0
 
-  func hold(_ item: UIDragItem, _ scene: Snapshot) {
-    held = item
+  func hold(_ items: [UIDragItem], _ scene: Snapshot) {
+    let members = NSHashTable<UIDragItem>(options: [.weakMemory, .objectPointerPersonality])
+    for item in items { members.add(item) }
+    held = members
     owner = scene.header.session
     epoch = scene.header.generation
   }
 
   func carries(_ item: UIDragItem, _ scene: Snapshot) -> Bool {
-    held === item && owner == scene.header.session && epoch == scene.header.generation
+    held?.contains(item) == true && owner == scene.header.session
+      && epoch == scene.header.generation
       && scene.node(id)?.generation == generation
   }
 
@@ -52,10 +55,8 @@ extension SessionView: UIDragInteractionDelegate {
   func dragInteraction(
     _ interaction: UIDragInteraction, itemsForBeginning session: UIDragSession
   ) -> [UIDragItem] {
-    guard let window = interaction.view?.window,
-      let item = linkDragItem(interaction, at: session.location(in: window), session: session)
-    else { return [] }
-    return [item]
+    guard let window = interaction.view?.window else { return [] }
+    return linkDragItems(interaction, at: session.location(in: window), session: session)
   }
 
   func dragInteraction(_ interaction: UIDragInteraction, sessionWillBegin session: UIDragSession) {
@@ -128,30 +129,67 @@ extension SessionView: UIDragInteractionDelegate {
     _ = nativeInput(target, kind)
   }
 
-  func linkDragItem(
-    _ interaction: UIDragInteraction, at point: CGPoint, session: UIDragSession? = nil
-  ) -> UIDragItem? {
+  func linkDragItems(
+    _ interaction: UIDragInteraction, at point: CGPoint, session: UIDragSession? = nil,
+    resources: URL? = Bundle.main.resourceURL
+  ) -> [UIDragItem] {
     guard let drag = interaction as? LinkDrag,
       linkAtPoint(drag.view, point, drag.id, drag.generation) != nil, let scene = snapshot,
-      let offer = LinkOffer(scene, drag.id)
-    else { return nil }
-    let plain = offer.plain
-    let html = offer.html
-    let provider = plain.isEmpty ? NSItemProvider() : NSItemProvider(object: plain as NSString)
-    if !html.isEmpty {
+      let offer = LinkOffer(scene, drag.id, resources: resources)
+    else { return [] }
+    let items = offer.dragItems()
+    guard !items.isEmpty else { return [] }
+    drag.hold(items, scene)
+    if let session, let lift = LinkLift(offer, self, scene, drag.id, drag.generation) {
+      session.localContext = lift
+    }
+    return items
+  }
+}
+
+extension LinkOffer {
+  @MainActor func dragItems() -> [UIDragItem] {
+    if files {
+      return photos.map { photo in
+        let provider = NSItemProvider()
+        provider.suggestedName = photo.name
+        provider.registerFileRepresentation(
+          forTypeIdentifier: photo.type.identifier, fileOptions: [], visibility: .all
+        ) { done in
+          // The system copies the immutable resource for the receiver.
+          done(photo.url, false, nil)
+          return nil
+        }
+        return UIDragItem(itemProvider: provider)
+      }
+    }
+    let provider = NSItemProvider()
+    if let document {
+      for type in document.types {
+        provider.registerDataRepresentation(
+          forTypeIdentifier: type.identifier, visibility: .all
+        ) { done in
+          DispatchQueue.global(qos: .userInitiated).async {
+            if let data = document.render(type) {
+              done(data, nil)
+            } else {
+              done(nil, CocoaError(.fileWriteUnknown))
+            }
+          }
+          return nil
+        }
+      }
+    } else if !html.isEmpty {
       provider.registerDataRepresentation(
         forTypeIdentifier: UTType.html.identifier, visibility: .all
-      ) { done in
+      ) { [html] done in
         done(html, nil)
         return nil
       }
     }
+    if !plain.isEmpty { provider.registerObject(plain as NSString, visibility: .all) }
     let item = UIDragItem(itemProvider: provider)
-    item.localObject = offer.localTransfer
-    drag.hold(item, scene)
-    if let session, let lift = LinkLift(offer, self, scene, drag.id, drag.generation) {
-      session.localContext = lift
-    }
-    return item
+    item.localObject = localTransfer
+    return [item]
   }
 }
