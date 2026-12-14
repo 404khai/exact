@@ -145,17 +145,14 @@ component Panel:
                 let label = live.reader().child_order(leaf).get(0).unwrap();
                 let unchanged = live.reader().child_order(other).get(0).unwrap();
                 let before = live.state.as_ref().unwrap().evaluations;
-                let start = std::time::Instant::now();
                 live.dispatch(leaf, EventKind::Press, None).unwrap();
-                let elapsed = start.elapsed();
                 assert_eq!(live.reader().get(label).unwrap().text, "1");
                 assert_eq!(live.reader().get(unchanged).unwrap().text, "0");
                 let rendered = live.state.as_ref().unwrap().evaluations - before;
-                println!("{size} leaves, {panels} panels, independent={independent}, {rendered} nodes, {elapsed:?}");
                 assert_eq!(
                     rendered == 2,
                     independent,
-                    "the pressed button and its text"
+                    "{size} leaves, {panels} panels, {rendered} nodes rendered"
                 );
             }
         }
