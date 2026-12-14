@@ -2702,6 +2702,7 @@ grow = [
   [2, "Test a one-line Mac title for overflow before shaping its full text (LLP 1252 section 11)."],
   [12, "Find native line breaks in Mac previews without spaces (LLP 1252 section 11)."],
   [29, "Bound Mac preview layout and truncation at complete paragraphs (LLP 1252 section 11)."],
+  [64, "Draw and reuse Mac symbols at window scale and rescale SVG layers (LLP 1252 sections 8 and 11)."],
   [18, "Align nested Mac frames after fractional moves and backing scale changes (LLP 1253.000 D1)."],
   [16, "Keep explicit breaks and bound clipped Mac titles in both sessions (LLP 1252 section 11)."],
   [31, "Share clamped Mac title width and visible glyph metrics between both session types (LLP 1252 section 11)."],

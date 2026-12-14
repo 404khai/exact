@@ -957,6 +957,21 @@ only after that turn succeeds, keeps one generation per image node and
 discards entries when their nodes leave the scene or change generation.
 An unchanged batch makes no layout turn.
 
+Draw system symbols into a bitmap at the destination window's scale.
+An implicit AppKit context can choose the primary display instead.
+Use the scene size until attachment and the pixel-aligned bounds once
+placed. Recheck the scale on attachment and backing changes. Keep the
+symbol's natural size in points. For SVG, update the scale of the
+container, groups and shapes in place, preserving the baked paths.
+
+Reuse the current symbol while its source, size, scale, appearance,
+tint and paint mode match. An opaque monochrome tint preserves the
+symbol mask, so a new tint can use the displayed bitmap. After a
+translucent tint, draw the symbol again to restore the original mask.
+Apply tint through the alpha of the source for both raster images and
+symbols. A transparent tint leaves no visible pixels. Recycle clears
+the bitmap and its drawing state.
+
 The Mac loader shares ImageIO decoding with the Apple remote image
 loader (LLP 1240.003 D4). Choose the thumbnail limit after accounting
 for orientation. A 40 by 20 source covering 10 by 10 pixels needs a
@@ -1853,6 +1868,30 @@ The long titles contained 120 repetitions of a short sentence.
 Clipping cost more in all eight pairs. Pre took less time in all
 eight. Only clipped titles and pre changed pixels. In two more pairs
 all five sets of bitmaps matched full-string clipping at double scale.
+
+### System symbols on the M5 MacBook Air, 2026-12-13
+
+Eight pairs of signed background launches alternated order. Each
+updated 80 image views with eight 24-point system symbols at each
+scale. Discard the first of seven batches. The table reports median
+main-thread CPU in milliseconds at double scale, excluding display.
+
+| Update | Prior | Window scale and reuse |
+| --- | ---: | ---: |
+| Same symbols and tint | 10.360 | 0.023 |
+| Change tint | 10.376 | 0.681 |
+| Replace every symbol | 10.531 | 9.411 |
+
+Each case improved in all eight pairs. At single scale the prior build
+still produced 48-pixel images on the Air. On a desktop Mac with
+single-scale output it always produced 24 pixels. In one desktop run
+replacing every symbol at double scale cost 10.48 ms for 48 pixels
+instead of 9.82 ms for 24 pixels.
+
+The updated desktop Mac and Air matched all 48 bitmap samples across
+both scales. The AppKit width windows alternate the reported backing
+scale and check the system bitmap and SVG shape layer. The image test
+checks bitmap reuse, tint opacity, paint changes and recycling.
 
 ### Writing Ibex3 replies on the M5 MacBook Air, 2026-12-13
 
