@@ -153,6 +153,28 @@ fn collect_alertdialog_popover_targets(plan: &Plan) -> Vec<(String, TargetScope)
     candidates
 }
 
+pub(crate) fn product_refusals(plan: &Plan, has_canvas: bool, has_world: bool) -> Vec<String> {
+    let mut refusals: Vec<_> = crate::selection::kind_refusals(plan, has_canvas || has_world)
+        .into_iter()
+        .map(|r| format!("{}. {}", r.description, r.guidance.trim_end_matches('.')))
+        .collect();
+    if has_canvas && exact_apple_stamp::vectors::needed(plan) {
+        refusals.push(
+            "this Canvas 2D catalogue has no Svg companion; separate those compositions".into(),
+        );
+    }
+    if has_canvas && exact_core_link::plan_uses_material(plan) {
+        refusals.push(
+            "plans combining Canvas and native glass/materials are not yet supported on Apple"
+                .into(),
+        );
+    }
+    if has_canvas && exact_core_link::plan_uses_video(plan) {
+        refusals.push("plans combining Canvas and <video> are not yet supported on Apple".into());
+    }
+    refusals
+}
+
 /// Checks whether `plan` is admitted for native iOS without spawning Cargo or Swift.
 pub fn admit_ios_plan(
     plan: &Plan,

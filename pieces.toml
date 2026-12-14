@@ -857,6 +857,7 @@ grow = [
   [64, "Check that Apple title lookup requests reading order only for a tie among the deepest active titles (LLP 1172.001 E5)."],
   [108, "Render the foreground ink of selected UIKit labels at display scale and share their Core Image context within the session."],
   [115, "Offer text and HTML at lift, keep the typed id local and share hit checks with spring navigation (LLP 1263.003 D1)."],
+  [2, "Keep combined UIKit product refusals in the admission module and reserve the build entry point for orchestration."],
 ]
 
 [[piece]]
