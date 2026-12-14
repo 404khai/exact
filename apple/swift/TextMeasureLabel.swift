@@ -51,6 +51,7 @@ final class TextMeasurementResources {
     label = sizing
     sizing.numberOfLines = Int(paragraph.clamp)
     sizing.attributedText = content
+    let width = fittingWidth(width, content, paragraph.wrap)
     let measured = sizing.sizeThatFits(
       CGSize(width: CGFloat(width), height: .greatestFiniteMagnitude))
     sizing.attributedText = nil

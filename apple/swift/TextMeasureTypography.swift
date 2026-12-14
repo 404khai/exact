@@ -146,6 +146,7 @@ final class TextMeasurementResources {
       ? buildRun(runs[0])
       : runs.reduce(into: NSMutableAttributedString()) { $0.append(buildRun($1)) }
     let final = paragraphText(content, p.whitespace)
+    let width = fittingWidth(width, final, p.wrap)
     if useBounds {
       let box = CGSize(
         width: width.isFinite ? CGFloat(width) : .greatestFiniteMagnitude,

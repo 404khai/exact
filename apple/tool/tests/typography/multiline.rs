@@ -202,7 +202,8 @@ struct MultilineLineHeightMain {
 
   static func measure(
     _ text: String, fontSize: Float, lineHeight: Float?, width: Float,
-    whitespace: UInt32 = SceneKernelWhiteSpace.normal.rawValue, hyphens: SceneKernelHyphens = .manual
+    whitespace: UInt32 = SceneKernelWhiteSpace.normal.rawValue, hyphens: SceneKernelHyphens = .manual,
+    wrap: UInt32 = 0
   ) -> ExactSceneMetrics {
     let arena = Array(text.utf8)
     var style = ExactSceneResolvedStyle()
@@ -216,6 +217,7 @@ struct MultilineLineHeightMain {
     var p = ExactSceneMeasureParagraph()
     p.strut = style
     p.whitespace = whitespace
+    p.wrap = wrap
     p.hyphens = hyphens.rawValue
     var out = ExactSceneMetrics()
     arena.withUnsafeBufferPointer { buf in
@@ -367,7 +369,58 @@ struct MultilineLineHeightMain {
     }
   }
 
+  static func intrinsicWidths() {
+    func metrics(_ text: String, _ width: Float, _ wrap: UInt32 = 0) -> ExactSceneMetrics {
+      measure(text, fontSize: 28, lineHeight: 42, width: width, wrap: wrap)
+    }
+    let text = "The widestword in the group"
+    let word = metrics("widestword", .infinity)
+    let natural = metrics(text, .infinity)
+    for wrap: UInt32 in [0, 1] {
+      let minimum = metrics(text, -0.0, wrap)
+      check(minimum.width == word.width && minimum.height > word.height,
+        "min-content \(minimum) vs word \(word)")
+      check(metrics(text, 0, wrap).width == natural.width, "positive zero reused min-content")
+      check(metrics(text, -0.0, wrap).width == word.width, "min-content reused max-content")
+      let fitted = metrics(text, 230, wrap)
+      check(fitted.width <= 230 && fitted.height == 84, "finite offer \(fitted)")
+    }
+    let emoji = "👨‍👩‍👧‍👦"
+    let anywhere = metrics("i\(emoji)i", -0.0, 2)
+    check(anywhere.width == metrics(emoji, .infinity).width, "cluster width \(anywhere)")
+    let joined = "one\u{a0}two"
+    check(metrics("i \(joined) i", -0.0).width == metrics(joined, .infinity).width,
+      "nonbreaking space split")
+    let short = "hi mid"
+    let long = "word i"
+    let bytes = Array((short + long).utf8)
+    var p = ExactSceneMeasureParagraph()
+    p.strut.size = 28
+    p.strut.weight = 400
+    var bold = p.strut
+    bold.weight = 700
+    let runs = [
+      ExactSceneMeasureRun(style: p.strut, text_offset: 0, text_count: UInt32(short.utf8.count)),
+      ExactSceneMeasureRun(style: bold, text_offset: UInt32(short.utf8.count),
+        text_count: UInt32(long.utf8.count))
+    ]
+    var result = ExactSceneMetrics()
+    measureStyledText(runs, runs.count, &p, bytes, bytes.count, -0.0, &result)
+    let combined = NSMutableAttributedString(
+      string: "mid", attributes: [.font: UIFont.systemFont(ofSize: 28)])
+    combined.append(NSAttributedString(string: "word",
+      attributes: [.font: UIFont.systemFont(ofSize: 28, weight: .bold)]))
+    let native = UILabel()
+    native.numberOfLines = 0
+    native.attributedText = combined
+    let naturalWord = native.sizeThatFits(CGSize(width: CGFloat.infinity,
+      height: .greatestFiniteMagnitude))
+    check(result.width == Float(ceil(naturalWord.width)),
+      "word crossing runs \(result.width) vs \(naturalWord.width)")
+  }
+
   static func main() {
+    intrinsicWidths()
     // Stack a body and caption across many rows. Rounding each box changes the last baseline.
     for scale: CGFloat in [3, 2, 1, 3] {
       UITraitCollection(displayScale: scale).performAsCurrent {
@@ -503,6 +556,21 @@ fn multiline_line_height_measurement_matches_rendered_label() {
         .to_string();
     assert!(failure.contains("FAIL: explicit line"), "{failure}");
     fs::write(&typo_path, &typo_src).unwrap();
+  }
+
+    let folded = tm_src.replace("offer == 0 && offer.sign == .plus", "offer == 0");
+    assert_ne!(folded, tm_src);
+    let unbounded = tmp.path().join("unbounded");
+    fs::write(&tm_path, folded).unwrap();
+    compile_swift(
+        &[&tm_path, &tmt_path, &typo_path, &ts_path, &harness_path],
+        &unbounded,
+    );
+    let failure = run(&unbounded)
+        .expect_err("an unconstrained min-content offer must keep the paragraph on one line")
+        .to_string();
+    assert!(failure.contains("FAIL: min-content"), "{failure}");
+    fs::write(&tm_path, &tm_src).unwrap();
 
     let rounded_boxes = tmt_src.replace("return Float(value) }", "return Float(ceil(value)) }");
     assert_ne!(rounded_boxes, tmt_src);
