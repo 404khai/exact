@@ -278,6 +278,9 @@ final class Snapshot {
     func text(_ id: UInt32) -> String { "" }
     func font(_ id: UInt32) -> Float? { nil }
     func inert(_ id: UInt32) -> Bool { false }
+    func acceptsTarget(_ id: UInt32, generation: UInt32) -> Bool {
+        nodesMap[id]?.generation == generation && !inert(id)
+    }
     func subtree(_ roots: [UInt32]) -> [UInt32] { roots }
     func nativeTarget(_ id: UInt32) -> NativeTarget? {
         nodesMap[id].map { NativeTarget(target: ExactSceneTarget(revision: 1, node: id, generation: $0.generation)) }
@@ -730,6 +733,10 @@ final class SessionView: UIView {
                 .display()
                 .to_string(),
             root().join("apple/swift/Href.swift").display().to_string(),
+            root()
+                .join("apple/transform/TransitionTiming.swift")
+                .display()
+                .to_string(),
             root()
                 .join("apple/transform/TransformHost.swift")
                 .display()

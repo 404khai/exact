@@ -31,6 +31,20 @@ fn pointer_drag_input_is_selected_for_appkit_only() {
 }
 
 #[test]
+fn layout_pan_selects_captured_input_without_pointer_handlers() {
+    let config = MacosAppConfig::defaults_for("Pan");
+    for release in ["", "panrelease=move"] {
+        let plan = contract::compile(&format!(
+            "component App:\n  state x = 0\n  action move(dx: number, dy: number):\n    x = dx + dy\n  view:\n    column width=70 height=100 pan=move {release}\n"
+        )).unwrap();
+        let selected = select_for_plan(&plan, &config, true);
+        assert!(selected.pointer && selected.native_hints);
+        assert!(selected.captured.is_some_and(|inputs| inputs.shown));
+        exact_core_link::emit_appkit(&plan, false, false, true, selected.scene_admission).unwrap();
+    }
+}
+
+#[test]
 fn mac_capture_links_for_a_panel_without_field_keydown() {
     let config = MacosAppConfig::defaults_for("Palette");
     for (tag, editor) in [
@@ -242,6 +256,10 @@ fn worker_windows_only_buffer_opening_keys_when_the_plan_can_use_them() {
             let (_, swift) = emit_links(&selected);
             assert_eq!(selected.worker_engine, worker);
             assert_eq!(swift.contains("openingKeys.hold("), worker && needed);
+            assert_eq!(
+                swift.contains("override func performKeyEquivalent("),
+                worker && needed && selected.field
+            );
             assert_eq!(
                 swift.contains("exact_worker_key_needs_wake"),
                 worker && ordered,

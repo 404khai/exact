@@ -305,8 +305,7 @@ fn written_break_word_uses_the_same_native_wrap_as_a_standard_row() {
 
 #[test]
 fn grouped_row_uses_native_paragraph_and_cleared_shape() {
-    let plan = contract::compile(
-        r#"component App:
+    let source = r#"component App:
   view:
     column width="100%" height="100%":
       list listStyle="inset-grouped" flex=1 min-height=0:
@@ -315,9 +314,8 @@ fn grouped_row_uses_native_paragraph_and_cleared_shape() {
             image "symbol:sf/building.columns"
             text "Landmarks"
             image "symbol:forward-chevron"
-"#,
-    )
-    .unwrap();
+"#;
+    let plan = contract::compile(source).unwrap();
     assert_eq!(style_refusals(&plan), vec![]);
     assert_eq!(
         exact_apple_stamp::classify::uikit_style_refusals(&plan),
@@ -326,7 +324,33 @@ fn grouped_row_uses_native_paragraph_and_cleared_shape() {
     assert!(crate::selection::typography(&plan));
     assert!(crate::selection::requires_label_breaks(&plan));
     assert!(!needs_tier2_text(&plan));
-    assert_eq!(style_refusals_for_tier(&plan, true), vec![(4, "hyphens")]);
+    let mixed = contract::compile(&format!(
+        "{source}      text \"No Results\" overflow-wrap=\"anywhere\"\n"
+    ))
+    .unwrap();
+    assert!(needs_tier2_text(&mixed));
+    assert_eq!(style_refusals_for_tier(&mixed, true), vec![]);
+    let switching = source
+        .replace("  view:", "  state wide = false\n  view:")
+        .replace(
+            "text \"Landmarks\"",
+            r#"text "Landmarks" overflow-wrap=(wide ? "anywhere" : "normal")"#,
+        );
+    for source in [
+        format!("{switching}      text \"Elsewhere\" overflow-wrap=\"anywhere\"\n"),
+        source.replace(
+            "text \"Landmarks\"",
+            "text \"Landmarks\" overflow-wrap=\"anywhere\"",
+        ),
+        source.replace("column width", "column text-wrap-style=\"balance\" width"),
+    ] {
+        let conflict = contract::compile(&source).unwrap();
+        assert!(needs_tier2_text(&conflict));
+        assert_eq!(
+            style_refusals_for_tier(&conflict, true),
+            vec![(4, "hyphens")]
+        );
+    }
     let plain = contract::compile("component App:\n  view:\n    text \"Landmarks\"\n").unwrap();
     assert!(!crate::selection::requires_label_breaks(&plain));
     assert!(!crate::selection::typography(&plain));
@@ -365,7 +389,25 @@ fn unhyphenated_native_paragraphs_use_the_measured_runs() {
     assert!(exact_apple_stamp::classify::uikit_style_refusals(&plan).is_empty());
     assert!(crate::selection::requires_label_breaks(&plan));
     assert!(crate::selection::typography(&plan));
-    assert_eq!(style_refusals_for_tier(&plan, true), vec![(0, "hyphens")]);
+    // A different paragraph can use the glyph renderer without moving this
+    // label off the native path. Only an overlap conflicts with hyphens.
+    let native = r#"text "inside" hyphens="none" overflow-wrap="break-word""#;
+    let mixed = contract::compile(&format!(
+        "component App:\n  view:\n    column:\n      {native}\n      text \"Elsewhere\" overflow-wrap=\"anywhere\"\n"
+    ))
+    .unwrap();
+    assert!(needs_tier2_text(&mixed));
+    assert!(style_refusals_for_tier(&mixed, true).is_empty());
+
+    let conflict = contract::compile(&format!(
+        "component App:\n  view:\n    {native} text-wrap-style=\"balance\"\n"
+    ))
+    .unwrap();
+    assert!(needs_tier2_text(&conflict));
+    assert_eq!(
+        style_refusals_for_tier(&conflict, true),
+        vec![(0, "hyphens")]
+    );
 }
 
 #[test]
@@ -421,7 +463,7 @@ fn a_sheet_binds_its_ancestor_and_preserves_each_transition() {
 }
 
 #[test]
-fn transition_gates_are_baked_per_binding_on_uikit() {
+fn transition_gates_are_baked_per_binding_on_apple_hosts() {
     let plan = contract::compile(r#"component App:
   state dragging = false
   view:
@@ -433,12 +475,15 @@ fn transition_gates_are_baked_per_binding_on_uikit() {
     assert!(style_refusals(&plan).is_empty());
     assert!(exact_apple_stamp::classify::uikit_style_refusals(&plan).is_empty());
     crate::admit::ios_links(&plan, false, false, true, true).unwrap();
-    let emitted = exact_core_link::emit_uikit(&plan, false, false, true, true).unwrap();
-    for gate in ["skip_transition(false)", "skip_transition(true)"] {
-        assert!(emitted.contains(gate), "missing {gate}");
+    for emitted in [
+        exact_core_link::emit_uikit(&plan, false, false, true, true).unwrap(),
+        exact_core_link::emit_appkit(&plan, false, false, true, true).unwrap(),
+    ] {
+        for gate in ["skip_transition(false)", "skip_transition(true)"] {
+            assert!(emitted.contains(gate), "missing {gate}");
+        }
     }
     assert!(exact_core_link::emit_native(&plan, false, false, true, true).is_err());
-    assert!(exact_core_link::emit_appkit(&plan, false, false, true, true).is_err());
 }
 
 #[test]
@@ -455,7 +500,7 @@ fn layout_transition_keeps_its_own_curve_and_uses_the_final_matching_declaration
     crate::admit::ios_links(&plan, false, false, true, true).unwrap();
     assert!(exact_core_link::emit_native(&plan, false, false, true, true).is_err());
     assert!(exact_core_link::emit(&plan).is_err());
-    assert!(exact_core_link::emit_appkit(&plan, false, false, true, true).is_err());
+    exact_core_link::emit_appkit(&plan, false, false, true, true).unwrap();
     let rows = exact_core_plan::presentation::resolve(&plan);
     let [(0, row)] = rows.as_ref() else {
         panic!("only the mounted box should carry a layout transition: {rows:?}");
@@ -478,6 +523,7 @@ fn layout_transition_rejects_competing_lists_and_stepped_values() {
         );
         let plan = contract::compile(&source).unwrap();
         assert_eq!(style_refusals(&plan), vec![(0, "layout_transition")]);
+        assert!(exact_core_link::emit_appkit(&plan, false, false, true, true).is_err());
     }
 }
 
@@ -546,9 +592,11 @@ fn uikit_scale_origin_selects_the_transform_presenter() {
     let emitted = exact_core_link::emit_uikit(&plan, false, false, true, true).unwrap();
     assert!(exact_core_link::emit_native(&plan, false, false, true, true).is_err());
     assert!(exact_core_link::emit(&plan).is_err());
-    assert!(exact_core_link::emit_appkit(&plan, false, false, true, true).is_err());
+    let mac = exact_core_link::emit_appkit(&plan, false, false, true, true).unwrap();
     let arguments = [0, 50_f32.to_bits()];
     assert!(emitted.contains(&format!("PaintOp::transform_origin({arguments:?}, 3)")));
+
+    assert!(mac.contains(&format!("PaintOp::transform_origin({arguments:?}, 3)")));
 
     for replacement in [
         r#"(wide ? "left" : "right")"#,
@@ -558,6 +606,10 @@ fn uikit_scale_origin_selects_the_transform_presenter() {
         r#""right" gesture="swipe(both, knee=28, commit=56, resistance=0.2)""#,
     ] {
         let bad = contract::compile(&source.replace(r#""left center""#, replacement)).unwrap();
+        assert!(
+            exact_core_link::emit_appkit(&bad, false, false, true, true).is_err(),
+            "{replacement}"
+        );
         let refused = vec![(0, "transform_origin")];
         assert!(
             exact_core_link::admit_ios(&bad, false).is_err(),

@@ -60,7 +60,7 @@ final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEdi
   private var published = ""
   private var deferredValue: String?
   private var writing = false
-  private var echoes: [String] = []
+  private var awaitingEcho = false
   var changeOnly = false
 
   static func mount(_ id: UInt32, in host: SessionView) -> (NSView, Bool) {
@@ -108,7 +108,7 @@ final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEdi
     target = nil
     action = nil
     nextKeyView = nil
-    echoes.removeAll()
+    awaitingEcho = false
     deferredValue = nil
     authored = ""
     published = ""
@@ -143,7 +143,6 @@ final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEdi
     } else {
       history = nil
     }
-    applyValue(snapshot.text(nodeId))
   }
 
   private func split(_ value: String) -> [String] {
@@ -153,12 +152,13 @@ final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEdi
 
   private var entries: [String] { objectValue as? [String] ?? [] }
 
-  private func applyValue(_ value: String) {
-    // The worker can echo several earlier drafts while the caret is already
-    // inside the next address. Assigning objectValue would tokenize that draft.
-    if let seen = echoes.lastIndex(where: { sameMacFieldValue($0, value) }) {
+  func applyControlledValue(_ value: String) {
+    deferredValue = nil
+    // Only a settled frame reaches here. Assigning its echo to objectValue
+    // would turn the unfinished address under the caret into a token.
+    if awaitingEcho && sameMacFieldValue(published, value) {
       authored = value
-      echoes.removeFirst(seen + 1)
+      awaitingEcho = false
       return
     }
     guard !sameMacFieldValue(value, authored) else { return }
@@ -167,7 +167,7 @@ final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEdi
       return
     }
     authored = value
-    echoes.removeAll()
+    awaitingEcho = false
     let addresses = split(value)
     published = addresses.joined(separator: ", ")
     writing = true
@@ -181,13 +181,13 @@ final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEdi
     let value = entries.flatMap(split).joined(separator: ", ")
     guard !sameMacFieldValue(value, published) else { return true }
     let previous = published
+    let wasAwaitingEcho = awaitingEcho
     published = value
-    echoes.append(value)
-    if echoes.count > 32 { echoes.removeFirst() }
+    awaitingEcho = true
     if host.deliverFieldText(nodeId: nodeId, value: value) { return true }
-    if let last = echoes.last, sameMacFieldValue(last, value) {
+    if awaitingEcho && sameMacFieldValue(published, value) {
       published = previous
-      echoes.removeLast()
+      awaitingEcho = wasAwaitingEcho
     }
     return false
   }
@@ -220,8 +220,7 @@ final class SceneRecipientField: NSTokenField, NSTokenFieldDelegate, MacDraftEdi
       writing = false
     }
     if let deferredValue {
-      self.deferredValue = nil
-      applyValue(deferredValue)
+      applyControlledValue(deferredValue)
     } else {
       // AppKit reports attachments through shouldAdd. On blur it can leave
       // the final edit as plain text between existing tokens.

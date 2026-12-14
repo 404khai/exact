@@ -4,7 +4,7 @@ import QuartzCore
 struct MacWheelState {
   var unsentBegan: NSEvent?
   var pendingBeganDecision: Bool { unsentBegan != nil }
-  var latchedToSelf = false
+  var dragging = false
   weak var parent: SceneScrollView?
   // A retired parent must not hand its remaining events to a different list.
   var parentIncarnation: UInt64?
@@ -250,9 +250,13 @@ final class SceneScrollView: NSScrollView {
       deliverWheel(event, to: target)
       return
     }
+    // After release only momentum can still use the saved parent.
+    if !wheelState.dragging && momentum.isEmpty && wheelState.momentumChained {
+      wheelState = MacWheelState()
+    }
     // A zero-delta start carries no direction. The first movement can also
     // reach this view without a start, for example after a hierarchy change.
-    let firstMove = phase == .changed && !wheelState.latchedToSelf && !wheelState.momentumChained
+    let firstMove = phase == .changed && !wheelState.dragging
     if phase == .began || firstMove {
       let began = firstMove ? wheelState.unsentBegan : nil
       let dx = event.scrollingDeltaX
@@ -263,14 +267,15 @@ final class SceneScrollView: NSScrollView {
       }
       let target = wheelParent(dx: dx, dy: dy)
       wheelState = MacWheelState(
-        latchedToSelf: target == nil, parent: target, parentIncarnation: target?.incarnation)
+        dragging: true, parent: target, parentIncarnation: target?.incarnation)
       if let began { deliverWheel(began, to: target) }
     } else if wheelState.pendingBeganDecision {
       if phase == .ended || phase == .cancelled { wheelState = MacWheelState() }
       return
     }
-    // The strip may have acquired a different parent since the first movement.
-    // Keep the original destination through release and the ensuing momentum.
+    if phase == .ended || phase == .cancelled || !momentum.isEmpty {
+      wheelState.dragging = false
+    }
     if let incarnation = wheelState.parentIncarnation {
       let target = wheelState.parent
       if phase == .cancelled || momentum == .ended || momentum == .cancelled {
@@ -280,7 +285,6 @@ final class SceneScrollView: NSScrollView {
       target.scrollWheel(with: event)
       return
     }
-    if phase == .ended || phase == .cancelled { wheelState.latchedToSelf = false }
     super.scrollWheel(with: event)
   }
 

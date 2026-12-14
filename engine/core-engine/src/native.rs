@@ -688,6 +688,8 @@ pub(super) struct DialogEntry {
 /// The dialogs a projection holds, kept by node so a revision updates the rows it changes.
 #[derive(Clone, Default)]
 pub(super) struct Dialogs {
+    #[cfg(test)]
+    pub refuse_rebuild: bool,
     roots: BTreeMap<u32, DialogRoot>,
     ids: BTreeMap<u32, String>,
     /// Each authored id's nodes; a close command resolves to the first.
@@ -704,6 +706,11 @@ struct DialogRoot {
     closes: u32,
     popover: bool,
 }
+
+const UIKIT_BAR_MENUS: bool = cfg!(all(
+    not(exact_host_appkit),
+    any(not(exact_core_product), exact_bar_menus)
+));
 
 impl Dialogs {
     pub fn entry(
@@ -809,6 +816,47 @@ impl Dialogs {
         }
     }
 
+    fn context_menu(&self, node: u32, props: &Properties) -> Option<exact_scene::ContextMenu> {
+        let columns = props.carried()?;
+        let Value::Str(id) = columns.get(PropId::ContextPopover as u16)? else {
+            return None;
+        };
+        let target = id.with_str(|id| self.targets.get(id)?.first().copied())?;
+        if UIKIT_BAR_MENUS && self.roots.get(&target).is_some_and(|root| root.kind == 3) {
+            return None;
+        }
+        Some(exact_scene::ContextMenu::new(node, target))
+    }
+
+    /// A dialog's title and parts read its entire subtree. Outside it, a changed
+    /// id can retarget a command or menu on a node absent from the delta.
+    pub fn independent(
+        &self,
+        scene: &exact_scene::Snapshot,
+        node: u32,
+        next: Option<&DialogEntry>,
+    ) -> bool {
+        if self.ids.get(&node) != next.and_then(|e| e.id.as_ref())
+            || next.is_some_and(|e| e.root.is_some())
+            || std::iter::successors(Some(node), |&n| scene.parent(n))
+                .any(|n| self.roots.contains_key(&n))
+        {
+            return false;
+        }
+        !next
+            .and_then(|e| e.part.as_ref())
+            .and_then(|(props, _)| props.carried())
+            .is_some_and(|cols| {
+                [PropId::Commandfor, PropId::Command, PropId::Popovertarget]
+                    .iter()
+                    .any(|p| cols.get(*p as u16).is_some())
+            })
+    }
+
+    pub fn menu_for(&self, node: u32, entry: &DialogEntry) -> Option<exact_scene::ContextMenu> {
+        self.context_menu(node, &entry.part.as_ref()?.0)
+    }
+
     /// The dialog, part, context-menu, and command invocation rows, replacing those the tables held.
     pub fn publish(
         &self,
@@ -817,21 +865,86 @@ impl Dialogs {
         numbers: &NodeNumbers,
         rows: &PublishedRows,
     ) -> Result<(), String> {
-        use exact_scene::{ContextMenu, Dialog, DialogPart, Invocation};
+        use exact_scene::{Dialog, DialogPart, Invocation};
+        #[cfg(test)]
+        assert!(!self.refuse_rebuild, "rebuilt unrelated dialogs");
         tables.sides.dialogs.clear();
         tables.sides.dialogparts.clear();
         tables.sides.invocations.clear();
         tables.sides.context_menus.clear();
         let popovers_presented = cfg!(exact_host_appkit);
         const POPOVER_ERR: &str =
-            "popover commands are not presented by UIKit; use a dialog with show-modal or close";
+            "UIKit requires an alert dialog or a navigation bar menu for this popover";
+        // The projection has already placed every row, including rows shifted by splices.
+        let item_at = |node| {
+            numbers
+                .id(node)
+                .and_then(|id| rows.index(id))
+                .and_then(|at| tables.items.get(at))
+                .filter(|item| item.node.node == node)
+                .ok_or_else(|| format!("dialog node {node} has no matching published row"))
+        };
+        // Route instances may reuse authored ids. Only bind a bar to its own
+        // route's menu. UIKit dismisses an action menu when it selects a row.
+        let mut bar_menus = BTreeMap::new();
+        let mut menu_actions = BTreeSet::new();
         if !popovers_presented {
-            for root in self.roots.values() {
-                if exact_core_plan::native_tables::uikit_refuses_popover_root(
+            let points_to = |props: &Properties, name: &Text| {
+                props.carried().is_some_and(|c| {
+                    c.get(PropId::Commandfor as u16).is_none() &&
+                    matches!(c.get(PropId::Popovertarget as u16), Some(Value::Str(id)) if id == name)
+                })
+            };
+            for (&node, root) in &self.roots {
+                if !exact_core_plan::native_tables::uikit_refuses_popover_root(
                     root.popover,
                     root.kind != 3,
                 ) {
+                    continue;
+                }
+                if !UIKIT_BAR_MENUS {
                     return Err(POPOVER_ERR.into());
+                }
+                let Some(name) = root.id.as_ref() else {
+                    return Err(POPOVER_ERR.into());
+                };
+                let props = &self.parts.get(&node).ok_or(POPOVER_ERR)?.0;
+                if !props
+                    .string(StringProperty::RoleTokens)
+                    .is_some_and(|r| r == "menu")
+                    || !matches!(props.carried().as_ref().and_then(|c| c.get(PropId::Popover as u16)),Some(Value::Str(mode)) if *mode=="auto")
+                {
+                    return Err(POPOVER_ERR.into());
+                }
+                let mut found = false;
+                for (item, _) in tables.sides.chrome_items.values() {
+                    if self.parts.get(&item.node).is_some_and(|(p, press)| {
+                        !press
+                            && points_to(p, name)
+                            && p.carried().is_some_and(|c| {
+                                c.get(PropId::Popovertargetaction as u16).is_none()
+                            })
+                    }) && item_at(item.route)?.children.contains(&node)
+                    {
+                        if bar_menus.insert(item.node, node).is_some() {
+                            return Err(POPOVER_ERR.into());
+                        }
+                        found = true;
+                    }
+                }
+                if !found {
+                    return Err(POPOVER_ERR.into());
+                }
+                for &child in &item_at(node)?.children {
+                    let (p, pressed) = self.parts.get(&child).ok_or(POPOVER_ERR)?;
+                    if !pressed
+                        || !points_to(p, name)
+                        || item_at(child)?.node.kind != Kind::Button as u32
+                        || !matches!(p.carried().as_ref().and_then(|c| c.get(PropId::Popovertargetaction as u16)),Some(Value::Str(action)) if action.with_str(exact_core_plan::native_tables::is_popover_hide_action))
+                    {
+                        return Err(POPOVER_ERR.into());
+                    }
+                    menu_actions.insert(child);
                 }
             }
         }
@@ -886,21 +999,24 @@ impl Dialogs {
             Some((target, action))
         };
         for (&node, (props, _)) in &self.parts {
-            // Resolve `contextPopover` -> `Table::ContextMenu` (`LLP 1258.001` D2).
-            if let Some(columns) = props.carried() {
-                if let Some(Value::Str(target_id)) = columns.get(PropId::ContextPopover as u16) {
-                    if let Some(target) = target_id.with_str(|id| {
-                        self.targets
-                            .get(id)
-                            .and_then(|nodes| nodes.first().copied())
-                    }) {
-                        side(&mut tables.sides, ContextMenu::new(node, target));
-                    }
-                }
+            if let Some(menu) = self.context_menu(node, props) {
+                side(&mut tables.sides, menu);
             }
             let has_popovertarget = props
                 .carried()
                 .is_some_and(|c| c.get(PropId::Popovertarget as u16).is_some());
+            if UIKIT_BAR_MENUS {
+                if let Some(&menu) = bar_menus.get(&node) {
+                    side(
+                        &mut tables.sides,
+                        Invocation::new(node, menu, exact_scene::native_command("toggle-popover")?),
+                    );
+                    continue;
+                }
+                if menu_actions.contains(&node) {
+                    continue;
+                }
+            }
             let popover_close = popover_close_of(props);
             if !popovers_presented && has_popovertarget && popover_close.is_none() {
                 return Err(POPOVER_ERR.into());
@@ -958,15 +1074,6 @@ impl Dialogs {
                 side(&mut tables.sides, Invocation::new(node, target, command));
             }
         }
-        // The projection has already placed every row, including rows shifted by splices.
-        let item_at = |node| {
-            numbers
-                .id(node)
-                .and_then(|id| rows.index(id))
-                .and_then(|at| tables.items.get(at))
-                .filter(|item| item.node.node == node)
-                .ok_or_else(|| format!("dialog node {node} has no matching published row"))
-        };
         for (&node, root) in &self.roots {
             let mut lines = Vec::new();
             let mut stack: Vec<_> = item_at(node)?.children.iter().copied().rev().collect();
@@ -1343,3 +1450,7 @@ pub(super) fn record_colour_scope(
         );
     }
 }
+
+#[cfg(all(test, not(exact_host_appkit)))]
+#[path = "native_menu_tests.rs"]
+mod menu_tests;

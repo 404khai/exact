@@ -37,15 +37,20 @@ impl Visit for Decode<'_> {
             let text = bytes
                 .and_then(|b| String::from_utf8(b).map_err(|_| "a string is not UTF-8".into()))
                 .and_then(|t| row.validate_text(&t).map(|()| t));
-            let (mut r, table) = (*row, R::TABLE.name());
+            let mut r = *row;
             r.set_text((0, 0));
             match text.map(|t| R::of_mut(&mut self.1).insert(r.key(), (r, t))) {
                 Ok(None) => {}
-                Ok(Some(_)) => self.2 = Err(format!("{table} {} has two rows", r.key())),
+                Ok(Some(_)) => self.2 = Err(duplicate(R::TABLE, r.key())),
                 Err(e) => self.2 = Err(e),
             }
         }
     }
+}
+
+#[cold]
+fn duplicate(table: Table, key: u64) -> String {
+    format!("{} {key} has two rows", table.name())
 }
 
 /// Roots, nodes with their child lists, and side rows.
@@ -137,19 +142,80 @@ fn refusal(table: Table, key: u64, removal: bool) -> String {
     }
 }
 
+impl Sides {
+    /// Remove the rows of departing nodes before installing their replacements.
+    /// Returns the number of candidate keys examined across node tables.
+    pub fn remove_nodes(&mut self, gone: &Ids) -> usize {
+        let Some(&first) = gone.first() else { return 0 };
+        let last = *gone.last().unwrap();
+        // Node numbers assigned to a window of rows often form one run.
+        // Distinct keys fill the interval exactly when there are no gaps.
+        let run = ((last - first) as usize == gone.len() - 1).then_some((first, last));
+        struct Departures<'a> {
+            ids: &'a Ids,
+            run: Option<(u32, u32)>,
+            #[cfg(test)]
+            searches: usize,
+        }
+        impl Departures<'_> {
+            // Share the lookup across all record types.
+            #[inline(never)]
+            fn keep(&mut self, node: u32) -> bool {
+                if let Some((first, last)) = self.run {
+                    return !(first..=last).contains(&node);
+                }
+                #[cfg(test)]
+                {
+                    self.searches += 1;
+                }
+                !self.ids.contains(&node)
+            }
+        }
+        struct Retire<'a> {
+            sides: &'a mut Sides,
+            gone: Departures<'a>,
+            reads: usize,
+        }
+        impl Visit for Retire<'_> {
+            fn side<R: Side>(&mut self) {
+                if !R::BY_NODE {
+                    return;
+                }
+                let held = R::of_mut(self.sides);
+                if held.is_empty() {
+                    return;
+                }
+                if held.len() < self.gone.ids.len() {
+                    self.reads += held.len();
+                    held.retain(|&key, _| self.gone.keep(key as u32));
+                    #[cfg(test)]
+                    held.count(|w| {
+                        w.retirement_searches += core::mem::take(&mut self.gone.searches)
+                    });
+                } else {
+                    for &node in self.gone.ids {
+                        self.reads += 1;
+                        held.remove(&u64::from(node));
+                    }
+                }
+            }
+        }
+        let gone = Departures {
+            ids: gone,
+            run,
+            #[cfg(test)]
+            searches: 0,
+        };
+        let mut retire = Retire { sides: self, gone, reads: 0 };
+        each_side(&mut retire);
+        retire.reads
+    }
+}
+
 impl Pass<'_> {
     #[inline(always)]
     fn table<R: Side>(&mut self, commit: bool) {
         let (held, incoming, table) = (R::of_mut(self.held), R::of_mut(self.rows), R::TABLE);
-        if commit && R::BY_NODE && !held.is_empty() {
-            for &g in self.gone {
-                #[cfg(any(test, exact_canvas_measure))]
-                {
-                    *self.touched += 1;
-                }
-                held.remove(&u64::from(g));
-            }
-        }
         if self.removal_mask & (1u64 << table as u32) != 0 {
             for r in self.removals.iter().filter(|r| r.table == table as u32) {
                 #[cfg(any(test, exact_canvas_measure))]

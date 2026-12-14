@@ -258,6 +258,7 @@ admission! {
         ("style.align_content", Style(P::ALIGN_CONTENT)),
         ("style.flex_wrap", Style(P::WRAP)),
         ("style.align_self", Style(P::ALIGN_SELF)),
+        ("style.justify_items", Style(P::JUSTIFY_ITEMS)),
         ("style.align_items", Style(P::ALIGN)),
         ("style.padding_top", Style(P::PAD_TOP)),
         ("style.padding_right", Style(P::PAD_RIGHT)),
@@ -379,6 +380,9 @@ admission! {
     // loader holds it.
     guards {
         (Display, Includes),
+        (Display, ToString),
+        (Animation, Includes),
+        (ExitAnimation, Includes),
         (Display, IndexOf),
         (Display, StartsWith),
         (Display, EndsWith),

@@ -3,7 +3,7 @@ import QuartzCore
 
 /// Layer-backed box view (`wantsUpdateLayer = true` for uniform backgrounds, borders, and continuous
 /// corner radii so AppKit allocates zero backing bitmaps on ordinary boxes; `LLP 1252` D3.4).
-class SceneBoxView: NSView {
+class SceneBoxView: SceneIdentifiedView {
   var nodeId: UInt32
   var incarnation: UInt64 = 1
   var paint: ExactScenePaint?
@@ -15,7 +15,6 @@ class SceneBoxView: NSView {
   var isFocusableNode: Bool = false
   var axRole: NSAccessibility.Role = .group
   var axLabel: String = ""
-  var axIdentifier: String = ""
   var axEnabled: Bool = true
   var axHidden: Bool = false
   private var hasAccessibilityState = false
@@ -77,14 +76,8 @@ class SceneBoxView: NSView {
     listensKey = false
     listensContextMenu = false
     hitSlop = NSEdgeInsets()
-    hasAccessibilityState = false
-    axRole = .group
-    axLabel = ""
-    axIdentifier = ""
-    axEnabled = true
-    axHidden = false
-    setAccessibilityIdentifier("")
-    appearance = nil
+    syncAccessibility(role: .group, label: "", identifier: "", enabled: true)
+    if appearance != nil { appearance = nil }
     removeAppMaterialFromBox(self)
     applyClip(nil)
     clearBorderLayers()
@@ -453,21 +446,18 @@ class SceneBoxView: NSView {
     role: NSAccessibility.Role, label: String, identifier: String, enabled: Bool,
     hidden: Bool = false
   ) {
-    if hasAccessibilityState, axRole == role, axEnabled == enabled, axHidden == hidden,
-      axLabel.utf8.elementsEqual(label.utf8), axIdentifier.utf8.elementsEqual(identifier.utf8)
-    {
-      return
-    }
+    let writeRole = !hasAccessibilityState || axRole != role
+    let writeLabel = !hasAccessibilityState || !axLabel.utf8.elementsEqual(label.utf8)
+    let writeEnabled = !hasAccessibilityState || axEnabled != enabled
     hasAccessibilityState = true
     axRole = role
     axLabel = label
-    axIdentifier = identifier
     axEnabled = enabled
     axHidden = hidden
-    setAccessibilityRole(role)
-    setAccessibilityLabel(label.isEmpty ? nil : label)
-    setAccessibilityIdentifier(identifier)
-    setAccessibilityEnabled(enabled)
+    if writeRole { setAccessibilityRole(role) }
+    if writeLabel { setAccessibilityLabel(label.isEmpty ? nil : label) }
+    syncMacIdentifier(identifier)
+    if writeEnabled { setAccessibilityEnabled(enabled) }
   }
 
   override func isAccessibilityElement() -> Bool {

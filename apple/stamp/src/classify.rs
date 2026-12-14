@@ -889,7 +889,7 @@ pub fn native_row_default(
     plan: &Plan,
     node: &exact_plan::NodesRow,
     b: &exact_plan::BindingsRow,
-    tier2: bool,
+    glyph_conflict: bool,
 ) -> bool {
     use exact_schema::{metrics, MetricValue, NodeType, StyleId};
     if b.kind != BindingKind::Style {
@@ -905,8 +905,8 @@ pub fn native_row_default(
     };
     match (StyleId::from_bit(u32::from(b.id)), b.written) {
         (Some(StyleId::OverflowWrap), written) => value == "break-word" && (!written || label()),
-        (Some(StyleId::Hyphens), true) => !tier2 && value == "none" && label(),
-        (Some(StyleId::Hyphens), false) => !tier2 && value == "auto",
+        (Some(StyleId::Hyphens), true) => !glyph_conflict && value == "none" && label(),
+        (Some(StyleId::Hyphens), false) => !glyph_conflict && value == "auto",
         (Some(StyleId::CornerShape), false) => metrics::named(value).is_some_and(|metric| {
             matches!(
                 metrics::value(metric, metrics::Column::Web),
