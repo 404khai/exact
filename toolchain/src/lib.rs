@@ -184,11 +184,11 @@ fn pack_component_inner(
             "toolchain.extra-executable",
             format!(
                 "pack only {} and use its session and static-web modes",
-                required_file(Component::Core, &p.target)
+                component_entry(Component::Core, &p.target)
             ),
         ));
     }
-    if !files.contains_key(required_file(component, &p.target)) {
+    if !files.contains_key(component_entry(component, &p.target)) {
         return Err(refuse(
             "toolchain.manifest-mismatch",
             "the component entry point is required",
@@ -322,7 +322,8 @@ fn unpack(bytes: &[u8], expected: &str, target: &str) -> Result<(Manifest, Files
     }
     Ok((m, files))
 }
-fn required_file(component: Component, target: &str) -> &'static str {
+/// The entry shipped by an archive for its declared target.
+pub fn component_entry(component: Component, target: &str) -> &'static str {
     let windows = target == Target::WindowsX64.tag();
     match component {
         Component::Core if windows => "bin/exact.exe",
@@ -381,7 +382,9 @@ fn validate_manifest_structure(m: &Manifest) -> Result<()> {
     }
     if m.version != 2
         || !hex(&m.commit, 40)
-        || !m.files.contains_key(required_file(m.component, &m.target))
+        || !m
+            .files
+            .contains_key(component_entry(m.component, &m.target))
         || m.files.keys().any(|p| p.starts_with("bin/exact-"))
         || (m.component != Component::Core && !m.parts.is_empty())
         || m.parts.iter().any(|(name, part)| {

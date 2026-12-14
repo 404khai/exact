@@ -225,17 +225,22 @@ fn run() -> Result<i32> {
             }
         }
     }
-    let part_bins: Vec<_> = part_directories(&f, &core)
-        .values()
-        .map(|p| p.join("bin"))
-        .collect();
+    let part_bins = part_directories(&f, &core).into_iter().map(|(name, root)| {
+        let bin = match Component::from_part_name(&name) {
+            Some(part @ (Component::Javascript | Component::ManagedRust)) => {
+                Path::new(component_entry(part, TARGET))
+                    .parent()
+                    .expect("a host tool has a command directory")
+            }
+            _ => Path::new("bin"),
+        };
+        root.join(bin)
+    });
     let paths = std::iter::once(directory.join("bin"))
         .chain(part_bins)
         .chain(std::env::split_paths(&original_path));
     let path = std::env::join_paths(paths).map_err(|e| Refusal::new("toolchain.io", e))?;
-    let entry = directory
-        .join("bin/exact")
-        .with_extension(std::env::consts::EXE_EXTENSION);
+    let entry = directory.join(component_entry(Component::Core, TARGET));
     let mut command = Command::new(entry);
     if airgapped && !location {
         command.env(AIRGAPPED_ORIGIN, &f.origin);

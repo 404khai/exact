@@ -1605,6 +1605,7 @@ grow = [[64, "Enroll a distributor root through the bootstrap, preserve trust fl
   [24, "Launch installed Windows pins and report unsupported publication and update operations (LLP 1172.025.001)."],
   [-14, "Share published object names between the directory and HTTPS origin readers."],
   [3, "Check all five published request paths in a local origin fixture on Windows and Unix."],
+  [58, "Check Windows command and DLL image roles and expose the managed compiler from its archive entry (LLP 1214.002 D2)."],
 ]
 
 [[piece]]
