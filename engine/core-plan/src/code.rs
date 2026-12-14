@@ -583,7 +583,7 @@ pub(crate) use domain::{external_slot, local_display_guard, value_expr, values a
 
 // Check all paths against core-eval’s callback rules. Plan validation keeps
 // jumps forward and within the callback or at its end.
-pub(crate) fn locals_in_scope(code: &[u8]) -> bool {
+pub(crate) fn valid_guard_flow(code: &[u8]) -> bool {
     use Opcode::{BindLocal, DropLocal, Filter, Jump, JumpIfFalse, JumpIfNone, LoadLocal, Map};
     let mut reader = Reader::new(code);
     let mut depths = vec![u32::MAX; code.len() + 1];
@@ -626,6 +626,7 @@ pub(crate) fn locals_in_scope(code: &[u8]) -> bool {
                 }
                 match op {
                     Jump => continue,
+                    Map | Filter if target == reader.position() => return false,
                     Map | Filter => {
                         depth += 2;
                         callbacks.push((target, depth));

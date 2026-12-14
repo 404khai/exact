@@ -194,8 +194,9 @@ pub fn display_in_scope<const COMPONENTS: bool>(
     use Readiness::{CallerOnly, Component, Early, Late, Unavailable};
     let reads = |arm, expr, inputs: &[Readiness], nested: bool| {
         let mut ready = Early;
-        let mut has_locals = false;
-        crate::code::Scan::default().walk(p.code(expr), |step| {
+        let code = p.code(expr);
+        let mut check_flow = false;
+        crate::code::Scan::default().walk(code, |step| {
             let index = step.operand as usize;
             let owner = match step.op {
                 Opcode::LoadSlot => {
@@ -226,7 +227,11 @@ pub fn display_in_scope<const COMPONENTS: bool>(
                 | Opcode::DropLocal
                 | Opcode::Map
                 | Opcode::Filter => {
-                    has_locals = true;
+                    check_flow = true;
+                    return;
+                }
+                Opcode::Jump | Opcode::JumpIfNone | Opcode::JumpIfFalse => {
+                    check_flow |= index == code.len();
                     return;
                 }
                 Opcode::LoadParam => {
@@ -255,7 +260,7 @@ pub fn display_in_scope<const COMPONENTS: bool>(
                 }
             }
         });
-        if has_locals && !crate::code::locals_in_scope(p.code(expr)) {
+        if check_flow && !crate::code::valid_guard_flow(code) {
             return Unavailable;
         }
         if COMPONENTS
