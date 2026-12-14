@@ -8,6 +8,7 @@ use std::rc::Rc;
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Work {
     pub side_rows: usize,
+    pub retirement_searches: usize,
     pub entry_reads: usize,
     pub parent_reads: usize,
     pub parent_writes: usize,

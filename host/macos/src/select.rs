@@ -336,8 +336,8 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
     let video = exact_core_link::plan_uses_video(plan);
     let viewport = selection::viewport(plan);
     let pointer = plan.handlers.iter().any(|h| {
-        use exact_plan::EventKind::{Pointerdown, Pointermove, Pointerup};
-        matches!(h.event, Pointerdown | Pointermove | Pointerup)
+        use exact_plan::EventKind::{Pan, Pointerdown, Pointermove, Pointerup};
+        matches!(h.event, Pan | Pointerdown | Pointermove | Pointerup)
     }) || plan.bindings.iter().any(|b| {
         b.kind == exact_plan::BindingKind::Style && b.id == exact_schema::StyleId::Cursor as u16
     });
@@ -457,6 +457,7 @@ pub fn select_for_plan(plan: &Plan, config: &MacosAppConfig, release: bool) -> S
             || test_identifiers,
         ibex_carrier,
         worker_haptics: false,
+        bar_menus: false,
         mac_store: config.store.then(|| "store.rs".into()),
         mac_store_sources: if config.store && config.store_sources.is_empty() {
             exact_core_plan::app_sources(plan)
@@ -646,6 +647,7 @@ pub(crate) fn dynamic_dev_selection(minimum_os: &str) -> SelectedPlan {
             host_requires_std: true,
             ibex_carrier: false,
             worker_haptics: false,
+            bar_menus: false,
             mac_store: None,
             mac_store_sources: Vec::new(),
         },

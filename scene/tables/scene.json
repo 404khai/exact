@@ -418,7 +418,7 @@
     },
     {
       "name": "menu",
-      "uikit": null,
+      "uikit": "",
       "appkit": "",
       "name_from": "author",
       "control": false,
@@ -443,14 +443,14 @@
     },
     {
       "name": "menuitem",
-      "uikit": null,
+      "uikit": "button",
       "appkit": "button",
       "name_from": "content",
       "control": true
     },
     {
       "name": "menuitemcheckbox",
-      "uikit": null,
+      "uikit": "button",
       "appkit": "button",
       "name_from": "content",
       "control": true
@@ -3207,6 +3207,10 @@
         ],
         [
           "layout_timing",
+          "TransitionTiming"
+        ],
+        [
+          "background_timing",
           "TransitionTiming"
         ]
       ],

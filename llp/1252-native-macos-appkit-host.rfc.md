@@ -20,7 +20,7 @@
 | `1252/scale-origin` | D3 places a view around its literal pivot. Select playback separately from immediate transforms. | `cargo test -p exact-macos --test select mac_scale_pivot` | holds |
 | `1252/opacity-keyframes` | D3 keeps a fade continuous through a safe-area change and removes the interactive view before its exit finishes. | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
 | `1252/layout-motion` | D3 moves retained cards with a native spring. Reversing during scale preserves their presented edges. Safe-area changes place the grid immediately. | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
-| `1252/transition` | D3 keeps the scaled corner fixed on presented frames, reverses from the displayed pose, runs independent translation and opacity clocks, and stops at the model values on `none`. | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
+| `1252/transition` | D3 keeps the scaled corner fixed on presented frames, reverses from the displayed pose, runs independent translation, opacity and background color clocks, and stops at the model values on `none`. | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
 | `1252/collection-sides` | A change to the safe sides of a covering window changes column count while preserving the vertical reading position, zero horizontal travel and the cover’s drawing and hit area (D3). | `cargo test -p exact-macos --test appkit_hardware mail::collection_sides -- --ignored --test-threads=1` | holds |
 | `1252/navigation-scroll` | A named primary scroll view keeps its first row and indicator clear of window chrome once. Its resting position reports zero (D3). | `cargo test -p exact-macos --test navigation_insets appkit_navigation_scroll_keeps_native_range_and_indicator_clearance` | holds |
 | `1252/header-back` | D3 keeps Back disabled in an editor and preserves the toolbar and reading position. | `cargo test -p exact-macos --test appkit_hardware mail::list_navigation_on_ -- --ignored --test-threads=1` | holds |
@@ -153,6 +153,7 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
 
 4. **Layer-backed bitmap-free AppKit views + `Revision::replaces` recycling + responsive scrolling safety:**
    - **AppKit-safe layer model (Slice 1):** Every materialized node is a flipped (`isFlipped = true`), layer-backed `NSView` (`wantsLayer = true`, `layerContentsRedrawPolicy = .onSetNeedsDisplay`). Non-custom uniform boxes (`Paint` with uniform background/border/continuous corner radius/opacity) override `wantsUpdateLayer -> true` and configure `layer.backgroundColor`, `layer.borderWidth`, `layer.borderColor`, `layer.cornerRadius`, `layer.cornerCurve = .continuous`, and `layer.maskedCorners` inside `CATransaction.setDisableActions(true)` without implementing `draw(_:)` (avoiding `CGContext` backing bitmaps on ordinary boxes while keeping native `NSView` subviews, z-ordering, hit-testing, and `NSAccessibility` 100% AppKit-compliant!). Per-side borders / uneven radii use `CAShapeLayer` or a dedicated `draw(_:)` subclass.
+   - A box or text view with a background transition reads the destination in `updateLayer()` after AppKit coalesces pending display work. Use the backing layer or its separate fill, including the shape layer for per-corner radii. Keep the initial paint immediate and reverse from the displayed color. Reuse clears the previous generation’s timing and fill history.
    - **Dynamic macOS environment updates:** Handle `viewDidChangeBackingProperties()` (updating `contentsScale` on every view/shape/text layer across Retina/non-Retina displays) and `viewDidChangeEffectiveAppearance()` (re-resolving `CGColor` light/dark pairs and accent colours on Dark Mode switches without an engine turn!).
    - **`RowRecycle` (`Revision::replaces`, `LLP 1251.000`):** On incremental non-whole revisions with `replaces` under a retained list parent (excluding `Kind::Field` rows per `scene/tables/scene.json`), detach, reset (`control`, `image`, `scroll`, `text`, `hover`, `accessibility`), and adopt existing `NSView` subtrees directly so steady-state warmed row replacements create `0` new `NSView`s (`created == 0` for compatible warmed rows on both scroll and full-dataset swap).
      Match each entering child to the first compatible departing sibling
@@ -171,6 +172,13 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
      and enabled state of a box. Write only the properties that change.
      When recycling, immediately restore the native group role, empty
      name and identifier and enabled state. Reset hidden state too.
+     For controls in plans with choices, clear selection and remove the
+     native value before assigning the next role. An unchecked radio
+     button reports false. A plain button has no value. Remember direct
+     selection and value assignments on the control, including values
+     of a different type. The tab window checks both radio states, a
+     direct assignment and reuse as a plain button. Applying an unchanged
+     choice reads and writes neither native property.
      A default row can then reuse those values without another write.
      Compare identifiers and box and image labels by their exact UTF-8.
      Two canonically equivalent spellings can have different glyphs.
@@ -321,7 +329,11 @@ A primary mouse press captures the nearest enabled listener under the pointer. A
 
 Deliver the latest motion at the next display callback, or on the next main queue turn for a hidden window. Flush any remaining motion before release. Losing key status ends a live drag once. Removal or reuse of the view invalidates capture. Deliver release to a live capture even if a toolbar has covered the point. A button press also requires that the button still owns the hit inside its hit bounds and that the pointer moved at most four points from the start. Apply the same hit check to a drag at its original mouse-down point and to spring loading at the current point (LLP 1263.003 D1 and D2).
 
-`mail::list_pointer_on_appkit` and `mail::list_pointer_on_main` send window events through the worker and direct paths. They drag a seven-point divider beyond its bounds, check the last move before release, resign the window during a drag and distinguish a click from a drag and a replacement. Attach a toolbar between down and up. Check that the button receives the release without a click, the covered divider cannot capture a new press and the system keeps its cursor.
+A layout `pan` selects this same path even when it is the only handler. At the first drag beyond four points, reserve horizontal movement for `pan-x` and vertical movement for `pan-y`. Start a pan only when the other axis dominates, or on either axis for automatic policy and `none`. Keep that decision until release.
+
+Use window positions so moving the target leaves the distance unchanged. Count from mouse down through the first delivery, then from the previous delivery with positive y down. Include a changed mouse-up position before `panrelease`. Estimate points per second from successive mouse samples before combining motion for display. Release at rest after more than 100 ms stationary or on loss of key status. Recheck the owner after each delivery (LLP 1215.003 D3).
+
+`mail::list_pointer_on_appkit` and `mail::list_pointer_on_main` send window events through the worker and direct paths. They move the pan target under capture, check the reserved axis and release speed, and combine pan with pointer and press handlers. They drag a seven-point divider beyond its bounds, check the last move before release, resign the window during a drag and distinguish a click from a drag and a replacement. Attach a toolbar between down and up. Check that the button receives the release without a click, the covered divider cannot capture a new press and the system keeps its cursor.
 
 #### Revealing a selection
 

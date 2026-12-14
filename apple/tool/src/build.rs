@@ -635,7 +635,11 @@ fn build_at(
         let fold_env = owner.enabled || resident.is_some() || crate::selection::fold_env(&plan);
         viewport |= crate::selection::viewport(&plan) || fold_env;
         let search = resident.is_some() || dynamic_core || crate::selection::header_search(&plan);
-        nav_chrome |= search
+        let bar_menus =
+            resident.is_some() || dynamic_core || !crate::admit::bar_menu_nodes(&plan).is_empty();
+        own.bar_menus = bar_menus;
+        nav_chrome |= bar_menus
+            || search
             || crate::selection::navigation_chrome(&plan)
             || native_tab_bar
             || (owner.enabled && owner.routed);
@@ -1226,6 +1230,20 @@ fn build_at(
         has_acceptance = hooks.has_acceptance();
         hooks.select_header_search(search && origin.is_none(), &mut sources);
         hooks.select_chrome_badges(nav_chrome, &mut sources);
+        swift_hooks::window_hooks::select_menus(
+            &mut registry,
+            &mut sources,
+            nav_chrome,
+            bar_menus && alerts,
+            hrefs
+                && (resident.is_some()
+                    || dynamic_core
+                    || crate::selection::native_property(
+                        &plan,
+                        &[exact_schema::PropId::ContextPopover],
+                    )),
+            images,
+        );
         hooks.pinned_headers = appearance
             && (dynamic_core || ordinary_resident || crate::selection::pinned_headers(&plan));
         if hooks.pinned_headers {

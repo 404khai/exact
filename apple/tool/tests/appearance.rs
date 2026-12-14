@@ -528,6 +528,45 @@ final class SessionView: UIView {
         check(box.layer.animation(forKey: "exact.transform.translation.x") == nil,
               "resizing started a second scale transition")
 
+        let name = "exact.backgroundColor"
+        let red = UIColor.red.cgColor
+        let blue = UIColor.blue.cgColor
+        box.layer.backgroundColor = red
+        row.transitions = 64
+        row.background_timing.duration = 0.35
+        present(1)
+        check(box.layer.animation(forKey: name) == nil, "animated first paint")
+        let backing = CALayer()
+        backing.speed = 0
+        backing.timeOffset = 10
+        layers[id] = backing
+        box.layer.backgroundColor = nil
+        backing.backgroundColor = blue
+        presenter.finish(in: self)
+        let fade = backing.animation(forKey: name) as? CABasicAnimation
+        check(fade != nil && fade!.fromValue as! CGColor == red && fade!.toValue as! CGColor == blue,
+              "lost the old color when moving to a separate paint layer")
+        check(abs((fade?.duration ?? 0) - 0.35) < 0.001, "lost authored color duration")
+        presenter.finish(in: self)
+        check((backing.animation(forKey: name) as? CABasicAnimation)?.beginTime == fade?.beginTime,
+              "unrelated update restarted the color clock")
+        backing.timeOffset += 0.12
+        detachBackgroundPaint(self, id)
+        layers.removeValue(forKey: id)
+        box.layer.speed = 0
+        box.layer.timeOffset = 2
+        box.layer.backgroundColor = blue
+        presenter.finish(in: self)
+        let moved = box.layer.animation(forKey: name)
+        check(abs((moved?.beginTime ?? 0) - 1.88) < 0.001 && moved?.duration == fade?.duration,
+              "changing the paint owner restarted the background clock")
+        check(backing.animation(forKey: name) == nil, "the pooled layer kept its clock")
+        row.background_timing.duration = 0
+        present(1)
+        check(box.layer.animation(forKey: name) == nil, "none left a background clock")
+        box.layer.speed = 1
+        box.layer.timeOffset = 0
+
         // A rotated layer's diagonal entries include the cosine of the angle.
         row.transitions = 1
         row.axis_z = 1

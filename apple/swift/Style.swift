@@ -321,6 +321,7 @@ extension SessionView {
       clearDirectBackground()
       if let layer = layers.removeValue(forKey: id) {
         paintCache.removeValue(forKey: ObjectIdentifier(layer))
+        detachBackgroundPaint(self, id)
         poolRemovedLayer(layer)
       }
       #if IMAGES
@@ -348,6 +349,7 @@ extension SessionView {
     {
       if let layer = layers.removeValue(forKey: id) {
         paintCache.removeValue(forKey: ObjectIdentifier(layer))
+        detachBackgroundPaint(self, id)
         poolRemovedLayer(layer)
       }
       let bg = packedColour(p.background_light, p.background_dark).cgColor
@@ -650,3 +652,5 @@ private func notifyScrollRebalanceImages<T: UIView>(_: T) {}
 @inline(__always) private func paragraphOwner<T: UIView>(_: T, _: UInt32) -> Bool { false }
 @inline(__always) private func localDropHit<T: UIView>(_: T, clipped: Bool) -> Bool? { nil }
 @inline(__always) private func resolvingLocalDrop<T: UIView>(_: T) -> Bool { false }
+
+@inline(__always) private func detachBackgroundPaint<T: UIView>(_: T, _: UInt32) {}

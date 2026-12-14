@@ -66,7 +66,7 @@ extension ExactMacAppDelegate {
     }
     func checkMotion() {
       guard let cover = view("cover")?.layer, let pivot = view("pivot")?.layer,
-        let slide = view("slide")?.layer,
+        let slide = view("slide")?.layer, let color = view("color"),
         let reverse = host.testIds.first(where: { $0.value == "third" }),
         let resize = host.testIds.first(where: { $0.value == "resize" }),
         let stop = host.testIds.first(where: { $0.value == "stop" })
@@ -262,12 +262,18 @@ extension ExactMacAppDelegate {
         keys.allSatisfy { cover.animation(forKey: $0) == nil && pivot.animation(forKey: $0) == nil }
       }
       let id = host.testIds.first { $0.value == "cover" }!.key
-      precondition(idle())
+      let background = "exact.backgroundColor"
+      color.displayIfNeeded()
+      precondition(idle() && color.layer?.animation(forKey: background) == nil)
       precondition(host.performAccessiblePress(toggle.key))
       wait("expanded model") { abs(pivot.affineTransform().a - 1) < 0.01 }
+      color.displayIfNeeded()
       if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-        precondition(idle())
+        precondition(idle() && color.layer?.animation(forKey: background) == nil)
       } else {
+        guard let change = color.layer?.animation(forKey: background) as? CABasicAnimation,
+          abs(change.duration - 0.35) < 0.001
+        else { fatalError("missing paint-only transition") }
         guard let scale = cover.animation(forKey: key) as? CABasicAnimation,
           abs(scale.duration - 0.35) < 0.001
         else { fatalError("missing cover transition") }
@@ -357,6 +363,11 @@ extension ExactMacAppDelegate {
       precondition(host.performAccessiblePress(reverse.key))
       wait("reverse model") { abs(pivot.affineTransform().a - 0.5) < 0.01 }
       if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        color.displayIfNeeded()
+        guard let reverseColor = color.layer?.animation(forKey: background) as? CABasicAnimation,
+          let start = NSColor(cgColor: reverseColor.fromValue as! CGColor)?.usingColorSpace(.sRGB),
+          start.redComponent > 0.01, start.blueComponent > 0.01
+        else { fatalError("color reversal missed the presentation") }
         guard let animation = cover.animation(forKey: key) as? CABasicAnimation,
           let value = animation.fromValue as? NSNumber, value.doubleValue > 0.5,
           value.doubleValue < 1
@@ -367,6 +378,7 @@ extension ExactMacAppDelegate {
         let row: ExactSceneTransform? = host.snapshot?.row(id, .transform)
         return row?.scale_timing.duration == 0 && idle() && pivot.bounds.width == 120
           && slide.animation(forKey: "exact.transform.translation.x") == nil
+          && color.layer?.animation(forKey: background) == nil
       }
       precondition(host.performAccessiblePress(fade.key))
       wait("immediate badge") { view("badge")?.layer != nil }
