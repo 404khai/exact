@@ -267,6 +267,24 @@ fn page_status_in_a_dataset_keeps_gesture_keys_distinct_from_values() {
 }
 
 #[test]
+fn plan_grants_include_only_reachable_clipboard_writes() {
+    let source = r#"component App:
+  action copy:
+    copyText("Diary")
+  view:
+    button "Copy" press=copy
+"#;
+    for (source, required) in [
+        (source.to_owned(), true),
+        (source.replace(" press=copy", ""), false),
+    ] {
+        let plan = contract::compile(&source).unwrap();
+        let grants = exact_apple_stamp::plist::derive_plan_grants(&plan);
+        assert_eq!(grants.contains("clipboard.write"), required);
+    }
+}
+
+#[test]
 fn seeded_gesture_feedback_needs_a_per_app_host() {
     let app = TempDir::new().unwrap();
     write_hello_app(

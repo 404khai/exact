@@ -444,6 +444,7 @@ grow = [
   [10, "Check UIKit style values with the host template’s scene catalogue (LLP 1242 D2)."],
   [13, "Share per-node UIKit style admission between per-app and stamped builds (LLP 1242 D2)."],
   [38, "Classify the clipboard grant, argument count and per-app writer before stamping a UIKit app."],
+  [3, "Report the clipboard grant for a callable write in the iOS build plan (LLP 1172.008)."],
 ]
 
 [[piece]]

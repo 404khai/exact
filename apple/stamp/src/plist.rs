@@ -425,6 +425,9 @@ pub fn derive_plan_grants(plan: &Plan) -> BTreeSet<String> {
     if plan.slots.iter().any(|s| s.persist) {
         grants.insert("storage.persist".into());
     }
+    if exact_core_plan::clipboard_writer_required(plan) {
+        grants.insert("clipboard.write".into());
+    }
     for module in &plan.modules {
         let pkg = plan.str(module.package);
         if !pkg.is_empty() {
