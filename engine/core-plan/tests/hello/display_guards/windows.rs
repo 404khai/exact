@@ -1244,6 +1244,7 @@ component Panel(label: string):
         assert!(plan.component_def_frames.is_empty() && plan.component_use_frames.is_empty());
         assert_eq!(plan.component_defs[0].props.len, 1);
         let plan = window_in_component(&mut plan);
+        exact_core_link::emit(&plan).unwrap();
         let space = Constraints::new(320 * 64, 640 * 64);
         let mut live = boot(&plan, 1, space, StyleColumn::Web).unwrap();
         let first = live.target("label-0").unwrap();
