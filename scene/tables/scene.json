@@ -3208,6 +3208,10 @@
         [
           "layout_timing",
           "TransitionTiming"
+        ],
+        [
+          "background_timing",
+          "TransitionTiming"
         ]
       ],
       "raises": {

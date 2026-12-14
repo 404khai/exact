@@ -897,6 +897,7 @@ grow = [
   [66, "Give the visible Back button sole ownership of the route guard and reflect disabled changes. LLP 1172.007 E7."],
   [3, "Prune retired Back bindings only on navigation changes and removals. LLP 1172.007 E7."],
   [408, "Admit and present route-owned link menus with current checkmarks. LLP 1245.000 S4."],
+  [105, "Animate the current native background after UIKit paints. LLP 1172.012 E4."],
 ]
 
 [[piece]]
@@ -1328,6 +1329,7 @@ grow = [
   [-5, "Borrow staged items when publishing native changes (LLP 1250.003 D1)."],
   [275, "Validate menu ownership in each mounted entry and publish nested invocations. LLP 1245.000 S4."],
   [-4, "Borrow host node numbers for in-place edits and dialog targets (LLP 1250.003 D1)."],
+  [8, "Resolve and gate background timing separately from layout. LLP 1172.012 E4."],
 ]
 
 [[piece]]
@@ -2826,6 +2828,7 @@ grow = [
   [59, "Recognize layout pans and deliver window deltas and release speed on Mac pointer capture (LLP 1215.003 D3 and LLP 1252)."],
   [2, "Keep the UIKit menu reader out of AppKit archives. LLP 1245.000 S4."],
   [29, "Clear recycled Mac choice state without querying unchanged controls (LLP 1252 D3)."],
+  [53, "Track background timing through deferred AppKit paint and reuse. LLP 1172.012 E4."],
 ]
 
 [[piece]]

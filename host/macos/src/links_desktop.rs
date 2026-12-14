@@ -82,6 +82,13 @@ struct MacLayoutViewport {
     } else {
         swift.push_str(
             r#"
+struct MacBackground {
+  @inline(__always) mutating func configure(_ snapshot: Snapshot, _ node: ExactSceneNode) {}
+  @inline(__always) mutating func reset() {}
+  @inline(__always) func detach() {}
+  var active: Bool { false }
+  @inline(__always) func painted(_ layer: CALayer) {}
+}
 struct MacTransitions {
   @inline(__always) init(_ host: SessionView, _ snapshot: Snapshot, _ revision: Revision) {}
   @inline(__always) mutating func placing(_ host: SessionView, _ snapshot: Snapshot, _ id: UInt32) {}
