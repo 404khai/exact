@@ -939,6 +939,7 @@ grow = [
   [52, "Read display state and mounted search pane visibility for accessibility, adjustments and announcements. LLP 1263."],
   [23, "Reconcile UIKit photo releases with unchanged authored transforms and exercise both accepted and discarded pans (LLP 1215.003 D4)."],
   [57, "Continue opaque fit sheet fills through the native safe area and verify selection and repainting (LLP 1245.000 S3)."],
+  [6, "Preserve the resolved heading face through optional typography and check semantic headings against UIKit (LLP 1172.004 E8)."],
 ]
 
 [[piece]]
