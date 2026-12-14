@@ -242,6 +242,44 @@ component App
 }
 
 #[test]
+fn negative_index_keeps_explicit_focus_and_can_rejoin_traversal() {
+    let src = r#"component App
+  state index = -1
+  action jump
+    focus("middle")
+  action include
+    index = 0
+  view
+    column
+      button "First" id="first" press=jump
+      button "Middle" id="middle" tabindex=index press=include
+      button "Last" id="last"
+"#;
+    let mut host =
+        Host::boot(compile_terminal(src), "/", (), (), Mode::Fullscreen, 50, 12).unwrap();
+    host.frame();
+    for (key, target) in [
+        (Key::Named("Tab"), "last"),
+        (Key::BackTab, "first"),
+        (Key::Named("Enter"), "middle"),
+        (Key::Named("Tab"), "last"),
+        (Key::Named("ArrowUp"), "first"),
+        (Key::Named("Enter"), "middle"),
+        (Key::Named("Enter"), "middle"),
+        (Key::BackTab, "first"),
+        (Key::Named("Tab"), "middle"),
+    ] {
+        host.handle_key(key).unwrap();
+        host.frame();
+        assert_eq!(
+            host.focused(),
+            Some(host.find_by_id(target).unwrap()),
+            "{target}"
+        );
+    }
+}
+
+#[test]
 fn pure_scroll_and_focus_commands_bump_generation_and_wheel_end_post_scroll_event() {
     let items: String = (1..=20)
         .map(|i| format!("        text \"Row {i}\" id=\"row-{i}\"\n"))
@@ -669,32 +707,4 @@ fn mouse_maps_the_password_mask_and_empty_hard_lines() {
     host.handle_mouse(click).unwrap();
     host.handle_key(Key::Char('!')).unwrap();
     assert_body(&mut host, "a\n!\nb");
-}
-
-#[test]
-fn tab_order_follows_the_current_tab_index() {
-    let src = r#"component App
-  state index = -1
-  action enableBack
-    index = 0
-  view
-    column width="100%" height="100%"
-      button id="back" tabindex=index testId="back"
-        text "Back"
-      button id="next" tabindex=0 testId="next" press=enableBack aria-keyshortcuts="n"
-        text `Index=${index}`
-"#;
-    let mut host =
-        Host::boot(compile_terminal(src), "/", (), (), Mode::Fullscreen, 50, 12).unwrap();
-    let _ = host.frame();
-    let back = host.find_by_test_id("back").unwrap();
-    let next = host.find_by_test_id("next").unwrap();
-    let order = host.focusable_order();
-    assert!(!order.contains(&back));
-    assert!(order.contains(&next));
-    host.handle_key(Key::Char('n')).unwrap();
-    assert!(host.frame().grid.text().contains("Index=0"));
-    assert!(host
-        .focusable_order()
-        .contains(&host.find_by_test_id("back").unwrap()));
 }

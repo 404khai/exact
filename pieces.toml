@@ -1351,7 +1351,7 @@ grow = [
   [85, "Publish drag listeners and admit typed local previews without items (LLP 1263.003 D2)."],
   [1, "Share the admitted text blur radius with link selection and omit the presenter for closed zero-radius choices."],
   [22, "Publish numeric lift geometry and the host background role (LLP 1263.003 D1)."],
-  [5, "Carry each mounted node’s negative tab index in the focus metadata shared by Linux and the terminal."],
+  [12, "Refresh shared focus metadata when a tab index changes sign without a visible change."],
   [28, "Publish photo paths and names together on the drag offer (LLP 1263.003 D1)."],
   [79, "Publish independent list edits in native windows with dialogs and context menus (LLP 1250.003 D1)."],
   [102, "Select and resolve live px terms on linked pane and window calculations (LLP 1263.000 D4)."],
@@ -2690,7 +2690,7 @@ grow = [
   [41, "Gate unshown open_modals and modal keydown on live_focus, prune unmounted typed/scroll state, fix nested reveal offsets, commit Wayland configures/pointer_leave, and fix Frame border-radius overflow/dividers."],
   [30, "Let the toolkit draw selected faces during the existing paint walk and read the same pending field value (LLP 1231)."],
 
-  [6, "Exclude the current negative tab index from D-pad and Tab navigation."],
+  [2, "Exclude the current negative tab index from D-pad and Tab navigation."],
 ]
 
 [[piece]]
@@ -2932,7 +2932,7 @@ grow = [
   [11, "Update host/terminal vt100 0.18 NonZeroU16 sizing, screen_mut scrollback calls, and mutually exclusive bold/dim SGR test assertions."],
   [169, "Preserve breaking whitespace glyph, byte span, and display column in terminal pre-wrap mode with unit and paint regressions."],
   [541, "Fix terminal VT/OSC 8 escape sanitization, per-cell overlay grid, nowrap/pre swap, split wide-grapheme cleanup, POLLHUP/ERR exit, post-flush ack/arming, authored inert modality, scroll/focus repaint/events, unmounted field pruning, nested reveal, reload/inline/keys/raster edges, and unit tests (extracting src/input.rs)."],
-  [1, "Skip a node with a negative tab index when moving keyboard focus."],
+  [-12, "Share keyboard traversal while preserving explicit focus on controls with a negative tab index."],
 ]
 
 [[piece]]

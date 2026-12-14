@@ -25,9 +25,9 @@ pub struct TerminalNodeMeta {
     pub role_log: bool,
     pub aria_busy: bool,
     pub markup_markdown: bool,
-    pub negative_tab_index: bool,
     pub has_press: bool,
     pub has_key: bool,
+    pub negative_tab_index: bool,
     pub border_style: [u8; 4],
     pub opacity: f32,
     pub text_decoration_line: u8,
@@ -51,6 +51,13 @@ fn carried_str(row: &exact_core::scene_delta::TextNode, prop: PropId) -> Option<
         exact_core::scene_delta::columns::Value::Str(s) => s.try_string().ok(),
         _ => None,
     }
+}
+
+fn negative_tab_index(row: &exact_core::scene_delta::TextNode) -> bool {
+    row.properties.carried().is_some_and(|set| {
+        matches!(set.get(PropId::TabIndex as u16),
+            Some(exact_core::scene_delta::columns::Value::Int(index)) if *index < 0)
+    })
 }
 
 fn carried_bool(row: &exact_core::scene_delta::TextNode, prop: PropId) -> bool {
@@ -135,7 +142,7 @@ where
             return Ok(Some((rev, companion)));
         }
         #[cfg(not(exact_native))]
-        if was_ready && previous.is_some_and(|prev| self.has_terminal_opacity_change(prev)) {
+        if was_ready && previous.is_some_and(|prev| self.has_terminal_metadata_change(prev)) {
             let roots = self
                 .view
                 .last
@@ -154,7 +161,7 @@ where
     }
 
     #[cfg(not(exact_native))]
-    fn has_terminal_opacity_change(&self, previous: &TerminalCompanion) -> bool {
+    fn has_terminal_metadata_change(&self, previous: &TerminalCompanion) -> bool {
         let Some(session) = self.session.as_ref() else {
             return false;
         };
@@ -172,6 +179,9 @@ where
             let Some(prev) = previous.nodes.get(&node_num) else {
                 continue;
             };
+            if negative_tab_index(row) != prev.negative_tab_index {
+                return true;
+            }
             let Some((_, site)) = self.view.sites.site(session.core(), row.id) else {
                 continue;
             };
@@ -415,10 +425,6 @@ where
                 opacity: 1.0,
                 ..Default::default()
             };
-            meta.negative_tab_index = row.properties.carried().is_some_and(|columns| {
-                matches!(columns.get(PropId::TabIndex as u16),
-                    Some(exact_core::scene_delta::columns::Value::Int(index)) if *index < 0)
-            });
             meta.id = row.properties.owned(StringProperty::Id).ok().flatten();
             meta.test_id = row
                 .properties
@@ -453,6 +459,7 @@ where
                 .ok()
                 .flatten();
             meta.aria_keyshortcuts = carried_str(&row, PropId::AccessibilityKeyShortcuts);
+            meta.negative_tab_index = negative_tab_index(&row);
             meta.aria_busy = carried_bool(&row, PropId::AccessibilityBusy);
             meta.markup_markdown = carried_str(&row, PropId::Markup)
                 .is_some_and(|m| m.eq_ignore_ascii_case("markdown"));
