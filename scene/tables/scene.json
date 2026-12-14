@@ -2519,14 +2519,6 @@
             0,
             1
           ]
-        ],
-        [
-          "width",
-          "f32"
-        ],
-        [
-          "height",
-          "f32"
         ]
       ]
     },
@@ -2548,27 +2540,35 @@
           "u32"
         ],
         [
-          "axes",
+          "x_align",
           "u32",
           [
-            1,
+            0,
             3
           ]
         ],
         [
-          "x_from",
+          "y_align",
+          "u32",
+          [
+            0,
+            3
+          ]
+        ],
+        [
+          "x",
           "f32"
         ],
         [
-          "x_to",
+          "y",
           "f32"
         ],
         [
-          "y_from",
+          "width",
           "f32"
         ],
         [
-          "y_to",
+          "height",
           "f32"
         ]
       ]
@@ -4790,8 +4790,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 94,
-  "admission_version": 95,
+  "native_version": 96,
+  "admission_version": 97,
   "field_traits": {
     "content": [
       [
@@ -5407,8 +5407,8 @@
   },
   "vector_version": 147,
   "typography_vector_version": 148,
-  "native_vector_version": 179,
-  "admission_vector_version": 180,
+  "native_vector_version": 181,
+  "admission_vector_version": 182,
   "vector_kinds": [
     {
       "name": "Svg",

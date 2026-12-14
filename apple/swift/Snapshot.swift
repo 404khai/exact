@@ -133,16 +133,24 @@ final class Snapshot {
   func row<T>(_ id: UInt32, _ table: SceneTable) -> T? {
     exact_snapshot_row(raw, table.rawValue, UInt64(id))?.assumingMemoryBound(to: T.self).pointee
   }
+  #if SNAP
+    private(set) var snapAreas = SnapAreas()
+    private func updateSnapAreas(_ revision: Revision) { snapAreas.apply(revision) }
+  #else
+    @inline(__always) private func updateSnapAreas(_ revision: Revision) {}
+  #endif
   func apply(_ revision: Revision) throws {
     guard exact_snapshot_apply(raw, revision.raw) else {
       throw NSError(domain: stringBytes { exact_snapshot_error(raw, $0) }, code: 1)
     }
+    updateSnapAreas(revision)
   }
   #if DEVELOPMENT && COLOUR_SCOPES
     func applyMeasuring(_ revision: Revision, _ work: inout [Int]) throws {
       guard exact_snapshot_apply_measured(raw, revision.raw, &work) else {
         throw NSError(domain: stringBytes { exact_snapshot_error(raw, $0) }, code: 1)
       }
+      updateSnapAreas(revision)
     }
   #endif
   deinit { exact_snapshot_free(raw) }

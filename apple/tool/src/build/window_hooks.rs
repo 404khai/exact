@@ -315,6 +315,7 @@ pub(crate) struct OwnerPolicy {
     pub search_detail: bool,
     pub inset_padding: bool,
     pub dynamic_inset_padding: bool,
+    pub safe_padding: bool,
     pub reorder_padding: bool,
     pub element_scroll: bool,
     pub scroll_indicators: bool,
@@ -352,10 +353,11 @@ pub(crate) fn owner_policy(plan: &exact_plan::Plan) -> OwnerPolicy {
         && crate::selection::style_reads(plan, |id, code, s| {
             reads_padding(id, s) && crate::selection::literal_string(plan, code).is_none()
         });
-    let reorder_padding = inset_padding
-        && crate::selection::native_property(plan, &[exact_schema::PropId::ReorderFor])
+    let safe_padding = inset_padding
         && (dynamic_inset_padding
             || crate::selection::style_reads(plan, |id, _, s| reads_padding(id, s)));
+    let reorder_padding = safe_padding
+        && crate::selection::native_property(plan, &[exact_schema::PropId::ReorderFor]);
     let routed = plan.router.is_some()
         && plan.bindings.iter().any(|b| {
             b.kind == exact_plan::BindingKind::Prop
@@ -387,6 +389,7 @@ pub(crate) fn owner_policy(plan: &exact_plan::Plan) -> OwnerPolicy {
             .any(|h| h.event == exact_plan::EventKind::Scrollend),
         inset_padding,
         dynamic_inset_padding,
+        safe_padding,
         reorder_padding,
         element_scroll: exact_core_link::plan_uses_element_scroll(plan),
         keep_height: owner_keyboard
@@ -465,7 +468,11 @@ pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
     if hooks.owner.keep_height {
         out.push_str("@MainActor func keepsViewportHeight(_ view: SessionView) -> Bool { true }\n");
     }
+    if hooks.snap {
+        out.push_str(include_str!("../../../swift/SnapAreas.swift"));
+    }
     let needs_credit = (hooks.gestures && hooks.owner.reorder_padding)
+        || (hooks.snap && hooks.owner.safe_padding)
         || (hooks.owner.element_scroll && hooks.owner.inset_padding);
     if needs_credit && hooks.scroll && hooks.viewport {
         out.push_str(
@@ -479,7 +486,7 @@ pub(super) fn emit_owner_hooks(out: &mut String, hooks: &super::SwiftHooks) {
         if hooks.scroll && hooks.viewport {
             out.push_str("struct ReorderClearance: Equatable { @inline(__always) init(edges: UIEdgeInsets) {} }\n");
         }
-        if hooks.gestures || hooks.owner.element_scroll {
+        if hooks.gestures || hooks.owner.element_scroll || hooks.snap {
             out.push_str("@inline(__always) func reorderCredit(_ view: SessionView, _ id: UInt32) -> UIEdgeInsets { .zero }\n");
         }
     }

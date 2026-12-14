@@ -11,7 +11,8 @@ applier_lines = 15500
 # One step covers native link context menus and their shared action reader.
 # One step covers navigation title updates, module menus and live viewport preferences.
 # One step covers the same optional UIKit group selection presenter.
-swift_lines = 22000
+# One step covers the shared snap target index and alignment against native visible bounds.
+swift_lines = 22500
 
 [device.hello]
 owed = 3781968

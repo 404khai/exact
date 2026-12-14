@@ -986,6 +986,7 @@ grow = [
   [3, "Ignore document metadata when checking for a stable native menu anchor. LLP 1172.007."],
   [-1, "Pass changes to title eligibility in one flag and keep focus order independent. LLP 1172.023.000 R8."],
   [5, "Let AppKit retry a full scroll queue without refusing the window (LLP 1250.001 D2)."],
+  [80, "Share snap selection, index the active targets, and read the current visible bounds. LLP 1172.002 E7."],
 ]
 
 [[piece]]
@@ -1508,6 +1509,7 @@ grow = [
   [24, "Resolve relative UIKit scroll commands in order against the projected scene (LLP 1172.002 E7 and LLP 1258.001 D3)."],
   [-5, "Share queue admission and clock validation for scroll observations and ordinary events (LLP 1250.001 D2)."],
   [10, "Wake a waiting scroll presenter when the next input fits after a quiet turn (LLP 1250.001 D2)."],
+  [-21, "Publish scroll target bounds and alignment without predicting native insets. LLP 1172.002 E7."],
 ]
 
 [[piece]]
@@ -3058,6 +3060,7 @@ grow = [
   [31, "Keep Mac scroll clips aligned with their viewport through placement, hit testing and resize (LLP 1252 D3)."],
   [-1, "Refresh the Mac list row count even when the estimated height stays the same (LLP 1252 D3)."],
   [8, "Retry unaccepted positions on surviving Mac scroll views after a worker drain (LLP 1252 section 10)."],
+  [-49, "Use shared snap selection with the current clip range and clearance. LLP 1172.002 E7."],
 ]
 
 [[piece]]

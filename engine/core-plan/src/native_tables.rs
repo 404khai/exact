@@ -402,7 +402,7 @@ mod rows {
 
     pub type Dialog = fn(&Properties) -> Result<u32, String>;
     pub type Part = fn(&Properties) -> Result<(Option<u32>, bool), String>;
-    pub type Snap = fn(u32, u8, [f32; 4], Option<(u32, u8, [f32; 2], [f32; 2])>, &mut Sides);
+    pub type Snap = fn(u32, u8, [f32; 4], Option<(u32, u8, [f32; 2])>, &mut Sides);
 
     pub(super) fn closedby(props: &Properties) -> Result<u32, String> {
         closedby_value(
@@ -571,7 +571,7 @@ mod rows {
         node: u32,
         snap: u8,
         frame: [f32; 4],
-        port: Option<(u32, u8, [f32; 2], [f32; 2])>,
+        port: Option<(u32, u8, [f32; 2])>,
         sides: &mut Sides,
     ) {
         let (x, y, mandatory) = exact_core::style_ir::literal::scroll_snap_type_axes(snap & 0x0f);
@@ -580,8 +580,6 @@ mod rows {
                 node,
                 u32::from(x) | u32::from(y) << 1,
                 u32::from(mandatory),
-                frame[2],
-                frame[3],
             );
             exact_scene::SnapPort::of_mut(sides).insert(row.key(), (row, String::new()));
         }
@@ -589,38 +587,24 @@ mod rows {
         if align == 0 {
             return;
         }
-        let Some((owner, owner_type, [dx, dy], [port_w, port_h])) = port else {
+        let Some((owner, owner_type, [dx, dy])) = port else {
             return;
         };
         let (px, py, _) = exact_core::style_ir::literal::scroll_snap_type_axes(owner_type);
-        let axis = |vertical: bool| -> (f32, f32, u32) {
-            let mode = exact_core::style_ir::literal::scroll_snap_align_along(align, vertical);
-            if mode == 0 {
-                return (0., 0., 0);
+        let axis = |enabled: bool, vertical: bool| {
+            if enabled {
+                u32::from(exact_core::style_ir::literal::scroll_snap_align_along(
+                    align, vertical,
+                ))
+            } else {
+                0
             }
-            let (lo, size, port) = if vertical {
-                (dy, frame[3], port_h)
-            } else {
-                (dx, frame[2], port_w)
-            };
-            let hi = lo + size;
-            let position = if size > port {
-                lo
-            } else {
-                match mode {
-                    1 => lo,
-                    3 => (lo + hi - port) / 2.,
-                    2 => hi - port,
-                    _ => lo,
-                }
-            };
-            (position, if size > port { hi - port } else { position }, 1)
         };
-        let (x1, x2, xon) = axis(false);
-        let (y1, y2, yon) = axis(true);
-        let axes = u32::from(px) * xon | u32::from(py) * yon << 1;
-        if axes != 0 {
-            let row = exact_scene::SnapArea::new(node, owner, axes, x1, x2, y1, y2);
+        let (x_align, y_align) = (axis(px, false), axis(py, true));
+        if x_align != 0 || y_align != 0 {
+            let row = exact_scene::SnapArea::new(
+                node, owner, x_align, y_align, dx, dy, frame[2], frame[3],
+            );
             exact_scene::SnapArea::of_mut(sides).insert(row.key(), (row, String::new()));
         }
     }

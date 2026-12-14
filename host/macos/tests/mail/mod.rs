@@ -261,6 +261,10 @@ fn exercise_scroll_actions(worker: bool) {
         row width=800 height=40 flex-shrink=0
           column width=(stage == 0 ? 180 : 190) height=40
           column width=(stage == 3 ? 370 : 200) height=40 scroll-snap-align="start"
+      scroll width=40 height=60 flex-shrink=0 scroll-snap-type=(stage == 3 ? "y proximity" : "y mandatory") testId="chapters"
+        column width=40 height=320 flex-shrink=0
+          column height=140
+          column height=20 scroll-snap-align=(stage == 0 ? "start" : stage == 1 ? "center" : "end")
 "#,
     ).unwrap();
     fs::write(
