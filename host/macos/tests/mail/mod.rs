@@ -684,7 +684,13 @@ pub(super) fn live_entry(source: String) -> String {
 }
 
 fn live_mail(app: &Path, out: &Path, mode: &str, worker: bool) {
-    let home = build_window_fixture(app, out, "MailBench", include_str!("MailLive.swift"), true);
+    let home = build_window_fixture(
+        app,
+        out,
+        "MailBench",
+        include_str!("MailLive.swift"),
+        WindowMode::Live,
+    );
     let bundle = home.path().join("MailBench.app");
     assert!(Command::new("/usr/bin/codesign")
         .args(["--force", "--sign", "-"])
