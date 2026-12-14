@@ -100,7 +100,8 @@ pub struct PaintInputs<'a> {
     pub owned_enter_anims: Option<AnimList>,
     pub exit_anims: &'a [AnimEntry],
     pub owned_exit_anims: Option<AnimList>,
-    pub scroll_edge_effect: Option<u8>,
+    pub scroll_edge_effect: u16,
+    pub scroll_edge_hidden: u8,
 }
 
 impl PaintInputs<'_> {
@@ -413,7 +414,14 @@ impl PaintOp {
         Self {
             field: PaintField::ScrollEdgeEffect,
             value: PaintValue::Fit(code),
-            apply: |out, [code, _], _, _| out.scroll_edge_effect = Some(code as u8),
+            apply: |out, [code, _], _, _| out.scroll_edge_effect = code as u16,
+        }
+    }
+    pub fn scroll_edge_hidden(code: u32) -> Self {
+        Self {
+            field: PaintField::ScrollEdgeHidden,
+            value: PaintValue::Fit(code),
+            apply: |out, [code, _], _, _| out.scroll_edge_hidden = code as u8,
         }
     }
     pub fn press_opacity(bits: u32) -> Self {
@@ -521,7 +529,8 @@ impl Op {
                     | PaintField::PressOpacity
                     | PaintField::PressOpacityTo
                     | PaintField::PressScale
-                    | PaintField::PressBackgroundColor => 0,
+                    | PaintField::PressBackgroundColor
+                    | PaintField::ScrollEdgeHidden => 0,
                     PaintField::Border(i) | PaintField::Corner(i) if i < 4 => i,
                     _ => return None,
                 };

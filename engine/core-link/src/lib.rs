@@ -1044,6 +1044,7 @@ fn style_entries(
                         (F::PressBackgroundColor, V::Pair(p)) => {
                             format!("press_background_color({p:?})")
                         }
+                        (F::ScrollEdgeHidden, V::Fit(c)) => format!("scroll_edge_hidden({c})"),
                         _ => unreachable!("a paint operand has its field's type"),
                     };
                     format!("Paint(exact_core_plan::paint::PaintOp::{constructor})")

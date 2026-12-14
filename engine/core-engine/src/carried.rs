@@ -657,16 +657,18 @@ pub(super) fn transform_row(
     ))
 }
 
-/// Project `-exact-scroll-edge-effect` onto `Table::ScrollEdge` (`LLP 1172.002` E7).
-/// Returns `None` when absent or `automatic` (`0`).
+/// Only non-default styles or hidden edges need a presenter (LLP 1172.002 E7).
 #[cfg(exact_native)]
 pub(super) fn scroll_edge_row(
     node: u32,
     paint: Option<&exact_core_plan::paint::PaintInputs<'_>>,
 ) -> Option<exact_scene::ScrollEdge> {
-    let effect = exact_schema::ScrollEdgeEffect::from_wire(paint?.scroll_edge_effect?)?;
-    (effect != exact_schema::ScrollEdgeEffect::Automatic)
-        .then(|| exact_scene::ScrollEdge::new(node, u32::from(effect as u8)))
+    let paint = paint?;
+    let (effect, soft, hard) =
+        exact_schema::ScrollEdgeEffect::unpack_style(paint.scroll_edge_effect);
+    let hidden = u32::from(paint.scroll_edge_hidden);
+    (effect | soft | hard | hidden != 0)
+        .then(|| exact_scene::ScrollEdge::new(node, effect, soft, hard, hidden))
 }
 
 /// Tactile press feedback (`press_opacity`, `press_opacity_to`, `press_scale`,

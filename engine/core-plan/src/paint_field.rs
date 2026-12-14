@@ -30,6 +30,7 @@ pub enum PaintField {
     PressBackgroundColor,
     Animation,
     ExitAnimation,
+    ScrollEdgeHidden,
     Border(usize),
     Corner(usize),
 }
@@ -52,6 +53,7 @@ impl PaintField {
                 | Self::PressBackgroundColor
                 | Self::Border(_)
                 | Self::ScrollEdgeEffect
+                | Self::ScrollEdgeHidden
         )
     }
 }
@@ -114,6 +116,8 @@ pub fn field(name: &str) -> Option<PaintField> {
         Some(PaintField::Animation)
     } else if name == "exit_animation" {
         Some(PaintField::ExitAnimation)
+    } else if name == "scroll_edge_effect_hidden" {
+        Some(PaintField::ScrollEdgeHidden)
     } else if let Some(side) = name.strip_prefix("border_color_") {
         SIDES
             .iter()

@@ -643,31 +643,26 @@ pub fn plan_uses_standalone_translate(p: &Plan) -> bool {
 
 /// Whether `p` declares any active `-exact-scroll-edge-effect` binding (`LLP 1172.002` E7, `P9` opt-in).
 pub fn plan_uses_scroll_edge(p: &Plan) -> bool {
-    use exact_kernel_style::generated::{ScrollEdgeEffect, StyleId};
-    use exact_plan::BindingKind;
-    let is_active_effect = |text: &str| {
-        ScrollEdgeEffect::from_name(text.trim()).is_some_and(|e| e != ScrollEdgeEffect::Automatic)
-    };
-    let is_literal_none = |b: &exact_plan::BindingsRow| {
-        p.code(b.expr)
-            == [
-                exact_plan::Opcode::None as u8,
-                exact_plan::Opcode::Return as u8,
-            ]
-    };
+    use exact_kernel_style::generated::{SafeAreaEdges, ScrollEdgeEffect, StyleId};
     p.bindings.iter().any(|b| {
-        if b.kind != BindingKind::Style || b.id != StyleId::ScrollEdgeEffect as u16 {
+        let hidden = b.id == StyleId::ScrollEdgeEffectHidden as u16;
+        if b.kind != exact_plan::BindingKind::Style
+            || (!hidden && b.id != StyleId::ScrollEdgeEffect as u16)
+        {
             return false;
         }
-        if is_literal_none(&b) {
-            return false;
+        let active = |word: &str| {
+            if hidden {
+                SafeAreaEdges::bits(word).is_some_and(|bits| bits != 0)
+            } else {
+                ScrollEdgeEffect::parse_style(word).is_some_and(|code| code != 0)
+            }
+        };
+        if let Some(value) = exact_core_plan::literal_value(p, &b) {
+            return value.as_str().is_some_and(active);
         }
-        if let Some(val) = exact_core_plan::literal_value(p, &b) {
-            return val.as_str().is_some_and(is_active_effect);
-        }
-        let mut active = false;
-        let closed = exact_core_plan::closed_words(p, &b, |w| active |= is_active_effect(w));
-        !closed || active
+        let mut any = false;
+        !exact_core_plan::closed_words(p, &b, |w| any |= active(w)) || any
     })
 }
 

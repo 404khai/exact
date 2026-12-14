@@ -66,6 +66,8 @@ component App
         text "Ternary"
       scroll flex=1 class=(hard ? Hard : Soft)
         text "Classed"
+      scroll flex=1 -exact-scroll-edge-effect-style="top hard, bottom soft" -exact-scroll-edge-effect-hidden=(hard ? "top" : "end")
+        text "Edges"
       scroll flex=1 -exact-scroll-edge-effect=eff
         text "Open"
       button press=toggle
@@ -208,8 +210,14 @@ void test_scene_remove_node(uint32_t id) {
 void test_scene_set_scroll_edge(uint32_t id, uint32_t effect) {
     if (id >= MAX_NODES) return;
     g_scene.nodes[id].has_scroll_edge = 1;
-    g_scene.nodes[id].scroll_edge.node = id;
-    g_scene.nodes[id].scroll_edge.effect = effect;
+    g_scene.nodes[id].scroll_edge = (ExactSceneScrollEdge){.node=id, .effect=effect};
+}
+
+void test_scene_edges(uint32_t id, uint32_t soft, uint32_t hard, uint32_t hidden) {
+    test_scene_set_scroll_edge(id, 0);
+    g_scene.nodes[id].scroll_edge.soft = soft;
+    g_scene.nodes[id].scroll_edge.hard = hard;
+    g_scene.nodes[id].scroll_edge.hidden = hidden;
 }
 
 void test_scene_clear_scroll_edge(uint32_t id) {
@@ -417,6 +425,8 @@ func test_scene_set_node(
 func test_scene_remove_node(_ id: UInt32)
 @_silgen_name("test_scene_set_scroll_edge")
 func test_scene_set_scroll_edge(_ id: UInt32, _ effect: UInt32)
+@_silgen_name("test_scene_edges")
+func test_scene_edges(_ id: UInt32, _ soft: UInt32, _ hard: UInt32, _ hidden: UInt32)
 @_silgen_name("test_scene_clear_scroll_edge")
 func test_scene_clear_scroll_edge(_ id: UInt32)
 @_silgen_name("test_scene_commit_revision")
@@ -590,9 +600,31 @@ struct ScrollEdgeProbe {
       "removed node 11 must leave active set"
     )
 
+    // The logical soft side beats physical hard on the left only in LTR.
+    scrollA.semanticContentAttribute = .forceLeftToRight
+    test_scene_edges(10, 20, 9, 33)
+    commit(revision: 8, whole: false, edges: [10])
+    takeAndAck()
+    require(scrollA.topEdgeEffect.style == .hard && scrollA.topEdgeEffect.isHidden, "hidden hard top")
+    require(scrollA.leftEdgeEffect.style == .soft && !scrollA.leftEdgeEffect.isHidden, "logical start")
+    require(scrollA.rightEdgeEffect.style == .automatic && scrollA.rightEdgeEffect.isHidden, "logical end")
+    require(scrollA.bottomEdgeEffect.style == .soft && !scrollA.bottomEdgeEffect.isHidden, "soft bottom")
+    scrollA.semanticContentAttribute = .forceRightToLeft
+    test_scene_edges(10, 20, 9, 32)
+    commit(revision: 9, whole: false, edges: [10])
+    takeAndAck()
+    require(scrollA.topEdgeEffect.style == .hard && !scrollA.topEdgeEffect.isHidden, "show without restyling")
+    require(scrollA.leftEdgeEffect.style == .hard && scrollA.leftEdgeEffect.isHidden, "RTL end")
+    require(scrollA.rightEdgeEffect.style == .soft && !scrollA.rightEdgeEffect.isHidden, "RTL start")
+    test_scene_edges(10, 0, 0, 4)
+    commit(revision: 10, whole: false, edges: [10])
+    takeAndAck()
+    require(scrollA.bottomEdgeEffect.style == .automatic && scrollA.bottomEdgeEffect.isHidden, "hidden only")
+    require(scrollA.leftEdgeEffect.style == .automatic && !scrollA.leftEdgeEffect.isHidden, "clear previous sides")
+
     // 8. SessionView.dispose() -> closeScrollEdgeHost resets active views and detaches host (P12)
     test_scene_set_scroll_edge(10, 1)
-    commit(revision: 8, whole: false, edges: [10])
+    commit(revision: 11, whole: false, edges: [10])
     takeAndAck()
     checkUniform(scrollA, style: .soft, hidden: false, label: "before-dispose")
     require(ScrollEdgeHost.attached(to: session) != nil, "host must be attached before dispose")
@@ -842,7 +874,7 @@ fn ios_scroll_edge_host_runtime_probe_on_simulator() {
 
     // W1 negative control: dropping the row-removal reset MUST fail the simulator probe.
     let broken_src = host_src.replacen(
-        "      if active.remove(id) != nil {\n        Self.applyEffect(0, to: scroll)\n      }",
+        "      if active.remove(id) != nil {\n        Self.applyEffect(nil, to: scroll)\n      }",
         "      active.remove(id)",
         1,
     );

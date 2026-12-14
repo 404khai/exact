@@ -3627,10 +3627,37 @@
             0,
             3
           ]
+        ],
+        [
+          "soft",
+          "u32",
+          [
+            0,
+            63
+          ]
+        ],
+        [
+          "hard",
+          "u32",
+          [
+            0,
+            63
+          ]
+        ],
+        [
+          "hidden",
+          "u32",
+          [
+            0,
+            63
+          ]
         ]
       ],
       "rules": {
-        "effect": "0=automatic, 1=soft, 2=hard, 3=none (ScrollEdgeEffect ordinal, LLP 1172.002 E7)"
+        "effect": "0=automatic, 1=soft, 2=hard, 3=none (ScrollEdgeEffect ordinal, LLP 1172.002 E7)",
+        "soft": "Top, right, bottom, left, start and end in bit order. Logical sides take precedence.",
+        "hard": "Same edge order as soft.",
+        "hidden": "Same edge order as soft, independent of style."
       }
     },
     {
@@ -4418,8 +4445,8 @@
       "strikethroughStyle"
     ]
   },
-  "native_version": 76,
-  "admission_version": 77,
+  "native_version": 78,
+  "admission_version": 79,
   "field_traits": {
     "content": [
       [
@@ -4874,6 +4901,7 @@
     "translate_percent": "transforms",
     "translate_z": "transforms",
     "scroll_edge_effect": "scroll_edge",
+    "scroll_edge_effect_hidden": "scroll_edge",
     "press_opacity": "press_feedback",
     "press_opacity_to": "press_feedback",
     "press_scale": "press_feedback",
@@ -4999,8 +5027,8 @@
   },
   "vector_version": 147,
   "typography_vector_version": 148,
-  "native_vector_version": 161,
-  "admission_vector_version": 162,
+  "native_vector_version": 163,
+  "admission_vector_version": 164,
   "vector_kinds": [
     {
       "name": "Svg",

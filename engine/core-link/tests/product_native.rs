@@ -1250,6 +1250,26 @@ fn scroll_edge_predicate_and_native_links_gate_opt_in() {
         "apps/hello must not pull in ScrollEdgeHost (P9)"
     );
 
+    for (style, hidden, active) in [
+        ("top automatic", "none", false),
+        ("top soft, bottom hard", "none", true),
+        ("end automatic", "bottom", true),
+        ("unset", "unset", false),
+    ] {
+        let src = format!(
+            r#"component App:
+  view:
+    scroll height=180 -exact-scroll-edge-effect-style="{style}" -exact-scroll-edge-effect-hidden="{hidden}":
+      text "List"
+"#
+        );
+        let plan = contract::compile(&src).unwrap();
+        assert_eq!(
+            exact_core_link::plan_uses_scroll_edge(&plan),
+            active,
+            "{src}"
+        );
+    }
     let plain_scroll = contract::compile(
         r#"component App
   view

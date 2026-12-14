@@ -308,7 +308,7 @@ pub(super) fn populate_all_sides_for_node(
         );
         sides.shadows.insert(key, (BoxShadow { node, ..BoxShadow::default() }, String::new()));
         sides.pointer_targets.insert(key, (PointerTarget::new(node, 1, 0, 0), "pointer".into()));
-        sides.scroll_edges.insert(key, (ScrollEdge { node, effect: 1 }, String::new()));
+        sides.scroll_edges.insert(key, (ScrollEdge::new(node, 1, 0, 0, 0), String::new()));
         sides
             .form_controls
             .insert(key, (FormControl { node, ..FormControl::default() }, String::new()));
@@ -651,11 +651,18 @@ fn scroll_edge_effect_outside_range_is_refused() {
         whole: 1,
         ..Header::default()
     };
-    let mut bad = Sides::default();
-    bad.scroll_edges.insert(1, (ScrollEdge::new(1, 4), String::new()));
-    let rev = encode(h, &[1], &[&root], &bad, vec![]).unwrap();
-    let err = Snapshot::default().apply(&rev).unwrap_err();
-    assert!(err.contains("ScrollEdge.effect outside 0..=3"), "unexpected refusal: {err}");
+    for (row, field) in [
+        (ScrollEdge::new(1, 4, 0, 0, 0), "effect"),
+        (ScrollEdge::new(1, 0, 64, 0, 0), "soft"),
+        (ScrollEdge::new(1, 0, 0, 64, 0), "hard"),
+        (ScrollEdge::new(1, 0, 0, 0, 64), "hidden"),
+    ] {
+        let mut bad = Sides::default();
+        bad.scroll_edges.insert(1, (row, String::new()));
+        let rev = encode(h, &[1], &[&root], &bad, vec![]).unwrap();
+        let err = Snapshot::default().apply(&rev).unwrap_err();
+        assert!(err.contains(&format!("ScrollEdge.{field} outside")), "unexpected refusal: {err}");
+    }
 }
 
 #[cfg(feature = "native_headers")]

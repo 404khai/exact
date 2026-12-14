@@ -320,11 +320,30 @@ fn open_scroll_edge_binding_parses_schema_enum_and_fails_closed_on_invalid_value
     assert_eq!(ScrollEdgeEffect::Hard as u32, 2);
     assert_eq!(ScrollEdgeEffect::None as u32, 3);
 
-    // Direct `parse_scalar_open` contract: single source of truth via `ScrollEdgeEffect::from_name`.
+    let hidden_binding = BindingsRow {
+        id: StyleId::ScrollEdgeEffectHidden as u16,
+        ..binding.clone()
+    };
+    for (word, expected) in [("top", 1), ("end left", 40), ("none", 0)] {
+        assert_eq!(
+            exact_core_plan::parse_scalar_open(&plan, &hidden_binding, &Value::str(word)),
+            Some(Declaration::Paint(PaintOp::scroll_edge_hidden(expected))),
+        );
+    }
+    for word in ["left left", "top none", "unknown"] {
+        assert_eq!(
+            exact_core_plan::parse_scalar_open(&plan, &hidden_binding, &Value::str(word)),
+            None
+        );
+    }
+
+    // Direct `parse_scalar_open` contract: use the same grammar as a literal.
     for (word, expected) in [
         ("automatic", ScrollEdgeEffect::Automatic as u32),
         ("soft", ScrollEdgeEffect::Soft as u32),
         (" soft ", ScrollEdgeEffect::Soft as u32),
+        ("top soft", 4),
+        ("bottom hard, end soft", 1152),
         ("hard", ScrollEdgeEffect::Hard as u32),
         ("none", ScrollEdgeEffect::None as u32),
     ] {
@@ -345,7 +364,7 @@ fn open_scroll_edge_binding_parses_schema_enum_and_fails_closed_on_invalid_value
         Value::str("blur"),
         Value::str("initial"),
         Value::str("SOFT"),
-        Value::str("top soft"),
+        Value::str("top none"),
         Value::Number(1.0),
         Value::Bool(true),
     ] {
@@ -390,4 +409,56 @@ fn open_scroll_edge_binding_parses_schema_enum_and_fails_closed_on_invalid_value
         Verdict::CommitRefused,
         "invalid runtime -exact-scroll-edge-effect string must fail closed"
     );
+}
+
+#[test]
+fn edge_style_and_visibility_change_independently() {
+    let src = r#"component App:
+  state scrolled = false
+  action toggle:
+    scrolled = !scrolled
+  view:
+    column:
+      button "Toggle" testId="switch" press=toggle
+      scroll height=80 testId="list"
+        -exact-scroll-edge-effect-style=(scrolled ? "left hard, bottom start soft" : "top right bottom left hard")
+        -exact-scroll-edge-effect-hidden=(scrolled ? "none" : "top end")
+        text "Content"
+      scroll height=80 testId="hidden" -exact-scroll-edge-effect-hidden=(scrolled ? "none" : "bottom"):
+        text "Second"
+"#;
+    let (mut engine, mut snapshot) = boot(src);
+    for moved in [false, true, false] {
+        let list = scroll_edge(&mut engine, &snapshot, "list").unwrap();
+        let hidden = scroll_edge(&mut engine, &snapshot, "hidden").map(|r| r.hidden);
+        assert_eq!(
+            (list.effect, list.soft, list.hard, list.hidden),
+            if moved { (0, 20, 8, 0) } else { (0, 0, 15, 33) }
+        );
+        assert_eq!(hidden, if moved { None } else { Some(4) });
+        press(&mut engine, "switch");
+        apply_next(&mut engine, &mut snapshot).unwrap();
+    }
+    let plan = contract::compile(src).unwrap();
+    assert!(exact_core_link::plan_uses_scroll_edge(&plan));
+    let product = exact_core_link::emit_uikit(&plan, false, false, true, true).unwrap();
+    assert!(product.contains("scroll_edge_hidden(33)"));
+    assert!(product.contains("scroll_edge_effect(3840)"));
+}
+
+#[test]
+fn invalid_edge_sets_fail_at_the_declaration() {
+    for declaration in [
+        r#"-exact-scroll-edge-effect-style="top hard, top soft""#,
+        r#"-exact-scroll-edge-effect-style="start automatic, left hard""#,
+        r#"-exact-scroll-edge-effect-style="top bottom""#,
+        r#"-exact-scroll-edge-effect-style="none hard""#,
+        r#"-exact-scroll-edge-effect-hidden="top top""#,
+        r#"-exact-scroll-edge-effect-hidden="none bottom""#,
+    ] {
+        let src =
+            format!("component App:\n  view:\n    scroll height=180 {declaration}:\n      text \"Content\"\n");
+        let err = contract::compile(&src).err().unwrap();
+        assert_eq!(err.id, "lower-attr-value", "{declaration}: {err}");
+    }
 }
