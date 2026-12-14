@@ -229,6 +229,19 @@ component NotFound
 }
 
 #[test]
+fn fixed_split_selects_only_its_list_and_authored_inertness() {
+    let source = include_str!("routes/declared-split.contract");
+    let (_, fixed) = build_site("fixed-split", source);
+    assert!(fixed.contains("function routeScrollers(skip)"));
+    assert!(!fixed.contains("routeSplitPanes"));
+    assert!(!fixed.contains("routeSplitAuthored"));
+    let locked = source.replace("navigationSplit=280", "navigationSplit=280 inert=true");
+    let (_, authored) = build_site("inert-list", &locked);
+    assert!(authored.contains("routeSplitAuthored=row.attrs.inert===''"));
+    assert!(authored.contains("next=next||routeSplitAuthored"));
+}
+
+#[test]
 fn declarative_split_emits_mobile_first_per_minwidth_foldable_rtl_and_empty_placeholder() {
     let split_app = r#"
 routes nav

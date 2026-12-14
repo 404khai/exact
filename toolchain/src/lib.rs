@@ -1,7 +1,9 @@
 //! Local toolchain archive and verified cache (LLP 1172.025 A1).
 pub use exact_toolchain_api::*;
+#[cfg(unix)]
 mod app_exchange;
 mod cache;
+#[cfg(unix)]
 mod cache_update;
 pub mod catalog;
 mod fetch;
@@ -12,9 +14,13 @@ pub mod payload;
 #[cfg(test)]
 mod payload_tests;
 pub mod release;
+#[cfg(unix)]
 pub mod trust_bridge;
+#[cfg(unix)]
 pub mod trust_publish;
+#[cfg(unix)]
 mod trust_publish_install;
+#[cfg(unix)]
 mod trust_publish_origin;
 mod update;
 use flate2::{read::MultiGzDecoder, Compression, GzBuilder};
@@ -26,8 +32,10 @@ use std::{
     io::{Read, Write},
     path::Path,
 };
+#[cfg(unix)]
+pub use update::hold;
 pub use update::{
-    hold, update, update_core_in_cache, update_core_in_cache_with_airgap, update_in_cache,
+    update, update_core_in_cache, update_core_in_cache_with_airgap, update_in_cache,
     update_in_cache_with_airgap, Status, Update,
 };
 
@@ -489,6 +497,7 @@ fn install_as(
             fetched_bytes: 0,
         });
     }
+    #[cfg(unix)]
     hold("cache");
     let [origin, cache] = install_places(f, &found, app, false, deadline)?;
     let source = fetch::Origin::open(
