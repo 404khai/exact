@@ -891,6 +891,7 @@ grow = [
   [98, "Apply link lift outlines and return to the current UIKit controller (LLP 1263.003 D1)."],
   [245, "Offer embedded photos and ordered files from native Apple links (LLP 1263.003 D1)."],
   [23, "Resolve presented editors against the current window and mounted view for keyboard delivery and dismissal (LLP 1263.002 D1–D2)."],
+  [67, "Carry the paint rank of a viewless wrapper to its mounted siblings and check their tap order (LLP 1172.023.000 R15)."],
   [30, "Route editable hits through the scene and expose the mounted search editor outside the navigation bar (LLP 1263.002 D1)."],
   [36, "Keep viewless identifiers available while UIKit targets the controls inside their frames (LLP 1172.015 E1)."],
   [2, "Share native timing construction between the two Apple hosts (LLP 1172.012 E1)."],

@@ -291,17 +291,39 @@ extension SessionView {
     inkCache[k] = c
     return c
   }
-  func style(_ id: UInt32) {
-    guard let snapshot = snapshot, let n = snapshot.node(id) else { return }
-    defer { syncGradient(self, id, snapshot) }
-    let z = CGFloat((snapshot.row(id, .paintorder) as ExactScenePaintOrder?)?.rank ?? 0)
+  // A transparent positioned wrapper can share its parent's UIKit container.
+  // Follow only the same viewless chain as placement. Its first rank applies
+  // to an unranked child. A mounted parent starts a new sibling list.
+  func mountedRank(_ id: UInt32, _ snapshot: Snapshot) -> CGFloat {
+    guard !paintOrderNodes.isEmpty else { return 0 }
+    var node = id
+    while !paintOrderNodes.contains(node) {
+      guard let parent = UInt32(exactly: snapshot.parent(node)), views[parent] == nil else {
+        return 0
+      }
+      node = parent
+    }
+    return CGFloat((snapshot.row(node, .paintorder) as ExactScenePaintOrder?)?.rank ?? 0)
+  }
+
+  @discardableResult
+  func applyPaintOrder(_ id: UInt32, _ snapshot: Snapshot) -> CGFloat {
+    let z = mountedRank(id, snapshot)
     #if NAVIGATION
       if let navView = navigation[id]?.view, navView.layer.zPosition != z {
         navView.layer.zPosition = z
       }
     #endif
+    if let view = views[id], view.layer.zPosition != z { view.layer.zPosition = z }
+    if let layer = layers[id], layer.zPosition != z { layer.zPosition = z }
+    return z
+  }
+
+  func style(_ id: UInt32) {
+    guard let snapshot = snapshot, let n = snapshot.node(id) else { return }
+    defer { syncGradient(self, id, snapshot) }
+    let z = applyPaintOrder(id, snapshot)
     if let view = views[id] {
-      if view.layer.zPosition != z { view.layer.zPosition = z }
       if !(view is UILabel) { clip(id, view) }
       if let control = view as? SceneControl {
         control.slop =
