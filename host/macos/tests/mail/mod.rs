@@ -919,15 +919,28 @@ component Cards:
   props:
     min: number
   state step = 0
+  state still = false
+  state wide = false
+  action resize:
+    wide = true
   action toggle:
     step = (step + 1) % 4
+  action reverse:
+    step = 0
+  action stop:
+    still = true
+    wide = false
   view:
     view display="grid" grid-template-columns=`repeat(auto-fill, minmax(${min}px, 1fr))` gap=14 justify-items="center":
       view position="relative" width="100%" max-width=320 aspect-ratio=1 background-color="blue" testId="first":
-        view position="absolute" inset=0 scale=(step == 0 ? 0.5 : step == 1 ? 1 : step == 2 ? -0.5 : 0) transform-origin="0 0" testId="cover" background-color="green":
+        view position="absolute" inset=0 scale=(step == 0 ? 0.5 : step == 1 ? 1 : step == 2 ? -0.5 : 0) transform-origin="0 0" transition=(still ? "none" : "scale 350ms ease") testId="cover" background-color="green":
           button "Cover" width="100%" height="100%" press=toggle testId="tile" background-color="orange"
       button "Toggle" press=toggle width="100%" max-width=320 aspect-ratio=1 background-color="red" testId="second"
-      view width="100%" max-width=320 aspect-ratio=1 background-color="green" testId="third"
+      button "Reverse" press=reverse width="100%" max-width=320 aspect-ratio=1 background-color="green" testId="third"
+      view width=(wide ? 240 : 120) height=100 background-color="blue" testId="pivot" scale=(step == 1 ? 1 : 0.5) opacity=(step == 1 ? 1 : 0.25) transform-origin="100% 100%" transition=(still ? "none" : "scale 350ms ease, opacity 350ms ease")
+      view width=80 height=40 background-color="red" testId="slide" scale=(step == 1 ? 1 : 0.5) translate=(step == 1 ? "60px 0px" : "0px 0px") transition=(still ? "none" : "scale 350ms ease, translate 700ms linear")
+      button "Stop" press=stop testId="stop"
+      button "Resize" press=resize testId="resize"
 "#,
         include_str!("CollectionWindow.swift"),
     );

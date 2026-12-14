@@ -86,11 +86,10 @@ pub(crate) fn named(field: Field) -> Option<&'static str> {
     SUPPORT.iter().find(own)?.0.strip_prefix("prop.")
 }
 
-/// UIKit reads transition gates at each mount. Other hosts keep the
-/// metadata-only transition row and do not implement box transitions.
-pub(crate) fn lookup_for(key: &str, uikit: bool) -> Option<Lower> {
+/// Both Apple hosts read per-mount gates. Only UIKit plays layout transitions.
+pub(crate) fn lookup_for(key: &str, uikit: bool, appkit: bool) -> Option<Lower> {
     match key {
-        "style.transition" if !uikit => Some(Metadata),
+        "style.transition" if !uikit && !appkit => Some(Metadata),
         "style.layout_transition" if !uikit => None,
         _ => lookup(key),
     }
