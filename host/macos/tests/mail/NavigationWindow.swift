@@ -35,6 +35,18 @@ extension ExactMacAppDelegate {
       fatalError("scroll refused")
     }
     until("message row") { find("open-30") != nil }
+    func backToInbox(from child: String) {
+      let back = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: .command,
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+        context: nil, characters: "[", charactersIgnoringModifiers: "[", isARepeat: false,
+        keyCode: 33)!
+      guard host.performKeyEquivalent(with: back) else { fatalError("Back refused") }
+      until("back to inbox") { find(child) == nil && !list.isHiddenOrHasHiddenAncestor }
+      guard host.views[rows] === list, find("open-30") != nil,
+        abs(list.mainAxis().offset - 1200) < 1
+      else { fatalError("lost list position \(list.mainAxis().offset)") }
+    }
     for visit in 0..<2 {
       guard host.performAccessiblePress(find("open-30")!) else { fatalError("link refused") }
       until("conversation") {
@@ -102,17 +114,67 @@ extension ExactMacAppDelegate {
           else { fatalError("window inset moved row from \(anchor) to \(y) at +\(depth)") }
         }
       }
-      let back = NSEvent.keyEvent(
-        with: .keyDown, location: .zero, modifierFlags: .command,
-        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-        context: nil, characters: "[", charactersIgnoringModifiers: "[", isARepeat: false,
-        keyCode: 33)!
-      guard host.performKeyEquivalent(with: back) else { fatalError("Back refused") }
-      until("back to inbox") { find("body") == nil && !list.isHiddenOrHasHiddenAncestor }
-      guard host.views[rows] === list, find("open-30") != nil,
-        abs(list.mainAxis().offset - 1200) < 1
-      else { fatalError("lost list position \(list.mainAxis().offset)") }
+      backToInbox(from: "body")
     }
-    print("Checked list navigation, window cover, toolbar clearance and Back")
+    guard host.performAccessiblePress(find("open-map")!) else { fatalError("map refused") }
+    until("map") { find("badge") != nil && list.isHiddenOrHasHiddenAncestor }
+    func mounted(_ name: String) -> NSView? { find(name).flatMap { host.views[$0] } }
+    guard let surface = mounted("map") as? SceneControlView, let safe = mounted("safe"),
+      let hero = mounted("hero"), let badge = mounted("badge") as? SceneControlView
+    else { fatalError("missing map controls") }
+    func frame(_ view: NSView) -> NSRect { view.convert(view.bounds, to: host) }
+    let size = host.bounds.size
+    let original = host.additionalSafeAreaInsets
+    let openingSafe = host.safeAreaInsets
+    var taps = ""
+    func click(_ control: SceneControlView, _ name: String, at point: NSPoint) {
+      let location = host.convert(point, to: nil)
+      guard host.contentHit(at: location) === control else {
+        fatalError("wrong hit for \(name) at \(point), badge \(frame(badge))")
+      }
+      func mouse(_ type: NSEvent.EventType) -> NSEvent {
+        NSEvent.mouseEvent(
+          with: type, location: location, modifierFlags: [], timestamp: 0,
+          windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1,
+          pressure: 1)!
+      }
+      control.mouseDown(with: mouse(.leftMouseDown))
+      control.mouseUp(with: mouse(.leftMouseUp))
+      taps += name
+      until("map taps \(taps)") { find("taps").flatMap { host.snapshot?.text($0) } == taps }
+    }
+    var previous: NSPoint?
+    for extra in [
+      NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 84),
+      NSEdgeInsets(top: 0, left: 0, bottom: 34, right: 84),
+      NSEdgeInsets(top: 16, left: 0, bottom: 34, right: 84),
+      NSEdgeInsets(top: 16, left: 84, bottom: 34, right: 84),
+      NSEdgeInsets(top: 16, left: 84, bottom: 34, right: 0),
+      NSEdgeInsets(top: 16, left: 84, bottom: 96, right: 0),
+      original,
+    ] {
+      host.additionalSafeAreaInsets = extra
+      until("overlay inside \(extra)") {
+        let rect = host.safeAreaRect
+        return host.safeAreaInsets.right == extra.right && host.safeAreaInsets.left == extra.left
+          && host.safeAreaInsets.bottom == extra.bottom
+          && host.safeAreaInsets.top == openingSafe.top + extra.top - original.top
+          && frame(safe) == rect
+          && frame(badge) == NSRect(x: rect.maxX - 77, y: rect.maxY - 62, width: 48, height: 46)
+          && abs(frame(hero).height - (size.height - host.safeAreaInsets.top) / 2) <= 0.5
+      }
+      guard host.bounds.size == size, frame(surface) == host.bounds,
+        mounted("map") === surface, mounted("badge") === badge,
+        surface.isAccessibilityElement(), surface.accessibilityLabel() == "Map",
+        badge.isAccessibilityElement(), badge.accessibilityLabel() == "Badges"
+      else { fatalError("map moved or lost its controls at \(extra)") }
+      let current = NSPoint(x: frame(badge).midX, y: frame(badge).midY)
+      let center = NSPoint(x: size.width / 2, y: size.height / 2)
+      click(surface, "M", at: previous == current ? center : previous ?? center)
+      click(badge, "B", at: current)
+      previous = current
+    }
+    backToInbox(from: "badge")
+    print("Checked list navigation, window cover, toolbar clearance, overlay hits and Back")
   }
 }

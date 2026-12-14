@@ -2700,6 +2700,7 @@ grow = [
   [28, "Wait for local Mac script actions and app replies before reading the next target or reporting the scene (LLP 1252 D3)."],
   [16, "Start a native Mac store while AppKit builds the first window and reuse its worker at boot (LLP 1252 D6)."],
   [46, "Refuse unsupported press styles and keyframe animations before building an AppKit product (LLP 1172.012 E1)."],
+  [56, "Refresh inherited Mac accessibility for retained views and native control children (LLP 1252 D3)."],
   [3, "Clear Mac row appearance and accessibility once and preserve default visibility during recycling (LLP 1252 D3)."],
   [129, "Lift the current AppKit link at the original window hit and retain the offer across navigation (LLP 1263.003 D1, LLP 1252 D3)."],
 ]

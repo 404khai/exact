@@ -146,6 +146,15 @@ Every structural bottleneck observed in exact2's AppKit host is prevented by des
      that work once. Clear both in the shared path for form controls and
      other views without that reset. The scroll test counts the writes on
      a visible row and checks hidden, dimmed views with old identifiers.
+   - **Inherited accessibility.** A change to `aria-hidden` updates the
+     mounted descendants of that node, even through layout-only parents.
+     Recheck a retained subtree when it moves between parents. The snapshot
+     tracks hidden roots so a scene without any can skip the ancestor walk.
+     Leave drawing, enabled state and keyboard input alone. Update the
+     AppKit element that represents each control, including its cell when
+     present. A hidden slider or text area also hides its native children.
+     The keyboard window test reads the accessibility tree before hiding
+     the row, while hidden and after restoring it.
    - **Responsive scrolling + `scroll_quiet` safety (Slice 1b):** `SceneScrollView: NSScrollView` sets `isCompatibleWithResponsiveScrolling = true` and **never** reads `exact_snapshot_*` FFI from any `draw(_:)` or `prepareContent(in:)` background tile call (every text/shape view snapshots immutable Swift/CoreText data on the main thread during `apply`). Wheel routing latches at gesture start (`event.phase == .began`) with a per-event fallback for phase-less mice; scroll reports coalesce once per `CFRunLoopActivity.beforeWaiting`, cache `(revision, bounds, lo, hi)` from `exact_session_scroll_quiet` (unmasked by D1.3!), clamp rubber-band overscroll offsets, and flush final settled offsets on `NSScrollView.didEndLiveScrollNotification` and scrollbar knob-drag end. A mounted list reports its first nonempty viewport and subsequent viewport size changes even at offset zero, so the initial item count cannot leave a tall window partly empty.
    - **AppKit defaults (`plist.rs` & `App.swift`):** Default `window.isRestorable = false` unless restoration is requested, and support `NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac` (setting explicit `NSTextContentType` when authored; treated as a hypothesis to verify on hardware during Slice 1b focus benchmarks).
 
@@ -801,6 +810,7 @@ a fixed length and back. Require the same revision and scroll view,
 unchanged used padding and automatic adjustment only for the fixed length.
 At a scroll position of 120 points the document must stay within half a
 point of its original position in the window.
+They then check the hit targets and all four edges of a stationary overlay (LLP 1263.000 D1).
 
 Lists with `scroll`, `reachstart` or `reachend` can use the worker. The
 window posts the latest position through the same observation path as
