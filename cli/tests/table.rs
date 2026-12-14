@@ -1080,20 +1080,27 @@ component App:
     exact_macos::build::compile_app_plan(&app.0).unwrap();
 }
 
-#[cfg(target_os = "macos")]
 #[test]
-fn macos_source_and_reader_refusals_are_findings() {
+fn macos_reader_refuses_remote_frames_on_every_developer_host() {
     let files: Files = &[(
         "app.contract",
         b"component App:\n  view:\n    iframe \"https://example.invalid\" sandbox=\"\"\n",
     )];
     let (check, _) = run("exact check macos --strict", files);
-    let (build, _) = run("exact build macos --release --profile direct", files);
     assert_eq!(check.verdict, Verdict::Findings);
-    assert_eq!(build.verdict, check.verdict);
-    assert_eq!(build.findings[0].message, check.findings[0].message);
+    assert_eq!(check.findings[0].id, "check.finding");
     assert!(check.findings[0].message.contains("iframe"));
+    #[cfg(target_os = "macos")]
+    {
+        let (build, _) = run("exact build macos --release --profile direct", files);
+        assert_eq!(build.verdict, check.verdict);
+        assert_eq!(build.findings[0].message, check.findings[0].message);
+    }
+}
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_source_refusals_are_findings() {
     let invalid: Files = &[(
         "app.contract",
         include_bytes!("../../diag/fixtures/check.finding/input/app.contract"),
