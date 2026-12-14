@@ -313,6 +313,7 @@ grow = [
   [9, "Resolve computed symbols through the plan icon table when publishing static and live SVGs."],
   [2, "Refuse link transfers until browser delivery is available (LLP 1263.003 D1)."],
   [1, "Refuse source actions without a browser transfer implementation (LLP 1263.003 D1)."],
+  [1, "Refuse local drop destinations without browser delivery (LLP 1263.003 D1)."],
 ]
 
 [[piece]]
@@ -864,6 +865,7 @@ grow = [
   [17, "Decode a held link offer once for either Apple host (LLP 1263.003 D1)."],
   [56, "Order an overlapping control before an app-owned surface when UIKit hits the control (LLP 1172.015 and LLP 1245.000 S3)."],
   [63, "Route native link drag actions through the current session and generation (LLP 1263.003 D1)."],
+  [160, "Select local UIKit drop interactions and share Apple policy checks (LLP 1263.003 D1)."],
 ]
 
 [[piece]]
@@ -1267,6 +1269,7 @@ grow = [
   [33, "Compile touch-down cues and publish them for interactive UIKit nodes."],
   [32, "Carry a live draggable link offer in the native scene (LLP 1263.003 D1)."],
   [61, "Publish link drag listeners and deliver bound actions to the mounted source (LLP 1263.003 D1)."],
+  [102, "Recheck the live membership before dispatching a typed drop (LLP 1263.003 D1)."],
 ]
 
 [[piece]]
@@ -2722,6 +2725,7 @@ grow = [
   [3, "Clear Mac row appearance and accessibility once and preserve default visibility during recycling (LLP 1252 D3)."],
   [129, "Lift the current AppKit link at the original window hit and retain the offer across navigation (LLP 1263.003 D1, LLP 1252 D3)."],
   [23, "Drive link drag actions from the AppKit tracking session (LLP 1263.003 D1)."],
+  [79, "Resolve typed drops through the AppKit window hit and spring links (LLP 1263.003 D1)."],
 ]
 
 [[piece]]
