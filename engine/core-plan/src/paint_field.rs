@@ -24,6 +24,12 @@ pub enum PaintField {
     CaretColor,
     GlassTint,
     ScrollEdgeEffect,
+    PressOpacity,
+    PressOpacityTo,
+    PressScale,
+    PressBackgroundColor,
+    Animation,
+    ExitAnimation,
     Border(usize),
     Corner(usize),
 }
@@ -40,6 +46,10 @@ impl PaintField {
                 | Self::TranslatePercent
                 | Self::TranslateZ
                 | Self::Background
+                | Self::PressOpacity
+                | Self::PressOpacityTo
+                | Self::PressScale
+                | Self::PressBackgroundColor
                 | Self::Border(_)
                 | Self::ScrollEdgeEffect
         )
@@ -92,6 +102,18 @@ pub fn field(name: &str) -> Option<PaintField> {
         Some(PaintField::GlassTint)
     } else if name == "scroll_edge_effect" {
         Some(PaintField::ScrollEdgeEffect)
+    } else if name == "press_opacity" {
+        Some(PaintField::PressOpacity)
+    } else if name == "press_opacity_to" {
+        Some(PaintField::PressOpacityTo)
+    } else if name == "press_scale" {
+        Some(PaintField::PressScale)
+    } else if name == "press_background_color" {
+        Some(PaintField::PressBackgroundColor)
+    } else if name == "animation" {
+        Some(PaintField::Animation)
+    } else if name == "exit_animation" {
+        Some(PaintField::ExitAnimation)
     } else if let Some(side) = name.strip_prefix("border_color_") {
         SIDES
             .iter()

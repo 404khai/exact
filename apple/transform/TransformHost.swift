@@ -236,6 +236,7 @@ extension SessionView {
     }
     TransformHost.ensure(on: self).applyDelta(revision, on: self)
     TransformHost.attached(to: self)?.finish(in: self)
+    reapplyMotionTransformsHook(self, revision)
     return true
   }
 

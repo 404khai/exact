@@ -357,6 +357,7 @@ grow = [
   [3, "Generate the hyphenation enum beside the paragraph fields (LLP 1172.023.000 R4)."],
   [58, "Generate the symbol modes and named colors and share the image style constructor (LLP 1172.023.000 R15)."],
   [13, "Read the first text baseline when the linked scene typography reports it."],
+  [854, "Generate the scene wire format and validate native keyframe data in Rust and Swift (LLP 1172.012 E1)."],
 ]
 
 [[piece]]
@@ -735,6 +736,8 @@ grow = [
   [473, "Attach a refresh control to the active UIKit scroller and reconcile the spinner after its turn (LLP 1172.002 E7)."],
   [430, "Keep departing UIKit views visible and apply pending navigation changes after a pop or its cancellation (LLP 1172.007 E6 and E7)."],
   [43, "Share touched-list arbitration and select incremental UIKit input only for a layout pan (LLP 1215.003)."],
+  [821, "Keep retiring sheets and dialogs attached until UIKit finishes their transition and reconcile late requests (LLP 1172.007 E6)."],
+  [2651, "Play press feedback and keyframes in UIKit and keep outgoing views with their current transition (LLP 1172.012 E1)."],
 ]
 
 [[piece]]
@@ -1101,6 +1104,7 @@ grow = [
   [-4, "Use the style operand’s fractional point rule for closed box dimensions (LLP 1190)."],
   [28, "Initialize state slots in the enclosing arm of each repeated or conditional view during static publication."],
   [4, "Use the presenter to admit vertical virtual list padding with shared UIKit metrics (LLP 1263.003 D2)."],
+  [737, "Resolve declared press styles and keyframes and project them onto the native scene (LLP 1172.012 E1)."],
 ]
 
 [[piece]]
@@ -2492,6 +2496,7 @@ grow = [
   [26, "Reject pull-to-refresh during AppKit checks and builds until the host presents this control (LLP 1252 D2)."],
   [28, "Wait for local Mac script actions and app replies before reading the next target or reporting the scene (LLP 1252 D3)."],
   [16, "Start a native Mac store while AppKit builds the first window and reuse its worker at boot (LLP 1252 D6)."],
+  [46, "Refuse unsupported press styles and keyframe animations before building an AppKit product (LLP 1172.012 E1)."],
 ]
 
 [[piece]]

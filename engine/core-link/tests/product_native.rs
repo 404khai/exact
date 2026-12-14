@@ -970,3 +970,53 @@ component App
         }
     }
 }
+
+#[test]
+fn non_native_links_refuse_press_feedback_and_keyframes_even_with_opacity_and_box_shadow() {
+    let press_plan = contract::compile(
+        r#"component App:
+  view:
+    column opacity=0.9 box-shadow="0 2px 6px rgba(0, 0, 0, 0.12)":
+      button -exact-press-opacity=0.72:
+        text "Press"
+"#,
+    )
+    .unwrap();
+    let anim_plan = contract::compile(
+        r#"keyframes fadeIn:
+  from opacity=0
+  to opacity=1
+
+component App:
+  view:
+    column opacity=0.9 box-shadow="0 2px 6px rgba(0, 0, 0, 0.12)":
+      box animation="fadeIn 200ms linear forwards":
+        text "Fade"
+"#,
+    )
+    .unwrap();
+
+    for (label, plan, needle) in [
+        ("press", &press_plan, "Table::PressFeedback"),
+        ("anim", &anim_plan, "Table::KeyframeAnim"),
+    ] {
+        let err = exact_core_link::emit(plan).unwrap_err();
+        assert!(
+            err.contains(needle) && err.contains("fix:"),
+            "non-native emit({label}) must refuse with {needle} + fix, got: {err}"
+        );
+        let term_err = exact_core_link::emit_terminal(plan).unwrap_err();
+        assert!(
+            term_err.contains(needle) && term_err.contains("fix:"),
+            "emit_terminal({label}) must refuse with {needle} + fix, got: {term_err}"
+        );
+        let non_nat_err =
+            exact_core_link::emit_native(plan, false, false, false, false).unwrap_err();
+        assert!(
+            non_nat_err.contains(needle) && non_nat_err.contains("fix:"),
+            "emit_native(native=false, {label}) must refuse with {needle} + fix, got: {non_nat_err}"
+        );
+        exact_core_link::emit_native(plan, false, false, true, false)
+            .unwrap_or_else(|e| panic!("native emit({label}) must succeed, got: {e}"));
+    }
+}
