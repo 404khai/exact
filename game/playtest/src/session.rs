@@ -94,8 +94,6 @@ pub struct PlaytestSession<G: Game, A: PlaytestAdapter<G>> {
     frame_capture: Option<Box<dyn FrameCapture>>,
     looks_need_reset: bool,
     looks_dirty: bool,
-    #[cfg(debug_assertions)]
-    seed_skip_log_truncate: bool,
     #[cfg(test)]
     seed_fail_admit_at: Option<usize>,
     _game: PhantomData<G>,
@@ -139,8 +137,6 @@ impl<G: Game, A: PlaytestAdapter<G>> PlaytestSession<G, A> {
             frame_capture: None,
             looks_need_reset: true,
             looks_dirty: true,
-            #[cfg(debug_assertions)]
-            seed_skip_log_truncate: false,
             #[cfg(test)]
             seed_fail_admit_at: None,
             _game: PhantomData,
@@ -181,12 +177,6 @@ impl<G: Game, A: PlaytestAdapter<G>> PlaytestSession<G, A> {
         }
         self.max_checkpoints = limit;
         Ok(())
-    }
-
-    #[cfg(debug_assertions)]
-    #[doc(hidden)]
-    pub fn seed_skip_log_truncate(&mut self) {
-        self.seed_skip_log_truncate = true;
     }
 
     #[cfg(test)]
@@ -435,13 +425,7 @@ impl<G: Game, A: PlaytestAdapter<G>> PlaytestSession<G, A> {
         };
         self.sim = slot.checkpoint.open();
         self.delivery = Delivery::new(self.sim.lifetime());
-        #[cfg(debug_assertions)]
-        let skip_trunc = self.seed_skip_log_truncate;
-        #[cfg(not(debug_assertions))]
-        let skip_trunc = false;
-        if !skip_trunc {
-            self.input_log = slot.input_log.clone();
-        }
+        self.input_log = slot.input_log.clone();
         self.adapter = slot.adapter.clone();
         self.settings = slot.settings;
         self.total_ticks_run = slot.total_ticks_run;
