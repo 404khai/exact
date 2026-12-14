@@ -1116,7 +1116,7 @@ fn chrome_projects_header_bar_buttons_and_refuses_drop_seed() {
         ),
         (
             "guard old?.face != face else { return }",
-            "",
+            "guard face.picture != nil || old?.face != face else { return }",
             "unchanged photo redrew",
         ),
         (
